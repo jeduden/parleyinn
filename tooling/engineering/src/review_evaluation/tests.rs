@@ -482,10 +482,12 @@ fn copy_dir_copies_a_tree_and_fails_on_a_missing_one() {
 fn the_checkout_s_shared_sections_plan_one_component_per_set_and_model() {
     let checkout = Checkout::new(&testkit::repo_root());
     // The personas' section reaches persona-security-officer on haiku
-    // and the rest on the consultants' model.
+    // and the rest on the consultants' model, and review-security's
+    // reaches it on sonnet and its deep instance on opus.
     for section in [
         "docs/agents/specialist-report.md",
         "docs/agents/persona-review.md",
+        "docs/agents/review-security.md",
     ] {
         let head = TempDir::new().unwrap();
 
