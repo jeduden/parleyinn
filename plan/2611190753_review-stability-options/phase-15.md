@@ -1,7 +1,7 @@
 ---
 n: 15
 title: "A shared section's change is evaluated on each model"
-status: "🔳"
+status: "✅"
 result: false
 ---
 # Phase 15: a shared section's change on each model
@@ -35,7 +35,8 @@ personas' shared section, and a drift case that groups by the sections
 alone fail.
 
 GREEN. The plan keys a set by its sections and its model; ENG-32, its
-step, the engineering check and docs/review-evaluation.md say so.
+step, the engineering check, docs/review-evaluation.md and the
+evaluation's decision record, ADR-2610311947, say so.
 
 Gate. `review-eval plan` on phase 17's change plans
 persona-security-officer. The workspace's tests, the srs gates, the
