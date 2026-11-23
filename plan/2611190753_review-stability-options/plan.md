@@ -102,6 +102,8 @@ its evidence asks for today.
     above the most turns they took (phase 13, ENG-28 and ENG-32).
 14. A derived defect plants one problem: the MUST it adds names its
     requirement and serves only what it traces (phase 14, ENG-32).
+15. A shared section's change is evaluated on each model that reads it,
+    one component per set of sections and model (phase 15, ENG-32).
 
 ## Execution
 
@@ -120,6 +122,7 @@ its evidence asks for today.
 | 12    | opus  | A read that climbs out of the pull request's tree to its diff, or a kept part's read where it ran, covers it        |
 | 13    | opus  | The five specialists' cases pass on their models with 30 turns, above the most any recorded run took                |
 | 14    | opus  | Each SRS specialist's cases pass on its model, the requests against the added MUST counted beside the old one's     |
+| 15    | opus  | The plan of phase 17's change holds persona-security-officer; ENG-32's step and a drift case fail first             |
 
 ## Phases
 
@@ -162,6 +165,7 @@ footer: |
 |     | ↳      | The five specialists whose recorded runs reached their budget of 20 turns get 30, above the 26 the longest of them took: domain-model-hub, lang-markdown, lang-gherkin, test-engineer-unit and test-engineer-integration. The review of §2, §5, §5a and §7 written as blocks had named a part of the hub partial, cut off at 20 turns before it stated anything. No requirement or case changes.                                                                                                                                                                |
 | 14  | ✅     | [A derived defect plants one problem](phase-14.md)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 |     | ↳      | The case each SRS specialist gets for a MUST added with no change to its scenario adds a MUST that names its requirement and serves only what it traces. On the old sentence about one answer in three asked for the requirement to be fixed; on the new one none did. No requirement changes, and no scenario comes off @pending.                                                                                                                                                                                                                              |
+| 15  | 🔳     | [A shared section's change is evaluated on each model](phase-15.md)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 <?/catalog?>
 
 ## Acceptance Criteria
@@ -191,3 +195,5 @@ footer: |
       recorded run of it took
 - [x] A derived defect's MUST draws no request to fix its own wording or
       traces
+- [ ] A shared section's change runs the cases of a component on each model
+      that reads it
