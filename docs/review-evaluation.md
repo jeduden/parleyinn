@@ -202,9 +202,10 @@ check again; a case's run never reuses one. A case that fails
 becomes a blocking finding, which the gate weighs beside the bundle's.
 With nothing to evaluate the job ends in seconds. A change to a shared
 section reaches every component that includes it, so the plan holds one
-component per distinct set of shared sections, the first by name, with
-the rest named in its reason; a component whose own text or cases changed
-is always planned, and the weekly run covers every component. A component main
+component per distinct set of shared sections and model, the first by
+name, with the rest named in its reason, since a model reads the same
+text its own way; a component whose own text or cases changed is always
+planned, and the weekly run covers every component. A component main
 already has is judged by main's cases; the pull request's cases judge
 only the components it adds, so a change cannot soften the cases that
 judge it.

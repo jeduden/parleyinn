@@ -10,7 +10,7 @@ use std::fs;
 use std::path::Path;
 
 use review_eval::case::{Case, Expect, Expected};
-use review_eval::component::{Component, Kind};
+use review_eval::component::{self, Component, Kind};
 use review_eval::grade::grade;
 use review_eval::log::RunLog;
 use review_eval::plan::{self, Planned};
@@ -409,16 +409,16 @@ const PLANNED_TREES: [&str; 4] = [".claude/agents", "docs/srs", "docs/domain-mod
 
 /// Requires the evaluation's plan, for a pull request that changes only
 /// the shared `section` (ENG-32), to run one component per distinct set
-/// of sections among those that include it, standing for the rest of
-/// its set: it copies the checkout's components into `head`, adds a
-/// line to the section's text in each that includes it, and plans
-/// `head` against the checkout.
+/// of sections and model among those that include it, standing for the
+/// rest of its set: it copies the checkout's components into `head`,
+/// adds a line to the section's text in each that includes it, and
+/// plans `head` against the checkout.
 ///
 /// # Errors
 ///
 /// Fails when the trees cannot be copied or planned, or no component
 /// includes `section`.
-pub fn shared_section_plans_one_per_set(
+pub fn shared_section_plans_one_per_set_and_model(
     checkout: &Checkout,
     section: &str,
     head: &Path,
@@ -427,7 +427,7 @@ pub fn shared_section_plans_one_per_set(
         copy_dir(&checkout.root.join(tree), &head.join(tree))?;
     }
     let agents = head.join(".claude/agents");
-    let mut sets: BTreeMap<Vec<String>, Vec<String>> = BTreeMap::new();
+    let mut sets: BTreeMap<(Vec<String>, String), Vec<String>> = BTreeMap::new();
     for entry in fs::read_dir(&agents).map_err(|e| format!("read {}: {e}", agents.display()))? {
         let path = entry
             .map_err(|e| format!("read {}: {e}", agents.display()))?
@@ -443,7 +443,10 @@ pub fn shared_section_plans_one_per_set(
             fs::read_to_string(&path).map_err(|e| format!("read {}: {e}", path.display()))?;
         if let Some((edited, sections)) = edit_section(&text, section) {
             fs::write(&path, edited).map_err(|e| format!("write {}: {e}", path.display()))?;
-            sets.entry(sections).or_default().push(name.to_owned());
+            let model = component::model_of(name, &text);
+            sets.entry((sections, model))
+                .or_default()
+                .push(name.to_owned());
         }
     }
     if sets.is_empty() {
@@ -481,10 +484,14 @@ fn edit_section(text: &str, section: &str) -> Option<(String, Vec<String>)> {
 }
 
 /// What is wrong with `planned` for a change to one shared section that
-/// the components of each set in `sets` include: each planned component
-/// must be planned for that change alone and include it, and each set
-/// must have exactly one planned, which covers the rest of its set.
-fn plan_problems(sets: &BTreeMap<Vec<String>, Vec<String>>, planned: &[Planned]) -> Vec<String> {
+/// the components of each set of sections and model in `sets` include:
+/// each planned component must be planned for that change alone and
+/// include it, and each set must have exactly one planned, which covers
+/// the rest of its set.
+fn plan_problems(
+    sets: &BTreeMap<(Vec<String>, String), Vec<String>>,
+    planned: &[Planned],
+) -> Vec<String> {
     let mut problems = Vec::new();
     for p in planned {
         if !p.reason.starts_with("shared sections changed") {
@@ -500,14 +507,19 @@ fn plan_problems(sets: &BTreeMap<Vec<String>, Vec<String>>, planned: &[Planned])
             ));
         }
     }
-    for (sections, names) in sets {
+    for ((sections, model), names) in sets {
         let members: Vec<&Planned> = planned
             .iter()
             .filter(|p| names.contains(&p.component))
             .collect();
         let [one] = members.as_slice() else {
+            let on = if model.is_empty() {
+                String::new()
+            } else {
+                format!(" on {model}")
+            };
             problems.push(format!(
-                "{} components planned for the sections {}, want one",
+                "{} components planned for the sections {}{on}, want one",
                 members.len(),
                 list(sections)
             ));
