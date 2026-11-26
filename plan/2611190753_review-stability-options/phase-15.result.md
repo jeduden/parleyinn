@@ -46,10 +46,13 @@ summary: >-
 - The drift suite catches the 5 cases that inject a file the change
   touches, the plan grouped by its sections alone and the plan listing
   every component among them.
-- `scripts/review-local.sh` against phase 14: the agents approve, 9 of
-  9 consulted, 0.39 USD, with no finding. It blocks only on the consent
-  `tooling/review-eval/` needs. Its evaluation plans no component, since
-  no reviewer component's text changed.
+- `scripts/review-local.sh` against phase 14's final head: the agents
+  approve, 9 of 9 consulted, 0.34 USD, with two nits. A consultant
+  naming its own model went unproven in model_of's unit test, which now
+  holds one that fails without the guard; plan 2611211544's phase 17,
+  which the spec cites, is not on main yet. It blocks only on the
+  consent `tooling/review-eval/` needs. Its evaluation plans no
+  component, since no reviewer component's text changed.
 
 ## Next
 
