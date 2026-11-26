@@ -385,6 +385,14 @@ fn model_of_reads_the_model_a_component_runs_on() {
         model_of("persona-agent", "---\nname: persona-agent\n---\n# Agent\n"),
         CONSULTANT_MODEL
     );
+    // A consultant that names its own model runs on it.
+    assert_eq!(
+        model_of(
+            "persona-agent",
+            "---\nname: persona-agent\nmodel: haiku\n---\n# Agent\n"
+        ),
+        "haiku"
+    );
     // A file whose front matter does not read names none; its load
     // says why.
     assert_eq!(model_of("lang-rust", "rust v1\n"), "");
