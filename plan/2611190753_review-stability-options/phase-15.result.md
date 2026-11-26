@@ -32,12 +32,14 @@ summary: >-
   and review-security.md failed on the plan as it was. The last reaches
   review-security on sonnet and review-security-deep on opus, the
   checkout's one other set on two models.
-- `review-eval plan` on phase 17's change, against phase 16, plans 42
-  components and 138 cases, about 11.60 USD, where it planned 41 and
-  135, about 11.36 USD: persona-security-officer on its own, and
-  persona-agent for the other seven personas.
-- The workspace's 4,653 tests, clippy denying warnings, rustfmt, the
-  srs gates, the scenario gate, `review-eval check` (236 cases, 74
+- `review-eval plan` on phase 17's change, against phase 16 merged with
+  main, each from a build of its own tree, plans 43 components and 144
+  cases, about 12.12 USD, where phase 17's own plans 42 and 141, about
+  11.88 USD: persona-security-officer on its own, and persona-agent for
+  the other seven personas.
+- Merged with phase 14, phase 16 and main, from a clean build: the
+  workspace's 4,653 tests, clippy denying warnings, rustfmt, the srs
+  gates, the scenario gate, `review-eval check` (242 cases, 75
   components), `mdsmith check .` and the cucumber scenarios `@ENG-21`,
   `@ENG-27`, `@ENG-28`, `@ENG-32` and `@ENG-34` pass: 5 scenarios, 77
   steps.
