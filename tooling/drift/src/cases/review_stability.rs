@@ -2,14 +2,13 @@
 
 use super::*;
 
-/// The drifts the review's run list, report and stability measurement rule out
-/// (ENG-28, ENG-32), late so adding them moves no earlier case to
-/// another shard: a run's text reaching the report as markup, a
-/// verdict that flips measured as stable, an agent run's cost recomputed from
-/// its models instead of taken from its log, and the measurement, nine
-/// reviews, put on a schedule or run from any ref, its agents handed the
-/// token or run without the staged credential, and its reviews uploaded
-/// before the scrub.
+/// The drifts the review's run list, report and stability measurement
+/// rule out (ENG-28, ENG-32): a run's text reaching the report as
+/// markup, a verdict that flips measured as stable, an agent run's cost
+/// recomputed from its models instead of taken from its log, and the
+/// measurement, nine reviews, put on a schedule or run from any ref,
+/// its agents handed the token or run without the staged credential,
+/// and its reviews uploaded before the scrub.
 pub(super) fn review_stability_cases() -> Vec<Case> {
     let report_test = |name: &'static str| cargo_lib_test("review-report", name);
     vec![
@@ -93,9 +92,9 @@ pub(super) fn review_stability_cases() -> Vec<Case> {
 }
 
 /// The drifts the stability measurement's workflow rules out (ENG-28,
-/// ENG-32), late for the same reason: the Claude token handed to the step
-/// that runs its agents, its agents run without the staged credential, its
-/// reviews uploaded before the scrub, and a dispatch from any ref.
+/// ENG-32): the Claude token handed to the step that runs its agents,
+/// its agents run without the staged credential, its reviews uploaded
+/// before the scrub, and a dispatch from any ref.
 pub(super) fn stability_workflow_cases() -> Vec<Case> {
     vec![
         case(

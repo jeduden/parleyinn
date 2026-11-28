@@ -5,10 +5,10 @@ use super::case;
 use crate::{Case, Injection, cargo_lib_test};
 
 /// The drifts the answer store and the loop breakers exist to rule out
-/// (ENG-38, I6), late so adding them moves no earlier case to another
-/// shard: reuse of an unchanged key silently disabled, a run whose
-/// report holds a line that does not read stored, a gap loop breaker that never trips, and a blocking finding
-/// stuck on an unchanged file never named for a stakeholder.
+/// (ENG-38, I6): reuse of an unchanged key silently disabled, a run
+/// whose report holds a line that does not read stored, a gap loop
+/// breaker that never trips, and a blocking finding stuck on an
+/// unchanged file never named for a stakeholder.
 pub(super) fn review_answer_cases() -> Vec<Case> {
     const MEMO: &str = "tooling/review-run/src/memo.rs";
     let test = |name: &'static str| cargo_lib_test("review-run", name);
