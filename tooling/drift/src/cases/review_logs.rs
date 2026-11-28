@@ -1,19 +1,18 @@
 //! The drifts of the review's reading of every run's log (ENG-28,
-//! ENG-39, I6), late so adding them moves no earlier case to another
-//! shard: a run cut off read as one that did not run, so what it found
-//! is lost (ENG-39); a specialist's reads of its diff no longer weighed,
-//! so a partial review reads as whole; the lines set aside as no finding
-//! left uncounted; a finding-shaped line that does not read dropped
-//! unseen; the findings beside a line that does not read discarded with
-//! it; a run whose log holds no model call taken as one that ran, and a
-//! run cut off before it stated any line or an outcome taken for a
-//! clean pass, by the review or by the grader, and a part that did not
-//! run left out of the review the parts check runs end to end (ENG-39);
-//! a specialist that only left lines of its diff unread counted toward
-//! the mass failure (ENG-38); and a finding off its form refused as a
-//! line in no form, read with its slip unlisted, or left out of the
-//! summary's count; and a generalist's blocking finding lost to a nit it
-//! stated later at its place.
+//! ENG-39, I6): a run cut off read as one that did not run, so what it
+//! found is lost (ENG-39); a specialist's reads of its diff no longer
+//! weighed, so a partial review reads as whole; the lines set aside as
+//! no finding left uncounted; a finding-shaped line that does not read
+//! dropped unseen; the findings beside a line that does not read
+//! discarded with it; a run whose log holds no model call taken as one
+//! that ran, and a run cut off before it stated any line or an outcome
+//! taken for a clean pass, by the review or by the grader, and a part
+//! that did not run left out of the review the parts check runs end to
+//! end (ENG-39); a specialist that only left lines of its diff unread
+//! counted toward the mass failure (ENG-38); and a finding off its form
+//! refused as a line in no form, read with its slip unlisted, or left
+//! out of the summary's count; and a generalist's blocking finding lost
+//! to a nit it stated later at its place.
 
 use super::*;
 

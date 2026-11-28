@@ -123,7 +123,7 @@ message it must fail with.
   It proves the unedited copy passes every check, then injects each
   case into a fresh copy and requires its check to fail. It needs
   mdsmith on PATH; CI's `drift (shard N)` jobs each run the shard
-  `DRIFT_SHARD=i/n` names.
+  `DRIFT_SHARD=i/n` names; [ci.md](ci.md) says how the cases divide.
 - A case the checks miss today is marked `known_gap`. The suite fails
   the day a check starts catching it, so the mark goes with the fix.
 - The ENG-27 scenario runs in plain `cargo test --workspace`. It fails

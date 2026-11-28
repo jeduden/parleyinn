@@ -1,10 +1,10 @@
 //! The drifts of how a pull request's reviews share one cost cap
-//! (ENG-38) and carry what each spent to the next (ENG-37): what earlier
-//! reviews spent ignored, the total not kept or kept without them, and
-//! the workflow no longer carrying it from one review to the next; what
-//! the review gate says of a review a cost cap kept agents out of
-//! (ENG-39); and a generalist started on what is left of the cap. Late,
-//! so adding them moves no earlier case to another shard.
+//! (ENG-38) and carry what each spent to the next (ENG-37): what
+//! earlier reviews spent ignored, the total not kept or kept without
+//! them, and the workflow no longer carrying it from one review to the
+//! next; what the review gate says of a review a cost cap kept agents
+//! out of (ENG-39); and a generalist started on what is left of the
+//! cap.
 
 use super::case;
 use crate::{Case, Check, Injection, cargo_lib_test};
@@ -30,8 +30,7 @@ pub(super) fn review_spend_cases() -> Vec<Case> {
 /// The drifts of the runs in flight: a run started though the tier caps
 /// of the runs in flight leave no room for its own, and a run paid for
 /// that left no result counted free, or one whose result reported no
-/// cost charged its tier's cap. Last, so adding them moves no
-/// earlier case to another shard.
+/// cost charged its tier's cap.
 fn flight_cases() -> Vec<Case> {
     vec![
         case(
@@ -74,8 +73,7 @@ fn flight_cases() -> Vec<Case> {
 /// first attempt left out, by the listing or the selection, an artifact
 /// a paged listing named twice summed twice, a run behind one that
 /// cannot be looked up only warned of, a rerun's spend kept under or in
-/// place of its first attempt's, and a file of many left out. Last, so adding them moves no earlier
-/// case to another shard.
+/// place of its first attempt's, and a file of many left out.
 fn sum_cases() -> Vec<Case> {
     vec![
         case(
@@ -159,8 +157,7 @@ fn sum_cases() -> Vec<Case> {
 
 /// The drift of the bound on how many earlier reviews' spend a review
 /// sums: a long-lived pull request's hundreds of reviews refused, so
-/// every later review fails. Last, so adding it moves no earlier case to
-/// another shard.
+/// every later review fails.
 fn long_lived_case() -> Case {
     case(
         "previous select --of spend refusing a long-lived pull request's hundreds of reviews",
