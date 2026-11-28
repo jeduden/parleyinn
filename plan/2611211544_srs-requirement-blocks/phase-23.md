@@ -1,7 +1,7 @@
 ---
 n: 23
 title: "A specialist's report and its weighing in requirements of their own"
-status: "🔳"
+status: "✅"
 result: false
 ---
 # Phase 23: A specialist's report and its weighing in requirements of their own
