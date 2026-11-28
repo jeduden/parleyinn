@@ -143,14 +143,14 @@ pub(super) fn review_place_form_cases() -> Vec<Case> {
     ]
 }
 
-/// The drift the review's rerun rule must not bring (ENG-28), late so
+/// The drift the review's rerun rule must not bring (ENG-39), late so
 /// adding it moves no earlier case to another shard: a run that cost
 /// money and was cut off, run again from scratch and paid for twice.
 /// A cut run ran, so its log is read as it stands.
 pub(super) fn review_retry_cases() -> Vec<Case> {
     vec![case(
         "a charged run cut off is run again",
-        "ENG-28",
+        "ENG-39",
         Injection::replace(
             "tooling/review-run/src/retry.rs",
             "    if let Some(why) = first.log.charged() {\n",
@@ -186,13 +186,13 @@ pub(super) fn review_unlinked_case() -> Case {
 }
 
 /// The drift the review's posting of an unknown id must not bring
-/// (ENG-28), late so adding it moves no earlier case to another shard:
+/// (ENG-39), late so adding it moves no earlier case to another shard:
 /// the gate refusing a report for an id it cannot know, so a review
 /// `review-run` decided as a request for changes posts nothing.
 pub(super) fn review_unknown_id_post_case() -> Case {
     case(
         "the gate failing without posting on a report citing an unknown id",
-        "ENG-28",
+        "ENG-39",
         Injection::replace(
             "tooling/review-gate/src/lib.rs",
             "        input.answers.get(agent).map(String::as_str),\n        None,\n",
@@ -283,12 +283,12 @@ pub(super) fn review_resume_cases() -> Vec<Case> {
     ]
 }
 
-/// The drifts the review's controls exist to rule out (ENG-38, ENG-28,
-/// I6), late so adding them moves no earlier case to another shard: a
-/// run without its tier's cost cap, a review that starts runs past its
-/// own cap, a breaker that never trips, a generalist that waits for
-/// specialists it does not weigh, and a run that can never succeed run
-/// again.
+/// The drifts the review's controls exist to rule out (ENG-38, ENG-39,
+/// ENG-28, I6), late so adding them moves no earlier case to another
+/// shard: a run without its tier's cost cap, a review that starts runs
+/// past its own cap, a breaker that never trips, a run that can never
+/// succeed run again, and a generalist that waits for specialists it
+/// does not weigh.
 pub(super) fn review_control_cases() -> Vec<Case> {
     const CONTROLS: &str = "tooling/review-run/src/controls.rs";
     const TEST: &str =
@@ -331,7 +331,7 @@ pub(super) fn review_control_cases() -> Vec<Case> {
         ),
         case(
             "review-run running again a run whose credential was refused",
-            "ENG-28",
+            "ENG-39",
             Injection::replace(
                 "tooling/review-run/src/backoff.rs",
                 "        Class::Never(\"its credential was refused, and no run with it can succeed\")\n",
@@ -450,14 +450,14 @@ pub(super) fn review_tree_place_cases() -> Vec<Case> {
     ]
 }
 
-/// The drift the review's controls must not bring (ENG-28, I6), late so
+/// The drift the review's controls must not bring (ENG-39, I6), late so
 /// adding it moves no earlier case to another shard: a run its cost cap
 /// stopped read as one to run once more. Such a run was charged, so it
 /// is not run again either way; the check reads the reason told.
 pub(super) fn review_cap_retry_case() -> Case {
     case(
         "review-run reading a run a cost cap stopped as one to run once more",
-        "ENG-28",
+        "ENG-39",
         Injection::replace(
             "tooling/review-run/src/backoff.rs",
             "        Class::Never(\"a cost cap stopped it, and another run would cost more\")\n",

@@ -5,12 +5,12 @@
 //! it, and keeps it out of the report its generalist reads. A
 //! generalist's finding line the runner cannot read is named the same
 //! way, never dropped as prose. The run was paid for, so its specialist
-//! is not run again. The check runs `review-run` on a work directory
-//! with a stand-in for the `claude` command line whose specialist cites
-//! such an id on every run and whose generalist answers such a line, and
-//! requires the specialist run once, a review that requests changes
-//! naming both, and the gate, run on what `review-run` wrote, posting
-//! that request rather than failing.
+//! is not run again (ENG-39). The check runs `review-run` on a work
+//! directory with a stand-in for the `claude` command line whose
+//! specialist cites such an id on every run and whose generalist answers
+//! such a line, and requires the specialist run once, a review that
+//! requests changes naming both, and the gate, run on what `review-run`
+//! wrote, posting that request rather than failing (ENG-39).
 
 use std::fs;
 use std::path::Path;

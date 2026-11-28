@@ -1,4 +1,4 @@
-//! ENG-28: what the review gate says of a review the pull request's
+//! ENG-39: what the review gate says of a review the pull request's
 //! cost cap stopped. Such a review leaves agents out, so the gate fails
 //! without deciding, and the check it fails must tell its reader what
 //! to do. The gate's error names each agent a cost cap kept from

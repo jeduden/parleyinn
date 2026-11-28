@@ -2,7 +2,8 @@
 title: "10.5 The review"
 summary: >-
   The review (ENG-28), what each review keeps for the next (ENG-37),
-  what it may spend and what it reuses (ENG-38) and its evaluation
+  what it may spend and what it reuses (ENG-38), how its runs end and
+  what it posts when one did not run (ENG-39) and its evaluation
   (ENG-32). Part of §10.
 ---
 # 10.5 The review
@@ -103,42 +104,6 @@ a blocking finding and the generalist as not reviewed; a partial weighing MUST
 NOT be stored or reused.
 A place a generalist names under the pull request's tree it reads MUST be read
 as the same place, for its weighing and for each finding it keeps.
-A run that ended on its turn budget or its deadline is no failure and MUST NOT
-run again: its report is what its log states.
-One that stated no line and no outcome before it ended MUST NOT pass as clean:
-the tool MUST name it in a blocking finding and in the list beside the review
-outcome as reviewed in part.
-Only an agent whose run log holds no model call did not run, and it MUST be
-named in a blocking finding of the review outcome.
-A run that was charged MUST NOT run again, however it ended and whatever lines
-of its log do not read: what its log states is its report, so no run is paid for
-twice.
-Only an agent that did not run, its run having cost nothing, MAY run again,
-once, as the same agent, told what was wrong and the forms again, and judged by
-that run alone: one the tool could not start, or one the model's API turned away
-as overloaded or rate-limited, which MUST wait with an exponential backoff
-before it runs again, then MAY be run a third time if that is turned away too,
-no further, and MUST stay a gap naming why when no time is left of its deadline
-to wait.
-A run a cost cap (ENG-38) stopped or kept from starting, or whose credential
-was refused, MUST NOT run again.
-A specialist whose diff is past the tool's split limit MUST run in parts, each
-the same agent on whole files of its diff, and its report MUST be the merge of
-theirs; each part's log MUST be read as any run's, and a part that did not run
-MUST make the specialist one that did not run, naming that part.
-The review outcome MUST name each dispatched agent that did not run in a
-blocking finding, so it requests changes and says why.
-The step that posts MUST fail without posting a review when a dispatched agent
-did not run or a report fails what it can check from the report alone, as it
-MUST on a missing or malformed review outcome, deterministic findings, dispatch
-or credential; a review whose agents all ran MUST reach it as the outcome
-decided it, a range a specialist did not read, a line that does not read and a
-finding citing an id no requirement has among its blocking findings.
-That step, failing without deciding, MUST post that check failed with its own
-error in the summary, which MUST name each dispatched agent that did not run
-with the reason the review outcome gives, and, where a cost cap (ENG-38) kept
-one from starting, what the pull request's reviews cost, the cap and how what
-they spent is reset, by deleting what the workflow keeps of each review's spend.
 
 ## ENG-32
 
@@ -270,3 +235,46 @@ An agent whose gap recurred the same way in the tool's limit of resumes in a
 row, after the run that first had it, MUST NOT run again and MUST be named
 stalled in a blocking finding, as MUST a blocking finding kept in three reviews
 in a row with its cited file unchanged, as needing a stakeholder ruling.
+
+## ENG-39
+
+- Pri: P0
+- Ver: T
+
+A run that ended on its turn budget or its deadline is no failure and MUST NOT
+run again: its report is what its log states.
+One that stated no line and no outcome before it ended MUST NOT pass as clean:
+the tool that runs the review (ENG-28) MUST name it in a blocking finding and in
+the list beside the review outcome as reviewed in part.
+Only an agent whose run log holds no model call did not run, and it MUST be
+named in a blocking finding of the review outcome.
+A run that was charged MUST NOT run again, however it ended and whatever lines
+of its log do not read: what its log states is its report, so no run is paid for
+twice.
+Only an agent that did not run, its run having cost nothing, MAY run again,
+once, as the same agent, told what was wrong and the forms again, and judged by
+that run alone: one the tool could not start, or one the model's API turned away
+as overloaded or rate-limited, which MUST wait with an exponential backoff
+before it runs again, then MAY be run a third time if that is turned away too,
+no further, and MUST stay a gap naming why when no time is left of its deadline
+to wait.
+A run a cost cap (ENG-38) stopped or kept from starting, or whose credential
+was refused, MUST NOT run again.
+A specialist whose diff is past the tool's split limit MUST run in parts, each
+the same agent on whole files of its diff, and its report MUST be the merge of
+theirs; each part's log MUST be read as any run's, and a part that did not run
+MUST make the specialist one that did not run, naming that part.
+The review outcome MUST name each dispatched agent that did not run in a
+blocking finding, so it requests changes and says why.
+The step that posts MUST fail without posting a review when a dispatched agent
+did not run or a report fails what it can check from the report alone, as it
+MUST on a missing or malformed review outcome, deterministic findings, dispatch
+or credential; a review whose agents all ran MUST reach it as the outcome
+decided it, a range a specialist did not read, a line that does not read and a
+finding citing an id no requirement has among its blocking findings.
+That step, failing without deciding, MUST post its check (ENG-28) failed with
+its own error in the summary, which MUST name each dispatched agent that did not
+run with the reason the review outcome gives, and, where a cost cap (ENG-38)
+kept one from starting, what the pull request's reviews cost, the cap and how
+what they spent is reset, by deleting what the workflow keeps of each review's
+spend.

@@ -39,6 +39,39 @@ fn every_mode_has_its_own_name() {
 }
 
 #[test]
+fn the_endings_and_the_reading_hold_every_mode_once() {
+    let split: Vec<Mode> = Mode::ENDINGS
+        .iter()
+        .chain(Mode::READING.iter())
+        .copied()
+        .collect();
+
+    assert_eq!(split.len(), Mode::ALL.len());
+    for mode in Mode::ALL {
+        assert_eq!(
+            split.iter().filter(|m| **m == mode).count(),
+            1,
+            "{}",
+            mode.name()
+        );
+    }
+}
+
+#[test]
+fn only_the_modes_given_are_run() {
+    let work = TempDir::new().unwrap();
+    fs::create_dir_all(work.path().join("cut/review/outcome.json")).unwrap();
+
+    let silent = review_run_reads_logs(&repo(), work.path(), &[Mode::Silent]);
+    let cut = review_run_reads_logs(&repo(), work.path(), &[Mode::Cut]);
+
+    assert!(silent.is_empty(), "{silent:?}");
+    assert_eq!(cut.len(), 1, "{cut:?}");
+    assert!(cut[0].starts_with("cut: review-run exited 1: "), "{cut:?}");
+    assert!(review_run_reads_logs(&repo(), work.path(), &[]).is_empty());
+}
+
+#[test]
 fn nothing_written_is_named_for_every_mode() {
     let problems: Vec<String> = Mode::ALL
         .iter()

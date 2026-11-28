@@ -14,12 +14,12 @@ summary: >-
 ---
 # ADR-2610300031: The review is run by code
 
-> Superseded in part by [ENG-28 and ENG-38](../srs/10a-review-requirements.md).
-> The cost cap is 5 USD per pull request, not 40 USD per review. A charged run
-> never runs again. Each deep reviewer names its own model, effort and turns.
-> Every run's log is read, cut off or not, and is never headed `incomplete:`;
-> its `Read` calls decide whether it read its whole diff. A line that does not
-> read is a blocking finding, not a refused report.
+> Superseded in part by [ENG-28](../srs/10a-review-requirements.md), ENG-38 and
+> ENG-39. The cost cap is 5 USD per pull request, not 40 USD per review. A
+> charged run never runs again. Each deep reviewer names its own model, effort
+> and turns. Every run's log is read, cut off or not, and is never headed
+> `incomplete:`; its `Read` calls decide whether it read its whole diff. A line
+> that does not read is a blocking finding, not a refused report.
 
 It supersedes ADR-2610262245, which is marked superseded and names this record.
 The layers, gate and required check that record decided stay, as "What stays"

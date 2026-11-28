@@ -302,11 +302,9 @@ Feature: Engineering quality (ENG)
     And the job that runs the review's agents holds no write permission and not the "JEDUDEN_REVIEW_AGENT_KEY" key
     And that job runs every agent the review bundle dispatches with "cargo run --locked --quiet --offline -p review-run -- --workdir .", and no agent routes the review
     And review-run runs each specialist the review bundle dispatches as its own agent, told to read only its own diff, its part's when the diff runs in parts, and the review context the review bundle wrote for it, which names the review class, the touched ids, its dispatch row, the deterministic findings on its files and the change's ENG-29 record and quotes whole each touched requirement its files change or name, never the whole bundle, assembles its report from its run log, runs each generalist once its own specialists have ended and the mass failure is decided, and writes the review outcome from what they answered
-    And review-run waits with backoff before it runs again an agent the API turned away as overloaded or rate-limited, runs it a third time at most, leaves it a named gap when no deadline is left to wait, and never runs again one a cost cap stopped, whose credential was refused or that was charged
-    And review-run runs a specialist whose diff is past its split limit in parts, each on whole files of its diff, merges their reports into its one report, reads a part cut off at its turn budget after it read its whole part as it stands, and fails the review naming a part that did not run, so the gate posts nothing
     And review-run names a specialist's finding that cites an id no requirement or invariant has in a blocking finding, keeps it out of the report, does not run that specialist again, it was paid for, and names a generalist's finding line it cannot read in a blocking finding, so the review requests changes and the gate posts that request rather than failing
     And review-run reads a generalist's weighing from its whole run log, so a finding it stated before a final answer that only names its scope is kept, one whose place it spelled in the pull request's tree is kept at its path in the repository, keeps a blocking finding beside a nit it stated later at its place, and itself decides partial a weighing that weighs no finding at a place its specialist reported, naming that place in a blocking finding and the generalist as not reviewed, whatever the generalist says of its scope
-    And review-run reads every specialist's run log whatever result it ended with and decides from its Read calls whether it read its whole diff: one cut off at its turn budget after reading its whole diff is consulted and the review decided on its finding, one cut off before it stated any line or an outcome is named partial, never a clean pass, one that read part of its diff is named partial with the lines it did not read, so the gate posts the request for changes, a line saying it is no finding is set aside and listed in review/ignored.json, a finding line off its form is read as the finding it states and its slip listed there and counted apart, a finding-shaped line that does not read is its own blocking finding beside the finding kept, and one whose log holds no model call did not run, runs once more as it cost nothing, and the gate posts nothing
+    And review-run reads every specialist's run log whatever result it ended with and decides from its Read calls whether it read its whole diff: one that read part of its diff is named partial with the lines it did not read, so the gate posts the request for changes, a line saying it is no finding is set aside and listed in review/ignored.json, a finding line off its form is read as the finding it states and its slip listed there and counted apart, and a finding-shaped line that does not read is its own blocking finding beside the finding kept
     And its agents can write nothing: review-run allows them Read, Glob and Grep alone
     And no step that runs an agent holds the "CLAUDE_CODE_OAUTH_TOKEN" token: one step in each agent job stages it where no agent reads it, review-run refuses its agents every read of the staged credential's directory by name, of the process, system and device files and outside their trees, and every file an agent job uploads waits for a scrub of that token
     And every text the review writes, prints or uploads is scrubbed of that token: review-run, its agents' output holding the token, leaves it in no file under review/ and in no line it prints
@@ -319,7 +317,6 @@ Feature: Engineering quality (ENG)
     And that job decides the review with "--consulted consulted.json"
     And that job decides the review with "--reports reports --answers answers.json"
     And that job posts its decision as the "review-gate" check
-    And a review gate that fails to decide says why in the summary of the check it fails: its own error, which names each dispatched agent that did not run with the reason the review outcome gives, and for a review a cost cap kept agents out of what the pull request's reviews cost, the cap and how what they spent is reset
     And every agent the review bundle can dispatch is defined, specialists at low effort, generalists at medium and their deep instances each naming its own effort, model and turn budget
     And every language the repository's source and configuration are written in has its specialist
     And the review gate decides:
@@ -329,31 +326,14 @@ Feature: Engineering quality (ENG)
       | approve         | blocking | none          | current | passed | passed      | all       | given     | none      | reported               | REQUEST_CHANGES |
       | approve         | none     | nit           | current | passed | passed      | all       | given     | none      | reported               | APPROVE         |
       | approve         | none     | blocking      | current | passed | passed      | all       | given     | none      | reported               | REQUEST_CHANGES |
-      | approve         | none     | malformed     | current | passed | passed      | all       | given     | none      | reported               | an error        |
       | approve         | none     | none          | current | passed | failed      | all       | given     | none      | reported               | REQUEST_CHANGES |
       | request_changes | none     | none          | current | passed | passed      | all       | given     | none      | reported               | REQUEST_CHANGES |
       | approve         | none     | none          | moved   | passed | passed      | all       | given     | none      | reported               | nothing         |
       | approve         | none     | none          | current | failed | passed      | all       | given     | none      | reported               | an error        |
-      | malformed       | none     | none          | current | passed | passed      | all       | given     | none      | reported               | an error        |
-      | missing         | none     | none          | current | passed | passed      | all       | given     | none      | reported               | an error        |
-      | approve         | none     | missing       | current | passed | passed      | all       | given     | none      | reported               | an error        |
-      | approve         | none     | none          | current | passed | passed      | not all   | given     | none      | reported               | an error        |
-      | approve         | none     | none          | current | passed | passed      | malformed | given     | none      | reported               | an error        |
-      | approve         | none     | none          | current | passed | passed      | all       | missing   | none      | reported               | an error        |
-      | approve         | none     | none          | current | passed | passed      | all       | malformed | none      | reported               | an error        |
       | approve         | none     | none          | current | passed | passed      | all       | given     | failed    | reported               | APPROVE         |
-      | approve         | none     | none          | current | passed | passed      | all       | given     | none      | no report              | an error        |
-      | approve         | none     | none          | current | passed | passed      | all       | given     | none      | empty report           | an error        |
-      | approve         | none     | none          | current | passed | passed      | all       | given     | none      | incomplete             | an error        |
-      | approve         | none     | none          | current | passed | passed      | all       | given     | none      | no outcome answered    | an error        |
-      | approve         | none     | none          | current | passed | passed      | all       | given     | none      | other outcome answered | an error        |
       | approve         | none     | none          | current | passed | passed      | all       | given     | none      | requested              | APPROVE         |
-      | approve         | none     | none          | current | passed | passed      | all       | given     | none      | malformed finding      | an error        |
       | approve         | none     | none          | current | passed | passed      | all       | given     | none      | revised nothing        | APPROVE         |
       | approve         | none     | none          | current | passed | passed      | all       | given     | none      | withdrew nothing       | APPROVE         |
-      | approve         | none     | none          | current | passed | passed      | all       | given     | none      | none beside a finding  | an error        |
-      | approve         | none     | none          | current | passed | passed      | all       | given     | none      | findings with none     | an error        |
-      | request_changes | blocking | none          | current | passed | passed      | all       | given     | none      | unknown id             | REQUEST_CHANGES |
 
   @ENG-29 @P0 @pending
   Scenario: a change ENG-29 guards lands only with an ADR recording a named security reviewer's approval
@@ -443,3 +423,32 @@ Feature: Engineering quality (ENG)
     And review-run removes the answer stored under a key on request and no other, so a review given the store runs that agent again and nothing else
     And review-run runs no more an agent whose gap recurred the same way in two resumes in a row, and names it stalled in a blocking finding so a person acts
     And review-run names a blocking finding kept in three reviews in a row with its cited file unchanged in a blocking finding of its own, as needing a stakeholder ruling
+
+  @ENG-39 @P0
+  Scenario: a run is read as its log stands and never paid for twice, and a review that left an agent out posts no review, only a failed check saying why
+    Given the repository checkout
+    When the review workflow is read from ".github/workflows/review.yml"
+    Then review-run waits with backoff before it runs again an agent the API turned away as overloaded or rate-limited, runs it a third time at most, leaves it a named gap when no deadline is left to wait, and never runs again one a cost cap stopped, whose credential was refused or that was charged
+    And review-run runs a specialist whose diff is past its split limit in parts, each on whole files of its diff, merges their reports into its one report, reads a part cut off at its turn budget after it read its whole part as it stands, and fails the review naming a part that did not run, so the gate posts nothing
+    And review-run reads a specialist's run log as it stands, however its run ended: one cut off at its turn budget after reading its whole diff is consulted and the review decided on its finding, one cut off before it stated any line or an outcome is named partial, never a clean pass, and one whose log holds no model call did not run, runs once more as it cost nothing, and the gate posts nothing
+    And only one job holds the "JEDUDEN_REVIEW_AGENT_KEY" key, and it runs no agent
+    And a review gate that fails to decide says why in the summary of the check it fails: its own error, which names each dispatched agent that did not run with the reason the review outcome gives, and for a review a cost cap kept agents out of what the pull request's reviews cost, the cap and how what they spent is reset
+    And the review gate decides:
+      | verdict         | finding  | check finding | head    | CI     | other check | consulted | dispatch  | own check | specialist             | review          |
+      | approve         | none     | malformed     | current | passed | passed      | all       | given     | none      | reported               | an error        |
+      | malformed       | none     | none          | current | passed | passed      | all       | given     | none      | reported               | an error        |
+      | missing         | none     | none          | current | passed | passed      | all       | given     | none      | reported               | an error        |
+      | approve         | none     | missing       | current | passed | passed      | all       | given     | none      | reported               | an error        |
+      | approve         | none     | none          | current | passed | passed      | not all   | given     | none      | reported               | an error        |
+      | approve         | none     | none          | current | passed | passed      | malformed | given     | none      | reported               | an error        |
+      | approve         | none     | none          | current | passed | passed      | all       | missing   | none      | reported               | an error        |
+      | approve         | none     | none          | current | passed | passed      | all       | malformed | none      | reported               | an error        |
+      | approve         | none     | none          | current | passed | passed      | all       | given     | none      | no report              | an error        |
+      | approve         | none     | none          | current | passed | passed      | all       | given     | none      | empty report           | an error        |
+      | approve         | none     | none          | current | passed | passed      | all       | given     | none      | incomplete             | an error        |
+      | approve         | none     | none          | current | passed | passed      | all       | given     | none      | no outcome answered    | an error        |
+      | approve         | none     | none          | current | passed | passed      | all       | given     | none      | other outcome answered | an error        |
+      | approve         | none     | none          | current | passed | passed      | all       | given     | none      | malformed finding      | an error        |
+      | approve         | none     | none          | current | passed | passed      | all       | given     | none      | none beside a finding  | an error        |
+      | approve         | none     | none          | current | passed | passed      | all       | given     | none      | findings with none     | an error        |
+      | request_changes | blocking | none          | current | passed | passed      | all       | given     | none      | unknown id             | REQUEST_CHANGES |
