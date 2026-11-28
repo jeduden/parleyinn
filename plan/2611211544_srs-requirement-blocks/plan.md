@@ -186,6 +186,7 @@ The review's agents MUST have no credential that can approve or write.
 | 20    | sonnet | ENG-37 holds what a review keeps for the next; ENG-28 fits in 166 lines; the gates pass                                                                              |
 | 21    | sonnet | ENG-38 holds what a review may spend and reuse; ENG-28 fits in 129 lines; the gates pass                                                                             |
 | 22    | sonnet | ENG-39 holds how a review's runs end and what it posts; ENG-28 fits in 93 lines; the gates pass                                                                      |
+| 23    | sonnet | ENG-40 holds the specialist's report, ENG-41 the generalist's weighing; ENG-28 fits in 43 lines; the gates pass                                                      |
 
 ## Phases
 
@@ -250,6 +251,7 @@ footer: |
 |     | ↳      | What a review may spend and what it reuses is ENG-38, word for word, after ENG-37: each run's cost cap inside the pull request's, the generalist's reserve and the mass failure, the list of what it did not review, the answer keys, the answer store and what stalls. ENG-28 falls from 166 lines to 129. Their citations, 23 drift cases and seven scenario steps follow. No scenario comes off @pending.                                                                                                                              |
 | 22  | ✅     | [How a review's runs end in a requirement of its own](phase-22.md)                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 |     | ↳      | How a review's runs end and what it posts when one did not run is ENG-39, word for word, after ENG-38: a run cut off, one that stated nothing or did not run, one that was charged, the one run again after its backoff, the parts, the agents left out and the step that posts failing and saying why. ENG-28 falls from 129 lines to 93. Their citations, 20 drift cases, four steps, half of a fifth and 17 gate rows follow. No scenario comes off @pending.                                                                          |
+| 23  | 🔳     | [A specialist's report and its weighing in requirements of their own](phase-23.md)                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 <?/catalog?>
 
 ## Acceptance Criteria
