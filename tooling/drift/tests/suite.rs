@@ -13,7 +13,12 @@
 //! them, which is how `scripts/ci-local.sh` runs the suite.
 //! `DRIFT_TARGET_DIR` names a directory the build target lives in
 //! instead of the work directory's sibling, so CI restores it between
-//! runs and a shard compiles only what changed, not every dependency.
+//! runs and a shard compiles no dependency again. `DRIFT_WORK_DIR`
+//! names the work directory instead of a temporary one; the suite
+//! replaces whatever it holds. rustc reuses an incremental build only
+//! from the directory it was made in, so CI keeps the copy at one path
+//! and a shard recompiles the workspace's crates from the build it
+//! restored.
 
 #![allow(
     clippy::unwrap_used,
@@ -45,7 +50,8 @@ const POLL: Duration = Duration::from_millis(100);
 #[ignore = "needs mdsmith and taplo on PATH; CI's drift job runs it"]
 fn every_drift_is_caught() {
     let tmp = TempDir::new().unwrap();
-    let work = tmp.path().join("work");
+    let work = std::env::var_os("DRIFT_WORK_DIR")
+        .map_or_else(|| tmp.path().join("work"), std::path::PathBuf::from);
     let target = std::env::var_os("DRIFT_TARGET_DIR")
         .map_or_else(|| tmp.path().join("target"), std::path::PathBuf::from);
 

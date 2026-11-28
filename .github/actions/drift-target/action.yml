@@ -7,14 +7,16 @@ runs:
     # if it missed. A shard builds only its own cases' targets, and
     # shard 0 runs scenarios, whose runner needs nearly every dependency
     # the drift checks build; a shard of lighter targets would save a
-    # build that leaves most of them to compile in every other shard. A
-    # miss only costs the cold build, never a failure (I9).
+    # build that leaves most of them to compile in every other shard.
+    # The key names the copy's path (DRIFT_WORK_DIR, set by the job):
+    # rustc reuses an incremental build only from the directory it was
+    # made in. A miss only costs the cold build, never a failure (I9).
     - name: Cache the drift build target
       if: startsWith(env.DRIFT_SHARD, '0/')
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ env.DRIFT_TARGET_DIR }}
-        key: drift-target-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+        key: drift-target-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}-${{ env.DRIFT_WORK_DIR }}
         restore-keys: |
           drift-target-${{ runner.os }}-${{ runner.arch }}-
     - name: Restore the drift build target
@@ -22,6 +24,6 @@ runs:
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ env.DRIFT_TARGET_DIR }}
-        key: drift-target-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+        key: drift-target-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}-${{ env.DRIFT_WORK_DIR }}
         restore-keys: |
           drift-target-${{ runner.os }}-${{ runner.arch }}-
