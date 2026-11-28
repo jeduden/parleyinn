@@ -67,6 +67,7 @@ fn only_the_modes_given_are_run() {
 
     assert!(none.is_empty(), "{none:?}");
     assert_eq!(silent.len(), 1, "{silent:?}");
+    assert!(silent[0].starts_with("read .claude/agents/"), "{silent:?}");
     assert!(work.path().join("silent").is_dir());
     for mode in Mode::ALL.into_iter().filter(|m| *m != Mode::Silent) {
         assert!(!work.path().join(mode.name()).exists(), "{}", mode.name());
