@@ -33,6 +33,15 @@ fn touching_keeps_the_cases_that_inject_a_touched_file_or_all() {
 }
 
 #[test]
+fn an_injection_leaves_its_copy_or_else_its_file_changed() {
+    assert_eq!(Injection::copy("a.md", "b.md").edited(), "b.md");
+    assert_eq!(Injection::replace("a.md", "x", "y").edited(), "a.md");
+    assert_eq!(Injection::replace_line("a.md", "x", "y").edited(), "a.md");
+    assert_eq!(Injection::remove("a.md").edited(), "a.md");
+    assert_eq!(Injection::create("c.rs", "").edited(), "c.rs");
+}
+
+#[test]
 fn apply_replaces_the_first_occurrence() {
     let root = tree();
 
