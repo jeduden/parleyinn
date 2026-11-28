@@ -12,8 +12,10 @@
 //! a specialist that only left lines of its diff unread counted toward
 //! the mass failure (ENG-38); and a finding off its form refused as a
 //! line in no form, read with its slip unlisted, or left out of the
-//! summary's count; and a generalist's blocking finding lost to a nit it
-//! stated later at its place (ENG-41).
+//! summary's count; a generalist's blocking finding lost to a nit it
+//! stated later at its place (ENG-41); and a specialist that stated a
+//! line that does not read left off the list of what the review did
+//! not review (ENG-38).
 
 use super::*;
 
@@ -288,4 +290,26 @@ pub(super) fn review_reading_cases() -> Vec<Case> {
             "the blocking finding review-code stated at src/a.rs:1 is lost to its later nit",
         ),
     ]
+}
+
+/// The drift the list of what the review did not review exists to
+/// catch (ENG-38), late so adding it moves no earlier case to another
+/// shard: a specialist that stated a line that does not read left off
+/// the list, so the review blocks on the line but a review resumed from
+/// the list never runs that specialist again.
+pub(super) fn review_listed_cases() -> Vec<Case> {
+    vec![case(
+        "a specialist that stated a line that does not read left off the list of what was not reviewed",
+        "ENG-38",
+        Injection::replace(
+            "tooling/review-run/src/outcome.rs",
+            "            unreadable.push(Gap::new(&run.name, line.part, gaps::unreadable(line)));\n",
+            "            let _ = gaps::unreadable(line);\n",
+        ),
+        cargo_lib_test(
+            "engineering",
+            "review_logs::tests::the_checkout_s_review_run_lists_what_it_did_not_review",
+        ),
+        "malformed: a specialist that stated a line that does not read is not listed beside the review outcome, quoting it",
+    )]
 }

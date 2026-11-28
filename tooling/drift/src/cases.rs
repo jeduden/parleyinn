@@ -196,6 +196,7 @@ fn late_cases() -> Vec<Case> {
         review_ids_grading_cases(),
         world::review_world_cases(),
         merged_head::review_merged_head_cases(),
+        review_logs::review_listed_cases(),
     ]
     .concat()
 }

@@ -21,6 +21,73 @@ fn the_checkout_s_review_run_reads_every_log_whatever_its_run_ended_with() {
 }
 
 #[test]
+fn the_checkout_s_review_run_lists_what_it_did_not_review() {
+    let work = TempDir::new().unwrap();
+
+    let problems = review_run_lists_what_it_did_not_review(&repo(), work.path());
+
+    assert!(problems.is_empty(), "{problems:?}");
+}
+
+#[test]
+fn the_listed_modes_are_a_partial_read_and_a_line_that_does_not_read() {
+    assert_eq!(Mode::LISTED, [Mode::Partial, Mode::Malformed]);
+}
+
+#[test]
+fn nothing_listed_is_named_for_the_listed_modes_alone() {
+    let problems: Vec<String> = Mode::ALL
+        .iter()
+        .flat_map(|mode| listed_problems(*mode, &Wrote::read(Path::new("/nonexistent"))))
+        .collect();
+
+    assert_eq!(
+        problems,
+        [
+            "partial: a specialist that read part of its diff is not listed beside the review \
+             outcome, naming the lines it did not read",
+            "partial: a specialist that read part of its diff is not named not reviewed",
+            "malformed: a specialist that stated a line that does not read is not listed \
+             beside the review outcome, quoting it",
+            "malformed: a specialist that stated a line that does not read is not named not \
+             reviewed",
+        ]
+    );
+}
+
+#[test]
+fn a_specialist_listed_and_named_not_reviewed_is_listed_whole() {
+    let partial = review_run::gaps::Gap::new(SPECIALIST, None, partial_reason());
+    let wrote = Wrote {
+        not_reviewed: review_run::gaps::markdown(std::slice::from_ref(&partial)),
+        gaps: vec![partial],
+        ..Wrote::default()
+    };
+    let unreadable = review_run::gaps::Gap::new(
+        SPECIALIST,
+        None,
+        format!("unreadable: it is in no form: `{MALFORMED}`"),
+    );
+    let malformed = Wrote {
+        not_reviewed: review_run::gaps::markdown(std::slice::from_ref(&unreadable)),
+        gaps: vec![unreadable],
+        ..Wrote::default()
+    };
+
+    assert!(listed_problems(Mode::Partial, &wrote).is_empty());
+    assert!(listed_problems(Mode::Malformed, &malformed).is_empty());
+    assert_eq!(
+        listed_problems(Mode::Malformed, &wrote),
+        [
+            "malformed: a specialist that stated a line that does not read is not listed \
+             beside the review outcome, quoting it",
+            "malformed: a specialist that stated a line that does not read is not named not \
+             reviewed",
+        ]
+    );
+}
+
+#[test]
 fn every_mode_has_its_own_name() {
     let names: Vec<&str> = Mode::ALL.iter().map(|m| m.name()).collect();
 

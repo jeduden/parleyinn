@@ -178,14 +178,19 @@ fn review_run_runs_a_refused_report_once(w: &mut World) -> Result<(), String> {
 }
 
 #[then(
-    regex = r"^review-run writes each dispatched agent left without an accepted report beside the review outcome and names it not reviewed, and a review resumed from that list runs again that agent, each agent whose answer key changed and each generalist whose specialist runs again, keeps every agent whose key is unchanged on a new commit, keeps nothing across a changed file every key reads, and approves as a full run would$"
+    regex = r"^review-run writes each dispatched agent left without an accepted report beside the review outcome and names it not reviewed, as it does one that read only part of its diff or stated a line that does not read, and a review resumed from that list runs again that agent, each agent whose answer key changed and each generalist whose specialist runs again, keeps every agent whose key is unchanged on a new commit, keeps nothing across a changed file every key reads, and approves as a full run would$"
 )]
 fn review_run_resumes(w: &mut World) -> Result<(), String> {
     let work = testkit::TempDir::new().map_err(|e| format!("make a work directory: {e}"))?;
-    outcome(engineering::review_resume::review_resumes(
-        eng(w).checkout()?,
-        work.path(),
-    ))
+    let mut problems =
+        engineering::review_resume::review_resumes(eng(w).checkout()?, &work.path().join("resume"));
+    problems.extend(
+        engineering::review_logs::review_run_lists_what_it_did_not_review(
+            eng(w).checkout()?,
+            &work.path().join("listed"),
+        ),
+    );
+    outcome(problems)
 }
 
 #[then(
