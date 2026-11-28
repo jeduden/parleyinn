@@ -48,7 +48,7 @@ summary: >-
   tests, clippy denying warnings, rustfmt and the cucumber scenarios
   `@ENG-21`, `@ENG-27`, `@ENG-28`, `@ENG-32`, `@ENG-34`, `@ENG-37` and
   `@ENG-38` pass: 7 scenarios, 82 steps. `mdsmith check .` passes, and
-  the srs kind refuses ENG-28 at 128 lines.
+  with its entry lowered to 128 lines the srs kind refuses ENG-28.
 - `review-eval check` finds every case applies: 242 cases, 75
   components. Against main, the evaluation plans no component.
 - The drift suite catches the 13 cases that inject a file this

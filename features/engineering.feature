@@ -419,7 +419,7 @@ Feature: Engineering quality (ENG)
     And review-run names a blocking finding kept in three reviews in a row with its cited file unchanged stalled in a blocking finding of its own, as needing a stakeholder ruling
 
   @ENG-39 @P0
-  Scenario: a run is read as its log stands and never paid for twice, and a review that left an agent out posts no review, only a failed check saying why
+  Scenario: a run is read as its log stands and never paid for twice, a review that left an agent out posts no review, only a failed check saying why, and one whose specialist cited an unknown id posts the request for changes it makes
     Given the repository checkout
     When the review workflow is read from ".github/workflows/review.yml"
     Then review-run waits with backoff before it runs again an agent the API turned away as overloaded or rate-limited, runs it a third time at most, leaves it a named gap when no deadline is left to wait, and never runs again one a cost cap stopped, whose credential was refused or that was charged
