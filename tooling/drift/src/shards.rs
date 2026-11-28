@@ -7,18 +7,19 @@
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::{Case, Check, cargo_lib_test, scenario};
+use crate::{Case, Check, cargo_lib_test, cargo_test, scenario};
 
 /// What a shard spends on each target it builds, in the weight of a
 /// case: the first of its checks to run the target compiles it.
 const BUILD: usize = 3;
 
-/// The weight of a case whose check runs a scenario or a unit test of
-/// the engineering library, where any other weighs one. Their runs
-/// start the scenarios' world or a stand-in review over the whole
-/// checkout, and an injected source recompiles the largest crates.
-/// Timed over the 420 cases registered when this was set, such a case
-/// took 3.3 s or 3.1 s on average, any other 0.9 s.
+/// The weight of a case whose check runs a scenario, a unit test of
+/// the engineering library or its static analysis, where any other
+/// weighs one. Their runs start the scenarios' world or a stand-in
+/// review over the whole checkout, and an injected source or manifest
+/// recompiles the largest crates. Timed over the 420 cases registered
+/// when this was set, such a case took 3.3 s, 3.1 s or 2.4 s on
+/// average, any other 0.8 s.
 const SLOW: usize = 3;
 
 /// The cases shard `spec`, of the form `i/n`, holds, in the order they
@@ -78,6 +79,7 @@ fn groups(checks: &[&Check]) -> Vec<Group> {
     let slow = [
         scenarios.clone(),
         target(&cargo_lib_test("engineering", "")),
+        target(&cargo_test("engineering", "static_analysis", "")),
     ];
     let mut by_target: BTreeMap<String, Vec<usize>> = BTreeMap::new();
     for (at, check) in checks.iter().enumerate() {

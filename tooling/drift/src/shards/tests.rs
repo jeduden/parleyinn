@@ -93,12 +93,13 @@ fn a_check_builds_its_command_up_to_the_arguments_it_passes_on() {
 }
 
 #[test]
-fn a_scenario_or_an_engineering_unit_test_weighs_three_cases_of_any_other_target() {
+fn a_scenario_an_engineering_unit_test_or_its_static_analysis_weighs_three_cases_of_any_other() {
     let checks = [
         scenario("ENG-18"),
         cargo_lib_test("engineering", "x"),
         cargo_lib_test("testkit", "x"),
         cargo_test("engineering", "checkout", "x"),
+        cargo_test("engineering", "static_analysis", "x"),
         mdsmith(),
     ];
 
@@ -111,9 +112,10 @@ fn a_scenario_or_an_engineering_unit_test_weighs_three_cases_of_any_other_target
         [
             (SLOW, vec![0]),
             (SLOW, vec![1]),
+            (SLOW, vec![4]),
             (1, vec![3]),
             (1, vec![2]),
-            (1, vec![4]),
+            (1, vec![5]),
         ]
     );
 }
