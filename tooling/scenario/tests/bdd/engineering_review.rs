@@ -195,7 +195,7 @@ fn review_run_drops_an_answer(w: &mut World) -> Result<(), String> {
 }
 
 #[then(
-    regex = r"^review-run names a blocking finding kept in three reviews in a row with its cited file unchanged in a blocking finding of its own, as needing a stakeholder ruling$"
+    regex = r"^review-run names a blocking finding kept in three reviews in a row with its cited file unchanged stalled in a blocking finding of its own, as needing a stakeholder ruling$"
 )]
 fn review_run_names_rulings(w: &mut World) -> Result<(), String> {
     let work = testkit::TempDir::new().map_err(|e| format!("make a work directory: {e}"))?;
