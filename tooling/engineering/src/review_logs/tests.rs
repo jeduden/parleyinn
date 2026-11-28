@@ -88,6 +88,44 @@ fn a_specialist_listed_and_named_not_reviewed_is_listed_whole() {
 }
 
 #[test]
+fn a_specialist_listed_for_other_lines_or_without_its_quoted_line_is_not_listed() {
+    let listed = |reason: String| {
+        let gap = review_run::gaps::Gap::new(SPECIALIST, None, reason);
+        Wrote {
+            not_reviewed: review_run::gaps::markdown(std::slice::from_ref(&gap)),
+            gaps: vec![gap],
+            ..Wrote::default()
+        }
+    };
+    let other_lines = listed(format!(
+        "partial: its log shows no Read of lines 1-{PART} of review/diffs/{SPECIALIST}.diff, \
+         of {DIFF_LINES} lines"
+    ));
+    let unquoted = listed("unreadable: it is in no form".to_string());
+    let unprefixed = listed(format!("it is in no form: `{MALFORMED}`"));
+
+    assert_eq!(
+        listed_problems(Mode::Partial, &other_lines),
+        [
+            "partial: a specialist that read part of its diff is not listed beside the review \
+             outcome, naming the lines it did not read",
+            "partial: a specialist that read part of its diff is not named not reviewed",
+        ]
+    );
+    for wrote in [unquoted, unprefixed] {
+        assert_eq!(
+            listed_problems(Mode::Malformed, &wrote),
+            [
+                "malformed: a specialist that stated a line that does not read is not listed \
+                 beside the review outcome, quoting it",
+                "malformed: a specialist that stated a line that does not read is not named \
+                 not reviewed",
+            ]
+        );
+    }
+}
+
+#[test]
 fn every_mode_has_its_own_name() {
     let names: Vec<&str> = Mode::ALL.iter().map(|m| m.name()).collect();
 
