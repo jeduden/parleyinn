@@ -36,27 +36,32 @@ summary: >-
 - Appendix B counts 35 P0 engineering requirements and Appendix C gives
   ENG-39 ENG-28's personas in SEC-33's row. The parse gate counts 37
   engineering requirements. The srs kind lists ENG-28 at 93 lines.
+- ENG-38's step names the blocking finding kept in three reviews
+  stalled, as its sentence and the domain model do: a nit #192's
+  review kept.
 
 ## Verified
 
-- `mdsmith check .` passes, and the srs kind refuses ENG-28 at 92
+- Merged with main, which holds #191 and #192, from a clean build:
+  `mdsmith check .` passes, and the srs kind refuses ENG-28 at 92
   lines.
 - The srs gates and the scenario gate pass, and the cucumber scenarios
   `@ENG-21`, `@ENG-27`, `@ENG-28`, `@ENG-32`, `@ENG-34`, `@ENG-37`,
-  `@ENG-38` and `@ENG-39`: 8 scenarios, 86 steps. The workspace's 4,729
+  `@ENG-38` and `@ENG-39`: 8 scenarios, 86 steps. The workspace's 4,735
   tests, clippy denying warnings and rustfmt pass.
 - `review-eval check` finds every case applies: 242 cases, 75
-  components. Against the ENG-38 branch, the evaluation plans no
-  component.
-- The drift suite catches the 45 cases that inject a file this changes
-  or the gate's report check, 9 of them ENG-39's.
-- `scripts/review-local.sh` against the ENG-38 branch approves: 14 of
-  14 agents consulted, two nits, 0.54 USD. It blocks only on the
-  consent this change asks for. Its first run asked for one change,
-  made: ENG-39's scenario found the posting job by ENG-28's step that
-  one job holds the key and runs no agent. One nit is fixed: the mode
-  test reads a fake checkout. The other, that no stand-in run ends on
-  its deadline, is a gap ENG-28's step had too.
+  components. Against main, the evaluation plans no component.
+- The drift suite catches the 66 cases that inject a file this changes
+  or one a moved case injects: every one of ENG-39's 20.
+- `scripts/review-local.sh` against main approves: 14 of 14 agents
+  consulted, four nits, 0.50 USD. It blocks only on the consent this
+  change asks for. Against the ENG-38 branch, its first run asked for
+  one change, made: ENG-39's scenario found the posting job by ENG-28's
+  step that one job holds the key and runs no agent. One nit is fixed:
+  the mode test requires the missing definitions' error. Two name a
+  gap ENG-28's step had too: no stand-in run ends on its deadline. The
+  fourth misreads ENG-38's step on the finding kept three reviews,
+  which still says it needs a stakeholder ruling.
 
 ## Next
 
