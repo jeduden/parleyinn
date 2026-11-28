@@ -59,16 +59,18 @@ fn the_endings_and_the_reading_hold_every_mode_once() {
 
 #[test]
 fn only_the_modes_given_are_run() {
+    let (_dir, c) = checkout(&[]);
     let work = TempDir::new().unwrap();
-    fs::create_dir_all(work.path().join("cut/review/outcome.json")).unwrap();
 
-    let silent = review_run_reads_logs(&repo(), work.path(), &[Mode::Silent]);
-    let cut = review_run_reads_logs(&repo(), work.path(), &[Mode::Cut]);
+    let none = review_run_reads_logs(&c, work.path(), &[]);
+    let silent = review_run_reads_logs(&c, work.path(), &[Mode::Silent]);
 
-    assert!(silent.is_empty(), "{silent:?}");
-    assert_eq!(cut.len(), 1, "{cut:?}");
-    assert!(cut[0].starts_with("cut: review-run exited 1: "), "{cut:?}");
-    assert!(review_run_reads_logs(&repo(), work.path(), &[]).is_empty());
+    assert!(none.is_empty(), "{none:?}");
+    assert_eq!(silent.len(), 1, "{silent:?}");
+    assert!(work.path().join("silent").is_dir());
+    for mode in Mode::ALL.into_iter().filter(|m| *m != Mode::Silent) {
+        assert!(!work.path().join(mode.name()).exists(), "{}", mode.name());
+    }
 }
 
 #[test]
