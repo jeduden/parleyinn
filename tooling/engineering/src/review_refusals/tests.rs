@@ -17,7 +17,7 @@ fn the_checkout_s_review_run_names_an_unknown_id_and_an_unread_line() {
 }
 
 #[test]
-fn an_outcome_that_approves_naming_neither_is_named() {
+fn an_outcome_that_approves_naming_neither_is_named_by_part() {
     let work = TempDir::new().unwrap();
     fs::create_dir_all(work.path().join("review")).unwrap();
     fs::write(
@@ -25,27 +25,55 @@ fn an_outcome_that_approves_naming_neither_is_named() {
         r#"{"verdict": "approve", "summary": "s", "findings": []}"#,
     )
     .unwrap();
-
-    let problems = outcome_problems(work.path());
+    let verdict = "the review does not request changes: approve";
+    let cited = "no blocking finding names lang-rust's report citing ENG-999";
+    let apart =
+        "lang-rust's report does not keep its finding apart from the one citing ENG-999: \"\"";
+    let unread = "no blocking finding names review-code's finding line it cannot read";
 
     assert_eq!(
-        problems,
-        [
-            "the review does not request changes: approve",
-            "no blocking finding names lang-rust's report citing ENG-999",
-            "no blocking finding names review-code's finding line it cannot read",
-            "lang-rust's report does not keep its finding apart from the one citing ENG-999: \"\"",
-        ]
+        outcome_problems(work.path(), &[Part::Report]),
+        [verdict, cited, apart]
+    );
+    assert_eq!(
+        outcome_problems(work.path(), &[Part::Weighing]),
+        [verdict, unread]
+    );
+    assert!(outcome_problems(work.path(), &[Part::Runs]).is_empty());
+    assert_eq!(
+        outcome_problems(work.path(), &Part::ALL),
+        [verdict, cited, apart, unread]
     );
 }
 
 #[test]
-fn a_missing_outcome_is_named() {
+fn a_missing_outcome_is_named_by_the_parts_that_read_it() {
     let work = TempDir::new().unwrap();
 
     assert_eq!(
-        outcome_problems(work.path()),
+        outcome_problems(work.path(), &Part::ALL),
         ["review-run wrote no review outcome that reads"]
+    );
+    assert!(outcome_problems(work.path(), &[Part::Runs]).is_empty());
+}
+
+#[test]
+fn only_the_parts_given_are_checked() {
+    let work = TempDir::new().unwrap();
+    let unread = "review-run wrote no review outcome that reads";
+
+    assert!(part_problems(&[], work.path(), &[]).is_empty());
+    assert_eq!(part_problems(&[Part::Report], work.path(), &[]), [unread]);
+    assert_eq!(part_problems(&[Part::Weighing], work.path(), &[]), [unread]);
+    let runs = part_problems(&[Part::Runs], work.path(), &[]);
+    assert_eq!(runs.len(), 2, "{runs:?}");
+    assert!(
+        runs[0].starts_with("review-run ran lang-rust 0 times"),
+        "{runs:?}"
+    );
+    assert!(
+        runs[1].starts_with("the gate failed rather than posting: "),
+        "{runs:?}"
     );
 }
 
