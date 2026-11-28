@@ -16,7 +16,7 @@
 //! and the author sees why it was not approved; each line a specialist
 //! set aside as no finding is counted, and each finding read off its form. The gate still refuses to post a
 //! review a dispatched agent did not run in or whose report it refuses
-//! (ENG-28), as its consulted list and reports show it.
+//! (ENG-39), as its consulted list and reports show it.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;

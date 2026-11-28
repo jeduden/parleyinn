@@ -1,4 +1,5 @@
-//! The review gate half of ENG-28: the decision table the gate is held to.
+//! The review gate half of ENG-28 and ENG-39: the decision table the gate
+//! is held to.
 
 use std::collections::BTreeMap;
 

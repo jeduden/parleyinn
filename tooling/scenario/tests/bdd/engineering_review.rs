@@ -1,8 +1,9 @@
-//! The ENG-28, ENG-37 and ENG-38 steps: the review workflow runs the
-//! review's agents by code, keeps them away from the reviewer app's key,
-//! carries findings and spend from one review to the next, holds its runs
-//! to the pull request's cap and reuses an answer only under its unchanged
-//! key, and the review gate decides as the requirements say.
+//! The ENG-28, ENG-37, ENG-38 and ENG-39 steps: the review workflow runs
+//! the review's agents by code, keeps them away from the reviewer app's
+//! key, carries findings and spend from one review to the next, holds its
+//! runs to the pull request's cap, reuses an answer only under its
+//! unchanged key and reads each run as its log stands, and the review gate
+//! decides as the requirements say.
 
 use cucumber::gherkin::Step;
 use cucumber::{then, when};
@@ -124,13 +125,26 @@ fn review_run_reads_whole_weighings(w: &mut World) -> Result<(), String> {
 }
 
 #[then(
-    regex = r"^review-run reads every specialist's run log whatever result it ended with and decides from its Read calls whether it read its whole diff: one cut off at its turn budget after reading its whole diff is consulted and the review decided on its finding, one cut off before it stated any line or an outcome is named partial, never a clean pass, one that read part of its diff is named partial with the lines it did not read, so the gate posts the request for changes, a line saying it is no finding is set aside and listed in review/ignored.json, a finding line off its form is read as the finding it states and its slip listed there and counted apart, a finding-shaped line that does not read is its own blocking finding beside the finding kept, and one whose log holds no model call did not run, runs once more as it cost nothing, and the gate posts nothing$"
+    regex = r"^review-run reads every specialist's run log whatever result it ended with and decides from its Read calls whether it read its whole diff: one that read part of its diff is named partial with the lines it did not read, so the gate posts the request for changes, a line saying it is no finding is set aside and listed in review/ignored.json, a finding line off its form is read as the finding it states and its slip listed there and counted apart, and a finding-shaped line that does not read is its own blocking finding beside the finding kept$"
 )]
 fn review_run_reads_every_log(w: &mut World) -> Result<(), String> {
     let work = testkit::TempDir::new().map_err(|e| format!("make a work directory: {e}"))?;
-    outcome(engineering::review_logs::review_run_reads_every_log(
+    outcome(engineering::review_logs::review_run_reads_logs(
         eng(w).checkout()?,
         work.path(),
+        &engineering::review_logs::Mode::READING,
+    ))
+}
+
+#[then(
+    regex = r"^review-run reads a specialist's run log as it stands, however its run ended: one cut off at its turn budget after reading its whole diff is consulted and the review decided on its finding, one cut off before it stated any line or an outcome is named partial, never a clean pass, and one whose log holds no model call did not run, runs once more as it cost nothing, and the gate posts nothing$"
+)]
+fn review_run_reads_a_log_as_it_stands(w: &mut World) -> Result<(), String> {
+    let work = testkit::TempDir::new().map_err(|e| format!("make a work directory: {e}"))?;
+    outcome(engineering::review_logs::review_run_reads_logs(
+        eng(w).checkout()?,
+        work.path(),
+        &engineering::review_logs::Mode::ENDINGS,
     ))
 }
 
@@ -181,7 +195,7 @@ fn review_run_drops_an_answer(w: &mut World) -> Result<(), String> {
 }
 
 #[then(
-    regex = r"^review-run names a blocking finding kept in three reviews in a row with its cited file unchanged in a blocking finding of its own, as needing a stakeholder ruling$"
+    regex = r"^review-run names a blocking finding kept in three reviews in a row with its cited file unchanged stalled in a blocking finding of its own, as needing a stakeholder ruling$"
 )]
 fn review_run_names_rulings(w: &mut World) -> Result<(), String> {
     let work = testkit::TempDir::new().map_err(|e| format!("make a work directory: {e}"))?;
@@ -309,12 +323,12 @@ fn key_job_posts_check(w: &mut World, check: String) -> Result<(), String> {
 }
 
 #[then(
-    regex = r"^a review gate that fails to decide says why in the summary of the check it fails: its own error, which names each dispatched agent that did not run with the reason the review outcome gives, and for a review a cost cap kept agents out of what the pull request's reviews cost, the cap and how what they spent is reset$"
+    regex = r#"^a review gate that fails to decide, in the job that holds the "([^"]+)" key, says why in the summary of the check it fails: its own error, which names each dispatched agent that did not run with the reason the review outcome gives, and for a review a cost cap kept agents out of what the pull request's reviews cost, the cap and how what they spent is reset$"#
 )]
-fn gate_says_why(w: &mut World) -> Result<(), String> {
+fn gate_says_why(w: &mut World, key: String) -> Result<(), String> {
     let work = testkit::TempDir::new().map_err(|e| format!("make a work directory: {e}"))?;
     let e = eng(w);
-    let mut problems = engineering::review_capped::check_problems(&e.flow, e.key()?)?;
+    let mut problems = engineering::review_capped::check_problems(&e.flow, &key)?;
     problems.extend(engineering::review_capped::capped_problems(
         e.checkout()?,
         work.path(),

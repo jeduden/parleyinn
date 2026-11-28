@@ -3,7 +3,7 @@
 //! reviews spent ignored, the total not kept or kept without them, and
 //! the workflow no longer carrying it from one review to the next; what
 //! the review gate says of a review a cost cap kept agents out of
-//! (ENG-28); and a generalist started on what is left of the cap. Late,
+//! (ENG-39); and a generalist started on what is left of the cap. Late,
 //! so adding them moves no earlier case to another shard.
 
 use super::case;
@@ -302,7 +302,7 @@ fn carry_cases() -> Vec<Case> {
 }
 
 /// The drifts of what the review gate says of a review a cost cap kept
-/// agents out of (ENG-28, I6): an agent named without the reason the
+/// agents out of (ENG-39, I6): an agent named without the reason the
 /// review outcome gives, the outcome naming it in a form the gate does
 /// not read, an error that does not say how the spend is reset, and
 /// the check the gate fails left without the gate's error, or given
@@ -319,7 +319,7 @@ pub(super) fn review_capped_cases() -> Vec<Case> {
     vec![
         case(
             "the review gate naming an agent that did not run without its reason",
-            "ENG-28",
+            "ENG-39",
             Injection::replace(
                 LEFT_OUT,
                 "            Some(why) => write!(f, \"{} ({why})\", self.agent),\n",
@@ -330,7 +330,7 @@ pub(super) fn review_capped_cases() -> Vec<Case> {
         ),
         case(
             "the review outcome naming an agent that did not run in a form the gate does not read",
-            "ENG-28",
+            "ENG-39",
             Injection::replace(
                 "tooling/review-run/src/outcome.rs",
                 "review_gate::left_out::did_not_run(&name, &why),",
@@ -341,7 +341,7 @@ pub(super) fn review_capped_cases() -> Vec<Case> {
         ),
         case(
             "the review gate not saying how what a pull request's reviews spent is reset",
-            "ENG-28",
+            "ENG-39",
             Injection::replace(
                 LEFT_OUT,
                 "        format!(\"; {RESET}\")\n",
@@ -352,7 +352,7 @@ pub(super) fn review_capped_cases() -> Vec<Case> {
         ),
         case(
             "the check the review gate fails left without the gate's error",
-            "ENG-28",
+            "ENG-39",
             Injection::replace(
                 super::REVIEW_DECIDE_SCRIPT,
                 "failed before deciding: $why. The log of $RUN has the rest.",
@@ -363,7 +363,7 @@ pub(super) fn review_capped_cases() -> Vec<Case> {
         ),
         case(
             "the check the review gate fails given the gate's last line for its error",
-            "ENG-28",
+            "ENG-39",
             Injection::replace(
                 super::REVIEW_DECIDE_SCRIPT,
                 "said=$(grep -m 1 '^review-gate: ' gate-error.txt || tail -n 1 gate-error.txt)",

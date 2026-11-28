@@ -39,6 +39,42 @@ fn every_mode_has_its_own_name() {
 }
 
 #[test]
+fn the_endings_and_the_reading_hold_every_mode_once() {
+    let split: Vec<Mode> = Mode::ENDINGS
+        .iter()
+        .chain(Mode::READING.iter())
+        .copied()
+        .collect();
+
+    assert_eq!(split.len(), Mode::ALL.len());
+    for mode in Mode::ALL {
+        assert_eq!(
+            split.iter().filter(|m| **m == mode).count(),
+            1,
+            "{}",
+            mode.name()
+        );
+    }
+}
+
+#[test]
+fn only_the_modes_given_are_run() {
+    let (_dir, c) = checkout(&[]);
+    let work = TempDir::new().unwrap();
+
+    let none = review_run_reads_logs(&c, work.path(), &[]);
+    let silent = review_run_reads_logs(&c, work.path(), &[Mode::Silent]);
+
+    assert!(none.is_empty(), "{none:?}");
+    assert_eq!(silent.len(), 1, "{silent:?}");
+    assert!(silent[0].starts_with("read .claude/agents/"), "{silent:?}");
+    assert!(work.path().join("silent").is_dir());
+    for mode in Mode::ALL.into_iter().filter(|m| *m != Mode::Silent) {
+        assert!(!work.path().join(mode.name()).exists(), "{}", mode.name());
+    }
+}
+
+#[test]
 fn nothing_written_is_named_for_every_mode() {
     let problems: Vec<String> = Mode::ALL
         .iter()

@@ -2,18 +2,18 @@
 
 use super::*;
 
-/// The drift the ENG-28 table's specialist rows exist to catch: a gate
+/// The drift the ENG-39 table's specialist rows exist to catch: a gate
 /// that takes a report whatever outcome the specialist answered.
 pub(super) fn review_report_case() -> Case {
     case(
         "a specialist's report ending with another outcome than it answered",
-        "ENG-28",
+        "ENG-39",
         Injection::replace(
             "tooling/review-gate/src/report.rs",
             "    (answered != outcome).then_some(Problem::AnswerDiffers)",
             "    (answered != outcome && answered.is_empty()).then_some(Problem::AnswerDiffers)",
         ),
-        scenario("ENG-28"),
+        scenario("ENG-39"),
         "other outcome answered",
     )
 }
@@ -114,7 +114,7 @@ pub(super) fn review_report_form_cases() -> Vec<Case> {
     vec![
         case(
             "the gate taking a finding line in neither form",
-            "ENG-28",
+            "ENG-39",
             Injection::replace(
                 REPORT,
                 "Line::Malformed => return Some(form_problem(l, number)),",
@@ -125,7 +125,7 @@ pub(super) fn review_report_form_cases() -> Vec<Case> {
         ),
         case(
             "the gate taking an outcome of none beside a finding",
-            "ENG-28",
+            "ENG-39",
             Injection::replace(
                 REPORT,
                 "(true, true) => Some(Problem::NoneWithFindings),",
@@ -305,8 +305,8 @@ pub(super) fn review_report_grading_cases() -> Vec<Case> {
 }
 
 /// The drifts the report assembled from a specialist's run log exists to
-/// catch (ENG-28, ENG-32), late so adding them moves no earlier case to
-/// another shard: an assembly that keeps a withdrawn finding, a run
+/// catch (ENG-28, ENG-39, ENG-32), late so adding them moves no earlier
+/// case to another shard: an assembly that keeps a withdrawn finding, a run
 /// whose log holds no model call read as one that ran, a gate taking
 /// an answer with no outcome line, a specialist given a writing tool,
 /// and a grader reading a finding stated only in the answer as stated
@@ -330,7 +330,7 @@ pub(super) fn review_log_report_cases() -> Vec<Case> {
         ),
         case(
             "a run whose log holds no model call read as one that ran",
-            "ENG-28",
+            "ENG-39",
             Injection::replace(
                 "tooling/review-run/src/run.rs",
                 "    if log.ran() { (None, why)",
@@ -344,7 +344,7 @@ pub(super) fn review_log_report_cases() -> Vec<Case> {
         ),
         case(
             "the gate taking a specialist that answered no outcome line",
-            "ENG-28",
+            "ENG-39",
             Injection::replace(
                 REPORT,
                 "        return Some(Problem::NoAnswerOutcome);\n",
@@ -383,7 +383,7 @@ pub(super) fn review_log_report_cases() -> Vec<Case> {
     ]
 }
 
-/// The drifts running a specialist in parts exists to catch (ENG-28),
+/// The drifts running a specialist in parts exists to catch (ENG-39),
 /// late so adding them moves no earlier case to another shard: a merge
 /// that drops a later part's findings, and a part that did not run
 /// leaving the specialist one that did.
@@ -392,7 +392,7 @@ pub(super) fn review_run_parts_cases() -> Vec<Case> {
     vec![
         case(
             "the merge of a specialist's parts dropping a later part's findings",
-            "ENG-28",
+            "ENG-39",
             Injection::replace(
                 PARTS,
                 "        outcomes.push((at + 1, take_lines(&report, &mut lines)));\n",
@@ -406,7 +406,7 @@ pub(super) fn review_run_parts_cases() -> Vec<Case> {
         ),
         case(
             "a specialist's part that did not run not failing the review",
-            "ENG-28",
+            "ENG-39",
             Injection::replace(
                 PARTS,
                 "if let Some(why) = &run.failure {",

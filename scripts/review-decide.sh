@@ -3,7 +3,7 @@
 # posts the review-gate check failed, its summary holding the gate's
 # own error: which agent did not run and why, and for a review the
 # pull request's cost cap stopped, how the spend is reset (ENG-21,
-# ENG-28).
+# ENG-28, ENG-39).
 #
 # Run by .github/workflows/review.yml, which hands it its values in
 # the environment; it takes the shell's default, no pipefail.

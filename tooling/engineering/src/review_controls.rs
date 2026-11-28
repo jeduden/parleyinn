@@ -1,4 +1,4 @@
-//! ENG-38 and ENG-28: what holds the review's runs back. `review-run`
+//! ENG-38 and ENG-39: what holds the review's runs back. `review-run`
 //! passes each agent the cost cap of its tier, starts no run once the
 //! runs that finished cost the review's cap and names each agent it did
 //! not start over budget, never approving; starts no generalist once
@@ -7,7 +7,7 @@
 //! of its diff unread (ENG-38); waits with backoff before it runs again
 //! an agent the API turned away as overloaded; and never runs again an
 //! agent a cost cap stopped, whose credential was refused or that was
-//! charged (ENG-28). The checks
+//! charged (ENG-39). The checks
 //! run `review-run` on the work directory [`review_runs::prepare`] lays
 //! out, with a stand-in for the `claude` command line that keeps every
 //! command and fails the runs it is told to as the command line would,
