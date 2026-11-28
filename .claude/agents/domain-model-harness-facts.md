@@ -79,8 +79,8 @@ Your file cites requirements mostly here; its own citations win if they change.
   docs/srs/05b-lane-requirements.md, docs/srs/02-context.md,
   docs/srs/06-security.md, docs/srs/06b-boundary-register.md.
 - Scenarios: features/record.feature, features/lane.feature,
-  features/assumptions.feature, features/security.feature,
-  features/provenance.feature, features/pins.feature.
+  features/room-collaboration.feature, features/assumptions.feature,
+  features/security.feature, features/provenance.feature, features/pins.feature.
 - Invariants: [I2](../../docs/srs/invariants.md#i2),
   [I3](../../docs/srs/invariants.md#i3), [I7](../../docs/srs/invariants.md#i7).
 

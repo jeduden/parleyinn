@@ -81,7 +81,8 @@ Your file cites requirements mostly here; its own citations win if they change.
   docs/srs/06b-boundary-register.md.
 - Scenarios: features/provenance.feature, features/security.feature,
   features/record.feature, features/lane.feature,
-  features/principal-acts.feature, features/recall.feature.
+  features/room-collaboration.feature, features/principal-acts.feature,
+  features/recall.feature.
 - Invariants: [I8](../../docs/srs/invariants.md#i8).
 
 <?include
