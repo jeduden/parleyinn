@@ -167,6 +167,35 @@ fn a_shared_section_change_plans_one_component_per_set_of_sections() {
 }
 
 #[test]
+fn a_shared_section_change_plans_one_component_per_set_and_model() {
+    let (base, head) = (TempDir::new().unwrap(), TempDir::new().unwrap());
+    for (root, body) in [(base.path(), "s v1"), (head.path(), "s v2")] {
+        shared_tree(root, "own b", body);
+        // lang-c reads the same sections as lang-a and lang-b on a model
+        // of its own.
+        let c = format!(
+            "---\nmodel: haiku\n---\n{}",
+            with_sections("own c", &[("s.md", body)])
+        );
+        fs::write(root.join(".claude/agents/lang-c.md"), c).unwrap();
+    }
+
+    let got = between(base.path(), head.path()).unwrap();
+
+    assert_eq!(
+        got,
+        vec![
+            Planned::new(
+                "lang-a".to_owned(),
+                "shared sections changed; also covers lang-b".to_owned()
+            ),
+            Planned::new("lang-c".to_owned(), "shared sections changed".to_owned()),
+            Planned::new("lang-d".to_owned(), "shared sections changed".to_owned()),
+        ]
+    );
+}
+
+#[test]
 fn a_component_whose_own_text_changed_is_always_planned() {
     let (base, head) = (TempDir::new().unwrap(), TempDir::new().unwrap());
     shared_tree(base.path(), "own b", "s v1");

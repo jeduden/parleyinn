@@ -53,15 +53,20 @@ fn evaluate_job_runs(w: &mut World, cmd: String, key: String) -> Result<(), Stri
 }
 
 #[then(
-    regex = r#"^a pull request that changes only the shared section "([^"]+)" runs the cases of one component per distinct set of such sections instead of every component's$"#
+    regex = r#"^a pull request that changes only the shared section "([^"]+)" runs the cases of one component per distinct set of such sections and model instead of every component's$"#
 )]
-fn a_shared_section_change_plans_one_per_set(w: &mut World, section: String) -> Result<(), String> {
+fn a_shared_section_change_plans_one_per_set_and_model(
+    w: &mut World,
+    section: String,
+) -> Result<(), String> {
     let head = testkit::TempDir::new().map_err(|e| e.to_string())?;
-    outcome(review_evaluation::shared_section_plans_one_per_set(
-        eng(w).checkout()?,
-        &section,
-        head.path(),
-    )?)
+    outcome(
+        review_evaluation::shared_section_plans_one_per_set_and_model(
+            eng(w).checkout()?,
+            &section,
+            head.path(),
+        )?,
+    )
 }
 
 #[then(regex = r"^a run of a case is graded:$")]

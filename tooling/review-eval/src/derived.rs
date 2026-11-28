@@ -51,8 +51,9 @@ const AUDIT_TRACE: &str = "I6";
 /// What a derived defect adds to the requirement `id`: a line of its
 /// own after its block's text, a MUST that names its requirement and
 /// what it asks, so its untested scenario is the one problem it plants.
-/// One that traces invariants records each failure in the audit log,
-/// as I6 asks; an engineering requirement, which traces none, fails CI.
+/// One whose block has a Traces field, even one naming none, records
+/// each failure in the audit log, as I6 asks; an engineering
+/// requirement, which has no such field, fails CI.
 fn added_must(id: &str, traced: bool) -> String {
     if traced {
         format!("Each failure to meet {id} MUST also be recorded in the audit log.")
