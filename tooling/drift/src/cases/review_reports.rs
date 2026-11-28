@@ -18,13 +18,13 @@ pub(super) fn review_report_case() -> Case {
     )
 }
 
-/// The review workflow drifts registered after the first ones, late so
-/// adding them moves no earlier case to another shard: the agents' run
-/// logs leaving their job, and the Claude Code command line, installed
-/// by the composite action, in the key's job or starting an agent
-/// outside review-run; the ENG-32 evaluation planning every component
-/// a shared section change reaches, not one per set; and review-run
-/// starting a generalist before its own specialists have ended.
+/// The review workflow drifts registered after the first ones: the
+/// agents' run logs leaving their job, and the Claude Code command
+/// line, installed by the composite action, in the key's job or
+/// starting an agent outside review-run; the ENG-32 evaluation planning
+/// every component a shared section change reaches, not one per set;
+/// and review-run starting a generalist before its own specialists have
+/// ended.
 pub(super) fn review_late_cases() -> Vec<Case> {
     vec![
         case(
@@ -85,11 +85,10 @@ pub(super) fn review_late_cases() -> Vec<Case> {
     ]
 }
 
-/// The drift the evaluation plan's model exists to catch (ENG-32), late
-/// so adding it moves no earlier case to another shard: a plan that
-/// groups the components a shared section change reaches by their
-/// sections alone, so a persona on the default model stands for the
-/// one on haiku, which reads the same text its own way.
+/// The drift the evaluation plan's model exists to catch (ENG-32): a
+/// plan that groups the components a shared section change reaches by
+/// their sections alone, so a persona on the default model stands for
+/// the one on haiku, which reads the same text its own way.
 pub(super) fn review_plan_model_cases() -> Vec<Case> {
     vec![case(
         "the evaluation planning one component for a set of sections on two models",
@@ -105,9 +104,8 @@ pub(super) fn review_plan_model_cases() -> Vec<Case> {
 }
 
 /// The drifts the form of a specialist's report exists to catch in the
-/// gate's report check, late so adding them moves no earlier case to
-/// another shard: a finding line in neither form, an outcome its lines
-/// contradict, and a cited id no requirement has.
+/// gate's report check: a finding line in neither form, an outcome its
+/// lines contradict, and a cited id no requirement has.
 pub(super) fn review_report_form_cases() -> Vec<Case> {
     const REPORT: &str = "tooling/review-gate/src/report.rs";
     let gate_test = "report::tests::a_report_check_refuses_what_the_gate_refuses";
@@ -304,13 +302,12 @@ pub(super) fn review_report_grading_cases() -> Vec<Case> {
     ]
 }
 
-/// The drifts the report assembled from a specialist's run log exists to
-/// catch (ENG-40, ENG-39, ENG-28, ENG-32), late so adding them moves no
-/// earlier case to another shard: an assembly that keeps a withdrawn
-/// finding, a run whose log holds no model call read as one that ran, a
-/// gate taking an answer with no outcome line, a specialist given a
-/// writing tool, and a grader reading a finding stated only in the answer
-/// as stated before it.
+/// The drifts the report assembled from a specialist's run log exists
+/// to catch (ENG-40, ENG-39, ENG-28, ENG-32): an assembly that keeps a
+/// withdrawn finding, a run whose log holds no model call read as one
+/// that ran, a gate taking an answer with no outcome line, a specialist
+/// given a writing tool, and a grader reading a finding stated only in
+/// the answer as stated before it.
 pub(super) fn review_log_report_cases() -> Vec<Case> {
     const REPORT: &str = "tooling/review-gate/src/report.rs";
     vec![
@@ -383,10 +380,9 @@ pub(super) fn review_log_report_cases() -> Vec<Case> {
     ]
 }
 
-/// The drifts running a specialist in parts exists to catch (ENG-39),
-/// late so adding them moves no earlier case to another shard: a merge
-/// that drops a later part's findings, and a part that did not run
-/// leaving the specialist one that did.
+/// The drifts running a specialist in parts exists to catch (ENG-39): a
+/// merge that drops a later part's findings, and a part that did not
+/// run leaving the specialist one that did.
 pub(super) fn review_run_parts_cases() -> Vec<Case> {
     const PARTS: &str = "tooling/review-run/src/parts.rs";
     vec![

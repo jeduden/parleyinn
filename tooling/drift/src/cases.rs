@@ -130,7 +130,6 @@ pub fn cases() -> Vec<Case> {
         isolation_cases(),
         instruction_cases(),
         transcript_contract_cases(),
-        // Late, so adding it moves no earlier case to another shard.
         vec![consent_case(), test_shards_case()],
         review_late_cases(),
         review_report_form_cases(),
@@ -167,7 +166,6 @@ pub fn cases() -> Vec<Case> {
         review_logs::review_log_cases(),
         vec![size_list_growth_case()],
         verdict::review_verdict_cases(),
-        // Late, so adding them moves no earlier case to another shard.
         late_cases(),
         // Last: its cases edit source the later cases would run stale.
         license_text_cases(),
@@ -175,8 +173,7 @@ pub fn cases() -> Vec<Case> {
     .concat()
 }
 
-/// The cases added after the registry's order was set, kept late so
-/// adding one moves no earlier case to another shard.
+/// The cases added after the registry's order was set.
 fn late_cases() -> Vec<Case> {
     [
         eng_29_requirement_cases(),

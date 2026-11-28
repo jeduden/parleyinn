@@ -124,9 +124,8 @@ pub(super) fn review_post_cases() -> Vec<Case> {
     ]
 }
 
-/// The drift ENG-28 exists to catch in a medium generalist, late so
-/// adding it moves no earlier case to another shard: one whose turn
-/// budget its own definition does not name.
+/// The drift ENG-28 exists to catch in a medium generalist: one whose
+/// turn budget its own definition does not name.
 pub(super) fn review_generalist_turns_case() -> Case {
     protection_case(
         "a medium generalist run without its own turn budget",
@@ -302,8 +301,6 @@ pub(super) fn review_evaluation_cases() -> Vec<Case> {
 /// it does not name is changed with no record. One drops the
 /// requirement I4's boundaries rest on from ENG-29; the other has I2
 /// name a requirement ENG-29 lacks. Each failure names the requirement.
-/// Registered late, so adding them moves no earlier case to another
-/// shard.
 pub(super) fn eng_29_requirement_cases() -> Vec<Case> {
     let check = || {
         cargo_test(
