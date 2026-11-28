@@ -185,6 +185,7 @@ The review's agents MUST have no credential that can approve or write.
 | 18    | sonnet | SEC-31 fits in 50 lines, SEC-33 holds its receipt; the gates pass                                                                                                    |
 | 20    | sonnet | ENG-37 holds what a review keeps for the next; ENG-28 fits in 166 lines; the gates pass                                                                              |
 | 21    | sonnet | ENG-38 holds what a review may spend and reuse; ENG-28 fits in 129 lines; the gates pass                                                                             |
+| 22    | sonnet | ENG-39 holds how a review's runs end and what it posts; ENG-28 fits in 93 lines; the gates pass                                                                      |
 
 ## Phases
 
@@ -247,6 +248,7 @@ footer: |
 |     | ↳      | What a review keeps for the next review of its pull request is ENG-37, word for word, after ENG-32: the findings the next carries, what it spent, which the next sums, and the outcome a comment's review reuses. ENG-28 falls from 202 lines to 166. Their citations, 31 drift cases and three scenario steps follow. No scenario comes off @pending.                                                                                                                                                                                    |
 | 21  | ✅     | [What a review may spend and reuse in a requirement of its own](phase-21.md)                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 |     | ↳      | What a review may spend and what it reuses is ENG-38, word for word, after ENG-37: each run's cost cap inside the pull request's, the generalist's reserve and the mass failure, the list of what it did not review, the answer keys, the answer store and what stalls. ENG-28 falls from 166 lines to 129. Their citations, 23 drift cases and seven scenario steps follow. No scenario comes off @pending.                                                                                                                              |
+| 22  | 🔳     | [How a review's runs end in a requirement of its own](phase-22.md)                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 <?/catalog?>
 
 ## Acceptance Criteria
