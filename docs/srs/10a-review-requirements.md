@@ -120,8 +120,8 @@ as overloaded or rate-limited, which MUST wait with an exponential backoff
 before it runs again, then MAY be run a third time if that is turned away too,
 no further, and MUST stay a gap naming why when no time is left of its deadline
 to wait.
-A run a cost cap stopped or kept from starting, or whose credential was refused,
-MUST NOT run again.
+A run a cost cap (ENG-38) stopped or kept from starting, or whose credential
+was refused, MUST NOT run again.
 A specialist whose diff is past the tool's split limit MUST run in parts, each
 the same agent on whole files of its diff, and its report MUST be the merge of
 theirs; each part's log MUST be read as any run's, and a part that did not run
@@ -136,9 +136,9 @@ decided it, a range a specialist did not read, a line that does not read and a
 finding citing an id no requirement has among its blocking findings.
 That step, failing without deciding, MUST post that check failed with its own
 error in the summary, which MUST name each dispatched agent that did not run
-with the reason the review outcome gives, and, where a cost cap kept one from
-starting, what the pull request's reviews cost, the cap and how what they spent
-is reset, by deleting what the workflow keeps of each review's spend.
+with the reason the review outcome gives, and, where a cost cap (ENG-38) kept
+one from starting, what the pull request's reviews cost, the cap and how what
+they spent is reset, by deleting what the workflow keeps of each review's spend.
 
 ## ENG-32
 
