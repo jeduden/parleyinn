@@ -171,7 +171,7 @@ fn review_run_names_an_unread_line(w: &mut World) -> Result<(), String> {
 }
 
 #[then(
-    regex = r"^review-run runs once a specialist that was charged though its finding cites an id no requirement or invariant has, and the gate posts the request for changes of that review, whose generalist answered a line review-run cannot read, rather than failing$"
+    regex = r"^review-run runs once a specialist that was charged though its finding cites an id no requirement or invariant has, and the gate posts the request for changes that review makes rather than failing$"
 )]
 fn review_run_runs_a_refused_report_once(w: &mut World) -> Result<(), String> {
     refusals(w, &[Part::Runs])
