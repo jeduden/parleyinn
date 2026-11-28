@@ -8,6 +8,7 @@ mod ci;
 mod ci_gates;
 mod context;
 mod file_sizes;
+mod merged_head;
 mod previous;
 mod records;
 mod release;
@@ -18,6 +19,7 @@ mod review_reports;
 mod review_stability;
 mod spend;
 mod verdict;
+mod world;
 
 use architecture::*;
 use boundary::*;
@@ -189,6 +191,11 @@ fn late_cases() -> Vec<Case> {
         coverage_list_cases(),
         tool_list_cases(),
         table_parse_cases(),
+        spend::review_capped_cases(),
+        spend::review_reserve_cases(),
+        review_ids_grading_cases(),
+        world::review_world_cases(),
+        merged_head::review_merged_head_cases(),
         review_plan_model_cases(),
     ]
     .concat()
