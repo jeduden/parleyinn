@@ -35,15 +35,19 @@ and the `ci-review` skill measures them.
   crates of the package list at their position, and a gate test fails
   when a crate is in no list or in two.
 - The drift cases divide by the build target their check builds, so a
-  shard compiles few targets. A target too heavy for one shard gets
-  shards of its own, its cases dealt over them in turn; a lighter one
-  goes whole into the lightest shard with room. A case weighs the
-  seconds a case of its target took on CI's runners: about ten for a
-  scenario or an engineering unit test, three to six for review-run's
-  or review-eval's unit tests and the static analysis, one for any
-  other. Shard 0 runs scenarios, whose runner needs nearly every
-  dependency, and alone saves the build cache the other shards restore.
-  Every shard makes its copy of the checkout at one path,
+  shard compiles few targets. A case weighs the seconds it takes on
+  CI's runners: its check's run on the unedited copy and on the case.
+  A case that edits a source cargo compiles also weighs the rebuild
+  that causes, about 21 s for a scenario, 11 s for an engineering unit
+  test and 3 to 4 s for review-run's or review-eval's unit tests. A
+  target too heavy for one shard gets shards of its own, its cases
+  dealt over them heaviest first; a lighter one goes whole into the
+  lightest shard with room. A shard runs the cases that edit no
+  compiled source first, so one rebuild serves both a case's edit and
+  the restore of the case before it. Shard 0 runs scenarios, whose
+  runner needs nearly every dependency, and alone saves the build
+  cache the other shards restore. Every shard makes its copy of the
+  checkout at one path,
   `DRIFT_WORK_DIR`: rustc reuses a cached incremental build only from
   the directory it was made in. The suite writes each step's time to
   the job's log as it happens, so a slow shard shows which case ran

@@ -167,7 +167,6 @@ pub fn cases() -> Vec<Case> {
         vec![size_list_growth_case()],
         verdict::review_verdict_cases(),
         late_cases(),
-        // Last: its cases edit source the later cases would run stale.
         license_text_cases(),
     ]
     .concat()

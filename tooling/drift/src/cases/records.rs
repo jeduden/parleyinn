@@ -201,16 +201,10 @@ pub(super) fn license_check_cases() -> Vec<Case> {
     ]
 }
 
-/// The license cases that edit source the checks are built from, which
-/// run last in the order they are listed.
+/// The license cases that edit source the checks are built from: the
+/// core, and the canonical text compiled into the check.
 pub(super) fn license_edit_cases() -> Vec<Case> {
     vec![
-        // The two cases below are last. The suite restores the checkout
-        // with its original file times, so cargo keeps the build of the
-        // edited source for the cases that follow: the edit to the core
-        // costs the ENG-31 scenario its step that runs the core, and the
-        // edit to the canonical text, which is compiled into the check,
-        // fails every license scenario at its text step.
         case(
             "the core no longer answering parinn licenses",
             "licenses_is_a_command_that_prints_the_embedded_texts",
