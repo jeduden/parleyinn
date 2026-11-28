@@ -184,6 +184,7 @@ The review's agents MUST have no credential that can approve or write.
 | 16    | sonnet | The tools, the scenarios and the docs say requirement; the tests pass                                                                                                |
 | 18    | sonnet | SEC-31 fits in 50 lines, SEC-33 holds its receipt; the gates pass                                                                                                    |
 | 20    | sonnet | ENG-37 holds what a review keeps for the next; ENG-28 fits in 166 lines; the gates pass                                                                              |
+| 21    | sonnet | ENG-38 holds what a review may spend and reuse; ENG-28 fits in 129 lines; the gates pass                                                                             |
 
 ## Phases
 
@@ -244,6 +245,7 @@ footer: |
 |     | ↳      | SEC-31's signed purge receipt is SEC-33, word for word, at the end of §6.2, so SEC-31 fits in 49 lines, under the srs kind's 50. Its scenario, Appendix B and C, the parse gate's count and the two citations of the receipt follow; no other citation of SEC-31 changes. No scenario comes off @pending.                                                                                                                                                                                                                                 |
 | 20  | ✅     | [What a review keeps for the next in a requirement of its own](phase-20.md)                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 |     | ↳      | What a review keeps for the next review of its pull request is ENG-37, word for word, after ENG-32: the findings the next carries, what it spent, which the next sums, and the outcome a comment's review reuses. ENG-28 falls from 202 lines to 166. Their citations, 31 drift cases and three scenario steps follow. No scenario comes off @pending.                                                                                                                                                                                    |
+| 21  | ✅     | [What a review may spend and reuse in a requirement of its own](phase-21.md)                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 <?/catalog?>
 
 ## Acceptance Criteria

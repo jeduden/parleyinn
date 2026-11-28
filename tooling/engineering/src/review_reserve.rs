@@ -1,4 +1,4 @@
-//! ENG-28: a generalist starts on what is left of the pull request's
+//! ENG-38: a generalist starts on what is left of the pull request's
 //! cost cap. Its tier's cap is twice what the dearest generalist on
 //! record cost, so holding all of it refused a review its generalists
 //! while a third of the pull request's cap was unspent. `review-run`

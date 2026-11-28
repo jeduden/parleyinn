@@ -1,8 +1,9 @@
 ---
 title: "10.5 The review"
 summary: >-
-  The review (ENG-28), what each review keeps for the next (ENG-37)
-  and its evaluation (ENG-32). Part of §10.
+  The review (ENG-28), what each review keeps for the next (ENG-37),
+  what it may spend and what it reuses (ENG-38) and its evaluation
+  (ENG-32). Part of §10.
 ---
 # 10.5 The review
 
@@ -28,7 +29,7 @@ approves.
 The review MUST be run by code, not by an orchestrating agent: a tool MUST run
 every specialist the review bundle dispatches from the changed paths and the
 touched requirements, each as its own agent, and each dispatched generalist once
-its own specialists have ended and the mass failure below is decided (it has
+its own specialists have ended and ENG-38's mass failure is decided (it has
 happened, or too few specialists still run for it to), and MUST write the review
 outcome from what they answered, so no model decides whether a dispatched agent
 is consulted; every section of the specification and every language the
@@ -138,43 +139,6 @@ error in the summary, which MUST name each dispatched agent that did not run
 with the reason the review outcome gives, and, where a cost cap kept one from
 starting, what the pull request's reviews cost, the cap and how what they spent
 is reset, by deleting what the workflow keeps of each review's spend.
-The tool MUST pass each agent's run a cost cap, its tier's, and start a run only
-once that cap fits in the pull request's cap, 5 US dollars counted over all of
-its reviews, beside what its earlier reviews spent, which the tool takes as an
-input, what the runs of this review that ended were charged, a run paid for that
-left no result charged the cap it was passed and one whose result reported no
-cost charged nothing, and the caps of the runs still running, a run that does
-not fit waiting for them and not starting once it cannot fit; a generalist's run
-whose tier's cap can no longer fit, whatever the runs still running cost, MUST
-start all the same once half its tier's cap is left, unless the mass failure
-below has happened, and MUST be passed what is left as its cap, so no run spends
-past the pull request's cap; and once more than a third of the dispatched
-specialists, counted in whole numbers and those a cost cap stopped or kept from
-starting among them, ended without an accepted report it MUST start no
-generalist and open the review outcome with a blocking finding naming that mass
-failure; a specialist that stated its report and read only part of its diff did
-not fail, and MUST NOT count toward it.
-The tool MUST write beside the review outcome each dispatched agent, or part of
-one, not reviewed whole, one that did not run, read only part of its diff,
-stated a line that does not read or was left without an accepted answer, and
-why, and name each as not reviewed, an agent a cap or that mass failure kept
-from an answer among them, never as clean.
-Each agent's answer MUST be keyed by a hash of its definition, model, effort,
-turn budget, `claude` version, prompt, own diff and the pull request's agent
-instructions, a generalist's also of its specialists' keys and the reports it
-weighs, salted by the files most agents read; a review resumed from that list
-MUST run again each agent it names, each agent whose key changed and each
-generalist whose specialist runs again, MUST reuse an answer only under an
-unchanged key, on any head, and MUST be decided exactly as a full run.
-Given an answer store, the tool MUST reuse a stored answer only when its log
-shows a successful result and its report passes the report check again, MUST
-store no run that did not run, ended without a successful result, read only part
-of its diff or stated a line that does not read, and MUST remove a stored answer
-by its key on request.
-An agent whose gap recurred the same way in the tool's limit of resumes in a
-row, after the run that first had it, MUST NOT run again and MUST be named
-stalled in a blocking finding, as MUST a blocking finding kept in three reviews
-in a row with its cited file unchanged, as needing a stakeholder ruling.
 
 ## ENG-32
 
@@ -263,3 +227,46 @@ out of both every finding that turns on the stakeholder's consent (ENG-21,
 ENG-29, ENG-34), which the review gate alone weighs, MUST name the change's
 ENG-29 record whether or not a comment consents, and MUST tell each agent that
 consent is the review gate's check and no finding of its own.
+
+## ENG-38
+
+- Pri: P0
+- Ver: T
+
+The tool that runs the review (ENG-28) MUST pass each agent's run a cost cap,
+its tier's, and start a run only once that cap fits in the pull request's cap,
+5 US dollars counted over all of its reviews, beside what its earlier reviews
+spent, which the tool takes as an input, what the runs of this review that ended
+were charged, a run paid for that left no result charged the cap it was passed
+and one whose result reported no cost charged nothing, and the caps of the runs
+still running, a run that does not fit waiting for them and not starting once it
+cannot fit; a generalist's run whose tier's cap can no longer fit, whatever the
+runs still running cost, MUST start all the same once half its tier's cap is
+left, unless the mass failure below has happened, and MUST be passed what is
+left as its cap, so no run spends past the pull request's cap; and once more
+than a third of the dispatched specialists, counted in whole numbers and those a
+cost cap stopped or kept from starting among them, ended without an accepted
+report it MUST start no generalist and open the review outcome with a blocking
+finding naming that mass failure; a specialist that stated its report and read
+only part of its diff did not fail, and MUST NOT count toward it.
+The tool MUST write beside the review outcome each dispatched agent, or part of
+one, not reviewed whole, one that did not run, read only part of its diff,
+stated a line that does not read or was left without an accepted answer, and
+why, and name each as not reviewed, an agent a cap or that mass failure kept
+from an answer among them, never as clean.
+Each agent's answer MUST be keyed by a hash of its definition, model, effort,
+turn budget, `claude` version, prompt, own diff and the pull request's agent
+instructions, a generalist's also of its specialists' keys and the reports it
+weighs, salted by the files most agents read; a review resumed from that list
+MUST run again each agent it names, each agent whose key changed and each
+generalist whose specialist runs again, MUST reuse an answer only under an
+unchanged key, on any head, and MUST be decided exactly as a full run.
+Given an answer store, the tool MUST reuse a stored answer only when its log
+shows a successful result and its report passes the report check again, MUST
+store no run that did not run, ended without a successful result, read only part
+of its diff or stated a line that does not read, and MUST remove a stored answer
+by its key on request.
+An agent whose gap recurred the same way in the tool's limit of resumes in a
+row, after the run that first had it, MUST NOT run again and MUST be named
+stalled in a blocking finding, as MUST a blocking finding kept in three reviews
+in a row with its cited file unchanged, as needing a stakeholder ruling.

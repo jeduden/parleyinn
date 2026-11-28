@@ -1,4 +1,4 @@
-//! ENG-28: a pull request's reviews share one cost cap, and each keeps
+//! ENG-38: a pull request's reviews share one cost cap, and each keeps
 //! what it spent for the next (ENG-37). `review-run` counts what the
 //! pull request's earlier reviews spent, handed in as
 //! `--spent-before`, toward the cap, starts a run only once its tier's

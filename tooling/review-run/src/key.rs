@@ -1,4 +1,4 @@
-//! Each agent's answer key (ENG-28): a SHA-256 over what the review
+//! Each agent's answer key (ENG-38): a SHA-256 over what the review
 //! declares its answer a function of, so an answer is reused only for
 //! the same declared inputs, across commits and runs alike.
 //!

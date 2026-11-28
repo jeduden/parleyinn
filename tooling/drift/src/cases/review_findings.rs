@@ -232,7 +232,7 @@ pub(super) fn review_resume_cases() -> Vec<Case> {
     vec![
         case(
             "a resumed review reusing an answer whose answer key changed",
-            "ENG-28",
+            "ENG-38",
             Injection::replace(
                 RESUME,
                 "let same = matches!((&was.key, &is.key), (Some(a), Some(b)) if a == b);",
@@ -243,7 +243,7 @@ pub(super) fn review_resume_cases() -> Vec<Case> {
         ),
         case(
             "an answer key that ignores the agent's definition, so a changed one reuses the old answer",
-            "ENG-28",
+            "ENG-38",
             Injection::replace(
                 "tooling/review-run/src/key.rs",
                 "    f.add(\"definition\", &bytes);\n",
@@ -256,7 +256,7 @@ pub(super) fn review_resume_cases() -> Vec<Case> {
         ),
         case(
             "an agent that did not run left out of what was not reviewed, so it reads as clean",
-            "ENG-28",
+            "ENG-38",
             Injection::replace(
                 "tooling/review-run/src/outcome.rs",
                 "    for name in silent {\n        match runs.iter()",
@@ -269,7 +269,7 @@ pub(super) fn review_resume_cases() -> Vec<Case> {
         ),
         case(
             "a resumed review leaving a reused agent out of those consulted",
-            "ENG-28",
+            "ENG-38",
             Injection::replace(
                 "tooling/review-run/src/tasks.rs",
                 "        .filter_map(|n| whole(r, c, n))\n        .collect();\n",
@@ -283,11 +283,12 @@ pub(super) fn review_resume_cases() -> Vec<Case> {
     ]
 }
 
-/// The drifts the review's controls exist to rule out (ENG-28, I6), late
-/// so adding them moves no earlier case to another shard: a run without
-/// its tier's cost cap, a review that starts runs past its own cap, a
-/// breaker that never trips, a generalist that waits for specialists it
-/// does not weigh, and a run that can never succeed run again.
+/// The drifts the review's controls exist to rule out (ENG-38, ENG-28,
+/// I6), late so adding them moves no earlier case to another shard: a
+/// run without its tier's cost cap, a review that starts runs past its
+/// own cap, a breaker that never trips, a generalist that waits for
+/// specialists it does not weigh, and a run that can never succeed run
+/// again.
 pub(super) fn review_control_cases() -> Vec<Case> {
     const CONTROLS: &str = "tooling/review-run/src/controls.rs";
     const TEST: &str =
@@ -297,7 +298,7 @@ pub(super) fn review_control_cases() -> Vec<Case> {
     vec![
         case(
             "an agent's run without its tier's cost cap",
-            "ENG-28",
+            "ENG-38",
             Injection::replace(
                 "tooling/review-eval/src/runner.rs",
                 "const BUDGET_FLAG: &str = \"--max-budget-usd\";",
@@ -308,7 +309,7 @@ pub(super) fn review_control_cases() -> Vec<Case> {
         ),
         case(
             "review-run starting runs past the pull request's cost cap",
-            "ENG-28",
+            "ENG-38",
             Injection::replace(
                 CONTROLS,
                 "        self.before + own <= self.cap + SLACK\n",
@@ -319,7 +320,7 @@ pub(super) fn review_control_cases() -> Vec<Case> {
         ),
         case(
             "review-run starting generalists after a mass failure of its specialists",
-            "ENG-28",
+            "ENG-38",
             Injection::replace(
                 CONTROLS,
                 "        trips(failed, self.dispatched, self.fraction).then(|| {",

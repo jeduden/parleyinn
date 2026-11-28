@@ -9,10 +9,11 @@
 //! it stated any line or an outcome taken for a clean pass, by the
 //! review or by the grader; a part that did not run left out of the
 //! review the parts check runs end to end; a specialist that only
-//! left lines of its diff unread counted toward the mass failure; and a
-//! finding off its form refused as a line in no form, read with its slip
-//! unlisted, or left out of the summary's count; and a generalist's
-//! blocking finding lost to a nit it stated later at its place.
+//! left lines of its diff unread counted toward the mass failure
+//! (ENG-38); and a finding off its form refused as a line in no form,
+//! read with its slip unlisted, or left out of the summary's count; and
+//! a generalist's blocking finding lost to a nit it stated later at its
+//! place.
 
 use super::*;
 
@@ -219,7 +220,7 @@ fn part_case() -> Case {
 fn unread_case() -> Case {
     case(
         "review-run counting a specialist that only left its diff unread toward the mass failure",
-        "ENG-28",
+        "ENG-38",
         Injection::replace(
             "tooling/review-run/src/tasks.rs",
             "    !run.answered() || !run.stated_nothing.is_empty() || !run.unreadable.is_empty()\n",
