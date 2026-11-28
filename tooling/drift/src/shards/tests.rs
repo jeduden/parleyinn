@@ -52,7 +52,7 @@ fn every_case_lands_in_one_shard_in_its_registered_order() {
     }
 }
 
-/// Round robin built nearly every target in every shard: 228 builds of
+/// Round robin built nearly every target in every shard: 226 builds of
 /// 31 targets over 24 shards. A target in shards of its own, or whole in
 /// one shard, is built once per shard that holds it.
 #[test]
@@ -109,8 +109,8 @@ fn a_scenario_or_an_engineering_unit_test_weighs_three_cases_of_any_other_target
     assert_eq!(
         weights,
         [
-            (SLOW, vec![1]),
             (SLOW, vec![0]),
+            (SLOW, vec![1]),
             (1, vec![3]),
             (1, vec![2]),
             (1, vec![4]),
@@ -144,6 +144,26 @@ fn a_slow_target_gets_shards_of_its_own_its_cases_dealt_over_them_in_turn() {
     let at = plan_of(&checks, 3);
 
     assert_eq!(at, [0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 2, 2, 2, 2]);
+}
+
+#[test]
+fn the_scenarios_come_first_so_shard_0_runs_some() {
+    let mut checks = light("a", 20);
+    checks.extend(vec![scenario("ENG-18"); 2]);
+
+    let at = plan_of(&checks, 3);
+
+    let mut want: Vec<usize> = (0..20).map(|case| 1 + case % 2).collect();
+    want.extend([0, 0]);
+    assert_eq!(at, want);
+    let first = shard(cases(), Some("0/24")).unwrap();
+    assert!(
+        first
+            .iter()
+            .any(|c| target(&c.check) == target(&scenario(""))),
+        "{:?}",
+        first.iter().map(|c| c.name).collect::<Vec<_>>()
+    );
 }
 
 #[test]

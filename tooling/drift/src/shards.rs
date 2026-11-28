@@ -25,7 +25,9 @@ const SLOW: usize = 3;
 /// are registered; `None` holds them all. The `n` shards together hold
 /// every case once. A target whose cases outweigh what one shard can
 /// take gets shards of its own, its cases dealt over them in turn; the
-/// lighter targets go whole into the lightest shard with room.
+/// lighter targets go whole into the lightest shard with room. Shard 0
+/// runs scenarios: their runner needs nearly every dependency, so the
+/// build shard 0 leaves, which CI keeps for every shard, serves them all.
 ///
 /// # Errors
 ///
@@ -68,26 +70,28 @@ struct Group {
     cases: Vec<usize>,
 }
 
-/// The checks grouped by the target each builds, the heaviest group
-/// first and ties in the targets' order, each group's cases in theirs.
+/// The checks grouped by the target each builds, each group's cases in
+/// their order. The scenarios' group comes first, so shard 0 runs some;
+/// the rest follow heaviest first, ties in the targets' order.
 fn groups(checks: &[&Check]) -> Vec<Group> {
+    let scenarios = target(&scenario(""));
     let slow = [
-        target(&scenario("")),
+        scenarios.clone(),
         target(&cargo_lib_test("engineering", "")),
     ];
     let mut by_target: BTreeMap<String, Vec<usize>> = BTreeMap::new();
     for (at, check) in checks.iter().enumerate() {
         by_target.entry(target(check)).or_default().push(at);
     }
-    let mut groups: Vec<Group> = by_target
+    let mut groups: Vec<(bool, Group)> = by_target
         .into_iter()
-        .map(|(target, cases)| Group {
-            weight: if slow.contains(&target) { SLOW } else { 1 },
-            cases,
+        .map(|(target, cases)| {
+            let weight = if slow.contains(&target) { SLOW } else { 1 };
+            (target != scenarios, Group { weight, cases })
         })
         .collect();
-    groups.sort_by_key(|g| Reverse(g.weight * g.cases.len()));
-    groups
+    groups.sort_by_key(|(later, g)| (*later, Reverse(g.weight * g.cases.len())));
+    groups.into_iter().map(|(_, g)| g).collect()
 }
 
 /// One shard's cases and their load: each case's weight, and [`BUILD`]

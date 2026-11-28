@@ -3,10 +3,23 @@ description: Keep the directory the drift suite builds into (DRIFT_TARGET_DIR, s
 runs:
   using: composite
   steps:
-    # Restored by every shard, saved when the job ends by one that
-    # missed; a miss only costs the cold build, never a failure (I9).
+    # Restored by every shard, saved when the job ends by shard 0 alone
+    # if it missed. A shard builds only its own cases' targets, and
+    # shard 0 runs scenarios, whose runner needs nearly every dependency
+    # the drift checks build; a shard of lighter targets would save a
+    # build that leaves most of them to compile in every other shard. A
+    # miss only costs the cold build, never a failure (I9).
     - name: Cache the drift build target
+      if: startsWith(env.DRIFT_SHARD, '0/')
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ env.DRIFT_TARGET_DIR }}
+        key: drift-target-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+        restore-keys: |
+          drift-target-${{ runner.os }}-${{ runner.arch }}-
+    - name: Restore the drift build target
+      if: ${{ !startsWith(env.DRIFT_SHARD, '0/') }}
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ env.DRIFT_TARGET_DIR }}
         key: drift-target-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
