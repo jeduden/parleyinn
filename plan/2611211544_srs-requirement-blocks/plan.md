@@ -182,6 +182,7 @@ The review's agents MUST have no credential that can approve or write.
 | 14    | sonnet | ENG-28 and ENG-32 are blocks, word for word; the gates pass                                                                                                          |
 | 15    | sonnet | A requirement table fails the parse gate; the tests pass                                                                                                             |
 | 16    | sonnet | The tools, the scenarios and the docs say requirement; the tests pass                                                                                                |
+| 17    | sonnet | The review's agents say requirement; each one's cases pass on its model                                                                                              |
 | 18    | sonnet | SEC-31 fits in 50 lines, SEC-33 holds its receipt; the gates pass                                                                                                    |
 | 20    | sonnet | ENG-37 holds what a review keeps for the next; ENG-28 fits in 166 lines; the gates pass                                                                              |
 | 21    | sonnet | ENG-38 holds what a review may spend and reuse; ENG-28 fits in 129 lines; the gates pass                                                                             |
