@@ -1,4 +1,4 @@
-//! A specialist's report, line by line (ENG-28). A specialist carries no
+//! A specialist's report, line by line (ENG-40). A specialist carries no
 //! severity: each of its findings says what happens if it is not
 //! addressed and links the requirements that outcome breaks, or asks
 //! for a requirement to be added, changed or removed. Its generalist
@@ -108,7 +108,7 @@ pub const DEFECT_MARKERS: [&str; 16] = [
     "missing", "never", "no test", "cannot", "can't", "unsafe",
 ];
 /// The arrows a revision may not hold: one between an old place and a
-/// finding line would move a finding, which ENG-28 does not define.
+/// finding line would move a finding, which ENG-40 does not define.
 pub const ARROWS: [&str; 2] = [" → ", " -> "];
 /// What the first line of the report of a specialist that did not run
 /// starts with.

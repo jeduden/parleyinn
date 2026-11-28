@@ -1,5 +1,5 @@
 //! What a specialist's report states, set apart from what it does not
-//! (ENG-28, I6). A line that is no finding, or does not read as one,
+//! (ENG-40, I6). A line that is no finding, or does not read as one,
 //! must not discard the findings beside it: [`split`] keeps the lines
 //! that read, sets aside the ones that say they are no finding and the
 //! notes of a finding read off its form, each with why, and names each

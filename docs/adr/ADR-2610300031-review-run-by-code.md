@@ -14,12 +14,12 @@ summary: >-
 ---
 # ADR-2610300031: The review is run by code
 
-> Superseded in part by [ENG-28](../srs/10a-review-requirements.md), ENG-38 and
-> ENG-39. The cost cap is 5 USD per pull request, not 40 USD per review. A
-> charged run never runs again. Each deep reviewer names its own model, effort
-> and turns. Every run's log is read, cut off or not, and is never headed
-> `incomplete:`; its `Read` calls decide whether it read its whole diff. A line
-> that does not read is a blocking finding, not a refused report.
+> Superseded in part by [ENG-28](../srs/10a-review-requirements.md), ENG-38,
+> ENG-39 and ENG-40. The cost cap is 5 USD per pull request, not 40 USD per
+> review. A charged run never runs again. Each deep reviewer names its own
+> model, effort and turns. Every run's log is read, cut off or not, and is never
+> headed `incomplete:`; its `Read` calls decide whether it read its whole diff.
+> A line that does not read is a blocking finding, not a refused report.
 
 It supersedes ADR-2610262245, which is marked superseded and names this record.
 The layers, gate and required check that record decided stay, as "What stays"
@@ -238,10 +238,10 @@ repeat them, which costs tokens.
 - ENG-28 asks for the review to be run by code, not by an orchestrating agent,
   and its scenario holds the review workflow to `review-run` and refuses a
   harness session that would route the review.
-- ENG-28 also describes the finding grammar, the revision and withdrawal forms,
+- ENG-28 also described the finding grammar, the revision and withdrawal forms,
   the assembly from the run log, its refusals, the incomplete report, the second
   run after a run that did not answer or a refused report, that the agents write
-  nothing and that the generalists alone weigh; its scenario's gate table takes
+  nothing and that the generalists alone weigh; its scenario's gate table took
   a report with a request, which approves, and one with a malformed finding, an
   incomplete one and one whose answer gives no or another outcome, each an
   error, and one revising or withdrawing a finding never stated, which approves.

@@ -1,12 +1,14 @@
-//! The ENG-28, ENG-37, ENG-38 and ENG-39 steps: the review workflow runs
-//! the review's agents by code, keeps them away from the reviewer app's
-//! key, carries findings and spend from one review to the next, holds its
-//! runs to the pull request's cap, reuses an answer only under its
-//! unchanged key and reads each run as its log stands, and the review gate
+//! The ENG-28 and ENG-37 to ENG-41 steps: the review workflow runs the
+//! review's agents by code, keeps them away from the reviewer app's key,
+//! carries findings and spend from one review to the next, holds its runs
+//! to the pull request's cap, reuses an answer only under its unchanged
+//! key, reads each run as its log stands, each specialist's report line
+//! by line and each generalist's weighing whole, and the review gate
 //! decides as the requirements say.
 
 use cucumber::gherkin::Step;
 use cucumber::{then, when};
+use engineering::review_refusals::{Part, review_run_refuses};
 use engineering::{outcome, review_workflow};
 
 use crate::World;
@@ -148,17 +150,31 @@ fn review_run_reads_a_log_as_it_stands(w: &mut World) -> Result<(), String> {
     ))
 }
 
-#[then(
-    regex = r"^review-run names a specialist's finding that cites an id no requirement or invariant has in a blocking finding, keeps it out of the report, does not run that specialist again, it was paid for, and names a generalist's finding line it cannot read in a blocking finding, so the review requests changes and the gate posts that request rather than failing$"
-)]
-fn review_run_names_refusals(w: &mut World) -> Result<(), String> {
+/// The refusals check run on its parts `parts` alone.
+fn refusals(w: &mut World, parts: &[Part]) -> Result<(), String> {
     let work = testkit::TempDir::new().map_err(|e| format!("make a work directory: {e}"))?;
-    outcome(
-        engineering::review_refusals::review_run_names_what_it_refuses(
-            eng(w).checkout()?,
-            work.path(),
-        ),
-    )
+    outcome(review_run_refuses(eng(w).checkout()?, work.path(), parts))
+}
+
+#[then(
+    regex = r"^review-run names a specialist's finding that cites an id no requirement or invariant has in a blocking finding and keeps it out of the report, so the review requests changes$"
+)]
+fn review_run_names_an_unknown_id(w: &mut World) -> Result<(), String> {
+    refusals(w, &[Part::Report])
+}
+
+#[then(
+    regex = r"^review-run names a generalist's finding line it cannot read in a blocking finding, never dropped, so the review requests changes$"
+)]
+fn review_run_names_an_unread_line(w: &mut World) -> Result<(), String> {
+    refusals(w, &[Part::Weighing])
+}
+
+#[then(
+    regex = r"^review-run runs once a specialist that was charged though its finding cites an id no requirement or invariant has, and the gate posts the request for changes of that review, whose generalist answered a line review-run cannot read, rather than failing$"
+)]
+fn review_run_runs_a_refused_report_once(w: &mut World) -> Result<(), String> {
+    refusals(w, &[Part::Runs])
 }
 
 #[then(

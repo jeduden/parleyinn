@@ -1,4 +1,4 @@
-//! The near forms of a finding line (ENG-28). A specialist that names
+//! The near forms of a finding line (ENG-40). A specialist that names
 //! its place and its ids, yet writes the line off its form, stated a
 //! finding all the same: the reader takes it as the finding it states,
 //! and the assembly writes it in its form beside a note

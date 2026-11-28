@@ -1,4 +1,4 @@
-//! The drifts of the review's reading of every run's log (ENG-28,
+//! The drifts of the review's reading of every run's log (ENG-40,
 //! ENG-39, I6), late so adding them moves no earlier case to another
 //! shard: a run cut off read as one that did not run, so what it found
 //! is lost (ENG-39); a specialist's reads of its diff no longer weighed,
@@ -13,11 +13,11 @@
 //! the mass failure (ENG-38); and a finding off its form refused as a
 //! line in no form, read with its slip unlisted, or left out of the
 //! summary's count; and a generalist's blocking finding lost to a nit it
-//! stated later at its place.
+//! stated later at its place (ENG-41).
 
 use super::*;
 
-/// What every case runs: the ENG-28 and ENG-39 check of how the review
+/// What every case runs: the ENG-39 and ENG-40 check of how the review
 /// reads each run's log, through `review-run` and the gate.
 fn check() -> Check {
     cargo_lib_test(
@@ -43,7 +43,7 @@ pub(super) fn review_log_cases() -> Vec<Case> {
         ),
         case(
             "review-run no longer deciding from a specialist's reads what it read",
-            "ENG-28",
+            "ENG-40",
             Injection::replace(
                 RUN,
                 "reading::uncovered(workdir, &unit.stem(), log)",
@@ -54,7 +54,7 @@ pub(super) fn review_log_cases() -> Vec<Case> {
         ),
         case(
             "the lines set aside as no finding left out of review/ignored.json",
-            "ENG-28",
+            "ENG-40",
             Injection::replace(
                 OUTCOME,
                 "        .flat_map(|run| run.ignored.iter().cloned())\n",
@@ -65,7 +65,7 @@ pub(super) fn review_log_cases() -> Vec<Case> {
         ),
         case(
             "a finding-shaped line that does not read dropped unseen",
-            "ENG-28",
+            "ENG-40",
             Injection::replace(
                 OUTCOME,
                 "        for line in run.unreadable.iter().take(MOST_UNREADABLE) {\n",
@@ -76,7 +76,7 @@ pub(super) fn review_log_cases() -> Vec<Case> {
         ),
         case(
             "a line that does not read discarding the findings beside it",
-            "ENG-28",
+            "ENG-40",
             Injection::replace(
                 "tooling/review-run/src/reading.rs",
                 "    let report = with_outcome(&split.clean, ending);\n",
@@ -113,7 +113,7 @@ fn error_cases() -> [Case; 2] {
     [
         case(
             "a run's error read as the agent's answer",
-            "ENG-28",
+            "ENG-40",
             Injection::replace(
                 "tooling/review-eval/src/log.rs",
                 "                log.error = std::mem::take(&mut log.answer);\n",
@@ -127,7 +127,7 @@ fn error_cases() -> [Case; 2] {
         ),
         case(
             "a generalist that ended on an error reported silent with no word of why",
-            "ENG-28",
+            "ENG-41",
             Injection::replace(
                 "tooling/review-run/src/outcome/errors.rs",
                 "        if let (Some(finding), false) = (finding, error.is_empty()) {\n",
@@ -242,7 +242,7 @@ pub(super) fn review_reading_cases() -> Vec<Case> {
     vec![
         case(
             "a finding line off its form refused as a line in no form",
-            "ENG-28",
+            "ENG-40",
             Injection::replace(
                 REPORT,
                 "            .or_else(|| near.then(|| near::linked(said, rest)).flatten())\n",
@@ -253,7 +253,7 @@ pub(super) fn review_reading_cases() -> Vec<Case> {
         ),
         case(
             "a finding read off its form with its slip left unlisted",
-            "ENG-28",
+            "ENG-40",
             Injection::replace(
                 REPORT,
                 "    if off_form(text) {\n",
@@ -264,7 +264,7 @@ pub(super) fn review_reading_cases() -> Vec<Case> {
         ),
         case(
             "a finding read off its form left out of the summary's count",
-            "ENG-28",
+            "ENG-40",
             Injection::replace(
                 "tooling/review-run/src/reading.rs",
                 "            off_form,\n",
@@ -275,7 +275,7 @@ pub(super) fn review_reading_cases() -> Vec<Case> {
         ),
         case(
             "a generalist's blocking finding lost to a nit stated later at its place",
-            "ENG-28",
+            "ENG-41",
             Injection::replace(
                 "tooling/review-eval/src/report.rs",
                 " || (nit && severity_is(l, BLOCKING)));\n",

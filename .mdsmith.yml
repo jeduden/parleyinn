@@ -89,12 +89,10 @@ kinds:
         max: 700
       # A requirement written under its own heading may hold 50 lines,
       # from its heading to the next: the stakeholder's ruling of 22
-      # November 2026. The five longer ones are listed at their length,
+      # November 2026. The four longer ones are listed at their length,
       # and each leaves the list as it is split (plan 2611211544).
       max-section-length:
         per-heading:
-          - pattern: "^ENG-28$"
-            max: 93
           - pattern: "^PRV-12$"
             max: 135
           - pattern: "^PRV-08$"

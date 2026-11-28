@@ -1,4 +1,4 @@
-//! ENG-28 and ENG-39: the review reads every specialist's run log,
+//! ENG-39 and ENG-40: the review reads every specialist's run log,
 //! whatever result the run ended with, and decides from the log alone
 //! what it covered. The check runs `review-run` once per [`Mode`] on a
 //! work directory whose one specialist has a diff of [`DIFF_LINES`]
@@ -13,7 +13,7 @@
 //! report no clean pass, so the review requests changes; and one whose
 //! log holds no model call did not run, so it is run once more, as it
 //! cost nothing, and the gate posts nothing. How its log is read is
-//! ENG-28's, [`Mode::READING`]: one that read part of its diff must be a
+//! ENG-40's, [`Mode::READING`]: one that read part of its diff must be a
 //! `partial:` gap naming the lines it did not read, so the review
 //! requests changes and the gate posts that request; a line that says it
 //! is no finding must be set aside and listed in `review/ignored.json`,
@@ -87,7 +87,7 @@ impl Mode {
     /// cut off before it stated anything, and before any model call.
     pub const ENDINGS: [Self; 3] = [Self::Cut, Self::CutSilent, Self::Silent];
 
-    /// How a run's log is read (ENG-28): part of its diff read, a line
+    /// How a run's log is read (ENG-40): part of its diff read, a line
     /// that is no finding, a finding off its form and a line in no form.
     pub const READING: [Self; 4] = [Self::Partial, Self::AllWell, Self::OffForm, Self::Malformed];
 

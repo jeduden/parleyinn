@@ -1,5 +1,6 @@
-//! The drifts ENG-28 exists to catch in the findings a review posts:
-//! limits, withdrawals, places, retries, resumes and tokens.
+//! The drifts the review's requirements exist to catch in the findings
+//! a review posts (ENG-28, ENG-34, ENG-38 to ENG-41): limits,
+//! withdrawals, places, retries, resumes, weighings and tokens.
 
 use super::*;
 
@@ -48,7 +49,7 @@ pub(super) fn review_limit_cases() -> Vec<Case> {
 }
 
 /// The drifts the rule for a revision or withdrawal naming a place where
-/// no finding was stated exists to catch (ENG-28, I6), late so adding
+/// no finding was stated exists to catch (ENG-40, I6), late so adding
 /// them moves no earlier case to another shard: a withdrawal that
 /// removed nothing left out of the report unseen, a revision of such a
 /// place left out instead of stated, and the gate refusing a withdrawal
@@ -59,7 +60,7 @@ pub(super) fn review_withdrawal_cases() -> Vec<Case> {
     vec![
         case(
             "the assembly dropping a withdrawal that removed nothing unseen",
-            "ENG-28",
+            "ENG-40",
             Injection::replace(
                 REPORT,
                 "if kept.len() == before {",
@@ -70,14 +71,14 @@ pub(super) fn review_withdrawal_cases() -> Vec<Case> {
         ),
         case(
             "the assembly leaving out a revision of a place where nothing was stated",
-            "ENG-28",
+            "ENG-40",
             Injection::replace(REPORT, "push_unique(&mut kept, finding);", "drop(finding);"),
             cargo_lib_test("review-gate", assembly),
             "a_withdrawal_that_finds_nothing_leaves_a_note_and_a_revision_states_its_finding",
         ),
         case(
             "the gate refusing a withdrawal left in a report",
-            "ENG-28",
+            "ENG-40",
             Injection::replace(
                 REPORT,
                 "Line::Prose | Line::Withdrawn(_) => {}",
@@ -93,17 +94,17 @@ pub(super) fn review_withdrawal_cases() -> Vec<Case> {
 }
 
 /// The drifts the gate's reading of a finding's place exists to catch
-/// (ENG-28, I6), late so adding them moves no earlier case to another
+/// (ENG-40, I6), late so adding them moves no earlier case to another
 /// shard: a finding missing the dash after its place read as prose, and
 /// a line at the forms' template place refused without naming it; and,
-/// for the workflow check beside them, the review's job starting the
-/// Claude Code command line itself beside review-run.
+/// for the workflow check beside them (ENG-28), the review's job
+/// starting the Claude Code command line itself beside review-run.
 pub(super) fn review_place_form_cases() -> Vec<Case> {
     const REPORT: &str = "tooling/review-gate/src/report.rs";
     vec![
         case(
             "the gate reading a finding missing the dash after its place as prose",
-            "ENG-28",
+            "ENG-40",
             Injection::replace(
                 REPORT,
                 "finding_shaped(&parts) || undashed(text)",
@@ -117,7 +118,7 @@ pub(super) fn review_place_form_cases() -> Vec<Case> {
         ),
         case(
             "the gate refusing a line at the template's place without naming it",
-            "ENG-28",
+            "ENG-40",
             Injection::replace(
                 REPORT,
                 "    if at_template(text) {\n        Problem::TemplatePlace",
@@ -165,13 +166,13 @@ pub(super) fn review_retry_cases() -> Vec<Case> {
 }
 
 /// The drift the gate's refusal of a line citing no id must not bring
-/// (ENG-28, I6), late so adding it moves no earlier case to another
+/// (ENG-40, I6), late so adding it moves no earlier case to another
 /// shard: a line saying all is well refused as a line in no form, so
 /// its second attempt is not told why.
 pub(super) fn review_unlinked_case() -> Case {
     case(
         "the gate refusing a line that cites no id as one in no form",
-        "ENG-28",
+        "ENG-40",
         Injection::replace(
             "tooling/review-gate/src/report.rs",
             "    } else if unlinked(text) {\n",
@@ -358,7 +359,7 @@ pub(super) fn review_control_cases() -> Vec<Case> {
 }
 
 /// The drifts the review's reading of a generalist's weighing must not
-/// bring (ENG-28, I6), late so adding them moves no earlier case to
+/// bring (ENG-41, I6), late so adding them moves no earlier case to
 /// another shard: a weighing read from the final answer alone, so what
 /// was stated as it went is lost, a partial weighing the code no
 /// longer decides, so the generalist's word on its scope stands, and one
@@ -375,7 +376,7 @@ pub(super) fn review_weighing_cases() -> Vec<Case> {
     vec![
         case(
             "review-run reading a generalist's weighing from its final answer alone",
-            "ENG-28",
+            "ENG-41",
             Injection::replace(
                 OUTCOME,
                 "(Kind::Generalist, _) => report::weighing(&run.log.texts, &run.log.answer),",
@@ -386,7 +387,7 @@ pub(super) fn review_weighing_cases() -> Vec<Case> {
         ),
         case(
             "review-run taking a partial weighing as whole",
-            "ENG-28",
+            "ENG-41",
             Injection::replace(
                 OUTCOME,
                 "        if !missed.is_empty() {\n",
@@ -397,7 +398,7 @@ pub(super) fn review_weighing_cases() -> Vec<Case> {
         ),
         case(
             "review-run taking one line naming a huge range as weighing every place inside it",
-            "ENG-28",
+            "ENG-41",
             Injection::replace(
                 OUTCOME,
                 "            .filter(|end| end.saturating_sub(start) < MAX_RANGE)\n",
@@ -410,7 +411,7 @@ pub(super) fn review_weighing_cases() -> Vec<Case> {
 }
 
 /// The drifts the review's reading of a place a generalist spelled in
-/// the pull request's tree, `pr-head/`, must not bring (ENG-28, I6),
+/// the pull request's tree, `pr-head/`, must not bring (ENG-41, I6),
 /// late so adding them moves no earlier case to another shard: such a
 /// line taken as weighing another file, so a whole weighing is decided
 /// partial, and the finding it keeps posted at that spelling, so a
@@ -426,7 +427,7 @@ pub(super) fn review_tree_place_cases() -> Vec<Case> {
     vec![
         case(
             "review-run reading a place spelled in the pull request's tree as another file",
-            "ENG-28",
+            "ENG-41",
             Injection::replace(
                 OUTCOME,
                 "    if names(line, path, number) || names(line, &format!(\"{PR_HEAD}/{path}\"), number) {\n",
@@ -438,7 +439,7 @@ pub(super) fn review_tree_place_cases() -> Vec<Case> {
         ),
         case(
             "review-run keeping a finding at the place it spelled in the pull request's tree",
-            "ENG-28",
+            "ENG-41",
             Injection::replace(
                 OUTCOME,
                 "                path: in_repository(&f.path).to_owned(),\n",
@@ -472,7 +473,7 @@ pub(super) fn review_cap_retry_case() -> Case {
 }
 
 /// The drifts the gate's reading of a line at a place must not bring
-/// (ENG-28, I6), late so adding them moves no earlier case to another
+/// (ENG-40, I6), late so adding them moves no earlier case to another
 /// shard: a finding line with no dash at all, `a.rs:1 if not addressed:
 /// x`, read as prose, and a line saying all is well left out rather
 /// than kept as a note, so the assembly drops either unseen.
@@ -481,7 +482,7 @@ pub(super) fn review_undashed_cases() -> Vec<Case> {
     vec![
         case(
             "the assembly dropping a finding line with no dash after its place unseen",
-            "ENG-28",
+            "ENG-40",
             Injection::replace(
                 REPORT,
                 "return if undashed(text) {",
@@ -495,7 +496,7 @@ pub(super) fn review_undashed_cases() -> Vec<Case> {
         ),
         case(
             "the assembly dropping a line saying all is well instead of keeping its note",
-            "ENG-28",
+            "ENG-40",
             Injection::replace(
                 REPORT,
                 "push_unique(&mut kept, Kept::of(format!(\"{ALL_WELL} {text}\")));",
@@ -510,14 +511,14 @@ pub(super) fn review_undashed_cases() -> Vec<Case> {
     ]
 }
 
-/// The drift a revision taking one full finding line rules out (ENG-28),
+/// The drift a revision taking one full finding line rules out (ENG-40),
 /// late so adding it moves no earlier case to another shard: a revision
-/// with an arrow, which would move a finding ENG-28 does not let move,
+/// with an arrow, which would move a finding ENG-40 does not let move,
 /// read as a revision instead of refused.
 pub(super) fn review_moved_revision_case() -> Case {
     case(
         "a revision with an arrow read as one instead of refused",
-        "ENG-28",
+        "ENG-40",
         Injection::replace(
             "tooling/review-gate/src/report.rs",
             "    if ARROWS.iter().any(|arrow| rest.contains(arrow)) {\n",
@@ -676,13 +677,14 @@ pub(super) fn review_token_cases() -> Vec<Case> {
 /// moves no earlier case to another shard: a specialist's place in bold
 /// read as prose, a finding-shaped line with a place that cannot be
 /// read left out, and a generalist's finding line the review cannot
-/// read passed by, or a report citing an unknown id left unnamed (I6).
+/// read passed by, or a report citing an unknown id left unnamed
+/// (ENG-40, ENG-41, I6).
 pub(super) fn review_finding_shape_cases() -> Vec<Case> {
     const REPORT: &str = "tooling/review-gate/src/report.rs";
     vec![
         case(
             "the gate reading a finding whose place is in bold as prose",
-            "ENG-28",
+            "ENG-40",
             Injection::replace(
                 REPORT,
                 "link_text(part.trim().trim_matches(MARKUP)).trim_matches(MARKUP);",
@@ -696,7 +698,7 @@ pub(super) fn review_finding_shape_cases() -> Vec<Case> {
         ),
         case(
             "the gate leaving out a finding-shaped line whose place cannot be read",
-            "ENG-28",
+            "ENG-40",
             Injection::replace(
                 REPORT,
                 "return if finding_shaped(&parts) || undashed(text) {",
@@ -710,7 +712,7 @@ pub(super) fn review_finding_shape_cases() -> Vec<Case> {
         ),
         case(
             "review-run passing by a generalist's finding line it cannot read",
-            "ENG-28",
+            "ENG-41",
             Injection::replace(
                 "tooling/review-run/src/outcome.rs",
                 "for line in answer.lines().filter(|l| report::unread(l)) {",
@@ -724,7 +726,7 @@ pub(super) fn review_finding_shape_cases() -> Vec<Case> {
         ),
         case(
             "review-run deciding a review whose report cites an unknown id unnamed",
-            "ENG-28",
+            "ENG-40",
             Injection::replace(
                 "tooling/review-run/src/reading.rs",
                 "split_with(&assemble(texts, answer, None), Some(known))",
