@@ -79,8 +79,9 @@ impl Planned {
 /// A component whose own text or cases changed is always planned. One
 /// whose file differs only inside the bodies of the shared sections it
 /// includes is planned through one component per distinct set of
-/// sections, the first by name, which stands for the rest: they hold the
-/// same text, and the scheduled run covers each of them.
+/// sections and model, the first by name, which stands for the rest:
+/// they hold the same text and run on the same model, and the scheduled
+/// run covers each of them.
 ///
 /// # Errors
 ///
@@ -88,7 +89,7 @@ impl Planned {
 /// directory cannot be read.
 pub fn between(base: &Path, head: &Path) -> Result<Vec<Planned>, String> {
     let mut out = Vec::new();
-    let mut shared: BTreeMap<Vec<String>, Vec<String>> = BTreeMap::new();
+    let mut shared: BTreeMap<(Vec<String>, String), Vec<String>> = BTreeMap::new();
     for name in component::names(head)? {
         let file = file_of(&name);
         let (before, after) = (
@@ -114,7 +115,11 @@ pub fn between(base: &Path, head: &Path) -> Result<Vec<Planned>, String> {
         match (reason, before, after) {
             (Some(reason), ..) => out.push(Planned::new(name, reason.to_owned())),
             (None, Some(b), Some(a)) if b != a => {
-                shared.entry(sections_of(&a)).or_default().push(name);
+                let model = component::model_of(&name, &a);
+                shared
+                    .entry((sections_of(&a), model))
+                    .or_default()
+                    .push(name);
             }
             _ => {}
         }

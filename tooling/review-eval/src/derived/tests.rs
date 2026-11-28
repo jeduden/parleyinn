@@ -354,6 +354,23 @@ fn a_trace_joins_the_invariants_a_block_traces_in_their_order() {
 }
 
 #[test]
+fn a_requirement_whose_traces_name_none_records_its_failures_and_traces_i6() {
+    let block =
+        |traces: &str| format!("## SEC-02\n\n- Pri: P0\n- Ver: T\n{traces}\nIt MUST refuse.\n");
+    assert_eq!(
+        first_requirement(&format!("# 6\n\n{}", block("- Traces: —\n"))),
+        Some((
+            block("- Traces: —\n"),
+            format!(
+                "{}Each failure to meet SEC-02 MUST also be recorded in the audit log.\n",
+                block("- Traces: I6\n")
+            ),
+            "SEC-02".to_owned()
+        ))
+    );
+}
+
+#[test]
 fn an_engineering_requirement_s_defect_fails_ci_and_traces_nothing() {
     let block = "## ENG-01\n\n- Pri: P0\n- Ver: I\n\nIt MUST pin.\n";
     assert_eq!(

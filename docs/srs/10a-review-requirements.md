@@ -132,10 +132,10 @@ A pull request that changes a component or its cases MUST have those components'
 cases run from the workflow the default branch defines, before the review gate
 decides, and a pull request that changes only a shared section a component
 includes, leaving its own text and cases as main has them, MUST have the cases
-of one component per distinct set of such sections run instead of every
-component's, the scheduled run covering the rest, and a case that fails in more
-than one of three repetitions MUST be a blocking deterministic finding of that
-review.
+of one component per distinct set of such sections and model run instead of
+every component's, the scheduled run covering the rest, and a case that fails
+in more than one of three repetitions MUST be a blocking deterministic finding
+of that review.
 A scheduled run MUST run every component's cases on its model and fail naming
 each component whose cases fail and the model it resolved to.
 Every run MUST record, per component and model, the cases and runs passed, the

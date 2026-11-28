@@ -8,9 +8,9 @@ summary: >-
   review's own harness on the component's model, or the evaluation's
   default for an agent that names none; a deterministic grader reads
   the run log; a changed component's cases, and one component's per
-  distinct set of changed shared sections, run before the gate decides;
-  and a published scorecard per component and model shows when a model
-  stops serving the instructions. Supersedes ADR-2610290002.
+  distinct set of changed shared sections and model, run before the
+  gate decides; and a published scorecard per component and model shows
+  when a model stops serving the instructions. Supersedes ADR-2610290002.
 ---
 # ADR-2610311947: Reviewer evaluation, graded from the run log
 
@@ -107,19 +107,19 @@ workflow has no model of its own.
   own file, or whose cases, differ from main's. A change to a shared
   section reaches every component that includes it, so for a component
   whose own text and cases are main's, the plan holds one component per
-  distinct set of changed shared sections it includes, the first by
-  name, with the rest named in its reason; the weekly run covers the
-  rest. The evaluate job of `review.yml` runs after the review job,
-  from main's definition, with the same Claude access token the review
-  has and read-only repository permissions, and the post job merges
-  its findings into the gate's deterministic findings. A weekly run
-  evaluates every component on its model; a dispatched run takes a
+  distinct set of changed shared sections it includes and model it runs
+  on, the first by name, with the rest named in its reason; the weekly
+  run covers the rest. The evaluate job of `review.yml` runs after the
+  review job, from main's definition, with the same Claude access token
+  the review has and read-only repository permissions, and the post job
+  merges its findings into the gate's deterministic findings. A weekly
+  run evaluates every component on its model; a dispatched run takes a
   candidate model and compares. A component main already has is judged
   by main's cases; a pull request's cases judge only the components it
-  adds. One exception is the stakeholder's: a case file the pull
-  request changes, adds or removes judges as the pull request has it
-  once a stakeholder comment names it (ENG-21), so a wrong case on main
-  can be corrected through the gate.
+  adds. One exception is the stakeholder's: a case file the pull request
+  changes, adds or removes judges as the pull request has it once a
+  stakeholder comment names it (ENG-21), so a wrong case on main can be
+  corrected through the gate.
 - **The scorecard.** `tooling/review-eval/scorecard-v1.txt` records,
   per component, the model its front matter names, the model that
   resolved to, the cases and runs passed, cost, turns and duration, and
@@ -148,9 +148,15 @@ workflow has no model of its own.
   components and several hundred runs per change; the hash selection
   runs what changed, and the weekly run covers the rest.
 - **Running every including component for a shared change.** Each
-  component that includes the same set of changed sections reads the
-  same new text, so one of them proves the text guides a model; the
-  others add cost, not evidence, and the weekly run still covers them.
+  component that includes the same set of changed sections and runs on
+  the same model reads the same new text with that model, so one of
+  them proves the text guides it; the others add cost, not evidence,
+  and the weekly run still covers them.
+- **One component per set of changed sections, whatever its model.** A
+  model reads the same text its own way: a persona on the evaluation's
+  default model stood for the one on haiku, so a change to their shared
+  section never ran on haiku before the gate decided. A set reaches a
+  few models at most, so the plan adds a suite or two.
 - **Keeping the review workflow's model for an agent that names
   none.** The review workflow has no model of its own once code routes
   the review; the evaluation names its own default instead.
@@ -159,11 +165,13 @@ workflow has no model of its own.
 
 - A change to a component costs its suite: a few dozen runs on its
   model, minutes on haiku. A change to a shared section costs one
-  suite per distinct set of changed sections, not every suite that
-  includes it; a component that includes it but is not planned is
-  named in the planned one's reason, and the weekly run evaluates it.
+  suite per distinct set of changed sections and model, not every
+  suite that includes it; a component that includes it but is not
+  planned is named in the planned one's reason, and the weekly run
+  evaluates it.
 - ENG-32 asks for one component per distinct set of such sections and
-  for the evaluation's default model for an agent that names none.
+  model, and for the evaluation's default model for an agent that
+  names none.
 - The weekly run spends about one review's worth of model tokens per
   ten components; it runs from the stakeholder's subscription like the
   review.
