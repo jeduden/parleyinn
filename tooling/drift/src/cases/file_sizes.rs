@@ -12,8 +12,7 @@ const SIZE_LIST: &str = "tooling/engineering/oversize.txt";
 /// The check the ENG-34 cases drift.
 const CHECK: &str = "tooling/engineering/src/file_sizes.rs";
 
-/// The drifts in the size list and in the check against it, late so adding
-/// them moves no earlier case to another shard.
+/// The drifts in the size list and in the check against it.
 pub(super) fn file_size_cases() -> Vec<Case> {
     [size_list_cases(), check_cases()].concat()
 }
@@ -136,9 +135,8 @@ fn check_cases() -> Vec<Case> {
     ]
 }
 
-/// The drift the size list's guard exists to catch (ENG-34), late so
-/// adding it moves no earlier case to another shard: the review bundle
-/// no longer blocking a change that lengthens the size list.
+/// The drift the size list's guard exists to catch (ENG-34): the review
+/// bundle no longer blocking a change that lengthens the size list.
 pub(super) fn size_list_growth_case() -> Case {
     case(
         "the review bundle no longer blocking a change that lengthens the size list",

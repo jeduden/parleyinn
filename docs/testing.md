@@ -78,10 +78,10 @@ flag per layer. Codecov's [thresholds](../codecov.yml) are a soft ratchet.
 
 The SRS under [docs/srs](srs/index.md) is executable. Every requirement, from
 `REC-01` to `ENG-35`, and every assumption `ASM-`, has exactly one Gherkin
-scenario under `features/`, one file per SRS section. A requirement is a row of
-its section's table, or a block: a heading that is its id, its fields as a list,
-then its text, one sentence a line, a shape mdsmith checks. The scenario carries
-the id, the priority and the traced invariants as tags:
+scenario under `features/`, one file per SRS section. A requirement is a block:
+a heading that is its id, its fields as a list, then its text, one sentence a
+line, a shape mdsmith checks; the srs parser refuses a requirement table. The
+scenario carries the id, the priority and the traced invariants as tags:
 
 ```gherkin
 @REC-03 @P0 @I1 @I10 @pending
@@ -123,7 +123,7 @@ message it must fail with.
   It proves the unedited copy passes every check, then injects each
   case into a fresh copy and requires its check to fail. It needs
   mdsmith on PATH; CI's `drift (shard N)` jobs each run the shard
-  `DRIFT_SHARD=i/n` names.
+  `DRIFT_SHARD=i/n` names; [ci.md](ci.md) says how the cases divide.
 - A case the checks miss today is marked `known_gap`. The suite fails
   the day a check starts catching it, so the mark goes with the fix.
 - The ENG-27 scenario runs in plain `cargo test --workspace`. It fails

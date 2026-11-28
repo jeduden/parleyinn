@@ -29,6 +29,7 @@ pub mod release_budgets;
 pub mod release_provenance;
 pub mod review_agents;
 pub mod review_answers;
+pub mod review_capped;
 pub mod review_consent;
 pub mod review_controls;
 pub mod review_evaluation;
@@ -36,9 +37,11 @@ pub mod review_languages;
 pub mod review_leak;
 pub mod review_limits;
 pub mod review_logs;
+pub mod review_merge;
 pub mod review_parts;
 pub mod review_previous;
 pub mod review_refusals;
+pub mod review_reserve;
 pub mod review_resume;
 pub mod review_runs;
 pub mod review_spend;
@@ -117,12 +120,12 @@ impl Checkout {
         }
     }
 
-    /// Reads one requirement row from the checkout's SRS, so a scenario
-    /// checks the row's own words rather than a copy of them.
+    /// Reads one requirement from the checkout's SRS, so a scenario
+    /// checks the requirement's own words rather than a copy of them.
     ///
     /// # Errors
     ///
-    /// Fails when the SRS cannot be read or has no such row.
+    /// Fails when the SRS cannot be read or has no such requirement.
     pub fn requirement(&self, id: &str) -> Result<srs::Requirement, String> {
         srs::load(&self.root.join("docs/srs"))
             .map_err(|e| e.to_string())?

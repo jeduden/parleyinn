@@ -246,6 +246,22 @@ pub fn load(tree: &Path, name: &str) -> Result<Component, String> {
     })
 }
 
+/// The model component `name`, whose file reads `text`, runs on: the
+/// one its front matter names, or the consultants' when a consultant
+/// names none; empty when its front matter does not read, which its
+/// [`load`] refuses.
+pub fn model_of(name: &str, text: &str) -> String {
+    let named = adr::front_matter(text)
+        .ok()
+        .and_then(|(fields, _)| fields.get("model").cloned())
+        .unwrap_or_default();
+    if named.is_empty() && kind_of(name) == Kind::Consultant {
+        return CONSULTANT_MODEL.to_owned();
+    }
+
+    named
+}
+
 /// Whether `text` holds a sentence that has a report hold one finding
 /// per line, however the file wraps it.
 fn one_finding_per_line(text: &str) -> bool {

@@ -2,29 +2,29 @@
 
 use super::*;
 
-/// The drift the ENG-28 table's specialist rows exist to catch: a gate
+/// The drift the ENG-39 table's specialist rows exist to catch: a gate
 /// that takes a report whatever outcome the specialist answered.
 pub(super) fn review_report_case() -> Case {
     case(
         "a specialist's report ending with another outcome than it answered",
-        "ENG-28",
+        "ENG-39",
         Injection::replace(
             "tooling/review-gate/src/report.rs",
             "    (answered != outcome).then_some(Problem::AnswerDiffers)",
             "    (answered != outcome && answered.is_empty()).then_some(Problem::AnswerDiffers)",
         ),
-        scenario("ENG-28"),
+        scenario("ENG-39"),
         "other outcome answered",
     )
 }
 
-/// The review workflow drifts registered after the first ones, late so
-/// adding them moves no earlier case to another shard: the agents' run
-/// logs leaving their job, and the Claude Code command line, installed
-/// by the composite action, in the key's job or starting an agent
-/// outside review-run; the ENG-32 evaluation planning every component
-/// a shared section change reaches, not one per set; and review-run
-/// starting a generalist before its own specialists have ended.
+/// The review workflow drifts registered after the first ones: the
+/// agents' run logs leaving their job, and the Claude Code command
+/// line, installed by the composite action, in the key's job or
+/// starting an agent outside review-run; the ENG-32 evaluation planning
+/// every component a shared section change reaches, not one per set;
+/// and review-run starting a generalist before its own specialists have
+/// ended.
 pub(super) fn review_late_cases() -> Vec<Case> {
     vec![
         case(
@@ -54,7 +54,7 @@ pub(super) fn review_late_cases() -> Vec<Case> {
             "ENG-28",
             Injection::replace(
                 REVIEW_WORKFLOW,
-                "          cargo run --locked --quiet --offline -p review-run -- --workdir . --parallel 32 \\\n            --credential \"$RUNNER_TEMP/claude-credential\" --spent-before \"$SPENT\" \\\n            ${PREVIOUS:+--previous \"$PREVIOUS\"} > review/run.txt\n",
+                "          cargo run --locked --quiet --offline -p review-run -- --workdir . --parallel 32 \\\n            --credential \"$RUNNER_TEMP/claude-credential\" --spent-before \"$SPENT\" \\\n            --head-sha \"$HEAD_SHA\" ${PREVIOUS:+--previous \"$PREVIOUS\"} > review/run.txt\n",
                 "          claude -p review > review/run.txt\n",
             ),
             scenario("ENG-28"),
@@ -65,8 +65,8 @@ pub(super) fn review_late_cases() -> Vec<Case> {
             "ENG-32",
             Injection::replace(
                 "tooling/review-eval/src/plan.rs",
-                "                shared.entry(sections_of(&a)).or_default().push(name);\n",
-                "                shared.entry(sections_of(&a)).or_default().push(name.clone());\n                out.push(Planned::new(name, \"shared sections changed\".to_owned()));\n",
+                "                    .or_default()\n                    .push(name);\n",
+                "                    .or_default()\n                    .push(name.clone());\n                out.push(Planned::new(name, \"shared sections changed\".to_owned()));\n",
             ),
             scenario("ENG-32"),
             "components planned for the sections",
@@ -85,17 +85,34 @@ pub(super) fn review_late_cases() -> Vec<Case> {
     ]
 }
 
+/// The drift the evaluation plan's model exists to catch (ENG-32): a
+/// plan that groups the components a shared section change reaches by
+/// their sections alone, so a persona on the default model stands for
+/// the one on haiku, which reads the same text its own way.
+pub(super) fn review_plan_model_cases() -> Vec<Case> {
+    vec![case(
+        "the evaluation planning one component for a set of sections on two models",
+        "ENG-32",
+        Injection::replace(
+            "tooling/review-eval/src/plan.rs",
+            "                let model = component::model_of(&name, &a);\n",
+            "                let model = String::new();\n",
+        ),
+        scenario("ENG-32"),
+        "on haiku, want one",
+    )]
+}
+
 /// The drifts the form of a specialist's report exists to catch in the
-/// gate's report check, late so adding them moves no earlier case to
-/// another shard: a finding line in neither form, an outcome its lines
-/// contradict, and a cited id no requirement has.
+/// gate's report check: a finding line in neither form, an outcome its
+/// lines contradict, and a cited id no requirement has.
 pub(super) fn review_report_form_cases() -> Vec<Case> {
     const REPORT: &str = "tooling/review-gate/src/report.rs";
     let gate_test = "report::tests::a_report_check_refuses_what_the_gate_refuses";
     vec![
         case(
             "the gate taking a finding line in neither form",
-            "ENG-28",
+            "ENG-39",
             Injection::replace(
                 REPORT,
                 "Line::Malformed => return Some(form_problem(l, number)),",
@@ -106,7 +123,7 @@ pub(super) fn review_report_form_cases() -> Vec<Case> {
         ),
         case(
             "the gate taking an outcome of none beside a finding",
-            "ENG-28",
+            "ENG-39",
             Injection::replace(
                 REPORT,
                 "(true, true) => Some(Problem::NoneWithFindings),",
@@ -157,12 +174,12 @@ pub(super) fn review_run_report_cases() -> Vec<Case> {
             "review-run reading the requirement ids from main's tree alone",
             "ENG-28",
             Injection::replace(
-                "tooling/review-run/src/requirements.rs",
+                "tooling/review-eval/src/requirements.rs",
                 "[workdir.join(SRS), workdir.join(PR_HEAD).join(SRS)]",
                 "[workdir.join(SRS), workdir.join(SRS).join(PR_HEAD)]",
             ),
             cargo_lib_test(
-                "review-run",
+                "review-eval",
                 "requirements::tests::the_ids_are_main_s_and_the_pull_request_s_and_the_invariants",
             ),
             "the_ids_are_main_s_and_the_pull_request_s_and_the_invariants",
@@ -180,6 +197,42 @@ pub(super) fn review_run_report_cases() -> Vec<Case> {
                 "outcome::tests::a_blocking_finding_kept_from_a_requirement_request_stays_a_nit",
             ),
             "a_blocking_finding_kept_from_a_requirement_request_stays_a_nit",
+        ),
+    ]
+}
+
+/// The drifts the evaluation's hold on a finding's ids exists to catch
+/// (ENG-32): a grader that holds them to their shape alone, and a run
+/// graded without the ids of its world.
+pub(super) fn review_ids_grading_cases() -> Vec<Case> {
+    vec![
+        case(
+            "the grader holding a finding's ids to their shape, not to the requirements of its world",
+            "ENG-32",
+            Injection::replace(
+                "tooling/review-eval/src/grade.rs",
+                "split_with(&assemble(&log.texts, &log.answer, None), Some(known))",
+                "split_with(&assemble(&log.texts, &log.answer, None), Some(known).filter(|_| false))",
+            ),
+            cargo_lib_test(
+                "review-eval",
+                "grade::tests::ids::a_finding_that_cites_an_id_no_requirement_has_fails_its_run_as_the_review_refuses_it",
+            ),
+            "a_finding_that_cites_an_id_no_requirement_has_fails_its_run_as_the_review_refuses_it",
+        ),
+        case(
+            "an evaluation run graded without the ids of its world",
+            "ENG-32",
+            Injection::replace(
+                "tooling/review-eval/src/cli.rs",
+                "let known = requirements::ids(&world.main)?;",
+                "let known = requirements::ids(&world.main).map(|_| review_gate::report::invariants())?;",
+            ),
+            cargo_lib_test(
+                "review-eval",
+                "cli::tests::ids::run_passes_a_run_whose_finding_cites_an_id_its_world_has_and_the_invariants_lack",
+            ),
+            "run_passes_a_run_whose_finding_cites_an_id_its_world_has_and_the_invariants_lack",
         ),
     ]
 }
@@ -249,13 +302,12 @@ pub(super) fn review_report_grading_cases() -> Vec<Case> {
     ]
 }
 
-/// The drifts the report assembled from a specialist's run log exists to
-/// catch (ENG-28, ENG-32), late so adding them moves no earlier case to
-/// another shard: an assembly that keeps a withdrawn finding, a run
-/// whose log holds no model call read as one that ran, a gate taking
-/// an answer with no outcome line, a specialist given a writing tool,
-/// and a grader reading a finding stated only in the answer as stated
-/// before it.
+/// The drifts the report assembled from a specialist's run log exists
+/// to catch (ENG-28, ENG-39, ENG-32): an assembly that keeps a
+/// withdrawn finding, a run whose log holds no model call read as one
+/// that ran, a gate taking an answer with no outcome line, a specialist
+/// given a writing tool, and a grader reading a finding stated only in
+/// the answer as stated before it.
 pub(super) fn review_log_report_cases() -> Vec<Case> {
     const REPORT: &str = "tooling/review-gate/src/report.rs";
     vec![
@@ -275,7 +327,7 @@ pub(super) fn review_log_report_cases() -> Vec<Case> {
         ),
         case(
             "a run whose log holds no model call read as one that ran",
-            "ENG-28",
+            "ENG-39",
             Injection::replace(
                 "tooling/review-run/src/run.rs",
                 "    if log.ran() { (None, why)",
@@ -289,7 +341,7 @@ pub(super) fn review_log_report_cases() -> Vec<Case> {
         ),
         case(
             "the gate taking a specialist that answered no outcome line",
-            "ENG-28",
+            "ENG-39",
             Injection::replace(
                 REPORT,
                 "        return Some(Problem::NoAnswerOutcome);\n",
@@ -328,16 +380,15 @@ pub(super) fn review_log_report_cases() -> Vec<Case> {
     ]
 }
 
-/// The drifts running a specialist in parts exists to catch (ENG-28),
-/// late so adding them moves no earlier case to another shard: a merge
-/// that drops a later part's findings, and a part that did not run
-/// leaving the specialist one that did.
+/// The drifts running a specialist in parts exists to catch (ENG-39): a
+/// merge that drops a later part's findings, and a part that did not
+/// run leaving the specialist one that did.
 pub(super) fn review_run_parts_cases() -> Vec<Case> {
     const PARTS: &str = "tooling/review-run/src/parts.rs";
     vec![
         case(
             "the merge of a specialist's parts dropping a later part's findings",
-            "ENG-28",
+            "ENG-39",
             Injection::replace(
                 PARTS,
                 "        outcomes.push((at + 1, take_lines(&report, &mut lines)));\n",
@@ -351,7 +402,7 @@ pub(super) fn review_run_parts_cases() -> Vec<Case> {
         ),
         case(
             "a specialist's part that did not run not failing the review",
-            "ENG-28",
+            "ENG-39",
             Injection::replace(
                 PARTS,
                 "if let Some(why) = &run.failure {",

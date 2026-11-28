@@ -3,10 +3,9 @@
 
 use super::*;
 
-/// The drifts ENG-34 exists to catch, late so adding them moves no
-/// earlier case to another shard: the review bundle no longer flagging
-/// a file past its limit, no longer flagging a file no specialist
-/// reads, and a limit the ENG-34 row states that the bundle does not
+/// The drifts ENG-34 exists to catch: the review bundle no longer
+/// flagging a file past its limit, no longer flagging a file no
+/// specialist reads, and a limit ENG-34 states that the bundle does not
 /// hold.
 pub(super) fn review_limit_cases() -> Vec<Case> {
     const LIMITS: &str = "tooling/review-bundle/src/limits.rs";
@@ -34,7 +33,7 @@ pub(super) fn review_limit_cases() -> Vec<Case> {
             "no nit at LICENSE in the finding form citing ENG-28",
         ),
         case(
-            "the ENG-34 row stating a limit the review bundle does not hold",
+            "ENG-34 stating a limit the review bundle does not hold",
             "ENG-34",
             Injection::replace(
                 "docs/srs/10-engineering-quality.md",
@@ -42,17 +41,16 @@ pub(super) fn review_limit_cases() -> Vec<Case> {
                 "250 for TOML (`.toml`)",
             ),
             scenario("ENG-34"),
-            "the ENG-34 row states no limit of 200 for TOML, which the review bundle holds",
+            "ENG-34 states no limit of 200 for TOML, which the review bundle holds",
         ),
     ]
 }
 
-/// The drifts the rule for a revision or withdrawal naming a place where
-/// no finding was stated exists to catch (ENG-28, I6), late so adding
-/// them moves no earlier case to another shard: a withdrawal that
-/// removed nothing left out of the report unseen, a revision of such a
-/// place left out instead of stated, and the gate refusing a withdrawal
-/// left in a report.
+/// The drifts the rule for a revision or withdrawal naming a place
+/// where no finding was stated exists to catch (ENG-28, I6): a
+/// withdrawal that removed nothing left out of the report unseen, a
+/// revision of such a place left out instead of stated, and the gate
+/// refusing a withdrawal left in a report.
 pub(super) fn review_withdrawal_cases() -> Vec<Case> {
     const REPORT: &str = "tooling/review-gate/src/report.rs";
     let assembly = "report::tests::a_withdrawal_that_finds_nothing_leaves_a_note_and_a_revision_states_its_finding";
@@ -93,11 +91,10 @@ pub(super) fn review_withdrawal_cases() -> Vec<Case> {
 }
 
 /// The drifts the gate's reading of a finding's place exists to catch
-/// (ENG-28, I6), late so adding them moves no earlier case to another
-/// shard: a finding missing the dash after its place read as prose, and
-/// a line at the forms' template place refused without naming it; and,
-/// for the workflow check beside them, the review's job starting the
-/// Claude Code command line itself beside review-run.
+/// (ENG-28, I6): a finding missing the dash after its place read as
+/// prose, and a line at the forms' template place refused without
+/// naming it; and, for the workflow check beside them, the review's job
+/// starting the Claude Code command line itself beside review-run.
 pub(super) fn review_place_form_cases() -> Vec<Case> {
     const REPORT: &str = "tooling/review-gate/src/report.rs";
     vec![
@@ -143,14 +140,13 @@ pub(super) fn review_place_form_cases() -> Vec<Case> {
     ]
 }
 
-/// The drift the review's rerun rule must not bring (ENG-28), late so
-/// adding it moves no earlier case to another shard: a run that cost
-/// money and was cut off, run again from scratch and paid for twice.
-/// A cut run ran, so its log is read as it stands.
+/// The drift the review's rerun rule must not bring (ENG-39): a run
+/// that cost money and was cut off, run again from scratch and paid for
+/// twice. A cut run ran, so its log is read as it stands.
 pub(super) fn review_retry_cases() -> Vec<Case> {
     vec![case(
         "a charged run cut off is run again",
-        "ENG-28",
+        "ENG-39",
         Injection::replace(
             "tooling/review-run/src/retry.rs",
             "    if let Some(why) = first.log.charged() {\n",
@@ -165,9 +161,8 @@ pub(super) fn review_retry_cases() -> Vec<Case> {
 }
 
 /// The drift the gate's refusal of a line citing no id must not bring
-/// (ENG-28, I6), late so adding it moves no earlier case to another
-/// shard: a line saying all is well refused as a line in no form, so
-/// its second attempt is not told why.
+/// (ENG-28, I6): a line saying all is well refused as a line in no
+/// form, so its second attempt is not told why.
 pub(super) fn review_unlinked_case() -> Case {
     case(
         "the gate refusing a line that cites no id as one in no form",
@@ -186,13 +181,12 @@ pub(super) fn review_unlinked_case() -> Case {
 }
 
 /// The drift the review's posting of an unknown id must not bring
-/// (ENG-28), late so adding it moves no earlier case to another shard:
-/// the gate refusing a report for an id it cannot know, so a review
-/// `review-run` decided as a request for changes posts nothing.
+/// (ENG-39): the gate refusing a report for an id it cannot know, so a
+/// review `review-run` decided as a request for changes posts nothing.
 pub(super) fn review_unknown_id_post_case() -> Case {
     case(
         "the gate failing without posting on a report citing an unknown id",
-        "ENG-28",
+        "ENG-39",
         Injection::replace(
             "tooling/review-gate/src/lib.rs",
             "        input.answers.get(agent).map(String::as_str),\n        None,\n",
@@ -206,9 +200,9 @@ pub(super) fn review_unknown_id_post_case() -> Case {
     )
 }
 
-/// The drift ENG-32's case check must catch, late so adding it moves no
-/// earlier case to another shard: a case naming a severity the grader
-/// does not compare it with, so it grades more loosely than meant.
+/// The drift ENG-32's case check must catch: a case naming a severity
+/// the grader does not compare it with, so it grades more loosely than
+/// meant.
 pub(super) fn review_case_severity_case() -> Case {
     protection_case(
         "a reviewer evaluation case naming a severity other than blocking or nit",
@@ -222,17 +216,17 @@ pub(super) fn review_case_severity_case() -> Case {
     )
 }
 
-/// The drifts a resumed review exists to rule out, late so adding them
-/// moves no earlier case to another shard: an answer reused across a
-/// changed head or definition, an agent without an accepted report that
-/// reads as clean, and a reused agent left out of those consulted.
+/// The drifts a resumed review exists to rule out: an answer reused
+/// across a changed head or definition, an agent without an accepted
+/// report that reads as clean, and a reused agent left out of those
+/// consulted.
 pub(super) fn review_resume_cases() -> Vec<Case> {
     const RESUME: &str = "tooling/review-run/src/resume.rs";
     let resume_test = |name: &'static str| cargo_lib_test("review-run", name);
     vec![
         case(
             "a resumed review reusing an answer whose answer key changed",
-            "ENG-28",
+            "ENG-38",
             Injection::replace(
                 RESUME,
                 "let same = matches!((&was.key, &is.key), (Some(a), Some(b)) if a == b);",
@@ -243,7 +237,7 @@ pub(super) fn review_resume_cases() -> Vec<Case> {
         ),
         case(
             "an answer key that ignores the agent's definition, so a changed one reuses the old answer",
-            "ENG-28",
+            "ENG-38",
             Injection::replace(
                 "tooling/review-run/src/key.rs",
                 "    f.add(\"definition\", &bytes);\n",
@@ -256,7 +250,7 @@ pub(super) fn review_resume_cases() -> Vec<Case> {
         ),
         case(
             "an agent that did not run left out of what was not reviewed, so it reads as clean",
-            "ENG-28",
+            "ENG-38",
             Injection::replace(
                 "tooling/review-run/src/outcome.rs",
                 "    for name in silent {\n        match runs.iter()",
@@ -269,7 +263,7 @@ pub(super) fn review_resume_cases() -> Vec<Case> {
         ),
         case(
             "a resumed review leaving a reused agent out of those consulted",
-            "ENG-28",
+            "ENG-38",
             Injection::replace(
                 "tooling/review-run/src/tasks.rs",
                 "        .filter_map(|n| whole(r, c, n))\n        .collect();\n",
@@ -283,11 +277,11 @@ pub(super) fn review_resume_cases() -> Vec<Case> {
     ]
 }
 
-/// The drifts the review's controls exist to rule out (ENG-28, I6), late
-/// so adding them moves no earlier case to another shard: a run without
-/// its tier's cost cap, a review that starts runs past its own cap, a
-/// breaker that never trips, a generalist that waits for specialists it
-/// does not weigh, and a run that can never succeed run again.
+/// The drifts the review's controls exist to rule out (ENG-38, ENG-39,
+/// ENG-28, I6): a run without its tier's cost cap, a review that starts
+/// runs past its own cap, a breaker that never trips, a run that can
+/// never succeed run again, and a generalist that waits for specialists
+/// it does not weigh.
 pub(super) fn review_control_cases() -> Vec<Case> {
     const CONTROLS: &str = "tooling/review-run/src/controls.rs";
     const TEST: &str =
@@ -297,18 +291,18 @@ pub(super) fn review_control_cases() -> Vec<Case> {
     vec![
         case(
             "an agent's run without its tier's cost cap",
-            "ENG-28",
+            "ENG-38",
             Injection::replace(
                 "tooling/review-eval/src/runner.rs",
-                "[\"--max-budget-usd\".to_owned(), budget_usd(",
-                "[\"--max-budget\".to_owned(), budget_usd(",
+                "const BUDGET_FLAG: &str = \"--max-budget-usd\";",
+                "const BUDGET_FLAG: &str = \"--max-budget\";",
             ),
             controlled(),
             want,
         ),
         case(
             "review-run starting runs past the pull request's cost cap",
-            "ENG-28",
+            "ENG-38",
             Injection::replace(
                 CONTROLS,
                 "        self.before + own <= self.cap + SLACK\n",
@@ -319,7 +313,7 @@ pub(super) fn review_control_cases() -> Vec<Case> {
         ),
         case(
             "review-run starting generalists after a mass failure of its specialists",
-            "ENG-28",
+            "ENG-38",
             Injection::replace(
                 CONTROLS,
                 "        trips(failed, self.dispatched, self.fraction).then(|| {",
@@ -330,7 +324,7 @@ pub(super) fn review_control_cases() -> Vec<Case> {
         ),
         case(
             "review-run running again a run whose credential was refused",
-            "ENG-28",
+            "ENG-39",
             Injection::replace(
                 "tooling/review-run/src/backoff.rs",
                 "        Class::Never(\"its credential was refused, and no run with it can succeed\")\n",
@@ -357,11 +351,10 @@ pub(super) fn review_control_cases() -> Vec<Case> {
 }
 
 /// The drifts the review's reading of a generalist's weighing must not
-/// bring (ENG-28, I6), late so adding them moves no earlier case to
-/// another shard: a weighing read from the final answer alone, so what
-/// was stated as it went is lost, a partial weighing the code no
-/// longer decides, so the generalist's word on its scope stands, and one
-/// line whose huge range covers every place in a file.
+/// bring (ENG-28, I6): a weighing read from the final answer alone, so
+/// what was stated as it went is lost, a partial weighing the code no
+/// longer decides, so the generalist's word on its scope stands, and
+/// one line whose huge range covers every place in a file.
 pub(super) fn review_weighing_cases() -> Vec<Case> {
     const OUTCOME: &str = "tooling/review-run/src/outcome.rs";
     let check = || {
@@ -409,11 +402,10 @@ pub(super) fn review_weighing_cases() -> Vec<Case> {
 }
 
 /// The drifts the review's reading of a place a generalist spelled in
-/// the pull request's tree, `pr-head/`, must not bring (ENG-28, I6),
-/// late so adding them moves no earlier case to another shard: such a
-/// line taken as weighing another file, so a whole weighing is decided
-/// partial, and the finding it keeps posted at that spelling, so a
-/// request it kept blocking is no longer seen to be one.
+/// the pull request's tree, `pr-head/`, must not bring (ENG-28, I6):
+/// such a line taken as weighing another file, so a whole weighing is
+/// decided partial, and the finding it keeps posted at that spelling,
+/// so a request it kept blocking is no longer seen to be one.
 pub(super) fn review_tree_place_cases() -> Vec<Case> {
     const OUTCOME: &str = "tooling/review-run/src/outcome.rs";
     let check = || {
@@ -449,14 +441,14 @@ pub(super) fn review_tree_place_cases() -> Vec<Case> {
     ]
 }
 
-/// The drift the review's controls must not bring (ENG-28, I6), late so
-/// adding it moves no earlier case to another shard: a run its cost cap
-/// stopped read as one to run once more. Such a run was charged, so it
-/// is not run again either way; the check reads the reason told.
+/// The drift the review's controls must not bring (ENG-39, I6): a run
+/// its cost cap stopped read as one to run once more. Such a run was
+/// charged, so it is not run again either way; the check reads the
+/// reason told.
 pub(super) fn review_cap_retry_case() -> Case {
     case(
         "review-run reading a run a cost cap stopped as one to run once more",
-        "ENG-28",
+        "ENG-39",
         Injection::replace(
             "tooling/review-run/src/backoff.rs",
             "        Class::Never(\"a cost cap stopped it, and another run would cost more\")\n",
@@ -471,10 +463,9 @@ pub(super) fn review_cap_retry_case() -> Case {
 }
 
 /// The drifts the gate's reading of a line at a place must not bring
-/// (ENG-28, I6), late so adding them moves no earlier case to another
-/// shard: a finding line with no dash at all, `a.rs:1 if not addressed:
-/// x`, read as prose, and a line saying all is well left out rather
-/// than kept as a note, so the assembly drops either unseen.
+/// (ENG-28, I6): a finding line with no dash at all, `a.rs:1 if not
+/// addressed: x`, read as prose, and a line saying all is well left out
+/// rather than kept as a note, so the assembly drops either unseen.
 pub(super) fn review_undashed_cases() -> Vec<Case> {
     const REPORT: &str = "tooling/review-gate/src/report.rs";
     vec![
@@ -509,10 +500,9 @@ pub(super) fn review_undashed_cases() -> Vec<Case> {
     ]
 }
 
-/// The drift a revision taking one full finding line rules out (ENG-28),
-/// late so adding it moves no earlier case to another shard: a revision
-/// with an arrow, which would move a finding ENG-28 does not let move,
-/// read as a revision instead of refused.
+/// The drift a revision taking one full finding line rules out
+/// (ENG-28): a revision with an arrow, which would move a finding
+/// ENG-28 does not let move, read as a revision instead of refused.
 pub(super) fn review_moved_revision_case() -> Case {
     case(
         "a revision with an arrow read as one instead of refused",
@@ -531,13 +521,12 @@ pub(super) fn review_moved_revision_case() -> Case {
 }
 
 /// The drifts that would let the Claude token reach an agent or leave
-/// the review's job (ENG-28, I6), late so adding them moves no earlier
-/// case to another shard: the scrub replacing nothing or leaving the run
-/// logs out, a leak no longer failing the review or naming itself in its
-/// outcome, an agent started
-/// with the token in its environment, let read the process files or
-/// the staged credential, and the workflow handing the token to the
-/// step that runs the agents or uploading before the scrub.
+/// the review's job (ENG-28, I6): the scrub replacing nothing or
+/// leaving the run logs out, a leak no longer failing the review or
+/// naming itself in its outcome, an agent started with the token in its
+/// environment, let read the process files or the staged credential,
+/// and the workflow handing the token to the step that runs the agents
+/// or uploading before the scrub.
 pub(super) fn review_token_cases() -> Vec<Case> {
     const RUN_CLI: &str = "tooling/review-run/src/cli.rs";
     let eval = |name: &'static str| cargo_lib_test("review-eval", name);
@@ -671,10 +660,9 @@ pub(super) fn review_token_cases() -> Vec<Case> {
     ]
 }
 
-/// The drifts that would drop a finding unseen, late so adding them
-/// moves no earlier case to another shard: a specialist's place in bold
-/// read as prose, a finding-shaped line with a place that cannot be
-/// read left out, and a generalist's finding line the review cannot
+/// The drifts that would drop a finding unseen: a specialist's place in
+/// bold read as prose, a finding-shaped line with a place that cannot
+/// be read left out, and a generalist's finding line the review cannot
 /// read passed by, or a report citing an unknown id left unnamed (I6).
 pub(super) fn review_finding_shape_cases() -> Vec<Case> {
     const REPORT: &str = "tooling/review-gate/src/report.rs";

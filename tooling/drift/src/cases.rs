@@ -8,6 +8,7 @@ mod ci;
 mod ci_gates;
 mod context;
 mod file_sizes;
+mod merged_head;
 mod previous;
 mod records;
 mod release;
@@ -18,6 +19,7 @@ mod review_reports;
 mod review_stability;
 mod spend;
 mod verdict;
+mod world;
 
 use architecture::*;
 use boundary::*;
@@ -128,7 +130,6 @@ pub fn cases() -> Vec<Case> {
         isolation_cases(),
         instruction_cases(),
         transcript_contract_cases(),
-        // Late, so adding it moves no earlier case to another shard.
         vec![consent_case(), test_shards_case()],
         review_late_cases(),
         review_report_form_cases(),
@@ -165,7 +166,6 @@ pub fn cases() -> Vec<Case> {
         review_logs::review_log_cases(),
         vec![size_list_growth_case()],
         verdict::review_verdict_cases(),
-        // Late, so adding them moves no earlier case to another shard.
         late_cases(),
         // Last: its cases edit source the later cases would run stale.
         license_text_cases(),
@@ -173,11 +173,10 @@ pub fn cases() -> Vec<Case> {
     .concat()
 }
 
-/// The cases added after the registry's order was set, kept late so
-/// adding one moves no earlier case to another shard.
+/// The cases added after the registry's order was set.
 fn late_cases() -> Vec<Case> {
     [
-        eng_29_row_cases(),
+        eng_29_requirement_cases(),
         review_logs::review_reading_cases(),
         context::review_consent_cases(),
         context::review_quote_cases(),
@@ -189,6 +188,12 @@ fn late_cases() -> Vec<Case> {
         coverage_list_cases(),
         tool_list_cases(),
         table_parse_cases(),
+        spend::review_capped_cases(),
+        spend::review_reserve_cases(),
+        review_ids_grading_cases(),
+        world::review_world_cases(),
+        merged_head::review_merged_head_cases(),
+        review_plan_model_cases(),
     ]
     .concat()
 }

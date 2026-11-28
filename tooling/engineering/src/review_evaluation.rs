@@ -10,7 +10,7 @@ use std::fs;
 use std::path::Path;
 
 use review_eval::case::{Case, Expect, Expected};
-use review_eval::component::{Component, Kind};
+use review_eval::component::{self, Component, Kind};
 use review_eval::grade::grade;
 use review_eval::log::RunLog;
 use review_eval::plan::{self, Planned};
@@ -25,6 +25,11 @@ const COMPONENT: &str = "lang-rust";
 /// The paths the table's case expects a finding at, and forbids one at.
 const WANTED: &str = "crates/x/src/a.rs";
 const FORBIDDEN: &str = "crates/x/src/b.rs";
+/// The one requirement the table's world holds, which a finding of the
+/// table cites, and the ids of a finding that cites one more, which no
+/// requirement has.
+const KNOWN: &str = "ENG-16";
+const UNKNOWN: &str = "ENG-16, ENG-99";
 
 /// The components without one of their three kinds of case (ENG-32).
 #[must_use]
@@ -103,7 +108,8 @@ fn table_case() -> Case {
 /// What the grader says of the run `row` describes: `passes`, `passes,
 /// slips on` what it slips on first, or `fails on` what it fails on
 /// first. The row's `finding` and `forbidden` say which lines the
-/// specialist stated in its text, `stated` whether it stated them before
+/// specialist stated in its text, a finding of `unknown id` citing an
+/// id no requirement of the case's world has, `stated` whether it stated them before
 /// its answer or only in it, `answer` whether its answer is the outcome
 /// line, `more` than it or `no outcome` line, `outcome` whether that
 /// line gives the outcome the case expects, and `answered` whether the
@@ -118,9 +124,14 @@ fn run_outcome(row: &BTreeMap<String, String>) -> String {
         "outcome: none — it is fine."
     };
     let mut lines = Vec::new();
-    if column("finding") == "found" {
+    let ids = match column("finding") {
+        "found" => Some(KNOWN),
+        "unknown id" => Some(UNKNOWN),
+        _ => None,
+    };
+    if let Some(ids) = ids {
         lines.push(format!(
-            "{WANTED}:6 — if not addressed: an unwrap outside tests panics — ENG-16"
+            "{WANTED}:6 — if not addressed: an unwrap outside tests panics — {ids}"
         ));
     }
     if column("forbidden") == "found" {
@@ -158,8 +169,12 @@ fn run_outcome(row: &BTreeMap<String, String>) -> String {
         texts,
         ..RunLog::default()
     };
-    let graded = grade(&component, &case, &log);
-    match (graded.failures.first(), graded.slips.first()) {
+    let known = BTreeSet::from([KNOWN.to_owned()]);
+    let graded = grade(&component, &case, &log, &known);
+    // A line the review cannot read is what the run fails on, before
+    // the finding and the outcome its report then lacks.
+    let unread = graded.failures.iter().find(|f| f.starts_with("report"));
+    match (unread.or(graded.failures.first()), graded.slips.first()) {
         (Some(f), _) => format!("fails on {}", failed_on(f)),
         (None, Some(s)) => format!("passes, slips on {}", failed_on(s)),
         (None, None) => "passes".to_owned(),
@@ -409,16 +424,16 @@ const PLANNED_TREES: [&str; 4] = [".claude/agents", "docs/srs", "docs/domain-mod
 
 /// Requires the evaluation's plan, for a pull request that changes only
 /// the shared `section` (ENG-32), to run one component per distinct set
-/// of sections among those that include it, standing for the rest of
-/// its set: it copies the checkout's components into `head`, adds a
-/// line to the section's text in each that includes it, and plans
-/// `head` against the checkout.
+/// of sections and model among those that include it, standing for the
+/// rest of its set: it copies the checkout's components into `head`,
+/// adds a line to the section's text in each that includes it, and
+/// plans `head` against the checkout.
 ///
 /// # Errors
 ///
 /// Fails when the trees cannot be copied or planned, or no component
 /// includes `section`.
-pub fn shared_section_plans_one_per_set(
+pub fn shared_section_plans_one_per_set_and_model(
     checkout: &Checkout,
     section: &str,
     head: &Path,
@@ -427,7 +442,7 @@ pub fn shared_section_plans_one_per_set(
         copy_dir(&checkout.root.join(tree), &head.join(tree))?;
     }
     let agents = head.join(".claude/agents");
-    let mut sets: BTreeMap<Vec<String>, Vec<String>> = BTreeMap::new();
+    let mut sets: BTreeMap<(Vec<String>, String), Vec<String>> = BTreeMap::new();
     for entry in fs::read_dir(&agents).map_err(|e| format!("read {}: {e}", agents.display()))? {
         let path = entry
             .map_err(|e| format!("read {}: {e}", agents.display()))?
@@ -443,7 +458,10 @@ pub fn shared_section_plans_one_per_set(
             fs::read_to_string(&path).map_err(|e| format!("read {}: {e}", path.display()))?;
         if let Some((edited, sections)) = edit_section(&text, section) {
             fs::write(&path, edited).map_err(|e| format!("write {}: {e}", path.display()))?;
-            sets.entry(sections).or_default().push(name.to_owned());
+            let model = component::model_of(name, &text);
+            sets.entry((sections, model))
+                .or_default()
+                .push(name.to_owned());
         }
     }
     if sets.is_empty() {
@@ -481,10 +499,14 @@ fn edit_section(text: &str, section: &str) -> Option<(String, Vec<String>)> {
 }
 
 /// What is wrong with `planned` for a change to one shared section that
-/// the components of each set in `sets` include: each planned component
-/// must be planned for that change alone and include it, and each set
-/// must have exactly one planned, which covers the rest of its set.
-fn plan_problems(sets: &BTreeMap<Vec<String>, Vec<String>>, planned: &[Planned]) -> Vec<String> {
+/// the components of each set of sections and model in `sets` include:
+/// each planned component must be planned for that change alone and
+/// include it, and each set must have exactly one planned, which covers
+/// the rest of its set.
+fn plan_problems(
+    sets: &BTreeMap<(Vec<String>, String), Vec<String>>,
+    planned: &[Planned],
+) -> Vec<String> {
     let mut problems = Vec::new();
     for p in planned {
         if !p.reason.starts_with("shared sections changed") {
@@ -500,14 +522,19 @@ fn plan_problems(sets: &BTreeMap<Vec<String>, Vec<String>>, planned: &[Planned])
             ));
         }
     }
-    for (sections, names) in sets {
+    for ((sections, model), names) in sets {
         let members: Vec<&Planned> = planned
             .iter()
             .filter(|p| names.contains(&p.component))
             .collect();
         let [one] = members.as_slice() else {
+            let on = if model.is_empty() {
+                String::new()
+            } else {
+                format!(" on {model}")
+            };
             problems.push(format!(
-                "{} components planned for the sections {}, want one",
+                "{} components planned for the sections {}{on}, want one",
                 members.len(),
                 list(sections)
             ));

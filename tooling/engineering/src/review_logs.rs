@@ -1,26 +1,26 @@
-//! ENG-28: the review reads every specialist's run log, whatever result
-//! the run ended with, and decides from the log alone what it covered.
-//! The check runs `review-run` once per [`Mode`] on a work directory
-//! whose one specialist has a diff of [`DIFF_LINES`] lines, with a
-//! stand-in for the `claude` command line whose specialist reads its
-//! diff with `Read` calls as the real command line logs them, and whose
-//! generalist keeps the specialist's finding as a nit; then the gate on
-//! what `review-run` wrote. A specialist cut off at its turn budget after
-//! its reads covered its whole diff must be consulted, its finding its
-//! report, and the review decided with no gap; one cut off before it
+//! ENG-28 and ENG-39: the review reads every specialist's run log,
+//! whatever result the run ended with, and decides from the log alone
+//! what it covered. The check runs `review-run` once per [`Mode`] on a
+//! work directory whose one specialist has a diff of [`DIFF_LINES`]
+//! lines, with a stand-in for the `claude` command line whose
+//! specialist reads its diff with `Read` calls as the real command line
+//! logs them, and whose generalist keeps the specialist's finding as a
+//! nit; then the gate on what `review-run` wrote. How a run ended is
+//! ENG-39's, [`Mode::ENDINGS`]: a specialist cut off at its turn budget
+//! after its reads covered its whole diff must be consulted, its finding
+//! its report, and the review decided with no gap; one cut off before it
 //! stated any line or an outcome must be a `partial:` gap saying so, its
-//! report no clean pass, so the review requests changes; one that read
-//! part of its diff must be a `partial:` gap naming the lines it did not
-//! read, so the review requests changes and the gate posts that request;
-//! a line that
-//! says it is no finding must be set aside and listed in
-//! `review/ignored.json`, the finding beside it kept; a finding off its
-//! form must be read as the finding it states, its slip listed there
-//! and counted, and block nothing; a finding-shaped
-//! line that does not read must be its own blocking finding quoting it,
-//! the finding beside it kept; and a specialist whose log holds no model
-//! call did not run, so it is run once more, as it cost nothing, and the
-//! gate posts nothing.
+//! report no clean pass, so the review requests changes; and one whose
+//! log holds no model call did not run, so it is run once more, as it
+//! cost nothing, and the gate posts nothing. How its log is read is
+//! ENG-28's, [`Mode::READING`]: one that read part of its diff must be a
+//! `partial:` gap naming the lines it did not read, so the review
+//! requests changes and the gate posts that request; a line that says it
+//! is no finding must be set aside and listed in `review/ignored.json`,
+//! the finding beside it kept; a finding off its form must be read as
+//! the finding it states, its slip listed there and counted, and block
+//! nothing; and a finding-shaped line that does not read must be its own
+//! blocking finding quoting it, the finding beside it kept.
 
 use std::fs;
 use std::path::Path;
@@ -82,6 +82,14 @@ impl Mode {
         Self::Malformed,
         Self::Silent,
     ];
+
+    /// How a run ended (ENG-39): cut off after it read its whole diff,
+    /// cut off before it stated anything, and before any model call.
+    pub const ENDINGS: [Self; 3] = [Self::Cut, Self::CutSilent, Self::Silent];
+
+    /// How a run's log is read (ENG-28): part of its diff read, a line
+    /// that is no finding, a finding off its form and a line in no form.
+    pub const READING: [Self; 4] = [Self::Partial, Self::AllWell, Self::OffForm, Self::Malformed];
 
     /// Its name, for its work directory and its problems.
     #[must_use]
@@ -489,8 +497,16 @@ fn silent_wants(wrote: &Wrote, consulted: bool, runs: usize) -> Vec<(bool, &'sta
 /// what it and the gate made of each.
 #[must_use]
 pub fn review_run_reads_every_log(checkout: &Checkout, workdir: &Path) -> Vec<String> {
+    review_run_reads_logs(checkout, workdir, &Mode::ALL)
+}
+
+/// Runs `review-run` on a work directory under `workdir`, prepared
+/// from `checkout`, once per mode of `modes`, and returns what is wrong
+/// with what it and the gate made of each.
+#[must_use]
+pub fn review_run_reads_logs(checkout: &Checkout, workdir: &Path, modes: &[Mode]) -> Vec<String> {
     let mut problems = Vec::new();
-    for mode in Mode::ALL {
+    for &mode in modes {
         let dir = workdir.join(mode.name());
         if let Err(e) = prepare(checkout, &dir) {
             problems.push(e);

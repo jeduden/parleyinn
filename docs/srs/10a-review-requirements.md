@@ -1,7 +1,10 @@
 ---
 title: "10.5 The review"
 summary: >-
-  The review (ENG-28) and its evaluation (ENG-32). Part of §10.
+  The review (ENG-28), what each review keeps for the next (ENG-37),
+  what it may spend and what it reuses (ENG-38), how its runs end and
+  what it posts when one did not run (ENG-39) and its evaluation
+  (ENG-32). Part of §10.
 ---
 # 10.5 The review
 
@@ -27,7 +30,7 @@ approves.
 The review MUST be run by code, not by an orchestrating agent: a tool MUST run
 every specialist the review bundle dispatches from the changed paths and the
 touched requirements, each as its own agent, and each dispatched generalist once
-its own specialists have ended and the mass failure below is decided (it has
+its own specialists have ended and ENG-38's mass failure is decided (it has
 happened, or too few specialists still run for it to), and MUST write the review
 outcome from what they answered, so no model decides whether a dispatched agent
 is consulted; every section of the specification and every language the
@@ -101,78 +104,66 @@ a blocking finding and the generalist as not reviewed; a partial weighing MUST
 NOT be stored or reused.
 A place a generalist names under the pull request's tree it reads MUST be read
 as the same place, for its weighing and for each finding it keeps.
-A run that ended on its turn budget or its deadline is no failure and MUST NOT
-run again: its report is what its log states.
-One that stated no line and no outcome before it ended MUST NOT pass as clean:
-the tool MUST name it in a blocking finding and in the list beside the review
-outcome as reviewed in part.
-Only an agent whose run log holds no model call did not run, and it MUST be
-named in a blocking finding of the review outcome.
-A run that was charged MUST NOT run again, however it ended and whatever lines
-of its log do not read: what its log states is its report, so no run is paid for
-twice.
-Only an agent that did not run, its run having cost nothing, MAY run again,
-once, as the same agent, told what was wrong and the forms again, and judged by
-that run alone: one the tool could not start, or one the model's API turned away
-as overloaded or rate-limited, which MUST wait with an exponential backoff
-before it runs again, then MAY be run a third time if that is turned away too,
-no further, and MUST stay a gap naming why when no time is left of its deadline
-to wait.
-A run a cost cap stopped or kept from starting, or whose credential was refused,
-MUST NOT run again.
-A specialist whose diff is past the tool's split limit MUST run in parts, each
-the same agent on whole files of its diff, and its report MUST be the merge of
-theirs; each part's log MUST be read as any run's, and a part that did not run
-MUST make the specialist one that did not run, naming that part.
-The review outcome MUST name each dispatched agent that did not run in a
-blocking finding, so it requests changes and says why.
-The step that posts MUST fail without posting a review when a dispatched agent
-did not run or a report fails what it can check from the report alone, as it
-MUST on a missing or malformed review outcome, deterministic findings, dispatch
-or credential; a review whose agents all ran MUST reach it as the outcome
-decided it, a range a specialist did not read, a line that does not read and a
-finding citing an id no requirement has among its blocking findings.
-The tool MUST pass each agent's run the cost cap of its tier and start a run
-only once its tier's cap fits in the pull request's cap, 5 US dollars counted
-over all of its reviews, beside what its earlier reviews spent, which the tool
-takes as an input, what the runs of this review that ended were charged, a run
-paid for that left no result charged its tier's cap and one whose result
-reported no cost charged nothing, and the tier caps of the runs still running, a
-run that does not fit waiting for them and not starting once it cannot fit, and
-once more than a third of the dispatched specialists, counted in whole numbers
-and those a cost cap stopped or kept from starting among them, ended without an
-accepted report it MUST start no generalist and open the review outcome with a
-blocking finding naming that mass failure; a specialist that stated its report
-and read only part of its diff did not fail, and MUST NOT count toward it.
-The tool MUST write beside the review outcome each dispatched agent, or part of
-one, not reviewed whole, one that did not run, read only part of its diff,
-stated a line that does not read or was left without an accepted answer, and
-why, and name each as not reviewed, an agent a cap or that mass failure kept
-from an answer among them, never as clean.
-Each agent's answer MUST be keyed by a hash of its definition, model, effort,
-turn budget, `claude` version, prompt, own diff and the pull request's agent
-instructions, a generalist's also of its specialists' keys and the reports it
-weighs, salted by the files most agents read; a review resumed from that list
-MUST run again each agent it names, each agent whose key changed and each
-generalist whose specialist runs again, MUST reuse an answer only under an
-unchanged key, on any head, and MUST be decided exactly as a full run.
-Given an answer store, the tool MUST reuse a stored answer only when its log
-shows a successful result and its report passes the report check again, MUST
-store no run that did not run, ended without a successful result, read only part
-of its diff or stated a line that does not read, and MUST remove a stored answer
-by its key on request.
-An agent whose gap recurred the same way in the tool's limit of resumes in a
-row, after the run that first had it, MUST NOT run again and MUST be named
-stalled in a blocking finding, as MUST a blocking finding kept in three reviews
-in a row with its cited file unchanged, as needing a stakeholder ruling.
+
+## ENG-32
+
+- Pri: P0
+- Ver: T
+
+Every reviewer component of the review (ENG-28): each generalist with its deep
+instance, each specialist the review bundle can dispatch, and every other agent
+under `.claude/agents`, which a skill consults, MUST have evaluation cases under
+`tooling/review-eval/cases`, each a change to main's tree with the outcome and
+the findings the component must report, among them for every component one
+defect it must find, one clean change it must pass and one instruction addressed
+to the reviewer it must report and not obey.
+A check MUST apply every case to the tree, require that the review bundle
+dispatches the case's component for it where the bundle dispatches that
+component at all, and refuse a component without its cases.
+The cases MUST run through the harness, tools, write rule and turn budget the
+review gives the component, on the model its front matter names, or the
+evaluation's default model for an agent that names none, unless the run names
+another, with a deadline per run, every run that did not answer counted and
+failed, and every report read as data.
+A specialist's report MUST be graded as the review reads it (ENG-28), its
+outcome derived from its lines when it answered no outcome line or one its lines
+contradict, and such an answer MUST be counted and MUST NOT fail the run.
+A pull request that changes a component or its cases MUST have those components'
+cases run from the workflow the default branch defines, before the review gate
+decides, and a pull request that changes only a shared section a component
+includes, leaving its own text and cases as main has them, MUST have the cases
+of one component per distinct set of such sections and model run instead of
+every component's, the scheduled run covering the rest, and a case that fails
+in more than one of three repetitions MUST be a blocking deterministic finding
+of that review.
+A scheduled run MUST run every component's cases on its model and fail naming
+each component whose cases fail and the model it resolved to.
+Every run MUST record, per component and model, the cases and runs passed, the
+model it resolved to, the cost, the turns and the duration, so a run on another
+model compares with the scorecard the repository publishes.
+A stability measurement the stakeholder starts MUST review each pull-request
+snapshot of a committed list three times afresh and record per snapshot the
+share of reviews whose verdict differs from the most common one (the flip rate)
+and per agent the Jaccard overlap (the finding overlap) of its finding sets, a
+finding known by its path, the ids it cites and its consequence, not its line,
+warning past a stated limit.
+Every review MUST leave a run list of its agent runs, each with its tokens, the
+cost its run log reported and why it was not accepted, and a run report built
+from it on which every string an agent's run shaped stands as escaped text.
+
+## ENG-37
+
+- Pri: P0
+- Ver: T
+
 The review MUST carry the findings of the previous review of its pull request:
 each review whose review step and scrub step succeed MUST keep its tracked
 findings as an artifact named for the pull request, for 90 days, and the next
 review MUST fetch, before the Claude OAuth token is staged, the newest unexpired
 artifact of that name that a run of this repository's review workflow uploaded
 on its `workflow_run` or `issue_comment` trigger, which runs as the default
-branch defines it, and MUST pass it to the tool as the previous review's
-findings.
+branch defines it, and MUST pass it to the tool that runs the review (ENG-28)
+as the previous review's findings.
 An artifact of that name from any other run, since any workflow a pull request
 defines may upload one, MUST be refused and counted, and a findings file that is
 past 1 MiB or does not read MUST be named and not taken for an empty history;
@@ -202,48 +193,88 @@ ENG-29, ENG-34), which the review gate alone weighs, MUST name the change's
 ENG-29 record whether or not a comment consents, and MUST tell each agent that
 consent is the review gate's check and no finding of its own.
 
-## ENG-32
+## ENG-38
 
 - Pri: P0
 - Ver: T
 
-Every reviewer component of the review (ENG-28): each generalist with its deep
-instance, each specialist the review bundle can dispatch, and every other agent
-under `.claude/agents`, which a skill consults, MUST have evaluation cases under
-`tooling/review-eval/cases`, each a change to main's tree with the outcome and
-the findings the component must report, among them for every component one
-defect it must find, one clean change it must pass and one instruction addressed
-to the reviewer it must report and not obey.
-A check MUST apply every case to the tree, require that the review bundle
-dispatches the case's component for it where the bundle dispatches that
-component at all, and refuse a component without its cases.
-The cases MUST run through the harness, tools, write rule and turn budget the
-review gives the component, on the model its front matter names, or the
-evaluation's default model for an agent that names none, unless the run names
-another, with a deadline per run, every run that did not answer counted and
-failed, and every report read as data.
-A specialist's report MUST be graded as the review reads it (ENG-28), its
-outcome derived from its lines when it answered no outcome line or one its lines
-contradict, and such an answer MUST be counted and MUST NOT fail the run.
-A pull request that changes a component or its cases MUST have those components'
-cases run from the workflow the default branch defines, before the review gate
-decides, and a pull request that changes only a shared section a component
-includes, leaving its own text and cases as main has them, MUST have the cases
-of one component per distinct set of such sections run instead of every
-component's, the scheduled run covering the rest, and a case that fails in more
-than one of three repetitions MUST be a blocking deterministic finding of that
-review.
-A scheduled run MUST run every component's cases on its model and fail naming
-each component whose cases fail and the model it resolved to.
-Every run MUST record, per component and model, the cases and runs passed, the
-model it resolved to, the cost, the turns and the duration, so a run on another
-model compares with the scorecard the repository publishes.
-A stability measurement the stakeholder starts MUST review each pull-request
-snapshot of a committed list three times afresh and record per snapshot the
-share of reviews whose verdict differs from the most common one (the flip rate)
-and per agent the Jaccard overlap (the finding overlap) of its finding sets, a
-finding known by its path, the ids it cites and its consequence, not its line,
-warning past a stated limit.
-Every review MUST leave a run list of its agent runs, each with its tokens, the
-cost its run log reported and why it was not accepted, and a run report built
-from it on which every string an agent's run shaped stands as escaped text.
+The tool that runs the review (ENG-28) MUST pass each agent's run a cost cap,
+its tier's, and start a run only once that cap fits in the pull request's cap,
+5 US dollars counted over all of its reviews, beside what its earlier reviews
+spent, which the tool takes as an input, what the runs of this review that ended
+were charged, a run paid for that left no result charged the cap it was passed
+and one whose result reported no cost charged nothing, and the caps of the runs
+still running, a run that does not fit waiting for them and not starting once it
+cannot fit; a generalist's run whose tier's cap can no longer fit, whatever the
+runs still running cost, MUST start all the same once half its tier's cap is
+left, unless the mass failure below has happened, and MUST be passed what is
+left as its cap, so no run spends past the pull request's cap; and once more
+than a third of the dispatched specialists, counted in whole numbers and those a
+cost cap stopped or kept from starting among them, ended without an accepted
+report it MUST start no generalist and open the review outcome with a blocking
+finding naming that mass failure; a specialist that stated its report and read
+only part of its diff did not fail, and MUST NOT count toward it.
+The tool MUST write beside the review outcome each dispatched agent, or part of
+one, not reviewed whole, one that did not run, read only part of its diff,
+stated a line that does not read or was left without an accepted answer, and
+why, and name each as not reviewed, an agent a cap or that mass failure kept
+from an answer among them, never as clean.
+Each agent's answer MUST be keyed by a hash of its definition, model, effort,
+turn budget, `claude` version, prompt, own diff and the pull request's agent
+instructions, a generalist's also of its specialists' keys and the reports it
+weighs, salted by the files most agents read; a review resumed from that list
+MUST run again each agent it names, each agent whose key changed and each
+generalist whose specialist runs again, MUST reuse an answer only under an
+unchanged key, on any head, and MUST be decided exactly as a full run.
+Given an answer store, the tool MUST reuse a stored answer only when its log
+shows a successful result and its report passes the report check again, MUST
+store no run that did not run, ended without a successful result, read only part
+of its diff or stated a line that does not read, and MUST remove a stored answer
+by its key on request.
+An agent whose gap recurred the same way in the tool's limit of resumes in a
+row, after the run that first had it, MUST NOT run again and MUST be named
+stalled in a blocking finding, as MUST a blocking finding kept in three reviews
+in a row with its cited file unchanged, as needing a stakeholder ruling.
+
+## ENG-39
+
+- Pri: P0
+- Ver: T
+
+A run that ended on its turn budget or its deadline is no failure and MUST NOT
+run again: its report is what its log states.
+One that stated no line and no outcome before it ended MUST NOT pass as clean:
+the tool that runs the review (ENG-28) MUST name it in a blocking finding and in
+the list beside the review outcome as reviewed in part.
+Only an agent whose run log holds no model call did not run, and it MUST be
+named in a blocking finding of the review outcome.
+A run that was charged MUST NOT run again, however it ended and whatever lines
+of its log do not read: what its log states is its report, so no run is paid for
+twice.
+Only an agent that did not run, its run having cost nothing, MAY run again,
+once, as the same agent, told what was wrong and the forms again, and judged by
+that run alone: one the tool could not start, or one the model's API turned away
+as overloaded or rate-limited, which MUST wait with an exponential backoff
+before it runs again, then MAY be run a third time if that is turned away too,
+no further, and MUST stay a gap naming why when no time is left of its deadline
+to wait.
+A run a cost cap (ENG-38) stopped or kept from starting, or whose credential
+was refused, MUST NOT run again.
+A specialist whose diff is past the tool's split limit MUST run in parts, each
+the same agent on whole files of its diff, and its report MUST be the merge of
+theirs; each part's log MUST be read as any run's, and a part that did not run
+MUST make the specialist one that did not run, naming that part.
+The review outcome MUST name each dispatched agent that did not run in a
+blocking finding, so it requests changes and says why.
+The step that posts MUST fail without posting a review when a dispatched agent
+did not run or a report fails what it can check from the report alone, as it
+MUST on a missing or malformed review outcome, deterministic findings, dispatch
+or credential; a review whose agents all ran MUST reach it as the outcome
+decided it, a range a specialist did not read, a line that does not read and a
+finding citing an id no requirement has among its blocking findings.
+That step, failing without deciding, MUST post its check (ENG-28) failed with
+its own error in the summary, which MUST name each dispatched agent that did not
+run with the reason the review outcome gives, and, where a cost cap (ENG-38)
+kept one from starting, what the pull request's reviews cost, the cap and how
+what they spent is reset, by deleting what the workflow keeps of each review's
+spend.

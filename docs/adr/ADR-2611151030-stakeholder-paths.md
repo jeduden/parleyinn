@@ -57,7 +57,7 @@ review.
 - An agent opens its pull request ready, never as a draft, and
   enables auto-merge. GitHub merges it once `CI` and the `review-gate`
   check pass. An agent asks the stakeholder for nothing on such a pull
-  request; the 5 US dollar cap of ENG-28 bounds what its reviews spend.
+  request; the 5 US dollar cap of ENG-38 bounds what its reviews spend.
 - Main's ruleset does not change. It still requires a code owner's
   approval where CODEOWNERS names one, and the bundle still blocks a
   change to such a path until a stakeholder comment names it.
