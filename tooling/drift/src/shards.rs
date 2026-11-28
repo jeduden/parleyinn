@@ -2,25 +2,37 @@
 //! builds every target its checks run, and a fresh checkout leaves the
 //! workspace's crates to compile again in every shard, so a shard holds
 //! the cases of few targets. Its cases are weighed by how long they
-//! take, so the shards end at about the same time.
+//! take on CI's runners, so the shards end at about the same time.
 
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{Case, Check, cargo_lib_test, cargo_test, scenario};
 
-/// What a shard spends on each target it builds, in the weight of a
-/// case: the first of its checks to run the target compiles it.
+/// What a shard spends on each target it builds, in the seconds a case
+/// weighs: the first of its checks to run the target compiles it. A
+/// small target's build takes about that; the largest take longer, but
+/// each has shards of its own, and every one of them pays it alike.
 const BUILD: usize = 3;
 
-/// The weight of a case whose check runs a scenario, a unit test of
-/// the engineering library or its static analysis, where any other
-/// weighs one. Their runs start the scenarios' world or a stand-in
-/// review over the whole checkout, and an injected source or manifest
-/// recompiles the largest crates. Timed over the 420 cases registered
-/// when this was set, such a case took 3.3 s, 3.1 s or 2.4 s on
-/// average, any other 0.8 s.
-const SLOW: usize = 3;
+/// What a case of each slow target weighs: about the seconds such a
+/// case took on CI's runners, where a case of any other target took
+/// about one and weighs one. An injected source rebuilds the crates
+/// between it and the test, and these tests sit on the largest crates;
+/// a scenario also starts the scenarios' world. Fitted to the 24 shards
+/// of one run, over the 420 cases registered when this was set: 9.5 s
+/// for a scenario, 10.8 s for an engineering unit test, 6.0 s and 3.6 s
+/// for one of review-run's and of review-eval's, 2.7 s for the static
+/// analysis, and 1.1 s for any other.
+fn slow() -> [(String, usize); 5] {
+    [
+        (target(&scenario("")), 10),
+        (target(&cargo_lib_test("engineering", "")), 11),
+        (target(&cargo_lib_test("review-run", "")), 6),
+        (target(&cargo_lib_test("review-eval", "")), 4),
+        (target(&cargo_test("engineering", "static_analysis", "")), 3),
+    ]
+}
 
 /// The cases shard `spec`, of the form `i/n`, holds, in the order they
 /// are registered; `None` holds them all. The `n` shards together hold
@@ -76,11 +88,7 @@ struct Group {
 /// the rest follow heaviest first, ties in the targets' order.
 fn groups(checks: &[&Check]) -> Vec<Group> {
     let scenarios = target(&scenario(""));
-    let slow = [
-        scenarios.clone(),
-        target(&cargo_lib_test("engineering", "")),
-        target(&cargo_test("engineering", "static_analysis", "")),
-    ];
+    let slow = slow();
     let mut by_target: BTreeMap<String, Vec<usize>> = BTreeMap::new();
     for (at, check) in checks.iter().enumerate() {
         by_target.entry(target(check)).or_default().push(at);
@@ -88,7 +96,10 @@ fn groups(checks: &[&Check]) -> Vec<Group> {
     let mut groups: Vec<(bool, Group)> = by_target
         .into_iter()
         .map(|(target, cases)| {
-            let weight = if slow.contains(&target) { SLOW } else { 1 };
+            let weight = slow
+                .iter()
+                .find(|(slow, _)| *slow == target)
+                .map_or(1, |(_, weight)| *weight);
             (target != scenarios, Group { weight, cases })
         })
         .collect();
@@ -121,7 +132,8 @@ fn plan(checks: &[&Check], n: usize) -> Vec<usize> {
 /// The packing of the least load that fills at most `n` shards.
 fn least_packing(groups: &[Group], n: usize) -> Vec<Bin> {
     let total: usize = groups.iter().map(|g| g.weight * g.cases.len()).sum();
-    let mut load = (BUILD + total).div_ceil(n).max(BUILD + SLOW);
+    let heaviest = groups.iter().map(|g| g.weight).max().unwrap_or(1);
+    let mut load = (BUILD + total).div_ceil(n).max(BUILD + heaviest);
     loop {
         let bins = pack(groups, load);
         if bins.len() <= n {
@@ -147,9 +159,9 @@ fn cost(groups: &[Group], cases: usize) -> impl Fn(&[usize]) -> usize {
 }
 
 /// The groups packed into shards of at most `load` each, `load` at
-/// least [`BUILD`] and [`SLOW`] together. A group too heavy for one
-/// shard is dealt over as few shards of its own as hold it; any other
-/// goes whole into the lightest shard it fits, or a new one.
+/// least [`BUILD`] and the heaviest case together. A group too heavy for
+/// one shard is dealt over as few shards of its own as hold it; any
+/// other goes whole into the lightest shard it fits, or a new one.
 fn pack(groups: &[Group], load: usize) -> Vec<Bin> {
     let mut bins: Vec<Bin> = Vec::new();
     for g in groups {

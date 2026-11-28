@@ -37,13 +37,15 @@ and the `ci-review` skill measures them.
 - The drift cases divide by the build target their check builds, so a
   shard compiles few targets. A target too heavy for one shard gets
   shards of its own, its cases dealt over them in turn; a lighter one
-  goes whole into the lightest shard with room. A case weighs three when
-  its check runs a scenario, an engineering unit test or the static
-  analysis, the slowest kinds, and one otherwise. Shard 0 runs
-  scenarios, whose runner needs nearly every dependency, and alone saves
-  the build cache the other shards restore. Every shard makes its copy
-  of the checkout at one path, `DRIFT_WORK_DIR`: rustc reuses a cached
-  incremental build only from the directory it was made in.
+  goes whole into the lightest shard with room. A case weighs the
+  seconds a case of its target took on CI's runners: about ten for a
+  scenario or an engineering unit test, three to six for review-run's
+  or review-eval's unit tests and the static analysis, one for any
+  other. Shard 0 runs scenarios, whose runner needs nearly every
+  dependency, and alone saves the build cache the other shards restore.
+  Every shard makes its copy of the checkout at one path,
+  `DRIFT_WORK_DIR`: rustc reuses a cached incremental build only from
+  the directory it was made in.
 - The `CI` job records each job's duration and result in its job summary
   and uploads them as the `ci-timings` artifact. Read those; do not
   measure again.

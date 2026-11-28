@@ -16,6 +16,9 @@ fn plan_of(checks: &[Check], n: usize) -> Vec<usize> {
     plan(&checks.iter().collect::<Vec<_>>(), n)
 }
 
+/// A case's weight in the tests that work the packing by hand.
+const HEAVY: usize = 3;
+
 #[test]
 fn shard_holds_every_case_or_refuses_a_spec_that_is_not_i_of_n() {
     let all = names(None).unwrap();
@@ -93,7 +96,7 @@ fn a_check_builds_its_command_up_to_the_arguments_it_passes_on() {
 }
 
 #[test]
-fn a_scenario_an_engineering_unit_test_or_its_static_analysis_weighs_three_cases_of_any_other() {
+fn a_case_of_a_slow_target_weighs_the_seconds_it_took_on_ci_and_any_other_one() {
     let checks = [
         scenario("ENG-18"),
         cargo_lib_test("engineering", "x"),
@@ -101,6 +104,8 @@ fn a_scenario_an_engineering_unit_test_or_its_static_analysis_weighs_three_cases
         cargo_test("engineering", "checkout", "x"),
         cargo_test("engineering", "static_analysis", "x"),
         mdsmith(),
+        cargo_lib_test("review-run", "x"),
+        cargo_lib_test("review-eval", "x"),
     ];
 
     let groups = groups(&checks.iter().collect::<Vec<_>>());
@@ -110,9 +115,11 @@ fn a_scenario_an_engineering_unit_test_or_its_static_analysis_weighs_three_cases
     assert_eq!(
         weights,
         [
-            (SLOW, vec![0]),
-            (SLOW, vec![1]),
-            (SLOW, vec![4]),
+            (10, vec![0]),
+            (11, vec![1]),
+            (6, vec![6]),
+            (4, vec![7]),
+            (3, vec![4]),
             (1, vec![3]),
             (1, vec![2]),
             (1, vec![5]),
@@ -141,11 +148,13 @@ fn groups_come_heaviest_first_then_by_target_each_with_its_cases_in_order() {
 #[test]
 fn a_slow_target_gets_shards_of_its_own_its_cases_dealt_over_them_in_turn() {
     let mut checks = vec![scenario("ENG-18"); 12];
-    checks.extend(light("a", 4));
+    checks.extend(light("a", 20));
 
     let at = plan_of(&checks, 3);
 
-    assert_eq!(at, [0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 2, 2, 2, 2]);
+    let mut want = vec![0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1];
+    want.extend([2; 20]);
+    assert_eq!(at, want);
 }
 
 #[test]
@@ -155,8 +164,8 @@ fn the_scenarios_come_first_so_shard_0_runs_some() {
 
     let at = plan_of(&checks, 3);
 
-    let mut want: Vec<usize> = (0..20).map(|case| 1 + case % 2).collect();
-    want.extend([0, 0]);
+    let mut want = vec![1; 20];
+    want.extend([0, 2]);
     assert_eq!(at, want);
     let first = shard(cases(), Some("0/24")).unwrap();
     assert!(
@@ -202,7 +211,7 @@ fn fewer_cases_than_shards_leave_the_last_shards_empty() {
 fn least_packing_raises_the_load_until_the_groups_fill_n_shards() {
     let groups = [
         Group {
-            weight: SLOW,
+            weight: HEAVY,
             cases: (0..12).collect(),
         },
         Group {
@@ -228,7 +237,7 @@ fn least_packing_raises_the_load_until_the_groups_fill_n_shards() {
 fn cost_weighs_each_case_and_each_target_once() {
     let groups = [
         Group {
-            weight: SLOW,
+            weight: HEAVY,
             cases: vec![0, 2],
         },
         Group {
@@ -239,8 +248,8 @@ fn cost_weighs_each_case_and_each_target_once() {
 
     let cost = cost(&groups, 3);
 
-    assert_eq!(cost(&[0, 1, 2]), SLOW * 2 + 1 + BUILD * 2);
-    assert_eq!(cost(&[2]), SLOW + BUILD);
+    assert_eq!(cost(&[0, 1, 2]), HEAVY * 2 + 1 + BUILD * 2);
+    assert_eq!(cost(&[2]), HEAVY + BUILD);
     assert_eq!(cost(&[]), 0);
 }
 
@@ -248,7 +257,7 @@ fn cost_weighs_each_case_and_each_target_once() {
 fn pack_splits_a_group_too_heavy_for_one_shard_and_fits_the_rest_where_lightest() {
     let groups = [
         Group {
-            weight: SLOW,
+            weight: HEAVY,
             cases: (0..4).collect(),
         },
         Group {
