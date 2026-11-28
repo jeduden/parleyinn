@@ -323,12 +323,12 @@ fn key_job_posts_check(w: &mut World, check: String) -> Result<(), String> {
 }
 
 #[then(
-    regex = r"^a review gate that fails to decide says why in the summary of the check it fails: its own error, which names each dispatched agent that did not run with the reason the review outcome gives, and for a review a cost cap kept agents out of what the pull request's reviews cost, the cap and how what they spent is reset$"
+    regex = r#"^a review gate that fails to decide, in the job that holds the "([^"]+)" key, says why in the summary of the check it fails: its own error, which names each dispatched agent that did not run with the reason the review outcome gives, and for a review a cost cap kept agents out of what the pull request's reviews cost, the cap and how what they spent is reset$"#
 )]
-fn gate_says_why(w: &mut World) -> Result<(), String> {
+fn gate_says_why(w: &mut World, key: String) -> Result<(), String> {
     let work = testkit::TempDir::new().map_err(|e| format!("make a work directory: {e}"))?;
     let e = eng(w);
-    let mut problems = engineering::review_capped::check_problems(&e.flow, e.key()?)?;
+    let mut problems = engineering::review_capped::check_problems(&e.flow, &key)?;
     problems.extend(engineering::review_capped::capped_problems(
         e.checkout()?,
         work.path(),
