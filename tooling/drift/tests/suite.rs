@@ -18,7 +18,10 @@
 //! replaces whatever it holds. rustc reuses an incremental build only
 //! from the directory it was made in, so CI keeps the copy at one path
 //! and a shard recompiles the workspace's crates from the build it
-//! restored.
+//! restored. Each step's line, with its time, goes straight to stderr:
+//! the test harness holds what a test prints until it ends, and a job
+//! cut off at its deadline would lose it, so CI's log shows which case
+//! ran slow.
 
 #![allow(
     clippy::unwrap_used,
@@ -27,6 +30,7 @@
 
 use std::collections::BTreeSet;
 use std::fs::{self, File};
+use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::thread;
@@ -59,23 +63,35 @@ fn every_drift_is_caught() {
     let files = std::env::var("DRIFT_TOUCHING").ok();
     let selected = touching(shard(cases(), spec.as_deref()).unwrap(), files.as_deref());
     if files.is_some() && selected.is_empty() {
-        println!("no drift case injects a file the change touches");
+        report("no drift case injects a file the change touches");
         return;
     }
     assert!(!selected.is_empty(), "shard {spec:?} holds no case");
+    let total = selected.len();
+    let of = spec
+        .as_deref()
+        .map_or(String::new(), |spec| format!(" in shard {spec}"));
+    report(&format!("{total} cases{of}"));
 
     sync_copy(&testkit::repo_root(), &work);
+    let start = Instant::now();
     let (ok, out) = run(&work, &target, &build_core());
     assert!(ok, "the development core does not build:\n{out}");
+    report(&format!("the development core builds in {}", took(start)));
     let checks: BTreeSet<Check> = selected.iter().map(|c| c.check.clone()).collect();
     for check in checks {
+        let start = Instant::now();
         let (ok, out) = run(&work, &target, &check);
         assert!(ok, "{check} fails on the unedited copy:\n{out}");
+        report(&format!("{check} passes unedited in {}", took(start)));
     }
 
     let mut problems = Vec::new();
     let mut injected: Option<&'static str> = None;
-    for c in selected {
+    for (at, c) in selected.into_iter().enumerate() {
+        let case = format!("case {} of {total}", at + 1);
+        report(&format!("{case}: {} ({})", c.name, c.guards));
+        let start = Instant::now();
         sync_copy(&testkit::repo_root(), &work);
         // The copy restores the last case's file with its original,
         // older time, which cargo reads as unchanged since the build
@@ -87,24 +103,47 @@ fn every_drift_is_caught() {
         apply(&work, &c.injection).unwrap();
 
         let (ok, out) = run(&work, &target, &c.check);
-        match (c.known_gap, ok) {
-            (true, true) => println!("known gap, not yet caught: {} ({})", c.name, c.guards),
-            (true, false) => problems.push(format!(
-                "known gap {:?} is caught now: drop known_gap from the case",
-                c.name
-            )),
-            (false, true) => {
-                problems.push(format!("drift {:?} went uncaught by {}", c.name, c.guards))
+        let outcome = match (c.known_gap, ok) {
+            (true, true) => "is a known gap, not yet caught",
+            (true, false) => {
+                problems.push(format!(
+                    "known gap {:?} is caught now: drop known_gap from the case",
+                    c.name
+                ));
+                "is a known gap caught now"
             }
-            (false, false) if !out.contains(c.want) => problems.push(format!(
-                "{} failed on {:?}, but not with {:?}:\n{out}",
-                c.guards, c.name, c.want
-            )),
-            (false, false) => println!("caught: {} ({})", c.name, c.guards),
-        }
+            (false, true) => {
+                problems.push(format!("drift {:?} went uncaught by {}", c.name, c.guards));
+                "went uncaught"
+            }
+            (false, false) if !out.contains(c.want) => {
+                problems.push(format!(
+                    "{} failed on {:?}, but not with {:?}:\n{out}",
+                    c.guards, c.name, c.want
+                ));
+                "failed with another message"
+            }
+            (false, false) => "caught",
+        };
+        report(&format!("{case} {outcome} in {}", took(start)));
     }
 
     assert!(problems.is_empty(), "{}", problems.join("\n\n"));
+}
+
+/// Writes `line` to stderr at once, past the test harness, which holds
+/// what a test prints until the test ends.
+#[allow(
+    clippy::explicit_write,
+    reason = "eprintln! goes to the test harness, which holds it until the test ends"
+)]
+fn report(line: &str) {
+    writeln!(std::io::stderr(), "drift: {line}").unwrap();
+}
+
+/// The time since `start`, to a tenth of a second.
+fn took(start: Instant) -> String {
+    format!("{:.1} s", start.elapsed().as_secs_f64())
 }
 
 /// Runs `check` in `dir` with a deadline, building into `target`, and

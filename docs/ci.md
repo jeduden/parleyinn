@@ -45,7 +45,9 @@ and the `ci-review` skill measures them.
   dependency, and alone saves the build cache the other shards restore.
   Every shard makes its copy of the checkout at one path,
   `DRIFT_WORK_DIR`: rustc reuses a cached incremental build only from
-  the directory it was made in.
+  the directory it was made in. The suite writes each step's time to
+  the job's log as it happens, so a slow shard shows which case ran
+  long.
 - The `CI` job records each job's duration and result in its job summary
   and uploads them as the `ci-timings` artifact. Read those; do not
   measure again.
