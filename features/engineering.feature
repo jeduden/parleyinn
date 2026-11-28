@@ -416,7 +416,7 @@ Feature: Engineering quality (ENG)
     And review-run given an answer store takes every accepted answer stored under an unchanged key, runs on a new commit only the specialist whose diff changed and its generalist, never stores a report holding a line that does not read, and runs again an agent whose stored report fails the report check
     And review-run removes the answer stored under a key on request and no other, so a review given the store runs that agent again and nothing else
     And review-run runs no more an agent whose gap recurred the same way in two resumes in a row, and names it stalled in a blocking finding so a person acts
-    And review-run names a blocking finding kept in three reviews in a row with its cited file unchanged in a blocking finding of its own, as needing a stakeholder ruling
+    And review-run names a blocking finding kept in three reviews in a row with its cited file unchanged stalled in a blocking finding of its own, as needing a stakeholder ruling
 
   @ENG-39 @P0
   Scenario: a run is read as its log stands and never paid for twice, and a review that left an agent out posts no review, only a failed check saying why
