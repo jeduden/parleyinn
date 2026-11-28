@@ -1,25 +1,21 @@
 ---
 n: 22
 title: "How a review's runs end in a requirement of its own"
-status: "🔳"
+status: "✅"
 result: false
 ---
 # Phase 22: How a review's runs end in a requirement of its own
 
 Requirements. This phase is task 6's fifth pull request, and ENG-28's
 third part. ENG-28 holds 129 lines. Its last ten sentences say how a
-run of the review's agents ends and what the review posts when one did
-not run: a run cut off, one that stated nothing, one that did not run,
-one that was charged, the one run again after its backoff, the runs a
-cost cap or a refused credential stopped, a specialist run in parts,
-the agents left out, and the step that posts failing without posting a
-review and saying why in its check. They become ENG-39, after ENG-38
-at the end of §10.5, word for word, in 42 lines, and ENG-28 keeps the
-rest in 93. ENG-39 keeps ENG-28's priority and verification method, P0
-and T. Its second sentence names the tool that runs the review
-(ENG-28) where it said the tool, and its last the step's check
-(ENG-28) where it said that check. No scenario comes off `@pending`:
-ENG-39's is live, as ENG-28's is.
+run of the review's agents ends, which runs run again, how a specialist
+runs in parts, and what the review posts when one did not run. They
+become ENG-39, after ENG-38 at the end of §10.5, word for word, in 42
+lines, and ENG-28 keeps the rest in 93. ENG-39 keeps ENG-28's
+priority and verification method, P0 and T. Its second sentence names
+the tool that runs the review (ENG-28) where it said the tool, and its
+last the step's check (ENG-28) where it said that check. No scenario
+comes off `@pending`: ENG-39's is live, as ENG-28's is.
 
 The split step. ENG-28's step on how the review reads every run's log
 checks sentences of both. It splits in two, each half bound to the
@@ -35,8 +31,9 @@ endings half of the log step, and 17 of the gate table's 30 rows:
 those where the gate fails without posting, and the one where it posts
 the request for changes an unknown id makes. The row of a failed CI,
 which ENG-28's approval decides, stays. The gate's step reads the
-workflow and the job that holds the key, so ENG-39's scenario reads
-the workflow and finds that job first.
+workflow, so ENG-39's scenario reads it first, and it names the job
+that posts by the reviewer app's key, not by ENG-28's step that one
+job holds the key and runs no agent.
 
 The citations. The engineering checks on the parts, the capped review,
 the controls and the refusals, the gate's agents left out and its
