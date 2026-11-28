@@ -1,7 +1,7 @@
 ---
 id: 2611190753
 title: "Review stability: the open options, each with its tests"
-status: "🔳"
+status: "✅"
 summary: >-
   Plan 2610282358 closed the causes a case, an instruction or the
   bundle held. About one reviewer run in a hundred still departs, and
@@ -185,16 +185,16 @@ footer: |
 
 ## Acceptance Criteria
 
-- [ ] A finding line that names its place and ids off its form reaches
+- [x] A finding line that names its place and ids off its form reaches
       its generalist as the finding it states, and the review counts it
-- [ ] A line that names no id, or misses the dash after its place, is
+- [x] A line that names no id, or misses the dash after its place, is
       still its own blocking finding
-- [ ] A blocking finding a generalist stated is never lost to a later
+- [x] A blocking finding a generalist stated is never lost to a later
       nit at its place
-- [ ] A pull request whose only open point is consent is approved by
+- [x] A pull request whose only open point is consent is approved by
       the review the consenting comment starts
-- [ ] A review that ran dry tells the author the budget and the reset
-- [ ] A deep review of a large change starts its generalists inside
+- [x] A review that ran dry tells the author the budget and the reset
+- [x] A deep review of a large change starts its generalists inside
       the pull request's budget
 - [x] The evaluation fails a run that cites an id no requirement has
 - [x] A specialist added with the section it checks runs its cases
