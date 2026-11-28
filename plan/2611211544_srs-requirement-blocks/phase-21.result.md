@@ -43,23 +43,23 @@ summary: >-
 
 ## Verified
 
-- `mdsmith check .` passes, and the srs kind refuses ENG-28 at 128
-  lines.
-- The srs gates and the scenario gate pass, and the cucumber scenarios
+- Merged with main, which holds #187, #188 and #190, from a clean
+  build: the srs gates, the scenario gate, the workspace's 4,730
+  tests, clippy denying warnings, rustfmt and the cucumber scenarios
   `@ENG-21`, `@ENG-27`, `@ENG-28`, `@ENG-32`, `@ENG-34`, `@ENG-37` and
-  `@ENG-38`: 7 scenarios, 82 steps. The workspace's 4,727 tests, clippy
-  denying warnings and rustfmt pass.
+  `@ENG-38` pass: 7 scenarios, 82 steps. `mdsmith check .` passes, and
+  the srs kind refuses ENG-28 at 128 lines.
 - `review-eval check` finds every case applies: 242 cases, 75
-  components. Against #190's head, the evaluation plans no component.
+  components. Against main, the evaluation plans no component.
 - The drift suite catches the 13 cases that inject a file this
   changes, 3 of them ENG-38's.
-- `scripts/review-local.sh` against #190's head approves: 14 of 14
-  agents consulted, two nits, 0.47 USD. It blocks only on the consent
-  this change asks for. One nit is fixed: ENG-28 cites ENG-38 where it
-  names a cost cap. The other, that ENG-38 names only the agent stalled
-  where the domain model's Stalled covers the finding kept three reviews
-  too, misreads the sentence: its "as MUST" names that finding stalled
-  as well.
+- `scripts/review-local.sh` against main approves: 14 of 14 agents
+  consulted, no finding, 0.46 USD. It blocks only on the consent this
+  change asks for. Against #190's head it had kept two nits. One is
+  fixed: ENG-28 cites ENG-38 where it names a cost cap. The other,
+  that ENG-38 names only the agent stalled where the domain model's
+  Stalled covers the finding kept three reviews too, misreads the
+  sentence: its "as MUST" names that finding stalled as well.
 
 ## Next
 
