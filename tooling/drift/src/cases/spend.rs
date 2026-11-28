@@ -1,10 +1,10 @@
 //! The drifts of how a pull request's reviews share one cost cap
-//! (ENG-28) and carry what each spent to the next (ENG-37): what earlier
+//! (ENG-38) and carry what each spent to the next (ENG-37): what earlier
 //! reviews spent ignored, the total not kept or kept without them, and
-//! the workflow no longer carrying it from one review to the next; what the review gate says of a review a cost
-//! cap kept agents out of; and a generalist started on what is left of
-//! the cap. Late, so adding them moves no earlier case to another
-//! shard.
+//! the workflow no longer carrying it from one review to the next; what
+//! the review gate says of a review a cost cap kept agents out of
+//! (ENG-28); and a generalist started on what is left of the cap. Late,
+//! so adding them moves no earlier case to another shard.
 
 use super::case;
 use crate::{Case, Check, Injection, cargo_lib_test};
@@ -14,7 +14,7 @@ const WORKFLOW: &str = ".github/workflows/review.yml";
 /// The script that fetches what earlier reviews spent.
 const SCRIPT: &str = "scripts/review-spend.sh";
 
-/// The drifts the pull request's cap exists to rule out (ENG-28,
+/// The drifts the pull request's cap exists to rule out (ENG-38,
 /// ENG-37, I6).
 pub(super) fn review_spend_cases() -> Vec<Case> {
     [
@@ -36,7 +36,7 @@ fn flight_cases() -> Vec<Case> {
     vec![
         case(
             "review-run starting runs whose tier caps the runs in flight already hold",
-            "ENG-28",
+            "ENG-38",
             Injection::replace(
                 "tooling/review-run/src/controls.rs",
                 "ledger.reserved += most;",
@@ -47,7 +47,7 @@ fn flight_cases() -> Vec<Case> {
         ),
         case(
             "review-run counting a run paid for that left no result as free",
-            "ENG-28",
+            "ENG-38",
             Injection::replace(
                 "tooling/review-run/src/retry.rs",
                 "    } else if !log.resulted && log.charged().is_some() {\n        most\n",
@@ -58,7 +58,7 @@ fn flight_cases() -> Vec<Case> {
         ),
         case(
             "review-run charging its tier's cap to a run whose result reported no cost",
-            "ENG-28",
+            "ENG-38",
             Injection::replace(
                 "tooling/review-run/src/retry.rs",
                 "    } else if !log.resulted && log.charged().is_some() {\n",
@@ -197,7 +197,7 @@ fn cap_cases() -> Vec<Case> {
     vec![
         case(
             "review-run leaving what earlier reviews spent out of the pull request's cap",
-            "ENG-28",
+            "ENG-38",
             Injection::replace(
                 "tooling/review-run/src/controls.rs",
                 "        self.before + own <= self.cap + SLACK\n",
@@ -208,7 +208,7 @@ fn cap_cases() -> Vec<Case> {
         ),
         case(
             "review-run reading --spent-before and dropping it",
-            "ENG-28",
+            "ENG-38",
             Injection::replace(
                 "tooling/review-run/src/cli.rs",
                 "\"spent-before\" => options.spent_before = spent(name, &value)?,",
@@ -376,7 +376,7 @@ pub(super) fn review_capped_cases() -> Vec<Case> {
 }
 
 /// The drifts of a generalist started on what is left of the pull
-/// request's cap (ENG-28): one held to its whole tier's cap again, one
+/// request's cap (ENG-38): one held to its whole tier's cap again, one
 /// started on what is left and not capped at it, and one killed in
 /// flight charged its tier's cap, past what it held.
 pub(super) fn review_reserve_cases() -> Vec<Case> {
@@ -390,7 +390,7 @@ pub(super) fn review_reserve_cases() -> Vec<Case> {
     vec![
         case(
             "review-run refusing a generalist while half its tier's cap is left",
-            "ENG-28",
+            "ENG-38",
             Injection::replace(
                 "tooling/review-run/src/controls.rs",
                 "            least: runner::reserve_of(kind),\n",
@@ -401,7 +401,7 @@ pub(super) fn review_reserve_cases() -> Vec<Case> {
         ),
         case(
             "a generalist started on what is left of the cap and not capped at it",
-            "ENG-28",
+            "ENG-38",
             Injection::replace(
                 "tooling/review-run/src/run.rs",
                 "    runner::cap(&mut command, cap);\n",
@@ -412,7 +412,7 @@ pub(super) fn review_reserve_cases() -> Vec<Case> {
         ),
         case(
             "a generalist killed on what was left charged its tier's whole cap",
-            "ENG-28",
+            "ENG-38",
             Injection::replace(
                 "tooling/review-run/src/retry.rs",
                 "billed(&done.0.log, held.held())",

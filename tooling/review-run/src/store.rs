@@ -1,4 +1,4 @@
-//! The answer store (ENG-28): a content-addressed directory of accepted
+//! The answer store (ENG-38): a content-addressed directory of accepted
 //! answers, `<store>/<key>/`, each holding the run's stream-json log,
 //! `log.jsonl`, a specialist's assembled report, `report.md`, and the
 //! run's usage entry, `usage.json`, under the agent's answer key. It is

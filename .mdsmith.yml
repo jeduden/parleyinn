@@ -94,7 +94,7 @@ kinds:
       max-section-length:
         per-heading:
           - pattern: "^ENG-28$"
-            max: 166
+            max: 129
           - pattern: "^PRV-12$"
             max: 135
           - pattern: "^PRV-08$"

@@ -3,9 +3,9 @@
 //! grows no further: a part told to read the whole diff, a specialist
 //! told to read neither its context nor away from the bundle, a context
 //! that leaves out what it promises, a context left out of the answer
-//! key, and a bundle or context that turns on the stakeholder's
-//! comments (ENG-37); and the stability measurement's finding overlap and
-//! identity (ENG-32).
+//! key (ENG-38), and a bundle or context that turns on the
+//! stakeholder's comments (ENG-37); and the stability measurement's
+//! finding overlap and identity (ENG-32).
 
 use super::case;
 use crate::{Case, Injection, cargo_lib_test};
@@ -133,7 +133,7 @@ pub(super) fn review_context_file_cases() -> Vec<Case> {
         ),
         case(
             "an answer key that leaves a specialist's context out, so a changed context reuses an answer",
-            "ENG-28",
+            "ENG-38",
             Injection::replace(
                 "tooling/review-run/src/key.rs",
                 "{REVIEW}/context/{name}.md",

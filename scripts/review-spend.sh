@@ -1,7 +1,7 @@
 #!/bin/bash
 # Fetches what the earlier reviews of the pull request spent (ENG-37),
 # for `review-run --spent-before`, which holds them all to one cost cap
-# (ENG-28). Each review keeps what it spent alone, so this sums every
+# (ENG-38). Each review keeps what it spent alone, so this sums every
 # review's, each attempt of a run its own: `review-spend-pr-<N>-a<attempt>`,
 # so a rerun counts what its first attempt spent and replaces none. As
 # GitHub lists artifacts by an exact name alone, it lists the

@@ -1,4 +1,4 @@
-//! ENG-28: an agent's answer is reused by its answer key alone, and the
+//! ENG-38: an agent's answer is reused by its answer key alone, and the
 //! answer store keeps only accepted answers. `review-run`, given
 //! `--answers`, takes every accepted answer stored under an unchanged
 //! key in place of a run; on a new commit that changes one specialist's

@@ -1,11 +1,11 @@
-//! The answer store's and the loop breakers' drifts (ENG-28), apart from
+//! The answer store's and the loop breakers' drifts (ENG-38), apart from
 //! the registry's other cases so its file grows no further.
 
 use super::case;
 use crate::{Case, Injection, cargo_lib_test};
 
 /// The drifts the answer store and the loop breakers exist to rule out
-/// (ENG-28, I6), late so adding them moves no earlier case to another
+/// (ENG-38, I6), late so adding them moves no earlier case to another
 /// shard: reuse of an unchanged key silently disabled, a run whose
 /// report holds a line that does not read stored, a gap loop breaker that never trips, and a blocking finding
 /// stuck on an unchanged file never named for a stakeholder.
@@ -15,7 +15,7 @@ pub(super) fn review_answer_cases() -> Vec<Case> {
     vec![
         case(
             "an answer stored under an unchanged key run again, so reuse is silently off",
-            "ENG-28",
+            "ENG-38",
             Injection::replace(
                 MEMO,
                 "Ok(Some(stored)) => stored,",
@@ -26,7 +26,7 @@ pub(super) fn review_answer_cases() -> Vec<Case> {
         ),
         case(
             "a run whose report holds a line that does not read kept in the answer store",
-            "ENG-28",
+            "ENG-38",
             Injection::replace(
                 MEMO,
                 "    let taken = store::accepted(unit.kind, &log, report.as_deref(), r.known)\n        .and_then(|()| partial(r, unit, &log, held));\n",
@@ -39,7 +39,7 @@ pub(super) fn review_answer_cases() -> Vec<Case> {
         ),
         case(
             "a loop breaker that never trips, so a resume reruns a stalled agent forever",
-            "ENG-28",
+            "ENG-38",
             Injection::replace(
                 "tooling/review-run/src/stall.rs",
                 "        self.times > max_resumes\n",
@@ -50,7 +50,7 @@ pub(super) fn review_answer_cases() -> Vec<Case> {
         ),
         case(
             "a blocking finding stuck on an unchanged file never named for a stakeholder ruling",
-            "ENG-28",
+            "ENG-38",
             Injection::replace(
                 "tooling/review-run/src/findings.rs",
                 ".filter(|t| t.blocking_streak >= RULING_REVIEWS)",
@@ -63,7 +63,7 @@ pub(super) fn review_answer_cases() -> Vec<Case> {
         ),
         case(
             "a drop command that leaves the stored answer in the store",
-            "ENG-28",
+            "ENG-38",
             Injection::replace(
                 "tooling/review-run/src/store.rs",
                 "match fs::remove_dir_all(&at) {",
@@ -77,7 +77,7 @@ pub(super) fn review_answer_cases() -> Vec<Case> {
         ),
         case(
             "a blocking finding kept three reviews in a row never named for a ruling",
-            "ENG-28",
+            "ENG-38",
             Injection::replace(
                 "tooling/review-run/src/findings.rs",
                 ".filter(|t| t.blocking_streak >= RULING_REVIEWS)",

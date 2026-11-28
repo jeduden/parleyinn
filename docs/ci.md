@@ -62,7 +62,7 @@ is short, because a finding found late costs a whole round.
   request apart, or one behind main, is reviewed and evaluated on its own
   change alone. A head that does not merge with main is not reviewed, and
   the review names the files that conflict: merge main into the branch.
-- A pull request's reviews share one cost cap, ENG-28's, 5 USD counted
+- A pull request's reviews share one cost cap, ENG-38's, 5 USD counted
   over all of them: each review keeps what it spent in a
   `review-spend-pr-<N>-a<attempt>` artifact, and the next sums every one
   into `review-run --spent-before` (ENG-37), up to 1000 of them, so reviews run
