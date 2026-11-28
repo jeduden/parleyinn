@@ -37,22 +37,23 @@ summary: >-
   cases, about 12.12 USD, where phase 17's own plans 42 and 141, about
   11.88 USD: persona-security-officer on its own, and persona-agent for
   the other seven personas.
-- Merged with phase 14, phase 16 and main, from a clean build: the
-  workspace's 4,653 tests, clippy denying warnings, rustfmt, the srs
-  gates, the scenario gate, `review-eval check` (242 cases, 75
-  components), `mdsmith check .` and the cucumber scenarios `@ENG-21`,
-  `@ENG-27`, `@ENG-28`, `@ENG-32` and `@ENG-34` pass: 5 scenarios, 77
-  steps.
+- Merged with main, which holds phase 14 (#188) and plan 2611211544's
+  phases 16 and 17 (#182, #187), from a clean build: the workspace's
+  4,732 tests, clippy denying warnings, rustfmt, the srs gates, the
+  scenario gate, `review-eval check` (242 cases, 75 components) and
+  the cucumber scenarios `@ENG-21`, `@ENG-27`, `@ENG-28`, `@ENG-32` and
+  `@ENG-34` pass: 5 scenarios, 80 steps. `mdsmith check .` passes once
+  review-evaluation.md, at 301 lines merged, is wrapped back to 300.
+- #188's review kept a nit: no test took a block whose Traces field
+  names none through the derived defect. Its unit test now does, and
+  fails when such a field reads as no field.
 - The drift suite catches the 5 cases that inject a file the change
   touches, the plan grouped by its sections alone and the plan listing
   every component among them.
-- `scripts/review-local.sh` against phase 14's final head: the agents
-  approve, 9 of 9 consulted, 0.34 USD, with two nits. A consultant
-  naming its own model went unproven in model_of's unit test, which now
-  holds one that fails without the guard; plan 2611211544's phase 17,
-  which the spec cites, is not on main yet. It blocks only on the
-  consent `tooling/review-eval/` needs. Its evaluation plans no
-  component, since no reviewer component's text changed.
+- `scripts/review-local.sh` against main approves: 9 of 9 agents
+  consulted, no finding, 0.34 USD. It blocks only on the consent
+  `tooling/review-eval/` needs, and its evaluation plans no component,
+  since no reviewer component's text changed.
 
 ## Next
 
