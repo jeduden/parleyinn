@@ -33,17 +33,26 @@ pub const DROPPED: &str = "dropped";
 
 /// Whether `line` reports a dropped finding: its first word is
 /// [`DROPPED`], in any case, after any list marker or emphasis, as
-/// `dropped — path:line — why — source`, or it reads as a finding whose
-/// severity is [`DROPPED`]. A path that merely starts with the letters,
-/// `dropped_events.rs:12`, is a finding on that path. The one rule the
-/// evaluation's grader and the review's run both read a generalist's
-/// answer by.
+/// `dropped — path:line — why — source`, or it is a dropped line off its
+/// form ([`dropped_off_form`]). A path that merely starts with the
+/// letters, `dropped_events.rs:12`, is a finding on that path. The one
+/// rule the evaluation's grader and the review's run both read a
+/// generalist's answer by.
 #[must_use]
 pub fn dropped(line: &str) -> bool {
     bare(line).split_whitespace().next().is_some_and(|word| {
         word.trim_end_matches(['*', '_', '`', ':', ',', '.'])
             .eq_ignore_ascii_case(DROPPED)
-    }) || finding(line).is_some_and(|f| f.severity == DROPPED)
+    }) || dropped_off_form(line)
+}
+
+/// Whether `line` is a dropped line off its form: it reads as a finding
+/// whose severity is [`DROPPED`] or [`NONE`], `path:line — none — …`,
+/// which keeps nothing at its place, and is read as the dropped line it
+/// states and counted (ENG-41).
+#[must_use]
+pub fn dropped_off_form(line: &str) -> bool {
+    finding(line).is_some_and(|f| f.severity == DROPPED || f.severity == NONE)
 }
 
 /// The word a generalist's line starts with when it keeps, adds and
@@ -221,6 +230,15 @@ pub const BLOCKING: &str = "blocking";
 pub const NIT: &str = "nit";
 /// The severities a generalist's finding gives.
 pub const SEVERITIES: [&str; 2] = [BLOCKING, NIT];
+
+/// Whether `line` is a generalist's finding of a severity none of
+/// [`SEVERITIES`], and no dropped line: the review reads it as
+/// blocking, the safe side, and stores no answer that holds one
+/// (ENG-41).
+#[must_use]
+pub fn other_severity(line: &str) -> bool {
+    !dropped(line) && finding(line).is_some_and(|f| !SEVERITIES.contains(&f.severity.as_str()))
+}
 
 /// Whether `line` is a generalist's finding the review cannot read: a
 /// part after its first is a severity of [`SEVERITIES`] alone, markup

@@ -78,12 +78,18 @@ fn a_dropped_line_starts_with_dropped_or_gives_it_as_severity() {
         "1. dropped — src/a.rs:3 — why — me",
         "src/d.rs:6 — dropped — not a bug",
         "`src/d.rs:6` — **Dropped** — not a bug",
+        // A place it gives no severity says it keeps nothing there.
+        "src/d.rs:6 — none — nothing to add — review-code",
+        "`src/d.rs:6` — **None** — nothing to add",
     ] {
         assert!(dropped(line), "{line}");
     }
     for line in [
         "",
         "drop",
+        "none — nothing to add — review-code",
+        "src/a.rs:1 — nit — none of it is tested — lang-rust",
+        "none_of.rs:3 — blocking — leaks a pin — I3",
         "src/a.rs:1 — nit — dropped later",
         "src/a.rs:1 — nit — this drops the error — lang-rust",
         "src/a.rs:1 — drop — not the word",
@@ -95,6 +101,47 @@ fn a_dropped_line_starts_with_dropped_or_gives_it_as_severity() {
         "Droppedfoo/bar.rs:3 — nit — tidy — lang-rust",
     ] {
         assert!(!dropped(line), "{line}");
+    }
+}
+
+#[test]
+fn a_dropped_line_off_its_form_gives_dropped_or_none_as_its_severity() {
+    for line in [
+        "src/d.rs:6 — dropped — not a bug — lang-rust",
+        "- `src/d.rs:6` — **None** — nothing to add — review-code",
+        "src/d.rs:6-9 — none — sound",
+    ] {
+        assert!(dropped_off_form(line), "{line}");
+    }
+    for line in [
+        "dropped — src/d.rs:6 — not a bug — lang-rust",
+        "none — nothing to add — review-code",
+        "src/d.rs:6 — nit — none of it is tested — lang-rust",
+        "src/d.rs:6 — note — sound",
+        "src/d.rs — none — no line",
+    ] {
+        assert!(!dropped_off_form(line), "{line}");
+    }
+}
+
+#[test]
+fn a_finding_of_another_severity_is_neither_kept_as_said_nor_dropped() {
+    for line in [
+        "src/a.rs:3 — note — the test reads the real checkout — test-engineer-unit",
+        "- `src/a.rs:3` — **Major** — odd — mine",
+    ] {
+        assert!(other_severity(line), "{line}");
+    }
+    for line in [
+        "src/a.rs:3 — blocking — breaks I2 — lang-rust",
+        "src/a.rs:3 — Nit — tidy — lang-rust",
+        "src/a.rs:3 — dropped — not a bug — lang-rust",
+        "src/a.rs:3 — none — nothing to add — review-code",
+        "dropped — src/a.rs:3 — not a bug — lang-rust",
+        "none — nothing to add — review-code",
+        "The change holds.",
+    ] {
+        assert!(!other_severity(line), "{line}");
     }
 }
 

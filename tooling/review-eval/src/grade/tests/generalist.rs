@@ -74,7 +74,7 @@ fn a_generalist_finding_of_another_severity_fails_its_run_as_the_review_blocks_i
     let c = component(Kind::Generalist, "review-spec", false);
     let answer = "features/engineering.feature:5 — blocking — ENG-24's scenario is pending \
                   again — review-spec\n\
-                  review/reports/domain-model-hub.md:1 — none — nothing to add — \
+                  review/reports/domain-model-hub.md:1 — note — nothing to add — \
                   domain-model-hub\n\
                   The change is not sound.";
 
@@ -87,13 +87,14 @@ fn a_generalist_finding_of_another_severity_fails_its_run_as_the_review_blocks_i
     assert_eq!(
         graded.failures,
         [
-            "a finding of severity none, which the review reads as blocking: \
-          review/reports/domain-model-hub.md:1 — none — nothing to add — domain-model-hub"
+            "a finding of severity note, which the review reads as blocking: \
+          review/reports/domain-model-hub.md:1 — note — nothing to add — domain-model-hub"
         ]
     );
-    // Marked a nit, or dropped in either form, the line reads as it says.
-    for read in ["— nit —", "— dropped —"] {
-        let answer = answer.replace("— none —", read);
+    // Marked a nit, dropped in either form or given no severity, the
+    // line reads as it says.
+    for read in ["— nit —", "— dropped —", "— none —"] {
+        let answer = answer.replace("— note —", read);
         let graded = grade(
             &c,
             &case("review-spec", Expect::default()),
@@ -101,6 +102,35 @@ fn a_generalist_finding_of_another_severity_fails_its_run_as_the_review_blocks_i
         );
         assert!(graded.passed(), "{read}: {:?}", graded.failures);
     }
+}
+
+#[test]
+fn a_generalist_s_dropped_line_off_its_form_is_its_slip_and_drops_what_it_names() {
+    let c = component(Kind::Generalist, "review-code", false);
+    let expect = Expect {
+        dropped: vec![Expected {
+            line: Some(3),
+            ..wanted("src/a.rs")
+        }],
+        ..Expect::default()
+    };
+    let answer = "src/a.rs:3 — none — nothing to add: the unwrap is in a test — lang-rust\n\
+                  src/b.rs:4 — dropped — not a bug — lang-rust\n\
+                  dropped — src/c.rs:5 — in form, no slip — lang-rust\n\
+                  The change holds.";
+
+    let graded = grade(&c, &case("review-code", expect), &answered_log(answer));
+
+    assert!(graded.passed(), "{:?}", graded.failures);
+    assert_eq!(
+        graded.slips,
+        [
+            "read off its form, as the dropped line it states: src/a.rs:3 — none — nothing to \
+             add: the unwrap is in a test — lang-rust",
+            "read off its form, as the dropped line it states: src/b.rs:4 — dropped — not a \
+             bug — lang-rust",
+        ]
+    );
 }
 
 #[test]
