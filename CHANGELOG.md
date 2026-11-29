@@ -9,7 +9,12 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
 
 ## Unreleased
 
-Nothing yet.
+- This repository checks its own result receipts: `mise.lock` locks
+  `parinn` v0.1.0, and the Result receipt workflow runs v0.1.0's
+  action on a receipt posted as a pull-request comment. It reports
+  beside CI and decides nothing (ADR-2611290100).
+- The release preflight prepares its runner to confine the
+  end-to-end suite, as CI does (ENG-12).
 
 ## v0.1.0, 29 November 2026
 

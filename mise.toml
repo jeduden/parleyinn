@@ -6,6 +6,7 @@ cargo.binstall = false
 
 [tools]
 "github:jeduden/mdsmith" = { version = "0.55.1", bin = "mdsmith" }
+"github:jeduden/parleyinn" = { version = "0.1.0", bin = "parinn", matching_regex = "^parinn-" }
 "github:rustsec/rustsec" = { version = "0.22.2", version_prefix = "cargo-audit/v", bin = "cargo-audit" }
 "github:taiki-e/cargo-llvm-cov" = "0.9.1"
 "github:EmbarkStudios/cargo-deny" = "0.20.2"

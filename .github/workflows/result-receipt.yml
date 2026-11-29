@@ -1,0 +1,92 @@
+name: Result receipt
+
+# Plan 2611280904, phase 3: this repository checks its own result
+# receipts with the action an earlier release shipped (ENG-43, ENG-44).
+# A receipt arrives as a pull-request comment whose body holds the
+# marker <!-- parinn-result-receipt --> and the receipt as JSON in one
+# fenced block. The job reports what the check accepted, answered and
+# left as gaps beside CI. It decides nothing: no review or check waits
+# on it until the ENG-21 ruling and ADR-2611290100's acceptance.
+#
+# `issue_comment` runs this file as main defines it, never as a pull
+# request does. Everything the check holds the receipt to comes from
+# main's tree: the list of checks, the keys that may sign and the
+# locked parinn release in mise.lock. From the pull request it takes
+# only the receipt, which its signature binds, and its head's commit
+# and tree, which the API reports. Nothing from the pull request runs.
+on: # zizmor: ignore[dangerous-triggers] main's definition runs by design; the comment is only read
+  issue_comment:
+    types: [created]
+
+permissions: {}
+
+concurrency:
+  group: result-receipt-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    # A receipt comment on a pull request, from someone with a hand in
+    # the repository.
+    if: >-
+      github.event.issue.pull_request &&
+      contains(github.event.comment.body, '<!-- parinn-result-receipt -->') &&
+      contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+      attestations: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Gather the receipt and main's inputs
+        id: inputs
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BODY: ${{ github.event.comment.body }}
+          NUMBER: ${{ github.event.issue.number }}
+          DIR: ${{ runner.temp }}/result-receipt
+        run: |
+          set -Eeuo pipefail
+          mkdir -p "$DIR"
+          # The one fenced block after the marker, as the receipt.
+          printf '%s\n' "$BODY" | tr -d '\r' |
+            awk '/^```/ { if (inside) exit; inside = 1; next } inside' > "$DIR/receipt.json"
+          head="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$NUMBER" --jq .head.sha)"
+          tree="$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$head" --jq .tree.sha)"
+          # The parinn release mise.lock locks, and its linux-x64 digest.
+          lock='[tools."github:jeduden/parleyinn"."platforms.linux-x64"]'
+          version="$(awk '/^\[\[tools\."github:jeduden\/parleyinn"\]\]/ { f = 1; next }
+            f && /^version = / { gsub(/"/, "", $3); print $3; exit }' mise.lock)"
+          sha256="$(awk -v lock="$lock" '$0 == lock { f = 1; next }
+            f && /^checksum = / { gsub(/"|sha256:/, "", $3); print $3; exit }' mise.lock)"
+          [ -n "$version" ] && [ -n "$sha256" ] ||
+            { echo "::error::mise.lock locks no parinn release for linux-x64"; exit 1; }
+          echo "$sha256" > "$DIR/executables.txt"
+          {
+            echo "receipt=$DIR/receipt.json"
+            echo "executables=$DIR/executables.txt"
+            echo "commit=$head"
+            echo "tree=$tree"
+            echo "version=v$version"
+            echo "sha256=$sha256"
+          } >> "$GITHUB_OUTPUT"
+      - name: Check the receipt with the locked action
+        id: check
+        # Reports beside CI and decides nothing (ADR-2611290100).
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: jeduden/parleyinn/actions/result-receipt@06f9f9c76fc5c2803613a9161e69e43722e37a46 # v0.1.0
+        with:
+          version: ${{ steps.inputs.outputs.version }}
+          sha256: ${{ steps.inputs.outputs.sha256 }}
+          receipt: ${{ steps.inputs.outputs.receipt }}
+          checks: scripts/ci-gates.txt
+          keys: .github/result-receipt-keys.txt
+          executables: ${{ steps.inputs.outputs.executables }}
+          commit: ${{ steps.inputs.outputs.commit }}
+          tree: ${{ steps.inputs.outputs.tree }}
