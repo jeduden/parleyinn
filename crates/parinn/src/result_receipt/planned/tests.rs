@@ -3,7 +3,13 @@ use super::*;
 const LIST: &[u8] = b"fmt|cargo fmt\nlint|cargo clippy\n";
 
 fn planner() -> Planner<'static> {
-    Planner::new("scripts/check.sh", "/w/checks.txt", "scripts/ci-gate.sh").unwrap()
+    Planner::new(
+        "scripts/check.sh",
+        "/w/checks.txt",
+        "scripts/ci-gate.sh",
+        None,
+    )
+    .unwrap()
 }
 
 #[test]
@@ -21,12 +27,14 @@ fn a_plain_word_holds_no_white_space_and_no_shell_metacharacter() {
 
 #[test]
 fn a_planner_refuses_a_word_that_is_not_plain_and_names_its_flag() {
-    for (script, checks, run, flag) in [
-        ("a b", "c", "r", "--script"),
-        ("s", "c;d", "r", "--checks"),
-        ("s", "c", "make test", "--run"),
+    for (script, checks, run, user, flag) in [
+        ("a b", "c", "r", None, "--script"),
+        ("s", "c;d", "r", None, "--checks"),
+        ("s", "c", "make test", None, "--run"),
+        ("s", "c", "r", Some("ci user"), "--user"),
+        ("s", "c", "r", Some(""), "--user"),
     ] {
-        let e = Planner::new(script, checks, run).unwrap_err();
+        let e = Planner::new(script, checks, run, user).unwrap_err();
 
         assert_eq!(
             e.to_string(),
@@ -78,4 +86,20 @@ fn the_plan_names_the_list_and_each_check_with_its_planned_command() {
     assert_eq!(fmt["name"], "fmt");
     assert_eq!(fmt["entry_digest"], list.checks[0].entry_digest.to_hex());
     assert_eq!(fmt["command"], planner().command(&list.checks[0]).unwrap());
+}
+
+#[test]
+fn a_named_user_runs_the_check_confined_in_the_planned_command() {
+    let list = CheckList::parse(LIST).unwrap();
+    let planner = Planner::new("check.sh", "c.txt", "gate.sh", Some("checker")).unwrap();
+
+    let command = planner.command(&list.checks[0]).unwrap();
+
+    assert_eq!(
+        command,
+        format!(
+            "check.sh --checks c.txt --entry {} --user checker --run gate.sh fmt",
+            list.checks[0].entry_digest.to_hex()
+        )
+    );
 }

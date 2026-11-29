@@ -39,7 +39,7 @@ impl World {
         let w = Self { p, tree: None };
         let checks = w.checks();
         let list = CheckList::parse(LIST.as_bytes()).unwrap();
-        let planner = Planner::new(SCRIPT, &checks, RUN).unwrap();
+        let planner = Planner::new(SCRIPT, &checks, RUN, None).unwrap();
         let command = |i: usize| planner.command(&list.checks[i]).unwrap();
         let lines: String = [bash(1, &command(0), false), bash(2, &command(1), true)]
             .concat()
@@ -263,6 +263,29 @@ fn a_capture_bound_to_another_tree_is_no_result_of_this_commit() {
 
     assert_eq!(code, EXIT_OK, "{err}");
     assert_eq!(json(&receipt)["body"]["results"], serde_json::json!([]));
+}
+
+#[test]
+fn a_named_user_enters_each_planned_command_and_make_looks_for_it() {
+    let w = World::new();
+    let checks = w.checks();
+    let (code, out, err) = w.run(&[
+        "plan", "--checks", &checks, "--script", SCRIPT, "--run", RUN, "--user", "checker",
+    ]);
+    assert_eq!(code, EXIT_OK, "{err}");
+    let command = json(&out)["checks"][0]["command"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(command.contains(" --user checker --run "), "{command}");
+
+    // The run ran the commands without --user, so none is this plan's.
+    let (code, receipt, err) = w.make(&["--user", "checker"]);
+    assert_eq!(code, EXIT_OK, "{err}");
+    assert_eq!(json(&receipt)["body"]["results"], serde_json::json!([]));
+    let (code, _, err) = w.make(&["--user", "a b"]);
+    assert_eq!(code, EXIT_USAGE);
+    assert!(err.contains("--user holds white space"), "{err}");
 }
 
 #[test]

@@ -10,12 +10,14 @@ use serde_json::{Value, json};
 use super::list::{Check, CheckList};
 
 /// What a planned command is built from: the check script, the list of
-/// checks it reads and the program that runs one check.
+/// checks it reads, the program that runs one check and the unprivileged
+/// user, when one is named, it runs as in a process tree of its own.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Planner<'a> {
     script: &'a str,
     checks: &'a str,
     run: &'a str,
+    user: Option<&'a str>,
 }
 
 /// A word no planned command may hold: what holds it, a flag or a check.
@@ -47,13 +49,19 @@ pub(crate) fn plain(word: &str) -> bool {
 
 impl<'a> Planner<'a> {
     /// The planner of `script`, run over the list of checks at `checks`
-    /// with the program `run`.
+    /// with the program `run`, as `user` when one is named.
     ///
     /// # Errors
     ///
     /// Names the flag whose value is not plain.
-    pub(crate) fn new(script: &'a str, checks: &'a str, run: &'a str) -> Result<Self, NotPlain> {
-        for (flag, word) in [("--script", script), ("--checks", checks), ("--run", run)] {
+    pub(crate) fn new(
+        script: &'a str,
+        checks: &'a str,
+        run: &'a str,
+        user: Option<&'a str>,
+    ) -> Result<Self, NotPlain> {
+        let named = [("--script", script), ("--checks", checks), ("--run", run)];
+        for (flag, word) in named.into_iter().chain(user.map(|u| ("--user", u))) {
             if !plain(word) {
                 return Err(NotPlain {
                     what: flag.to_owned(),
@@ -65,6 +73,7 @@ impl<'a> Planner<'a> {
             script,
             checks,
             run,
+            user,
         })
     }
 
@@ -80,8 +89,13 @@ impl<'a> Planner<'a> {
             });
         }
 
+        let user = self
+            .user
+            .map(|u| format!(" --user {u}"))
+            .unwrap_or_default();
+
         Ok(format!(
-            "{} --checks {} --entry {} --run {} {}",
+            "{} --checks {} --entry {}{user} --run {} {}",
             self.script,
             self.checks,
             check.entry_digest.to_hex(),

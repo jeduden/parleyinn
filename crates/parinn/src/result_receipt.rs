@@ -43,10 +43,10 @@ use planned::{NotPlain, Planner};
 
 const USAGE: &str = "usage: parinn result-receipt <plan|make|check> [flags]
 
-  plan --checks FILE --script PATH --run COMMAND
+  plan --checks FILE --script PATH --run COMMAND [--user NAME]
   make --checks FILE --commit SHA --tree SHA --script PATH --run COMMAND
-       --editing-run RUN [--follows RECEIPT_FILE] [--review-outcome FILE]
-       [--reviewer-definitions FILE]
+       [--user NAME] --editing-run RUN [--follows RECEIPT_FILE]
+       [--review-outcome FILE] [--reviewer-definitions FILE]
   check RECEIPT --checks FILE --keys FILE --executables FILE
        --commit SHA --tree SHA [--follows RECEIPT_FILE]
        [--reviewer-definitions FILE]
@@ -91,7 +91,7 @@ fn dispatch(
 ) -> u8 {
     let verb = args.next();
     let (allowed, positional): (&[&str], usize) = match verb.as_deref() {
-        Some("plan") => (&["checks", "script", "run"], 0),
+        Some("plan") => (&["checks", "script", "run", "user"], 0),
         Some("make") => (
             &[
                 "checks",
@@ -99,6 +99,7 @@ fn dispatch(
                 "tree",
                 "script",
                 "run",
+                "user",
                 "editing-run",
                 "follows",
                 "review-outcome",
@@ -215,8 +216,8 @@ impl std::error::Error for Failure {
 }
 
 /// `parinn result-receipt plan --checks FILE --script PATH --run
-/// COMMAND`: each check with the one tool call that runs it. It starts
-/// none.
+/// COMMAND [--user NAME]`: each check with the one tool call that runs
+/// it, as NAME when given. It starts none.
 fn plan(flags: &Flags, stdout: &mut dyn Write) -> Result<u8, Failure> {
     let planner = planner(flags)?;
     let list = read_list(flags)?;
@@ -234,6 +235,7 @@ fn planner(flags: &Flags) -> Result<Planner<'_>, Failure> {
         flags.required("script")?,
         flags.required("checks")?,
         flags.required("run")?,
+        flags.get("user"),
     )
     .map_err(|e| Failure::Usage(e.to_string()))
 }

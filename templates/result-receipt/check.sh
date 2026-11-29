@@ -12,11 +12,20 @@
 # call there byte for byte: that capture is the check's result, an own
 # check (LANE-05). No results file is written; the record is the capture.
 #
-# usage: check.sh --checks LIST --entry HEX --run COMMAND NAME
+# usage: check.sh --checks LIST --entry HEX [--user USER] --run COMMAND NAME
 #   LIST     the list of checks: one per line, fields separated by |, the
 #            name first; empty lines and # lines say nothing
 #   HEX      the SHA-256 of NAME's line in LIST, its newline excluded, as
 #            plan prints it
+#   USER     the unprivileged user to run the check as, in a process tree
+#            of its own (unshare --pid --fork --mount-proc --kill-child,
+#            then setpriv --reuid and --regid of its uid and primary group,
+#            --init-groups), run as root, so the check
+#            cannot read the node's signing key or its home; plan --user
+#            names it in each planned command. Some tests fail as root.
+#            The user needs to read the toolchain and a cargo registry
+#            cache, which the node's setup provides: on a node where both
+#            sit under /root, mode 700, the user cannot reach them.
 #   COMMAND  the program that runs one check, given NAME as its argument:
 #            one path with no white space; for this repository
 #            scripts/ci-gate.sh
@@ -24,19 +33,20 @@
 #
 # It exits with the check's own exit status, 0 for a pass, and 2, having
 # run nothing, for a wrong command line, a NAME the list does not hold
-# once, or a line whose digest is not HEX.
+# once, a line whose digest is not HEX, or a USER that does not exist.
 set -Eeuo pipefail
 
 usage() {
-  echo "usage: check.sh --checks LIST --entry HEX --run COMMAND NAME" >&2
+  echo "usage: check.sh --checks LIST --entry HEX [--user USER] --run COMMAND NAME" >&2
   exit 2
 }
 
-checks="" entry="" run="" name=""
+checks="" entry="" user="" run="" name=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --checks) [ "$#" -ge 2 ] || usage; checks="$2"; shift 2 ;;
     --entry) [ "$#" -ge 2 ] || usage; entry="$2"; shift 2 ;;
+    --user) [ "$#" -ge 2 ] || usage; user="$2"; shift 2 ;;
     --run) [ "$#" -ge 2 ] || usage; run="$2"; shift 2 ;;
     -*) usage ;;
     *) [ -z "$name" ] || usage; name="$1"; shift ;;
@@ -44,7 +54,8 @@ while [ "$#" -gt 0 ]; do
 done
 { [ -n "$checks" ] && [ -n "$entry" ] && [ -n "$run" ] && [ -n "$name" ]; } || usage
 [ -r "$checks" ] || { echo "check.sh: cannot read $checks" >&2; exit 2; }
-case "$name$run" in *[[:space:]]*) echo "check.sh: NAME and COMMAND hold no white space" >&2; exit 2 ;; esac
+case "$name$run$user" in *[[:space:]]*) echo "check.sh: NAME, COMMAND and USER hold no white space" >&2; exit 2 ;; esac
+case "$user" in -*) echo "check.sh: bad USER" >&2; exit 2 ;; esac
 
 # The line whose first field, trimmed, is NAME, kept byte for byte.
 line="" found=0
@@ -73,7 +84,16 @@ if [ "$digest" != "$entry" ]; then
   exit 2
 fi
 
+# As USER, under its own uid and primary group, in a process tree of its
+# own that ends with the check.
+confine=()
+if [ -n "$user" ]; then
+  uid="$(id -u -- "$user" 2> /dev/null)" && gid="$(id -g -- "$user" 2> /dev/null)" ||
+    { echo "check.sh: no user $user" >&2; exit 2; }
+  confine=(unshare --pid --fork --mount-proc --kill-child
+    setpriv --reuid="$uid" --regid="$gid" --init-groups)
+fi
 status=0
-"$run" "$name" || status=$?
+${confine[@]+"${confine[@]}"} "$run" "$name" || status=$?
 echo "check.sh: $name exited $status" >&2
 exit "$status"
