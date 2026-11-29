@@ -61,11 +61,12 @@ summary: >-
   confirm's signature copied into a reject or a choose. It is back in
   PRV-16's scenario. The nits on two titles, OQ-53 and a comment are
   fixed.
-- A review of the fixes alone, against the head reviewed before them,
-  approves: 14 of 14 agents at 0.92 USD. Its nit would move the step
-  back to PRV-12's scenario, which records no confirm to copy; it
-  stays where its confirm is, and checks that a reject or a choose
-  with that signature counts for nothing, as PRV-16 says.
+- A review of the fixes alone approves: 14 of 14 agents at 0.92 USD.
+  Its nit would move the step to PRV-12's scenario, which records no
+  confirm to copy, so it stays.
+- The pull request's review blocked on PIN-10's step, which named one
+  of the three reason classes PRV-18 fixes; it names all three. Three
+  of its four nits are fixed; the fourth's step cites PRV-17 already.
 
 ## Next
 
