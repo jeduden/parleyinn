@@ -1,7 +1,7 @@
 ---
 id: ADR-2611290100
 title: "The editing node signs a result receipt; an action checks it"
-status: proposed
+status: accepted
 summary: >-
   The node that edits a change also runs the default branch's checks and
   review on each commit, each check as a tool call of the editing run,
@@ -122,4 +122,6 @@ phase.
   and checks, and starts no program (I4, ENG-16).
 - The workflow that runs the action reports beside CI and decides
   nothing until the ENG-21 ruling and this record's acceptance.
-- Acceptance of this record waits for the stakeholder.
+- The stakeholder accepted this record on 29 November 2026 and left
+  the ENG-21 question open until plan 2611280904's phase 7. Until that
+  ruling, the Result receipt workflow still decides nothing.
