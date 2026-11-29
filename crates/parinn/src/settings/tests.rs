@@ -206,6 +206,7 @@ pub(crate) fn ctx_of(p: &Process) -> Context<'static> {
         ancestry: || None,
         live_limit: None,
         query_deadline: None,
+        user_git: None,
     }
 }
 

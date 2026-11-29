@@ -634,6 +634,7 @@ fn ingest_counts_and_says_a_lookup_of_the_search_index_gaps_that_failed() {
         ancestry: own_harness,
         live_limit: None,
         query_deadline: None,
+        user_git: None,
     };
     let mut err = Vec::new();
 
@@ -691,6 +692,7 @@ fn ingest_says_a_search_index_gap_it_cannot_audit_when_the_home_cannot_be_found(
         ancestry: own_harness,
         live_limit: None,
         query_deadline: None,
+        user_git: None,
     };
     let mut err = Vec::new();
 

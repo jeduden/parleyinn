@@ -76,6 +76,15 @@ fn main() -> ExitCode {
             .flatten()
             .and_then(|ms| ms.parse().ok())
             .map(std::time::Duration::from_millis),
+        // What git installed under `/usr` reads for this OS user, which a
+        // worktree match must see (REC-27).
+        user_git: std::env::var_os("HOME").map(|home| {
+            repository::UserGit::standard(
+                std::path::Path::new(&home),
+                std::path::Path::new("/etc"),
+                &|name| std::env::var_os(name),
+            )
+        }),
     };
 
     let log = parinn::structured_log(

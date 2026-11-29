@@ -571,6 +571,7 @@ fn ambiguous_calls_are_counted_on_their_own() {
         ancestry: own_harness,
         live_limit: None,
         query_deadline: None,
+        user_git: None,
     };
 
     log_with(&p, None, || {
@@ -639,6 +640,7 @@ fn mcp_reports_a_reply_it_cannot_write() {
         ancestry: own_harness,
         live_limit: None,
         query_deadline: None,
+        user_git: None,
     };
     let mut err = Vec::new();
 
@@ -670,6 +672,7 @@ fn a_command_without_a_home_fails() {
         ancestry: own_harness,
         live_limit: None,
         query_deadline: None,
+        user_git: None,
     };
     for command in ["ingest", "mcp", "verify", "status", "doctor", "counter"] {
         let mut args = vec![command.to_owned()];
@@ -835,6 +838,7 @@ fn a_hook_input_that_trickles_past_its_wait_is_rejected() {
         ancestry: own_harness,
         live_limit: None,
         query_deadline: None,
+        user_git: None,
     };
     let (mut out, mut err) = (Vec::new(), Vec::new());
 
@@ -880,6 +884,7 @@ fn a_panic_while_auditing_a_hook_failure_still_exits_0() {
         ancestry: own_harness,
         live_limit: None,
         query_deadline: None,
+        user_git: None,
     };
     let (mut out, mut err) = (Vec::new(), Vec::new());
 
