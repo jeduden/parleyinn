@@ -83,10 +83,16 @@ fn check(dir: &Path) -> (&'static str, Option<Error>) {
     state(dir, u32::MAX)
 }
 
+/// Asserts the match of `dir`, whose name says which case it is, is
+/// unknown because the crate refused what it found.
 fn refused(dir: &Path) {
     let (name, why) = check(dir);
-    assert_eq!(name, "unknown");
-    assert!(matches!(why, Some(Error::Unsupported(_))), "{why:?}");
+    let case = dir.display();
+    assert_eq!(name, "unknown", "{case}");
+    assert!(
+        matches!(why, Some(Error::Unsupported(_))),
+        "{case}: {why:?}"
+    );
 }
 
 /// A committed repository with a file at its root and one below it,

@@ -6,7 +6,7 @@ use testkit::TempDir;
 use super::{MatchState, WorktreeMatch, of};
 use crate::fixture::index::index;
 use crate::fixture::put_object;
-use crate::index::{Entry, MAX_INDEX, REGULAR};
+use crate::index::{Entry, MAX_INDEX, REGULAR, parse};
 use crate::sha1::object_id;
 use crate::tree_build::{nest, tree_id};
 use crate::worktree::stat_of;
@@ -90,6 +90,12 @@ fn clean() -> (Clone, CommitId) {
     (clone, id)
 }
 
+/// The tree the clone's index stages, which its commit names.
+fn staged_tree(clone: &Clone) -> CommitId {
+    let bytes = fs::read(clone.git().join("index")).unwrap();
+    tree_id(&nest(&parse(&bytes).unwrap()).unwrap())
+}
+
 fn unknown(found: &WorktreeMatch) -> &Error {
     match &found.state {
         MatchState::Unknown(e) => e,
@@ -104,9 +110,7 @@ fn a_clean_worktree_matches_its_commit_and_tree() {
     assert!(matches!(found.state, MatchState::Matches), "{found:?}");
     assert_eq!(found.state.as_str(), "matches");
     assert_eq!(found.commit, Some(id));
-    let commit = fs::read_dir(clone.git().join("objects")).unwrap().count();
-    assert_eq!(commit, 1, "only the commit is stored; the tree is implied");
-    assert!(found.tree.is_some());
+    assert_eq!(found.tree.unwrap().as_str(), staged_tree(&clone).as_str());
 }
 
 #[test]
@@ -185,10 +189,11 @@ fn an_index_being_written_missing_or_too_large_is_unknown() {
 #[test]
 fn a_corrupt_index_is_unknown() {
     let (clone, _) = clean();
+    let tree = staged_tree(&clone);
     clone.put(".git/index", "DIRC");
     let found = clone.check();
     assert!(matches!(unknown(&found), Error::Corrupt(_)));
-    assert!(found.tree.is_some());
+    assert_eq!(found.tree.unwrap().as_str(), tree.as_str());
 }
 
 #[test]
