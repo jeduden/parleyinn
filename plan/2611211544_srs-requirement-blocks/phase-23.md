@@ -33,7 +33,9 @@ the repository checkout, which is all their bindings read.
 The citations. The gate's report reading, review-run's reading of a
 log, the log and weighing checks, the gate's decision table and the
 note of the record that put the review in code cite them. Of the drift
-cases, 24 move to ENG-40 and 9 to ENG-41, each run by the check it ran.
+cases, 24 move to ENG-40 and 8 to ENG-41, each run by the check it ran.
+The one on a generalist that ended on an error moves to ENG-39: the
+finding it names the error in is ENG-39's, on a run that stated nothing.
 
 The rest. Appendix B counts 37 P0 engineering requirements. Appendix C
 gives both ENG-28's personas, U8 then U1, in SEC-33's row. The parse

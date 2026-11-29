@@ -107,9 +107,9 @@ pub(super) fn review_log_cases() -> Vec<Case> {
 }
 
 /// A run that ended on an error, a usage limit or a call the model's
-/// API refused, read with the harness's text as its answer, or a
-/// generalist so ended reported silent with no word of why: the author
-/// is sent looking for a turn budget the run never reached.
+/// API refused, read with the harness's text as its answer (ENG-40), or
+/// a generalist so ended reported silent with no word of why (ENG-39):
+/// the author is sent looking for a turn budget the run never reached.
 fn error_cases() -> [Case; 2] {
     [
         case(
@@ -128,7 +128,7 @@ fn error_cases() -> [Case; 2] {
         ),
         case(
             "a generalist that ended on an error reported silent with no word of why",
-            "ENG-41",
+            "ENG-39",
             Injection::replace(
                 "tooling/review-run/src/outcome/errors.rs",
                 "        if let (Some(finding), false) = (finding, error.is_empty()) {\n",
