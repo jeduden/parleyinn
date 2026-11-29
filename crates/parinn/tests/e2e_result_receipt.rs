@@ -5,7 +5,8 @@
 //! one passing and one with `is_error` true, and a third bound to another
 //! entry; `make` signs both captures with their addresses, each `claim`
 //! while its tree is unbound (ENG-42); `check` finds every check a gap,
-//! and refuses a receipt with one changed byte (ENG-44).
+//! and refuses a receipt with one changed byte (ENG-44). Each gap and
+//! refusal is in the home's audit log under its counter (I6).
 
 #![allow(
     clippy::unwrap_used,
@@ -170,6 +171,18 @@ fn assert_two_unbound_claims(receipt: &Value, writer: &str) {
     assert_ne!(results[0]["capture"], results[1]["capture"]);
 }
 
+/// The details of the entries of `home`'s audit log that `counter`
+/// counts.
+fn counted(home: &Path, counter: &str) -> Vec<String> {
+    audit::log::Log::new(home.join(".parinn/audit"))
+        .entries()
+        .unwrap()
+        .into_iter()
+        .filter(|e| e.counter.as_deref() == Some(counter))
+        .map(|e| e.detail)
+        .collect()
+}
+
 /// The report of an accepted receipt: every check and the review a gap.
 #[track_caller]
 fn assert_every_check_a_gap(accepted: &Output) {
@@ -250,6 +263,16 @@ fn plan_make_and_check_run_end_to_end() {
     };
 
     assert_every_check_a_gap(&check(&receipt_file));
+    assert_eq!(
+        counted(home, "result_receipt_gap"),
+        [
+            "a gap, a claim, for check fmt",
+            "a gap, a failed result, for check lint",
+            "a gap, no result, for check test",
+            "a gap, no result, for check doc",
+            "a gap, the author's own word, for review",
+        ]
+    );
 
     let tampered = write(
         &work,
@@ -257,6 +280,13 @@ fn plan_make_and_check_run_end_to_end() {
         &text_of(&made).replacen("\"passed\":false", "\"passed\":true", 1),
     );
     assert_refused_for_its_signature(&check(&tampered));
+    assert_eq!(
+        counted(home, "result_receipt_refused"),
+        ["the signature does not verify under the result receipt's domain tag"]
+    );
+    let gaps = counted(home, "result_receipt_gap");
+    assert_eq!(gaps.len(), 10);
+    assert_eq!(gaps[5], "a gap, the receipt refused, for check fmt");
 
     let usage = parinn(home, &["result-receipt", "check"]);
     assert_eq!(usage.status.code(), Some(2));
