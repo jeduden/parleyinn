@@ -21,8 +21,8 @@ decides what to post.
 Take every input from the default branch, never from the pull
 request's tree, except the receipt itself and the head's commit and
 tree: the action cannot tell where a file came from. Give the job
-`contents: read` and nothing else. `parinn` runs with an empty
-environment, so no credential the job holds reaches it.
+`contents: read` and nothing else. No variable the job sets reaches
+`parinn`, only `PATH` and its own home, so no credential does.
 
 Pin the action by the full commit sha its release tag points to. The
 release workflow does not yet sign or attest the action itself, as
@@ -57,6 +57,7 @@ ENG-43 asks; until it does, the sha is what fixes the code you run.
   forge's CI.
 - 1: refused, or the executable is not the locked release.
 - 2: a wrong input.
+- Any other status: the download or the provenance check failed.
 
 ## Stability
 

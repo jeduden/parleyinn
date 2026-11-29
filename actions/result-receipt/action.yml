@@ -123,4 +123,4 @@ runs:
           cat "$report"
           echo '```'
         } >> "$GITHUB_STEP_SUMMARY"
-        exit "$status"
+        case "$status" in 0 | 1) exit "$status" ;; *) exit 1 ;; esac
