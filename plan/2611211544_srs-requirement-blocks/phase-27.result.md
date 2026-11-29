@@ -52,14 +52,15 @@ summary: >-
   pass. The cucumber scenarios `@PRV-01` to `@PRV-04`, `@PRV-08`,
   `@PRV-15`, `@REC-26` and `@ENG-29` pass: 31 scenarios, 162 steps.
   Under an agent harness, the rows that observe process ancestry need a
-  PID namespace of their own (`unshare -p -f --mount-proc`).
+  PID namespace of their own (`unshare -p -f --mount-proc`). The first
+  run's ledger test found DM-CC's and DM-DN's quotes citing PRV-08.
 - The drift suite catches the 28 cases that inject a file this
-  changes. Its first run found the finding ledger's quotes still
-  citing PRV-08.
+  changes.
 - `scripts/review-local.sh` against main approves, 31 of 31 agents
   consulted, 1.09 USD, but for the stakeholder's comment on ENG-29 and
-  `.mdsmith.yml`. Two reviews of the fixes alone, 7 agents and 0.39
-  USD each, approve on the same terms. Their nits are fixed, save one.
+  `.mdsmith.yml`. Two reviews of the fixes alone, of 7 and 6 agents at
+  0.39 and 0.65 USD, approve on the same terms. Every nit is fixed but
+  the first review's on the `harness_meta` row.
 
 ## Next
 
