@@ -47,6 +47,7 @@ pub mod review_resume;
 pub mod review_runs;
 pub mod review_severities;
 pub mod review_spend;
+pub mod review_unformed;
 pub mod review_verdict;
 pub mod review_weighings;
 pub mod review_workflow;

@@ -73,7 +73,8 @@ pub const STANDING: &str =
 pub const STATED: &str = "src/a.rs:1 — if not addressed: a hook panics — I9";
 
 /// A stand-in for the `claude` command line: the specialist states
-/// [`STATED`] and answers its outcome line; the generalist states its
+/// [`STATED`], or the line it is given ([`WeighingHost::stating`]), and
+/// answers its outcome line; the generalist states its
 /// weighing in one message, each line of `weighs` then its source, and
 /// answers a sentence on its scope alone, or, `in_answer`, answers its
 /// weighing and then that sentence, as its instructions ask. It keeps
@@ -82,6 +83,7 @@ pub const STATED: &str = "src/a.rs:1 — if not addressed: a hook panics — I9"
 pub struct WeighingHost {
     pub weighs: &'static str,
     pub in_answer: bool,
+    stated: Option<&'static str>,
     runs: Mutex<Vec<(String, String)>>,
 }
 
@@ -92,7 +94,18 @@ impl WeighingHost {
         Self {
             weighs,
             in_answer: false,
+            stated: None,
             runs: Mutex::default(),
+        }
+    }
+
+    /// The stand-in, its specialist stating `line` in place of
+    /// [`STATED`].
+    #[must_use]
+    pub fn stating(self, line: &'static str) -> Self {
+        Self {
+            stated: Some(line),
+            ..self
         }
     }
 
@@ -142,7 +155,8 @@ impl Host for WeighingHost {
             }
         } else {
             let outcome = "outcome: findings — one finding.".to_owned();
-            (vec![STATED.to_owned(), outcome.clone()], outcome)
+            let stated = self.stated.unwrap_or(STATED).to_owned();
+            (vec![stated, outcome.clone()], outcome)
         };
         let log = command
             .stdout_to

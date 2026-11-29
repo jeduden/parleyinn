@@ -5,13 +5,15 @@
 //! the finding it states, and a withdrawal of one removes nothing and
 //! leaves a note naming its place and reason, which is set aside, listed
 //! in `review/ignored.json` and counted. A revision that moves a
-//! finding to another place is in no form: a finding moves by its
-//! withdrawal and a new finding line. The report ends with the outcome
-//! the specialist answered, or with one derived from its lines when it
-//! answered none or one its lines contradict. Of the lines that do not
-//! read, the first ten are each a blocking finding quoting it, and the
-//! rest are counted together in one more, the report's other findings
-//! kept. The check runs `review-run` once per [`Shape`] on a work
+//! finding to another place is in no form, so the report keeps it at
+//! its new place in no form for its generalist to weigh, the finding
+//! standing at its old: a finding moves by its withdrawal and a new
+//! finding line. The report ends with the outcome the specialist
+//! answered, or with one derived from its lines when it answered none
+//! or one its lines contradict. Of the lines that do not read and name
+//! no file and line, the first ten are each a blocking finding quoting
+//! it, and the rest are counted together in one more, the report's
+//! other findings kept. The check runs `review-run` once per [`Shape`] on a work
 //! directory with a stand-in for the `claude` command line whose
 //! specialist reads its whole diff and states the shape's lines, and
 //! whose generalist weighs every place they name.
@@ -64,7 +66,7 @@ pub enum Shape {
     Unanswered,
     /// [`FIRST`], and answers [`NONE`], which its line contradicts.
     Contradicted,
-    /// [`FIRST`], then more lines in no form than the review names one
+    /// [`FIRST`], then more lines naming no file and line than the review names one
     /// by one.
     PastTenth,
 }
@@ -108,7 +110,7 @@ impl Shape {
             Self::Moved => format!("{FIRST}\n{MOVED}"),
             Self::Unanswered | Self::Contradicted => FIRST.to_owned(),
             Self::PastTenth => std::iter::once(FIRST.to_owned())
-                .chain((1..=unreadable_lines()).map(no_form))
+                .chain((1..=unreadable_lines()).map(placeless))
                 .collect::<Vec<_>>()
                 .join("\n"),
         }
@@ -132,16 +134,15 @@ impl Shape {
             Self::Revised => format!("{REVISION}\n{FINDINGS}\n"),
             Self::Withdrawn => format!("{NONE}\n"),
             Self::RevisedNothing => format!("{ELSEWHERE}\n{FINDINGS}\n"),
-            Self::WithdrewNothing | Self::Moved | Self::PastTenth => {
-                format!("{FIRST}\n{FINDINGS}\n")
-            }
+            Self::WithdrewNothing | Self::PastTenth => format!("{FIRST}\n{FINDINGS}\n"),
+            Self::Moved => format!("{FIRST}\n{}\n{FINDINGS}\n", moved_kept()),
             Self::Unanswered | Self::Contradicted => format!("{FIRST}\n{DERIVED}\n"),
         }
     }
 }
 
-/// How many lines in no form the [`Shape::PastTenth`] specialist
-/// states.
+/// How many lines naming no file and line the [`Shape::PastTenth`]
+/// specialist states.
 #[must_use]
 pub fn unreadable_lines() -> usize {
     review_run::outcome::MOST_UNREADABLE + PAST
@@ -160,11 +161,17 @@ pub fn withdrew_nothing() -> String {
 /// What the review's summary says of one line set aside as no finding.
 pub const SET_ASIDE: &str = "Set aside as no finding: 1 line";
 
-/// The `n`th line in no form the [`Shape::PastTenth`] specialist
-/// states.
+/// The `n`th line the [`Shape::PastTenth`] specialist states, in no
+/// form at the forms' template place, so it names no file and line.
 #[must_use]
-pub fn no_form(n: usize) -> String {
-    format!("src/c.rs:{n} — a line in no form")
+pub fn placeless(n: usize) -> String {
+    format!("path:line — if not addressed: form {n} is copied — I9")
+}
+
+/// [`MOVED`] as the report keeps it, at its new place in no form.
+#[must_use]
+pub fn moved_kept() -> String {
+    review_gate::report::no_form("src/a.rs", 5, MOVED)
 }
 
 /// A stand-in for the `claude` command line: the specialist reads its
@@ -184,6 +191,7 @@ impl Host for AssemblyHost {
         let (text, result) = if agent_of(command) == GENERALIST {
             let answer = format!(
                 "src/a.rs:1 — nit — a hook panics — {SPECIALIST}\n\
+                 src/a.rs:5 — nit — a hook panics — {SPECIALIST}\n\
                  src/b.rs:2 — nit — a name misleads — {SPECIALIST}\n\
                  {GENERALIST} weighed its whole scope."
             );
@@ -259,7 +267,8 @@ impl Assembled {
 /// stated `shape`'s lines: a report other than [`Shape::report`]; for
 /// [`Shape::WithdrewNothing`], its note not listed in
 /// `review/ignored.json` or not counted in the summary; for
-/// [`Shape::Moved`], no blocking finding quoting [`MOVED`]; and for
+/// [`Shape::Moved`], a blocking finding quoting [`MOVED`], which the
+/// report keeps at its new place; and for
 /// [`Shape::PastTenth`], a line of the first ten not quoted in its own
 /// blocking finding, one past them quoted, or the rest not counted in
 /// one more.
@@ -288,9 +297,10 @@ pub fn shape_problems(shape: Shape, wrote: &Assembled) -> Vec<String> {
             ));
         }
     }
-    if shape == Shape::Moved && !wrote.quotes(MOVED) {
+    if shape == Shape::Moved && wrote.quotes(MOVED) {
         problems.push(format!(
-            "moved: a revision that moves a finding is not a blocking finding quoting it: {:?}",
+            "moved: a revision that moves a finding is a blocking finding quoting it, not \
+             kept at its new place: {:?}",
             wrote.blocking
         ));
     }
@@ -302,18 +312,18 @@ pub fn shape_problems(shape: Shape, wrote: &Assembled) -> Vec<String> {
 }
 
 /// What is wrong with the blocking findings `review-run` wrote for a
-/// specialist that stated more lines in no form than the review names
-/// one by one.
+/// specialist that stated more lines naming no file and line than the
+/// review names one by one.
 fn past_tenth_problems(wrote: &Assembled) -> Vec<String> {
     let most = review_run::outcome::MOST_UNREADABLE;
     let mut problems: Vec<String> = (1..=most)
-        .map(no_form)
+        .map(placeless)
         .filter(|line| !wrote.quotes(line))
         .map(|line| format!("past-tenth: `{line}`, of the first {most}, is not quoted"))
         .collect();
     problems.extend(
         (most + 1..=unreadable_lines())
-            .map(no_form)
+            .map(placeless)
             .filter(|line| wrote.quotes(line))
             .map(|line| format!("past-tenth: `{line}`, past the first {most}, is quoted")),
     );
@@ -350,8 +360,9 @@ pub fn review_run_assembles_reports(checkout: &Checkout, workdir: &Path) -> Vec<
 /// nothing.
 fn assemble(checkout: &Checkout, workdir: &Path, shape: Shape) -> Result<(), String> {
     prepare(checkout, workdir)?;
-    // A report holding a line in no form is refused, which would trip
-    // the breaker over its one specialist: this review's never trips.
+    // A report holding a line that names no file and line is refused,
+    // which would trip the breaker over its one specialist: this
+    // review's never trips.
     let args = [
         "--workdir".to_owned(),
         workdir.display().to_string(),

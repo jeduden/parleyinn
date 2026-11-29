@@ -200,6 +200,7 @@ fn gate_outcome_hands_the_gate_the_specialist_s_report() {
         ("none beside a finding", "an error"),
         ("findings with none", "an error"),
         ("unknown id", "APPROVE"),
+        ("in no form", "APPROVE"),
         ("reportd", UNKNOWN_CELL),
     ] {
         assert_eq!(gate_outcome(&row("specialist", value)), want, "{value}");
