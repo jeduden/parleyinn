@@ -488,26 +488,43 @@ fn a_check_no_run_ran_has_no_result() {
 #[test]
 fn every_run_this_node_recorded_counts_and_a_recorded_failure_stands_before_a_pass() {
     let w = World::new();
-    let list = CheckList::parse(LIST.as_bytes()).unwrap();
-    let checks = w.checks();
+    // Run t passed fmt and failed lint; run u fails fmt, passes lint, and
+    // alone runs doc, so each run gives a result only it holds.
+    let all = format!("{LIST}doc|cargo doc\n");
+    let checks = w.file("checks.txt", &all);
+    let list = CheckList::parse(all.as_bytes()).unwrap();
     let planner = Planner::new(SCRIPT, &checks, PROGRAM, None).unwrap();
-    let fmt = planner.command(&list.checks[0]).unwrap();
-    let lines: String = bash(3, &fmt, true)
-        .iter()
-        .map(|l| format!("{l}\n"))
-        .collect();
+    let command = |i: usize| planner.command(&list.checks[i]).unwrap();
+    let lines: String = [
+        bash(3, &command(0), true),
+        bash(4, &command(1), false),
+        bash(5, &command(2), false),
+    ]
+    .concat()
+    .iter()
+    .map(|l| format!("{l}\n"))
+    .collect();
     let path = crate::tests::transcript_in(&w.p, "p", "u.jsonl", lines.as_bytes());
     let path = path.display().to_string();
     let (code, _, err) = w.p.invoke(&["ingest", "--path", &path], &DEV);
     assert_eq!(code, EXIT_OK, "{err}");
 
-    let (code, receipt, err) = w.make(&[]);
+    let (code, receipt, err) = w.run(&make_args(&checks));
 
     assert_eq!(code, EXIT_OK, "{err}");
-    let results = &json(&receipt)["body"]["results"];
-    assert_eq!(results[0]["name"], "fmt");
-    assert_eq!(results[0]["passed"], false, "run u's failure stands");
-    assert_eq!(results[1]["name"], "lint");
+    let results = json(&receipt)["body"]["results"].clone();
+    let got: Vec<(&str, bool)> = results
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| (r["name"].as_str().unwrap(), r["passed"].as_bool().unwrap()))
+        .collect();
+    assert_eq!(
+        got,
+        [("fmt", false), ("lint", false), ("doc", true)],
+        "u's fmt failure, t's lint failure and u's doc pass stand"
+    );
+    assert_fresh_unbound_claims(&results, &[false, false, true]);
 }
 
 #[test]
