@@ -542,6 +542,23 @@ fn each_refusal_says_why_and_keeps_a_fixed_detail() {
 }
 
 #[test]
+fn a_refusal_that_names_a_check_says_so_in_its_exact_words() {
+    assert_eq!(
+        Refusal::Contradicts("fmt".into()).reason(),
+        "it gives another answer for fmt, which the earlier receipt answered on the same tree"
+    );
+    assert_eq!(
+        Refusal::OffTree("lint".into()).reason(),
+        "its result for lint is an own check on a tree that is not the receipt's, which raises its class"
+    );
+    assert_eq!(
+        Refusal::OffTree("lint".into()).detail(),
+        "an own check result not on the receipt's tree, for check"
+    );
+    assert_eq!(Refusal::OffTree("lint".into()).check(), Some("lint"));
+}
+
+#[test]
 fn an_earlier_receipt_that_does_not_read_is_refused() {
     let earlier = b"not a receipt".to_vec();
     let later = resigned(|b| b.follows = Some(Digest::of(&[earlier.as_slice()])));
