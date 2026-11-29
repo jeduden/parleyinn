@@ -238,3 +238,9 @@ fn the_same_name_in_two_objects_and_text_that_looks_like_json_is_not_a_repeat() 
     ));
     assert!(has_duplicate_key(br#"{"a":1,"b":[1,2],"a":2}"#));
 }
+
+#[test]
+fn a_field_name_outside_any_object_repeats_nothing() {
+    assert!(!repeats(&mut [], b"\"a\""));
+    assert!(!repeats(&mut [None], b"\"a\""));
+}

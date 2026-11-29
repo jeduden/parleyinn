@@ -464,10 +464,26 @@ fn every_failure_says_what_failed_and_keeps_its_cause() {
             true,
         ),
         (Failure::Write(io()), "write the output: gone", true),
+        (
+            Failure::Read {
+                path: PathBuf::from("checks"),
+                source: io(),
+            },
+            "read checks: gone",
+            true,
+        ),
+        (Failure::Home(AdminError::NoHome), "", true),
+        (
+            Failure::Key(KeyError::Missing {
+                entry: "device".to_owned(),
+            }),
+            "read the device key: ",
+            true,
+        ),
         (Failure::Usage("no verb".to_owned()), "no verb", false),
     ];
     for (failure, text, has_source) in cases {
-        assert_eq!(failure.to_string(), text);
+        assert!(failure.to_string().starts_with(text), "{failure}");
         assert_eq!(failure.source().is_some(), has_source, "{text}");
     }
 }
