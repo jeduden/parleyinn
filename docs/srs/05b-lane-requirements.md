@@ -120,7 +120,8 @@ count as `claim`; a planned check's result (ENG-42) is instead bound to its
 commit's tree when the worktree matches REC-27 recorded before and after its
 tool call both say `matches` for that commit and tree, no other tool call of the
 run is recorded between them and none run in the background is still running,
-and is otherwise `unbound`); `witness check` (the same command re-executed as
+and is otherwise `unbound`, a change to an ignored file being one REC-27 does not
+see); `witness check` (the same command re-executed as
 OWN-18 requires); `CI attested` (a CI attestation for the exact commit, signed
 by a CI key the room's owner enrolled in the room, brought in by the CI bridge).
 Where `witness check` or `CI attested` cannot exist, ParleyInn MUST say so.

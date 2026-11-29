@@ -19,9 +19,9 @@ Feature: Non-functional requirements (NFR)
       | UserPromptSubmit   | 50 ms                                                                                                                                           |
       | SessionStart       | 150 ms                                                                                                                                          |
       | PermissionRequest  | 50 ms of ParleyInn's own processing beyond the wait, which ends within the principal's hold window and at least 10 s before the harness timeout |
-      | PreToolUse         | 150 ms, its worktree match (REC-27) included                                                                                                    |
-      | PostToolUse        | 150 ms, its worktree match (REC-27) included                                                                                                    |
-      | PostToolUseFailure | 150 ms, its worktree match (REC-27) included                                                                                                    |
+      | PreToolUse         | 150 ms, its worktree match (REC-27) included, over a generated worktree of 3,000 tracked files and 32 MiB                                       |
+      | PostToolUse        | 150 ms, its worktree match (REC-27) included, over a generated worktree of 3,000 tracked files and 32 MiB                                       |
+      | PostToolUseFailure | 150 ms, its worktree match (REC-27) included, over a generated worktree of 3,000 tracked files and 32 MiB                                       |
 
   @NFR-02
   Scenario Outline: a hook handler stays within its hook budget, and one the harness stopped leaves a start marker that is counted

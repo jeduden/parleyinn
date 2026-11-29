@@ -118,8 +118,9 @@ is benchmarked with REC-27, ahead of the rest of NFR-01 in M7.
   ADR-2611211400); on the stakeholder's ruling of 14 October 2026, ADM-07 in
   part (`parinn purge --range`; its other scopes, SEC-31 and seal rewrites stay
   in M3); on the stakeholder's choice of 29 November 2026 (plan 2611280904),
-  REC-27, ENG-42, ENG-44 and LANE-05 in part (its clause on a planned check's
-  result) with NFR-01's target for REC-27's hooks
+  REC-27, ENG-42, ENG-44 in part (a receipt checked through a token certificate
+  waits for token keys in M8) and LANE-05 in part (its clause on a planned
+  check's result) with NFR-01's target for REC-27's hooks
 - Exit criteria: Recall ≥ 95% at 1–3 compactions, measured without a model as
   §11.1's exception says; `verify` proves completeness; quarantine effective; CI
   gates green; two writers' logs rebuild one search index identical in content
