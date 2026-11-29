@@ -437,7 +437,7 @@ fn a_different_answer_for_an_input_the_earlier_receipt_answered_is_refused() {
 #[test]
 fn an_earlier_receipt_that_does_not_read_is_refused() {
     let earlier = b"not a receipt".to_vec();
-    let later = bytes(&made(Some(&earlier)));
+    let later = resigned(|b| b.follows = Some(Digest::of(&[earlier.as_slice()])));
 
     let report = run(&later, &list(), Some(&earlier));
 

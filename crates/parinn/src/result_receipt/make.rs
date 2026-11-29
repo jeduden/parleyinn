@@ -6,12 +6,12 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use key::KeyError;
-use key::signing::DeviceKey;
+use key::signing::{DeviceKey, PublicKey};
 use record::digest::Digest;
 
 use super::captures::Capture;
 use super::list::{Check, CheckList};
-use super::receipt::{Body, CLAIM, OWN_CHECK, Origin, Outcome, Receipt, Review};
+use super::receipt::{Body, CLAIM, OWN_CHECK, Origin, Outcome, Receipt, ReceiptError, Review};
 
 /// A check's capture, with the tree it was executed on: none while
 /// unbound.
@@ -43,6 +43,8 @@ pub(crate) struct Inputs<'a> {
 pub(crate) enum MakeError {
     /// The review outcome is not text.
     ReviewNotText,
+    /// The earlier receipt does not read.
+    Earlier(ReceiptError),
     /// The key cannot sign the body.
     Sign(KeyError),
 }
@@ -51,6 +53,7 @@ impl fmt::Display for MakeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::ReviewNotText => f.write_str("the review outcome is not text"),
+            Self::Earlier(e) => write!(f, "read the earlier receipt: {e}"),
             Self::Sign(e) => write!(f, "sign the receipt: {e}"),
         }
     }
@@ -60,6 +63,7 @@ impl std::error::Error for MakeError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Sign(e) => Some(e),
+            Self::Earlier(e) => Some(e),
             Self::ReviewNotText => None,
         }
     }
@@ -87,14 +91,53 @@ fn fresh(check: &Check, captured: &Captured, tree: &str) -> Option<Outcome> {
     })
 }
 
-/// Each check's result, in the list's order: a check with no capture
-/// for this commit has none.
-fn outcomes(inputs: &Inputs) -> Vec<Outcome> {
+/// The result `earlier` holds for `check`'s entry on `tree`, a bound
+/// tree, copied as reused and keeping its class and capture.
+fn reused(check: &Check, earlier: &Receipt, tree: &str) -> Option<Outcome> {
+    let found = earlier
+        .body
+        .results
+        .iter()
+        .find(|r| r.entry_digest == check.entry_digest && r.tree.as_deref() == Some(tree))?;
+
+    Some(Outcome {
+        origin: Origin::Reused,
+        ..found.clone()
+    })
+}
+
+/// The earlier receipt results may be reused from: the one `bytes`
+/// spell, when it verifies under `signer`, this node's own key, so a
+/// receipt handed in never raises a class. None when none is named.
+///
+/// # Errors
+///
+/// Fails when the earlier receipt does not read.
+fn earlier(bytes: Option<&[u8]>, signer: &PublicKey) -> Result<Option<Receipt>, MakeError> {
+    let Some(bytes) = bytes else {
+        return Ok(None);
+    };
+    let earlier = Receipt::parse(bytes).map_err(MakeError::Earlier)?;
+    let own = earlier.public == *signer && earlier.verify().is_ok();
+
+    Ok(own.then_some(earlier))
+}
+
+/// Each check's result, in the list's order: its fresh capture for this
+/// commit, or else the earlier receipt's result for its entry on this
+/// tree; a check with neither has none.
+fn outcomes(inputs: &Inputs, earlier: Option<&Receipt>) -> Vec<Outcome> {
     inputs
         .list
         .checks
         .iter()
-        .filter_map(|check| fresh(check, inputs.captured.get(&check.name)?, inputs.tree))
+        .filter_map(|check| {
+            inputs
+                .captured
+                .get(&check.name)
+                .and_then(|c| fresh(check, c, inputs.tree))
+                .or_else(|| reused(check, earlier?, inputs.tree))
+        })
         .collect()
 }
 
@@ -112,13 +155,16 @@ fn review(bytes: &[u8]) -> Result<Review, MakeError> {
 ///
 /// # Errors
 ///
-/// Fails on a review outcome that is not text.
-pub(crate) fn body(inputs: &Inputs) -> Result<Body, MakeError> {
+/// Fails on a review outcome that is not text and an earlier receipt
+/// that does not read.
+pub(crate) fn body(inputs: &Inputs, signer: &PublicKey) -> Result<Body, MakeError> {
+    let earlier = earlier(inputs.follows, signer)?;
+
     Ok(Body {
         commit: inputs.commit.to_owned(),
         tree: inputs.tree.to_owned(),
         list_digest: inputs.list.digest,
-        results: outcomes(inputs),
+        results: outcomes(inputs, earlier.as_ref()),
         review: inputs.review.map(review).transpose()?,
         reviewer_definitions: inputs.reviewer_definitions.map(|b| Digest::of(&[b])),
         follows: inputs.follows.map(|bytes| Digest::of(&[bytes])),
@@ -132,7 +178,7 @@ pub(crate) fn body(inputs: &Inputs) -> Result<Body, MakeError> {
 ///
 /// As [`body`], and when the key cannot sign.
 pub(crate) fn make(key: &DeviceKey, inputs: &Inputs) -> Result<Receipt, MakeError> {
-    Receipt::sign(key, body(inputs)?).map_err(MakeError::Sign)
+    Receipt::sign(key, body(inputs, &key.public())?).map_err(MakeError::Sign)
 }
 
 #[cfg(test)]
