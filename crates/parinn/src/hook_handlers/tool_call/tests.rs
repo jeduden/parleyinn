@@ -153,6 +153,14 @@ fn recorded(decided: Decided) -> (WorktreeMatch, Option<String>) {
     }
 }
 
+/// Why `decided` could not show the call a planned check's.
+fn undecided(decided: Decided) -> &'static str {
+    match decided {
+        Decided::Undecided(why) => why.detail(),
+        other => panic!("{other:?}"),
+    }
+}
+
 #[test]
 fn only_a_bash_call_on_a_planned_checks_grammar_is_a_call_to_decide() {
     let command = World::command(LIST, "fmt", None);
@@ -194,6 +202,19 @@ fn only_a_bash_call_on_a_planned_checks_grammar_is_a_call_to_decide() {
 }
 
 #[test]
+fn a_calls_debug_shows_no_command() {
+    let command = World::command(LIST, "fmt", None);
+    let call = input(&command, false);
+
+    let shown = format!("{:?}", Call::planned(Hook::PreToolUse, &call).unwrap());
+
+    assert_eq!(
+        shown,
+        r#"Call { session: "s1", tool_use_id: "toolu_1", side: Before, background: false, .. }"#
+    );
+}
+
+#[test]
 fn a_planned_checks_call_on_a_clean_worktree_matches_its_commit_and_tree() {
     let world = World::new();
     let commit = world.git(&["rev-parse", "HEAD"]);
@@ -223,14 +244,24 @@ fn a_planned_checks_call_on_a_clean_worktree_matches_its_commit_and_tree() {
 
 #[test]
 fn a_changed_or_untracked_file_makes_the_worktree_differ() {
-    let world = World::new();
-    let call = input(&World::command(LIST, "fmt", None), false);
-    fs::write(world.repo().join("src/new.rs"), "x").unwrap();
+    let commit_and_tree = |world: &World| {
+        (
+            Some(world.git(&["rev-parse", "HEAD"])),
+            Some(world.git(&["rev-parse", "HEAD^{tree}"])),
+        )
+    };
+    let changed = World::new();
+    fs::write(changed.repo().join("src/lib.rs"), "pub fn g() {}\n").unwrap();
+    let untracked = World::new();
+    fs::write(untracked.repo().join("src/new.rs"), "x").unwrap();
+    for world in [changed, untracked] {
+        let call = input(&World::command(LIST, "fmt", None), false);
 
-    let (m, why) = recorded(decided(&world, &call, Some(&world.repo())));
+        let (m, why) = recorded(decided(&world, &call, Some(&world.repo())));
 
-    assert_eq!((m.state, why), (WorktreeState::Differs, None));
-    assert!(m.commit.is_some() && m.tree.is_some());
+        assert_eq!((m.state, why), (WorktreeState::Differs, None));
+        assert_eq!((m.commit, m.tree), commit_and_tree(&world));
+    }
 }
 
 #[test]
@@ -287,15 +318,18 @@ fn a_list_path_that_leaves_the_repository_is_refused() {
 }
 
 #[test]
-fn a_list_that_does_not_parse_on_the_default_branch_plans_nothing() {
+fn a_list_that_does_not_parse_on_the_default_branch_records_nothing_and_says_why() {
     let world = World::new();
     fs::write(world.repo().join(".parinn/checks"), "fmt|a\nfmt|b\n").unwrap();
     world.git(&["commit", "-q", "-am", "twice"]);
     let call = input(&World::command(LIST, "fmt", None), false);
 
-    let found = decided(&world, &call, Some(&world.repo()));
+    let why = undecided(decided(&world, &call, Some(&world.repo())));
 
-    assert!(matches!(found, Decided::NotPlanned { refused: false }));
+    assert_eq!(
+        why,
+        "worktree match not recorded: the default branch's list of checks does not parse"
+    );
 }
 
 #[test]
@@ -316,7 +350,7 @@ fn a_planned_checks_call_in_the_background_is_unknown() {
 }
 
 #[test]
-fn a_worktree_that_cannot_be_found_or_read_is_unknown() {
+fn a_worktree_that_cannot_be_found_records_nothing_and_says_why() {
     let world = World::new();
     let call = input(&World::command(LIST, "fmt", None), false);
     let outside = world.home().join("elsewhere");
@@ -324,21 +358,20 @@ fn a_worktree_that_cannot_be_found_or_read_is_unknown() {
     for (cwd, detail) in [
         (
             None,
-            "worktree match unknown: no session binding an MCP server took names the worktree",
+            "worktree match not recorded: no session binding an MCP server took names the worktree",
         ),
         (
             Some(world.home().join("gone")),
-            "worktree match unknown: the worktree could not be resolved",
+            "worktree match not recorded: the worktree could not be resolved",
         ),
         (
             Some(outside),
-            "worktree match unknown: the worktree is in no git repository",
+            "worktree match not recorded: the worktree is in no git repository",
         ),
     ] {
-        let (m, why) = recorded(decided(&world, &call, cwd.as_deref()));
+        let why = undecided(decided(&world, &call, cwd.as_deref()));
 
-        assert_eq!(m.state, WorktreeState::Unknown);
-        assert_eq!(why.as_deref(), Some(detail), "{cwd:?}");
+        assert_eq!(why, detail, "{cwd:?}");
     }
 }
 
@@ -352,8 +385,8 @@ fn a_clone_or_configuration_it_does_not_follow_is_unknown_never_matches() {
     let set: &dyn Fn(&str) -> Option<OsString> =
         &|name| (name == "GIT_CONFIG_COUNT").then(|| "1".into());
     let configured = UserGit::standard(world.home(), &world.home().join("etc"), set);
-    let read = |user: Option<&UserGit>, deadline: &dyn Deadline| {
-        recorded(decide(
+    let decide_with = |user: Option<&UserGit>, deadline: &dyn Deadline| {
+        decide(
             &call,
             &Reading {
                 worktree: Some(&repo),
@@ -361,8 +394,10 @@ fn a_clone_or_configuration_it_does_not_follow_is_unknown_never_matches() {
                 user,
                 deadline,
             },
-        ))
+        )
     };
+    let read =
+        |user: Option<&UserGit>, deadline: &dyn Deadline| recorded(decide_with(user, deadline));
 
     let (m, why) = read(None, &never);
     assert_eq!((m.state, m.commit), (WorktreeState::Unknown, None));
@@ -377,109 +412,48 @@ fn a_clone_or_configuration_it_does_not_follow_is_unknown_never_matches() {
         why.as_deref(),
         Some("worktree match unknown: a layout or setting it does not follow")
     );
-    let (m, why) = read(Some(&world.user()), &|| true);
-    assert_eq!(m.state, WorktreeState::Unknown);
     assert_eq!(
-        why.as_deref(),
-        Some("worktree match unknown: the hook budget passed reading the list of checks")
+        undecided(decide_with(Some(&world.user()), &|| true)),
+        "worktree match not recorded: the hook budget passed reading the list of checks"
     );
 }
 
 #[test]
-fn a_default_branch_that_cannot_be_read_leaves_the_call_unknown() {
+fn a_default_branch_that_cannot_be_read_records_nothing_and_says_why() {
     let world = World::new();
     let call = input(&World::command(LIST, "fmt", None), false);
     fs::write(world.repo().join(".git/HEAD"), "not a reference\n").unwrap();
 
-    let (m, why) = recorded(decided(&world, &call, Some(&world.repo())));
+    let why = undecided(decided(&world, &call, Some(&world.repo())));
 
-    assert_eq!(m.state, WorktreeState::Unknown);
     assert_eq!(
-        why.as_deref(),
-        Some("worktree match unknown: the default branch's list of checks could not be read")
+        why,
+        "worktree match not recorded: the default branch's list of checks could not be read"
     );
 }
 
 #[cfg(unix)]
 #[test]
-fn a_git_directory_that_is_a_symbolic_link_is_unknown() {
+fn a_git_directory_that_is_a_symbolic_link_records_nothing_and_says_why() {
     let world = World::new();
     let call = input(&World::command(LIST, "fmt", None), false);
     let repo = world.repo();
     fs::rename(repo.join(".git"), world.home().join("real.git")).unwrap();
     std::os::unix::fs::symlink(world.home().join("real.git"), repo.join(".git")).unwrap();
 
-    let (m, why) = recorded(decided(&world, &call, Some(&repo)));
+    let why = undecided(decided(&world, &call, Some(&repo)));
 
-    assert_eq!(m.state, WorktreeState::Unknown);
     assert_eq!(
-        why.as_deref(),
-        Some("worktree match unknown: a layout or setting it does not follow")
+        why,
+        "worktree match not recorded: the worktree's repository could not be located"
     );
 }
 
-#[test]
-fn each_reason_for_unknown_is_audited_under_its_counter_with_fixed_text() {
-    use repository::Error;
-    let io = || Error::Io {
-        context: "x",
-        source: std::io::Error::other("x"),
-    };
-    let missing = Error::Missing(repository::CommitId::parse(&"1".repeat(40)).unwrap());
-    let cases = [
-        (
-            Unknown::Background,
-            Kind::Dropped,
-            "the call runs in the background",
-        ),
-        (
-            Unknown::ListUnread(Error::Deadline),
-            Kind::TimedOut,
-            "the hook budget passed reading the list of checks",
-        ),
-        (
-            Unknown::ListUnread(io()),
-            Kind::Failed,
-            "the default branch's list of checks could not be read",
-        ),
-        (
-            Unknown::Repository(Error::Deadline),
-            Kind::TimedOut,
-            "the hook budget passed",
-        ),
-        (
-            Unknown::Repository(io()),
-            Kind::Failed,
-            "a file could not be read",
-        ),
-        (
-            Unknown::Repository(Error::Corrupt("x")),
-            Kind::Failed,
-            "the clone is corrupt or incomplete",
-        ),
-        (
-            Unknown::Repository(missing),
-            Kind::Failed,
-            "the clone is corrupt or incomplete",
-        ),
-        (
-            Unknown::Repository(Error::UnsupportedObjectFormat),
-            Kind::Failed,
-            "a layout or setting it does not follow",
-        ),
-        (
-            Unknown::Repository(Error::TooLarge("x")),
-            Kind::Failed,
-            "a bound passed",
-        ),
-        (
-            Unknown::Repository(Error::Changed),
-            Kind::Failed,
-            "a file changed while it was read",
-        ),
-    ];
+/// Asserts each of `cases` is audited under `worktree_match_unknown`
+/// as its kind, with the fixed text `worktree match <detail>`.
+fn audited_so(cases: impl IntoIterator<Item = (Unknown, Kind, &'static str)>) {
     for (why, kind, detail) in cases {
-        let expected = format!("worktree match unknown: {detail}");
+        let expected = format!("worktree match {detail}");
 
         assert_eq!(
             why.occurrence("hook PreToolUse"),
@@ -492,6 +466,108 @@ fn each_reason_for_unknown_is_audited_under_its_counter_with_fixed_text() {
         );
         assert_eq!(why.detail(), expected);
     }
+}
+
+fn io() -> repository::Error {
+    repository::Error::Io {
+        context: "x",
+        source: std::io::Error::other("x"),
+    }
+}
+
+#[test]
+fn each_reason_a_call_is_not_shown_a_planned_checks_is_audited_with_fixed_text() {
+    use repository::Error;
+    audited_so([
+        (
+            Unknown::NoSessionBinding,
+            Kind::Failed,
+            "not recorded: no session binding an MCP server took names the worktree",
+        ),
+        (
+            Unknown::Unresolved,
+            Kind::Failed,
+            "not recorded: the worktree could not be resolved",
+        ),
+        (
+            Unknown::NoRepository,
+            Kind::Failed,
+            "not recorded: the worktree is in no git repository",
+        ),
+        (
+            Unknown::Unlocated,
+            Kind::Failed,
+            "not recorded: the worktree's repository could not be located",
+        ),
+        (
+            Unknown::ListUnread(Error::Deadline),
+            Kind::TimedOut,
+            "not recorded: the hook budget passed reading the list of checks",
+        ),
+        (
+            Unknown::ListUnread(io()),
+            Kind::Failed,
+            "not recorded: the default branch's list of checks could not be read",
+        ),
+        (
+            Unknown::ListUnparsed,
+            Kind::Failed,
+            "not recorded: the default branch's list of checks does not parse",
+        ),
+    ]);
+}
+
+#[test]
+fn each_reason_for_unknown_is_audited_under_its_counter_with_fixed_text() {
+    use repository::Error;
+    let missing = Error::Missing(repository::CommitId::parse(&"1".repeat(40)).unwrap());
+    audited_so([
+        (
+            Unknown::Background,
+            Kind::Dropped,
+            "unknown: the call runs in the background",
+        ),
+        (
+            Unknown::NoUserGit,
+            Kind::Failed,
+            "unknown: the OS user's git configuration is not known",
+        ),
+        (
+            Unknown::Repository(Error::Deadline),
+            Kind::TimedOut,
+            "unknown: the hook budget passed",
+        ),
+        (
+            Unknown::Repository(io()),
+            Kind::Failed,
+            "unknown: a file could not be read",
+        ),
+        (
+            Unknown::Repository(Error::Corrupt("x")),
+            Kind::Failed,
+            "unknown: the clone is corrupt or incomplete",
+        ),
+        (
+            Unknown::Repository(missing),
+            Kind::Failed,
+            "unknown: the clone is corrupt or incomplete",
+        ),
+        (
+            Unknown::Repository(Error::UnsupportedObjectFormat),
+            Kind::Failed,
+            "unknown: a layout or setting it does not follow",
+        ),
+        (
+            Unknown::Repository(Error::TooLarge("x")),
+            Kind::Failed,
+            "unknown: a bound passed",
+        ),
+        (
+            Unknown::Repository(Error::Changed),
+            Kind::Failed,
+            "unknown: a file changed while it was read",
+        ),
+    ]);
 }
 
 #[test]

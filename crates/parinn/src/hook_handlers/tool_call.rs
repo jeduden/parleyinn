@@ -12,10 +12,14 @@
 //! run's worktree is the `cwd` of the session binding an MCP server
 //! holds (SEC-18), never anything the tool call's hook input says.
 //!
-//! What cannot be decided records `unknown`, never `matches`, with the
-//! reason for its audit entry (I6); a call that is no planned check's
-//! records nothing. Nothing here writes, opens a socket or starts a
-//! program (I4).
+//! A planned check's call whose state cannot be decided records
+//! `unknown`, never `matches`, with the reason for its audit entry (I6).
+//! A call that is no planned check's records nothing, and so does one
+//! whose list of checks cannot be read, as nothing shows it a planned
+//! check's: that one is still counted and audited with its reason (I6).
+//! Nothing here writes, opens a socket or starts a program (I4).
+
+use std::fmt;
 
 use std::fs;
 use std::path::Path;
@@ -30,8 +34,9 @@ use store::{Side, WorktreeMatch, WorktreeState};
 use crate::result_receipt::list::CheckList;
 use crate::result_receipt::planned::Planner;
 
-/// A `Bash` tool call whose command reads as a planned check's.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// A `Bash` tool call whose command reads as a planned check's. Its
+/// `Debug` leaves the command out (ENG-05, PRV-08).
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct Call<'a> {
     pub(super) session: &'a str,
     pub(super) tool_use_id: &'a str,
@@ -41,6 +46,17 @@ pub(super) struct Call<'a> {
     planned: PlannedCheck<'a>,
     /// Whether it runs in the background.
     background: bool,
+}
+
+impl fmt::Debug for Call<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Call")
+            .field("session", &self.session)
+            .field("tool_use_id", &self.tool_use_id)
+            .field("side", &self.side)
+            .field("background", &self.background)
+            .finish_non_exhaustive()
+    }
 }
 
 impl<'a> Call<'a> {
@@ -69,7 +85,8 @@ impl<'a> Call<'a> {
     }
 }
 
-/// Why a worktree match was recorded `unknown`; each is audited under
+/// Why a worktree match is `unknown`, recorded so or, before the call is
+/// shown a planned check's, not recorded; each is audited under
 /// `worktree_match_unknown` with its own detail (I6).
 #[derive(Debug)]
 pub(super) enum Unknown {
@@ -82,12 +99,16 @@ pub(super) enum Unknown {
     Unresolved,
     /// The run's worktree is in no git repository.
     NoRepository,
+    /// The repository of the run's worktree could not be located.
+    Unlocated,
     /// The OS user's home is not known, so neither is the git
     /// configuration git would read there.
     NoUserGit,
     /// The default branch's list of checks could not be read, so whether
     /// the call is a planned check's is not known.
     ListUnread(repository::Error),
+    /// The default branch's list of checks does not parse.
+    ListUnparsed,
     /// The clone or the worktree could not be read.
     Repository(repository::Error),
 }
@@ -115,18 +136,26 @@ impl Unknown {
         match self {
             Self::Background => "worktree match unknown: the call runs in the background",
             Self::NoSessionBinding => {
-                "worktree match unknown: no session binding an MCP server took names the worktree"
+                "worktree match not recorded: no session binding an MCP server took names the worktree"
             }
-            Self::Unresolved => "worktree match unknown: the worktree could not be resolved",
-            Self::NoRepository => "worktree match unknown: the worktree is in no git repository",
+            Self::Unresolved => "worktree match not recorded: the worktree could not be resolved",
+            Self::NoRepository => {
+                "worktree match not recorded: the worktree is in no git repository"
+            }
+            Self::Unlocated => {
+                "worktree match not recorded: the worktree's repository could not be located"
+            }
             Self::NoUserGit => {
                 "worktree match unknown: the OS user's git configuration is not known"
             }
             Self::ListUnread(e) if is_deadline(e) => {
-                "worktree match unknown: the hook budget passed reading the list of checks"
+                "worktree match not recorded: the hook budget passed reading the list of checks"
             }
             Self::ListUnread(_) => {
-                "worktree match unknown: the default branch's list of checks could not be read"
+                "worktree match not recorded: the default branch's list of checks could not be read"
+            }
+            Self::ListUnparsed => {
+                "worktree match not recorded: the default branch's list of checks does not parse"
             }
             Self::Repository(e) => repository_detail(e),
         }
@@ -160,6 +189,9 @@ pub(super) enum Decided {
     /// says its list's path left the repository, which is audited
     /// (SEC-18).
     NotPlanned { refused: bool },
+    /// Whether the call is a planned check's could not be decided:
+    /// nothing is recorded, and why is audited (I6).
+    Undecided(Unknown),
     /// The worktree match to record, with why it is `unknown` when it is.
     Recorded(WorktreeMatch, Option<Unknown>),
 }
@@ -181,15 +213,15 @@ pub(super) fn decide(call: &Call, reading: &Reading) -> Decided {
     let unknown =
         |why| Decided::Recorded(matched(call, None, None, WorktreeState::Unknown), Some(why));
     let Some(worktree) = reading.worktree else {
-        return unknown(Unknown::NoSessionBinding);
+        return Decided::Undecided(Unknown::NoSessionBinding);
     };
     let Ok(resolved) = fs::canonicalize(worktree) else {
-        return unknown(Unknown::Unresolved);
+        return Decided::Undecided(Unknown::Unresolved);
     };
     let located = match repository::locate(&resolved, reading.ceiling) {
         Ok(Some(located)) => located,
-        Ok(None) => return unknown(Unknown::NoRepository),
-        Err(e) => return unknown(Unknown::Repository(e)),
+        Ok(None) => return Decided::Undecided(Unknown::NoRepository),
+        Err(_) => return Decided::Undecided(Unknown::Unlocated),
     };
     if !inside(call.planned.checks) {
         return Decided::NotPlanned { refused: true };
@@ -199,10 +231,14 @@ pub(super) fn decide(call: &Call, reading: &Reading) -> Decided {
         call.planned.checks,
         reading.deadline,
     ) {
-        Ok(listed) => listed,
-        Err(e) => return unknown(Unknown::ListUnread(e)),
+        Ok(Some(listed)) => listed,
+        Ok(None) => return Decided::NotPlanned { refused: false },
+        Err(e) => return Decided::Undecided(Unknown::ListUnread(e)),
     };
-    if !listed.is_some_and(|bytes| planned_by(call, &bytes)) {
+    let Ok(list) = CheckList::parse(&listed) else {
+        return Decided::Undecided(Unknown::ListUnparsed);
+    };
+    if !planned_by(call, &list) {
         return Decided::NotPlanned { refused: false };
     }
     if call.background {
@@ -247,21 +283,17 @@ fn inside(path: &str) -> bool {
 }
 
 /// Whether `call`'s command is exactly the command `plan` gives for the
-/// entry of the list of checks `bytes` spell that it names, its entry
-/// digest included (REC-27).
-fn planned_by(call: &Call, bytes: &[u8]) -> bool {
+/// entry of `list` that it names, its entry digest included (REC-27).
+/// Words `plan` would refuse give no command, so none equals it.
+fn planned_by(call: &Call, list: &CheckList) -> bool {
     let p = &call.planned;
-    let (Ok(list), Ok(planner)) = (
-        CheckList::parse(bytes),
-        Planner::new(p.script, p.checks, p.program, p.os_user),
-    ) else {
-        return false;
-    };
-    list.checks
-        .iter()
-        .filter(|check| check.name == p.name)
-        .filter_map(|check| planner.command(check).ok())
-        .any(|command| command == call.command)
+    Planner::new(p.script, p.checks, p.program, p.os_user).is_ok_and(|planner| {
+        list.checks
+            .iter()
+            .filter(|check| check.name == p.name)
+            .filter_map(|check| planner.command(check).ok())
+            .any(|command| command == call.command)
+    })
 }
 
 #[cfg(test)]

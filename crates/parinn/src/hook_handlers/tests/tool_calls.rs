@@ -148,44 +148,53 @@ fn a_planned_checks_call_records_a_worktree_match_before_and_after_it() {
 }
 
 #[test]
-fn a_planned_checks_call_with_no_session_binding_or_in_the_background_is_unknown() {
+fn a_planned_checks_call_with_no_session_binding_records_nothing_and_says_why() {
     let mut p = Process::new();
     tool_call::tests::clone_in(p.dir.path());
 
-    let unbound = hook(&mut p, "PreToolUse", |_| {
-        tool_call("PreToolUse", &fmt_check(), false)
-    });
-    bound_clone_again(&mut p);
-    let background = hook(&mut p, "PreToolUse", |_| {
-        tool_call("PreToolUse", &fmt_check(), true)
-    });
+    for hook_name in ["PreToolUse", "PostToolUse"] {
+        let ran = hook(&mut p, hook_name, |_| {
+            tool_call(hook_name, &fmt_check(), false)
+        });
 
-    for ran in [unbound, background] {
+        assert_eq!(ran, (EXIT_OK, String::new(), String::new()));
+    }
+    assert_eq!(matches_held(&p), Vec::new());
+    let why = (
+        Some("worktree_match_unknown".into()),
+        "worktree match not recorded: no session binding an MCP server took names the worktree"
+            .into(),
+    );
+    assert_eq!(entries(&p), [why.clone(), why]);
+}
+
+#[test]
+fn a_planned_checks_call_in_the_background_is_unknown_before_and_after_it() {
+    let mut p = Process::new();
+    tool_call::tests::clone_in(p.dir.path());
+    bound_clone_again(&mut p);
+
+    for hook_name in ["PreToolUse", "PostToolUse"] {
+        let ran = hook(&mut p, hook_name, |_| {
+            tool_call(hook_name, &fmt_check(), true)
+        });
+
         assert_eq!(ran, (EXIT_OK, String::new(), String::new()));
     }
     let held = matches_held(&p);
-    assert_eq!(held.len(), 2);
+    let sides: Vec<_> = held.iter().map(|(m, _)| m.side).collect();
+    assert_eq!(sides, [store::Side::Before, store::Side::After]);
     for (m, _) in &held {
         assert_eq!(
             (m.state, &m.commit, &m.tree),
             (store::WorktreeState::Unknown, &None, &None)
         );
     }
-    assert_eq!(held[0].1, None, "no binding names its transcript");
-    assert_eq!(
-        entries(&p),
-        [
-            (
-                Some("worktree_match_unknown".into()),
-                "worktree match unknown: no session binding an MCP server took names the worktree"
-                    .into()
-            ),
-            (
-                Some("worktree_match_unknown".into()),
-                "worktree match unknown: the call runs in the background".into()
-            ),
-        ]
+    let why = (
+        Some("worktree_match_unknown".into()),
+        "worktree match unknown: the call runs in the background".into(),
     );
+    assert_eq!(entries(&p), [why.clone(), why]);
 }
 
 /// Binds `s1` to the clone already in the test's home.

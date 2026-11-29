@@ -397,8 +397,9 @@ impl<'j> Recording<'j> {
     /// check's grammar, in `store`: read in the worktree the harness
     /// session's binding names, at its transcript's ingest marker
     /// (REC-27, SEC-18). A call that is no planned check's holds
-    /// nothing, a list path that leaves the repository audited; an
-    /// `unknown` is audited with its reason (I6).
+    /// nothing, a list path that leaves the repository audited; nor does
+    /// one not shown a planned check's, audited with why; an `unknown` is
+    /// audited with its reason (I6).
     fn hold_match(
         &self,
         store: Option<Store>,
@@ -433,6 +434,10 @@ impl<'j> Recording<'j> {
                         detail: "list of checks path outside the repository",
                     });
                 }
+                return Ok(());
+            }
+            tool_call::Decided::Undecided(why) => {
+                self.audit(&why.occurrence(self.job.hook.operation()));
                 return Ok(());
             }
         };
