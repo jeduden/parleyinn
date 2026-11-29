@@ -9,14 +9,19 @@ summary: >-
 
 ## 9.1 Hook contract
 
-ParleyInn installs only the hooks through which it writes to an agent:
-`SessionStart`, `UserPromptSubmit` and `PermissionRequest`. It reads everything
-else from the harness's transcripts, which the harness session's MCP server
-ingests as they grow (REC-13). It installs no `PreCompact`, `PostCompact`,
-`PostToolUse`, `Stop`, `SubagentStart`, `SubagentStop`, `SessionEnd` or
-`Notification` hook: the harness repeats some hooks' output and stderr where the
-model reads it (ASM-02), and a `Stop` handler that reaches its timeout keeps
-every `SessionEnd` handler from starting (ASM-10).
+ParleyInn installs the hooks through which it writes to an agent:
+`SessionStart`, `UserPromptSubmit` and `PermissionRequest`. Beside them it
+installs, matched to planned checks' tool calls only (ENG-42), the `PreToolUse`,
+`PostToolUse` and `PostToolUseFailure` hooks that record REC-27's worktree
+checkpoints and write nothing to the agent. It reads everything else from the
+harness's transcripts, which the harness session's MCP server ingests as they
+grow (REC-13). It installs no `PreCompact`, `PostCompact`, `Stop`,
+`SubagentStart`, `SubagentStop`, `SessionEnd` or `Notification` hook, and no
+`PreToolUse`, `PostToolUse` or `PostToolUseFailure` hook for any other call: the
+harness repeats some hooks' output and stderr where the model reads it, and the
+model reads a `PostToolUse` hook's `additionalContext` (ASM-02), and a `Stop`
+handler that reaches its timeout keeps every `SessionEnd` handler from starting
+(ASM-10).
 
 ParleyInn's hook handlers read each hook's JSON object from stdin, check it
 against
@@ -27,18 +32,24 @@ suppresses the default panic message (ENG-04), logs only to the home's log file
 (OPS-05) and exits 0 on every path. Its output carries no field but
 `hookSpecificOutput`, with `additionalContext` built from `TrustedText` or
 OWN-04's decision: never `systemMessage`, `reason`, `stopReason` or `continue`.
+A `PreToolUse`, `PostToolUse` or `PostToolUseFailure` hook handler writes no
+output at all, so it makes no permission decision and changes no tool input
+(REC-27).
 With no `Notification` or `SessionEnd` hook, ParleyInn records neither a
 notification's text nor a `SessionEnd` `reason`. ParleyInn installs each hook
 with
 its own harness timeout (ASM-10), and the commands it installs carry no secret,
 no path under the OS user's home directory and no record content (ADM-17).
 
-| Hook                | Matcher                              | Inputs used                                      | Output                                                                                                                                                                                                                                                                                            | Hook budget (NFR-02)                  | On internal failure                               |
-| ------------------- | ------------------------------------ | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- | ------------------------------------------------- |
-| `SessionStart`      | `startup`, `resume`, `clear`, `fork` | `session_id`, `transcript_path`, `cwd`, `source` | Restore block (INJ-02): qualifying pins (PIN-10) and the recall hint                                                                                                                                                                                                                              | 150 ms                                | Empty output, exit 0, audit                       |
-| `SessionStart`      | `compact`                            | as above                                         | Restore block (INJ-01)                                                                                                                                                                                                                                                                            | 150 ms                                | Empty output, exit 0, audit                       |
-| `UserPromptSubmit`  | —                                    | `session_id`, `prompt_id`, `prompt`              | A structural hook observation of the `prompt_id` and the prompt commitment (PRV-08), never the prompt's text: the turn's `user` event comes only from its transcript line (PRV-08), over which PIN-05 derives pin candidates; a restore block only while `restore_block.on_prompt` is on (INJ-04) | 50 ms                                 | Exit 0, audit                                     |
-| `PermissionRequest` | —                                    | `session_id`, the harness's permission request   | A permission decision from the rule levels and permission grants the principal signed, with a fixed template (OWN-04); keeps the agent waiting on its held request only under OWN-06                                                                                                              | 50 ms beyond the hold window (NFR-02) | No decision, exit 0, audit; never allows (OWN-06) |
+| Hook                 | Matcher                                     | Inputs used                                                                                                                  | Output                                                                                                                                                                                                                                                                                            | Hook budget (NFR-02)                  | On internal failure                                                     |
+| -------------------- | ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- | ----------------------------------------------------------------------- |
+| `SessionStart`       | `startup`, `resume`, `clear`, `fork`        | `session_id`, `transcript_path`, `cwd`, `source`                                                                             | Restore block (INJ-02): qualifying pins (PIN-10) and the recall hint                                                                                                                                                                                                                              | 150 ms                                | Empty output, exit 0, audit                                             |
+| `SessionStart`       | `compact`                                   | as above                                                                                                                     | Restore block (INJ-01)                                                                                                                                                                                                                                                                            | 150 ms                                | Empty output, exit 0, audit                                             |
+| `UserPromptSubmit`   | —                                           | `session_id`, `prompt_id`, `prompt`                                                                                          | A structural hook observation of the `prompt_id` and the prompt commitment (PRV-08), never the prompt's text: the turn's `user` event comes only from its transcript line (PRV-08), over which PIN-05 derives pin candidates; a restore block only while `restore_block.on_prompt` is on (INJ-04) | 50 ms                                 | Exit 0, audit                                                           |
+| `PermissionRequest`  | —                                           | `session_id`, the harness's permission request                                                                               | A permission decision from the rule levels and permission grants the principal signed, with a fixed template (OWN-04); keeps the agent waiting on its held request only under OWN-06                                                                                                              | 50 ms beyond the hold window (NFR-02) | No decision, exit 0, audit; never allows (OWN-06)                       |
+| `PreToolUse`         | `Bash`, planned checks' calls only (ENG-42) | `session_id`, `tool_name`, `tool_use_id`, and `tool_input`'s `command` and `run_in_background`, used and never kept (PRV-08) | None: REC-27's worktree checkpoint before the call, a structural hook observation; no permission decision                                                                                                                                                                                         | 150 ms                                | Empty output, exit 0, audit; the call's result stays `unbound` (REC-27) |
+| `PostToolUse`        | as above                                    | as above; never `tool_response`                                                                                              | None: REC-27's worktree checkpoint after the call                                                                                                                                                                                                                                                 | 150 ms                                | as above                                                                |
+| `PostToolUseFailure` | as above                                    | as above; never the failure's text                                                                                           | None: REC-27's worktree checkpoint after a call that failed                                                                                                                                                                                                                                       | 150 ms                                | as above                                                                |
 
 ## 9.2 MCP tools
 

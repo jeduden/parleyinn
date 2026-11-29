@@ -15,7 +15,7 @@ summary: >-
   A proxy is a network component and would conflict with I4, so it could only
   ship as a separate, independently reviewed component.
   Option (b) would add a `PreCompact` hook that writes, which OQ-51 (b) does not
-  exclude, since ParleyInn installs only the hooks through which it writes.
+  exclude, since ParleyInn installs the hooks through which it writes.
   Closed by the stakeholder (13 October 2026) on S6's findings: v1 takes (a),
   coexisting with native compaction, and NG1 stands.
   S6 found, on Claude Code 2.1.296, that a `PreCompact` hook whose command exits

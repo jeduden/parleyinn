@@ -143,6 +143,8 @@ only the hook input's `prompt_id` and a prompt commitment: a commitment to the
 prompt's redacted text under its own random key of at least 256 bits, kept only
 on this node, outside every segment, backup and export, and erased with the
 commitment; a hook input without a `prompt_id` keeps none.
+A tool call's hook observation MUST keep only REC-27's structural fields, never
+the command, a path, a branch name or the tool response.
 The first line carrying a prompt commitment's `prompt_id` MUST use up that
 commitment, whatever its `promptSource`, and counts as matched only when it
 marks the prompt as typed (`typed`, never `sdk`) and its redacted text matches;
