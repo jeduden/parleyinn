@@ -39,6 +39,8 @@ fn found(world: &World, dir: &Path) -> WorktreeMatch {
     let mut user = UserGit::standard(world.home.path(), None);
     user.config
         .retain(|path| path.starts_with(world.home.path()));
+    user.attributes
+        .retain(|path| path.starts_with(world.home.path()));
     worktree_match(&located, &user, &|| false)
 }
 

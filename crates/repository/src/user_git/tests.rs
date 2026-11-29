@@ -11,6 +11,7 @@ use crate::Error;
 fn user(home: &Path) -> UserGit {
     let mut user = UserGit::standard(home, None);
     user.config.retain(|path| path.starts_with(home));
+    user.attributes.retain(|path| path.starts_with(home));
     user
 }
 
@@ -34,7 +35,8 @@ fn standard_names_what_git_reads_for_the_user() {
     ];
     assert_eq!(user.config, config.map(PathBuf::from));
     assert_eq!(user.ignore, Some(home.join(".config/git/ignore")));
-    assert_eq!(user.attributes, Some(home.join(".config/git/attributes")));
+    let attributes = ["/etc/gitattributes", "/home/u/.config/git/attributes"];
+    assert_eq!(user.attributes, attributes.map(PathBuf::from));
     let xdg = UserGit::standard(home, Some(Path::new("/x")));
     assert_eq!(xdg.config[1], Path::new("/x/git/config"));
     assert_eq!(xdg.ignore, Some(PathBuf::from("/x/git/ignore")));
@@ -107,6 +109,28 @@ fn a_converting_setting_or_attribute_of_the_user_is_unknown() {
     put(&home.join(".gitconfig"), "");
     put(&home.join(".config/git/attributes"), "*.c filter=x\n");
     unsupported(rules(&user(home)));
+}
+
+#[test]
+fn every_attributes_file_is_checked_the_system_s_included() {
+    let dir = TempDir::new().unwrap();
+    let home = dir.path();
+    let mut user = user(home);
+    user.attributes.insert(0, home.join("system-attributes"));
+    put(&home.join(".config/git/attributes"), "*.png binary\n");
+    assert!(rules(&user).is_ok());
+    put(&home.join("system-attributes"), "* text\n");
+    unsupported(rules(&user));
+}
+
+#[test]
+fn a_setting_in_the_xdg_configuration_is_read() {
+    let dir = TempDir::new().unwrap();
+    put(
+        &dir.path().join(".config/git/config"),
+        "[core]\n\tautocrlf = true\n",
+    );
+    unsupported(rules(&user(dir.path())));
 }
 
 #[test]

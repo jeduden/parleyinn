@@ -283,6 +283,7 @@ fn a_directory_swapped_for_a_link_during_the_walk_is_never_followed() {
         false
     });
     assert!(matches!(found.state, MatchState::Differs), "{found:?}");
+    assert!(asked.get() >= 8, "the walk polled {} times", asked.get());
     for at in 1..=asked.get() {
         let polls = std::cell::Cell::new(0_u32);
         let found = clone.check_by(&|| {

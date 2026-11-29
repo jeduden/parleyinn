@@ -24,18 +24,20 @@ pub struct UserGit {
     /// The configuration files, in the order git reads them; one that is
     /// not there is skipped.
     pub config: Vec<PathBuf>,
-    /// The attributes file git reads by default.
-    pub attributes: Option<PathBuf>,
+    /// The attributes files git reads by default, the system's first;
+    /// one that is not there is skipped.
+    pub attributes: Vec<PathBuf>,
     /// The ignore file git reads by default.
     pub ignore: Option<PathBuf>,
 }
 
 impl UserGit {
-    /// What git reads for the OS user whose home is `home`:
-    /// `/etc/gitconfig`, then `git/config` in `xdg_config`
+    /// What git installed under `/usr` reads for the OS user whose home
+    /// is `home`: `/etc/gitconfig`, then `git/config` in `xdg_config`
     /// (`$XDG_CONFIG_HOME` when it is absolute, else `home/.config`, as
-    /// git ignores a relative one), then `home/.gitconfig`, with the
-    /// `attributes` and `ignore` files beside that `git/config`.
+    /// git ignores a relative one), then `home/.gitconfig`; the
+    /// attributes of `/etc/gitattributes`, then of the `attributes` file
+    /// beside that `git/config`, and the `ignore` file there.
     #[must_use]
     pub fn standard(home: &Path, xdg_config: Option<&Path>) -> Self {
         let git = xdg_config
@@ -48,7 +50,7 @@ impl UserGit {
                 git.join("config"),
                 home.join(".gitconfig"),
             ],
-            attributes: Some(git.join("attributes")),
+            attributes: vec![PathBuf::from("/etc/gitattributes"), git.join("attributes")],
             ignore: Some(git.join("ignore")),
         }
     }
@@ -86,8 +88,10 @@ pub(crate) fn rules(user: &UserGit) -> Result<Vec<Pattern>, Error> {
             return Err(UNDECIDABLE);
         }
     }
-    if let Some(text) = read(user.attributes.as_deref())? {
-        attributes::check(&text)?;
+    for path in &user.attributes {
+        if let Some(text) = read(Some(path))? {
+            attributes::check(&text)?;
+        }
     }
     match read(user.ignore.as_deref())? {
         Some(text) => ignore::parse(&text),
