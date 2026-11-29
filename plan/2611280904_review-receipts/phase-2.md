@@ -35,25 +35,38 @@ What it builds, in the `parinn` crate and its `key` crate:
   copies: one check a call, each call its own tool call of the editing
   run, appending `<name> <exit status>` to the results file.
 
-What it does not yet do, and so what a pass here does not say:
+What it does not yet do, and so what a pass here does not say. ENG-42
+and ENG-44 are met in part; each part left is open:
 
-- Every result is a `claim`, because the check's capture is not bound
-  to the receipt. So `check` accepts a well-formed receipt and reports
-  every check as a gap for the forge runner. That is honest and
-  expected, and it is why no scenario leaves `@pending`.
-- It signs with the device key only: no token key or token
-  certificate, which an ephemeral node needs.
-- It does not pass the review outcome through the decision code again
-  (ENG-28), treat it as the author's own word, or compare an earlier
-  receipt's answers with this one's.
-- It counts refusals and gaps in its report and on stderr, not yet in
-  the audit log.
-- It signs a result whose tree is `unbound` as it signs the rest: as a
-  `claim`.
+- Every result is a `claim`, read from a results file the check script
+  wrote, not a capture bound to the receipt with its tree. So `check`
+  accepts a well-formed receipt and reports every check as a gap for
+  the forge runner. That is honest and expected, and it is why no
+  scenario leaves `@pending`. A result whose tree is `unbound` is
+  signed as the rest are: as a `claim`.
+- It signs with the device key only: no token key and no token
+  certificate, which an ephemeral node needs (ENG-42, ENG-44).
+- The review outcome is signed exactly as the file wrote it, but the
+  default branch's decision code is not run again over it (ENG-28,
+  ENG-44). It counts as the pull-request author's own word, never as a
+  reviewer other than its author, until the ENG-21 ruling, so every
+  report carries a gap named `review` and the review is never listed as
+  answered, whatever the outcome says.
+- It signs the digests of the list of checks and the reviewer
+  definitions, and `check` holds both to the default branch's files,
+  but it does not read the reviewer definitions or run any reviewer.
+- It refuses an earlier receipt that is missing, not the one named, or
+  that answered an entry of the list on the same tree with another exit
+  status; it does not yet compare the other inputs an earlier receipt
+  answered.
+- It counts each refusal and gap in its report and on stderr, not yet
+  in the audit log or as a counter (I6).
 
-RED. Each function has a unit test in the `tests.rs` beside it; the
-end-to-end test runs plan, make and check in an isolated home, and a
-receipt with one changed byte fails at every byte.
+RED. Each function has a unit test in the `tests.rs` beside it. The
+end-to-end test runs plan, make and check in an isolated home. The
+unit test of the receipt changes each byte of the receipt file, which
+holds the signed body, one at a time, and no changed receipt both reads
+and verifies.
 GREEN. They pass, with clippy clean and the architecture and reach
 tests holding.
 

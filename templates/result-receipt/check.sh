@@ -44,7 +44,7 @@ done
 case "$name" in *[[:space:]]*) echo "check.sh: bad check name" >&2; exit 2 ;; esac
 
 listed=no
-while IFS='|' read -r first _; do
+while IFS='|' read -r first _ || [[ -n $first ]]; do
   case "$first" in "" | "#"*) continue ;; esac
   first="${first#"${first%%[![:space:]]*}"}"
   first="${first%"${first##*[![:space:]]}"}"
@@ -59,11 +59,13 @@ read -r -a command <<< "$run"
 status=0
 "${command[@]}" "$name" || status=$?
 
-# Replace an earlier result for this check, then record this one.
+# Replace an earlier result for this check, then record this one. The
+# first field is compared exactly; awk exits 0 on no match, so a failure
+# here is a real read error.
 touch "$results"
 tmp="$(mktemp "${results}.XXXXXX")"
 trap 'rm -f "$tmp"' EXIT
-grep -v -E "^${name//[^[:alnum:]_-]/.}[[:space:]]" "$results" > "$tmp" || true
+awk -v name="$name" '$1 != name' "$results" > "$tmp"
 printf '%s %s\n' "$name" "$status" >> "$tmp"
 cat "$tmp" > "$results"
 
