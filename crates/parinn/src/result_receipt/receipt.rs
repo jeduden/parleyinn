@@ -22,8 +22,8 @@ pub(crate) const MAX_SIZE: usize = 1 << 20;
 /// word for it (LANE-05, ENG-42).
 pub(crate) const CLAIM: &str = "claim";
 
-/// What a result's tree reads when no worktree checkpoint binds it
-/// (LANE-05).
+/// What a result's tree reads when nothing binds it: for a planned
+/// check, no REC-27 `matches` before and after its call (LANE-05).
 pub(crate) const UNBOUND: &str = "unbound";
 
 /// The evidence class a result needs to answer a check (LANE-05).

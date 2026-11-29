@@ -1,4 +1,5 @@
 use super::*;
+use crate::result_receipt::check_events::{CallInterval, Moment};
 use crate::result_receipt::receipt::test_device as device;
 use crate::result_receipt::receipt::test_event as at;
 
@@ -11,6 +12,18 @@ pub(crate) fn on_tree(seq: u64, passed: bool, tree: Option<&str>) -> CheckOnTree
         events: CheckEvents {
             call: at(seq - 1),
             passed,
+            ran: CallInterval {
+                tool_use_id: format!("t{seq}"),
+                called: Moment {
+                    seq: at(seq - 1).seq,
+                    at: None,
+                },
+                answered: Some(Moment {
+                    seq: at(seq).seq,
+                    at: None,
+                }),
+                background: false,
+            },
         },
         tree: tree.map(str::to_owned),
     }
@@ -312,6 +325,27 @@ fn among_equals_a_failure_stands_before_a_pass_then_the_greatest_call() {
         choose([on_tree(8, true, None), on_tree(4, true, None)], TREE),
         Some(on_tree(8, true, None))
     );
+}
+
+#[test]
+fn between_unbound_passes_of_two_writers_the_greater_writer_stands_whatever_its_seq() {
+    let (a, b) = (
+        in_writer(on_tree(9, true, None), b"a"),
+        in_writer(on_tree(4, true, None), b"b"),
+    );
+    let (greater, lesser) = if a.events.call.writer > b.events.call.writer {
+        (
+            in_writer(on_tree(4, true, None), b"a"),
+            in_writer(on_tree(9, true, None), b"b"),
+        )
+    } else {
+        (b, a)
+    };
+    assert!(greater.events.call.seq < lesser.events.call.seq);
+
+    for order in [[greater.clone(), lesser.clone()], [lesser, greater.clone()]] {
+        assert_eq!(choose(order, TREE), Some(greater.clone()));
+    }
 }
 
 #[test]

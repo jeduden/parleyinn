@@ -7,9 +7,9 @@
 //! and gap in the home's audit log (I6), the one thing it writes; the
 //! action gives it a home of its own. `make` records no principal act.
 //!
-//! The tree a check was executed on is REC-20's worktree checkpoint,
-//! which is not built yet: every result is `unbound` and signed as
-//! `claim` (ENG-42) until it is, through [`Seams::tree`].
+//! A planned check's result is bound to its commit's tree only as
+//! REC-27's worktree matches before and after its tool call say
+//! (LANE-05); otherwise it is `unbound` and signed as `claim` (ENG-42).
 
 use std::fmt;
 use std::fs::File;
@@ -35,12 +35,13 @@ pub(crate) mod list;
 mod make;
 pub(crate) mod planned;
 mod receipt;
+mod worktree_matches;
 
-use check_events::CheckEvents;
 use flags::Flags;
 use list::{CheckList, ListError};
 use make::{CheckOnTree, MakeError};
 use planned::{NotPlain, Planner};
+use worktree_matches::Recorded;
 
 const USAGE: &str = "usage: parinn result-receipt <plan|make|check> [flags]
 
@@ -62,7 +63,6 @@ pub(crate) fn result_receipt(
 ) -> u8 {
     let seams = Seams {
         executable: &own_executable_digest,
-        tree: &unbound,
     };
 
     dispatch(args, ctx, &seams, stdout, stderr)
@@ -72,14 +72,6 @@ pub(crate) fn result_receipt(
 struct Seams<'a> {
     /// The digest of the running executable.
     executable: &'a dyn Fn() -> io::Result<Digest>,
-    /// The tree a check was executed on, none while unbound.
-    tree: &'a dyn Fn(&CheckEvents) -> Option<String>,
-}
-
-/// No check's tree is bound yet: REC-20's worktree checkpoint at the
-/// check's tool call is what will bind it.
-fn unbound(_: &CheckEvents) -> Option<String> {
-    None
 }
 
 /// [`result_receipt`], with what `seams` stand in for.
@@ -261,7 +253,7 @@ fn make_receipt(
         .collect::<Result<Vec<_>, _>>()
         .map_err(Failure::Plan)?;
     let found = match Store::open_read_only_made(&home.store()).map_err(Failure::Store)? {
-        Some(store) => found(&store, &key.public(), &list, &commands, seams.tree, tree)?,
+        Some(store) => found(&store, &key.public(), &list, &commands, commit, tree)?,
         None => BTreeMap::new(),
     };
     let signed = make::make(
@@ -290,33 +282,39 @@ fn make_receipt(
 
 /// Each check's result in the runs this node recorded, by name: among
 /// every candidate of its planned command in `commands`, the one
-/// [`make::choose`] lets stand on `on`, with the tree `tree` says each
-/// was executed on. A check no run ran has none.
+/// [`make::choose`] lets stand on `on`, each bound to `commit`'s tree
+/// `on` only as the record's worktree matches say (REC-27). A check no
+/// run ran has none.
 fn found(
     store: &Store,
     node_key: &PublicKey,
     list: &CheckList,
     commands: &[String],
-    tree: &dyn Fn(&CheckEvents) -> Option<String>,
+    commit: &str,
     on: &str,
 ) -> Result<BTreeMap<String, CheckOnTree>, Failure> {
     let mut candidates = vec![Vec::new(); commands.len()];
+    let mut calls = BTreeMap::new();
     for writer in check_events::own_run_writers(store, node_key).map_err(Failure::Store)? {
-        let found =
-            check_events::writer_candidates(store, writer, commands).map_err(Failure::Store)?;
-        for (all, events) in candidates.iter_mut().zip(found) {
-            all.extend(events.into_iter().map(|events| CheckOnTree {
-                tree: tree(&events),
-                events,
-            }));
+        let found = check_events::writer_calls(store, writer, commands).map_err(Failure::Store)?;
+        for (all, events) in candidates.iter_mut().zip(found.candidates) {
+            all.extend(events);
         }
+        calls.insert(writer, found.calls);
     }
+    let recorded = Recorded::read(store, node_key, calls).map_err(Failure::Store)?;
 
     Ok(list
         .checks
         .iter()
         .zip(candidates)
-        .filter_map(|(check, all)| Some((check.name.clone(), make::choose(all, on)?)))
+        .filter_map(|(check, all)| {
+            let on_tree = all.into_iter().map(|events| CheckOnTree {
+                tree: recorded.tree(&events, commit, on),
+                events,
+            });
+            Some((check.name.clone(), make::choose(on_tree, on)?))
+        })
         .collect())
 }
 

@@ -15,11 +15,30 @@ fn in_writer(name: &[u8], seq: u64) -> Address {
     Address::new(writer, Seq::new(seq).unwrap())
 }
 
-/// The candidate whose call is event `call`, passing or not.
-fn candidate(call: u64, passed: bool) -> CheckEvents {
+fn moment(seq: u64) -> Moment {
+    Moment {
+        seq: Seq::new(seq).unwrap(),
+        at: None,
+    }
+}
+
+/// The interval of call `id`, event `call`, answered by event `result`.
+fn interval(id: &str, call: u64, result: Option<u64>) -> CallInterval {
+    CallInterval {
+        tool_use_id: id.to_owned(),
+        called: moment(call),
+        answered: result.map(moment),
+        background: false,
+    }
+}
+
+/// The candidate `id` whose call is event `call`, answered by the next
+/// event, passing or not.
+fn candidate(id: &str, call: u64, passed: bool) -> CheckEvents {
     CheckEvents {
         call: at(call),
         passed,
+        ran: interval(id, call, Some(call + 1)),
     }
 }
 
@@ -49,15 +68,40 @@ impl Held {
     fn line(&self) -> Line<'_> {
         Line {
             address: self.address,
+            at: None,
             class: self.class,
             text: &self.text,
         }
     }
 }
 
-/// What [`find`] finds among `lines`.
+/// What capture recorded of the tool calls among `lines`, all of one
+/// writer's log and in its order, as [`Scan`] reads them.
+fn find<'a>(lines: impl IntoIterator<Item = Line<'a>>, commands: &[String]) -> WriterCalls {
+    let mut scan = Scan::new(commands);
+    for line in lines {
+        scan.add(line);
+    }
+
+    scan.finish()
+}
+
+/// The candidates [`find`] finds among `lines`.
 fn found(lines: &[Held], commands: &[String]) -> Vec<Vec<CheckEvents>> {
-    find(lines.iter().map(Held::line), commands)
+    find(lines.iter().map(Held::line), commands).candidates
+}
+
+/// The planned commands `commands` name, indexed as [`Scan`] does.
+fn index<'a>(commands: &[&'a str]) -> BTreeMap<&'a str, usize> {
+    commands.iter().enumerate().map(|(i, c)| (*c, i)).collect()
+}
+
+fn called(id: &str, planned: Option<usize>, background: bool) -> Called {
+    Called {
+        id: id.to_owned(),
+        planned,
+        background,
+    }
 }
 
 fn call(seq: u64, id: &str, command: &str) -> Held {
@@ -78,17 +122,46 @@ fn result(seq: u64, id: &str, is_error: Option<Value>) -> Held {
 
 #[test]
 fn a_call_is_read_from_its_structural_fields_alone() {
+    let index = index(&["x.sh a"]);
     assert_eq!(
-        calls(&call_text("t1", BASH, "x.sh a")),
-        [("t1".to_owned(), "x.sh a".to_owned())]
+        calls(&call_text("t1", BASH, "x.sh a"), &index),
+        [called("t1", Some(0), false)]
     );
+    for (text, call) in [
+        (call_text("t1", "Read", "x.sh a"), called("t1", None, false)),
+        (call_text("t1", BASH, "x.sh b"), called("t1", None, false)),
+        (
+            json!({"type": "assistant", "message": {"content": [
+                {"type": "tool_use", "id": "t1", "name": BASH, "input": {"cmd": "x.sh a"}}
+            ]}})
+            .to_string(),
+            called("t1", None, false),
+        ),
+        (
+            json!({"type": "assistant", "message": {"content": [{"type": "tool_use",
+                "id": "t1", "name": "Agent", "input": {"run_in_background": true}}]}})
+            .to_string(),
+            called("t1", None, true),
+        ),
+        (
+            json!({"type": "assistant", "message": {"content": [{"type": "tool_use",
+                "id": "t1", "name": BASH, "input": {"command": "x.sh a",
+                "run_in_background": "true"}}]}})
+            .to_string(),
+            called("t1", Some(0), false),
+        ),
+        (
+            json!({"type": "assistant", "message": {"content": [
+                {"type": "tool_use", "id": "t1", "name": "Edit"}
+            ]}})
+            .to_string(),
+            called("t1", None, false),
+        ),
+    ] {
+        assert_eq!(calls(&text, &index), [call], "{text}");
+    }
     for text in [
-        call_text("t1", "Read", "x.sh a"),
         call_text("", BASH, "x.sh a"),
-        json!({"type": "assistant", "message": {"content": [
-            {"type": "tool_use", "id": "t1", "name": BASH, "input": {"cmd": "x"}}
-        ]}})
-        .to_string(),
         json!({"type": "assistant", "message": {"content": [
             {"type": "text", "id": "t1", "name": BASH, "input": {"command": "x"}}
         ]}})
@@ -98,7 +171,7 @@ fn a_call_is_read_from_its_structural_fields_alone() {
         json!({"type": "assistant", "message": {"content": "x"}}).to_string(),
         json!([1]).to_string(),
     ] {
-        assert!(calls(&text).is_empty(), "{text}");
+        assert!(calls(&text, &index).is_empty(), "{text}");
     }
 }
 
@@ -139,8 +212,8 @@ fn each_call_of_a_command_with_the_result_that_answers_it_is_a_candidate() {
     assert_eq!(
         got,
         [
-            vec![candidate(1, false), candidate(3, true)],
-            vec![candidate(5, false)],
+            vec![candidate("a", 1, false), candidate("b", 3, true)],
+            vec![candidate("c", 5, false)],
             vec![],
         ]
     );
@@ -168,7 +241,7 @@ fn a_call_without_exactly_one_result_is_no_candidate() {
 
     assert_eq!(
         found(&unanswered, &["check fmt".to_owned()]),
-        [vec![candidate(1, true)]]
+        [vec![candidate("a", 1, true)]]
     );
     assert_eq!(found(&answered_twice, &["check fmt".to_owned()]), [vec![]]);
 }
@@ -183,17 +256,79 @@ fn a_result_in_another_writer_s_log_never_answers_a_call() {
 }
 
 #[test]
-fn only_a_tool_call_or_a_bash_result_has_a_class_and_its_text_read() {
+fn only_a_tool_call_or_a_line_that_may_hold_a_tool_result_has_a_class() {
     assert_eq!(class(&Provenance::ToolCall), Some(Class::Call));
-    assert_eq!(
-        class(&Provenance::ToolResult(BASH.to_owned())),
-        Some(Class::Result)
-    );
-    for other in [
+    for result in [
+        Provenance::ToolResult(BASH.to_owned()),
+        Provenance::ToolResult("Edit".to_owned()),
+        Provenance::Mcp("m".to_owned()),
+        Provenance::Web,
+        Provenance::File,
+        Provenance::SubagentResult,
         Provenance::HarnessText,
-        Provenance::ToolResult("Read".to_owned()),
+    ] {
+        assert_eq!(class(&result), Some(Class::Result), "{result:?}");
+    }
+    for other in [
+        Provenance::User,
+        Provenance::Assistant,
+        Provenance::Structural,
+        Provenance::HarnessMeta,
     ] {
         assert_eq!(class(&other), None, "{other:?}");
+    }
+}
+
+#[test]
+fn every_tool_call_is_kept_with_when_it_ran_answered_or_not() {
+    let mut edit = call(3, "e", "x");
+    edit.text = call_text("e", "Edit", "x");
+    let lines = [
+        call(1, "a", "check fmt"),
+        result(2, "a", None),
+        edit,
+        call(4, "u", "sleep 9"),
+        result(5, "e", None),
+        result(6, "e", None),
+    ];
+
+    let got = find(lines.iter().map(Held::line), &["check fmt".to_owned()]);
+
+    assert_eq!(got.candidates, [vec![candidate("a", 1, true)]]);
+    assert_eq!(
+        got.calls,
+        [
+            interval("a", 1, Some(2)),
+            interval("e", 3, Some(6)),
+            interval("u", 4, None),
+        ]
+    );
+}
+
+#[test]
+fn a_stamp_reads_only_rfc_3339_s_utc_form_and_orders_as_time_does() {
+    let stamp = |t: &str| Stamp::parse(t).unwrap_or_else(|| panic!("{t}"));
+    assert!(stamp("2026-11-29T10:00:00Z") < stamp("2026-11-29T10:00:00.000000001Z"));
+    assert!(stamp("2026-11-29T10:00:00.5Z") < stamp("2026-11-29T10:00:00.51Z"));
+    assert!(stamp("2026-11-29T09:59:59.999Z") < stamp("2026-11-29T10:00:00Z"));
+    assert!(stamp("2025-12-31T23:59:59Z") < stamp("2026-01-01T00:00:00Z"));
+    assert_eq!(
+        stamp("2026-11-29T10:00:00.5Z"),
+        stamp("2026-11-29T10:00:00.500Z")
+    );
+    for text in [
+        "",
+        "2026-11-29T10:00:00",
+        "2026-11-29T10:00:00+00:00",
+        "2026-11-29 10:00:00Z",
+        "2026-11-29T10:00:0dZ",
+        "2026-11-29T10:00:0xZ",
+        "2026-11-29T10:00:00.Z",
+        "2026-11-29T10:00:00.1234567890Z",
+        "2026-11-29T10:00:00.1a3Z",
+        "2026-11-29T10:00:00.5ZZ",
+    ] {
+        assert_eq!(Stamp::parse(text), None, "{text:?}");
     }
 }
 
@@ -212,8 +347,12 @@ fn only_the_writers_of_this_node_s_own_ingested_runs_are_read() {
     let mut pair = testkit::transcript::pair(1, "ok").unwrap();
     pair[0]["message"]["content"][0]["input"]["command"] = json!("check fmt");
     pair[1]["message"]["content"][0]["is_error"] = json!(false);
-    let text = json!({"type": "assistant", "uuid": "8d0c2b8e-0000-4000-8000-000000000001",
-        "message": {"role": "assistant", "content": [{"type": "text", "text": "check fmt"}]}});
+    let mut text = testkit::transcript::recorded("an assistant's text", |l| {
+        l["type"] == "assistant" && l["message"]["content"][0]["type"] == "text"
+    })
+    .unwrap();
+    text["message"]["content"][0]["text"] = json!("check fmt");
+    text["uuid"] = json!("8d0c2b8e-0000-4000-8000-000000000001");
     pair.push(text);
     let p = ingested(&pair);
     let key = p.with_context(&DEV, |ctx| {
@@ -244,9 +383,15 @@ fn only_the_writers_of_this_node_s_own_ingested_runs_are_read() {
         transcript_lines > classes.len(),
         "a transcript line with no class is left unread"
     );
-    let got = writer_candidates(&store, writers[0], &["check fmt".to_owned()]).unwrap();
-    assert_eq!(got[0].len(), 1);
-    assert!(got[0][0].passed);
+    let got = writer_calls(&store, writers[0], &["check fmt".to_owned()]).unwrap();
+    assert_eq!(got.candidates[0].len(), 1);
+    assert!(got.candidates[0][0].passed);
+    let stamped = Stamp::parse(pair[0]["timestamp"].as_str().unwrap());
+    assert!(stamped.is_some());
+    assert_eq!(
+        got.calls[0].called.at, stamped,
+        "its transcript timestamp is kept"
+    );
     let peer = key::signing::DeviceKey::from_seed(&"09".repeat(32)).unwrap();
     assert_eq!(
         own_run_writers(&store, &peer.public()).unwrap(),
