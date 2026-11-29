@@ -1,9 +1,10 @@
 //! Telling a planned check's `Bash` call by its command (REC-27,
-//! ENG-42): the cheap filter a `PreToolUse` or `PostToolUse` handler
-//! runs first, so a call that is no planned check's returns at once,
+//! ENG-42): the cheap filter a `PreToolUse` or `PostToolUse` hook
+//! handler runs first, so a call that is no planned check's returns at once,
 //! reading no worktree and recording nothing.
 //!
-//! It holds a command to the planned command's grammar exactly, as
+//! It holds a command to the grammar of a planned check's command
+//! exactly, as
 //! `parinn result-receipt plan` builds it:
 //!
 //! ```text
@@ -18,23 +19,25 @@
 //! command `plan` can give passes it. Nothing here reads a file, a
 //! clock or randomness.
 
-/// The most words a planned command holds: the one naming an OS user.
+/// The most words a planned check's command holds: the one naming an OS user.
 const WORDS: usize = 10;
 
-/// The planned check a `Bash` call's command names, should it be one:
-/// its entry digest and its check's name, borrowed from the command.
+/// What a `Bash` call's command names as its planned check: its entry
+/// digest and its check's name, borrowed from the command. The call is a
+/// planned check's only once its command equals what `plan` gives for
+/// that entry (REC-27).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PlannedCheck<'a> {
     /// The entry digest: 64 lowercase hex digits binding the check to
-    /// its entry in the list of checks (ENG-42).
+    /// its entry in the default branch's list of checks (ENG-42).
     pub entry_digest: &'a str,
-    /// The check's name in the list of checks.
+    /// The check's name in the default branch's list of checks.
     pub name: &'a str,
 }
 
 impl<'a> PlannedCheck<'a> {
-    /// The planned check `command` names, when it holds to the planned
-    /// command's grammar exactly; none for any other command, after
+    /// The planned check `command` names, when it holds to the grammar of
+    /// a planned check's command exactly; none for any other command, after
     /// reading at most its first eleven words.
     #[must_use]
     pub fn from_command(command: &'a str) -> Option<Self> {
@@ -81,7 +84,7 @@ impl<'a> PlannedCheck<'a> {
 }
 
 /// Whether `word` reads the same to every shell, as each word of a
-/// planned command must: not empty, and only ASCII letters, digits and
+/// planned check's command must: not empty, and only ASCII letters, digits and
 /// `-_./:+,@%`, so no white space, quote or shell metacharacter.
 #[must_use]
 pub fn plain_word(word: &str) -> bool {
@@ -91,8 +94,8 @@ pub fn plain_word(word: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b"-_./:+,@%".contains(&b))
 }
 
-/// Whether `word` is an entry digest as a planned command spells it: 64
-/// lowercase hex digits.
+/// Whether `word` is an entry digest as a planned check's command
+/// spells it: 64 lowercase hex digits.
 fn entry_digest(word: &str) -> bool {
     word.len() == 64 && word.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }

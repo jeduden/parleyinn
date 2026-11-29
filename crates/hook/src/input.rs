@@ -18,7 +18,7 @@ use transcript::Drift;
 
 use crate::{Failure, HOOK_INPUT_LIMIT, Hook, NESTING_LIMIT, shape};
 
-/// The longest id the schema takes (`session_id`, `prompt_id`).
+/// The longest id the schema takes (`session_id`, `prompt_id`, `tool_use_id`).
 pub const ID_LIMIT: usize = 128;
 
 /// The fields of a hook input a handler uses, each as the schema took

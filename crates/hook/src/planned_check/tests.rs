@@ -16,7 +16,7 @@ fn planned(os_user: Option<&str>, name: &str) -> String {
 }
 
 #[test]
-fn a_planned_command_names_its_check_and_entry_digest() {
+fn a_planned_checks_command_names_its_check_and_entry_digest() {
     for os_user in [None, Some("parinn-check")] {
         let command = planned(os_user, "unit-tests");
         assert_eq!(
@@ -62,7 +62,7 @@ fn a_command_off_the_planned_grammar_names_no_planned_check() {
         with_user.replace("--os-user", ""),
         with_user.replace("--os-user", "--user"),
         with_user.replace(" parinn-check", ""),
-        // The flags in any other order than the planned command's.
+        // The flags in any other order than a planned check's command.
         format!(
             "scripts/check.sh --checks .parinn/checks --entry-digest {DIGEST} \
              --program /usr/local/bin/run-check --os-user parinn-check unit-tests"

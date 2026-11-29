@@ -10,7 +10,7 @@
 //!   ([`shape`], REC-26).
 //! - [`planned_check`]: whether a `Bash` call's command reads as a
 //!   planned check's (ENG-42), the filter that lets a `PreToolUse` or
-//!   `PostToolUse` handler return at once for any other call (REC-27).
+//!   `PostToolUse` hook handler return at once for any other call (REC-27).
 //! - [`ancestry`]: the process ancestry a hook handler reads inside the
 //!   core, which tells a nested harness session (PRV-15).
 
