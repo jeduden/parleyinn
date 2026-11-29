@@ -41,7 +41,8 @@ jobs:
   # shell, so a crafted input cannot inject commands.
   preflight:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # The whole suite on one runner, which CI divides over many.
+    timeout-minutes: 60
     if: github.repository == 'jeduden/parleyinn'
     steps:
       - name: Validate the version
@@ -67,6 +68,26 @@ jobs:
         with:
           tools: rust
           cache: false
+      # ENG-12: as in CI's test job, the runner must confine the core
+      # for the end-to-end suite, which fails rather than skips when it
+      # cannot.
+      - name: Let the end-to-end suite confine the core
+        id: confine
+        timeout-minutes: 1
+        run: |
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+          if command -v strace >/dev/null; then
+            echo "strace=found" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Install strace
+        if: steps.confine.outputs.strace != 'found'
+        timeout-minutes: 3
+        uses: ./.github/actions/apt-install
+        with:
+          packages: strace
+          cache: "false"
       # CI already ran this on main, but main may have moved since.
       # Run it again against the commit actually released.
       # No cache anywhere in this workflow: a cache is writable by any
