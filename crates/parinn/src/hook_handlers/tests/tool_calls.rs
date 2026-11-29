@@ -37,8 +37,9 @@ fn fmt_check() -> String {
     tool_call::tests::World::command(tool_call::tests::LIST, "fmt", None)
 }
 
-/// A clone in the test's home, and `s1`'s session binding naming it,
-/// taken by its MCP server; its transcript holds `transcript` bytes.
+/// A clone in the test's home, and `s1`'s `SessionStart` hook
+/// observation naming it, taken by its MCP server as its session
+/// binding; its transcript holds `transcript` bytes.
 fn bound_clone(p: &mut Process, transcript: &str) -> PathBuf {
     let repo = tool_call::tests::clone_in(p.dir.path());
     fs::write(transcript_path(p, "s1"), transcript).unwrap();
@@ -182,7 +183,7 @@ fn a_planned_checks_call_with_no_session_binding_is_unknown_before_and_after_it(
     }
     let why = (
         Some("worktree_match_unknown".into()),
-        "worktree match unknown: no session binding an MCP server took names the worktree".into(),
+        "worktree match unknown: no SessionStart hook observation an MCP server took names the worktree".into(),
     );
     assert_eq!(entries(&p), [why.clone(), why]);
 }
@@ -257,7 +258,7 @@ fn a_store_that_cannot_hold_the_match_is_audited_and_the_hook_still_answers_empt
     for (break_it, detail) in [
         (
             "DROP TABLE hook_observations",
-            "session binding could not be read",
+            "taken SessionStart hook observation could not be read",
         ),
         (
             "CREATE VIEW worktree_matches AS SELECT 0 AS observation, NULL AS tool_use_id, \

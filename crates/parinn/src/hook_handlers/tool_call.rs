@@ -9,8 +9,9 @@
 //! names, read from the clone's objects at the default branch's tip,
 //! never through the worktree. The list's path is model-written text,
 //! held to a relative path inside the repository (SEC-18, I8). The
-//! run's worktree is the `cwd` of the session binding an MCP server
-//! holds (SEC-18), never anything the tool call's hook input says.
+//! run's worktree is the `cwd` of the `SessionStart` hook observation an
+//! MCP server took as its session binding (SEC-18), never anything the
+//! tool call's hook input says.
 //!
 //! A call on a planned check's grammar whose state cannot be decided,
 //! its list of checks unread among them, records `unknown`, never
@@ -37,7 +38,7 @@ use crate::result_receipt::planned::Planner;
 /// `Debug` leaves the command out (ENG-05, PRV-08).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct Call<'a> {
-    pub(super) session: &'a str,
+    pub(super) harness_session: &'a str,
     pub(super) tool_use_id: &'a str,
     pub(super) side: Side,
     /// Its command, model-written text: compared, never kept (PRV-08).
@@ -50,7 +51,7 @@ pub(super) struct Call<'a> {
 impl fmt::Debug for Call<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Call")
-            .field("session", &self.session)
+            .field("harness_session", &self.harness_session)
             .field("tool_use_id", &self.tool_use_id)
             .field("side", &self.side)
             .field("background", &self.background)
@@ -74,7 +75,7 @@ impl<'a> Call<'a> {
         let command = input.command.as_deref()?;
 
         Some(Self {
-            session: input.session_id.as_deref()?,
+            harness_session: input.session_id.as_deref()?,
             tool_use_id: input.tool_use_id.as_deref()?,
             side,
             command,
@@ -91,9 +92,10 @@ pub(super) enum Unknown {
     /// The call runs in the background, so the worktree may change
     /// while it runs.
     Background,
-    /// No session binding an MCP server took names the run's worktree.
+    /// No `SessionStart` hook observation an MCP server took as its
+    /// session binding names the run's worktree.
     NoSessionBinding,
-    /// The session binding's `cwd` could not be resolved.
+    /// That hook observation's `cwd` could not be resolved.
     Unresolved,
     /// The run's worktree is in no git repository.
     NoRepository,
@@ -101,7 +103,7 @@ pub(super) enum Unknown {
     Unlocated,
     /// The OS user's home is not known, so neither is the git
     /// configuration git would read there.
-    NoUserGit,
+    NoUserGitConfig,
     /// The default branch's list of checks could not be read, so whether
     /// the call is a planned check's is not known.
     ListUnread(repository::Error),
@@ -136,14 +138,14 @@ impl Unknown {
         match self {
             Self::Background => "worktree match unknown: the call runs in the background",
             Self::NoSessionBinding => {
-                "worktree match unknown: no session binding an MCP server took names the worktree"
+                "worktree match unknown: no SessionStart hook observation an MCP server took names the worktree"
             }
             Self::Unresolved => "worktree match unknown: the worktree could not be resolved",
             Self::NoRepository => "worktree match unknown: the worktree is in no git repository",
             Self::Unlocated => {
                 "worktree match unknown: the worktree's repository could not be located"
             }
-            Self::NoUserGit => {
+            Self::NoUserGitConfig => {
                 "worktree match unknown: the OS user's git configuration is not known"
             }
             Self::ListUnread(e) if is_deadline(e) => {
@@ -191,17 +193,18 @@ pub(super) enum Decided {
     /// (SEC-18).
     NotPlanned { refused: bool },
     /// The worktree match to record, with why it is `unknown` when it is.
-    Recorded(WorktreeMatch, Option<Unknown>),
+    Match(WorktreeMatch, Option<Unknown>),
 }
 
 /// What the run's worktree is read with.
 pub(super) struct Reading<'r> {
-    /// The `cwd` of the harness session's session binding, as recorded.
+    /// The `cwd` of the `SessionStart` hook observation an MCP server
+    /// took as the harness session's session binding, as recorded.
     pub(super) worktree: Option<&'r Path>,
     /// Where the search for the repository stops: the OS user's home.
     pub(super) ceiling: Option<&'r Path>,
     /// The OS user's own git configuration.
-    pub(super) user: Option<&'r UserGitConfig>,
+    pub(super) git_config: Option<&'r UserGitConfig>,
     pub(super) deadline: &'r dyn Deadline,
 }
 
@@ -209,7 +212,7 @@ pub(super) struct Reading<'r> {
 /// if so its worktree match.
 pub(super) fn decide(call: &Call, reading: &Reading) -> Decided {
     let unknown = |why| {
-        Decided::Recorded(
+        Decided::Match(
             matched(call, None, None, WorktreeMatchState::Unknown),
             Some(why),
         )
@@ -246,10 +249,10 @@ pub(super) fn decide(call: &Call, reading: &Reading) -> Decided {
     if call.background {
         return unknown(Unknown::Background);
     }
-    let Some(user) = reading.user else {
-        return unknown(Unknown::NoUserGit);
+    let Some(git_config) = reading.git_config else {
+        return unknown(Unknown::NoUserGitConfig);
     };
-    let found = repository::worktree_match(&located, user, reading.deadline);
+    let found = repository::worktree_match(&located, git_config, reading.deadline);
     let (state, why) = match found.state {
         repository::WorktreeMatchState::Matches => (WorktreeMatchState::Matches, None),
         repository::WorktreeMatchState::Differs => (WorktreeMatchState::Differs, None),
@@ -260,7 +263,7 @@ pub(super) fn decide(call: &Call, reading: &Reading) -> Decided {
     let commit_id = found.commit.as_ref().map(|c| c.as_str().to_owned());
     let tree_id = found.tree.as_ref().map(|t| t.as_str().to_owned());
 
-    Decided::Recorded(matched(call, commit_id, tree_id, state), why)
+    Decided::Match(matched(call, commit_id, tree_id, state), why)
 }
 
 /// The worktree match of `call` with what was read.

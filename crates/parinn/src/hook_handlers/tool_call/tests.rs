@@ -139,7 +139,7 @@ fn decided(world: &World, input: &HookInput, cwd: Option<&Path>) -> Decided {
         &Reading {
             worktree: cwd,
             ceiling: Some(world.home()),
-            user: Some(&user),
+            git_config: Some(&user),
             deadline: &never,
         },
     )
@@ -148,7 +148,7 @@ fn decided(world: &World, input: &HookInput, cwd: Option<&Path>) -> Decided {
 /// The worktree match `decided` recorded, and why it is unknown.
 fn recorded(decided: Decided) -> (WorktreeMatch, Option<String>) {
     match decided {
-        Decided::Recorded(m, why) => (m, why.map(|w| w.detail().to_owned())),
+        Decided::Match(m, why) => (m, why.map(|w| w.detail().to_owned())),
         other => panic!("{other:?}"),
     }
 }
@@ -170,7 +170,7 @@ fn only_a_bash_call_on_a_planned_checks_grammar_is_a_call_to_decide() {
     let found = Call::planned(Hook::PreToolUse, &call).unwrap();
     assert_eq!(
         (
-            found.session,
+            found.harness_session,
             found.tool_use_id,
             found.side,
             found.background
@@ -212,7 +212,7 @@ fn a_calls_debug_shows_no_command() {
 
     assert_eq!(
         shown,
-        r#"Call { session: "s1", tool_use_id: "toolu_1", side: Before, background: false, .. }"#
+        r#"Call { harness_session: "s1", tool_use_id: "toolu_1", side: Before, background: false, .. }"#
     );
 }
 
@@ -381,7 +381,7 @@ fn a_worktree_that_cannot_be_found_is_unknown() {
     for (cwd, detail) in [
         (
             None,
-            "worktree match unknown: no session binding an MCP server took names the worktree",
+            "worktree match unknown: no SessionStart hook observation an MCP server took names the worktree",
         ),
         (
             Some(world.home().join("gone")),
@@ -414,7 +414,7 @@ fn a_clone_or_configuration_it_does_not_follow_is_unknown_never_matches() {
             &Reading {
                 worktree: Some(&repo),
                 ceiling: Some(world.home()),
-                user,
+                git_config: user,
                 deadline,
             },
         )
@@ -506,7 +506,7 @@ fn each_reason_the_worktree_or_its_list_is_unknown_is_audited_with_fixed_text() 
         (
             Unknown::NoSessionBinding,
             Kind::Failed,
-            "unknown: no session binding an MCP server took names the worktree",
+            "unknown: no SessionStart hook observation an MCP server took names the worktree",
         ),
         (
             Unknown::Unresolved,
@@ -557,7 +557,7 @@ fn each_reason_for_unknown_is_audited_under_its_counter_with_fixed_text() {
             "unknown: the call runs in the background",
         ),
         (
-            Unknown::NoUserGit,
+            Unknown::NoUserGitConfig,
             Kind::Failed,
             "unknown: the OS user's git configuration is not known",
         ),

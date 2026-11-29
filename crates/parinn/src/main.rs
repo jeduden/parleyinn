@@ -78,7 +78,7 @@ fn main() -> ExitCode {
             .map(std::time::Duration::from_millis),
         // What git installed under `/usr` reads for this OS user, which a
         // worktree match must see (REC-27).
-        user_git: std::env::var_os("HOME").map(|home| {
+        user_git_config: std::env::var_os("HOME").map(|home| {
             repository::UserGitConfig::standard(
                 std::path::Path::new(&home),
                 std::path::Path::new("/etc"),

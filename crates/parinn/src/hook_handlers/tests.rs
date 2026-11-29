@@ -747,7 +747,7 @@ fn a_transcript_size_that_cannot_be_read_is_none_and_counted() {
         ancestry: || None,
         panics: false,
         hangs: false,
-        user_git: None,
+        user_git_config: None,
         deadline: now_instant(),
     };
     let recording = Recording::new(&job, &home, &sources);

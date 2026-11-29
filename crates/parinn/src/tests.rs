@@ -183,7 +183,7 @@ impl Process {
             query_deadline: self.query_deadline,
             // The test home's own git files, no system's and no git
             // variable of the environment the tests run in (ENG-14).
-            user_git: Some(repository::UserGitConfig::standard(
+            user_git_config: Some(repository::UserGitConfig::standard(
                 self.dir.path(),
                 &self.dir.path().join("etc"),
                 &|_| None,
@@ -380,7 +380,7 @@ fn a_failed_write_is_a_failure() {
             ancestry: own_harness,
             live_limit: None,
             query_deadline: None,
-            user_git: None,
+            user_git_config: None,
         };
 
         let code = run(

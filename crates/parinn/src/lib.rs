@@ -172,7 +172,7 @@ pub struct Context<'a> {
     /// clone's and a worktree match must see (REC-27): from `HOME`, the
     /// system's git directory and the process's environment; none when
     /// `HOME` is unknown, which leaves every worktree match `unknown`.
-    pub user_git: Option<repository::UserGitConfig>,
+    pub user_git_config: Option<repository::UserGitConfig>,
 }
 
 impl Context<'_> {

@@ -113,7 +113,7 @@ fn run(name: Option<&str>, ctx: &Context, stdout: &mut dyn Write) {
             now,
             attended: ctx.attended,
             ancestry: ctx.ancestry,
-            user_git: ctx.user_git.clone(),
+            user_git_config: ctx.user_git_config.clone(),
             panics: ctx.hook_panics,
             hangs: ctx.hook_hangs,
             deadline,
@@ -177,7 +177,7 @@ struct Job {
     ancestry: fn() -> Option<hook::ancestry::Ancestry>,
     /// The OS user's own git configuration, which a worktree match
     /// reads beside the clone's (REC-27); none when the home is unknown.
-    user_git: Option<UserGitConfig>,
+    user_git_config: Option<UserGitConfig>,
     /// A development build's seam: the handler panics.
     panics: bool,
     /// A development build's seam: the handler hangs.
@@ -394,8 +394,10 @@ impl<'j> Recording<'j> {
     }
 
     /// Holds the worktree match of `call`, a `Bash` call on a planned
-    /// check's grammar, in `store`: read in the worktree the harness
-    /// session's binding names, at its transcript's ingest marker
+    /// check's grammar, in `store`: read in the worktree the `cwd` of
+    /// the `SessionStart` hook observation an MCP server took as the
+    /// harness session's session binding names, at its transcript's
+    /// ingest marker
     /// (REC-27, SEC-18). A call that is no planned check's holds
     /// nothing, a list path that leaves the repository audited; an
     /// `unknown` is audited with its reason (I6).
@@ -407,8 +409,8 @@ impl<'j> Recording<'j> {
     ) -> Result<(), &'static str> {
         let mut store = store.ok_or("store could not be opened")?;
         let binding = store
-            .taken_session_start(call.session)
-            .map_err(|_| "session binding could not be read")?;
+            .taken_session_start(call.harness_session)
+            .map_err(|_| "taken SessionStart hook observation could not be read")?;
         let bound = binding.as_ref().map(|h| &h.observation);
         // What is left once the read ends is the store's (NFR-02).
         let until = self.job.deadline.checked_sub(WRITE_MARGIN);
@@ -418,12 +420,12 @@ impl<'j> Recording<'j> {
             &tool_call::Reading {
                 worktree: bound.map(|o| Path::new(o.cwd.as_str())),
                 ceiling: self.job.os_home.as_deref(),
-                user: self.job.user_git.as_ref(),
+                git_config: self.job.user_git_config.as_ref(),
                 deadline: &expired,
             },
         );
         let (found, why) = match decided {
-            tool_call::Decided::Recorded(found, why) => (found, why),
+            tool_call::Decided::Match(found, why) => (found, why),
             tool_call::Decided::NotPlanned { refused } => {
                 if refused {
                     self.audit(&Occurrence::Degraded {
@@ -443,7 +445,7 @@ impl<'j> Recording<'j> {
         // places it, and its run is the harness session's.
         let observation = Observation {
             hook: self.job.hook.name().to_owned(),
-            harness_session: call.session.to_owned(),
+            harness_session: call.harness_session.to_owned(),
             offset: bound.and_then(|o| self.offset(Path::new(&o.transcript_path), roots)),
             transcript_path: String::new(),
             cwd: String::new(),
