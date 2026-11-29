@@ -151,9 +151,6 @@ fn entry(reader: &mut Reader<'_>, version: u32) -> Result<Entry, Error> {
     if !matches!(mode, REGULAR | EXECUTABLE | SYMLINK | GITLINK) {
         return Err(Error::Unsupported("index entry mode"));
     }
-    if !valid_path(&path) {
-        return Err(BAD_PATH);
-    }
     Ok(Entry {
         path,
         mode,
@@ -206,16 +203,26 @@ pub(crate) fn parse(data: &[u8]) -> Result<Vec<Entry>, Error> {
         return Err(Error::Unsupported("index version"));
     }
     let count = reader.u32()?;
-    let mut entries: Vec<Entry> = Vec::new();
+    let mut entries = Vec::new();
     for _ in 0..count {
-        let next = entry(&mut reader, version)?;
-        if entries.last().is_some_and(|last| last.path >= next.path) {
-            return Err(BAD_ORDER);
-        }
-        entries.push(next);
+        entries.push(entry(&mut reader, version)?);
     }
     extensions(&mut reader)?;
+    check_paths(&entries)?;
     Ok(entries)
+}
+
+/// Refuses entries whose paths are invalid or out of order. It runs
+/// after the extensions are read, so a split index, whose entries may
+/// carry no name, is refused as one rather than called corrupt.
+fn check_paths(entries: &[Entry]) -> Result<(), Error> {
+    if !entries.iter().all(|entry| valid_path(&entry.path)) {
+        return Err(BAD_PATH);
+    }
+    if entries.windows(2).any(|pair| pair[0].path >= pair[1].path) {
+        return Err(BAD_ORDER);
+    }
+    Ok(())
 }
 
 #[cfg(test)]

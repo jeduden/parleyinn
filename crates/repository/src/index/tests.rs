@@ -127,6 +127,14 @@ fn a_path_that_leaves_the_worktree_or_enters_git_is_corrupt() {
 }
 
 #[test]
+fn a_split_index_s_nameless_entry_is_refused_as_a_split_index() {
+    let entry = entry_bytes(&file("", [1; 20]), None, 0);
+    let link = [b"link".as_slice(), &0_u32.to_be_bytes()].concat();
+    unsupported(parse(&index_of(2, 1, &[entry.clone(), link].concat())));
+    corrupt(parse(&index_of(2, 1, &entry)));
+}
+
+#[test]
 fn valid_paths_stay_below_the_worktree() {
     assert!(valid_path(b"a/b.c/.gitignore"));
     assert!(valid_path(b".github/x"));
