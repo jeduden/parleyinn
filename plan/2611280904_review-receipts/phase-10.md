@@ -48,8 +48,18 @@ every entry and tree, and audits each refusal and gap under
 `result_receipt_refused` and `result_receipt_gap`.
 
 Open. LANE-05 takes a result's tree from a worktree checkpoint
-(REC-20), which is not built, so every capture is `unbound` and signed
-as `claim`, and every check stays a gap. How the tree is bound waits
-for the stakeholder. ENG-42's and ENG-44's scenarios name the token
-key (phase 11), and ENG-44's runs the decision code over the review
-outcome again (phase 5), so both stay `@pending` until those land.
+(REC-20), which is not built, so every result is `unbound` and signed
+as `claim`, and every check stays a gap.
+
+Ruling, 29 November 2026. The stakeholder chose, in the plan's
+project thread, to bind the tree with a worktree match. It is recorded
+at each planned check's tool call, before and after it (REC-27,
+ADR-2611291647), and is pulled forward from M7. Two other options were
+not taken. One left every result unbound until REC-20. The other ran
+each check in a fresh checkout and would have changed LANE-05. The
+choice takes about seven pull requests and lifts the rule in section
+9.1 against a `PostToolUse` hook. Told so, the stakeholder kept it.
+
+ENG-42's and ENG-44's scenarios name the token key of phase 11. ENG-44's
+also runs the decision code over the review outcome again, in phase 5.
+So both stay `@pending` until those phases land.
