@@ -18,11 +18,15 @@ fn the_installed_hooks_parse_and_name_their_operation() {
             Hook::PermissionRequest,
             "hook PermissionRequest",
         ),
+        ("PreToolUse", Hook::PreToolUse, "hook PreToolUse"),
+        ("PostToolUse", Hook::PostToolUse, "hook PostToolUse"),
     ] {
         assert_eq!(Hook::parse(name), Some(hook));
         assert_eq!(hook.operation(), operation);
     }
-    for name in ["Stop", "sessionstart", ""] {
+    // No `PostToolUseFailure` input is recorded for a supported release
+    // yet, so the hook input shapes cannot hold one (REC-26).
+    for name in ["Stop", "sessionstart", "", "PostToolUseFailure"] {
         assert_eq!(Hook::parse(name), None, "{name}");
     }
 }
@@ -100,10 +104,29 @@ fn each_hook_names_itself_with_a_budget_below_its_harness_timeout() {
         (Hook::SessionStart, "SessionStart", 150),
         (Hook::UserPromptSubmit, "UserPromptSubmit", 50),
         (Hook::PermissionRequest, "PermissionRequest", 50),
+        (Hook::PreToolUse, "PreToolUse", 150),
+        (Hook::PostToolUse, "PostToolUse", 150),
     ] {
         assert_eq!(hook.name(), name);
         assert_eq!(Hook::parse(name), Some(hook));
         assert_eq!(hook.budget(), std::time::Duration::from_millis(budget));
         assert!(hook.budget() < hook.harness_timeout());
+    }
+}
+
+#[test]
+fn each_hook_has_its_own_harness_timeout() {
+    for (hook, seconds) in [
+        (Hook::SessionStart, 5),
+        (Hook::UserPromptSubmit, 5),
+        (Hook::PermissionRequest, 30),
+        (Hook::PreToolUse, 5),
+        (Hook::PostToolUse, 5),
+    ] {
+        assert_eq!(
+            hook.harness_timeout(),
+            std::time::Duration::from_secs(seconds),
+            "{hook:?}"
+        );
     }
 }

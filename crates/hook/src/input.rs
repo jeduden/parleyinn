@@ -1,18 +1,24 @@
 //! The hook input decoder (SEC-05, SEC-16, REC-26). A hook input is
 //! held to 1 MiB and depth 64 before it is parsed, must be one JSON
 //! object, and each field a handler uses must pass the schema: text,
-//! an id a plain id, and `hook_event_name` the hook that runs. Only then
-//! are its keys checked against the recorded hook input shapes, where a
-//! difference is format drift: kept, counted and audited by the caller,
-//! the handler still recording what it can. Nothing here reads a file,
-//! a clock or randomness.
+//! an id a plain id, a flag a boolean, and `hook_event_name` the hook
+//! that runs. Only then are its keys checked against the recorded hook
+//! input shapes, where a difference is format drift: kept, counted and
+//! audited by the caller, the handler still recording what it can.
+//! Nothing here reads a file, a clock or randomness.
+//!
+//! A tool call's hook input (`PreToolUse`, `PostToolUse`) is read only
+//! for what REC-27 uses (§9.1): its `session_id`, `tool_name`,
+//! `tool_use_id`, and its `tool_input`'s `command` and
+//! `run_in_background`. Its `tool_response`, its paths and every other
+//! field stay unread.
 
 use serde_json::{Map, Value};
 use transcript::Drift;
 
 use crate::{Failure, HOOK_INPUT_LIMIT, Hook, NESTING_LIMIT, shape};
 
-/// The longest id the schema takes (`session_id`, `prompt_id`).
+/// The longest id the schema takes (`session_id`, `prompt_id`, `tool_use_id`).
 pub const ID_LIMIT: usize = 128;
 
 /// The fields of a hook input a handler uses, each as the schema took
@@ -29,6 +35,16 @@ pub struct HookInput {
     /// The prompt's text (`UserPromptSubmit`), which only a prompt
     /// commitment keeps (PRV-08).
     pub prompt: Option<String>,
+    /// The tool a tool call's hook input names (`PreToolUse`,
+    /// `PostToolUse`).
+    pub tool_name: Option<String>,
+    /// The tool call's tool-use id, a plain id.
+    pub tool_use_id: Option<String>,
+    /// The tool call's `tool_input.command`: model-written text, used to
+    /// tell a planned check's call and never kept (PRV-08).
+    pub command: Option<String>,
+    /// The tool call's `tool_input.run_in_background`.
+    pub run_in_background: Option<bool>,
 }
 
 /// A hook input that passed the schema, with its format drift when its
@@ -38,17 +54,6 @@ pub struct Decoded {
     pub input: HookInput,
     pub drift: Option<Drift>,
 }
-
-/// The fields a handler uses that must be text, and whether each must
-/// be a plain id.
-const FIELDS: [(&str, bool); 6] = [
-    ("session_id", true),
-    ("transcript_path", false),
-    ("cwd", false),
-    ("source", false),
-    ("prompt_id", true),
-    ("prompt", false),
-];
 
 /// Decodes `text`, the hook input of `hook`.
 ///
@@ -75,34 +80,80 @@ pub fn decode(hook: Hook, text: &str) -> Result<Decoded, Failure> {
     })
 }
 
-/// The fields of `object` a handler uses, each checked against the
-/// schema.
+/// The fields of `object` a handler of `hook` uses, each checked
+/// against the schema.
 fn schema(hook: Hook, object: &Map<String, Value>) -> Result<HookInput, Failure> {
     match object.get("hook_event_name") {
         None => {}
         Some(Value::String(name)) if name == hook.name() => {}
         Some(_) => return Err(Failure::Invalid),
     }
-    let mut taken = Vec::with_capacity(FIELDS.len());
-    for (name, id) in FIELDS {
-        let value = match object.get(name) {
-            None => None,
-            Some(Value::String(text)) if !id || plain_id(text) => Some(text.clone()),
-            Some(_) => return Err(Failure::Invalid),
-        };
-        taken.push(value);
+    if matches!(hook, Hook::PreToolUse | Hook::PostToolUse) {
+        return tool_call(object);
     }
-    let mut taken = taken.into_iter();
-    let mut next = || taken.next().flatten();
 
     Ok(HookInput {
-        session_id: next(),
-        transcript_path: next(),
-        cwd: next(),
-        source: next(),
-        prompt_id: next(),
-        prompt: next(),
+        session_id: text(object, "session_id", true)?,
+        transcript_path: text(object, "transcript_path", false)?,
+        cwd: text(object, "cwd", false)?,
+        source: text(object, "source", false)?,
+        prompt_id: text(object, "prompt_id", true)?,
+        prompt: text(object, "prompt", false)?,
+        ..HookInput::default()
     })
+}
+
+/// The fields of `object`, a tool call's hook input, that REC-27 uses
+/// (§9.1), each checked against the schema; nothing else of it is read.
+fn tool_call(object: &Map<String, Value>) -> Result<HookInput, Failure> {
+    let tool_input = match object.get("tool_input") {
+        None => None,
+        Some(Value::Object(fields)) => Some(fields),
+        Some(_) => return Err(Failure::Invalid),
+    };
+    let (command, run_in_background) = match tool_input {
+        None => (None, None),
+        Some(fields) => (
+            text(fields, "command", false)?,
+            flag(fields, "run_in_background")?,
+        ),
+    };
+
+    Ok(HookInput {
+        session_id: text(object, "session_id", true)?,
+        tool_name: text(object, "tool_name", false)?,
+        tool_use_id: text(object, "tool_use_id", true)?,
+        command,
+        run_in_background,
+        ..HookInput::default()
+    })
+}
+
+/// The text field `name` of `object`, none when it lacks one.
+///
+/// # Errors
+///
+/// [`Failure::Invalid`] for a field that is no text, or, when `id`,
+/// no plain id.
+fn text(object: &Map<String, Value>, name: &str, id: bool) -> Result<Option<String>, Failure> {
+    match object.get(name) {
+        None => Ok(None),
+        Some(Value::String(text)) if !id || plain_id(text) => Ok(Some(text.clone())),
+        Some(_) => Err(Failure::Invalid),
+    }
+}
+
+/// The boolean field `name` of `object`, none when it lacks one.
+///
+/// # Errors
+///
+/// [`Failure::Invalid`] for a field that is no boolean.
+fn flag(object: &Map<String, Value>, name: &str) -> Result<Option<bool>, Failure> {
+    match object.get(name) {
+        None => Ok(None),
+        Some(Value::Bool(on)) => Ok(Some(*on)),
+        Some(_) => Err(Failure::Invalid),
+    }
 }
 
 /// Whether `text` is a plain id: 1 to [`ID_LIMIT`] letters, digits,
