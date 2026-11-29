@@ -9,6 +9,20 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
 
 ## Unreleased
 
+- A result receipt's results are captures from the record (ENG-42,
+  ENG-44). `plan --script PATH --run COMMAND [--user NAME]` prints
+  each check's planned command, one Bash tool call;
+  `make --editing-run RUN` finds each one's latest call in the run's
+  record, byte for byte, with its tool result's `is_error`. Each result
+  stays `claim` while its tree is unbound, so every check is still a
+  gap. `check` refuses an own check off the receipt's tree, compares an
+  earlier receipt on every entry, and counts each refusal and gap in
+  the audit log under `result_receipt_refused` and
+  `result_receipt_gap`. Upgrade notes: the receipt is format 2, which
+  v0.1.0's `check` cannot read, nor this one v0.1.0's receipts; `make
+  --results` is gone; copy `templates/result-receipt/check.sh` again,
+  which takes `--entry HEX` and an optional `--user NAME` in place of
+  `--results FILE`.
 - This repository checks its own result receipts: `mise.lock` locks
   `parinn` v0.1.0, and the Result receipt workflow runs v0.1.0's
   action on a receipt posted as a pull-request comment. It reports
