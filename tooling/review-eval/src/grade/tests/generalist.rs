@@ -134,6 +134,21 @@ fn a_generalist_s_dropped_line_off_its_form_is_its_slip_and_drops_what_it_names(
 }
 
 #[test]
+fn a_consultant_s_none_line_is_no_slip_as_the_review_reads_no_consultant() {
+    let c = component(Kind::Consultant, "persona-reviewer", false);
+    let answer = "docs/srs/05b-lane-requirements.md:3 — none — nothing to add: the room \
+                  is named — persona-reviewer";
+
+    let graded = grade(
+        &c,
+        &case("persona-reviewer", Expect::default()),
+        &answered_log(answer),
+    );
+
+    assert!(graded.slips.is_empty(), "{:?}", graded.slips);
+}
+
+#[test]
 fn a_consultant_s_severity_word_fails_no_run_as_the_review_reads_no_consultant() {
     let c = component(Kind::Consultant, "persona-reviewer", false);
     let answer = "docs/srs/05b-lane-requirements.md:3 — major — the reviewer cannot tell \

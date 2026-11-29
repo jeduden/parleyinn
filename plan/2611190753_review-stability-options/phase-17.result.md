@@ -31,8 +31,10 @@ summary: >-
   drops a kept line, answers another place alone and keeps it; ENG-40's
   check holds the summary to the count.
 - Two generalist cases; drift cases for each new check. Phase 16's
-  three nits: ENG-41 says a line gives `dropped` or `none`, its check
-  covers both, and a test compares its message.
+  nits: ENG-41 says a line gives `dropped` or `none`, its check covers
+  both, a test compares its message, and one pins the grader's
+  consultant exemption. The severities check's unit test keeps the
+  checkout, as the crate's other review checks do.
 
 ## Verified
 
