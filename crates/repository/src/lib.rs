@@ -23,6 +23,7 @@ mod pack;
 mod refs;
 mod repo;
 mod sha1;
+mod tree_build;
 mod walk;
 
 pub use deadline::Deadline;
