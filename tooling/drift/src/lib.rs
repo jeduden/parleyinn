@@ -100,6 +100,17 @@ impl Injection {
             new: to,
         }
     }
+
+    /// The file the injection leaves changed: the copy it makes, or else
+    /// the file it edits, creates or deletes.
+    #[must_use]
+    pub fn edited(&self) -> &'static str {
+        if self.op == Op::Copy {
+            self.new
+        } else {
+            self.file
+        }
+    }
 }
 
 /// The command a case runs in the injected copy.
