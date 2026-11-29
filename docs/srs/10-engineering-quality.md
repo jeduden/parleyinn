@@ -209,6 +209,10 @@ only the same OS user can reach), the peer component and the publish component;
 off-machine connections only in the peer, publish and bridge components.
 CI MUST fail when that evidence is missing or shows more reach than the register
 (§6.3) grants, whatever the packaging.
+A check of the list CI gates on MAY be answered by a result receipt only where
+`parinn result-receipt check` accepted it (ENG-44) and the default branch says
+that a result receipt may answer that check on the changed paths; every other
+check, and every check on a path `CODEOWNERS` names, MUST run on the forge's CI.
 
 ### ENG-17
 
@@ -335,6 +339,88 @@ variable, so the shell never parses it as code.
 A check in the repository MUST fail CI when any workflow or composite action
 breaks either rule, and CI MUST also run zizmor over `.github`, so the pull
 request that adds an unpinned action or an untrusted expansion fails.
+
+### ENG-42
+
+- Pri: P1
+- Ver: T
+
+`parinn result-receipt plan` MUST work out, from the default branch's list of
+checks and a commit, which checks a result receipt for that commit needs, and
+MUST start none of them.
+Each check MUST run as its own tool call of the editing run, so its result is an
+own check (LANE-05); a check script each repository copies and owns MAY start them,
+one per tool call, until the launcher takes the start over under an accepted
+ENG-29 decision record.
+`parinn result-receipt make` MUST then sign a result receipt holding the commit
+and its tree, every own-check result its node recorded for that commit, each
+bound by digest to its entry in the default branch's list of checks and keeping
+its evidence class, at most `own check`, the review outcome as the review wrote
+it (ENG-28), the digests of the list of checks and the reviewer definitions it
+ran under, the digest of the earlier result receipt it names, and the SHA-256
+digest of the `parinn` release executable that signs it, which that executable
+reads of itself.
+A result whose tree is `unbound` MUST be signed as `claim`.
+`make` MUST sign every commit it is asked for, pass or fail, and MUST sign each
+result and the review outcome exactly as recorded, so a receipt never raises a
+result's evidence class and always shows which results were reused and which
+ran fresh (§1.2).
+The signed bytes MUST open with a fixed domain tag that no principal act, post,
+pin or other receipt carries, and MUST be signed by the node's device key or, on
+an ephemeral node, by the token key its access token carries, with its token
+certificate in the receipt (SEC-10).
+The default branch MUST list the device keys that may sign result receipts, never
+one key per node, under `.github/`, a path whose changes its code owner approves
+(ENG-21).
+Neither command MAY open a socket or start a program (I4, ENG-16).
+
+### ENG-43
+
+- Pri: P1
+- Ver: T
+
+Each `parinn` release MUST ship a GitHub action, a way the CLI ships to a forge
+(OQ-32), that runs `parinn result-receipt check` (ENG-44) and is a stable
+interface other projects rely on: its inputs, outputs and exit statuses MUST be
+documented, and a change to any of them MUST follow semantic versioning and
+ENG-23's deprecation rule.
+The action MUST run nothing the pull request supplies: it MUST take the `parinn`
+executable, the list of checks, the keys that may sign and what each may answer
+from the default branch, never from the pull request's tree, and MUST refuse an
+executable whose digest is not one the default branch locks or whose Sigstore
+identity is not the release workflow's (ENG-20).
+It MUST hold no model credential and no permission to write, and MUST report its
+decision without posting a forge approval: the workflow that uses it decides
+what to post.
+Its release MUST be signed, with provenance, like the `parinn` executable's
+(ENG-20).
+
+### ENG-44
+
+- Pri: P1
+- Ver: T
+
+`parinn result-receipt check` MUST check a result receipt with no network, no
+agent and no model credential, and no model MAY read the receipt.
+It MUST accept a result receipt only when it parses under a strict schema within
+its size caps, opens with the result receipt's domain tag, and verifies under a
+device key the default branch lists, directly or through a token certificate
+that key signed (ENG-42).
+It MUST also hold that the executable digest the receipt names is one the
+default branch locks, that its list of checks and reviewer definitions are the
+default branch's, that its commit is the head under check and its tree that
+commit's tree, and that each result's entry digest matches the default branch's
+list of checks.
+A check the default branch requires for the change that the receipt answers
+with no passing own check, or answers under another entry, MUST count as a gap
+for the forge's CI to run, never as a pass or a failure.
+The review outcome a receipt carries MUST pass the default branch's decision
+code again over the reports beside it (ENG-28), and MUST count as the
+pull-request author's own word, never as a reviewer other than its author,
+until the stakeholder rules otherwise under ENG-21.
+It MUST refuse a receipt when an earlier result receipt it names is missing,
+and one that gives another answer for an input an earlier receipt answered.
+Each refusal and each gap MUST be counted and named with its reason (I6).
 
 ## 10.4 Process
 

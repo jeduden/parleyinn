@@ -28,7 +28,7 @@ fn specification_parses() {
 
     assert_eq!(
         reqs.len(),
-        241 + 15 + 39 + 22,
+        241 + 15 + 43 + 22,
         "§5–§6, NFR, ENG and ASM requirements"
     );
 }

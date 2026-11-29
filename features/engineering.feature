@@ -154,6 +154,7 @@ Feature: Engineering quality (ENG)
     And every crate that parses untrusted content or decides trust forbids unsafe code
     And a build-time check fails when code that computes derived artifacts reads a clock or randomness
     And a build-time check fails when restore content is built from anything but trusted text
+    And a check CI gates on is answered by a result receipt only where "parinn result-receipt check" accepted it and the default branch lets a result receipt answer that check on the changed paths, and never on a path CODEOWNERS names
     And CI fails when the evidence for the "<component>" is missing or shows that it <violation>
 
     Examples:
