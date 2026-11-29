@@ -1,4 +1,4 @@
-use store::Observation;
+use store::{Observation, Side, WorktreeMatch, WorktreeState};
 
 use super::*;
 
@@ -17,6 +17,7 @@ fn held(id: i64, hook: &str, session: &str) -> Held {
             ancestry: None,
             harness: None,
             at: 1,
+            worktree_match: None,
         },
         appended: false,
         taken: false,
@@ -119,5 +120,38 @@ fn an_observation_event_holds_only_structural_fields() {
         content(&prompt, run),
         json!({"hook": "UserPromptSubmit", "harness_session": "s", "run": run.to_string(),
                "offset": null, "prompt_id": "p", "attended": false})
+    );
+}
+
+#[test]
+fn a_tool_calls_observation_event_holds_only_its_worktree_matchs_fields() {
+    let run = WriterId::derive(&[1; 32]);
+    let mut before = held(1, "PreToolUse", "s");
+    before.observation.worktree_match = Some(WorktreeMatch {
+        tool_use_id: "toolu_1".into(),
+        side: Side::Before,
+        commit: Some("a".repeat(40)),
+        tree: Some("b".repeat(40)),
+        state: WorktreeState::Matches,
+    });
+    assert_eq!(
+        content(&before, run),
+        json!({"hook": "PreToolUse", "harness_session": "s", "run": run.to_string(),
+               "offset": 10, "tool_use_id": "toolu_1", "side": "before",
+               "commit": "a".repeat(40), "tree": "b".repeat(40), "worktree": "matches"})
+    );
+    let mut after = held(2, "PostToolUse", "s");
+    after.observation.worktree_match = Some(WorktreeMatch {
+        tool_use_id: "toolu_1".into(),
+        side: Side::After,
+        commit: None,
+        tree: None,
+        state: WorktreeState::Unknown,
+    });
+    assert_eq!(
+        content(&after, run),
+        json!({"hook": "PostToolUse", "harness_session": "s", "run": run.to_string(),
+               "offset": 10, "tool_use_id": "toolu_1", "side": "after", "worktree": "unknown"}),
+        "no path and no command; the commit and the tree only once read"
     );
 }
