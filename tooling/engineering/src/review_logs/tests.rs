@@ -134,6 +134,7 @@ fn every_mode_has_its_own_name() {
         [
             "cut",
             "cut-silent",
+            "deadline",
             "partial",
             "all-well",
             "off-form",
@@ -202,6 +203,11 @@ fn nothing_written_is_named_for_every_mode() {
             "cut-silent: the gate does not post the request for changes a specialist cut off \
              before it stated anything makes",
             "cut-silent: a specialist cut off after it was charged is run again",
+            "deadline: a specialist cut off after reading its whole diff is not consulted",
+            "deadline: the finding the specialist stated before it was cut off is not its report",
+            "deadline: a review whose cut specialist read its whole diff is not decided as any \
+             other",
+            "deadline: a specialist cut off after it was charged is run again",
             "partial: a specialist that read part of its diff is not consulted",
             "partial: the lines a specialist did not read are not its gap",
             "partial: the lines a specialist did not read are not named in a blocking finding",
@@ -347,4 +353,37 @@ fn a_silent_specialist_logs_a_result_alone_and_a_partial_one_reads_its_first_lin
             .path
             .ends_with("review/diffs/lang-rust.diff")
     );
+}
+
+#[test]
+fn a_specialist_killed_at_its_deadline_logs_its_finding_and_no_result() {
+    let work = TempDir::new().unwrap();
+    let log = work.path().join("log.jsonl");
+    let prompt = format!("Read only your own diff, `review/diffs/{SPECIALIST}.diff`, alone");
+    let specialist = Command::new(
+        "claude",
+        &["-p", &prompt, "--agent", SPECIALIST],
+        work.path(),
+    )
+    .logging_to(&log);
+    let generalist =
+        Command::new("claude", &["-p", "x", "--agent", GENERALIST], work.path()).logging_to(&log);
+    let host = LogHost::new(Mode::Deadline);
+
+    let killed = host.run(&specialist).unwrap();
+    let read = review_eval::log::parse(&fs::read_to_string(&log).unwrap());
+    let answered = host.run(&generalist).unwrap();
+
+    assert!(killed.timed_out && killed.code.is_none(), "{killed:?}");
+    assert!(!read.resulted && read.cost == 0.0, "{read:?}");
+    assert_eq!(read.texts, [FINDING]);
+    assert_eq!(read.charged().as_deref(), Some("it made 2 model calls"));
+    assert!(read.ran());
+    let reads: Vec<_> = read.reads.iter().map(|r| (r.offset, r.limit)).collect();
+    assert_eq!(reads, [(Some(1), Some(READ)), (Some(READ + 1), Some(READ))]);
+    assert!(
+        !answered.timed_out && answered.code == Some(0),
+        "{answered:?}"
+    );
+    assert_eq!(host.runs(), 1);
 }

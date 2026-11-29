@@ -114,7 +114,7 @@ fn review_runs_in_parts(w: &mut World) -> Result<(), String> {
 }
 
 #[then(
-    regex = r"^review-run reads a generalist's weighing from its whole run log, so a finding it stated before a final answer that only names its scope is kept, one whose place it spelled in the pull request's tree is kept at its path in the repository, keeps a blocking finding beside a nit it stated later at its place, and itself decides partial a weighing that weighs no finding at a place its specialist reported, naming that place in a blocking finding and the generalist as not reviewed, whatever the generalist says of its scope$"
+    regex = r"^review-run reads a generalist's weighing from its whole run log, so a finding it stated before a final answer that only names its scope is kept, one whose place it spelled in the pull request's tree is kept at its path in the repository, keeps a blocking finding beside a nit it stated later at its place, and itself decides partial a weighing that weighs no finding at a place its specialist reported nor covers it in a range of at most 20 lines, naming that place in a blocking finding and the generalist as not reviewed, whatever the generalist says of its scope$"
 )]
 fn review_run_reads_whole_weighings(w: &mut World) -> Result<(), String> {
     let work = testkit::TempDir::new().map_err(|e| format!("make a work directory: {e}"))?;
@@ -124,6 +124,35 @@ fn review_run_reads_whole_weighings(w: &mut World) -> Result<(), String> {
             work.path(),
         ),
     )
+}
+
+#[then(
+    regex = r"^review-run tells a generalist to read its specialists' reports from their files, passing on none of their text, and stores no partial weighing, so a review given the answer store takes the specialist's answer and runs the generalist again$"
+)]
+fn review_run_points_to_report_files(w: &mut World) -> Result<(), String> {
+    let work = testkit::TempDir::new().map_err(|e| format!("make a work directory: {e}"))?;
+    let mut problems = engineering::review_weighings::review_run_points_to_report_files(
+        eng(w).checkout()?,
+        &work.path().join("files"),
+    );
+    problems.extend(
+        engineering::review_weighings::review_run_keeps_no_partial_weighing(
+            eng(w).checkout()?,
+            &work.path().join("store"),
+        ),
+    );
+    outcome(problems)
+}
+
+#[then(
+    regex = r"^review-run assembles each specialist's report from the finding, revision and withdrawal lines of its run log in order, ended with the outcome line it answered or one derived from its lines when it answered none or one its lines contradict: a revision replaces the finding at its place and one at a place with none stands as the finding it states, a withdrawal removes its finding and one of nothing leaves a note set aside and counted, a revision that moves a finding is its own blocking finding quoting it, and the lines that do not read past the tenth of one report are counted together in one more$"
+)]
+fn review_run_assembles_reports(w: &mut World) -> Result<(), String> {
+    let work = testkit::TempDir::new().map_err(|e| format!("make a work directory: {e}"))?;
+    outcome(engineering::review_assembly::review_run_assembles_reports(
+        eng(w).checkout()?,
+        work.path(),
+    ))
 }
 
 #[then(
@@ -139,7 +168,7 @@ fn review_run_reads_every_log(w: &mut World) -> Result<(), String> {
 }
 
 #[then(
-    regex = r"^review-run reads a specialist's run log as it stands, however its run ended: one cut off at its turn budget after reading its whole diff is consulted and the review decided on its finding, one cut off before it stated any line or an outcome is named partial, never a clean pass, and one whose log holds no model call did not run, runs once more as it cost nothing, and the gate posts nothing$"
+    regex = r"^review-run reads a specialist's run log as it stands, however its run ended: one cut off at its turn budget or killed at its deadline after reading its whole diff is consulted and the review decided on its finding, one cut off before it stated any line or an outcome is named partial, never a clean pass, and one whose log holds no model call did not run, runs once more as it cost nothing, and the gate posts nothing$"
 )]
 fn review_run_reads_a_log_as_it_stands(w: &mut World) -> Result<(), String> {
     let work = testkit::TempDir::new().map_err(|e| format!("make a work directory: {e}"))?;

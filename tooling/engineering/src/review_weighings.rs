@@ -18,16 +18,26 @@
 //! alone and so must be decided partial the same way; and once with one
 //! that states a blocking finding at the place and then a nit there,
 //! which must request changes on the blocking finding, kept beside the
-//! nit.
+//! nit. It also runs one whose line names the finding's file in a range
+//! of [`review_run::outcome::MAX_RANGE`] lines holding it, which must
+//! approve with the generalist reviewed, and one whose range is a line
+//! longer, which names its first line alone and so must be decided
+//! partial. Apart from these, the generalist must be told to read its
+//! specialist's report from its file, its prompt holding none of the
+//! report's text; and, given an answer store, the review must store the
+//! specialist's answer but not the partial weighing, so the next review
+//! takes the one and runs the generalist again.
 
 use std::fs;
 use std::path::Path;
+use std::sync::{Mutex, PoisonError};
 
 use review_eval::host::{Command, Host, Output};
 
 use crate::Checkout;
+use crate::review_answers::key_in;
 use crate::review_refusals::{GENERALIST, SPECIALIST, prepare};
-use crate::review_runs::agent_of;
+use crate::review_runs::{agent_of, prompt_of};
 
 /// The place the specialist's finding is at.
 pub const PLACE: &str = "src/a.rs:1";
@@ -45,18 +55,53 @@ pub const ELSEWHERE: &str = "src/z.rs:9 — nit — a hook panics";
 /// line alone.
 pub const WIDE: &str = "src/z.rs:9 — nit — a hook panics, as all of src/a.rs:0-9999";
 
+/// One at another place, naming [`PLACE`]'s file in a range of
+/// [`review_run::outcome::MAX_RANGE`] lines that holds it after its
+/// first line.
+pub const RANGED: &str = "src/z.rs:9 — nit — a hook panics, as all of src/a.rs:0-19";
+/// [`RANGED`] a line longer, which names its first line alone.
+pub const PAST_RANGE: &str = "src/z.rs:9 — nit — a hook panics, as all of src/a.rs:0-20";
+
 /// A blocking finding at [`PLACE`], then a nit there: a second, lesser
 /// point, which must leave the blocking finding standing.
 pub const STANDING: &str =
     "src/a.rs:1 — blocking — a hook panics\nsrc/a.rs:1 — nit — its name is long";
 
-/// A stand-in for the `claude` command line: the specialist states a
-/// finding at [`PLACE`] and answers its outcome line; the generalist
-/// states its weighing in one message, each line of `weighs` then its
-/// source, and answers a sentence on its scope alone.
-#[derive(Debug)]
+/// The finding the specialist states at [`PLACE`].
+pub const STATED: &str = "src/a.rs:1 — if not addressed: a hook panics — I9";
+
+/// A stand-in for the `claude` command line: the specialist states
+/// [`STATED`] and answers its outcome line; the generalist states its
+/// weighing in one message, each line of `weighs` then its source, and
+/// answers a sentence on its scope alone. It keeps each run's agent and
+/// prompt.
+#[derive(Debug, Default)]
 pub struct WeighingHost {
     pub weighs: &'static str,
+    runs: Mutex<Vec<(String, String)>>,
+}
+
+impl WeighingHost {
+    /// A stand-in whose generalist weighs as `weighs`.
+    #[must_use]
+    pub fn new(weighs: &'static str) -> Self {
+        Self {
+            weighs,
+            runs: Mutex::default(),
+        }
+    }
+
+    /// The prompt of each run of `agent`, in the order they started.
+    #[must_use]
+    pub fn prompts(&self, agent: &str) -> Vec<String> {
+        self.runs
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .filter(|(name, _)| name == agent)
+            .map(|(_, prompt)| prompt.clone())
+            .collect()
+    }
 }
 
 impl Host for WeighingHost {
@@ -64,6 +109,10 @@ impl Host for WeighingHost {
         if let Some(out) = crate::review_runs::version(command) {
             return Ok(out);
         }
+        self.runs
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push((agent_of(command), prompt_of(command)));
         let (texts, result) = if agent_of(command) == GENERALIST {
             let scope = format!("{GENERALIST} weighed its whole scope.");
             let weighed: Vec<String> = self
@@ -74,13 +123,7 @@ impl Host for WeighingHost {
             (vec![weighed.join("\n"), scope.clone()], scope)
         } else {
             let outcome = "outcome: findings — one finding.".to_owned();
-            (
-                vec![
-                    format!("{PLACE} — if not addressed: a hook panics — I9"),
-                    outcome.clone(),
-                ],
-                outcome,
-            )
+            (vec![STATED.to_owned(), outcome.clone()], outcome)
         };
         let log = command
             .stdout_to
@@ -212,14 +255,85 @@ fn outcome_in(workdir: &Path) -> Option<review_gate::ReviewOutcome> {
     review_gate::parse_outcome(&text).ok()
 }
 
-/// Runs `review-run` on `workdir`, prepared from `checkout`, with a
-/// [`WeighingHost`] weighing as `weighs`: why it could not run, or
+/// What is wrong with the review `review-run` wrote in `workdir` for a
+/// generalist whose line names [`PLACE`]'s file in a range of
+/// [`review_run::outcome::MAX_RANGE`] lines holding it: a review that
+/// does not approve, or the generalist named not reviewed, or gaps that
+/// do not read, as `review-run` writes them on every review.
+#[must_use]
+pub fn ranged_problems(workdir: &Path) -> Vec<String> {
+    let Some(outcome) = outcome_in(workdir) else {
+        return vec!["review-run wrote no review outcome that reads".to_owned()];
+    };
+    let mut problems = Vec::new();
+    if outcome.verdict != review_gate::APPROVE_VERDICT {
+        problems.push(format!(
+            "a weighing naming {PLACE} in a range of {} lines is not whole: the review is {}",
+            review_run::outcome::MAX_RANGE,
+            outcome.verdict
+        ));
+    }
+    match gaps_in(workdir) {
+        Ok(gaps) if gaps.iter().any(|g| g.name == GENERALIST) => problems.push(format!(
+            "{GENERALIST}, whose range of {} lines holds {PLACE}, is named not reviewed",
+            review_run::outcome::MAX_RANGE
+        )),
+        Ok(_) => {}
+        Err(e) => problems.push(e),
+    }
+
+    problems
+}
+
+/// What `review-run` wrote in `workdir` that it did not review.
+///
+/// # Errors
+///
+/// Fails when its gaps do not read.
+fn gaps_in(workdir: &Path) -> Result<Vec<review_run::gaps::Gap>, String> {
+    let path = workdir.join(review_run::gaps::GAPS);
+    let text = fs::read_to_string(&path).map_err(|e| format!("read {}: {e}", path.display()))?;
+    review_run::gaps::parse(&text)
+}
+
+/// What is wrong with the prompts `review-run` gave the generalist,
+/// `prompts`: none, or one that does not name its specialist's report
+/// file or that holds the report's text.
+#[must_use]
+pub fn files_problems(prompts: &[String]) -> Vec<String> {
+    if prompts.is_empty() {
+        return vec![format!("{GENERALIST} never ran")];
+    }
+    let file = format!("`{}`", review_run::plan::report_file(SPECIALIST));
+    let mut problems = Vec::new();
+    if !prompts.iter().all(|p| p.contains(&file)) {
+        problems.push(format!(
+            "{GENERALIST} is not told to read {SPECIALIST}'s report from {file}"
+        ));
+    }
+    if prompts.iter().any(|p| p.contains(STATED)) {
+        problems.push(format!(
+            "{GENERALIST}'s prompt passes on {SPECIALIST}'s report as text"
+        ));
+    }
+
+    problems
+}
+
+/// Runs `review-run` on `workdir`, prepared from `checkout`, with `host`
+/// and `extra` after its work directory: why it could not run, or
 /// nothing.
-fn review(checkout: &Checkout, workdir: &Path, weighs: &'static str) -> Result<(), String> {
+fn run_with(
+    checkout: &Checkout,
+    workdir: &Path,
+    host: &WeighingHost,
+    extra: &[String],
+) -> Result<(), String> {
     prepare(checkout, workdir)?;
-    let args = ["--workdir".to_owned(), workdir.display().to_string()];
+    let mut args = vec!["--workdir".to_owned(), workdir.display().to_string()];
+    args.extend(extra.iter().cloned());
     let (mut out, mut err) = (Vec::new(), Vec::new());
-    let code = review_run::cli::run(&WeighingHost { weighs }, args, &mut out, &mut err);
+    let code = review_run::cli::run(host, args, &mut out, &mut err);
     if code != review_run::cli::EXIT_OK {
         let err = String::from_utf8_lossy(&err);
         return Err(format!(
@@ -231,11 +345,130 @@ fn review(checkout: &Checkout, workdir: &Path, weighs: &'static str) -> Result<(
     Ok(())
 }
 
+/// Runs `review-run` on `workdir`, prepared from `checkout`, with a
+/// [`WeighingHost`] weighing as `weighs`: the prompts it gave the
+/// generalist, or why it could not run.
+fn review(
+    checkout: &Checkout,
+    workdir: &Path,
+    weighs: &'static str,
+) -> Result<Vec<String>, String> {
+    let host = WeighingHost::new(weighs);
+    run_with(checkout, workdir, &host, &[])?;
+
+    Ok(host.prompts(GENERALIST))
+}
+
+/// What is wrong with an answer store at `store` after the review in
+/// `workdir`, whose generalist's weighing was partial: the specialist's
+/// accepted answer not stored, any other answer stored, or a store that
+/// cannot be listed. The review ran no agent but the two, and a
+/// generalist's answer is stored under a key its specialists' reports
+/// are part of, which the run id does not record, so any other answer
+/// is the partial weighing.
+#[must_use]
+pub fn stored_problems(workdir: &Path, store: &Path) -> Vec<String> {
+    let key = match key_in(workdir, SPECIALIST) {
+        Ok(key) => key,
+        Err(e) => return vec![e],
+    };
+    let mut problems = Vec::new();
+    if !store.join(&key).exists() {
+        problems.push(format!(
+            "{SPECIALIST}'s accepted answer was not stored as {key}"
+        ));
+    }
+    let entries = match fs::read_dir(store) {
+        Ok(entries) => entries,
+        Err(e) => {
+            problems.push(format!("read {}: {e}", store.display()));
+            return problems;
+        }
+    };
+    let mut others: Vec<String> = entries
+        .flatten()
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| review_run::key::is_key(name) && *name != key)
+        .collect();
+    others.sort();
+    problems.extend(
+        others
+            .into_iter()
+            .map(|other| format!("{GENERALIST}'s partial weighing was stored as {other}")),
+    );
+
+    problems
+}
+
+/// What is wrong with a review given an answer store a review whose
+/// weighing was partial filled, by `prompts`, the prompts of each of its
+/// runs of the specialist and of the generalist: the specialist run
+/// again, or the generalist not run again.
+#[must_use]
+pub fn reused_problems(specialist: &[String], generalist: &[String]) -> Vec<String> {
+    let mut problems = Vec::new();
+    if !specialist.is_empty() {
+        problems.push(format!(
+            "a review given the store ran {SPECIALIST} again, whose answer it holds"
+        ));
+    }
+    if generalist.is_empty() {
+        problems.push(format!(
+            "a review given the store took {GENERALIST}'s partial weighing from it"
+        ));
+    }
+
+    problems
+}
+
+/// Runs two reviews under `workdir`, prepared from `checkout`, with one
+/// answer store, each with a generalist that weighs another place than
+/// the specialist's finding, and returns what is wrong with what the
+/// store kept and what the second review ran.
+#[must_use]
+pub fn review_run_keeps_no_partial_weighing(checkout: &Checkout, workdir: &Path) -> Vec<String> {
+    let store = workdir.join("answers");
+    let extra = [
+        "--head-sha".to_owned(),
+        crate::review_resume::HEAD.to_owned(),
+        format!("--answers={}", store.display()),
+    ];
+    let first = workdir.join("stored");
+    if let Err(e) = run_with(checkout, &first, &WeighingHost::new(ELSEWHERE), &extra) {
+        return vec![e];
+    }
+    let mut problems = stored_problems(&first, &store);
+    let host = WeighingHost::new(ELSEWHERE);
+    match run_with(checkout, &workdir.join("again"), &host, &extra) {
+        Ok(()) => problems.extend(reused_problems(
+            &host.prompts(SPECIALIST),
+            &host.prompts(GENERALIST),
+        )),
+        Err(e) => problems.push(e),
+    }
+
+    problems
+}
+
+/// What is wrong with how `review-run`, on a work directory `workdir`
+/// prepared from `checkout`, tells its generalist where its
+/// specialist's report is: not from its file, or by passing on its
+/// text.
+#[must_use]
+pub fn review_run_points_to_report_files(checkout: &Checkout, workdir: &Path) -> Vec<String> {
+    match review(checkout, workdir, WHOLE) {
+        Ok(prompts) => files_problems(&prompts),
+        Err(e) => vec![e],
+    }
+}
+
 /// What is wrong with how `review-run`, on work directories under
 /// `workdir` prepared from `checkout`, reads a weighing stated as it
 /// went, at the place or spelled in the pull request's tree, decides a
-/// partial one, a range too wide to cover the place included, and keeps
-/// a blocking finding beside a later nit at its place.
+/// partial one, a range too wide to cover the place included, takes a
+/// range of [`review_run::outcome::MAX_RANGE`] lines holding the place
+/// as weighing it, and keeps a blocking finding beside a later nit at
+/// its place.
 #[must_use]
 pub fn review_run_reads_whole_weighings(checkout: &Checkout, workdir: &Path) -> Vec<String> {
     let whole = workdir.join("whole");
@@ -243,13 +476,18 @@ pub fn review_run_reads_whole_weighings(checkout: &Checkout, workdir: &Path) -> 
     let partial = workdir.join("partial");
     let wide = workdir.join("wide");
     let standing = workdir.join("standing");
-    let ran = review(checkout, &whole, WHOLE)
-        .and_then(|()| review(checkout, &in_tree, IN_TREE))
-        .and_then(|()| review(checkout, &partial, ELSEWHERE))
-        .and_then(|()| review(checkout, &wide, WIDE))
-        .and_then(|()| review(checkout, &standing, STANDING));
+    let ranged = workdir.join("ranged");
+    let past_range = workdir.join("past-range");
+    let ran = review(checkout, &whole, WHOLE).and_then(|_| {
+        review(checkout, &in_tree, IN_TREE)?;
+        review(checkout, &partial, ELSEWHERE)?;
+        review(checkout, &wide, WIDE)?;
+        review(checkout, &standing, STANDING)?;
+        review(checkout, &ranged, RANGED)?;
+        review(checkout, &past_range, PAST_RANGE)
+    });
     match ran {
-        Ok(()) => {
+        Ok(_) => {
             let mut problems = whole_problems(&whole);
             problems.extend(
                 whole_problems(&in_tree)
@@ -263,6 +501,12 @@ pub fn review_run_reads_whole_weighings(checkout: &Checkout, workdir: &Path) -> 
                     .map(|p| format!("a weighing naming its file in a range too wide: {p}")),
             );
             problems.extend(standing_problems(&standing));
+            problems.extend(ranged_problems(&ranged));
+            problems.extend(
+                partial_problems(&past_range)
+                    .into_iter()
+                    .map(|p| format!("a weighing naming its file in a range a line too long: {p}")),
+            );
             problems
         }
         Err(e) => vec![e],

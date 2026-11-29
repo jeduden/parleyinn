@@ -311,3 +311,22 @@ pub(super) fn review_listed_cases() -> Vec<Case> {
         "malformed: a specialist that stated a line that does not read is not listed beside the review outcome, quoting it",
     )]
 }
+
+/// The drift the deadline mode of the log check exists to catch
+/// (ENG-39, I6): a run killed at its deadline, whose log ends with no
+/// result to report its cost, read as one that did not run though its
+/// model calls used tokens, so it is paid for twice and what it found
+/// is lost.
+pub(super) fn review_deadline_cases() -> Vec<Case> {
+    vec![case(
+        "a run killed at its deadline after its model calls read as one that did not run",
+        "ENG-39",
+        Injection::replace(
+            "tooling/review-eval/src/log.rs",
+            ".filter(|u| u.fresh + u.cache_write + u.cache_read + u.output > 0)",
+            ".filter(|_| false)",
+        ),
+        check(),
+        "deadline: a specialist cut off after reading its whole diff is not consulted",
+    )]
+}
