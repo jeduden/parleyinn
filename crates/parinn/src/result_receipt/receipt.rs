@@ -45,34 +45,18 @@ pub(crate) struct Outcome {
     /// The tree it was executed on; none while unbound.
     pub(crate) tree: Option<String>,
     pub(crate) evidence_class: String,
-    pub(crate) origin: Origin,
+    pub(crate) reuse: Reuse,
     /// The address of the tool-result event that records it.
     pub(crate) address: Address,
 }
 
 /// Whether a result ran for this receipt or was copied from the earlier
 /// receipt it names (ENG-42).
+/// It is signed as `reused`, true or false.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Origin {
+pub(crate) enum Reuse {
     Fresh,
     Reused,
-}
-
-impl Origin {
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::Fresh => "fresh",
-            Self::Reused => "reused",
-        }
-    }
-
-    fn parse(text: &str) -> Option<Self> {
-        match text {
-            "fresh" => Some(Self::Fresh),
-            "reused" => Some(Self::Reused),
-            _ => None,
-        }
-    }
 }
 
 /// Whether `value` is a Git object id: 40 or 64 lowercase hex digits.
@@ -167,7 +151,7 @@ impl Body {
                     "passed": r.passed,
                     "tree": r.tree.as_deref().unwrap_or(UNBOUND),
                     "evidence_class": r.evidence_class,
-                    "origin": r.origin.as_str(),
+                    "reused": r.reuse == Reuse::Reused,
                     "address": r.address.to_string(),
                 })
             })
@@ -247,8 +231,11 @@ impl Outcome {
             }
         };
         let evidence_class = text(f.take("evidence_class")?, "evidence_class")?;
-        let origin = Origin::parse(&text(f.take("origin")?, "origin")?)
-            .ok_or_else(|| malformed("origin is not fresh or reused"))?;
+        let reuse = match f.take("reused")? {
+            Value::Bool(true) => Reuse::Reused,
+            Value::Bool(false) => Reuse::Fresh,
+            _ => return Err(malformed("reused is not true or false")),
+        };
         let address = address(&text(f.take("address")?, "address")?)?;
         f.finish()?;
 
@@ -258,7 +245,7 @@ impl Outcome {
             passed,
             tree,
             evidence_class,
-            origin,
+            reuse,
             address,
         })
     }

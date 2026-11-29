@@ -59,7 +59,7 @@ fn each_unbound_result_is_a_claim_bound_to_its_entry_in_the_list_s_order() {
         (fmt.passed, fmt.address, fmt.tree.as_deref()),
         (true, at(4), None)
     );
-    assert_eq!(fmt.origin, Origin::Fresh);
+    assert_eq!(fmt.reuse, Reuse::Fresh);
     assert!(!body.results[1].passed);
     assert!(body.results.iter().all(|r| r.evidence_class == CLAIM));
     assert_eq!((body.review, body.follows), (None, None));
@@ -200,7 +200,7 @@ fn a_check_with_no_fresh_result_reuses_the_earlier_result_for_its_entry_on_this_
     );
     let fmt = &body.results[0];
     assert_eq!(fmt.name, "fmt");
-    assert_eq!(fmt.origin, Origin::Reused);
+    assert_eq!(fmt.reuse, Reuse::Reused);
     assert_eq!(fmt.evidence_class, OWN_CHECK);
     assert_eq!((fmt.address, fmt.tree.as_deref()), (at(4), Some(TREE)));
 }
@@ -215,7 +215,7 @@ fn a_fresh_result_is_signed_before_any_earlier_result() {
 
     let body = body(&i, &device().public()).unwrap();
 
-    assert_eq!(body.results[0].origin, Origin::Fresh);
+    assert_eq!(body.results[0].reuse, Reuse::Fresh);
     assert_eq!(body.results[0].address, at(20));
 }
 

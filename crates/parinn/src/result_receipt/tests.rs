@@ -222,7 +222,7 @@ fn assert_fresh_unbound_claims(results: &Value, passed: &[bool]) {
     for (result, passed) in results.iter().zip(passed) {
         assert_eq!(result["evidence_class"], "claim");
         assert_eq!(result["tree"], "unbound");
-        assert_eq!(result["origin"], "fresh");
+        assert_eq!(result["reused"], false);
         assert_eq!(result["passed"], *passed);
     }
     assert_ne!(results[0]["address"], results[1]["address"]);

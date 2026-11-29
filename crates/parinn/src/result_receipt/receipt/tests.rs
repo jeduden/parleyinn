@@ -24,7 +24,7 @@ pub(crate) fn body() -> Body {
                 passed: true,
                 tree: None,
                 evidence_class: CLAIM.into(),
-                origin: Origin::Fresh,
+                reuse: Reuse::Fresh,
                 address: event(4),
             },
             Outcome {
@@ -33,7 +33,7 @@ pub(crate) fn body() -> Body {
                 passed: false,
                 tree: Some("b".repeat(40)),
                 evidence_class: OWN_CHECK.into(),
-                origin: Origin::Reused,
+                reuse: Reuse::Reused,
                 address: event(9),
             },
         ],
@@ -179,7 +179,7 @@ fn a_result_and_a_review_are_held_to_their_types() {
             "not a Git object id or unbound",
         ),
         ("tree", json!("Unbound"), "not a Git object id or unbound"),
-        ("origin", json!("copied"), "origin is not fresh or reused"),
+        ("reused", json!("yes"), "reused is not true or false"),
         (
             "address",
             json!("x"),
@@ -290,16 +290,16 @@ fn a_field_name_outside_any_object_repeats_nothing() {
 }
 
 #[test]
-fn a_result_carries_its_tree_origin_and_address_as_text() {
+fn a_result_carries_its_tree_reuse_and_address() {
     let value = body().to_value();
 
     let [fmt, lint] = [&value["results"][0], &value["results"][1]];
     assert_eq!(fmt["tree"], "unbound");
-    assert_eq!(fmt["origin"], "fresh");
+    assert_eq!(fmt["reused"], false);
     assert_eq!(fmt["passed"], true);
     assert_eq!(fmt["address"], event(4).to_string());
     assert_eq!(lint["tree"], "b".repeat(40));
-    assert_eq!(lint["origin"], "reused");
+    assert_eq!(lint["reused"], true);
     assert_eq!(value["format"], 2);
     assert!(value["results"][0].get("exit_status").is_none());
 }

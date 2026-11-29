@@ -164,7 +164,7 @@ fn assert_two_unbound_claims(receipt: &Value, writer: &str) {
         assert_eq!(result["passed"], passed);
         assert_eq!(result["evidence_class"], "claim");
         assert_eq!(result["tree"], "unbound");
-        assert_eq!(result["origin"], "fresh");
+        assert_eq!(result["reused"], false);
         let address = result["address"].as_str().unwrap();
         assert!(address.starts_with(&format!("{writer}:")), "{address}");
     }

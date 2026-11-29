@@ -11,7 +11,7 @@ use record::digest::Digest;
 
 use super::check_events::CheckEvents;
 use super::list::{Check, CheckList};
-use super::receipt::{Body, CLAIM, OWN_CHECK, Origin, Outcome, Receipt, ReceiptError, Review};
+use super::receipt::{Body, CLAIM, OWN_CHECK, Outcome, Receipt, ReceiptError, Reuse, Review};
 
 /// A check's events, with the tree it was executed on: none while
 /// unbound.
@@ -86,7 +86,7 @@ fn fresh(check: &Check, found: &CheckOnTree, tree: &str) -> Option<Outcome> {
         passed: found.events.passed,
         tree: found.tree.clone(),
         evidence_class: class.to_owned(),
-        origin: Origin::Fresh,
+        reuse: Reuse::Fresh,
         address: found.events.result,
     })
 }
@@ -101,7 +101,7 @@ fn reused(check: &Check, earlier: &Receipt, tree: &str) -> Option<Outcome> {
         .find(|r| r.entry_digest == check.entry_digest && r.tree.as_deref() == Some(tree))?;
 
     Some(Outcome {
-        origin: Origin::Reused,
+        reuse: Reuse::Reused,
         ..found.clone()
     })
 }
