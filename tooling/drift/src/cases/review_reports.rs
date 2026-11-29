@@ -237,9 +237,10 @@ pub(super) fn review_ids_grading_cases() -> Vec<Case> {
     ]
 }
 
-/// The drifts the evaluation's grading of a specialist's report exists
-/// to catch: a grader that takes a line the review cannot read or
-/// reads a specialist's severity word, and a check that lets a
+/// The drifts the evaluation's grading of a report exists to catch: a
+/// grader that takes a line the review cannot read, reads a
+/// specialist's severity word or passes a generalist's finding of a
+/// severity the review reads as blocking, and a check that lets a
 /// generalist's case name a form.
 pub(super) fn review_report_grading_cases() -> Vec<Case> {
     vec![
@@ -298,6 +299,20 @@ pub(super) fn review_report_grading_cases() -> Vec<Case> {
                 "check::tests::a_generalist_s_case_that_names_a_form_is_named",
             ),
             "a_generalist_s_case_that_names_a_form_is_named",
+        ),
+        case(
+            "the grader passing a generalist's finding of a severity the review reads as blocking",
+            "ENG-32",
+            Injection::replace(
+                "tooling/review-eval/src/grade.rs",
+                "failures.extend(kept.iter().filter_map(|l| unknown_severity(l)));",
+                "failures.extend(kept.iter().filter_map(|l| unknown_severity(l)).filter(|_| false));",
+            ),
+            cargo_lib_test(
+                "review-eval",
+                "grade::tests::generalist::a_generalist_finding_of_another_severity_fails_its_run_as_the_review_blocks_it",
+            ),
+            "a_generalist_finding_of_another_severity_fails_its_run_as_the_review_blocks_it",
         ),
     ]
 }

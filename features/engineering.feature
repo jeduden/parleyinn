@@ -360,6 +360,7 @@ Feature: Engineering quality (ENG)
       | as expected | found      | none      | outcome line | before answer  | cut      | passes, slips on cut    |
       | other       | missing    | none      | no outcome   | before answer  | cut      | fails on cut            |
       | as expected | unknown id | none      | outcome line | before answer  | yes      | fails on report         |
+    And a generalist's run whose finding gives a severity other than blocking or nit fails, as the review reads that finding as blocking
     And a case passes with two of three runs, stopping once decided:
       | runs             | case   | runs made |
       | pass, pass       | passes | 2         |

@@ -80,6 +80,8 @@ failed, and every report read as data.
 A specialist's report MUST be graded as the review reads it (ENG-28), its
 outcome derived from its lines when it answered no outcome line or one its lines
 contradict, and such an answer MUST be counted and MUST NOT fail the run.
+A generalist's weighing MUST be graded as the review reads it (ENG-41): a
+finding of a severity other than `blocking` or `nit` MUST fail its run.
 A pull request that changes a component or its cases MUST have those components'
 cases run from the workflow the default branch defines, before the review gate
 decides, and a pull request that changes only a shared section a component

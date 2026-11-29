@@ -181,6 +181,64 @@ fn run_outcome(row: &BTreeMap<String, String>) -> String {
     }
 }
 
+/// The generalist whose finding the severity rows grade.
+const GENERALIST: &str = "review-code";
+
+/// The severity words a generalist's finding is graded by, each with
+/// whether its run passes: `blocking` and `nit` read as they say, and
+/// any other word, `none` at a place found sound or a `note`, fails the
+/// run, as the review reads such a finding as blocking (ENG-41).
+const SEVERITY_ROWS: [(&str, bool); 4] = [
+    ("blocking", true),
+    ("nit", true),
+    ("none", false),
+    ("note", false),
+];
+
+/// The problems with how the grader takes a generalist's finding by its
+/// severity word (ENG-32): a run whose one finding gives each word of
+/// [`SEVERITY_ROWS`], graded through the `review-eval` crate.
+#[must_use]
+pub fn generalist_severity_graded() -> Vec<String> {
+    let component = Component {
+        name: GENERALIST.to_owned(),
+        kind: Kind::Generalist,
+        ..table_component()
+    };
+    let case = Case {
+        component: GENERALIST.to_owned(),
+        expect: Expect::default(),
+        ..table_case()
+    };
+    severity_problems(&|word| {
+        let log = RunLog {
+            answered: true,
+            subtype: "success".to_owned(),
+            answer: format!("{WANTED}:6 — {word} — an unwrap outside tests panics — {COMPONENT}"),
+            ..RunLog::default()
+        };
+        grade(&component, &case, &log, &BTreeSet::new()).passed()
+    })
+}
+
+/// The problems with `passes`, which says whether a generalist's run
+/// whose one finding gives a severity word passes: each word of
+/// [`SEVERITY_ROWS`] it grades otherwise.
+fn severity_problems(passes: &dyn Fn(&str) -> bool) -> Vec<String> {
+    SEVERITY_ROWS
+        .iter()
+        .filter(|(word, pass)| passes(word) != *pass)
+        .map(|(word, pass)| {
+            let (got, want) = if *pass {
+                ("fails", "pass")
+            } else {
+                ("passes", "fail")
+            };
+            format!("a generalist's finding of severity {word} {got} its run, want it to {want}")
+        })
+        .collect()
+}
+
 /// The problems with how a failed case reaches the gate: one blocking
 /// finding at the component's file, naming the case, the model it ran
 /// on and its first failure, and none for a case that passed.
