@@ -1,7 +1,12 @@
-use super::{EXECUTABLE, GITLINK, MAX_PATH, SYMLINK, Stat, parse, valid_path};
+use super::{EXECUTABLE, Entry, GITLINK, MAX_PATH, SYMLINK, Stat, valid_path};
 use crate::Error;
 use crate::fixture::index::{entry_bytes, file, index, index_of};
 use crate::sha1::Sha1;
+
+/// The entries of `data`, under a deadline that never passes.
+fn parse(data: &[u8]) -> Result<Vec<Entry>, Error> {
+    super::parse(data, &|| false)
+}
 
 fn corrupt<T: std::fmt::Debug>(result: Result<T, Error>) {
     assert!(matches!(result, Err(Error::Corrupt(_))), "{result:?}");
@@ -178,4 +183,13 @@ fn an_optional_extension_is_skipped_and_a_required_one_refused() {
     let short = [b"TREE".as_slice(), &9_u32.to_be_bytes(), b"xyz"].concat();
     corrupt(parse(&index_of(2, 1, &[entry.clone(), short].concat())));
     corrupt(parse(&index_of(2, 1, &[entry, b"TR".to_vec()].concat())));
+}
+
+#[test]
+fn the_deadline_stops_a_parse() {
+    let data = index(&[file("a", [1; 20])]);
+    assert!(matches!(
+        super::parse(&data, &|| true),
+        Err(Error::Deadline)
+    ));
 }

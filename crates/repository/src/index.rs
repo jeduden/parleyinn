@@ -7,8 +7,9 @@
 //! intends to add, an unmerged entry, and any extension git requires a
 //! reader to know. An optional extension is skipped.
 
-use crate::Error;
+use crate::deadline::check;
 use crate::sha1::Sha1;
+use crate::{Deadline, Error};
 
 /// The largest index read.
 pub(crate) const MAX_INDEX: u64 = 64 << 20;
@@ -183,8 +184,9 @@ fn extensions(reader: &mut Reader<'_>) -> Result<(), Error> {
 /// [`Error::Corrupt`] for bytes that are not an index or whose checksum
 /// fails, and for an entry out of order or naming an invalid path;
 /// [`Error::Unsupported`] for what the module refuses;
-/// [`Error::TooLarge`] for a path past [`MAX_PATH`].
-pub(crate) fn parse(data: &[u8]) -> Result<Vec<Entry>, Error> {
+/// [`Error::TooLarge`] for a path past [`MAX_PATH`]; [`Error::Deadline`]
+/// once `deadline` passes, asked once an entry.
+pub(crate) fn parse(data: &[u8], deadline: &dyn Deadline) -> Result<Vec<Entry>, Error> {
     let split = data
         .len()
         .checked_sub(20)
@@ -207,6 +209,7 @@ pub(crate) fn parse(data: &[u8]) -> Result<Vec<Entry>, Error> {
     let count = reader.u32()?;
     let mut entries = Vec::new();
     for _ in 0..count {
+        check(deadline)?;
         entries.push(entry(&mut reader, version)?);
     }
     extensions(&mut reader)?;

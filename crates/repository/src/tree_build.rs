@@ -3,8 +3,9 @@
 
 use std::collections::BTreeMap;
 
+use crate::deadline::check;
 use crate::index::{EXECUTABLE, Entry, GITLINK, SYMLINK};
-use crate::{CommitId, Error, sha1};
+use crate::{CommitId, Deadline, Error, sha1};
 
 /// The deepest path followed, in components. The bound keeps a hostile
 /// index from recursing without limit.
@@ -65,21 +66,24 @@ fn mode(node: &Node<'_>) -> &'static str {
 
 /// The id of the tree object `dir` is: its entries in git's order, in
 /// which a directory sorts as its name followed by `/`.
-pub(crate) fn tree_id(dir: &Dir<'_>) -> CommitId {
-    let mut rows: Vec<(Vec<u8>, &'static str, [u8; 20])> = dir
-        .iter()
-        .map(|(name, node)| {
-            let mut key = name.to_vec();
-            let id = match node {
-                Node::Leaf(entry) => entry.id,
-                Node::Dir(children) => {
-                    key.push(b'/');
-                    tree_id(children).to_bytes()
-                }
-            };
-            (key, mode(node), id)
-        })
-        .collect();
+///
+/// # Errors
+///
+/// [`Error::Deadline`] once `deadline` passes, asked once a directory.
+pub(crate) fn tree_id(dir: &Dir<'_>, deadline: &dyn Deadline) -> Result<CommitId, Error> {
+    check(deadline)?;
+    let mut rows: Vec<(Vec<u8>, &'static str, [u8; 20])> = Vec::with_capacity(dir.len());
+    for (name, node) in dir {
+        let mut key = name.to_vec();
+        let id = match node {
+            Node::Leaf(entry) => entry.id,
+            Node::Dir(children) => {
+                key.push(b'/');
+                tree_id(children, deadline)?.to_bytes()
+            }
+        };
+        rows.push((key, mode(node), id));
+    }
     rows.sort();
     let mut body = Vec::new();
     for (mut key, mode, id) in rows {
@@ -92,7 +96,7 @@ pub(crate) fn tree_id(dir: &Dir<'_>) -> CommitId {
         body.push(0);
         body.extend(id);
     }
-    sha1::object_id("tree", &body)
+    Ok(sha1::object_id("tree", &body))
 }
 
 #[cfg(test)]

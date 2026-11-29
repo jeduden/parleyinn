@@ -95,9 +95,9 @@ fn decide(
     let tree = commit_tree(&repo, &commit)?;
     found.tree = Some(TreeId(tree.clone()));
     let (bytes, written) = read_index(&repo)?;
-    let entries = index::parse(&bytes)?;
+    let entries = index::parse(&bytes, deadline)?;
     let tracked = tree_build::nest(&entries)?;
-    if tree_build::tree_id(&tracked) != tree {
+    if tree_build::tree_id(&tracked, deadline)? != tree {
         return Ok(false);
     }
     let rules = rules(&repo, user)?;

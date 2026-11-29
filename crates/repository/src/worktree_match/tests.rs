@@ -6,11 +6,16 @@ use testkit::TempDir;
 use super::{MatchState, WorktreeMatch, of};
 use crate::fixture::index::index;
 use crate::fixture::put_object;
-use crate::index::{Entry, MAX_INDEX, REGULAR, parse};
+use crate::index::{self, Entry, MAX_INDEX, REGULAR};
 use crate::sha1::object_id;
-use crate::tree_build::{nest, tree_id};
+use crate::tree_build::{self, Dir, nest};
 use crate::worktree::stat_of;
 use crate::{CommitId, Error, Located, UserGit};
+
+/// The id of the tree `dir` is.
+fn tree_id(dir: &Dir<'_>) -> CommitId {
+    tree_build::tree_id(dir, &|| false).unwrap()
+}
 
 /// A clone made in memory: a worktree with a `.git` directory.
 struct Clone {
@@ -93,7 +98,7 @@ fn clean() -> (Clone, CommitId) {
 /// The tree the clone's index stages, which its commit names.
 fn staged_tree(clone: &Clone) -> CommitId {
     let bytes = fs::read(clone.git().join("index")).unwrap();
-    tree_id(&nest(&parse(&bytes).unwrap()).unwrap())
+    tree_id(&nest(&index::parse(&bytes, &|| false).unwrap()).unwrap())
 }
 
 fn unknown(found: &WorktreeMatch) -> &Error {

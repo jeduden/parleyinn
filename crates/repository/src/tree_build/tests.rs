@@ -1,8 +1,13 @@
-use super::{MAX_DEPTH, Node, nest, tree_id};
-use crate::Error;
+use super::{Dir, MAX_DEPTH, Node, nest};
 use crate::fixture::index::file;
 use crate::index::{EXECUTABLE, Entry, GITLINK, SYMLINK};
 use crate::sha1::object_id;
+use crate::{CommitId, Error};
+
+/// The id of the tree `dir` is, under a deadline that never passes.
+fn tree_id(dir: &Dir<'_>) -> CommitId {
+    super::tree_id(dir, &|| false).unwrap()
+}
 
 fn with_mode(mut entry: Entry, mode: u32) -> Entry {
     entry.mode = mode;
@@ -97,4 +102,11 @@ fn a_path_past_the_depth_bound_is_too_large() {
     ));
     let deepest = vec!["d"; MAX_DEPTH].join("/");
     assert!(nest(&[file(&deepest, [1; 20])]).is_ok());
+}
+
+#[test]
+fn the_deadline_stops_a_tree_build() {
+    let entries = [file("a/b", [1; 20])];
+    let result = super::tree_id(&nest(&entries).unwrap(), &|| true);
+    assert!(matches!(result, Err(Error::Deadline)));
 }
