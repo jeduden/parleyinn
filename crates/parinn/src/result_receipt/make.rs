@@ -1,6 +1,6 @@
-//! `make`'s work (ENG-42): each check's result in the editing run's
-//! record, bound to its entry in the list of checks, and the receipt its
-//! node signs over them.
+//! `make`'s work (ENG-42): each check's result in the runs its node
+//! recorded, bound to its entry in the list of checks, and the receipt
+//! its node signs over them.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -23,6 +23,22 @@ const OP: &str = "result-receipt make";
 pub(crate) struct CheckOnTree {
     pub(crate) events: CheckEvents,
     pub(crate) tree: Option<String>,
+}
+
+/// The candidate that stands for a check on `tree` (ENG-42, I10): one
+/// bound to `tree` before an unbound one, and never one bound to another
+/// tree; among equals a failing one before a passing one, so a receipt
+/// never holds a pass a recorded failure contradicts; then the greatest
+/// call address, writer id first, then seq, so the choice never depends
+/// on the order candidates were read in.
+pub(crate) fn choose(
+    candidates: impl IntoIterator<Item = CheckOnTree>,
+    tree: &str,
+) -> Option<CheckOnTree> {
+    candidates
+        .into_iter()
+        .filter(|c| c.tree.as_deref().is_none_or(|bound| bound == tree))
+        .max_by_key(|c| (c.tree.is_some(), !c.events.passed, c.events.call))
 }
 
 /// What a receipt is made from.

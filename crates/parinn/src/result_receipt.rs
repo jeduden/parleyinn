@@ -1,7 +1,7 @@
 //! `parinn result-receipt plan`, `make` and `check` (ENG-42, ENG-44).
 //! `plan` names each check's planned command and starts none; `make`
 //! signs, with the node's device key, each check's result from the
-//! editing run's record, read from the home's store without changing
+//! runs the node recorded, read from the home's store without changing
 //! it; `check` holds a receipt to what the default branch lists, with no
 //! network, no agent and no model, and audits and counts each refusal
 //! and gap in the home's audit log (I6), the one thing it writes; the
@@ -19,7 +19,6 @@ use std::path::{Path, PathBuf};
 use std::collections::BTreeMap;
 
 use administration::AdminError;
-use administration::quarantine::Selector;
 use key::KeyError;
 use key::key_store::Entry;
 use key::signing::{DeviceKey, PublicKey};
@@ -47,7 +46,7 @@ const USAGE: &str = "usage: parinn result-receipt <plan|make|check> [flags]
 
   plan --checks FILE --script PATH --program PATH [--os-user NAME]
   make --checks FILE --commit SHA --tree SHA --script PATH --program PATH
-       [--os-user NAME] --run RUN [--follows RECEIPT_FILE]
+       [--os-user NAME] [--follows RECEIPT_FILE]
        [--review-outcome FILE] [--reviewer-definitions FILE]
   check RECEIPT --checks FILE --keys FILE --executables FILE
        --commit SHA --tree SHA [--follows RECEIPT_FILE]
@@ -102,7 +101,6 @@ fn dispatch(
                 "script",
                 "program",
                 "os-user",
-                "run",
                 "follows",
                 "review-outcome",
                 "reviewer-definitions",
@@ -172,8 +170,6 @@ enum Failure {
     Home(AdminError),
     /// The home's store cannot be read.
     Store(StoreError),
-    /// The record holds no run of this name.
-    NoRun(String),
     Key(KeyError),
     Executable(io::Error),
     Write(io::Error),
@@ -192,7 +188,6 @@ impl fmt::Display for Failure {
             Self::Make(e) => write!(f, "{e}"),
             Self::Home(e) => write!(f, "{e}"),
             Self::Store(e) => write!(f, "read the record: {e}"),
-            Self::NoRun(run) => write!(f, "the record holds no run {run}"),
             Self::Key(e) => write!(f, "read the device key: {e}"),
             Self::Executable(e) => write!(f, "read the running executable: {e}"),
             Self::Write(e) => write!(f, "write the output: {e}"),
@@ -212,7 +207,7 @@ impl std::error::Error for Failure {
             Self::Store(e) => Some(e),
             Self::Key(e) => Some(e),
             Self::Executable(e) | Self::Write(e) => Some(e),
-            Self::Usage(_) | Self::NoRun(_) => None,
+            Self::Usage(_) => None,
         }
     }
 }
@@ -250,8 +245,6 @@ fn make_receipt(
     stdout: &mut dyn Write,
 ) -> Result<u8, Failure> {
     let planner = planner(flags)?;
-    let run = flags.required("run")?;
-    Selector::run(run).map_err(|e| Failure::Usage(format!("--run: {e}")))?;
     let list = read_list(flags)?;
     let (commit, tree) = (flags.object("commit")?, flags.object("tree")?);
     let review = flags.get("review-outcome").map(read).transpose()?;
@@ -261,10 +254,16 @@ fn make_receipt(
     let home = ctx.home().map_err(Failure::Home)?;
     let key =
         DeviceKey::fetch(home.key_store().as_ref(), &Entry::device()).map_err(Failure::Key)?;
-    let store = Store::open_read_only_made(&home.store())
-        .map_err(Failure::Store)?
-        .ok_or_else(|| Failure::NoRun(run.to_owned()))?;
-    let found = found(&store, run, &list, &planner, seams.tree)?;
+    let commands = list
+        .checks
+        .iter()
+        .map(|c| planner.command(c))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(Failure::Plan)?;
+    let found = match Store::open_read_only_made(&home.store()).map_err(Failure::Store)? {
+        Some(store) => found(&store, &key.public(), &list, &commands, seams.tree, tree)?,
+        None => BTreeMap::new(),
+    };
     let signed = make::make(
         &key,
         &make::Inputs {
@@ -289,38 +288,35 @@ fn make_receipt(
     print(stdout, &signed.receipt.to_value())
 }
 
-/// Each check's events in the run `run`, by name, with the tree `tree`
-/// says it was executed on.
+/// Each check's result in the runs this node recorded, by name: among
+/// every candidate of its planned command in `commands`, the one
+/// [`make::choose`] lets stand on `on`, with the tree `tree` says each
+/// was executed on. A check no run ran has none.
 fn found(
     store: &Store,
-    run: &str,
+    node_key: &PublicKey,
     list: &CheckList,
-    planner: &Planner,
+    commands: &[String],
     tree: &dyn Fn(&CheckEvents) -> Option<String>,
+    on: &str,
 ) -> Result<BTreeMap<String, CheckOnTree>, Failure> {
-    let lines = check_events::run_lines(store, run)
-        .map_err(Failure::Store)?
-        .ok_or_else(|| Failure::NoRun(run.to_owned()))?;
-    let commands = list
-        .checks
-        .iter()
-        .map(|c| planner.command(c))
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(Failure::Plan)?;
-    let events = check_events::find(&lines, &commands);
+    let mut candidates = vec![Vec::new(); commands.len()];
+    for writer in check_events::own_run_writers(store, node_key).map_err(Failure::Store)? {
+        let found =
+            check_events::writer_candidates(store, writer, commands).map_err(Failure::Store)?;
+        for (all, events) in candidates.iter_mut().zip(found) {
+            all.extend(events.into_iter().map(|events| CheckOnTree {
+                tree: tree(&events),
+                events,
+            }));
+        }
+    }
 
     Ok(list
         .checks
         .iter()
-        .zip(events)
-        .filter_map(|(check, events)| {
-            let events = events?;
-            let on_tree = CheckOnTree {
-                tree: tree(&events),
-                events,
-            };
-            Some((check.name.clone(), on_tree))
-        })
+        .zip(candidates)
+        .filter_map(|(check, all)| Some((check.name.clone(), make::choose(all, on)?)))
         .collect())
 }
 

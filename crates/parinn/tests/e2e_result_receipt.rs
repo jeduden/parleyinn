@@ -130,7 +130,7 @@ fn assert_refused_for_its_signature(refused: &Output) {
     );
 }
 
-/// The `make` arguments for `checks` and run `t`.
+/// The `make` arguments for `checks`.
 fn make_args(checks: &str) -> Vec<&str> {
     vec![
         "result-receipt",
@@ -145,8 +145,6 @@ fn make_args(checks: &str) -> Vec<&str> {
         SCRIPT,
         "--program",
         PROGRAM,
-        "--run",
-        "t",
     ]
 }
 

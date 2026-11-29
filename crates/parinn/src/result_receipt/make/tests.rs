@@ -284,3 +284,50 @@ fn each_reason_to_reuse_nothing_is_audited_under_its_counter_with_a_fixed_detail
         NotReused::Unreadable.detail()
     );
 }
+
+/// `c`, its call and result in the writer `name` names.
+fn in_writer(mut c: CheckOnTree, name: &[u8]) -> CheckOnTree {
+    let writer = record::id::WriterId::parse(&Digest::of(&[name]).to_hex()).unwrap();
+    c.events.call.writer = writer;
+    c.events.result.writer = writer;
+    c
+}
+
+#[test]
+fn a_result_bound_to_the_tree_stands_before_an_unbound_one_and_another_tree_s_never() {
+    let other = TREE.replace('2', "3");
+    let bound = on_tree(4, true, Some(TREE));
+
+    assert_eq!(
+        choose([on_tree(8, false, None), bound.clone()], TREE),
+        Some(bound)
+    );
+    assert_eq!(choose([on_tree(4, false, Some(&other))], TREE), None);
+    assert_eq!(choose([], TREE), None);
+}
+
+#[test]
+fn among_equals_a_failure_stands_before_a_pass_then_the_greatest_call() {
+    let failed = on_tree(4, false, None);
+    assert_eq!(
+        choose([failed.clone(), on_tree(8, true, None)], TREE),
+        Some(failed)
+    );
+    assert_eq!(
+        choose([on_tree(8, true, None), on_tree(4, true, None)], TREE),
+        Some(on_tree(8, true, None))
+    );
+}
+
+#[test]
+fn the_choice_never_depends_on_the_order_candidates_were_read_in() {
+    let (a, b) = (
+        in_writer(on_tree(9, true, None), b"a"),
+        in_writer(on_tree(4, true, None), b"b"),
+    );
+    let first = a.events.call.max(b.events.call);
+
+    for order in [[a.clone(), b.clone()], [b, a]] {
+        assert_eq!(choose(order, TREE).map(|c| c.events.call), Some(first));
+    }
+}

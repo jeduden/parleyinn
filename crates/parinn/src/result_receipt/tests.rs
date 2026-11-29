@@ -130,7 +130,7 @@ impl World {
     }
 }
 
-/// `make`'s arguments for the list at `checks` and run `t`.
+/// `make`'s arguments for the list at `checks`.
 fn make_args(checks: &str) -> Vec<&str> {
     vec![
         "make",
@@ -144,8 +144,6 @@ fn make_args(checks: &str) -> Vec<&str> {
         SCRIPT,
         "--program",
         PROGRAM,
-        "--run",
-        "t",
     ]
 }
 
@@ -436,24 +434,74 @@ fn an_oversize_receipt_is_refused_unread() {
 }
 
 #[test]
-fn make_refuses_a_run_the_record_does_not_hold_and_a_check_it_cannot_name() {
+fn make_refuses_a_check_it_cannot_name() {
     let w = World::new();
-    let mut args = make_args("");
-    let checks = w.checks();
-    args[2] = &checks;
-    args[12] = "s/other";
+    let odd = w.file("odd.txt", "a;b|x\n");
 
-    let (code, out, err) = w.run(&args);
+    let (code, out, err) = w.run(&make_args(&odd));
+
     assert_eq!(code, EXIT_FAILURE);
     assert!(out.is_empty());
-    assert!(err.contains("the record holds no run s/other"), "{err}");
-
-    let odd = w.file("odd.txt", "a;b|x\n");
-    args[2] = &odd;
-    args[12] = "t";
-    let (code, _, err) = w.run(&args);
-    assert_eq!(code, EXIT_FAILURE);
     assert!(err.contains("check \"a;b\" holds white space"), "{err}");
+}
+
+#[test]
+fn a_check_no_run_ran_has_no_result() {
+    let w = World::new();
+    let checks = w.file("checks.txt", &format!("{LIST}test|cargo test\n"));
+
+    let (code, receipt, err) = w.run(&make_args(&checks));
+
+    assert_eq!(code, EXIT_OK, "{err}");
+    let results = json(&receipt)["body"]["results"].clone();
+    let names: Vec<&str> = results
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["fmt", "lint"], "{results}");
+}
+
+#[test]
+fn every_run_this_node_recorded_counts_and_a_recorded_failure_stands_before_a_pass() {
+    let w = World::new();
+    let list = CheckList::parse(LIST.as_bytes()).unwrap();
+    let checks = w.checks();
+    let planner = Planner::new(SCRIPT, &checks, PROGRAM, None).unwrap();
+    let fmt = planner.command(&list.checks[0]).unwrap();
+    let lines: String = bash(3, &fmt, true)
+        .iter()
+        .map(|l| format!("{l}\n"))
+        .collect();
+    let path = crate::tests::transcript_in(&w.p, "p", "u.jsonl", lines.as_bytes());
+    let path = path.display().to_string();
+    let (code, _, err) = w.p.invoke(&["ingest", "--path", &path], &DEV);
+    assert_eq!(code, EXIT_OK, "{err}");
+
+    let (code, receipt, err) = w.make(&[]);
+
+    assert_eq!(code, EXIT_OK, "{err}");
+    let results = &json(&receipt)["body"]["results"];
+    assert_eq!(results[0]["name"], "fmt");
+    assert_eq!(results[0]["passed"], false, "run u's failure stands");
+    assert_eq!(results[1]["name"], "lint");
+}
+
+#[test]
+fn a_node_with_a_key_and_no_record_signs_a_receipt_with_no_result() {
+    let w = World::new();
+    let store = w.p.parinn_home().join("store.db");
+    for suffix in ["", "-wal", "-shm"] {
+        let _ = fs::remove_file(format!("{}{suffix}", store.display()));
+    }
+    fs::write(&store, "").unwrap();
+    crate::tests::set_mode(&store, 0o600);
+
+    let (code, receipt, err) = w.make(&[]);
+
+    assert_eq!(code, EXIT_OK, "{err}");
+    assert_eq!(json(&receipt)["body"]["results"], serde_json::json!([]));
 }
 
 /// Runs `make` in `p` with `seams`, its list `fmt|x`.
@@ -512,8 +560,8 @@ fn a_bad_command_line_exits_2() {
     let checks = w.checks();
     let mut bad_commit = make_args(&checks);
     bad_commit[4] = "xyz";
-    let mut bad_run = make_args(&checks);
-    bad_run[12] = "two words";
+    let mut with_run = make_args(&checks);
+    with_run.extend(["--run", "t"]);
     let mut bad_script = make_args(&checks);
     bad_script[8] = "a;b";
     for args in [
@@ -525,7 +573,7 @@ fn a_bad_command_line_exits_2() {
         vec!["check", "--checks", &checks],
         vec!["make", "--checks", &checks, "--results", &checks],
         bad_commit,
-        bad_run,
+        with_run,
         bad_script,
     ] {
         let (code, _, err) = w.run(&args);
@@ -659,11 +707,6 @@ fn every_failure_has_its_message_and_cause() {
             }),
             "read the record: ",
             true,
-        ),
-        (
-            Failure::NoRun("r".into()),
-            "the record holds no run r",
-            false,
         ),
         (
             Failure::Plan(NotPlain {

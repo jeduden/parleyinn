@@ -1,14 +1,21 @@
-//! The events of each check in the editing run's record (ENG-42,
-//! LANE-05): each planned command's latest Bash tool call, paired by its
-//! tool-use id with the tool result that answers it.
+//! The events of each check in the runs this node recorded (ENG-42,
+//! LANE-05): each Bash tool call of a planned command, paired by its
+//! tool-use id with the one tool result in the same writer's log that
+//! answers it.
+//!
+//! It reads only the writers of ingest seats this node's own device key
+//! certified, whose origin is `ingested` (PRV-13): a peer's or a
+//! bundle's writer is never read, whatever its log holds.
 //!
 //! It reads only structural fields, the tool result's structural
 //! `is_error` among them (LANE-05). It compares a tool call's input
 //! command byte for byte with a planned command and never carries it. It
 //! never reads a tool result's text.
 
+use administration::origin::{self, Origin};
+use key::signing::PublicKey;
 use record::event::{EventKind, Provenance};
-use record::id::Address;
+use record::id::{Address, WriterId};
 use serde_json::Value;
 use store::{Store, StoreError, Stored};
 
@@ -27,8 +34,8 @@ pub(crate) struct CheckEvents {
     pub(crate) passed: bool,
 }
 
-/// A transcript line of the run: its address, its provenance class and
-/// its recorded text.
+/// A transcript line of a writer's log: its address, its provenance class
+/// and its recorded text.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Line {
     pub(crate) address: Address,
@@ -36,31 +43,40 @@ pub(crate) struct Line {
     pub(crate) text: String,
 }
 
-/// The transcript lines of the run named `run` (its harness session's
-/// `session_id`, with the harness's agent id after a slash for a
-/// subagent's run), each of
-/// its writers' in the order ingest recorded them, each writer's in seq
-/// order; none when the record holds no such run.
+/// The writers of the runs this node recorded itself, in writer-id
+/// order, so what is read of them never depends on the order their logs
+/// arrived in (I10): each writer of an ingest seat whose origin, derived
+/// from the record and `node_key`, is `ingested` (PRV-13).
 ///
 /// # Errors
 ///
 /// Fails when the store cannot be read.
-pub(crate) fn run_lines(store: &Store, run: &str) -> Result<Option<Vec<Line>>, StoreError> {
-    let writers: Vec<_> = store
-        .ingested_runs()?
+pub(crate) fn own_run_writers(
+    store: &Store,
+    node_key: &PublicKey,
+) -> Result<Vec<WriterId>, StoreError> {
+    Ok(origin::derive(store, node_key)?
         .into_iter()
-        .filter(|r| r.run_name() == run)
-        .map(|r| r.writer)
-        .collect();
-    if writers.is_empty() {
-        return Ok(None);
-    }
-    let mut lines = Vec::new();
-    for writer in writers {
-        lines.extend(store.log(writer)?.iter().filter_map(line));
-    }
+        .filter(|(_, origin)| *origin == Origin::Ingested)
+        .map(|(writer, _)| writer)
+        .collect())
+}
 
-    Ok(Some(lines))
+/// The candidates of each of `commands` in `writer`'s log, as [`find`]
+/// gives them. One writer's log is read at a time, and only its
+/// transcript lines are kept while it is read.
+///
+/// # Errors
+///
+/// Fails when the store cannot be read.
+pub(crate) fn writer_candidates(
+    store: &Store,
+    writer: WriterId,
+    commands: &[String],
+) -> Result<Vec<Vec<CheckEvents>>, StoreError> {
+    let lines: Vec<Line> = store.log(writer)?.iter().filter_map(line).collect();
+
+    Ok(find(&lines, commands))
 }
 
 /// The transcript line `event` records, when it records one whole.
@@ -127,11 +143,12 @@ fn results(text: &str) -> Vec<(String, bool)> {
         .collect()
 }
 
-/// The check events of each of `commands`, in order: the latest Bash tool
-/// call among `lines` whose input command is the command byte for byte,
-/// with the one tool result that answers it. None for a command no call
-/// ran, and for a latest call with no recorded result or more than one.
-pub(crate) fn find(lines: &[Line], commands: &[String]) -> Vec<Option<CheckEvents>> {
+/// The candidates of each of `commands`, in order: each Bash tool call
+/// among `lines` whose input command is the command byte for byte, with
+/// the one tool result of the same writer that answers it, in the order
+/// of `lines`. A call no result answers, or more than one does, is no
+/// candidate.
+pub(crate) fn find(lines: &[Line], commands: &[String]) -> Vec<Vec<CheckEvents>> {
     let mut called = Vec::new();
     let mut answered = Vec::new();
     for line in lines {
@@ -149,18 +166,26 @@ pub(crate) fn find(lines: &[Line], commands: &[String]) -> Vec<Option<CheckEvent
             _ => {}
         }
     }
+    let answer = |call: Address, id: &str| {
+        let mut answers = answered
+            .iter()
+            .filter(|(at, a, _)| at.writer == call.writer && a == id);
+        let (result, _, passed) = answers.next()?;
+        answers.next().is_none().then_some(CheckEvents {
+            call,
+            result: *result,
+            passed: *passed,
+        })
+    };
 
     commands
         .iter()
         .map(|command| {
-            let (call, id, _) = called.iter().rev().find(|(_, _, c)| c == command)?;
-            let mut answers = answered.iter().filter(|(_, a, _)| a == id);
-            let (result, _, passed) = answers.next()?;
-            answers.next().is_none().then_some(CheckEvents {
-                call: *call,
-                result: *result,
-                passed: *passed,
-            })
+            called
+                .iter()
+                .filter(|(_, _, c)| c == command)
+                .filter_map(|(call, id, _)| answer(*call, id))
+                .collect()
         })
         .collect()
 }
