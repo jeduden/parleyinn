@@ -4,14 +4,14 @@ use std::path::{Path, PathBuf};
 
 use testkit::TempDir;
 
-use super::{MatchState, WorktreeMatch, of};
+use super::{WorktreeMatch, WorktreeMatchState, of};
 use crate::fixture::index::index;
 use crate::fixture::put_object;
 use crate::index::{self, Entry, MAX_INDEX, REGULAR};
 use crate::sha1::object_id;
 use crate::tree_build::{self, Dir, nest};
 use crate::worktree::stat_of;
-use crate::{CommitId, Error, Located, UserGit};
+use crate::{CommitId, Error, Located, UserGitConfig};
 
 /// The id of the tree `dir` is.
 fn tree_id(dir: &Dir<'_>) -> CommitId {
@@ -83,7 +83,7 @@ impl Clone {
             worktree: self.root().to_path_buf(),
             git_dir: self.git(),
         };
-        of(&located, &UserGit::default(), &deadline)
+        of(&located, &UserGitConfig::default(), &deadline)
     }
 }
 
@@ -104,7 +104,7 @@ fn staged_tree(clone: &Clone) -> CommitId {
 
 fn unknown(found: &WorktreeMatch) -> &Error {
     match &found.state {
-        MatchState::Unknown(e) => e,
+        WorktreeMatchState::Unknown(e) => e,
         other => panic!("expected unknown, found {other:?}"),
     }
 }
@@ -113,7 +113,10 @@ fn unknown(found: &WorktreeMatch) -> &Error {
 fn a_clean_worktree_matches_its_commit_and_tree() {
     let (clone, id) = clean();
     let found = clone.check();
-    assert!(matches!(found.state, MatchState::Matches), "{found:?}");
+    assert!(
+        matches!(found.state, WorktreeMatchState::Matches),
+        "{found:?}"
+    );
     assert_eq!(found.state.as_str(), "matches");
     assert_eq!(found.commit, Some(id));
     assert_eq!(found.tree.unwrap().as_str(), staged_tree(&clone).as_str());
@@ -124,7 +127,10 @@ fn an_edited_file_differs() {
     let (clone, _) = clean();
     clone.put("a.txt", "ALPHA\n");
     let found = clone.check();
-    assert!(matches!(found.state, MatchState::Differs), "{found:?}");
+    assert!(
+        matches!(found.state, WorktreeMatchState::Differs),
+        "{found:?}"
+    );
     assert_eq!(found.state.as_str(), "differs");
 }
 
@@ -134,7 +140,10 @@ fn an_index_that_stages_another_tree_differs() {
     let empty = clone.put_commit(&tree_id(&nest(&[]).unwrap()));
     clone.put(".git/refs/heads/main", &format!("{}\n", empty.as_str()));
     let found = clone.check();
-    assert!(matches!(found.state, MatchState::Differs), "{found:?}");
+    assert!(
+        matches!(found.state, WorktreeMatchState::Differs),
+        "{found:?}"
+    );
     assert_eq!(found.commit, Some(empty));
     assert_eq!(
         found.tree.unwrap().as_str(),
@@ -147,7 +156,10 @@ fn a_detached_head_names_its_commit() {
     let (clone, id) = clean();
     clone.put(".git/HEAD", &format!("{}\n", id.as_str()));
     let found = clone.check();
-    assert!(matches!(found.state, MatchState::Matches), "{found:?}");
+    assert!(
+        matches!(found.state, WorktreeMatchState::Matches),
+        "{found:?}"
+    );
     assert_eq!(found.commit, Some(id));
 }
 
@@ -214,7 +226,7 @@ fn a_git_configuration_variable_set_is_unknown_naming_it() {
     let (clone, id) = clean();
     let home = TempDir::new().unwrap();
     let set = |name: &str| (name == "GIT_CONFIG_GLOBAL").then(|| OsString::from("/x"));
-    let user = UserGit::standard(home.path(), &home.path().join("etc"), &set);
+    let user = UserGitConfig::standard(home.path(), &home.path().join("etc"), &set);
     let located = Located {
         worktree: clone.root().to_path_buf(),
         git_dir: clone.git(),
@@ -229,9 +241,9 @@ fn a_git_configuration_variable_set_is_unknown_naming_it() {
 fn the_info_directory_s_rules_are_followed() {
     let (clone, _) = clean();
     clone.put("build.log", "untracked");
-    assert!(matches!(clone.check().state, MatchState::Differs));
+    assert!(matches!(clone.check().state, WorktreeMatchState::Differs));
     clone.put(".git/info/exclude", "*.log\n");
-    assert!(matches!(clone.check().state, MatchState::Matches));
+    assert!(matches!(clone.check().state, WorktreeMatchState::Matches));
     clone.put(".git/info/exclude", "!keep\n");
     assert!(matches!(unknown(&clone.check()), Error::Unsupported(_)));
     clone.put(".git/info/exclude", "");
@@ -247,7 +259,7 @@ fn a_deadline_passing_at_any_step_is_unknown() {
         asked.set(asked.get() + 1);
         false
     });
-    assert!(matches!(found.state, MatchState::Matches));
+    assert!(matches!(found.state, WorktreeMatchState::Matches));
     let steps = asked.get();
     assert!(
         steps >= 8,
@@ -305,7 +317,10 @@ fn a_directory_swapped_for_a_link_during_the_walk_is_never_followed() {
         asked.set(asked.get() + 1);
         false
     });
-    assert!(matches!(found.state, MatchState::Differs), "{found:?}");
+    assert!(
+        matches!(found.state, WorktreeMatchState::Differs),
+        "{found:?}"
+    );
     assert!(asked.get() >= 8, "the walk polled {} times", asked.get());
     let (mut differs, mut changed) = (0, 0);
     for at in 1..=asked.get() {
@@ -320,8 +335,8 @@ fn a_directory_swapped_for_a_link_during_the_walk_is_never_followed() {
         });
         assert!(unswap(&clone), "the swap at poll {at} never ran");
         match found.state {
-            MatchState::Differs => differs += 1,
-            MatchState::Unknown(Error::Changed) => changed += 1,
+            WorktreeMatchState::Differs => differs += 1,
+            WorktreeMatchState::Unknown(Error::Changed) => changed += 1,
             other => panic!("swapped at poll {at}: {other:?}"),
         }
     }

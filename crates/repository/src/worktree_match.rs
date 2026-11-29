@@ -14,7 +14,7 @@
 #[cfg(target_os = "linux")]
 use std::{fs, io::Read, os::unix::fs::MetadataExt};
 
-use crate::{CommitId, Deadline, Error, Located, TreeId, UserGit};
+use crate::{CommitId, Deadline, Error, Located, TreeId, UserGitConfig};
 #[cfg(target_os = "linux")]
 use crate::{
     attributes,
@@ -33,7 +33,7 @@ use crate::{
 
 /// Whether a worktree is exactly its checked-out commit's tree.
 #[derive(Debug)]
-pub enum MatchState {
+pub enum WorktreeMatchState {
     /// Every check held.
     Matches,
     /// The index stages another tree, a tracked file is not as staged,
@@ -44,7 +44,7 @@ pub enum MatchState {
     Unknown(Error),
 }
 
-impl MatchState {
+impl WorktreeMatchState {
     /// `matches`, `differs` or `unknown`.
     #[must_use]
     pub fn as_str(&self) -> &'static str {
@@ -65,7 +65,7 @@ pub struct WorktreeMatch {
     /// Its tree; `None` when the commit could not be read.
     pub tree: Option<TreeId>,
     /// Whether the worktree matches it.
-    pub state: MatchState,
+    pub state: WorktreeMatchState,
 }
 
 /// The bytes of the index read between two asks of the deadline.
@@ -76,16 +76,20 @@ const INDEX_CHUNK: u64 = 1 << 20;
 const NO_COMMIT: Error = Error::Unsupported("no commit checked out");
 
 /// See [`crate::worktree_match`].
-pub(crate) fn of(located: &Located, user: &UserGit, deadline: &dyn Deadline) -> WorktreeMatch {
+pub(crate) fn of(
+    located: &Located,
+    user: &UserGitConfig,
+    deadline: &dyn Deadline,
+) -> WorktreeMatch {
     let mut found = WorktreeMatch {
         commit: None,
         tree: None,
-        state: MatchState::Differs,
+        state: WorktreeMatchState::Differs,
     };
     found.state = match decide(located, user, deadline, &mut found) {
-        Ok(true) => MatchState::Matches,
-        Ok(false) => MatchState::Differs,
-        Err(e) => MatchState::Unknown(e),
+        Ok(true) => WorktreeMatchState::Matches,
+        Ok(false) => WorktreeMatchState::Differs,
+        Err(e) => WorktreeMatchState::Unknown(e),
     };
     found
 }
@@ -95,7 +99,7 @@ pub(crate) fn of(located: &Located, user: &UserGit, deadline: &dyn Deadline) -> 
 #[cfg(target_os = "linux")]
 fn decide(
     located: &Located,
-    user: &UserGit,
+    user: &UserGitConfig,
     deadline: &dyn Deadline,
     found: &mut WorktreeMatch,
 ) -> Result<bool, Error> {
@@ -166,7 +170,7 @@ fn read_index(repo: &Repo, deadline: &dyn Deadline) -> Result<(Vec<u8>, (u32, u3
 /// of the repository's `info` directory, its attributes refused when
 /// they may convert content.
 #[cfg(target_os = "linux")]
-fn rules(repo: &Repo, user: &UserGit) -> Result<Rules, Error> {
+fn rules(repo: &Repo, user: &UserGitConfig) -> Result<Rules, Error> {
     let mut rules = Rules::default();
     rules.push(b"", user_git::rules(user)?);
     if let Some(text) = read_limited(&repo.common_dir, "info/attributes", MAX_RULES_FILE)? {
@@ -183,7 +187,7 @@ fn rules(repo: &Repo, user: &UserGit) -> Result<Rules, Error> {
 #[cfg(not(target_os = "linux"))]
 fn decide(
     _: &Located,
-    _: &UserGit,
+    _: &UserGitConfig,
     _: &dyn Deadline,
     _: &mut WorktreeMatch,
 ) -> Result<bool, Error> {

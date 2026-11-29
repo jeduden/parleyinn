@@ -13,6 +13,8 @@
 //! `run_in_background`. Its `tool_response`, its paths and every other
 //! field stay unread.
 
+use std::fmt;
+
 use serde_json::{Map, Value};
 use transcript::Drift;
 
@@ -22,8 +24,10 @@ use crate::{Failure, HOOK_INPUT_LIMIT, Hook, NESTING_LIMIT, shape};
 pub const ID_LIMIT: usize = 128;
 
 /// The fields of a hook input a handler uses, each as the schema took
-/// it; a field the input lacks is none.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+/// it; a field the input lacks is none. Its `Debug` shows neither the
+/// prompt nor the command, model-written or typed text no log may hold
+/// (ENG-05, PRV-08).
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct HookInput {
     pub session_id: Option<String>,
     pub transcript_path: Option<String>,
@@ -45,6 +49,26 @@ pub struct HookInput {
     pub command: Option<String>,
     /// The tool call's `tool_input.run_in_background`.
     pub run_in_background: Option<bool>,
+}
+
+/// What `Debug` shows of a text it keeps out.
+const REDACTED: &str = "<redacted>";
+
+impl fmt::Debug for HookInput {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("HookInput")
+            .field("session_id", &self.session_id)
+            .field("transcript_path", &self.transcript_path)
+            .field("cwd", &self.cwd)
+            .field("source", &self.source)
+            .field("prompt_id", &self.prompt_id)
+            .field("prompt", &self.prompt.as_ref().map(|_| REDACTED))
+            .field("tool_name", &self.tool_name)
+            .field("tool_use_id", &self.tool_use_id)
+            .field("command", &self.command.as_ref().map(|_| REDACTED))
+            .field("run_in_background", &self.run_in_background)
+            .finish()
+    }
 }
 
 /// A hook input that passed the schema, with its format drift when its

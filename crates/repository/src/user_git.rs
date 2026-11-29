@@ -8,8 +8,11 @@
 //! refused and the match is unknown. So is a variable of the
 //! environment that makes git read other configuration, such as
 //! `GIT_CONFIG_GLOBAL`: the match is unknown, and its error names the
-//! variable (I6). The environment is read through a function the
-//! caller passes, so a test sets none of it.
+//! variable (I6). The settings `GIT_CONFIG_COUNT` gives are read by
+//! their keys alone, never a value, which may hold a secret: one the
+//! match honours leaves it unknown, any other changes nothing. The
+//! environment is read through a function the caller passes, so a test
+//! sets none of it.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -26,7 +29,8 @@ use crate::{
 /// The variables that make git read configuration other than its files
 /// at its fixed places, each with why a worktree match is then
 /// undecided. Set, even empty, one leaves the match unknown (I6).
-pub(crate) const ENVIRONMENT: [(&str, &str); 6] = [
+/// `GIT_CONFIG_COUNT` is not among them: [`counted`] reads its keys.
+pub(crate) const ENVIRONMENT: [(&str, &str); 5] = [
     (
         "GIT_CONFIG_GLOBAL",
         "git configuration named by GIT_CONFIG_GLOBAL",
@@ -34,10 +38,6 @@ pub(crate) const ENVIRONMENT: [(&str, &str); 6] = [
     (
         "GIT_CONFIG_SYSTEM",
         "git configuration named by GIT_CONFIG_SYSTEM",
-    ),
-    (
-        "GIT_CONFIG_COUNT",
-        "git configuration given by GIT_CONFIG_COUNT",
     ),
     (
         "GIT_CONFIG_PARAMETERS",
@@ -51,11 +51,11 @@ pub(crate) const ENVIRONMENT: [(&str, &str); 6] = [
 ];
 
 /// Where the OS user's own git configuration is, outside any clone, as
-/// [`UserGit::standard`] alone names it, and whether the environment
+/// [`UserGitConfig::standard`] alone names it, and whether the environment
 /// leaves a worktree match undecided.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(test, derive(Default))]
-pub struct UserGit {
+pub struct UserGitConfig {
     /// The configuration files, in the order git reads them; one that is
     /// not there is skipped.
     pub(crate) config: Vec<PathBuf>,
@@ -69,7 +69,7 @@ pub struct UserGit {
     pub(crate) environment: Option<&'static str>,
 }
 
-impl UserGit {
+impl UserGitConfig {
     /// What git reads for the OS user whose home is `home`, its system
     /// files in `system` (`/etc` for a git installed under `/usr`),
     /// with `environment` giving each variable's value, as
@@ -102,9 +102,51 @@ impl UserGit {
             environment: ENVIRONMENT
                 .iter()
                 .find(|(name, _)| environment(name).is_some())
-                .map(|&(_, why)| why),
+                .map(|&(_, why)| why)
+                .or_else(|| counted(environment)),
         }
     }
+}
+
+/// The most settings `GIT_CONFIG_COUNT` may give that are read.
+const MAX_COUNTED: u32 = 64;
+
+/// Why the settings `GIT_CONFIG_COUNT` gives leave a worktree match
+/// undecided, if they do: a count that is not a plain number or is above
+/// [`MAX_COUNTED`], a `GIT_CONFIG_KEY_<n>` below it missing or naming no
+/// setting, or a key the match honours ([`honoured`]). Only the keys are
+/// read, never a `GIT_CONFIG_VALUE_<n>`.
+fn counted(environment: &dyn Fn(&str) -> Option<OsString>) -> Option<&'static str> {
+    let count = environment("GIT_CONFIG_COUNT")?;
+    let count = count.to_str().unwrap_or_default();
+    if count.is_empty() || !count.bytes().all(|b| b.is_ascii_digit()) {
+        return Some("git configuration given by GIT_CONFIG_COUNT that is not a plain number");
+    }
+    let Some(count) = count.parse::<u32>().ok().filter(|&n| n <= MAX_COUNTED) else {
+        return Some("git configuration given by GIT_CONFIG_COUNT above the settings read");
+    };
+    for n in 0..count {
+        let key = environment(&format!("GIT_CONFIG_KEY_{n}"));
+        let Some(section) = key
+            .as_ref()
+            .and_then(|key| key.to_str())
+            .and_then(|key| key.split_once('.'))
+            .map(|(section, _)| section.to_ascii_lowercase())
+        else {
+            return Some("a GIT_CONFIG_KEY that GIT_CONFIG_COUNT names is missing or no setting");
+        };
+        if honoured(&section) {
+            return Some("git configuration given by GIT_CONFIG_COUNT that the match honours");
+        }
+    }
+    None
+}
+
+/// Whether a setting of `section`, its value unread, may change what a
+/// worktree match reads: the sections a configuration file's check reads
+/// (`core`, `extensions`) and those that include other configuration.
+fn honoured(section: &str) -> bool {
+    section == "core" || section == "extensions" || section.starts_with("include")
 }
 
 #[cfg(target_os = "linux")]
@@ -130,7 +172,7 @@ fn read(path: Option<&Path>) -> Result<Option<Vec<u8>>, Error> {
 /// which it names; the errors of an ignore file and of
 /// reading the files.
 #[cfg(target_os = "linux")]
-pub(crate) fn rules(user: &UserGit) -> Result<Vec<Pattern>, Error> {
+pub(crate) fn rules(user: &UserGitConfig) -> Result<Vec<Pattern>, Error> {
     if let Some(why) = user.environment {
         return Err(Error::Unsupported(why));
     }

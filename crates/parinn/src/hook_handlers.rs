@@ -34,14 +34,21 @@ use hook::{Decoded, Failure, Hook};
 use key::random::{OsEntropy, draw};
 use record::commitment::{CommitmentKey, commit};
 use redaction::Redactor;
+use repository::UserGitConfig;
 use serde_json::json;
 use store::{Observation, PromptCommitment, Store};
 
 use crate::{Context, EXIT_OK, settings};
 
+mod tool_call;
+
 /// How long a `SessionStart` hook observation's session binding waits
 /// for an MCP server to take it before it counts as a failure (REC-19).
 pub(crate) const BINDING_WAIT_SECS: u64 = 30;
+
+/// How much of the hook budget a worktree match leaves for holding it
+/// in the store: its read stops this long before the budget ends.
+const WRITE_MARGIN: Duration = Duration::from_millis(20);
 
 /// How long a hook handler the development build's seam hangs.
 const HANG: Duration = Duration::from_secs(60);
@@ -106,6 +113,7 @@ fn run(name: Option<&str>, ctx: &Context, stdout: &mut dyn Write) {
             now,
             attended: ctx.attended,
             ancestry: ctx.ancestry,
+            user_git_config: ctx.user_git_config.clone(),
             panics: ctx.hook_panics,
             hangs: ctx.hook_hangs,
             deadline,
@@ -167,6 +175,9 @@ struct Job {
     attended: bool,
     /// Reads the handler's process ancestry.
     ancestry: fn() -> Option<hook::ancestry::Ancestry>,
+    /// The OS user's own git configuration, which a worktree match
+    /// reads beside the clone's (REC-27); none when the home is unknown.
+    user_git_config: Option<UserGitConfig>,
     /// A development build's seam: the handler panics.
     panics: bool,
     /// A development build's seam: the handler hangs.
@@ -191,7 +202,9 @@ impl Job {
     }
 
     /// Decodes the hook input and records what it observed; its answer
-    /// is empty, as no handler injects yet.
+    /// is empty, as no handler injects yet. A tool call's handler
+    /// returns at once for a call that is no planned check's, reading no
+    /// worktree and recording nothing (REC-27).
     fn run(self) -> Result<String, Failure> {
         if self.panics {
             crate::seam_panic();
@@ -201,8 +214,12 @@ impl Job {
             std::thread::sleep(HANG);
         }
         let decoded = hook::decode(self.hook, &self.text)?;
+        let call = tool_call::Call::planned(self.hook, &decoded.input);
+        if matches!(self.hook, Hook::PreToolUse | Hook::PostToolUse) && call.is_none() {
+            return Ok(String::new());
+        }
         if let Some((home, sources)) = &self.home {
-            Recording::new(&self, home, sources).record(&decoded);
+            Recording::new(&self, home, sources).record(&decoded, call.as_ref());
         }
 
         Ok(String::new())
@@ -258,8 +275,8 @@ impl<'j> Recording<'j> {
     /// session binding left untaken counted, then the hook's own
     /// observation held at its transcript's ingest marker. A failure is
     /// audited and counted, and the hook still answers (I9).
-    fn record(&self, decoded: &Decoded) {
-        if let Err(detail) = self.held(decoded) {
+    fn record(&self, decoded: &Decoded, call: Option<&tool_call::Call>) {
+        if let Err(detail) = self.held(decoded, call) {
             self.failed(detail);
         }
     }
@@ -291,7 +308,7 @@ impl<'j> Recording<'j> {
     }
 
     /// [`Self::record`]'s work, failing with what could not be done.
-    fn held(&self, decoded: &Decoded) -> Result<(), &'static str> {
+    fn held(&self, decoded: &Decoded, call: Option<&tool_call::Call>) -> Result<(), &'static str> {
         let loaded = configuration::load(self.sources);
         // The redaction rules compile while the store opens, for the
         // patterns the settings layers name before any principal act is
@@ -327,11 +344,14 @@ impl<'j> Recording<'j> {
         if let Some(store) = opened.as_mut() {
             count_untaken(store, self.job.now, &|o| self.audit(o));
         }
+        let roots = settings.texts("transcript.roots");
+        if let Some(call) = call {
+            return self.hold_match(opened, call, roots);
+        }
         let input = &decoded.input;
         let (Some(session), Some(path)) = (&input.session_id, &input.transcript_path) else {
             return Ok(());
         };
-        let roots = settings.texts("transcript.roots");
         let ancestry = reading
             .and_then(|r| r.recv_timeout(self.remaining()).ok())
             .flatten();
@@ -347,6 +367,7 @@ impl<'j> Recording<'j> {
             ancestry: ancestry.map(|a| (a.harnesses as u64, a.nested)),
             harness: ancestry.and_then(|a| a.harness),
             at: self.job.now,
+            worktree_match: None,
         };
         self.audit_limited(limited.get());
         let usable = !in_force.loaded.principal_layer_failed();
@@ -370,6 +391,76 @@ impl<'j> Recording<'j> {
                 .map_err(|_| "hook observation could not be held"),
             _ => Ok(()),
         }
+    }
+
+    /// Holds the worktree match of `call`, a `Bash` call on a planned
+    /// check's grammar, in `store`: read in the worktree the `cwd` of
+    /// the `SessionStart` hook observation an MCP server took as the
+    /// harness session's session binding names, at its transcript's
+    /// ingest marker
+    /// (REC-27, SEC-18). A call that is no planned check's holds
+    /// nothing, a list path that leaves the repository audited; an
+    /// `unknown` is audited with its reason (I6).
+    fn hold_match(
+        &self,
+        store: Option<Store>,
+        call: &tool_call::Call,
+        roots: &[String],
+    ) -> Result<(), &'static str> {
+        let mut store = store.ok_or("store could not be opened")?;
+        let binding = store
+            .taken_session_start(call.harness_session)
+            .map_err(|_| "taken SessionStart hook observation could not be read")?;
+        let bound = binding.as_ref().map(|h| &h.observation);
+        // What is left once the read ends is the store's (NFR-02).
+        let until = self.job.deadline.checked_sub(WRITE_MARGIN);
+        let expired = move || until.is_none_or(|until| now_instant() >= until);
+        let decided = tool_call::decide(
+            call,
+            &tool_call::Reading {
+                worktree: bound.map(|o| Path::new(o.cwd.as_str())),
+                ceiling: self.job.os_home.as_deref(),
+                git_config: self.job.user_git_config.as_ref(),
+                deadline: &expired,
+            },
+        );
+        let (found, why) = match decided {
+            tool_call::Decided::Match(found, why) => (found, why),
+            tool_call::Decided::NotPlanned { refused } => {
+                if refused {
+                    self.audit(&Occurrence::Degraded {
+                        kind: Kind::Rejected,
+                        counter: Counter::PathOutsideAllowedRoots,
+                        operation: self.job.hook.operation(),
+                        detail: "list of checks path outside the repository",
+                    });
+                }
+                return Ok(());
+            }
+        };
+        if let Some(why) = why {
+            self.audit(&why.occurrence(self.job.hook.operation()));
+        }
+        // The row keeps no path (PRV-08): the transcript's size alone
+        // places it, and its run is the harness session's.
+        let observation = Observation {
+            hook: self.job.hook.name().to_owned(),
+            harness_session: call.harness_session.to_owned(),
+            offset: bound.and_then(|o| self.offset(Path::new(&o.transcript_path), roots)),
+            transcript_path: String::new(),
+            cwd: String::new(),
+            source: None,
+            prompt_id: None,
+            attended: false,
+            ancestry: None,
+            harness: None,
+            at: self.job.now,
+            worktree_match: Some(found),
+        };
+        store
+            .hold_observation(&observation, None)
+            .map(drop)
+            .map_err(|_| "worktree match could not be held")
     }
 
     /// The size of the transcript at `path` when its hook fired: where

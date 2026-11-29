@@ -168,6 +168,11 @@ pub struct Context<'a> {
     /// the default 2 s (SEC-04): a development build's seam for the
     /// tests, never set in a release build.
     pub query_deadline: Option<Duration>,
+    /// The OS user's own git configuration, which git reads beside a
+    /// clone's and a worktree match must see (REC-27): from `HOME`, the
+    /// system's git directory and the process's environment; none when
+    /// `HOME` is unknown, which leaves every worktree match `unknown`.
+    pub user_git_config: Option<repository::UserGitConfig>,
 }
 
 impl Context<'_> {

@@ -22,7 +22,11 @@ fn a_planned_checks_command_names_its_check_and_entry_digest() {
         assert_eq!(
             PlannedCheck::from_command(&command),
             Some(PlannedCheck {
+                script: "scripts/check.sh",
+                checks: ".parinn/checks",
                 entry_digest: DIGEST,
+                os_user,
+                program: "/usr/local/bin/run-check",
                 name: "unit-tests",
             }),
             "{command}"

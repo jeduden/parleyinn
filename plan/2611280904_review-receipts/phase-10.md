@@ -60,6 +60,12 @@ each check in a fresh checkout and would have changed LANE-05. The
 choice takes about seven pull requests and lifts the rule in section
 9.1 against a `PostToolUse` hook. Told so, the stakeholder kept it.
 
+Progress, the hook handler. The tool call hooks record REC-27's
+worktree matches of a planned check's call, its command exactly
+`plan`'s for an entry of the default branch's list; an `unknown` is
+audited. Warm, over this repository, about 20 ms of NFR-01's 150 ms.
+Open: `make`'s binding, and `PostToolUseFailure`.
+
 ENG-42's and ENG-44's scenarios name the token key of phase 11. ENG-44's
 also runs the decision code over the review outcome again, in phase 5.
 So both stay `@pending` until those phases land.

@@ -237,6 +237,7 @@ fn a_run_with_lines_past_its_ingest_marker_or_held_observations_is_refused() {
                 ancestry: None,
                 harness: None,
                 at: 1,
+                worktree_match: None,
             },
             None,
         )
@@ -244,6 +245,50 @@ fn a_run_with_lines_past_its_ingest_marker_or_held_observations_is_refused() {
     assert!(
         matches!(f.plan(1, 1), Planned::Refused(r) if r[0].detail().ends_with("pending ingest marker"))
     );
+}
+
+#[test]
+fn a_main_run_with_a_tool_calls_observation_still_held_is_refused() {
+    for agent_id in [None, Some("a1".to_owned())] {
+        let mut f = fixture();
+        f.store
+            .add_run(&store::IngestedRun {
+                writer: f.ingest.writer,
+                path: "/t/a.jsonl".to_owned(),
+                harness_session: "s".to_owned(),
+                agent_id: agent_id.clone(),
+            })
+            .unwrap();
+        // A tool call's hook observation keeps no path (PRV-08): its
+        // harness session names the main run it is ingested into.
+        f.store
+            .hold_observation(
+                &store::Observation {
+                    hook: "PreToolUse".to_owned(),
+                    harness_session: "s".to_owned(),
+                    transcript_path: String::new(),
+                    cwd: String::new(),
+                    offset: None,
+                    source: None,
+                    prompt_id: None,
+                    attended: false,
+                    ancestry: None,
+                    harness: None,
+                    at: 1,
+                    worktree_match: None,
+                },
+                None,
+            )
+            .unwrap();
+
+        let planned = f.plan(1, 1);
+
+        assert_eq!(
+            matches!(planned, Planned::Refused(r) if r[0].detail().ends_with("pending ingest marker")),
+            agent_id.is_none(),
+            "{agent_id:?}"
+        );
+    }
 }
 
 #[test]

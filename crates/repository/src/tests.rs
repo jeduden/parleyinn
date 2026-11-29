@@ -6,8 +6,8 @@ use std::time::SystemTime;
 use testkit::TempDir;
 
 use super::{
-    CommitId, Error, Located, MatchState, RepositoryIdentity, UserGit, commit_object_id, git_dir,
-    has_commit, identity, root_commit, roots, worktree_match,
+    CommitId, Error, Located, RepositoryIdentity, UserGitConfig, WorktreeMatchState,
+    commit_object_id, git_dir, has_commit, identity, root_commit, roots, worktree_match,
 };
 use crate::fixture::{put_commit, put_object};
 use crate::loose::rel_of;
@@ -73,10 +73,10 @@ fn a_worktree_match_off_linux_is_unknown() {
         worktree: dir.path().to_path_buf(),
         git_dir: dir.path().to_path_buf(),
     };
-    let found = worktree_match(&located, &UserGit::default(), &|| false);
+    let found = worktree_match(&located, &UserGitConfig::default(), &|| false);
     assert!(matches!(
         found.state,
-        MatchState::Unknown(Error::Unsupported(_))
+        WorktreeMatchState::Unknown(Error::Unsupported(_))
     ));
 }
 
@@ -88,8 +88,11 @@ fn a_worktree_match_of_a_git_directory_that_is_not_there_is_unknown() {
         worktree: dir.path().to_path_buf(),
         git_dir: dir.path().join(".git"),
     };
-    let found = worktree_match(&located, &UserGit::default(), &|| false);
-    assert!(matches!(found.state, MatchState::Unknown(Error::Io { .. })));
+    let found = worktree_match(&located, &UserGitConfig::default(), &|| false);
+    assert!(matches!(
+        found.state,
+        WorktreeMatchState::Unknown(Error::Io { .. })
+    ));
     assert_eq!((found.commit, found.tree), (None, None));
 }
 

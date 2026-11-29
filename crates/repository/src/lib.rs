@@ -9,6 +9,7 @@
 #[cfg(target_os = "linux")]
 mod attributes;
 mod deadline;
+mod default_branch_file;
 mod delta;
 mod error;
 #[cfg(test)]
@@ -40,8 +41,8 @@ pub use deadline::Deadline;
 pub use error::Error;
 pub use identity::{CommitId, RepositoryIdentity, TreeId};
 pub use locate::{Located, git_dir, locate};
-pub use user_git::UserGit;
-pub use worktree_match::{MatchState, WorktreeMatch};
+pub use user_git::UserGitConfig;
+pub use worktree_match::{WorktreeMatch, WorktreeMatchState};
 
 use std::path::Path;
 
@@ -115,6 +116,25 @@ pub fn identity(git_dir: &Path, deadline: &dyn Deadline) -> Result<RepositoryIde
     root_commit(git_dir, deadline).map(RepositoryIdentity::from_root)
 }
 
+/// The bytes of the file at `path`, `/`-separated parts from the tree's
+/// top, in the tree of the default branch's tip of the clone whose git
+/// directory is `git_dir`, read from the clone's objects alone, never
+/// the worktree: the default branch's list of checks a planned check's
+/// command names (REC-27). None when the branch has no commit, or `path`
+/// names no regular file there: a symbolic link, a submodule, or a part
+/// that is empty, `.` or `..` names none.
+///
+/// # Errors
+///
+/// See [`Error`]; [`Error::Deadline`] once `deadline` passes.
+pub fn default_branch_file(
+    git_dir: &Path,
+    path: &str,
+    deadline: &dyn Deadline,
+) -> Result<Option<Vec<u8>>, Error> {
+    default_branch_file::read(git_dir, path, deadline)
+}
+
 /// The worktree match (REC-27) of the worktree and git directory that
 /// `located` names, as [`locate`] finds them: the checked-out commit, its
 /// tree, and whether the worktree's tracked and non-ignored untracked
@@ -130,7 +150,11 @@ pub fn identity(git_dir: &Path, deadline: &dyn Deadline) -> Result<RepositoryIde
 /// link of the clone, enters no `.git` below the worktree's root, and
 /// writes nothing.
 #[must_use]
-pub fn worktree_match(located: &Located, user: &UserGit, deadline: &dyn Deadline) -> WorktreeMatch {
+pub fn worktree_match(
+    located: &Located,
+    user: &UserGitConfig,
+    deadline: &dyn Deadline,
+) -> WorktreeMatch {
     worktree_match::of(located, user, deadline)
 }
 

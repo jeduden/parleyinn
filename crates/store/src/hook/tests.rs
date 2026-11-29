@@ -22,7 +22,225 @@ fn observed(hook: &str, session: &str, at: u64) -> Observation {
         ancestry: Some((1, false)),
         harness: Some(40),
         at,
+        worktree_match: None,
     }
+}
+
+/// A tool call's hook observation of `session`, holding the worktree
+/// match `found` on `side` of the call `toolu_1`.
+fn matched(
+    hook: &str,
+    harness_session: &str,
+    side: Side,
+    found: WorktreeMatchState,
+) -> Observation {
+    let decided = found != WorktreeMatchState::Unknown;
+    Observation {
+        hook: hook.to_owned(),
+        harness_session: harness_session.to_owned(),
+        transcript_path: String::new(),
+        cwd: String::new(),
+        offset: Some(30),
+        source: None,
+        prompt_id: None,
+        attended: false,
+        ancestry: None,
+        harness: None,
+        at: 7,
+        worktree_match: Some(WorktreeMatch {
+            tool_use_id: "toolu_1".to_owned(),
+            side,
+            commit_id: decided.then(|| "a".repeat(40)),
+            tree_id: decided.then(|| "b".repeat(40)),
+            state: found,
+        }),
+    }
+}
+
+/// Whether the store has made its table of worktree matches.
+fn has_matches_table(store: &Store) -> bool {
+    store
+        .conn
+        .query_row(
+            "SELECT count(*) FROM sqlite_master WHERE name = 'worktree_matches'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap()
+}
+
+#[test]
+fn a_worktree_match_reads_back_with_the_hook_observation_that_holds_it() {
+    let dir = TempDir::new().unwrap();
+    let mut store = open(&dir);
+    let start = observed("SessionStart", "s1", 1);
+    let before = matched(
+        "PreToolUse",
+        "s1",
+        Side::Before,
+        WorktreeMatchState::Matches,
+    );
+    let after = matched(
+        "PostToolUse",
+        "s1",
+        Side::After,
+        WorktreeMatchState::Unknown,
+    );
+    let differs = matched(
+        "PostToolUse",
+        "s1",
+        Side::After,
+        WorktreeMatchState::Differs,
+    );
+
+    let ids: Vec<i64> = [&start, &before, &after, &differs]
+        .into_iter()
+        .map(|o| store.hold_observation(o, None).unwrap())
+        .collect();
+
+    let held: Vec<(i64, Observation)> = store
+        .hook_observations()
+        .unwrap()
+        .into_iter()
+        .map(|h| (h.id, h.observation))
+        .collect();
+    assert_eq!(
+        held,
+        [
+            (ids[0], start),
+            (ids[1], before),
+            (ids[2], after),
+            (ids[3], differs)
+        ]
+    );
+}
+
+#[test]
+fn a_store_made_before_worktree_matches_makes_their_table_as_it_holds_one() {
+    let dir = TempDir::new().unwrap();
+    let mut store = open(&dir);
+    store
+        .hold_observation(&observed("SessionStart", "s1", 1), None)
+        .unwrap();
+    assert!(!has_matches_table(&store), "no table until a match is held");
+    assert_eq!(store.hook_observations().unwrap().len(), 1);
+    let path = dir.path().join("store.db");
+    let read_only = Store::open_read_only(&path).unwrap();
+    assert_eq!(read_only.hook_observations().unwrap().len(), 1);
+    drop(read_only);
+
+    let before = matched(
+        "PreToolUse",
+        "s1",
+        Side::Before,
+        WorktreeMatchState::Matches,
+    );
+    store.hold_observation(&before, None).unwrap();
+    store.hold_observation(&before, None).unwrap();
+
+    assert!(has_matches_table(&store));
+    assert_eq!(
+        store.foreign_schema_objects().unwrap(),
+        Vec::<String>::new()
+    );
+    let read_only = Store::open_read_only(&path).unwrap();
+    let held = read_only.hook_observations().unwrap();
+    assert_eq!(held.len(), 3);
+    assert_eq!(held[1].observation, before);
+    assert_eq!(held[2].observation, before);
+}
+
+#[test]
+fn a_side_and_a_state_name_themselves_and_read_back() {
+    for side in [Side::Before, Side::After] {
+        assert_eq!(Side::parse(side.as_str()), Some(side));
+    }
+    assert_eq!(
+        (Side::Before.as_str(), Side::After.as_str()),
+        ("before", "after")
+    );
+    for state in [
+        WorktreeMatchState::Matches,
+        WorktreeMatchState::Differs,
+        WorktreeMatchState::Unknown,
+    ] {
+        assert_eq!(WorktreeMatchState::parse(state.as_str()), Some(state));
+    }
+    assert_eq!(
+        [
+            WorktreeMatchState::Matches.as_str(),
+            WorktreeMatchState::Differs.as_str(),
+            WorktreeMatchState::Unknown.as_str()
+        ],
+        ["matches", "differs", "unknown"]
+    );
+    assert_eq!(Side::parse("during"), None);
+    assert_eq!(WorktreeMatchState::parse("Matches"), None);
+}
+
+#[test]
+fn a_worktree_match_whose_side_or_state_does_not_parse_is_corrupt() {
+    for (column, value) in [("side", "during"), ("state", "maybe")] {
+        let dir = TempDir::new().unwrap();
+        let mut store = open(&dir);
+        let before = matched(
+            "PreToolUse",
+            "s1",
+            Side::Before,
+            WorktreeMatchState::Matches,
+        );
+        store.hold_observation(&before, None).unwrap();
+        store
+            .conn
+            .execute(
+                &format!("UPDATE worktree_matches SET {column} = ?1"),
+                [value],
+            )
+            .unwrap();
+
+        let read = store.hook_observations();
+
+        assert!(
+            matches!(&read, Err(StoreError::Corrupt { what, .. }) if what.contains(value)),
+            "{read:?}"
+        );
+    }
+}
+
+#[test]
+fn a_harness_sessions_binding_is_its_latest_session_start_an_mcp_server_took() {
+    let dir = TempDir::new().unwrap();
+    let mut store = open(&dir);
+    let first = observed("SessionStart", "s1", 1);
+    let mut second = observed("SessionStart", "s1", 2);
+    second.cwd = "/w/second".to_owned();
+    second.harness = Some(41);
+    let mut other = observed("SessionStart", "s2", 3);
+    other.cwd = "/w/other".to_owned();
+    for o in [&first, &second, &other] {
+        store.hold_observation(o, None).unwrap();
+    }
+    assert_eq!(store.taken_session_start("s1").unwrap(), None, "none taken");
+
+    store.take_bindings(40).unwrap();
+    let bound = store.taken_session_start("s1").unwrap().unwrap();
+    assert_eq!(bound.observation.cwd, "/w");
+    assert!(bound.taken);
+
+    store.take_bindings(41).unwrap();
+    let bound = store.taken_session_start("s1").unwrap().unwrap();
+    assert_eq!(bound.observation.cwd, "/w/second", "the latest taken");
+    assert_eq!(
+        store
+            .taken_session_start("s2")
+            .unwrap()
+            .unwrap()
+            .observation
+            .cwd,
+        "/w/other"
+    );
+    assert_eq!(store.taken_session_start("s3").unwrap(), None);
+    assert_eq!(store.taken_session_start("' OR 1=1 --").unwrap(), None);
 }
 
 fn committed(session: &str, prompt_id: &str, text: &str) -> PromptCommitment {
@@ -237,6 +455,41 @@ fn holding_and_counting_fail_when_sqlite_does() {
         store.count_binding(id),
         Err(StoreError::Sqlite(_))
     ));
+    assert!(matches!(
+        store.taken_session_start("s1"),
+        Err(StoreError::Sqlite(_))
+    ));
+}
+
+#[test]
+fn holding_a_worktree_match_fails_whole_when_sqlite_does() {
+    let dir = TempDir::new().unwrap();
+    let mut store = open(&dir);
+    let before = matched(
+        "PreToolUse",
+        "s1",
+        Side::Before,
+        WorktreeMatchState::Matches,
+    );
+    store.hold_observation(&before, None).unwrap();
+    store
+        .conn
+        .execute_batch("DROP TABLE worktree_matches; CREATE VIEW worktree_matches AS SELECT 1")
+        .unwrap();
+
+    assert!(matches!(
+        store.hold_observation(&before, None),
+        Err(StoreError::Sqlite(_))
+    ));
+    assert_eq!(
+        store
+            .conn
+            .query_row("SELECT count(*) FROM hook_observations", [], |r| r
+                .get::<_, i64>(0))
+            .unwrap(),
+        1,
+        "nothing held"
+    );
 }
 
 #[test]

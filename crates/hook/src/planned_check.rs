@@ -22,15 +22,23 @@
 /// The most words a planned check's command holds: the one naming an OS user.
 const WORDS: usize = 10;
 
-/// What a `Bash` call's command names as its planned check: its entry
-/// digest and its check's name, borrowed from the command. The call is a
+/// What a `Bash` call's command names as its planned check: each word
+/// `plan` builds it from, borrowed from the command. The call is a
 /// planned check's only once its command equals what `plan` gives for
 /// that entry (REC-27).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PlannedCheck<'a> {
+    /// The check script the command runs.
+    pub script: &'a str,
+    /// The path of the list of checks the command names.
+    pub checks: &'a str,
     /// The entry digest: 64 lowercase hex digits binding the check to
     /// its entry in the default branch's list of checks (ENG-42).
     pub entry_digest: &'a str,
+    /// The unprivileged OS user the check runs as, when one is named.
+    pub os_user: Option<&'a str>,
+    /// The program that runs one check.
+    pub program: &'a str,
     /// The check's name in the default branch's list of checks.
     pub name: &'a str,
 }
@@ -50,36 +58,47 @@ impl<'a> PlannedCheck<'a> {
             words[count] = word;
             count += 1;
         }
-        let (digest, name) = match &words[..count] {
+        let found = match words[..count] {
             [
-                _,
+                script,
                 "--checks",
-                _,
+                checks,
                 "--entry-digest",
-                digest,
+                entry_digest,
                 "--program",
-                _,
+                program,
                 name,
-            ]
-            | [
-                _,
+            ] => Self {
+                script,
+                checks,
+                entry_digest,
+                os_user: None,
+                program,
+                name,
+            },
+            [
+                script,
                 "--checks",
-                _,
+                checks,
                 "--entry-digest",
-                digest,
+                entry_digest,
                 "--os-user",
-                _,
+                os_user,
                 "--program",
-                _,
+                program,
                 name,
-            ] => (*digest, *name),
+            ] => Self {
+                script,
+                checks,
+                entry_digest,
+                os_user: Some(os_user),
+                program,
+                name,
+            },
             _ => return None,
         };
 
-        entry_digest(digest).then_some(Self {
-            entry_digest: digest,
-            name,
-        })
+        self::entry_digest(found.entry_digest).then_some(found)
     }
 }
 

@@ -294,10 +294,16 @@ fn pending_ingest(store: &Store, writer: WriterId) -> Result<bool, AdminError> {
         .sources()?
         .iter()
         .any(|s| s.path == run.path && !s.position.complete());
-    let held = store
-        .hook_observations()?
-        .iter()
-        .any(|h| !h.appended && h.observation.transcript_path == run.path);
+    // A tool call's hook observation keeps no path (PRV-08): its harness
+    // session names the main run it is ingested into.
+    let held = store.hook_observations()?.iter().any(|h| {
+        let o = &h.observation;
+        !h.appended
+            && (o.transcript_path == run.path
+                || (o.transcript_path.is_empty()
+                    && run.agent_id.is_none()
+                    && o.harness_session == run.harness_session))
+    });
 
     Ok(unread || held)
 }

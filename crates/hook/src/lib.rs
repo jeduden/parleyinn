@@ -33,11 +33,14 @@ pub const HOOK_INPUT_LIMIT: usize = 1 << 20;
 /// The deepest a hook input's JSON may nest (SEC-05).
 pub const NESTING_LIMIT: usize = 64;
 
-/// A hook ParleyInn installs (§9.1): those through which it writes to
-/// an agent, and, matched to `Bash`, those that record a planned check's
-/// worktree matches and write nothing to the agent (REC-27).
-/// `PostToolUseFailure` joins once a supported release records its hook
-/// input, so its shape is known (REC-26).
+/// A hook whose hook input the handler decodes (§9.1): those through
+/// which ParleyInn writes to an agent, and, matched to `Bash`, those
+/// that record a planned check's worktree matches and write nothing to
+/// the agent (REC-27). Which of them are installed is §9.1's and
+/// ASM-02's to say, not this list's. `PostToolUseFailure` joins once a
+/// supported release records its hook input, so its shape is known
+/// (REC-26); until then a failed planned check's call has no worktree
+/// match after it, and its tree stays `unbound`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Hook {
     SessionStart,

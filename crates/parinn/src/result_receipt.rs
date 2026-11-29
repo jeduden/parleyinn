@@ -31,9 +31,9 @@ use crate::{Context, EXIT_FAILURE, EXIT_OK, EXIT_USAGE};
 mod check;
 mod check_events;
 mod flags;
-mod list;
+pub(crate) mod list;
 mod make;
-mod planned;
+pub(crate) mod planned;
 mod receipt;
 
 use check_events::CheckEvents;

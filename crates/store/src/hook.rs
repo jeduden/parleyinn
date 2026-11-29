@@ -8,10 +8,14 @@
 //!
 //! A prompt commitment is kept here alone, never in a segment, and is
 //! used up by the first line carrying its `prompt_id`.
+//!
+//! A tool call's hook observation is its worktree match (REC-27); its
+//! REC-27 fields sit in a table of their own, made when the first one is
+//! held: a store made before it holds none, and reads as it did.
 
 use record::commitment::{Commitment, CommitmentKey};
 use record::id::{Address, WriterId};
-use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+use rusqlite::{Connection, OptionalExtension, Params, TransactionBehavior, params};
 
 use crate::{NewEvent, Out, Store, StoreError};
 
@@ -47,14 +51,38 @@ CREATE TABLE prompt_commitments (
 ) STRICT;
 ";
 
-/// The columns a hook observation is read from.
+/// The table of worktree matches (REC-27): a tool call's hook
+/// observation, `observation` naming it, is its worktree match, and its
+/// REC-27 fields sit here, in a table of their own made when the first
+/// is held. It keeps only those structural fields (PRV-08).
+pub(crate) const WORKTREE_MATCHES: &str = "
+CREATE TABLE IF NOT EXISTS worktree_matches (
+    observation INTEGER PRIMARY KEY,
+    tool_use_id TEXT NOT NULL,
+    side TEXT NOT NULL,
+    commit_id TEXT,
+    tree_id TEXT,
+    state TEXT NOT NULL
+) STRICT;
+";
+
+/// Whether the store has made the table of worktree matches.
+const HAS_MATCHES: &str = "SELECT count(*) FROM sqlite_master WHERE name = 'worktree_matches'";
+
 /// How many session bindings were taken (`?1` is 1) or not (0).
 const COUNT_BINDINGS: &str =
     "SELECT count(*) FROM hook_observations WHERE hook = 'SessionStart' AND taken = ?1";
 
+/// The columns a hook observation is read from.
 const OBSERVATION: &str = "SELECT id, hook, harness_session, transcript_path, cwd, byte_offset,
-    source, prompt_id, attended, harnesses, nested, harness_process, at, appended, taken
-    FROM hook_observations";
+    source, prompt_id, attended, harnesses, nested, harness_process, at, appended, taken";
+
+/// The columns its worktree match is read from, and where.
+const MATCHED: &str = ", tool_use_id, side, commit_id, tree_id, state
+    FROM hook_observations LEFT JOIN worktree_matches ON observation = id";
+
+/// The same columns, none, in a store with no worktree match.
+const UNMATCHED: &str = ", NULL, NULL, NULL, NULL, NULL FROM hook_observations";
 
 /// What one hook handler observed: only the hook input's structural
 /// fields, never a prompt's text.
@@ -85,6 +113,81 @@ pub struct Observation {
     pub harness: Option<u32>,
     /// When it was held, in seconds since the Unix epoch.
     pub at: u64,
+    /// A tool call's hook observation is its worktree match: its REC-27
+    /// fields, which sit in a table of their own; none for any other hook.
+    pub worktree_match: Option<WorktreeMatch>,
+}
+
+/// Which side of its tool call a worktree match was read on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Side {
+    /// Before the call (`PreToolUse`).
+    Before,
+    /// After it (`PostToolUse`).
+    After,
+}
+
+impl Side {
+    /// `before` or `after`.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Before => "before",
+            Self::After => "after",
+        }
+    }
+
+    /// The side `name` names.
+    #[must_use]
+    pub fn parse(name: &str) -> Option<Self> {
+        [Self::Before, Self::After]
+            .into_iter()
+            .find(|s| s.as_str() == name)
+    }
+}
+
+/// Whether a worktree matched its checked-out commit (REC-27).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WorktreeMatchState {
+    Matches,
+    Differs,
+    /// Not decided, or the call runs in the background: never read as
+    /// `matches`.
+    Unknown,
+}
+
+impl WorktreeMatchState {
+    /// `matches`, `differs` or `unknown`.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Matches => "matches",
+            Self::Differs => "differs",
+            Self::Unknown => "unknown",
+        }
+    }
+
+    /// The state `name` names.
+    #[must_use]
+    pub fn parse(name: &str) -> Option<Self> {
+        [Self::Matches, Self::Differs, Self::Unknown]
+            .into_iter()
+            .find(|s| s.as_str() == name)
+    }
+}
+
+/// A worktree match (REC-27): only its structural fields, never the
+/// command, a path, a branch name or the tool response (PRV-08).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorktreeMatch {
+    /// The tool call's tool-use id, a plain id.
+    pub tool_use_id: String,
+    pub side: Side,
+    /// The checked-out commit's id, when it was read.
+    pub commit_id: Option<String>,
+    /// Its tree's id, when it was read.
+    pub tree_id: Option<String>,
+    pub state: WorktreeMatchState,
 }
 
 /// A hook observation the store holds.
@@ -138,14 +241,55 @@ type Row = (
     bool,
 );
 
-fn held(row: Row) -> Held {
+/// A worktree match row as SQLite returns it: none of it for a hook
+/// observation that holds none.
+type MatchRow = (
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+);
+
+/// The worktree match `row` holds, if any.
+///
+/// # Errors
+///
+/// [`StoreError::Corrupt`] for a side or a state that does not parse.
+fn worktree_match(row: MatchRow) -> Result<Option<WorktreeMatch>, StoreError> {
+    let (Some(tool_use_id), side, commit, tree, state) = row else {
+        return Ok(None);
+    };
+    let corrupt = |what: &str, value: Option<String>| StoreError::Corrupt {
+        address: None,
+        what: format!("worktree match {what} {:?}", value.unwrap_or_default()),
+    };
+    let side = match side.as_deref().and_then(Side::parse) {
+        Some(side) => side,
+        None => return Err(corrupt("side", side)),
+    };
+    let state = match state.as_deref().and_then(WorktreeMatchState::parse) {
+        Some(state) => state,
+        None => return Err(corrupt("state", state)),
+    };
+
+    Ok(Some(WorktreeMatch {
+        tool_use_id,
+        side,
+        commit_id: commit,
+        tree_id: tree,
+        state,
+    }))
+}
+
+fn held((row, matched): (Row, MatchRow)) -> Result<Held, StoreError> {
     let (id, hook, session, path, cwd, offset, source, prompt_id, attended) = (
         row.0, row.1, row.2, row.3, row.4, row.5, row.6, row.7, row.8,
     );
     let (harnesses, nested, harness, at, appended, taken) =
         (row.9, row.10, row.11, row.12, row.13, row.14);
 
-    Held {
+    Ok(Held {
         id,
         observation: Observation {
             hook,
@@ -159,16 +303,28 @@ fn held(row: Row) -> Held {
             ancestry: harnesses.zip(nested).map(|(h, n)| (count(h), n)),
             harness: harness.and_then(|h| u32::try_from(h).ok()),
             at: count(at),
+            worktree_match: worktree_match(matched)?,
         },
         appended,
         taken,
-    }
+    })
 }
 
-fn observations(conn: &Connection, filter: &str) -> Result<Vec<Held>, StoreError> {
-    let mut statement = conn.prepare(&format!("{OBSERVATION} {filter} ORDER BY id"))?;
-    let rows = statement.query_map([], |r| {
-        Ok((
+/// The hook observations `filter`, bound to `params`, selects, each
+/// with its worktree match, in the order they were held.
+fn observations(
+    conn: &Connection,
+    filter: &str,
+    params: impl Params,
+) -> Result<Vec<Held>, StoreError> {
+    let from = if conn.query_row(HAS_MATCHES, [], |r| r.get::<_, bool>(0))? {
+        MATCHED
+    } else {
+        UNMATCHED
+    };
+    let mut statement = conn.prepare(&format!("{OBSERVATION} {from} {filter} ORDER BY id"))?;
+    let rows = statement.query_map(params, |r| {
+        let row: Row = (
             r.get(0)?,
             r.get(1)?,
             r.get(2)?,
@@ -184,11 +340,13 @@ fn observations(conn: &Connection, filter: &str) -> Result<Vec<Held>, StoreError
             r.get(12)?,
             r.get(13)?,
             r.get(14)?,
-        ))
+        );
+        let matched: MatchRow = (r.get(15)?, r.get(16)?, r.get(17)?, r.get(18)?, r.get(19)?);
+        Ok((row, matched))
     })?;
-    let rows: Vec<Row> = rows.collect::<Result<_, _>>()?;
+    let rows: Vec<(Row, MatchRow)> = rows.collect::<Result<_, _>>()?;
 
-    Ok(rows.into_iter().map(held).collect())
+    rows.into_iter().map(held).collect()
 }
 
 impl Store {
@@ -243,6 +401,22 @@ impl Store {
                 ],
             )?;
         }
+        if let Some(m) = &o.worktree_match {
+            tx.execute_batch(WORKTREE_MATCHES)?;
+            tx.execute(
+                "INSERT INTO worktree_matches
+                     (observation, tool_use_id, side, commit_id, tree_id, state)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![
+                    id,
+                    m.tool_use_id,
+                    m.side.as_str(),
+                    m.commit_id,
+                    m.tree_id,
+                    m.state.as_str()
+                ],
+            )?;
+        }
         tx.commit()?;
 
         Ok(id)
@@ -255,7 +429,25 @@ impl Store {
     ///
     /// Fails when SQLite does.
     pub fn hook_observations(&self) -> Result<Vec<Held>, StoreError> {
-        observations(&self.conn, "")
+        observations(&self.conn, "", [])
+    }
+
+    /// The latest `SessionStart` hook observation of `harness_session`
+    /// an MCP server took as its session binding (REC-13): its `cwd`
+    /// names the run's worktree (SEC-18). One no server took, which any
+    /// process able to run a hook handler could forge, is none.
+    ///
+    /// # Errors
+    ///
+    /// Fails when SQLite does.
+    pub fn taken_session_start(&self, harness_session: &str) -> Result<Option<Held>, StoreError> {
+        let mut bound = observations(
+            &self.conn,
+            "WHERE hook = 'SessionStart' AND taken = 1 AND harness_session = ?1",
+            [harness_session],
+        )?;
+
+        Ok(bound.pop())
     }
 
     /// The prompt commitment of `prompt_id` in `harness_session`.
@@ -354,6 +546,7 @@ impl Store {
                 "WHERE hook = 'SessionStart' AND binding_counted = 0 AND taken = 0 AND at < {}",
                 sql_count(before)
             ),
+            [],
         )
     }
 
@@ -388,7 +581,7 @@ impl Store {
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let filter =
             format!("WHERE hook = 'SessionStart' AND taken = 0 AND harness_process = {harness}");
-        let mut taken = observations(&tx, &filter)?;
+        let mut taken = observations(&tx, &filter, [])?;
         tx.execute(
             &format!("UPDATE hook_observations SET taken = 1 {filter}"),
             [],

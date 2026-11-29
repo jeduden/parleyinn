@@ -1,6 +1,56 @@
+use hook::planned_check::PlannedCheck;
+
 use super::*;
 
 const LIST: &[u8] = b"fmt|cargo fmt\nlint|cargo clippy\n";
+
+#[test]
+fn every_command_the_plan_gives_reads_as_its_planned_check() {
+    // Plain words, the flags' own names and a lone dash among them.
+    let words = [
+        "s",
+        "scripts/check.sh",
+        "/w/x-1_2.txt",
+        "v1.0+b,c:d@e%f",
+        "--checks",
+        "--entry-digest",
+        "--os-user",
+        "--program",
+        "-",
+    ];
+    let list = CheckList::parse(b"fmt|x\n--program|y\na.b:c@d%e+f,g|z\n-|w\n").unwrap();
+    let users: Vec<Option<&str>> = std::iter::once(None).chain(words.map(Some)).collect();
+    let mut planners = Vec::new();
+    for script in words {
+        for checks in words {
+            for program in words {
+                for os_user in &users {
+                    planners.push((script, checks, program, *os_user));
+                }
+            }
+        }
+    }
+    for (script, checks, program, os_user) in planners {
+        let planner = Planner::new(script, checks, program, os_user).unwrap();
+        for check in &list.checks {
+            let command = planner.command(check).unwrap();
+            let digest = check.entry_digest.to_hex();
+
+            assert_eq!(
+                PlannedCheck::from_command(&command),
+                Some(PlannedCheck {
+                    script,
+                    checks,
+                    entry_digest: &digest,
+                    os_user,
+                    program,
+                    name: &check.name,
+                }),
+                "{command}"
+            );
+        }
+    }
+}
 
 fn planner() -> Planner<'static> {
     Planner::new(
@@ -15,13 +65,15 @@ fn planner() -> Planner<'static> {
 #[test]
 fn a_plain_word_holds_no_white_space_and_no_shell_metacharacter() {
     for word in ["a", "scripts/ci-gate.sh", "/w/x-1_2.txt", "v1.0+b,c:d@e%f"] {
-        assert!(plain(word), "{word}");
+        assert!(plain_word(word), "{word}");
+        assert!(Planner::new(word, word, word, Some(word)).is_ok(), "{word}");
     }
     for word in [
         "", "a b", "a\tb", "a\nb", "a;b", "a|b", "a&b", "$x", "`x`", "a>b", "a<b", "(a)", "a'b",
         "a\"b", "a\\b", "a*", "a?", "[a]", "{a}", "~a", "a=b", "#a", "!a", "é",
     ] {
-        assert!(!plain(word), "{word:?}");
+        assert!(!plain_word(word), "{word:?}");
+        assert!(Planner::new("s", word, "p", None).is_err(), "{word:?}");
     }
 }
 
