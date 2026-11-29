@@ -1,7 +1,7 @@
 ---
 n: 26
 title: "LANE-34's forge replies in a requirement of their own"
-status: "🔳"
+status: "✅"
 result: false
 ---
 # Phase 26: LANE-34's forge replies in a requirement of their own
@@ -12,9 +12,8 @@ person's reply to a forge issue item become LANE-36, after it at the
 end of §5.11's second file, word for word but for its last sentence:
 LANE-34 keeps that failed fetches are counted, and LANE-36 says so of
 failed sends. LANE-34 keeps the issue link, the forge import grant and
-the imported items, in 46 lines. LANE-36 keeps LANE-34's P2 and T and
-traces I4, I6 and I10, the invariants its sentences serve; I2 stays
-with LANE-34's untrusted events. No scenario comes off `@pending`.
+the imported items, in 46 lines. LANE-36 keeps LANE-34's fields: P2, T,
+I2, I4, I6 and I10. No scenario comes off `@pending`.
 
 The citations. What cites LANE-34 for a reply to an issue cites
 LANE-36: the domain model's forge reply act and post, the threat
@@ -32,7 +31,7 @@ checks that an agent's post or an imported comment alone sends
 nothing, and that a failed and an ambiguous send are shown, the
 ambiguous one not retried.
 
-The appendices. Appendix B lists LANE-36 under I4, I6 and I10 and
+The appendices. Appendix B lists LANE-36 under I2, I4, I6 and I10 and
 counts 39 P2 requirements in §5–§6. Appendix C gives it LANE-34's
 personas, in LANE-34's row. The parse gate counts 242 in §5–§6.
 
