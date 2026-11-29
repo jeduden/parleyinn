@@ -86,8 +86,8 @@ summary: >-
 - **Own check**: A check whose tool call and tool result capture recorded from
   the editing run's transcript on that run's node, passing or failing by its
   tool result's structural `is_error`, on the latest worktree checkpoint plus
-  the edits recorded since; while those edits are not all recorded its tree is
-  `unbound` and it counts as a `claim` (LANE-05).
+  the edits recorded since; while those edits are not all recorded, its
+  result's tree is `unbound` and the result counts as a `claim` (LANE-05).
 - **Witness check**: A check re-run through the launcher, outside any agent
   context, on a fresh checkout of the exact commit, by a node whose **git
   identity** (the author and commit-signing identities its git configuration
