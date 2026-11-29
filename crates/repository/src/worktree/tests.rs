@@ -1,17 +1,18 @@
+use std::collections::BTreeMap;
 use std::fs::{self, File};
-use std::os::unix::fs::{PermissionsExt, symlink};
-use std::path::Path;
+use std::os::unix::ffi::OsStringExt;
+use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use testkit::TempDir;
 
-use super::{MAX_HASHED, Walk, stat_of};
+use super::{CHUNK, MAX_HASHED, Walk, stat_of};
 use crate::Error;
-use crate::fixture::mkfifo;
 use crate::ignore::{Rules, parse};
-use crate::index::{EXECUTABLE, Entry, GITLINK, REGULAR, SYMLINK};
+use crate::index::{EXECUTABLE, Entry, GITLINK, REGULAR, SYMLINK, Stat};
 use crate::sha1::object_id;
-use crate::tree_build::{MAX_DEPTH, nest};
+use crate::tree_build::{Dir, MAX_DEPTH, nest};
 
 /// An index written long after every file: no entry is racy.
 const LATER: (u32, u32) = (u32::MAX, 0);
@@ -159,6 +160,34 @@ fn a_root_that_cannot_be_listed_is_an_io_error() {
 }
 
 #[test]
+fn a_directory_that_cannot_be_listed_is_an_io_error_never_empty() {
+    let dir = TempDir::new().unwrap();
+    let mut walk = Walk::new(&|| false, LATER, Rules::default());
+    let result = walk.list(&dir.path().join("gone"));
+    assert!(matches!(result, Err(Error::Io { .. })), "{result:?}");
+    let file = dir.path().join("file");
+    put(dir.path(), "file", "x");
+    let result = walk.list(&file);
+    assert!(matches!(result, Err(Error::Io { .. })), "{result:?}");
+}
+
+#[test]
+fn an_entry_or_a_type_that_cannot_be_read_is_an_io_error_never_skipped() {
+    let kind = fs::symlink_metadata(Path::new("/")).unwrap().file_type();
+    let failed = || std::io::Error::other("unreadable");
+    let mut walk = Walk::new(&|| false, LATER, Rules::default());
+    let entry = walk.listed([Ok((b"a".to_vec(), Ok(kind))), Err(failed())].into_iter());
+    assert!(matches!(entry, Err(Error::Io { .. })), "{entry:?}");
+    let kind_failed = walk.listed([Ok((b"a".to_vec(), Err(failed())))].into_iter());
+    assert!(
+        matches!(kind_failed, Err(Error::Io { .. })),
+        "{kind_failed:?}"
+    );
+    let listed = walk.listed([Ok((b"a".to_vec(), Ok(kind)))].into_iter());
+    assert_eq!(listed.unwrap().keys().collect::<Vec<_>>(), [b"a"]);
+}
+
+#[test]
 fn the_hashed_bytes_add_up_across_files() {
     let mut walk = Walk::new(&|| false, LATER, Rules::default());
     walk.spend(MAX_HASHED / 2).unwrap();
@@ -263,9 +292,11 @@ fn a_nested_repository_or_a_special_file_is_unknown() {
     let (dir, entries) = worktree();
     fs::create_dir_all(dir.path().join("src/.git")).unwrap();
     unsupported(walk(dir.path(), &entries, LATER));
-    let (dir, entries) = worktree();
-    mkfifo(&dir.path().join("pipe"));
-    unsupported(walk(dir.path(), &entries, LATER));
+    let (dir, _) = worktree();
+    let device = fs::symlink_metadata("/dev/null").unwrap().file_type();
+    let listed = [(b"pipe".to_vec(), device)].into_iter().collect();
+    let mut walk = Walk::new(&|| false, LATER, Rules::default());
+    unsupported(walk.untracked(dir.path(), b"", &Dir::new(), &listed));
 }
 
 #[test]
@@ -336,12 +367,72 @@ fn the_deadline_stops_the_walk() {
     assert!(matches!(result, Err(Error::Deadline)));
 }
 
+/// A deadline that passes once it has been asked more than `polls`
+/// times, counting each ask in `asked`.
+fn after(asked: &std::cell::Cell<u32>, polls: u32) -> impl Fn() -> bool + '_ {
+    move || {
+        asked.set(asked.get() + 1);
+        asked.get() > polls
+    }
+}
+
+#[test]
+fn the_deadline_stops_a_hash_between_chunks() {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("big");
+    let data = vec![b'x'; 3 * CHUNK];
+    fs::write(&path, &data).unwrap();
+    let asked = std::cell::Cell::new(0_u32);
+    let deadline = after(&asked, 1);
+    let result = Walk::new(&deadline, LATER, Rules::default()).hash(&path);
+    assert!(matches!(result, Err(Error::Deadline)), "{result:?}");
+    assert_eq!(asked.get(), 2, "it stops on the ask after the first chunk");
+    let asked = std::cell::Cell::new(0_u32);
+    let deadline = after(&asked, u32::MAX);
+    let id = Walk::new(&deadline, LATER, Rules::default()).hash(&path);
+    assert_eq!(id.unwrap(), blob(&data));
+    assert_eq!(asked.get(), 4, "asked before each chunk and before the end");
+}
+
+/// What a path holds and its stat data: a file's bytes, a link's
+/// target, nothing for a directory.
+type Stamp = (u32, Stat, Vec<u8>);
+
+/// Every path under `dir`, `dir` and each directory included, with its
+/// mode, stat data and contents.
+fn snapshot(dir: &Path) -> BTreeMap<PathBuf, Stamp> {
+    let mut seen = BTreeMap::new();
+    let mut pending = vec![dir.to_path_buf()];
+    while let Some(path) = pending.pop() {
+        let meta = fs::symlink_metadata(&path).unwrap();
+        let contents = if meta.is_dir() {
+            pending.extend(fs::read_dir(&path).unwrap().map(|e| e.unwrap().path()));
+            Vec::new()
+        } else if meta.is_symlink() {
+            fs::read_link(&path).unwrap().into_os_string().into_vec()
+        } else {
+            fs::read(&path).unwrap()
+        };
+        seen.insert(path, (meta.mode(), stat_of(&meta), contents));
+    }
+    seen
+}
+
 #[test]
 fn a_walk_writes_nothing() {
-    let (dir, entries) = worktree();
+    let (dir, mut entries) = worktree();
+    put(dir.path(), ".gitignore", "*.log\n");
+    entries.insert(0, staged(dir.path(), ".gitignore"));
+    put(dir.path(), "out/x.log", "ignored");
+    fs::create_dir(dir.path().join("empty")).unwrap();
+    let before = snapshot(dir.path());
+    assert!(before.contains_key(&dir.path().join(".git/HEAD")));
     assert!(walk(dir.path(), &entries, EARLIER).unwrap());
-    for entry in &entries {
-        let rel = std::str::from_utf8(&entry.path).unwrap();
-        assert_eq!(staged(dir.path(), rel), *entry, "{rel}");
-    }
+    assert!(walk(dir.path(), &entries, LATER).unwrap());
+    assert_eq!(snapshot(dir.path()), before);
+    put(dir.path(), "new.txt", "untracked");
+    let differing = snapshot(dir.path());
+    assert_ne!(differing, before, "the snapshot sees a write");
+    assert!(!walk(dir.path(), &entries, EARLIER).unwrap());
+    assert_eq!(snapshot(dir.path()), differing);
 }

@@ -120,8 +120,9 @@ pub fn identity(git_dir: &Path, deadline: &dyn Deadline) -> Result<RepositoryIde
 /// tree, and whether the worktree's tracked and non-ignored untracked
 /// files are exactly that tree. `user` names the OS user's own git
 /// configuration, which git reads beside the clone's: a setting there
-/// that converts content leaves the match undecided, and the ignore file
-/// it names is followed.
+/// that converts content, or a variable of the environment that makes
+/// git read other configuration, leaves the match undecided, and the
+/// ignore file it names is followed.
 ///
 /// It is `unknown`, never `matches`, whenever it cannot be decided: an
 /// error, a layout, setting or rule this crate does not follow, more

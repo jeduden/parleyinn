@@ -32,10 +32,13 @@ use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, SystemTime};
 
 use repository::{Error, MatchState, UserGit, locate, worktree_match};
+use testkit::TempDir;
 use world::World;
 
 /// How long a match of a hostile clone may take before it counts as
@@ -55,20 +58,20 @@ fn mkfifo(path: &Path) {
     unreachable!("mkfifo did not finish");
 }
 
-/// The state of the worktree match of `dir`, its name and, when
-/// unknown, why; a failure when it does not come back soon.
-fn state(dir: &Path, polls: u32) -> (&'static str, Option<Error>) {
+/// The state of the worktree match of `dir`, read with the user's git
+/// files `user` under `deadline`: its name and, when unknown, why; a
+/// failure when it does not come back soon.
+fn state_by(
+    dir: &Path,
+    user: UserGit,
+    deadline: impl Fn() -> bool + Send + 'static,
+) -> (&'static str, Option<Error>) {
     let case = dir.display().to_string();
     let dir: PathBuf = dir.to_path_buf();
     let (send, receive) = mpsc::channel();
     std::thread::spawn(move || {
-        let asked = Cell::new(0_u32);
-        let deadline = || {
-            asked.set(asked.get() + 1);
-            asked.get() > polls
-        };
         let located = locate(&dir, None).unwrap().unwrap();
-        let found = worktree_match(&located, &UserGit::default(), &deadline);
+        let found = worktree_match(&located, &user, &deadline);
         let name = found.state.as_str();
         let why = match found.state {
             MatchState::Unknown(e) => Some(e),
@@ -85,6 +88,24 @@ fn state(dir: &Path, polls: u32) -> (&'static str, Option<Error>) {
             panic!("the worktree match of {case} panicked; its message is above")
         }
     }
+}
+
+/// A deadline that passes once it has been asked more than `polls`
+/// times, after `on_poll` has seen each ask's number.
+fn after(polls: u32, on_poll: impl Fn(u32) + Send + 'static) -> impl Fn() -> bool + Send {
+    let asked = Cell::new(0_u32);
+    move || {
+        asked.set(asked.get() + 1);
+        on_poll(asked.get());
+        asked.get() > polls
+    }
+}
+
+/// The state of the worktree match of `dir`, with no user or system
+/// git files, once the deadline has been asked `polls` times.
+fn state(dir: &Path, polls: u32) -> (&'static str, Option<Error>) {
+    let home = TempDir::new().unwrap();
+    state_by(dir, user_files(home.path()), after(polls, |_| {}))
 }
 
 fn check(dir: &Path) -> (&'static str, Option<Error>) {
@@ -255,4 +276,66 @@ fn a_worktree_match_writes_nothing() {
     fs::write(repo.join("a.txt"), "ALPHA\n").unwrap();
     fs::write(repo.join("new.txt"), "untracked").unwrap();
     untouched(&repo, "differs");
+}
+
+/// The user's git files below `home`, the system's below `home/etc`,
+/// with no variable of the environment set.
+fn user_files(home: &Path) -> UserGit {
+    UserGit::standard(home, &home.join("etc"), &|_| None)
+}
+
+#[test]
+fn a_fifo_among_the_user_s_git_files_is_refused_and_never_waited_on() {
+    let Some(world) = World::new() else { return };
+    let repo = clean(&world, "fifo-user");
+    for rel in [".gitconfig", ".config/git/attributes", ".config/git/ignore"] {
+        let home = world.path(&format!("home-{}", rel.replace('/', "-")));
+        let path = home.join(rel);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        mkfifo(&path);
+        let (name, why) = state_by(&repo, user_files(&home), after(u32::MAX, |_| {}));
+        assert_eq!(name, "unknown", "{rel}");
+        assert!(matches!(why, Some(Error::Unsupported(_))), "{rel}: {why:?}");
+    }
+}
+
+/// A tracked file swapped for a FIFO at each step of a match. Swapped
+/// before its directory is listed, it is a FIFO where a file is tracked
+/// and differs; swapped after the listing and before it is read, its
+/// open is refused, never waited on; swapped after it was read, the
+/// match is of what was read. In that order, and nothing else.
+#[test]
+fn a_tracked_file_swapped_for_a_fifo_is_refused_and_never_waited_on() {
+    let Some(world) = World::new() else { return };
+    let repo = clean(&world, "fifo-swapped");
+    let asked = Arc::new(AtomicU32::new(0));
+    let counted = Arc::clone(&asked);
+    let counting = after(u32::MAX, move |n| counted.store(n, Ordering::Relaxed));
+    let user = user_files(&world.path("no-user"));
+    assert_eq!(state_by(&repo, user.clone(), counting).0, "matches");
+    let (file, fifo) = (repo.join("a.txt"), world.path("swap-fifo"));
+    let mut phases = Vec::new();
+    for at in 1..=asked.load(Ordering::Relaxed) {
+        mkfifo(&fifo);
+        let (from, to) = (fifo.clone(), file.clone());
+        let swap = after(u32::MAX, move |n| {
+            if n == at {
+                fs::rename(&from, &to).unwrap();
+            }
+        });
+        let found = state_by(&repo, user.clone(), swap);
+        assert!(!fifo.exists(), "the swap at poll {at} never ran");
+        fs::remove_file(&file).unwrap();
+        fs::write(&file, "alpha\n").unwrap();
+        phases.push(match found {
+            ("differs", None) => 0,
+            ("unknown", Some(Error::Unsupported("repository file that is not a regular file"))) => {
+                1
+            }
+            ("matches", None) => 2,
+            other => panic!("swapped at poll {at}: {other:?}"),
+        });
+    }
+    assert!(phases.is_sorted(), "out of order: {phases:?}");
+    assert!(phases.contains(&1), "no swap reached the open: {phases:?}");
 }
