@@ -287,3 +287,27 @@ fn the_worktree_is_the_directory_holding_dot_git_however_deep_the_search_began()
         None
     );
 }
+
+#[test]
+fn the_deadline_is_asked_before_each_directory_is_looked_in() {
+    let dir = TempDir::new().unwrap();
+    fs::create_dir(dir.path().join(".git")).unwrap();
+    let deep = dir.path().join("a/b");
+    fs::create_dir_all(&deep).unwrap();
+    // `a/b`, `a`, then the directory holding `.git`: three asks.
+    for passes_after in 0..4 {
+        let asked = std::cell::Cell::new(0);
+        let deadline = || {
+            asked.set(asked.get() + 1);
+            asked.get() > passes_after
+        };
+
+        let found = super::locate_within(&deep, None, &deadline);
+
+        if passes_after < 3 {
+            assert!(matches!(found, Err(Error::Deadline)), "{passes_after}");
+        } else {
+            assert_eq!(found.unwrap(), super::locate(&deep, None).unwrap());
+        }
+    }
+}

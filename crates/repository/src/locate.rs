@@ -4,8 +4,9 @@ use std::fs::{self, Metadata};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-use crate::Error;
+use crate::deadline::check;
 use crate::fsio::read_limited;
+use crate::{Deadline, Error};
 
 /// The largest `.git` file read.
 const MAX_GITDIR_FILE: u64 = 4096;
@@ -120,10 +121,25 @@ pub struct Located {
 ///
 /// As [`git_dir`].
 pub fn locate(directory: &Path, ceiling: Option<&Path>) -> Result<Option<Located>, Error> {
+    locate_within(directory, ceiling, &|| false)
+}
+
+/// [`locate`], asking `deadline` before each directory is looked in
+/// (ENG-03).
+///
+/// # Errors
+///
+/// As [`git_dir`]; [`Error::Deadline`] once `deadline` passes.
+pub fn locate_within(
+    directory: &Path,
+    ceiling: Option<&Path>,
+    deadline: &dyn Deadline,
+) -> Result<Option<Located>, Error> {
     for dir in directory.ancestors() {
         if ceiling == Some(dir) {
             break;
         }
+        check(deadline)?;
         let dot_git = dir.join(".git");
         match fs::symlink_metadata(&dot_git) {
             Ok(meta) => {
