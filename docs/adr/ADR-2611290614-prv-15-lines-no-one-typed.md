@@ -8,9 +8,9 @@ summary: >-
   sentences on the lines no one typed at a harness session's input are
   now PRV-15, word for word and in their order, with PRV-08's priority,
   verification and trace, and ENG-29 names PRV-15 as split off from the
-  requirements it guards. PRV-08's sentence on the `user` class cites
-  PRV-15. No rule's words change, and no invariant's. The security
-  reviewer is the stakeholder, `jeduden`.
+  requirements it guards. PRV-08's sentence on the `user` class names
+  PRV-15's limits. No rule changes, and no invariant's words. The
+  security reviewer is the stakeholder, `jeduden`.
 ---
 # ADR-2611290614: PRV-08's rules for lines no one typed move to PRV-15
 
@@ -48,15 +48,17 @@ approval.
   - so is the input of a harness session whose process descends from a
     run's tool call, which the hook handlers tell from their own process
     ancestry.
-- PRV-08 keeps its other eleven sentences, word for word: the
-  structural fields, the `user` class, the text markers that only lower
-  trust, the prompt source, the prompt commitment and its match, the
-  risks a run leaves open, the causal-order condition, the match result
-  and what a structural event capture derives is trusted for. Its
-  sentence on the `user` class gains one citation, of PRV-15, so a
-  reader who follows I2 to PRV-08 for the matched `user` events reaches
-  the lines that are never `user`. It holds 47 lines. All that I2 cites
-  PRV-08 for stays in it, so no invariant's words change.
+- PRV-08 keeps its other eleven sentences: the structural fields, the
+  `user` class, the text markers that only lower trust, the prompt
+  source, the prompt commitment and its match, the risks a run leaves
+  open, the causal-order condition, the match result and what a
+  structural event capture derives is trusted for. Ten keep their
+  words. The one on the `user` class gains three: a line is `user` only
+  when it carries typed text, within PRV-15's limits. A reader who
+  follows I2 to PRV-08 for the matched `user` events then reaches the
+  lines that are never `user`, and the class is no wider than the two
+  requirements made it before. PRV-08 holds 47 lines. All that I2 cites
+  it for stays in it, so no invariant's words change.
 - ENG-29 names PRV-15 as one split off from the requirements it names.
   A later change to a moved sentence then needs a record, as one to
   PRV-08 does. The review bundle reads that list from main, so this
@@ -82,6 +84,7 @@ stays guarded, and leaves what cites it true.
 | Risk of the move                                   | What answers it                                                           |
 | -------------------------------------------------- | ------------------------------------------------------------------------- |
 | a sentence's words change on the way               | the lines PRV-15 adds are the lines the diff removes from PRV-08          |
+| the three words PRV-08 gains change its rule       | they name PRV-15's limits, which bounded the `user` class before the move |
 | a moved sentence leaves ENG-29's guard             | ENG-29 names PRV-15                                                       |
 | what I2 cites PRV-08 for moves out                 | the hook observations' trust and the matched `user` events stay in PRV-08 |
 | a row that proved a moved sentence stops running   | it runs in PRV-15's block tagged `@runs`                                  |

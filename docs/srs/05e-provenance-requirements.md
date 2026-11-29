@@ -127,10 +127,10 @@ ParleyInn MUST derive an event's provenance from its transcript line's
 structural fields (line, attachment and content block type, `isMeta`, and the
 tool call a tool result answers), never from its `renderedRole`.
 A transcript line MUST be classified `user` only when it contains text typed at
-the harness's input (PRV-15); a tool result is not, and an `isMeta` line,
-command output the harness writes as a `user` line, a line the launcher carried
-in (LANE-14) and free text a line carries outside a message MUST be untrusted
-`harness_text`, never `harness_meta`.
+the harness's input, within PRV-15's limits; a tool result is not, and an
+`isMeta` line, command output the harness writes as a `user` line, a line the
+launcher carried in (LANE-14) and free text a line carries outside a message
+MUST be untrusted `harness_text`, never `harness_meta`.
 Any other text marker inside content MAY move an event to an untrusted class and
 MUST NOT move it to a trusted one.
 A line MUST be classified `user` only when it marks its prompt as the harness's
