@@ -30,34 +30,38 @@ summary: >-
   log step and three gate rows; ENG-41's takes the weighing step.
 - The gate's report reading, review-run's reading of a log, the log and
   weighing checks, the gate's decision table and ADR-2610300031's note
-  cite them. Of the drift cases, 24 move to ENG-40 and 9 to ENG-41.
+  cite them. Of the drift cases, 24 move to ENG-40 and 8 to ENG-41; the
+  one on a generalist that ended on an error moves to ENG-39, whose
+  finding on a run that stated nothing names the error.
 - Appendix B counts 37 P0 engineering requirements and Appendix C gives
   both ENG-28's personas in SEC-33's row. The parse gate counts 39
   engineering requirements.
+- Carried from earlier reviews: ENG-39's scenario title names the
+  unknown id's request, the phase 21 and 22 handoffs say the srs kind
+  refuses ENG-28 with its entry lowered, ENG-38's step checks each
+  agent it names not reviewed, and the listing check's test lists other
+  lines and an unquoted line.
 
 ## Verified
 
-- `mdsmith check .` passes. ENG-28, with no entry of its own, is held
-  to the srs kind's 50 lines: at 51, mdsmith refuses it.
-- The srs gates and the scenario gate pass, and the cucumber scenarios
-  `@ENG-21`, `@ENG-27`, `@ENG-28`, `@ENG-32`, `@ENG-34` and `@ENG-37`
-  to `@ENG-41`: 10 scenarios, 91 steps. The workspace's 4,730 tests,
-  clippy denying warnings and rustfmt pass, from a clean build.
+- From a clean build of the merge with main, which holds ENG-39 and
+  #196: `mdsmith check .`, the srs gates, the scenario gate, the
+  workspace's 4,756 tests, clippy denying warnings and rustfmt pass,
+  and the cucumber scenarios `@ENG-21`, `@ENG-27`, `@ENG-28`,
+  `@ENG-32`, `@ENG-34` and `@ENG-37` to `@ENG-41`: 10 scenarios, 102
+  steps. ENG-28, with no entry of its own, is held to the srs kind's 50
+  lines: at 51, mdsmith refuses it.
 - `review-eval check` finds every case applies: 242 cases, 75
-  components. Against the ENG-39 branch, the evaluation plans no
-  component.
+  components. Against main, the evaluation plans no component.
 - The drift suite catches the 29 cases that inject a file this changes,
-  and the 21 that inject the other files a moved case injects: every
-  one of ENG-40's 24 and of ENG-41's 9.
-- `scripts/review-local.sh` against the ENG-39 branch approves: 14 of
-  14 agents consulted, four nits, 0.48 USD. It blocks only on the
-  consent this change asks for. One nit is fixed: ENG-39's refusals
-  step says only what its part checks. Two name what the scenarios
-  never checked, nor ENG-28's before them: a revision or withdrawal
-  that applies, the lines past a report's tenth that do not read, the
-  20-line range and a partial weighing never stored. The fourth asks
-  ENG-40 to say a revision may not move a finding, which its "only
-  with" already says.
+  on the merge with main. Before the merge it also caught the 21 that
+  inject the other files a moved case injects: every case ENG-40 and
+  ENG-41 hold.
+- `scripts/review-local.sh` against main approves: 14 of 14 agents
+  consulted, eight nits, 0.58 USD. It blocks only on the consent this
+  change asks for. One nit is fixed: the drift case on a generalist
+  that ended on an error guards ENG-39. Seven name steps the scenarios
+  lack, as ENG-28's did.
 
 ## Next
 
@@ -65,10 +69,13 @@ summary: >-
   and PRV-08's splits change requirements ENG-29 guards, so each lands
   with its ADR and the stakeholder's consent; LANE-01's and LANE-34's
   wait for room in `features/lane.feature`.
-- Steps for what the scenarios never checked: a revision or withdrawal
-  that applies and the lines past a report's tenth that do not read,
-  for ENG-40; the 20-line range and a partial weighing never stored,
-  for ENG-41.
+- Steps the scenarios lack, as ENG-28's did: for ENG-40, a revision or
+  withdrawal that applies, one of a place where nothing was stated
+  standing as its finding or leaving its note, an outcome derived from
+  a run's lines, and the lines past a report's tenth that do not read
+  counted together; for ENG-41, a generalist reading its reports from
+  files, the 20-line range and a partial weighing never stored or
+  reused.
 - A stand-in run cut off at its deadline, beside the one cut off at its
   turn budget, for ENG-39's log step.
 - The workflow's comment on a review that left an agent out still
