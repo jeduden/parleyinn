@@ -10,21 +10,52 @@ const TREE: &str = "2222222222222222222222222222222222222222";
 const SCRIPT: &str = "scripts/check.sh";
 const RUN: &str = "scripts/ci-gate.sh";
 
+const LIST: &str = "# gates\nfmt|cargo fmt\nlint|cargo clippy\n";
+
 fn exe() -> io::Result<Digest> {
     Ok(Digest::of(&[b"parinn"]))
 }
 
-/// A process whose node has started, a directory of files beside it.
+/// A recorded Bash call of `command` and its result, numbered `n`, its
+/// `is_error` as given.
+pub(crate) fn bash(n: u64, command: &str, is_error: bool) -> Vec<Value> {
+    let mut pair = testkit::transcript::pair(n, "output").unwrap();
+    pair[0]["message"]["content"][0]["input"]["command"] = serde_json::json!(command);
+    pair[1]["message"]["content"][0]["is_error"] = serde_json::json!(is_error);
+    pair
+}
+
+/// A process whose node has started by ingesting run `t`, which ran
+/// fmt's planned command, passing, and lint's, failing; a directory of
+/// files beside it; and the tree each capture is bound to.
 struct World {
     p: Process,
+    tree: Option<String>,
 }
 
 impl World {
     fn new() -> Self {
         let p = Process::new();
-        let (code, _, err) = p.invoke(&["ingest", "--path", &p.transcript("a\n")], &DEV);
+        let w = Self { p, tree: None };
+        let checks = w.checks();
+        let list = CheckList::parse(LIST.as_bytes()).unwrap();
+        let planner = Planner::new(SCRIPT, &checks, RUN).unwrap();
+        let command = |i: usize| planner.command(&list.checks[i]).unwrap();
+        let lines: String = [bash(1, &command(0), false), bash(2, &command(1), true)]
+            .concat()
+            .iter()
+            .map(|l| format!("{l}\n"))
+            .collect();
+        let path = w.p.transcript(&lines);
+        let (code, _, err) = w.p.invoke(&["ingest", "--path", &path], &DEV);
         assert_eq!(code, EXIT_OK, "{err}");
-        Self { p }
+        w
+    }
+
+    /// This world, each capture bound to `tree`.
+    fn bound(mut self, tree: &str) -> Self {
+        self.tree = Some(tree.to_owned());
+        self
     }
 
     fn file(&self, name: &str, text: &str) -> String {
@@ -35,11 +66,16 @@ impl World {
 
     fn run(&self, args: &[&str]) -> (u8, String, String) {
         let (mut out, mut err) = (Vec::new(), Vec::new());
+        let tree = |_: &Capture| self.tree.clone();
+        let seams = Seams {
+            executable: &exe,
+            tree: &tree,
+        };
         let code = self.p.with_context(&DEV, |ctx| {
             dispatch(
                 args.iter().map(|a| (*a).to_owned()),
                 ctx,
-                &exe,
+                &seams,
                 &mut out,
                 &mut err,
             )
@@ -53,23 +89,12 @@ impl World {
     }
 
     fn checks(&self) -> String {
-        self.file("checks.txt", "# gates\nfmt|cargo fmt\nlint|cargo clippy\n")
+        self.file("checks.txt", LIST)
     }
 
     fn make(&self, extra: &[&str]) -> (u8, String, String) {
         let checks = self.checks();
-        let results = self.file("results.txt", "fmt 0\nlint 0\n");
-        let mut args = vec![
-            "make",
-            "--checks",
-            &checks,
-            "--commit",
-            COMMIT,
-            "--tree",
-            TREE,
-            "--results",
-            &results,
-        ];
+        let mut args = make_args(&checks);
         args.extend_from_slice(extra);
         self.run(&args)
     }
@@ -103,6 +128,25 @@ impl World {
         args.extend_from_slice(extra);
         self.run(&args)
     }
+}
+
+/// `make`'s arguments for the list at `checks` and run `t`.
+fn make_args(checks: &str) -> Vec<&str> {
+    vec![
+        "make",
+        "--checks",
+        checks,
+        "--commit",
+        COMMIT,
+        "--tree",
+        TREE,
+        "--script",
+        SCRIPT,
+        "--run",
+        RUN,
+        "--editing-run",
+        "t",
+    ]
 }
 
 fn json(out: &str) -> Value {
@@ -155,13 +199,28 @@ fn plan_refuses_a_flag_that_is_not_plain_and_a_check_it_cannot_name() {
     assert!(err.contains("check \"a;b\" holds white space"), "{err}");
 }
 
+/// `results` are fresh unbound claims, passing as `passed` says, each
+/// from a capture of its own.
+#[track_caller]
+fn assert_fresh_unbound_claims(results: &Value, passed: &[bool]) {
+    let results = results.as_array().unwrap();
+    assert_eq!(results.len(), passed.len());
+    for (result, passed) in results.iter().zip(passed) {
+        assert_eq!(result["evidence_class"], "claim");
+        assert_eq!(result["tree"], "unbound");
+        assert_eq!(result["origin"], "fresh");
+        assert_eq!(result["passed"], *passed);
+    }
+    assert_ne!(results[0]["capture"], results[1]["capture"]);
+}
+
 #[test]
-fn make_signs_and_check_accepts_with_every_check_a_gap() {
+fn make_signs_each_capture_unbound_as_a_claim_and_check_finds_every_check_a_gap() {
     let w = World::new();
     let (code, receipt, err) = w.make(&[]);
     assert_eq!(code, EXIT_OK, "{err}");
     let body = &json(&receipt)["body"];
-    assert_eq!(body["results"][0]["evidence_class"], "claim");
+    assert_fresh_unbound_claims(&body["results"], &[true, false]);
     assert_eq!(body["executable"], Digest::of(&[b"parinn"]).to_hex());
     let file = w.file("receipt.json", &receipt);
 
@@ -174,6 +233,36 @@ fn make_signs_and_check_accepts_with_every_check_a_gap() {
     assert_eq!(report["gaps"].as_array().unwrap().len(), 3);
     assert_eq!(report["gaps"][2]["name"], "review");
     assert!(err.contains("gap fmt: its evidence class claim is below own check"));
+    assert!(err.contains("gap lint: its result failed"), "{err}");
+}
+
+#[test]
+fn a_capture_bound_to_the_head_s_tree_is_an_own_check_that_answers_its_check() {
+    let w = World::new().bound(TREE);
+    let (code, receipt, err) = w.make(&[]);
+    assert_eq!(code, EXIT_OK, "{err}");
+    let results = &json(&receipt)["body"]["results"];
+    assert_eq!(results[0]["evidence_class"], "own check");
+    assert_eq!(results[0]["tree"], TREE);
+    let file = w.file("receipt.json", &receipt);
+
+    let (code, out, err) = w.check(&file, &[]);
+
+    assert_eq!(code, EXIT_OK, "{err}");
+    let report = json(&out);
+    assert_eq!(report["answered"], serde_json::json!(["fmt"]));
+    assert_eq!(report["gaps"][0]["name"], "lint");
+    assert_eq!(report["gaps"][0]["reason"], "its result failed");
+}
+
+#[test]
+fn a_capture_bound_to_another_tree_is_no_result_of_this_commit() {
+    let w = World::new().bound(&TREE.replace('2', "3"));
+
+    let (code, receipt, err) = w.make(&[]);
+
+    assert_eq!(code, EXIT_OK, "{err}");
+    assert_eq!(json(&receipt)["body"]["results"], serde_json::json!([]));
 }
 
 #[test]
@@ -205,7 +294,7 @@ fn a_changed_receipt_is_refused_with_exit_1() {
     let (_, receipt, _) = w.make(&[]);
     let file = w.file(
         "r.json",
-        &receipt.replace("\"exit_status\":0", "\"exit_status\":1"),
+        &receipt.replace("\"passed\":true", "\"passed\":false"),
     );
 
     let (code, out, err) = w.check(&file, &[]);
@@ -227,102 +316,86 @@ fn an_oversize_receipt_is_refused_unread() {
 }
 
 #[test]
-fn a_result_for_a_check_not_listed_fails_make() {
+fn make_refuses_a_run_the_record_does_not_hold_and_a_check_it_cannot_name() {
     let w = World::new();
-    let results = w.file("r.txt", "other 0\n");
+    let mut args = make_args("");
+    let checks = w.checks();
+    args[2] = &checks;
+    args[12] = "s/other";
 
-    let (code, out, err) = w.run(&[
-        "make",
-        "--checks",
-        &w.checks(),
-        "--commit",
-        COMMIT,
-        "--tree",
-        TREE,
-        "--results",
-        &results,
-    ]);
-
+    let (code, out, err) = w.run(&args);
     assert_eq!(code, EXIT_FAILURE);
     assert!(out.is_empty());
-    assert!(err.contains("result other is not a check"), "{err}");
+    assert!(err.contains("the record holds no run s/other"), "{err}");
+
+    let odd = w.file("odd.txt", "a;b|x\n");
+    args[2] = &odd;
+    args[12] = "t";
+    let (code, _, err) = w.run(&args);
+    assert_eq!(code, EXIT_FAILURE);
+    assert!(err.contains("check \"a;b\" holds white space"), "{err}");
 }
 
-#[test]
-fn make_without_a_started_node_names_the_missing_key() {
-    let p = Process::new();
+/// Runs `make` in `p` with `seams`, its list `fmt|x`.
+fn make_in(p: &Process, seams: &Seams) -> (u8, String) {
     let (mut out, mut err) = (Vec::new(), Vec::new());
-    let dir = p.dir.path();
-    let checks = dir.join("c.txt");
-    let results = dir.join("r.txt");
+    let checks = p.dir.path().join("c.txt");
     fs::write(&checks, "fmt|x\n").unwrap();
-    fs::write(&results, "fmt 0\n").unwrap();
-    let args = [
-        "make",
-        "--checks",
-        checks.to_str().unwrap(),
-        "--commit",
-        COMMIT,
-        "--tree",
-        TREE,
-        "--results",
-        results.to_str().unwrap(),
-    ];
+    let mut args = make_args("");
+    let checks = checks.display().to_string();
+    args[2] = &checks;
 
     let code = p.with_context(&DEV, |ctx| {
         dispatch(
             args.iter().map(|a| (*a).to_owned()),
             ctx,
-            &exe,
+            seams,
             &mut out,
             &mut err,
         )
     });
 
+    (code, String::from_utf8(err).unwrap())
+}
+
+#[test]
+fn make_without_a_started_node_names_the_missing_key() {
+    let seams = Seams {
+        executable: &exe,
+        tree: &unbound,
+    };
+
+    let (code, err) = make_in(&Process::new(), &seams);
+
     assert_eq!(code, EXIT_FAILURE);
-    assert!(String::from_utf8(err).unwrap().contains("device key"));
+    assert!(err.contains("device key"), "{err}");
 }
 
 #[test]
 fn a_failing_executable_read_fails_make() {
     let w = World::new();
-    let results = w.file("r.txt", "fmt 0\n");
-    let (mut out, mut err) = (Vec::new(), Vec::new());
     let failing = || Err(io::Error::other("no exe"));
-    let args = [
-        "make",
-        "--checks",
-        &w.checks(),
-        "--commit",
-        COMMIT,
-        "--tree",
-        TREE,
-        "--results",
-        &results,
-    ];
+    let seams = Seams {
+        executable: &failing,
+        tree: &unbound,
+    };
 
-    let code = w.p.with_context(&DEV, |ctx| {
-        dispatch(
-            args.iter().map(|a| (*a).to_owned()),
-            ctx,
-            &failing,
-            &mut out,
-            &mut err,
-        )
-    });
+    let (code, err) = make_in(&w.p, &seams);
 
     assert_eq!(code, EXIT_FAILURE);
-    assert!(
-        String::from_utf8(err)
-            .unwrap()
-            .contains("running executable: no exe")
-    );
+    assert!(err.contains("running executable: no exe"), "{err}");
 }
 
 #[test]
 fn a_bad_command_line_exits_2() {
     let w = World::new();
     let checks = w.checks();
+    let mut bad_commit = make_args(&checks);
+    bad_commit[4] = "xyz";
+    let mut bad_run = make_args(&checks);
+    bad_run[12] = "two words";
+    let mut bad_script = make_args(&checks);
+    bad_script[8] = "a;b";
     for args in [
         vec![],
         vec!["nope"],
@@ -330,17 +403,10 @@ fn a_bad_command_line_exits_2() {
         vec!["plan", "--checks", &checks, "--extra", "x"],
         vec!["plan", "--checks"],
         vec!["check", "--checks", &checks],
-        vec![
-            "make",
-            "--checks",
-            &checks,
-            "--commit",
-            "xyz",
-            "--tree",
-            TREE,
-            "--results",
-            &checks,
-        ],
+        vec!["make", "--checks", &checks, "--results", &checks],
+        bad_commit,
+        bad_run,
+        bad_script,
     ] {
         let (code, _, err) = w.run(&args);
         assert_eq!(code, EXIT_USAGE, "{args:?}: {err}");
@@ -413,7 +479,10 @@ fn a_closed_output_is_a_failure() {
             .iter()
             .map(|a| (*a).to_owned()),
             ctx,
-            &exe,
+            &Seams {
+                executable: &exe,
+                tree: &unbound,
+            },
             &mut Closed,
             &mut err,
         )
@@ -445,6 +514,19 @@ fn every_failure_has_its_message_and_cause() {
             true,
         ),
         (Failure::Make(MakeError::ReviewNotText), "not text", true),
+        (
+            Failure::Store(StoreError::Corrupt {
+                address: None,
+                what: "x".into(),
+            }),
+            "read the record: ",
+            true,
+        ),
+        (
+            Failure::NoRun("r".into()),
+            "the record holds no run r",
+            false,
+        ),
         (
             Failure::Plan(NotPlain {
                 what: "--run".into(),

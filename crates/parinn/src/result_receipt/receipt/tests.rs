@@ -6,17 +6,37 @@ pub(crate) fn device() -> DeviceKey {
     DeviceKey::from_seed(&"07".repeat(32)).unwrap()
 }
 
+/// The address of event `seq` of a writer.
+pub(crate) fn capture(seq: u64) -> Address {
+    let writer = record::id::WriterId::parse(&Digest::of(&[b"run"]).to_hex()).unwrap();
+    Address::new(writer, record::id::Seq::new(seq).unwrap())
+}
+
 pub(crate) fn body() -> Body {
     Body {
         commit: "a".repeat(40),
         tree: "b".repeat(40),
         list_digest: Digest::of(&[b"list"]),
-        results: vec![Outcome {
-            name: "fmt".into(),
-            entry_digest: Digest::of(&[b"entry"]),
-            exit_status: 0,
-            evidence_class: CLAIM.into(),
-        }],
+        results: vec![
+            Outcome {
+                name: "fmt".into(),
+                entry_digest: Digest::of(&[b"entry"]),
+                passed: true,
+                tree: None,
+                evidence_class: CLAIM.into(),
+                origin: Origin::Fresh,
+                capture: capture(4),
+            },
+            Outcome {
+                name: "lint".into(),
+                entry_digest: Digest::of(&[b"lint"]),
+                passed: false,
+                tree: Some("b".repeat(40)),
+                evidence_class: OWN_CHECK.into(),
+                origin: Origin::Reused,
+                capture: capture(9),
+            },
+        ],
         review: Some(Review {
             digest: Digest::of(&[b"review"]),
             content: "no findings".into(),
@@ -128,7 +148,7 @@ fn the_schema_refuses_what_it_does_not_name() {
 #[test]
 fn the_schema_refuses_a_missing_or_mistyped_field() {
     for (path, value, want) in [
-        ("format", json!(2), "format version"),
+        ("format", json!(1), "format version"),
         ("format", json!("1"), "format version"),
         ("commit", json!(1), "commit is not text"),
         ("tree", json!(null), "tree is not text"),
@@ -151,8 +171,28 @@ fn the_schema_refuses_a_missing_or_mistyped_field() {
 #[test]
 fn a_result_and_a_review_are_held_to_their_types() {
     for (field, value, want) in [
-        ("exit_status", json!("0"), "exit_status"),
-        ("exit_status", json!(5_000_000_000_u64), "exit_status"),
+        ("passed", json!(0), "passed is not true or false"),
+        ("tree", json!(1), "tree is not text"),
+        (
+            "tree",
+            json!("B".repeat(40)),
+            "not a Git object id or unbound",
+        ),
+        ("tree", json!("Unbound"), "not a Git object id or unbound"),
+        ("origin", json!("copied"), "origin is not fresh or reused"),
+        ("capture", json!("x"), "not a <writer id>:<seq> address"),
+        (
+            "capture",
+            json!(format!("{}:04", capture(4).writer)),
+            "<writer id>:<seq>",
+        ),
+        (
+            "capture",
+            json!(
+                capture(4).full(&record::id::RoomId::parse(&Digest::of(&[b"r"]).to_hex()).unwrap())
+            ),
+            "<writer id>:<seq>",
+        ),
         ("name", json!(3), "name is not text"),
         ("entry_digest", json!("q"), "entry_digest"),
         ("evidence_class", json!(null), "evidence_class"),
@@ -243,4 +283,33 @@ fn the_same_name_in_two_objects_and_text_that_looks_like_json_is_not_a_repeat() 
 fn a_field_name_outside_any_object_repeats_nothing() {
     assert!(!repeats(&mut [], b"\"a\""));
     assert!(!repeats(&mut [None], b"\"a\""));
+}
+
+#[test]
+fn a_result_carries_its_tree_origin_and_capture_as_text() {
+    let value = body().to_value();
+
+    let [fmt, lint] = [&value["results"][0], &value["results"][1]];
+    assert_eq!(fmt["tree"], "unbound");
+    assert_eq!(fmt["origin"], "fresh");
+    assert_eq!(fmt["passed"], true);
+    assert_eq!(fmt["capture"], capture(4).to_string());
+    assert_eq!(lint["tree"], "b".repeat(40));
+    assert_eq!(lint["origin"], "reused");
+    assert_eq!(value["format"], 2);
+    assert!(value["results"][0].get("exit_status").is_none());
+}
+
+#[test]
+fn an_object_id_is_40_or_64_lowercase_hex_digits() {
+    assert!(object_id(&"a".repeat(40)));
+    assert!(object_id(&"0".repeat(64)));
+    for bad in [
+        "a".repeat(39),
+        "a".repeat(41),
+        "A".repeat(40),
+        "g".repeat(40),
+    ] {
+        assert!(!object_id(&bad), "{bad}");
+    }
 }

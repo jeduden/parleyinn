@@ -1,5 +1,7 @@
 use super::*;
-use crate::result_receipt::make::{self, Inputs as Made};
+use std::collections::BTreeMap;
+
+use crate::result_receipt::make::{self, Captured, Inputs as Made};
 use crate::result_receipt::receipt::{Body, test_device};
 
 const LIST: &[u8] = b"fmt|cargo fmt\nlint|cargo clippy\n";
@@ -14,17 +16,23 @@ fn list() -> CheckList {
     CheckList::parse(LIST).unwrap()
 }
 
-/// A receipt of both checks, passing, as `make` signs it.
+/// A receipt of both checks, passing and unbound, as `make` signs it.
 fn made(follows: Option<&[u8]>) -> Receipt {
     let list = list();
-    let results = vec![("fmt".to_owned(), 0), ("lint".to_owned(), 0)];
+    let captured: BTreeMap<String, Captured> = [("fmt", 4), ("lint", 6)]
+        .into_iter()
+        .map(|(name, seq)| {
+            let c = crate::result_receipt::make::tests::captured(seq, true, None);
+            (name.to_owned(), c)
+        })
+        .collect();
     make::make(
         &test_device(),
         &Made {
             list: &list,
             commit: COMMIT,
             tree: TREE,
-            results: &results,
+            captured: &captured,
             review: None,
             reviewer_definitions: None,
             follows,
@@ -84,7 +92,7 @@ fn a_check_with_a_passing_own_check_is_answered() {
         for r in &mut b.results {
             r.evidence_class = "own check".to_owned();
         }
-        b.results[1].exit_status = 3;
+        b.results[1].passed = false;
     });
 
     let report = run(&receipt, &list(), None);
@@ -92,7 +100,7 @@ fn a_check_with_a_passing_own_check_is_answered() {
     assert!(report.accepted());
     assert_eq!(report.answered, ["fmt"]);
     assert_eq!(report.gaps[0].name, "lint");
-    assert_eq!(report.gaps[0].reason, "its exit status is 3");
+    assert_eq!(report.gaps[0].reason, "its result failed");
 }
 
 #[test]
@@ -408,13 +416,13 @@ fn a_different_answer_for_an_input_the_earlier_receipt_answered_is_refused() {
     };
 
     let flipped = run(
-        &later(|b| b.results[0].exit_status = 1),
+        &later(|b| b.results[0].passed = false),
         &list(),
         Some(&earlier),
     );
     let other_tree = run(
         &later(|b| {
-            b.results[0].exit_status = 1;
+            b.results[0].passed = false;
             b.tree = TREE.replace('2', "5");
         }),
         &list(),

@@ -10,14 +10,13 @@ fn each_check_line_is_a_check_bound_to_its_bytes() {
     let names: Vec<&str> = list.checks.iter().map(|c| c.name.as_str()).collect();
     assert_eq!(names, ["fmt", "lint"]);
     assert_eq!(
-        list.find("fmt").unwrap().entry_digest,
+        list.checks[0].entry_digest,
         Digest::of(&[b"fmt|fast|cargo fmt"])
     );
     assert_eq!(
-        list.find("lint").unwrap().entry_digest,
+        list.checks[1].entry_digest,
         Digest::of(&[b"lint | fast | cargo clippy"])
     );
-    assert!(list.find("other").is_none());
 }
 
 #[test]

@@ -40,7 +40,7 @@ fn a_planner_refuses_a_word_that_is_not_plain_and_names_its_flag() {
 #[test]
 fn the_planned_command_runs_the_script_with_the_check_s_entry_and_name() {
     let list = CheckList::parse(LIST).unwrap();
-    let lint = list.find("lint").unwrap();
+    let lint = &list.checks[1];
 
     let command = planner().command(lint).unwrap();
 

@@ -10,17 +10,22 @@ use std::collections::BTreeSet;
 use key::KeyError;
 use key::signing::{DeviceKey, PublicKey, Signature, SignatureKind, verify};
 use record::digest::{Digest, HexError};
+use record::id::Address;
 use serde_json::{Map, Value, json};
 
 /// The body's format version.
-pub(crate) const FORMAT: u64 = 1;
+pub(crate) const FORMAT: u64 = 2;
 
 /// The most bytes a receipt may hold (ENG-44).
 pub(crate) const MAX_SIZE: usize = 1 << 20;
 
-/// The evidence class of a result whose capture is not bound to the
-/// receipt: the node's word for it (LANE-05).
+/// The evidence class of a result whose tree is unbound: the node's
+/// word for it (LANE-05, ENG-42).
 pub(crate) const CLAIM: &str = "claim";
+
+/// What a result's tree reads when no worktree checkpoint binds it
+/// (LANE-05).
+pub(crate) const UNBOUND: &str = "unbound";
 
 /// The evidence class a result needs to answer a check (LANE-05).
 pub(crate) const OWN_CHECK: &str = "own check";
@@ -35,8 +40,47 @@ pub(crate) struct Outcome {
     pub(crate) name: String,
     /// The digest of the check's entry in the list of checks.
     pub(crate) entry_digest: Digest,
-    pub(crate) exit_status: i32,
+    /// Its tool result's structural `is_error` is absent or false.
+    pub(crate) passed: bool,
+    /// The tree it was executed on; none while unbound.
+    pub(crate) tree: Option<String>,
     pub(crate) evidence_class: String,
+    pub(crate) origin: Origin,
+    /// The address of the tool-result event its capture came from.
+    pub(crate) capture: Address,
+}
+
+/// Whether a result ran for this receipt or was copied from the earlier
+/// receipt it names (ENG-42).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Origin {
+    Fresh,
+    Reused,
+}
+
+impl Origin {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Fresh => "fresh",
+            Self::Reused => "reused",
+        }
+    }
+
+    fn parse(text: &str) -> Option<Self> {
+        match text {
+            "fresh" => Some(Self::Fresh),
+            "reused" => Some(Self::Reused),
+            _ => None,
+        }
+    }
+}
+
+/// Whether `value` is a Git object id: 40 or 64 lowercase hex digits.
+pub(crate) fn object_id(value: &str) -> bool {
+    matches!(value.len(), 40 | 64)
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 /// The review outcome as the review wrote it.
@@ -120,8 +164,11 @@ impl Body {
                 json!({
                     "name": r.name,
                     "entry_digest": r.entry_digest.to_hex(),
-                    "exit_status": r.exit_status,
+                    "passed": r.passed,
+                    "tree": r.tree.as_deref().unwrap_or(UNBOUND),
                     "evidence_class": r.evidence_class,
+                    "origin": r.origin.as_str(),
+                    "capture": r.capture.to_string(),
                 })
             })
             .collect();
@@ -186,19 +233,33 @@ impl Outcome {
         let mut f = Fields::of(value, "result")?;
         let name = text(f.take("name")?, "name")?;
         let entry_digest = digest(f.take("entry_digest")?, "entry_digest")?;
-        let exit_status = f
-            .take("exit_status")?
-            .as_i64()
-            .and_then(|n| i32::try_from(n).ok())
-            .ok_or_else(|| malformed("exit_status is not an integer"))?;
+        let passed = f
+            .take("passed")?
+            .as_bool()
+            .ok_or_else(|| malformed("passed is not true or false"))?;
+        let tree = match text(f.take("tree")?, "tree")? {
+            t if t == UNBOUND => None,
+            t if object_id(&t) => Some(t),
+            _ => {
+                return Err(malformed(
+                    "a result's tree is not a Git object id or unbound",
+                ));
+            }
+        };
         let evidence_class = text(f.take("evidence_class")?, "evidence_class")?;
+        let origin = Origin::parse(&text(f.take("origin")?, "origin")?)
+            .ok_or_else(|| malformed("origin is not fresh or reused"))?;
+        let capture = address(&text(f.take("capture")?, "capture")?)?;
         f.finish()?;
 
         Ok(Self {
             name,
             entry_digest,
-            exit_status,
+            passed,
+            tree,
             evidence_class,
+            origin,
+            capture,
         })
     }
 }
@@ -258,6 +319,14 @@ fn digest(value: Value, what: &str) -> Result<Digest, ReceiptError> {
         what: what.to_owned(),
         source,
     })
+}
+
+/// The address `text` spells in its one input form, `<writer id>:<seq>`.
+fn address(text: &str) -> Result<Address, ReceiptError> {
+    match Address::parse(text) {
+        Ok((address, None)) if address.to_string() == text => Ok(address),
+        _ => Err(malformed("capture is not a <writer id>:<seq> address")),
+    }
 }
 
 fn optional<T>(
@@ -412,4 +481,4 @@ impl Receipt {
 mod tests;
 
 #[cfg(test)]
-pub(crate) use tests::device as test_device;
+pub(crate) use tests::{capture as test_capture, device as test_device};

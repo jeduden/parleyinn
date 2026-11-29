@@ -235,7 +235,7 @@ fn contradictions(body: &super::receipt::Body, earlier: &Receipt) -> Vec<String>
                 .body
                 .results
                 .iter()
-                .any(|e| e.entry_digest == r.entry_digest && e.exit_status != r.exit_status)
+                .any(|e| e.entry_digest == r.entry_digest && e.passed != r.passed)
         })
         .map(|r| {
             format!(
@@ -265,8 +265,8 @@ fn gap(check: &Check, results: &[Outcome]) -> Option<String> {
     if result.entry_digest != check.entry_digest {
         return Some("its result is for another entry of the list of checks".to_owned());
     }
-    if result.exit_status != 0 {
-        return Some(format!("its exit status is {}", result.exit_status));
+    if !result.passed {
+        return Some("its result failed".to_owned());
     }
     if rank(&result.evidence_class) < rank(OWN_CHECK) {
         let class = if result.evidence_class == CLAIM {

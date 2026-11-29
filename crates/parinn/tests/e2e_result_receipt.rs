@@ -1,9 +1,11 @@
 //! `parinn result-receipt plan`, `make` and `check` end to end, the
-//! built core confined to its boundary (ENG-12) in an isolated home: a
-//! plan names the checks, a receipt signed by the node's device key is
-//! accepted by a check that lists that key and this executable, every
-//! check is a gap in the first cut (its results are claims, ENG-42),
-//! and a receipt with one changed byte is refused (ENG-44).
+//! built core confined to its boundary (ENG-12) in an isolated home. A
+//! plan names each check's planned command; the editing run's transcript,
+//! of Claude Code 2.1.296's recorded shape, holds two planned Bash calls,
+//! one passing and one with `is_error` true, and a third bound to another
+//! entry; `make` signs both captures with their addresses, each `claim`
+//! while its tree is unbound (ENG-42); `check` finds every check a gap,
+//! and refuses a receipt with one changed byte (ENG-44).
 
 #![allow(
     clippy::unwrap_used,
@@ -18,11 +20,14 @@ use std::fs;
 use std::path::Path;
 use std::process::Output;
 
-use serde_json::Value;
+use serde_json::{Value, json};
 use testkit::boundary::{Component, Confinement};
 
 const COMMIT: &str = "1111111111111111111111111111111111111111";
 const TREE: &str = "2222222222222222222222222222222222222222";
+const SCRIPT: &str = "templates/result-receipt/check.sh";
+const RUN: &str = "scripts/ci-gate.sh";
+const LIST: &str = "# gates\nfmt|fast|cargo fmt\nlint|fast|cargo clippy\ntest|fast|cargo test\ndoc|fast|cargo doc\n";
 
 /// Runs the core with `args` in `home`, confined; the exit code and the
 /// output, whatever the code.
@@ -41,7 +46,7 @@ fn parinn(home: &Path, args: &[&str]) -> Output {
         .unwrap_or_else(|e| panic!("{e}"))
 }
 
-fn text(out: &Output) -> String {
+fn text_of(out: &Output) -> String {
     String::from_utf8_lossy(&out.stdout).into_owned()
 }
 
@@ -51,24 +56,38 @@ fn write(dir: &Path, name: &str, text: &str) -> String {
     path.display().to_string()
 }
 
-/// Starts the node, which mints its device key, by ingesting one run.
+/// Ingests the editing run `t`, whose transcript holds `lines`, which
+/// starts the node and mints its device key; the writer it went to.
 #[track_caller]
-fn start_node(home: &Path) {
+fn ingest(home: &Path, lines: &[Value]) -> String {
     let dir = home.join(".claude/projects/p");
     fs::create_dir_all(&dir).unwrap();
     let path = dir.join("t.jsonl");
-    fs::write(&path, "a\n").unwrap();
+    let text: String = lines.iter().map(|l| format!("{l}\n")).collect();
+    fs::write(&path, text).unwrap();
     let out = parinn(home, &["ingest", "--path", path.to_str().unwrap()]);
     assert!(
         out.status.success(),
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );
+    let said = text_of(&out);
+
+    said.split("into writer ").nth(1).unwrap().trim().to_owned()
 }
 
-/// `plan` names both checks, and starts none.
+/// A recorded Bash call of `command` and its result, numbered `n`.
+fn bash(n: u64, command: &str, is_error: bool) -> Vec<Value> {
+    let mut pair = testkit::transcript::pair(n, "output").unwrap();
+    pair[0]["message"]["content"][0]["input"]["command"] = json!(command);
+    pair[1]["message"]["content"][0]["is_error"] = json!(is_error);
+    pair
+}
+
+/// `plan` names each check of `checks` with its planned command, and
+/// starts none: the commands, in the list's order, and the entry digests.
 #[track_caller]
-fn assert_plan_names_two_checks(home: &Path, checks: &str) {
+fn plan(home: &Path, checks: &str) -> Vec<(String, String)> {
     let plan = parinn(
         home,
         &[
@@ -77,21 +96,30 @@ fn assert_plan_names_two_checks(home: &Path, checks: &str) {
             "--checks",
             checks,
             "--script",
-            "check.sh",
+            SCRIPT,
             "--run",
-            "gate.sh",
+            RUN,
         ],
     );
     assert!(plan.status.success());
-    let plan: Value = serde_json::from_str(&text(&plan)).unwrap();
-    assert_eq!(plan["checks"].as_array().unwrap().len(), 2);
+    let plan: Value = serde_json::from_str(&text_of(&plan)).unwrap();
+
+    plan["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| {
+            let command = c["command"].as_str().unwrap().to_owned();
+            (command, c["entry_digest"].as_str().unwrap().to_owned())
+        })
+        .collect()
 }
 
 /// A check that refused the receipt, exit 1, and said why.
 #[track_caller]
 fn assert_refused_for_its_signature(refused: &Output) {
     assert_eq!(refused.status.code(), Some(1));
-    let report: Value = serde_json::from_str(&text(refused)).unwrap();
+    let report: Value = serde_json::from_str(&text_of(refused)).unwrap();
     assert_eq!(report["accepted"], false);
     assert!(
         report["refusals"][0]["reason"]
@@ -101,44 +129,101 @@ fn assert_refused_for_its_signature(refused: &Output) {
     );
 }
 
+/// The `make` arguments for `checks` and run `t`.
+fn make_args(checks: &str) -> Vec<&str> {
+    vec![
+        "result-receipt",
+        "make",
+        "--checks",
+        checks,
+        "--commit",
+        COMMIT,
+        "--tree",
+        TREE,
+        "--script",
+        SCRIPT,
+        "--run",
+        RUN,
+        "--editing-run",
+        "t",
+    ]
+}
+
+/// The receipt holds fmt's and lint's captures, in `writer`, each a
+/// fresh `claim` on an unbound tree, lint's failed.
+#[track_caller]
+fn assert_two_unbound_claims(receipt: &Value, writer: &str) {
+    let results = receipt["body"]["results"].as_array().unwrap();
+    let names: Vec<&str> = results
+        .iter()
+        .map(|r| r["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["fmt", "lint"]);
+    for (result, passed) in results.iter().zip([true, false]) {
+        assert_eq!(result["passed"], passed);
+        assert_eq!(result["evidence_class"], "claim");
+        assert_eq!(result["tree"], "unbound");
+        assert_eq!(result["origin"], "fresh");
+        let capture = result["capture"].as_str().unwrap();
+        assert!(capture.starts_with(&format!("{writer}:")), "{capture}");
+    }
+    assert_ne!(results[0]["capture"], results[1]["capture"]);
+}
+
+/// The report of an accepted receipt: every check and the review a gap.
+#[track_caller]
+fn assert_every_check_a_gap(accepted: &Output) {
+    assert_eq!(accepted.status.code(), Some(0));
+    let report: Value = serde_json::from_str(&text_of(accepted)).unwrap();
+    assert_eq!(report["accepted"], true);
+    assert_eq!(report["answered"].as_array().unwrap().len(), 0);
+    let gaps: Vec<(&str, &str)> = report["gaps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|g| (g["name"].as_str().unwrap(), g["reason"].as_str().unwrap()))
+        .collect();
+    assert_eq!(gaps.len(), 5);
+    assert_eq!(
+        gaps[0],
+        ("fmt", "its evidence class claim is below own check")
+    );
+    assert_eq!(gaps[1], ("lint", "its result failed"));
+    assert_eq!(gaps[2], ("test", "the receipt holds no result for it"));
+    assert_eq!(gaps[3], ("doc", "the receipt holds no result for it"));
+    assert_eq!(gaps[4].0, "review");
+}
+
 #[test]
 fn plan_make_and_check_run_end_to_end() {
     let home = testkit::TempDir::new().unwrap();
     let home = home.path();
-    start_node(home);
     let work = home.join("work");
     fs::create_dir_all(&work).unwrap();
-    let checks = write(
-        &work,
-        "checks.txt",
-        "# gates\nfmt|fast|cargo fmt\nlint|fast|cargo clippy\n",
-    );
-
-    assert_plan_names_two_checks(home, &checks);
-
-    let results = write(&work, "results.txt", "fmt 0\nlint 0\n");
-    let made = parinn(
+    let checks = write(&work, "checks.txt", LIST);
+    let planned = plan(home, &checks);
+    assert_eq!(planned.len(), 4);
+    // The run ran test's command bound to fmt's entry, and never doc's.
+    let other_entry = planned[2].0.replace(&planned[2].1, &planned[0].1);
+    let writer = ingest(
         home,
         &[
-            "result-receipt",
-            "make",
-            "--checks",
-            &checks,
-            "--commit",
-            COMMIT,
-            "--tree",
-            TREE,
-            "--results",
-            &results,
-        ],
+            bash(1, &planned[0].0, false),
+            bash(2, &planned[1].0, true),
+            bash(3, &other_entry, false),
+        ]
+        .concat(),
     );
+
+    let made = parinn(home, &make_args(&checks));
     assert!(
         made.status.success(),
         "{}",
         String::from_utf8_lossy(&made.stderr)
     );
-    let receipt: Value = serde_json::from_str(&text(&made)).unwrap();
-    let receipt_file = write(&work, "receipt.json", &text(&made));
+    let receipt: Value = serde_json::from_str(&text_of(&made)).unwrap();
+    assert_two_unbound_claims(&receipt, &writer);
+    let receipt_file = write(&work, "receipt.json", &text_of(&made));
     let key = receipt["public_key"].as_str().unwrap();
     let executable = receipt["body"]["executable"].as_str().unwrap();
     let keys = write(&work, "keys.txt", &format!("# the node\n{key}\n"));
@@ -164,19 +249,12 @@ fn plan_make_and_check_run_end_to_end() {
         )
     };
 
-    let accepted = check(&receipt_file);
-
-    assert_eq!(accepted.status.code(), Some(0));
-    let report: Value = serde_json::from_str(&text(&accepted)).unwrap();
-    assert_eq!(report["accepted"], true);
-    assert_eq!(report["gaps"].as_array().unwrap().len(), 3);
-    assert_eq!(report["gaps"][2]["name"], "review");
-    assert_eq!(report["answered"].as_array().unwrap().len(), 0);
+    assert_every_check_a_gap(&check(&receipt_file));
 
     let tampered = write(
         &work,
         "tampered.json",
-        &text(&made).replace("\"exit_status\":0", "\"exit_status\":1"),
+        &text_of(&made).replacen("\"passed\":false", "\"passed\":true", 1),
     );
     assert_refused_for_its_signature(&check(&tampered));
 

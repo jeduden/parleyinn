@@ -1,24 +1,33 @@
-//! `parinn result-receipt plan`, `make` and `check` (ENG-42, ENG-44):
-//! the first cut of the result receipt. `plan` reads the list of checks
-//! and starts none; `make` signs the results the editing run recorded
-//! with the node's device key; `check` holds a receipt to what the
-//! default branch lists, with no network, no agent and no model. `make`
-//! records no principal act, and `check` opens no home.
+//! `parinn result-receipt plan`, `make` and `check` (ENG-42, ENG-44).
+//! `plan` names each check's planned command and starts none; `make`
+//! signs, with the node's device key, each check's capture from the
+//! editing run's record, read from the home's store without changing
+//! it; `check` holds a receipt to what the default branch lists, with no
+//! network, no agent and no model. `make` records no principal act.
+//!
+//! The tree a capture was executed on is REC-20's worktree checkpoint,
+//! which is not built yet: every capture is `unbound` and signed as
+//! `claim` (ENG-42) until it is, through [`Seams::tree`].
 
 use std::fmt;
 use std::fs::File;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
+use std::collections::BTreeMap;
+
 use administration::AdminError;
+use administration::quarantine::Selector;
 use key::KeyError;
 use key::key_store::Entry;
 use key::signing::{DeviceKey, PublicKey};
 use record::digest::{Digest, Running};
 use serde_json::Value;
+use store::{Store, StoreError};
 
 use crate::{Context, EXIT_FAILURE, EXIT_OK, EXIT_USAGE};
 
+mod captures;
 mod check;
 mod flags;
 mod list;
@@ -26,16 +35,17 @@ mod make;
 mod planned;
 mod receipt;
 
+use captures::Capture;
 use flags::Flags;
 use list::{CheckList, ListError};
-use make::MakeError;
+use make::{Captured, MakeError};
 use planned::{NotPlain, Planner};
 
 const USAGE: &str = "usage: parinn result-receipt <plan|make|check> [flags]
 
   plan --checks FILE --script PATH --run COMMAND
-  make --checks FILE --commit SHA --tree SHA --results FILE
-       [--follows RECEIPT_FILE] [--review-outcome FILE]
+  make --checks FILE --commit SHA --tree SHA --script PATH --run COMMAND
+       --editing-run RUN [--follows RECEIPT_FILE] [--review-outcome FILE]
        [--reviewer-definitions FILE]
   check RECEIPT --checks FILE --keys FILE --executables FILE
        --commit SHA --tree SHA [--follows RECEIPT_FILE]
@@ -49,15 +59,33 @@ pub(crate) fn result_receipt(
     stdout: &mut dyn Write,
     stderr: &mut dyn Write,
 ) -> u8 {
-    dispatch(args, ctx, &own_executable_digest, stdout, stderr)
+    let seams = Seams {
+        executable: &own_executable_digest,
+        tree: &unbound,
+    };
+
+    dispatch(args, ctx, &seams, stdout, stderr)
 }
 
-/// [`result_receipt`], the digest of the running executable read by
-/// `executable`, which a test stands in for.
+/// What `make` reads that a test stands in for.
+struct Seams<'a> {
+    /// The digest of the running executable.
+    executable: &'a dyn Fn() -> io::Result<Digest>,
+    /// The tree a capture was executed on, none while unbound.
+    tree: &'a dyn Fn(&Capture) -> Option<String>,
+}
+
+/// No capture's tree is bound yet: REC-20's worktree checkpoint at the
+/// check's tool call is what will bind it.
+fn unbound(_: &Capture) -> Option<String> {
+    None
+}
+
+/// [`result_receipt`], with what `seams` stand in for.
 fn dispatch(
     mut args: impl Iterator<Item = String>,
     ctx: &Context,
-    executable: &dyn Fn() -> io::Result<Digest>,
+    seams: &Seams,
     stdout: &mut dyn Write,
     stderr: &mut dyn Write,
 ) -> u8 {
@@ -69,7 +97,9 @@ fn dispatch(
                 "checks",
                 "commit",
                 "tree",
-                "results",
+                "script",
+                "run",
+                "editing-run",
                 "follows",
                 "review-outcome",
                 "reviewer-definitions",
@@ -103,7 +133,7 @@ fn dispatch(
     };
     let outcome = match verb.as_str() {
         "plan" => plan(&flags, stdout),
-        "make" => make_receipt(&flags, ctx, executable, stdout),
+        "make" => make_receipt(&flags, ctx, seams, stdout),
         _ => check_receipt(&flags, stdout, stderr),
     };
 
@@ -137,6 +167,10 @@ enum Failure {
     Plan(NotPlain),
     Make(MakeError),
     Home(AdminError),
+    /// The home's store cannot be read.
+    Store(StoreError),
+    /// The record holds no run of this name.
+    NoRun(String),
     Key(KeyError),
     Executable(io::Error),
     Write(io::Error),
@@ -154,6 +188,8 @@ impl fmt::Display for Failure {
             Self::Plan(e) => write!(f, "{e}"),
             Self::Make(e) => write!(f, "{e}"),
             Self::Home(e) => write!(f, "{e}"),
+            Self::Store(e) => write!(f, "read the record: {e}"),
+            Self::NoRun(run) => write!(f, "the record holds no run {run}"),
             Self::Key(e) => write!(f, "read the device key: {e}"),
             Self::Executable(e) => write!(f, "read the running executable: {e}"),
             Self::Write(e) => write!(f, "write the output: {e}"),
@@ -170,9 +206,10 @@ impl std::error::Error for Failure {
             Self::Plan(e) => Some(e),
             Self::Make(e) => Some(e),
             Self::Home(e) => Some(e),
+            Self::Store(e) => Some(e),
             Self::Key(e) => Some(e),
             Self::Executable(e) | Self::Write(e) => Some(e),
-            Self::Usage(_) => None,
+            Self::Usage(_) | Self::NoRun(_) => None,
         }
     }
 }
@@ -205,26 +242,32 @@ fn planner(flags: &Flags) -> Result<Planner<'_>, Failure> {
 fn make_receipt(
     flags: &Flags,
     ctx: &Context,
-    executable: &dyn Fn() -> io::Result<Digest>,
+    seams: &Seams,
     stdout: &mut dyn Write,
 ) -> Result<u8, Failure> {
+    let planner = planner(flags)?;
+    let run = flags.required("editing-run")?;
+    Selector::run(run).map_err(|e| Failure::Usage(format!("--editing-run: {e}")))?;
     let list = read_list(flags)?;
     let (commit, tree) = (flags.object("commit")?, flags.object("tree")?);
-    let results = make::parse_results(&read(flags.required("results")?)?).map_err(Failure::Make)?;
     let review = flags.get("review-outcome").map(read).transpose()?;
     let follows = flags.get("follows").map(read).transpose()?;
     let definitions = flags.get("reviewer-definitions").map(read).transpose()?;
-    let executable = executable().map_err(Failure::Executable)?;
+    let executable = (seams.executable)().map_err(Failure::Executable)?;
     let home = ctx.home().map_err(Failure::Home)?;
     let key =
         DeviceKey::fetch(home.key_store().as_ref(), &Entry::device()).map_err(Failure::Key)?;
+    let store = Store::open_read_only_made(&home.store())
+        .map_err(Failure::Store)?
+        .ok_or_else(|| Failure::NoRun(run.to_owned()))?;
+    let captured = captured(&store, run, &list, &planner, seams.tree)?;
     let receipt = make::make(
         &key,
         &make::Inputs {
             list: &list,
             commit,
             tree,
-            results: &results,
+            captured: &captured,
             review: review.as_deref(),
             reviewer_definitions: definitions.as_deref(),
             follows: follows.as_deref(),
@@ -234,6 +277,41 @@ fn make_receipt(
     .map_err(Failure::Make)?;
 
     print(stdout, &receipt.to_value())
+}
+
+/// Each check's capture in the run `run`, by name, with the tree `tree`
+/// says it was executed on.
+fn captured(
+    store: &Store,
+    run: &str,
+    list: &CheckList,
+    planner: &Planner,
+    tree: &dyn Fn(&Capture) -> Option<String>,
+) -> Result<BTreeMap<String, Captured>, Failure> {
+    let lines = captures::run_lines(store, run)
+        .map_err(Failure::Store)?
+        .ok_or_else(|| Failure::NoRun(run.to_owned()))?;
+    let commands = list
+        .checks
+        .iter()
+        .map(|c| planner.command(c))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(Failure::Plan)?;
+    let found = captures::captures(&lines, &commands);
+
+    Ok(list
+        .checks
+        .iter()
+        .zip(found)
+        .filter_map(|(check, capture)| {
+            let capture = capture?;
+            let captured = Captured {
+                tree: tree(&capture),
+                capture,
+            };
+            Some((check.name.clone(), captured))
+        })
+        .collect())
 }
 
 /// `parinn result-receipt check RECEIPT ...`: 0 with no refusal, gaps

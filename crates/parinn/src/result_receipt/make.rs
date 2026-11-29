@@ -1,21 +1,33 @@
-//! `make`'s work (ENG-42): the results the editing run recorded, bound
-//! to the list of checks, and the receipt its node signs over them.
+//! `make`'s work (ENG-42): each check's capture from the editing run's
+//! record, bound to its entry in the list of checks, and the receipt its
+//! node signs over them.
 
+use std::collections::BTreeMap;
 use std::fmt;
 
 use key::KeyError;
 use key::signing::DeviceKey;
 use record::digest::Digest;
 
-use super::list::CheckList;
-use super::receipt::{Body, CLAIM, Outcome, Receipt, Review};
+use super::captures::Capture;
+use super::list::{Check, CheckList};
+use super::receipt::{Body, CLAIM, OWN_CHECK, Origin, Outcome, Receipt, Review};
+
+/// A check's capture, with the tree it was executed on: none while
+/// unbound.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Captured {
+    pub(crate) capture: Capture,
+    pub(crate) tree: Option<String>,
+}
 
 /// What a receipt is made from.
 pub(crate) struct Inputs<'a> {
     pub(crate) list: &'a CheckList,
     pub(crate) commit: &'a str,
     pub(crate) tree: &'a str,
-    pub(crate) results: &'a [(String, i32)],
+    /// Each captured check's capture, by the check's name.
+    pub(crate) captured: &'a BTreeMap<String, Captured>,
     /// The review outcome file's bytes.
     pub(crate) review: Option<&'a [u8]>,
     /// The reviewer definitions file's bytes.
@@ -29,12 +41,6 @@ pub(crate) struct Inputs<'a> {
 /// Why a receipt is not made.
 #[derive(Debug)]
 pub(crate) enum MakeError {
-    /// A results line is not `<name> <exit status>`.
-    BadResult { line: usize },
-    /// A check has two results.
-    Duplicate { name: String },
-    /// A result names a check the list does not hold.
-    NotListed { name: String },
     /// The review outcome is not text.
     ReviewNotText,
     /// The key cannot sign the body.
@@ -44,13 +50,6 @@ pub(crate) enum MakeError {
 impl fmt::Display for MakeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::BadResult { line } => {
-                write!(f, "results line {line} is not \"<name> <exit status>\"")
-            }
-            Self::Duplicate { name } => write!(f, "results hold {name} twice"),
-            Self::NotListed { name } => {
-                write!(f, "result {name} is not a check of the list of checks")
-            }
             Self::ReviewNotText => f.write_str("the review outcome is not text"),
             Self::Sign(e) => write!(f, "sign the receipt: {e}"),
         }
@@ -61,70 +60,42 @@ impl std::error::Error for MakeError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Sign(e) => Some(e),
-            _ => None,
+            Self::ReviewNotText => None,
         }
     }
 }
 
-/// The results `bytes` hold: a line each, `<name> <exit status>`, empty
-/// lines and `#` lines aside.
-///
-/// # Errors
-///
-/// Fails on a line of another shape and on a check named twice.
-pub(crate) fn parse_results(bytes: &[u8]) -> Result<Vec<(String, i32)>, MakeError> {
-    let text = String::from_utf8_lossy(bytes);
-    let mut out: Vec<(String, i32)> = Vec::new();
-    for (i, line) in text.lines().enumerate() {
-        if line.trim().is_empty() || line.starts_with('#') {
-            continue;
-        }
-        let bad = || MakeError::BadResult { line: i + 1 };
-        let mut fields = line.split_whitespace();
-        let (Some(name), Some(status), None) = (fields.next(), fields.next(), fields.next()) else {
-            return Err(bad());
-        };
-        let status: i32 = status.parse().map_err(|_| bad())?;
-        if out.iter().any(|(n, _)| n == name) {
-            return Err(MakeError::Duplicate {
-                name: name.to_owned(),
-            });
-        }
-        out.push((name.to_owned(), status));
-    }
+/// The result `captured` gives `check` on `tree`, exactly as recorded:
+/// `own check` on the tree it was bound to, and `claim` while unbound,
+/// as a receipt never raises a result's evidence class (ENG-42). A
+/// capture bound to another tree is no result for this commit.
+fn fresh(check: &Check, captured: &Captured, tree: &str) -> Option<Outcome> {
+    let class = match captured.tree.as_deref() {
+        None => CLAIM,
+        Some(bound) if bound == tree => OWN_CHECK,
+        Some(_) => return None,
+    };
 
-    Ok(out)
+    Some(Outcome {
+        name: check.name.clone(),
+        entry_digest: check.entry_digest,
+        passed: captured.capture.passed,
+        tree: captured.tree.clone(),
+        evidence_class: class.to_owned(),
+        origin: Origin::Fresh,
+        capture: captured.capture.result,
+    })
 }
 
-/// Each result, in the list's order, bound to its entry.
-///
-/// Every result is a `claim` in this first cut: the check's capture is
-/// not yet bound to the receipt, so nothing yet shows the check ran as a
-/// tool call of the editing run, and a receipt never raises a result's
-/// evidence class (§1.2). `own check` waits for that binding.
-fn outcomes(inputs: &Inputs) -> Result<Vec<Outcome>, MakeError> {
-    if let Some((name, _)) = inputs
-        .results
-        .iter()
-        .find(|(name, _)| inputs.list.find(name).is_none())
-    {
-        return Err(MakeError::NotListed { name: name.clone() });
-    }
-
-    Ok(inputs
+/// Each check's result, in the list's order: a check with no capture
+/// for this commit has none.
+fn outcomes(inputs: &Inputs) -> Vec<Outcome> {
+    inputs
         .list
         .checks
         .iter()
-        .filter_map(|check| {
-            let (_, status) = inputs.results.iter().find(|(n, _)| *n == check.name)?;
-            Some(Outcome {
-                name: check.name.clone(),
-                entry_digest: check.entry_digest,
-                exit_status: *status,
-                evidence_class: CLAIM.to_owned(),
-            })
-        })
-        .collect())
+        .filter_map(|check| fresh(check, inputs.captured.get(&check.name)?, inputs.tree))
+        .collect()
 }
 
 /// The review outcome exactly as the file wrote it, with its digest.
@@ -141,14 +112,13 @@ fn review(bytes: &[u8]) -> Result<Review, MakeError> {
 ///
 /// # Errors
 ///
-/// Fails on a result the list does not hold and on a review outcome that
-/// is not text.
+/// Fails on a review outcome that is not text.
 pub(crate) fn body(inputs: &Inputs) -> Result<Body, MakeError> {
     Ok(Body {
         commit: inputs.commit.to_owned(),
         tree: inputs.tree.to_owned(),
         list_digest: inputs.list.digest,
-        results: outcomes(inputs)?,
+        results: outcomes(inputs),
         review: inputs.review.map(review).transpose()?,
         reviewer_definitions: inputs.reviewer_definitions.map(|b| Digest::of(&[b])),
         follows: inputs.follows.map(|bytes| Digest::of(&[bytes])),
@@ -166,4 +136,4 @@ pub(crate) fn make(key: &DeviceKey, inputs: &Inputs) -> Result<Receipt, MakeErro
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

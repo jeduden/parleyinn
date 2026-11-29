@@ -85,11 +85,6 @@ impl CheckList {
             checks,
         })
     }
-
-    /// The check named `name`.
-    pub(crate) fn find(&self, name: &str) -> Option<&Check> {
-        self.checks.iter().find(|c| c.name == name)
-    }
 }
 
 #[cfg(test)]
