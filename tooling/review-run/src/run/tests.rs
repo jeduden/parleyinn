@@ -190,7 +190,8 @@ fn a_run_cut_off_before_its_answer_is_read_as_its_report() {
     assert_eq!(
         fs::read_to_string(dir.path().join("review/reports/lang-rust.md")).unwrap(),
         format!(
-            "{}\noutcome: findings — 1 finding stated in the run log\n",
+            "{}\na.rs:9 — in no form: a.rs:9 — not a form\n\
+             outcome: findings — 1 finding stated in the run log\n",
             fake::FINDING
         )
     );
@@ -198,8 +199,10 @@ fn a_run_cut_off_before_its_answer_is_read_as_its_report() {
         run.log.answer,
         "outcome: findings — 1 finding stated in the run log"
     );
-    assert_eq!(run.unreadable.len(), 1);
-    assert_eq!(run.unreadable[0].text, "a.rs:9 — not a form");
+    assert!(run.unreadable.is_empty(), "{:?}", run.unreadable);
+    assert_eq!(run.ignored.len(), 1);
+    assert_eq!(run.ignored[0].text, "a.rs:9 — not a form");
+    assert!(run.ignored[0].no_form());
 }
 
 #[test]

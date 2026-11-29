@@ -407,10 +407,11 @@ fn record(
     if let Some(resume) = &p.resume {
         progress(&resumed_line(resume, runs));
     }
-    let (aside, off_form) = crate::reading::tally(&ignored);
+    let (aside, off_form, no_form) = crate::reading::tally(&ignored);
     for (said, n) in [
         ("report lines set aside as no finding", aside),
         ("finding lines read off their form", off_form),
+        ("report lines kept in no form for their generalist", no_form),
     ] {
         if n > 0 {
             progress(&format!("{said}: {n}, listed in {IGNORED}"));

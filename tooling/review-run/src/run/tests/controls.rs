@@ -591,7 +591,8 @@ fn unreadable_and_capped(partial: bool) -> Ran {
         match agent_of(c).as_str() {
             "lang-rust" => {
                 let outcome = "outcome: findings — one.";
-                fake::answer(c, &[fake::FINDING, "a.rs:9 — not a form", outcome], outcome)
+                let copied = "path:line — if not addressed: a copied form — I9";
+                fake::answer(c, &[fake::FINDING, copied, outcome], outcome)
             }
             "lang-markdown" => {
                 let stated = if partial {

@@ -201,8 +201,17 @@ fn no_answer_but_a_successful_one_with_a_report_the_gate_takes_is_accepted() {
     let failed = review_eval::log::parse(&fake::log_of(&[FINDING], "error_max_turns", "", 0.01));
     let empty = review_eval::log::parse(&fake::log_of(&[], "success", " ", 0.01));
     let tampered = report.replace("a long line", "a short line");
-    let unknown = BTreeSet::new();
-    let unread = crate::reading::read(("", None), &log.texts, &log.answer, &unknown).report;
+    let copied = review_eval::log::parse(&fake::log_of(
+        &[
+            FINDING,
+            "path:line — if not addressed: a copied form — I9",
+            OUTCOME,
+        ],
+        "success",
+        OUTCOME,
+        0.01,
+    ));
+    let unread = crate::reading::read(("", None), &copied.texts, &copied.answer, &known()).report;
     let cases: [(&RunLog, Option<&str>, &BTreeSet<String>, &str); 5] = [
         (
             &failed,
@@ -218,12 +227,31 @@ fn no_answer_but_a_successful_one_with_a_report_the_gate_takes_is_accepted() {
             &known(),
             "not the one its log reads as",
         ),
-        (&log, Some(&unread), &unknown, "a line that does not read"),
+        (
+            &copied,
+            Some(&unread),
+            &known(),
+            "a line that does not read",
+        ),
     ];
     for (log, report, known, want) in cases {
         let err = accepted(Kind::Specialist, log, report, known).unwrap_err();
         assert!(err.contains(want), "{want}: {err}");
     }
+}
+
+#[test]
+fn an_answer_whose_report_keeps_a_line_in_no_form_is_accepted() {
+    let (text, _) = answer();
+    let log = review_eval::log::parse(&text);
+    let unknown = BTreeSet::new();
+    let kept = crate::reading::read(("", None), &log.texts, &log.answer, &unknown).report;
+
+    assert!(kept.contains(" — in no form: "), "{kept}");
+    assert_eq!(
+        accepted(Kind::Specialist, &log, Some(&kept), &unknown),
+        Ok(())
+    );
 }
 
 #[test]

@@ -198,7 +198,7 @@ fn a_specialist_s_fresh_report_that_differs_runs_its_generalist_again() {
 fn a_run_with_a_line_that_does_not_read_or_that_did_not_run_is_never_stored() {
     let dir = workdir();
     let store = store_in(dir.path());
-    let bad = "src/a.rs:3 — if not addressed: x — ENG-999";
+    let bad = "path:line — if not addressed: x — I9";
     let first = reviewed(
         dir.path(),
         &store,

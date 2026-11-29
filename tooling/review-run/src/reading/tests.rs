@@ -90,8 +90,9 @@ fn a_finding_off_its_form_is_kept_in_its_form_and_its_slip_listed_and_told_apart
     );
     assert_eq!(read.ignored[1].line, 4);
     assert!(read.ignored[0].off_form() && !read.ignored[1].off_form());
-    assert_eq!(tally(&read.ignored), (1, 1));
-    assert_eq!(tally(&[]), (0, 0));
+    assert!(!read.ignored[0].no_form() && !read.ignored[1].no_form());
+    assert_eq!(tally(&read.ignored), (1, 1, 0));
+    assert_eq!(tally(&[]), (0, 0, 0));
     assert_eq!(
         summary(&read.ignored),
         " Set aside as no finding: 1 line of the specialists' reports (review/ignored.json). \
@@ -102,8 +103,43 @@ fn a_finding_off_its_form_is_kept_in_its_form_and_its_slip_listed_and_told_apart
 }
 
 #[test]
-fn a_finding_line_that_does_not_read_is_named_and_the_others_kept() {
+fn a_finding_line_that_does_not_read_is_kept_in_no_form_its_place_counted_and_the_others_kept() {
     let bad = "src/c.rs:2 — if not addressed: it breaks — ENG-999";
+    let read = read(
+        ("lang-rust", None),
+        &texts(&[FINDING, bad]),
+        "outcome: findings — two.",
+        &known(),
+    );
+
+    assert_eq!(
+        read.report,
+        format!("{FINDING}\nsrc/c.rs:2 — in no form: {bad}\noutcome: findings — two.\n")
+    );
+    assert!(read.unreadable.is_empty(), "{:?}", read.unreadable);
+    assert_eq!(
+        read.ignored,
+        [ReportLine {
+            agent: "lang-rust".to_owned(),
+            part: None,
+            line: 2,
+            text: bad.to_owned(),
+            why: "is in no form, kept at its place for its generalist to weigh as it states"
+                .to_owned(),
+        }]
+    );
+    assert!(read.ignored[0].no_form() && !read.ignored[0].off_form());
+    assert_eq!(tally(&read.ignored), (0, 0, 1));
+    assert_eq!(
+        summary(&read.ignored),
+        " Kept at its place in no form, for its generalist to weigh as it states: 1 line of \
+         the specialists' reports (review/ignored.json)."
+    );
+}
+
+#[test]
+fn a_finding_line_that_does_not_read_at_no_place_is_named_and_the_others_kept() {
+    let bad = "path:line — if not addressed: it breaks — ENG-02";
     let read = read(
         ("lang-rust", None),
         &texts(&[FINDING, bad]),
@@ -115,9 +151,10 @@ fn a_finding_line_that_does_not_read_is_named_and_the_others_kept() {
         read.report,
         format!("{FINDING}\noutcome: findings — two.\n")
     );
+    assert!(read.ignored.is_empty(), "{:?}", read.ignored);
     assert_eq!(read.unreadable.len(), 1);
     assert_eq!(read.unreadable[0].text, bad);
-    assert!(read.unreadable[0].why.contains("cites ENG-999"));
+    assert!(read.unreadable[0].why.contains("the form's template"));
 }
 
 #[test]

@@ -193,8 +193,9 @@ fn review_of(
     (runs, lines.into_inner().unwrap(), host)
 }
 
-/// A malformed revision, as a specialist wrote one.
-const MALFORMED: &str = "revised: `a.rs:1 — old` → `a.rs:1 — new`";
+/// A finding line at the forms' template place, as a specialist
+/// copied one: it names no place, so it does not read.
+const MALFORMED: &str = "path:line — if not addressed: a copied form — I9";
 
 /// A specialist that, before it is told why its first did not run,
 /// states a finding and [`MALFORMED`]; told, states nothing and answers
