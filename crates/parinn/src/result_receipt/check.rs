@@ -1,7 +1,7 @@
 //! `check`'s work (ENG-44): what a result receipt is held to, with no
 //! network, no agent and no model credential. A refusal stops the
 //! receipt; a gap is a check the receipt does not answer, which the
-//! forge runner runs. Each is named with its reason (I6).
+//! forge's CI runs. Each is named with its reason (I6).
 //!
 //! The review outcome is never an answer: it counts as the pull-request
 //! author's own word until the ENG-21 ruling, and the decision code is
