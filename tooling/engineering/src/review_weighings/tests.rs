@@ -158,17 +158,17 @@ fn a_generalist_not_told_its_report_s_file_or_given_its_text_is_named() {
 }
 
 #[test]
-fn a_store_missing_the_specialist_s_answer_or_holding_the_partial_weighing_is_named() {
+fn a_store_missing_the_specialist_s_answer_or_holding_another_is_named() {
     let work = TempDir::new().unwrap();
     let store = work.path().join("answers");
-    let (specialist, generalist) = ("a".repeat(64), "b".repeat(64));
+    let (specialist, other) = ("a".repeat(64), "b".repeat(64));
     let id = work.path().join(review_run::run_id::RUN_ID);
     fs::create_dir_all(id.parent().unwrap()).unwrap();
     fs::write(
         &id,
         format!(
             r#"{{"head": null, "inputs": "x", "split": 1, "agents": {{
-            "lang-rust": {{"key": "{specialist}"}}, "review-code": {{"key": "{generalist}"}}}}}}"#
+            "lang-rust": {{"key": "{specialist}"}}, "review-code": {{"key": "{other}"}}}}}}"#
         ),
     )
     .unwrap();
@@ -181,28 +181,27 @@ fn a_store_missing_the_specialist_s_answer_or_holding_the_partial_weighing_is_na
     );
 
     fs::create_dir_all(store.join(&specialist)).unwrap();
+    fs::create_dir_all(store.join(format!(".{other}.1.tmp"))).unwrap();
     assert!(stored_problems(work.path(), &store).is_empty());
 
-    fs::create_dir_all(store.join(&generalist)).unwrap();
+    let weighing = "c".repeat(64);
+    fs::create_dir_all(store.join(&weighing)).unwrap();
     assert_eq!(
         stored_problems(work.path(), &store),
         [format!(
-            "review-code's partial weighing was stored as {generalist}"
+            "review-code's partial weighing was stored as {weighing}"
         )]
     );
 }
 
 #[test]
-fn a_store_whose_run_id_does_not_read_is_named_for_each_agent() {
+fn a_store_whose_run_id_does_not_read_is_named() {
     let work = TempDir::new().unwrap();
 
     let problems = stored_problems(work.path(), &work.path().join("answers"));
 
-    assert_eq!(problems.len(), 2, "{problems:?}");
-    assert!(
-        problems.iter().all(|p| p.starts_with("read ")),
-        "{problems:?}"
-    );
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(problems[0].starts_with("read "), "{problems:?}");
 }
 
 #[test]

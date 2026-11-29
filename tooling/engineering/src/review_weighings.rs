@@ -352,24 +352,35 @@ fn review(
 
 /// What is wrong with an answer store at `store` after the review in
 /// `workdir`, whose generalist's weighing was partial: the specialist's
-/// accepted answer not stored, or the partial weighing stored.
+/// accepted answer not stored, or any other answer stored. The review
+/// ran no agent but the two, and a generalist's answer is stored under
+/// a key its specialists' reports are part of, which the run id does
+/// not record, so any other answer is the partial weighing.
 #[must_use]
 pub fn stored_problems(workdir: &Path, store: &Path) -> Vec<String> {
+    let key = match key_in(workdir, SPECIALIST) {
+        Ok(key) => key,
+        Err(e) => return vec![e],
+    };
     let mut problems = Vec::new();
-    match key_in(workdir, SPECIALIST) {
-        Ok(key) if !store.join(&key).exists() => problems.push(format!(
+    if !store.join(&key).exists() {
+        problems.push(format!(
             "{SPECIALIST}'s accepted answer was not stored as {key}"
-        )),
-        Ok(_) => {}
-        Err(e) => problems.push(e),
+        ));
     }
-    match key_in(workdir, GENERALIST) {
-        Ok(key) if store.join(&key).exists() => problems.push(format!(
-            "{GENERALIST}'s partial weighing was stored as {key}"
-        )),
-        Ok(_) => {}
-        Err(e) => problems.push(e),
-    }
+    let mut others: Vec<String> = fs::read_dir(store)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| review_run::key::is_key(name) && *name != key)
+        .collect();
+    others.sort();
+    problems.extend(
+        others
+            .into_iter()
+            .map(|other| format!("{GENERALIST}'s partial weighing was stored as {other}")),
+    );
 
     problems
 }
