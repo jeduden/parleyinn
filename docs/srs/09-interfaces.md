@@ -153,7 +153,7 @@ recorded apart from provenance (domain model:
 - `room_link`
   - Pri: P1
   - Parameters: `room` and one qualified link: `branch` records a branch link
-    (LANE-01); `range` with a `post` or `pin` records a range link to a marked
+    (LANE-35); `range` with a `post` or `pin` records a range link to a marked
     range; or `result` (the address of one of the agent's own results) with
     `criteria` (criterion ids, each with the intent version it belongs to)
     records a criterion link from the result to each criterion of its own room's
@@ -251,7 +251,7 @@ run's personal-room seat (LANE-23); `room_post` posts from the room the run is
 working in, its `room` naming the target of a cross-room post (LANE-29);
 `room_pin` naming no room pins from the run's personal-room seat (PIN-10); and
 `room_create` acts from the new run seat it starts in the room it creates
-(LANE-01). No tool takes or returns a private key: a witnessed run's run-seat
+(LANE-35). No tool takes or returns a private key: a witnessed run's run-seat
 key, but for the seat ingest starts, lives only in the memory of its harness
 session's MCP server (SEC-10), outside the model's context (ASM-21), and the
 server names the seat id and signs each room act with its key (LANE-24). A

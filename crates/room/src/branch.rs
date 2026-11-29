@@ -1,4 +1,4 @@
-//! Branch links (LANE-01, LANE-31). A branch is identified by its
+//! Branch links (LANE-35, LANE-31). A branch is identified by its
 //! repository's identity, its remote URL and its name; a branch with no
 //! remote has a provisional, node-local identity that a push rebinds
 //! without rewriting the record. A room names a branch by a branch link,

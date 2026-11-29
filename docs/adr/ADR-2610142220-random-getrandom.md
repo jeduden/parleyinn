@@ -13,7 +13,7 @@ summary: >-
 ## Context
 
 Keys need 256 random bits each, every event's commitment key 256
-(REC-17), and a create room act 128 for its room id (LANE-01). I10
+(REC-17), and a create room act 128 for its room id (LANE-35). I10
 keeps randomness out of anything derived, so randomness enters only
 where an event or a key is minted, and the code that draws it must be
 replaceable in tests. The core opens no socket and starts no program

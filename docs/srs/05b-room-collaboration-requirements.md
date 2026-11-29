@@ -317,7 +317,7 @@ NOT carry their text.
 - Ver: T
 - Traces: I2, I4, I7, I10
 
-Every commit made on a branch belonging to a room (LANE-01) MUST carry in its
+Every commit made on a branch belonging to a room (LANE-35) MUST carry in its
 message exactly one `ParleyInn-Room:` room trailer naming that room, and MAY
 carry repeatable `ParleyInn-Link:` trailer links naming the pins, posts or
 marked ranges behind it.

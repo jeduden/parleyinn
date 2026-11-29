@@ -40,7 +40,7 @@ summary: >-
 - **Room id**: A room's id, derived from the creating seat's first key and 128
   random bits its create room act fixes, never chosen; a create room act whose
   seat's first key does not derive the room id it names is void and shown
-  (LANE-01).
+  (LANE-35).
 - **Seat id**: A seat's id, derived from the room id and the seat's first key.
   Nobody chooses it.
 - **Seat key**: A seat's one current key. It signs the seat's room acts and
