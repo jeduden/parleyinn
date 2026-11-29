@@ -11,6 +11,7 @@ Feature: Non-functional requirements (NFR)
     Given an isolated ParleyInn home
     And a synthetic store with 1M events on the reference hardware
     And the room view is open and ten harnesses are writing, each one's MCP server ingesting
+    And for the hooks "PreToolUse", "PostToolUse" and "PostToolUseFailure", a generated git worktree of 3,000 tracked files and 32 MiB checked out at a commit, each hook input a planned check's "Bash" call in it
     When the hook "<Event>" runs 1,000 times with a representative hook input
     Then the p95 wall-clock time is at most <target>
 
