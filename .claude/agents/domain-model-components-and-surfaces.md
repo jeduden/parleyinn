@@ -77,11 +77,11 @@ Your file cites requirements mostly here; its own citations win if they change.
   docs/srs/05c-principal-and-peer-requirements.md,
   docs/srs/05-functional-requirements.md,
   docs/srs/05f-pins-recall-and-restore-requirements.md,
-  docs/srs/05e-provenance-requirements.md,
-  docs/srs/06b-boundary-register.md.
+  docs/srs/05e-provenance-requirements.md, docs/srs/06b-boundary-register.md.
 - Scenarios: features/lane-view.feature, features/security.feature,
   features/administration.feature, features/lane.feature,
-  features/principal-acts.feature, features/kernel.feature.
+  features/room-collaboration.feature, features/principal-acts.feature,
+  features/kernel.feature.
 - Invariants: [I4](../../docs/srs/invariants.md#i4),
   [I6](../../docs/srs/invariants.md#i6), [I7](../../docs/srs/invariants.md#i7).
 

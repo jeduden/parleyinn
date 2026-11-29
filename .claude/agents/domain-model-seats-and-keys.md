@@ -78,8 +78,9 @@ Your file cites requirements mostly here; its own citations win if they change.
   docs/srs/06-security.md, docs/srs/05a-administration-requirements.md,
   docs/srs/06b-boundary-register.md.
 - Scenarios: features/provenance.feature, features/lane.feature,
-  features/record.feature, features/peer.feature,
-  features/security.feature, features/administration.feature.
+  features/room-collaboration.feature, features/record.feature,
+  features/peer.feature, features/security.feature,
+  features/administration.feature.
 - Invariants: [I10](../../docs/srs/invariants.md#i10).
 
 <?include

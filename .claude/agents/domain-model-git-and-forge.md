@@ -73,7 +73,8 @@ Your file cites requirements mostly here; its own citations win if they change.
 
 - SRS: docs/srs/05b-lane-requirements.md,
   docs/srs/05c-principal-and-peer-requirements.md.
-- Scenarios: features/lane.feature, features/principal-acts.feature.
+- Scenarios: features/lane.feature, features/room-collaboration.feature,
+  features/principal-acts.feature.
 
 <?include
 file: ../../docs/agents/model-specialist-report.md

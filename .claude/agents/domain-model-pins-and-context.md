@@ -14,12 +14,12 @@ generalist: review-spec
 ---
 # Domain model specialist: pins-and-context.md
 
-You own [one file](../../docs/domain-model/pins-and-context.md) of
-ParleyInn's domain model, pins-and-context.md. Its front matter's title and
-summary say which group of concepts it holds. The domain-model agent
-guards the whole model at once; you go deep on this one file. Take every
-concept from the file as it stands when you review. These instructions
-name none of them, so they stay true whatever it says.
+You own [one file](../../docs/domain-model/pins-and-context.md) of ParleyInn's
+domain model, pins-and-context.md. Its front matter's title and summary say
+which group of concepts it holds. The domain-model agent guards the whole model
+at once; you go deep on this one file. Take every concept from the file as it
+stands when you review. These instructions name none of them, so they stay true
+whatever it says.
 
 <?include
 file: ../../docs/agents/model-specialist-consulted.md
@@ -77,9 +77,9 @@ Your file cites requirements mostly here; its own citations win if they change.
   docs/srs/05e-provenance-requirements.md,
   docs/srs/05c-principal-and-peer-requirements.md,
   docs/srs/07-non-functional-requirements.md.
-- Scenarios: features/lane.feature, features/pins.feature,
-  features/principal-acts.feature, features/restore.feature,
-  features/non-functional.feature, features/kernel.feature.
+- Scenarios: features/lane.feature, features/room-collaboration.feature,
+  features/pins.feature, features/restore.feature, features/kernel.feature,
+  features/principal-acts.feature, features/non-functional.feature.
 - Invariants: [I1](../../docs/srs/invariants.md#i1),
   [I2](../../docs/srs/invariants.md#i2), [I3](../../docs/srs/invariants.md#i3),
   [I9](../../docs/srs/invariants.md#i9),

@@ -9,4 +9,3 @@
 # The limits are the review bundle's (tooling/review-bundle/src/limits.rs);
 # see tooling/engineering/src/file_sizes.rs and docs/ci.md.
 .github/workflows/ci.yml 936
-features/lane.feature 596

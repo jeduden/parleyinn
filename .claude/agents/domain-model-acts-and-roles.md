@@ -72,16 +72,16 @@ would need new wording, which needs an ADR and a security review.
 Your file cites requirements mostly here; its own citations win if they change.
 
 - SRS: docs/srs/05b-lane-requirements.md,
-  docs/srs/05c-principal-and-peer-requirements.md,
-  docs/srs/06-security.md, docs/srs/05-functional-requirements.md,
+  docs/srs/05c-principal-and-peer-requirements.md, docs/srs/06-security.md,
+  docs/srs/05-functional-requirements.md,
   docs/srs/05f-pins-recall-and-restore-requirements.md,
-  docs/srs/05e-provenance-requirements.md,
-  docs/srs/05d-peer-requirements.md,
+  docs/srs/05e-provenance-requirements.md, docs/srs/05d-peer-requirements.md,
   docs/srs/05a-administration-requirements.md,
   docs/srs/06b-boundary-register.md.
-- Scenarios: features/lane.feature, features/principal-acts.feature,
-  features/security.feature, features/provenance.feature,
-  features/peer.feature, features/administration.feature.
+- Scenarios: features/lane.feature, features/room-collaboration.feature,
+  features/principal-acts.feature, features/security.feature,
+  features/provenance.feature, features/peer.feature,
+  features/administration.feature.
 - Invariants: [I2](../../docs/srs/invariants.md#i2),
   [I10](../../docs/srs/invariants.md#i10).
 

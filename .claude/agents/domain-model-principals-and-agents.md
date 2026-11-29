@@ -78,9 +78,10 @@ Your file cites requirements mostly here; its own citations win if they change.
   docs/srs/05e-provenance-requirements.md,
   docs/srs/05a-administration-requirements.md,
   docs/srs/06b-boundary-register.md.
-- Scenarios: features/lane.feature, features/principal-acts.feature,
-  features/security.feature, features/provenance.feature,
-  features/administration.feature, features/kernel.feature.
+- Scenarios: features/lane.feature, features/room-collaboration.feature,
+  features/principal-acts.feature, features/security.feature,
+  features/provenance.feature, features/administration.feature,
+  features/kernel.feature.
 - Invariants: [I2](../../docs/srs/invariants.md#i2),
   [I7](../../docs/srs/invariants.md#i7).
 
