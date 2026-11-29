@@ -239,7 +239,9 @@ Feature: Room (LANE)
   Scenario: a room's id derives from its creating seat, a branch belongs to the first room whose branch link names it, and ParleyInn creates no room on its own
     Given an isolated ParleyInn home
     And a room "R" that "alice" created through her device seat, and a room "Q" that an agent of hers created through "room_create"
+    And a foreign room "F" of another principal, "bob"
     When "R" names branch "feature/x" of repository "app", branch "docs" of repository "site" and branch "spike" of "app", which has no remote, by branch links, and "Q" later names "feature/x" too
+    And "F" names branch "feature/x" of repository "app" by a branch link, and a seat of "bob" records a create room act naming the id of "R"
     Then a room created by a principal, or by an agent for its principal, has an id derived from the creating seat's first key and 128 random bits minted by the creating node, and its create room act is the first act of the creating seat's writer and that seat's add, while a create room act naming that id from a seat whose first key does not derive it is void and shown
     And "Q" is owned by "alice"
     And a room has at most one intent, its conversation, seats and pins, and branches in any number of repositories, each named by a branch link
@@ -247,7 +249,7 @@ Feature: Room (LANE)
     And a branch with no remote gets a provisional, node-local identity, rebound when it is pushed, without rewriting the record
     And a branch belongs to the room whose branch link names it first in causal order, a branch link that would move it to another room is void and shown, and of two concurrent branch links naming one branch from two rooms the one with the lower commitment stands and the other is shown void
     And "feature/x" stays in "R" until a room enters or leaves "alice"'s rooms or a concurrent branch link arrives
-    And a branch link naming "feature/x" from a foreign room voids no branch link of "R" or "Q"
+    And the branch link of "F" naming "feature/x" voids no branch link, and "feature/x" stays in "R"
     And renaming a room leaves its id unchanged
     And ParleyInn created no room on its own initiative
     And each branch name is sanitized per LMK-03 before any structural use
