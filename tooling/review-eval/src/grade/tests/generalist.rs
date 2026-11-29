@@ -1,6 +1,7 @@
 //! A generalist's weighing, graded as the review reads it: a blocking
-//! finding stands beside a later nit at its place, and the nits a case
-//! allows are counted.
+//! finding stands beside a later nit at its place, a finding of any
+//! other severity fails its run, and the nits a case allows are
+//! counted.
 
 use super::*;
 
@@ -65,5 +66,54 @@ fn a_generalist_keeping_more_nits_than_the_case_allows_fails() {
 
     let two = three.replacen("a.rs:5 — nit", "a.rs:5 — blocking", 1);
     let graded = grade(&c, &case("review-code", expect), &answered_log(&two));
+    assert!(graded.passed(), "{:?}", graded.failures);
+}
+
+#[test]
+fn a_generalist_finding_of_another_severity_fails_its_run_as_the_review_blocks_it() {
+    let c = component(Kind::Generalist, "review-spec", false);
+    let answer = "features/engineering.feature:5 — blocking — ENG-24's scenario is pending \
+                  again — review-spec\n\
+                  review/reports/domain-model-hub.md:1 — none — nothing to add — \
+                  domain-model-hub\n\
+                  The change is not sound.";
+
+    let graded = grade(
+        &c,
+        &case("review-spec", Expect::default()),
+        &answered_log(answer),
+    );
+
+    assert_eq!(
+        graded.failures,
+        [
+            "a finding of severity none, which the review reads as blocking: \
+          review/reports/domain-model-hub.md:1 — none — nothing to add — domain-model-hub"
+        ]
+    );
+    // Marked a nit, or dropped in either form, the line reads as it says.
+    for read in ["— nit —", "— dropped —"] {
+        let answer = answer.replace("— none —", read);
+        let graded = grade(
+            &c,
+            &case("review-spec", Expect::default()),
+            &answered_log(&answer),
+        );
+        assert!(graded.passed(), "{read}: {:?}", graded.failures);
+    }
+}
+
+#[test]
+fn a_consultant_s_severity_word_fails_no_run_as_the_review_reads_no_consultant() {
+    let c = component(Kind::Consultant, "persona-reviewer", false);
+    let answer = "docs/srs/05b-lane-requirements.md:3 — major — the reviewer cannot tell \
+                  which room a branch lands in — persona-reviewer";
+
+    let graded = grade(
+        &c,
+        &case("persona-reviewer", Expect::default()),
+        &answered_log(answer),
+    );
+
     assert!(graded.passed(), "{:?}", graded.failures);
 }

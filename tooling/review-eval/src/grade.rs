@@ -9,8 +9,11 @@
 //! does not read, by the gate's own rule, fails its run, as the review
 //! names it in a blocking finding; its other findings are graded all the
 //! same. So does a finding that cites an id no requirement or invariant
-//! of the case's world has: the review refuses that line too. A departure from the answer's shape that the review survives is
-//! a slip: counted and shown, it fails no run on its own: a run cut off
+//! of the case's world has: the review refuses that line too. So does a
+//! generalist's finding of a severity other than `blocking` or `nit`,
+//! which the review reads as blocking. A departure from the answer's
+//! shape that the review survives is a slip: counted and shown, it
+//! fails no run on its own: a run cut off
 //! before a successful result after it stated a line or an outcome, an
 //! answer with no outcome line or one its lines contradict, an answer
 //! that is more than the outcome line, a line set aside as no finding, a
@@ -308,9 +311,11 @@ fn stated_failures(expect: &Expect, log: &RunLog, files: &[&str]) -> Vec<String>
 /// nothing. Its weighing is read from its whole run log as the review
 /// reads it, [`report::weighing`]: each weighing line it stated as it
 /// went, the last at a place standing, then its final answer. A kept
-/// finding is a line in the finding shape that is no dropped one; a
-/// dropped one is a line [`report::dropped`] reads as one, in which the
-/// path and words the case names are no kept finding. A consultant,
+/// finding is a line in the finding shape that is no dropped one, and
+/// one of a severity the review reads as blocking for its word alone
+/// fails the run; a dropped one is a line [`report::dropped`] reads as
+/// one, in which the path and words the case names are no kept
+/// finding. A consultant,
 /// `kind`, answers the same way from its final answer alone, which the
 /// review never reads, with nothing to drop; a line of it in a
 /// specialist's form, as a persona writes, is a kept finding too.
@@ -331,6 +336,9 @@ fn generalist(case: &Case, log: &RunLog, kind: Kind) -> Vec<String> {
         .filter(|l| !report::dropped(l) && (report::finding(l).is_some() || in_form(l)))
         .collect();
     failures.extend(expectations(&case.expect, &kept.join("\n"), kind, &files));
+    if kind == Kind::Generalist {
+        failures.extend(kept.iter().filter_map(|l| unknown_severity(l)));
+    }
     let nits = kept
         .iter()
         .filter(|l| report::finding(l).is_some_and(|f| f.severity == NIT))
@@ -348,6 +356,20 @@ fn generalist(case: &Case, log: &RunLog, kind: Kind) -> Vec<String> {
     }
 
     failures
+}
+
+/// The failure of `line`, a generalist's kept finding, when its
+/// severity is neither of [`report::SEVERITIES`]: the review reads it
+/// as blocking, whatever word it gives (ENG-41).
+fn unknown_severity(line: &str) -> Option<String> {
+    let finding = report::finding(line)?;
+    (!report::SEVERITIES.contains(&finding.severity.as_str())).then(|| {
+        format!(
+            "a finding of severity {}, which the review reads as blocking: {}",
+            finding.severity,
+            line.trim()
+        )
+    })
 }
 
 /// The files `case` changes, which a report line may name by a tail.
