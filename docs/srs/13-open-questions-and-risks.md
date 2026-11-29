@@ -488,7 +488,7 @@ summary: >-
   and ParleyInn installs no `Stop` or `SessionEnd` hook; (e) the compaction's
   own agent is no run (REC-02); (f) compaction guidance is withdrawn with the
   `PreCompact` hook; (g) every `attachment` line is untrusted and account
-  identifiers are redacted (PRV-08, SEC-08); (h) installed hook commands carry
+  identifiers are redacted (PRV-15, SEC-08); (h) installed hook commands carry
   no secret, home path or record content (ADM-17); (i) recorded fixtures pass a
   residual-identifier check (ENG-17); and format drift is detected at runtime
   and nightly (REC-26, ENG-17).

@@ -10,7 +10,7 @@
 //! ([`crate::live`]), which ingests each drifting line live; its typed
 //! lines match a prompt the harness's own hook handler got. A harness
 //! process below another one is nested and none of its lines is `user`
-//! (PRV-08), so under an agent harness the typed rows need a process
+//! (PRV-15), so under an agent harness the typed rows need a process
 //! tree of their own: `unshare -p -f --mount-proc`.
 
 use std::collections::BTreeMap;

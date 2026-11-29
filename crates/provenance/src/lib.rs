@@ -1,6 +1,6 @@
 //! Provenance from a transcript line's structure (PRV-01, PRV-03,
-//! PRV-08). A [`Classifier`] reads one transcript's lines in order and
-//! gives each exactly one class from PRV-01's closed set, derived from
+//! PRV-08, PRV-15). A [`Classifier`] reads one transcript's lines in order
+//! and gives each exactly one class from PRV-01's closed set, derived from
 //! the line's structural fields alone: its line, attachment and content
 //! block types, `promptSource`, `isMeta` and the like, and the tool
 //! call a tool result answers. Never from its `renderedRole`, and text
@@ -59,7 +59,7 @@ const COMMAND_OUTPUT: [&str; 2] = ["<local-command-stdout>", "<local-command-std
 const NAME_LIMIT: usize = 64;
 
 /// What the hook handlers recorded of the harness session a transcript
-/// belongs to (PRV-08).
+/// belongs to (PRV-15).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Session {
     /// A structural hook observation records its process ancestry.

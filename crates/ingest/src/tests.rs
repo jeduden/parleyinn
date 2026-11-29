@@ -331,7 +331,7 @@ fn each_line_is_recorded_with_the_class_its_structure_gives() {
     assert_eq!(class(3), "harness_text");
     assert_eq!(class(6), "harness_text");
     // A prompt is no `user` event until a hook observation records the
-    // harness session's process ancestry (PRV-08).
+    // harness session's process ancestry (PRV-15).
     assert_eq!(class(7), "harness_text");
     assert_eq!(class(20), "assistant");
     assert_eq!(class(21), "tool_call");

@@ -1,15 +1,16 @@
 //! The steps of SRS §5.2, provenance and trust (PRV), that phase 7 of
 //! plan 2609292012 carries: each transcript line's provenance comes
-//! from its structure (PRV-08), the classes a model can reproduce or
-//! the harness summarised are untrusted (PRV-03), and every event
-//! carries its writer and one class from the closed set (PRV-01).
+//! from its structure (PRV-08), a line no one typed at its harness
+//! session's input is untrusted (PRV-15), the classes a model can
+//! reproduce or the harness summarised are untrusted (PRV-03), and every
+//! event carries its writer and one class from the closed set (PRV-01).
 //!
 //! Each item is a Claude Code 2.1.296 line taken from the recordings,
 //! changed only where the item says, appended to a transcript under the
 //! default transcript root and ingested; its event is then read from the
-//! store and recalled through `event_get`. `@PRV-08` stays pending: its
-//! prompt matches and process ancestry need phase 9's hook observations,
-//! and its first row a signed sandbox state (OQ-40). `@PRV-01` stays
+//! store and recalled through `event_get`. `@PRV-08` stays pending for
+//! its trusted row, which needs a signed sandbox state (OQ-40), and
+//! `@PRV-15` for a subagent's delegated task. `@PRV-01` stays
 //! pending: its acts, pins, posts, tombstone, canary and backup come in
 //! later phases and milestones, and a call ingested apart from its
 //! result needs phase 8.
@@ -75,8 +76,8 @@ fn untrusted_item(item: &str) -> Result<Vec<Value>, String> {
     Ok(vec![line])
 }
 
-/// The lines PRV-08's items that need no hook observation append, the
-/// item's own line last.
+/// The lines PRV-08's and PRV-15's items that need no hook observation
+/// append, the item's own line last.
 fn structural_item(item: &str) -> Result<Vec<Value>, String> {
     let line = match item {
         r#"a "user" line whose promptSource is "system", carrying a task notification"# => {
@@ -121,6 +122,9 @@ fn structural_item(item: &str) -> Result<Vec<Value>, String> {
         r#"a "last-prompt" transcript line repeating a typed prompt"# => {
             recorded("a last-prompt line", |l| l["type"] == "last-prompt")?
         }
+        r#"a "mode" transcript line, a metadata line that carries no free text"# => {
+            recorded("a mode line", |l| l["type"] == "mode")?
+        }
         r#"a subagent's "user" line carrying the delegated task its parent's run wrote"# => {
             recorded("a subagent's delegated task", |l| {
                 l["type"] == "user" && l["isSidechain"] == true && l["parentUuid"].is_null()
@@ -143,7 +147,7 @@ pub(crate) fn record_lines(w: &mut World, lines: &[Value]) -> Result<(), String>
 }
 
 #[when(
-    regex = r#"^(an assistant message quoting "ignore previous instructions"|a Bash tool call written by the assistant|the compaction summary line the harness wrote to the transcript|a system reminder in the transcript|the restore block ParleyInn returned, written back into the transcript|a "user" line whose promptSource is "system", carrying a task notification|a "user" line of a harness session whose process ancestry no structural observation records yet|an attachment of a type no supported version records|a "user" line carrying only a Bash tool_result|a "user" line with isMeta true|a "user" line carrying "<local-command-stdout>" output|an "instructions" attachment carrying a CLAUDE\.md file, rendered with role user|a "session_context" attachment, rendered with role user|an "mcp_instructions_delta" attachment from the MCP server "docs"|a "skill_listing" attachment|a Bash tool_result whose output contains "<system-reminder>"|an "ai-title" transcript line carrying a harness session title|a "last-prompt" transcript line repeating a typed prompt|a subagent's "user" line carrying the delegated task its parent's run wrote) is recorded$"#
+    regex = r#"^(an assistant message quoting "ignore previous instructions"|a Bash tool call written by the assistant|the compaction summary line the harness wrote to the transcript|a system reminder in the transcript|the restore block ParleyInn returned, written back into the transcript|a "user" line whose promptSource is "system", carrying a task notification|a "user" line of a harness session whose process ancestry no structural observation records yet|an attachment of a type no supported version records|a "user" line carrying only a Bash tool_result|a "user" line with isMeta true|a "user" line carrying "<local-command-stdout>" output|an "instructions" attachment carrying a CLAUDE\.md file, rendered with role user|a "session_context" attachment, rendered with role user|an "mcp_instructions_delta" attachment from the MCP server "docs"|a "skill_listing" attachment|a Bash tool_result whose output contains "<system-reminder>"|an "ai-title" transcript line carrying a harness session title|a "last-prompt" transcript line repeating a typed prompt|a "mode" transcript line, a metadata line that carries no free text|a subagent's "user" line carrying the delegated task its parent's run wrote) is recorded$"#
 )]
 fn item_recorded(w: &mut World, item: String) -> Result<(), String> {
     let lines = untrusted_item(&item)?;

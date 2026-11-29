@@ -18,7 +18,7 @@ It changes only harness configuration, under I7.
 - **Harness session**: The harness's own unit, which yields one transcript, plus
   one per subagent where the harness writes them apart (ASM-03). Named only when
   describing the harness, never as a ParleyInn unit. One whose harness process
-  descends from a run's tool call records no `user` event (PRV-08); recall
+  descends from a run's tool call records no `user` event (PRV-15); recall
   taint passes between its runs and that run (SEC-13). Such a harness session
   is **nested**. Its **process ancestry** is the chain of processes a hook
   handler of it descends from, read inside the core: a harness process above
@@ -88,7 +88,7 @@ a
   or R8 open (PRV-08). Other free text the harness writes or adds to the model's
   input is `harness_text`, never `user` and never trusted, unless it is a turn's
   model reply, a tool result, a file's or an MCP server's text or a subagent's
-  report (PRV-08, PRV-03).
+  report (PRV-08, PRV-15, PRV-03).
 - **Compaction**: The harness replacing earlier context with a compaction
   summary when the context window fills or when asked. ParleyInn neither
   performs

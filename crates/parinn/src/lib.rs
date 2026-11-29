@@ -156,7 +156,7 @@ pub struct Context<'a> {
     /// A hook budget in place of each hook's own: a development build's
     /// seam for the tests, never set in a release build.
     pub hook_budget: Option<Duration>,
-    /// Reads a hook handler's process ancestry (PRV-08), and the MCP
+    /// Reads a hook handler's process ancestry (PRV-15), and the MCP
     /// server's own harness process (REC-13): this process's own, or
     /// what a test stands in for it.
     pub ancestry: fn() -> Option<hook::ancestry::Ancestry>,

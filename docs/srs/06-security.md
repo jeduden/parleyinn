@@ -238,7 +238,7 @@ Where maintained, recall taint MUST be set on a run once untrusted content has
 been returned to it (RCL-04), and MUST pass from run to run, whatever agent each
 belongs to (REC-02): forward through a harness resume or a harness clear, a
 delegated task, a subagent's included (OWN-24), or the input a run's tool call
-gives a harness session (PRV-08), into each run so started from its first event,
+gives a harness session (PRV-15), into each run so started from its first event,
 the run reached carrying recall taint from its first event wherever its node
 cannot tell the run it comes from or derive that run's recall taint from the
 writers it holds; and back through a delegate report (OWN-25) or that tool

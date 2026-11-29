@@ -1,12 +1,13 @@
-//! The steps of PRV-04 and PRV-08 that phase 9 of plan 2609292012
-//! carries: the hook handlers record the process ancestry, the attended
-//! mark and a prompt commitment, and ingest classes and matches a typed
-//! line from them. Every run leaves R3 and R8 open until a signed
-//! sandbox state exists (OQ-40), so no `user` event is trusted yet.
+//! The steps of PRV-04, PRV-08 and PRV-15 that phase 9 of plan
+//! 2609292012 carries: the hook handlers record the process ancestry,
+//! the attended mark and a prompt commitment, and ingest classes and
+//! matches a typed line from them. Every run leaves R3 and R8 open until
+//! a signed sandbox state exists (OQ-40), so no `user` event is trusted
+//! yet.
 //!
 //! `@PRV-04` stays pending: its last row's trusted `user` event needs
 //! trust (phase 11) and a signed sandbox state (OQ-40). `@PRV-08` stays
-//! pending for its first row, the same.
+//! pending for its trusted row, the same.
 
 use std::fs;
 

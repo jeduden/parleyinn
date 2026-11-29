@@ -346,7 +346,7 @@ pub fn verify_shape(store: &Store, time_left: &dyn Fn() -> bool) -> Result<Shape
 /// The provenance classes only a device seat records, and, for
 /// structural events alone, a witnessed run's run seat: this node's own
 /// operator and structural events (I2). A transcript line's
-/// `harness_meta` is untrusted and recorded in an ingest seat (PRV-08);
+/// `harness_meta` is untrusted and recorded in an ingest seat (PRV-15);
 /// where the launcher's trusted kind is recorded is M7's.
 const TRUSTED: [Provenance; 2] = [Provenance::Operator, Provenance::Structural];
 

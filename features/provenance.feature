@@ -193,24 +193,16 @@ Feature: Provenance and trust (PRV)
       | a "user" line whose promptSource is "system", carrying a task notification                                                                       | harness_text     | untrusted |
       | a "user" line typed at the input whose text matches no prompt a "UserPromptSubmit" hook handler of its harness session got                       | user             | untrusted |
       | a "user" line whose promptSource is "sdk", matched to its prompt commitment, in deployment mode "interactive"                                    | user             | untrusted |
-      | a "user" line of a harness session whose process ancestry no structural observation records yet                                                  | harness_text     | untrusted |
-      | an attachment of a type no supported version records                                                                                             | harness_text     | untrusted |
       | a "user" line carrying only a Bash tool_result                                                                                                   | tool_result:Bash | untrusted |
       | a "user" line with isMeta true                                                                                                                   | harness_text     | untrusted |
       | a "user" line carrying "<local-command-stdout>" output                                                                                           | harness_text     | untrusted |
-      | an "instructions" attachment carrying a CLAUDE.md file, rendered with role user                                                                  | file             | untrusted |
-      | a "session_context" attachment, rendered with role user                                                                                          | harness_text     | untrusted |
-      | an "mcp_instructions_delta" attachment from the MCP server "docs"                                                                                | mcp:docs         | untrusted |
-      | a "skill_listing" attachment                                                                                                                     | harness_text     | untrusted |
       | a Bash tool_result whose output contains "<system-reminder>"                                                                                     | tool_result:Bash | untrusted |
       | an "ai-title" transcript line carrying a harness session title                                                                                   | harness_text     | untrusted |
       | a "last-prompt" transcript line repeating a typed prompt                                                                                         | harness_text     | untrusted |
-      | a "user" line of a harness session a run's Bash tool call started                                                                                | harness_text     | untrusted |
 
     Examples:
       | item                                                                                                                                             | provenance       | trust     |
       | a "user" line carrying a prompt typed at the harness's input, matched, while every run on the node has a signed sandbox state blocking R3 and R8 | user             | trusted   |
-      | a subagent's "user" line carrying the delegated task its parent's run wrote                                                                      | harness_text     | untrusted |
 
   @PRV-09 @P0 @I2 @I8 @pending
   Scenario Outline: an event's writer comes from the key that verifiably signed it, never from a field
@@ -396,3 +388,26 @@ Feature: Provenance and trust (PRV)
       | case                                                                                 | outcome                                                                                                    | logged                                 |
       | lines of both runs carry the call's tool-use id                                      | the call is refused with an explicit error, and the counter "tool_call_run_ambiguous" increases by 1       | the cause                              |
       | the call's arguments name the other run                                              | the call is served under the run its line belongs to, not the run its arguments name                       | the run its line belongs to            |
+
+  @PRV-15 @P0 @I2 @pending
+  Scenario Outline: no line is user before its harness session's process ancestry is observed, and a transcript line's harness_meta, an attachment, a delegated task and a nested harness session's input are untrusted
+    Given an isolated ParleyInn home
+    And deployment mode "interactive"
+    When <item> is recorded
+    Then the event is stored with provenance "<provenance>" and its trust level is "<trust>"
+
+    @runs
+    Examples:
+      | item                                                                                            | provenance   | trust     |
+      | a "user" line of a harness session whose process ancestry no structural observation records yet | harness_text | untrusted |
+      | an attachment of a type no supported version records                                            | harness_text | untrusted |
+      | an "instructions" attachment carrying a CLAUDE.md file, rendered with role user                 | file         | untrusted |
+      | a "session_context" attachment, rendered with role user                                         | harness_text | untrusted |
+      | an "mcp_instructions_delta" attachment from the MCP server "docs"                               | mcp:docs     | untrusted |
+      | a "skill_listing" attachment                                                                    | harness_text | untrusted |
+      | a "user" line of a harness session a run's Bash tool call started                               | harness_text | untrusted |
+      | a "mode" transcript line, a metadata line that carries no free text                             | harness_meta | untrusted |
+
+    Examples:
+      | item                                                                                            | provenance   | trust     |
+      | a subagent's "user" line carrying the delegated task its parent's run wrote                     | harness_text | untrusted |

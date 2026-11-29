@@ -1,4 +1,4 @@
-//! The process ancestry a hook handler reads inside the core (PRV-08):
+//! The process ancestry a hook handler reads inside the core (PRV-15):
 //! the processes it descends from, up to the first. The harness starts
 //! the handler, so the nearest harness process above it is its own
 //! harness session's; any further harness process above that one means
@@ -7,7 +7,7 @@
 //!
 //! On Linux the ancestry is read from `/proc`; elsewhere none is read,
 //! so no harness session there is known not to be nested, and none of
-//! its lines is `user` (PRV-08's rule before an observation).
+//! its lines is `user` (PRV-15's rule before an observation).
 
 use std::path::{Path, PathBuf};
 

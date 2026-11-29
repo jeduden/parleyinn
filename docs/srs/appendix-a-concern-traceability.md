@@ -188,7 +188,7 @@ Every concern raised during research and review, mapped to ParleyInn's response.
   lines whose rendered role can be `user`
   - ParleyInn's response: Provenance from structure, never from the rendered
     role; repository files are `file`
-  - Requirements: ASM-11, PRV-08
+  - Requirements: ASM-11, PRV-08, PRV-15
 - **E2**: Most `type: "user"` lines carry tool results, harness metadata or
   command output, not text typed at the harness's input
   - ParleyInn's response: Only text typed at the harness's input is `user`;

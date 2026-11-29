@@ -18,7 +18,7 @@
 //!   `unparsed_line` of provenance `unparsed` (REC-05); a line that
 //!   drifts from its recorded shape is kept whole as `harness_text`
 //!   (REC-26). A typed line is `user` only once a hook observation read
-//!   its harness session's process ancestry, not nested (PRV-08).
+//!   its harness session's process ancestry, not nested (PRV-15).
 //! - The hook observations the hook handlers held for the transcript's
 //!   harness session ([`observed`]) reach the record with it, as
 //!   structural events of the device seat, each prompt line's prompt

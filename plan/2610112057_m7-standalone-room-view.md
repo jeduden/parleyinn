@@ -43,8 +43,8 @@ Scope, by requirement family:
   rest of SEC-19 (B1 to B3 reach, and a feature that reaches off the
   machine through a tool the principal runs outside ParleyInn),
   ENG-15's NFR-01 benchmark, and the rest of PRV-01, PRV-02, PRV-04,
-  PRV-05, PRV-06 and PRV-08 (rows needing a signed sandbox state, a
-  room or the launcher), which M1 left
+  PRV-05, PRV-06, PRV-08 and PRV-15 (rows needing a signed sandbox
+  state, a room or the launcher), which M1 left
 
 ## Tasks
 

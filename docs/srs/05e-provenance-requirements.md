@@ -127,10 +127,10 @@ ParleyInn MUST derive an event's provenance from its transcript line's
 structural fields (line, attachment and content block type, `isMeta`, and the
 tool call a tool result answers), never from its `renderedRole`.
 A transcript line MUST be classified `user` only when it contains text typed at
-the harness's input; a tool result is not, and an `isMeta` line, command output
-the harness writes as a `user` line, a line the launcher carried in (LANE-14)
-and free text a line carries outside a message MUST be untrusted `harness_text`,
-never `harness_meta`.
+the harness's input, within PRV-15's limits; a tool result is not, and an
+`isMeta` line, command output the harness writes as a `user` line, a line the
+launcher carried in (LANE-14) and free text a line carries outside a message
+MUST be untrusted `harness_text`, never `harness_meta`.
 Any other text marker inside content MAY move an event to an untrusted class and
 MUST NOT move it to a trusted one.
 A line MUST be classified `user` only when it marks its prompt as the harness's
@@ -160,25 +160,9 @@ structural fields still usable (PRV-06).
 Each match result MUST be recorded as a structural event naming the `user` event
 and its `prompt_id`, so trust derives from the record alone (I10); purge erases
 prompt commitments as SEC-31 says.
-Until a structural observation of a harness session's process ancestry is
-recorded, none of its lines MAY be classified `user`.
-A transcript line classified `harness_meta` MUST be untrusted, its sanitized
-structural fields staying usable (PRV-06); only the `harness_meta` the launcher
-records is trusted (PRV-02), and while any run on the node leaves R3 open, only
-what the launcher signed as OQ-40 provides counts as the launcher's.
 A structural event capture derives from a transcript line, such as a compaction
 or a match result, MUST be trusted only for its sanitized structural fields
 (PRV-06).
-Every `attachment` line MUST be untrusted, whatever its attachment type or
-`renderedRole`: `file` for a file's text it carries, `mcp:<server>` for an MCP
-server's, else `harness_text`.
-A subagent's delegated task, which its transcript carries as a `user` line, MUST
-be classified untrusted `harness_text`, never `user` (OWN-24).
-So MUST the input of a harness session whose process descends from a run's tool
-call, which the hook handlers MUST tell from their own process ancestry, read
-inside the core, any harness process among their ancestors making the session
-nested, recorded as a structural hook observation; a marker the harness sets,
-where spike S1 confirms one, MAY name the starting run.
 
 ### PRV-09
 
@@ -436,3 +420,26 @@ refused with an explicit error, counted per cause, audited and shown by
 `parinn status`, and never served under a guessed run.
 Each call MUST be logged through redaction (OPS-05) with its tool-use id, the
 run found or the cause it was refused for, and how long it waited (OQ-54).
+
+### PRV-15
+
+- Pri: P0
+- Ver: T
+- Traces: I2
+
+Until a structural observation of a harness session's process ancestry is
+recorded, none of its lines MAY be classified `user`.
+A transcript line classified `harness_meta` MUST be untrusted, its sanitized
+structural fields staying usable (PRV-06); only the `harness_meta` the launcher
+records is trusted (PRV-02), and while any run on the node leaves R3 open, only
+what the launcher signed as OQ-40 provides counts as the launcher's.
+Every `attachment` line MUST be untrusted, whatever its attachment type or
+`renderedRole`: `file` for a file's text it carries, `mcp:<server>` for an MCP
+server's, else `harness_text`.
+A subagent's delegated task, which its transcript carries as a `user` line, MUST
+be classified untrusted `harness_text`, never `user` (OWN-24).
+So MUST the input of a harness session whose process descends from a run's tool
+call, which the hook handlers MUST tell from their own process ancestry, read
+inside the core, any harness process among their ancestors making the session
+nested, recorded as a structural hook observation; a marker the harness sets,
+where spike S1 confirms one, MAY name the starting run.
