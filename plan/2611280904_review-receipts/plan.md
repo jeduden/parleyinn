@@ -163,6 +163,15 @@ part and acceptance follow.
 8. Every check declares what it reads, check by check (phase 8).
 9. A second project adopts the locked release and the action
    (phase 9).
+10. Added 29 November: the receipt answers. Results become captures
+    bound to their tree and entry, and refusals are counted. This
+    closes ENG-42 and ENG-44 and runs before phase 5 (phase 10).
+11. Added 29 November: token keys sign, so the key list stops changing
+    per container. It runs after phase 10 and before phase 7
+    (phase 11).
+
+The order that keeps the shortest path to value first: 10, with 4
+beside it, then 11, 5, 6 in report-only mode, 7, then 8 and 9.
 
 ## Execution
 
@@ -171,12 +180,14 @@ part and acceptance follow.
 | 1     | opus   | The SRS gate test passes with each new scenario `@pending`; the domain-model agent finds nothing     |
 | 2     | opus   | `parinn` in an isolated `PARINN_HOME` signs the check script's exit statuses; one changed byte fails |
 | 3     | opus   | This repository's verification job runs the locked action on a pull request and reports its receipt  |
-| 4     | opus   | Each trial's outcome is written in its handoff with the command that showed it                       |
+| 4     | sonnet | Each trial's outcome is written in its handoff with the command that showed it                       |
 | 5     | opus   | The receipt's answer keys match those `review-run` computes on the forge runner                      |
 | 6     | sonnet | The second review and the checks after landing list each difference from the receipt on ten changes  |
-| 7     | opus   | An ordinary pull request merges on its receipt; a forged line is refused                             |
+| 7     | fable  | An ordinary pull request merges on its receipt; a forged line is refused                             |
 | 8     | sonnet | A change to a declared input changes its digest; a drift case proves it                              |
 | 9     | opus   | The second project's pull request merges on a receipt verified by the pinned action                  |
+| 10    | opus   | A receipt with a moved, changed or missing result is refused or a gap, each counted                  |
+| 11    | opus   | A fresh container's token key verifies against the unchanged key list                                |
 
 ## Phases
 
@@ -207,6 +218,8 @@ footer: |
 |     | ↳      | parinn result-receipt plan, make and check work in an isolated home: make signs a check script's exit statuses with the device key under the result_receipt domain tag, and check refuses one changed byte. Every result is a claim and the review the author's word, so every check is a gap and ENG-42 and ENG-44 stay pending. |
 | 3   | ✅     | [The GitHub action, the first release and its pin](phase-3.md)                                                                                                                                                                                                                                                                    |
 |     | ↳      | parinn v0.1.0 shipped with the result receipt action signed and attested, mise.lock locks it, and the Result receipt workflow accepted the first receipt this repository's editing node posted on a pull request. It reports beside CI and decides nothing; every check is still a gap.                                           |
+| 10  | 🔲     | [Make the receipt answer: captured results and the audit](phase-10.md)                                                                                                                                                                                                                                                            |
+| 11  | 🔲     | [Token keys sign a result receipt](phase-11.md)                                                                                                                                                                                                                                                                                   |
 <?/catalog?>
 
 ## Acceptance Criteria
