@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::case::Case;
-use crate::component::{self, Component, file_of, hash, suite_of};
+use crate::component::{self, Component, Kind, file_of, hash, suite_of};
 use crate::credential::{self, Confined, TOKEN_VAR};
 use crate::host::Host;
 use crate::log::RunLog;
@@ -28,7 +28,7 @@ use crate::plan::{self, Planned};
 use crate::score::{CaseRecord, RunRecord, Scorecard, SuiteRecord, decided};
 use crate::secret::{self, Scrubber};
 use crate::{
-    CASES, DEADLINE_SECONDS, check, compare, grade, published, requirements, runner, world,
+    CASES, DEADLINE_SECONDS, check, compare, grade, published, report, requirements, runner, world,
 };
 
 /// Every case passed, or the command had nothing to fail on.
@@ -736,17 +736,25 @@ fn run_case(
     record
 }
 
-/// The report of a run as the review would read it from `log`, its ids
-/// held to `known`, for the record: a run that did not run is headed
-/// so, and one cut off before it stated anything ends with the review's
-/// own outcome, never a clean pass.
-fn record_report(log: &RunLog, known: &BTreeSet<String>) -> String {
+/// The report of a run of a `kind`'s as the review would read it from
+/// `log`, for the record: a specialist's assembled, its ids held to
+/// `known`, a generalist's weighing read from its whole log and a
+/// consultant's answer, so no line of a generalist's reads as a
+/// specialist's kept in no form. A run that did not run is headed so,
+/// and a specialist's cut off before it stated anything ends with the
+/// review's own outcome, never a clean pass.
+fn record_report(kind: Kind, log: &RunLog, known: &BTreeSet<String>) -> String {
     use review_gate::report::{
         CUT_BEFORE_STATING, assemble, split_with, states_nothing, with_outcome,
     };
     if !log.ran() {
         let why = format!("its run ended with {}", log.subtype);
         return assemble(&log.texts, &log.answer, Some(&why));
+    }
+    match kind {
+        Kind::Generalist => return format!("{}\n", report::weighing(&log.texts, &log.answer)),
+        Kind::Consultant => return format!("{}\n", log.answer.trim_end()),
+        Kind::Specialist => {}
     }
     let clean = split_with(&assemble(&log.texts, &log.answer, None), Some(known)).clean;
     let ending = if !log.succeeded() && states_nothing(&log.texts, &log.answer) {
@@ -797,7 +805,7 @@ fn one_run(
         // The report as the review would read it from the log, for the
         // record, whatever result the run ended with.
         let report_path = dir.join("report.md");
-        let written = fs::write(&report_path, record_report(&log, &known));
+        let written = fs::write(&report_path, record_report(component.kind, &log, &known));
         let graded = grade::grade(component, case, &log, &known);
         let mut record = RunRecord::new(&log, graded.failures, graded.slips);
         record.notes.clone_from(&world.notes);

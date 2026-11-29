@@ -843,7 +843,7 @@ fn a_run_that_did_not_run_leaves_a_report_headed_incomplete() {
         ..RunLog::default()
     };
 
-    let report = record_report(&log, &BTreeSet::new());
+    let report = record_report(Kind::Specialist, &log, &BTreeSet::new());
 
     assert!(
         report.starts_with("incomplete: its run ended with spawn_failed"),
@@ -860,7 +860,7 @@ fn a_run_cut_off_before_it_stated_anything_ends_with_the_reviews_outcome() {
     };
     model_call(&mut log);
 
-    let report = record_report(&log, &BTreeSet::new());
+    let report = record_report(Kind::Specialist, &log, &BTreeSet::new());
 
     assert!(report.contains("no clean review"), "{report}");
 }
@@ -876,8 +876,34 @@ fn a_run_that_answered_ends_with_the_outcome_its_lines_agree_with() {
     model_call(&mut log);
 
     assert_eq!(
-        record_report(&log, &BTreeSet::new()),
+        record_report(Kind::Specialist, &log, &BTreeSet::new()),
         "outcome: none — nothing found\n"
+    );
+}
+
+#[test]
+fn the_record_s_report_of_a_generalist_is_its_weighing_and_of_a_consultant_its_answer() {
+    let stated = "src/a.rs:1 — nit — a long line — lang-rust";
+    let mut log = RunLog {
+        answered: true,
+        texts: vec![stated.to_owned()],
+        answer: "src/b.rs:2 — blocking — a hook panics — lang-rust\nI weighed both.".to_owned(),
+        subtype: "success".to_owned(),
+        ..RunLog::default()
+    };
+    model_call(&mut log);
+
+    assert_eq!(
+        record_report(Kind::Generalist, &log, &BTreeSet::new()),
+        format!("{}\n", report::weighing(&log.texts, &log.answer))
+    );
+    assert!(
+        record_report(Kind::Generalist, &log, &BTreeSet::new()).contains(stated),
+        "the weighing keeps a line stated before the answer"
+    );
+    assert_eq!(
+        record_report(Kind::Consultant, &log, &BTreeSet::new()),
+        format!("{}\n", log.answer)
     );
 }
 
@@ -895,7 +921,7 @@ fn the_record_s_report_keeps_a_finding_that_cites_an_id_the_world_lacks_in_no_fo
     model_call(&mut log);
     let world = BTreeSet::from(["ENG-01".to_owned()]);
 
-    let report = record_report(&log, &world);
+    let report = record_report(Kind::Specialist, &log, &world);
 
     let kept = review_gate::report::no_form("docs/x.md", 9, unknown);
     assert_eq!(

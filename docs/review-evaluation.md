@@ -166,7 +166,7 @@ may also name an expectation the reviewer met in other words.
   clean pass: a model that always runs out of turns passes no case.
 - **The outputs** of a run go under `--out`: `scorecard.json`, `findings.json`
   in the shape the review gate reads, `report.md`, and each run's log, the
-  specialist report assembled from it and its grade under `runs/`.
+  report the review reads from it and its grade under `runs/`.
 
 ## The commands
 
