@@ -153,12 +153,14 @@ fn recorded(decided: Decided) -> (WorktreeMatch, Option<String>) {
     }
 }
 
-/// Why `decided` could not show the call a planned check's.
-fn undecided(decided: Decided) -> &'static str {
-    match decided {
-        Decided::Undecided(why) => why.detail(),
-        other => panic!("{other:?}"),
-    }
+/// Why `decided` recorded an `unknown` with no commit or tree read.
+fn undecided(decided: Decided) -> String {
+    let (m, why) = recorded(decided);
+    assert_eq!(
+        (m.state, m.commit, m.tree),
+        (WorktreeState::Unknown, None, None)
+    );
+    why.unwrap()
 }
 
 #[test]
@@ -318,7 +320,7 @@ fn a_list_path_that_leaves_the_repository_is_refused() {
 }
 
 #[test]
-fn a_list_that_does_not_parse_on_the_default_branch_records_nothing_and_says_why() {
+fn a_list_that_does_not_parse_on_the_default_branch_leaves_the_call_unknown() {
     let world = World::new();
     fs::write(world.repo().join(".parinn/checks"), "fmt|a\nfmt|b\n").unwrap();
     world.git(&["commit", "-q", "-am", "twice"]);
@@ -328,7 +330,7 @@ fn a_list_that_does_not_parse_on_the_default_branch_records_nothing_and_says_why
 
     assert_eq!(
         why,
-        "worktree match not recorded: the default branch's list of checks does not parse"
+        "worktree match unknown: the default branch's list of checks does not parse"
     );
 }
 
@@ -350,7 +352,7 @@ fn a_planned_checks_call_in_the_background_is_unknown() {
 }
 
 #[test]
-fn a_worktree_that_cannot_be_found_records_nothing_and_says_why() {
+fn a_worktree_that_cannot_be_found_is_unknown() {
     let world = World::new();
     let call = input(&World::command(LIST, "fmt", None), false);
     let outside = world.home().join("elsewhere");
@@ -358,15 +360,15 @@ fn a_worktree_that_cannot_be_found_records_nothing_and_says_why() {
     for (cwd, detail) in [
         (
             None,
-            "worktree match not recorded: no session binding an MCP server took names the worktree",
+            "worktree match unknown: no session binding an MCP server took names the worktree",
         ),
         (
             Some(world.home().join("gone")),
-            "worktree match not recorded: the worktree could not be resolved",
+            "worktree match unknown: the worktree could not be resolved",
         ),
         (
             Some(outside),
-            "worktree match not recorded: the worktree is in no git repository",
+            "worktree match unknown: the worktree is in no git repository",
         ),
     ] {
         let why = undecided(decided(&world, &call, cwd.as_deref()));
@@ -414,12 +416,12 @@ fn a_clone_or_configuration_it_does_not_follow_is_unknown_never_matches() {
     );
     assert_eq!(
         undecided(decide_with(Some(&world.user()), &|| true)),
-        "worktree match not recorded: the hook budget passed reading the list of checks"
+        "worktree match unknown: the hook budget passed reading the list of checks"
     );
 }
 
 #[test]
-fn a_default_branch_that_cannot_be_read_records_nothing_and_says_why() {
+fn a_default_branch_that_cannot_be_read_leaves_the_call_unknown() {
     let world = World::new();
     let call = input(&World::command(LIST, "fmt", None), false);
     fs::write(world.repo().join(".git/HEAD"), "not a reference\n").unwrap();
@@ -428,13 +430,13 @@ fn a_default_branch_that_cannot_be_read_records_nothing_and_says_why() {
 
     assert_eq!(
         why,
-        "worktree match not recorded: the default branch's list of checks could not be read"
+        "worktree match unknown: the default branch's list of checks could not be read"
     );
 }
 
 #[cfg(unix)]
 #[test]
-fn a_git_directory_that_is_a_symbolic_link_records_nothing_and_says_why() {
+fn a_git_directory_that_is_a_symbolic_link_is_unknown() {
     let world = World::new();
     let call = input(&World::command(LIST, "fmt", None), false);
     let repo = world.repo();
@@ -445,7 +447,7 @@ fn a_git_directory_that_is_a_symbolic_link_records_nothing_and_says_why() {
 
     assert_eq!(
         why,
-        "worktree match not recorded: the worktree's repository could not be located"
+        "worktree match unknown: the worktree's repository could not be located"
     );
 }
 
@@ -476,43 +478,43 @@ fn io() -> repository::Error {
 }
 
 #[test]
-fn each_reason_a_call_is_not_shown_a_planned_checks_is_audited_with_fixed_text() {
+fn each_reason_the_worktree_or_its_list_is_unknown_is_audited_with_fixed_text() {
     use repository::Error;
     audited_so([
         (
             Unknown::NoSessionBinding,
             Kind::Failed,
-            "not recorded: no session binding an MCP server took names the worktree",
+            "unknown: no session binding an MCP server took names the worktree",
         ),
         (
             Unknown::Unresolved,
             Kind::Failed,
-            "not recorded: the worktree could not be resolved",
+            "unknown: the worktree could not be resolved",
         ),
         (
             Unknown::NoRepository,
             Kind::Failed,
-            "not recorded: the worktree is in no git repository",
+            "unknown: the worktree is in no git repository",
         ),
         (
             Unknown::Unlocated,
             Kind::Failed,
-            "not recorded: the worktree's repository could not be located",
+            "unknown: the worktree's repository could not be located",
         ),
         (
             Unknown::ListUnread(Error::Deadline),
             Kind::TimedOut,
-            "not recorded: the hook budget passed reading the list of checks",
+            "unknown: the hook budget passed reading the list of checks",
         ),
         (
             Unknown::ListUnread(io()),
             Kind::Failed,
-            "not recorded: the default branch's list of checks could not be read",
+            "unknown: the default branch's list of checks could not be read",
         ),
         (
             Unknown::ListUnparsed,
             Kind::Failed,
-            "not recorded: the default branch's list of checks does not parse",
+            "unknown: the default branch's list of checks does not parse",
         ),
     ]);
 }

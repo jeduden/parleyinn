@@ -12,12 +12,11 @@
 //! run's worktree is the `cwd` of the session binding an MCP server
 //! holds (SEC-18), never anything the tool call's hook input says.
 //!
-//! A planned check's call whose state cannot be decided records
-//! `unknown`, never `matches`, with the reason for its audit entry (I6).
-//! A call that is no planned check's records nothing, and so does one
-//! whose list of checks cannot be read, as nothing shows it a planned
-//! check's: that one is still counted and audited with its reason (I6).
-//! Nothing here writes, opens a socket or starts a program (I4).
+//! A call on a planned check's grammar whose state cannot be decided,
+//! its list of checks unread among them, records `unknown`, never
+//! `matches`, with the reason for its audit entry (I6); a call shown to
+//! be no planned check's records nothing. Nothing here writes, opens a
+//! socket or starts a program (I4).
 
 use std::fmt;
 
@@ -85,8 +84,7 @@ impl<'a> Call<'a> {
     }
 }
 
-/// Why a worktree match is `unknown`, recorded so or, before the call is
-/// shown a planned check's, not recorded; each is audited under
+/// Why a worktree match was recorded `unknown`; each is audited under
 /// `worktree_match_unknown` with its own detail (I6).
 #[derive(Debug)]
 pub(super) enum Unknown {
@@ -136,26 +134,24 @@ impl Unknown {
         match self {
             Self::Background => "worktree match unknown: the call runs in the background",
             Self::NoSessionBinding => {
-                "worktree match not recorded: no session binding an MCP server took names the worktree"
+                "worktree match unknown: no session binding an MCP server took names the worktree"
             }
-            Self::Unresolved => "worktree match not recorded: the worktree could not be resolved",
-            Self::NoRepository => {
-                "worktree match not recorded: the worktree is in no git repository"
-            }
+            Self::Unresolved => "worktree match unknown: the worktree could not be resolved",
+            Self::NoRepository => "worktree match unknown: the worktree is in no git repository",
             Self::Unlocated => {
-                "worktree match not recorded: the worktree's repository could not be located"
+                "worktree match unknown: the worktree's repository could not be located"
             }
             Self::NoUserGit => {
                 "worktree match unknown: the OS user's git configuration is not known"
             }
             Self::ListUnread(e) if is_deadline(e) => {
-                "worktree match not recorded: the hook budget passed reading the list of checks"
+                "worktree match unknown: the hook budget passed reading the list of checks"
             }
             Self::ListUnread(_) => {
-                "worktree match not recorded: the default branch's list of checks could not be read"
+                "worktree match unknown: the default branch's list of checks could not be read"
             }
             Self::ListUnparsed => {
-                "worktree match not recorded: the default branch's list of checks does not parse"
+                "worktree match unknown: the default branch's list of checks does not parse"
             }
             Self::Repository(e) => repository_detail(e),
         }
@@ -189,9 +185,6 @@ pub(super) enum Decided {
     /// says its list's path left the repository, which is audited
     /// (SEC-18).
     NotPlanned { refused: bool },
-    /// Whether the call is a planned check's could not be decided:
-    /// nothing is recorded, and why is audited (I6).
-    Undecided(Unknown),
     /// The worktree match to record, with why it is `unknown` when it is.
     Recorded(WorktreeMatch, Option<Unknown>),
 }
@@ -213,15 +206,15 @@ pub(super) fn decide(call: &Call, reading: &Reading) -> Decided {
     let unknown =
         |why| Decided::Recorded(matched(call, None, None, WorktreeState::Unknown), Some(why));
     let Some(worktree) = reading.worktree else {
-        return Decided::Undecided(Unknown::NoSessionBinding);
+        return unknown(Unknown::NoSessionBinding);
     };
     let Ok(resolved) = fs::canonicalize(worktree) else {
-        return Decided::Undecided(Unknown::Unresolved);
+        return unknown(Unknown::Unresolved);
     };
     let located = match repository::locate(&resolved, reading.ceiling) {
         Ok(Some(located)) => located,
-        Ok(None) => return Decided::Undecided(Unknown::NoRepository),
-        Err(_) => return Decided::Undecided(Unknown::Unlocated),
+        Ok(None) => return unknown(Unknown::NoRepository),
+        Err(_) => return unknown(Unknown::Unlocated),
     };
     if !inside(call.planned.checks) {
         return Decided::NotPlanned { refused: true };
@@ -233,10 +226,10 @@ pub(super) fn decide(call: &Call, reading: &Reading) -> Decided {
     ) {
         Ok(Some(listed)) => listed,
         Ok(None) => return Decided::NotPlanned { refused: false },
-        Err(e) => return Decided::Undecided(Unknown::ListUnread(e)),
+        Err(e) => return unknown(Unknown::ListUnread(e)),
     };
     let Ok(list) = CheckList::parse(&listed) else {
-        return Decided::Undecided(Unknown::ListUnparsed);
+        return unknown(Unknown::ListUnparsed);
     };
     if !planned_by(call, &list) {
         return Decided::NotPlanned { refused: false };

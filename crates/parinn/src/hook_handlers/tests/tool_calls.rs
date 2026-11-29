@@ -140,7 +140,7 @@ fn a_planned_checks_call_records_a_worktree_match_before_and_after_it() {
         transcript_path(&p, "s1").display().to_string()
     );
     assert!(
-        !stored(&p).contains("cargo fmt"),
+        !stored(&p).contains(&fmt_check()) && !stored(&p).contains("cargo fmt"),
         "the command is never kept"
     );
     assert_eq!(entries(&p), Vec::new());
@@ -148,7 +148,7 @@ fn a_planned_checks_call_records_a_worktree_match_before_and_after_it() {
 }
 
 #[test]
-fn a_planned_checks_call_with_no_session_binding_records_nothing_and_says_why() {
+fn a_planned_checks_call_with_no_session_binding_is_unknown_before_and_after_it() {
     let mut p = Process::new();
     tool_call::tests::clone_in(p.dir.path());
 
@@ -159,11 +159,19 @@ fn a_planned_checks_call_with_no_session_binding_records_nothing_and_says_why() 
 
         assert_eq!(ran, (EXIT_OK, String::new(), String::new()));
     }
-    assert_eq!(matches_held(&p), Vec::new());
+    let held = matches_held(&p);
+    let sides: Vec<_> = held.iter().map(|(m, _)| m.side).collect();
+    assert_eq!(sides, [store::Side::Before, store::Side::After]);
+    for (m, offset) in &held {
+        assert_eq!(
+            (m.state, &m.commit, &m.tree, offset),
+            (store::WorktreeState::Unknown, &None, &None, &None),
+            "no binding names its transcript"
+        );
+    }
     let why = (
         Some("worktree_match_unknown".into()),
-        "worktree match not recorded: no session binding an MCP server took names the worktree"
-            .into(),
+        "worktree match unknown: no session binding an MCP server took names the worktree".into(),
     );
     assert_eq!(entries(&p), [why.clone(), why]);
 }
