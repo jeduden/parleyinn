@@ -67,7 +67,8 @@ CREATE TABLE IF NOT EXISTS worktree_matches (
 ";
 
 /// Whether the store has made the table of worktree matches.
-const HAS_MATCHES: &str = "SELECT count(*) FROM sqlite_master WHERE name = 'worktree_matches'";
+pub(crate) const HAS_MATCHES: &str =
+    "SELECT count(*) FROM sqlite_master WHERE name = 'worktree_matches'";
 
 /// How many session bindings were taken (`?1` is 1) or not (0).
 const COUNT_BINDINGS: &str =

@@ -536,3 +536,122 @@ fn a_prompt_match_of_a_purged_event_without_a_prompt_id_forgets_nothing() {
 
     assert_eq!(purged.events, 1);
 }
+
+/// A tool call's hook observation of harness session `session`, held
+/// with its worktree match on `side`.
+fn tool_call(session: &str, side: crate::Side) -> crate::Observation {
+    crate::Observation {
+        hook: "PreToolUse".to_owned(),
+        harness_session: session.to_owned(),
+        transcript_path: String::new(),
+        cwd: String::new(),
+        offset: None,
+        source: None,
+        prompt_id: None,
+        attended: false,
+        ancestry: None,
+        harness: None,
+        at: 1,
+        worktree_match: Some(crate::WorktreeMatch {
+            tool_use_id: "toolu_1".to_owned(),
+            side,
+            commit_id: Some("c".repeat(40)),
+            tree_id: Some("e".repeat(40)),
+            state: crate::WorktreeMatchState::Matches,
+        }),
+    }
+}
+
+/// The hook observation event ingest records for `observation` in
+/// writer 1's log.
+fn observed(observation: &crate::Observation, n: u8) -> NewEvent {
+    let m = observation.worktree_match.as_ref().unwrap();
+    NewEvent {
+        kind: EventKind::HookObservation,
+        provenance: Provenance::Structural,
+        content: json!({
+            "hook": observation.hook,
+            "harness_session": observation.harness_session,
+            "run": writer(1).to_string(),
+            "tool_use_id": m.tool_use_id,
+            "side": m.side.as_str(),
+            "commit_id": m.commit_id,
+            "tree_id": m.tree_id,
+            "state": m.state.as_str(),
+        }),
+        commitment_key: CommitmentKey::from_bytes([100 + n; 32]),
+        transcript_timestamp: None,
+    }
+}
+
+/// The worktree matches the store keeps: each one's harness session,
+/// side and commit.
+fn matches_kept(store: &Store) -> Vec<(String, String, Option<String>)> {
+    store
+        .hook_observations()
+        .unwrap()
+        .into_iter()
+        .filter_map(|h| {
+            let m = h.observation.worktree_match?;
+            Some((
+                h.observation.harness_session,
+                m.side.as_str().to_owned(),
+                m.commit_id,
+            ))
+        })
+        .collect()
+}
+
+#[test]
+fn the_worktree_match_of_a_purged_tool_call_goes_with_it() {
+    use crate::Side::{After, Before};
+    let dir = TempDir::new().unwrap();
+    let mut store = filled(&dir, &["a line"]);
+    let calls = [
+        tool_call("s", Before),
+        tool_call("s", After),
+        tool_call("t", Before),
+    ];
+    for (n, call) in (2..).zip(&calls) {
+        let id = store.hold_observation(call, None).unwrap();
+        store
+            .append_observed(writer(1), &[observed(call, n)], &[id], &[])
+            .unwrap();
+    }
+    // A hook observation event with no tool call's fields, beside them.
+    store
+        .append(
+            writer(1),
+            &[NewEvent {
+                content: json!({"hook": "SessionStart", "harness_session": "s"}),
+                ..observed(&calls[0], 9)
+            }],
+        )
+        .unwrap();
+
+    store.purge(writer(2), &[], &[range(1, 2)]).unwrap();
+
+    let commit = Some("c".repeat(40));
+    assert_eq!(
+        matches_kept(&store),
+        [
+            ("s".to_owned(), "after".to_owned(), commit.clone()),
+            ("t".to_owned(), "before".to_owned(), commit)
+        ],
+        "the purged call's alone; its other side and another session's stay"
+    );
+    store.purge(writer(2), &[], &[range(3, 5)]).unwrap();
+    assert_eq!(matches_kept(&store), []);
+}
+
+#[test]
+fn a_purge_in_a_store_that_never_held_a_worktree_match_erases_as_before() {
+    let dir = TempDir::new().unwrap();
+    let mut store = filled(&dir, &["a line"]);
+    let call = observed(&tool_call("s", crate::Side::Before), 2);
+    store.append(writer(1), &[call]).unwrap();
+
+    let purged = store.purge(writer(2), &[], &[range(1, 2)]).unwrap();
+
+    assert_eq!(purged.events, 2);
+}
