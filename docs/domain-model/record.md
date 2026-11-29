@@ -141,7 +141,7 @@ from
   **ingest position** is the byte length ingest read and its consumed-prefix
   hash, purged lines' bytes zeroed (REC-03, SEC-31).
 - **Worktree checkpoint**: An event recording a worktree's commit, branch and
-  redacted diff since the last (REC-20), or worktree match (REC-27).
+  redacted diff since the previous worktree checkpoint (REC-20).
 - **Derived artifact**: Anything computed from the record and the node's key
   set, such as those I10 lists, the **search index** over event text among them.
   A derived artifact is its content, never its storage layout: two copies are

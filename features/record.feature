@@ -424,28 +424,35 @@ Feature: Record (REC)
       | the harness appends a "user" line typed at the input, matching a prompt, with a key no recorded shape has        | the line is stored whole as an untrusted "harness_text" event, never "user"                                              | format_drift |
       | the hook "SessionStart" runs with a hook input that lacks "source"                                               | the hook handler gives the empty answer and exits 0                                                                      | format_drift |
 
-  @REC-27 @P1 @I1 @I6 @pending
-  Scenario Outline: each tool call of a planned check records a worktree checkpoint before and after it, and binds its result to the tree only when both match
+  @REC-27 @P1 @I1 @I2 @I4 @I6 @pending
+  Scenario Outline: each Bash tool call of a planned check records a worktree match before and after it, and its result is bound to the tree only when both match
     Given an isolated ParleyInn home
     And a run on a git worktree checked out at a commit, whose ".gitignore" ignores "target/"
     And <worktree>
-    When the run makes the tool call of a planned check <call>
-    Then the record gains, for the call's tool-use id, a structural hook observation before the call and one after it, each carrying the checked-out commit id, its tree id and the worktree match, "<before>" before and "<after>" after
-    And neither observation carries the command, a path, a branch name or the tool response
+    When the run makes the "Bash" tool call of a planned check <call>
+    Then the record gains, for the call's tool-use id, the worktree matches "<before>" before the call and "<after>" after it, each a structural hook observation carrying the checked-out commit id, its tree id and whether the worktree matches that commit
+    And no worktree match carries the command, a path, a branch name or the tool response, beside those fields only the harness session and run it belongs to
     And each hook handler wrote nothing on stdout or stderr and exited 0, so no hook context attachment reaches the model
     And the planned check's result is <tree>
     And each "unknown" is counted and audited with why
-    And ParleyInn read the worktree and git data inside the core, with no socket opened and no program started, only inside the run's worktree and its repository's git directory, within the hook budget, and wrote nothing in the repository
-    And a "Bash" tool call that runs no planned check records no worktree checkpoint
+    And ParleyInn read the worktree and git data inside the core, with no socket opened, no program started and no symbolic link followed, only inside the run's worktree and its repository's git directory, within the hook budget, and wrote nothing in the repository
+    And a "Bash" tool call that runs no planned check records nothing, and its hook handlers write nothing and read no worktree
 
     Examples:
-      | worktree                                                            | call                                      | before  | after   | tree                       |
-      | the worktree matches the commit                                     | in the foreground                         | matches | matches | bound to the commit's tree |
-      | the worktree matches the commit                                     | in the foreground, editing a tracked file | matches | differs | "unbound"                  |
-      | a tracked file is edited                                            | in the foreground                         | differs | differs | "unbound"                  |
-      | an untracked file no ignore rule matches is added                   | in the foreground                         | differs | differs | "unbound"                  |
-      | only an ignored file under "target/" is added                       | in the foreground                         | matches | matches | bound to the commit's tree |
-      | the commit's ".gitignore" also holds a "!" rule                     | in the foreground                         | unknown | unknown | "unbound"                  |
-      | the index is written in a version ParleyInn does not support        | in the foreground                         | unknown | unknown | "unbound"                  |
-      | the worktree is too large to read before the hook budget's deadline | in the foreground                         | unknown | unknown | "unbound"                  |
-      | the worktree matches the commit                                     | in the background                         | unknown | unknown | "unbound"                  |
+      | worktree                                                            | call                                                                                             | before           | after            | tree                       |
+      | the worktree matches the commit                                     | in the foreground                                                                                | matches          | matches          | bound to the commit's tree |
+      | the worktree matches the commit                                     | in the foreground, editing a tracked file                                                        | matches          | differs          | "unbound"                  |
+      | a tracked file is edited                                            | in the foreground                                                                                | differs          | differs          | "unbound"                  |
+      | an untracked file no ignore rule matches is added                   | in the foreground                                                                                | differs          | differs          | "unbound"                  |
+      | only an ignored file under "target/" is added                       | in the foreground                                                                                | matches          | matches          | bound to the commit's tree |
+      | the commit's ".gitignore" also holds a "!" rule                     | in the foreground                                                                                | unknown          | unknown          | "unbound"                  |
+      | the index is written in a version ParleyInn does not support        | in the foreground                                                                                | unknown          | unknown          | "unbound"                  |
+      | the worktree is too large to read before the hook budget's deadline | in the foreground                                                                                | unknown          | unknown          | "unbound"                  |
+      | the worktree matches the commit                                     | in the background                                                                                | unknown          | unknown          | "unbound"                  |
+      | the commit holds a symbolic link that resolves outside the worktree | in the foreground                                                                                | matches          | matches          | bound to the commit's tree |
+      | the worktree matches the commit                                     | in the foreground, its hook "PreToolUse" run twice                                               | matches, matches | matches          | "unbound"                  |
+      | the worktree matches the commit                                     | in the foreground, its hook "PostToolUse" run twice                                              | matches          | matches, matches | "unbound"                  |
+      | the worktree matches the commit                                     | in the foreground, its hook "PreToolUse" not run                                                 | none             | matches          | "unbound"                  |
+      | the worktree matches the commit                                     | in the foreground, its hook "PostToolUse" not run                                                | matches          | none             | "unbound"                  |
+      | the worktree matches the commit                                     | in the foreground, beside another tool call of the run recorded between its two worktree matches | matches          | matches          | "unbound"                  |
+      | the worktree matches the commit                                     | in the foreground, while a command the run started in the background still runs                  | matches          | matches          | "unbound"                  |

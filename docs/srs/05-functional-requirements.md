@@ -443,19 +443,24 @@ The shapes MUST be generated from the recorded fixtures (ENG-17).
 
 - Pri: P1
 - Ver: T
-- Traces: I1, I6
+- Traces: I1, I2, I4, I6
 
-At each tool call of a planned check (ENG-42), before and after it, ParleyInn
-MUST record a worktree checkpoint as a structural hook observation: the call's
+Before and after each `Bash` tool call of a planned check (ENG-42), ParleyInn
+MUST record a worktree match: a structural hook observation of the call's
 tool-use id, the checked-out commit id, its tree id, and whether the worktree
-matches that commit (`matches`, `differs` or `unknown`), its tracked and
-non-ignored untracked files included, read inside the core within SEC-18 and its
-hook budget.
+matches that commit (`matches`, `differs` or `unknown`), read inside the core
+within SEC-18 and its hook budget, a symbolic link read as a link, never
+followed.
+The match MUST cover the worktree's tracked and non-ignored untracked files
+only; a change to an ignored file is not seen.
 When the state cannot be decided, it MUST record `unknown`, never `matches`, and
 count and audit why (I6); a planned check's call that runs in the background
 MUST record `unknown` before and after it.
 Its hook handler MUST write nothing to the agent: no output, nothing on stderr
-and exit 0 on every path, so nothing it records reaches the model (ASM-02).
-A planned check's result MUST be bound to a tree only when its call has exactly
-one worktree checkpoint before it and one after it, both `matches`, naming the
-same commit and that tree; otherwise its tree MUST be `unbound` (LANE-05).
+and exit 0 on every path, so nothing it records reaches the model (ASM-02); for
+a `Bash` call that is no planned check it MUST record nothing and exit at once.
+A planned check's result MUST be bound to its commit's tree only as LANE-05
+says: exactly one worktree match before its call and one after it both say
+`matches` for that commit and tree, no other tool call of the run is recorded
+between them, and none run in the background is still running; otherwise its
+tree MUST be `unbound`.

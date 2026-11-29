@@ -11,10 +11,9 @@ It changes only harness configuration, under I7.
 
 - **Harness**: The external program that runs agents, such as Claude Code or the
   Agent SDK. It keeps their transcripts, compacts their context and calls
-  ParleyInn
-  through hooks where ParleyInn writes to an agent; ParleyInn reads the rest of
-  a run
-  from its transcripts.
+  ParleyInn through hooks where ParleyInn writes to an agent, and, writing
+  nothing, where it records a planned check's worktree matches; ParleyInn reads
+  the rest of a run from its transcripts.
 - **Harness session**: The harness's own unit, which yields one transcript, plus
   one per subagent where the harness writes them apart (ASM-03). Named only when
   describing the harness, never as a ParleyInn unit. One whose harness process
@@ -56,10 +55,10 @@ It changes only harness configuration, under I7.
 - **Hook**: The harness's callback into ParleyInn, carrying its **hook input**,
   a JSON object (§9.1). The core's hook handlers answer it. ParleyInn installs
   the hooks through which it writes to an agent: `SessionStart`,
-  `UserPromptSubmit` and `PermissionRequest`; beside them, for planned checks'
-  tool calls only, `PreToolUse`, `PostToolUse` and `PostToolUseFailure`, which
-  record worktree checkpoints and write nothing to the agent (REC-27). Git's
-  hooks are always qualified, as the commit hook.
+  `UserPromptSubmit` and `PermissionRequest`; beside them, matched to `Bash`,
+  `PreToolUse`, `PostToolUse` and `PostToolUseFailure`, which record a planned
+  check's worktree matches, record nothing for any other call and write nothing
+  to the agent (REC-27). Git's hooks are always qualified, as the commit hook.
 - **Attended mark**: The harness's mark, in each hook handler's environment,
   that a harness session runs in the harness's own terminal interface, not in
   print mode or the Agent SDK (Claude Code: `CLAUDE_CODE_SESSION_ATTENDED` set

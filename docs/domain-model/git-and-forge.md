@@ -27,12 +27,14 @@ summary: >-
   repository's **git directory** is git's own store of objects and refs. Its
   repository identity is recorded by a structural event that names it by a keyed
   digest of its root path, so a node rebuilds which identity each worktree is
-  bound to from its writer logs (LANE-02). Its **worktree match** is whether
-  its tracked and non-ignored untracked files are exactly the tree of its
-  checked-out commit: `matches`, `differs`, or `unknown` when that cannot be
-  decided, never read as `matches`. A worktree checkpoint (Record) before and
-  after each tool call of a planned check records it, as a structural hook
-  observation with the call's tool-use id, the commit and its tree (REC-27).
+  bound to from its writer logs (LANE-02).
+- **Worktree match**: A structural hook observation recorded before and after
+  each `Bash` tool call of a planned check, holding the call's tool-use id, the
+  checked-out commit, its tree, and whether the worktree's tracked and
+  non-ignored untracked files are exactly that tree: `matches`, `differs`, or
+  `unknown` when that cannot be decided, never read as `matches` (REC-27). A
+  change to an ignored file is not seen. It is no worktree checkpoint (Record):
+  it carries no branch and no diff.
 - **Forge**: The service that keeps remotes, issues, pull requests, reviews
   and branch protection, and approves and lands; its **forge reports** count
   as `asserted` (LANE-08). A **forge import grant** is the credential owner's
@@ -90,7 +92,8 @@ summary: >-
   check` < `CI attested` (LANE-05).
 - **Own check**: A check capture recorded from the editing run's transcript on
   that run's node,
-  on the latest worktree checkpoint plus the edits recorded since (LANE-05).
+  on the latest worktree checkpoint plus the edits recorded since, or, for a
+  planned check, on its commit's tree when its worktree matches agree (LANE-05).
 - **Witness check**: A check re-run through the launcher, outside any agent
   context, on a fresh checkout of the exact commit, by a node whose **git
   identity** (the author and commit-signing identities its git configuration
