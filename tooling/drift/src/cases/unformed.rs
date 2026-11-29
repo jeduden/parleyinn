@@ -2,7 +2,9 @@
 //! catch (ENG-40, ENG-41, ENG-32, I6): a specialist's line that does
 //! not read yet names a place listed but left out of its report, so its
 //! generalist never weighs it; such a line named on its own as one
-//! naming no place, so it blocks the review it is in; a kept line no
+//! naming no place, so it blocks the review it is in; a line its
+//! specialist wrote in the form the review keeps one in taken as one
+//! the review kept, so it goes unlisted and uncounted; a kept line no
 //! longer read as one, or read as a finding of its specialist, so the
 //! gate refuses the report review-run wrote; a kept line counted as one
 //! set aside as no finding (I6); a weighing that answers a kept line
@@ -65,6 +67,21 @@ fn kept_cases() -> Vec<Case> {
             ),
             handed(),
             "dropped: a line kept in no form at src/a.rs:1 that review-code dropped blocks the review",
+        ),
+        case(
+            "the review taking a line its specialist wrote in no form as one the review kept",
+            "ENG-40",
+            Injection::replace(
+                STATED,
+                "Line::Malformed | Line::Unformed(_) => return Some(form_problem(text, number)),",
+                "Line::Malformed => return Some(form_problem(text, number)),",
+            ),
+            cargo_lib_test(
+                "review-gate",
+                "report::stated::tests::\
+                 a_line_its_specialist_wrote_in_no_form_is_kept_in_no_form_listed_and_counted",
+            ),
+            "a_line_its_specialist_wrote_in_no_form_is_kept_in_no_form_listed_and_counted",
         ),
         case(
             "the gate reading a line kept in no form as a line that does not read",

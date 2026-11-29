@@ -4,10 +4,11 @@
 //! that read, sets aside the ones that say they are no finding and the
 //! notes of a finding read off its form, each with why, keeps each one
 //! that does not read at the place it names, in no form
-//! ([`super::NO_FORM`]), for its generalist to weigh as it states, and
-//! names each one that names no place with the problem the report check
-//! gives it, so none is dropped unseen. [`with_outcome`]
-//! then ends the lines that read with an outcome that agrees with them.
+//! ([`super::NO_FORM`]), a line its specialist wrote in that form among
+//! them, for its generalist to weigh as it states, and names each one
+//! that names no place with the problem the report check gives it, so
+//! none is dropped unseen. [`with_outcome`] then ends the lines that
+//! read with an outcome that agrees with them.
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -200,10 +201,12 @@ fn reason(text: &str) -> Option<Reason> {
 }
 
 /// What the report check refuses `text`, the line at `number`, for, or
-/// none when it reads.
+/// none when it reads. A line in the form the review keeps a line in no
+/// form in ([`super::NO_FORM`]) does not read: the form is the review's,
+/// so in a run log such a line is its specialist's, in no form itself.
 fn problem(text: &str, number: usize, known: Option<&BTreeSet<String>>) -> Option<Problem> {
     let read = match line(text) {
-        Line::Malformed => return Some(form_problem(text, number)),
+        Line::Malformed | Line::Unformed(_) => return Some(form_problem(text, number)),
         Line::Revised(r) => line(&r.finding),
         read => read,
     };

@@ -202,13 +202,29 @@ fn a_split_names_each_line_that_does_not_read_at_no_place_with_the_gate_s_proble
 }
 
 #[test]
-fn a_split_of_what_a_split_kept_keeps_it_as_it_stands() {
-    let first = split(&mixed());
+fn a_line_its_specialist_wrote_in_no_form_is_kept_in_no_form_listed_and_counted() {
+    let own = "a.rs:1 — in no form: a.rs:1 — if not addressed: it panics — ENG-999";
+    let report = format!("{}\n{own}\noutcome: findings — one.\n", FIVE[1]);
 
-    let again = split(&first.clean);
+    let split = split(&report);
 
-    assert_eq!(again.clean, first.clean);
-    assert!(again.ignored.is_empty() && again.unreadable.is_empty());
+    assert_eq!(
+        split.clean,
+        format!(
+            "{}\n{}\noutcome: findings — one.\n",
+            FIVE[1],
+            no_form("a.rs", 1, own)
+        )
+    );
+    assert_eq!(
+        split.ignored,
+        [Ignored {
+            line: 2,
+            text: own.to_owned(),
+            reason: Reason::NoForm,
+        }]
+    );
+    assert!(split.unreadable.is_empty());
 }
 
 #[test]

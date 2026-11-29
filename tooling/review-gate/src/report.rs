@@ -55,8 +55,9 @@
 //! severity word where the consequence belongs, or a finding that links
 //! nothing, is the categorizing this format exists to end. The review
 //! reads a report whatever its lines hold ([`split_with`]): each such
-//! line, and each linked finding citing an id no requirement has, is
-//! kept at the place it names, as `path:line — in no form: <line>`
+//! line, each linked finding citing an id no requirement has, and each
+//! line its specialist wrote in the review's own form for one, is kept
+//! at the place it names, as `path:line — in no form: <line>`
 //! ([`NO_FORM`]), for its generalist to weigh as it states, and counted,
 //! since a reader of forms cannot tell a line that says all is well from
 //! one that states a defect, and the generalist can; one that names no
