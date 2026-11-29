@@ -33,9 +33,9 @@ crates, `features/result-receipt.feature`, `tooling/drift/src/cases.rs`
 for each check of the repository's records (ENG-27). A scenario file
 past the ENG-34 size list needs the stakeholder's consent comment.
 
-Gate. A receipt whose result is changed, moved to another tree or bound
-to another entry is refused; a check with no capture is a gap; each
-refusal and gap is counted.
+Gate. A receipt whose result is changed or moved to another tree is
+refused; a result bound to another entry, and a check with no result,
+is a gap; each refusal and gap is counted.
 
 Progress, 29 November 2026. Built: each result is the capture of its
 check's Bash tool call in the editing run's record, its pass or fail
@@ -52,6 +52,4 @@ Open. LANE-05 takes a result's tree from a worktree checkpoint
 as `claim`, and every check stays a gap. How the tree is bound waits
 for the stakeholder. ENG-42's and ENG-44's scenarios name the token
 key (phase 11), and ENG-44's runs the decision code over the review
-outcome again (phase 5), so both stay `@pending` until those land. A
-result bound to another entry is a gap, as ENG-44 says, not a refusal
-as this phase's gate says.
+outcome again (phase 5), so both stay `@pending` until those land.
