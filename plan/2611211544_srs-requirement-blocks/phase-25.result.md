@@ -43,15 +43,19 @@ summary: >-
 - From a clean build of the merge with main, which holds #199:
   `mdsmith check .`, the srs gates, the scenario gate, `review-eval
   check` (242 cases, 75 components; the evaluation plans no
-  component), the workspace's tests, clippy denying warnings and
-  rustfmt pass.
+  component), the workspace's 4,788 tests, clippy denying warnings,
+  rustfmt and the cucumber scenarios `@ENG-21` to `@ENG-41` that run
+  pass: 8 scenarios, 81 steps.
 - The drift suite catches the 7 cases that inject a file this changes.
-- `scripts/review-local.sh` against main: the first run's one blocking
-  finding was review-security-deep's line on a place it found sound,
-  written with severity `none`, which the gate reads as blocking
-  (ENG-41); its six nits are fixed. The second approves: 25 of 25
-  agents, 3 nits, 0.76 USD. Two are fixed; the change log's is
-  declined, as above.
+- `scripts/review-local.sh` against main, 25 of 25 agents each run.
+  The second and third approve, 0.76 and 0.95 USD. The first and
+  fourth block only on a reviewer's line on a place it found sound: a
+  generalist's of severity `none`, then three of
+  domain-model-git-and-forge's that cite no id. Their nits are fixed
+  save four, declined: the change log's; the model's Branch entry's,
+  which names no provisional identity, as on main; VIEW-08's, whose
+  citation names where a voided branch link is defined; and the
+  delivery plan's, as the spec says.
 
 ## Next
 
@@ -59,9 +63,11 @@ summary: >-
   splits change requirements ENG-29 guards, so they land with its ADR
   and the stakeholder's consent, which takes LANE-01's and SEC-31's
   entries off the srs kind's list too.
-- A generalist wrote a place it found sound, or a note, as a finding
-  line of severity `none` or `note`, which the gate reads as blocking.
-  Its report section names no such line; the options go to the
+- A reviewer writes a line on a place it found sound, which the
+  review reads as blocking: a generalist's of severity `none` or
+  `note`, a domain-model specialist's citing no id. The generalists'
+  and model specialists' report sections lack the other specialists'
+  rule that what is fine gets no line; the options go to the
   stakeholder.
 - The workflow's comment on a review that left an agent out still
   cites ENG-28.
