@@ -40,6 +40,7 @@ fn a_recorded_hook_input_decodes_into_the_fields_a_handler_uses_without_drift() 
                 source: Some("startup".into()),
                 prompt_id: None,
                 prompt: None,
+                ..HookInput::default()
             },
             drift: None,
         }
@@ -183,4 +184,130 @@ fn a_plain_id_is_short_and_of_plain_characters() {
     assert!(!plain_id("a/b"));
     assert!(!plain_id(&"x".repeat(ID_LIMIT + 1)));
     assert!(plain_id(&"x".repeat(ID_LIMIT)));
+}
+
+/// A `PreToolUse` hook input of a `Bash` call as Claude Code 2.1.296
+/// recorded it.
+fn pre_tool_use() -> Value {
+    json!({
+        "session_id": "205beaae-e4b8-4798-a1aa-cdf50c807136",
+        "transcript_path": "/home/u/.claude/projects/-w-my-app/205beaae.jsonl",
+        "cwd": "/w/my_app",
+        "prompt_id": "42e901b2-9dbf-4f74-aa71-f03b443f2fee",
+        "permission_mode": "default",
+        "effort": {"level": "medium"},
+        "hook_event_name": "PreToolUse",
+        "tool_name": "Bash",
+        "tool_input": {"command": "echo hi", "description": "Print hi"},
+        "tool_use_id": "toolu_01Mre9hAnSHEqPUhismpaSuQ",
+    })
+}
+
+/// The `PostToolUse` hook input that follows [`pre_tool_use`], its call
+/// run in the background.
+fn post_tool_use() -> Value {
+    let mut input = pre_tool_use();
+    input["hook_event_name"] = json!("PostToolUse");
+    input["tool_input"]["run_in_background"] = json!(true);
+    input["tool_response"] = json!({"stdout": "hi", "stderr": "", "interrupted": false});
+    input["duration_ms"] = json!(28);
+    input
+}
+
+#[test]
+fn a_tool_call_hook_input_decodes_into_only_the_fields_rec_27_uses() {
+    let decoded = decode(Hook::PreToolUse, &pre_tool_use().to_string()).unwrap();
+    assert_eq!(
+        decoded,
+        Decoded {
+            input: HookInput {
+                session_id: Some("205beaae-e4b8-4798-a1aa-cdf50c807136".into()),
+                tool_name: Some("Bash".into()),
+                tool_use_id: Some("toolu_01Mre9hAnSHEqPUhismpaSuQ".into()),
+                command: Some("echo hi".into()),
+                ..HookInput::default()
+            },
+            drift: None,
+        }
+    );
+    let decoded = decode(Hook::PostToolUse, &post_tool_use().to_string()).unwrap();
+    assert_eq!(
+        (
+            decoded.input.command.as_deref(),
+            decoded.input.run_in_background
+        ),
+        (Some("echo hi"), Some(true))
+    );
+    assert_eq!(decoded.drift, None);
+}
+
+#[test]
+fn a_tool_call_hook_input_never_reads_the_tool_response_or_another_field() {
+    for (field, value) in [
+        ("tool_response", json!(42)),
+        ("tool_response", json!({"stdout": ["not", "text"]})),
+        ("transcript_path", json!(1)),
+        ("cwd", json!(null)),
+        ("prompt_id", json!("../etc")),
+        ("source", json!(true)),
+        ("prompt", json!({"text": "hi"})),
+    ] {
+        let mut input = post_tool_use();
+        input[field] = value.clone();
+        assert_eq!(
+            decode(Hook::PostToolUse, &input.to_string()).map(|d| d.input),
+            decode(Hook::PostToolUse, &post_tool_use().to_string()).map(|d| d.input),
+            "{field} = {value}"
+        );
+    }
+    let mut input = pre_tool_use();
+    input["tool_input"]["description"] = json!(7);
+    input["tool_input"]["timeout"] = json!("never");
+    assert_eq!(
+        decode(Hook::PreToolUse, &input.to_string()).map(|d| d.input.command),
+        Ok(Some("echo hi".into()))
+    );
+}
+
+#[test]
+fn a_tool_call_field_of_the_wrong_type_fails_the_schema() {
+    for (field, value) in [
+        ("session_id", json!("a b")),
+        ("tool_name", json!(42)),
+        ("tool_use_id", json!("toolu/../x")),
+        ("tool_use_id", json!(1)),
+        ("tool_input", json!("echo hi")),
+        ("tool_input", json!(["echo hi"])),
+        ("tool_input", json!({"command": 1})),
+        (
+            "tool_input",
+            json!({"command": "x", "run_in_background": "true"}),
+        ),
+        ("hook_event_name", json!("PostToolUse")),
+    ] {
+        let mut input = pre_tool_use();
+        input[field] = value.clone();
+        assert_eq!(
+            decode(Hook::PreToolUse, &input.to_string()),
+            Err(Failure::Invalid),
+            "{field} = {value}"
+        );
+    }
+}
+
+#[test]
+fn a_tool_call_hook_input_without_its_tool_input_decodes_with_drift() {
+    let mut input = pre_tool_use();
+    input.as_object_mut().unwrap().remove("tool_input");
+
+    let decoded = decode(Hook::PreToolUse, &input.to_string()).unwrap();
+
+    assert_eq!(
+        (decoded.input.command, decoded.input.run_in_background),
+        (None, None)
+    );
+    assert_eq!(
+        decoded.drift.map(|d| d.differed),
+        Some(Differed::Missing("tool_input".into()))
+    );
 }
