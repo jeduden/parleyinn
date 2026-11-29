@@ -4,7 +4,7 @@ use std::path::Path;
 
 use testkit::TempDir;
 
-use super::{open_below, open_checked, read_limited, refuse_symlink};
+use super::{open_below, open_checked, read_limited, read_user_file, refuse_symlink};
 use crate::Error;
 use crate::fixture::mkfifo;
 
@@ -184,4 +184,32 @@ fn a_file_gone_since_the_look_is_an_io_error() {
         open_checked(&dir.path().join("gone")),
         Err(Error::Io { .. })
     ));
+}
+
+#[test]
+fn a_user_file_is_read_through_a_link() {
+    let dir = TempDir::new().unwrap();
+    fs::write(dir.path().join("real"), b"[core]\n").unwrap();
+    symlink(dir.path().join("real"), dir.path().join("link")).unwrap();
+    let read = read_user_file(&dir.path().join("link"), 100).unwrap();
+    assert_eq!(read.unwrap(), b"[core]\n");
+    assert!(read_user_file(&dir.path().join("none"), 100).unwrap().is_none());
+}
+
+#[test]
+fn a_user_file_that_is_a_fifo_or_a_directory_is_refused_without_waiting() {
+    let dir = TempDir::new().unwrap();
+    mkfifo(&dir.path().join("fifo"));
+    assert!(unsupported(read_user_file(&dir.path().join("fifo"), 100)));
+    assert!(unsupported(read_user_file(dir.path(), 100)));
+}
+
+#[test]
+fn a_user_file_past_the_limit_or_unreachable_is_refused() {
+    let dir = TempDir::new().unwrap();
+    fs::write(dir.path().join("f"), b"123456").unwrap();
+    let long = read_user_file(&dir.path().join("f"), 5);
+    assert!(matches!(long, Err(Error::TooLarge(_))));
+    let below = read_user_file(&dir.path().join("f/x"), 5);
+    assert!(matches!(below, Err(Error::Io { .. })));
 }
