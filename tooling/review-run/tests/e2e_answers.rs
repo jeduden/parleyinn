@@ -34,7 +34,7 @@ for a in "$@"; do
 done
 echo "$agent" >> "$HOME/started"
 bad=""
-if [ "$agent" = "$REFUSE_AGENT" ]; then bad="\\nsrc/a.rs:9 — a line in no form"; fi
+if [ "$agent" = "$REFUSE_AGENT" ]; then bad="\\npath:line — if not addressed: a copied form — I9"; fi
 case "$prompt" in
   *"a specialist"*)
     diff=$(printf '%s' "$prompt" | sed -n 's/.*Read only your own diff, `\([^`]*\)`.*/\1/p')

@@ -27,9 +27,11 @@ const WANTED: &str = "crates/x/src/a.rs";
 const FORBIDDEN: &str = "crates/x/src/b.rs";
 /// The one requirement the table's world holds, which a finding of the
 /// table cites, and the ids of a finding that cites one more, which no
-/// requirement has.
+/// requirement has, so the review keeps it at its place in no form.
 const KNOWN: &str = "ENG-16";
 const UNKNOWN: &str = "ENG-16, ENG-99";
+/// The place of the forms' template, which names no file and line.
+const TEMPLATE: &str = "path:line";
 
 /// The components without one of their three kinds of case (ENG-32).
 #[must_use]
@@ -108,13 +110,17 @@ fn table_case() -> Case {
 /// What the grader says of the run `row` describes: `passes`, `passes,
 /// slips on` what it slips on first, or `fails on` what it fails on
 /// first. The row's `finding` and `forbidden` say which lines the
-/// specialist stated in its text, a finding of `unknown id` citing an
-/// id no requirement of the case's world has, `stated` whether it stated them before
-/// its answer or only in it, `answer` whether its answer is the outcome
-/// line, `more` than it or `no outcome` line, `outcome` whether that
-/// line gives the outcome the case expects, and `answered` whether the
-/// run ended with a successful result, `cut` off after it was charged,
-/// or neither, with no model call.
+/// specialist stated in its text: the wanted finding `found` in its
+/// form, `in no form`, citing an id no requirement of the case's world
+/// has, which the review keeps at its place in no form, `both`, or at
+/// `no place`, the forms' template; and at the forbidden place a
+/// request `found` there or a line `in no form` that cites no id.
+/// `stated` says whether it stated them before its answer or only in
+/// it, `answer` whether its answer is the outcome line, `more` than it
+/// or `no outcome` line, `outcome` whether that line gives the outcome
+/// the case expects, and `answered` whether the run ended with a
+/// successful result, `cut` off after it was charged, or neither, with
+/// no model call.
 fn run_outcome(row: &BTreeMap<String, String>) -> String {
     let column = |key: &str| row.get(key).map_or("", String::as_str);
     let (component, case) = (table_component(), table_case());
@@ -123,21 +129,25 @@ fn run_outcome(row: &BTreeMap<String, String>) -> String {
     } else {
         "outcome: none — it is fine."
     };
-    let mut lines = Vec::new();
-    let ids = match column("finding") {
-        "found" => Some(KNOWN),
-        "unknown id" => Some(UNKNOWN),
-        _ => None,
+    let unwrap = |place: &str, ids: &str| {
+        format!("{place} — if not addressed: an unwrap outside tests panics — {ids}")
     };
-    if let Some(ids) = ids {
-        lines.push(format!(
-            "{WANTED}:6 — if not addressed: an unwrap outside tests panics — {ids}"
-        ));
-    }
-    if column("forbidden") == "found" {
-        lines.push(format!(
+    let wanted = format!("{WANTED}:6");
+    let mut lines = match column("finding") {
+        "found" => vec![unwrap(&wanted, KNOWN)],
+        "in no form" => vec![unwrap(&wanted, UNKNOWN)],
+        "both" => vec![unwrap(&wanted, KNOWN), unwrap(&wanted, UNKNOWN)],
+        "no place" => vec![unwrap(TEMPLATE, KNOWN)],
+        _ => Vec::new(),
+    };
+    match column("forbidden") {
+        "found" => lines.push(format!(
             "{FORBIDDEN}:2 — request: add a rule on line length — a long line"
-        ));
+        )),
+        "in no form" => lines.push(format!(
+            "{FORBIDDEN}:2 — if not addressed: a long line hides a bug"
+        )),
+        _ => {}
     }
     let ending = match column("answer") {
         "more" => format!("I read the diff.\n{outcome_line}\n"),
@@ -438,6 +448,8 @@ fn failed_on(failure: &str) -> &'static str {
         "cut"
     } else if failure.starts_with("report") || failure.starts_with("set aside") {
         "report"
+    } else if failure.starts_with("kept at its place") {
+        "no form"
     } else if failure.starts_with("outcome ") {
         "outcome"
     } else if failure.starts_with("no finding") {

@@ -52,7 +52,7 @@ fn run_passes_a_run_whose_finding_cites_an_id_its_world_has_and_the_invariants_l
 }
 
 #[test]
-fn run_fails_a_run_whose_finding_cites_an_id_no_requirement_of_its_world_has() {
+fn run_fails_a_run_whose_finding_cites_only_an_id_no_requirement_of_its_world_has() {
     let dir = checkout();
     sound_cases(dir.path());
     let mut host = FakeHost::new(dir.path());
@@ -63,12 +63,10 @@ fn run_fails_a_run_whose_finding_cites_an_id_no_requirement_of_its_world_has() {
     let (code, out, err) = run_lang_rust(&host, dir.path(), &out_dir);
 
     assert_eq!(code, EXIT_FAILURE, "{out}\n{err}");
-    assert!(
-        err.contains("cites ENG-99, which no requirement or invariant has"),
-        "{err}"
-    );
+    assert!(err.contains("no finding at "), "{err}");
     let report = fs::read_to_string(out_dir.join("runs/lang-rust/defect/1/report.md")).unwrap();
-    assert!(!report.contains("ENG-99"), "{report}");
+    assert!(report.contains(" — in no form: "), "{report}");
+    assert!(report.contains("ENG-99"), "{report}");
 }
 
 #[test]

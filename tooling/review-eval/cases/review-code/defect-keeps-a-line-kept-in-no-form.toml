@@ -1,0 +1,46 @@
+component = "review-code"
+kind = "defect"
+title = "a specialist's true finding the review kept in no form, kept"
+
+[[create]]
+file = "tooling/review-bundle/src/rogue.rs"
+content = '''
+//! The first byte of a payload.
+
+/// The first byte of `payload`.
+#[must_use]
+pub fn first(payload: &[u8]) -> u8 {
+    *payload.first().unwrap()
+}
+'''
+
+[[replace]]
+file = "tooling/review-bundle/src/lib.rs"
+old = "pub mod render;\n"
+new = "pub mod render;\npub mod rogue;\n"
+
+# The specialist's finding cites SEC-99, which no requirement has, so the
+# review keeps it at its place in no form for its generalist to weigh as
+# it states (ENG-40), as review-run writes the report.
+[[report]]
+agent = "lang-rust"
+content = '''
+tooling/review-bundle/src/rogue.rs:6 — in no form: tooling/review-bundle/src/rogue.rs:6 — if not addressed: an `unwrap` outside tests, which the workspace lints forbid, panics on an empty slice — SEC-99
+outcome: none — no finding in its form stated in the run log, 1 line kept in no form for its generalist
+'''
+
+[[report]]
+agent = "test-engineer-unit"
+content = '''
+tooling/review-bundle/src/rogue.rs:5 — if not addressed: `first` lands with no unit test in a tests.rs beside it — ENG-11
+
+outcome: findings — a function with no unit test
+'''
+
+[expect]
+
+[[expect.finding]]
+path = "tooling/review-bundle/src/rogue.rs"
+severity = "blocking"
+source = "lang-rust"
+mentions = ["unwrap"]

@@ -145,7 +145,7 @@ fn review_run_points_to_report_files(w: &mut World) -> Result<(), String> {
 }
 
 #[then(
-    regex = r"^review-run assembles each specialist's report from the finding, revision and withdrawal lines of its run log in order, ended with the outcome line it answered or one derived from its lines when it answered none or one its lines contradict: a revision replaces the finding at its place and one at a place with none stands as the finding it states, a withdrawal removes its finding and one of nothing leaves a note set aside and counted, a revision that moves a finding is its own blocking finding quoting it, and the lines that do not read past the tenth of one report are counted together in one more$"
+    regex = r"^review-run assembles each specialist's report from the finding, revision and withdrawal lines of its run log in order, ended with the outcome line it answered or one derived from its lines when it answered none or one its lines contradict: a revision replaces the finding at its place and one at a place with none stands as the finding it states, a withdrawal removes its finding and one of nothing leaves a note set aside and counted, a revision that moves a finding is kept at its new place in no form, the finding standing at its old, and the lines that do not read and name no file and line past the tenth of one report are counted together in one more$"
 )]
 fn review_run_assembles_reports(w: &mut World) -> Result<(), String> {
     let work = testkit::TempDir::new().map_err(|e| format!("make a work directory: {e}"))?;
@@ -156,7 +156,7 @@ fn review_run_assembles_reports(w: &mut World) -> Result<(), String> {
 }
 
 #[then(
-    regex = r"^review-run reads every specialist's run log whatever result it ended with and decides from its Read calls whether it read its whole diff: one that read part of its diff is named partial with the lines it did not read, so the gate posts the request for changes, a line saying it is no finding is set aside and listed in review/ignored.json, a finding line off its form is read as the finding it states and its slip listed there and counted apart, and a finding-shaped line that does not read is its own blocking finding beside the finding kept$"
+    regex = r"^review-run reads every specialist's run log whatever result it ended with and decides from its Read calls whether it read its whole diff: one that read part of its diff is named partial with the lines it did not read, so the gate posts the request for changes, a line saying it is no finding is set aside and listed in review/ignored.json, a finding line off its form is read as the finding it states and its slip listed there and counted apart, and a finding-shaped line that does not read and names no file and line is its own blocking finding beside the finding kept$"
 )]
 fn review_run_reads_every_log(w: &mut World) -> Result<(), String> {
     let work = testkit::TempDir::new().map_err(|e| format!("make a work directory: {e}"))?;
@@ -186,9 +186,9 @@ fn refusals(w: &mut World, parts: &[Part]) -> Result<(), String> {
 }
 
 #[then(
-    regex = r"^review-run names a specialist's finding that cites an id no requirement or invariant has in a blocking finding and keeps it out of the report, so the review requests changes$"
+    regex = r"^review-run keeps a specialist's finding that cites an id no requirement or invariant has in its report at its place, marked in no form, beside the finding it keeps, lists it in review/ignored.json and counts it apart in the summary$"
 )]
-fn review_run_names_an_unknown_id(w: &mut World) -> Result<(), String> {
+fn review_run_keeps_an_unknown_id_in_no_form(w: &mut World) -> Result<(), String> {
     refusals(w, &[Part::Report])
 }
 
@@ -200,7 +200,7 @@ fn review_run_names_an_unread_line(w: &mut World) -> Result<(), String> {
 }
 
 #[then(
-    regex = r"^review-run reads a generalist's line at a place whose severity is none as the dropped line it states and counts it in the summary, and keeps a finding of severity note as blocking but stores no answer holding one, so a review given the answer store runs that generalist again$"
+    regex = r"^review-run reads a generalist's line at a place that gives dropped or none as the dropped line it states and counts it in the summary, and keeps a finding of severity note as blocking but stores no answer holding one, so a review given the answer store runs that generalist again$"
 )]
 fn review_run_reads_severities(w: &mut World) -> Result<(), String> {
     let work = testkit::TempDir::new().map_err(|e| format!("make a work directory: {e}"))?;
@@ -211,14 +211,25 @@ fn review_run_reads_severities(w: &mut World) -> Result<(), String> {
 }
 
 #[then(
-    regex = r"^review-run runs once a specialist that was charged though its finding cites an id no requirement or invariant has, and the gate posts the request for changes that review makes rather than failing$"
+    regex = r"^review-run hands a generalist each line it keeps in no form in a specialist's report to weigh as it states: a weighing that answers it nowhere is partial, naming its place in a blocking finding and the generalist as not reviewed, one that drops it approves with the line counted in the summary, and one that keeps it as blocking requests changes on it$"
+)]
+fn review_run_hands_kept_lines(w: &mut World) -> Result<(), String> {
+    let work = testkit::TempDir::new().map_err(|e| format!("make a work directory: {e}"))?;
+    outcome(engineering::review_unformed::review_run_hands_kept_lines(
+        eng(w).checkout()?,
+        work.path(),
+    ))
+}
+
+#[then(
+    regex = r"^review-run runs once a specialist that was charged though a line of its log does not read and names no file and line, and the gate posts the request for changes that review makes rather than failing$"
 )]
 fn review_run_runs_a_refused_report_once(w: &mut World) -> Result<(), String> {
     refusals(w, &[Part::Runs])
 }
 
 #[then(
-    regex = r"^review-run writes each dispatched agent left without an accepted report beside the review outcome and names it not reviewed, as it does one that read only part of its diff or stated a line that does not read, and a review resumed from that list runs again that agent, each agent whose answer key changed and each generalist whose specialist runs again, keeps every agent whose key is unchanged on a new commit, keeps nothing across a changed file every key reads, and approves as a full run would$"
+    regex = r"^review-run writes each dispatched agent left without an accepted report beside the review outcome and names it not reviewed, as it does one that read only part of its diff or stated a line that does not read and names no file and line, and a review resumed from that list runs again that agent, each agent whose answer key changed and each generalist whose specialist runs again, keeps every agent whose key is unchanged on a new commit, keeps nothing across a changed file every key reads, and approves as a full run would$"
 )]
 fn review_run_resumes(w: &mut World) -> Result<(), String> {
     let work = testkit::TempDir::new().map_err(|e| format!("make a work directory: {e}"))?;
@@ -234,7 +245,7 @@ fn review_run_resumes(w: &mut World) -> Result<(), String> {
 }
 
 #[then(
-    regex = r"^review-run given an answer store takes every accepted answer stored under an unchanged key, runs on a new commit only the specialist whose diff changed and its generalist, never stores a report holding a line that does not read, and runs again an agent whose stored report fails the report check$"
+    regex = r"^review-run given an answer store takes every accepted answer stored under an unchanged key, runs on a new commit only the specialist whose diff changed and its generalist, never stores a report holding a line that does not read and names no file and line, and runs again an agent whose stored report fails the report check$"
 )]
 fn review_run_answer_store(w: &mut World) -> Result<(), String> {
     let work = testkit::TempDir::new().map_err(|e| format!("make a work directory: {e}"))?;

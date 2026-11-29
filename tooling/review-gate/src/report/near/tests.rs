@@ -1,6 +1,6 @@
 use super::*;
 use crate::report::{
-    Line, Linked, OFF_FORM, Problem, Request, assemble, line, off_form, report_check, split_with,
+    Line, Linked, OFF_FORM, Reason, Request, assemble, line, off_form, report_check, split_with,
 };
 
 const ANSWER: &str = "outcome: findings — one sentence.";
@@ -199,7 +199,7 @@ fn a_near_form_line_stated_twice_or_in_a_revision_is_noted_once_each() {
 }
 
 #[test]
-fn a_near_form_line_citing_an_id_no_requirement_has_does_not_read() {
+fn a_near_form_line_citing_an_id_no_requirement_has_is_kept_in_no_form() {
     let known = ["I2".to_owned()].into_iter().collect();
     let report = assemble(
         &texts(&["a.rs:1 — if not addressed: bytes are cut, breaking UTF-8"]),
@@ -209,15 +209,19 @@ fn a_near_form_line_citing_an_id_no_requirement_has_does_not_read() {
 
     let got = split_with(&report, Some(&known));
 
+    assert!(got.unreadable.is_empty(), "{got:?}");
     assert_eq!(
-        got.unreadable
+        got.ignored
             .iter()
-            .map(|u| u.problem.clone())
+            .map(|i| (i.line, i.reason))
             .collect::<Vec<_>>(),
-        [Problem::UnknownId {
-            line: 1,
-            id: "UTF-8".to_owned()
-        }]
+        [(1, Reason::NoForm), (2, Reason::OffForm)]
+    );
+    assert!(
+        got.clean
+            .starts_with("a.rs:1 — in no form: a.rs:1 — if not addressed: bytes are cut"),
+        "{}",
+        got.clean
     );
 }
 

@@ -198,7 +198,7 @@ fn a_specialist_s_fresh_report_that_differs_runs_its_generalist_again() {
 fn a_run_with_a_line_that_does_not_read_or_that_did_not_run_is_never_stored() {
     let dir = workdir();
     let store = store_in(dir.path());
-    let bad = "src/a.rs:3 — if not addressed: x — ENG-999";
+    let bad = "path:line — if not addressed: x — I9";
     let first = reviewed(
         dir.path(),
         &store,
@@ -228,6 +228,31 @@ fn a_run_with_a_line_that_does_not_read_or_that_did_not_run_is_never_stored() {
     assert_eq!(
         second.started,
         ["lang-rust", "review-code", "test-engineer-unit"]
+    );
+}
+
+#[test]
+fn a_run_whose_line_in_no_form_names_a_place_is_stored_and_taken() {
+    let dir = workdir();
+    let store = store_in(dir.path());
+    let kept = "src/a.rs:3 — if not addressed: x — ENG-999";
+    let first = reviewed(dir.path(), &store, crate::parts::LIMIT, move |c| {
+        if fake::agent_of(c) == "lang-rust" {
+            fake::answer(c, &[kept], "outcome: findings — one.")
+        } else {
+            fake::either(c)
+        }
+    });
+    let key = first.run("lang-rust").answer_key.clone().unwrap();
+
+    assert!(store.get(&key).unwrap().is_some());
+
+    let second = review(dir.path(), &store);
+
+    assert!(
+        !second.started.iter().any(|name| name == "lang-rust"),
+        "{:?}",
+        second.started
     );
 }
 

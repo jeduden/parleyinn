@@ -4,18 +4,21 @@
 //! cite. Every agent that ran is consulted, whatever result its run
 //! ended with. It approves exactly when every dispatched agent ran,
 //! every specialist read its whole diff and stated no line that does
-//! not read, every report takes the form the gate takes, no
-//! generalist's weighing is partial and none kept a blocking finding. A
+//! not read and names no place, every report takes the form the gate
+//! takes, no generalist's weighing is partial and none kept a blocking
+//! finding. A specialist's line that does not read yet names a place is
+//! in its report there, in no form, for its generalist to weigh as it
+//! states, so a weighing that answers it nowhere is partial (ENG-40). A
 //! specialist carries no severity: its findings reach the verdict only
 //! as its generalist weighs them, and a finding a generalist keeps from
 //! a specialist's requirement request stays a nit. An agent that did
-//! not run, each range of a diff a specialist did not read, each line of
-//! a report that does not read, a report the gate would refuse, and a
-//! generalist's finding line the review cannot read are each named in a
-//! blocking finding of its own, so the review is decided all the same
-//! and the author sees why it was not approved; each line a specialist
-//! set aside as no finding is counted, and each finding read off its
-//! form, as is each line at a place a generalist gives `dropped` or
+//! not run, each range of a diff a specialist did not read, each line of a
+//! report that does not read and names no place, a report the gate would
+//! refuse, and a generalist's finding line the review cannot read are each
+//! named in a blocking finding of its own, so the review is decided all the
+//! same and the author sees why it was not approved; each line a specialist set
+//! aside as no finding is counted, each finding read off its form and each line
+//! kept in no form, as is each line at a place a generalist gives `dropped` or
 //! `none` as its severity, read as the dropped line it states (ENG-41).
 //! The gate still refuses to post a review a dispatched agent did not
 //! run in or whose report it refuses (ENG-39), as its consulted list and
@@ -535,8 +538,8 @@ struct Heard<'a> {
     known: &'a BTreeSet<String>,
 }
 
-/// The places of `generalist`'s specialists' findings and requests that
-/// its `answer` weighs nowhere: no finding or dropped line of it is at
+/// The places of `generalist`'s specialists' findings, requests and
+/// lines kept in no form that its `answer` weighs nowhere: no finding or dropped line of it is at
 /// the place, or covers it as a range of at most [`MAX_RANGE`] lines,
 /// and none names it exactly. Decided from the reports and the answer
 /// alone, never by what the generalist says of its own scope; empty
@@ -578,8 +581,9 @@ pub fn held_to<'a>(
         .collect()
 }
 
-/// The places of the findings and requests in `reports` that the
-/// weighing `answer` weighs nowhere, sorted and each once; empty when it
+/// The places of the findings, requests and lines kept in no form in
+/// `reports` that the weighing `answer` weighs nowhere, sorted and each
+/// once; empty when it
 /// weighs every one. The answer store holds a generalist to the same
 /// rule, so a partial weighing is neither stored nor replayed.
 #[must_use]
@@ -593,10 +597,8 @@ pub fn missed<'a>(reports: impl IntoIterator<Item = &'a str>, answer: &str) -> V
     let mut missed = BTreeSet::new();
     for report in reports {
         for line in report.lines().map(review_gate::report::line) {
-            let (path, number) = match &line {
-                Line::Linked(k) => (&k.path, k.line),
-                Line::Request(r) => (&r.path, r.line),
-                _ => continue,
+            let Some((path, number)) = weighed_at(&line) else {
+                continue;
             };
             let at = (path.clone(), number);
             let weighed = weighing.iter().any(|l| {
@@ -611,17 +613,26 @@ pub fn missed<'a>(reports: impl IntoIterator<Item = &'a str>, answer: &str) -> V
     missed.into_iter().collect()
 }
 
-/// The paths the findings and requests in `reports` name, each once.
+/// The paths the findings, requests and lines kept in no form in
+/// `reports` name, each once.
 fn reported_paths(reports: &[&str]) -> BTreeSet<String> {
     reports
         .iter()
         .flat_map(|r| r.lines().map(review_gate::report::line))
-        .filter_map(|line| match line {
-            Line::Linked(k) => Some(k.path),
-            Line::Request(r) => Some(r.path),
-            _ => None,
-        })
+        .filter_map(|line| weighed_at(&line).map(|(path, _)| path.clone()))
         .collect()
+}
+
+/// The place of `line`, a line of a specialist's report, when it is one
+/// its generalist must weigh: a finding, a request, or a line the review
+/// kept there in no form (ENG-40).
+fn weighed_at(line: &Line) -> Option<(&String, usize)> {
+    match line {
+        Line::Linked(k) => Some((&k.path, k.line)),
+        Line::Request(r) => Some((&r.path, r.line)),
+        Line::Unformed(u) => Some((&u.path, u.line)),
+        _ => None,
+    }
 }
 
 /// Whether `a` is `b`, or `b` with directories before it.
@@ -676,8 +687,9 @@ fn named_by(line: &str, path: &str, number: usize, known: &BTreeSet<String>) -> 
         })
 }
 
-/// The places of the findings and requests in `reports`, each once, in
-/// the form a weighing line names them, `path:line`, sorted: what a
+/// The places of the findings, requests and lines kept in no form in
+/// `reports`, each once, in the form a weighing line names them,
+/// `path:line`, sorted: what a
 /// generalist is told it must answer before it starts, the same places
 /// [`missed`] holds its weighing to.
 #[must_use]
@@ -685,11 +697,9 @@ pub fn places<'a>(reports: impl IntoIterator<Item = &'a str>) -> Vec<String> {
     let mut out = BTreeSet::new();
     for report in reports {
         for line in report.lines().map(review_gate::report::line) {
-            match &line {
-                Line::Linked(k) => out.insert(format!("{}:{}", k.path, k.line)),
-                Line::Request(r) => out.insert(format!("{}:{}", r.path, r.line)),
-                _ => continue,
-            };
+            if let Some((path, number)) = weighed_at(&line) {
+                out.insert(format!("{path}:{number}"));
+            }
         }
     }
 

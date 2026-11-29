@@ -15,7 +15,7 @@ fn write_outcome(dir: &Path, text: &str) {
 }
 
 #[test]
-fn the_checkout_s_review_run_reads_a_none_line_as_dropped_and_stores_no_note() {
+fn the_checkout_s_review_run_reads_a_none_or_dropped_line_as_dropped_and_stores_no_note() {
     let work = TempDir::new().unwrap();
 
     let problems = review_run_reads_severities(&repo(), work.path());
@@ -24,7 +24,7 @@ fn the_checkout_s_review_run_reads_a_none_line_as_dropped_and_stores_no_note() {
 }
 
 #[test]
-fn a_none_line_not_read_as_dropped_is_named() {
+fn a_dropping_line_not_read_as_dropped_is_named() {
     let work = TempDir::new().unwrap();
     write_outcome(
         work.path(),
@@ -38,11 +38,11 @@ fn a_none_line_not_read_as_dropped_is_named() {
     .unwrap();
 
     assert_eq!(
-        dropped_problems(work.path()),
+        dropped_problems(work.path(), "dropped"),
         [
-            "a line at src/a.rs:1 whose severity is none is not read as dropped: the review is \
+            "a line at src/a.rs:1 that gives dropped is not read as dropped: the review is \
              request_changes",
-            "the summary does not count review-code's line at src/a.rs:1 whose severity is none: s",
+            "the summary does not count review-code's line at src/a.rs:1 that gives dropped: s",
             "review-code, whose line at src/a.rs:1 drops the finding, is named not reviewed",
         ]
     );
@@ -52,7 +52,7 @@ fn a_none_line_not_read_as_dropped_is_named() {
         &format!(r#"{{"verdict": "approve", "summary": "Done.{COUNTED}", "findings": []}}"#),
     );
     fs::write(work.path().join(review_run::gaps::GAPS), "[]").unwrap();
-    assert!(dropped_problems(work.path()).is_empty());
+    assert!(dropped_problems(work.path(), "none").is_empty());
 }
 
 #[test]
@@ -60,7 +60,7 @@ fn a_review_with_no_outcome_or_no_gaps_that_read_is_named() {
     let work = TempDir::new().unwrap();
 
     assert_eq!(
-        dropped_problems(work.path()),
+        dropped_problems(work.path(), "none"),
         ["review-run wrote no review outcome that reads"]
     );
     assert_eq!(
@@ -72,7 +72,7 @@ fn a_review_with_no_outcome_or_no_gaps_that_read_is_named() {
         work.path(),
         &format!(r#"{{"verdict": "approve", "summary": "Done.{COUNTED}", "findings": []}}"#),
     );
-    let problems = dropped_problems(work.path());
+    let problems = dropped_problems(work.path(), "none");
     assert_eq!(problems.len(), 1, "{problems:?}");
     assert!(problems[0].starts_with("read "), "{problems:?}");
 }
@@ -104,4 +104,8 @@ fn a_review_that_cannot_run_is_named() {
     let problems = review_run_reads_severities(&c, work.path());
 
     assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(
+        problems[0].starts_with("read .claude/agents/lang-rust.md: "),
+        "{problems:?}"
+    );
 }

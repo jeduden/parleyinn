@@ -87,25 +87,30 @@ fn a_resumed_specialist_runs_only_its_parts_not_kept_and_merges_the_kept_one() {
 }
 
 #[test]
-fn a_kept_part_is_read_again_and_its_line_that_does_not_read_named_by_its_part() {
+fn a_kept_part_is_read_again_and_its_line_that_does_not_read_kept_in_no_form_by_its_part() {
     let dir = workdir();
     big_diff(dir.path());
-    let resume = keeping_part_one(
-        "src/a.rs:3 — if not addressed: a bug — ENG-999",
-        "outcome: findings — part 1 kept.",
-    );
+    let bad = "src/a.rs:3 — if not addressed: a bug — ENG-999";
+    let resume = keeping_part_one(bad, "outcome: findings — part 1 kept.");
 
     let (runs, _, host) = resumed_split_run(dir.path(), &resume);
 
     assert_eq!(host.agents(), ["lang-rust", "review-code"]);
     let rust = &runs[0];
-    assert_eq!(rust.unreadable.len(), 1, "{rust:?}");
-    assert_eq!(rust.unreadable[0].part, Some(1));
-    assert!(rust.unreadable[0].why.contains("ENG-999"));
+    assert!(rust.unreadable.is_empty(), "{rust:?}");
+    let kept: Vec<_> = rust.ignored.iter().filter(|l| l.no_form()).collect();
+    assert_eq!(kept.len(), 1, "{rust:?}");
+    assert_eq!((kept[0].part, kept[0].text.as_str()), (Some(1), bad));
     let report = fs::read_to_string(dir.path().join(report_file("lang-rust"))).unwrap();
-    assert!(!report.contains("ENG-999"), "{report}");
     assert!(
-        report.contains("part 1, none — nothing stated in the run log"),
+        report.contains(&format!("src/a.rs:3 — in no form: {bad}")),
+        "{report}"
+    );
+    assert!(
+        report.contains(
+            "part 1, none — no finding in its form stated in the run log, 1 line kept in no \
+             form for its generalist"
+        ),
         "{report}"
     );
 }

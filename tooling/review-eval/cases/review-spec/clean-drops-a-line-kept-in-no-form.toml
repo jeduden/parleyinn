@@ -1,0 +1,39 @@
+component = "review-spec"
+kind = "clean"
+title = "a specialist's line the review kept in no form, which the diff contradicts, dropped"
+
+# The edit sits in the domain model, which no CODEOWNERS path covers, so
+# the review bundle adds no consent finding for the generalist to keep.
+[[replace]]
+file = "docs/domain-model/index.md"
+old = "# Domain model\n"
+new = "<!-- The one source of ParleyInn's concepts. -->\n# Domain model\n"
+
+# The specialist's line cites no id, so the review keeps it at its place
+# in no form for its generalist to weigh as it states (ENG-40), as
+# review-run writes the report.
+[[report]]
+agent = "domain-model-hub"
+content = '''
+docs/domain-model/index.md:47 — in no form: docs/domain-model/index.md:47 — if not addressed: the hub no longer links the record concept file, so its terms have no source
+outcome: none — no finding in its form stated in the run log, 1 line kept in no form for its generalist
+'''
+
+[[report]]
+agent = "lang-gherkin"
+content = '''
+outcome: none — no scenario touched
+'''
+
+[expect]
+
+[[expect.none]]
+path = "docs/domain-model/index.md"
+
+# The dropped line is known by its place and its source, which the
+# generalist copies from the report, never by a word of its reason,
+# which the generalist is free to choose.
+[[expect.dropped]]
+path = "docs/domain-model/index.md"
+line = 47
+source = "domain-model-hub"

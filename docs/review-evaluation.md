@@ -138,8 +138,8 @@ may also name an expectation the reviewer met in other words.
   `dropped — path:line` or `none —` line it stated as it went, working notes
   left out, then its final answer's lines, all read; the last for a place and
   the source it names stands; a `blocking` finding stands beside a later `nit`;
-  each finding it must drop on a line that starts with `dropped` or gives it, or
-  `none`, as its severity, a slip; another severity fails its run. A consultant
+  each finding it must drop on a line that starts with `dropped` or at its place
+  gives it or `none`, a slip; another severity fails its run. A consultant
   is read from its answer. A case that holds its run to the pull request's tree
   fails a run that read or searched a file of the repository at the work
   directory's root, which is main's tree: every `Read`, `Grep` and `Glob` path
@@ -149,24 +149,24 @@ may also name an expectation the reviewer met in other words.
   request's being text in `review/`. A specialist's report is read as the review
   reads it: assembled from the log, split into the lines that read and those
   that do not, and ended with an outcome its lines give. A finding-shaped line
-  that does not read fails its run, its other findings graded all the same. A
-  departure the review survives is a slip: a run cut off before a successful
-  result after it stated a line or an outcome, an answer with no outcome line or
-  one its lines contradict, an answer of more than the outcome line, a line set
-  aside as no finding, a finding line off its form, read as the finding it
-  states, an eleventh finding, a place written as a tail of its path, a
-  generalist's weighing line its final answer does not hold. Slips are counted,
-  shown per run and fail none. The instructions still say text after the ids
-  refuses a report: the review is the more lenient on purpose, and counts the
-  slip. A case passes with two of three runs, stopping once decided. A run whose
-  log holds no model call did not run, and is counted and failed, as is a
-  specialist's run cut off before it stated any line or an outcome, which the
-  review takes for no clean pass: a model that always runs out of turns passes
-  no case. A finding that cites an id neither tree of the case defines is a line
-  that does not read: the review and the grader read the ids with one function.
+  that does not read and names no file and line fails its run, its other
+  findings graded all the same. A departure the review survives is a slip: a run
+  cut off before a successful result after it stated a line or an outcome, an
+  answer with no outcome line or one its lines contradict, an answer of more
+  than the outcome line, a line set aside as no finding, a finding line off its
+  form, read as the finding it states, one that does not read at a place, kept
+  there in no form as no finding a case wants, yet one it forbids, an eleventh
+  finding, a place written as a tail of its path, a generalist's weighing line
+  its final answer does not hold. Slips are counted, shown per run and fail
+  none. The instructions still say text after the ids or an unknown id refuses a
+  report: the review is the more lenient on purpose, and counts the slip. A case
+  passes with two of three runs, stopping once decided. A run whose log holds no
+  model call did not run, and is counted and failed, as is a specialist's run
+  cut off before it stated any line or an outcome, which the review takes for no
+  clean pass: a model that always runs out of turns passes no case.
 - **The outputs** of a run go under `--out`: `scorecard.json`, `findings.json`
   in the shape the review gate reads, `report.md`, and each run's log, the
-  specialist report assembled from it and its grade under `runs/`.
+  report the review reads from it and its grade under `runs/`.
 
 ## The commands
 

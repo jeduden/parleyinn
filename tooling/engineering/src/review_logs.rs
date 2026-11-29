@@ -22,13 +22,13 @@
 //! is no finding must be set aside and listed in `review/ignored.json`,
 //! the finding beside it kept; a finding off its form must be read as
 //! the finding it states, its slip listed there and counted, and block
-//! nothing; and a finding-shaped line that does not read must be its own
-//! blocking finding quoting it, the finding beside it kept. What the
-//! review lists beside its outcome is ENG-38's, [`Mode::LISTED`]: the
-//! specialist that read part of its diff and the one that stated a
-//! line that does not read must each be a gap, the first naming the
-//! lines it did not read and the second quoting the line, and each
-//! named not reviewed in `review/not-reviewed.md`.
+//! nothing; and a finding-shaped line that does not read and names no
+//! file and line must be its own blocking finding quoting it, the
+//! finding beside it kept. What the review lists beside its outcome is
+//! ENG-38's, [`Mode::LISTED`]: the specialist that read part of its
+//! diff and the one that stated such a line must each be a gap, the
+//! first naming the lines it did not read and the second quoting the
+//! line, and each named not reviewed in `review/not-reviewed.md`.
 
 use std::fs;
 use std::path::Path;
@@ -51,8 +51,9 @@ pub const ALL_WELL: &str = "src/b.rs:2 — no finding";
 /// The specialist's finding off its form: its sentence ends with its
 /// id, and no dash stands before it.
 pub const OFF_FORM: &str = "src/a.rs:1 — if not addressed: a long line hides a bug, breaking I9.";
-/// A finding-shaped line in no form.
-pub const MALFORMED: &str = "src/c.rs:3 — a line in no form";
+/// A finding-shaped line in no form at the forms' template place, so it
+/// names no file and line.
+pub const MALFORMED: &str = "path:line — if not addressed: a copied form — I9";
 
 /// How the stand-in specialist runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -102,7 +103,8 @@ impl Mode {
     pub const ENDINGS: [Self; 4] = [Self::Cut, Self::CutSilent, Self::Deadline, Self::Silent];
 
     /// How a run's log is read (ENG-40): part of its diff read, a line
-    /// that is no finding, a finding off its form and a line in no form.
+    /// that is no finding, a finding off its form and a line in no form
+    /// naming no file and line.
     pub const READING: [Self; 4] = [Self::Partial, Self::AllWell, Self::OffForm, Self::Malformed];
 
     /// What the review lists beside its outcome as not reviewed
@@ -370,18 +372,18 @@ pub fn mode_problems(mode: Mode, wrote: &Wrote, runs: usize) -> Vec<String> {
         Mode::Malformed => vec![
             (
                 wrote.report == report_of(ANSWERED),
-                "the finding beside a line in no form is not kept",
+                "the finding beside a line naming no file and line is not kept",
             ),
             (
                 wrote.blocks(
                     &review_run::plan::report_file(SPECIALIST),
                     &format!("`{MALFORMED}`"),
                 ),
-                "a line in no form is not its own blocking finding quoting it",
+                "a line naming no file and line is not its own blocking finding quoting it",
             ),
             (
                 wrote.gate.as_deref() == Ok(review_gate::REQUEST_CHANGES),
-                "the gate does not post the request for changes a line in no form makes",
+                "the gate does not post the request for changes a line naming no file and line makes",
             ),
         ],
         Mode::Silent => silent_wants(wrote, consulted, runs),

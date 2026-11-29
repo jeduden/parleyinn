@@ -1,15 +1,15 @@
-//! ENG-41: how the review's runner reads the severity a generalist's
-//! line gives. The check runs `review-run` on work directories with a
-//! stand-in for the `claude` command line whose specialist states one
-//! finding and whose generalist answers its weighing in its final
-//! answer, as its instructions ask: once with a line at the finding's
-//! place whose severity is `none`, which must approve with the line
-//! counted as the dropped line it states and the generalist reviewed;
-//! and once, given an answer store, with a finding there of severity
-//! `note`, which must request changes on a blocking finding at the
-//! place that keeps the word, store the specialist's answer and not the
-//! generalist's, so a second review given the store takes the one and
-//! runs the generalist again.
+//! ENG-41: how the review's runner reads the word a generalist's line
+//! at a place gives. The check runs `review-run` on work directories
+//! with a stand-in for the `claude` command line whose specialist states
+//! one finding and whose generalist answers its weighing in its final
+//! answer, as its instructions ask: once each with a line at the
+//! finding's place that gives `none` and one that gives `dropped`,
+//! which must approve with the line counted as the dropped line it
+//! states and the generalist reviewed; and once, given an answer store,
+//! with a finding there of severity `note`, which must request changes
+//! on a blocking finding at the place that keeps the word, store the
+//! specialist's answer and not the generalist's, so a second review
+//! given the store takes the one and runs the generalist again.
 
 use std::path::Path;
 
@@ -19,9 +19,12 @@ use crate::review_weighings::{
     PLACE, WeighingHost, gaps_in, outcome_in, reused_problems, run_with, stored_problems,
 };
 
-/// A line at [`PLACE`], but for its source, whose severity is `none`:
-/// it keeps nothing there.
+/// A line at [`PLACE`], but for its source, that gives `none`: it
+/// keeps nothing there.
 pub const NONE: &str = "src/a.rs:1 — none — nothing to add: the hook is sound";
+/// A line at [`PLACE`], but for its source, that gives `dropped` in a
+/// finding's form: it drops the finding there.
+pub const DROPPED: &str = "src/a.rs:1 — dropped — the hook is sound";
 /// A finding at [`PLACE`], but for its source, of severity `note`, a
 /// word the review keeps as said for no finding.
 pub const NOTE: &str = "src/a.rs:1 — note — a hook panics";
@@ -33,25 +36,29 @@ pub const COUNTED: &str =
 /// What the store must not keep of a generalist that answered [`NOTE`].
 pub const NOTED: &str = "answer holding a finding of severity note";
 
+/// The lines at [`PLACE`] the check answers that drop the finding
+/// there, each with the word it gives.
+pub const DROPS: [(&str, &str); 2] = [("none", NONE), ("dropped", DROPPED)];
+
 /// What is wrong with what `review-run` wrote in `workdir` for a
-/// generalist that answered [`NONE`]: a review that does not approve,
-/// a summary that does not count the line, or the generalist named not
-/// reviewed.
+/// generalist that answered the line of [`DROPS`] that gives `word`: a
+/// review that does not approve, a summary that does not count the
+/// line, or the generalist named not reviewed.
 #[must_use]
-pub fn dropped_problems(workdir: &Path) -> Vec<String> {
+pub fn dropped_problems(workdir: &Path, word: &str) -> Vec<String> {
     let Some(outcome) = outcome_in(workdir) else {
         return vec!["review-run wrote no review outcome that reads".to_owned()];
     };
     let mut problems = Vec::new();
     if outcome.verdict != review_gate::APPROVE_VERDICT {
         problems.push(format!(
-            "a line at {PLACE} whose severity is none is not read as dropped: the review is {}",
+            "a line at {PLACE} that gives {word} is not read as dropped: the review is {}",
             outcome.verdict
         ));
     }
     if !outcome.summary.contains(COUNTED) {
         problems.push(format!(
-            "the summary does not count {GENERALIST}'s line at {PLACE} whose severity is none: {}",
+            "the summary does not count {GENERALIST}'s line at {PLACE} that gives {word}: {}",
             outcome.summary
         ));
     }
@@ -112,9 +119,12 @@ pub fn review_run_reads_severities(checkout: &Checkout, workdir: &Path) -> Vec<S
 ///
 /// Fails naming why a review could not run.
 fn reviews(checkout: &Checkout, workdir: &Path) -> Result<Vec<String>, String> {
-    let dropped = workdir.join("dropped");
-    run_with(checkout, &dropped, &WeighingHost::answering(NONE), &[])?;
-    let mut problems = dropped_problems(&dropped);
+    let mut problems = Vec::new();
+    for (word, line) in DROPS {
+        let dir = workdir.join(word);
+        run_with(checkout, &dir, &WeighingHost::answering(line), &[])?;
+        problems.extend(dropped_problems(&dir, word));
+    }
     let store = workdir.join("answers");
     let extra = [
         "--head-sha".to_owned(),

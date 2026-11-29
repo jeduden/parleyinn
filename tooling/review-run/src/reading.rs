@@ -3,9 +3,11 @@
 //! stated, split into what reads and what does not, and ended with an
 //! outcome its lines give, the specialist's own when it agrees: a line
 //! that says it is no finding is set aside and counted, a finding off
-//! its form is read as the finding it states and its slip counted, and
-//! a finding-shaped line that does not read is named on its own, never
-//! discarding the findings beside it. Whether the specialist read its
+//! its form is read as the finding it states and its slip counted, a
+//! finding-shaped line that does not read is kept at the place it names
+//! in no form, for its generalist to weigh as it states, and counted,
+//! and one that names no place is named on its own, neither discarding
+//! the findings beside it. Whether the specialist read its
 //! whole diff is decided from the `Read` calls its log shows, never from
 //! what it says: each range of its diff file no read covered is named.
 
@@ -26,12 +28,14 @@ use serde::{Deserialize, Serialize};
 use crate::REVIEW;
 
 /// The lines of the specialists' reports the review set aside as no
-/// finding, and the notes of the findings it read off their form,
-/// beside the review outcome.
+/// finding, the notes of the findings it read off their form, and the
+/// lines it kept in no form for their generalist, beside the review
+/// outcome.
 pub const IGNORED: &str = "review/ignored.json";
 
 /// A line of a specialist's report the review set aside, the note of
-/// a finding it read off its form, or a line it could not read.
+/// a finding it read off its form, a line it kept in no form, or a line
+/// it could not read.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ReportLine {
@@ -56,25 +60,34 @@ impl ReportLine {
     pub fn off_form(&self) -> bool {
         self.why == Reason::OffForm.to_string()
     }
+
+    /// Whether it is a line the review could not read, kept in the
+    /// report at the place it names, in no form, for its generalist to
+    /// weigh as it states.
+    #[must_use]
+    pub fn no_form(&self) -> bool {
+        self.why == Reason::NoForm.to_string()
+    }
 }
 
 /// How many of `lines`, the report lines the review lists in
 /// [`IGNORED`], are set aside as no finding, then how many note a
-/// finding read off its form.
+/// finding read off its form, then how many it kept in no form.
 #[must_use]
-pub fn tally(lines: &[ReportLine]) -> (usize, usize) {
+pub fn tally(lines: &[ReportLine]) -> (usize, usize, usize) {
     let off_form = lines.iter().filter(|line| line.off_form()).count();
+    let no_form = lines.iter().filter(|line| line.no_form()).count();
 
-    (lines.len() - off_form, off_form)
+    (lines.len() - off_form - no_form, off_form, no_form)
 }
 
 /// What the review's summary says of `lines`, the report lines it
-/// lists in [`IGNORED`]: how many are set aside as no finding, and how
-/// many note a finding read off its form, each sentence left out when
-/// it counts none.
+/// lists in [`IGNORED`]: how many are set aside as no finding, how
+/// many note a finding read off its form, and how many it kept in no
+/// form, each sentence left out when it counts none.
 #[must_use]
 pub fn summary(lines: &[ReportLine]) -> String {
-    let (aside, off_form) = tally(lines);
+    let (aside, off_form, no_form) = tally(lines);
     let said = |what: &str, n: usize| {
         let lines = crate::outcome::counted(n, "line");
         format!(" {what}: {lines} of the specialists' reports ({IGNORED}).")
@@ -89,6 +102,12 @@ pub fn summary(lines: &[ReportLine]) -> String {
             off_form,
         ));
     }
+    if no_form > 0 {
+        out.push_str(&said(
+            "Kept at its place in no form, for its generalist to weigh as it states",
+            no_form,
+        ));
+    }
 
     out
 }
@@ -100,10 +119,10 @@ pub struct Read {
     pub report: String,
     /// That outcome line: what the review takes as its answer.
     pub answer: String,
-    /// The lines set aside as no finding, and the notes of the findings
-    /// read off their form.
+    /// The lines set aside as no finding, the notes of the findings read
+    /// off their form, and the lines kept in no form for the generalist.
     pub ignored: Vec<ReportLine>,
-    /// The finding-shaped lines that do not read.
+    /// The finding-shaped lines that do not read and name no place.
     pub unreadable: Vec<ReportLine>,
     /// Whether its run ended without a successful result before it
     /// stated any line or an outcome: never a clean pass, its report

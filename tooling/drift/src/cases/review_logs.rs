@@ -3,18 +3,19 @@
 //! found is lost (ENG-39); a specialist's reads of its diff no longer
 //! weighed, so a partial review reads as whole; the lines set aside as
 //! no finding left uncounted; a finding-shaped line that does not read
-//! dropped unseen; the findings beside a line that does not read
-//! discarded with it; a run whose log holds no model call taken as one
-//! that ran, and a run cut off before it stated any line or an outcome
-//! taken for a clean pass, by the review or by the grader, and a part
-//! that did not run left out of the review the parts check runs end to
-//! end (ENG-39); a specialist that only left lines of its diff unread
-//! counted toward the mass failure (ENG-38); and a finding off its form
-//! refused as a line in no form, read with its slip unlisted, or left
-//! out of the summary's count; a generalist's blocking finding lost to
-//! a nit it stated later at its place (ENG-41); and a specialist that
-//! stated a line that does not read left off the list of what the
-//! review did not review (ENG-38).
+//! and names no file and line dropped unseen; the findings beside a
+//! line that does not read discarded with it; a run whose log holds no
+//! model call taken as one that ran, and a run cut off before it stated
+//! any line or an outcome taken for a clean pass, by the review or by
+//! the grader, and a part that did not run left out of the review the
+//! parts check runs end to end (ENG-39); a specialist that only left
+//! lines of its diff unread counted toward the mass failure (ENG-38);
+//! and a finding off its form kept in no form instead of read as the
+//! finding it states, read with its slip unlisted, or left out of the
+//! summary's count; a generalist's blocking finding lost to a nit it
+//! stated later at its place (ENG-41); and a specialist that stated a
+//! line that does not read and names no file and line left off the list
+//! of what the review did not review (ENG-38).
 
 use super::*;
 
@@ -65,7 +66,7 @@ pub(super) fn review_log_cases() -> Vec<Case> {
             "all-well: a line saying all is well is not listed in review/ignored.json",
         ),
         case(
-            "a finding-shaped line that does not read dropped unseen",
+            "a finding-shaped line that does not read and names no file and line dropped unseen",
             "ENG-40",
             Injection::replace(
                 OUTCOME,
@@ -73,7 +74,7 @@ pub(super) fn review_log_cases() -> Vec<Case> {
                 "        for line in run.unreadable.iter().take(MOST_UNREADABLE).filter(|_| false) {\n",
             ),
             check(),
-            "malformed: a line in no form is not its own blocking finding quoting it",
+            "malformed: a line naming no file and line is not its own blocking finding quoting it",
         ),
         case(
             "a line that does not read discarding the findings beside it",
@@ -84,7 +85,7 @@ pub(super) fn review_log_cases() -> Vec<Case> {
                 "    let report = with_outcome(\n        if split.unreadable.is_empty() { &split.clean } else { \"\" },\n        ending,\n    );\n",
             ),
             check(),
-            "malformed: the finding beside a line in no form is not kept",
+            "malformed: the finding beside a line naming no file and line is not kept",
         ),
         case(
             "a specialist whose log holds no model call consulted as one that ran",
@@ -242,7 +243,7 @@ pub(super) fn review_reading_cases() -> Vec<Case> {
     const REPORT: &str = "tooling/review-gate/src/report.rs";
     vec![
         case(
-            "a finding line off its form refused as a line in no form",
+            "a finding line off its form kept in no form, not read as the finding it states",
             "ENG-40",
             Injection::replace(
                 REPORT,
@@ -293,11 +294,12 @@ pub(super) fn review_reading_cases() -> Vec<Case> {
 
 /// The drift the list of what the review did not review exists to
 /// catch (ENG-38): a specialist that stated a line that does not read
-/// left off the list, so the review blocks on the line but a review
-/// resumed from the list never runs that specialist again.
+/// and names no file and line left off the list, so the review blocks
+/// on the line but a review resumed from the list never runs that
+/// specialist again.
 pub(super) fn review_listed_cases() -> Vec<Case> {
     vec![case(
-        "a specialist that stated a line that does not read left off the list of what was not reviewed",
+        "a specialist that stated a line naming no file and line left off the list of what was not reviewed",
         "ENG-38",
         Injection::replace(
             "tooling/review-run/src/outcome.rs",
