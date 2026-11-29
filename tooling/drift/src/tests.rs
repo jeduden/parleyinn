@@ -17,26 +17,6 @@ fn build_core_builds_the_development_core() {
 }
 
 #[test]
-fn shard_takes_every_nth_case_or_all() {
-    let names =
-        |spec| shard(cases(), spec).map(|c| c.into_iter().map(|c| c.name).collect::<Vec<_>>());
-    let all = names(None).unwrap();
-    let specs: Vec<String> = (0..3).map(|i| format!("{i}/3")).collect();
-    let thirds: Vec<_> = specs.iter().map(|s| names(Some(s)).unwrap()).collect();
-
-    assert_eq!(thirds[1][0], all[1]);
-    assert_eq!(thirds[1][1], all[4]);
-    assert_eq!(thirds.iter().map(Vec::len).sum::<usize>(), all.len());
-    assert_eq!(names(Some("0/1")).unwrap(), all);
-    for bad in ["3/3", "x/2", "1", "1/0"] {
-        assert_eq!(
-            names(Some(bad)).unwrap_err(),
-            format!("shard {bad:?} is not i/n with i below n")
-        );
-    }
-}
-
-#[test]
 fn touching_keeps_the_cases_that_inject_a_touched_file_or_all() {
     let names = |files| {
         touching(cases(), files)
@@ -50,6 +30,15 @@ fn touching_keeps_the_cases_that_inject_a_touched_file_or_all() {
     let ci = names(Some("README.md\n .github/workflows/ci.yml \n"));
     assert!(ci.len() > 3, "the CI workflow is injected by several cases");
     assert!(ci.iter().all(|f| *f == ".github/workflows/ci.yml"));
+}
+
+#[test]
+fn an_injection_leaves_its_copy_or_else_its_file_changed() {
+    assert_eq!(Injection::copy("a.md", "b.md").edited(), "b.md");
+    assert_eq!(Injection::replace("a.md", "x", "y").edited(), "a.md");
+    assert_eq!(Injection::replace_line("a.md", "x", "y").edited(), "a.md");
+    assert_eq!(Injection::remove("a.md").edited(), "a.md");
+    assert_eq!(Injection::create("c.rs", "").edited(), "c.rs");
 }
 
 #[test]

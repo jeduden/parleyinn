@@ -31,9 +31,27 @@ and the `ci-review` skill measures them.
   matrix lists, so the shards cover the work once whatever the list says.
   The scenarios divide by a hash of the feature file and scenario name
   (`--shard K/N`, or `PARINN_BDD_SHARD` for `cargo test -p scenario`),
-  the drift cases and benchmark rounds by position. The `test` job's
-  shards each run the crates of the package list at their position, and a
-  gate test fails when a crate is in no list or in two.
+  the benchmark rounds by position. The `test` job's shards each run the
+  crates of the package list at their position, and a gate test fails
+  when a crate is in no list or in two.
+- The drift cases divide by the build target their check builds, so a
+  shard compiles few targets. A case weighs the seconds it takes on
+  CI's runners: its check's run on the unedited copy and on the case.
+  A case that edits a source cargo compiles also weighs the rebuild
+  that causes, about 21 s for a scenario, 11 s for an engineering unit
+  test and 3 to 4 s for review-run's or review-eval's unit tests. A
+  target too heavy for one shard gets shards of its own, its cases
+  dealt over them heaviest first; a lighter one goes whole into the
+  lightest shard with room. A shard runs the cases that edit no
+  compiled source first, so one rebuild serves both a case's edit and
+  the restore of the case before it. Shard 0 runs scenarios, whose
+  runner needs nearly every dependency, and alone saves the build
+  cache the other shards restore. Every shard makes its copy of the
+  checkout at one path,
+  `DRIFT_WORK_DIR`: rustc reuses a cached incremental build only from
+  the directory it was made in. The suite writes each step's time to
+  the job's log as it happens, so a slow shard shows which case ran
+  long.
 - The `CI` job records each job's duration and result in its job summary
   and uploads them as the `ci-timings` artifact. Read those; do not
   measure again.
@@ -57,24 +75,40 @@ is short, because a finding found late costs a whole round.
   unchanged; no workflow gives it a store yet.
   A review that aborts on a mass failure of its specialists says so
   apart from any finding: fix the outage or prompt, then `--resume`.
-- A pull request's reviews share one cost cap, ENG-28's, 5 USD counted
+- The review reads the head merged into main, as landing it would leave
+  main, here and in CI: a branch that merged main and another pull
+  request apart, or one behind main, is reviewed and evaluated on its own
+  change alone. A head that does not merge with main is not reviewed, and
+  the review names the files that conflict: merge main into the branch.
+- A pull request's reviews share one cost cap, ENG-38's, 5 USD counted
   over all of them: each review keeps what it spent in a
   `review-spend-pr-<N>-a<attempt>` artifact, and the next sums every one
-  into `review-run --spent-before`, up to 1000 of them, so reviews run
+  into `review-run --spent-before` (ENG-37), up to 1000 of them, so reviews run
   side by side, cancelled or rerun never erase each other's. A run
   starts only once its tier's cap, 0.30 USD for a specialist and 1.50
   for a generalist, fits beside
-  what was spent and the caps of the runs in flight, else it waits; a run
+  what was spent and the caps of the runs in flight, else it waits. A
+  generalist whose 1.50 can no longer fit starts all the same once 0.75
+  is left, unless the review aborts on a mass failure, capped at what
+  is left, so the pull request's cap holds whatever it costs. A run
   paid for that left no result, killed at its deadline, crashed or
-  cancelled, is charged its tier's whole cap, and one whose result
+  cancelled, is charged the whole cap it was passed, and one whose result
   reported no cost is charged nothing. A review the cap stopped
   lists every agent it did not run, `over budget:`, in
   `review/not-reviewed.md` and requests changes. A run cut off by its
   turn budget or deadline is not a failure and never runs again: its
   log is read as its report, and the `Read` calls in it decide whether
-  it read its whole diff, each unread range a `partial:` gap. Deleting the pull
+  it read its whole diff, each unread range a `partial:` gap. A run
+  that ended on an error, a usage limit or a call the model's API
+  refused, holds no answer: the harness's text is kept apart from what
+  the agent stated, and the finding on a generalist so ended quotes
+  it. Deleting the pull
   request's `review-spend-pr-<N>-a*` artifacts resets its budget, and
-  `--max-cost-usd` overrides the cap.
+  `--max-cost-usd` overrides the cap. The gate decides no review that
+  left an agent out. The `review-gate` check it fails then holds the
+  gate's error in its summary: each agent that did not run and why, and
+  for one the cap kept from starting what the reviews cost, the cap and
+  this reset.
 - A stakeholder's comment on a head the agents already reviewed costs
   nothing. Each review keeps its review outcome, with the head and
   dispatch it was decided on, in its `review-reports` artifact. The

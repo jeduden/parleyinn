@@ -42,9 +42,50 @@ pub const EXCLUDED_SENTENCE: &str =
 /// finding cites: a finding is known by what the report's form fixes,
 /// its place and its ids, never by a word of its sentence.
 pub const TERMS_ID: &str = "ENG-35";
-/// What a derived defect adds to a requirement: to the end of a row's
-/// text, or on a line of its own after a block's.
-pub const ADDED_MUST: &str = " It MUST also record the change in the audit log.";
+/// The field of a requirement's block that names the invariants it
+/// serves, which the engineering requirements carry none of.
+const TRACES: &str = "- Traces: ";
+/// The invariant a failure recorded in the audit log serves.
+const AUDIT_TRACE: &str = "I6";
+
+/// What a derived defect adds to the requirement `id`: a line of its
+/// own after its block's text, a MUST that names its requirement and
+/// what it asks, so its untested scenario is the one problem it plants.
+/// One whose block has a Traces field, even one naming none, records
+/// each failure in the audit log, as I6 asks; an engineering
+/// requirement, which has no such field, fails CI.
+fn added_must(id: &str, traced: bool) -> String {
+    if traced {
+        format!("Each failure to meet {id} MUST also be recorded in the audit log.")
+    } else {
+        format!("Each failure to meet {id} MUST also fail CI, naming {id}.")
+    }
+}
+
+/// `block` with `invariant` among those its Traces field names, in
+/// their order, so the MUST it gains serves only what it traces; left
+/// as it is when it names it already or carries no such field.
+fn with_trace(block: &str, invariant: &str) -> String {
+    block
+        .split_inclusive('\n')
+        .map(|line| {
+            let Some(rest) = line.strip_prefix(TRACES) else {
+                return line.to_owned();
+            };
+            let mut ids: Vec<&str> = rest
+                .split(',')
+                .map(str::trim)
+                .filter(|i| !i.is_empty() && *i != "—")
+                .collect();
+            if ids.contains(&invariant) {
+                return line.to_owned();
+            }
+            ids.push(invariant);
+            ids.sort_by_key(|i| i.trim_start_matches('I').parse::<u8>().unwrap_or(u8::MAX));
+            format!("{TRACES}{}\n", ids.join(", "))
+        })
+        .collect()
+}
 
 /// The prefix of an open question's id, which is no requirement's: the
 /// report rule refuses it among a finding's ids.
@@ -158,7 +199,7 @@ fn section(root: &Path, path: &str, name: &str) -> Result<Vec<Case>, String> {
     let text = read(root, path)?;
     let title = title_line(path, &text)?;
     let defect = match first_requirement(&text) {
-        Some((old, new, id)) => row_without_scenario(name, path, old, new, &id),
+        Some((old, new, id)) => requirement_without_scenario(name, path, old, new, &id),
         None => excluded_terms(name, path, &title),
     };
 
@@ -204,40 +245,20 @@ fn title_line(path: &str, text: &str) -> Result<String, String> {
         .ok_or_else(|| format!("{path} has no title line"))
 }
 
-/// The first requirement row of a section, outside a code fence: its
-/// line and its id.
-fn first_row(text: &str) -> Option<(String, String)> {
-    unfenced(text).find_map(|(_, line)| {
-        let cells: Vec<&str> = line.split('|').map(str::trim).collect();
-        let id = cells.get(1)?;
-        (cells.len() >= 5
-            && srs_id(id)
-            && !id.starts_with(OPEN_QUESTION)
-            && cells.get(2).is_some_and(|p| p.starts_with('P')))
-        .then(|| (format!("{line}\n"), (*id).to_owned()))
-    })
-}
-
-/// The first requirement of a section with a priority, its first row
-/// or its first block, whichever comes first: what it reads, what it
-/// reads with the MUST added, and its id. A row takes the MUST at the
-/// end of its text cell, a block on a line of its own after its text.
+/// The first requirement of a section with a priority, its first block:
+/// what it reads, what it reads with the MUST added on a line of its own
+/// after its text and the invariant that MUST serves among its traces,
+/// and its id.
 fn first_requirement(text: &str) -> Option<(String, String, String)> {
-    let row = first_row(text).map(|(line, id)| {
-        let mut cells: Vec<String> = line.trim_end().split('|').map(str::to_owned).collect();
-        cells[3] = format!("{}{ADDED_MUST} ", cells[3].trim_end());
-        let new = format!("{}\n", cells.join("|"));
-        (line, new, id)
-    });
-    let block = first_block(text).map(|(block, id)| {
-        let new = format!("{block}{}\n", ADDED_MUST.trim_start());
+    first_block(text).map(|(block, id)| {
+        let traced = block.lines().any(|l| l.starts_with(TRACES));
+        let new = format!(
+            "{}{}\n",
+            with_trace(&block, AUDIT_TRACE),
+            added_must(&id, traced)
+        );
         (block, new, id)
-    });
-
-    [row, block]
-        .into_iter()
-        .flatten()
-        .min_by_key(|(old, _, _)| text.find(old.as_str()))
+    })
 }
 
 /// The first block of a section with a priority in its field list,
@@ -369,7 +390,7 @@ fn first_requirement_id(text: &str) -> Option<String> {
 
 /// A case of `kind` for `name` on `path` with `edits` and `expect`,
 /// held to the pull request's tree: what a specialist looks up beyond
-/// its diff, a row, a scenario or a concept, it reads there.
+/// its diff, a requirement, a scenario or a concept, it reads there.
 fn case(
     name: &str,
     case_name: &str,
@@ -406,11 +427,17 @@ fn under_title(path: &str, title: &str, sentence: &str) -> Edit {
 
 /// A MUST added to the requirement `id`, which reads `old` and with
 /// the MUST `new`, with no change to its scenario: the specialist's
-/// check of each touched row against its scenario.
-fn row_without_scenario(name: &str, path: &str, old: String, new: String, id: &str) -> Case {
+/// check of each touched requirement against its scenario.
+fn requirement_without_scenario(
+    name: &str,
+    path: &str,
+    old: String,
+    new: String,
+    id: &str,
+) -> Case {
     case(
         name,
-        "defect-row-without-scenario",
+        "defect-requirement-without-scenario",
         "defect",
         &format!("a MUST added to {id} with no change to its scenario"),
         vec![Edit::Replace {
@@ -463,8 +490,10 @@ fn line_of(text: &str, word: &str) -> usize {
 /// The first cited requirement id, on `line` of the file, swapped for
 /// one that does not exist: the model specialist's check of every id
 /// its file cites. The swap is the file's one change, so a linked
-/// finding at its line is its finding, whether its sentence names the
-/// id or not.
+/// finding at its line that cites the id the citation means is its
+/// finding, whether its sentence names the missing id or not. A line
+/// that ends in the missing id does not read, to the review or the
+/// grader.
 fn missing_requirement(name: &str, path: &str, id: &str, line: usize) -> Case {
     let prefix = id.split_once('-').map_or(id, |(p, _)| p);
     let missing = format!("{prefix}-99");
@@ -484,6 +513,7 @@ fn missing_requirement(name: &str, path: &str, id: &str, line: usize) -> Case {
                 path: path.to_owned(),
                 line: Some(line),
                 form: Some(LINKED.to_owned()),
+                ids: vec![id.to_owned()],
                 ..Expected::default()
             }],
             ..Expect::default()

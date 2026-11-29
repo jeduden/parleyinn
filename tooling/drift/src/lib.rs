@@ -7,6 +7,7 @@
 //! and never links into a shipped executable.
 
 mod cases;
+mod shards;
 
 use std::fmt;
 use std::fs;
@@ -14,6 +15,7 @@ use std::io;
 use std::path::Path;
 
 pub use cases::cases;
+pub use shards::shard;
 
 /// What an [`Injection`] does to its file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -96,6 +98,17 @@ impl Injection {
             file,
             old: "",
             new: to,
+        }
+    }
+
+    /// The file the injection leaves changed: the copy it makes, or else
+    /// the file it edits, creates or deletes.
+    #[must_use]
+    pub fn edited(&self) -> &'static str {
+        if self.op == Op::Copy {
+            self.new
+        } else {
+            self.file
         }
     }
 }
@@ -332,31 +345,6 @@ fn replace_line(body: &str, injection: &Injection) -> String {
     let start = body.find(injection.old).unwrap_or(body.len());
     let end = body[start..].find('\n').map_or(body.len(), |n| start + n);
     format!("{}{}{}", &body[..start], injection.new, &body[end..])
-}
-
-/// The cases shard `spec`, of the form `i/n`, holds: every `n`th case
-/// from the `i`th, so `n` shards together hold every case once and CI
-/// may run them side by side. `None` holds them all.
-///
-/// # Errors
-///
-/// Fails when `spec` is not `i/n` with `i` below `n`.
-pub fn shard(cases: Vec<Case>, spec: Option<&str>) -> Result<Vec<Case>, String> {
-    let Some(spec) = spec else {
-        return Ok(cases);
-    };
-    let parsed = spec
-        .split_once('/')
-        .and_then(|(i, n)| Some((i.parse::<usize>().ok()?, n.parse::<usize>().ok()?)));
-    match parsed {
-        Some((i, n)) if i < n => Ok(cases
-            .into_iter()
-            .enumerate()
-            .filter(|(at, _)| at % n == i)
-            .map(|(_, c)| c)
-            .collect()),
-        _ => Err(format!("shard {spec:?} is not i/n with i below n")),
-    }
 }
 
 /// The cases whose injection edits one of `files`, one path a line: the

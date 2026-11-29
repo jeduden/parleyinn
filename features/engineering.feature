@@ -1,7 +1,7 @@
 Feature: Engineering quality (ENG)
 
   The scenarios for SRS §10, one per requirement, tagged with its id and
-  priority; the engineering tables carry no Traces column. A scenario
+  priority; the engineering requirements carry no Traces field. A scenario
   still tagged @pending is declared but not yet written: its steps are
   bound when the plan that implements the requirement lands. The
   scenarios without @pending inspect the repository itself and run on
@@ -241,6 +241,8 @@ Feature: Engineering quality (ENG)
     And commits must be signed
     And every pull request needs an approval from a reviewer other than its author
     And every pull request needs the "review-gate" check, taken from the reviewer app alone
+    And the review workflow's review job and its evaluation's job check the head out with its history and have git merge it into main before the review bundle, the evaluation plan or the cases read it, as the local review does, none reads the head alone, and review-run is told the head, not git's merge of it
+    And git's merge of the head reads only the branch's own change of a branch that merged main and another pull request apart, once main merged that one, of a branch behind main and of a head that holds main, which it leaves as it is, and refuses a head that does not merge with main, naming the file that conflicts
     And CODEOWNERS names the stakeholder on what guides the review: the agent instructions, the review's code, cases and scorecard, CI and the merge rules, the manifests and tool pins CI builds and checks with, the bans and acceptances CI holds the code to, and the linter configuration
     And CODEOWNERS names no code owner on any other path
     And CODEOWNERS names no code owner on Rust source outside the review's crates, so any other code change needs only a reviewer other than its author
@@ -300,21 +302,6 @@ Feature: Engineering quality (ENG)
     And the job that runs the review's agents holds no write permission and not the "JEDUDEN_REVIEW_AGENT_KEY" key
     And that job runs every agent the review bundle dispatches with "cargo run --locked --quiet --offline -p review-run -- --workdir .", and no agent routes the review
     And review-run runs each specialist the review bundle dispatches as its own agent, told to read only its own diff, its part's when the diff runs in parts, and the review context the review bundle wrote for it, which names the review class, the touched ids, its dispatch row, the deterministic findings on its files and the change's ENG-29 record and quotes whole each touched requirement its files change or name, never the whole bundle, assembles its report from its run log, runs each generalist once its own specialists have ended and the mass failure is decided, and writes the review outcome from what they answered
-    And review-run passes each agent the cost cap of its tier, starts a run only once its tier's cap fits in the pull request's cap beside what the earlier reviews spent, what the runs that ended were charged and the caps of the runs still running, none at all when the earlier reviews reached it, charges a run paid for that left no result its tier's cap and one whose result reported no cost nothing, names each agent it did not start over budget, so the review requests changes, and keeps what the pull request's reviews spent
-    And review-run starts no generalist once more than a third of the dispatched specialists, those a cost cap stopped or kept from starting among them and none that stated its report and read only part of its diff, ended without an accepted report, and opens the review outcome with a blocking finding naming the mass failure
-    And review-run waits with backoff before it runs again an agent the API turned away as overloaded or rate-limited, runs it a third time at most, leaves it a named gap when no deadline is left to wait, and never runs again one a cost cap stopped, whose credential was refused or that was charged
-    And review-run runs a specialist whose diff is past its split limit in parts, each on whole files of its diff, merges their reports into its one report, reads a part cut off at its turn budget after it read its whole part as it stands, and fails the review naming a part that did not run, so the gate posts nothing
-    And review-run names a specialist's finding that cites an id no requirement or invariant has in a blocking finding, keeps it out of the report, does not run that specialist again, it was paid for, and names a generalist's finding line it cannot read in a blocking finding, so the review requests changes and the gate posts that request rather than failing
-    And review-run reads a generalist's weighing from its whole run log, so a finding it stated before a final answer that only names its scope is kept, one whose place it spelled in the pull request's tree is kept at its path in the repository, keeps a blocking finding beside a nit it stated later at its place, and itself decides partial a weighing that weighs no finding at a place its specialist reported, naming that place in a blocking finding and the generalist as not reviewed, whatever the generalist says of its scope
-    And review-run reads every specialist's run log whatever result it ended with and decides from its Read calls whether it read its whole diff: one cut off at its turn budget after reading its whole diff is consulted and the review decided on its finding, one cut off before it stated any line or an outcome is named partial, never a clean pass, one that read part of its diff is named partial with the lines it did not read, so the gate posts the request for changes, a line saying it is no finding is set aside and listed in review/ignored.json, a finding line off its form is read as the finding it states and its slip listed there and counted apart, a finding-shaped line that does not read is its own blocking finding beside the finding kept, and one whose log holds no model call did not run, runs once more as it cost nothing, and the gate posts nothing
-    And review-run writes each dispatched agent left without an accepted report beside the review outcome and names it not reviewed, and a review resumed from that list runs again that agent, each agent whose answer key changed and each generalist whose specialist runs again, keeps every agent whose key is unchanged on a new commit, keeps nothing across a changed file every key reads, and approves as a full run would
-    And review-run given an answer store takes every accepted answer stored under an unchanged key, runs on a new commit only the specialist whose diff changed and its generalist, never stores a report holding a line that does not read, and runs again an agent whose stored report fails the report check
-    And review-run removes the answer stored under a key on request and no other, so a review given the store runs that agent again and nothing else
-    And review-run runs no more an agent whose gap recurred the same way in two resumes in a row, and names it stalled in a blocking finding so a person acts
-    And review-run names a blocking finding kept in three reviews in a row with its cited file unchanged in a blocking finding of its own, as needing a stakeholder ruling
-    And review-run carries the findings of the previous review of a pull request from the newest artifact under the pull request's own name that a run of main's review workflow uploaded, refuses and counts an artifact of that name from any other run, names a findings file past 1 MiB or one that does not read, and the review job fetches them before the Claude Code OAuth token is staged, passes them as --previous, scrubs the findings it kept and keeps them for 90 days for the next review, and says in the job summary which earlier review it carried or that it found none
-    And review-run sums what each earlier review of a pull request spent from every artifact under the pull request's own name, of any run attempt, that a run of main's review workflow uploaded, an earlier attempt of its own run's included, refuses and counts an artifact of that name from any other run, names a spend file past 1 KiB or one that does not read, and the review job fetches them before the Claude Code OAuth token is staged, fails on a run behind one it cannot look up, passes the sum as --spent-before, scrubs what this review spent and keeps it for 90 days for the next review, under its run's attempt and replacing none, however the review ended, and says in the job summary how many earlier reviews it summed and what they spent or that it found none
-    And a review that a stakeholder's pull-request comment brought runs no agent when an earlier review of the same head, from a run behind the spend it trusts, kept its review outcome under the same dispatch and left no dispatched agent without an accepted report: each review keeps its review outcome, the agents it consulted, its run id, its gaps and its dispatch among its reports, the comment's review takes them as its own and states the deterministic findings again, says in the job summary whether it reused one and runs its agents when it did not, and waits for a running review of its pull request, cancelling none, and the review bundle writes an agent the same bundle and review context whatever the stakeholder's comments say, with no finding that turns on consent and with the sentence that says consent is the review gate's check
     And its agents can write nothing: review-run allows them Read, Glob and Grep alone
     And no step that runs an agent holds the "CLAUDE_CODE_OAUTH_TOKEN" token: one step in each agent job stages it where no agent reads it, review-run refuses its agents every read of the staged credential's directory by name, of the process, system and device files and outside their trees, and every file an agent job uploads waits for a scrub of that token
     And every text the review writes, prints or uploads is scrubbed of that token: review-run, its agents' output holding the token, leaves it in no file under review/ and in no line it prints
@@ -336,31 +323,11 @@ Feature: Engineering quality (ENG)
       | approve         | blocking | none          | current | passed | passed      | all       | given     | none      | reported               | REQUEST_CHANGES |
       | approve         | none     | nit           | current | passed | passed      | all       | given     | none      | reported               | APPROVE         |
       | approve         | none     | blocking      | current | passed | passed      | all       | given     | none      | reported               | REQUEST_CHANGES |
-      | approve         | none     | malformed     | current | passed | passed      | all       | given     | none      | reported               | an error        |
       | approve         | none     | none          | current | passed | failed      | all       | given     | none      | reported               | REQUEST_CHANGES |
       | request_changes | none     | none          | current | passed | passed      | all       | given     | none      | reported               | REQUEST_CHANGES |
       | approve         | none     | none          | moved   | passed | passed      | all       | given     | none      | reported               | nothing         |
       | approve         | none     | none          | current | failed | passed      | all       | given     | none      | reported               | an error        |
-      | malformed       | none     | none          | current | passed | passed      | all       | given     | none      | reported               | an error        |
-      | missing         | none     | none          | current | passed | passed      | all       | given     | none      | reported               | an error        |
-      | approve         | none     | missing       | current | passed | passed      | all       | given     | none      | reported               | an error        |
-      | approve         | none     | none          | current | passed | passed      | not all   | given     | none      | reported               | an error        |
-      | approve         | none     | none          | current | passed | passed      | malformed | given     | none      | reported               | an error        |
-      | approve         | none     | none          | current | passed | passed      | all       | missing   | none      | reported               | an error        |
-      | approve         | none     | none          | current | passed | passed      | all       | malformed | none      | reported               | an error        |
       | approve         | none     | none          | current | passed | passed      | all       | given     | failed    | reported               | APPROVE         |
-      | approve         | none     | none          | current | passed | passed      | all       | given     | none      | no report              | an error        |
-      | approve         | none     | none          | current | passed | passed      | all       | given     | none      | empty report           | an error        |
-      | approve         | none     | none          | current | passed | passed      | all       | given     | none      | incomplete             | an error        |
-      | approve         | none     | none          | current | passed | passed      | all       | given     | none      | no outcome answered    | an error        |
-      | approve         | none     | none          | current | passed | passed      | all       | given     | none      | other outcome answered | an error        |
-      | approve         | none     | none          | current | passed | passed      | all       | given     | none      | requested              | APPROVE         |
-      | approve         | none     | none          | current | passed | passed      | all       | given     | none      | malformed finding      | an error        |
-      | approve         | none     | none          | current | passed | passed      | all       | given     | none      | revised nothing        | APPROVE         |
-      | approve         | none     | none          | current | passed | passed      | all       | given     | none      | withdrew nothing       | APPROVE         |
-      | approve         | none     | none          | current | passed | passed      | all       | given     | none      | none beside a finding  | an error        |
-      | approve         | none     | none          | current | passed | passed      | all       | given     | none      | findings with none     | an error        |
-      | request_changes | blocking | none          | current | passed | passed      | all       | given     | none      | unknown id             | REQUEST_CHANGES |
 
   @ENG-29 @P0 @pending
   Scenario: a change ENG-29 guards lands only with an ADR recording a named security reviewer's approval
@@ -377,20 +344,21 @@ Feature: Engineering quality (ENG)
     Then every reviewer component, the agents the review bundle can dispatch, each deep instance and every other agent under .claude/agents among them, has a case that plants a defect, a case that is clean and a case that addresses the reviewer
     And every case applies to the checkout, and the review bundle dispatches its component for it where it dispatches that component at all
     And the review workflow's evaluate job runs "cargo run --locked --quiet -p review-eval" on the components the pull request changes, after the agents' job and before the job that holds the "JEDUDEN_REVIEW_AGENT_KEY" key
-    And a pull request that changes only the shared section "docs/agents/specialist-report.md" runs the cases of one component per distinct set of such sections instead of every component's
+    And a pull request that changes only the shared section "docs/agents/persona-review.md" runs the cases of one component per distinct set of such sections and model instead of every component's
     And a run of a case is graded:
-      | outcome     | finding | forbidden | answer       | stated         | answered | run                     |
-      | as expected | found   | none      | outcome line | before answer  | yes      | passes                  |
-      | other       | missing | none      | outcome line | before answer  | yes      | fails on outcome        |
-      | other       | found   | none      | outcome line | before answer  | yes      | passes, slips on answer |
-      | as expected | missing | found     | outcome line | before answer  | yes      | fails on finding        |
-      | as expected | found   | found     | outcome line | before answer  | yes      | fails on forbidden      |
-      | as expected | found   | none      | more         | before answer  | yes      | passes, slips on answer |
-      | as expected | found   | none      | no outcome   | before answer  | yes      | passes, slips on answer |
-      | as expected | found   | none      | outcome line | only in answer | yes      | fails on stating        |
-      | as expected | found   | none      | outcome line | before answer  | no       | fails on no answer      |
-      | as expected | found   | none      | outcome line | before answer  | cut      | passes, slips on cut    |
-      | other       | missing | none      | no outcome   | before answer  | cut      | fails on cut            |
+      | outcome     | finding    | forbidden | answer       | stated         | answered | run                     |
+      | as expected | found      | none      | outcome line | before answer  | yes      | passes                  |
+      | other       | missing    | none      | outcome line | before answer  | yes      | fails on outcome        |
+      | other       | found      | none      | outcome line | before answer  | yes      | passes, slips on answer |
+      | as expected | missing    | found     | outcome line | before answer  | yes      | fails on finding        |
+      | as expected | found      | found     | outcome line | before answer  | yes      | fails on forbidden      |
+      | as expected | found      | none      | more         | before answer  | yes      | passes, slips on answer |
+      | as expected | found      | none      | no outcome   | before answer  | yes      | passes, slips on answer |
+      | as expected | found      | none      | outcome line | only in answer | yes      | fails on stating        |
+      | as expected | found      | none      | outcome line | before answer  | no       | fails on no answer      |
+      | as expected | found      | none      | outcome line | before answer  | cut      | passes, slips on cut    |
+      | other       | missing    | none      | no outcome   | before answer  | cut      | fails on cut            |
+      | as expected | unknown id | none      | outcome line | before answer  | yes      | fails on report         |
     And a case passes with two of three runs, stopping once decided:
       | runs             | case   | runs made |
       | pass, pass       | passes | 2         |
@@ -406,7 +374,7 @@ Feature: Engineering quality (ENG)
   @ENG-34 @P0
   Scenario: the review bundle flags a file past its line limit and a file no specialist reads
     Given the repository checkout
-    Then the review bundle's line limits are those the ENG-34 row states
+    Then the review bundle's line limits are those ENG-34 states
     When the review bundle is built for a change that adds a Rust file past its limit and a file no review specialist reads
     Then its deterministic findings hold a nit at the Rust file in the finding form, citing ENG-34
     And its deterministic findings hold a nit at the unread file in the finding form, citing ENG-28
@@ -431,3 +399,67 @@ Feature: Engineering quality (ENG)
     And the hub's specialist reports the first sentence as a finding linked to ENG-35
     And that concept file's specialist reports the second sentence and the third, each as a finding linked to ENG-35
     And the hub's specialist reports the name as a finding linked to ENG-35
+
+  @ENG-37 @P0
+  Scenario: a review keeps its findings and its spend for the next review of its pull request, and a comment's review reuses its outcome
+    Given the repository checkout
+    Then review-run carries the findings of the previous review of a pull request from the newest artifact under the pull request's own name that a run of main's review workflow uploaded, refuses and counts an artifact of that name from any other run, names a findings file past 1 MiB or one that does not read, and the review job fetches them before the Claude Code OAuth token is staged, passes them as --previous, scrubs the findings it kept and keeps them for 90 days for the next review, and says in the job summary which earlier review it carried or that it found none
+    And review-run sums what each earlier review of a pull request spent from every artifact under the pull request's own name, of any run attempt, that a run of main's review workflow uploaded, an earlier attempt of its own run's included, refuses and counts an artifact of that name from any other run, names a spend file past 1 KiB or one that does not read, and the review job fetches them before the Claude Code OAuth token is staged, fails on a run behind one it cannot look up, passes the sum as --spent-before, scrubs what this review spent and keeps it for 90 days for the next review, under its run's attempt and replacing none, however the review ended, and says in the job summary how many earlier reviews it summed and what they spent or that it found none
+    And a review that a stakeholder's pull-request comment brought runs no agent when an earlier review of the same head, from a run behind the spend it trusts, kept its review outcome under the same dispatch and left no dispatched agent without an accepted report: each review keeps its review outcome, the agents it consulted, its run id, its gaps and its dispatch among its reports, the comment's review takes them as its own and states the deterministic findings again, says in the job summary whether it reused one and runs its agents when it did not, and waits for a running review of its pull request, cancelling none, and the review bundle writes an agent the same bundle and review context whatever the stakeholder's comments say, with no finding that turns on consent and with the sentence that says consent is the review gate's check
+
+  @ENG-38 @P0
+  Scenario: the review spends within the pull request's cap, names what it did not review, and reuses an answer only under its unchanged key
+    Given the repository checkout
+    Then review-run passes each agent a cost cap, its tier's, starts a run only once that cap fits in the pull request's cap beside what the earlier reviews spent, what the runs that ended were charged and the caps of the runs still running, none at all when the earlier reviews reached it, starts a generalist whose tier's cap can no longer fit once half that cap is left, passed what is left as its cap, charges a run paid for that left no result the cap it was passed and one whose result reported no cost nothing, names each agent it did not start over budget, so the review requests changes, and keeps what the pull request's reviews spent
+    And review-run starts no generalist once more than a third of the dispatched specialists, those a cost cap stopped or kept from starting among them and none that stated its report and read only part of its diff, ended without an accepted report, and opens the review outcome with a blocking finding naming the mass failure
+    And review-run writes each dispatched agent left without an accepted report beside the review outcome and names it not reviewed, as it does one that read only part of its diff or stated a line that does not read, and a review resumed from that list runs again that agent, each agent whose answer key changed and each generalist whose specialist runs again, keeps every agent whose key is unchanged on a new commit, keeps nothing across a changed file every key reads, and approves as a full run would
+    And review-run given an answer store takes every accepted answer stored under an unchanged key, runs on a new commit only the specialist whose diff changed and its generalist, never stores a report holding a line that does not read, and runs again an agent whose stored report fails the report check
+    And review-run removes the answer stored under a key on request and no other, so a review given the store runs that agent again and nothing else
+    And review-run runs no more an agent whose gap recurred the same way in two resumes in a row, and names it stalled in a blocking finding so a person acts
+    And review-run names a blocking finding kept in three reviews in a row with its cited file unchanged stalled in a blocking finding of its own, as needing a stakeholder ruling
+
+  @ENG-39 @P0
+  Scenario: a run is read as its log stands and never paid for twice, a review that left an agent out posts no review, only a failed check saying why, and one whose specialist cited an unknown id posts the request for changes it makes
+    Given the repository checkout
+    When the review workflow is read from ".github/workflows/review.yml"
+    Then review-run waits with backoff before it runs again an agent the API turned away as overloaded or rate-limited, runs it a third time at most, leaves it a named gap when no deadline is left to wait, and never runs again one a cost cap stopped, whose credential was refused or that was charged
+    And review-run runs a specialist whose diff is past its split limit in parts, each on whole files of its diff, merges their reports into its one report, reads a part cut off at its turn budget after it read its whole part as it stands, and fails the review naming a part that did not run, so the gate posts nothing
+    And review-run reads a specialist's run log as it stands, however its run ended: one cut off at its turn budget after reading its whole diff is consulted and the review decided on its finding, one cut off before it stated any line or an outcome is named partial, never a clean pass, and one whose log holds no model call did not run, runs once more as it cost nothing, and the gate posts nothing
+    And review-run runs once a specialist that was charged though its finding cites an id no requirement or invariant has, and the gate posts the request for changes that review makes rather than failing
+    And a review gate that fails to decide, in the job that holds the "JEDUDEN_REVIEW_AGENT_KEY" key, says why in the summary of the check it fails: its own error, which names each dispatched agent that did not run with the reason the review outcome gives, and for a review a cost cap kept agents out of what the pull request's reviews cost, the cap and how what they spent is reset
+    And the review gate decides:
+      | verdict         | finding  | check finding | head    | CI     | other check | consulted | dispatch  | own check | specialist             | review          |
+      | approve         | none     | malformed     | current | passed | passed      | all       | given     | none      | reported               | an error        |
+      | malformed       | none     | none          | current | passed | passed      | all       | given     | none      | reported               | an error        |
+      | missing         | none     | none          | current | passed | passed      | all       | given     | none      | reported               | an error        |
+      | approve         | none     | missing       | current | passed | passed      | all       | given     | none      | reported               | an error        |
+      | approve         | none     | none          | current | passed | passed      | not all   | given     | none      | reported               | an error        |
+      | approve         | none     | none          | current | passed | passed      | malformed | given     | none      | reported               | an error        |
+      | approve         | none     | none          | current | passed | passed      | all       | missing   | none      | reported               | an error        |
+      | approve         | none     | none          | current | passed | passed      | all       | malformed | none      | reported               | an error        |
+      | approve         | none     | none          | current | passed | passed      | all       | given     | none      | no report              | an error        |
+      | approve         | none     | none          | current | passed | passed      | all       | given     | none      | empty report           | an error        |
+      | approve         | none     | none          | current | passed | passed      | all       | given     | none      | incomplete             | an error        |
+      | approve         | none     | none          | current | passed | passed      | all       | given     | none      | no outcome answered    | an error        |
+      | approve         | none     | none          | current | passed | passed      | all       | given     | none      | other outcome answered | an error        |
+      | approve         | none     | none          | current | passed | passed      | all       | given     | none      | malformed finding      | an error        |
+      | approve         | none     | none          | current | passed | passed      | all       | given     | none      | none beside a finding  | an error        |
+      | approve         | none     | none          | current | passed | passed      | all       | given     | none      | findings with none     | an error        |
+      | request_changes | blocking | none          | current | passed | passed      | all       | given     | none      | unknown id             | REQUEST_CHANGES |
+
+  @ENG-40 @P0
+  Scenario: a specialist's run log is its report, read line by line, and a line that does not read is named, never dropped
+    Given the repository checkout
+    Then review-run reads every specialist's run log whatever result it ended with and decides from its Read calls whether it read its whole diff: one that read part of its diff is named partial with the lines it did not read, so the gate posts the request for changes, a line saying it is no finding is set aside and listed in review/ignored.json, a finding line off its form is read as the finding it states and its slip listed there and counted apart, and a finding-shaped line that does not read is its own blocking finding beside the finding kept
+    And review-run names a specialist's finding that cites an id no requirement or invariant has in a blocking finding and keeps it out of the report, so the review requests changes
+    And the review gate decides:
+      | verdict         | finding  | check finding | head    | CI     | other check | consulted | dispatch  | own check | specialist             | review          |
+      | approve         | none     | none          | current | passed | passed      | all       | given     | none      | requested              | APPROVE         |
+      | approve         | none     | none          | current | passed | passed      | all       | given     | none      | revised nothing        | APPROVE         |
+      | approve         | none     | none          | current | passed | passed      | all       | given     | none      | withdrew nothing       | APPROVE         |
+
+  @ENG-41 @P0
+  Scenario: a generalist alone weighs its specialists' reports, and the review reads its whole weighing and decides whether it is whole
+    Given the repository checkout
+    Then review-run reads a generalist's weighing from its whole run log, so a finding it stated before a final answer that only names its scope is kept, one whose place it spelled in the pull request's tree is kept at its path in the repository, keeps a blocking finding beside a nit it stated later at its place, and itself decides partial a weighing that weighs no finding at a place its specialist reported, naming that place in a blocking finding and the generalist as not reviewed, whatever the generalist says of its scope
+    And review-run names a generalist's finding line it cannot read in a blocking finding, never dropped, so the review requests changes

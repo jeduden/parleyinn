@@ -57,7 +57,8 @@ as expected|found|none|no outcome|before answer|yes|passes, slips on answer
 as expected|found|none|outcome line|only in answer|yes|fails on stating
 as expected|found|none|outcome line|before answer|no|fails on no answer
 as expected|found|none|outcome line|before answer|cut|passes, slips on cut
-other|missing|none|no outcome|before answer|cut|fails on cut";
+other|missing|none|no outcome|before answer|cut|fails on cut
+as expected|unknown id|none|outcome line|before answer|yes|fails on report";
 
 #[test]
 fn the_grading_table_of_the_scenario_holds() {
@@ -69,7 +70,7 @@ fn the_grading_table_of_the_scenario_holds() {
         })
         .collect();
 
-    assert_eq!(rows.len(), 11);
+    assert_eq!(rows.len(), 12);
     assert_eq!(run_graded(&rows), Vec::<String>::new());
 }
 
@@ -316,10 +317,16 @@ fn planned(component: &str, reason: &str) -> Planned {
 }
 
 #[test]
-fn plan_problems_wants_one_component_per_set_covering_the_rest() {
+fn plan_problems_wants_one_component_per_set_and_model_covering_the_rest() {
     let sets = BTreeMap::from([
-        (vec!["s".to_owned()], vec!["a".to_owned(), "b".to_owned()]),
-        (vec!["s".to_owned(), "t".to_owned()], vec!["c".to_owned()]),
+        (
+            (vec!["s".to_owned()], String::new()),
+            vec!["a".to_owned(), "b".to_owned()],
+        ),
+        (
+            (vec!["s".to_owned(), "t".to_owned()], String::new()),
+            vec!["c".to_owned()],
+        ),
     ]);
     let good = [
         planned("a", "shared sections changed; also covers b"),
@@ -356,10 +363,29 @@ fn plan_problems_wants_one_component_per_set_covering_the_rest() {
             "0 components planned for the sections [s t], want one",
         ]
     );
+    // A set on a model of its own wants a component of its own.
+    let models = BTreeMap::from([
+        ((vec!["s".to_owned()], String::new()), vec!["a".to_owned()]),
+        (
+            (vec!["s".to_owned()], "haiku".to_owned()),
+            vec!["b".to_owned()],
+        ),
+    ]);
+    assert_eq!(
+        plan_problems(
+            &models,
+            &[planned("a", "shared sections changed; also covers b")]
+        ),
+        [
+            "component a covers [a b], want [a]",
+            "0 components planned for the sections [s] on haiku, want one",
+        ]
+    );
 }
 
-/// A checkout of four components over the shared sections `s` and `t`:
-/// `lang-a` and `lang-b` include `s`, `lang-c` both, `lang-d` `t`.
+/// A checkout of five components over the shared sections `s` and `t`:
+/// `lang-a` and `lang-b` include `s`, `lang-c` both, `lang-d` `t`, and
+/// `lang-e` `s` on a model of its own.
 fn sectioned_checkout() -> (TempDir, Checkout) {
     let checkout = TempDir::new().unwrap();
     let write = |rel: &str, body: &str| {
@@ -383,18 +409,25 @@ fn sectioned_checkout() -> (TempDir, Checkout) {
             &agent(name, sections, "body"),
         );
     }
+    write(
+        ".claude/agents/lang-e.md",
+        &format!(
+            "---\nmodel: haiku\n---\n{}",
+            agent("lang-e", &["docs/agents/s.md"], "body")
+        ),
+    );
     let root = Checkout::new(checkout.path());
 
     (checkout, root)
 }
 
 #[test]
-fn a_shared_section_change_to_a_tree_plans_one_component_per_set() {
+fn a_shared_section_change_to_a_tree_plans_one_component_per_set_and_model() {
     let (_dir, checkout) = sectioned_checkout();
     let head = TempDir::new().unwrap();
 
     assert_eq!(
-        shared_section_plans_one_per_set(&checkout, "docs/agents/s.md", head.path()),
+        shared_section_plans_one_per_set_and_model(&checkout, "docs/agents/s.md", head.path()),
         Ok(Vec::new())
     );
 }
@@ -405,7 +438,7 @@ fn a_shared_section_no_component_includes_is_named() {
     let head = TempDir::new().unwrap();
 
     assert_eq!(
-        shared_section_plans_one_per_set(&checkout, "docs/agents/u.md", head.path()),
+        shared_section_plans_one_per_set_and_model(&checkout, "docs/agents/u.md", head.path()),
         Err("no reviewer component includes docs/agents/u.md".to_owned())
     );
 }
@@ -417,7 +450,11 @@ fn a_shared_section_plan_names_a_checkout_it_cannot_read() {
     let head = TempDir::new().unwrap();
 
     assert_eq!(
-        shared_section_plans_one_per_set(&Checkout::new(&none), "docs/agents/s.md", head.path()),
+        shared_section_plans_one_per_set_and_model(
+            &Checkout::new(&none),
+            "docs/agents/s.md",
+            head.path()
+        ),
         Err(format!(
             "read {}: No such file or directory (os error 2)",
             none.join(PLANNED_TREES[0]).display()
@@ -443,16 +480,22 @@ fn copy_dir_copies_a_tree_and_fails_on_a_missing_one() {
 }
 
 #[test]
-fn the_checkout_s_shared_report_section_plans_one_component_per_set() {
+fn the_checkout_s_shared_sections_plan_one_component_per_set_and_model() {
     let checkout = Checkout::new(&testkit::repo_root());
-    let head = TempDir::new().unwrap();
+    // The personas' section reaches persona-security-officer on haiku
+    // and the rest on the consultants' model, and review-security's
+    // reaches it on sonnet and its deep instance on opus.
+    for section in [
+        "docs/agents/specialist-report.md",
+        "docs/agents/persona-review.md",
+        "docs/agents/review-security.md",
+    ] {
+        let head = TempDir::new().unwrap();
 
-    assert_eq!(
-        shared_section_plans_one_per_set(
-            &checkout,
-            "docs/agents/specialist-report.md",
-            head.path()
-        ),
-        Ok(Vec::new())
-    );
+        assert_eq!(
+            shared_section_plans_one_per_set_and_model(&checkout, section, head.path()),
+            Ok(Vec::new()),
+            "{section}"
+        );
+    }
 }

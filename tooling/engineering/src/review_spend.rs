@@ -1,5 +1,6 @@
-//! ENG-28: a pull request's reviews share one cost cap. `review-run`
-//! counts what the pull request's earlier reviews spent, handed in as
+//! ENG-38: a pull request's reviews share one cost cap, and each keeps
+//! what it spent for the next (ENG-37). `review-run` counts what the
+//! pull request's earlier reviews spent, handed in as
 //! `--spent-before`, toward the cap, starts a run only once its tier's
 //! cap fits beside that, its own finished runs and the caps of its runs
 //! in flight, names each agent it did not start over budget
@@ -140,7 +141,7 @@ pub fn held_problems(case: &str, held: &Held, want: Want) -> Vec<String> {
 }
 
 /// What `review/spend.json` in `workdir` says was spent.
-fn spend_of(workdir: &Path) -> Result<f64, String> {
+pub(crate) fn spend_of(workdir: &Path) -> Result<f64, String> {
     let path = workdir.join(review_run::spend::SPEND);
     let text = fs::read_to_string(&path).map_err(|e| format!("read {}: {e}", path.display()))?;
     review_run::spend::check(&text).map_err(|e| format!("{}: {e}", path.display()))

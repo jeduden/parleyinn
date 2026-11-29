@@ -1,4 +1,4 @@
-//! ENG-28: how the review's runner reads a generalist's weighing. It
+//! ENG-41: how the review's runner reads a generalist's weighing. It
 //! reads it from the generalist's whole run log, each weighing line
 //! stated as it went, the last at a place standing, then its final
 //! answer, and it decides itself, not by what the generalist says of its

@@ -1,8 +1,10 @@
 //! The drifts of how a pull request's reviews share one cost cap
-//! (ENG-28): what earlier reviews spent ignored, the total not kept or
-//! kept without them, and the workflow no longer carrying it from one
-//! review to the next. Late, so adding them moves no earlier case to
-//! another shard.
+//! (ENG-38) and carry what each spent to the next (ENG-37): what
+//! earlier reviews spent ignored, the total not kept or kept without
+//! them, and the workflow no longer carrying it from one review to the
+//! next; what the review gate says of a review a cost cap kept agents
+//! out of (ENG-39); and a generalist started on what is left of the
+//! cap.
 
 use super::case;
 use crate::{Case, Check, Injection, cargo_lib_test};
@@ -12,7 +14,8 @@ const WORKFLOW: &str = ".github/workflows/review.yml";
 /// The script that fetches what earlier reviews spent.
 const SCRIPT: &str = "scripts/review-spend.sh";
 
-/// The drifts the pull request's cap exists to rule out (ENG-28, I6).
+/// The drifts the pull request's cap exists to rule out (ENG-38,
+/// ENG-37, I6).
 pub(super) fn review_spend_cases() -> Vec<Case> {
     [
         cap_cases(),
@@ -27,13 +30,12 @@ pub(super) fn review_spend_cases() -> Vec<Case> {
 /// The drifts of the runs in flight: a run started though the tier caps
 /// of the runs in flight leave no room for its own, and a run paid for
 /// that left no result counted free, or one whose result reported no
-/// cost charged its tier's cap. Last, so adding them moves no
-/// earlier case to another shard.
+/// cost charged its tier's cap.
 fn flight_cases() -> Vec<Case> {
     vec![
         case(
             "review-run starting runs whose tier caps the runs in flight already hold",
-            "ENG-28",
+            "ENG-38",
             Injection::replace(
                 "tooling/review-run/src/controls.rs",
                 "ledger.reserved += most;",
@@ -44,7 +46,7 @@ fn flight_cases() -> Vec<Case> {
         ),
         case(
             "review-run counting a run paid for that left no result as free",
-            "ENG-28",
+            "ENG-38",
             Injection::replace(
                 "tooling/review-run/src/retry.rs",
                 "    } else if !log.resulted && log.charged().is_some() {\n        most\n",
@@ -55,7 +57,7 @@ fn flight_cases() -> Vec<Case> {
         ),
         case(
             "review-run charging its tier's cap to a run whose result reported no cost",
-            "ENG-28",
+            "ENG-38",
             Injection::replace(
                 "tooling/review-run/src/retry.rs",
                 "    } else if !log.resulted && log.charged().is_some() {\n",
@@ -71,13 +73,12 @@ fn flight_cases() -> Vec<Case> {
 /// first attempt left out, by the listing or the selection, an artifact
 /// a paged listing named twice summed twice, a run behind one that
 /// cannot be looked up only warned of, a rerun's spend kept under or in
-/// place of its first attempt's, and a file of many left out. Last, so adding them moves no earlier
-/// case to another shard.
+/// place of its first attempt's, and a file of many left out.
 fn sum_cases() -> Vec<Case> {
     vec![
         case(
             "what earlier reviews spent listed by a name with no run attempt",
-            "ENG-28",
+            "ENG-37",
             Injection::replace(
                 SCRIPT,
                 "startswith(\\\"review-spend-pr-$PULL-a\\\")",
@@ -88,7 +89,7 @@ fn sum_cases() -> Vec<Case> {
         ),
         case(
             "previous select --of spend taking the name with no run attempt alone",
-            "ENG-28",
+            "ENG-37",
             Injection::replace(
                 "tooling/review-run/src/previous.rs",
                 ".filter(|a| is_spend_of(&a.name, pull) && !a.expired)",
@@ -99,7 +100,7 @@ fn sum_cases() -> Vec<Case> {
         ),
         case(
             "previous select --of spend summing an artifact a paged listing named twice",
-            "ENG-28",
+            "ENG-37",
             Injection::replace(
                 "tooling/review-run/src/previous.rs",
                 "    named.dedup_by_key(|a| a.id);\n",
@@ -113,7 +114,7 @@ fn sum_cases() -> Vec<Case> {
         ),
         case(
             "a run behind an earlier review's spend that cannot be looked up only warned of",
-            "ENG-28",
+            "ENG-37",
             Injection::replace(
                 SCRIPT,
                 "    || fail \"Run $id, behind",
@@ -124,14 +125,14 @@ fn sum_cases() -> Vec<Case> {
         ),
         case(
             "a rerun's spend kept under its first attempt's name",
-            "ENG-28",
+            "ENG-37",
             Injection::replace(WORKFLOW, "-a${{ github.run_attempt }}", ""),
             carry_check(),
             "no step uploads what the pull request's reviews spent",
         ),
         case(
             "a rerun's spend replacing what its first attempt kept",
-            "ENG-28",
+            "ENG-37",
             Injection::replace(
                 WORKFLOW,
                 "          path: review/spend.json\n",
@@ -142,7 +143,7 @@ fn sum_cases() -> Vec<Case> {
         ),
         case(
             "previous spend reading one file of many",
-            "ENG-28",
+            "ENG-37",
             Injection::replace(
                 "tooling/review-run/src/previous.rs",
                 ".map(|spent| sum + spent)",
@@ -156,12 +157,11 @@ fn sum_cases() -> Vec<Case> {
 
 /// The drift of the bound on how many earlier reviews' spend a review
 /// sums: a long-lived pull request's hundreds of reviews refused, so
-/// every later review fails. Last, so adding it moves no earlier case to
-/// another shard.
+/// every later review fails.
 fn long_lived_case() -> Case {
     case(
         "previous select --of spend refusing a long-lived pull request's hundreds of reviews",
-        "ENG-28",
+        "ENG-37",
         Injection::replace(
             "tooling/review-run/src/previous.rs",
             "pub const MAX_SPENDS: usize = 1000;",
@@ -194,7 +194,7 @@ fn cap_cases() -> Vec<Case> {
     vec![
         case(
             "review-run leaving what earlier reviews spent out of the pull request's cap",
-            "ENG-28",
+            "ENG-38",
             Injection::replace(
                 "tooling/review-run/src/controls.rs",
                 "        self.before + own <= self.cap + SLACK\n",
@@ -205,7 +205,7 @@ fn cap_cases() -> Vec<Case> {
         ),
         case(
             "review-run reading --spent-before and dropping it",
-            "ENG-28",
+            "ENG-38",
             Injection::replace(
                 "tooling/review-run/src/cli.rs",
                 "\"spent-before\" => options.spent_before = spent(name, &value)?,",
@@ -216,7 +216,7 @@ fn cap_cases() -> Vec<Case> {
         ),
         case(
             "review-run keeping a run's cost twice in what it spent",
-            "ENG-28",
+            "ENG-37",
             Injection::replace(
                 "tooling/review-run/src/cli.rs",
                 "&crate::spend::text(usage::charged(runs)),",
@@ -227,7 +227,7 @@ fn cap_cases() -> Vec<Case> {
         ),
         case(
             "review-run never keeping what the pull request's reviews spent",
-            "ENG-28",
+            "ENG-37",
             Injection::replace(
                 "tooling/review-run/src/spend.rs",
                 "    fs::rename(&part, path)\n",
@@ -238,7 +238,7 @@ fn cap_cases() -> Vec<Case> {
         ),
         case(
             "a spend file past its size limit read as what was spent",
-            "ENG-28",
+            "ENG-37",
             Injection::replace(
                 "tooling/review-run/src/spend.rs",
                 "    if text.len() > MAX_BYTES {",
@@ -257,14 +257,14 @@ fn carry_cases() -> Vec<Case> {
     vec![
         case(
             "a review never given what earlier reviews of its pull request spent",
-            "ENG-28",
+            "ENG-37",
             Injection::replace(WORKFLOW, " --spent-before \"$SPENT\" \\\n", " \\\n"),
             carry_check(),
             "as --spent-before",
         ),
         case(
             "the spend kept only by a review that did not fail or get cancelled",
-            "ENG-28",
+            "ENG-37",
             Injection::replace(
                 WORKFLOW,
                 "        if: always() && steps.scrub.outputs.scrubbed == 'true'\n        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2\n        with:\n          name: review-spend-pr-",
@@ -275,7 +275,7 @@ fn carry_cases() -> Vec<Case> {
         ),
         case(
             "what earlier reviews spent picked with no check of the run that uploaded it",
-            "ENG-28",
+            "ENG-37",
             Injection::replace(
                 SCRIPT,
                 "review-run -- previous select --of spend",
@@ -286,7 +286,7 @@ fn carry_cases() -> Vec<Case> {
         ),
         case(
             "what earlier reviews spent fetched and never read",
-            "ENG-28",
+            "ENG-37",
             Injection::replace(
                 SCRIPT,
                 "previous spend \"${files[@]}\"",
@@ -294,6 +294,129 @@ fn carry_cases() -> Vec<Case> {
             ),
             carry_check(),
             "never reads and sums the file of every earlier review",
+        ),
+    ]
+}
+
+/// The drifts of what the review gate says of a review a cost cap kept
+/// agents out of (ENG-39, I6): an agent named without the reason the
+/// review outcome gives, the outcome naming it in a form the gate does
+/// not read, an error that does not say how the spend is reset, and
+/// the check the gate fails left without the gate's error, or given
+/// the gate's last line, which after a usage error is the usage.
+pub(super) fn review_capped_cases() -> Vec<Case> {
+    const LEFT_OUT: &str = "tooling/review-gate/src/left_out.rs";
+    let check = || {
+        cargo_lib_test(
+            "engineering",
+            "review_capped::tests::the_checkout_s_gate_says_what_to_do_about_a_review_its_cost_cap_stopped",
+        )
+    };
+    let want = "the_checkout_s_gate_says_what_to_do_about_a_review_its_cost_cap_stopped";
+    vec![
+        case(
+            "the review gate naming an agent that did not run without its reason",
+            "ENG-39",
+            Injection::replace(
+                LEFT_OUT,
+                "            Some(why) => write!(f, \"{} ({why})\", self.agent),\n",
+                "            Some(_) => f.write_str(&self.agent),\n",
+            ),
+            check(),
+            want,
+        ),
+        case(
+            "the review outcome naming an agent that did not run in a form the gate does not read",
+            "ENG-39",
+            Injection::replace(
+                "tooling/review-run/src/outcome.rs",
+                "review_gate::left_out::did_not_run(&name, &why),",
+                "format!(\"{name} was not run ({why})\"),",
+            ),
+            check(),
+            want,
+        ),
+        case(
+            "the review gate not saying how what a pull request's reviews spent is reset",
+            "ENG-39",
+            Injection::replace(
+                LEFT_OUT,
+                "        format!(\"; {RESET}\")\n",
+                "        String::new()\n",
+            ),
+            check(),
+            want,
+        ),
+        case(
+            "the check the review gate fails left without the gate's error",
+            "ENG-39",
+            Injection::replace(
+                super::REVIEW_DECIDE_SCRIPT,
+                "failed before deciding: $why. The log of $RUN has the rest.",
+                "failed before deciding; the log of $RUN says why.",
+            ),
+            check(),
+            want,
+        ),
+        case(
+            "the check the review gate fails given the gate's last line for its error",
+            "ENG-39",
+            Injection::replace(
+                super::REVIEW_DECIDE_SCRIPT,
+                "said=$(grep -m 1 '^review-gate: ' gate-error.txt || tail -n 1 gate-error.txt)",
+                "said=$(tail -n 1 gate-error.txt)",
+            ),
+            check(),
+            want,
+        ),
+    ]
+}
+
+/// The drifts of a generalist started on what is left of the pull
+/// request's cap (ENG-38): one held to its whole tier's cap again, one
+/// started on what is left and not capped at it, and one killed in
+/// flight charged its tier's cap, past what it held.
+pub(super) fn review_reserve_cases() -> Vec<Case> {
+    let check = || {
+        cargo_lib_test(
+            "engineering",
+            "review_reserve::tests::the_checkout_s_review_run_starts_a_generalist_on_what_is_left_of_the_cap",
+        )
+    };
+    let want = "the_checkout_s_review_run_starts_a_generalist_on_what_is_left_of_the_cap";
+    vec![
+        case(
+            "review-run refusing a generalist while half its tier's cap is left",
+            "ENG-38",
+            Injection::replace(
+                "tooling/review-run/src/controls.rs",
+                "            least: runner::reserve_of(kind),\n",
+                "            least: runner::budget_of(kind),\n",
+            ),
+            check(),
+            want,
+        ),
+        case(
+            "a generalist started on what is left of the cap and not capped at it",
+            "ENG-38",
+            Injection::replace(
+                "tooling/review-run/src/run.rs",
+                "    runner::cap(&mut command, cap);\n",
+                "    runner::cap(&mut command, cap.max(runner::budget_of(kind)));\n",
+            ),
+            check(),
+            want,
+        ),
+        case(
+            "a generalist killed on what was left charged its tier's whole cap",
+            "ENG-38",
+            Injection::replace(
+                "tooling/review-run/src/retry.rs",
+                "billed(&done.0.log, held.held())",
+                "billed(&done.0.log, review_eval::runner::budget_of(unit.kind))",
+            ),
+            check(),
+            want,
         ),
     ]
 }

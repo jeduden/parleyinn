@@ -3,7 +3,9 @@
 //! then injects each case into a fresh copy at the same path and
 //! requires its check to fail with the case's message. File times are
 //! kept, and every check builds into one target directory beside the
-//! copy, so cargo compiles once and reuses the build for every case.
+//! copy, so cargo compiles once and reuses the build for every case; a
+//! file an earlier case changed keeps the time it was restored at, so
+//! cargo rebuilds whatever it built from the injected text.
 //!
 //! It needs mdsmith and taplo on PATH, so its tests are ignored by
 //! default; CI's drift jobs run them with `--ignored`, each one shard
@@ -13,15 +15,24 @@
 //! them, which is how `scripts/ci-local.sh` runs the suite.
 //! `DRIFT_TARGET_DIR` names a directory the build target lives in
 //! instead of the work directory's sibling, so CI restores it between
-//! runs and a shard compiles only what changed, not every dependency.
+//! runs and a shard compiles no dependency again. `DRIFT_WORK_DIR`
+//! names the work directory instead of a temporary one; the suite
+//! replaces whatever it holds. rustc reuses an incremental build only
+//! from the directory it was made in, so CI keeps the copy at one path
+//! and a shard recompiles the workspace's crates from the build it
+//! restored. Each step's line, with its time, goes straight to stderr:
+//! the test harness holds what a test prints until it ends, and a job
+//! cut off at its deadline would lose it, so CI's log shows which case
+//! ran slow.
 
 #![allow(
     clippy::unwrap_used,
     reason = "a test's helpers unwrap: a failure is the assertion"
 )]
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
+use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::thread;
@@ -45,7 +56,8 @@ const POLL: Duration = Duration::from_millis(100);
 #[ignore = "needs mdsmith and taplo on PATH; CI's drift job runs it"]
 fn every_drift_is_caught() {
     let tmp = TempDir::new().unwrap();
-    let work = tmp.path().join("work");
+    let work = std::env::var_os("DRIFT_WORK_DIR")
+        .map_or_else(|| tmp.path().join("work"), std::path::PathBuf::from);
     let target = std::env::var_os("DRIFT_TARGET_DIR")
         .map_or_else(|| tmp.path().join("target"), std::path::PathBuf::from);
 
@@ -53,52 +65,93 @@ fn every_drift_is_caught() {
     let files = std::env::var("DRIFT_TOUCHING").ok();
     let selected = touching(shard(cases(), spec.as_deref()).unwrap(), files.as_deref());
     if files.is_some() && selected.is_empty() {
-        println!("no drift case injects a file the change touches");
+        report("no drift case injects a file the change touches");
         return;
     }
     assert!(!selected.is_empty(), "shard {spec:?} holds no case");
+    let total = selected.len();
+    let of = spec
+        .as_deref()
+        .map_or(String::new(), |spec| format!(" in shard {spec}"));
+    report(&format!("{total} cases{of}"));
 
     sync_copy(&testkit::repo_root(), &work);
+    let start = Instant::now();
     let (ok, out) = run(&work, &target, &build_core());
     assert!(ok, "the development core does not build:\n{out}");
+    report(&format!("the development core builds in {}", took(start)));
     let checks: BTreeSet<Check> = selected.iter().map(|c| c.check.clone()).collect();
     for check in checks {
+        let start = Instant::now();
         let (ok, out) = run(&work, &target, &check);
         assert!(ok, "{check} fails on the unedited copy:\n{out}");
+        report(&format!("{check} passes unedited in {}", took(start)));
     }
 
     let mut problems = Vec::new();
     let mut injected: Option<&'static str> = None;
-    for c in selected {
+    let mut restored: BTreeMap<&'static str, SystemTime> = BTreeMap::new();
+    for (at, c) in selected.into_iter().enumerate() {
+        let case = format!("case {} of {total}", at + 1);
+        report(&format!("{case}: {} ({})", c.name, c.guards));
+        let start = Instant::now();
         sync_copy(&testkit::repo_root(), &work);
-        // The copy restores the last case's file with its original,
-        // older time, which cargo reads as unchanged since the build
-        // that case made from the injected text. Touching it makes the
-        // next build see the restored source.
-        if let Some(file) = injected.replace(c.injection.file) {
-            freshen(&work.join(file));
+        // The copy restores each file an earlier case changed with its
+        // original time, older than the builds that case made from the
+        // injected text, which cargo would read as unchanged. Such a
+        // file keeps the time it was last restored at instead: a build
+        // made before then is stale, and cargo rebuilds it from the
+        // restored source when a later check of any target needs it.
+        if let Some(file) = injected.replace(c.injection.edited()) {
+            restored.insert(file, SystemTime::now());
+        }
+        for (file, time) in &restored {
+            mark(&work.join(file), *time);
         }
         apply(&work, &c.injection).unwrap();
 
         let (ok, out) = run(&work, &target, &c.check);
-        match (c.known_gap, ok) {
-            (true, true) => println!("known gap, not yet caught: {} ({})", c.name, c.guards),
-            (true, false) => problems.push(format!(
-                "known gap {:?} is caught now: drop known_gap from the case",
-                c.name
-            )),
-            (false, true) => {
-                problems.push(format!("drift {:?} went uncaught by {}", c.name, c.guards))
+        let outcome = match (c.known_gap, ok) {
+            (true, true) => "is a known gap, not yet caught",
+            (true, false) => {
+                problems.push(format!(
+                    "known gap {:?} is caught now: drop known_gap from the case",
+                    c.name
+                ));
+                "is a known gap caught now"
             }
-            (false, false) if !out.contains(c.want) => problems.push(format!(
-                "{} failed on {:?}, but not with {:?}:\n{out}",
-                c.guards, c.name, c.want
-            )),
-            (false, false) => println!("caught: {} ({})", c.name, c.guards),
-        }
+            (false, true) => {
+                problems.push(format!("drift {:?} went uncaught by {}", c.name, c.guards));
+                "went uncaught"
+            }
+            (false, false) if !out.contains(c.want) => {
+                problems.push(format!(
+                    "{} failed on {:?}, but not with {:?}:\n{out}",
+                    c.guards, c.name, c.want
+                ));
+                "failed with another message"
+            }
+            (false, false) => "caught",
+        };
+        report(&format!("{case} {outcome} in {}", took(start)));
     }
 
     assert!(problems.is_empty(), "{}", problems.join("\n\n"));
+}
+
+/// Writes `line` to stderr at once, past the test harness, which holds
+/// what a test prints until the test ends.
+#[allow(
+    clippy::explicit_write,
+    reason = "eprintln! goes to the test harness, which holds it until the test ends"
+)]
+fn report(line: &str) {
+    writeln!(std::io::stderr(), "drift: {line}").unwrap();
+}
+
+/// The time since `start`, to a tenth of a second.
+fn took(start: Instant) -> String {
+    format!("{:.1} s", start.elapsed().as_secs_f64())
 }
 
 /// Runs `check` in `dir` with a deadline, building into `target`, and
@@ -144,12 +197,12 @@ fn run(dir: &Path, target: &Path, check: &Check) -> (bool, String) {
     }
 }
 
-/// Sets `path`'s modification time to now, so cargo rebuilds from it;
-/// a file the injection removed and the copy did not restore needs no
-/// such mark.
-fn freshen(path: &Path) {
+/// Sets `path`'s modification time to `time`, so cargo rebuilds what it
+/// built from the file before then; a file an injection made, which the
+/// copy does not hold, needs no such mark.
+fn mark(path: &Path, time: SystemTime) {
     if let Ok(file) = File::options().write(true).open(path) {
-        file.set_modified(SystemTime::now()).unwrap();
+        file.set_modified(time).unwrap();
     }
 }
 

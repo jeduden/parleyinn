@@ -1,16 +1,17 @@
-//! ENG-28: what the review's runner names instead of passing by. The
-//! gate holds no tree, so it reads a cited id by its shape alone; the
-//! runner, which reads the SRS, names a specialist's finding that cites
-//! an id no requirement or invariant has in a blocking finding, quoting
-//! it, and keeps it out of the report its generalist reads. A
-//! generalist's finding line the runner cannot read is named the same
-//! way, never dropped as prose. The run was paid for, so its specialist
-//! is not run again. The check runs `review-run` on a work directory
-//! with a stand-in for the `claude` command line whose specialist cites
-//! such an id on every run and whose generalist answers such a line, and
-//! requires the specialist run once, a review that requests changes
-//! naming both, and the gate, run on what `review-run` wrote, posting
-//! that request rather than failing.
+//! What the review's runner names instead of passing by, in three parts,
+//! each one requirement's sentences ([`Part`]). The gate holds no tree,
+//! so it reads a cited id by its shape alone; the runner, which reads
+//! the SRS, names a specialist's finding that cites an id no requirement
+//! or invariant has in a blocking finding, quoting it, and keeps it out
+//! of the report its generalist reads (ENG-40). A generalist's finding
+//! line the runner cannot read is named the same way, never dropped as
+//! prose (ENG-41). The run was paid for, so its specialist is not run
+//! again, and the gate, run on what `review-run` wrote, posts the
+//! request for changes rather than failing (ENG-39). The check runs
+//! `review-run` on a work directory with a stand-in for the `claude`
+//! command line whose specialist cites such an id on every run and
+//! whose generalist answers such a line, and requires of each part it is
+//! given what that part holds.
 
 use std::fs;
 use std::path::Path;
@@ -32,6 +33,27 @@ pub const UNKNOWN_ID: &str = "ENG-999";
 pub const KNOWN_FINDING: &str = "src/b.rs:2 — if not addressed: a panic stops the hook — I9";
 /// The finding line the generalist answers, its place unreadable.
 pub const UNREAD: &str = "src/a.rs:x — blocking — an unwrap — lang-rust";
+
+/// A part of the check, each holding `review-run` to one requirement's
+/// sentences.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Part {
+    /// ENG-40: the specialist's finding citing [`UNKNOWN_ID`] is named in
+    /// a blocking finding and kept out of its report, so the review
+    /// requests changes.
+    Report,
+    /// ENG-41: the generalist's finding line [`UNREAD`] is named in a
+    /// blocking finding, so the review requests changes.
+    Weighing,
+    /// ENG-39: the specialist, paid for, runs once, and the gate posts
+    /// the request for changes rather than failing.
+    Runs,
+}
+
+impl Part {
+    /// Every part, in the order the check names their problems.
+    pub const ALL: [Self; 3] = [Self::Report, Self::Weighing, Self::Runs];
+}
 
 /// A stand-in for the `claude` command line: the specialist states a
 /// finding citing [`UNKNOWN_ID`] and answers its outcome line on every
@@ -128,11 +150,19 @@ pub fn prepare(checkout: &Checkout, workdir: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// What is wrong with the outcome `review-run` wrote in `workdir`: a
-/// review that does not request changes, and each of the two not named
-/// in a blocking finding.
+/// What is wrong with the outcome `review-run` wrote in `workdir`, for
+/// the parts `parts` names: for the report and the weighing, a review
+/// that does not request changes; for the report, the specialist's
+/// finding citing [`UNKNOWN_ID`] not named in a blocking finding, or not
+/// kept out of its report; for the weighing, the generalist's line not
+/// named in one. The runs read no outcome.
 #[must_use]
-pub fn outcome_problems(workdir: &Path) -> Vec<String> {
+pub fn outcome_problems(workdir: &Path, parts: &[Part]) -> Vec<String> {
+    let report = parts.contains(&Part::Report);
+    let weighing = parts.contains(&Part::Weighing);
+    if !report && !weighing {
+        return Vec::new();
+    }
     let text = fs::read_to_string(workdir.join("review/outcome.json")).unwrap_or_default();
     let Ok(outcome) = review_gate::parse_outcome(&text) else {
         return vec!["review-run wrote no review outcome that reads".to_owned()];
@@ -149,17 +179,30 @@ pub fn outcome_problems(workdir: &Path) -> Vec<String> {
             f.severity == review_gate::BLOCKING && f.path == path && f.body.contains(words)
         })
     };
+    if report {
+        problems.extend(report_problems(workdir, named));
+    }
+    if weighing && !named("review/", UNREAD) {
+        problems.push(format!(
+            "no blocking finding names {GENERALIST}'s finding line it cannot read"
+        ));
+    }
+
+    problems
+}
+
+/// What is wrong with the specialist's report `review-run` wrote in
+/// `workdir`, by `named`, whether a blocking finding at a path holds
+/// some words: its finding citing [`UNKNOWN_ID`] not named in one, or
+/// not kept out of the report beside [`KNOWN_FINDING`].
+fn report_problems(workdir: &Path, named: impl Fn(&str, &str) -> bool) -> Vec<String> {
+    let mut problems = Vec::new();
     if !named(
         &format!("review/reports/{SPECIALIST}.md"),
         &format!("cites {UNKNOWN_ID}"),
     ) {
         problems.push(format!(
             "no blocking finding names {SPECIALIST}'s report citing {UNKNOWN_ID}"
-        ));
-    }
-    if !named("review/", UNREAD) {
-        problems.push(format!(
-            "no blocking finding names {GENERALIST}'s finding line it cannot read"
         ));
     }
     let report = fs::read_to_string(workdir.join(format!("review/reports/{SPECIALIST}.md")))
@@ -252,12 +295,34 @@ pub fn gate(workdir: &Path) -> Result<review_gate::Review, String> {
     }
 }
 
-/// Runs `review-run` on `workdir`, prepared from `checkout`, with the
-/// [`RefusalHost`] standing in for the `claude` command line, and
-/// returns what is wrong with the review it decided, the runs it
-/// started and the review the gate posts from it.
+/// What is wrong, for the parts `parts` names, with what `review-run`
+/// wrote in `workdir`, its specialist's runs started with `prompts`: the
+/// outcome's problems ([`outcome_problems`]), and, for the runs, the
+/// specialist's runs and the review the gate posts.
+#[must_use]
+pub fn part_problems(parts: &[Part], workdir: &Path, prompts: &[String]) -> Vec<String> {
+    let mut problems = outcome_problems(workdir, parts);
+    if parts.contains(&Part::Runs) {
+        problems.extend(retry_problems(prompts));
+        problems.extend(gate_problems(workdir));
+    }
+
+    problems
+}
+
+/// [`review_run_refuses`] for every part, the ENG-39, ENG-40 and ENG-41
+/// check at once.
 #[must_use]
 pub fn review_run_names_what_it_refuses(checkout: &Checkout, workdir: &Path) -> Vec<String> {
+    review_run_refuses(checkout, workdir, &Part::ALL)
+}
+
+/// Runs `review-run` on `workdir`, prepared from `checkout`, with the
+/// [`RefusalHost`] standing in for the `claude` command line, and
+/// returns what is wrong with what it wrote and started for the parts
+/// `parts` names ([`part_problems`]).
+#[must_use]
+pub fn review_run_refuses(checkout: &Checkout, workdir: &Path, parts: &[Part]) -> Vec<String> {
     if let Err(e) = prepare(checkout, workdir) {
         return vec![e];
     }
@@ -279,11 +344,7 @@ pub fn review_run_names_what_it_refuses(checkout: &Checkout, workdir: &Path) -> 
         return vec![format!("review-run exited {code}: {why}")];
     }
 
-    let mut problems = outcome_problems(workdir);
-    problems.extend(retry_problems(&host.prompts()));
-    problems.extend(gate_problems(workdir));
-
-    problems
+    part_problems(parts, workdir, &host.prompts())
 }
 
 #[cfg(test)]
