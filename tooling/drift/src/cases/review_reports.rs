@@ -216,9 +216,9 @@ pub(super) fn review_ids_grading_cases() -> Vec<Case> {
             ),
             cargo_lib_test(
                 "review-eval",
-                "grade::tests::ids::a_finding_that_cites_an_id_no_requirement_has_fails_its_run_as_the_review_refuses_it",
+                "grade::tests::ids::a_finding_that_cites_an_id_no_requirement_has_is_kept_in_no_form_and_is_none_of_its_findings",
             ),
-            "a_finding_that_cites_an_id_no_requirement_has_fails_its_run_as_the_review_refuses_it",
+            "a_finding_that_cites_an_id_no_requirement_has_is_kept_in_no_form_and_is_none_of_its_findings",
         ),
         case(
             "an evaluation run graded without the ids of its world",
@@ -254,9 +254,9 @@ pub(super) fn review_report_grading_cases() -> Vec<Case> {
             ),
             cargo_lib_test(
                 "review-eval",
-                "grade::tests::a_specialist_line_the_review_cannot_read_fails_its_run_and_the_rest_is_graded",
+                "grade::tests::unformed::a_line_naming_no_place_fails_its_run_and_the_rest_is_graded",
             ),
-            "a_specialist_line_the_review_cannot_read_fails_its_run_and_the_rest_is_graded",
+            "a_line_naming_no_place_fails_its_run_and_the_rest_is_graded",
         ),
         case(
             "the grader reading a specialist's line by a severity word",

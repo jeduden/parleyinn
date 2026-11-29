@@ -103,7 +103,8 @@ impl Mode {
     pub const ENDINGS: [Self; 4] = [Self::Cut, Self::CutSilent, Self::Deadline, Self::Silent];
 
     /// How a run's log is read (ENG-40): part of its diff read, a line
-    /// that is no finding, a finding off its form and a line in no form.
+    /// that is no finding, a finding off its form and a line in no form
+    /// naming no file and line.
     pub const READING: [Self; 4] = [Self::Partial, Self::AllWell, Self::OffForm, Self::Malformed];
 
     /// What the review lists beside its outcome as not reviewed
@@ -371,18 +372,18 @@ pub fn mode_problems(mode: Mode, wrote: &Wrote, runs: usize) -> Vec<String> {
         Mode::Malformed => vec![
             (
                 wrote.report == report_of(ANSWERED),
-                "the finding beside a line in no form is not kept",
+                "the finding beside a line naming no file and line is not kept",
             ),
             (
                 wrote.blocks(
                     &review_run::plan::report_file(SPECIALIST),
                     &format!("`{MALFORMED}`"),
                 ),
-                "a line in no form is not its own blocking finding quoting it",
+                "a line naming no file and line is not its own blocking finding quoting it",
             ),
             (
                 wrote.gate.as_deref() == Ok(review_gate::REQUEST_CHANGES),
-                "the gate does not post the request for changes a line in no form makes",
+                "the gate does not post the request for changes a line naming no file and line makes",
             ),
         ],
         Mode::Silent => silent_wants(wrote, consulted, runs),

@@ -105,6 +105,7 @@ fn a_review_that_cannot_run_is_named_for_each_weighing() {
 
     assert_eq!(problems.len(), WEIGHINGS.len(), "{problems:?}");
     for ((name, _, _), problem) in WEIGHINGS.iter().zip(&problems) {
-        assert!(problem.starts_with(&format!("{name}: ")), "{problem}");
+        let unread = format!("{name}: read .claude/agents/lang-rust.md: ");
+        assert!(problem.starts_with(&unread), "{problem}");
     }
 }
