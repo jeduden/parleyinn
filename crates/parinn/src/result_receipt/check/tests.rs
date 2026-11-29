@@ -299,7 +299,7 @@ fn an_evidence_class_ranks_by_the_own_check_bar() {
 }
 
 #[test]
-fn a_witness_check_or_a_ci_attested_result_answers_a_check() {
+fn a_class_above_own_check_answers_no_check() {
     for class in [WITNESS_CHECK, CI_ATTESTED] {
         let receipt = resigned(|b| {
             for r in &mut b.results {
@@ -309,7 +309,11 @@ fn a_witness_check_or_a_ci_attested_result_answers_a_check() {
 
         let report = run(&receipt, &list(), None);
 
-        assert_eq!(report.answered, ["fmt", "lint"], "{class}");
+        assert!(report.answered.is_empty(), "{class}");
+        assert_eq!(
+            report.gaps[0].reason,
+            "its evidence class is above own check, which no result receipt may claim (ENG-42)"
+        );
     }
 }
 
