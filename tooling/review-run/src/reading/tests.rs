@@ -154,7 +154,11 @@ fn a_finding_line_that_does_not_read_at_no_place_is_named_and_the_others_kept() 
     assert!(read.ignored.is_empty(), "{:?}", read.ignored);
     assert_eq!(read.unreadable.len(), 1);
     assert_eq!(read.unreadable[0].text, bad);
-    assert!(read.unreadable[0].why.contains("the form's template"));
+    assert_eq!(
+        read.unreadable[0].why,
+        "has a report whose line 2 names the place path:line, the form's template, not a file \
+         and line"
+    );
 }
 
 #[test]
