@@ -409,7 +409,7 @@ pub fn stored_problems(workdir: &Path, store: &Path, what: &str) -> Vec<String> 
     };
     problems.extend(listed_problems(
         store,
-        &key,
+        (&key, what),
         entries.map(|entry| entry.map(|entry| entry.file_name())),
     ));
 
@@ -418,11 +418,11 @@ pub fn stored_problems(workdir: &Path, store: &Path, what: &str) -> Vec<String> 
 
 /// What the listing of the answer store at `store` shows besides the
 /// specialist's answer under `key`: each entry that did not read, which
-/// could hold the generalist's partial weighing, then each answer
-/// stored under another key, which can only be that weighing.
+/// could hold the generalist's answer, `what`, then each answer stored
+/// under another key, which can only be that answer.
 fn listed_problems(
     store: &Path,
-    key: &str,
+    (key, what): (&str, &str),
     names: impl IntoIterator<Item = io::Result<OsString>>,
 ) -> Vec<String> {
     let mut problems = Vec::new();

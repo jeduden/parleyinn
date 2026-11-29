@@ -227,7 +227,7 @@ fn a_store_entry_that_does_not_read_is_named() {
     ];
 
     assert_eq!(
-        listed_problems(Path::new("answers"), &key, names),
+        listed_problems(Path::new("answers"), (&key, PARTIAL), names),
         [
             "read an entry of answers: an entry gone".to_owned(),
             format!("review-code's partial weighing was stored as {weighing}"),
