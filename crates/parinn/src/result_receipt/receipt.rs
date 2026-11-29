@@ -13,14 +13,18 @@ use record::digest::{Digest, HexError};
 use serde_json::{Map, Value, json};
 
 /// The body's format version.
-pub(crate) const FORMAT: u64 = 1;
+pub(crate) const FORMAT: u64 = 2;
 
 /// The most bytes a receipt may hold (ENG-44).
 pub(crate) const MAX_SIZE: usize = 1 << 20;
 
-/// The evidence class of a result whose capture is not bound to the
-/// receipt: the node's word for it (LANE-05).
+/// The evidence class of a result whose tree is unbound: the node's
+/// word for it (LANE-05, ENG-42).
 pub(crate) const CLAIM: &str = "claim";
+
+/// What a result's tree reads when no worktree checkpoint binds it
+/// (LANE-05).
+pub(crate) const UNBOUND: &str = "unbound";
 
 /// The evidence class a result needs to answer a check (LANE-05).
 pub(crate) const OWN_CHECK: &str = "own check";
@@ -31,12 +35,33 @@ pub(crate) const CI_ATTESTED: &str = "CI attested";
 
 /// One check's recorded result.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Outcome {
+pub(crate) struct CheckResult {
     pub(crate) name: String,
     /// The digest of the check's entry in the list of checks.
     pub(crate) entry_digest: Digest,
-    pub(crate) exit_status: i32,
+    /// Its tool result's structural `is_error` is absent or false.
+    pub(crate) passed: bool,
+    /// The tree it was executed on; none while unbound.
+    pub(crate) tree: Option<String>,
     pub(crate) evidence_class: String,
+    pub(crate) reuse: Reuse,
+}
+
+/// Whether a result ran for this receipt or was copied from the earlier
+/// receipt it names (ENG-42).
+/// It is signed as `reused`, true or false.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Reuse {
+    Fresh,
+    Reused,
+}
+
+/// Whether `value` is a Git object id: 40 or 64 lowercase hex digits.
+pub(crate) fn object_id(value: &str) -> bool {
+    matches!(value.len(), 40 | 64)
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 /// The review outcome as the review wrote it.
@@ -52,7 +77,7 @@ pub(crate) struct Body {
     pub(crate) commit: String,
     pub(crate) tree: String,
     pub(crate) list_digest: Digest,
-    pub(crate) results: Vec<Outcome>,
+    pub(crate) results: Vec<CheckResult>,
     pub(crate) review: Option<Review>,
     /// The digest of the reviewer definitions the review ran under.
     pub(crate) reviewer_definitions: Option<Digest>,
@@ -120,8 +145,10 @@ impl Body {
                 json!({
                     "name": r.name,
                     "entry_digest": r.entry_digest.to_hex(),
-                    "exit_status": r.exit_status,
+                    "passed": r.passed,
+                    "tree": r.tree.as_deref().unwrap_or(UNBOUND),
                     "evidence_class": r.evidence_class,
+                    "reused": r.reuse == Reuse::Reused,
                 })
             })
             .collect();
@@ -156,7 +183,7 @@ impl Body {
         let results = match f.take("results")? {
             Value::Array(items) => items
                 .into_iter()
-                .map(Outcome::from_value)
+                .map(CheckResult::from_value)
                 .collect::<Result<_, _>>()?,
             _ => return Err(malformed("results is not a list")),
         };
@@ -181,24 +208,39 @@ impl Body {
     }
 }
 
-impl Outcome {
+impl CheckResult {
     fn from_value(value: Value) -> Result<Self, ReceiptError> {
         let mut f = Fields::of(value, "result")?;
         let name = text(f.take("name")?, "name")?;
         let entry_digest = digest(f.take("entry_digest")?, "entry_digest")?;
-        let exit_status = f
-            .take("exit_status")?
-            .as_i64()
-            .and_then(|n| i32::try_from(n).ok())
-            .ok_or_else(|| malformed("exit_status is not an integer"))?;
+        let passed = f
+            .take("passed")?
+            .as_bool()
+            .ok_or_else(|| malformed("passed is not true or false"))?;
+        let tree = match text(f.take("tree")?, "tree")? {
+            t if t == UNBOUND => None,
+            t if object_id(&t) => Some(t),
+            _ => {
+                return Err(malformed(
+                    "a result's tree is not a Git object id or unbound",
+                ));
+            }
+        };
         let evidence_class = text(f.take("evidence_class")?, "evidence_class")?;
+        let reuse = match f.take("reused")? {
+            Value::Bool(true) => Reuse::Reused,
+            Value::Bool(false) => Reuse::Fresh,
+            _ => return Err(malformed("reused is not true or false")),
+        };
         f.finish()?;
 
         Ok(Self {
             name,
             entry_digest,
-            exit_status,
+            passed,
+            tree,
             evidence_class,
+            reuse,
         })
     }
 }
@@ -412,4 +454,4 @@ impl Receipt {
 mod tests;
 
 #[cfg(test)]
-pub(crate) use tests::device as test_device;
+pub(crate) use tests::{device as test_device, event as test_event};

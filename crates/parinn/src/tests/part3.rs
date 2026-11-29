@@ -714,7 +714,7 @@ fn log_one(p: &Process, home_id: Option<&str>) -> std::sync::Arc<structured_log:
 /// The structured log of `p`'s home, with `home_id` supplied, its
 /// settings layers where `p`'s commands find them, as it stands after
 /// `logging` ran under it.
-pub(super) fn log_with(
+pub(crate) fn log_with(
     p: &Process,
     home_id: Option<&str>,
     logging: impl FnOnce(),
@@ -733,7 +733,7 @@ pub(super) fn log_with(
     log
 }
 
-pub(super) fn logged_lines(p: &Process) -> Vec<Value> {
+pub(crate) fn logged_lines(p: &Process) -> Vec<Value> {
     std::fs::read_to_string(log_file(p))
         .unwrap_or_default()
         .lines()

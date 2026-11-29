@@ -914,5 +914,5 @@ mod part3;
 mod part4;
 
 pub(crate) use part2::{audited, junk_store, owner_only_dirs};
-pub(crate) use part3::recorded;
+pub(crate) use part3::{log_with, logged_lines, recorded};
 pub(crate) use part4::audit_text;
