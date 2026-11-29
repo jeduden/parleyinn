@@ -1,5 +1,6 @@
 use review_eval::log::RunLog;
 
+use super::summary::plural;
 use super::*;
 use crate::plan::parse_dispatch;
 
