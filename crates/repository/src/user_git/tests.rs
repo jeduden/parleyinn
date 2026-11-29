@@ -6,6 +6,7 @@ use testkit::TempDir;
 
 use super::{UserGit, rules};
 use crate::Error;
+use crate::ignore::parse;
 
 /// The user files `standard` names below a temporary home, none there.
 fn user(home: &Path) -> UserGit {
@@ -68,8 +69,12 @@ fn a_setting_that_changes_nothing_compared_passes() {
 #[test]
 fn the_default_ignore_file_is_read() {
     let dir = TempDir::new().unwrap();
-    put(&dir.path().join(".config/git/ignore"), "*.log\n");
-    assert_eq!(rules(&user(dir.path())).unwrap().len(), 1);
+    put(
+        &dir.path().join(".config/git/ignore"),
+        "*.log\n# x\n/out/\n",
+    );
+    let patterns = rules(&user(dir.path())).unwrap();
+    assert_eq!(patterns, parse(b"*.log\n/out/\n").unwrap());
 }
 
 #[test]
@@ -83,7 +88,7 @@ fn the_default_ignore_file_is_read_through_a_link() {
         home.join(".config/git/ignore"),
     )
     .unwrap();
-    assert_eq!(rules(&user(home)).unwrap().len(), 2);
+    assert_eq!(rules(&user(home)).unwrap(), parse(b"a\nb\n").unwrap());
 }
 
 #[test]
