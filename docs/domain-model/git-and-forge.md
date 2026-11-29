@@ -91,8 +91,8 @@ summary: >-
   key the room's owner enrolled and recorded in the room (LANE-05, LANE-22).
 - **Result receipt**: The receipt (Record) of the own-check results the
   editing run's node recorded for one commit, each bound by digest to its entry
-  in the default branch's checks and keeping its evidence class, at
-  most `own check` (LANE-05), with the review outcome as the review wrote it and
+  in the default branch's checks and keeping its evidence class, at most
+  `own check` (LANE-05), with the review outcome ENG-28 writes, unchanged, and
   the digest of the executable that signed it (ENG-42). The node's device
   key signs it or, on an ephemeral node, the token key its access token
   carries, with its token certificate, under a domain tag no principal act

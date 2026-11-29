@@ -371,7 +371,8 @@ pin or other receipt carries, and MUST be signed by the node's device key or, on
 an ephemeral node, by the token key its access token carries, with its token
 certificate in the receipt (SEC-10).
 The default branch MUST list the device keys that may sign result receipts, never
-one key per node, on a path `CODEOWNERS` names (ENG-21).
+one key per node, under `.github/`, a path whose changes its code owner approves
+(ENG-21).
 Neither command MAY open a socket or start a program (I4, ENG-16).
 
 ### ENG-43

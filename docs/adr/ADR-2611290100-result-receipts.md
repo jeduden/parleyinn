@@ -28,9 +28,10 @@ verify the signed record instead of running it again.
 On 28 November 2026 the stakeholder chose the design's option 1, one
 node. Three conditions came with it. ParleyInn uses it on this
 repository. ParleyInn provides it as `parinn` subcommands and a GitHub
-action released with them. This repository runs both from an earlier
-release locked in `mise.lock`. The same day the stakeholder took the
-recommended answer to each of the four questions on the
+action released with them. This repository is to run both from an
+earlier release locked in `mise.lock`, which names none yet. The
+same day the stakeholder took the recommended answer to each of the
+four questions on the
 [options page](../../research/notes/review-attestation/open-questions.html).
 
 ## Decision

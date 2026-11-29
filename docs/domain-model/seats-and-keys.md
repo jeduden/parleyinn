@@ -70,7 +70,8 @@ summary: >-
   room and its expiry (PEER-06, PRV-10). A node with only a token key signs no
   principal or expire acts, and every pin it writes restores only once stamped
   (PEER-06, PRV-10), though its own events are trusted on that node as that
-  node's trusted sources. It signs that node's result receipts (ENG-42).
+  node's trusted sources. On an ephemeral node it, not a device key, signs
+  that node's result receipts (ENG-42).
 - **Key event**: The structural event a node records in a device seat in its
   personal room for a device key or, on a token-key-only node, a token key,
   carrying only its kind, the key's fingerprint, the digest of its recovery

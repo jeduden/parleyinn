@@ -307,8 +307,9 @@ receipt, its signing key, the check and both exit statuses, and no result
 receipt MAY answer a check (ENG-16) until the default branch passes again and
 that issue is closed.
 A blocking finding of the second review that the review outcome a result
-receipt carried did not hold MUST open a forge issue naming the receipt and the
-finding, and MUST be counted, but stops no result receipt by itself, since a
-second review of the same change may differ honestly.
-The second review MUST hold a model credential of its own, read the landed
-change as data and be able to write nothing but a forge issue.
+receipt carried did not hold MUST make the workflow open a forge issue naming
+the receipt and the finding, and MUST be counted, but stops no result receipt
+by itself, since a second review of the same change may differ honestly.
+The second review MUST hold a model credential of its own and read the landed
+change as data; its agents write nothing (ENG-28), and the workflow that opens
+the forge issue holds no other permission to write.
