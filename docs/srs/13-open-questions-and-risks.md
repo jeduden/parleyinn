@@ -145,7 +145,7 @@ summary: >-
 - **OQ-21**: Answered by the stakeholder (20 October 2026): ParleyInn may send a
   person's explicit room response to a linked pull-request review or a linked
   issue through the B3 forge bridge, with that person's own forge credential
-  (LANE-08, LANE-34, SEC-28).
+  (LANE-08, LANE-36, SEC-28).
   This does not authorize forge approval or landing write-back (register X6).
   - Resolution path: Closed
 - **OQ-23**: Ship a price table with the release, or show model tokens only

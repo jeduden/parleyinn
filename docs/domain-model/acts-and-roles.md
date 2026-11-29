@@ -86,7 +86,7 @@ exactly one kind (LANE-31).
   target forge review or issue item, and the forge account that will send it.
   It authorizes the forge bridge to send that post's text to the review thread
   or as a comment on the linked issue, using the person's own forge credential
-  on the enabled host (LANE-08, LANE-34, SEC-28). The act is not a forge
+  on the enabled host (LANE-08, LANE-36, SEC-28). The act is not a forge
   approval or landing request; the post alone authorizes no send.
 - **Expire act**: Once PRV-10 ships, an act a node records, signed with its
   device key, ending only an expiry its original act set. It ends a bar, a mute

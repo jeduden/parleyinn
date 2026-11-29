@@ -22,8 +22,8 @@ hand it over, and publish or import it as untrusted data.
 Milestone M9 of [SRS §12.2](../docs/srs/12-delivery-plan.md), the last.
 Its rows are P2, and each item lands through its own proposal and ADR.
 
-Scope: LANE-08, LANE-34, LANE-11, LANE-15; VIEW-13, VIEW-19; REC-23; the rest
-of SEC-26; SEC-28.
+Scope: LANE-08, LANE-34, LANE-36, LANE-11, LANE-15; VIEW-13, VIEW-19; REC-23;
+the rest of SEC-26; SEC-28.
 
 ## Tasks
 
@@ -31,7 +31,7 @@ of SEC-26; SEC-28.
    authorized
    by its read credential owner for that room, explicit replies to linked
    pull-request threads and issues, and forge state shown as `asserted`:
-   LANE-08, LANE-34, SEC-28, VIEW-13, VIEW-19
+   LANE-08, LANE-34, LANE-36, SEC-28, VIEW-13, VIEW-19
 2. Handover and succession: LANE-11
 3. Bundles, export and import as a foreign room: LANE-15, REC-23,
    SEC-26

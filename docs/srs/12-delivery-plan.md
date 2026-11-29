@@ -227,8 +227,8 @@ condition: M1 measured the target and did not meet it.
 
 ### M9 — Review, publishing, bridges
 
-- Scope: LANE-08, LANE-34, LANE-11, LANE-15, VIEW-13, VIEW-19, REC-23, the rest
-  of SEC-26, SEC-28 (REC-23's import also applies PEER-10's refusal)
+- Scope: LANE-08, LANE-34, LANE-36, LANE-11, LANE-15, VIEW-13, VIEW-19, REC-23,
+  the rest of SEC-26, SEC-28 (REC-23's import also applies PEER-10's refusal)
 - Exit criteria: Each item lands through its own proposal and ADR; forge
   approvals and pull-request state show as `asserted` beside the room's branch
   and pull-request links; after the forge read credential owner grants sharing

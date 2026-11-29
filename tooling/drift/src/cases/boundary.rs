@@ -43,8 +43,8 @@ pub(super) fn boundary_cases() -> Vec<Case> {
             BOUNDARY,
             Injection::replace(
                 REGISTER,
-                "| off        | yes      | P1                         | SEC-20, SEC-21, SEC-23      |",
-                "| on         | yes      | P1                         | SEC-20, SEC-21, SEC-23      |",
+                "| off        | yes      | P1                         | SEC-20, SEC-21, SEC-23",
+                "| on         | yes      | P1                         | SEC-20, SEC-21, SEC-23",
             ),
             gate(BOUNDARY),
             "row 8 is B1 and \"on\" by default, not off",
