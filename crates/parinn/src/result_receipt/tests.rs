@@ -431,3 +431,42 @@ fn help_for_the_verb_is_the_usage() {
     assert_eq!(code, EXIT_USAGE);
     assert!(err.starts_with("usage: parinn result-receipt"));
 }
+
+#[test]
+fn the_entry_point_reads_its_own_executable_and_refuses_a_bad_command_line() {
+    let w = World::new();
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let code = w.p.with_context(&DEV, |ctx| {
+        result_receipt(["sign".to_owned()].into_iter(), ctx, &mut out, &mut err)
+    });
+    assert_eq!(code, EXIT_USAGE);
+    assert!(own_executable_digest().is_ok());
+}
+
+#[test]
+fn every_failure_says_what_failed_and_keeps_its_cause() {
+    use std::error::Error as _;
+    let io = || io::Error::other("gone");
+    let cases: Vec<(Failure, &str, bool)> = vec![
+        (
+            Failure::Entry {
+                path: PathBuf::from("keys"),
+                line: 3,
+                source: Box::new(io()),
+            },
+            "keys line 3: gone",
+            true,
+        ),
+        (
+            Failure::Executable(io()),
+            "read the running executable: gone",
+            true,
+        ),
+        (Failure::Write(io()), "write the output: gone", true),
+        (Failure::Usage("no verb".to_owned()), "no verb", false),
+    ];
+    for (failure, text, has_source) in cases {
+        assert_eq!(failure.to_string(), text);
+        assert_eq!(failure.source().is_some(), has_source, "{text}");
+    }
+}
