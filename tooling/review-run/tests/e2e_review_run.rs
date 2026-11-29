@@ -29,8 +29,9 @@ use testkit::TempDir;
 /// ends at its turn budget without an answer, or only its part
 /// `CUT_PART` does. A specialist run on a part of its diff also states
 /// a finding of that part's own. The agent `REFUSE_AGENT` names also
-/// states a revision in no form, until its prompt tells it of its
-/// previous attempt, or always when `REFUSE_ALWAYS` is set.
+/// states a finding line at the forms' template place, which names no
+/// place, until its prompt tells it of its previous attempt, or always
+/// when `REFUSE_ALWAYS` is set.
 const CLAUDE: &str = r#"#!/bin/sh
 if [ "$1" = "--version" ]; then echo "2.1.0 (Claude Code)"; exit 0; fi
 if [ -n "$CLAUDE_CODE_CHILD_SESSION" ] || [ -n "$CLAUDE_AUTO_BACKGROUND_TASKS" ]; then
@@ -93,9 +94,10 @@ case "$prompt" in
 esac
 "#;
 
-/// The revision in no form the refused agent states, as the stand-in
-/// writes it into the log's JSON.
-const BAD: &str = r"\nrevised: `src/a.rs:3 — old` → `src/a.rs:3 — new`";
+/// The finding line at the forms' template place the refused agent
+/// states, as the stand-in writes it into the log's JSON: it names no
+/// place, so it does not read.
+const BAD: &str = r"\npath:line — if not addressed: a copied form — I9";
 
 const DISPATCH: &str = r#"{
   "review-code": ["lang-rust", "test-engineer-unit"],
@@ -672,7 +674,7 @@ fn a_part_cut_off_at_its_turn_budget_after_reading_its_diff_is_merged_as_it_stan
 }
 
 #[test]
-fn a_line_in_no_form_blocks_quoted_its_run_is_not_paid_for_again_and_the_gate_posts_it() {
+fn a_line_naming_no_place_blocks_quoted_its_run_is_not_paid_for_again_and_the_gate_posts_it() {
     let home = TempDir::new().unwrap();
     let dir = home.path().join("work");
     workdir(&dir);
@@ -694,13 +696,15 @@ fn a_line_in_no_form_blocks_quoted_its_run_is_not_paid_for_again_and_the_gate_po
             .any(|f| f.path == "review/reports/lang-rust.md"
                 && f.severity == "blocking"
                 && f.body
-                    == "lang-rust has a report whose line 2 is neither a linked finding nor a \
-                    requirement request: `revised: `src/a.rs:3 — old` → `src/a.rs:3 — new``"),
+                    == "lang-rust has a report whose line 2 names the place path:line, the \
+                    form's template, not a file and line: `path:line — if not addressed: a \
+                    copied form — I9`"),
         "{:?}",
         outcome.findings
     );
     assert_eq!(usage_of(&dir, "lang-rust")["attempts"].as_u64(), Some(1));
-    // Its finding stays in its report; the line in no form is named apart.
+    // Its finding stays in its report; the line naming no place is named
+    // apart.
     assert_eq!(
         fs::read_to_string(dir.join("review/reports/lang-rust.md")).unwrap(),
         "src/a.rs:3 — if not addressed: a long line hides a bug — I9\n\

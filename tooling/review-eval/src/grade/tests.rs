@@ -382,7 +382,7 @@ fn a_lenient_specialist_is_not_held_to_the_line_count() {
 }
 
 #[test]
-fn a_specialist_line_the_review_cannot_read_fails_its_run_and_the_rest_is_graded() {
+fn a_specialist_line_in_a_generalist_s_form_is_kept_in_no_form_and_the_rest_is_graded() {
     let c = component(Kind::Specialist, "lang-rust", true);
     let bad = "a.rs:1 — blocking — an unwrap — ENG-16";
     let log = stated_log(&[bad, UNWRAP], "outcome: findings — x.");
@@ -393,11 +393,11 @@ fn a_specialist_line_the_review_cannot_read_fails_its_run_and_the_rest_is_graded
 
     let graded = grade(&c, &case("lang-rust", expect), &log);
 
+    assert!(graded.passed(), "{:?}", graded.failures);
     assert_eq!(
-        graded.failures,
+        graded.slips,
         [format!(
-            "report line does not read: has a report whose line 1 is neither a linked finding \
-             nor a requirement request: `{bad}`"
+            "kept at its place in no form, for its generalist to weigh as it states: {bad}"
         )]
     );
 }
@@ -990,3 +990,4 @@ mod ids;
 mod near;
 mod outcome;
 mod paths;
+mod unformed;

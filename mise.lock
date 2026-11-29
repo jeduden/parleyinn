@@ -165,6 +165,33 @@ url = "https://github.com/jeduden/mdsmith/releases/download/v0.55.1/mdsmith-darw
 url_api = "https://api.github.com/repos/jeduden/mdsmith/releases/assets/535819580"
 provenance = "github-attestations"
 
+[[tools."github:jeduden/parleyinn"]]
+version = "0.1.0"
+backend = "github:jeduden/parleyinn"
+specifiers = ["0.1.0"]
+
+[tools."github:jeduden/parleyinn".options]
+matching_regex = "^parinn-"
+
+[tools."github:jeduden/parleyinn"."platforms.linux-arm64"]
+checksum = "sha256:4d8091c3a0ad9c59672ec1e20b64dfc311eab47568f13bd3fccabf5dfefd6e8f"
+url = "https://github.com/jeduden/parleyinn/releases/download/v0.1.0/parinn-linux-arm64"
+url_api = "https://api.github.com/repos/jeduden/parleyinn/releases/assets/807962237"
+provenance = "github-attestations"
+
+[tools."github:jeduden/parleyinn"."platforms.linux-x64"]
+checksum = "sha256:6c2de9cd09758853a4067b8d457003b03811e53bae004ba122dd7929047b79fb"
+url = "https://github.com/jeduden/parleyinn/releases/download/v0.1.0/parinn-linux-amd64"
+url_api = "https://api.github.com/repos/jeduden/parleyinn/releases/assets/807962240"
+provenance = "github-attestations"
+provenance_verified = true
+
+[tools."github:jeduden/parleyinn"."platforms.macos-arm64"]
+checksum = "sha256:c93432f64adf12b0a9a1d8c86350855b6e07d4180744319fc5b09d24a0711144"
+url = "https://github.com/jeduden/parleyinn/releases/download/v0.1.0/parinn-darwin-arm64"
+url_api = "https://api.github.com/repos/jeduden/parleyinn/releases/assets/807962248"
+provenance = "github-attestations"
+
 [[tools."github:rustsec/rustsec"]]
 version = "0.22.2"
 backend = "github:rustsec/rustsec"

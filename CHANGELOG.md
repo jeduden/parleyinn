@@ -9,6 +9,23 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
 
 ## Unreleased
 
+- This repository checks its own result receipts: `mise.lock` locks
+  `parinn` v0.1.0, and the Result receipt workflow runs v0.1.0's
+  action on a receipt posted as a pull-request comment. It reports
+  beside CI and decides nothing (ADR-2611290100).
+- The release preflight prepares its runner to confine the
+  end-to-end suite, as CI does (ENG-12).
+
+## v0.1.0, 29 November 2026
+
+The first release.
+
+- `parinn result-receipt plan|make|check`, a first cut (ENG-42,
+  ENG-44): `make` signs a result receipt of a commit's check results
+  with the node's device key, and `check` checks one with no network.
+  Every result is a `claim` so far, so every check is a gap. The GitHub
+  action `actions/result-receipt` runs `check` from a locked release
+  (ENG-43); docs/actions/result-receipt.md is its interface.
 - A purge now zeroes each purged transcript line in its transcript
   source's consumed-prefix hash, so the hash confirms no guess at the
   purged bytes, and ingest refuses a line that repeats a purged line's
@@ -135,4 +152,5 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
 ### Upgrade notes
 
 - An invariant change is a design change (§1.3), so the release that
-  carries this rewording is a new major version.
+  carries this rewording is a new major version. v0.1.0 is the first
+  release, so no earlier version upgrades to it.

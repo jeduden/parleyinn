@@ -5,18 +5,19 @@
 //! a local directory, or a GitHub Actions cache restored into one: no
 //! network, no server (I4).
 //!
-//! An answer is reused only when it is there, its log shows a
-//! successful result with an answer, and, for a specialist, its report
-//! is the one its log reads as, with no line that does not read; for a
-//! generalist, its answer reads. Only an accepted answer is stored:
+//! An answer is reused only when it is there, its log shows a successful
+//! result with an answer, and, for a specialist, its report is the one
+//! its log reads as, with no line that does not read; for a generalist,
+//! its answer reads and holds no finding of a severity the review reads
+//! as blocking for its word alone. Only an accepted answer is stored:
 //! never a run that did not run, was cut off, read only part of its diff
-//! or stated a line that does not read. A
-//! write goes to a directory of its own and is renamed into place, so a
-//! reader sees an answer whole or not at all, and of two writers of one
-//! key the first rename wins and the second leaves it as it is. A store
-//! read alone, `--answers-read-only`, writes nothing. A stored answer
-//! is taken out of circulation by its key, `review-run answers drop`,
-//! in the spirit of I5.
+//! or stated a line that does not read, so a slip blocks one review and
+//! the next weighs again. A write goes to a directory of its own and is
+//! renamed into place, so a reader sees an answer whole or not at all,
+//! and of two writers of one key the first rename wins and the second
+//! leaves it as it is. A store read alone, `--answers-read-only`, writes
+//! nothing. A stored answer is taken out of circulation by its key,
+//! `review-run answers drop`, in the spirit of I5.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -227,7 +228,9 @@ fn write_all(
 /// shows a successful result with an answer, and a specialist's report
 /// is the one its log reads as, its ids held to `known`, with no line
 /// that does not read; a generalist's weighing, read from its whole log
-/// as the outcome reads it, reads.
+/// as the outcome reads it, reads and holds no finding of a severity the
+/// outcome reads as blocking for its word alone
+/// ([`review_eval::report::other_severity`]).
 ///
 /// # Errors
 ///
@@ -249,7 +252,20 @@ pub fn accepted(
     }
     if kind != Kind::Specialist {
         let weighing = review_eval::report::weighing(&log.texts, &log.answer);
-        return outcome::unreadable(&weighing).map_or(Ok(()), |why| Err(why.to_owned()));
+        if let Some(why) = outcome::unreadable(&weighing) {
+            return Err(why.to_owned());
+        }
+        return match weighing
+            .lines()
+            .find(|l| review_eval::report::other_severity(l))
+        {
+            Some(line) => Err(format!(
+                "it answered a finding of a severity the review reads as blocking for its word \
+                 alone: `{}`",
+                line.trim()
+            )),
+            None => Ok(()),
+        };
     }
     let report = report.ok_or("it holds no report")?;
     // A stored log is read with no name: the lines it names are its own.

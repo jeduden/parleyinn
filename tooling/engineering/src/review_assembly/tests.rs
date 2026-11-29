@@ -16,13 +16,10 @@ fn repo() -> Checkout {
 /// says.
 fn assembled_as(shape: Shape) -> Assembled {
     let mut blocking = Vec::new();
-    if shape == Shape::Moved {
-        blocking.push(format!("{SPECIALIST} is in no form: `{MOVED}`"));
-    }
     if shape == Shape::PastTenth {
         blocking.extend(
             (1..=review_run::outcome::MOST_UNREADABLE)
-                .map(|n| format!("{SPECIALIST} is in no form: `{}`", no_form(n))),
+                .map(|n| format!("{SPECIALIST} is in no form: `{}`", placeless(n))),
         );
         blocking.push(format!(
             "{SPECIALIST} and {PAST} more lines that do not read"
@@ -75,7 +72,7 @@ fn each_shape_states_its_lines_and_answers_its_outcome() {
     assert_eq!(Shape::Contradicted.states(), FIRST);
     let past = Shape::PastTenth.states();
     assert_eq!(past.lines().count(), 1 + unreadable_lines());
-    assert_eq!(past.lines().last(), Some(no_form(12).as_str()));
+    assert_eq!(past.lines().last(), Some(placeless(12).as_str()));
 
     assert_eq!(Shape::Withdrawn.answers(), NONE);
     assert_eq!(Shape::Contradicted.answers(), NONE);
@@ -86,7 +83,11 @@ fn each_shape_states_its_lines_and_answers_its_outcome() {
 #[test]
 fn the_lines_past_the_tenth_are_two_more() {
     assert_eq!(unreadable_lines(), 12);
-    assert_eq!(no_form(3), "src/c.rs:3 — a line in no form");
+    assert_eq!(
+        placeless(3),
+        "path:line — if not addressed: form 3 is copied — I9"
+    );
+    assert_eq!(moved_kept(), format!("src/a.rs:5 — in no form: {MOVED}"));
     assert_eq!(
         withdrew_nothing(),
         "note: withdrew nothing at src/b.rs:2 — the hook is never reached"
@@ -119,7 +120,7 @@ fn a_review_that_wrote_nothing_is_named_for_each_shape() {
             ("withdrawn", 1),
             ("revised-nothing", 1),
             ("withdrew-nothing", 3),
-            ("moved", 2),
+            ("moved", 1),
             ("unanswered", 1),
             ("contradicted", 1),
             ("past-tenth", 12),
@@ -150,14 +151,15 @@ fn a_withdrawal_s_note_kept_in_the_report_or_left_uncounted_is_named() {
 }
 
 #[test]
-fn a_moved_revision_not_quoted_is_named() {
+fn a_moved_revision_quoted_in_a_blocking_finding_is_named() {
     let mut wrote = assembled_as(Shape::Moved);
-    wrote.blocking = vec![format!("{SPECIALIST} is in no form: `{FIRST}`")];
+    wrote.blocking = vec![format!("{SPECIALIST} is in no form: `{MOVED}`")];
 
     assert_eq!(
         shape_problems(Shape::Moved, &wrote),
         [format!(
-            "moved: a revision that moves a finding is not a blocking finding quoting it: {:?}",
+            "moved: a revision that moves a finding is a blocking finding quoting it, not kept \
+             at its new place: {:?}",
             wrote.blocking
         )]
     );
@@ -169,14 +171,15 @@ fn a_line_past_the_tenth_quoted_or_the_rest_uncounted_is_named() {
     wrote.blocking.pop();
     wrote
         .blocking
-        .push(format!("{SPECIALIST} is in no form: `{}`", no_form(11)));
+        .push(format!("{SPECIALIST} is in no form: `{}`", placeless(11)));
 
     let problems = shape_problems(Shape::PastTenth, &wrote);
 
     assert_eq!(problems.len(), 2, "{problems:?}");
     assert_eq!(
         problems[0],
-        "past-tenth: `src/c.rs:11 — a line in no form`, past the first 10, is quoted"
+        "past-tenth: `path:line — if not addressed: form 11 is copied — I9`, past the first 10, \
+         is quoted"
     );
     assert!(problems[1].starts_with("past-tenth: the lines past the first 10 are not counted"));
 }

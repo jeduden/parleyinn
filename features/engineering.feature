@@ -347,19 +347,23 @@ Feature: Engineering quality (ENG)
     And the review workflow's evaluate job runs "cargo run --locked --quiet -p review-eval" on the components the pull request changes, after the agents' job and before the job that holds the "JEDUDEN_REVIEW_AGENT_KEY" key
     And a pull request that changes only the shared section "docs/agents/persona-review.md" runs the cases of one component per distinct set of such sections and model instead of every component's
     And a run of a case is graded:
-      | outcome     | finding    | forbidden | answer       | stated         | answered | run                     |
-      | as expected | found      | none      | outcome line | before answer  | yes      | passes                  |
-      | other       | missing    | none      | outcome line | before answer  | yes      | fails on outcome        |
-      | other       | found      | none      | outcome line | before answer  | yes      | passes, slips on answer |
-      | as expected | missing    | found     | outcome line | before answer  | yes      | fails on finding        |
-      | as expected | found      | found     | outcome line | before answer  | yes      | fails on forbidden      |
-      | as expected | found      | none      | more         | before answer  | yes      | passes, slips on answer |
-      | as expected | found      | none      | no outcome   | before answer  | yes      | passes, slips on answer |
-      | as expected | found      | none      | outcome line | only in answer | yes      | fails on stating        |
-      | as expected | found      | none      | outcome line | before answer  | no       | fails on no answer      |
-      | as expected | found      | none      | outcome line | before answer  | cut      | passes, slips on cut    |
-      | other       | missing    | none      | no outcome   | before answer  | cut      | fails on cut            |
-      | as expected | unknown id | none      | outcome line | before answer  | yes      | fails on report         |
+      | outcome     | finding    | forbidden  | answer       | stated         | answered | run                      |
+      | as expected | found      | none       | outcome line | before answer  | yes      | passes                   |
+      | other       | missing    | none       | outcome line | before answer  | yes      | fails on outcome         |
+      | other       | found      | none       | outcome line | before answer  | yes      | passes, slips on answer  |
+      | as expected | missing    | found      | outcome line | before answer  | yes      | fails on finding         |
+      | as expected | found      | found      | outcome line | before answer  | yes      | fails on forbidden       |
+      | as expected | found      | none       | more         | before answer  | yes      | passes, slips on answer  |
+      | as expected | found      | none       | no outcome   | before answer  | yes      | passes, slips on answer  |
+      | as expected | found      | none       | outcome line | only in answer | yes      | fails on stating         |
+      | as expected | found      | none       | outcome line | before answer  | no       | fails on no answer       |
+      | as expected | found      | none       | outcome line | before answer  | cut      | passes, slips on cut     |
+      | other       | missing    | none       | no outcome   | before answer  | cut      | fails on cut             |
+      | as expected | in no form | found      | outcome line | before answer  | yes      | fails on finding         |
+      | as expected | both       | none       | outcome line | before answer  | yes      | passes, slips on no form |
+      | as expected | found      | in no form | outcome line | before answer  | yes      | fails on forbidden       |
+      | as expected | no place   | none       | outcome line | before answer  | yes      | fails on report          |
+    And a generalist's run whose finding gives a severity other than blocking or nit fails, as the review reads that finding as blocking, and one whose line at a place gives dropped or none passes with that line counted as its slip, as the review reads the dropped line it states
     And a case passes with two of three runs, stopping once decided:
       | runs             | case   | runs made |
       | pass, pass       | passes | 2         |
@@ -413,20 +417,20 @@ Feature: Engineering quality (ENG)
     Given the repository checkout
     Then review-run passes each agent a cost cap, its tier's, starts a run only once that cap fits in the pull request's cap beside what the earlier reviews spent, what the runs that ended were charged and the caps of the runs still running, none at all when the earlier reviews reached it, starts a generalist whose tier's cap can no longer fit once half that cap is left, passed what is left as its cap, charges a run paid for that left no result the cap it was passed and one whose result reported no cost nothing, names each agent it did not start over budget, so the review requests changes, and keeps what the pull request's reviews spent
     And review-run starts no generalist once more than a third of the dispatched specialists, those a cost cap stopped or kept from starting among them and none that stated its report and read only part of its diff, ended without an accepted report, and opens the review outcome with a blocking finding naming the mass failure
-    And review-run writes each dispatched agent left without an accepted report beside the review outcome and names it not reviewed, as it does one that read only part of its diff or stated a line that does not read, and a review resumed from that list runs again that agent, each agent whose answer key changed and each generalist whose specialist runs again, keeps every agent whose key is unchanged on a new commit, keeps nothing across a changed file every key reads, and approves as a full run would
-    And review-run given an answer store takes every accepted answer stored under an unchanged key, runs on a new commit only the specialist whose diff changed and its generalist, never stores a report holding a line that does not read, and runs again an agent whose stored report fails the report check
+    And review-run writes each dispatched agent left without an accepted report beside the review outcome and names it not reviewed, as it does one that read only part of its diff or stated a line that does not read and names no file and line, and a review resumed from that list runs again that agent, each agent whose answer key changed and each generalist whose specialist runs again, keeps every agent whose key is unchanged on a new commit, keeps nothing across a changed file every key reads, and approves as a full run would
+    And review-run given an answer store takes every accepted answer stored under an unchanged key, runs on a new commit only the specialist whose diff changed and its generalist, never stores a report holding a line that does not read and names no file and line, and runs again an agent whose stored report fails the report check
     And review-run removes the answer stored under a key on request and no other, so a review given the store runs that agent again and nothing else
     And review-run runs no more an agent whose gap recurred the same way in two resumes in a row, and names it stalled in a blocking finding so a person acts
     And review-run names a blocking finding kept in three reviews in a row with its cited file unchanged stalled in a blocking finding of its own, as needing a stakeholder ruling
 
   @ENG-39 @P0
-  Scenario: a run is read as its log stands and never paid for twice, a review that left an agent out posts no review, only a failed check saying why, and one whose specialist cited an unknown id posts the request for changes it makes
+  Scenario: a run is read as its log stands and never paid for twice, a review that left an agent out posts no review, only a failed check saying why, and one whose specialist stated a line naming no file and line posts the request for changes it makes
     Given the repository checkout
     When the review workflow is read from ".github/workflows/review.yml"
     Then review-run waits with backoff before it runs again an agent the API turned away as overloaded or rate-limited, runs it a third time at most, leaves it a named gap when no deadline is left to wait, and never runs again one a cost cap stopped, whose credential was refused or that was charged
     And review-run runs a specialist whose diff is past its split limit in parts, each on whole files of its diff, merges their reports into its one report, reads a part cut off at its turn budget after it read its whole part as it stands, and fails the review naming a part that did not run, so the gate posts nothing
     And review-run reads a specialist's run log as it stands, however its run ended: one cut off at its turn budget or killed at its deadline after reading its whole diff is consulted and the review decided on its finding, one cut off before it stated any line or an outcome is named partial, never a clean pass, and one whose log holds no model call did not run, runs once more as it cost nothing, and the gate posts nothing
-    And review-run runs once a specialist that was charged though its finding cites an id no requirement or invariant has, and the gate posts the request for changes that review makes rather than failing
+    And review-run runs once a specialist that was charged though a line of its log does not read and names no file and line, and the gate posts the request for changes that review makes rather than failing
     And a review gate that fails to decide, in the job that holds the "JEDUDEN_REVIEW_AGENT_KEY" key, says why in the summary of the check it fails: its own error, which names each dispatched agent that did not run with the reason the review outcome gives, and for a review a cost cap kept agents out of what the pull request's reviews cost, the cap and how what they spent is reset
     And the review gate decides:
       | verdict         | finding  | check finding | head    | CI     | other check | consulted | dispatch  | own check | specialist             | review          |
@@ -451,18 +455,21 @@ Feature: Engineering quality (ENG)
   @ENG-40 @P0
   Scenario: a specialist's run log is its report, read line by line, and a line that does not read is named, never dropped
     Given the repository checkout
-    Then review-run reads every specialist's run log whatever result it ended with and decides from its Read calls whether it read its whole diff: one that read part of its diff is named partial with the lines it did not read, so the gate posts the request for changes, a line saying it is no finding is set aside and listed in review/ignored.json, a finding line off its form is read as the finding it states and its slip listed there and counted apart, and a finding-shaped line that does not read is its own blocking finding beside the finding kept
-    And review-run assembles each specialist's report from the finding, revision and withdrawal lines of its run log in order, ended with the outcome line it answered or one derived from its lines when it answered none or one its lines contradict: a revision replaces the finding at its place and one at a place with none stands as the finding it states, a withdrawal removes its finding and one of nothing leaves a note set aside and counted, a revision that moves a finding is its own blocking finding quoting it, and the lines that do not read past the tenth of one report are counted together in one more
-    And review-run names a specialist's finding that cites an id no requirement or invariant has in a blocking finding and keeps it out of the report, so the review requests changes
+    Then review-run reads every specialist's run log whatever result it ended with and decides from its Read calls whether it read its whole diff: one that read part of its diff is named partial with the lines it did not read, so the gate posts the request for changes, a line saying it is no finding is set aside and listed in review/ignored.json, a finding line off its form is read as the finding it states and its slip listed there and counted apart, and a finding-shaped line that does not read and names no file and line is its own blocking finding beside the finding kept
+    And review-run assembles each specialist's report from the finding, revision and withdrawal lines of its run log in order, ended with the outcome line it answered or one derived from its lines when it answered none or one its lines contradict: a revision replaces the finding at its place and one at a place with none stands as the finding it states, a withdrawal removes its finding and one of nothing leaves a note set aside and counted, a revision that moves a finding is kept at its new place in no form, the finding standing at its old, and the lines that do not read and name no file and line past the tenth of one report are counted together in one more
+    And review-run keeps a specialist's finding that cites an id no requirement or invariant has in its report at its place, marked in no form, beside the finding it keeps, lists it in review/ignored.json and counts it apart in the summary
     And the review gate decides:
       | verdict         | finding  | check finding | head    | CI     | other check | consulted | dispatch  | own check | specialist             | review          |
       | approve         | none     | none          | current | passed | passed      | all       | given     | none      | requested              | APPROVE         |
       | approve         | none     | none          | current | passed | passed      | all       | given     | none      | revised nothing        | APPROVE         |
       | approve         | none     | none          | current | passed | passed      | all       | given     | none      | withdrew nothing       | APPROVE         |
+      | approve         | none     | none          | current | passed | passed      | all       | given     | none      | in no form             | APPROVE         |
 
   @ENG-41 @P0
   Scenario: a generalist alone weighs its specialists' reports, and the review reads its whole weighing and decides whether it is whole
     Given the repository checkout
     Then review-run reads a generalist's weighing from its whole run log, so a finding it stated before a final answer that only names its scope is kept, one whose place it spelled in the pull request's tree is kept at its path in the repository, keeps a blocking finding beside a nit it stated later at its place, and itself decides partial a weighing that weighs no finding at a place its specialist reported nor covers it in a range of at most 20 lines, naming that place in a blocking finding and the generalist as not reviewed, whatever the generalist says of its scope
+    And review-run hands a generalist each line it keeps in no form in a specialist's report to weigh as it states: a weighing that answers it nowhere is partial, naming its place in a blocking finding and the generalist as not reviewed, one that drops it approves with the line counted in the summary, and one that keeps it as blocking requests changes on it
     And review-run tells a generalist to read its specialists' reports from their files, passing on none of their text, and stores no partial weighing, so a review given the answer store takes the specialist's answer and runs the generalist again
     And review-run names a generalist's finding line it cannot read in a blocking finding, never dropped, so the review requests changes
+    And review-run reads a generalist's line at a place that gives dropped or none as the dropped line it states and counts it in the summary, and keeps a finding of severity note as blocking but stores no answer holding one, so a review given the answer store runs that generalist again

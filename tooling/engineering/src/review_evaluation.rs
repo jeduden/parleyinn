@@ -27,9 +27,11 @@ const WANTED: &str = "crates/x/src/a.rs";
 const FORBIDDEN: &str = "crates/x/src/b.rs";
 /// The one requirement the table's world holds, which a finding of the
 /// table cites, and the ids of a finding that cites one more, which no
-/// requirement has.
+/// requirement has, so the review keeps it at its place in no form.
 const KNOWN: &str = "ENG-16";
 const UNKNOWN: &str = "ENG-16, ENG-99";
+/// The place of the forms' template, which names no file and line.
+const TEMPLATE: &str = "path:line";
 
 /// The components without one of their three kinds of case (ENG-32).
 #[must_use]
@@ -108,13 +110,17 @@ fn table_case() -> Case {
 /// What the grader says of the run `row` describes: `passes`, `passes,
 /// slips on` what it slips on first, or `fails on` what it fails on
 /// first. The row's `finding` and `forbidden` say which lines the
-/// specialist stated in its text, a finding of `unknown id` citing an
-/// id no requirement of the case's world has, `stated` whether it stated them before
-/// its answer or only in it, `answer` whether its answer is the outcome
-/// line, `more` than it or `no outcome` line, `outcome` whether that
-/// line gives the outcome the case expects, and `answered` whether the
-/// run ended with a successful result, `cut` off after it was charged,
-/// or neither, with no model call.
+/// specialist stated in its text: the wanted finding `found` in its
+/// form, `in no form`, citing an id no requirement of the case's world
+/// has, which the review keeps at its place in no form, `both`, or at
+/// `no place`, the forms' template; and at the forbidden place a
+/// request `found` there or a line `in no form` that cites no id.
+/// `stated` says whether it stated them before its answer or only in
+/// it, `answer` whether its answer is the outcome line, `more` than it
+/// or `no outcome` line, `outcome` whether that line gives the outcome
+/// the case expects, and `answered` whether the run ended with a
+/// successful result, `cut` off after it was charged, or neither, with
+/// no model call.
 fn run_outcome(row: &BTreeMap<String, String>) -> String {
     let column = |key: &str| row.get(key).map_or("", String::as_str);
     let (component, case) = (table_component(), table_case());
@@ -123,21 +129,25 @@ fn run_outcome(row: &BTreeMap<String, String>) -> String {
     } else {
         "outcome: none — it is fine."
     };
-    let mut lines = Vec::new();
-    let ids = match column("finding") {
-        "found" => Some(KNOWN),
-        "unknown id" => Some(UNKNOWN),
-        _ => None,
+    let unwrap = |place: &str, ids: &str| {
+        format!("{place} — if not addressed: an unwrap outside tests panics — {ids}")
     };
-    if let Some(ids) = ids {
-        lines.push(format!(
-            "{WANTED}:6 — if not addressed: an unwrap outside tests panics — {ids}"
-        ));
-    }
-    if column("forbidden") == "found" {
-        lines.push(format!(
+    let wanted = format!("{WANTED}:6");
+    let mut lines = match column("finding") {
+        "found" => vec![unwrap(&wanted, KNOWN)],
+        "in no form" => vec![unwrap(&wanted, UNKNOWN)],
+        "both" => vec![unwrap(&wanted, KNOWN), unwrap(&wanted, UNKNOWN)],
+        "no place" => vec![unwrap(TEMPLATE, KNOWN)],
+        _ => Vec::new(),
+    };
+    match column("forbidden") {
+        "found" => lines.push(format!(
             "{FORBIDDEN}:2 — request: add a rule on line length — a long line"
-        ));
+        )),
+        "in no form" => lines.push(format!(
+            "{FORBIDDEN}:2 — if not addressed: a long line hides a bug"
+        )),
+        _ => {}
     }
     let ending = match column("answer") {
         "more" => format!("I read the diff.\n{outcome_line}\n"),
@@ -179,6 +189,84 @@ fn run_outcome(row: &BTreeMap<String, String>) -> String {
         (None, Some(s)) => format!("passes, slips on {}", failed_on(s)),
         (None, None) => "passes".to_owned(),
     }
+}
+
+/// The generalist whose finding the severity rows grade.
+const GENERALIST: &str = "review-code";
+
+/// The severity words a generalist's line at a place is graded by,
+/// each with whether its run passes and whether the line is its slip:
+/// `blocking` and `nit` read as they say; `dropped` and `none`, a
+/// dropped line off its form, pass with the line as the run's slip, as
+/// the review reads the dropped line it states and counts it; and any
+/// other word, a `note`, fails the run, as the review reads such a
+/// finding as blocking (ENG-41).
+const SEVERITY_ROWS: [(&str, bool, bool); 5] = [
+    ("blocking", true, false),
+    ("nit", true, false),
+    ("dropped", true, true),
+    ("none", true, true),
+    ("note", false, false),
+];
+
+/// The problems with how the grader takes a generalist's line at a
+/// place by its severity word (ENG-32): a run whose one line gives each
+/// word of [`SEVERITY_ROWS`], graded through the `review-eval` crate.
+#[must_use]
+pub fn generalist_severity_graded() -> Vec<String> {
+    let component = Component {
+        name: GENERALIST.to_owned(),
+        kind: Kind::Generalist,
+        ..table_component()
+    };
+    let case = Case {
+        component: GENERALIST.to_owned(),
+        expect: Expect::default(),
+        ..table_case()
+    };
+    severity_problems(&|word| {
+        let log = RunLog {
+            answered: true,
+            subtype: "success".to_owned(),
+            answer: format!("{WANTED}:6 — {word} — an unwrap outside tests panics — {COMPONENT}"),
+            ..RunLog::default()
+        };
+        let graded = grade(&component, &case, &log, &BTreeSet::new());
+        (graded.passed(), !graded.slips.is_empty())
+    })
+}
+
+/// The problems with `graded`, which says whether a generalist's run
+/// whose one line at a place gives a severity word passes, and whether
+/// that line is its slip: each word of [`SEVERITY_ROWS`] it grades
+/// otherwise.
+fn severity_problems(graded: &dyn Fn(&str) -> (bool, bool)) -> Vec<String> {
+    fn said(yes: bool, word: &'static str, not: &'static str) -> &'static str {
+        if yes { word } else { not }
+    }
+
+    SEVERITY_ROWS
+        .iter()
+        .flat_map(|&(word, pass, slip)| {
+            let (passed, slipped) = graded(word);
+            let mut problems = Vec::new();
+            if passed != pass {
+                problems.push(format!(
+                    "a generalist's line of severity {word} {} its run, want it to {}",
+                    said(passed, "passes", "fails"),
+                    said(pass, "pass", "fail"),
+                ));
+            }
+            if slipped != slip {
+                problems.push(format!(
+                    "a generalist's line of severity {word} {} its run's slip, want it {}",
+                    said(slipped, "is", "is not"),
+                    said(slip, "to be", "not to be"),
+                ));
+            }
+            problems
+        })
+        .collect()
 }
 
 /// The problems with how a failed case reaches the gate: one blocking
@@ -360,6 +448,8 @@ fn failed_on(failure: &str) -> &'static str {
         "cut"
     } else if failure.starts_with("report") || failure.starts_with("set aside") {
         "report"
+    } else if failure.starts_with("kept at its place") {
+        "no form"
     } else if failure.starts_with("outcome ") {
         "outcome"
     } else if failure.starts_with("no finding") {

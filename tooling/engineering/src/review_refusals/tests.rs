@@ -8,7 +8,7 @@ fn repo() -> Checkout {
 }
 
 #[test]
-fn the_checkout_s_review_run_names_an_unknown_id_and_an_unread_line() {
+fn the_checkout_s_review_run_keeps_an_unknown_id_in_no_form_and_names_an_unread_line() {
     let work = TempDir::new().unwrap();
 
     let problems = review_run_names_what_it_refuses(&repo(), work.path());
@@ -26,14 +26,15 @@ fn an_outcome_that_approves_naming_neither_is_named_by_part() {
     )
     .unwrap();
     let verdict = "the review does not request changes: approve";
-    let cited = "no blocking finding names lang-rust's report citing ENG-999";
-    let apart =
-        "lang-rust's report does not keep its finding apart from the one citing ENG-999: \"\"";
+    let kept = "lang-rust's report does not keep its finding citing ENG-999 at its place in no \
+                form beside the one it keeps: \"\"";
+    let listed = "lang-rust's finding citing ENG-999 is not listed in review/ignored.json";
+    let counted = "the summary does not count lang-rust's finding citing ENG-999: s";
     let unread = "no blocking finding names review-code's finding line it cannot read";
 
     assert_eq!(
         outcome_problems(work.path(), &[Part::Report]),
-        [verdict, cited, apart]
+        [verdict, kept, listed, counted]
     );
     assert_eq!(
         outcome_problems(work.path(), &[Part::Weighing]),
@@ -42,17 +43,21 @@ fn an_outcome_that_approves_naming_neither_is_named_by_part() {
     assert!(outcome_problems(work.path(), &[Part::Runs]).is_empty());
     assert_eq!(
         outcome_problems(work.path(), &Part::ALL),
-        [verdict, cited, apart, unread]
+        [verdict, kept, listed, counted, unread]
     );
 }
 
 #[test]
-fn a_report_that_keeps_the_unknown_id_beside_its_finding_is_named() {
+fn a_report_that_refuses_the_unknown_id_or_keeps_it_in_its_form_is_named() {
     let work = TempDir::new().unwrap();
     fs::create_dir_all(work.path().join("review/reports")).unwrap();
-    let report =
-        format!("src/a.rs:1 — if not addressed: a hook panics — {UNKNOWN_ID}\n{KNOWN_FINDING}\n");
+    let report = format!("{UNKNOWN_FINDING}\n{KNOWN_FINDING}\n");
     fs::write(work.path().join("review/reports/lang-rust.md"), &report).unwrap();
+    fs::write(
+        work.path().join(review_run::reading::IGNORED),
+        format!(r#"[{{"text": "{UNKNOWN_FINDING}"}}]"#),
+    )
+    .unwrap();
     fs::write(
         work.path().join("review/outcome.json"),
         r#"{"verdict": "request_changes", "summary": "s", "findings": [
@@ -63,10 +68,16 @@ fn a_report_that_keeps_the_unknown_id_beside_its_finding_is_named() {
 
     assert_eq!(
         outcome_problems(work.path(), &[Part::Report]),
-        [format!(
-            "lang-rust's report does not keep its finding apart from the one citing ENG-999: \
-             {report:?}"
-        )]
+        [
+            "a blocking finding refuses lang-rust's finding citing ENG-999, which is its \
+             generalist's to weigh"
+                .to_owned(),
+            format!(
+                "lang-rust's report does not keep its finding citing ENG-999 at its place in no \
+                 form beside the one it keeps: {report:?}"
+            ),
+            "the summary does not count lang-rust's finding citing ENG-999: s".to_owned(),
+        ]
     );
 }
 
@@ -189,11 +200,15 @@ fn a_specialist_run_again_after_its_report_was_refused_is_named() {
     assert!(retry_problems(&["a".to_owned()]).is_empty());
     assert_eq!(
         retry_problems(&["a".to_owned(), "b".to_owned()]),
-        ["review-run ran lang-rust 2 times, not once after it cited an unknown id"]
+        [
+            "review-run ran lang-rust 2 times, not once after a line of its log named no file and line"
+        ]
     );
     assert_eq!(
         retry_problems(&[]),
-        ["review-run ran lang-rust 0 times, not once after it cited an unknown id"]
+        [
+            "review-run ran lang-rust 0 times, not once after a line of its log named no file and line"
+        ]
     );
 }
 

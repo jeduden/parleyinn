@@ -407,6 +407,23 @@ fn the_verify_job_pins_the_release_build_workflow_s_identity_and_ref() {
 }
 
 #[test]
+fn every_verify_pins_a_release_signer_at_main() {
+    let mut release = good();
+    if let Some(j) = release.release.jobs.iter_mut().find(|j| j.name == "verify") {
+        j.text.push_str(
+            "      - run: gh attestation verify extra --repo jeduden/parleyinn \\\n                       --cert-identity https://github.com/jeduden/parleyinn/.github/workflows/release-build.yml@refs/heads/x\n",
+        );
+    }
+
+    has(
+        &release.provenance_from_the_release_build_workflow(),
+        "job verify verifies an attestation against \
+         https://github.com/jeduden/parleyinn/.github/workflows/release-build.yml@refs/heads/x, \
+         which no release signs at refs/heads/main",
+    );
+}
+
+#[test]
 fn a_verify_by_regular_expression_is_named_unpinned() {
     let problems = provenance(
         File::Release,

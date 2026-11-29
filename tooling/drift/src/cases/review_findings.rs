@@ -79,8 +79,8 @@ pub(super) fn review_withdrawal_cases() -> Vec<Case> {
             "ENG-40",
             Injection::replace(
                 REPORT,
-                "Line::Prose | Line::Withdrawn(_) => {}",
-                "Line::Prose => {}\n            Line::Withdrawn(_) => return Some(Problem::Malformed { line: number }),",
+                "Line::Prose | Line::Withdrawn(_) | Line::Unformed(_) => {}",
+                "Line::Prose | Line::Unformed(_) => {}\n            Line::Withdrawn(_) => return Some(Problem::Malformed { line: number }),",
             ),
             cargo_lib_test(
                 "review-gate",
@@ -196,9 +196,9 @@ pub(super) fn review_unknown_id_post_case() -> Case {
         ),
         cargo_lib_test(
             "engineering",
-            "review_refusals::tests::the_checkout_s_review_run_names_an_unknown_id_and_an_unread_line",
+            "review_refusals::tests::the_checkout_s_review_run_keeps_an_unknown_id_in_no_form_and_names_an_unread_line",
         ),
-        "the_checkout_s_review_run_names_an_unknown_id_and_an_unread_line",
+        "the_checkout_s_review_run_keeps_an_unknown_id_in_no_form_and_names_an_unread_line",
     )
 }
 
@@ -665,8 +665,8 @@ pub(super) fn review_token_cases() -> Vec<Case> {
 /// The drifts that would drop a finding unseen: a specialist's place in
 /// bold read as prose, a finding-shaped line with a place that cannot
 /// be read left out, and a generalist's finding line the review cannot
-/// read passed by, or a report citing an unknown id left unnamed
-/// (ENG-40, ENG-41, I6).
+/// read passed by, or a finding citing an unknown id kept as a finding,
+/// not in no form for its generalist to weigh (ENG-40, ENG-41, I6).
 pub(super) fn review_finding_shape_cases() -> Vec<Case> {
     const REPORT: &str = "tooling/review-gate/src/report.rs";
     vec![
@@ -713,7 +713,7 @@ pub(super) fn review_finding_shape_cases() -> Vec<Case> {
             "a_generalist_s_finding_line_the_review_cannot_read_blocks_and_is_named",
         ),
         case(
-            "review-run deciding a review whose report cites an unknown id unnamed",
+            "review-run keeping a finding that cites an unknown id as its specialist's finding",
             "ENG-40",
             Injection::replace(
                 "tooling/review-run/src/reading.rs",
@@ -722,9 +722,9 @@ pub(super) fn review_finding_shape_cases() -> Vec<Case> {
             ),
             cargo_lib_test(
                 "engineering",
-                "review_refusals::tests::the_checkout_s_review_run_names_an_unknown_id_and_an_unread_line",
+                "review_refusals::tests::the_checkout_s_review_run_keeps_an_unknown_id_in_no_form_and_names_an_unread_line",
             ),
-            "the_checkout_s_review_run_names_an_unknown_id_and_an_unread_line",
+            "the_checkout_s_review_run_keeps_an_unknown_id_in_no_form_and_names_an_unread_line",
         ),
     ]
 }

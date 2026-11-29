@@ -58,7 +58,10 @@ as expected|found|none|outcome line|only in answer|yes|fails on stating
 as expected|found|none|outcome line|before answer|no|fails on no answer
 as expected|found|none|outcome line|before answer|cut|passes, slips on cut
 other|missing|none|no outcome|before answer|cut|fails on cut
-as expected|unknown id|none|outcome line|before answer|yes|fails on report";
+as expected|in no form|found|outcome line|before answer|yes|fails on finding
+as expected|both|none|outcome line|before answer|yes|passes, slips on no form
+as expected|found|in no form|outcome line|before answer|yes|fails on forbidden
+as expected|no place|none|outcome line|before answer|yes|fails on report";
 
 #[test]
 fn the_grading_table_of_the_scenario_holds() {
@@ -70,7 +73,7 @@ fn the_grading_table_of_the_scenario_holds() {
         })
         .collect();
 
-    assert_eq!(rows.len(), 12);
+    assert_eq!(rows.len(), 15);
     assert_eq!(run_graded(&rows), Vec::<String>::new());
 }
 
@@ -129,6 +132,10 @@ fn every_failure_is_named_by_its_first_words() {
     assert_eq!(
         failed_on("ended without a successful result: error_max_turns"),
         "cut"
+    );
+    assert_eq!(
+        failed_on("kept at its place in no form, for its generalist to weigh as it states: x"),
+        "no form"
     );
     assert_eq!(failed_on("outcome none, want findings"), "outcome");
     assert_eq!(failed_on("no finding at a.rs"), "finding");
@@ -498,4 +505,34 @@ fn the_checkout_s_shared_sections_plan_one_component_per_set_and_model() {
             "{section}"
         );
     }
+}
+
+#[test]
+fn the_grader_passes_a_generalist_s_blocking_nit_or_dropped_line_and_fails_any_other_word() {
+    assert_eq!(generalist_severity_graded(), Vec::<String>::new());
+}
+
+#[test]
+fn a_severity_word_graded_otherwise_is_named() {
+    assert_eq!(
+        severity_problems(&|_| (true, false)),
+        [
+            "a generalist's line of severity dropped is not its run's slip, want it to be",
+            "a generalist's line of severity none is not its run's slip, want it to be",
+            "a generalist's line of severity note passes its run, want it to fail",
+        ]
+    );
+    assert_eq!(
+        severity_problems(&|word| (word == "note", word == "blocking")),
+        [
+            "a generalist's line of severity blocking fails its run, want it to pass",
+            "a generalist's line of severity blocking is its run's slip, want it not to be",
+            "a generalist's line of severity nit fails its run, want it to pass",
+            "a generalist's line of severity dropped fails its run, want it to pass",
+            "a generalist's line of severity dropped is not its run's slip, want it to be",
+            "a generalist's line of severity none fails its run, want it to pass",
+            "a generalist's line of severity none is not its run's slip, want it to be",
+            "a generalist's line of severity note passes its run, want it to fail",
+        ]
+    );
 }

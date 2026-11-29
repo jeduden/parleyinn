@@ -188,7 +188,10 @@ when a gate failed.
   names the host when it fails.
 - A flake has a root cause. No retry, `continue-on-error`, `|| true`,
   skipped test or quarantine turns a failure green. One rerun may confirm
-  a failure that is not the change's.
+  a failure that is not the change's. The one exception is a job that
+  reports and decides nothing, such as the Result receipt workflow
+  (ADR-2611290100): it may continue past a refusal when its summary and
+  a warning name it.
 - No job touches the real `HOME`, `PARINN_HOME` or Claude Code
   configuration (ENG-14), and each workflow holds the least `permissions:`
   it needs, and zizmor stays green.

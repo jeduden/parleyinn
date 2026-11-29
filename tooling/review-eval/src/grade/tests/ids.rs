@@ -6,8 +6,13 @@ use super::*;
 const MISSING: &str = "docs/domain-model/places.md:11 — if not addressed: it cites SEC-99, which no section defines \
      — SEC-99, ENG-16";
 
+/// The slip of `line`, kept at its place in no form.
+fn kept(line: &str) -> String {
+    format!("kept at its place in no form, for its generalist to weigh as it states: {line}")
+}
+
 #[test]
-fn a_finding_that_cites_an_id_no_requirement_has_fails_its_run_as_the_review_refuses_it() {
+fn a_finding_that_cites_an_id_no_requirement_has_is_kept_in_no_form_and_is_none_of_its_findings() {
     let c = component(Kind::Specialist, "domain-model-places", true);
     let log = stated_log(&[MISSING], "outcome: findings — x.");
     let expect = Expect {
@@ -19,14 +24,9 @@ fn a_finding_that_cites_an_id_no_requirement_has_fails_its_run_as_the_review_ref
 
     assert_eq!(
         graded.failures,
-        [
-            "no finding at docs/domain-model/places.md".to_owned(),
-            format!(
-                "report line does not read: has a report whose line 1 cites SEC-99, which no \
-                 requirement or invariant has: `{MISSING}`"
-            ),
-        ]
+        ["no finding at docs/domain-model/places.md"]
     );
+    assert_eq!(graded.slips.last(), Some(&kept(MISSING)));
 }
 
 #[test]
@@ -59,10 +59,6 @@ fn the_ids_are_the_world_s_and_no_others() {
     let lacking = super::super::grade(&c, &case, &log, &world(&["ENG-16"]));
 
     assert!(held.passed(), "{:?}", held.failures);
-    assert_eq!(lacking.failures.len(), 1, "{:?}", lacking.failures);
-    assert!(
-        lacking.failures[0].contains("cites I8"),
-        "{:?}",
-        lacking.failures
-    );
+    assert_eq!(held.slips, Vec::<String>::new());
+    assert_eq!(lacking.slips.last(), Some(&kept(&line)));
 }

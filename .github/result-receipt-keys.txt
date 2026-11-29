@@ -1,0 +1,10 @@
+# The keys that may sign a result receipt this repository's Result
+# receipt workflow checks (ADR-2611290100), one hex Ed25519 public key
+# a line. CODEOWNERS names this path, so no pull request adds a key
+# without the stakeholder.
+#
+# First cut: the device key of the ephemeral node that edits plan
+# 2611280904, made on 29 November 2026. An ephemeral node gets a new
+# key with each container, so this list changes until the token key of
+# a node's access token can sign instead (SEC-10).
+f267f8f737a8059c49307079ccf1ba312171fd449efcd461dc060d09d5fddeb2

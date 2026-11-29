@@ -78,6 +78,13 @@ fn a_run_is_graded(_w: &mut World, step: &Step) -> Result<(), String> {
 }
 
 #[then(
+    regex = r"^a generalist's run whose finding gives a severity other than blocking or nit fails, as the review reads that finding as blocking, and one whose line at a place gives dropped or none passes with that line counted as its slip, as the review reads the dropped line it states$"
+)]
+fn a_generalist_s_other_severity_fails(_w: &mut World) -> Result<(), String> {
+    outcome(review_evaluation::generalist_severity_graded())
+}
+
+#[then(
     regex = r"^a case that fails is a blocking finding at its component's file, naming the case, the model and the first failure$"
 )]
 fn a_failed_case_is_a_blocking_finding(_w: &mut World) -> Result<(), String> {

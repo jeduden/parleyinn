@@ -193,8 +193,9 @@ fn review_of(
     (runs, lines.into_inner().unwrap(), host)
 }
 
-/// A malformed revision, as a specialist wrote one.
-const MALFORMED: &str = "revised: `a.rs:1 — old` → `a.rs:1 — new`";
+/// A finding line at the forms' template place, as a specialist
+/// copied one: it names no place, so it does not read.
+const MALFORMED: &str = "path:line — if not addressed: a copied form — I9";
 
 /// A specialist that, before it is told why its first did not run,
 /// states a finding and [`MALFORMED`]; told, states nothing and answers
@@ -222,7 +223,7 @@ fn specialist_prompts(host: &FakeHost) -> Vec<String> {
 }
 
 #[test]
-fn a_line_in_no_form_is_named_apart_and_its_run_is_not_paid_for_again() {
+fn a_line_naming_no_place_is_named_apart_and_its_run_is_not_paid_for_again() {
     let dir = workdir(false);
 
     let (runs, _, host) = review_of(dir.path(), malformed_once);
@@ -232,8 +233,8 @@ fn a_line_in_no_form_is_named_apart_and_its_run_is_not_paid_for_again() {
     assert_eq!(rust.attempts, 1);
     assert_eq!(specialist_prompts(&host).len(), 1);
     assert!((rust.log.cost - 0.01).abs() < 1e-9, "{}", rust.log.cost);
-    // Its finding is its report, which the gate takes; the line in no
-    // form is named apart.
+    // Its finding is its report, which the gate takes; the line naming
+    // no place is named apart.
     let report = fs::read_to_string(dir.path().join("review/reports/lang-rust.md")).unwrap();
     assert_eq!(
         report,

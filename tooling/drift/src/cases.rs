@@ -19,6 +19,7 @@ mod review_logs;
 mod review_reports;
 mod review_stability;
 mod spend;
+mod unformed;
 mod verdict;
 mod weighings;
 mod world;
@@ -199,6 +200,7 @@ fn late_cases() -> Vec<Case> {
         assembly::cases(),
         review_logs::review_deadline_cases(),
         weighings::cases(),
+        unformed::cases(),
     ]
     .concat()
 }

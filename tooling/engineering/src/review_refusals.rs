@@ -1,17 +1,19 @@
-//! What the review's runner names instead of passing by, in three parts,
-//! each one requirement's sentences ([`Part`]). The gate holds no tree,
-//! so it reads a cited id by its shape alone; the runner, which reads
-//! the SRS, names a specialist's finding that cites an id no requirement
-//! or invariant has in a blocking finding, quoting it, and keeps it out
-//! of the report its generalist reads (ENG-40). A generalist's finding
-//! line the runner cannot read is named the same way, never dropped as
-//! prose (ENG-41). The run was paid for, so its specialist is not run
-//! again, and the gate, run on what `review-run` wrote, posts the
-//! request for changes rather than failing (ENG-39). The check runs
-//! `review-run` on a work directory with a stand-in for the `claude`
-//! command line whose specialist cites such an id on every run and
-//! whose generalist answers such a line, and requires of each part it is
-//! given what that part holds.
+//! What the review's runner does with a line it cannot read, in three
+//! parts, each one requirement's sentences ([`Part`]). The gate holds no
+//! tree, so it reads a cited id by its shape alone; the runner, which
+//! reads the SRS, keeps a specialist's finding that cites an id no
+//! requirement or invariant has in its report at its place, in no form,
+//! for its generalist to weigh, beside the finding it keeps, lists it
+//! in `review/ignored.json` and counts it in the summary (ENG-40). A
+//! generalist's finding line the runner cannot read is named in a
+//! blocking finding, never dropped as prose (ENG-41). A specialist's
+//! run that was paid for is not run again though a line of its log
+//! names no file and line, and the gate, run on what `review-run`
+//! wrote, posts the request for changes rather than failing (ENG-39).
+//! The check runs `review-run` on a work directory with a stand-in for
+//! the `claude` command line whose specialist states such lines on every
+//! run and whose generalist answers such a line, and requires of each
+//! part it is given what that part holds.
 
 use std::fs;
 use std::path::Path;
@@ -28,25 +30,34 @@ pub const SPECIALIST: &str = "lang-rust";
 pub const GENERALIST: &str = "review-code";
 /// The id the specialist cites, which no requirement or invariant has.
 pub const UNKNOWN_ID: &str = "ENG-999";
+/// The specialist's finding citing [`UNKNOWN_ID`], which the review
+/// keeps at its place in no form.
+pub const UNKNOWN_FINDING: &str = "src/a.rs:1 — if not addressed: a hook panics — ENG-999";
+/// A line at the forms' template place, which names no file and line.
+pub const PLACELESS: &str = "path:line — if not addressed: a copied form — I9";
 /// A finding the specialist states beside the one citing [`UNKNOWN_ID`],
 /// citing an invariant, which stays in its report.
 pub const KNOWN_FINDING: &str = "src/b.rs:2 — if not addressed: a panic stops the hook — I9";
 /// The finding line the generalist answers, its place unreadable.
 pub const UNREAD: &str = "src/a.rs:x — blocking — an unwrap — lang-rust";
+/// What the summary says of the one line kept in no form.
+pub const COUNTED: &str =
+    "Kept at its place in no form, for its generalist to weigh as it states: 1 line";
 
 /// A part of the check, each holding `review-run` to one requirement's
 /// sentences.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Part {
-    /// ENG-40: the specialist's finding citing [`UNKNOWN_ID`] is named in
-    /// a blocking finding and kept out of its report, so the review
-    /// requests changes.
+    /// ENG-40: the specialist's finding citing [`UNKNOWN_ID`] is kept in
+    /// its report at its place in no form, beside [`KNOWN_FINDING`],
+    /// listed in `review/ignored.json` and counted in the summary.
     Report,
     /// ENG-41: the generalist's finding line [`UNREAD`] is named in a
     /// blocking finding, so the review requests changes.
     Weighing,
-    /// ENG-39: the specialist, paid for, runs once, and the gate posts
-    /// the request for changes rather than failing.
+    /// ENG-39: the specialist, paid for though [`PLACELESS`] names no
+    /// file and line, runs once, and the gate posts the request for
+    /// changes rather than failing.
     Runs,
 }
 
@@ -55,10 +66,10 @@ impl Part {
     pub const ALL: [Self; 3] = [Self::Report, Self::Weighing, Self::Runs];
 }
 
-/// A stand-in for the `claude` command line: the specialist states a
-/// finding citing [`UNKNOWN_ID`] and answers its outcome line on every
-/// run, each run's prompt kept; the generalist answers [`UNREAD`] and a
-/// closing sentence.
+/// A stand-in for the `claude` command line: the specialist states
+/// [`UNKNOWN_FINDING`], [`KNOWN_FINDING`] and [`PLACELESS`] and answers
+/// its outcome line on every run, each run's prompt kept; the generalist
+/// answers [`UNREAD`] and a closing sentence.
 #[derive(Debug, Default)]
 pub struct RefusalHost {
     prompts: Mutex<Vec<String>>,
@@ -93,9 +104,7 @@ impl Host for RefusalHost {
             (answer.clone(), answer)
         } else {
             (
-                format!(
-                    "src/a.rs:1 — if not addressed: a hook panics — {UNKNOWN_ID}\n{KNOWN_FINDING}"
-                ),
+                format!("{UNKNOWN_FINDING}\n{KNOWN_FINDING}\n{PLACELESS}"),
                 "outcome: findings — one finding.".to_owned(),
             )
         };
@@ -153,9 +162,10 @@ pub fn prepare(checkout: &Checkout, workdir: &Path) -> Result<(), String> {
 /// What is wrong with the outcome `review-run` wrote in `workdir`, for
 /// the parts `parts` names: for the report and the weighing, a review
 /// that does not request changes; for the report, the specialist's
-/// finding citing [`UNKNOWN_ID`] not named in a blocking finding, or not
-/// kept out of its report; for the weighing, the generalist's line not
-/// named in one. The runs read no outcome.
+/// finding citing [`UNKNOWN_ID`] refused in a blocking finding, not kept
+/// in its report at its place in no form, not listed beside the outcome
+/// or not counted in its summary; for the weighing, the generalist's
+/// line not named in a blocking finding. The runs read no outcome.
 #[must_use]
 pub fn outcome_problems(workdir: &Path, parts: &[Part]) -> Vec<String> {
     let report = parts.contains(&Part::Report);
@@ -180,7 +190,7 @@ pub fn outcome_problems(workdir: &Path, parts: &[Part]) -> Vec<String> {
         })
     };
     if report {
-        problems.extend(report_problems(workdir, named));
+        problems.extend(report_problems(workdir, &outcome.summary, named));
     }
     if weighing && !named("review/", UNREAD) {
         problems.push(format!(
@@ -193,24 +203,44 @@ pub fn outcome_problems(workdir: &Path, parts: &[Part]) -> Vec<String> {
 
 /// What is wrong with the specialist's report `review-run` wrote in
 /// `workdir`, by `named`, whether a blocking finding at a path holds
-/// some words: its finding citing [`UNKNOWN_ID`] not named in one, or
-/// not kept out of the report beside [`KNOWN_FINDING`].
-fn report_problems(workdir: &Path, named: impl Fn(&str, &str) -> bool) -> Vec<String> {
+/// some words, and the outcome's `summary`: its finding citing
+/// [`UNKNOWN_ID`] refused in one, not kept at its place in no form
+/// beside [`KNOWN_FINDING`], not listed in `review/ignored.json`, or not
+/// counted in the summary.
+fn report_problems(
+    workdir: &Path,
+    summary: &str,
+    named: impl Fn(&str, &str) -> bool,
+) -> Vec<String> {
     let mut problems = Vec::new();
-    if !named(
+    if named(
         &format!("review/reports/{SPECIALIST}.md"),
         &format!("cites {UNKNOWN_ID}"),
     ) {
         problems.push(format!(
-            "no blocking finding names {SPECIALIST}'s report citing {UNKNOWN_ID}"
+            "a blocking finding refuses {SPECIALIST}'s finding citing {UNKNOWN_ID}, which is \
+             its generalist's to weigh"
         ));
     }
     let report = fs::read_to_string(workdir.join(format!("review/reports/{SPECIALIST}.md")))
         .unwrap_or_default();
-    if !report.contains(KNOWN_FINDING) || report.contains(UNKNOWN_ID) {
+    let kept = review_gate::report::no_form("src/a.rs", 1, UNKNOWN_FINDING);
+    if !report.contains(KNOWN_FINDING) || !report.lines().any(|l| l == kept) {
         problems.push(format!(
-            "{SPECIALIST}'s report does not keep its finding apart from the one citing \
-             {UNKNOWN_ID}: {report:?}"
+            "{SPECIALIST}'s report does not keep its finding citing {UNKNOWN_ID} at its place \
+             in no form beside the one it keeps: {report:?}"
+        ));
+    }
+    let ignored =
+        fs::read_to_string(workdir.join(review_run::reading::IGNORED)).unwrap_or_default();
+    if !ignored.contains(UNKNOWN_FINDING) {
+        problems.push(format!(
+            "{SPECIALIST}'s finding citing {UNKNOWN_ID} is not listed in review/ignored.json"
+        ));
+    }
+    if !summary.contains(COUNTED) {
+        problems.push(format!(
+            "the summary does not count {SPECIALIST}'s finding citing {UNKNOWN_ID}: {summary}"
         ));
     }
 
@@ -225,7 +255,8 @@ pub fn retry_problems(prompts: &[String]) -> Vec<String> {
     match prompts.len() {
         1 => Vec::new(),
         n => vec![format!(
-            "review-run ran {SPECIALIST} {n} times, not once after it cited an unknown id"
+            "review-run ran {SPECIALIST} {n} times, not once after a line of its log named no \
+             file and line"
         )],
     }
 }
@@ -328,9 +359,9 @@ pub fn review_run_refuses(checkout: &Checkout, workdir: &Path, parts: &[Part]) -
     }
     let mut out = Vec::new();
     let mut err = Vec::new();
-    // Its one specialist is refused, which would trip the breaker and
-    // keep the generalist whose unread line the check needs from
-    // starting: this review's breaker never trips.
+    // Its one specialist's report is not accepted, which would trip the
+    // breaker and keep the generalist whose unread line the check needs
+    // from starting: this review's breaker never trips.
     let args = [
         "--workdir".to_owned(),
         workdir.display().to_string(),

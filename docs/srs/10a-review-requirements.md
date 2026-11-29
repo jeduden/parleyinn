@@ -78,8 +78,12 @@ evaluation's default model for an agent that names none, unless the run names
 another, with a deadline per run, every run that did not answer counted and
 failed, and every report read as data.
 A specialist's report MUST be graded as the review reads it (ENG-28), its
-outcome derived from its lines when it answered no outcome line or one its lines
-contradict, and such an answer MUST be counted and MUST NOT fail the run.
+outcome derived from its lines when it answered none or one they contradict;
+such an answer and a line kept in no form (ENG-40) MUST be counted and MUST NOT
+fail the run, that line being no finding a case wants, yet one it forbids there.
+A generalist's weighing MUST be graded as the review reads it (ENG-41): a
+finding of a severity other than `blocking` or `nit` MUST fail its run, and a
+line read as the dropped line it states MUST be counted and MUST NOT fail it.
 A pull request that changes a component or its cases MUST have those components'
 cases run from the workflow the default branch defines, before the review gate
 decides, and a pull request that changes only a shared section a component
@@ -168,9 +172,9 @@ finding naming that mass failure; a specialist that stated its report and read
 only part of its diff did not fail, and MUST NOT count toward it.
 The tool MUST write beside the review outcome each dispatched agent, or part of
 one, not reviewed whole, one that did not run, read only part of its diff,
-stated a line that does not read or was left without an accepted answer, and
-why, and name each as not reviewed, an agent a cap or that mass failure kept
-from an answer among them, never as clean.
+stated a line that does not read and names no file and line or was left without
+an accepted answer, and why, and name each as not reviewed, an agent a cap or
+that mass failure kept from an answer among them, never as clean.
 Each agent's answer MUST be keyed by a hash of its definition, model, effort,
 turn budget, `claude` version, prompt, own diff and the pull request's agent
 instructions, a generalist's also of its specialists' keys and the reports it
@@ -181,8 +185,8 @@ unchanged key, on any head, and MUST be decided exactly as a full run.
 Given an answer store, the tool MUST reuse a stored answer only when its log
 shows a successful result and its report passes the report check again, MUST
 store no run that did not run, ended without a successful result, read only part
-of its diff or stated a line that does not read, and MUST remove a stored answer
-by its key on request.
+of its diff or stated a line that does not read and names no file and line, and
+MUST remove a stored answer by its key on request.
 An agent whose gap recurred the same way in the tool's limit of resumes in a
 row, after the run that first had it, MUST NOT run again and MUST be named
 stalled in a blocking finding, as MUST a blocking finding kept in three reviews
@@ -222,8 +226,8 @@ The step that posts MUST fail without posting a review when a dispatched agent
 did not run or a report fails what it can check from the report alone, as it
 MUST on a missing or malformed review outcome, deterministic findings, dispatch
 or credential; a review whose agents all ran MUST reach it as the outcome
-decided it, a range a specialist did not read, a line that does not read and a
-finding citing an id no requirement has among its blocking findings.
+decided it, a range a specialist did not read and a line that does not read and
+names no file and line among its blocking findings.
 That step, failing without deciding, MUST post its check (ENG-28) failed with
 its own error in the summary, which MUST name each dispatched agent that did not
 run with the reason the review outcome gives, and, where a cost cap (ENG-38)
@@ -262,11 +266,14 @@ with them and no dash before them or a request with no motivation set apart,
 MUST be read as the finding it states, written in its form in the report, and
 listed beside the review outcome and counted apart, and a finding-shaped line
 that does not read, in no form or citing an id no requirement or invariant has,
-MUST be its own blocking finding quoting it, those past the tenth of one report
-counted together in one more, and MUST NOT discard the report's other findings;
-a revision of a place where no finding was stated MUST stand as the finding it
-states, and a withdrawal of one MUST remove nothing and leave a note naming its
-place and reason.
+MUST be kept in the report at the place it names, marked `in no form:`, for its
+generalist to weigh as the line it states (ENG-41), and listed beside the review
+outcome and counted apart, or, when it names no file and line, MUST be its own
+blocking finding quoting it, those past the tenth of one report counted together
+in one more, and MUST NOT discard the report's other findings; a revision of a
+place where no finding was stated MUST stand as the finding it states, and a
+withdrawal of one MUST remove nothing and leave a note naming its place and
+reason.
 The tool MUST decide from the `Read` calls of a specialist's run log, never from
 what the specialist says, whether it read every line of the diff it was given,
 its part's when it runs in parts, and MUST name each range it did not read in a
@@ -282,17 +289,22 @@ A generalist MUST read its specialists' reports from those files (ENG-40), not
 from text another agent passes on, and alone weighs each finding `blocking` or
 `nit`, a request never blocking; a finding line of its answer the tool that runs
 the review (ENG-28) cannot read MUST be a blocking finding, never dropped.
+A line of its answer at a place that gives `dropped` or `none` MUST be read as
+the dropped line it states and counted in the review outcome's summary; a
+finding of a severity other than `blocking` or `nit` MUST be kept as blocking,
+and an answer holding one MUST NOT be stored or reused, so the next review
+weighs it again.
 The tool MUST read a generalist's weighing from its whole run log: each finding,
 dropped and `none —` line it stated as it went, a later line at a place
 replacing what it stated there before, save that a `nit` MUST NOT replace a
 `blocking` finding, which stands beside it until a dropped line withdraws it,
 then its final answer.
-The tool, not the generalist, MUST decide that weighing partial when a finding
-or request of a specialist's report it takes is at a place no finding or dropped
-line of the weighing is at, covers as a range of at most 20 lines or names,
-whatever the generalist says of its scope, and MUST then name each such place in
-a blocking finding and the generalist as not reviewed; a partial weighing MUST
-NOT be stored or reused.
+The tool, not the generalist, MUST decide that weighing partial when a finding,
+request or line in no form of a specialist's report it takes is at a place no
+finding or dropped line of the weighing is at, covers as a range of at most 20
+lines or names, whatever the generalist says of its scope, and MUST then name
+each such place in a blocking finding and the generalist as not reviewed; a
+partial weighing MUST NOT be stored or reused.
 A place a generalist names under the pull request's tree it reads MUST be read
 as the same place, for its weighing and for each finding it keeps.
 

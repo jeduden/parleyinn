@@ -80,9 +80,11 @@ fn gate_args(reviewed: &str, head: &str) -> Vec<String> {
 /// the one assembled from a log that states a linked finding and
 /// withdraws one it never stated, `none beside a finding` an
 /// outcome of none after a finding, `findings with none` an outcome of
-/// findings after none, and `unknown id` a finding citing ENG-999, an id
+/// findings after none, `unknown id` a finding citing ENG-999, an id
 /// of the right shape that no requirement has, which the gate, holding
-/// no tree, takes; `None` for any other value.
+/// no tree, takes, and `in no form` a finding beside a line the review
+/// kept at its place in no form, which holds no finding; `None` for any
+/// other value.
 fn specialist(row: &BTreeMap<String, String>) -> Option<(Option<String>, &'static str)> {
     const FINDINGS: &str = r#"{"lang-rust":"outcome: findings — fine","review-code":"r"}"#;
     const NONE: &str = r#"{"lang-rust":"outcome: none — fine","review-code":"r"}"#;
@@ -137,6 +139,13 @@ fn specialist(row: &BTreeMap<String, String>) -> Option<(Option<String>, &'stati
         "findings with none" => (Some("outcome: findings — fine\n"), FINDINGS),
         "unknown id" => (
             Some("a.rs:1 — if not addressed: x breaks — ENG-999\noutcome: findings — fine\n"),
+            FINDINGS,
+        ),
+        "in no form" => (
+            Some(
+                "a.rs:1 — if not addressed: x breaks — I2\nb.rs:2 — in no form: b.rs:2 — nit — x\n\
+                 outcome: findings — fine\n",
+            ),
             FINDINGS,
         ),
         _ => return None,

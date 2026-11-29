@@ -3,14 +3,14 @@
 //! `--answers`, takes every accepted answer stored under an unchanged
 //! key in place of a run; on a new commit that changes one specialist's
 //! diff it runs that specialist and the generalist weighing it, nothing
-//! else; it never stores a report holding a line that does not read;
-//! and it runs again an agent
+//! else; it never stores a report holding a line that does not read
+//! and names no file and line; and it runs again an agent
 //! whose stored report fails the report check, never trusting it. A
 //! resumed review whose agent failed the same way in two resumes in a
 //! row does not run it again and names it stalled. The check runs
 //! `review-run` on work directories holding the checkout's definitions,
 //! with a stand-in for the `claude` command line that records each run
-//! and has one specialist state a line in no form when told to.
+//! and has one specialist state such a line when told to.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -25,8 +25,9 @@ use crate::review_resume::{
 };
 use crate::review_runs::{self, Event, Recorder, agent_of};
 
-/// A report line in no form, which the review names apart.
-pub const NO_FORM: &str = "src/a.rs:2 — a line in no form";
+/// A report line in no form at the forms' template place, so it names
+/// no file and line, which the review names apart.
+pub const NO_FORM: &str = "path:line — if not addressed: a copied form — I9";
 
 /// A stand-in for the `claude` command line that answers as
 /// [`Recorder`] does, but states [`NO_FORM`] as the agent `refuse` names.
@@ -204,7 +205,7 @@ pub fn review_answers(checkout: &Checkout, work: &Path) -> Vec<String> {
     check(
         run("refused", refusing, &fresh, &unchanged, &[]),
         &all,
-        "a review whose specialist states a line in no form",
+        "a review whose specialist states a line naming no file and line",
     );
     problems.extend(refused_stored(&work.join("refused"), &fresh));
     problems.extend(poisoned(checkout, work, &store));
@@ -365,7 +366,7 @@ fn ruling_problems(bodies: &[Vec<String>]) -> Vec<String> {
 }
 
 /// What is wrong with the store `store` after the review in `workdir`,
-/// whose [`GAP`] stated a line in no form: its answer stored.
+/// whose [`GAP`] stated [`NO_FORM`]: its answer stored.
 #[must_use]
 pub fn refused_stored(workdir: &Path, store: &Path) -> Vec<String> {
     match key_in(workdir, GAP) {

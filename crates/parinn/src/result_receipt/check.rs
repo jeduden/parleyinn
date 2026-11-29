@@ -276,6 +276,11 @@ fn gap(check: &Check, results: &[Outcome]) -> Option<String> {
         };
         return Some(format!("its evidence class {class} is below {OWN_CHECK}"));
     }
+    if rank(&result.evidence_class) > rank(OWN_CHECK) {
+        return Some(format!(
+            "its evidence class is above {OWN_CHECK}, which no result receipt may claim (ENG-42)"
+        ));
+    }
 
     None
 }
