@@ -423,7 +423,7 @@ Feature: Provenance and trust (PRV)
     And a recorded I2 security review of this requirement exists before it ships
 
   @PRV-18 @P0 @I2 @I6 @I10 @pending
-  Scenario: what a "recovered" concerns is shown before it takes effect, and each key event that waits on the person is audited, counted and reported
+  Scenario: what a confirm, choose, reject or "recovered" concerns is shown before it takes effect, and each key event that waits on the person is audited, counted and reported
     Given an isolated ParleyInn home with no authenticator
     When ParleyInn starts for the first time
     Then "parinn status" shows a recovery key awaiting "parinn recovery-key write"
@@ -432,7 +432,8 @@ Feature: Provenance and trust (PRV)
     When that process appends a "minted anew" naming the current device key, starts a seat certified by its own key, and appends a confirm naming its inception, signed by its own key
     Then "parinn doctor" exits non-zero, and "parinn status" shows the inception awaiting a confirm and the seat that recorded it
     When the person runs "parinn key-event-log reject" naming that inception, signed by the key it replaces
-    And that process appends a node identity change event naming the current device key, and a "minted" after it
+    Then before it takes effect ParleyInn shows the seat that recorded that inception, whether the key it replaces is in the key store, each certificate record after its chain head and each pin that would start or stop restoring, with its text escaped
+    When that process appends a node identity change event naming the current device key, and a "minted" after it
     Then "parinn status" shows the node identity change awaiting a confirm or reject, and "parinn doctor" exits non-zero
     When the person runs "parinn key-event-log reject" naming that node identity change event, signed by the key it replaces
     And that process appends a "rotated" key event not signed by the committed recovery key
