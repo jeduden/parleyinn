@@ -423,7 +423,7 @@ Feature: Provenance and trust (PRV)
     And a recorded I2 security review of this requirement exists before it ships
 
   @PRV-18 @P0 @I2 @I6 @I10 @pending
-  Scenario: what a confirm, choose, reject or "recovered" concerns is shown before it takes effect, and each key event that waits on the person is audited, counted and reported
+  Scenario: what a "recovered" concerns is shown before it takes effect, and each key event that waits on the person is audited, counted and reported
     Given an isolated ParleyInn home with no authenticator
     When ParleyInn starts for the first time
     Then "parinn status" shows a recovery key awaiting "parinn recovery-key write"
@@ -440,5 +440,5 @@ Feature: Provenance and trust (PRV)
     When the person runs "parinn key-event-log reject" acknowledging that void key event, signed by the current device key
     Then "parinn verify" still reports it and exits 0
     When two "minted anew" inceptions wait, and the person runs "parinn device-key rotate" to record a "recovered"
-    Then it is refused until the person names one "minted anew" by digest, after ParleyInn shows the seat that recorded each, whether the replaced key is in the key store and each pin that would start restoring
+    Then it is refused until the person names one "minted anew" by digest, after ParleyInn shows the seat that recorded each, whether the replaced key is in the key store, each certificate record after its chain head and each pin that would start restoring, with its text escaped
     And a recorded I2 security review of this requirement exists before it ships
