@@ -539,3 +539,69 @@ fn an_earlier_receipt_that_does_not_read_is_refused() {
 
     assert!(only_refusal(&report).contains("earlier receipt does not read"));
 }
+
+#[test]
+fn a_refusal_is_audited_under_its_counter_keyed_by_the_check_it_names() {
+    let named = Refusal::OffTree("fmt".into());
+    let plain = Refusal::Signature;
+
+    assert_eq!(named.check(), Some("fmt"));
+    assert_eq!(plain.check(), None);
+    assert_eq!(
+        named.occurrence(),
+        Occurrence::Keyed {
+            kind: Kind::Rejected,
+            counter: Counter::ResultReceiptRefused,
+            operation: "result-receipt check",
+            detail: "an own check result not on the receipt's tree, for check",
+            key: "fmt",
+        }
+    );
+    assert_eq!(
+        plain.occurrence(),
+        Occurrence::Degraded {
+            kind: Kind::Rejected,
+            counter: Counter::ResultReceiptRefused,
+            operation: "result-receipt check",
+            detail: "the signature does not verify under the result receipt's domain tag",
+        }
+    );
+}
+
+#[test]
+fn a_gap_is_audited_under_its_counter_keyed_by_its_check() {
+    let gap = Gap {
+        name: "lint".into(),
+        why: Why::Failed,
+    };
+
+    assert_eq!(
+        gap.occurrence(),
+        Occurrence::Keyed {
+            kind: Kind::Rejected,
+            counter: Counter::ResultReceiptGap,
+            operation: "result-receipt check",
+            detail: "a gap, a failed result, for check",
+            key: "lint",
+        }
+    );
+}
+
+#[test]
+fn each_gap_has_a_fixed_detail_of_its_own() {
+    let all = [
+        Why::Refused,
+        Why::NoResult,
+        Why::OtherEntry,
+        Why::Failed,
+        Why::Claim,
+        Why::Unrecognized,
+        Why::Above,
+        Why::Review,
+    ];
+    let details: std::collections::BTreeSet<&str> = all.iter().map(|w| w.detail()).collect();
+    let reasons: std::collections::BTreeSet<&str> = all.iter().map(|w| w.reason()).collect();
+
+    assert_eq!((details.len(), reasons.len()), (all.len(), all.len()));
+    assert!(details.iter().all(|d| d.starts_with("a gap, ")));
+}

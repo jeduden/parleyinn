@@ -288,6 +288,62 @@ fn a_named_user_enters_each_planned_command_and_make_looks_for_it() {
     assert!(err.contains("--user holds white space"), "{err}");
 }
 
+/// The details of the audit entries of `p`'s home that `counter` counts.
+fn counted(p: &Process, counter: &str) -> Vec<String> {
+    audit::log::Log::new(p.parinn_home().join("audit"))
+        .entries()
+        .unwrap()
+        .into_iter()
+        .filter(|e| e.counter.as_deref() == Some(counter))
+        .map(|e| e.detail)
+        .collect()
+}
+
+#[test]
+fn each_gap_and_each_refusal_is_audited_and_counted() {
+    let w = World::new();
+    let (_, receipt, _) = w.make(&[]);
+    let file = w.file("receipt.json", &receipt);
+
+    assert_eq!(w.check(&file, &[]).0, EXIT_OK);
+    assert_eq!(
+        counted(&w.p, "result_receipt_gap"),
+        [
+            "a gap, a claim, for check fmt",
+            "a gap, a failed result, for check lint",
+            "a gap, the author's own word, for review",
+        ]
+    );
+
+    let tampered = w.file(
+        "t.json",
+        &receipt.replace("\"passed\":true", "\"passed\":false"),
+    );
+    assert_eq!(w.check(&tampered, &[]).0, EXIT_FAILURE);
+    assert_eq!(
+        counted(&w.p, "result_receipt_refused"),
+        ["the signature does not verify under the result receipt's domain tag"]
+    );
+    assert_eq!(counted(&w.p, "result_receipt_gap").len(), 6);
+}
+
+#[test]
+fn an_audit_that_fails_changes_no_exit_status() {
+    let w = World::new();
+    let (_, receipt, _) = w.make(&[]);
+    let file = w.file("receipt.json", &receipt);
+    let log = w.p.parinn_home().join("audit");
+    let _ = fs::remove_file(&log);
+    fs::create_dir(&log).unwrap();
+    crate::tests::set_mode(&log, 0o700);
+
+    let (code, out, _) = w.check(&file, &[]);
+
+    assert_eq!(code, EXIT_OK);
+    assert_eq!(json(&out)["accepted"], true);
+    assert!(log.is_dir());
+}
+
 #[test]
 fn make_carries_the_review_outcome_and_the_earlier_receipt() {
     let w = World::new();

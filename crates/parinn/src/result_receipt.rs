@@ -3,7 +3,9 @@
 //! signs, with the node's device key, each check's capture from the
 //! editing run's record, read from the home's store without changing
 //! it; `check` holds a receipt to what the default branch lists, with no
-//! network, no agent and no model. `make` records no principal act.
+//! network, no agent and no model, and audits and counts each refusal
+//! and gap in the home's audit log (I6), the one thing it writes; the
+//! action gives it a home of its own. `make` records no principal act.
 //!
 //! The tree a capture was executed on is REC-20's worktree checkpoint,
 //! which is not built yet: every capture is `unbound` and signed as
@@ -135,7 +137,7 @@ fn dispatch(
     let outcome = match verb.as_str() {
         "plan" => plan(&flags, stdout),
         "make" => make_receipt(&flags, ctx, seams, stdout),
-        _ => check_receipt(&flags, stdout, stderr),
+        _ => check_receipt(&flags, ctx, stdout, stderr),
     };
 
     match outcome {
@@ -318,9 +320,10 @@ fn captured(
 
 /// `parinn result-receipt check RECEIPT ...`: 0 with no refusal, gaps
 /// or not, and 1 with one. Each refusal and gap is also named on
-/// `stderr` (I6).
+/// `stderr`, and audited and counted in the home's audit log (I6).
 fn check_receipt(
     flags: &Flags,
+    ctx: &Context,
     stdout: &mut dyn Write,
     stderr: &mut dyn Write,
 ) -> Result<u8, Failure> {
@@ -356,6 +359,7 @@ fn check_receipt(
             gap.why.reason()
         );
     }
+    audit_report(ctx, &report);
     print(stdout, &report.to_value())?;
 
     Ok(if report.accepted() {
@@ -363,6 +367,20 @@ fn check_receipt(
     } else {
         EXIT_FAILURE
     })
+}
+
+/// Audits and counts each refusal and each gap of `report` (I6). An
+/// audit that fails is logged and changes no exit status (I9).
+fn audit_report(ctx: &Context, report: &check::Report) {
+    for refusal in &report.refusals {
+        crate::logged(
+            "audit a result receipt's refusal",
+            ctx.audit(&refusal.occurrence()),
+        );
+    }
+    for gap in &report.gaps {
+        crate::logged("audit a result receipt's gap", ctx.audit(&gap.occurrence()));
+    }
 }
 
 /// Prints `value` as a line of JSON.

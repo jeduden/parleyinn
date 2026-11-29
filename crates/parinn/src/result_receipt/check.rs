@@ -15,12 +15,16 @@
 //! does not yet pass the review outcome through the decision code again
 //! or accept a token certificate's key.
 
+use audit::entry::{Counter, Kind, Occurrence};
 use key::signing::PublicKey;
 use record::digest::Digest;
 use serde_json::{Value, json};
 
 use super::list::{Check, CheckList};
 use super::receipt::{Body, CI_ATTESTED, CLAIM, OWN_CHECK, Outcome, Receipt, WITNESS_CHECK};
+
+/// The operation each audit entry of a check names.
+const OP: &str = "result-receipt check";
 
 /// The gap that stands for the review outcome.
 pub(crate) const REVIEW: &str = "review";
@@ -102,6 +106,35 @@ impl Refusal {
         }
     }
 
+    /// The check it names, if it names one.
+    pub(crate) fn check(&self) -> Option<&str> {
+        match self {
+            Self::Contradicts(name) | Self::OffTree(name) => Some(name),
+            _ => None,
+        }
+    }
+
+    /// Its audit entry, counted under `result_receipt_refused` (I6).
+    pub(crate) fn occurrence(&self) -> Occurrence<'_> {
+        let (kind, counter, detail) =
+            (Kind::Rejected, Counter::ResultReceiptRefused, self.detail());
+        match self.check() {
+            Some(key) => Occurrence::Keyed {
+                kind,
+                counter,
+                operation: OP,
+                detail,
+                key,
+            },
+            None => Occurrence::Degraded {
+                kind,
+                counter,
+                operation: OP,
+                detail,
+            },
+        }
+    }
+
     /// What the report and stderr say.
     pub(crate) fn reason(&self) -> String {
         match self {
@@ -149,6 +182,20 @@ impl Why {
             }
         }
     }
+
+    /// Its fixed text in the audit log, before the check's name.
+    pub(crate) fn detail(self) -> &'static str {
+        match self {
+            Self::Refused => "a gap, the receipt refused, for check",
+            Self::NoResult => "a gap, no result, for check",
+            Self::OtherEntry => "a gap, a result for another entry, for check",
+            Self::Failed => "a gap, a failed result, for check",
+            Self::Claim => "a gap, a claim, for check",
+            Self::Unrecognized => "a gap, an unrecognized evidence class, for check",
+            Self::Above => "a gap, an evidence class above own check, for check",
+            Self::Review => "a gap, the author's own word, for",
+        }
+    }
 }
 
 /// A check the receipt does not answer.
@@ -156,6 +203,20 @@ impl Why {
 pub(crate) struct Gap {
     pub(crate) name: String,
     pub(crate) why: Why,
+}
+
+impl Gap {
+    /// Its audit entry, counted under `result_receipt_gap` and keyed by
+    /// the check's name (I6).
+    pub(crate) fn occurrence(&self) -> Occurrence<'_> {
+        Occurrence::Keyed {
+            kind: Kind::Rejected,
+            counter: Counter::ResultReceiptGap,
+            operation: OP,
+            detail: self.why.detail(),
+            key: &self.name,
+        }
+    }
 }
 
 /// What a check found.
