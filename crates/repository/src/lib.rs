@@ -27,6 +27,7 @@ mod repo;
 mod sha1;
 mod tree_build;
 mod walk;
+mod worktree;
 
 pub use deadline::Deadline;
 pub use error::Error;

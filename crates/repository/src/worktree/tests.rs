@@ -1,0 +1,290 @@
+use std::fs::{self, File};
+use std::os::unix::fs::{PermissionsExt, symlink};
+use std::path::Path;
+use std::time::Duration;
+
+use testkit::TempDir;
+
+use super::{MAX_HASHED, Walk, stat_of};
+use crate::Error;
+use crate::fixture::mkfifo;
+use crate::ignore::{Rules, parse};
+use crate::index::{EXECUTABLE, Entry, GITLINK, REGULAR, SYMLINK};
+use crate::sha1::object_id;
+use crate::tree_build::nest;
+
+/// An index written long after every file: no entry is racy.
+const LATER: (u32, u32) = (u32::MAX, 0);
+
+/// An index written before every file: every entry is racy.
+const EARLIER: (u32, u32) = (0, 0);
+
+fn blob(data: &[u8]) -> [u8; 20] {
+    object_id("blob", data).to_bytes()
+}
+
+fn put(root: &Path, rel: &str, data: &str) {
+    let path = root.join(rel);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, data).unwrap();
+}
+
+/// The entry git would stage for `rel` as it is on disk now.
+fn staged(root: &Path, rel: &str) -> Entry {
+    let path = root.join(rel);
+    let meta = fs::symlink_metadata(&path).unwrap();
+    let (mode, id) = if meta.is_symlink() {
+        let target = fs::read_link(&path).unwrap();
+        (SYMLINK, blob(target.to_str().unwrap().as_bytes()))
+    } else if meta.permissions().mode() & 0o100 != 0 {
+        (EXECUTABLE, blob(&fs::read(&path).unwrap()))
+    } else {
+        (REGULAR, blob(&fs::read(&path).unwrap()))
+    };
+    Entry {
+        path: rel.as_bytes().to_vec(),
+        mode,
+        id,
+        stat: stat_of(&meta),
+    }
+}
+
+fn walk_with(
+    root: &Path,
+    entries: &[Entry],
+    written: (u32, u32),
+    rules: Rules,
+) -> Result<bool, Error> {
+    let tracked = nest(entries).unwrap();
+    Walk::new(&|| false, written, rules).root(root, &tracked)
+}
+
+fn walk(root: &Path, entries: &[Entry], written: (u32, u32)) -> Result<bool, Error> {
+    walk_with(root, entries, written, Rules::default())
+}
+
+/// A worktree of a file, an executable, a link and a nested file, with
+/// its entries.
+fn worktree() -> (TempDir, Vec<Entry>) {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    fs::create_dir(root.join(".git")).unwrap();
+    put(root, ".git/HEAD", "ignored, never read");
+    put(root, "a.txt", "alpha\n");
+    put(root, "bin/tool", "#!/bin/sh\n");
+    fs::set_permissions(root.join("bin/tool"), fs::Permissions::from_mode(0o755)).unwrap();
+    put(root, "src/deep/lib.rs", "fn x() {}\n");
+    symlink("a.txt", root.join("link")).unwrap();
+    let entries = ["a.txt", "bin/tool", "link", "src/deep/lib.rs"]
+        .map(|rel| staged(root, rel))
+        .to_vec();
+    (dir, entries)
+}
+
+fn unsupported(result: Result<bool, Error>) {
+    assert!(matches!(result, Err(Error::Unsupported(_))), "{result:?}");
+}
+
+#[test]
+fn a_worktree_as_staged_matches_by_stat_and_by_hash() {
+    let (dir, entries) = worktree();
+    assert!(walk(dir.path(), &entries, LATER).unwrap());
+    assert!(walk(dir.path(), &entries, EARLIER).unwrap());
+}
+
+#[test]
+fn a_trusted_stat_is_not_hashed_but_a_racy_one_is() {
+    let (dir, mut entries) = worktree();
+    entries[0].id = [9; 20];
+    assert!(walk(dir.path(), &entries, LATER).unwrap());
+    assert!(!walk(dir.path(), &entries, EARLIER).unwrap());
+}
+
+#[test]
+fn a_change_behind_a_restored_time_is_seen() {
+    let (dir, entries) = worktree();
+    let path = dir.path().join("a.txt");
+    let mtime = fs::metadata(&path).unwrap().modified().unwrap();
+    std::thread::sleep(Duration::from_millis(30));
+    fs::write(&path, "ALPHA\n").unwrap();
+    File::options()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_modified(mtime)
+        .unwrap();
+    assert!(!walk(dir.path(), &entries, LATER).unwrap());
+}
+
+#[test]
+fn a_missing_or_retyped_tracked_path_differs() {
+    let (dir, entries) = worktree();
+    fs::remove_file(dir.path().join("a.txt")).unwrap();
+    assert!(!walk(dir.path(), &entries, LATER).unwrap());
+    fs::create_dir(dir.path().join("a.txt")).unwrap();
+    assert!(!walk(dir.path(), &entries, LATER).unwrap());
+    let (dir, entries) = worktree();
+    fs::remove_dir_all(dir.path().join("src")).unwrap();
+    put(dir.path(), "src", "now a file");
+    assert!(!walk(dir.path(), &entries, LATER).unwrap());
+}
+
+#[test]
+fn a_flipped_executable_bit_differs() {
+    let (dir, entries) = worktree();
+    let tool = dir.path().join("bin/tool");
+    fs::set_permissions(tool, fs::Permissions::from_mode(0o644)).unwrap();
+    assert!(!walk(dir.path(), &entries, LATER).unwrap());
+}
+
+#[test]
+fn a_link_is_read_as_a_link_and_never_followed() {
+    let (dir, mut entries) = worktree();
+    fs::remove_file(dir.path().join("link")).unwrap();
+    symlink("/etc/passwd", dir.path().join("link")).unwrap();
+    entries[2] = staged(dir.path(), "link");
+    assert_eq!(entries[2].id, blob(b"/etc/passwd"));
+    assert!(walk(dir.path(), &entries, EARLIER).unwrap());
+    entries[2].id = blob(b"a.txt");
+    assert!(!walk(dir.path(), &entries, EARLIER).unwrap());
+}
+
+#[test]
+fn a_link_where_a_file_is_tracked_differs_and_the_reverse() {
+    let (dir, entries) = worktree();
+    fs::remove_file(dir.path().join("a.txt")).unwrap();
+    symlink("link", dir.path().join("a.txt")).unwrap();
+    assert!(!walk(dir.path(), &entries, LATER).unwrap());
+    let (dir, entries) = worktree();
+    fs::remove_file(dir.path().join("link")).unwrap();
+    put(dir.path(), "link", "a.txt");
+    assert!(!walk(dir.path(), &entries, LATER).unwrap());
+}
+
+#[test]
+fn a_directory_reached_through_a_link_is_never_entered() {
+    let (dir, entries) = worktree();
+    let root = dir.path();
+    fs::rename(root.join("src"), root.join("real")).unwrap();
+    symlink("real", root.join("src")).unwrap();
+    let mut rules = Rules::default();
+    rules.push(b"", parse(b"/real/\n").unwrap());
+    assert!(!walk_with(root, &entries, LATER, rules).unwrap());
+}
+
+#[test]
+fn an_untracked_file_or_link_differs_unless_ignored() {
+    let (dir, entries) = worktree();
+    put(dir.path(), "new.txt", "x");
+    assert!(!walk(dir.path(), &entries, LATER).unwrap());
+    let mut rules = Rules::default();
+    rules.push(b"", parse(b"*.txt\n").unwrap());
+    assert!(walk_with(dir.path(), &entries, LATER, rules).unwrap());
+    fs::remove_file(dir.path().join("new.txt")).unwrap();
+    symlink("nowhere", dir.path().join("dangling")).unwrap();
+    assert!(!walk(dir.path(), &entries, LATER).unwrap());
+}
+
+#[test]
+fn an_untracked_directory_of_ignored_files_or_none_matches() {
+    let (dir, entries) = worktree();
+    put(dir.path(), "out/x.log", "log");
+    put(dir.path(), ".gitignore", "*.log\n");
+    fs::create_dir(dir.path().join("empty")).unwrap();
+    let mut entries = entries;
+    entries.insert(0, staged(dir.path(), ".gitignore"));
+    assert!(walk(dir.path(), &entries, LATER).unwrap());
+    put(dir.path(), "out/y.txt", "kept");
+    assert!(!walk(dir.path(), &entries, LATER).unwrap());
+}
+
+#[test]
+fn an_ignored_tracked_directory_hides_its_untracked_files() {
+    let (dir, mut entries) = worktree();
+    put(dir.path(), ".gitignore", "src/\n");
+    put(dir.path(), "src/new.rs", "untracked");
+    put(dir.path(), "src/.gitignore", "!never-parsed\n");
+    entries.insert(0, staged(dir.path(), ".gitignore"));
+    assert!(walk(dir.path(), &entries, LATER).unwrap());
+}
+
+#[test]
+fn a_nested_gitignore_applies_below_its_directory() {
+    let (dir, mut entries) = worktree();
+    put(dir.path(), "src/.gitignore", "/target/\n");
+    put(dir.path(), "src/target/x", "built");
+    entries.insert(3, staged(dir.path(), "src/.gitignore"));
+    assert!(walk(dir.path(), &entries, LATER).unwrap());
+    put(dir.path(), "target/x", "not below src");
+    assert!(!walk(dir.path(), &entries, LATER).unwrap());
+}
+
+#[test]
+fn a_rule_or_attribute_the_walk_does_not_follow_is_unknown() {
+    let (dir, entries) = worktree();
+    put(dir.path(), ".gitignore", "!keep\n");
+    unsupported(walk(dir.path(), &entries, LATER));
+    fs::remove_file(dir.path().join(".gitignore")).unwrap();
+    put(dir.path(), "src/.gitattributes", "* text=auto\n");
+    unsupported(walk(dir.path(), &entries, LATER));
+}
+
+#[test]
+fn a_nested_repository_or_a_special_file_is_unknown() {
+    let (dir, entries) = worktree();
+    fs::create_dir_all(dir.path().join("src/.git")).unwrap();
+    unsupported(walk(dir.path(), &entries, LATER));
+    let (dir, entries) = worktree();
+    mkfifo(&dir.path().join("pipe"));
+    unsupported(walk(dir.path(), &entries, LATER));
+}
+
+#[test]
+fn a_submodule_left_uninitialized_matches_and_one_checked_out_is_unknown() {
+    let (dir, mut entries) = worktree();
+    let mut sub = staged(dir.path(), "a.txt");
+    sub.path = b"sub".to_vec();
+    sub.mode = GITLINK;
+    entries.push(sub);
+    assert!(!walk(dir.path(), &entries, LATER).unwrap());
+    put(dir.path(), "sub", "a file");
+    assert!(!walk(dir.path(), &entries, LATER).unwrap());
+    fs::remove_file(dir.path().join("sub")).unwrap();
+    fs::create_dir(dir.path().join("sub")).unwrap();
+    assert!(walk(dir.path(), &entries, LATER).unwrap());
+    put(dir.path(), "sub/file", "checked out");
+    unsupported(walk(dir.path(), &entries, LATER));
+}
+
+#[test]
+fn hashing_past_the_cap_is_too_large() {
+    let dir = TempDir::new().unwrap();
+    let big = dir.path().join("big");
+    File::create(&big).unwrap().set_len(MAX_HASHED + 1).unwrap();
+    let entry = Entry {
+        path: b"big".to_vec(),
+        mode: REGULAR,
+        id: [0; 20],
+        stat: stat_of(&fs::metadata(&big).unwrap()),
+    };
+    let result = walk(dir.path(), &[entry], EARLIER);
+    assert!(matches!(result, Err(Error::TooLarge(_))), "{result:?}");
+}
+
+#[test]
+fn the_deadline_stops_the_walk() {
+    let (dir, entries) = worktree();
+    let tracked = nest(&entries).unwrap();
+    let result = Walk::new(&|| true, LATER, Rules::default()).root(dir.path(), &tracked);
+    assert!(matches!(result, Err(Error::Deadline)));
+}
+
+#[test]
+fn a_walk_writes_nothing() {
+    let (dir, entries) = worktree();
+    assert!(walk(dir.path(), &entries, EARLIER).unwrap());
+    for entry in &entries {
+        let rel = std::str::from_utf8(&entry.path).unwrap();
+        assert_eq!(staged(dir.path(), rel), *entry, "{rel}");
+    }
+}
