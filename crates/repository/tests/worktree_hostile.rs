@@ -74,9 +74,15 @@ fn state(dir: &Path, polls: u32) -> (&'static str, Option<Error>) {
         };
         let _ = send.send((name, why));
     });
-    receive
-        .recv_timeout(PROMPT)
-        .expect("the worktree match stalled on a hostile clone")
+    match receive.recv_timeout(PROMPT) {
+        Ok(found) => found,
+        Err(mpsc::RecvTimeoutError::Timeout) => {
+            panic!("the worktree match stalled on a hostile clone")
+        }
+        Err(mpsc::RecvTimeoutError::Disconnected) => {
+            panic!("the worktree match panicked; its message is above")
+        }
+    }
 }
 
 fn check(dir: &Path) -> (&'static str, Option<Error>) {
@@ -110,6 +116,8 @@ fn clean(world: &World, name: &str) -> PathBuf {
 fn a_fifo_in_the_clone_s_files_is_refused_and_never_waited_on() {
     let Some(world) = World::new() else { return };
     for rel in [
+        ".git/HEAD",
+        ".git/config",
         ".git/index",
         ".git/info/exclude",
         ".git/info/attributes",

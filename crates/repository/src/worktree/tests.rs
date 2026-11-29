@@ -105,8 +105,18 @@ fn a_change_behind_a_restored_time_is_seen() {
     let (dir, entries) = worktree();
     let path = dir.path().join("a.txt");
     let mtime = fs::metadata(&path).unwrap().modified().unwrap();
-    std::thread::sleep(Duration::from_millis(30));
-    fs::write(&path, "ALPHA\n").unwrap();
+    let ctime = || stat_of(&fs::metadata(&path).unwrap()).ctime;
+    let before = ctime();
+    // A coarse clock can leave the change time where it was: write until
+    // it moves, as any later write would.
+    for _ in 0..400 {
+        fs::write(&path, "ALPHA\n").unwrap();
+        if ctime() != before {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_ne!(ctime(), before, "the change time never moved");
     File::options()
         .write(true)
         .open(&path)
@@ -135,6 +145,25 @@ fn a_flipped_executable_bit_differs() {
     let tool = dir.path().join("bin/tool");
     fs::set_permissions(tool, fs::Permissions::from_mode(0o644)).unwrap();
     assert!(!walk(dir.path(), &entries, LATER).unwrap());
+    let (dir, entries) = worktree();
+    let file = dir.path().join("a.txt");
+    fs::set_permissions(file, fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(!walk(dir.path(), &entries, LATER).unwrap());
+}
+
+#[test]
+fn a_root_that_cannot_be_listed_is_an_io_error() {
+    let dir = TempDir::new().unwrap();
+    let result = walk(&dir.path().join("gone"), &[], LATER);
+    assert!(matches!(result, Err(Error::Io { .. })), "{result:?}");
+}
+
+#[test]
+fn the_hashed_bytes_add_up_across_files() {
+    let mut walk = Walk::new(&|| false, LATER, Rules::default());
+    walk.spend(MAX_HASHED / 2).unwrap();
+    walk.spend(MAX_HASHED / 2).unwrap();
+    assert!(matches!(walk.spend(1), Err(Error::TooLarge(_))));
 }
 
 #[test]
