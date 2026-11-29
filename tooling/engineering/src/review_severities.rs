@@ -98,14 +98,23 @@ pub fn noted_problems(workdir: &Path) -> Vec<String> {
 
 /// Runs the reviews under `workdir`, prepared from `checkout`, and
 /// returns what is wrong with how each read its generalist's severity
-/// and what the answer store kept and gave the review after.
+/// and what the answer store kept and gave the review after, or why a
+/// review could not run.
 #[must_use]
 pub fn review_run_reads_severities(checkout: &Checkout, workdir: &Path) -> Vec<String> {
+    reviews(checkout, workdir).unwrap_or_else(|e| vec![e])
+}
+
+/// [`review_run_reads_severities`]'s reviews: what is wrong with them,
+/// or why one could not run.
+///
+/// # Errors
+///
+/// Fails naming why a review could not run.
+fn reviews(checkout: &Checkout, workdir: &Path) -> Result<Vec<String>, String> {
     let dropped = workdir.join("dropped");
-    let mut problems = match run_with(checkout, &dropped, &WeighingHost::answering(NONE), &[]) {
-        Ok(()) => dropped_problems(&dropped),
-        Err(e) => return vec![e],
-    };
+    run_with(checkout, &dropped, &WeighingHost::answering(NONE), &[])?;
+    let mut problems = dropped_problems(&dropped);
     let store = workdir.join("answers");
     let extra = [
         "--head-sha".to_owned(),
@@ -113,23 +122,18 @@ pub fn review_run_reads_severities(checkout: &Checkout, workdir: &Path) -> Vec<S
         format!("--answers={}", store.display()),
     ];
     let noted = workdir.join("noted");
-    if let Err(e) = run_with(checkout, &noted, &WeighingHost::answering(NOTE), &extra) {
-        problems.push(e);
-        return problems;
-    }
+    run_with(checkout, &noted, &WeighingHost::answering(NOTE), &extra)?;
     problems.extend(noted_problems(&noted));
     problems.extend(stored_problems(&noted, &store, NOTED));
     let host = WeighingHost::answering(NOTE);
-    match run_with(checkout, &workdir.join("again"), &host, &extra) {
-        Ok(()) => problems.extend(reused_problems(
-            &host.prompts(crate::review_refusals::SPECIALIST),
-            &host.prompts(GENERALIST),
-            NOTED,
-        )),
-        Err(e) => problems.push(e),
-    }
+    run_with(checkout, &workdir.join("again"), &host, &extra)?;
+    problems.extend(reused_problems(
+        &host.prompts(crate::review_refusals::SPECIALIST),
+        &host.prompts(GENERALIST),
+        NOTED,
+    ));
 
-    problems
+    Ok(problems)
 }
 
 #[cfg(test)]
