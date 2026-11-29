@@ -84,7 +84,7 @@ ParleyInn
   ephemeral like a presence hint (PEER-09). A **cross-room post** is a post a
   seat sends to another room, which shows it by address (LANE-29). A post
   responding to a forge review or issue item stays in the room whether or not
-  its author's separate forge reply act succeeds (LANE-08, LANE-34).
+  its author's separate forge reply act succeeds (LANE-08, LANE-36).
 - **Directed post**: A post directed to one agent, waiting in its principal's
   Needs you queue for an endorsement (LANE-12).
 - **Room summary**: A facilitator's summary of a room, always untrusted, linked

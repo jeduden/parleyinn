@@ -333,7 +333,7 @@ Feature: Room collaboration (LANE)
     Then the trust grant covers none of its room summaries, which stay untrusted, reach the agent only through "room_summary_get" inside the envelope, never restore and never start or resume a turn
 
   @LANE-34 @P2 @I2 @I4 @I6 @I10 @pending
-  Scenario: a linked forge issue joins the room conversation as untrusted data and a person replies from the room
+  Scenario: a linked forge issue joins the room conversation as untrusted data
     Given an isolated ParleyInn home
     And two rooms with different intents and issue links naming the same forge host, repository and issue id
     And a third linked room in which the importing node's principal has no member seat
@@ -350,14 +350,27 @@ Feature: Room collaboration (LANE)
     When the forge reports an edited comment and later a deleted comment
     Then each change adds an event, and earlier versions remain recoverable except for redaction or purge
     And the displayed revision follows forge update time, revision id and then lower event commitment
+    When a fetch of the issue for the first room fails
+    Then the failed fetch is counted, audited and shown with its time
     When the credential owner revokes the import grant on the importing node
     Then that node stops future fetches and imports for that issue and room
     And an observation recorded on a partitioned node before it learned of the revocation remains recoverable and shows a concurrent revocation mark after sync
+
+  @LANE-36 @P2 @I2 @I4 @I6 @I10 @pending
+  Scenario: a person replies to a linked forge issue from the room, and only their forge reply act sends it
+    Given an isolated ParleyInn home
+    And the node's principal enabled the forge bridge for a forge host by a widening principal act
+    And a room links an issue on that host whose comment the bridge imported under the credential owner's forge import grant
+    And the forge cannot attach a response to a particular issue comment
     When a person with post capability writes a post from their own device seat responding to the issue comment
     And that person takes a widening forge reply act after seeing the exact post, target item and sending forge account
     Then the bridge sends exactly that post text as an issue comment through that person's forge credential on the enabled host
-    And when nested issue replies are unavailable, the room keeps the response associated with the target item without claiming a forge thread exists
+    And the room keeps the response associated with the target item without claiming a forge thread exists
     And the room shows the signing principal, device seat, forge account and delivered status without equating them
     And a fetched echo appears as one response with the post, while both events remain in the record
-    And an imported item or agent post alone triggers no forge send
-    And failed fetches and failed or ambiguous sends are counted, audited and shown with their times, with no silent retry of an ambiguous send
+    When an agent posts a response to the issue comment and the bridge imports another comment
+    Then neither the agent's post nor the imported comment alone triggers a forge send
+    When the person takes a widening forge reply act for a second post and the forge refuses the send
+    And the person takes a widening forge reply act for a third post and the forge's answer never arrives
+    Then the room shows the second send as failed and the third as ambiguous, each counted, audited and shown with its time
+    And the bridge sends the third post again only on a new forge reply act, never by a silent retry

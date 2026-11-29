@@ -488,6 +488,14 @@ conflict, while all events remain recoverable.
 Later revisions MUST be ordered by asserted forge update time, then revision id,
 then lower event commitment, retaining every recorded version subject to
 redaction and purge.
+Failed fetches MUST be counted, audited and shown with their time.
+
+### LANE-36
+
+- Pri: P2
+- Ver: T
+- Traces: I2, I4, I6, I10
+
 A person with post capability MAY write a post from their own device seat in the
 room responding to a forge issue item; only that person's separate widening
 forge reply act, after showing the exact post, target issue item and sending
@@ -502,4 +510,4 @@ fetched echo MUST be reconciled with the room post as one displayed response
 while retaining both events.
 An ambiguous send MUST NOT be silently retried.
 An agent's post or imported item alone MUST cause no send.
-Failed fetches and sends MUST be counted, audited and shown with their time.
+Failed sends MUST be counted, audited and shown with their time.

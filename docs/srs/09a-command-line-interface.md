@@ -312,7 +312,7 @@ summary: >-
   forge reply act from the person's principal surface after showing the exact
   post their own device seat wrote and the linked issue or review target; the B3
   bridge sends the post text to that review thread or linked issue using that
-  person's own forge credential, and records the send status (LANE-08, LANE-34,
+  person's own forge credential, and records the send status (LANE-08, LANE-36,
   SEC-28)
 - `parinn fork choose <writer> <fork>`: choose which fork of an `equivocated`
   writer to keep (PEER-10); widening
