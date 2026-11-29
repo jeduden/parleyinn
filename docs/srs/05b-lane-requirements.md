@@ -114,11 +114,15 @@ lowest first, derived only from structural fields, never from event text:
 output); `own check` (a command, whether it failed, from its tool result's
 structural `is_error` field, and the tree it was executed on, recorded by
 capture from the editing run's transcript on that run's node; the tree is the
-latest worktree checkpoint (REC-20, REC-27) plus the edits recorded since, and
-when edits since it are not fully recorded, the result MUST be marked `unbound`
-and count as `claim`); `witness check` (the same command re-executed as OWN-18
-requires); `CI attested` (a CI attestation for the exact commit, signed by a CI
-key the room's owner enrolled in the room, brought in by the CI bridge).
+latest worktree checkpoint (REC-20) plus the edits recorded since, and when
+edits since it are not fully recorded, the result MUST be marked `unbound` and
+count as `claim`; a planned check's result (ENG-42) is instead bound to its
+commit's tree when the worktree matches REC-27 recorded before and after its
+tool call both say `matches` for that commit and tree, no other tool call of the
+run is recorded between them and none run in the background is still running,
+and is otherwise `unbound`); `witness check` (the same command re-executed as
+OWN-18 requires); `CI attested` (a CI attestation for the exact commit, signed
+by a CI key the room's owner enrolled in the room, brought in by the CI bridge).
 Where `witness check` or `CI attested` cannot exist, ParleyInn MUST say so.
 
 ### LANE-06
