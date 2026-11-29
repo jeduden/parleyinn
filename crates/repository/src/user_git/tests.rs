@@ -48,6 +48,13 @@ fn no_user_files_give_no_patterns() {
 }
 
 #[test]
+fn a_setting_that_changes_nothing_compared_passes() {
+    let dir = TempDir::new().unwrap();
+    put(&dir.path().join(".gitconfig"), "[user]\n\tname = A\n");
+    assert!(rules(&user(dir.path())).unwrap().is_empty());
+}
+
+#[test]
 fn the_default_ignore_file_is_read() {
     let dir = TempDir::new().unwrap();
     put(&dir.path().join(".config/git/ignore"), "*.log\n");
