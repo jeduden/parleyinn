@@ -52,6 +52,14 @@ fn a_slash_anchors_a_pattern_to_its_directory() {
 }
 
 #[test]
+fn an_anchored_pattern_matches_a_path_of_its_own_depth_only() {
+    assert!(ignored("/target", "target", false));
+    assert!(!ignored("/target", "target/x", false));
+    assert!(!ignored("/target/", "target/x", true));
+    assert!(!ignored("a/*", "a/b/c", false));
+}
+
+#[test]
 fn blank_lines_comments_and_trailing_spaces_are_skipped() {
     let patterns = parse(b"\n# x\n  \nfoo  \n").unwrap();
     assert_eq!(patterns.len(), 1);
