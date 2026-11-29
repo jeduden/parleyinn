@@ -449,7 +449,8 @@ Before and after each `Bash` tool call of a planned check (ENG-42), ParleyInn
 MUST record a worktree match: a structural hook observation of the call's
 tool-use id, the checked-out commit id, its tree id, and whether the worktree
 matches that commit (`matches`, `differs` or `unknown`), read inside the core
-within SEC-18 and its hook budget, a symbolic link read as a link, never
+within its hook budget, SEC-18 governing where the read starts and stays; a
+symbolic link inside the worktree MUST be hashed as its target text, never
 followed.
 The match MUST cover the worktree's tracked and non-ignored untracked files
 only; a change to an ignored file is not seen.
@@ -463,4 +464,5 @@ A planned check's result MUST be bound to its commit's tree only as LANE-05
 says: exactly one worktree match before its call and one after it both say
 `matches` for that commit and tree, no other tool call of the run is recorded
 between them, and none run in the background is still running; otherwise its
-tree MUST be `unbound`.
+tree MUST be `unbound`, as it is when a side of its call has no worktree match
+or more than one.

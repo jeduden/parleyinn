@@ -51,11 +51,14 @@ approval.
   worktree match. It is a structural hook observation of the call's
   tool-use id, the commit, its tree and whether the worktree matches
   that commit (`matches`, `differs` or `unknown`). It is read inside
-  the core within SEC-18 and the hook budget, following no symbolic
-  link. It covers tracked and non-ignored untracked files, so a change
-  to an ignored file is not seen. What cannot be decided, and a call
-  run in the background, records `unknown`, never `matches`, counted
-  and audited.
+  the core within the hook budget. SEC-18 governs where the read starts
+  and stays, and a symbolic link inside the worktree is hashed as its
+  target text, never followed. It covers tracked and non-ignored
+  untracked files, so a change to an ignored file is not seen. What
+  cannot be decided, and a call run in the background, records
+  `unknown`, never `matches`, counted and audited. A side of the call
+  with no worktree match, or more than one, leaves its result
+  `unbound`.
 - A worktree match is no worktree checkpoint: it carries no branch and
   no diff. Worktree checkpoint keeps REC-20's meaning, so hand-back,
   OWN-28's retry and a hunk's ambiguity still rest on REC-20's. The
