@@ -191,7 +191,8 @@ one run of a review's agent, and a case run one run of a reviewer component on a
 case; neither is a ParleyInn run, and a run-list entry is no span.
 
 Build and packaging words have no ParleyInn meaning: crate, lockfile, release
-build, executable and release target. They are engineering-tooling words.
+build, executable, release target and GitHub action. They are
+engineering-tooling words.
 Requirements may use them in their ordinary sense wherever they name a
 built artifact, as ADM-01 does with "core executable" and the `licenses`
 entry of the command-line section does.

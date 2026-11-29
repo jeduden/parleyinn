@@ -89,6 +89,16 @@ summary: >-
   sets) authored no commit on the branch since it left its base (OWN-18).
 - **CI attestation**: A check's exit status for the exact commit, signed by a CI
   key the room's owner enrolled and recorded in the room (LANE-05, LANE-22).
+- **Result receipt**: The receipt (Record) of the own-check results the
+  editing run's node recorded for one commit, each bound by digest to its entry
+  in the default branch's list of checks and keeping its evidence class, at
+  most `own check` (LANE-05), with the review outcome as the review wrote it and
+  the digest of the `parinn` release that signed it (ENG-42). The node's device
+  key signs it or, on an ephemeral node, the token key its access token
+  carries, with its token certificate, under a domain tag no principal act
+  carries, so it never reads as one. No CI key signs it, so it is no CI
+  attestation; `parinn result-receipt check` checks it with no network
+  (ENG-44).
 - **Landing**: Git or the forge merging commits into the repository's default
   branch or a branch the forge protects; a landing is never a verdict. A branch
   lands when its head lands.
