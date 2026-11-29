@@ -498,6 +498,17 @@ fn provenance_verify_problems(verify: &Job) -> Vec<String> {
             verify.name
         ));
     }
+    let signers = [signer.clone(), identity("release.yml")];
+    for id in commands
+        .iter()
+        .filter_map(|c| flag_value(c, "--cert-identity"))
+        .filter(|id| !signers.contains(id))
+    {
+        problems.push(format!(
+            "job {} verifies an attestation against {id}, which no release signs at {RELEASE_REF}",
+            verify.name
+        ));
+    }
     for flag in UNPINNED {
         if commands.iter().any(|c| names_flag(c, flag)) {
             problems.push(format!(
