@@ -8,11 +8,15 @@
 //!   uses must pass the schema (SEC-16); its keys are then checked
 //!   against the hook input shapes recorded for the supported versions
 //!   ([`shape`], REC-26).
+//! - [`planned_check`]: whether a `Bash` call's command reads as a
+//!   planned check's (ENG-42), the filter that lets a `PreToolUse` or
+//!   `PostToolUse` handler return at once for any other call (REC-27).
 //! - [`ancestry`]: the process ancestry a hook handler reads inside the
 //!   core, which tells a nested harness session (PRV-15).
 
 pub mod ancestry;
 pub mod input;
+pub mod planned_check;
 pub mod shape;
 
 use std::fmt;
