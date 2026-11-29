@@ -126,6 +126,27 @@ fn a_range_holding_the_place_decided_partial_is_named() {
 }
 
 #[test]
+fn a_range_s_review_whose_gaps_do_not_read_is_named() {
+    let work = TempDir::new().unwrap();
+    write_outcome(
+        work.path(),
+        r#"{"verdict": "approve", "summary": "s", "findings": []}"#,
+    );
+
+    let missing = ranged_problems(work.path());
+    fs::write(work.path().join(review_run::gaps::GAPS), "{").unwrap();
+    let malformed = ranged_problems(work.path());
+
+    assert_eq!(missing.len(), 1, "{missing:?}");
+    assert!(missing[0].starts_with("read "), "{missing:?}");
+    assert_eq!(malformed.len(), 1, "{malformed:?}");
+    assert!(
+        malformed[0].starts_with("malformed gaps: "),
+        "{malformed:?}"
+    );
+}
+
+#[test]
 fn the_ranges_hold_as_many_lines_as_the_review_covers_and_one_more() {
     let lines = |weighing: &str| {
         let (_, range) = weighing.rsplit_once("src/a.rs:").unwrap();
@@ -173,6 +194,7 @@ fn a_store_missing_the_specialist_s_answer_or_holding_another_is_named() {
     )
     .unwrap();
 
+    fs::create_dir_all(&store).unwrap();
     assert_eq!(
         stored_problems(work.path(), &store),
         [format!(
@@ -192,6 +214,32 @@ fn a_store_missing_the_specialist_s_answer_or_holding_another_is_named() {
             "review-code's partial weighing was stored as {weighing}"
         )]
     );
+}
+
+#[test]
+fn a_store_that_cannot_be_listed_is_named() {
+    let work = TempDir::new().unwrap();
+    let id = work.path().join(review_run::run_id::RUN_ID);
+    fs::create_dir_all(id.parent().unwrap()).unwrap();
+    let key = "a".repeat(64);
+    fs::write(
+        &id,
+        format!(
+            r#"{{"head": null, "inputs": "x", "split": 1, "agents": {{"lang-rust": {{"key": "{key}"}}}}}}"#
+        ),
+    )
+    .unwrap();
+    let store = work.path().join("answers");
+    fs::write(&store, "a file").unwrap();
+
+    let problems = stored_problems(work.path(), &store);
+
+    assert_eq!(problems.len(), 2, "{problems:?}");
+    assert_eq!(
+        problems[0],
+        format!("lang-rust's accepted answer was not stored as {key}")
+    );
+    assert!(problems[1].starts_with("read "), "{problems:?}");
 }
 
 #[test]

@@ -258,7 +258,8 @@ fn outcome_in(workdir: &Path) -> Option<review_gate::ReviewOutcome> {
 /// What is wrong with the review `review-run` wrote in `workdir` for a
 /// generalist whose line names [`PLACE`]'s file in a range of
 /// [`review_run::outcome::MAX_RANGE`] lines holding it: a review that
-/// does not approve, or the generalist named not reviewed.
+/// does not approve, or the generalist named not reviewed, or gaps that
+/// do not read, as `review-run` writes them on every review.
 #[must_use]
 pub fn ranged_problems(workdir: &Path) -> Vec<String> {
     let Some(outcome) = outcome_in(workdir) else {
@@ -272,19 +273,27 @@ pub fn ranged_problems(workdir: &Path) -> Vec<String> {
             outcome.verdict
         ));
     }
-    let gaps = fs::read_to_string(workdir.join(review_run::gaps::GAPS)).unwrap_or_default();
-    if review_run::gaps::parse(&gaps)
-        .unwrap_or_default()
-        .iter()
-        .any(|g| g.name == GENERALIST)
-    {
-        problems.push(format!(
+    match gaps_in(workdir) {
+        Ok(gaps) if gaps.iter().any(|g| g.name == GENERALIST) => problems.push(format!(
             "{GENERALIST}, whose range of {} lines holds {PLACE}, is named not reviewed",
             review_run::outcome::MAX_RANGE
-        ));
+        )),
+        Ok(_) => {}
+        Err(e) => problems.push(e),
     }
 
     problems
+}
+
+/// What `review-run` wrote in `workdir` that it did not review.
+///
+/// # Errors
+///
+/// Fails when its gaps do not read.
+fn gaps_in(workdir: &Path) -> Result<Vec<review_run::gaps::Gap>, String> {
+    let path = workdir.join(review_run::gaps::GAPS);
+    let text = fs::read_to_string(&path).map_err(|e| format!("read {}: {e}", path.display()))?;
+    review_run::gaps::parse(&text)
 }
 
 /// What is wrong with the prompts `review-run` gave the generalist,
@@ -352,10 +361,11 @@ fn review(
 
 /// What is wrong with an answer store at `store` after the review in
 /// `workdir`, whose generalist's weighing was partial: the specialist's
-/// accepted answer not stored, or any other answer stored. The review
-/// ran no agent but the two, and a generalist's answer is stored under
-/// a key its specialists' reports are part of, which the run id does
-/// not record, so any other answer is the partial weighing.
+/// accepted answer not stored, any other answer stored, or a store that
+/// cannot be listed. The review ran no agent but the two, and a
+/// generalist's answer is stored under a key its specialists' reports
+/// are part of, which the run id does not record, so any other answer
+/// is the partial weighing.
 #[must_use]
 pub fn stored_problems(workdir: &Path, store: &Path) -> Vec<String> {
     let key = match key_in(workdir, SPECIALIST) {
@@ -368,9 +378,14 @@ pub fn stored_problems(workdir: &Path, store: &Path) -> Vec<String> {
             "{SPECIALIST}'s accepted answer was not stored as {key}"
         ));
     }
-    let mut others: Vec<String> = fs::read_dir(store)
-        .into_iter()
-        .flatten()
+    let entries = match fs::read_dir(store) {
+        Ok(entries) => entries,
+        Err(e) => {
+            problems.push(format!("read {}: {e}", store.display()));
+            return problems;
+        }
+    };
+    let mut others: Vec<String> = entries
         .flatten()
         .map(|entry| entry.file_name().to_string_lossy().into_owned())
         .filter(|name| review_run::key::is_key(name) && *name != key)
