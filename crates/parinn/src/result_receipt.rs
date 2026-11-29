@@ -342,13 +342,18 @@ fn check_receipt(
         follows: follows.as_deref(),
     });
     for reason in &report.refusals {
-        let _ = writeln!(stderr, "parinn result-receipt check: refused: {reason}");
+        let _ = writeln!(
+            stderr,
+            "parinn result-receipt check: refused: {}",
+            reason.reason()
+        );
     }
     for gap in &report.gaps {
         let _ = writeln!(
             stderr,
             "parinn result-receipt check: gap {}: {}",
-            gap.name, gap.reason
+            gap.name,
+            gap.why.reason()
         );
     }
     print(stdout, &report.to_value())?;

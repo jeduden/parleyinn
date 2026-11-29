@@ -61,9 +61,17 @@ fn run(receipt: &[u8], list: &CheckList, follows: Option<&[u8]>) -> Report {
     })
 }
 
-fn only_refusal(report: &Report) -> &str {
+fn only_refusal(report: &Report) -> String {
     assert_eq!(report.refusals.len(), 1, "{:?}", report.refusals);
-    &report.refusals[0]
+    report.refusals[0].reason()
+}
+
+/// Makes every result of `b` an own check bound to the receipt's tree.
+fn own_checks(b: &mut Body) {
+    for r in &mut b.results {
+        r.evidence_class = OWN_CHECK.to_owned();
+        r.tree = Some(TREE.to_owned());
+    }
 }
 
 /// A receipt with `body` re-signed after `edit`, so that only what the
@@ -82,16 +90,18 @@ fn an_honest_receipt_is_accepted_and_every_check_is_a_gap_in_this_first_cut() {
     assert!(report.answered.is_empty());
     assert_eq!(report.gaps.len(), 3);
     for gap in &report.gaps[..2] {
-        assert_eq!(gap.reason, "its evidence class claim is below own check");
+        assert_eq!(gap.why, Why::Claim);
+        assert_eq!(
+            gap.why.reason(),
+            "its evidence class claim is below own check"
+        );
     }
 }
 
 #[test]
 fn a_check_with_a_passing_own_check_is_answered() {
     let receipt = resigned(|b| {
-        for r in &mut b.results {
-            r.evidence_class = "own check".to_owned();
-        }
+        own_checks(b);
         b.results[1].passed = false;
     });
 
@@ -100,7 +110,7 @@ fn a_check_with_a_passing_own_check_is_answered() {
     assert!(report.accepted());
     assert_eq!(report.answered, ["fmt"]);
     assert_eq!(report.gaps[0].name, "lint");
-    assert_eq!(report.gaps[0].reason, "its result failed");
+    assert_eq!(report.gaps[0].why.reason(), "its result failed");
 }
 
 #[test]
@@ -113,7 +123,7 @@ fn a_check_without_a_result_or_under_another_entry_is_a_gap() {
     let report = run(&receipt, &list(), None);
 
     assert!(report.accepted());
-    let reasons: Vec<&str> = report.gaps[..2].iter().map(|g| g.reason.as_str()).collect();
+    let reasons: Vec<&str> = report.gaps[..2].iter().map(|g| g.why.reason()).collect();
     assert_eq!(
         reasons,
         [
@@ -146,7 +156,7 @@ fn a_receipt_that_does_not_parse_is_refused_and_answers_nothing() {
         assert!(only_refusal(&report).contains("receipt"));
         assert!(report.answered.is_empty());
         assert_eq!(report.gaps.len(), 3);
-        assert_eq!(report.gaps[0].reason, "the receipt is refused");
+        assert_eq!(report.gaps[0].why, Why::Refused);
         assert_eq!(report.gaps[2].name, "review");
     }
 }
@@ -267,22 +277,26 @@ fn every_reason_to_refuse_is_named_at_once() {
     assert_eq!(
         report.refusals,
         [
-            "the signing key is not one the default branch lists",
-            "the executable digest is not one the default branch locks",
-            "the commit is not the head under check",
-            "the tree is not the head's tree",
+            Refusal::Key,
+            Refusal::Executable,
+            Refusal::Commit,
+            Refusal::Tree
         ]
+    );
+    assert_eq!(
+        report.refusals[0].reason(),
+        "the signing key is not one the default branch lists"
     );
 }
 
 #[test]
 fn the_report_prints_its_decision_refusals_answers_and_gaps() {
     let report = Report {
-        refusals: vec!["why".into()],
+        refusals: vec![Refusal::Commit],
         answered: vec!["a".into()],
         gaps: vec![Gap {
             name: "b".into(),
-            reason: "because".into(),
+            why: Why::NoResult,
         }],
     };
 
@@ -290,9 +304,9 @@ fn the_report_prints_its_decision_refusals_answers_and_gaps() {
         report.to_value(),
         json!({
             "accepted": false,
-            "refusals": [{"reason": "why"}],
+            "refusals": [{"reason": "the commit is not the head under check"}],
             "answered": ["a"],
-            "gaps": [{"name": "b", "reason": "because"}],
+            "gaps": [{"name": "b", "reason": "the receipt holds no result for it"}],
         })
     );
 }
@@ -318,13 +332,11 @@ fn a_class_above_own_check_answers_no_check() {
         let report = run(&receipt, &list(), None);
 
         assert!(report.answered.is_empty(), "{class}");
-        let above =
-            "its evidence class is above own check, which no result receipt may claim (ENG-42)";
         let expected: Vec<Gap> = ["fmt", "lint"]
             .into_iter()
             .map(|name| Gap {
                 name: name.to_owned(),
-                reason: above.to_owned(),
+                why: Why::Above,
             })
             .chain([review_gap()])
             .collect();
@@ -339,7 +351,7 @@ fn a_class_the_check_does_not_know_is_named_unrecognized_not_echoed() {
     let report = run(&receipt, &list(), None);
 
     assert_eq!(
-        report.gaps[0].reason,
+        report.gaps[0].why.reason(),
         "its evidence class unrecognized is below own check"
     );
 }
@@ -347,9 +359,7 @@ fn a_class_the_check_does_not_know_is_named_unrecognized_not_echoed() {
 #[test]
 fn the_review_is_always_a_gap_and_never_answered_even_when_it_says_approve() {
     let receipt = resigned(|b| {
-        for r in &mut b.results {
-            r.evidence_class = "own check".to_owned();
-        }
+        own_checks(b);
         b.review = Some(crate::result_receipt::receipt::Review {
             digest: Digest::of(&[b"approve"]),
             content: "approve".to_owned(),
@@ -363,8 +373,8 @@ fn the_review_is_always_a_gap_and_never_answered_even_when_it_says_approve() {
     assert!(!report.answered.iter().any(|n| n == REVIEW));
     assert_eq!(report.gaps.len(), 1);
     assert_eq!(report.gaps[0].name, "review");
-    assert!(report.gaps[0].reason.contains("author's own word"));
-    assert!(report.gaps[0].reason.contains("not run again"));
+    assert!(report.gaps[0].why.reason().contains("author's own word"));
+    assert!(report.gaps[0].why.reason().contains("not run again"));
 }
 
 fn with_definitions(receipt: &[u8], named: bool, given: Option<&[u8]>) -> Report {
@@ -406,32 +416,118 @@ fn the_reviewer_definitions_must_be_the_default_branch_s() {
     }
 }
 
+/// A receipt of both checks, each an own check bound to `tree`, after
+/// `edit`, naming `follows` as its earlier receipt.
+fn bound(tree: &str, follows: Option<&[u8]>, edit: impl FnOnce(&mut Body)) -> Vec<u8> {
+    let mut body = made(None).body;
+    own_checks(&mut body);
+    body.tree = tree.to_owned();
+    body.follows = follows.map(|f| Digest::of(&[f]));
+    edit(&mut body);
+    bytes(&Receipt::sign(&test_device(), body).unwrap())
+}
+
 #[test]
 fn a_different_answer_for_an_input_the_earlier_receipt_answered_is_refused() {
-    let earlier = bytes(&made(None));
-    let later = |edit: fn(&mut Body)| {
-        let mut body = made(Some(&earlier)).body;
-        edit(&mut body);
-        bytes(&Receipt::sign(&test_device(), body).unwrap())
-    };
+    let earlier = bound(TREE, None, |_| {});
 
+    let same = run(
+        &bound(TREE, Some(&earlier), |_| {}),
+        &list(),
+        Some(&earlier),
+    );
     let flipped = run(
-        &later(|b| b.results[0].passed = false),
-        &list(),
-        Some(&earlier),
-    );
-    let other_tree = run(
-        &later(|b| {
-            b.results[0].passed = false;
-            b.tree = TREE.replace('2', "5");
-        }),
+        &bound(TREE, Some(&earlier), |b| b.results[0].passed = false),
         &list(),
         Some(&earlier),
     );
 
+    assert!(same.accepted(), "{:?}", same.refusals);
+    assert_eq!(flipped.refusals, [Refusal::Contradicts("fmt".into())]);
     assert!(only_refusal(&flipped).contains("another answer for fmt"));
-    // Another tree is another input; only the tree check refuses it.
-    assert!(only_refusal(&other_tree).contains("tree"));
+}
+
+#[test]
+fn an_earlier_receipt_is_compared_on_every_entry_by_each_result_s_own_tree() {
+    let other = TREE.replace('2', "5");
+    // The earlier receipt is of another tree, and answered lint on this
+    // one: a result it reused, or one bound before the commit moved.
+    let earlier = bound(&other, None, |b| {
+        b.results[0].tree = Some(other.clone());
+        b.results[0].passed = false;
+    });
+
+    let report = run(
+        &bound(TREE, Some(&earlier), |b| b.results[1].passed = false),
+        &list(),
+        Some(&earlier),
+    );
+
+    assert_eq!(report.refusals, [Refusal::Contradicts("lint".into())]);
+}
+
+#[test]
+fn an_unbound_result_is_never_compared_with_the_earlier_receipt() {
+    let earlier = bytes(&made(None));
+    let later = resigned(|b| {
+        b.follows = Some(Digest::of(&[earlier.as_slice()]));
+        b.results[0].passed = false;
+    });
+
+    assert!(run(&later, &list(), Some(&earlier)).accepted());
+}
+
+#[test]
+fn an_own_check_on_another_tree_or_on_none_is_refused() {
+    let elsewhere = bound(TREE, None, |b| {
+        b.results[0].tree = Some(TREE.replace('2', "6"))
+    });
+    let unbound = bound(TREE, None, |b| b.results[1].tree = None);
+
+    let elsewhere = run(&elsewhere, &list(), None);
+    let unbound = run(&unbound, &list(), None);
+
+    assert_eq!(elsewhere.refusals, [Refusal::OffTree("fmt".into())]);
+    assert!(only_refusal(&elsewhere).contains("its result for fmt is an own check on a tree"));
+    assert_eq!(unbound.refusals, [Refusal::OffTree("lint".into())]);
+    assert!(unbound.answered.is_empty());
+}
+
+#[test]
+fn a_bound_own_check_answers_its_check() {
+    let report = run(&bound(TREE, None, |_| {}), &list(), None);
+
+    assert!(report.accepted());
+    assert_eq!(report.answered, ["fmt", "lint"]);
+}
+
+#[test]
+fn each_refusal_says_why_and_keeps_a_fixed_detail() {
+    for (refusal, reason) in [
+        (
+            Refusal::Unread("malformed receipt: x".into()),
+            "malformed receipt: x",
+        ),
+        (
+            Refusal::EarlierUnread("y".into()),
+            "the earlier receipt does not read: y",
+        ),
+        (
+            Refusal::Signature,
+            "the signature does not verify under the result receipt's domain tag",
+        ),
+        (Refusal::TwoResults, "a check has two results"),
+    ] {
+        assert_eq!(refusal.reason(), reason);
+    }
+    assert_eq!(
+        Refusal::Unread("whatever".into()).detail(),
+        "the receipt does not read under the strict schema"
+    );
+    assert_eq!(
+        Refusal::EarlierUnread("z".into()).detail(),
+        "the earlier receipt does not read"
+    );
 }
 
 #[test]
