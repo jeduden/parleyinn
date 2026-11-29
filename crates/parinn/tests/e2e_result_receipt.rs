@@ -75,6 +75,20 @@ fn assert_plan_names_two_checks(home: &Path, checks: &str) {
     assert_eq!(plan["checks"].as_array().unwrap().len(), 2);
 }
 
+/// A check that refused the receipt, exit 1, and said why.
+#[track_caller]
+fn assert_refused_for_its_signature(refused: &Output) {
+    assert_eq!(refused.status.code(), Some(1));
+    let report: Value = serde_json::from_str(&text(refused)).unwrap();
+    assert_eq!(report["accepted"], false);
+    assert!(
+        report["refusals"][0]["reason"]
+            .as_str()
+            .unwrap()
+            .contains("signature does not verify")
+    );
+}
+
 #[test]
 fn plan_make_and_check_run_end_to_end() {
     let home = testkit::TempDir::new().unwrap();
@@ -152,16 +166,7 @@ fn plan_make_and_check_run_end_to_end() {
         "tampered.json",
         &text(&made).replace("\"exit_status\":0", "\"exit_status\":1"),
     );
-    let refused = check(&tampered);
-    assert_eq!(refused.status.code(), Some(1));
-    let report: Value = serde_json::from_str(&text(&refused)).unwrap();
-    assert_eq!(report["accepted"], false);
-    assert!(
-        report["refusals"][0]["reason"]
-            .as_str()
-            .unwrap()
-            .contains("signature does not verify")
-    );
+    assert_refused_for_its_signature(&check(&tampered));
 
     let usage = parinn(home, &["result-receipt", "check"]);
     assert_eq!(usage.status.code(), Some(2));
