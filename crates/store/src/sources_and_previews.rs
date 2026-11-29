@@ -517,30 +517,44 @@ impl Store {
     ) -> Result<Vec<Stored>, StoreError> {
         refuse_newer(&self.conn, writer)?;
         let mut statement = self.conn.prepare(&format!(
-            "SELECT seq, kind, provenance, prev_hash, commitment, hash, content, commitment_key,
-                    preview, payload, payload_size, transcript_timestamp
-             FROM events WHERE writer = ?1 {filter} ORDER BY seq LIMIT ?3"
+            "{ROW_COLUMNS} FROM events WHERE writer = ?1 {filter} ORDER BY seq LIMIT ?3"
         ))?;
-        let rows = statement.query_map(params![writer.to_string(), seq, limit], |r| {
-            Ok(Row {
-                seq: r.get(0)?,
-                kind: r.get(1)?,
-                provenance: r.get(2)?,
-                prev_hash: r.get(3)?,
-                commitment: r.get(4)?,
-                hash: r.get(5)?,
-                content: r.get(6)?,
-                commitment_key: r.get(7)?,
-                preview: r.get(8)?,
-                payload: r.get(9)?,
-                payload_size: r.get(10)?,
-                transcript_timestamp: r.get(11)?,
-            })
-        })?;
+        let rows = statement.query_map(params![writer.to_string(), seq, limit], row)?;
         let rows: Vec<Row> = rows.collect::<Result<_, _>>()?;
         rows.into_iter()
             .map(|row| self.stored(writer, row))
             .collect()
+    }
+
+    /// Each event of `writer`'s log whose kind and provenance class
+    /// `keep` takes, in seq order, handed to `visit` one at a time. No
+    /// other event's content or payload is read, so what a reader holds
+    /// never grows with the whole log. A row whose class does not parse
+    /// is read whole, and fails as corrupt.
+    ///
+    /// # Errors
+    ///
+    /// Fails when SQLite does or a kept row does not parse.
+    pub fn visit_log(
+        &self,
+        writer: WriterId,
+        keep: &dyn Fn(EventKind, &Provenance) -> bool,
+        visit: &mut dyn FnMut(Stored),
+    ) -> Result<(), StoreError> {
+        refuse_newer(&self.conn, writer)?;
+        let mut statement = self.conn.prepare(&format!(
+            "{ROW_COLUMNS} FROM events WHERE writer = ?1 ORDER BY seq"
+        ))?;
+        let mut rows = statement.query([writer.to_string()])?;
+        while let Some(r) = rows.next()? {
+            let (kind, provenance): (String, String) = (r.get(1)?, r.get(2)?);
+            let class = EventKind::parse(&kind).zip(Provenance::parse(&provenance));
+            if class.is_none_or(|(kind, provenance)| keep(kind, &provenance)) {
+                visit(self.stored(writer, row(r)?)?);
+            }
+        }
+
+        Ok(())
     }
 
     fn stored(&self, writer: WriterId, mut row: Row) -> Result<Stored, StoreError> {

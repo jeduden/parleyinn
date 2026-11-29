@@ -650,6 +650,28 @@ struct Row {
     transcript_timestamp: Option<String>,
 }
 
+/// The columns of an event's row, in [`Row`]'s order.
+const ROW_COLUMNS: &str = "SELECT seq, kind, provenance, prev_hash, commitment, hash, content,
+    commitment_key, preview, payload, payload_size, transcript_timestamp";
+
+/// The event row `r` holds, read in [`ROW_COLUMNS`]' order.
+fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Row> {
+    Ok(Row {
+        seq: r.get(0)?,
+        kind: r.get(1)?,
+        provenance: r.get(2)?,
+        prev_hash: r.get(3)?,
+        commitment: r.get(4)?,
+        hash: r.get(5)?,
+        content: r.get(6)?,
+        commitment_key: r.get(7)?,
+        preview: r.get(8)?,
+        payload: r.get(9)?,
+        payload_size: r.get(10)?,
+        transcript_timestamp: r.get(11)?,
+    })
+}
+
 /// The payload reference `row` holds, taken out of it: none, or a name,
 /// size and preview together.
 fn payload_reference(row: &mut Row) -> Result<Option<PayloadReference>, &'static str> {
