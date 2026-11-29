@@ -26,6 +26,17 @@ use testkit::boundary::{Component, Confinement};
 
 const LIST: &str = "fmt|cargo fmt\nlint|cargo clippy\n";
 
+/// The variables that, set even empty, make git read configuration the
+/// match cannot follow; the core inherits the test's environment.
+const GIT_VARIABLES: [&str; 6] = [
+    "GIT_CONFIG_GLOBAL",
+    "GIT_CONFIG_SYSTEM",
+    "GIT_CONFIG_COUNT",
+    "GIT_CONFIG_PARAMETERS",
+    "GIT_CONFIG_NOSYSTEM",
+    "GIT_CONFIG",
+];
+
 /// Runs the core with `args` in `home`, confined, on `input`, and
 /// asserts it wrote nothing and exited 0.
 #[track_caller]
@@ -147,7 +158,8 @@ fn a_planned_checks_call_records_its_worktree_matches_and_writes_nothing_to_the_
     let conn = rusqlite::Connection::open(&store).unwrap();
     let mut rows = conn
         .prepare(
-            "SELECT hook, tool_use_id, side, commit_id IS NOT NULL, state FROM worktree_matches
+            "SELECT hook, tool_use_id, side, commit_id IS NOT NULL AND tree_id IS NOT NULL, state
+             FROM worktree_matches
              JOIN hook_observations ON observation = id ORDER BY id",
         )
         .unwrap();
@@ -159,6 +171,9 @@ fn a_planned_checks_call_records_its_worktree_matches_and_writes_nothing_to_the_
         .collect::<Result<_, _>>()
         .unwrap();
     assert_eq!(found.len(), 2, "{found:?}");
+    let refused = GIT_VARIABLES
+        .iter()
+        .any(|name| std::env::var_os(name).is_some());
     let audit: String = fs::read_dir(home.join(".parinn/audit"))
         .unwrap()
         .map(|e| fs::read_to_string(e.unwrap().path()).unwrap_or_default())
@@ -171,13 +186,10 @@ fn a_planned_checks_call_records_its_worktree_matches_and_writes_nothing_to_the_
             (hook.as_str(), id.as_str(), side.as_str()),
             (want_hook, "toolu_1", want_side)
         );
-        assert!(*commit, "the checked-out commit is read");
-        // A clean worktree matches, unless this machine's git setup
-        // leaves it undecided, which is audited.
-        match state.as_str() {
-            "matches" => {}
-            "unknown" => assert!(audit.contains("worktree_match_unknown"), "{audit}"),
-            other => panic!("a clean worktree read {other}"),
-        }
+        assert!(*commit, "the checked-out commit and its tree are read");
+        // A clean worktree matches, unless a git variable of the test's
+        // environment leaves it undecided, which is audited.
+        assert_eq!(state, if refused { "unknown" } else { "matches" });
     }
+    assert_eq!(audit.contains("worktree_match_unknown"), refused, "{audit}");
 }
