@@ -17,7 +17,9 @@ The shortest path to a receipt this repository uses, in three steps.
 2. The first release, v0.1.0, through the release workflow (ENG-20).
 3. Its pin: `mise.lock` locks the release, and a job on `main`'s
    review workflow runs the locked action on each pull request's
-   receipt. It reports beside CI and decides nothing. This step
+   receipt. It reports beside CI and decides nothing. The release
+   workflow also signs and attests an archive of the action, which
+   v0.1.0 lacks, so v0.1.0's action is pinned by commit sha. This step
    changes paths `CODEOWNERS` names, so it waits for the stakeholder's
    consent comment.
 

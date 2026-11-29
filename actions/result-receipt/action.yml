@@ -103,7 +103,10 @@ runs:
         [ -z "$FOLLOWS" ] || args+=(--follows "$FOLLOWS")
         report="$DIR/report.json"
         status=0
-        PARINN_HOME="$DIR/home" HOME="$DIR/home" "$DIR/parinn-linux-amd64" "${args[@]}" > "$report" || status=$?
+        # No inherited variable reaches parinn, so no model credential a
+        # job or workflow sets does (ENG-44).
+        env -i PATH=/usr/bin:/bin PARINN_HOME="$DIR/home" HOME="$DIR/home" \
+          "$DIR/parinn-linux-amd64" "${args[@]}" > "$report" || status=$?
         if [ "$status" -eq 2 ]; then
           echo "result-receipt: parinn refused the command line" >&2
           exit 2
