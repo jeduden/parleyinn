@@ -19,11 +19,10 @@ scenario comes off `@pending`. The gate's rules change, so the
 stakeholder chooses among the options first.
 
 What happened. The review of #204 blocked on srs-review-requirements'
-first line, which cited no id and doubted the scenarios had changed;
-its withdrawal named another place. Phase 16's handoff counts 3 such
-lines in about 2,200 evaluation logs. A reader of forms cannot tell a
-line that says all is well from one that states a defect; the
-generalist can.
+first line, which cited no id and doubted the scenarios had changed.
+Of about 30 reviews since 28 November, 3 blocked on such a line alone,
+each at a place it named. A reader of forms cannot tell a line that
+says all is well from one that states a defect; the generalist can.
 
 The rule. The reader keeps such a line as `path:line — in no form:
 <the line>`, at the place its first part names, a revision that moves
