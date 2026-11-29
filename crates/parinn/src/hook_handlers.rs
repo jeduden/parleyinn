@@ -34,7 +34,7 @@ use hook::{Decoded, Failure, Hook};
 use key::random::{OsEntropy, draw};
 use record::commitment::{CommitmentKey, commit};
 use redaction::Redactor;
-use repository::UserGit;
+use repository::UserGitConfig;
 use serde_json::json;
 use store::{Observation, PromptCommitment, Store};
 
@@ -177,7 +177,7 @@ struct Job {
     ancestry: fn() -> Option<hook::ancestry::Ancestry>,
     /// The OS user's own git configuration, which a worktree match
     /// reads beside the clone's (REC-27); none when the home is unknown.
-    user_git: Option<UserGit>,
+    user_git: Option<UserGitConfig>,
     /// A development build's seam: the handler panics.
     panics: bool,
     /// A development build's seam: the handler hangs.

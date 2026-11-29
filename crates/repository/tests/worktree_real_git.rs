@@ -27,7 +27,8 @@ use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::Path;
 
 use repository::{
-    CommitId, Error, MatchState, TreeId, UserGit, WorktreeMatch, locate, worktree_match,
+    CommitId, Error, TreeId, UserGitConfig, WorktreeMatch, WorktreeMatchState, locate,
+    worktree_match,
 };
 use world::World;
 
@@ -38,7 +39,7 @@ fn found(world: &World, dir: &Path) -> WorktreeMatch {
     let located = locate(dir, None).unwrap().unwrap();
     let home = world.home.path();
     let xdg = |name: &str| (name == "XDG_CONFIG_HOME").then(|| home.join(".config").into());
-    let user = UserGit::standard(home, &world.path("no-system"), &xdg);
+    let user = UserGitConfig::standard(home, &world.path("no-system"), &xdg);
     worktree_match(&located, &user, &|| false)
 }
 
@@ -59,9 +60,9 @@ fn agrees(world: &World, dir: &Path) -> &'static str {
         );
         assert_eq!(found.tree.as_ref().map(TreeId::as_str), Some(tree.trim()));
         match &found.state {
-            MatchState::Matches => assert!(status.is_empty(), "git reports {status}"),
-            MatchState::Differs => assert!(!status.is_empty(), "git reports nothing"),
-            MatchState::Unknown(e) => panic!("unknown where git decides: {e}"),
+            WorktreeMatchState::Matches => assert!(status.is_empty(), "git reports {status}"),
+            WorktreeMatchState::Differs => assert!(!status.is_empty(), "git reports nothing"),
+            WorktreeMatchState::Unknown(e) => panic!("unknown where git decides: {e}"),
         }
     }
     assert_eq!(before.state.as_str(), after.state.as_str());
@@ -72,7 +73,10 @@ fn agrees(world: &World, dir: &Path) -> &'static str {
 /// crate refuses to read, not because a read failed.
 fn unknown(world: &World, dir: &Path) {
     let found = found(world, dir);
-    let refused = matches!(found.state, MatchState::Unknown(Error::Unsupported(_)));
+    let refused = matches!(
+        found.state,
+        WorktreeMatchState::Unknown(Error::Unsupported(_))
+    );
     assert!(refused, "{found:?}");
 }
 

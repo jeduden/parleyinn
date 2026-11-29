@@ -92,8 +92,8 @@ impl World {
 
     /// The OS user's git configuration in this home, with no system
     /// files and no git variable set.
-    pub(crate) fn user(&self) -> UserGit {
-        UserGit::standard(self.home(), &self.home().join("etc"), &|_| None)
+    pub(crate) fn user(&self) -> UserGitConfig {
+        UserGitConfig::standard(self.home(), &self.home().join("etc"), &|_| None)
     }
 
     /// The command `plan` gives for `check` of `list`, as the tests'
@@ -403,8 +403,8 @@ fn a_clone_or_configuration_it_does_not_follow_is_unknown_never_matches() {
     let repo = world.repo();
     let set: &dyn Fn(&str) -> Option<OsString> =
         &|name| (name == "GIT_CONFIG_COUNT").then(|| "1".into());
-    let configured = UserGit::standard(world.home(), &world.home().join("etc"), set);
-    let decide_with = |user: Option<&UserGit>, deadline: &dyn Deadline| {
+    let configured = UserGitConfig::standard(world.home(), &world.home().join("etc"), set);
+    let decide_with = |user: Option<&UserGitConfig>, deadline: &dyn Deadline| {
         decide(
             &call,
             &Reading {
@@ -415,8 +415,9 @@ fn a_clone_or_configuration_it_does_not_follow_is_unknown_never_matches() {
             },
         )
     };
-    let read =
-        |user: Option<&UserGit>, deadline: &dyn Deadline| recorded(decide_with(user, deadline));
+    let read = |user: Option<&UserGitConfig>, deadline: &dyn Deadline| {
+        recorded(decide_with(user, deadline))
+    };
 
     let (m, why) = read(None, &never);
     assert_eq!((m.state, m.commit), (WorktreeState::Unknown, None));

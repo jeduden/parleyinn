@@ -183,7 +183,7 @@ impl Process {
             query_deadline: self.query_deadline,
             // The test home's own git files, no system's and no git
             // variable of the environment the tests run in (ENG-14).
-            user_git: Some(repository::UserGit::standard(
+            user_git: Some(repository::UserGitConfig::standard(
                 self.dir.path(),
                 &self.dir.path().join("etc"),
                 &|_| None,

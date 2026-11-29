@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use testkit::TempDir;
 
-use super::{ENVIRONMENT, UserGit, rules};
+use super::{ENVIRONMENT, UserGitConfig, rules};
 use crate::Error;
 use crate::ignore::parse;
 
@@ -16,8 +16,8 @@ fn unset(_: &str) -> Option<OsString> {
 
 /// The user files `standard` names below a temporary home, none there,
 /// the system's below `home/etc`.
-fn user(home: &Path) -> UserGit {
-    UserGit::standard(home, &home.join("etc"), &unset)
+fn user(home: &Path) -> UserGitConfig {
+    UserGitConfig::standard(home, &home.join("etc"), &unset)
 }
 
 fn put(path: &Path, text: &str) {
@@ -32,7 +32,7 @@ fn unsupported<T: std::fmt::Debug>(result: Result<T, Error>) {
 #[test]
 fn standard_names_what_git_reads_for_the_user() {
     let home = Path::new("/home/u");
-    let user = UserGit::standard(home, Path::new("/etc"), &unset);
+    let user = UserGitConfig::standard(home, Path::new("/etc"), &unset);
     let config = [
         "/etc/gitconfig",
         "/home/u/.config/git/config",
@@ -44,12 +44,15 @@ fn standard_names_what_git_reads_for_the_user() {
     assert_eq!(user.attributes, attributes.map(PathBuf::from));
     assert_eq!(user.environment, None);
     let xdg = |name: &str| (name == "XDG_CONFIG_HOME").then(|| OsString::from("/x"));
-    let xdg = UserGit::standard(home, Path::new("/etc"), &xdg);
+    let xdg = UserGitConfig::standard(home, Path::new("/etc"), &xdg);
     assert_eq!(xdg.config[1], Path::new("/x/git/config"));
     assert_eq!(xdg.ignore, Some(PathBuf::from("/x/git/ignore")));
     let relative = |name: &str| (name == "XDG_CONFIG_HOME").then(|| OsString::from("x"));
-    assert_eq!(UserGit::standard(home, Path::new("/etc"), &relative), user);
-    let elsewhere = UserGit::standard(home, Path::new("/usr/local/etc"), &unset);
+    assert_eq!(
+        UserGitConfig::standard(home, Path::new("/etc"), &relative),
+        user
+    );
+    let elsewhere = UserGitConfig::standard(home, Path::new("/usr/local/etc"), &unset);
     assert_eq!(elsewhere.config[0], Path::new("/usr/local/etc/gitconfig"));
     assert_eq!(
         elsewhere.attributes[0],
@@ -70,7 +73,7 @@ fn a_git_configuration_variable_set_leaves_the_match_unknown_naming_it() {
     assert_eq!(ENVIRONMENT.len(), names.len());
     for name in names {
         let set = |asked: &str| (asked == name).then(OsString::new);
-        let user = UserGit::standard(dir.path(), &dir.path().join("etc"), &set);
+        let user = UserGitConfig::standard(dir.path(), &dir.path().join("etc"), &set);
         let why = match rules(&user) {
             Err(Error::Unsupported(why)) => why,
             other => panic!("{name}: {other:?}"),
@@ -80,7 +83,7 @@ fn a_git_configuration_variable_set_leaves_the_match_unknown_naming_it() {
 }
 
 /// Why `user`'s configuration leaves the match unknown, if it does.
-fn refused(user: &UserGit) -> Option<&'static str> {
+fn refused(user: &UserGitConfig) -> Option<&'static str> {
     match rules(user) {
         Err(Error::Unsupported(why)) => Some(why),
         _ => None,
@@ -89,7 +92,7 @@ fn refused(user: &UserGit) -> Option<&'static str> {
 
 /// The user of `home` in an environment holding only `variables`, with
 /// every name it was asked for.
-fn counted(home: &Path, variables: &[(&str, &str)]) -> (UserGit, Vec<String>) {
+fn counted(home: &Path, variables: &[(&str, &str)]) -> (UserGitConfig, Vec<String>) {
     let asked = std::cell::RefCell::new(Vec::new());
     let environment = |name: &str| {
         asked.borrow_mut().push(name.to_owned());
@@ -98,7 +101,7 @@ fn counted(home: &Path, variables: &[(&str, &str)]) -> (UserGit, Vec<String>) {
             .find(|(n, _)| *n == name)
             .map(|(_, v)| OsString::from(v))
     };
-    let user = UserGit::standard(home, &home.join("etc"), &environment);
+    let user = UserGitConfig::standard(home, &home.join("etc"), &environment);
     (user, asked.into_inner())
 }
 
@@ -200,7 +203,7 @@ fn a_git_config_count_that_cannot_be_followed_leaves_the_match_unknown() {
 fn a_variable_git_does_not_read_for_configuration_changes_nothing() {
     let dir = TempDir::new().unwrap();
     let set = |name: &str| (name == "GIT_DIR" || name == "HOME").then(|| OsString::from("/x"));
-    let user = UserGit::standard(dir.path(), &dir.path().join("etc"), &set);
+    let user = UserGitConfig::standard(dir.path(), &dir.path().join("etc"), &set);
     assert_eq!(user, self::user(dir.path()));
     assert!(rules(&user).unwrap().is_empty());
 }
@@ -229,7 +232,7 @@ fn a_user_file_that_is_not_a_regular_file_is_unknown() {
 fn no_user_files_give_no_patterns() {
     let dir = TempDir::new().unwrap();
     assert!(rules(&user(dir.path())).unwrap().is_empty());
-    assert!(rules(&UserGit::default()).unwrap().is_empty());
+    assert!(rules(&UserGitConfig::default()).unwrap().is_empty());
 }
 
 #[test]

@@ -51,11 +51,11 @@ pub(crate) const ENVIRONMENT: [(&str, &str); 5] = [
 ];
 
 /// Where the OS user's own git configuration is, outside any clone, as
-/// [`UserGit::standard`] alone names it, and whether the environment
+/// [`UserGitConfig::standard`] alone names it, and whether the environment
 /// leaves a worktree match undecided.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(test, derive(Default))]
-pub struct UserGit {
+pub struct UserGitConfig {
     /// The configuration files, in the order git reads them; one that is
     /// not there is skipped.
     pub(crate) config: Vec<PathBuf>,
@@ -69,7 +69,7 @@ pub struct UserGit {
     pub(crate) environment: Option<&'static str>,
 }
 
-impl UserGit {
+impl UserGitConfig {
     /// What git reads for the OS user whose home is `home`, its system
     /// files in `system` (`/etc` for a git installed under `/usr`),
     /// with `environment` giving each variable's value, as
@@ -172,7 +172,7 @@ fn read(path: Option<&Path>) -> Result<Option<Vec<u8>>, Error> {
 /// which it names; the errors of an ignore file and of
 /// reading the files.
 #[cfg(target_os = "linux")]
-pub(crate) fn rules(user: &UserGit) -> Result<Vec<Pattern>, Error> {
+pub(crate) fn rules(user: &UserGitConfig) -> Result<Vec<Pattern>, Error> {
     if let Some(why) = user.environment {
         return Err(Error::Unsupported(why));
     }

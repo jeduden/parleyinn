@@ -27,7 +27,7 @@ use audit::entry::{Counter, Kind, Occurrence};
 use hook::Hook;
 use hook::input::HookInput;
 use hook::planned_check::PlannedCheck;
-use repository::{Deadline, MatchState, UserGit};
+use repository::{Deadline, UserGitConfig};
 use store::{Side, WorktreeMatch, WorktreeState};
 
 use crate::result_receipt::list::CheckList;
@@ -201,7 +201,7 @@ pub(super) struct Reading<'r> {
     /// Where the search for the repository stops: the OS user's home.
     pub(super) ceiling: Option<&'r Path>,
     /// The OS user's own git configuration.
-    pub(super) user: Option<&'r UserGit>,
+    pub(super) user: Option<&'r UserGitConfig>,
     pub(super) deadline: &'r dyn Deadline,
 }
 
@@ -247,9 +247,11 @@ pub(super) fn decide(call: &Call, reading: &Reading) -> Decided {
     };
     let found = repository::worktree_match(&located, user, reading.deadline);
     let (state, why) = match found.state {
-        MatchState::Matches => (WorktreeState::Matches, None),
-        MatchState::Differs => (WorktreeState::Differs, None),
-        MatchState::Unknown(e) => (WorktreeState::Unknown, Some(Unknown::Repository(e))),
+        repository::WorktreeMatchState::Matches => (WorktreeState::Matches, None),
+        repository::WorktreeMatchState::Differs => (WorktreeState::Differs, None),
+        repository::WorktreeMatchState::Unknown(e) => {
+            (WorktreeState::Unknown, Some(Unknown::Repository(e)))
+        }
     };
     let commit = found.commit.as_ref().map(|c| c.as_str().to_owned());
     let tree = found.tree.as_ref().map(|t| t.as_str().to_owned());

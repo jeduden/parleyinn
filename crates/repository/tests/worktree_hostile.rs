@@ -37,7 +37,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, SystemTime};
 
-use repository::{Error, MatchState, UserGit, locate, worktree_match};
+use repository::{Error, UserGitConfig, WorktreeMatchState, locate, worktree_match};
 use testkit::TempDir;
 use world::World;
 
@@ -63,7 +63,7 @@ fn mkfifo(path: &Path) {
 /// failure when it does not come back soon.
 fn state_by(
     dir: &Path,
-    user: UserGit,
+    user: UserGitConfig,
     deadline: impl Fn() -> bool + Send + 'static,
 ) -> (&'static str, Option<Error>) {
     let case = dir.display().to_string();
@@ -74,7 +74,7 @@ fn state_by(
         let found = worktree_match(&located, &user, &deadline);
         let name = found.state.as_str();
         let why = match found.state {
-            MatchState::Unknown(e) => Some(e),
+            WorktreeMatchState::Unknown(e) => Some(e),
             _ => None,
         };
         let _ = send.send((name, why));
@@ -280,8 +280,8 @@ fn a_worktree_match_writes_nothing() {
 
 /// The user's git files below `home`, the system's below `home/etc`,
 /// with no variable of the environment set.
-fn user_files(home: &Path) -> UserGit {
-    UserGit::standard(home, &home.join("etc"), &|_| None)
+fn user_files(home: &Path) -> UserGitConfig {
+    UserGitConfig::standard(home, &home.join("etc"), &|_| None)
 }
 
 #[test]

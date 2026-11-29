@@ -8,8 +8,8 @@
 
 #[cfg(target_os = "linux")]
 mod attributes;
-mod branch_file;
 mod deadline;
+mod default_branch_file;
 mod delta;
 mod error;
 #[cfg(test)]
@@ -41,8 +41,8 @@ pub use deadline::Deadline;
 pub use error::Error;
 pub use identity::{CommitId, RepositoryIdentity, TreeId};
 pub use locate::{Located, git_dir, locate};
-pub use user_git::UserGit;
-pub use worktree_match::{MatchState, WorktreeMatch};
+pub use user_git::UserGitConfig;
+pub use worktree_match::{WorktreeMatch, WorktreeMatchState};
 
 use std::path::Path;
 
@@ -132,7 +132,7 @@ pub fn default_branch_file(
     path: &str,
     deadline: &dyn Deadline,
 ) -> Result<Option<Vec<u8>>, Error> {
-    branch_file::read(git_dir, path, deadline)
+    default_branch_file::read(git_dir, path, deadline)
 }
 
 /// The worktree match (REC-27) of the worktree and git directory that
@@ -150,7 +150,11 @@ pub fn default_branch_file(
 /// link of the clone, enters no `.git` below the worktree's root, and
 /// writes nothing.
 #[must_use]
-pub fn worktree_match(located: &Located, user: &UserGit, deadline: &dyn Deadline) -> WorktreeMatch {
+pub fn worktree_match(
+    located: &Located,
+    user: &UserGitConfig,
+    deadline: &dyn Deadline,
+) -> WorktreeMatch {
     worktree_match::of(located, user, deadline)
 }
 
