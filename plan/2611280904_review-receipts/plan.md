@@ -1,7 +1,7 @@
 ---
 id: 2611280904
 title: "Checks and review on the editing node, verified on GitHub"
-status: "🔲"
+status: "🔳"
 summary: >-
   The editing node runs the default branch's checks and reviewers on
   each commit and signs a result receipt. A GitHub action, code only,
@@ -125,28 +125,36 @@ as option 2 and variants.
 
 ## Tasks
 
+On 28 November the stakeholder asked to dog-food this as soon as
+possible. So the shortest path to a receipt this repository uses comes
+first: the specification, the first cut of the three commands, then
+the action and a first release locked here. The trials, the review's
+part and acceptance follow.
+
 1. Specify: the result receipt in the domain model with the key that
    signs it, the requirements with their scenarios `@pending`, the
    subcommand names, and the decision record (phase 1).
-2. Trials on an ephemeral node, before code: a pushed branch that
-   carries result receipts and nothing else, the `claude` version CI
-   locks under the node's model access, the checks as an unprivileged
-   user in a process tree of their own, and checks and review side by
-   side on four cores (phase 2).
-3. `parinn result-receipt plan` works out the checks for a commit
-   from the default branch's list and starts none of them. Each check
-   runs as a tool call of the editing run, and `parinn result-receipt
-   make` signs the captured results (phase 3).
-4. `parinn result-receipt check` checks a result receipt with no
-   network, and a GitHub action released with `parinn` runs it as a
-   stable interface other projects rely on (phase 4).
+2. The first cut. `parinn result-receipt plan` works out the checks
+   for a commit from the default branch's list and starts none of
+   them; each check runs as a tool call of the editing run, through
+   the check script template; `parinn result-receipt make` signs the
+   captured results, and `parinn result-receipt check` checks a
+   receipt with no network (phase 2).
+3. The GitHub action, released with `parinn` as a stable interface
+   other projects rely on, and the first release, locked in
+   `mise.lock`. A pushed branch carries the receipts, and the
+   verification job reports beside CI and decides nothing (phase 3).
+4. Trials on an ephemeral node: the `claude` version CI locks under
+   the node's model access, the checks as an unprivileged user in a
+   process tree of their own, and checks and review side by side on
+   four cores (phase 4).
 5. `review-run` runs the default branch's reviewer definitions with the
    locked CLI and writes their answers and review outcome into the result
    receipt; the `check-loop` skill replaces the line in CLAUDE.md that
    asks for `review-local.sh` before a push (phase 5).
-6. First release, locked in `mise.lock`. The verification job reports
-   beside CI and decides nothing. After every merge the default
-   branch's review runs again on the forge runner (phase 6).
+6. After every landing the default branch's review runs again on the
+   forge runner, and a check that contradicts a receipt stops
+   receipts (phase 6).
 7. The result receipt is accepted as the check result on the paths no
    code owner holds, after the ENG-21 ruling: the file on the default
    branch that says which keys may answer what and which paths the
@@ -158,17 +166,17 @@ as option 2 and variants.
 
 ## Execution
 
-| Phase | Model  | Gate                                                                                             |
-| ----- | ------ | ------------------------------------------------------------------------------------------------ |
-| 1     | opus   | The SRS gate test passes with each new scenario `@pending`; the domain-model agent finds nothing |
-| 2     | opus   | Each trial's outcome is written in its handoff with the command that showed it                   |
-| 3     | opus   | `parinn` in an isolated `PARINN_HOME` signs the check script's exit statuses for a commit        |
-| 4     | opus   | A result receipt with one byte changed fails verification; a drift case proves the check fails   |
-| 5     | opus   | The receipt's answer keys match those `review-run` computes on the forge runner                  |
-| 6     | sonnet | The verification job lists each difference from the forge runner on ten pull requests            |
-| 7     | opus   | An ordinary pull request merges on its receipt; a forged line is refused                         |
-| 8     | sonnet | A change to a declared input changes its digest; a drift case proves it                          |
-| 9     | opus   | The second project's pull request merges on a receipt verified by the pinned action              |
+| Phase | Model  | Gate                                                                                                 |
+| ----- | ------ | ---------------------------------------------------------------------------------------------------- |
+| 1     | opus   | The SRS gate test passes with each new scenario `@pending`; the domain-model agent finds nothing     |
+| 2     | opus   | `parinn` in an isolated `PARINN_HOME` signs the check script's exit statuses; one changed byte fails |
+| 3     | opus   | This repository's verification job runs the locked action on a pull request and reports its receipt  |
+| 4     | opus   | Each trial's outcome is written in its handoff with the command that showed it                       |
+| 5     | opus   | The receipt's answer keys match those `review-run` computes on the forge runner                      |
+| 6     | sonnet | The second review and the checks after landing list each difference from the receipt on ten changes  |
+| 7     | opus   | An ordinary pull request merges on its receipt; a forged line is refused                             |
+| 8     | sonnet | A change to a declared input changes its digest; a drift case proves it                              |
+| 9     | opus   | The second project's pull request merges on a receipt verified by the pinned action                  |
 
 ## Phases
 
@@ -193,7 +201,7 @@ footer: |
 
 | #   | Status | Phase                                                                              |
 | --- | ------ | ---------------------------------------------------------------------------------- |
-| 1   | 🔲     | [Specify the result receipt, its requirements and its decision record](phase-1.md) |
+| 1   | 🔳     | [Specify the result receipt, its requirements and its decision record](phase-1.md) |
 <?/catalog?>
 
 ## Acceptance Criteria
