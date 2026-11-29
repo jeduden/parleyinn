@@ -342,12 +342,24 @@ fn each_gap_and_each_refusal_is_audited_and_counted() {
         "t.json",
         &receipt.replace("\"passed\":true", "\"passed\":false"),
     );
-    assert_eq!(w.check(&tampered, &[]).0, EXIT_FAILURE);
+    let (code, _, err) = w.check(&tampered, &[]);
+    assert_eq!(code, EXIT_FAILURE);
     assert_eq!(
         counted(&w.p, "result_receipt_refused"),
         ["the signature does not verify under the result receipt's domain tag"]
     );
-    assert_eq!(counted(&w.p, "result_receipt_gap").len(), 6);
+    assert_eq!(
+        counted(&w.p, "result_receipt_gap")[3..],
+        [
+            "a gap, the receipt refused, for check fmt",
+            "a gap, the receipt refused, for check lint",
+            "a gap, the author's own word, for review",
+        ]
+    );
+    for gap in ["fmt", "lint"] {
+        let said = format!("gap {gap}: the receipt is refused");
+        assert!(err.contains(&said), "{err}");
+    }
 }
 
 #[test]
