@@ -66,3 +66,5 @@ provenance to the commit that tag names, so a binary attested from
 `main` at another commit fails. The SBOM attestation verifies the same
 way. Use the `release.yml` identity and
 `--predicate-type https://spdx.dev/Document/v2.3`.
+The result receipt action's archive, `result-receipt-action.tar.gz`,
+verifies like a binary, with the `release-build.yml` identity.
