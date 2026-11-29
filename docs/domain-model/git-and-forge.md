@@ -92,13 +92,13 @@ summary: >-
 - **Result receipt**: The receipt (Record) of the own-check results the
   editing run's node recorded for one commit, each bound by digest to its entry
   in the default branch's checks and keeping its evidence class, at most
-  `own check` (LANE-05), with the review outcome ENG-28 writes, unchanged, and
-  the digest of the executable that signed it (ENG-42). The node's device
-  key signs it or, on an ephemeral node, the token key its access token
-  carries, with its token certificate, under a domain tag no principal act
-  carries, so it never reads as one. No CI key signs it, so it is no CI
-  attestation; `parinn result-receipt check` checks it with no network
-  (ENG-44).
+  `own check` (ENG-42; the classes are LANE-05's), with the review outcome
+  ENG-28 writes, unchanged, and the digest of the executable that signed it.
+  The node's device key signs it or, on an ephemeral node, the token key its
+  access token carries, with its token certificate, under a domain tag no
+  principal act, post, pin or other receipt carries. No CI key signs it, so it
+  is no CI attestation; `parinn result-receipt check` checks it with no
+  network (ENG-44).
 - **Landing**: Git or the forge merging commits into the repository's default
   branch or a branch the forge protects; a landing is never a verdict. A branch
   lands when its head lands.
