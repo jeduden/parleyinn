@@ -18,6 +18,10 @@ pub(crate) const MAX_PATTERN: usize = 1024;
 /// The most patterns one file holds.
 pub(crate) const MAX_PATTERNS: usize = 4096;
 
+/// The patterns matched between two asks of the deadline, so a path is
+/// not slowed by an ask per pattern and a long file still stops on time.
+pub(crate) const PATTERNS_PER_POLL: usize = 256;
+
 const REFUSED: Error = Error::Unsupported("ignore pattern");
 
 /// One rule of an ignore file.
@@ -141,7 +145,8 @@ impl Rules {
     }
 
     /// Whether `rel`, a path relative to the worktree's root naming a
-    /// directory when `is_dir`, is ignored.
+    /// directory when `is_dir`, is ignored. The deadline is asked before
+    /// each [`PATTERNS_PER_POLL`] patterns matched.
     ///
     /// # Errors
     ///
@@ -152,19 +157,21 @@ impl Rules {
         is_dir: bool,
         deadline: &dyn Deadline,
     ) -> Result<bool, Error> {
-        for (base, patterns) in &self.frames {
+        let in_force = self.frames.iter().filter_map(|(base, patterns)| {
             let below = if base.is_empty() {
                 Some(rel)
             } else {
                 rel.strip_prefix(base.as_slice())
                     .and_then(|rest| rest.strip_prefix(b"/"))
             };
-            let Some(below) = below else { continue };
-            for pattern in patterns {
+            below.map(|below| patterns.iter().map(move |pattern| (below, pattern)))
+        });
+        for (n, (below, pattern)) in in_force.flatten().enumerate() {
+            if n % PATTERNS_PER_POLL == 0 {
                 check(deadline)?;
-                if pattern.matches(below, is_dir) {
-                    return Ok(true);
-                }
+            }
+            if pattern.matches(below, is_dir) {
+                return Ok(true);
             }
         }
         Ok(false)

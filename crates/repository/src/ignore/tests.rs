@@ -1,4 +1,6 @@
-use super::{MAX_PATTERN, MAX_PATTERNS, Rules, glob, parse};
+use std::cell::Cell;
+
+use super::{MAX_PATTERN, MAX_PATTERNS, PATTERNS_PER_POLL, Rules, glob, parse};
 use crate::Error;
 
 fn ignored(text: &str, rel: &str, is_dir: bool) -> bool {
@@ -103,4 +105,43 @@ fn the_deadline_stops_a_match() {
     rules.push(b"", parse(b"x\n").unwrap());
     let result = rules.ignored(b"y", false, &|| true);
     assert!(matches!(result, Err(Error::Deadline)));
+}
+
+/// The times the deadline is asked while `rel` is matched against
+/// `count` patterns that do not match it, split across two files.
+fn polls_for(count: usize) -> u32 {
+    let mut rules = Rules::default();
+    let first = count / 2;
+    rules.push(b"", parse("x\n".repeat(first).as_bytes()).unwrap());
+    rules.push(b"", parse("x\n".repeat(count - first).as_bytes()).unwrap());
+    let asked = Cell::new(0_u32);
+    let deadline = || {
+        asked.set(asked.get() + 1);
+        false
+    };
+    assert!(!rules.ignored(b"y", false, &deadline).unwrap());
+    asked.get()
+}
+
+#[test]
+fn the_deadline_is_asked_once_per_batch_of_patterns_not_per_pattern() {
+    assert_eq!(polls_for(1), 1);
+    assert_eq!(polls_for(PATTERNS_PER_POLL), 1);
+    assert_eq!(polls_for(PATTERNS_PER_POLL + 1), 2);
+    assert_eq!(polls_for(2 * PATTERNS_PER_POLL + 1), 3);
+}
+
+#[test]
+fn the_deadline_stops_a_match_on_a_later_batch() {
+    let mut rules = Rules::default();
+    let text = "x\n".repeat(PATTERNS_PER_POLL + 1);
+    rules.push(b"", parse(text.as_bytes()).unwrap());
+    let asked = Cell::new(0_u32);
+    let deadline = || {
+        asked.set(asked.get() + 1);
+        asked.get() > 1
+    };
+    let result = rules.ignored(b"y", false, &deadline);
+    assert!(matches!(result, Err(Error::Deadline)), "{result:?}");
+    assert_eq!(asked.get(), 2);
 }
