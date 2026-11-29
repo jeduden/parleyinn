@@ -90,3 +90,18 @@ jobs:
           executables: ${{ steps.inputs.outputs.executables }}
           commit: ${{ steps.inputs.outputs.commit }}
           tree: ${{ steps.inputs.outputs.tree }}
+      - name: Report the outcome
+        if: always()
+        timeout-minutes: 1
+        env:
+          OUTCOME: ${{ steps.check.outcome }}
+          ACCEPTED: ${{ steps.check.outputs.accepted }}
+          COMMIT: ${{ steps.inputs.outputs.commit }}
+        run: |
+          {
+            echo "Result receipt for $COMMIT: check $OUTCOME, accepted ${ACCEPTED:-false}."
+            echo "This job reports and decides nothing (ADR-2611290100)."
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$OUTCOME" != success ]; then
+            echo "::warning::the result receipt for $COMMIT was not accepted; the check step's log says why"
+          fi
