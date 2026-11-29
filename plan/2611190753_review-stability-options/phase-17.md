@@ -1,7 +1,7 @@
 ---
 n: 17
 title: "A specialist's line that does not read is its generalist's to weigh"
-status: "🔳"
+status: "✅"
 result: false
 ---
 # Phase 17: a line that does not read, weighed by its generalist
@@ -26,7 +26,8 @@ says all is well from one that states a defect; the generalist can.
 
 The rule. The reader keeps such a line as `path:line — in no form:
 <the line>`, at the place its first part names, a revision that moves
-a finding at its new place. The report's derived outcome names the
+a finding at its new place, and keeps a line its specialist wrote in
+that form again, quoted whole. The report's derived outcome names the
 kept lines. review-run counts them in the summary and decides partial
 a weighing that answers one nowhere. The specialists' instructions
 stay as they are.

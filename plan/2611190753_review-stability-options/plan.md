@@ -1,7 +1,7 @@
 ---
 id: 2611190753
 title: "Review stability: the open options, each with its tests"
-status: "🔳"
+status: "✅"
 summary: >-
   Plan 2610282358 closed the causes a case, an instruction or the
   bundle held. About one reviewer run in a hundred still departs, and
@@ -194,7 +194,8 @@ footer: |
 |     | ↳      | A pull request that changes only a shared section has the cases of one component per distinct set of such sections and model run, where it ran one per set. On plan 2611211544's phase 17 the plan now holds persona-security-officer, on haiku, beside persona-agent. ENG-32 and its scenario's step change; no scenario comes off @pending.                                                                                                                                                                                                                   |
 | 16  | ✅     | [A line on a place found sound blocks no review](phase-16.md)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 |     | ↳      | A generalist's line at a place whose severity is none is read, as one of dropped is, as the dropped line it states, and the review counts it in its summary. A finding of another severity, such as note, still blocks the review it is in, but no answer holding one is stored, so the next review weighs again. The evaluation grades both as the review reads them. ENG-41's and ENG-32's scenarios each gain a step; no scenario comes off @pending.                                                                                                        |
-| 17  | 🔳     | [A specialist's line that does not read is its generalist's to weigh](phase-17.md)                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| 17  | ✅     | [A specialist's line that does not read is its generalist's to weigh](phase-17.md)                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+|     | ↳      | A specialist's finding-shaped line that does not read, in no form or citing an id no requirement or invariant has, is kept in its report at the place it names, marked in no form, listed and counted, and its generalist must weigh it: a weighing that answers it nowhere is partial. Only a line that names no file and line still blocks on its own. The evaluation grades a kept line as the review reads it. ENG-40's and ENG-41's scenarios gain steps; no scenario comes off @pending.                                                                  |
 <?/catalog?>
 
 ## Acceptance Criteria
@@ -232,5 +233,5 @@ footer: |
 - [x] A generalist's line on a place it found sound blocks no review,
       and a finding of another severity blocks one review, never every
       later one
-- [ ] A specialist's line that does not read yet names a place blocks no
+- [x] A specialist's line that does not read yet names a place blocks no
       review for its form alone, and its generalist weighs it
