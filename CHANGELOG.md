@@ -9,6 +9,12 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
 
 ## Unreleased
 
+- `parinn result-receipt plan|make|check`, a first cut (ENG-42,
+  ENG-44): `make` signs a result receipt of a commit's check results
+  with the node's device key, and `check` checks one with no network.
+  Every result is a `claim` so far, so every check is a gap. The GitHub
+  action `actions/result-receipt` runs `check` from a locked release
+  (ENG-43); docs/actions/result-receipt.md is its interface.
 - A purge now zeroes each purged transcript line in its transcript
   source's consumed-prefix hash, so the hash confirms no guess at the
   purged bytes, and ingest refuses a line that repeats a purged line's
