@@ -6,6 +6,7 @@
 //! nothing, so it needs no `git` binary and cannot be steered by a
 //! hostile clone's hooks or configuration.
 
+mod attributes;
 mod deadline;
 mod delta;
 mod error;
