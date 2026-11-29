@@ -97,11 +97,11 @@ condition: M1 measured the target and did not meet it.
   derives); LANE-31 in part (the rule for two branch links naming one branch);
   SEC-27 in part (the new seat and writer a key minted in place of a seat's key
   starts); 2.7 adds PRV-11; 3.0 adds PRV-13 in part (arrival events wait for
-  backup restore in M3, peers in M8 and bundles in M9) and PRV-12 in part (its
-  Needs you, Catch up and restore-block clauses wait for VIEW-05, VIEW-08 and
-  PIN-10, backup restore for M3, token keys for M8, confirmation from another
-  device for PRV-10, and rotation, recovery, its confirms, choose and reject,
-  their surfacing and authenticator-supplied recovery keys for M7,
+  backup restore in M3, peers in M8 and bundles in M9) and PRV-12 and PRV-16..18
+  in part (their Needs you, Catch up and restore-block clauses wait for VIEW-05,
+  VIEW-08 and PIN-10, backup restore for M3, token keys for M8, confirmation
+  from another device for PRV-10, and rotation, recovery, their confirms, choose
+  and reject, their surfacing and authenticator-supplied recovery keys for M7,
   ADR-2611211400); on the stakeholder's ruling of 14 October 2026, ADM-07 in
   part (`parinn purge --range`; its other scopes, SEC-31 and seal rewrites stay
   in M3)
@@ -177,17 +177,17 @@ condition: M1 measured the target and did not meet it.
   room-state effects and its rebinding scenario), VIEW-22, OWN-29 and SEC-32,
   PRV-10 (seats grouped by principal through the principal key → device key [→
   token key] → seat key chain), REC-18, the rest of REC-19, REC-20, the rest of
-  REC-24 (a confirm counting under PRV-12 that names the inception, until which
-  origin stays `peer`), the rest of PRV-12 (rotation, recovery, confirm, choose
-  and reject), RCL-09, INJ-10, SEC-20, SEC-21, SEC-23, SEC-27, SEC-29, ADM-15,
-  ADM-16, OPS-06, NFR-01 (with ENG-15's NFR-01 benchmark), NFR-09, NFR-15,
-  ENG-12, ENG-16 changed, ENG-29's clause on building B1 to B3 components past a
-  prototype, the rest of SEC-19 (B1 to B3 reach, and a feature that reaches off
-  the machine through a tool the principal runs outside ParleyInn), the rest of
-  PRV-01, PRV-04..06, PRV-08 and PRV-15, and PRV-02's rows that need a
-  signed sandbox state, a room or the launcher, PEER-10 in part (the
-  `equivocated` mark and `parinn fork choose`, once the seals of REC-18 make a
-  copy's events attributable); S9, S10, S11
+  REC-24 (a confirm counting under PRV-16 that names the inception, until which
+  origin stays `peer`), the rest of PRV-12 and PRV-16..18 (rotation, recovery,
+  confirm, choose and reject), RCL-09, INJ-10, SEC-20, SEC-21, SEC-23, SEC-27,
+  SEC-29, ADM-15, ADM-16, OPS-06, NFR-01 (with ENG-15's NFR-01 benchmark),
+  NFR-09, NFR-15, ENG-12, ENG-16 changed, ENG-29's clause on building B1 to B3
+  components past a prototype, the rest of SEC-19 (B1 to B3 reach, and a feature
+  that reaches off the machine through a tool the principal runs outside
+  ParleyInn), the rest of PRV-01, PRV-04..06, PRV-08 and PRV-15, and PRV-02's
+  rows that need a signed sandbox state, a room or the launcher, PEER-10 in part
+  (the `equivocated` mark and `parinn fork choose`, once the seals of REC-18
+  make a copy's events attributable); S9, S10, S11
 - Exit criteria: With all but loopback denied, two harnesses' runs on separate
   worktrees show together in the room view with their branches' results and
   evidence; NFR-01 is met with the room view open and ten harnesses writing; the

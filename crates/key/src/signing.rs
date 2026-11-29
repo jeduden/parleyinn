@@ -41,21 +41,21 @@ pub enum KeyError {
     /// The key store entry already holds a key, which is never replaced.
     Occupied { entry: String },
     /// The key store is locked or cannot be read: not a missing key
-    /// (PRV-12).
+    /// (PRV-17).
     Unavailable { entry: String, reason: String },
 }
 
 impl KeyError {
     /// Whether the key is missing from its entry, which, unlike a key
     /// store that is locked or cannot be read, may be minted anew
-    /// (PRV-12, SEC-27).
+    /// (PRV-17, SEC-27).
     #[must_use]
     pub fn is_missing(&self) -> bool {
         matches!(self, Self::Missing { .. })
     }
 
     /// Whether the key store is locked or cannot be read: a key file that
-    /// cannot be read, or that others can read, included (PRV-12).
+    /// cannot be read, or that others can read, included (PRV-17).
     #[must_use]
     pub fn is_unavailable(&self) -> bool {
         matches!(

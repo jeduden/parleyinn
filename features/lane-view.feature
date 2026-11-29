@@ -54,7 +54,7 @@ Feature: Room view (VIEW)
     And no Q1 or Q2 item can be dismissed, except the overlap item, which clears on acknowledgement
     And each item shows its room, class, exact event address and available principal action, and opening it shows the evidence without pre-filling a verdict or act
     And the answered item clears in every other client as soon as the answer's event arrives there
-    And while a key event log inception awaits a confirm, the Needs you queue holds a Q2 item in the personal room naming the seat that recorded it and whether the key it replaces is still in the key store, offering "parinn key-event-log reject" before "confirm", and a recovery key still on the node is a Q3 item (PRV-12)
+    And while a key event log inception awaits a confirm, the Needs you queue holds a Q2 item in the personal room naming the seat that recorded it and whether the key it replaces is still in the key store, offering "parinn key-event-log reject" before "confirm", and a recovery key still on the node is a Q3 item (PRV-18)
 
   @VIEW-06 @P1 @I2 @I6 @pending
   Scenario: written text is shown apart, marked untrusted and never sets a status
@@ -90,7 +90,7 @@ Feature: Room view (VIEW)
     And it checks each writer's chain head against the named head receipt and shows per writer whether that head is still a prefix of its chain
     And its lines run integrity status and capture gaps, Needs you, failures, then finished runs, with the newest seq it covers per writer and no model-written line
     And for each room with activity since the starting point, shown or opened from a collapsed count it shows what changed, what needs the person and the available principal action or that no action is needed, with exact event addresses rather than model-written summaries
-    And Catch up lists each key event and change of the current key event log since the starting point, counting by room the writers whose origin it changed (PRV-12)
+    And Catch up lists each key event and change of the current key event log since the starting point, counting by room the writers whose origin it changed (PRV-18)
 
   @VIEW-09 @P1 @I6 @I8 @pending
   Scenario Outline: the person's search uses the scope they select and states its coverage

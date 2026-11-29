@@ -106,9 +106,9 @@ pub enum Counter {
     /// replaced the old (REC-24).
     NodeIdentityChanged,
     /// The device key is missing from the key store beside this node's
-    /// record (SEC-10, PRV-12).
+    /// record (SEC-10, PRV-17).
     DeviceKeyMissing,
-    /// The key store is locked or cannot be read (PRV-12).
+    /// The key store is locked or cannot be read (PRV-17).
     KeyStoreUnavailable,
     /// A transcript source shrank or its consumed prefix changed, and a
     /// new transcript generation started (REC-07).

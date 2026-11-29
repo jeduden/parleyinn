@@ -21,10 +21,11 @@ closed set: `user`, `assistant`, `tool_call`, `tool_result:<tool>`, `web`,
 `mcp:<server>`, `file`, `subagent_result`, `harness_meta`, `harness_text`,
 `operator`, `post`, `summary`, `structural`, `unparsed`.
 Hook observations, seat-key rotations (SEC-27), key events and certificate
-records (PRV-12), tombstones, canary events (OPS-04), backup events (ADM-06),
-arrival events (PRV-13), node identity change events (REC-24), refused-segment
-events (REC-21) and time marks (REC-15) MUST carry `structural`, posts `post`,
-room summaries `summary`, and every other room act its seat's pin class.
+records (PRV-12, PRV-16), tombstones, canary events (OPS-04), backup events
+(ADM-06), arrival events (PRV-13), node identity change events (REC-24),
+refused-segment events (REC-21) and time marks (REC-15) MUST carry `structural`,
+posts `post`, room summaries `summary`, and every other room act its seat's pin
+class.
 
 ### PRV-02
 
@@ -282,92 +283,6 @@ event of that key's key event log follows unless a `recovered` names it, and a
 `minted anew` whose chain head precedes a certificate record or key event of the
 replaced key in that writer, are void; ParleyInn MUST report the last as
 tampering.
-An inception other than the genesis log's counts only once a `recovered` joins
-it, a confirm names it, or, for a token key, the device key that made its
-predecessor's token certificate made its own; until then it replaces nothing and
-certifies no `witnessed` writer.
-A confirm, choose or reject (`parinn key-event-log confirm|choose|reject`) MUST
-count only when it carries an OWN-11 presence proof bound to its digest, or is
-signed by a key that counts independently of the key event log it names: another
-device key of the principal once PRV-10 ships, a confirmation key a recorded
-managed-policy listing names (SEC-22), or, for a reject or a choose keeping its
-own side, never a confirm, the key the inception replaces; otherwise it counts
-for nothing, audited and counted.
-Each takes effect whatever origin its own writer derives, and a confirm and a
-reject of one inception that neither follows are a duplicity in which the reject
-holds until a choose.
-A reject, a cut principal act, voids an inception no confirm or `recovered` has
-counted, voids a node identity change event the key it replaces signs it for,
-and acknowledges a named void key event.
-A node identity change event voided so stops nothing.
-The current key event log is the genesis log, followed through its rotations and
-the counting inception that replaces its newest key.
-A key of this node's own (PRV-13) is a key of the current key event log from the
-last inception following a node identity change event or, if none, from its
-genesis inception, on; a key a rotation or counting `minted anew` replaced, for
-its certificate records at or before the chain head that replaced it; or a key
-of a key event log a `recovered` joined.
-Each seat certificate such a key makes MUST be recorded by its digest in a
-certificate record, in the device seat writer that recorded its key event log's
-newest key event, within the `SessionStart` hook budget (NFR-01), and counts
-only at or before the chain head of any rotation, counting `minted anew` or
-counting `revoked` of its key.
-Two newest key events of one key event log, two counting inceptions replacing
-one key, or two node identity change events leaving one key event log, are a
-duplicity: no key of a key event following it MAY certify a `witnessed` writer
-until a choose names the key event to keep or a reject or rotation voids the
-other.
-Checking that a key is missing and recording a key event, node identity change
-event or certificate record MUST happen under one lock across a home's
-processes, re-reading the key event logs under it, and no hook handler MAY wait
-on that lock or the key store beyond its budget (I9).
-A locked or unreachable key store MUST NOT count as a missing key: appends wait
-at an ingest marker, counted and audited.
-Where an authenticator is enrolled, the recovery key's public half MUST come
-from it, its private half never on the node.
-Otherwise ParleyInn MUST mint it with each inception and rotation and keep it in
-its own entry, never logged, exported, backed up or placed in a segment, until
-it leaves the node: where a recorded managed-policy listing names a recipient
-key and directory (SEC-22), at once, encrypted to that recipient key in a new
-file there, audited; otherwise by `parinn recovery-key write`, a widening
-principal act at the controlling terminal, which writes it once to a new file
-outside every worktree and the ParleyInn home, created exclusively and readable
-only by the principal's OS user, encrypted under a key a memory-hard function
-derives from a passphrase typed twice, its parameters in the file, reads it
-back, checks it against the committed digest and only then erases it from the
-node; that principal act MUST NOT name the file. `parinn device-key rotate` MUST
-read the recovery key, check it, sign, and, where no authenticator supplies it,
-write a new recovery key in the same act.
-A token key's recovery key MUST be minted and kept by the node that issued its
-access token, the access token carrying only its digest, and erased there once
-the expire act ending that access token is recorded or it is revoked; a later
-access token (`parinn access-token rotate`) carries the rotation that node
-signed, never the recovery key.
-Before a confirm, choose, reject or `recovered` takes effect, ParleyInn MUST
-show the device seat that recorded each inception it concerns, whether the key
-that inception replaces is still in the key store, each certificate record after
-its chain head and each pin that would start or stop restoring, with its text
-escaped; a `recovered` MUST name its `minted anew` by digest and is refused
-while more than one waits.
-ParleyInn MUST audit every key event, node identity change event and change of
-the current key event log, and audit and count every void key event, uncounted
-certificate record, refused confirm, choose or reject, failed or interrupted
-recovery-key write or read, failed certificate record, interrupted rotation,
-wait on the lock or key store, and duplicity. `parinn verify` MUST exit non-zero
-on a void key event no reject acknowledged or on a duplicity; `parinn status`
-MUST show each, an inception or node identity change event awaiting a confirm or
-reject and a recovery key awaiting `parinn recovery-key write`; and
-`parinn doctor` MUST exit non-zero, whatever counters were acknowledged, while
-an inception awaits a confirm, a duplicity stands, an unacknowledged void key
-event exists or appends wait on the key store.
-Once VIEW-05, VIEW-08 and PIN-10 ship, the Needs you queue MUST hold each as a
-Q2 item in the personal room, offering reject before confirm, and a recovery key
-awaiting `parinn recovery-key write` as a Q3 item; Catch up MUST list each key
-event and change of the current key event log, counting by room the writers
-whose origin it changed; and each restore block MUST name by id, with one of the
-fixed reason classes `inception unconfirmed`, `duplicity` and
-`node identity changed`, every pin of the run's principal it withholds because
-of a key event, node identity change event or certificate record.
 This requirement MUST pass a recorded I2 security review before it ships.
 
 ### PRV-13
@@ -396,7 +311,7 @@ started or minted, whose seat certificate MUST name it an ingest seat (REC-19,
 REC-22); otherwise `witnessed`; otherwise `peer`.
 An arrival event counts, an ingest seat counts and a writer reads `witnessed`
 only when a key of this node's own certified the seat it is in: a key of this
-node's own, whose certificate record for that seat counts (PRV-12).
+node's own, whose certificate record for that seat counts (PRV-16).
 No stored origin value, no origin another node derived, and no quarantine or its
 release (SEC-12) MAY decide it. `parinn rebuild` MUST only read arrival events
 and MUST append none (I10).
@@ -443,3 +358,113 @@ call, which the hook handlers MUST tell from their own process ancestry, read
 inside the core, any harness process among their ancestors making the session
 nested, recorded as a structural hook observation; a marker the harness sets,
 where spike S1 confirms one, MAY name the starting run.
+
+### PRV-16
+
+- Pri: P0
+- Ver: T, I
+- Traces: I2, I6, I10
+
+An inception other than the genesis log's counts only once a `recovered` joins
+it, a confirm names it, or, for a token key, the device key that made its
+predecessor's token certificate made its own; until then it replaces nothing and
+certifies no `witnessed` writer.
+A confirm, choose or reject (`parinn key-event-log confirm|choose|reject`) MUST
+count only when it carries an OWN-11 presence proof bound to its digest, or is
+signed by a key that counts independently of the key event log it names: another
+device key of the principal once PRV-10 ships, a confirmation key a recorded
+managed-policy listing names (SEC-22), or, for a reject or a choose keeping its
+own side, never a confirm, the key the inception replaces; otherwise it counts
+for nothing, audited and counted.
+Each takes effect whatever origin its own writer derives, and a confirm and a
+reject of one inception that neither follows are a duplicity in which the reject
+holds until a choose.
+A reject, a cut principal act, voids an inception no confirm or `recovered` has
+counted, voids a node identity change event the key it replaces signs it for,
+and acknowledges a named void key event.
+A node identity change event voided so stops nothing.
+The current key event log is the genesis log, followed through its rotations and
+the counting inception that replaces its newest key.
+A key of this node's own (PRV-13) is a key of the current key event log from the
+last inception following a node identity change event or, if none, from its
+genesis inception, on; a key a rotation or counting `minted anew` replaced, for
+its certificate records at or before the chain head that replaced it; or a key
+of a key event log a `recovered` joined.
+Each seat certificate such a key makes MUST be recorded by its digest in a
+certificate record, in the device seat writer that recorded its key event log's
+newest key event, within the `SessionStart` hook budget (NFR-01), and counts
+only at or before the chain head of any rotation, counting `minted anew` or
+counting `revoked` of its key.
+Two newest key events of one key event log, two counting inceptions replacing
+one key, or two node identity change events leaving one key event log, are a
+duplicity: no key of a key event following it MAY certify a `witnessed` writer
+until a choose names the key event to keep or a reject or rotation voids the
+other.
+This requirement MUST pass a recorded I2 security review before it ships.
+
+### PRV-17
+
+- Pri: P0
+- Ver: T, I
+- Traces: I2, I6, I10
+
+Checking that a key is missing and recording a key event, node identity change
+event or certificate record MUST happen under one lock across a home's
+processes, re-reading the key event logs under it, and no hook handler MAY wait
+on that lock or the key store beyond its budget (I9).
+A locked or unreachable key store MUST NOT count as a missing key: appends wait
+at an ingest marker, counted and audited.
+Where an authenticator is enrolled, the recovery key's public half MUST come
+from it, its private half never on the node.
+Otherwise ParleyInn MUST mint it with each inception and rotation and keep it in
+its own entry, never logged, exported, backed up or placed in a segment, until
+it leaves the node: where a recorded managed-policy listing names a recipient
+key and directory (SEC-22), at once, encrypted to that recipient key in a new
+file there, audited; otherwise by `parinn recovery-key write`, a widening
+principal act at the controlling terminal, which writes it once to a new file
+outside every worktree and the ParleyInn home, created exclusively and readable
+only by the principal's OS user, encrypted under a key a memory-hard function
+derives from a passphrase typed twice, its parameters in the file, reads it
+back, checks it against the committed digest and only then erases it from the
+node; that principal act MUST NOT name the file. `parinn device-key rotate` MUST
+read the recovery key, check it, sign, and, where no authenticator supplies it,
+write a new recovery key in the same act.
+A token key's recovery key MUST be minted and kept by the node that issued its
+access token, the access token carrying only its digest, and erased there once
+the expire act ending that access token is recorded or it is revoked; a later
+access token (`parinn access-token rotate`) carries the rotation that node
+signed, never the recovery key.
+This requirement MUST pass a recorded I2 security review before it ships.
+
+### PRV-18
+
+- Pri: P0
+- Ver: T, I
+- Traces: I2, I6, I10
+
+Before a confirm, choose, reject or `recovered` takes effect, ParleyInn MUST
+show the device seat that recorded each inception it concerns, whether the key
+that inception replaces is still in the key store, each certificate record after
+its chain head and each pin that would start or stop restoring, with its text
+escaped; a `recovered` MUST name its `minted anew` by digest and is refused
+while more than one waits.
+ParleyInn MUST audit every key event, node identity change event and change of
+the current key event log, and audit and count every void key event, uncounted
+certificate record, refused confirm, choose or reject, failed or interrupted
+recovery-key write or read, failed certificate record, interrupted rotation,
+wait on the lock or key store, and duplicity. `parinn verify` MUST exit non-zero
+on a void key event no reject acknowledged or on a duplicity; `parinn status`
+MUST show each, an inception or node identity change event awaiting a confirm or
+reject and a recovery key awaiting `parinn recovery-key write`; and
+`parinn doctor` MUST exit non-zero, whatever counters were acknowledged, while
+an inception awaits a confirm, a duplicity stands, an unacknowledged void key
+event exists or appends wait on the key store.
+Once VIEW-05, VIEW-08 and PIN-10 ship, the Needs you queue MUST hold each as a
+Q2 item in the personal room, offering reject before confirm, and a recovery key
+awaiting `parinn recovery-key write` as a Q3 item; Catch up MUST list each key
+event and change of the current key event log, counting by room the writers
+whose origin it changed; and each restore block MUST name by id, with one of the
+fixed reason classes `inception unconfirmed`, `duplicity` and
+`node identity changed`, every pin of the run's principal it withholds because
+of a key event, node identity change event or certificate record.
+This requirement MUST pass a recorded I2 security review before it ships.

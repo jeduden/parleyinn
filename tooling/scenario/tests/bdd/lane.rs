@@ -533,8 +533,8 @@ fn replaced_provisional_is_named(w: &mut World) -> Result<(), String> {
 
 // "after a rotated device key or one minted anew each worktree is bound
 // again in the same way" stays unbound: no command rotates a device key
-// before PRV-12 ships; the unit tests of `administration::repository` cover
-// both key events.
+// before PRV-12 and PRV-17 ship; the unit tests of
+// `administration::repository` cover both key events.
 
 #[then(
     regex = r#"^after a node identity change each worktree is bound again, keeping the identity the clone resolves to, audited and counted as "repository_identity_rebound", never by a widening principal act$"#

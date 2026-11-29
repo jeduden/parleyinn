@@ -104,11 +104,11 @@ increasing and gap-free, so that no two events share an address (writer, `seq`);
 ingest-twice equals ingest-once; every order in which a rebuild reads the same
 key events derives the same key event logs, and adding key events no committed
 recovery key signed, or confirms, chooses or rejects without a presence proof or
-a key counting independently, never adds a `witnessed` writer (PRV-12); where a
-`SessionStart` hook observation marks a harness fork, every order of ingesting
-its transcripts within the hold window, on an injected clock, records each
-repeated line in the same writer with the same repeat references (REC-04); after
-any sequence of appends and §8.5 lifecycle events, each derived artifact's
+a key counting independently, never adds a `witnessed` writer (PRV-12, PRV-16);
+where a `SessionStart` hook observation marks a harness fork, every order of
+ingesting its transcripts within the hold window, on an injected clock, records
+each repeated line in the same writer with the same repeat references (REC-04);
+after any sequence of appends and §8.5 lifecycle events, each derived artifact's
 canonical digest as kept equals that of a rebuild from nothing; envelope
 encoding round-trips any byte sequence; sanitized fields never contain restore
 delimiters.
@@ -523,9 +523,10 @@ A change to an invariant, to a requirement marked for I2 review (PRV-10, PRV-11,
 PRV-12, PRV-13), to a requirement I2 names or I4's boundaries rest on (PRV-08,
 INJ-01, INJ-02, INJ-04, INJ-10, OWN-04, OWN-07, OWN-08, OWN-23, OWN-24, OWN-26,
 OWN-29, SEC-01), to one those defer to (INJ-03, LANE-30, OWN-03, SEC-19, SEC-26,
-SEC-28) or one split off from them (PRV-15), to the default trust policy or its
-limit (PRV-02, PRV-05), or to this requirement, MUST land only with an accepted
-ADR recording a named human security reviewer's approval.
+SEC-28) or one split off from them (PRV-15, PRV-16, PRV-17, PRV-18), to the
+default trust policy or its limit (PRV-02, PRV-05), or to this requirement, MUST
+land only with an accepted ADR recording a named human security reviewer's
+approval.
 No B1, B2 or B3 component MAY be built past a prototype before that ADR is
 accepted.
 Prototype code MUST be provably absent from release artifacts and from every

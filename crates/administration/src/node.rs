@@ -4,7 +4,7 @@
 //! store (SEC-10). That seat's writer records, in one transaction, the
 //! genesis log's `minted` key event, then the personal room's create
 //! room act, then the certificate record of its own seat certificate
-//! (PRV-11, PRV-12).
+//! (PRV-11, PRV-12, PRV-16).
 //!
 //! Before each later start's first append it checks the node identity
 //! (REC-24). On a change it mints a new device key, recovery key and
@@ -24,7 +24,7 @@
 //!
 //! A device key missing from the key store is told apart from a key
 //! store that is locked or cannot be read; neither starts a second
-//! genesis (PRV-12).
+//! genesis (PRV-12, PRV-17).
 
 use std::fs;
 

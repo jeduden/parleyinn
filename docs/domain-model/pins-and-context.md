@@ -110,8 +110,8 @@ ParleyInn
 compaction
   (INJ-01), at a run's start or harness resume (INJ-02), and on a prompt while
   `restore_block.on_prompt` is on (INJ-04): qualifying pins, a landmark index, a
-  recall hint and what else INJ-01, PIN-08, PIN-10, PIN-11, PEER-06, LANE-30 and
-  LANE-33 add.
+  recall hint and what else INJ-01, PIN-08, PIN-10, PIN-11, PEER-06, PRV-18,
+  LANE-30 and LANE-33 add.
 - **Landmark index**: The current run's tiers of landmark blocks (LMK-05),
   each landmark with its address range, as a restore block lists them (INJ-01).
 - **Recall hint**: The one fixed line in a restore block saying that the recall
