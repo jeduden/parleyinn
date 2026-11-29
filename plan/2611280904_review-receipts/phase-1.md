@@ -1,7 +1,7 @@
 ---
 n: 1
 title: "Specify the result receipt, its requirements and its decision record"
-status: "🔳"
+status: "✅"
 result: false
 ---
 # Phase 1: specify the result receipt, its requirements and its decision record
