@@ -351,20 +351,30 @@ fn each_gap_and_each_refusal_is_audited_and_counted() {
 }
 
 #[test]
-fn an_audit_that_fails_changes_no_exit_status() {
+fn an_audit_that_fails_is_logged_and_changes_no_exit_status() {
     let w = World::new();
     let (_, receipt, _) = w.make(&[]);
     let file = w.file("receipt.json", &receipt);
+    // The audit log is a directory: a file in its place takes no entry.
     let log = w.p.parinn_home().join("audit");
-    let _ = fs::remove_file(&log);
-    fs::create_dir(&log).unwrap();
-    crate::tests::set_mode(&log, 0o700);
+    let _ = fs::remove_dir_all(&log);
+    fs::write(&log, "").unwrap();
+    crate::tests::set_mode(&log, 0o600);
 
-    let (code, out, _) = w.check(&file, &[]);
+    let mut got = (0, String::new(), String::new());
+    crate::tests::log_with(&w.p, None, || got = w.check(&file, &[]));
 
+    let (code, out, _) = got;
     assert_eq!(code, EXIT_OK);
     assert_eq!(json(&out)["accepted"], true);
-    assert!(log.is_dir());
+    assert!(log.is_file());
+    let warned: Vec<Value> = crate::tests::logged_lines(&w.p)
+        .into_iter()
+        .filter(|l| l["fields"]["what"] == "audit a result receipt's gap")
+        .collect();
+    assert_eq!(warned.len(), 3, "each gap's failed audit is logged");
+    assert_eq!(warned[0]["fields"]["message"], "failed");
+    assert_eq!(warned[0]["level"], "warn");
 }
 
 #[test]
