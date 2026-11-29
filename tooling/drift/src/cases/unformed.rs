@@ -28,9 +28,21 @@ fn graded(test: &str) -> Check {
     cargo_lib_test("review-eval", &format!("grade::tests::unformed::{test}"))
 }
 
+/// The reader's file that keeps a line in no form at its place.
+const STATED: &str = "tooling/review-gate/src/report/stated.rs";
+/// The grader's.
+const GRADE: &str = "tooling/review-eval/src/grade.rs";
+
 pub(super) fn cases() -> Vec<Case> {
-    const STATED: &str = "tooling/review-gate/src/report/stated.rs";
-    const GRADE: &str = "tooling/review-eval/src/grade.rs";
+    let mut cases = kept_cases();
+    cases.extend(weighed_cases());
+    cases.extend(graded_cases());
+    cases
+}
+
+/// The drifts of a line the review keeps in no form in its report: left
+/// out, named on its own, or read back as no line or as a finding.
+fn kept_cases() -> Vec<Case> {
     vec![
         case(
             "the review listing a line in no form at a place but leaving it out of its report",
@@ -82,6 +94,13 @@ pub(super) fn cases() -> Vec<Case> {
             ),
             "a_kept_line_holds_no_finding_of_its_specialist",
         ),
+    ]
+}
+
+/// The drifts of how review-run counts a kept line and holds its
+/// generalist to weigh it.
+fn weighed_cases() -> Vec<Case> {
+    vec![
         case(
             "review-run counting a line kept in no form as one set aside as no finding",
             "ENG-40",
@@ -104,6 +123,12 @@ pub(super) fn cases() -> Vec<Case> {
             handed(),
             "partial: no blocking finding names src/a.rs:1, which review-code weighed nowhere",
         ),
+    ]
+}
+
+/// The drifts of the grader's reading of a kept line (ENG-32).
+fn graded_cases() -> Vec<Case> {
+    vec![
         case(
             "the grader crediting a line kept in no form with a finding its case wants",
             "ENG-32",
