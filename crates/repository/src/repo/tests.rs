@@ -4,7 +4,7 @@ use testkit::TempDir;
 
 #[cfg(target_os = "linux")]
 use super::check_worktree_config;
-use super::{Repo, check_config, settings};
+use super::{Repo, check_config, settings, unquote};
 use crate::Error;
 
 fn unsupported_format(text: &str) -> bool {
@@ -266,4 +266,9 @@ fn a_setting_that_hides_what_git_compares_leaves_it_undecided() {
     ] {
         assert!(unsupported(check_worktree_config(text)), "{text:?}");
     }
+}
+
+#[test]
+fn a_value_ending_in_a_lone_backslash_drops_it() {
+    assert_eq!(unquote(r#" "a\tb" c\"#), "a\tb c");
 }
