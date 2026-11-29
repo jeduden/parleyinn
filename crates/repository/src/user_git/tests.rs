@@ -63,7 +63,6 @@ fn a_git_configuration_variable_set_leaves_the_match_unknown_naming_it() {
     let names = [
         "GIT_CONFIG_GLOBAL",
         "GIT_CONFIG_SYSTEM",
-        "GIT_CONFIG_COUNT",
         "GIT_CONFIG_PARAMETERS",
         "GIT_CONFIG_NOSYSTEM",
         "GIT_CONFIG",
@@ -78,6 +77,123 @@ fn a_git_configuration_variable_set_leaves_the_match_unknown_naming_it() {
         };
         assert!(why.ends_with(name), "{name}: {why}");
     }
+}
+
+/// Why `user`'s configuration leaves the match unknown, if it does.
+fn refused(user: &UserGit) -> Option<&'static str> {
+    match rules(user) {
+        Err(Error::Unsupported(why)) => Some(why),
+        _ => None,
+    }
+}
+
+/// The user of `home` in an environment holding only `variables`, with
+/// every name it was asked for.
+fn counted(home: &Path, variables: &[(&str, &str)]) -> (UserGit, Vec<String>) {
+    let asked = std::cell::RefCell::new(Vec::new());
+    let environment = |name: &str| {
+        asked.borrow_mut().push(name.to_owned());
+        variables
+            .iter()
+            .find(|(n, _)| *n == name)
+            .map(|(_, v)| OsString::from(v))
+    };
+    let user = UserGit::standard(home, &home.join("etc"), &environment);
+    (user, asked.into_inner())
+}
+
+#[test]
+fn settings_given_by_git_config_count_outside_what_the_match_honours_change_nothing() {
+    let dir = TempDir::new().unwrap();
+    // This cloud harness's own environment.
+    let (user, asked) = counted(
+        dir.path(),
+        &[
+            ("GIT_CONFIG_COUNT", "3"),
+            ("GIT_CONFIG_KEY_0", "credential.interactive"),
+            ("GIT_CONFIG_VALUE_0", "false"),
+            ("GIT_CONFIG_KEY_1", "url.https://github.com/.insteadOf"),
+            ("GIT_CONFIG_VALUE_1", "git@github.com:"),
+            ("GIT_CONFIG_KEY_2", "user.name"),
+            ("GIT_CONFIG_VALUE_2", "secret"),
+        ],
+    );
+
+    assert_eq!(user, self::user(dir.path()));
+    assert!(rules(&user).unwrap().is_empty());
+    for key in ["GIT_CONFIG_KEY_0", "GIT_CONFIG_KEY_1", "GIT_CONFIG_KEY_2"] {
+        assert!(asked.iter().any(|n| n == key), "{key}: {asked:?}");
+    }
+    assert!(
+        !asked.iter().any(|n| n.starts_with("GIT_CONFIG_VALUE")),
+        "no value is ever read: {asked:?}"
+    );
+    let (none, _) = counted(dir.path(), &[("GIT_CONFIG_COUNT", "0")]);
+    assert_eq!(none, self::user(dir.path()));
+}
+
+#[test]
+fn a_setting_given_by_git_config_count_the_match_honours_leaves_it_unknown() {
+    let dir = TempDir::new().unwrap();
+    for key in [
+        "core.autocrlf",
+        "Core.ExcludesFile",
+        "extensions.worktreeConfig",
+        "include.path",
+        "includeIf.gitdir:/w/.path",
+    ] {
+        let (user, asked) = counted(
+            dir.path(),
+            &[
+                ("GIT_CONFIG_COUNT", "2"),
+                ("GIT_CONFIG_KEY_0", "user.name"),
+                ("GIT_CONFIG_KEY_1", key),
+            ],
+        );
+
+        assert_eq!(
+            refused(&user),
+            Some("git configuration given by GIT_CONFIG_COUNT that the match honours"),
+            "{key}"
+        );
+        assert!(!asked.iter().any(|n| n.starts_with("GIT_CONFIG_VALUE")));
+    }
+}
+
+#[test]
+fn a_git_config_count_that_cannot_be_followed_leaves_the_match_unknown() {
+    let dir = TempDir::new().unwrap();
+    let not_a_number = "git configuration given by GIT_CONFIG_COUNT that is not a plain number";
+    let above = "git configuration given by GIT_CONFIG_COUNT above the settings read";
+    let no_key = "a GIT_CONFIG_KEY that GIT_CONFIG_COUNT names is missing or no setting";
+    let cases: [(&[(&str, &str)], &str); 7] = [
+        (&[("GIT_CONFIG_COUNT", "")], not_a_number),
+        (&[("GIT_CONFIG_COUNT", "+1")], not_a_number),
+        (&[("GIT_CONFIG_COUNT", "0x1")], not_a_number),
+        (&[("GIT_CONFIG_COUNT", "65")], above),
+        (&[("GIT_CONFIG_COUNT", "99999999999999999999999")], above),
+        (
+            &[("GIT_CONFIG_COUNT", "2"), ("GIT_CONFIG_KEY_0", "user.name")],
+            no_key,
+        ),
+        (
+            &[("GIT_CONFIG_COUNT", "1"), ("GIT_CONFIG_KEY_0", "nodot")],
+            no_key,
+        ),
+    ];
+    for (variables, why) in cases {
+        let (user, _) = counted(dir.path(), variables);
+
+        assert_eq!(refused(&user), Some(why), "{variables:?}");
+    }
+    let (user, _) = counted(
+        dir.path(),
+        &[
+            ("GIT_CONFIG_COUNT", "64"),
+            ("GIT_CONFIG_KEY_63", "user.name"),
+        ],
+    );
+    assert!(rules(&user).is_err(), "64 is read, its first keys missing");
 }
 
 #[test]

@@ -27,11 +27,11 @@ use testkit::boundary::{Component, Confinement};
 const LIST: &str = "fmt|cargo fmt\nlint|cargo clippy\n";
 
 /// The variables that, set even empty, make git read configuration the
-/// match cannot follow; the core inherits the test's environment.
-const GIT_VARIABLES: [&str; 6] = [
+/// match cannot follow; the core inherits the test's environment, but
+/// for `GIT_CONFIG_COUNT`, which [`quiet`] sets to give no setting.
+const GIT_VARIABLES: [&str; 5] = [
     "GIT_CONFIG_GLOBAL",
     "GIT_CONFIG_SYSTEM",
-    "GIT_CONFIG_COUNT",
     "GIT_CONFIG_PARAMETERS",
     "GIT_CONFIG_NOSYSTEM",
     "GIT_CONFIG",
@@ -47,7 +47,7 @@ fn quiet(home: &Path, args: &[&str], input: &str) {
             Path::new(env!("CARGO_BIN_EXE_parinn")),
             args,
             home,
-            &[],
+            &[("GIT_CONFIG_COUNT", "0")],
             Some(input.as_bytes()),
         )
         .unwrap_or_else(|e| panic!("{e}"));
