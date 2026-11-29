@@ -2,7 +2,7 @@ use std::fs;
 
 use testkit::TempDir;
 
-use super::git_dir;
+use super::{from_dot_git, git_dir};
 use crate::Error;
 
 #[test]
@@ -223,43 +223,16 @@ fn a_dotfiles_repository_in_the_home_directory_is_never_bound() {
     assert_eq!(git_dir(&work, Some(home.path())).unwrap(), None);
 }
 
-/// Makes a FIFO at `path` with `mkfifo`, which std cannot, waiting for
-/// it up to a deadline (ENG-03).
-#[cfg(unix)]
-#[expect(
-    clippy::disallowed_types,
-    reason = "a test makes a FIFO with mkfifo; the crate under test starts no program"
-)]
-fn mkfifo(path: &std::path::Path) {
-    let mut child = std::process::Command::new("mkfifo")
-        .arg(path)
-        .spawn()
-        .unwrap();
-    let step = std::time::Duration::from_millis(10);
-    let mut waited = std::time::Duration::ZERO;
-    while child.try_wait().unwrap().is_none() {
-        assert!(
-            waited < std::time::Duration::from_secs(10),
-            "mkfifo did not exit"
-        );
-        std::thread::sleep(step);
-        waited += step;
-    }
-    assert!(path.exists());
-}
-
+/// A `.git` that is neither a file nor a directory stands for no git
+/// directory. A FIFO so named is passed over without being waited on,
+/// which the integration tests prove with a real FIFO.
 #[cfg(unix)]
 #[test]
 fn a_dot_git_that_is_neither_a_file_nor_a_directory_is_passed_over() {
     let dir = TempDir::new().unwrap();
-    fs::create_dir(dir.path().join(".git")).unwrap();
-    let below = dir.path().join("below");
-    fs::create_dir(&below).unwrap();
-    mkfifo(&below.join(".git"));
-    assert_eq!(
-        git_dir(&below, None).unwrap(),
-        Some(dir.path().join(".git"))
-    );
+    let device = fs::symlink_metadata("/dev/null").unwrap();
+    let found = from_dot_git(dir.path(), &dir.path().join(".git"), &device);
+    assert_eq!(found.unwrap(), None);
 }
 
 #[test]

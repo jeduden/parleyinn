@@ -9,11 +9,10 @@ use testkit::TempDir;
 
 use super::{CHUNK, MAX_HASHED, Walk, stat_of};
 use crate::Error;
-use crate::fixture::mkfifo;
 use crate::ignore::{Rules, parse};
 use crate::index::{EXECUTABLE, Entry, GITLINK, REGULAR, SYMLINK, Stat};
 use crate::sha1::object_id;
-use crate::tree_build::{MAX_DEPTH, nest};
+use crate::tree_build::{Dir, MAX_DEPTH, nest};
 
 /// An index written long after every file: no entry is racy.
 const LATER: (u32, u32) = (u32::MAX, 0);
@@ -293,9 +292,11 @@ fn a_nested_repository_or_a_special_file_is_unknown() {
     let (dir, entries) = worktree();
     fs::create_dir_all(dir.path().join("src/.git")).unwrap();
     unsupported(walk(dir.path(), &entries, LATER));
-    let (dir, entries) = worktree();
-    mkfifo(&dir.path().join("pipe"));
-    unsupported(walk(dir.path(), &entries, LATER));
+    let (dir, _) = worktree();
+    let device = fs::symlink_metadata("/dev/null").unwrap().file_type();
+    let listed = [(b"pipe".to_vec(), device)].into_iter().collect();
+    let mut walk = Walk::new(&|| false, LATER, Rules::default());
+    unsupported(walk.untracked(dir.path(), b"", &Dir::new(), &listed));
 }
 
 #[test]
