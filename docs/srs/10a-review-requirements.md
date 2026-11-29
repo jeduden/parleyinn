@@ -5,7 +5,8 @@ summary: >-
   what it may spend and what it reuses (ENG-38), how its runs end and
   what it posts when one did not run (ENG-39), the specialist's report
   and how the review reads it (ENG-40), the generalist's weighing
-  (ENG-41) and its evaluation (ENG-32). Part of §10.
+  (ENG-41), its evaluation (ENG-32) and the review again after every
+  landing (ENG-45). Part of §10.
 ---
 # 10.5 The review
 
@@ -291,3 +292,23 @@ a blocking finding and the generalist as not reviewed; a partial weighing MUST
 NOT be stored or reused.
 A place a generalist names under the pull request's tree it reads MUST be read
 as the same place, for its weighing and for each finding it keeps.
+
+## ENG-45
+
+- Pri: P1
+- Ver: T
+
+After every landing on the default branch, the default branch's checks MUST run
+again on the landed tree, and its review MUST run again on the landed change on
+the forge runner, whatever a result receipt (ENG-42) answered.
+A check that fails there for the same inputs a result receipt answered with a
+pass contradicts that receipt: the workflow MUST open an issue naming the
+receipt, its signing key, the check and both exit statuses, and no result
+receipt MAY answer a check (ENG-16) until the default branch passes again and
+that issue is closed.
+A blocking finding of the second review that the review outcome a result
+receipt carried did not hold MUST open an issue naming the receipt and the
+finding, and MUST be counted, but stops no result receipt by itself, since a
+second review of the same change may differ honestly.
+The second review MUST hold a model credential of its own, read the landed
+change as data and be able to write nothing but an issue.

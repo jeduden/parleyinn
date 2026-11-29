@@ -190,6 +190,7 @@ summary: >-
   both accepted on 14 October 2026; SQLite stays (ADR-07).
   Open: whether the components ship as one executable or as one download of
   several.
+  A GitHub action is a third way the CLI ships, to a forge (ENG-43).
   - Resolution path: Stakeholder; closes when the packaging is ruled
 - **OQ-33**: Rules a principal records in advance, fired by timers, forge
   webhooks and merges (plan 2610012322, A1–A4), need I2's closed list to gain
