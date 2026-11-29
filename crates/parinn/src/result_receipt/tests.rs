@@ -540,7 +540,11 @@ fn a_node_with_a_key_and_no_record_signs_a_receipt_with_no_result() {
     let w = World::new();
     let store = w.p.parinn_home().join("store.db");
     for suffix in ["", "-wal", "-shm"] {
-        let _ = fs::remove_file(format!("{}{suffix}", store.display()));
+        let path = PathBuf::from(format!("{}{suffix}", store.display()));
+        if let Err(e) = fs::remove_file(&path) {
+            assert_eq!(e.kind(), io::ErrorKind::NotFound, "{}: {e}", path.display());
+        }
+        assert!(!path.exists(), "{}", path.display());
     }
     fs::write(&store, "").unwrap();
     crate::tests::set_mode(&store, 0o600);
