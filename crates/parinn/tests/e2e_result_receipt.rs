@@ -137,7 +137,8 @@ fn plan_make_and_check_run_end_to_end() {
     assert_eq!(accepted.status.code(), Some(0));
     let report: Value = serde_json::from_str(&text(&accepted)).unwrap();
     assert_eq!(report["accepted"], true);
-    assert_eq!(report["gaps"].as_array().unwrap().len(), 2);
+    assert_eq!(report["gaps"].as_array().unwrap().len(), 3);
+    assert_eq!(report["gaps"][2]["name"], "review");
     assert_eq!(report["answered"].as_array().unwrap().len(), 0);
 
     let tampered = write(
@@ -149,6 +150,12 @@ fn plan_make_and_check_run_end_to_end() {
     assert_eq!(refused.status.code(), Some(1));
     let report: Value = serde_json::from_str(&text(&refused)).unwrap();
     assert_eq!(report["accepted"], false);
+    assert!(
+        report["refusals"][0]["reason"]
+            .as_str()
+            .unwrap()
+            .contains("signature does not verify")
+    );
 
     let usage = parinn(home, &["result-receipt", "check"]);
     assert_eq!(usage.status.code(), Some(2));

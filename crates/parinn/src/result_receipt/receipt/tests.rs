@@ -21,6 +21,7 @@ pub(crate) fn body() -> Body {
             digest: Digest::of(&[b"review"]),
             content: "no findings".into(),
         }),
+        reviewer_definitions: Some(Digest::of(&[b"definitions"])),
         follows: Some(Digest::of(&[b"earlier"])),
         executable: Digest::of(&[b"exe"]),
     }
@@ -100,10 +101,9 @@ fn parse(value: &Value) -> Result<Receipt, ReceiptError> {
 }
 
 fn malformed_with(value: &Value, want: &str) {
-    match parse(value) {
-        Err(ReceiptError::Malformed(what)) => assert!(what.contains(want), "{what}"),
-        other => panic!("want malformed {want}, got {other:?}"),
-    }
+    let e = parse(value).unwrap_err();
+    assert!(e.to_string().starts_with("malformed receipt"), "{e}");
+    assert!(e.to_string().contains(want), "{e}");
 }
 
 #[test]
@@ -180,7 +180,7 @@ fn the_envelope_is_held_to_its_shape() {
     malformed_with(&v, "receipt has no signature");
     assert!(matches!(
         Receipt::parse(b"{not json"),
-        Err(ReceiptError::Malformed(_))
+        Err(ReceiptError::Json(_))
     ));
 }
 
@@ -190,11 +190,51 @@ fn a_receipt_over_the_cap_is_refused_before_it_is_read() {
 
     let e = Receipt::parse(&big).unwrap_err();
 
-    assert_eq!(e, ReceiptError::Oversize { size: MAX_SIZE + 1 });
+    assert!(matches!(e, ReceiptError::Oversize { size } if size == MAX_SIZE + 1));
     assert!(e.to_string().contains("over the 1048576 byte cap"));
-    assert!(
-        ReceiptError::Malformed("x".into())
-            .to_string()
-            .starts_with("malformed receipt")
-    );
+}
+
+#[test]
+fn a_receipt_error_keeps_its_cause_where_it_has_one() {
+    use std::error::Error as _;
+    let mut v = receipt_value();
+    v["body"]["list_digest"] = json!("zz");
+    let hex = parse(&v).unwrap_err();
+    let mut v = receipt_value();
+    v["signature"] = json!("abc");
+    let key = parse(&v).unwrap_err();
+    let json = Receipt::parse(b"{").unwrap_err();
+    let plain = parse(&json!([])).unwrap_err();
+    let big = Receipt::parse(&vec![b' '; MAX_SIZE + 1]).unwrap_err();
+
+    assert!(matches!(hex, ReceiptError::Hex { .. }));
+    assert!(matches!(key, ReceiptError::Key(_)));
+    for e in [&hex, &key, &json] {
+        assert!(e.source().is_some(), "{e}");
+    }
+    for e in [&plain, &big] {
+        assert!(e.source().is_none(), "{e}");
+    }
+}
+
+#[test]
+fn a_field_named_twice_is_refused_whatever_its_depth() {
+    let good = serde_json::to_string(&receipt_value()).unwrap();
+    let top = good.replacen("{\"body\"", "{\"signature\":\"x\",\"body\"", 1);
+    let deep = good.replacen("\"name\":\"fmt\"", "\"name\":\"fmt\",\"name\":\"lint\"", 1);
+    let escaped = good.replacen("{\"body\"", "{\"b\\u006fdy\":1,\"body\"", 1);
+
+    for bad in [top, deep, escaped] {
+        let e = Receipt::parse(bad.as_bytes()).unwrap_err();
+        assert!(e.to_string().contains("repeats a field"), "{e}");
+    }
+    assert!(Receipt::parse(good.as_bytes()).is_ok());
+}
+
+#[test]
+fn the_same_name_in_two_objects_and_text_that_looks_like_json_is_not_a_repeat() {
+    assert!(!has_duplicate_key(
+        br#"{"a":[{"a":1},{"a":2}],"b":{"a":"{\"a\":1,\"a\":2}"}}"#
+    ));
+    assert!(has_duplicate_key(br#"{"a":1,"b":[1,2],"a":2}"#));
 }

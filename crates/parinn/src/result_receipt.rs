@@ -17,7 +17,7 @@ use key::signing::{DeviceKey, PublicKey};
 use record::digest::{Digest, Running};
 use serde_json::Value;
 
-use crate::{Context, EXIT_FAILURE, EXIT_OK, EXIT_USAGE, written};
+use crate::{Context, EXIT_FAILURE, EXIT_OK, EXIT_USAGE};
 
 mod check;
 mod flags;
@@ -34,8 +34,10 @@ const USAGE: &str = "usage: parinn result-receipt <plan|make|check> [flags]
   plan --checks FILE
   make --checks FILE --commit SHA --tree SHA --results FILE
        [--follows RECEIPT_FILE] [--review-outcome FILE]
+       [--reviewer-definitions FILE]
   check RECEIPT --checks FILE --keys FILE --executables FILE
        --commit SHA --tree SHA [--follows RECEIPT_FILE]
+       [--reviewer-definitions FILE]
 ";
 
 /// `parinn result-receipt`.
@@ -68,11 +70,20 @@ fn dispatch(
                 "results",
                 "follows",
                 "review-outcome",
+                "reviewer-definitions",
             ],
             0,
         ),
         Some("check") => (
-            &["checks", "keys", "executables", "commit", "tree", "follows"],
+            &[
+                "checks",
+                "keys",
+                "executables",
+                "commit",
+                "tree",
+                "follows",
+                "reviewer-definitions",
+            ],
             1,
         ),
         _ => {
@@ -179,6 +190,7 @@ fn make_receipt(
     let results = make::parse_results(&read(flags.required("results")?)?).map_err(Failure::Make)?;
     let review = flags.get("review-outcome").map(read).transpose()?;
     let follows = flags.get("follows").map(read).transpose()?;
+    let definitions = flags.get("reviewer-definitions").map(read).transpose()?;
     let executable = executable().map_err(Failure::Executable)?;
     let home = ctx.home().map_err(Failure::Home)?;
     let key =
@@ -191,6 +203,7 @@ fn make_receipt(
             tree,
             results: &results,
             review: review.as_deref(),
+            reviewer_definitions: definitions.as_deref(),
             follows: follows.as_deref(),
             executable,
         },
@@ -213,6 +226,7 @@ fn check_receipt(
     let keys = read_entries(flags.required("keys")?, PublicKey::from_hex)?;
     let executables = read_entries(flags.required("executables")?, Digest::from_hex)?;
     let follows = flags.get("follows").map(read).transpose()?;
+    let definitions = flags.get("reviewer-definitions").map(read).transpose()?;
     let receipt = read_capped(flags.positional(0)?, receipt::MAX_SIZE)?;
     let report = check::check(&check::Inputs {
         receipt: &receipt,
@@ -221,6 +235,7 @@ fn check_receipt(
         executables: &executables,
         commit,
         tree,
+        reviewer_definitions: definitions.as_deref(),
         follows: follows.as_deref(),
     });
     for reason in &report.refusals {
@@ -244,15 +259,9 @@ fn check_receipt(
 
 /// Prints `value` as a line of JSON.
 fn print(stdout: &mut dyn Write, value: &Value) -> Result<u8, Failure> {
-    let mut stderr = Vec::new();
-    let code = written(writeln!(stdout, "{value}"), &mut stderr);
-    if code == EXIT_OK {
-        Ok(code)
-    } else {
-        Err(Failure::Write(io::Error::other(
-            String::from_utf8_lossy(&stderr).trim().to_owned(),
-        )))
-    }
+    writeln!(stdout, "{value}").map_err(Failure::Write)?;
+
+    Ok(EXIT_OK)
 }
 
 fn read_list(flags: &Flags) -> Result<CheckList, Failure> {

@@ -1,13 +1,15 @@
 //! The result receipt (ENG-42, ENG-44): a body the node's device key
 //! signs under the result receipt's domain tag, parsed under a strict
 //! schema within a size cap. The body's canonical encoding is what the
-//! signature covers (PRV-12).
+//! signature covers (ENG-42, ENG-44).
 
 use std::fmt;
 
+use std::collections::BTreeSet;
+
 use key::KeyError;
 use key::signing::{DeviceKey, PublicKey, Signature, SignatureKind, verify};
-use record::digest::Digest;
+use record::digest::{Digest, HexError};
 use serde_json::{Map, Value, json};
 
 /// The body's format version.
@@ -22,6 +24,10 @@ pub(crate) const CLAIM: &str = "claim";
 
 /// The evidence class a result needs to answer a check (LANE-05).
 pub(crate) const OWN_CHECK: &str = "own check";
+
+/// The classes ranked above `own check` (LANE-05).
+pub(crate) const WITNESS_CHECK: &str = "witness check";
+pub(crate) const CI_ATTESTED: &str = "CI attested";
 
 /// One check's recorded result.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,6 +54,8 @@ pub(crate) struct Body {
     pub(crate) list_digest: Digest,
     pub(crate) results: Vec<Outcome>,
     pub(crate) review: Option<Review>,
+    /// The digest of the reviewer definitions the review ran under.
+    pub(crate) reviewer_definitions: Option<Digest>,
     /// The digest of the earlier receipt this one names.
     pub(crate) follows: Option<Digest>,
     /// The digest of the `parinn` executable that signed it.
@@ -55,9 +63,21 @@ pub(crate) struct Body {
 }
 
 /// Why a receipt does not read.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug)]
 pub(crate) enum ReceiptError {
-    Oversize { size: usize },
+    Oversize {
+        size: usize,
+    },
+    /// The bytes are not JSON.
+    Json(serde_json::Error),
+    /// A digest is not 64 lowercase hex digits.
+    Hex {
+        what: String,
+        source: HexError,
+    },
+    /// A public key or a signature is not well formed.
+    Key(KeyError),
+    /// The schema refuses it.
     Malformed(String),
 }
 
@@ -67,12 +87,24 @@ impl fmt::Display for ReceiptError {
             Self::Oversize { size } => {
                 write!(f, "receipt of {size} bytes is over the {MAX_SIZE} byte cap")
             }
+            Self::Json(e) => write!(f, "malformed receipt: {e}"),
+            Self::Hex { what, source } => write!(f, "malformed receipt: {what}: {source}"),
+            Self::Key(e) => write!(f, "malformed receipt: {e}"),
             Self::Malformed(what) => write!(f, "malformed receipt: {what}"),
         }
     }
 }
 
-impl std::error::Error for ReceiptError {}
+impl std::error::Error for ReceiptError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Json(e) => Some(e),
+            Self::Hex { source, .. } => Some(source),
+            Self::Key(e) => Some(e),
+            Self::Oversize { .. } | Self::Malformed(_) => None,
+        }
+    }
+}
 
 fn malformed(what: impl Into<String>) -> ReceiptError {
     ReceiptError::Malformed(what.into())
@@ -105,6 +137,7 @@ impl Body {
             "list_digest": self.list_digest.to_hex(),
             "results": results,
             "review": review,
+            "reviewer_definitions": self.reviewer_definitions.map(|d| d.to_hex()),
             "follows": self.follows.map(|d| d.to_hex()),
             "executable": self.executable.to_hex(),
         })
@@ -128,6 +161,9 @@ impl Body {
             _ => return Err(malformed("results is not a list")),
         };
         let review = optional(f.take("review")?, Review::from_value)?;
+        let reviewer_definitions = optional(f.take("reviewer_definitions")?, |v| {
+            digest(v, "reviewer_definitions")
+        })?;
         let follows = optional(f.take("follows")?, |v| digest(v, "follows"))?;
         let executable = digest(f.take("executable")?, "executable")?;
         f.finish()?;
@@ -138,6 +174,7 @@ impl Body {
             list_digest,
             results,
             review,
+            reviewer_definitions,
             follows,
             executable,
         })
@@ -217,7 +254,10 @@ fn text(value: Value, what: &str) -> Result<String, ReceiptError> {
 }
 
 fn digest(value: Value, what: &str) -> Result<Digest, ReceiptError> {
-    Digest::from_hex(&text(value, what)?).map_err(|e| malformed(format!("{what}: {e}")))
+    Digest::from_hex(&text(value, what)?).map_err(|source| ReceiptError::Hex {
+        what: what.to_owned(),
+        source,
+    })
 }
 
 fn optional<T>(
@@ -228,6 +268,53 @@ fn optional<T>(
         Value::Null => Ok(None),
         other => read(other).map(Some),
     }
+}
+
+/// Whether any object of `bytes`, which are JSON, names a field twice:
+/// the value a parser keeps would depend on the parser.
+fn has_duplicate_key(bytes: &[u8]) -> bool {
+    // One entry per open container: the names an object holds so far.
+    let mut open: Vec<Option<BTreeSet<String>>> = Vec::new();
+    let (mut key_next, mut i) = (false, 0);
+    while i < bytes.len() {
+        match bytes[i] {
+            b'"' => {
+                let start = i;
+                i += 1;
+                while i < bytes.len() && bytes[i] != b'"' {
+                    i += if bytes[i] == b'\\' { 2 } else { 1 };
+                }
+                let end = i.min(bytes.len().saturating_sub(1));
+                if key_next {
+                    key_next = false;
+                    let name: String =
+                        serde_json::from_slice(&bytes[start..=end]).unwrap_or_default();
+                    if let Some(Some(names)) = open.last_mut() {
+                        if !names.insert(name) {
+                            return true;
+                        }
+                    }
+                }
+            }
+            b'{' => {
+                open.push(Some(BTreeSet::new()));
+                key_next = true;
+            }
+            b'[' => {
+                open.push(None);
+                key_next = false;
+            }
+            b'}' | b']' => {
+                open.pop();
+                key_next = false;
+            }
+            b',' => key_next = matches!(open.last(), Some(Some(_))),
+            _ => {}
+        }
+        i += 1;
+    }
+
+    false
 }
 
 /// A body, the key that signed it and its signature.
@@ -287,13 +374,16 @@ impl Receipt {
         if bytes.len() > MAX_SIZE {
             return Err(ReceiptError::Oversize { size: bytes.len() });
         }
-        let value: Value = serde_json::from_slice(bytes).map_err(|e| malformed(e.to_string()))?;
+        let value: Value = serde_json::from_slice(bytes).map_err(ReceiptError::Json)?;
+        if has_duplicate_key(bytes) {
+            return Err(malformed("an object repeats a field"));
+        }
         let mut f = Fields::of(value, "receipt")?;
         let body = Body::from_value(f.take("body")?)?;
         let public = PublicKey::from_hex(&text(f.take("public_key")?, "public_key")?)
-            .map_err(|e| malformed(e.to_string()))?;
+            .map_err(ReceiptError::Key)?;
         let signature = Signature::from_hex(&text(f.take("signature")?, "signature")?)
-            .map_err(|e| malformed(e.to_string()))?;
+            .map_err(ReceiptError::Key)?;
         f.finish()?;
 
         Ok(Self {

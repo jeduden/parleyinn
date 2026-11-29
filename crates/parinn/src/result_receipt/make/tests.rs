@@ -10,6 +10,7 @@ fn inputs<'a>(list: &'a CheckList, results: &'a [(String, i32)]) -> Inputs<'a> {
         tree: "t",
         results,
         review: None,
+        reviewer_definitions: None,
         follows: None,
         executable: Digest::of(&[b"exe"]),
     }
@@ -77,6 +78,20 @@ fn the_review_outcome_and_the_earlier_receipt_are_signed_as_given() {
     assert_eq!(review.content, "all clear\n");
     assert_eq!(review.digest, Digest::of(&[b"all clear\n"]));
     assert_eq!(body.follows, Some(Digest::of(&[b"earlier"])));
+}
+
+#[test]
+fn the_reviewer_definitions_are_bound_by_digest_and_null_when_not_given() {
+    let list = CheckList::parse(LIST).unwrap();
+    let mut i = inputs(&list, &[]);
+    assert_eq!(body(&i).unwrap().reviewer_definitions, None);
+
+    i.reviewer_definitions = Some(b"definitions");
+
+    assert_eq!(
+        body(&i).unwrap().reviewer_definitions,
+        Some(Digest::of(&[b"definitions"]))
+    );
 }
 
 #[test]

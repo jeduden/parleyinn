@@ -135,7 +135,8 @@ fn make_signs_and_check_accepts_with_every_check_a_gap() {
     let report = json(&out);
     assert_eq!(report["accepted"], true);
     assert_eq!(report["answered"], serde_json::json!([]));
-    assert_eq!(report["gaps"].as_array().unwrap().len(), 2);
+    assert_eq!(report["gaps"].as_array().unwrap().len(), 3);
+    assert_eq!(report["gaps"][2]["name"], "review");
     assert!(err.contains("gap fmt: its evidence class claim is below own check"));
 }
 
@@ -469,4 +470,38 @@ fn every_failure_says_what_failed_and_keeps_its_cause() {
         assert_eq!(failure.to_string(), text);
         assert_eq!(failure.source().is_some(), has_source, "{text}");
     }
+}
+
+#[test]
+fn reviewer_definitions_are_signed_by_digest_and_checked_against_the_given_file() {
+    let w = World::new();
+    let definitions = w.file("definitions.txt", "reviewers v1\n");
+    let other = w.file("other.txt", "reviewers v2\n");
+
+    let (code, receipt, err) = w.make(&["--reviewer-definitions", &definitions]);
+    assert_eq!(code, EXIT_OK, "{err}");
+    let body = &json(&receipt)["body"];
+    assert_eq!(
+        body["reviewer_definitions"],
+        Digest::of(&[b"reviewers v1\n"]).to_hex()
+    );
+    let file = w.file("receipt.json", &receipt);
+
+    assert_eq!(
+        w.check(&file, &["--reviewer-definitions", &definitions]).0,
+        EXIT_OK
+    );
+    assert_eq!(
+        w.check(&file, &["--reviewer-definitions", &other]).0,
+        EXIT_FAILURE
+    );
+    assert_eq!(w.check(&file, &[]).0, EXIT_FAILURE);
+}
+
+#[test]
+fn run_dispatches_the_result_receipt_command() {
+    let (code, _, err) = Process::new().invoke(&["result-receipt", "nope"], &DEV);
+
+    assert_eq!(code, EXIT_USAGE);
+    assert!(err.starts_with("usage: parinn result-receipt"));
 }

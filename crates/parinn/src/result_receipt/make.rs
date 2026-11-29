@@ -18,6 +18,8 @@ pub(crate) struct Inputs<'a> {
     pub(crate) results: &'a [(String, i32)],
     /// The review outcome file's bytes.
     pub(crate) review: Option<&'a [u8]>,
+    /// The reviewer definitions file's bytes.
+    pub(crate) reviewer_definitions: Option<&'a [u8]>,
     /// The earlier receipt file's bytes.
     pub(crate) follows: Option<&'a [u8]>,
     /// The digest of the executable that signs.
@@ -148,6 +150,7 @@ pub(crate) fn body(inputs: &Inputs) -> Result<Body, MakeError> {
         list_digest: inputs.list.digest,
         results: outcomes(inputs)?,
         review: inputs.review.map(review).transpose()?,
+        reviewer_definitions: inputs.reviewer_definitions.map(|b| Digest::of(&[b])),
         follows: inputs.follows.map(|bytes| Digest::of(&[bytes])),
         executable: inputs.executable,
     })

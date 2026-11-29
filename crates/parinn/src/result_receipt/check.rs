@@ -3,6 +3,11 @@
 //! receipt; a gap is a check the receipt does not answer, which the
 //! forge runner runs. Each is named with its reason (I6).
 //!
+//! The review outcome is never an answer: it counts as the pull-request
+//! author's own word until the ENG-21 ruling, and the decision code is
+//! not yet run again over it, so every report carries a gap named
+//! `review`.
+//!
 //! This first cut holds the receipt to its schema, signature and domain
 //! tag, the listed keys and executables, the list of checks, the commit
 //! and tree and the earlier receipt's digest. It does not yet pass the
@@ -14,7 +19,10 @@ use record::digest::Digest;
 use serde_json::{Value, json};
 
 use super::list::{Check, CheckList};
-use super::receipt::{OWN_CHECK, Outcome, Receipt};
+use super::receipt::{CI_ATTESTED, CLAIM, OWN_CHECK, Outcome, Receipt, WITNESS_CHECK};
+
+/// The gap that stands for the review outcome.
+pub(crate) const REVIEW: &str = "review";
 
 /// What a receipt is checked against.
 pub(crate) struct Inputs<'a> {
@@ -26,6 +34,9 @@ pub(crate) struct Inputs<'a> {
     pub(crate) executables: &'a [Digest],
     pub(crate) commit: &'a str,
     pub(crate) tree: &'a str,
+    /// The default branch's reviewer definitions file's bytes, when
+    /// given.
+    pub(crate) reviewer_definitions: Option<&'a [u8]>,
     /// The earlier receipt file's bytes, when given.
     pub(crate) follows: Option<&'a [u8]>,
 }
@@ -94,7 +105,19 @@ pub(crate) fn check(inputs: &Inputs) -> Report {
         }
     }
 
+    report.gaps.push(review_gap());
+
     report
+}
+
+/// The review outcome is the pull-request author's own word, and the
+/// decision code is not yet run again over it (ENG-44), so it never
+/// answers.
+fn review_gap() -> Gap {
+    Gap {
+        name: REVIEW.to_owned(),
+        reason: "the review outcome is the pull-request author's own word and the decision code is not run again over it yet".to_owned(),
+    }
 }
 
 /// A refused receipt answers nothing, so every check is a gap.
@@ -109,6 +132,7 @@ fn refused(list: &CheckList, refusals: Vec<String>) -> Report {
                 name: c.name.clone(),
                 reason: "the receipt is refused".to_owned(),
             })
+            .chain([review_gap()])
             .collect(),
     }
 }
@@ -144,7 +168,11 @@ fn refusals(receipt: &Receipt, inputs: &Inputs) -> Vec<String> {
     );
     refuse(body.tree != inputs.tree, "the tree is not the head's tree");
     refuse(duplicated(&body.results), "a check has two results");
-    out.extend(follows(body.follows, inputs.follows));
+    out.extend(reviewer_definitions(
+        body.reviewer_definitions,
+        inputs.reviewer_definitions,
+    ));
+    out.extend(follows(body, inputs.follows));
 
     out
 }
@@ -157,23 +185,76 @@ fn duplicated(results: &[Outcome]) -> bool {
         .any(|(i, r)| results[..i].iter().any(|o| o.name == r.name))
 }
 
-/// The refusal an earlier receipt the receipt names, and the one given,
-/// call for.
-fn follows(named: Option<Digest>, given: Option<&[u8]>) -> Option<String> {
-    let named = named?;
-    match given {
-        None => Some("the earlier receipt it names is not given".to_owned()),
-        Some(bytes) if Digest::of(&[bytes]) != named => {
-            Some("the earlier receipt given is not the one it names".to_owned())
+/// The refusal the reviewer definitions the receipt names, and the file
+/// given, call for.
+fn reviewer_definitions(named: Option<Digest>, given: Option<&[u8]>) -> Option<String> {
+    match (named, given) {
+        (None, None) => None,
+        (Some(d), Some(bytes)) if d == Digest::of(&[bytes]) => None,
+        (Some(_), Some(_)) => {
+            Some("the reviewer definitions are not the default branch's".to_owned())
         }
-        Some(_) => None,
+        (Some(_), None) => {
+            Some("the receipt names reviewer definitions and none are given".to_owned())
+        }
+        (None, Some(_)) => {
+            Some("the receipt names no reviewer definitions and some are given".to_owned())
+        }
     }
 }
 
-/// How well an evidence class answers a check (LANE-05); one this check
-/// does not know answers as a claim does.
+/// The refusals an earlier receipt the receipt names, and the one given,
+/// call for: it is missing, it is not the one named, or it answered an
+/// input of the same tree differently.
+fn follows(body: &super::receipt::Body, given: Option<&[u8]>) -> Vec<String> {
+    let Some(named) = body.follows else {
+        return Vec::new();
+    };
+    let Some(bytes) = given else {
+        return vec!["the earlier receipt it names is not given".to_owned()];
+    };
+    if Digest::of(&[bytes]) != named {
+        return vec!["the earlier receipt given is not the one it names".to_owned()];
+    }
+    match Receipt::parse(bytes) {
+        Ok(earlier) => contradictions(body, &earlier),
+        Err(e) => vec![format!("the earlier receipt does not read: {e}")],
+    }
+}
+
+/// A refusal for each result that gives another answer for an input the
+/// earlier receipt answered: the same entry of the list on the same tree.
+fn contradictions(body: &super::receipt::Body, earlier: &Receipt) -> Vec<String> {
+    if earlier.body.tree != body.tree {
+        return Vec::new();
+    }
+    body.results
+        .iter()
+        .filter(|r| {
+            earlier
+                .body
+                .results
+                .iter()
+                .any(|e| e.entry_digest == r.entry_digest && e.exit_status != r.exit_status)
+        })
+        .map(|r| {
+            format!(
+                "it gives another answer for {}, which the earlier receipt answered for this tree",
+                r.name
+            )
+        })
+        .collect()
+}
+
+/// How well an evidence class answers a check, in LANE-05's order; one
+/// this check does not know answers as a claim does.
 fn rank(class: &str) -> u8 {
-    u8::from(class == OWN_CHECK)
+    match class {
+        OWN_CHECK => 1,
+        WITNESS_CHECK => 2,
+        CI_ATTESTED => 3,
+        _ => 0,
+    }
 }
 
 /// Why the receipt does not answer `check`: none when it does.
@@ -188,10 +269,12 @@ fn gap(check: &Check, results: &[Outcome]) -> Option<String> {
         return Some(format!("its exit status is {}", result.exit_status));
     }
     if rank(&result.evidence_class) < rank(OWN_CHECK) {
-        return Some(format!(
-            "its evidence class {} is below {OWN_CHECK}",
-            result.evidence_class
-        ));
+        let class = if result.evidence_class == CLAIM {
+            CLAIM
+        } else {
+            "unrecognized"
+        };
+        return Some(format!("its evidence class {class} is below {OWN_CHECK}"));
     }
 
     None
