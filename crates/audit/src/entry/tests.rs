@@ -193,6 +193,10 @@ fn each_counter_of_the_result_receipt_check_has_its_name() {
         Counter::ResultReceiptNotReused.as_str(),
         "result_receipt_not_reused"
     );
+    assert_eq!(
+        Counter::WorktreeMatchUnknown.as_str(),
+        "worktree_match_unknown"
+    );
 }
 
 #[test]
