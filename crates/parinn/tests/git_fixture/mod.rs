@@ -18,7 +18,9 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-pub fn git(home: &Path, dir: &Path, args: &[&str]) {
+/// Runs `git` with `args` in `dir`, isolated to `home`, waiting for it
+/// up to a deadline (ENG-03); what it printed, trimmed.
+pub fn git(home: &Path, dir: &Path, args: &[&str]) -> String {
     let mut command = Command::new("git");
     testkit::isolate(&mut command, home)
         .current_dir(dir)
@@ -41,13 +43,15 @@ pub fn git(home: &Path, dir: &Path, args: &[&str]) {
             "maintenance.auto=false",
         ])
         .args(args)
-        .stdout(Stdio::null())
+        .stdout(Stdio::piped())
         .stderr(Stdio::null());
     let mut child = command.spawn().unwrap();
     for _ in 0..2_000 {
         if let Some(status) = child.try_wait().unwrap() {
             assert!(status.success(), "git {args:?}");
-            return;
+            let mut out = String::new();
+            std::io::Read::read_to_string(&mut child.stdout.take().unwrap(), &mut out).unwrap();
+            return out.trim().to_owned();
         }
         std::thread::sleep(Duration::from_millis(5));
     }

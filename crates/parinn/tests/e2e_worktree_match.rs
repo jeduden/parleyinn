@@ -118,6 +118,8 @@ fn a_planned_checks_call_records_its_worktree_matches_and_writes_nothing_to_the_
     git_fixture::git(home, &repo, &["init", "-q"]);
     git_fixture::git(home, &repo, &["add", "."]);
     git_fixture::git(home, &repo, &["commit", "-q", "-m", "root"]);
+    let commit = git_fixture::git(home, &repo, &["rev-parse", "HEAD"]);
+    let tree = git_fixture::git(home, &repo, &["rev-parse", "HEAD^{tree}"]);
     let transcripts = home.join(".claude/projects/-work-app");
     fs::create_dir_all(&transcripts).unwrap();
     let transcript = transcripts.join("s1.jsonl");
@@ -158,14 +160,29 @@ fn a_planned_checks_call_records_its_worktree_matches_and_writes_nothing_to_the_
     let conn = rusqlite::Connection::open(&store).unwrap();
     let mut rows = conn
         .prepare(
-            "SELECT hook, tool_use_id, side, commit_id IS NOT NULL AND tree_id IS NOT NULL, state
+            "SELECT hook, tool_use_id, side, commit_id, tree_id, state
              FROM worktree_matches
              JOIN hook_observations ON observation = id ORDER BY id",
         )
         .unwrap();
-    let found: Vec<(String, String, String, bool, String)> = rows
+    type Row = (
+        String,
+        String,
+        String,
+        Option<String>,
+        Option<String>,
+        String,
+    );
+    let found: Vec<Row> = rows
         .query_map([], |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+            Ok((
+                r.get(0)?,
+                r.get(1)?,
+                r.get(2)?,
+                r.get(3)?,
+                r.get(4)?,
+                r.get(5)?,
+            ))
         })
         .unwrap()
         .collect::<Result<_, _>>()
@@ -178,7 +195,7 @@ fn a_planned_checks_call_records_its_worktree_matches_and_writes_nothing_to_the_
         .unwrap()
         .map(|e| fs::read_to_string(e.unwrap().path()).unwrap_or_default())
         .collect();
-    for ((hook, id, side, commit, state), (want_hook, want_side)) in found
+    for ((hook, id, side, commit_id, tree_id, state), (want_hook, want_side)) in found
         .iter()
         .zip([("PreToolUse", "before"), ("PostToolUse", "after")])
     {
@@ -186,7 +203,11 @@ fn a_planned_checks_call_records_its_worktree_matches_and_writes_nothing_to_the_
             (hook.as_str(), id.as_str(), side.as_str()),
             (want_hook, "toolu_1", want_side)
         );
-        assert!(*commit, "the checked-out commit and its tree are read");
+        assert_eq!(
+            (commit_id.as_deref(), tree_id.as_deref()),
+            (Some(commit.as_str()), Some(tree.as_str())),
+            "the checked-out commit and its tree, as git names them"
+        );
         // A clean worktree matches, unless a git variable of the test's
         // environment leaves it undecided, which is audited.
         assert_eq!(state, if refused { "unknown" } else { "matches" });
