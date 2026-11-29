@@ -1,7 +1,7 @@
 ---
 n: 27
 title: "PRV-08's lines no one typed in a requirement of their own"
-status: "🔳"
+status: "✅"
 result: false
 ---
 # Phase 27: PRV-08's lines no one typed in a requirement of their own
