@@ -302,13 +302,13 @@ After every landing on the default branch, the default branch's checks MUST run
 again on the landed tree, and its review MUST run again on the landed change on
 the forge runner, whatever a result receipt (ENG-42) answered.
 A check that fails there for the same inputs a result receipt answered with a
-pass contradicts that receipt: the workflow MUST open an issue naming the
+pass contradicts that receipt: the workflow MUST open a forge issue naming the
 receipt, its signing key, the check and both exit statuses, and no result
 receipt MAY answer a check (ENG-16) until the default branch passes again and
 that issue is closed.
 A blocking finding of the second review that the review outcome a result
-receipt carried did not hold MUST open an issue naming the receipt and the
+receipt carried did not hold MUST open a forge issue naming the receipt and the
 finding, and MUST be counted, but stops no result receipt by itself, since a
 second review of the same change may differ honestly.
 The second review MUST hold a model credential of its own, read the landed
-change as data and be able to write nothing but an issue.
+change as data and be able to write nothing but a forge issue.

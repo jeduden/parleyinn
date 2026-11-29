@@ -358,9 +358,9 @@ and its tree, every own-check result its node recorded for that commit, each
 bound by digest to its entry in the default branch's list of checks and keeping
 its evidence class, at most `own check`, the review outcome as the review wrote
 it (ENG-28), the digests of the list of checks and the reviewer definitions it
-ran under, the digest of the receipt it follows, and the SHA-256 digest of the
-`parinn` release executable that signs it, which that executable reads of
-itself.
+ran under, the digest of the earlier result receipt it names, and the SHA-256
+digest of the `parinn` release executable that signs it, which that executable
+reads of itself.
 A result whose tree is `unbound` MUST be signed as `claim`.
 `make` MUST sign every commit it is asked for, pass or fail, and MUST sign each
 result and the review outcome exactly as recorded, so a receipt never raises a
@@ -418,8 +418,8 @@ The review outcome a receipt carries MUST pass the default branch's decision
 code again over the reports beside it (ENG-28), and MUST count as the
 pull-request author's own word, never as a reviewer other than its author,
 until the stakeholder rules otherwise under ENG-21.
-It MUST refuse a receipt whose chain of earlier receipts has a gap, and one that
-gives another answer for an input an earlier receipt answered.
+It MUST refuse a receipt when an earlier result receipt it names is missing,
+and one that gives another answer for an input an earlier receipt answered.
 Each refusal and each gap MUST be counted and named with its reason (I6).
 
 ## 10.4 Process

@@ -50,15 +50,15 @@ Feature: Engineering quality: result receipts (ENG)
       | a result's entry digest differs from the default branch's    | a gap for that check                    |
       | a required check has no passing own check                    | a gap for that check                    |
       | its review outcome fails the default branch's decision code  | a refusal                               |
-      | its chain of earlier receipts has a gap                      | a refusal                               |
+      | an earlier result receipt it names is missing                | a refusal                               |
       | an earlier receipt gave another answer for the same input    | a refusal                               |
 
   @ENG-45 @P1 @pending
   Scenario: the default branch's checks and review run again after every landing, and a contradiction stops result receipts
     Given a pull request that landed on a result receipt answering the check "unit" with a pass
     When the default branch's checks run again on the landed tree and "unit" fails for the same inputs
-    Then the workflow opens an issue naming the receipt, its signing key, the check "unit" and both exit statuses
+    Then the workflow opens a forge issue naming the receipt, its signing key, the check "unit" and both exit statuses
     And no result receipt answers a check until the default branch passes again and that issue is closed
     When the default branch's review runs again on the landed change and raises a blocking finding the receipt's review outcome did not hold
-    Then the workflow opens an issue naming the receipt and the finding, counts it, and stops no result receipt
-    And the second review holds a model credential of its own and can write nothing but an issue
+    Then the workflow opens a forge issue naming the receipt and the finding, counts it, and stops no result receipt
+    And the second review holds a model credential of its own and can write nothing but a forge issue

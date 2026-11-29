@@ -73,7 +73,7 @@ results are true: the author is root where the receipt is signed. Two
 things stand around it. The forge runner runs every check again after
 each landing, and a check that contradicts a receipt stops all
 receipts until the default branch is green and the issue is closed;
-and the review runs again after each landing and opens an issue for
+and the review runs again after each landing and opens a forge issue for
 each blocking finding the receipt's review outcome did not hold
 (ENG-45).
 
@@ -119,6 +119,6 @@ phase.
   records.
 - No B0 component starts a check: the core works out the checks, signs
   and checks, and starts no program (I4, ENG-16).
-- The verification job reports beside CI and decides nothing until the
-  ENG-21 ruling and this record's acceptance.
+- The workflow that runs the action reports beside CI and decides
+  nothing until the ENG-21 ruling and this record's acceptance.
 - Acceptance of this record waits for the stakeholder.
