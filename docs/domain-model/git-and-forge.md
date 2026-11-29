@@ -32,7 +32,8 @@ summary: >-
   each `Bash` tool call of a planned check, holding the call's tool-use id, the
   checked-out commit, its tree, and whether the worktree's tracked and
   non-ignored untracked files are exactly that tree: `matches`, `differs`, or
-  `unknown` when that cannot be decided, never read as `matches` (REC-27). A
+  `unknown` when that cannot be decided or the call runs in the background,
+  never read as `matches` (REC-27). A
   change to an ignored file is not seen. It is no worktree checkpoint (Record):
   it carries no branch and no diff.
 - **Forge**: The service that keeps remotes, issues, pull requests, reviews
@@ -91,9 +92,12 @@ summary: >-
 - **Evidence class**: Of a result, ranked: `claim` < `own check` < `witness
   check` < `CI attested` (LANE-05).
 - **Own check**: A check capture recorded from the editing run's transcript on
-  that run's node,
-  on the latest worktree checkpoint plus the edits recorded since, or, for a
-  planned check, on its commit's tree when its worktree matches agree (LANE-05).
+  that run's node, on the latest worktree checkpoint plus the edits recorded
+  since, or, for a planned check, on its commit's tree when one worktree match
+  before its tool call and one after both say `matches` for that commit and
+  tree, no other tool call of the run is recorded between them and none run in
+  the background is still running (LANE-05). Otherwise the result is marked
+  `unbound` and counts as a `claim`.
 - **Witness check**: A check re-run through the launcher, outside any agent
   context, on a fresh checkout of the exact commit, by a node whose **git
   identity** (the author and commit-signing identities its git configuration

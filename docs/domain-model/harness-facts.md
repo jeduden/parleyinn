@@ -57,8 +57,9 @@ It changes only harness configuration, under I7.
   the hooks through which it writes to an agent: `SessionStart`,
   `UserPromptSubmit` and `PermissionRequest`; beside them, matched to `Bash`,
   `PreToolUse`, `PostToolUse` and `PostToolUseFailure`, which record a planned
-  check's worktree matches, record nothing for any other call and write nothing
-  to the agent (REC-27). Git's hooks are always qualified, as the commit hook.
+  check's worktree matches, record nothing for any other call and write no
+  output, so nothing to the agent (REC-27). Git's hooks are always qualified, as
+  the commit hook.
 - **Attended mark**: The harness's mark, in each hook handler's environment,
   that a harness session runs in the harness's own terminal interface, not in
   print mode or the Agent SDK (Claude Code: `CLAUDE_CODE_SESSION_ATTENDED` set
