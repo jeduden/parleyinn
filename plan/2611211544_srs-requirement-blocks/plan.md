@@ -192,6 +192,7 @@ The review's agents MUST have no credential that can approve or write.
 | 25    | sonnet | LANE-35 holds LANE-01's rooms and branches; LANE-01 fits in 33 lines; the gates pass                                                                                 |
 | 26    | sonnet | LANE-36 holds LANE-34's forge replies; LANE-34 fits in 46 lines; the gates pass                                                                                      |
 | 27    | opus   | PRV-15 holds PRV-08's lines no one typed; PRV-08 fits in 47 lines; ENG-29's ADR names both; the gates pass                                                           |
+| 28    | opus   | PRV-16 to PRV-18 hold what PRV-12 counts, locks and shows; PRV-12 fits in 49 lines; the srs kind lists none; ENG-29's ADR names them; the gates pass                 |
 
 ## Phases
 
@@ -268,6 +269,7 @@ footer: |
 |     | ↳      | LANE-34's sentences on a person's reply to a forge issue item are LANE-36, after it, word for word but for the last, which each keeps for its own failures. LANE-34 keeps the issue link, the forge import grant and the imported items in 46 lines, under the srs kind's 50. Its scenario, the citations of an issue reply, M9's scope, Appendix B and C and the parse gate's count follow. No scenario comes off @pending.                                                                                                              |
 | 27  | ✅     | [PRV-08's lines no one typed in a requirement of their own](phase-27.md)                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 |     | ↳      | PRV-08's five sentences on the lines no one typed at a harness session's input are PRV-15, after PRV-14, word for word and in their order, with PRV-08's fields. PRV-08 keeps the rest in 47 lines, its user class within PRV-15's limits, and ENG-29 names PRV-15 as split off from what it guards. The record, the scenario rows, the citations, M1's and M7's scopes, Appendix B and C and the parse gate's count follow. No scenario comes off @pending.                                                                              |
+| 28  | 🔳     | [PRV-12's key event logs in four requirements](phase-28.md)                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 <?/catalog?>
 
 ## Acceptance Criteria
