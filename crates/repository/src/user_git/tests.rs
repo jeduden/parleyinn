@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use testkit::TempDir;
 
-use super::{UserGit, path_of, rules};
+use super::{UserGit, rules};
 use crate::Error;
 
 /// The user files `standard` names below a temporary home, none there.
@@ -71,17 +71,28 @@ fn the_default_ignore_file_is_read() {
 }
 
 #[test]
-fn an_excludes_file_a_setting_names_is_read_through_a_link() {
+fn the_default_ignore_file_is_read_through_a_link() {
     let dir = TempDir::new().unwrap();
     let home = dir.path();
     put(&home.join("dotfiles/ignore"), "a\nb\n");
-    symlink(home.join("dotfiles/ignore"), home.join(".ignore")).unwrap();
-    put(
-        &home.join("dotfiles/gitconfig"),
-        "[core]\n\texcludesFile = ~/.ignore\n",
-    );
-    symlink(home.join("dotfiles/gitconfig"), home.join(".gitconfig")).unwrap();
+    fs::create_dir_all(home.join(".config/git")).unwrap();
+    symlink(
+        home.join("dotfiles/ignore"),
+        home.join(".config/git/ignore"),
+    )
+    .unwrap();
     assert_eq!(rules(&user(home)).unwrap().len(), 2);
+}
+
+#[test]
+fn a_file_a_setting_names_is_outside_every_root_and_unknown() {
+    let dir = TempDir::new().unwrap();
+    let home = dir.path();
+    put(&home.join(".ignore"), "a\n");
+    for setting in ["excludesFile = ~/.ignore", "attributesFile = /etc/x"] {
+        put(&home.join(".gitconfig"), &format!("[core]\n\t{setting}\n"));
+        unsupported(rules(&user(home)));
+    }
 }
 
 #[test]
@@ -90,11 +101,8 @@ fn a_converting_setting_or_attribute_of_the_user_is_unknown() {
     let home = dir.path();
     put(&home.join(".gitconfig"), "[core]\n\tautocrlf = true\n");
     unsupported(rules(&user(home)));
-    put(
-        &home.join(".gitconfig"),
-        "[core]\n\tattributesFile = ~/attrs\n",
-    );
-    put(&home.join("attrs"), "* text=auto\n");
+    put(&home.join(".gitconfig"), "");
+    put(&home.join(".config/git/attributes"), "* text=auto\n");
     unsupported(rules(&user(home)));
     put(&home.join(".gitconfig"), "");
     put(&home.join(".config/git/attributes"), "*.c filter=x\n");
@@ -106,14 +114,4 @@ fn an_ignore_rule_of_the_user_outside_the_subset_is_unknown() {
     let dir = TempDir::new().unwrap();
     put(&dir.path().join(".config/git/ignore"), "!keep\n");
     unsupported(rules(&user(dir.path())));
-}
-
-#[test]
-fn a_setting_s_path_is_absolute_or_below_the_home() {
-    let home = Path::new("/home/u");
-    assert_eq!(path_of("~/x", Some(home)).unwrap(), home.join("x"));
-    assert_eq!(path_of("/abs/x", Some(home)).unwrap(), Path::new("/abs/x"));
-    unsupported(path_of("relative", Some(home)));
-    unsupported(path_of("~other/x", Some(home)));
-    unsupported(path_of("~/x", None));
 }

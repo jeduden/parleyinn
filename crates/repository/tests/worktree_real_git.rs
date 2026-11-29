@@ -220,24 +220,22 @@ fn what_the_crate_does_not_read_is_unknown_where_git_decides() {
 fn the_user_s_git_configuration_is_followed() {
     let Some(world) = World::new() else { return };
     let repo = committed(&world, "user-ignore");
-    let ignore = world.path("global-ignore");
+    let ignore = world.path(".config/git/ignore");
+    fs::create_dir_all(ignore.parent().unwrap()).unwrap();
     fs::write(&ignore, "*.log\n").unwrap();
-    world.git(
-        &repo,
-        &[
-            "config",
-            "--global",
-            "core.excludesFile",
-            ignore.to_str().unwrap(),
-        ],
-    );
     fs::write(repo.join("build.log"), "ignored by the user's rules").unwrap();
     assert_eq!(agrees(&world, &repo), "matches");
+    fs::remove_file(&ignore).unwrap();
+    assert_eq!(agrees(&world, &repo), "differs");
+    let named = world.path("named-ignore");
+    fs::write(&named, "*.log\n").unwrap();
+    let path = named.to_str().unwrap();
+    world.git(&repo, &["config", "--global", "core.excludesFile", path]);
+    unknown(&world, &repo);
     world.git(
         &repo,
         &["config", "--global", "--unset", "core.excludesFile"],
     );
-    assert_eq!(agrees(&world, &repo), "differs");
     world.git(&repo, &["config", "--global", "core.autocrlf", "true"]);
     unknown(&world, &repo);
 }
