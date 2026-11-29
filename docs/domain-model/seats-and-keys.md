@@ -56,8 +56,8 @@ summary: >-
   node's token key (PEER-12). Before PRV-10 ships no principal key certifies
   one, so a device seat's pins qualify only on its own node (PIN-10). A node
   also derives from its device key the secret that keys its worktree digests
-  (LANE-02); that secret signs nothing and never leaves the node. A device key
-  also signs its node's result receipts (ENG-42).
+  (LANE-02); that secret signs nothing and never leaves the node. On a node with
+  no token key, a device key also signs its result receipts (ENG-42).
 - **Principal key**: A principal's root key, kept offline or in a
   platform-protected key store and never by a ParleyInn component, which
   certifies

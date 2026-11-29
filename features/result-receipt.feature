@@ -17,7 +17,8 @@ Feature: Engineering quality: result receipts (ENG)
     And the agent runs "parinn result-receipt make" on that commit
     Then the result receipt opens with the result receipt's domain tag and is signed by the token key, with its token certificate
     And it holds the commit, its tree, both results bound to their entries in the list of checks, each of evidence class "own check", the review outcome as written, the digests of the list of checks and the reviewer definitions, and the digest of the executable that signed it
-    And it names the result receipt it follows
+    And it names the earlier result receipt it follows
+    And it shows which results were reused and which ran fresh
     And a result whose tree is unbound is signed as "claim"
     And neither command opened a socket or started a program
 
@@ -29,7 +30,7 @@ Feature: Engineering quality: result receipts (ENG)
     Then the action runs the executable, the list of checks, the keys and what each key may answer of the default branch, never those of the pull request
     And it refuses an executable whose digest the default branch does not lock or whose Sigstore identity is not the release workflow's
     And it holds no model credential and no permission to write, and posts no forge approval
-    And its inputs, outputs and exit statuses are those its documentation names, and a release that changes one carries a new major version
+    And its inputs, outputs and exit statuses are those its documentation names, and a release that changes one follows semantic versioning and keeps a deprecated one for at least one minor release
 
   @ENG-44 @P1 @pending
   Scenario Outline: a result receipt is checked with no network, and each failing line is a refusal or a gap
@@ -51,7 +52,7 @@ Feature: Engineering quality: result receipts (ENG)
       | its tree is not its commit's tree                            | a refusal                               |
       | its reviewer definitions are not the default branch's        | a refusal                               |
       | a field the strict schema does not know is added             | a refusal                               |
-      | it passes its size cap                                       | a refusal                               |
+      | it exceeds its size cap                                      | a refusal                               |
       | its review outcome approves on the author's own key          | the author's own word, no approval      |
       | a result's entry digest differs from the default branch's    | a gap for that check                    |
       | a required check has no passing own check                    | a gap for that check                    |
