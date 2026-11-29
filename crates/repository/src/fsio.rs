@@ -10,6 +10,7 @@
 
 use std::fs::{self, File};
 use std::io::{ErrorKind, Read};
+#[cfg(unix)]
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 #[cfg(target_os = "linux")]
@@ -127,16 +128,21 @@ const O_NOFOLLOW: i32 = 0o400_000;
 const O_NONBLOCK: i32 = 0x4;
 #[cfg(target_os = "macos")]
 const O_NOFOLLOW: i32 = 0x100;
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+#[cfg(all(unix, not(any(target_os = "linux", target_os = "macos"))))]
 const O_NONBLOCK: i32 = 0;
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+#[cfg(all(unix, not(any(target_os = "linux", target_os = "macos"))))]
 const O_NOFOLLOW: i32 = 0;
 
 /// Makes `options` open without waiting on a FIFO and without following
-/// a link.
+/// a link. Off Unix there are no such flags, and the look is all there
+/// is.
+#[cfg(unix)]
 fn no_wait_no_follow(options: &mut fs::OpenOptions) {
     options.custom_flags(O_NONBLOCK | O_NOFOLLOW);
 }
+
+#[cfg(not(unix))]
+fn no_wait_no_follow(_: &mut fs::OpenOptions) {}
 
 /// All of the open `file`, up to `limit` bytes.
 fn read_open(file: File, limit: u64) -> Result<Vec<u8>, Error> {
@@ -176,6 +182,7 @@ pub(crate) fn read_limited(base: &Path, rel: &str, limit: u64) -> Result<Option<
 /// [`Error::Unsupported`] for a file that is not a regular one;
 /// [`Error::TooLarge`] past `limit`; [`Error::Io`] when it cannot be
 /// read.
+#[cfg(target_os = "linux")]
 pub(crate) fn read_user_file(path: &Path, limit: u64) -> Result<Option<Vec<u8>>, Error> {
     match fs::metadata(path) {
         Ok(meta) if meta.is_file() => {}

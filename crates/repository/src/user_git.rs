@@ -5,11 +5,14 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::fsio::read_user_file;
-use crate::ignore::{self, Pattern};
-use crate::repo::{MAX_CONFIG, decidable, settings};
-use crate::worktree::MAX_RULES_FILE;
-use crate::{Error, attributes};
+#[cfg(target_os = "linux")]
+use crate::{
+    Error, attributes,
+    fsio::read_user_file,
+    ignore::{self, Pattern},
+    repo::{MAX_CONFIG, decidable, settings},
+    worktree::MAX_RULES_FILE,
+};
 
 /// Where the OS user's own git configuration is, outside any clone.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -50,10 +53,12 @@ impl UserGit {
     }
 }
 
+#[cfg(target_os = "linux")]
 const UNDECIDABLE: Error = Error::Unsupported("git configuration setting");
 
 /// The path a setting names: an absolute one, or one below `home` that
 /// starts with `~/`. Any other is refused, never guessed.
+#[cfg(target_os = "linux")]
 fn path_of(value: &str, home: Option<&Path>) -> Result<PathBuf, Error> {
     if let Some(rest) = value.strip_prefix("~/") {
         return home.map(|home| home.join(rest)).ok_or(UNDECIDABLE);
@@ -67,6 +72,7 @@ fn path_of(value: &str, home: Option<&Path>) -> Result<PathBuf, Error> {
 }
 
 /// The bytes of the user's file at `path`, if it names one that is there.
+#[cfg(target_os = "linux")]
 fn read(path: Option<&Path>) -> Result<Option<Vec<u8>>, Error> {
     match path {
         Some(path) => read_user_file(path, MAX_RULES_FILE),
@@ -83,6 +89,7 @@ fn read(path: Option<&Path>) -> Result<Option<Vec<u8>>, Error> {
 /// [`Error::Unsupported`] for such a setting or attribute, or a path one
 /// names that is neither absolute nor below the home; the errors of an
 /// ignore file and of reading the files.
+#[cfg(target_os = "linux")]
 pub(crate) fn rules(user: &UserGit) -> Result<Vec<Pattern>, Error> {
     let mut attributes = user.attributes.clone();
     let mut excludes = user.ignore.clone();
@@ -110,4 +117,5 @@ pub(crate) fn rules(user: &UserGit) -> Result<Vec<Pattern>, Error> {
 }
 
 #[cfg(test)]
+#[cfg(target_os = "linux")]
 mod tests;

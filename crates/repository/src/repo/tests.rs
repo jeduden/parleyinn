@@ -2,7 +2,9 @@ use std::fs;
 
 use testkit::TempDir;
 
-use super::{Repo, check_config, check_worktree_config, settings};
+#[cfg(target_os = "linux")]
+use super::check_worktree_config;
+use super::{Repo, check_config, settings};
 use crate::Error;
 
 fn unsupported_format(text: &str) -> bool {
@@ -209,6 +211,7 @@ fn a_comment_starts_outside_quotes_only() {
     assert_eq!(values, expected);
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_plain_configuration_leaves_a_worktree_match_decidable() {
     let text = "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = False\n\
@@ -216,6 +219,7 @@ fn a_plain_configuration_leaves_a_worktree_match_decidable() {
     assert!(check_worktree_config(text).is_ok());
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_setting_that_hides_what_git_compares_leaves_it_undecided() {
     for text in [

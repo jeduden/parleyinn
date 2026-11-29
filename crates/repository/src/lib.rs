@@ -6,6 +6,7 @@
 //! worktree itself, and writes nothing, so it needs no `git` binary and
 //! cannot be steered by a hostile clone's hooks or configuration.
 
+#[cfg(target_os = "linux")]
 mod attributes;
 mod deadline;
 mod delta;
@@ -14,7 +15,9 @@ mod error;
 mod fixture;
 mod fsio;
 mod identity;
+#[cfg(target_os = "linux")]
 mod ignore;
+#[cfg(target_os = "linux")]
 mod index;
 mod inflate;
 mod locate;
@@ -25,9 +28,11 @@ mod pack;
 mod refs;
 mod repo;
 mod sha1;
+#[cfg(target_os = "linux")]
 mod tree_build;
 mod user_git;
 mod walk;
+#[cfg(target_os = "linux")]
 mod worktree;
 mod worktree_match;
 

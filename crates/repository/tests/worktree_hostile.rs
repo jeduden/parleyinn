@@ -11,6 +11,7 @@
 //! deadline, so one that blocks fails its test instead of hanging the
 //! run.
 
+#![cfg(target_os = "linux")]
 #![expect(
     clippy::disallowed_types,
     reason = "a test builds its repository with git and its FIFOs with mkfifo; the crate under test starts no program"

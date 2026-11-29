@@ -4,7 +4,9 @@ use std::path::Path;
 
 use testkit::TempDir;
 
-use super::{Pinned, open_below, open_checked, read_limited, read_user_file, refuse_symlink};
+#[cfg(target_os = "linux")]
+use super::{Pinned, read_user_file};
+use super::{open_below, open_checked, read_limited, refuse_symlink};
 use crate::Error;
 use crate::fixture::mkfifo;
 
@@ -186,6 +188,7 @@ fn a_file_gone_since_the_look_is_an_io_error() {
     ));
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_user_file_is_read_through_a_link() {
     let dir = TempDir::new().unwrap();
@@ -200,6 +203,7 @@ fn a_user_file_is_read_through_a_link() {
     );
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_user_file_that_is_a_fifo_or_a_directory_is_refused_without_waiting() {
     let dir = TempDir::new().unwrap();
@@ -208,6 +212,7 @@ fn a_user_file_that_is_a_fifo_or_a_directory_is_refused_without_waiting() {
     assert!(unsupported(read_user_file(dir.path(), 100)));
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_user_file_past_the_limit_or_unreachable_is_refused() {
     let dir = TempDir::new().unwrap();
@@ -218,6 +223,7 @@ fn a_user_file_past_the_limit_or_unreachable_is_refused() {
     assert!(matches!(below, Err(Error::Io { .. })));
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_pinned_directory_is_read_wherever_it_is_moved() {
     let dir = TempDir::new().unwrap();
@@ -240,6 +246,7 @@ fn a_pinned_directory_is_read_wherever_it_is_moved() {
     assert_eq!(fs::read(pinned.path().join("inside")).unwrap(), b"x");
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_directory_replaced_by_a_link_or_a_file_has_changed() {
     let dir = TempDir::new().unwrap();

@@ -172,6 +172,7 @@ pub(crate) fn check_config(text: &str) -> Result<(), Error> {
 /// worktree or include other configuration. A setting that only changes
 /// how git compares names or modes can make the worktree differ, never
 /// match, so it passes.
+#[cfg(target_os = "linux")]
 pub(crate) fn decidable(section: &str, key: &str, value: &str) -> bool {
     let value = value.to_ascii_lowercase();
     let falsy = matches!(value.as_str(), "false" | "no" | "off" | "0" | "");
@@ -190,6 +191,7 @@ pub(crate) fn decidable(section: &str, key: &str, value: &str) -> bool {
 /// # Errors
 ///
 /// [`Error::Unsupported`] for such a setting.
+#[cfg(target_os = "linux")]
 pub(crate) fn check_worktree_config(text: &str) -> Result<(), Error> {
     if settings(text).iter().all(|(s, k, v)| decidable(s, k, v)) {
         Ok(())

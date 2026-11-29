@@ -10,6 +10,7 @@ use crate::inflate::adler32;
 use crate::loose;
 use crate::sha1::object_id;
 
+#[cfg(target_os = "linux")]
 pub(crate) mod index;
 pub(crate) mod pack;
 

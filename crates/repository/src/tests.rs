@@ -65,6 +65,22 @@ fn snapshot(dir: &Path) -> BTreeMap<PathBuf, Option<(Vec<u8>, SystemTime)>> {
     seen
 }
 
+#[cfg(not(target_os = "linux"))]
+#[test]
+fn a_worktree_match_off_linux_is_unknown() {
+    let dir = TempDir::new().unwrap();
+    let located = Located {
+        worktree: dir.path().to_path_buf(),
+        git_dir: dir.path().to_path_buf(),
+    };
+    let found = worktree_match(&located, &UserGit::default(), &|| false);
+    assert!(matches!(
+        found.state,
+        MatchState::Unknown(Error::Unsupported(_))
+    ));
+}
+
+#[cfg(target_os = "linux")]
 #[test]
 fn a_worktree_match_of_a_git_directory_that_is_not_there_is_unknown() {
     let dir = TempDir::new().unwrap();

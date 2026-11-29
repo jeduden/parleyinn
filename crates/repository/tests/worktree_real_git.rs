@@ -8,6 +8,7 @@
 //! test starts no program. A machine without `git` skips them, saying
 //! so. Every start is isolated to a temporary home (ENG-14).
 
+#![cfg(target_os = "linux")]
 #![expect(
     clippy::disallowed_types,
     reason = "a test builds its repositories with the git binary; the crate under test starts no program"

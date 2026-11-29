@@ -8,23 +8,28 @@
 //! file as staged and no untracked file the ignore rules leave. Any
 //! error, any setting, rule or layout this crate does not follow, and a
 //! deadline or bound that passes, make it `unknown`, never `matches`.
+//! Off Linux it is always `unknown`: the walk there could not hold a
+//! directory open by a path that names it alone (SEC-18).
 
-use std::fs;
-use std::io::Read;
-use std::os::unix::fs::MetadataExt;
+#[cfg(target_os = "linux")]
+use std::{fs, io::Read, os::unix::fs::MetadataExt};
 
-use crate::deadline::check;
-use crate::fsio::{open_below, read_limited};
-use crate::ignore::{self, Rules};
-use crate::index::{self, MAX_INDEX};
-use crate::object::Kind;
-use crate::objects::Objects;
-use crate::refs::{self, MAX_PACKED_REFS};
-use crate::repo::{self, MAX_CONFIG, Repo};
-use crate::user_git::{self, UserGit};
-use crate::walk::tree_of;
-use crate::worktree::{MAX_RULES_FILE, Walk};
-use crate::{CommitId, Deadline, Error, Located, TreeId, attributes, tree_build};
+use crate::{CommitId, Deadline, Error, Located, TreeId, UserGit};
+#[cfg(target_os = "linux")]
+use crate::{
+    attributes,
+    deadline::check,
+    fsio::{open_below, read_limited},
+    ignore::{self, Rules},
+    index::{self, MAX_INDEX},
+    object::Kind,
+    objects::Objects,
+    refs::{self, MAX_PACKED_REFS},
+    repo::{self, MAX_CONFIG, Repo},
+    tree_build, user_git,
+    walk::tree_of,
+    worktree::{MAX_RULES_FILE, Walk},
+};
 
 /// Whether a worktree is exactly its checked-out commit's tree.
 #[derive(Debug)]
@@ -64,8 +69,10 @@ pub struct WorktreeMatch {
 }
 
 /// The bytes of the index read between two asks of the deadline.
+#[cfg(target_os = "linux")]
 const INDEX_CHUNK: u64 = 1 << 20;
 
+#[cfg(target_os = "linux")]
 const NO_COMMIT: Error = Error::Unsupported("no commit checked out");
 
 /// See [`crate::worktree_match`].
@@ -85,6 +92,7 @@ pub(crate) fn of(located: &Located, user: &UserGit, deadline: &dyn Deadline) -> 
 
 /// Whether the worktree matches, filling in the commit and the tree
 /// as they are read.
+#[cfg(target_os = "linux")]
 fn decide(
     located: &Located,
     user: &UserGit,
@@ -109,6 +117,7 @@ fn decide(
     Walk::new(deadline, written, rules).root(&located.worktree, &tracked)
 }
 
+#[cfg(target_os = "linux")]
 /// The tree of the commit `commit`, the deadline asked before the read
 /// and after it.
 fn commit_tree(repo: &Repo, commit: &CommitId, deadline: &dyn Deadline) -> Result<CommitId, Error> {
@@ -127,6 +136,7 @@ fn commit_tree(repo: &Repo, commit: &CommitId, deadline: &dyn Deadline) -> Resul
 /// nanoseconds), both of the one file opened, so a racy entry is judged
 /// against the index it is in. Git keeps the low 32 bits of a time. It
 /// is read a chunk at a time, the deadline asked before each.
+#[cfg(target_os = "linux")]
 fn read_index(repo: &Repo, deadline: &dyn Deadline) -> Result<(Vec<u8>, (u32, u32)), Error> {
     if fs::symlink_metadata(repo.head_dir.join("index.lock")).is_ok() {
         return Err(Error::Unsupported("index being written"));
@@ -155,6 +165,7 @@ fn read_index(repo: &Repo, deadline: &dyn Deadline) -> Result<(Vec<u8>, (u32, u3
 /// The rules in force before the worktree's own: the user's, then those
 /// of the repository's `info` directory, its attributes refused when
 /// they may convert content.
+#[cfg(target_os = "linux")]
 fn rules(repo: &Repo, user: &UserGit) -> Result<Rules, Error> {
     let mut rules = Rules::default();
     rules.push(b"", user_git::rules(user)?);
@@ -167,5 +178,18 @@ fn rules(repo: &Repo, user: &UserGit) -> Result<Rules, Error> {
     Ok(rules)
 }
 
+/// Off Linux the walk cannot hold a directory open by a path that names
+/// it alone (see [`crate::fsio`]), so the match is never decided there.
+#[cfg(not(target_os = "linux"))]
+fn decide(
+    _: &Located,
+    _: &UserGit,
+    _: &dyn Deadline,
+    _: &mut WorktreeMatch,
+) -> Result<bool, Error> {
+    Err(Error::Unsupported("worktree match on this platform"))
+}
+
 #[cfg(test)]
+#[cfg(target_os = "linux")]
 mod tests;
