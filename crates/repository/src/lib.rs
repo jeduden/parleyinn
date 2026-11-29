@@ -13,6 +13,7 @@ mod error;
 mod fixture;
 mod fsio;
 mod identity;
+mod ignore;
 mod index;
 mod inflate;
 mod locate;
