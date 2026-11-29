@@ -1,74 +1,79 @@
 #!/usr/bin/env bash
-# Runs ONE check of the list and records `<name> <exit status>` in a
-# results file, the file `parinn result-receipt make --results` reads
-# (ENG-42). A project copies this template and owns its copy.
+# Runs ONE check of the list, after holding its entry in the list to the
+# entry digest `parinn result-receipt plan` named (ENG-42). A project
+# copies this template and owns its copy.
 #
-# Call it once per check, each call as its own tool call of the editing
-# run, never in a loop and never from one script that runs them all: a
-# check's result is an own check (LANE-05) only when the run itself ran
-# the check, and one tool call per check is what shows that. The list of
-# checks comes from the default branch; `parinn result-receipt plan
-# --checks LIST` names each check to run.
+# Run it once per check, each call as its own Bash tool call of the
+# editing run, exactly as `parinn result-receipt plan --checks LIST
+# --script PATH --run COMMAND` prints it: never in a loop, never from one
+# script that runs them all, never inside a longer command. The run's
+# transcript records the call and whether it failed (its tool result's
+# structural is_error field), and `parinn result-receipt make` finds the
+# call there byte for byte: that capture is the check's result, an own
+# check (LANE-05). No results file is written; the record is the capture.
 #
-# usage: check.sh --checks LIST --results FILE --run COMMAND NAME
+# usage: check.sh --checks LIST --entry HEX --run COMMAND NAME
 #   LIST     the list of checks: one per line, fields separated by |, the
 #            name first; empty lines and # lines say nothing
-#   FILE     the results file; a result for NAME already in it is replaced
-#   COMMAND  the program that runs one check, given NAME as its argument;
-#            for this repository: scripts/ci-gate.sh
+#   HEX      the SHA-256 of NAME's line in LIST, its newline excluded, as
+#            plan prints it
+#   COMMAND  the program that runs one check, given NAME as its argument:
+#            one path with no white space; for this repository
+#            scripts/ci-gate.sh
 #   NAME     the check to run
 #
-# It exits with the check's own exit status, 0 for a pass, and 2 for a
-# wrong command line or a NAME the list does not hold.
+# It exits with the check's own exit status, 0 for a pass, and 2, having
+# run nothing, for a wrong command line, a NAME the list does not hold
+# once, or a line whose digest is not HEX.
 set -Eeuo pipefail
 
 usage() {
-  echo "usage: check.sh --checks LIST --results FILE --run COMMAND NAME" >&2
+  echo "usage: check.sh --checks LIST --entry HEX --run COMMAND NAME" >&2
   exit 2
 }
 
-checks="" results="" run="" name=""
+checks="" entry="" run="" name=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --checks) [ "$#" -ge 2 ] || usage; checks="$2"; shift 2 ;;
-    --results) [ "$#" -ge 2 ] || usage; results="$2"; shift 2 ;;
+    --entry) [ "$#" -ge 2 ] || usage; entry="$2"; shift 2 ;;
     --run) [ "$#" -ge 2 ] || usage; run="$2"; shift 2 ;;
     -*) usage ;;
     *) [ -z "$name" ] || usage; name="$1"; shift ;;
   esac
 done
-{ [ -n "$checks" ] && [ -n "$results" ] && [ -n "$run" ] && [ -n "$name" ]; } || usage
+{ [ -n "$checks" ] && [ -n "$entry" ] && [ -n "$run" ] && [ -n "$name" ]; } || usage
 [ -r "$checks" ] || { echo "check.sh: cannot read $checks" >&2; exit 2; }
+case "$name$run" in *[[:space:]]*) echo "check.sh: NAME and COMMAND hold no white space" >&2; exit 2 ;; esac
 
-# A name with white space could not be read back from a results line.
-case "$name" in *[[:space:]]*) echo "check.sh: bad check name" >&2; exit 2 ;; esac
-
-listed=no
-while IFS='|' read -r first _ || [[ -n $first ]]; do
-  case "$first" in "" | "#"*) continue ;; esac
+# The line whose first field, trimmed, is NAME, kept byte for byte.
+line="" found=0
+while IFS= read -r text || [[ -n $text ]]; do
+  case "$text" in "#"*) continue ;; esac
+  first="${text%%|*}"
   first="${first#"${first%%[![:space:]]*}"}"
   first="${first%"${first##*[![:space:]]}"}"
-  [ "$first" = "$name" ] && listed=yes
+  [ "$first" = "$name" ] || continue
+  found=$((found + 1))
+  line="$text"
 done < "$checks"
-if [ "$listed" != yes ]; then
-  echo "check.sh: $name is not a check of $checks" >&2
+if [ "$found" -ne 1 ]; then
+  echo "check.sh: $name is not a check of $checks once" >&2
   exit 2
 fi
 
-read -r -a command <<< "$run"
-[ "${#command[@]}" -gt 0 ] || usage
+if command -v sha256sum > /dev/null; then
+  digest="$(printf '%s' "$line" | sha256sum)"
+else
+  digest="$(printf '%s' "$line" | shasum -a 256)"
+fi
+digest="${digest%% *}"
+if [ "$digest" != "$entry" ]; then
+  echo "check.sh: $name's entry in $checks is not the one planned" >&2
+  exit 2
+fi
+
 status=0
-"${command[@]}" "$name" || status=$?
-
-# Replace an earlier result for this check, then record this one. The
-# first field is compared exactly; awk exits 0 on no match, so a failure
-# here is a real read error.
-touch "$results"
-tmp="$(mktemp "${results}.XXXXXX")"
-trap 'rm -f "$tmp"' EXIT
-awk -v name="$name" '$1 != name' "$results" > "$tmp"
-printf '%s %s\n' "$name" "$status" >> "$tmp"
-mv "$tmp" "$results"
-
+"$run" "$name" || status=$?
 echo "check.sh: $name exited $status" >&2
 exit "$status"
