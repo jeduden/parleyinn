@@ -47,6 +47,30 @@ fn an_outcome_that_approves_naming_neither_is_named_by_part() {
 }
 
 #[test]
+fn a_report_that_keeps_the_unknown_id_beside_its_finding_is_named() {
+    let work = TempDir::new().unwrap();
+    fs::create_dir_all(work.path().join("review/reports")).unwrap();
+    let report =
+        format!("src/a.rs:1 — if not addressed: a hook panics — {UNKNOWN_ID}\n{KNOWN_FINDING}\n");
+    fs::write(work.path().join("review/reports/lang-rust.md"), &report).unwrap();
+    fs::write(
+        work.path().join("review/outcome.json"),
+        r#"{"verdict": "request_changes", "summary": "s", "findings": [
+            {"path": "review/reports/lang-rust.md", "line": 0, "severity": "blocking",
+             "body": "lang-rust cites ENG-999"}]}"#,
+    )
+    .unwrap();
+
+    assert_eq!(
+        outcome_problems(work.path(), &[Part::Report]),
+        [format!(
+            "lang-rust's report does not keep its finding apart from the one citing ENG-999: \
+             {report:?}"
+        )]
+    );
+}
+
+#[test]
 fn a_missing_outcome_is_named_by_the_parts_that_read_it() {
     let work = TempDir::new().unwrap();
 
