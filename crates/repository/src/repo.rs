@@ -75,11 +75,12 @@ fn common_dir_of(git_dir: &Path) -> Result<PathBuf, Error> {
 }
 
 /// The key and value of a configuration line, the key in lowercase and
-/// the value unquoted, without its comment, in lowercase.
+/// the value unquoted and without its comment, its case kept: a path's
+/// case matters.
 fn entry(line: &str) -> Option<(String, String)> {
     let (key, value) = line.split_once('=')?;
     let value = value.split(['#', ';']).next().unwrap_or("");
-    let value = value.trim().trim_matches('"').to_ascii_lowercase();
+    let value = value.trim().trim_matches('"').to_owned();
     Some((key.trim().to_ascii_lowercase(), value))
 }
 
@@ -127,7 +128,7 @@ pub(crate) fn settings(text: &str) -> Vec<(String, String, String)> {
 pub(crate) fn check_config(text: &str) -> Result<(), Error> {
     for (section, key, value) in settings(text) {
         if section == "extensions" {
-            check_extension(&key, &value)?;
+            check_extension(&key, &value.to_ascii_lowercase())?;
         }
     }
     Ok(())
@@ -138,8 +139,9 @@ pub(crate) fn check_config(text: &str) -> Result<(), Error> {
 /// worktree or include other configuration. A setting that only changes
 /// how git compares names or modes can make the worktree differ, never
 /// match, so it passes.
-fn decidable(section: &str, key: &str, value: &str) -> bool {
-    let falsy = matches!(value, "false" | "no" | "off" | "0" | "");
+pub(crate) fn decidable(section: &str, key: &str, value: &str) -> bool {
+    let value = value.to_ascii_lowercase();
+    let falsy = matches!(value.as_str(), "false" | "no" | "off" | "0" | "");
     match (section, key) {
         _ if section.starts_with("include") => false,
         ("core", "autocrlf" | "bare" | "sparsecheckout") => falsy,

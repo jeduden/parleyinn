@@ -187,14 +187,14 @@ fn a_common_directory_that_is_a_file_is_refused() {
 #[test]
 fn a_key_with_no_value_holds_true_and_comments_hold_nothing() {
     let found = settings("[Core]\n\tBare\n# a = b\n; c\n[x] y = \"Z\" ; note\n");
-    let expected = [("core", "bare", "true"), ("x", "y", "z")]
+    let expected = [("core", "bare", "true"), ("x", "y", "Z")]
         .map(|(s, k, v)| (s.to_owned(), k.to_owned(), v.to_owned()));
     assert_eq!(found, expected);
 }
 
 #[test]
 fn a_plain_configuration_leaves_a_worktree_match_decidable() {
-    let text = "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\
+    let text = "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = False\n\
                 \tignorecase = true\n\tautocrlf = false\n[remote \"origin\"]\n\turl = x\n";
     assert!(check_worktree_config(text).is_ok());
 }
