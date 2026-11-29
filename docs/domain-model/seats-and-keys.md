@@ -101,7 +101,7 @@ summary: >-
   Two newest key events of one key event log, two counting inceptions that
   replace one key, or two node identity change events that leave one key
   event log, are a **duplicity**, which only a choose, a reject or a rotation
-  resolves (PRV-12).
+  resolves (PRV-12, PRV-16).
 - **Recovery key**: The key each inception and rotation commits to by its
   public key's digest, which signs only the rotation that follows and never
   becomes the new key. Where an authenticator supplies it, its private half
@@ -109,23 +109,23 @@ summary: >-
   encrypted to a **recipient key** a recorded managed-policy listing names, or
   by `parinn recovery-key write` under a passphrase. A token key's stays with
   the node that issued its access token, which signs the rotation a later
-  access token carries (PRV-12). A **confirmation key** is a key a recorded
-  managed-policy listing names whose signature lets a confirm, choose or reject
-  count without a presence proof (SEC-22, PRV-12).
+  access token carries (PRV-12, PRV-17). A **confirmation key** is a key a
+  recorded managed-policy listing names whose signature lets a confirm, choose
+  or reject count without a presence proof (SEC-22, PRV-16).
 - **Key store**: Where the core keeps the keys SEC-10 binds to a home, each in
   its own **entry**, named for that home so two homes never share a key: the
   platform key store where one exists (the macOS Keychain; on Windows, a file
   DPAPI protects for the OS user), else a file only the principal's OS user can
   read, which `parinn status` names. A key missing from its entry is told apart
   from a key store that is locked or cannot be read, which never counts as a
-  missing key (SEC-10, PRV-12).
+  missing key (SEC-10, PRV-17).
 - **Seat certificate**: A device key's or token key's signature over a seat key,
   scoped to the seat's room and naming its seat kind and whether it is an ingest
   seat, that the seat key countersigns (PRV-10, PRV-11). Its **certificate
   record**, the structural event holding its digest in the device seat that
   recorded its key event log's newest key event, is needed for it to count
   for `witnessed`, and counts only at or before the chain head of any rotation,
-  counting `minted anew` or revocation of its key (PRV-12). A node's **key
+  counting `minted anew` or revocation of its key (PRV-16). A node's **key
   set** is the keys, certificates (a service-account certificate once
   countersigned), revocations, and recorded managed-policy listings and their
   removals it holds (I10), a listing only as Service account says.
@@ -135,7 +135,7 @@ summary: >-
   node records, or before PRV-10 ships only as that node's refusal of every
   later use of it (PEER-05). Rotating one (`parinn access-token rotate`) mints a
   later access token that carries the rotation of its token key the issuing node
-  signed, never the recovery key (PRV-12). "Token" is always an access token, a
+  signed, never the recovery key (PRV-17). "Token" is always an access token, a
   model token, an access token's token key, a token certificate or a
   token-key-only node.
 - **Authenticator**: A hardware-backed key that gives presence proofs (OWN-11).

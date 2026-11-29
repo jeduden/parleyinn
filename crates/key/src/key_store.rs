@@ -11,7 +11,7 @@
 //!   reboot.
 //!
 //! A key missing from its entry is told apart from a key store that is
-//! locked or cannot be read: only the first counts as missing (PRV-12,
+//! locked or cannot be read: only the first counts as missing (PRV-17,
 //! REC-24).
 
 use std::path::{Path, PathBuf};
@@ -36,7 +36,7 @@ impl Entry {
         Self("device".to_owned())
     }
 
-    /// The device key's recovery key's own entry (PRV-12).
+    /// The device key's recovery key's own entry (PRV-17).
     #[must_use]
     pub fn recovery() -> Self {
         Self("recovery".to_owned())

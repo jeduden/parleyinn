@@ -104,11 +104,11 @@ increasing and gap-free, so that no two events share an address (writer, `seq`);
 ingest-twice equals ingest-once; every order in which a rebuild reads the same
 key events derives the same key event logs, and adding key events no committed
 recovery key signed, or confirms, chooses or rejects without a presence proof or
-a key counting independently, never adds a `witnessed` writer (PRV-12); where a
-`SessionStart` hook observation marks a harness fork, every order of ingesting
-its transcripts within the hold window, on an injected clock, records each
-repeated line in the same writer with the same repeat references (REC-04); after
-any sequence of appends and §8.5 lifecycle events, each derived artifact's
+a key counting independently, never adds a `witnessed` writer (PRV-12, PRV-16);
+where a `SessionStart` hook observation marks a harness fork, every order of
+ingesting its transcripts within the hold window, on an injected clock, records
+each repeated line in the same writer with the same repeat references (REC-04);
+after any sequence of appends and §8.5 lifecycle events, each derived artifact's
 canonical digest as kept equals that of a rebuild from nothing; envelope
 encoding round-trips any byte sequence; sanitized fields never contain restore
 delimiters.

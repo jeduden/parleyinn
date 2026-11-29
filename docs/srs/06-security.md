@@ -144,7 +144,7 @@ enabled.
 - Traces: I4
 
 The core MUST handle no credential other than its seat keys (REC-18, SEC-27),
-the node's device key and, until it leaves the node, its recovery key (PRV-12),
+the node's device key and, until it leaves the node, its recovery key (PRV-17),
 on an ephemeral node the token key its access token carries (PEER-06), on a node
 that issued an access token its token key's recovery key, the device, token and
 seat certificates of PRV-10 and PRV-11, the per-prompt keys of prompt
@@ -373,10 +373,10 @@ class's rule level, disable away policies, hook permission decisions and keeping
 held requests waiting, require an authenticator for widening acts, name a
 confirmation key and a recipient key with the directory recovery keys are
 written to, each recorded as a structural listing that enters the key set
-(PRV-12), forbid risk acceptance, and set a retention policy per room and
-provenance class, past whose window, counted in the node's time marks (REC-15),
-the node purges under ADM-07, leaving structural tombstones, each purge recorded
-naming the policy, audited and counted.
+(PRV-16, PRV-17), forbid risk acceptance, and set a retention policy per room
+and provenance class, past whose window, counted in the node's time marks
+(REC-15), the node purges under ADM-07, leaving structural tombstones, each
+purge recorded naming the policy, audited and counted.
 Managed policy turns no component on; ParleyInn MUST refuse to start a component
 managed policy disables and MUST audit the refusal.
 Until presence proofs ship (OWN-11, OWN-12), ParleyInn MUST refuse every

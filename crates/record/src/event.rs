@@ -11,7 +11,7 @@ pub enum EventKind {
     /// A create room act (LANE-35).
     CreateRoom,
     /// A certificate record: a seat certificate's digest, recorded in a
-    /// device seat (PRV-11, PRV-12).
+    /// device seat (PRV-11, PRV-16).
     CertificateRecord,
     /// A transcript line recorded whole that the transcript parser
     /// cannot parse, or whose type no supported version records

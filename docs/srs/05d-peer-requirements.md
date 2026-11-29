@@ -119,8 +119,9 @@ It MUST carry the bound identity of each repository the node works in (LANE-02),
 a token key, certified by the issuing node's device key and limited to those
 rooms, the node's own personal room and the expiry, with the digest of its
 recovery key, which the issuing node keeps, naming the token key it succeeds, if
-any (PRV-12), and with which the node certifies its own seat keys without
-reaching any peer, and every enrolled peer network address it may deliver to.
+any (PRV-12, PRV-17), and with which the node certifies its own seat keys
+without reaching any peer, and every enrolled peer network address it may
+deliver to.
 A token key signs no principal act, so every pin the node writes MUST restore
 only once a principal stamps it from one of its devices whose device scope
 allows it (PRV-10), no trust grant covers its posts or pins (OWN-29), and the

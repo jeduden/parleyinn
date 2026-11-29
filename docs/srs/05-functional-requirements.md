@@ -400,12 +400,12 @@ new seat and writer (SEC-27), keep the personal room's id, audit and count the
 change (OPS-01), record a structural node identity change event in the new
 device seat in the personal room, carrying only the old and new keys'
 fingerprints and the chain head of the key event log it leaves (PRV-12),
-followed by the new key's inception, both counting only as PRV-12 says, append
+followed by the new key's inception, both counting only as PRV-16 says, append
 nothing under an old key, and carry over earlier events only as ADM-06 says.
 Until PRV-10 ships, every room the home held MUST still count as its
 principal's, its old seats as that principal's member seats.
 The new seat's writer MUST read origin `peer` until a confirm that names the new
-key's inception counts under PRV-12; confirms are M7's (§12.2), so before they
+key's inception counts under PRV-16; confirms are M7's (§12.2), so before they
 ship origin stays `peer` after an identity change.
 
 ### REC-25

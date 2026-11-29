@@ -239,7 +239,7 @@ Feature: Provenance and trust (PRV)
     And a principal act the laptop's device key signed, and a post or pin from a device seat it certified, derives the same trust level on each node of this principal holding the same writer logs
     And an "operator" event a writer of another principal wrote is untrusted
     And a device key certified by a service account's principal key that this principal's principal key certified does not chain to this principal's principal key, since a chain runs through device, token or seat certificates and never through another principal key
-    And a "revoked" key event of a key on the current key event log, signed by its principal key, carries the device seat writer's chain head, and that key's certificate records after it count for nothing (PRV-12)
+    And a "revoked" key event of a key on the current key event log, signed by its principal key, carries the device seat writer's chain head, and that key's certificate records after it count for nothing (PRV-12, PRV-16)
     And a recorded I2 security review of this requirement exists before it ships
 
     Examples:
@@ -306,9 +306,9 @@ Feature: Provenance and trust (PRV)
     When a range from a peer extends one of this node's own writers
     Then it is refused, audited and counted as REC-21 says, and a range extending a writer the backup restore reinstated is accepted with its arrival event
     When the device key is removed and minted anew
-    Then a "minted anew" key event names the removed key, the events of the writers the removed key certified still read origin "witnessed", and those the new key certifies read "peer" until a confirm counted under PRV-12 names its inception or a "recovered" rotation joins it
+    Then a "minted anew" key event names the removed key, the events of the writers the removed key certified still read origin "witnessed", and those the new key certifies read "peer" until a confirm counted under PRV-16 names its inception or a "recovered" rotation joins it
     When the node identity changes
-    Then a node identity change event names the replaced and the new device key, the events of the writers the replaced key certified read origin "peer", and those the new key certifies read "peer" until a confirm counted under PRV-12 names the new key's inception
+    Then a node identity change event names the replaced and the new device key, the events of the writers the replaced key certified read origin "peer", and those the new key certifies read "peer" until a confirm counted under PRV-16 names the new key's inception
     And a quarantine and its release change no origin
     And a recorded I2 security review of this requirement exists before it ships
 

@@ -21,10 +21,11 @@ closed set: `user`, `assistant`, `tool_call`, `tool_result:<tool>`, `web`,
 `mcp:<server>`, `file`, `subagent_result`, `harness_meta`, `harness_text`,
 `operator`, `post`, `summary`, `structural`, `unparsed`.
 Hook observations, seat-key rotations (SEC-27), key events and certificate
-records (PRV-12), tombstones, canary events (OPS-04), backup events (ADM-06),
-arrival events (PRV-13), node identity change events (REC-24), refused-segment
-events (REC-21) and time marks (REC-15) MUST carry `structural`, posts `post`,
-room summaries `summary`, and every other room act its seat's pin class.
+records (PRV-12, PRV-16), tombstones, canary events (OPS-04), backup events
+(ADM-06), arrival events (PRV-13), node identity change events (REC-24),
+refused-segment events (REC-21) and time marks (REC-15) MUST carry `structural`,
+posts `post`, room summaries `summary`, and every other room act its seat's pin
+class.
 
 ### PRV-02
 
@@ -310,7 +311,7 @@ started or minted, whose seat certificate MUST name it an ingest seat (REC-19,
 REC-22); otherwise `witnessed`; otherwise `peer`.
 An arrival event counts, an ingest seat counts and a writer reads `witnessed`
 only when a key of this node's own certified the seat it is in: a key of this
-node's own, whose certificate record for that seat counts (PRV-12).
+node's own, whose certificate record for that seat counts (PRV-16).
 No stored origin value, no origin another node derived, and no quarantine or its
 release (SEC-12) MAY decide it. `parinn rebuild` MUST only read arrival events
 and MUST append none (I10).

@@ -113,7 +113,7 @@ derived artifacts and the audit log with its hash chain as one consistent copy,
 without seat, device, token, recovery or at-rest keys, and record each backup as
 an audited event.
 A backup restore MUST be a widening principal act that records a `minted anew`
-counting only as PRV-12 says, none of its effects on origin taking effect until
+counting only as PRV-16 says, none of its effects on origin taking effect until
 it counts, names, before it is confirmed, each pin of the copy that will not
 restore once its events count as received, verify the copy and its audit chain
 with `parinn verify`, reinstate the segments and payloads the copy contains,
@@ -173,7 +173,7 @@ request, MUST append an audit-log entry naming its scope, ranges, reason and the
 principal act or retention policy behind it, never purged content.
 No purge scope MAY cover an arrival event, a node identity change event, a key
 event or a certificate record, which hold no content and from which origin
-derives (PRV-13, REC-24, PRV-12).
+derives (PRV-13, REC-24, PRV-12, PRV-16).
 A purge whose scope holds an ingest marker or a run REC-19 counts MUST be
 refused, audited and counted, naming each, until `parinn ingest` brings them in.
 A purge a kill stops after its erasure is recorded MUST stay pending as SEC-31

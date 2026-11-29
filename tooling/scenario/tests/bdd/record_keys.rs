@@ -5,7 +5,7 @@
 //!
 //! The scenario stays pending. Its append is the `SessionStart` hook
 //! handler's (phase 9), and its quarantine (phase 14), origins
-//! (phase 11) and confirm (M3, PRV-12) come later; those steps are
+//! (phase 11) and confirm (M3, PRV-16) come later; those steps are
 //! unbound. Every command a step starts reads its node identity from the
 //! scenario's own `machine-id` file, through the development build's
 //! seam, never the machine's.

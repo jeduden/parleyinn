@@ -118,7 +118,7 @@ Items of classes Q1 and Q2 MUST NOT be dismissible, except overlap items, which
 clear on acknowledgement (LANE-13).
 An item answered at any principal surface MUST clear in every other client as
 soon as the answer's event arrives there.
-It MUST also show what PRV-12 adds.
+It MUST also show what PRV-18 adds.
 
 ### VIEW-06
 
@@ -184,7 +184,7 @@ still needs the principal, and which principal action, if any, can answer that
 need, each linked to the exact supporting events; when no action is required it
 MUST say so; and MUST state per writer the newest seq it covers.
 No line MAY be written by a model.
-It MUST also show what PRV-12 adds.
+It MUST also show what PRV-18 adds.
 
 ### VIEW-09
 

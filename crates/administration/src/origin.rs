@@ -9,11 +9,11 @@
 //!
 //! A writer reads `ingested` or `witnessed` only when a key of this
 //! node's own certified its seat and that key's device seat holds the
-//! seat's certificate record (PRV-12). A node's own keys are the device
+//! seat's certificate record (PRV-16). A node's own keys are the device
 //! keys whose log begins with their `minted` and that no node identity
 //! change replaced: after a node identity change (REC-24) the replaced
 //! key's writers read `peer`, and so do the new key's until a confirm
-//! counted under PRV-12 names its inception, which no M1 command makes.
+//! counted under PRV-16 names its inception, which no M1 command makes.
 
 use std::collections::{BTreeMap, BTreeSet};
 

@@ -627,7 +627,7 @@ fn the_room_scope_is_the_personal_room_unless_a_room_is_named() {
 #[test]
 fn a_seat_the_node_certified_but_never_recorded_shows_its_origin_as_peer() {
     // parinn verify refuses a seat whose certificate record the genesis
-    // device seat lacks (PRV-12), so recall does not count it as this
+    // device seat lacks (PRV-16), so recall does not count it as this
     // node's own either.
     let f = fixture();
     let device = key::signing::DeviceKey::fetch(

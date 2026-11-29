@@ -330,10 +330,10 @@ summary: >-
   encrypted, to a new file, confirm an inception, choose which key event of a
   duplicity to keep, or reject an inception no confirm or `recovered` has
   counted, a node identity change event, or a void key event, a cut act (PRV-12,
-  PRV-10), enroll or revoke a device, a paired phone included (OWN-17), or an
-  authenticator (OWN-11), or certify a service account's principal key, its
-  certificate marking whether the account relays text others wrote (PRV-10);
-  widening.
+  PRV-16, PRV-17, PRV-10), enroll or revoke a device, a paired phone included
+  (OWN-17), or an authenticator (OWN-11), or certify a service account's
+  principal key, its certificate marking whether the account relays text others
+  wrote (PRV-10); widening.
   Revoke a service account's certificate (PRV-10) or a seat key (SEC-27); a cut
   unless it removes a pin from a restore block or, for a seat key, stops
   principal acts arriving, which is widening (OWN-11, SEC-27)

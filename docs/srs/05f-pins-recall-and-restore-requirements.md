@@ -127,7 +127,7 @@ of a pin restores, the intent's included, while it is quarantined (SEC-12), once
 it is purged, however purged (SEC-31), its tombstone never restoring, or if the
 act adding it takes no effect on this node (PRV-02, REC-24, ADM-06).
 Any other pin of such a type in a room whose pins restore to the run MUST be
-stated only by count, room id and key fingerprint, but for what PRV-12 names,
+stated only by count, room id and key fingerprint, but for what PRV-18 names,
 and audited.
 Every pin MUST belong to exactly one room, by default its principal's personal
 room on the node that wrote it.

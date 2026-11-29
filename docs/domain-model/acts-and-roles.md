@@ -35,7 +35,7 @@ exactly one kind (LANE-31).
     off, withdraw a named successor,
     revoke an appointment, unstamp a pin version, turn notices off, reject an
     inception no confirm or `recovered` rotation has counted, a node identity
-    change event or a void key event (PRV-12), decline a handover, withdraw as
+    change event or a void key event (PRV-16), decline a handover, withdraw as
     successor, dismiss a directed post, revoke an access token, a seat key or a
     service account's certificate unless that removes a pin from a restore block
     or stops principal acts arriving (SEC-27, PEER-06), turn capture on, and
