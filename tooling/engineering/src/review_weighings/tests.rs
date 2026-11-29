@@ -196,7 +196,7 @@ fn a_store_missing_the_specialist_s_answer_or_holding_another_is_named() {
 
     fs::create_dir_all(&store).unwrap();
     assert_eq!(
-        stored_problems(work.path(), &store),
+        stored_problems(work.path(), &store, PARTIAL),
         [format!(
             "lang-rust's accepted answer was not stored as {specialist}"
         )]
@@ -204,12 +204,12 @@ fn a_store_missing_the_specialist_s_answer_or_holding_another_is_named() {
 
     fs::create_dir_all(store.join(&specialist)).unwrap();
     fs::create_dir_all(store.join(format!(".{other}.1.tmp"))).unwrap();
-    assert!(stored_problems(work.path(), &store).is_empty());
+    assert!(stored_problems(work.path(), &store, PARTIAL).is_empty());
 
     let weighing = "c".repeat(64);
     fs::create_dir_all(store.join(&weighing)).unwrap();
     assert_eq!(
-        stored_problems(work.path(), &store),
+        stored_problems(work.path(), &store, PARTIAL),
         [format!(
             "review-code's partial weighing was stored as {weighing}"
         )]
@@ -232,7 +232,7 @@ fn a_store_that_cannot_be_listed_is_named() {
     let store = work.path().join("answers");
     fs::write(&store, "a file").unwrap();
 
-    let problems = stored_problems(work.path(), &store);
+    let problems = stored_problems(work.path(), &store, PARTIAL);
 
     assert_eq!(problems.len(), 2, "{problems:?}");
     assert_eq!(
@@ -246,7 +246,7 @@ fn a_store_that_cannot_be_listed_is_named() {
 fn a_store_whose_run_id_does_not_read_is_named() {
     let work = TempDir::new().unwrap();
 
-    let problems = stored_problems(work.path(), &work.path().join("answers"));
+    let problems = stored_problems(work.path(), &work.path().join("answers"), PARTIAL);
 
     assert_eq!(problems.len(), 1, "{problems:?}");
     assert!(problems[0].starts_with("read "), "{problems:?}");
@@ -256,9 +256,9 @@ fn a_store_whose_run_id_does_not_read_is_named() {
 fn a_specialist_run_again_or_a_partial_weighing_taken_from_the_store_is_named() {
     let ran = ["p".to_owned()];
 
-    assert!(reused_problems(&[], &ran).is_empty());
+    assert!(reused_problems(&[], &ran, PARTIAL).is_empty());
     assert_eq!(
-        reused_problems(&ran, &[]),
+        reused_problems(&ran, &[], PARTIAL),
         [
             "a review given the store ran lang-rust again, whose answer it holds",
             "a review given the store took review-code's partial weighing from it"

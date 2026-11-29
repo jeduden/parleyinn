@@ -3,14 +3,27 @@
 //! I6): a range a line past the widest the review covers taken as
 //! weighing the place it holds, so a partial weighing passes as whole;
 //! a generalist told no report file, so it weighs reports it was never
-//! pointed to; and a partial weighing stored, so the next review takes
-//! it from the answer store.
+//! pointed to; a partial weighing stored, so the next review takes it
+//! from the answer store; a generalist's line at a place whose severity
+//! is none read as a finding, so a place it found sound blocks the
+//! review; such a line read as dropped but not counted (I6); and an
+//! answer holding a finding of another severity stored, so its block is
+//! taken again on every later review.
 
 use super::*;
 
 /// The ENG-41 check `test`, of the `review_weighings` tests.
 fn check(test: &str) -> Check {
     cargo_lib_test("engineering", &format!("review_weighings::tests::{test}"))
+}
+
+/// The ENG-41 check of how the review reads a generalist's severity.
+fn severities() -> Check {
+    cargo_lib_test(
+        "engineering",
+        "review_severities::tests::\
+         the_checkout_s_review_run_reads_a_none_line_as_dropped_and_stores_no_note",
+    )
 }
 
 pub(super) fn cases() -> Vec<Case> {
@@ -47,6 +60,39 @@ pub(super) fn cases() -> Vec<Case> {
             ),
             check("the_checkout_s_review_run_keeps_no_partial_weighing"),
             "review-code's partial weighing was stored as",
+        ),
+        case(
+            "review-run reading a generalist's line at a place whose severity is none as a finding",
+            "ENG-41",
+            Injection::replace(
+                "tooling/review-eval/src/report.rs",
+                "finding(line).is_some_and(|f| f.severity == DROPPED || f.severity == NONE)",
+                "finding(line).is_some_and(|f| f.severity == DROPPED)",
+            ),
+            severities(),
+            "a line at src/a.rs:1 whose severity is none is not read as dropped",
+        ),
+        case(
+            "review-run leaving a generalist's dropped line off its form uncounted",
+            "ENG-41",
+            Injection::replace(
+                "tooling/review-run/src/outcome.rs",
+                "        .filter(|l| report::dropped_off_form(l))\n        .count()",
+                "        .filter(|_| false)\n        .count()",
+            ),
+            severities(),
+            "the summary does not count review-code's line at src/a.rs:1 whose severity is none",
+        ),
+        case(
+            "review-run storing an answer holding a finding of another severity",
+            "ENG-41",
+            Injection::replace(
+                "tooling/review-run/src/store.rs",
+                ".find(|l| review_eval::report::other_severity(l))",
+                ".find(|_| false)",
+            ),
+            severities(),
+            "review-code's answer holding a finding of severity note was stored as",
         ),
     ]
 }

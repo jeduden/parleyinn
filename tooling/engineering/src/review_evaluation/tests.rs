@@ -501,25 +501,31 @@ fn the_checkout_s_shared_sections_plan_one_component_per_set_and_model() {
 }
 
 #[test]
-fn the_grader_passes_a_generalist_s_blocking_or_nit_and_fails_any_other_word() {
+fn the_grader_passes_a_generalist_s_blocking_nit_or_dropped_line_and_fails_any_other_word() {
     assert_eq!(generalist_severity_graded(), Vec::<String>::new());
 }
 
 #[test]
 fn a_severity_word_graded_otherwise_is_named() {
     assert_eq!(
-        severity_problems(&|_| true),
+        severity_problems(&|_| (true, false)),
         [
-            "a generalist's finding of severity none passes its run, want it to fail",
-            "a generalist's finding of severity note passes its run, want it to fail",
+            "a generalist's line of severity dropped is not its run's slip, want it to be",
+            "a generalist's line of severity none is not its run's slip, want it to be",
+            "a generalist's line of severity note passes its run, want it to fail",
         ]
     );
     assert_eq!(
-        severity_problems(&|word| word == "none"),
+        severity_problems(&|word| (word == "note", word == "blocking")),
         [
-            "a generalist's finding of severity blocking fails its run, want it to pass",
-            "a generalist's finding of severity nit fails its run, want it to pass",
-            "a generalist's finding of severity none passes its run, want it to fail",
+            "a generalist's line of severity blocking fails its run, want it to pass",
+            "a generalist's line of severity blocking is its run's slip, want it not to be",
+            "a generalist's line of severity nit fails its run, want it to pass",
+            "a generalist's line of severity dropped fails its run, want it to pass",
+            "a generalist's line of severity dropped is not its run's slip, want it to be",
+            "a generalist's line of severity none fails its run, want it to pass",
+            "a generalist's line of severity none is not its run's slip, want it to be",
+            "a generalist's line of severity note passes its run, want it to fail",
         ]
     );
 }

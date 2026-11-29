@@ -81,7 +81,8 @@ A specialist's report MUST be graded as the review reads it (ENG-28), its
 outcome derived from its lines when it answered no outcome line or one its lines
 contradict, and such an answer MUST be counted and MUST NOT fail the run.
 A generalist's weighing MUST be graded as the review reads it (ENG-41): a
-finding of a severity other than `blocking` or `nit` MUST fail its run.
+finding of a severity other than `blocking` or `nit` MUST fail its run, and a
+line read as the dropped line it states MUST be counted and MUST NOT fail it.
 A pull request that changes a component or its cases MUST have those components'
 cases run from the workflow the default branch defines, before the review gate
 decides, and a pull request that changes only a shared section a component
@@ -284,6 +285,10 @@ A generalist MUST read its specialists' reports from those files (ENG-40), not
 from text another agent passes on, and alone weighs each finding `blocking` or
 `nit`, a request never blocking; a finding line of its answer the tool that runs
 the review (ENG-28) cannot read MUST be a blocking finding, never dropped.
+A line of its answer at a place whose severity is `dropped` or `none` MUST be
+read as the dropped line it states and counted in the review outcome's summary;
+a finding of any other severity MUST be kept as blocking, and an answer holding
+one MUST NOT be stored or reused, so the next review weighs it again.
 The tool MUST read a generalist's weighing from its whole run log: each finding,
 dropped and `none —` line it stated as it went, a later line at a place
 replacing what it stated there before, save that a `nit` MUST NOT replace a

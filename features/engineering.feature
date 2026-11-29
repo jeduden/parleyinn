@@ -360,7 +360,7 @@ Feature: Engineering quality (ENG)
       | as expected | found      | none      | outcome line | before answer  | cut      | passes, slips on cut    |
       | other       | missing    | none      | no outcome   | before answer  | cut      | fails on cut            |
       | as expected | unknown id | none      | outcome line | before answer  | yes      | fails on report         |
-    And a generalist's run whose finding gives a severity other than blocking or nit fails, as the review reads that finding as blocking
+    And a generalist's run whose finding gives a severity other than blocking or nit fails, as the review reads that finding as blocking, and one whose line at a place gives dropped or none passes with that line counted as its slip, as the review reads the dropped line it states
     And a case passes with two of three runs, stopping once decided:
       | runs             | case   | runs made |
       | pass, pass       | passes | 2         |
@@ -467,3 +467,4 @@ Feature: Engineering quality (ENG)
     Then review-run reads a generalist's weighing from its whole run log, so a finding it stated before a final answer that only names its scope is kept, one whose place it spelled in the pull request's tree is kept at its path in the repository, keeps a blocking finding beside a nit it stated later at its place, and itself decides partial a weighing that weighs no finding at a place its specialist reported nor covers it in a range of at most 20 lines, naming that place in a blocking finding and the generalist as not reviewed, whatever the generalist says of its scope
     And review-run tells a generalist to read its specialists' reports from their files, passing on none of their text, and stores no partial weighing, so a review given the answer store takes the specialist's answer and runs the generalist again
     And review-run names a generalist's finding line it cannot read in a blocking finding, never dropped, so the review requests changes
+    And review-run reads a generalist's line at a place whose severity is none as the dropped line it states and counts it in the summary, and keeps a finding of severity note as blocking but stores no answer holding one, so a review given the answer store runs that generalist again
