@@ -10,14 +10,13 @@ fn each_check_line_is_a_check_bound_to_its_bytes() {
     let names: Vec<&str> = list.checks.iter().map(|c| c.name.as_str()).collect();
     assert_eq!(names, ["fmt", "lint"]);
     assert_eq!(
-        list.find("fmt").unwrap().entry_digest,
+        list.checks[0].entry_digest,
         Digest::of(&[b"fmt|fast|cargo fmt"])
     );
     assert_eq!(
-        list.find("lint").unwrap().entry_digest,
+        list.checks[1].entry_digest,
         Digest::of(&[b"lint | fast | cargo clippy"])
     );
-    assert!(list.find("other").is_none());
 }
 
 #[test]
@@ -63,16 +62,4 @@ fn each_error_has_its_message() {
     ] {
         assert!(e.to_string().contains(want), "{e}");
     }
-}
-
-#[test]
-fn the_plan_names_the_list_and_each_check() {
-    let plan = CheckList::parse(b"fmt|x\n").unwrap().plan();
-
-    assert_eq!(plan["list_digest"], Digest::of(&[b"fmt|x\n"]).to_hex());
-    assert_eq!(plan["checks"][0]["name"], "fmt");
-    assert_eq!(
-        plan["checks"][0]["entry_digest"],
-        Digest::of(&[b"fmt|x"]).to_hex()
-    );
 }

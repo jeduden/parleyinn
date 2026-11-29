@@ -78,28 +78,32 @@ summary: >-
   retaining which kind it is and its forge attribution.
 - **Pull request**: The forge's review object for a branch.
 - **Check**: A command executed, or expected to execute because one of the
-  intent's criteria names it (LANE-20), on a tree, with its exit status once it
-  ends; its **check state** is one of §9.7.2's. A check the forge reports, one
-  of its **required checks** included, is a forge report, not a result. A
-  **planned check** is one `parinn result-receipt plan` names for a commit's
-  result receipt, run as its own tool call of the editing run (ENG-42).
+  intent's criteria names it (LANE-20), on a tree, with whether it passed once
+  it ends: its exit status, or, run as a tool call, its tool result's
+  `is_error` (LANE-05); its **check state** is one of §9.7.2's. A check the
+  forge reports, one of its **required checks** included, is a forge report,
+  not a result. A **planned check** is one `parinn result-receipt plan` names
+  for a commit's result receipt, run as its own tool call of the editing run
+  (ENG-42).
 - **Result**: What a room's seats established: a check passing or failing on a
   **tree** (git's snapshot of a commit's files), or a claim stated in text. It
   names the intent version and carries one evidence class; it is derived from
-  the events it rests on and addressed by the event recording its exit status or
-  its claim's text.
+  the events it rests on and addressed by the event recording whether its check
+  passed or its claim's text.
 - **Evidence**: The checks, CI attestations or text a result rests on.
 - **Evidence class**: Of a result, ranked: `claim` < `own check` < `witness
   check` < `CI attested` (LANE-05).
-- **Own check**: A check capture recorded from the editing run's transcript on
-  that run's node, on the latest worktree checkpoint plus the edits recorded
-  since, or, for a planned check, on its commit's tree when one worktree match
-  before its tool call and one after both say `matches` for that commit and
-  tree, no other tool call of any run in that worktree is recorded between them
-  and none run in the background is still running (LANE-05). Otherwise, when a
-  planned check lacks those matches or any own check's edits since its worktree
-  checkpoint are not fully recorded, the result is **unbound**: the mark a
-  result gets when its tree is not bound, counting as a `claim` (LANE-05).
+- **Own check**: A check whose tool call and tool result capture recorded from
+  the editing run's transcript on that run's node, passing or failing by its
+  tool result's structural `is_error`, on the latest worktree checkpoint plus
+  the edits recorded since, or, for a planned check, on its commit's tree when
+  one worktree match before its tool call and one after both say `matches` for
+  that commit and tree, no other tool call of any run in that worktree is
+  recorded between them and none run in the background is still running
+  (LANE-05). Otherwise, when a planned check lacks those matches or any own
+  check's edits since its worktree checkpoint are not fully recorded, the
+  result is **unbound**: the mark a result gets when its tree is not bound,
+  counting as a `claim` (LANE-05).
 - **Witness check**: A check re-run through the launcher, outside any agent
   context, on a fresh checkout of the exact commit, by a node whose **git
   identity** (the author and commit-signing identities its git configuration

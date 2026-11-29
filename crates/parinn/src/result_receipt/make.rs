@@ -1,21 +1,53 @@
-//! `make`'s work (ENG-42): the results the editing run recorded, bound
-//! to the list of checks, and the receipt its node signs over them.
+//! `make`'s work (ENG-42): each check's result in the runs its node
+//! recorded, bound to its entry in the list of checks, and the receipt
+//! its node signs over them.
 
+use std::collections::BTreeMap;
 use std::fmt;
 
+use audit::entry::{Counter, Kind, Occurrence};
 use key::KeyError;
-use key::signing::DeviceKey;
+use key::signing::{DeviceKey, PublicKey};
 use record::digest::Digest;
 
-use super::list::CheckList;
-use super::receipt::{Body, CLAIM, Outcome, Receipt, Review};
+use super::check_events::CheckEvents;
+use super::list::{Check, CheckList};
+use super::receipt::{Body, CLAIM, CheckResult, OWN_CHECK, Receipt, Reuse, Review};
+
+/// The operation `make`'s audit entries name.
+const OP: &str = "result-receipt make";
+
+/// A check's events, with the tree it was executed on: none while
+/// unbound.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CheckOnTree {
+    pub(crate) events: CheckEvents,
+    pub(crate) tree: Option<String>,
+}
+
+/// The candidate that stands for a check on `tree` (ENG-42, I10): one
+/// bound to `tree` before an unbound one, and never one bound to another
+/// tree; among equals a failing one before a passing one, so a receipt
+/// never holds a pass a recorded failure contradicts; then the greatest
+/// call address, writer id first, then seq, so the choice never depends
+/// on the order candidates were read in.
+pub(crate) fn choose(
+    candidates: impl IntoIterator<Item = CheckOnTree>,
+    tree: &str,
+) -> Option<CheckOnTree> {
+    candidates
+        .into_iter()
+        .filter(|c| c.tree.as_deref().is_none_or(|bound| bound == tree))
+        .max_by_key(|c| (c.tree.is_some(), !c.events.passed, c.events.call))
+}
 
 /// What a receipt is made from.
 pub(crate) struct Inputs<'a> {
     pub(crate) list: &'a CheckList,
     pub(crate) commit: &'a str,
     pub(crate) tree: &'a str,
-    pub(crate) results: &'a [(String, i32)],
+    /// Each check's events in the record, by the check's name.
+    pub(crate) found: &'a BTreeMap<String, CheckOnTree>,
     /// The review outcome file's bytes.
     pub(crate) review: Option<&'a [u8]>,
     /// The reviewer definitions file's bytes.
@@ -29,12 +61,6 @@ pub(crate) struct Inputs<'a> {
 /// Why a receipt is not made.
 #[derive(Debug)]
 pub(crate) enum MakeError {
-    /// A results line is not `<name> <exit status>`.
-    BadResult { line: usize },
-    /// A check has two results.
-    Duplicate { name: String },
-    /// A result names a check the list does not hold.
-    NotListed { name: String },
     /// The review outcome is not text.
     ReviewNotText,
     /// The key cannot sign the body.
@@ -44,13 +70,6 @@ pub(crate) enum MakeError {
 impl fmt::Display for MakeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::BadResult { line } => {
-                write!(f, "results line {line} is not \"<name> <exit status>\"")
-            }
-            Self::Duplicate { name } => write!(f, "results hold {name} twice"),
-            Self::NotListed { name } => {
-                write!(f, "result {name} is not a check of the list of checks")
-            }
             Self::ReviewNotText => f.write_str("the review outcome is not text"),
             Self::Sign(e) => write!(f, "sign the receipt: {e}"),
         }
@@ -61,70 +80,128 @@ impl std::error::Error for MakeError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Sign(e) => Some(e),
-            _ => None,
+            Self::ReviewNotText => None,
         }
     }
 }
 
-/// The results `bytes` hold: a line each, `<name> <exit status>`, empty
-/// lines and `#` lines aside.
+/// Why `make` reuses nothing from the earlier receipt it was given. It
+/// still signs, and still names that receipt by its digest (ENG-42).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NotReused {
+    /// It does not read under the strict schema.
+    Unreadable,
+    /// A key other than this node's signed it.
+    OtherSigner,
+    /// Its signature does not verify: a byte of it changed.
+    Unverified,
+}
+
+impl NotReused {
+    /// Its fixed detail in the audit log.
+    pub(crate) fn detail(self) -> &'static str {
+        match self {
+            Self::Unreadable => "nothing reused: the earlier receipt does not read",
+            Self::OtherSigner => "nothing reused: another key signed the earlier receipt",
+            Self::Unverified => "nothing reused: the earlier receipt's signature does not verify",
+        }
+    }
+
+    /// Its audit entry, counted under `result_receipt_not_reused` (I6).
+    pub(crate) fn occurrence(self) -> Occurrence<'static> {
+        Occurrence::Degraded {
+            kind: Kind::Dropped,
+            counter: Counter::ResultReceiptNotReused,
+            operation: OP,
+            detail: self.detail(),
+        }
+    }
+}
+
+/// A receipt `make` signed, and why it reused nothing from the earlier
+/// receipt it was given, when it reused nothing from one.
+#[derive(Debug)]
+pub(crate) struct Signed {
+    pub(crate) receipt: Receipt,
+    pub(crate) not_reused: Option<NotReused>,
+}
+
+/// The result `found` gives `check` on `tree`, exactly as recorded:
+/// `own check` on the tree it was bound to, and `claim` while unbound,
+/// as a receipt never raises a result's evidence class (ENG-42). A
+/// result bound to another tree is no result for this commit.
+fn fresh(check: &Check, found: &CheckOnTree, tree: &str) -> Option<CheckResult> {
+    let class = match found.tree.as_deref() {
+        None => CLAIM,
+        Some(bound) if bound == tree => OWN_CHECK,
+        Some(_) => return None,
+    };
+
+    Some(CheckResult {
+        name: check.name.clone(),
+        entry_digest: check.entry_digest,
+        passed: found.events.passed,
+        tree: found.tree.clone(),
+        evidence_class: class.to_owned(),
+        reuse: Reuse::Fresh,
+    })
+}
+
+/// The result `earlier` holds for `check`'s entry on `tree`, a bound
+/// tree, copied as reused and keeping its class.
+fn reused(check: &Check, earlier: &Receipt, tree: &str) -> Option<CheckResult> {
+    let found = earlier
+        .body
+        .results
+        .iter()
+        .find(|r| r.entry_digest == check.entry_digest && r.tree.as_deref() == Some(tree))?;
+
+    Some(CheckResult {
+        reuse: Reuse::Reused,
+        ..found.clone()
+    })
+}
+
+/// The earlier receipt results may be reused from: the one `bytes`
+/// spell, when it reads and verifies under `signer`, this node's own
+/// key, so a receipt handed in never raises a class. None when none is
+/// named.
 ///
 /// # Errors
 ///
-/// Fails on a line of another shape and on a check named twice.
-pub(crate) fn parse_results(bytes: &[u8]) -> Result<Vec<(String, i32)>, MakeError> {
-    let text = String::from_utf8_lossy(bytes);
-    let mut out: Vec<(String, i32)> = Vec::new();
-    for (i, line) in text.lines().enumerate() {
-        if line.trim().is_empty() || line.starts_with('#') {
-            continue;
-        }
-        let bad = || MakeError::BadResult { line: i + 1 };
-        let mut fields = line.split_whitespace();
-        let (Some(name), Some(status), None) = (fields.next(), fields.next(), fields.next()) else {
-            return Err(bad());
-        };
-        let status: i32 = status.parse().map_err(|_| bad())?;
-        if out.iter().any(|(n, _)| n == name) {
-            return Err(MakeError::Duplicate {
-                name: name.to_owned(),
-            });
-        }
-        out.push((name.to_owned(), status));
+/// Names why nothing may be reused from the receipt `bytes` spell.
+pub(crate) fn earlier(
+    bytes: Option<&[u8]>,
+    signer: &PublicKey,
+) -> Result<Option<Receipt>, NotReused> {
+    let Some(bytes) = bytes else {
+        return Ok(None);
+    };
+    let earlier = Receipt::parse(bytes).map_err(|_| NotReused::Unreadable)?;
+    if earlier.public != *signer {
+        return Err(NotReused::OtherSigner);
     }
+    earlier.verify().map_err(|_| NotReused::Unverified)?;
 
-    Ok(out)
+    Ok(Some(earlier))
 }
 
-/// Each result, in the list's order, bound to its entry.
-///
-/// Every result is a `claim` in this first cut: the check's capture is
-/// not yet bound to the receipt, so nothing yet shows the check ran as a
-/// tool call of the editing run, and a receipt never raises a result's
-/// evidence class (§1.2). `own check` waits for that binding.
-fn outcomes(inputs: &Inputs) -> Result<Vec<Outcome>, MakeError> {
-    if let Some((name, _)) = inputs
-        .results
-        .iter()
-        .find(|(name, _)| inputs.list.find(name).is_none())
-    {
-        return Err(MakeError::NotListed { name: name.clone() });
-    }
-
-    Ok(inputs
+/// Each check's result, in the list's order: its fresh events for this
+/// commit, or else the earlier receipt's result for its entry on this
+/// tree; a check with neither has none.
+fn check_results(inputs: &Inputs, earlier: Option<&Receipt>) -> Vec<CheckResult> {
+    inputs
         .list
         .checks
         .iter()
         .filter_map(|check| {
-            let (_, status) = inputs.results.iter().find(|(n, _)| *n == check.name)?;
-            Some(Outcome {
-                name: check.name.clone(),
-                entry_digest: check.entry_digest,
-                exit_status: *status,
-                evidence_class: CLAIM.to_owned(),
-            })
+            inputs
+                .found
+                .get(&check.name)
+                .and_then(|c| fresh(check, c, inputs.tree))
+                .or_else(|| reused(check, earlier?, inputs.tree))
         })
-        .collect())
+        .collect()
 }
 
 /// The review outcome exactly as the file wrote it, with its digest.
@@ -137,18 +214,17 @@ fn review(bytes: &[u8]) -> Result<Review, MakeError> {
     })
 }
 
-/// The body to sign.
+/// The body to sign, reusing results from `earlier` only.
 ///
 /// # Errors
 ///
-/// Fails on a result the list does not hold and on a review outcome that
-/// is not text.
-pub(crate) fn body(inputs: &Inputs) -> Result<Body, MakeError> {
+/// Fails on a review outcome that is not text.
+pub(crate) fn body(inputs: &Inputs, earlier: Option<&Receipt>) -> Result<Body, MakeError> {
     Ok(Body {
         commit: inputs.commit.to_owned(),
         tree: inputs.tree.to_owned(),
         list_digest: inputs.list.digest,
-        results: outcomes(inputs)?,
+        results: check_results(inputs, earlier),
         review: inputs.review.map(review).transpose()?,
         reviewer_definitions: inputs.reviewer_definitions.map(|b| Digest::of(&[b])),
         follows: inputs.follows.map(|bytes| Digest::of(&[bytes])),
@@ -156,14 +232,25 @@ pub(crate) fn body(inputs: &Inputs) -> Result<Body, MakeError> {
     })
 }
 
-/// The receipt `key` signs over `inputs`.
+/// The receipt `key` signs over `inputs`. An earlier receipt nothing may
+/// be reused from stops no receipt: `make` signs every commit it is asked
+/// for (ENG-42), and says why it reused nothing.
 ///
 /// # Errors
 ///
 /// As [`body`], and when the key cannot sign.
-pub(crate) fn make(key: &DeviceKey, inputs: &Inputs) -> Result<Receipt, MakeError> {
-    Receipt::sign(key, body(inputs)?).map_err(MakeError::Sign)
+pub(crate) fn make(key: &DeviceKey, inputs: &Inputs) -> Result<Signed, MakeError> {
+    let (earlier, not_reused) = match earlier(inputs.follows, &key.public()) {
+        Ok(earlier) => (earlier, None),
+        Err(why) => (None, Some(why)),
+    };
+    let receipt = Receipt::sign(key, body(inputs, earlier.as_ref())?).map_err(MakeError::Sign)?;
+
+    Ok(Signed {
+        receipt,
+        not_reused,
+    })
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

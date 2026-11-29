@@ -6,7 +6,6 @@
 use std::fmt;
 
 use record::digest::Digest;
-use serde_json::{Value, json};
 
 /// One check of the list.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,8 +28,8 @@ pub(crate) struct CheckList {
 pub(crate) enum ListError {
     /// A line is not UTF-8.
     NotText { line: usize },
-    /// A check has no name, or one with white space in it, which a
-    /// results line could not hold.
+    /// A check has no name, or one with white space in it, which no
+    /// planned command could hold.
     BadName { line: usize },
     /// Two checks share a name.
     Duplicate { name: String },
@@ -85,23 +84,6 @@ impl CheckList {
             digest: Digest::of(&[bytes]),
             checks,
         })
-    }
-
-    /// The check named `name`.
-    pub(crate) fn find(&self, name: &str) -> Option<&Check> {
-        self.checks.iter().find(|c| c.name == name)
-    }
-
-    /// What `parinn result-receipt plan` prints: the list's digest and
-    /// each check with its entry digest.
-    pub(crate) fn plan(&self) -> Value {
-        let checks: Vec<Value> = self
-            .checks
-            .iter()
-            .map(|c| json!({"name": c.name, "entry_digest": c.entry_digest.to_hex()}))
-            .collect();
-
-        json!({"list_digest": self.digest.to_hex(), "checks": checks})
     }
 }
 

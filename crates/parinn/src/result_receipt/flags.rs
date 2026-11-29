@@ -63,10 +63,7 @@ impl Flags {
     /// The flag's value, a Git object id: 40 or 64 lowercase hex digits.
     pub(crate) fn object(&self, name: &str) -> Result<&str, Failure> {
         let value = self.required(name)?;
-        let hex = value
-            .bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
-        if hex && matches!(value.len(), 40 | 64) {
+        if super::receipt::object_id(value) {
             Ok(value)
         } else {
             Err(Failure::Usage(format!(
