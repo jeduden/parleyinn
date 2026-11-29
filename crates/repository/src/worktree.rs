@@ -38,8 +38,6 @@ pub(crate) const MAX_RULES_FILE: u64 = 1 << 20;
 /// The bytes read from a file at a time.
 const CHUNK: usize = 64 << 10;
 
-const CHANGED: Error = Error::Unsupported("worktree file changed while it was read");
-
 /// What `lstat` says of a file, cut to 32 bits per field as git stores
 /// it, and so compares it.
 pub(crate) fn stat_of(meta: &Metadata) -> Stat {
@@ -261,7 +259,7 @@ impl<'a> Walk<'a> {
         let mut sha = Sha1::new();
         sha.update(format!("blob {len}\0").as_bytes());
         let mut reader = file.take(len.saturating_add(1));
-        let mut chunk = vec![0; CHUNK];
+        let mut chunk = vec![0; usize::try_from(len).map_or(CHUNK, |len| len.clamp(1, CHUNK))];
         let mut read = 0_u64;
         loop {
             check(self.deadline)?;
@@ -275,7 +273,7 @@ impl<'a> Walk<'a> {
             sha.update(&chunk[..n]);
         }
         if read != len {
-            return Err(CHANGED);
+            return Err(Error::Changed);
         }
         Ok(sha.finish())
     }

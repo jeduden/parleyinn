@@ -133,7 +133,9 @@ fn entry(reader: &mut Reader<'_>, version: u32) -> Result<Entry, Error> {
             return Err(BAD);
         }
         if reader.u16()? != 0 {
-            return Err(Error::Unsupported("index entry skipped or only intended"));
+            return Err(Error::Unsupported(
+                "index entry marked skip-worktree or intent-to-add",
+            ));
         }
     }
     if flags & 0x3000 != 0 {

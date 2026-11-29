@@ -293,10 +293,10 @@ fn listing_past_the_entry_bound_is_too_large() {
 /// as one that changed while it was read.
 #[cfg(target_os = "linux")]
 #[test]
-fn a_file_whose_length_changes_while_read_is_unsupported() {
+fn a_file_whose_length_changes_while_read_is_changed() {
     let mut walk = Walk::new(&|| false, LATER, Rules::default());
     let result = walk.hash(Path::new("/proc/self/status"));
-    assert!(matches!(result, Err(Error::Unsupported(_))), "{result:?}");
+    assert!(matches!(result, Err(Error::Changed)), "{result:?}");
 }
 
 #[test]

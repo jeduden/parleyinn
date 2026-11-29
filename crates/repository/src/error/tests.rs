@@ -23,6 +23,7 @@ fn every_message_is_lowercase_without_trailing_punctuation() {
         Error::Unsupported("alternates"),
         Error::Deadline,
         Error::TooLarge("an object"),
+        Error::Changed,
     ];
     for e in all {
         let text = e.to_string();
