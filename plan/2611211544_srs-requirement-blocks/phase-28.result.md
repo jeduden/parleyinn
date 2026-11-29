@@ -48,11 +48,12 @@ summary: >-
 
 ## Verified
 
-- From a clean build: `mdsmith check .` (643 files), the srs gates,
-  the scenario gate, `review-eval check` (242 cases, 75 components),
-  the workspace's 4,860 tests, clippy denying warnings and rustfmt
-  pass, and the cucumber scenario `@ENG-29`, 9 steps. The scenarios of
-  PRV-11 to PRV-13 and of the parts stay `@pending`.
+- From a clean build of the merge with main: `mdsmith check .` (649
+  files), the srs gates, the scenario gate, `review-eval check` (244
+  cases, 75 components), the workspace's 4,908 tests, clippy denying
+  warnings and rustfmt pass, and the cucumber scenario `@ENG-29`, 9
+  steps. The scenarios of PRV-11 to PRV-13 and of the parts stay
+  `@pending`.
 - The drift suite catches the 19 cases that inject a file this
   changes.
 - `scripts/review-local.sh` against phase 27's head, 31 of 31 agents
