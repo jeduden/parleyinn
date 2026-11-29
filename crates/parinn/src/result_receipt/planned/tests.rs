@@ -73,7 +73,11 @@ fn a_plain_word_holds_no_white_space_and_no_shell_metacharacter() {
         "a\"b", "a\\b", "a*", "a?", "[a]", "{a}", "~a", "a=b", "#a", "!a", "é",
     ] {
         assert!(!plain_word(word), "{word:?}");
-        assert!(Planner::new("s", word, "p", None).is_err(), "{word:?}");
+        assert_eq!(
+            Planner::new("s", word, "p", None).unwrap_err().to_string(),
+            "--checks holds white space or a shell metacharacter, so no planned command can name it",
+            "{word:?}"
+        );
     }
 }
 
