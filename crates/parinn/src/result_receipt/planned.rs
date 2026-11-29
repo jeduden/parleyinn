@@ -5,6 +5,9 @@
 
 use std::fmt;
 
+// The one grammar of a planned command's words, which the hook handler
+// holds a `Bash` call's command to (REC-27).
+pub(crate) use hook::planned_check::plain_word;
 use serde_json::{Value, json};
 
 use super::list::{Check, CheckList};
@@ -38,15 +41,6 @@ impl fmt::Display for NotPlain {
 
 impl std::error::Error for NotPlain {}
 
-/// Whether `word` reads the same to every shell: not empty, and only
-/// ASCII letters, digits and `-_./:+,@%`.
-pub(crate) fn plain(word: &str) -> bool {
-    !word.is_empty()
-        && word
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || "-_./:+,@%".contains(c))
-}
-
 impl<'a> Planner<'a> {
     /// The planner of `script`, run over the list of checks at `checks`
     /// with the program `program`, as the OS user `os_user` when one is
@@ -67,7 +61,7 @@ impl<'a> Planner<'a> {
             ("--program", program),
         ];
         for (flag, word) in named.into_iter().chain(os_user.map(|u| ("--os-user", u))) {
-            if !plain(word) {
+            if !plain_word(word) {
                 return Err(NotPlain {
                     what: flag.to_owned(),
                 });
@@ -88,7 +82,7 @@ impl<'a> Planner<'a> {
     ///
     /// Fails on a check whose name is not plain.
     pub(crate) fn command(&self, check: &Check) -> Result<String, NotPlain> {
-        if !plain(&check.name) {
+        if !plain_word(&check.name) {
             return Err(NotPlain {
                 what: format!("check {:?}", check.name),
             });
