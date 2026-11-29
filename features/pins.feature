@@ -116,6 +116,7 @@ Feature: Pins (PIN)
     And a pin the principal wrote from its device seat in "L4"
     And a constraint pin the principal wrote from its device seat in "L1" and then edited from that seat, each version's own event trusted on this node
     And a pin the principal confirmed from a pin candidate whose creating "user" event was recorded in the deployment mode "interactive", while the current deployment mode is "automation"
+    And three more pins the principal wrote in "L1", from device seats certified by a key whose inception no confirm has counted, by a key of a key event following a duplicity no choose, reject or rotation has resolved, and by a key a node identity change event left no key of this node's own
     When the hook "SessionStart" runs with source "compact"
     Then the restore block includes the "L1" pin, the personal-room pin, the configuration pin as a pin of the personal room and the confirmed pin
     And of the edited constraint pin the restore block includes only its newest version, or, once a widening principal act quarantines or purges that version, its earlier one
