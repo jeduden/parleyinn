@@ -83,9 +83,9 @@ summary: >-
 - **Evidence**: The checks, CI attestations or text a result rests on.
 - **Evidence class**: Of a result, ranked: `claim` < `own check` < `witness
   check` < `CI attested` (LANE-05).
-- **Own check**: A check whose tool call and tool result capture recorded from
-  the editing run's transcript on that run's node, passing or failing by its
-  tool result's structural `is_error`, on the latest worktree checkpoint plus
+- **Own check**: A check whose tool call and tool result were ingested from the
+  editing run's transcript on that run's node, passing or failing by its tool
+  result's structural `is_error`, on the latest worktree checkpoint plus
   the edits recorded since; while those edits are not all recorded, its
   result's tree is `unbound` and the result counts as a `claim` (LANE-05).
 - **Witness check**: A check re-run through the launcher, outside any agent
