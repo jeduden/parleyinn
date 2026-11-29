@@ -199,6 +199,39 @@ fn a_git_config_count_that_cannot_be_followed_leaves_the_match_unknown() {
     assert!(rules(&user).is_err(), "64 is read, its first keys missing");
 }
 
+/// An environment where `GIT_CONFIG_COUNT` is `count` and every key it
+/// names is set, each to a setting the match does not honour.
+fn every_key_set(count: u32) -> Vec<(String, String)> {
+    let keys = (0..count).map(|n| (format!("GIT_CONFIG_KEY_{n}"), "user.name".to_owned()));
+    [("GIT_CONFIG_COUNT".to_owned(), count.to_string())]
+        .into_iter()
+        .chain(keys)
+        .collect()
+}
+
+#[test]
+fn the_most_settings_git_config_count_may_give_are_read_and_one_more_is_refused() {
+    let dir = TempDir::new().unwrap();
+    let read = |count| {
+        let variables = every_key_set(count);
+        let named: Vec<(&str, &str)> = variables
+            .iter()
+            .map(|(n, v)| (n.as_str(), v.as_str()))
+            .collect();
+        counted(dir.path(), &named)
+    };
+
+    let (most, asked) = read(64);
+    assert_eq!(refused(&most), None);
+    assert!(rules(&most).unwrap().is_empty());
+    assert!(asked.iter().any(|n| n == "GIT_CONFIG_KEY_63"), "{asked:?}");
+    let (one_more, _) = read(65);
+    assert_eq!(
+        refused(&one_more),
+        Some("git configuration given by GIT_CONFIG_COUNT above the settings read")
+    );
+}
+
 #[test]
 fn a_variable_git_does_not_read_for_configuration_changes_nothing() {
     let dir = TempDir::new().unwrap();
