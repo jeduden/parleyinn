@@ -87,6 +87,10 @@ summary: >-
 - `parinn rebuild`: Rebuild every derived artifact; determinism (ADM-08)
 - `parinn head-receipt make|check`, `parinn purge-receipt check`: make a head
   receipt or check one (VIEW-10, SEC-27), or check a purge receipt (SEC-33)
+- `parinn result-receipt plan|make|check`: work out the checks a result
+  receipt for a commit needs from the default branch's list of checks, starting
+  none; sign the result receipt of the own-check results and review outcome
+  recorded for it; or check one with no network (ENG-42, ENG-44)
 - `parinn backup create|restore`: Create a backup, with no seat, device, token
   or at-rest key, or make a backup restore, a widening act (ADM-06)
 - `parinn migrate`: Segment and schema migration (ADM-05)
@@ -361,8 +365,9 @@ principal surface by its device's device key once PRV-10 ships, and recorded on
 that device's device seat in the room it acts on, which the node first joins
 without admission when its principal has a member seat there (OWN-02, LANE-31);
 `import`, `rebuild`, `migrate`, `canary`, `doctor`,
-`backup create`, `head-receipt make`, `ui`, but `ui --phone`, and `launch`
-record no principal act (but `parinn ingest --path` to a path outside the
+`backup create`, `head-receipt make`, `result-receipt make`, `ui`, but
+`ui --phone`, and `launch` record no principal act (but
+`parinn ingest --path` to a path outside the
 transcript roots records a widening principal act, OWN-11, OWN-12, REC-22,
 SEC-18; `parinn ingest` without it records none), and `install` and `uninstall`
 only the acts their entries name. One that acts on no room or on a room its

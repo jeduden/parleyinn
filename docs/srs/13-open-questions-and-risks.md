@@ -188,6 +188,7 @@ summary: >-
   ([ADR-2610050528](../adr/ADR-2610050528-language-rust-typescript.md)) in a
   Tauri 2 shell ([ADR-2610042341](../adr/ADR-2610042341-app-shell-tauri.md)),
   both accepted on 14 October 2026; SQLite stays (ADR-07).
+  Ruled 28 November 2026 for a forge: a GitHub action ships the CLI (ENG-43).
   Open: whether the components ship as one executable or as one download of
   several.
   - Resolution path: Stakeholder; closes when the packaging is ruled
