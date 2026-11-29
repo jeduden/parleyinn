@@ -225,3 +225,25 @@ fn only_the_writers_of_this_node_s_own_ingested_runs_are_read() {
         "under another node's key the same writers read peer"
     );
 }
+
+#[test]
+fn every_one_of_many_calls_is_paired_with_its_own_result() {
+    let lines: Vec<Line> = (0..1000)
+        .flat_map(|i| {
+            let id = format!("t{i}");
+            [
+                call(2 * i + 1, &id, "check fmt"),
+                result(2 * i + 2, &id, None),
+            ]
+        })
+        .collect();
+
+    let got = find(&lines, &["check fmt".to_owned()]);
+
+    assert_eq!(got[0].len(), 1000);
+    assert!(
+        got[0]
+            .iter()
+            .all(|c| c.result.seq.get() == c.call.seq.get() + 1)
+    );
+}

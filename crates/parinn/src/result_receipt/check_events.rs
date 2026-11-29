@@ -12,6 +12,8 @@
 //! command byte for byte with a planned command and never carries it. It
 //! never reads a tool result's text.
 
+use std::collections::BTreeMap;
+
 use administration::origin::{self, Origin};
 use key::signing::PublicKey;
 use record::event::{EventKind, Provenance};
@@ -147,10 +149,12 @@ fn results(text: &str) -> Vec<(String, bool)> {
 /// among `lines` whose input command is the command byte for byte, with
 /// the one tool result of the same writer that answers it, in the order
 /// of `lines`. A call no result answers, or more than one does, is no
-/// candidate.
+/// candidate. Results and commands are each indexed once, so the work
+/// grows with `lines` times its logarithm, never with its square
+/// (NFR-05).
 pub(crate) fn find(lines: &[Line], commands: &[String]) -> Vec<Vec<CheckEvents>> {
     let mut called = Vec::new();
-    let mut answered = Vec::new();
+    let mut answers: BTreeMap<(WriterId, String), Vec<(Address, bool)>> = BTreeMap::new();
     for line in lines {
         match &line.provenance {
             Provenance::ToolCall => called.extend(
@@ -158,36 +162,41 @@ pub(crate) fn find(lines: &[Line], commands: &[String]) -> Vec<Vec<CheckEvents>>
                     .into_iter()
                     .map(|(id, command)| (line.address, id, command)),
             ),
-            Provenance::ToolResult(tool) if tool == BASH => answered.extend(
-                results(&line.text)
-                    .into_iter()
-                    .map(|(id, passed)| (line.address, id, passed)),
-            ),
+            Provenance::ToolResult(tool) if tool == BASH => {
+                for (id, passed) in results(&line.text) {
+                    answers
+                        .entry((line.address.writer, id))
+                        .or_default()
+                        .push((line.address, passed));
+                }
+            }
             _ => {}
         }
     }
-    let answer = |call: Address, id: &str| {
-        let mut answers = answered
-            .iter()
-            .filter(|(at, a, _)| at.writer == call.writer && a == id);
-        let (result, _, passed) = answers.next()?;
-        answers.next().is_none().then_some(CheckEvents {
-            call,
-            result: *result,
-            passed: *passed,
-        })
-    };
-
-    commands
+    // Each planned command ends with its check's name, which the list
+    // holds once, so no two of `commands` are the same.
+    let index: BTreeMap<&str, usize> = commands
         .iter()
-        .map(|command| {
-            called
-                .iter()
-                .filter(|(_, _, c)| c == command)
-                .filter_map(|(call, id, _)| answer(*call, id))
-                .collect()
-        })
-        .collect()
+        .enumerate()
+        .map(|(i, command)| (command.as_str(), i))
+        .collect();
+
+    let mut found = vec![Vec::new(); commands.len()];
+    for (call, id, command) in called {
+        let (Some(&i), Some(&[(result, passed)])) = (
+            index.get(command.as_str()),
+            answers.get(&(call.writer, id)).map(Vec::as_slice),
+        ) else {
+            continue;
+        };
+        found[i].push(CheckEvents {
+            call,
+            result,
+            passed,
+        });
+    }
+
+    found
 }
 
 #[cfg(test)]
