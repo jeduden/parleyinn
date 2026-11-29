@@ -18,7 +18,13 @@ hook handlers on every `Bash` call; for a call that is no planned check a
 handler records nothing, writes nothing and exits at once, reading no worktree.
 So the other calls pay only the handler's start, and the record gains nothing
 from them: this is not a hook observation of every tool call, which ParleyInn
-does not make. It reads everything else from the harness's transcripts, which
+does not make. A `Bash` call MUST count as a planned check's only when its
+`command` equals exactly the command `parinn result-receipt plan` gives for an
+entry of the default branch's list of checks, its entry digest included; any
+other `Bash` call MUST record no worktree match (REC-27). ParleyInn MUST NOT
+install these three hooks until recordings on a supported Claude Code release
+show that an empty answer with exit 0 puts nothing where the model reads it
+(ASM-02). It reads everything else from the harness's transcripts, which
 the harness session's MCP server ingests as they grow (REC-13). It installs no
 `PreCompact`, `PostCompact`, `Stop`, `SubagentStart`, `SubagentStop`,
 `SessionEnd` or `Notification` hook, and no `PreToolUse`, `PostToolUse` or

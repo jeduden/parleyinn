@@ -46,7 +46,7 @@ approval.
 
 ## Decision
 
-- REC-27 (P1, verified by test, tracing I1, I2, I4 and I6): before and
+- REC-27 (P1, verified by test, tracing I1, I2, I4, I6 and I9): before and
   after each `Bash` tool call of a planned check, ParleyInn records a
   worktree match. It is a structural hook observation of the call's
   tool-use id, the commit, its tree and whether the worktree matches
@@ -58,7 +58,10 @@ approval.
   cannot be decided, and a call run in the background, records
   `unknown`, never `matches`, counted and audited. A side of the call
   with no worktree match, or more than one, leaves its result
-  `unbound`.
+  `unbound`. A `Bash` call counts as a planned check's only when its
+  `command` equals exactly the command `parinn result-receipt plan`
+  gives for an entry of the default branch's list of checks, its entry
+  digest included.
 - A worktree match is no worktree checkpoint: it carries no branch and
   no diff. Worktree checkpoint keeps REC-20's meaning, so hand-back,
   OWN-28's retry and a hunk's ambiguity still rest on REC-20's. The
@@ -69,8 +72,9 @@ approval.
   the edits recorded since, and gains one clause: a planned check's
   result is bound to its commit's tree when the worktree matches before
   and after its tool call both say `matches` for that commit and tree.
-  No other tool call of the run may be recorded between them, and none
-  run in the background may still be running. Otherwise it is
+  No other tool call of any run in that worktree, a sibling subagent's
+  included, may be recorded between them, and none run in the background
+  may still be running. Otherwise it is
   `unbound`. Without the clause, LANE-05 would read a planned check's
   tree only from REC-20's checkpoints, which come in M7, and REC-27
   would bind nothing. REC-27 states the same rule.
@@ -81,7 +85,10 @@ approval.
   worktree. Each handler writes no output, nothing on stderr, and exits
   0 on every path: no context, no permission decision and no changed
   tool input. No other tool gets such a hook, for ASM-02's reason.
-  OQ-51 (b) notes the exception.
+  None of the three is installed until ASM-02's recordings show their
+  empty answer with exit 0 puts nothing where the model reads it.
+  OQ-51 keeps its 11 October text and gains a dated amendment naming
+  them.
 - PRV-08 gains one sentence: "A tool call's hook observation MUST keep
   only REC-27's structural fields and, as every hook observation does,
   the harness session and run it belongs to, never the command, a path,
