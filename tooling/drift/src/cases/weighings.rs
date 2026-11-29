@@ -5,10 +5,10 @@
 //! a generalist told no report file, so it weighs reports it was never
 //! pointed to; a partial weighing stored, so the next review takes it
 //! from the answer store; a generalist's line at a place that gives
-//! none read as a finding, so a place it found sound blocks the review;
-//! such a line read as dropped but not counted (I6); and an answer
-//! holding a finding of a severity other than blocking or nit stored,
-//! so its block is taken again on every later review.
+//! none or dropped read as a finding, so a place it found sound blocks
+//! the review; such a line read as dropped but not counted (I6); and an
+//! answer holding a finding of a severity other than blocking or nit
+//! stored, so its block is taken again on every later review.
 
 use super::*;
 
@@ -72,6 +72,17 @@ pub(super) fn cases() -> Vec<Case> {
             ),
             severities(),
             "a line at src/a.rs:1 that gives none is not read as dropped",
+        ),
+        case(
+            "review-run reading a generalist's line at a place that gives dropped in a finding's form as a finding",
+            "ENG-41",
+            Injection::replace(
+                "tooling/review-eval/src/report.rs",
+                "finding(line).is_some_and(|f| f.severity == DROPPED || f.severity == NONE)",
+                "finding(line).is_some_and(|f| f.severity == NONE)",
+            ),
+            severities(),
+            "a line at src/a.rs:1 that gives dropped is not read as dropped",
         ),
         case(
             "review-run leaving a generalist's dropped line off its form uncounted",
