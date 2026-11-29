@@ -2,7 +2,8 @@
 //! handlers, the MCP server and the CLI so far.
 //!
 //! It runs `version`, `ingest`, `mcp`, `verify`, `hook`,
-//! `status`, `doctor`, `purge`, `quarantine`, and the principal acts
+//! `status`, `doctor`, `purge`, `quarantine`, the first cut of
+//! `result-receipt`, and the principal acts
 //! `counter ack`, `configuration accept` and `risk-acceptance`. Every other
 //! command in the SRS's §9.5 is a pending scenario under features/, and
 //! lands with the plan that makes its scenario pass.
@@ -100,6 +101,7 @@ commands:
   repository show [DIR] [--json]         show the repository identity of DIR, the working directory by default
   repository bind [DIR] [--commit ID]    bind or rebind the repository identity (widening)
   rebuild [--json]                       derive the origins and the search index again from the record
+  result-receipt plan|make|check ...     work out, sign or check a result receipt (see result-receipt --help)
   risk-acceptance show [--json]          show the residual risks open on this node
   risk-acceptance record [--json]        accept the open residual risks (widening)
   risk-acceptance withdraw [--json]      withdraw the risk acceptance (cut)
@@ -328,6 +330,7 @@ pub fn run(
         Some("quarantine") => quarantine::quarantine(args, ctx, stdout, stderr),
         Some("rebuild") => rebuild::rebuild(args, ctx, stdout, stderr),
         Some("repository") => repository_identity::repository(args, ctx, stdout, stderr),
+        Some("result-receipt") => result_receipt::result_receipt(args, ctx, stdout, stderr),
         Some("risk-acceptance") => act::risk_acceptance(args, ctx, stdout, stderr),
         Some("status") => status(args, ctx, stdout, stderr),
         Some("verify") => verify_command(args, ctx, stdout, stderr),
@@ -811,6 +814,7 @@ mod quarantine;
 mod rebuild;
 mod recall;
 mod repository_identity;
+mod result_receipt;
 mod retention;
 mod segments;
 mod settings;

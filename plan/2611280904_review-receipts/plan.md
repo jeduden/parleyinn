@@ -203,6 +203,7 @@ footer: |
 | --- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 1   | ✅     | [Specify the result receipt, its requirements and its decision record](phase-1.md)                                                                                                                        |
 |     | ↳      | The result receipt is a third receipt kind in the model, signed by the editing node's device key or token key. ENG-42 to ENG-45 land with their scenarios @pending, §9.5 gains parinn result-receipt plan |
+| 2   | 🔳     | [The first cut: result-receipt plan, make and check](phase-2.md)                                                                                                                                          |
 <?/catalog?>
 
 ## Acceptance Criteria
