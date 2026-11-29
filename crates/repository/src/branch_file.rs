@@ -49,21 +49,22 @@ pub(crate) fn read(
     };
     let objects = Objects::open(&repo.objects_dir())?;
     let mut id = tree_of(&object(&objects, &tip, Kind::Commit, deadline)?)?;
-    let mut parts = path.split('/').peekable();
-    while let Some(name) = parts.next() {
+    // A split always yields a first part, the empty one for "".
+    let mut parts = path.split('/');
+    let mut name = parts.next().unwrap_or_default();
+    loop {
         let tree = object(&objects, &id, Kind::Tree, deadline)?;
         let Some((mode, entry)) = entry(&tree, name.as_bytes())? else {
             return Ok(None);
         };
-        match parts.peek() {
-            Some(_) if mode == TREE_MODE => id = entry,
+        match parts.next() {
+            Some(next) if mode == TREE_MODE => (id, name) = (entry, next),
             None if FILE_MODES.contains(&mode) => {
                 return object(&objects, &entry, Kind::Blob, deadline).map(Some);
             }
             _ => return Ok(None),
         }
     }
-    Ok(None)
 }
 
 /// The bytes of the object `id`, which must be of `kind`, the deadline
