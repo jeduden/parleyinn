@@ -133,11 +133,22 @@ fn a_planned_checks_call_records_a_worktree_match_before_and_after_it() {
             o.prompt_id.as_ref()
         ),
         ("PostToolUse", "s1", "", None),
-        "no path but the binding's transcript, and no command"
+        "the harness session alone, and no command"
     );
+    let paths: Vec<_> = held
+        .iter()
+        .filter(|h| h.observation.worktree_match.is_some())
+        .map(|h| {
+            (
+                h.observation.transcript_path.as_str(),
+                h.observation.cwd.as_str(),
+            )
+        })
+        .collect();
     assert_eq!(
-        o.transcript_path,
-        transcript_path(&p, "s1").display().to_string()
+        paths,
+        [("", ""), ("", "")],
+        "a tool call's row keeps no path"
     );
     assert!(
         !stored(&p).contains(&fmt_check()) && !stored(&p).contains("cargo fmt"),

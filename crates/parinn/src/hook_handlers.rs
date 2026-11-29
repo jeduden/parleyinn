@@ -439,12 +439,13 @@ impl<'j> Recording<'j> {
         if let Some(why) = why {
             self.audit(&why.occurrence(self.job.hook.operation()));
         }
-        let path = bound.map(|o| o.transcript_path.clone()).unwrap_or_default();
+        // The row keeps no path (PRV-08): the transcript's size alone
+        // places it, and its run is the harness session's.
         let observation = Observation {
             hook: self.job.hook.name().to_owned(),
             harness_session: call.session.to_owned(),
-            offset: bound.and_then(|_| self.offset(Path::new(&path), roots)),
-            transcript_path: path,
+            offset: bound.and_then(|o| self.offset(Path::new(&o.transcript_path), roots)),
+            transcript_path: String::new(),
             cwd: String::new(),
             source: None,
             prompt_id: None,
