@@ -8,8 +8,10 @@
 //! logs them, and whose generalist keeps the specialist's finding as a
 //! nit; then the gate on what `review-run` wrote. How a run ended is
 //! ENG-39's, [`Mode::ENDINGS`]: a specialist cut off at its turn budget
-//! after its reads covered its whole diff must be consulted, its finding
-//! its report, and the review decided with no gap; one cut off before it
+//! or killed at its deadline after its reads covered its whole diff
+//! must be consulted, its finding its report, and the review decided
+//! with no gap, though the killed run's log ends with no result; one
+//! cut off before it
 //! stated any line or an outcome must be a `partial:` gap saying so, its
 //! report no clean pass, so the review requests changes; and one whose
 //! log holds no model call did not run, so it is run once more, as it
@@ -61,6 +63,9 @@ pub enum Mode {
     /// It reads its whole diff and is cut off at its turn budget before
     /// it states any line or an outcome.
     CutSilent,
+    /// It reads its whole diff, states its finding and is killed at its
+    /// deadline before its answer, its log ending with no result.
+    Deadline,
     /// It reads only its diff's first [`PART`] lines, states its finding
     /// and answers.
     Partial,
@@ -79,9 +84,10 @@ pub enum Mode {
 
 impl Mode {
     /// Every mode, in the order the check runs them.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Cut,
         Self::CutSilent,
+        Self::Deadline,
         Self::Partial,
         Self::AllWell,
         Self::OffForm,
@@ -89,9 +95,11 @@ impl Mode {
         Self::Silent,
     ];
 
-    /// How a run ended (ENG-39): cut off after it read its whole diff,
-    /// cut off before it stated anything, and before any model call.
-    pub const ENDINGS: [Self; 3] = [Self::Cut, Self::CutSilent, Self::Silent];
+    /// How a run ended (ENG-39): cut off at its turn budget after it
+    /// read its whole diff, cut off there before it stated anything,
+    /// killed at its deadline after it read its whole diff, and ended
+    /// before any model call.
+    pub const ENDINGS: [Self; 4] = [Self::Cut, Self::CutSilent, Self::Deadline, Self::Silent];
 
     /// How a run's log is read (ENG-40): part of its diff read, a line
     /// that is no finding, a finding off its form and a line in no form.
@@ -107,6 +115,7 @@ impl Mode {
         match self {
             Self::Cut => "cut",
             Self::CutSilent => "cut-silent",
+            Self::Deadline => "deadline",
             Self::Partial => "partial",
             Self::AllWell => "all-well",
             Self::OffForm => "off-form",
@@ -164,6 +173,13 @@ impl Host for LogHost {
             .as_deref()
             .ok_or("the run logs to no file")?;
         fs::write(log, text).map_err(|e| format!("write {}: {e}", log.display()))?;
+        if self.mode == Mode::Deadline && agent_of(command) == SPECIALIST {
+            return Ok(Output {
+                code: None,
+                timed_out: true,
+                ..Output::default()
+            });
+        }
 
         Ok(Output {
             code: Some(0),
@@ -198,10 +214,21 @@ pub fn specialist_log(command: &Command, mode: Mode) -> String {
         Mode::CutSilent => "I read the diff; now the context.".to_owned(),
         _ => FINDING.to_owned(),
     };
+    // A run killed at its deadline has no result to report its cost:
+    // the call that stated its finding, apart from its reads, used
+    // tokens, as the command line logs every model call.
+    let id = if mode == Mode::Deadline {
+        "m-stated"
+    } else {
+        "m"
+    };
     let call = serde_json::json!({"type": "assistant", "parent_tool_use_id": null, "message": {
-        "id": "m", "model": "claude-haiku-5-5",
+        "id": id, "model": "claude-haiku-5-5",
         "usage": {"input_tokens": 10, "output_tokens": 5},
         "content": [{"type": "text", "text": stated}]}});
+    if mode == Mode::Deadline {
+        return format!("{reads}{call}\n");
+    }
     let result = if matches!(mode, Mode::Cut | Mode::CutSilent) {
         serde_json::json!({"type": "result", "subtype": "error_max_turns", "is_error": true,
             "result": "", "total_cost_usd": 0.05, "num_turns": 20})
@@ -322,7 +349,7 @@ const ANSWERED: &str = "outcome: findings — one finding.";
 pub fn mode_problems(mode: Mode, wrote: &Wrote, runs: usize) -> Vec<String> {
     let consulted = wrote.consulted.contains(&format!("\"{SPECIALIST}\""));
     let wants = match mode {
-        Mode::Cut => cut_wants(wrote, consulted, runs),
+        Mode::Cut | Mode::Deadline => cut_wants(wrote, consulted, runs),
         Mode::CutSilent => cut_silent_wants(wrote, consulted, runs),
         Mode::Partial => partial_wants(wrote, consulted),
         Mode::AllWell => vec![
