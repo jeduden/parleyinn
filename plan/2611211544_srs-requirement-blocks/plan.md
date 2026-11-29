@@ -191,6 +191,7 @@ The review's agents MUST have no credential that can approve or write.
 | 24    | sonnet | ENG-39 to ENG-41's scenarios hold the steps their sentences lacked; the new drift cases are caught; the gates pass                                                   |
 | 25    | sonnet | LANE-35 holds LANE-01's rooms and branches; LANE-01 fits in 33 lines; the gates pass                                                                                 |
 | 26    | sonnet | LANE-36 holds LANE-34's forge replies; LANE-34 fits in 46 lines; the gates pass                                                                                      |
+| 27    | opus   | PRV-15 holds PRV-08's lines no one typed; PRV-08 fits in 47 lines; ENG-29's ADR names both; the gates pass                                                           |
 
 ## Phases
 
@@ -265,6 +266,7 @@ footer: |
 |     | ↳      | LANE-01's sentences on rooms and branches are LANE-35, word for word, after LANE-15, so LANE-01 keeps the personal room and where each event is written in 33 lines, under the srs kind's 50. Its scenario, the citations of a room's creation, its id and its branches, Appendix B and C and the parse gate's count follow. No scenario comes off @pending.                                                                                                                                                                              |
 | 26  | ✅     | [LANE-34's forge replies in a requirement of their own](phase-26.md)                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 |     | ↳      | LANE-34's sentences on a person's reply to a forge issue item are LANE-36, after it, word for word but for the last, which each keeps for its own failures. LANE-34 keeps the issue link, the forge import grant and the imported items in 46 lines, under the srs kind's 50. Its scenario, the citations of an issue reply, M9's scope, Appendix B and C and the parse gate's count follow. No scenario comes off @pending.                                                                                                              |
+| 27  | 🔳     | [PRV-08's lines no one typed in a requirement of their own](phase-27.md)                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 <?/catalog?>
 
 ## Acceptance Criteria
