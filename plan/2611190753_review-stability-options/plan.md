@@ -14,7 +14,8 @@ summary: >-
   do, a generalist starts on what is left of the pull request's cap,
   the evaluation holds ids to the known requirements, its world holds
   the files a pull request adds, and a generalist's line on a place it
-  found sound is read as dropped, a slip never stored.
+  found sound is read as dropped, and an answer holding another
+  severity is never stored.
 model: opus
 depends-on: [2610282358]
 ---
@@ -222,4 +223,5 @@ footer: |
 - [x] A shared section's change runs the cases of a component on each model
       that reads it
 - [ ] A generalist's line on a place it found sound blocks no review,
-      and a slip blocks one review, never every later one
+      and a finding of another severity blocks one review, never every
+      later one

@@ -40,7 +40,7 @@ RED. The reader's, the outcome's, the store's and the grader's unit
 tests, the ENG-41 check and the ENG-32 check fail.
 
 GREEN. As the rule. ENG-41, ENG-32, their steps, the checks and
-docs/review-evaluation.md say so, and four drift cases prove the
+docs/review-evaluation.md say so, and five drift cases prove the
 checks.
 
 Gate. The workspace's tests, the srs and scenario gates, the cucumber
