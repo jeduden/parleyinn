@@ -52,11 +52,12 @@ scenario across the room model, remain `@pending` for M7. The room model in M7's
 scope includes that remainder. In M5's scope, “NFR-04 met” names M5's completion
 condition: M1 measured the target and did not meet it.
 
-On the stakeholder's ruling of 29 November 2026 on plan 2611280904 (its phase
-10, option A), REC-27 is pulled forward ahead of M7, with ENG-42 and ENG-44, so
-a planned check's result can be bound to its tree as an own check (LANE-05);
-REC-20's worktree checkpoints stay in M7. REC-27's scenario leaves `@pending`
-only once recordings on a supported Claude Code release show that a
+On the stakeholder's choice of 29 November 2026 in plan 2611280904's project
+thread, for that plan's phase 10, REC-27 is pulled forward into M1 with ENG-42,
+ENG-44 and LANE-05's clause on a planned check's result, so that result can be
+bound to its tree as an own check; REC-20's worktree checkpoints stay in M7.
+REC-27's scenario leaves `@pending` only once recordings on a supported Claude
+Code release show that a
 `PreToolUse`, `PostToolUse` or `PostToolUseFailure` hook answering with no
 output and exit 0 puts nothing where the model reads it, that
 `PostToolUseFailure` fires for a failed call, and that each of these hooks'
@@ -85,8 +86,9 @@ is benchmarked with REC-27, ahead of the rest of NFR-01 in M7.
   components past a prototype waits for M7), with ENG-06 in part (migration
   kills wait for M3), NFR-03, NFR-04 and NFR-05 in part (benchmarked and gated
   by ENG-15; NFR-04's target and NFR-05's target on the reference hardware wait
-  for M5) and ENG-15 in part (NFR-01 waits for M7, NFR-05's target for M5) and
-  ENG-22 in part (every statement citing a passing test waits for M5); 2.0 adds
+  for M5) and ENG-15 in part (NFR-01 waits for M7 but for REC-27's hooks,
+  NFR-05's target for M5) and ENG-22 in part (every statement citing a passing
+  test waits for M5); 2.0 adds
   REC-06 changed, REC-09 changed, REC-10 changed, REC-17, REC-19 in part (the
   seat `parinn ingest` starts, holding a run's events until its MCP server holds
   its run-seat key, closing segments, and `parinn verify`'s report of a chain
@@ -115,7 +117,9 @@ is benchmarked with REC-27, ahead of the rest of NFR-01 in M7.
   and reject, their surfacing and authenticator-supplied recovery keys for M7,
   ADR-2611211400); on the stakeholder's ruling of 14 October 2026, ADM-07 in
   part (`parinn purge --range`; its other scopes, SEC-31 and seal rewrites stay
-  in M3)
+  in M3); on the stakeholder's choice of 29 November 2026 (plan 2611280904),
+  REC-27, ENG-42, ENG-44 and LANE-05 in part (its clause on a planned check's
+  result) with NFR-01's target for REC-27's hooks
 - Exit criteria: Recall ≥ 95% at 1–3 compactions, measured without a model as
   §11.1's exception says; `verify` proves completeness; quarantine effective; CI
   gates green; two writers' logs rebuild one search index identical in content
@@ -167,7 +171,8 @@ is benchmarked with REC-27, ahead of the rest of NFR-01 in M7.
   the reference hardware, full §11, external review, pilot; 2.0 adds the
   remaining P1 rows of the 2.0 change, LANE-20 included, but not LANE-17,
   LANE-19, LANE-21, VIEW-20 and VIEW-21, which need the room view, results or
-  worktree checkpoints and come in M7
+  worktree checkpoints and come in M7 (a planned check's result, bound by
+  REC-27's worktree matches, excepted: it comes in M1)
 - Exit criteria: Definition of done (§11.2); §11.2 pilot: two weeks of many
   concurrent agents
 
@@ -181,24 +186,25 @@ is benchmarked with REC-27, ahead of the rest of NFR-01 in M7.
 - Scope: VIEW-01..12, the rest of REC-22 (its freshness mark and surfaced ingest
   position, with VIEW-04), VIEW-14..18, VIEW-20, VIEW-21, OWN P1 rows but
   OWN-01, including OWN-21 and the rest of OWN-11 and OWN-12 (principal surfaces
-  and presence proofs), LANE-03..06, LANE-13, LANE-14, the rest of LANE-16 (the
-  other roles and capabilities room acts are checked against, beside admission
-  and the add), LANE-17, LANE-19, LANE-21, the room model's LANE-23..33 (the
-  rest of LANE-23 and LANE-31) and the rest of LANE-02 (its branch-link and
-  room-state effects and its rebinding scenario), VIEW-22, OWN-29 and SEC-32,
-  PRV-10 (seats grouped by principal through the principal key → device key [→
-  token key] → seat key chain), REC-18, the rest of REC-19, REC-20, the rest of
-  REC-24 (a confirm counting under PRV-16 that names the inception, until which
-  origin stays `peer`), the rest of PRV-12 and PRV-16..18 (rotation, recovery,
-  confirm, choose and reject), RCL-09, INJ-10, SEC-20, SEC-21, SEC-23, SEC-27,
-  SEC-29, ADM-15, ADM-16, OPS-06, NFR-01 (with ENG-15's NFR-01 benchmark),
-  NFR-09, NFR-15, ENG-12, ENG-16 changed, ENG-29's clause on building B1 to B3
-  components past a prototype, the rest of SEC-19 (B1 to B3 reach, and a feature
-  that reaches off the machine through a tool the principal runs outside
-  ParleyInn), the rest of PRV-01, PRV-04..06, PRV-08 and PRV-15, and PRV-02's
-  rows that need a signed sandbox state, a room or the launcher, PEER-10 in part
-  (the `equivocated` mark and `parinn fork choose`, once the seals of REC-18
-  make a copy's events attributable); S9, S10, S11
+  and presence proofs), LANE-03..06 (the rest of LANE-05), LANE-13, LANE-14, the
+  rest of LANE-16 (the other roles and capabilities room acts are checked
+  against, beside admission and the add), LANE-17, LANE-19, LANE-21, the room
+  model's LANE-23..33 (the rest of LANE-23 and LANE-31) and the rest of LANE-02
+  (its branch-link and room-state effects and its rebinding scenario), VIEW-22,
+  OWN-29 and SEC-32, PRV-10 (seats grouped by principal through the principal
+  key → device key [→ token key] → seat key chain), REC-18, the rest of REC-19,
+  REC-20, the rest of REC-24 (a confirm counting under PRV-16 that names the
+  inception, until which origin stays `peer`), the rest of PRV-12 and PRV-16..18
+  (rotation, recovery, confirm, choose and reject), RCL-09, INJ-10, SEC-20,
+  SEC-21, SEC-23, SEC-27, SEC-29, ADM-15, ADM-16, OPS-06, NFR-01 but REC-27's
+  hooks (with ENG-15's NFR-01 benchmark), NFR-09, NFR-15, ENG-12, ENG-16
+  changed, ENG-29's clause on building B1 to B3 components past a prototype, the
+  rest of SEC-19 (B1 to B3 reach, and a feature that reaches off the machine
+  through a tool the principal runs outside ParleyInn), the rest of PRV-01,
+  PRV-04..06, PRV-08 and PRV-15, and PRV-02's rows that need a signed sandbox
+  state, a room or the launcher, PEER-10 in part (the `equivocated` mark and
+  `parinn fork choose`, once the seals of REC-18 make a copy's events
+  attributable); S9, S10, S11
 - Exit criteria: With all but loopback denied, two harnesses' runs on separate
   worktrees show together in the room view with their branches' results and
   evidence; NFR-01 is met with the room view open and ten harnesses writing; the
