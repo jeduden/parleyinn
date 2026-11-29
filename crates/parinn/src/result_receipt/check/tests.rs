@@ -528,6 +528,16 @@ fn each_refusal_says_why_and_keeps_a_fixed_detail() {
         Refusal::EarlierUnread("z".into()).detail(),
         "the earlier receipt does not read"
     );
+    assert_eq!(
+        Refusal::Contradicts("fmt".into()).occurrence(),
+        Occurrence::Keyed {
+            kind: Kind::Rejected,
+            counter: Counter::ResultReceiptRefused,
+            operation: "result-receipt check",
+            detail: "another answer than the earlier receipt's on the same tree, for check",
+            key: "fmt",
+        }
+    );
 }
 
 #[test]

@@ -731,3 +731,14 @@ fn run_dispatches_the_result_receipt_command() {
     assert_eq!(code, EXIT_USAGE);
     assert!(err.starts_with("usage: parinn result-receipt"));
 }
+
+#[test]
+fn no_capture_s_tree_is_bound_until_a_worktree_checkpoint_binds_it() {
+    let capture = Capture {
+        call: receipt::test_capture(1),
+        result: receipt::test_capture(2),
+        passed: true,
+    };
+
+    assert_eq!(unbound(&capture), None);
+}
