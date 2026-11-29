@@ -209,46 +209,48 @@ fn deep_nesting_and_a_passed_deadline_stop_the_walk() {
     }
 }
 
-/// Every path under `dir` with its bytes and modification time.
-fn snapshot(dir: &Path) -> BTreeMap<PathBuf, Option<(Vec<u8>, SystemTime)>> {
+/// Every path under `dir`, a directory's included, with its bytes and
+/// modification time.
+fn snapshot(dir: &Path) -> BTreeMap<PathBuf, (Vec<u8>, SystemTime)> {
     let mut seen = BTreeMap::new();
     let mut pending = vec![dir.to_path_buf()];
     while let Some(path) = pending.pop() {
         let meta = fs::symlink_metadata(&path).unwrap();
-        if meta.is_dir() {
+        let bytes = if meta.is_dir() {
             pending.extend(fs::read_dir(&path).unwrap().map(|e| e.unwrap().path()));
-            seen.insert(path, None);
+            Vec::new()
+        } else if meta.is_file() {
+            fs::read(&path).unwrap()
         } else {
-            let bytes = if meta.is_file() {
-                fs::read(&path).unwrap()
-            } else {
-                Vec::new()
-            };
-            seen.insert(path, Some((bytes, meta.modified().unwrap())));
-        }
+            Vec::new()
+        };
+        seen.insert(path, (bytes, meta.modified().unwrap()));
     }
     seen
+}
+
+/// Asserts that checking `repo` twice says `expected` and leaves every
+/// path under it, a directory's included, as it was.
+fn untouched(repo: &Path, expected: &str) {
+    let before = snapshot(repo);
+    assert_eq!(check(repo).0, expected);
+    assert_eq!(check(repo).0, expected);
+    let after = snapshot(repo);
+    assert_eq!(
+        before.keys().collect::<Vec<_>>(),
+        after.keys().collect::<Vec<_>>()
+    );
+    for (path, stamp) in &before {
+        assert_eq!(after.get(path), Some(stamp), "{}", path.display());
+    }
 }
 
 #[test]
 fn a_worktree_match_writes_nothing() {
     let Some(world) = World::new() else { return };
     let repo = clean(&world, "untouched");
+    untouched(&repo, "matches");
     fs::write(repo.join("a.txt"), "ALPHA\n").unwrap();
     fs::write(repo.join("new.txt"), "untracked").unwrap();
-    let before = snapshot(&repo);
-    assert_eq!(check(&repo).0, "differs");
-    fs::remove_file(repo.join("new.txt")).unwrap();
-    assert_eq!(check(&repo).0, "differs");
-    fs::write(repo.join("new.txt"), "untracked").unwrap();
-    let after = snapshot(&repo);
-    assert_eq!(
-        before.keys().collect::<Vec<_>>(),
-        after.keys().collect::<Vec<_>>()
-    );
-    for (path, stamp) in &before {
-        if !path.ends_with("new.txt") {
-            assert_eq!(after.get(path), Some(stamp), "{}", path.display());
-        }
-    }
+    untouched(&repo, "differs");
 }
