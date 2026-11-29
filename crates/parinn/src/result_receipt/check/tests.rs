@@ -40,6 +40,7 @@ fn made(follows: Option<&[u8]>) -> Receipt {
         },
     )
     .unwrap()
+    .receipt
 }
 
 fn bytes(r: &Receipt) -> Vec<u8> {

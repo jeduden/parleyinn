@@ -5,13 +5,17 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
+use audit::entry::{Counter, Kind, Occurrence};
 use key::KeyError;
 use key::signing::{DeviceKey, PublicKey};
 use record::digest::Digest;
 
 use super::check_events::CheckEvents;
 use super::list::{Check, CheckList};
-use super::receipt::{Body, CLAIM, CheckResult, OWN_CHECK, Receipt, ReceiptError, Reuse, Review};
+use super::receipt::{Body, CLAIM, CheckResult, OWN_CHECK, Receipt, Reuse, Review};
+
+/// The operation `make`'s audit entries name.
+const OP: &str = "result-receipt make";
 
 /// A check's events, with the tree it was executed on: none while
 /// unbound.
@@ -43,8 +47,6 @@ pub(crate) struct Inputs<'a> {
 pub(crate) enum MakeError {
     /// The review outcome is not text.
     ReviewNotText,
-    /// The earlier receipt does not read.
-    Earlier(ReceiptError),
     /// The key cannot sign the body.
     Sign(KeyError),
 }
@@ -53,7 +55,6 @@ impl fmt::Display for MakeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::ReviewNotText => f.write_str("the review outcome is not text"),
-            Self::Earlier(e) => write!(f, "read the earlier receipt: {e}"),
             Self::Sign(e) => write!(f, "sign the receipt: {e}"),
         }
     }
@@ -63,10 +64,50 @@ impl std::error::Error for MakeError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Sign(e) => Some(e),
-            Self::Earlier(e) => Some(e),
             Self::ReviewNotText => None,
         }
     }
+}
+
+/// Why `make` reuses nothing from the earlier receipt it was given. It
+/// still signs, and still names that receipt by its digest (ENG-42).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NotReused {
+    /// It does not read under the strict schema.
+    Unreadable,
+    /// A key other than this node's signed it.
+    OtherSigner,
+    /// Its signature does not verify: a byte of it changed.
+    Unverified,
+}
+
+impl NotReused {
+    /// Its fixed detail in the audit log.
+    pub(crate) fn detail(self) -> &'static str {
+        match self {
+            Self::Unreadable => "nothing reused: the earlier receipt does not read",
+            Self::OtherSigner => "nothing reused: another key signed the earlier receipt",
+            Self::Unverified => "nothing reused: the earlier receipt's signature does not verify",
+        }
+    }
+
+    /// Its audit entry, counted under `result_receipt_not_reused` (I6).
+    pub(crate) fn occurrence(self) -> Occurrence<'static> {
+        Occurrence::Degraded {
+            kind: Kind::Dropped,
+            counter: Counter::ResultReceiptNotReused,
+            operation: OP,
+            detail: self.detail(),
+        }
+    }
+}
+
+/// A receipt `make` signed, and why it reused nothing from the earlier
+/// receipt it was given, when it reused nothing from one.
+#[derive(Debug)]
+pub(crate) struct Signed {
+    pub(crate) receipt: Receipt,
+    pub(crate) not_reused: Option<NotReused>,
 }
 
 /// The result `found` gives `check` on `tree`, exactly as recorded:
@@ -107,20 +148,27 @@ fn reused(check: &Check, earlier: &Receipt, tree: &str) -> Option<CheckResult> {
 }
 
 /// The earlier receipt results may be reused from: the one `bytes`
-/// spell, when it verifies under `signer`, this node's own key, so a
-/// receipt handed in never raises a class. None when none is named.
+/// spell, when it reads and verifies under `signer`, this node's own
+/// key, so a receipt handed in never raises a class. None when none is
+/// named.
 ///
 /// # Errors
 ///
-/// Fails when the earlier receipt does not read.
-fn earlier(bytes: Option<&[u8]>, signer: &PublicKey) -> Result<Option<Receipt>, MakeError> {
+/// Names why nothing may be reused from the receipt `bytes` spell.
+pub(crate) fn earlier(
+    bytes: Option<&[u8]>,
+    signer: &PublicKey,
+) -> Result<Option<Receipt>, NotReused> {
     let Some(bytes) = bytes else {
         return Ok(None);
     };
-    let earlier = Receipt::parse(bytes).map_err(MakeError::Earlier)?;
-    let own = earlier.public == *signer && earlier.verify().is_ok();
+    let earlier = Receipt::parse(bytes).map_err(|_| NotReused::Unreadable)?;
+    if earlier.public != *signer {
+        return Err(NotReused::OtherSigner);
+    }
+    earlier.verify().map_err(|_| NotReused::Unverified)?;
 
-    Ok(own.then_some(earlier))
+    Ok(Some(earlier))
 }
 
 /// Each check's result, in the list's order: its fresh events for this
@@ -151,20 +199,17 @@ fn review(bytes: &[u8]) -> Result<Review, MakeError> {
     })
 }
 
-/// The body to sign.
+/// The body to sign, reusing results from `earlier` only.
 ///
 /// # Errors
 ///
-/// Fails on a review outcome that is not text and an earlier receipt
-/// that does not read.
-pub(crate) fn body(inputs: &Inputs, signer: &PublicKey) -> Result<Body, MakeError> {
-    let earlier = earlier(inputs.follows, signer)?;
-
+/// Fails on a review outcome that is not text.
+pub(crate) fn body(inputs: &Inputs, earlier: Option<&Receipt>) -> Result<Body, MakeError> {
     Ok(Body {
         commit: inputs.commit.to_owned(),
         tree: inputs.tree.to_owned(),
         list_digest: inputs.list.digest,
-        results: check_results(inputs, earlier.as_ref()),
+        results: check_results(inputs, earlier),
         review: inputs.review.map(review).transpose()?,
         reviewer_definitions: inputs.reviewer_definitions.map(|b| Digest::of(&[b])),
         follows: inputs.follows.map(|bytes| Digest::of(&[bytes])),
@@ -172,13 +217,24 @@ pub(crate) fn body(inputs: &Inputs, signer: &PublicKey) -> Result<Body, MakeErro
     })
 }
 
-/// The receipt `key` signs over `inputs`.
+/// The receipt `key` signs over `inputs`. An earlier receipt nothing may
+/// be reused from stops no receipt: `make` signs every commit it is asked
+/// for (ENG-42), and says why it reused nothing.
 ///
 /// # Errors
 ///
 /// As [`body`], and when the key cannot sign.
-pub(crate) fn make(key: &DeviceKey, inputs: &Inputs) -> Result<Receipt, MakeError> {
-    Receipt::sign(key, body(inputs, &key.public())?).map_err(MakeError::Sign)
+pub(crate) fn make(key: &DeviceKey, inputs: &Inputs) -> Result<Signed, MakeError> {
+    let (earlier, not_reused) = match earlier(inputs.follows, &key.public()) {
+        Ok(earlier) => (earlier, None),
+        Err(why) => (None, Some(why)),
+    };
+    let receipt = Receipt::sign(key, body(inputs, earlier.as_ref())?).map_err(MakeError::Sign)?;
+
+    Ok(Signed {
+        receipt,
+        not_reused,
+    })
 }
 
 #[cfg(test)]

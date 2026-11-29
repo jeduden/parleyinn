@@ -393,6 +393,22 @@ fn make_carries_the_review_outcome_and_the_earlier_receipt() {
 }
 
 #[test]
+fn an_earlier_receipt_that_does_not_read_stops_no_receipt_and_is_counted() {
+    let w = World::new();
+    let earlier = w.file("earlier.json", "not a receipt");
+
+    let (code, receipt, err) = w.make(&["--follows", &earlier]);
+
+    assert_eq!(code, EXIT_OK, "{err}");
+    let body = &json(&receipt)["body"];
+    assert_eq!(body["follows"], Digest::of(&[b"not a receipt"]).to_hex());
+    assert_eq!(
+        counted(&w.p, "result_receipt_not_reused"),
+        ["nothing reused: the earlier receipt does not read"]
+    );
+}
+
+#[test]
 fn a_changed_receipt_is_refused_with_exit_1() {
     let w = World::new();
     let (_, receipt, _) = w.make(&[]);

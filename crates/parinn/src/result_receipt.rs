@@ -265,7 +265,7 @@ fn make_receipt(
         .map_err(Failure::Store)?
         .ok_or_else(|| Failure::NoRun(run.to_owned()))?;
     let found = found(&store, run, &list, &planner, seams.tree)?;
-    let receipt = make::make(
+    let signed = make::make(
         &key,
         &make::Inputs {
             list: &list,
@@ -279,8 +279,14 @@ fn make_receipt(
         },
     )
     .map_err(Failure::Make)?;
+    if let Some(why) = signed.not_reused {
+        crate::logged(
+            "audit an earlier result receipt reused from never",
+            ctx.audit(&why.occurrence()),
+        );
+    }
 
-    print(stdout, &receipt.to_value())
+    print(stdout, &signed.receipt.to_value())
 }
 
 /// Each check's events in the run `run`, by name, with the tree `tree`
