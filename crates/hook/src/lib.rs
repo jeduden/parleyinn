@@ -29,13 +29,20 @@ pub const HOOK_INPUT_LIMIT: usize = 1 << 20;
 /// The deepest a hook input's JSON may nest (SEC-05).
 pub const NESTING_LIMIT: usize = 64;
 
-/// A hook ParleyInn installs: only those through which it writes to an
-/// agent (§9.1).
+/// A hook ParleyInn installs (§9.1): those through which it writes to
+/// an agent, and, matched to `Bash`, those that record a planned check's
+/// worktree matches and write nothing to the agent (REC-27).
+/// `PostToolUseFailure` joins once a supported release records its hook
+/// input, so its shape is known (REC-26).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Hook {
     SessionStart,
     UserPromptSubmit,
     PermissionRequest,
+    /// Before a `Bash` tool call.
+    PreToolUse,
+    /// After a `Bash` tool call that succeeded.
+    PostToolUse,
 }
 
 impl Hook {
@@ -46,6 +53,8 @@ impl Hook {
             "SessionStart" => Some(Self::SessionStart),
             "UserPromptSubmit" => Some(Self::UserPromptSubmit),
             "PermissionRequest" => Some(Self::PermissionRequest),
+            "PreToolUse" => Some(Self::PreToolUse),
+            "PostToolUse" => Some(Self::PostToolUse),
             _ => None,
         }
     }
@@ -58,6 +67,8 @@ impl Hook {
             Self::SessionStart => "SessionStart",
             Self::UserPromptSubmit => "UserPromptSubmit",
             Self::PermissionRequest => "PermissionRequest",
+            Self::PreToolUse => "PreToolUse",
+            Self::PostToolUse => "PostToolUse",
         }
     }
 
@@ -68,6 +79,8 @@ impl Hook {
             Self::SessionStart => "hook SessionStart",
             Self::UserPromptSubmit => "hook UserPromptSubmit",
             Self::PermissionRequest => "hook PermissionRequest",
+            Self::PreToolUse => "hook PreToolUse",
+            Self::PostToolUse => "hook PostToolUse",
         }
     }
 
@@ -76,7 +89,7 @@ impl Hook {
     #[must_use]
     pub fn budget(self) -> Duration {
         match self {
-            Self::SessionStart => Duration::from_millis(150),
+            Self::SessionStart | Self::PreToolUse | Self::PostToolUse => Duration::from_millis(150),
             Self::UserPromptSubmit | Self::PermissionRequest => Duration::from_millis(50),
         }
     }
@@ -87,7 +100,9 @@ impl Hook {
     #[must_use]
     pub fn harness_timeout(self) -> Duration {
         match self {
-            Self::SessionStart | Self::UserPromptSubmit => Duration::from_secs(5),
+            Self::SessionStart | Self::UserPromptSubmit | Self::PreToolUse | Self::PostToolUse => {
+                Duration::from_secs(5)
+            }
             Self::PermissionRequest => Duration::from_secs(30),
         }
     }
