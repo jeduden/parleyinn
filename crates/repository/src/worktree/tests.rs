@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use testkit::TempDir;
 
-use super::{MAX_HASHED, Walk, stat_of};
+use super::{CHUNK, MAX_HASHED, Walk, stat_of};
 use crate::Error;
 use crate::fixture::mkfifo;
 use crate::ignore::{Rules, parse};
@@ -334,6 +334,33 @@ fn the_deadline_stops_the_walk() {
     let tracked = nest(&entries).unwrap();
     let result = Walk::new(&|| true, LATER, Rules::default()).root(dir.path(), &tracked);
     assert!(matches!(result, Err(Error::Deadline)));
+}
+
+/// A deadline that passes once it has been asked more than `polls`
+/// times, counting each ask in `asked`.
+fn after(asked: &std::cell::Cell<u32>, polls: u32) -> impl Fn() -> bool + '_ {
+    move || {
+        asked.set(asked.get() + 1);
+        asked.get() > polls
+    }
+}
+
+#[test]
+fn the_deadline_stops_a_hash_between_chunks() {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("big");
+    let data = vec![b'x'; 3 * CHUNK];
+    fs::write(&path, &data).unwrap();
+    let asked = std::cell::Cell::new(0_u32);
+    let deadline = after(&asked, 1);
+    let result = Walk::new(&deadline, LATER, Rules::default()).hash(&path);
+    assert!(matches!(result, Err(Error::Deadline)), "{result:?}");
+    assert_eq!(asked.get(), 2, "it stops on the ask after the first chunk");
+    let asked = std::cell::Cell::new(0_u32);
+    let deadline = after(&asked, u32::MAX);
+    let id = Walk::new(&deadline, LATER, Rules::default()).hash(&path);
+    assert_eq!(id.unwrap(), blob(&data));
+    assert_eq!(asked.get(), 4, "asked before each chunk and before the end");
 }
 
 #[test]
