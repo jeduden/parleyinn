@@ -1,6 +1,7 @@
 use super::{EXECUTABLE, GITLINK, MAX_PATH, SYMLINK, Stat, parse, valid_path};
 use crate::Error;
 use crate::fixture::index::{entry_bytes, file, index, index_of};
+use crate::sha1::Sha1;
 
 fn corrupt<T: std::fmt::Debug>(result: Result<T, Error>) {
     assert!(matches!(result, Err(Error::Corrupt(_))), "{result:?}");
@@ -82,10 +83,12 @@ fn a_bad_checksum_signature_or_length_is_corrupt() {
     let last = data.len() - 1;
     data[last] ^= 1;
     corrupt(parse(&data));
-    let mut data = index(&[]);
-    data[0] = b'X';
-    let fixed = index_of(2, 0, &[]);
-    corrupt(parse(&[&data[..12], &fixed[12..]].concat()));
+    let mut body = b"XIRC".to_vec();
+    body.extend([0, 0, 0, 2, 0, 0, 0, 0]);
+    let mut sha = Sha1::new();
+    sha.update(&body);
+    body.extend(sha.finish());
+    corrupt(parse(&body));
     corrupt(parse(&[0; 31]));
     corrupt(parse(&[]));
 }

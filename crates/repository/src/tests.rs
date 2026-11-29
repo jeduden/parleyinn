@@ -6,8 +6,8 @@ use std::time::SystemTime;
 use testkit::TempDir;
 
 use super::{
-    CommitId, Error, RepositoryIdentity, commit_object_id, git_dir, has_commit, identity,
-    root_commit, roots,
+    CommitId, Error, Located, MatchState, RepositoryIdentity, commit_object_id, git_dir,
+    has_commit, identity, root_commit, roots, worktree_match,
 };
 use crate::fixture::{put_commit, put_object};
 use crate::loose::rel_of;
@@ -63,6 +63,18 @@ fn snapshot(dir: &Path) -> BTreeMap<PathBuf, Option<(Vec<u8>, SystemTime)>> {
         }
     }
     seen
+}
+
+#[test]
+fn a_worktree_match_of_a_git_directory_that_is_not_there_is_unknown() {
+    let dir = TempDir::new().unwrap();
+    let located = Located {
+        worktree: dir.path().to_path_buf(),
+        git_dir: dir.path().join(".git"),
+    };
+    let found = worktree_match(&located, &|| false);
+    assert!(matches!(found.state, MatchState::Unknown(Error::Io { .. })));
+    assert_eq!((found.commit, found.tree), (None, None));
 }
 
 #[test]

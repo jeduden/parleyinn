@@ -70,7 +70,8 @@ pub(crate) struct Walk<'a> {
     written: (u32, u32),
     rules: Rules,
     hashed: u64,
-    listed: usize,
+    /// The directory entries the walk may still list.
+    entries_left: usize,
 }
 
 impl<'a> Walk<'a> {
@@ -82,7 +83,7 @@ impl<'a> Walk<'a> {
             written,
             rules,
             hashed: 0,
-            listed: 0,
+            entries_left: MAX_ENTRIES,
         }
     }
 
@@ -137,10 +138,10 @@ impl<'a> Walk<'a> {
         for entry in fs::read_dir(dir).map_err(Error::io("a worktree directory"))? {
             check(self.deadline)?;
             let entry = entry.map_err(Error::io("a worktree directory"))?;
-            self.listed += 1;
-            if self.listed > MAX_ENTRIES {
-                return Err(Error::TooLarge("worktree entries"));
-            }
+            self.entries_left = self
+                .entries_left
+                .checked_sub(1)
+                .ok_or(Error::TooLarge("worktree entries"))?;
             let kind = entry
                 .file_type()
                 .map_err(Error::io("a worktree directory"))?;

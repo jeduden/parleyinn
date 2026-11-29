@@ -11,7 +11,7 @@ use crate::fixture::mkfifo;
 use crate::ignore::{Rules, parse};
 use crate::index::{EXECUTABLE, Entry, GITLINK, REGULAR, SYMLINK};
 use crate::sha1::object_id;
-use crate::tree_build::nest;
+use crate::tree_build::{MAX_DEPTH, nest};
 
 /// An index written long after every file: no entry is racy.
 const LATER: (u32, u32) = (u32::MAX, 0);
@@ -269,6 +269,34 @@ fn hashing_past_the_cap_is_too_large() {
     };
     let result = walk(dir.path(), &[entry], EARLIER);
     assert!(matches!(result, Err(Error::TooLarge(_))), "{result:?}");
+}
+
+#[test]
+fn untracked_nesting_past_the_depth_bound_is_too_large() {
+    let (dir, entries) = worktree();
+    fs::create_dir_all(dir.path().join("d/".repeat(MAX_DEPTH + 1))).unwrap();
+    let result = walk(dir.path(), &entries, LATER);
+    assert!(matches!(result, Err(Error::TooLarge(_))), "{result:?}");
+}
+
+#[test]
+fn listing_past_the_entry_bound_is_too_large() {
+    let (dir, entries) = worktree();
+    let tracked = nest(&entries).unwrap();
+    let mut walk = Walk::new(&|| false, LATER, Rules::default());
+    walk.entries_left = 2;
+    let result = walk.root(dir.path(), &tracked);
+    assert!(matches!(result, Err(Error::TooLarge(_))), "{result:?}");
+}
+
+/// A file of `/proc` says it is empty and then gives bytes: it is read
+/// as one that changed while it was read.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_file_whose_length_changes_while_read_is_unsupported() {
+    let mut walk = Walk::new(&|| false, LATER, Rules::default());
+    let result = walk.hash(Path::new("/proc/self/status"));
+    assert!(matches!(result, Err(Error::Unsupported(_))), "{result:?}");
 }
 
 #[test]
