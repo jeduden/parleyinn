@@ -126,13 +126,33 @@ fn check_extension(key: &str, value: &str) -> Result<(), Error> {
     }
 }
 
+/// The lines of `text` as git reads them: one that ends in a backslash
+/// escaping nothing, outside a comment, goes on in the next.
+fn joined(text: &str) -> Vec<String> {
+    let mut lines = Vec::new();
+    let mut held = String::new();
+    for line in text.lines() {
+        held.push_str(line);
+        let trailing = held.bytes().rev().take_while(|&b| b == b'\\').count();
+        if trailing % 2 == 1 && uncommented(&held).len() == held.len() {
+            held.pop();
+        } else {
+            lines.push(std::mem::take(&mut held));
+        }
+    }
+    if !held.is_empty() {
+        lines.push(held);
+    }
+    lines
+}
+
 /// Each setting of a configuration, in order: its section, its key and
 /// its value as [`entry`] gives them. A key with no `=` holds `true`, as
 /// git reads it.
 pub(crate) fn settings(text: &str) -> Vec<(String, String, String)> {
     let mut section = String::new();
     let mut found = Vec::new();
-    for line in text.lines() {
+    for line in &joined(text) {
         let mut rest = line.trim();
         if let Some(inner) = rest.strip_prefix('[') {
             let (name, after) = inner.split_once(']').unwrap_or((inner, ""));

@@ -211,6 +211,17 @@ fn a_comment_starts_outside_quotes_only() {
     assert_eq!(values, expected);
 }
 
+#[test]
+fn a_line_ending_in_a_backslash_goes_on_in_the_next_but_a_comment_does_not() {
+    let text = "[core]\n\tautocrlf = \\\ntrue\n\tp = a\\\\\n# x \\\n\tbare = no\n";
+    let found = settings(text);
+    let values: Vec<(&str, &str)> = found
+        .iter()
+        .map(|(_, k, v)| (k.as_str(), v.as_str()))
+        .collect();
+    assert_eq!(values, [("autocrlf", "true"), ("p", "a\\"), ("bare", "no")]);
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn a_plain_configuration_leaves_a_worktree_match_decidable() {
