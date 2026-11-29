@@ -77,7 +77,9 @@ approval ([ADR-2611152235][guard]).
   device key, as no confirmation key is listed there. PRV-12's gains
   one step, which copies the rotation's signature into a confirm, a
   choose or a reject, so its own scenario checks that every signature
-  names its kind.
+  names its kind. PRV-18's gains one, which shows what a reject
+  concerns before it takes effect, and PIN-10's names each reason class
+  PRV-18 fixes for a pin a restore block withholds.
 
 ### Security analysis (author)
 

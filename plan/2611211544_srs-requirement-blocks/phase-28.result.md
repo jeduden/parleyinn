@@ -65,15 +65,17 @@ summary: >-
   Its nit would move the step to PRV-12's scenario, which records no
   confirm to copy, so it stays.
 - The pull request's review blocked on PIN-10's step, which named one
-  of the three reason classes PRV-18 fixes; it names all three. Three
-  of its four nits are fixed; the fourth's step cites PRV-17 already.
+  of the three reason classes PRV-18 fixes; it names all three, each
+  with its pin. PRV-18's scenario checks what a reject and a
+  `recovered` show first, and the model's void key event cites
+  PRV-12; the token key's step cites PRV-17 already.
 
 ## Next
 
 - When the parts' scenarios go live, they gain the steps PRV-12's
   never had, the nits the review left: a `recovered` joining an
   inception, a confirm with a presence proof, an enrolled
-  authenticator, and what a confirm, choose or reject shows first.
+  authenticator, and what a confirm or a choose shows first.
 - OQ-52's closing note keeps PRV-12, as the stakeholder closed it on
   13 October, and §13 is at its token budget.
 - #205's nit, U8 for LANE-36 in Appendix C, waits for Appendix C
