@@ -248,6 +248,13 @@ pub enum Counter {
     /// the index was left unchecked, neither passed nor failed (ADM-09,
     /// ENG-03, I6).
     VerifyTimedOut,
+    /// `parinn result-receipt check` refused a result receipt, once per
+    /// reason (ENG-44, I6).
+    ResultReceiptRefused,
+    /// `parinn result-receipt check` found a check, or the review
+    /// outcome, the receipt does not answer: a gap for the forge's CI to
+    /// run (ENG-44, I6).
+    ResultReceiptGap,
 }
 
 impl Counter {
@@ -320,6 +327,8 @@ impl Counter {
             Self::RetentionPurged => "retention_purged",
             Self::RetentionFailed => "retention_failed",
             Self::VerifyTimedOut => "verify_timed_out",
+            Self::ResultReceiptRefused => "result_receipt_refused",
+            Self::ResultReceiptGap => "result_receipt_gap",
         }
     }
 }
