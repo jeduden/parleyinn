@@ -147,6 +147,14 @@ fn make_args(checks: &str) -> Vec<&str> {
     ]
 }
 
+/// `args` with the value after `flag` replaced by `value`.
+#[track_caller]
+fn with_value<'a>(mut args: Vec<&'a str>, flag: &str, value: &'a str) -> Vec<&'a str> {
+    let at = args.iter().position(|a| *a == flag).unwrap() + 1;
+    args[at] = value;
+    args
+}
+
 fn json(out: &str) -> Value {
     serde_json::from_str(out).unwrap()
 }
@@ -548,9 +556,8 @@ fn make_in(p: &Process, seams: &Seams) -> (u8, String) {
     let (mut out, mut err) = (Vec::new(), Vec::new());
     let checks = p.dir.path().join("c.txt");
     fs::write(&checks, "fmt|x\n").unwrap();
-    let mut args = make_args("");
     let checks = checks.display().to_string();
-    args[2] = &checks;
+    let args = make_args(&checks);
 
     let code = p.with_context(&DEV, |ctx| {
         dispatch(
@@ -597,12 +604,10 @@ fn a_failing_executable_read_fails_make() {
 fn a_bad_command_line_exits_2() {
     let w = World::new();
     let checks = w.checks();
-    let mut bad_commit = make_args(&checks);
-    bad_commit[4] = "xyz";
+    let bad_commit = with_value(make_args(&checks), "--commit", "xyz");
     let mut with_run = make_args(&checks);
     with_run.extend(["--run", "t"]);
-    let mut bad_script = make_args(&checks);
-    bad_script[8] = "a;b";
+    let bad_script = with_value(make_args(&checks), "--script", "a;b");
     for args in [
         vec![],
         vec!["nope"],
