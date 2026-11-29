@@ -90,7 +90,7 @@ fn an_honest_receipt_is_accepted_and_every_check_is_a_gap_in_this_first_cut() {
     assert!(report.answered.is_empty());
     assert_eq!(report.gaps.len(), 3);
     for gap in &report.gaps[..2] {
-        assert_eq!(gap.why, Why::Claim);
+        assert_eq!(gap.why, GapReason::Claim);
         assert_eq!(
             gap.why.reason(),
             "its evidence class claim is below own check"
@@ -156,7 +156,7 @@ fn a_receipt_that_does_not_parse_is_refused_and_answers_nothing() {
         assert!(only_refusal(&report).contains("receipt"));
         assert!(report.answered.is_empty());
         assert_eq!(report.gaps.len(), 3);
-        assert_eq!(report.gaps[0].why, Why::Refused);
+        assert_eq!(report.gaps[0].why, GapReason::Refused);
         assert_eq!(report.gaps[2].name, "review");
     }
 }
@@ -296,7 +296,7 @@ fn the_report_prints_its_decision_refusals_answers_and_gaps() {
         answered: vec!["a".into()],
         gaps: vec![Gap {
             name: "b".into(),
-            why: Why::NoResult,
+            why: GapReason::NoResult,
         }],
     };
 
@@ -336,7 +336,7 @@ fn a_class_above_own_check_answers_no_check() {
             .into_iter()
             .map(|name| Gap {
                 name: name.to_owned(),
-                why: Why::Above,
+                why: GapReason::Above,
             })
             .chain([review_gap()])
             .collect();
@@ -582,7 +582,7 @@ fn a_refusal_is_audited_under_its_counter_keyed_by_the_check_it_names() {
 fn a_gap_is_audited_under_its_counter_keyed_by_its_check() {
     let gap = Gap {
         name: "lint".into(),
-        why: Why::Failed,
+        why: GapReason::Failed,
     };
 
     assert_eq!(
@@ -600,14 +600,14 @@ fn a_gap_is_audited_under_its_counter_keyed_by_its_check() {
 #[test]
 fn each_gap_has_a_fixed_detail_of_its_own() {
     let all = [
-        Why::Refused,
-        Why::NoResult,
-        Why::OtherEntry,
-        Why::Failed,
-        Why::Claim,
-        Why::Unrecognized,
-        Why::Above,
-        Why::Review,
+        GapReason::Refused,
+        GapReason::NoResult,
+        GapReason::OtherEntry,
+        GapReason::Failed,
+        GapReason::Claim,
+        GapReason::Unrecognized,
+        GapReason::Above,
+        GapReason::Review,
     ];
     let details: std::collections::BTreeSet<&str> = all.iter().map(|w| w.detail()).collect();
     let reasons: std::collections::BTreeSet<&str> = all.iter().map(|w| w.reason()).collect();

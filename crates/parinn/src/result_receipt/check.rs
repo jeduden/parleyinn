@@ -153,7 +153,7 @@ impl Refusal {
 
 /// Why the receipt does not answer a check.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Why {
+pub(crate) enum GapReason {
     Refused,
     NoResult,
     OtherEntry,
@@ -164,7 +164,7 @@ pub(crate) enum Why {
     Review,
 }
 
-impl Why {
+impl GapReason {
     /// What the report and stderr say.
     pub(crate) fn reason(self) -> &'static str {
         match self {
@@ -202,7 +202,7 @@ impl Why {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Gap {
     pub(crate) name: String,
-    pub(crate) why: Why,
+    pub(crate) why: GapReason,
 }
 
 impl Gap {
@@ -291,7 +291,7 @@ pub(crate) fn check(inputs: &Inputs) -> Report {
 fn review_gap() -> Gap {
     Gap {
         name: REVIEW.to_owned(),
-        why: Why::Review,
+        why: GapReason::Review,
     }
 }
 
@@ -305,7 +305,7 @@ fn refused(list: &CheckList, refusals: Vec<Refusal>) -> Report {
             .iter()
             .map(|c| Gap {
                 name: c.name.clone(),
-                why: Why::Refused,
+                why: GapReason::Refused,
             })
             .chain([review_gap()])
             .collect(),
@@ -418,21 +418,21 @@ fn rank(class: &str) -> u8 {
 }
 
 /// Why the receipt does not answer `check`: none when it does.
-fn gap(check: &Check, results: &[CheckResult]) -> Option<Why> {
+fn gap(check: &Check, results: &[CheckResult]) -> Option<GapReason> {
     let Some(result) = results.iter().find(|r| r.name == check.name) else {
-        return Some(Why::NoResult);
+        return Some(GapReason::NoResult);
     };
     let class = rank(&result.evidence_class);
     if result.entry_digest != check.entry_digest {
-        Some(Why::OtherEntry)
+        Some(GapReason::OtherEntry)
     } else if !result.passed {
-        Some(Why::Failed)
+        Some(GapReason::Failed)
     } else if class < rank(OWN_CHECK) && result.evidence_class == CLAIM {
-        Some(Why::Claim)
+        Some(GapReason::Claim)
     } else if class < rank(OWN_CHECK) {
-        Some(Why::Unrecognized)
+        Some(GapReason::Unrecognized)
     } else if class > rank(OWN_CHECK) {
-        Some(Why::Above)
+        Some(GapReason::Above)
     } else {
         None
     }
