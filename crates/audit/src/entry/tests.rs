@@ -189,6 +189,10 @@ fn each_counter_of_the_result_receipt_check_has_its_name() {
         "result_receipt_refused"
     );
     assert_eq!(Counter::ResultReceiptGap.as_str(), "result_receipt_gap");
+    assert_eq!(
+        Counter::ResultReceiptNotReused.as_str(),
+        "result_receipt_not_reused"
+    );
 }
 
 #[test]

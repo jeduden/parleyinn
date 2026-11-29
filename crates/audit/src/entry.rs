@@ -255,6 +255,10 @@ pub enum Counter {
     /// outcome, the receipt does not answer: a gap for the forge's CI to
     /// run (ENG-44, I6).
     ResultReceiptGap,
+    /// `parinn result-receipt make` was given an earlier result receipt
+    /// it reuses nothing from: one that does not read, that another key
+    /// signed or that does not verify (ENG-42, I6).
+    ResultReceiptNotReused,
 }
 
 impl Counter {
@@ -329,6 +333,7 @@ impl Counter {
             Self::VerifyTimedOut => "verify_timed_out",
             Self::ResultReceiptRefused => "result_receipt_refused",
             Self::ResultReceiptGap => "result_receipt_gap",
+            Self::ResultReceiptNotReused => "result_receipt_not_reused",
         }
     }
 }
