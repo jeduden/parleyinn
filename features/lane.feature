@@ -11,15 +11,11 @@ Feature: Room (LANE)
     And a run of "alice" on branch "main" of repository "app", which no room names, that joined room "R" naming branch "feature/x" of "app" and branch "docs" of repository "site" by branch links
     When the run switches to branch "feature/x", and later to branch "spike", which no room names
     Then the events before the first switch went to the run's personal-room seat, with no ParleyInn command and no room created
-    And that personal room was created when "alice" installed ParleyInn on the node, by "parinn install", the plugin or the managed install path, as the first act of her device seat there, recorded at ParleyInn's first start there, and that seat's add, and ParleyInn created no room on its own initiative
+    And that personal room was created when "alice" installed ParleyInn on the node, by "parinn install", the plugin or the managed install path, as the first act of her device seat there, recorded at ParleyInn's first start there, and that seat's add
     And the events after the switch to "feature/x" went to the writer of the run's seat in "R", with no principal act
     And the events after the switch to "spike" went to its personal-room seat again
     And each event belongs to exactly one seat's writer and names its run, and the run's history spans both writers, tied together by the run
-    And a room created by a principal, or by an agent for its principal, has an id derived from the creating seat's first key and 128 random bits minted by the creating node, and its create room act is the first act of the creating seat's writer and that seat's add, while a create room act naming that id from a seat whose first key does not derive it is void and shown
-    And a room has at most one intent, its conversation, seats and pins, and branches in any number of repositories, each named by a branch link
-    And a branch with no remote gets a provisional, node-local identity, rebound when it is pushed, without rewriting the record
-    And a branch belongs to the room whose branch link names it first in causal order, a branch link that would move it to another room is void and shown, and of two concurrent branch links naming one branch from two rooms the one with the lower commitment stands and the other is shown void
-    And renaming a room leaves its id unchanged, and no table maps a run to a seat: its seats derive only from its personal-room seat, the create room and join acts its seats' writers record, and the seats naming one of its seats
+    And no table maps a run to a seat: its seats derive only from its personal-room seat, the create room and join acts its seats' writers record, and the seats naming one of its seats
     And a run's seat in a room the run created routes its events exactly as a seat it joined
     And a principal act of "alice" on "R", from a node of hers with no seat in "R", is recorded on that node's device seat in "R", which joins without admission since her run's seat is a member there
     And a principal act of "alice" that acts on no room, such as her risk acceptance, goes to the recording node's device seat in her personal room
@@ -238,3 +234,22 @@ Feature: Room (LANE)
     And so does a tombstone, an erasure request a retention policy sends, or a bridge's or the launcher's event about the foreign room that a node of the person records
     When the person records a trust grant for the bundle's principal key
     Then every event of the foreign room stays untrusted
+
+  @LANE-35 @P0 @I1 @I10 @pending
+  Scenario: a room's id derives from its creating seat, a branch belongs to the first room whose branch link names it, and ParleyInn creates no room on its own
+    Given an isolated ParleyInn home
+    And a room "R" that "alice" created through her device seat, and a room "Q" that an agent of hers created through "room_create"
+    And a foreign room "F" of another principal, "bob"
+    When "R" names branch "feature/x" of repository "app", branch "docs" of repository "site" and branch "spike" of "app", which has no remote, by branch links, and "Q" later names "feature/x" too
+    And "F" names branch "feature/x" of repository "app" by a branch link, and a seat of "bob" records a create room act naming the id of "R"
+    Then a room created by a principal, or by an agent for its principal, has an id derived from the creating seat's first key and 128 random bits minted by the creating node, and its create room act is the first act of the creating seat's writer and that seat's add, while a create room act naming that id from a seat whose first key does not derive it is void and shown
+    And "Q" is owned by "alice"
+    And a room has at most one intent, its conversation, seats and pins, and branches in any number of repositories, each named by a branch link
+    And each branch is identified by its repository's identity, its remote URL and its name, so a branch "feature/x" of repository "site" is not the branch "feature/x" of "app"
+    And a branch with no remote gets a provisional, node-local identity, rebound when it is pushed, without rewriting the record
+    And a branch belongs to the room whose branch link names it first in causal order, a branch link that would move it to another room is void and shown, and of two concurrent branch links naming one branch from two rooms the one with the lower commitment stands and the other is shown void
+    And "feature/x" stays in "R" until a room enters or leaves "alice"'s rooms or a concurrent branch link arrives
+    And the branch link of "F" naming "feature/x" voids no branch link, and "feature/x" stays in "R"
+    And renaming a room leaves its id unchanged
+    And ParleyInn created no room on its own initiative
+    And each branch name is sanitized per LMK-03 before any structural use

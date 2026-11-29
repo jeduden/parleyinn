@@ -304,7 +304,7 @@
         },
         {
           "file": "docs/domain-model/git-and-forge.md",
-          "quote": "So only that room takes a run's events on it, and the room trailer of each commit on it names that room (LANE-28)."
+          "quote": "So only that room takes a run's events on it (LANE-01), and the room trailer of each commit on it names that room (LANE-28)."
         }
       ]
     },
@@ -832,7 +832,7 @@
       "texts": [
         {
           "file": "docs/domain-model/git-and-forge.md",
-          "quote": "It moves only when a room enters or leaves those rooms or a concurrent branch link arrives (LANE-01)"
+          "quote": "It moves only when a room enters or leaves those rooms or a concurrent branch link arrives (LANE-35)"
         },
         {
           "file": "docs/srs/05b-lane-requirements.md",
@@ -2087,7 +2087,7 @@
       "texts": [
         {
           "file": "docs/srs/13-open-questions-and-risks.md",
-          "quote": "(a) whether binding a provisional repository identity (LANE-02), or a branch's provisional identity on push (LANE-01), is a structural event naming both identities that moves"
+          "quote": "(a) whether binding a provisional repository identity (LANE-02), or a branch's provisional identity on push (LANE-35), is a structural event naming both identities that moves"
         }
       ]
     },

@@ -217,6 +217,25 @@ fn a_store_missing_the_specialist_s_answer_or_holding_another_is_named() {
 }
 
 #[test]
+fn a_store_entry_that_does_not_read_is_named() {
+    let (key, weighing) = ("a".repeat(64), "c".repeat(64));
+    let names = vec![
+        Ok(OsString::from(&key)),
+        Err(io::Error::other("an entry gone")),
+        Ok(OsString::from(&weighing)),
+        Ok(OsString::from(format!(".{weighing}.1.tmp"))),
+    ];
+
+    assert_eq!(
+        listed_problems(Path::new("answers"), &key, names),
+        [
+            "read an entry of answers: an entry gone".to_owned(),
+            format!("review-code's partial weighing was stored as {weighing}"),
+        ]
+    );
+}
+
+#[test]
 fn a_store_that_cannot_be_listed_is_named() {
     let work = TempDir::new().unwrap();
     let id = work.path().join(review_run::run_id::RUN_ID);

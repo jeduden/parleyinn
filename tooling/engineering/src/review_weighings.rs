@@ -28,7 +28,9 @@
 //! specialist's answer but not the partial weighing, so the next review
 //! takes the one and runs the generalist again.
 
+use std::ffi::OsString;
 use std::fs;
+use std::io;
 use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 
@@ -405,18 +407,43 @@ pub fn stored_problems(workdir: &Path, store: &Path, what: &str) -> Vec<String> 
             return problems;
         }
     };
-    let mut others: Vec<String> = entries
-        .flatten()
-        .map(|entry| entry.file_name().to_string_lossy().into_owned())
-        .filter(|name| review_run::key::is_key(name) && *name != key)
-        .collect();
+    problems.extend(listed_problems(
+        store,
+        &key,
+        entries.map(|entry| entry.map(|entry| entry.file_name())),
+    ));
+
+    problems
+}
+
+/// What the listing of the answer store at `store` shows besides the
+/// specialist's answer under `key`: each entry that did not read, which
+/// could hold the generalist's partial weighing, then each answer
+/// stored under another key, which can only be that weighing.
+fn listed_problems(
+    store: &Path,
+    key: &str,
+    names: impl IntoIterator<Item = io::Result<OsString>>,
+) -> Vec<String> {
+    let mut problems = Vec::new();
+    let mut others = Vec::new();
+    for name in names {
+        match name {
+            Ok(name) => {
+                let name = name.to_string_lossy().into_owned();
+                if review_run::key::is_key(&name) && name != key {
+                    others.push(name);
+                }
+            }
+            Err(e) => problems.push(format!("read an entry of {}: {e}", store.display())),
+        }
+    }
     others.sort();
     problems.extend(
         others
             .into_iter()
             .map(|other| format!("{GENERALIST}'s {what} was stored as {other}")),
     );
-
     problems
 }
 

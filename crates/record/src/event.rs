@@ -8,7 +8,7 @@
 pub enum EventKind {
     /// A key event of a key event log (PRV-12).
     KeyEvent,
-    /// A create room act (LANE-01).
+    /// A create room act (LANE-35).
     CreateRoom,
     /// A certificate record: a seat certificate's digest, recorded in a
     /// device seat (PRV-11, PRV-12).

@@ -75,9 +75,8 @@ row: "- [{title}]({filename}) — {summary}"
   fields ADM-07 names, so every derived artifact derives as before but for the
   purged content (ADM-07, REC-17; open: OQ-44).
 - Principals and agents create rooms, an agent's owned by its principal;
-ParleyInn
-  never does on its own initiative, a personal room coming from its principal's
-  install or a node clone (LANE-01, ADM-02).
+  ParleyInn never does on its own initiative, a personal room coming from its
+  principal's install or a node clone (LANE-35, LANE-01, ADM-02).
 - Recall defaults to the calling agent's current run, through every writer of
   its seats, whatever room each belongs to. It extends only to the principal's
   rooms the agent has a seat in, with the cross-room posts they show, or to a
