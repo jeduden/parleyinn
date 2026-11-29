@@ -422,6 +422,7 @@ impl<'j> Recording<'j> {
                 ceiling: self.job.os_home.as_deref(),
                 git_config: self.job.user_git_config.as_ref(),
                 deadline: &expired,
+                reader: &tool_call::OnDisk,
             },
         );
         let (found, why) = match decided {
