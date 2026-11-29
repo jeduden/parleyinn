@@ -1,7 +1,7 @@
 ---
 n: 2
 title: "The first cut: result-receipt plan, make and check"
-status: "🔳"
+status: "✅"
 result: false
 ---
 # Phase 2: the first cut of result-receipt plan, make and check
