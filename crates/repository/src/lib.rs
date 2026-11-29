@@ -8,6 +8,7 @@
 
 #[cfg(target_os = "linux")]
 mod attributes;
+mod branch_file;
 mod deadline;
 mod delta;
 mod error;
@@ -113,6 +114,25 @@ pub fn has_commit(git_dir: &Path, id: &CommitId) -> Result<bool, Error> {
 /// See [`Error`].
 pub fn identity(git_dir: &Path, deadline: &dyn Deadline) -> Result<RepositoryIdentity, Error> {
     root_commit(git_dir, deadline).map(RepositoryIdentity::from_root)
+}
+
+/// The bytes of the file at `path`, `/`-separated parts from the tree's
+/// top, in the tree of the default branch's tip of the clone whose git
+/// directory is `git_dir`, read from the clone's objects alone, never
+/// the worktree: the default branch's list of checks a planned check's
+/// command names (REC-27). None when the branch has no commit, or `path`
+/// names no regular file there: a symbolic link, a submodule, or a part
+/// that is empty, `.` or `..` names none.
+///
+/// # Errors
+///
+/// See [`Error`]; [`Error::Deadline`] once `deadline` passes.
+pub fn default_branch_file(
+    git_dir: &Path,
+    path: &str,
+    deadline: &dyn Deadline,
+) -> Result<Option<Vec<u8>>, Error> {
+    branch_file::read(git_dir, path, deadline)
 }
 
 /// The worktree match (REC-27) of the worktree and git directory that

@@ -141,6 +141,44 @@ fn a_repository_with_loose_objects_is_named_by_its_root() {
 }
 
 #[test]
+fn a_file_of_the_default_branch_is_what_git_shows_loose_and_packed() {
+    let Some(world) = World::new() else { return };
+    let repo = world.init("listed");
+    fs::create_dir_all(repo.join(".parinn")).unwrap();
+    world.commit(&repo, ".parinn/checks", "fmt|cargo fmt\n", "first");
+    world.history(&repo, 12);
+    world.commit(&repo, ".parinn/checks", "fmt|cargo fmt\nlint|x\n", "last");
+    let git = repo.join(".git");
+    for packed in [false, true] {
+        if packed {
+            world.git(&repo, &["repack", "-adfq", "--window=250", "--depth=250"]);
+            world.git(&repo, &["prune-packed"]);
+        }
+        for path in [".parinn/checks", "data.txt"] {
+            let shown = world.git(&repo, &["show", &format!("HEAD:{path}")]);
+            let read = repository::default_branch_file(&git, path, &|| false).unwrap();
+            assert_eq!(
+                read.as_deref(),
+                Some(shown.as_bytes()),
+                "{path}, packed {packed}"
+            );
+        }
+        assert_eq!(
+            repository::default_branch_file(&git, ".parinn/none", &|| false).unwrap(),
+            None
+        );
+    }
+    // A change in the worktree is not the branch's.
+    fs::write(repo.join(".parinn/checks"), "forged|true\n").unwrap();
+    assert_eq!(
+        repository::default_branch_file(&git, ".parinn/checks", &|| false)
+            .unwrap()
+            .as_deref(),
+        Some(b"fmt|cargo fmt\nlint|x\n".as_slice())
+    );
+}
+
+#[test]
 fn a_repository_with_no_commit_is_provisional() {
     let Some(world) = World::new() else { return };
     let repo = world.init("empty");
