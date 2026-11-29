@@ -3,7 +3,7 @@
 //! plan names each check's planned command; the editing run's transcript,
 //! of Claude Code 2.1.296's recorded shape, holds two planned Bash calls,
 //! one passing and one with `is_error` true, and a third bound to another
-//! entry; `make` signs both captures with their addresses, each `claim`
+//! entry; `make` signs both results with their addresses, each `claim`
 //! while its tree is unbound (ENG-42); `check` finds every check a gap,
 //! and refuses a receipt with one changed byte (ENG-44). Each gap and
 //! refusal is in the home's audit log under its counter (I6).
@@ -150,7 +150,7 @@ fn make_args(checks: &str) -> Vec<&str> {
     ]
 }
 
-/// The receipt holds fmt's and lint's captures, in `writer`, each a
+/// The receipt holds fmt's and lint's results, in `writer`, each a
 /// fresh `claim` on an unbound tree, lint's failed.
 #[track_caller]
 fn assert_two_unbound_claims(receipt: &Value, writer: &str) {
@@ -165,10 +165,10 @@ fn assert_two_unbound_claims(receipt: &Value, writer: &str) {
         assert_eq!(result["evidence_class"], "claim");
         assert_eq!(result["tree"], "unbound");
         assert_eq!(result["origin"], "fresh");
-        let capture = result["capture"].as_str().unwrap();
-        assert!(capture.starts_with(&format!("{writer}:")), "{capture}");
+        let address = result["address"].as_str().unwrap();
+        assert!(address.starts_with(&format!("{writer}:")), "{address}");
     }
-    assert_ne!(results[0]["capture"], results[1]["capture"]);
+    assert_ne!(results[0]["address"], results[1]["address"]);
 }
 
 /// The details of the entries of `home`'s audit log that `counter`

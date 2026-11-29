@@ -7,7 +7,7 @@ pub(crate) fn device() -> DeviceKey {
 }
 
 /// The address of event `seq` of a writer.
-pub(crate) fn capture(seq: u64) -> Address {
+pub(crate) fn event(seq: u64) -> Address {
     let writer = record::id::WriterId::parse(&Digest::of(&[b"run"]).to_hex()).unwrap();
     Address::new(writer, record::id::Seq::new(seq).unwrap())
 }
@@ -25,7 +25,7 @@ pub(crate) fn body() -> Body {
                 tree: None,
                 evidence_class: CLAIM.into(),
                 origin: Origin::Fresh,
-                capture: capture(4),
+                address: event(4),
             },
             Outcome {
                 name: "lint".into(),
@@ -34,7 +34,7 @@ pub(crate) fn body() -> Body {
                 tree: Some("b".repeat(40)),
                 evidence_class: OWN_CHECK.into(),
                 origin: Origin::Reused,
-                capture: capture(9),
+                address: event(9),
             },
         ],
         review: Some(Review {
@@ -180,16 +180,20 @@ fn a_result_and_a_review_are_held_to_their_types() {
         ),
         ("tree", json!("Unbound"), "not a Git object id or unbound"),
         ("origin", json!("copied"), "origin is not fresh or reused"),
-        ("capture", json!("x"), "not a <writer id>:<seq> address"),
         (
-            "capture",
-            json!(format!("{}:04", capture(4).writer)),
+            "address",
+            json!("x"),
+            "a result's address is not <writer id>:<seq>",
+        ),
+        (
+            "address",
+            json!(format!("{}:04", event(4).writer)),
             "<writer id>:<seq>",
         ),
         (
-            "capture",
+            "address",
             json!(
-                capture(4).full(&record::id::RoomId::parse(&Digest::of(&[b"r"]).to_hex()).unwrap())
+                event(4).full(&record::id::RoomId::parse(&Digest::of(&[b"r"]).to_hex()).unwrap())
             ),
             "<writer id>:<seq>",
         ),
@@ -286,14 +290,14 @@ fn a_field_name_outside_any_object_repeats_nothing() {
 }
 
 #[test]
-fn a_result_carries_its_tree_origin_and_capture_as_text() {
+fn a_result_carries_its_tree_origin_and_address_as_text() {
     let value = body().to_value();
 
     let [fmt, lint] = [&value["results"][0], &value["results"][1]];
     assert_eq!(fmt["tree"], "unbound");
     assert_eq!(fmt["origin"], "fresh");
     assert_eq!(fmt["passed"], true);
-    assert_eq!(fmt["capture"], capture(4).to_string());
+    assert_eq!(fmt["address"], event(4).to_string());
     assert_eq!(lint["tree"], "b".repeat(40));
     assert_eq!(lint["origin"], "reused");
     assert_eq!(value["format"], 2);

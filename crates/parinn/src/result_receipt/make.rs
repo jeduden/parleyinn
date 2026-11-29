@@ -1,4 +1,4 @@
-//! `make`'s work (ENG-42): each check's capture from the editing run's
+//! `make`'s work (ENG-42): each check's result in the editing run's
 //! record, bound to its entry in the list of checks, and the receipt its
 //! node signs over them.
 
@@ -9,15 +9,15 @@ use key::KeyError;
 use key::signing::{DeviceKey, PublicKey};
 use record::digest::Digest;
 
-use super::captures::Capture;
+use super::check_events::CheckEvents;
 use super::list::{Check, CheckList};
 use super::receipt::{Body, CLAIM, OWN_CHECK, Origin, Outcome, Receipt, ReceiptError, Review};
 
-/// A check's capture, with the tree it was executed on: none while
+/// A check's events, with the tree it was executed on: none while
 /// unbound.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Captured {
-    pub(crate) capture: Capture,
+pub(crate) struct CheckOnTree {
+    pub(crate) events: CheckEvents,
     pub(crate) tree: Option<String>,
 }
 
@@ -26,8 +26,8 @@ pub(crate) struct Inputs<'a> {
     pub(crate) list: &'a CheckList,
     pub(crate) commit: &'a str,
     pub(crate) tree: &'a str,
-    /// Each captured check's capture, by the check's name.
-    pub(crate) captured: &'a BTreeMap<String, Captured>,
+    /// Each check's events in the record, by the check's name.
+    pub(crate) found: &'a BTreeMap<String, CheckOnTree>,
     /// The review outcome file's bytes.
     pub(crate) review: Option<&'a [u8]>,
     /// The reviewer definitions file's bytes.
@@ -69,12 +69,12 @@ impl std::error::Error for MakeError {
     }
 }
 
-/// The result `captured` gives `check` on `tree`, exactly as recorded:
+/// The result `found` gives `check` on `tree`, exactly as recorded:
 /// `own check` on the tree it was bound to, and `claim` while unbound,
 /// as a receipt never raises a result's evidence class (ENG-42). A
-/// capture bound to another tree is no result for this commit.
-fn fresh(check: &Check, captured: &Captured, tree: &str) -> Option<Outcome> {
-    let class = match captured.tree.as_deref() {
+/// result bound to another tree is no result for this commit.
+fn fresh(check: &Check, found: &CheckOnTree, tree: &str) -> Option<Outcome> {
+    let class = match found.tree.as_deref() {
         None => CLAIM,
         Some(bound) if bound == tree => OWN_CHECK,
         Some(_) => return None,
@@ -83,16 +83,16 @@ fn fresh(check: &Check, captured: &Captured, tree: &str) -> Option<Outcome> {
     Some(Outcome {
         name: check.name.clone(),
         entry_digest: check.entry_digest,
-        passed: captured.capture.passed,
-        tree: captured.tree.clone(),
+        passed: found.events.passed,
+        tree: found.tree.clone(),
         evidence_class: class.to_owned(),
         origin: Origin::Fresh,
-        capture: captured.capture.result,
+        address: found.events.result,
     })
 }
 
 /// The result `earlier` holds for `check`'s entry on `tree`, a bound
-/// tree, copied as reused and keeping its class and capture.
+/// tree, copied as reused and keeping its class and address.
 fn reused(check: &Check, earlier: &Receipt, tree: &str) -> Option<Outcome> {
     let found = earlier
         .body
@@ -123,7 +123,7 @@ fn earlier(bytes: Option<&[u8]>, signer: &PublicKey) -> Result<Option<Receipt>, 
     Ok(own.then_some(earlier))
 }
 
-/// Each check's result, in the list's order: its fresh capture for this
+/// Each check's result, in the list's order: its fresh events for this
 /// commit, or else the earlier receipt's result for its entry on this
 /// tree; a check with neither has none.
 fn outcomes(inputs: &Inputs, earlier: Option<&Receipt>) -> Vec<Outcome> {
@@ -133,7 +133,7 @@ fn outcomes(inputs: &Inputs, earlier: Option<&Receipt>) -> Vec<Outcome> {
         .iter()
         .filter_map(|check| {
             inputs
-                .captured
+                .found
                 .get(&check.name)
                 .and_then(|c| fresh(check, c, inputs.tree))
                 .or_else(|| reused(check, earlier?, inputs.tree))

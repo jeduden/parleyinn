@@ -27,7 +27,7 @@ pub(crate) fn bash(n: u64, command: &str, is_error: bool) -> Vec<Value> {
 
 /// A process whose node has started by ingesting run `t`, which ran
 /// fmt's planned command, passing, and lint's, failing; a directory of
-/// files beside it; and the tree each capture is bound to.
+/// files beside it; and the tree each result is bound to.
 struct World {
     p: Process,
     tree: Option<String>,
@@ -52,7 +52,7 @@ impl World {
         w
     }
 
-    /// This world, each capture bound to `tree`.
+    /// This world, each result bound to `tree`.
     fn bound(mut self, tree: &str) -> Self {
         self.tree = Some(tree.to_owned());
         self
@@ -66,7 +66,7 @@ impl World {
 
     fn run(&self, args: &[&str]) -> (u8, String, String) {
         let (mut out, mut err) = (Vec::new(), Vec::new());
-        let tree = |_: &Capture| self.tree.clone();
+        let tree = |_: &CheckEvents| self.tree.clone();
         let seams = Seams {
             executable: &exe,
             tree: &tree,
@@ -200,7 +200,7 @@ fn plan_refuses_a_flag_that_is_not_plain_and_a_check_it_cannot_name() {
 }
 
 /// `results` are fresh unbound claims, passing as `passed` says, each
-/// from a capture of its own.
+/// from an event of its own.
 #[track_caller]
 fn assert_fresh_unbound_claims(results: &Value, passed: &[bool]) {
     let results = results.as_array().unwrap();
@@ -211,11 +211,11 @@ fn assert_fresh_unbound_claims(results: &Value, passed: &[bool]) {
         assert_eq!(result["origin"], "fresh");
         assert_eq!(result["passed"], *passed);
     }
-    assert_ne!(results[0]["capture"], results[1]["capture"]);
+    assert_ne!(results[0]["address"], results[1]["address"]);
 }
 
 #[test]
-fn make_signs_each_capture_unbound_as_a_claim_and_check_finds_every_check_a_gap() {
+fn make_signs_each_result_unbound_as_a_claim_and_check_finds_every_check_a_gap() {
     let w = World::new();
     let (code, receipt, err) = w.make(&[]);
     assert_eq!(code, EXIT_OK, "{err}");
@@ -237,7 +237,7 @@ fn make_signs_each_capture_unbound_as_a_claim_and_check_finds_every_check_a_gap(
 }
 
 #[test]
-fn a_capture_bound_to_the_head_s_tree_is_an_own_check_that_answers_its_check() {
+fn a_result_bound_to_the_head_s_tree_is_an_own_check_that_answers_its_check() {
     let w = World::new().bound(TREE);
     let (code, receipt, err) = w.make(&[]);
     assert_eq!(code, EXIT_OK, "{err}");
@@ -256,7 +256,7 @@ fn a_capture_bound_to_the_head_s_tree_is_an_own_check_that_answers_its_check() {
 }
 
 #[test]
-fn a_capture_bound_to_another_tree_is_no_result_of_this_commit() {
+fn a_result_bound_to_another_tree_is_no_result_of_this_commit() {
     let w = World::new().bound(&TREE.replace('2', "3"));
 
     let (code, receipt, err) = w.make(&[]);
@@ -733,12 +733,12 @@ fn run_dispatches_the_result_receipt_command() {
 }
 
 #[test]
-fn no_capture_s_tree_is_bound_until_a_worktree_checkpoint_binds_it() {
-    let capture = Capture {
-        call: receipt::test_capture(1),
-        result: receipt::test_capture(2),
+fn no_check_s_tree_is_bound_until_a_worktree_checkpoint_binds_it() {
+    let events = CheckEvents {
+        call: receipt::test_event(1),
+        result: receipt::test_event(2),
         passed: true,
     };
 
-    assert_eq!(unbound(&capture), None);
+    assert_eq!(unbound(&events), None);
 }

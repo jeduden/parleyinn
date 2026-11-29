@@ -46,8 +46,8 @@ pub(crate) struct Outcome {
     pub(crate) tree: Option<String>,
     pub(crate) evidence_class: String,
     pub(crate) origin: Origin,
-    /// The address of the tool-result event its capture came from.
-    pub(crate) capture: Address,
+    /// The address of the tool-result event that records it.
+    pub(crate) address: Address,
 }
 
 /// Whether a result ran for this receipt or was copied from the earlier
@@ -168,7 +168,7 @@ impl Body {
                     "tree": r.tree.as_deref().unwrap_or(UNBOUND),
                     "evidence_class": r.evidence_class,
                     "origin": r.origin.as_str(),
-                    "capture": r.capture.to_string(),
+                    "address": r.address.to_string(),
                 })
             })
             .collect();
@@ -249,7 +249,7 @@ impl Outcome {
         let evidence_class = text(f.take("evidence_class")?, "evidence_class")?;
         let origin = Origin::parse(&text(f.take("origin")?, "origin")?)
             .ok_or_else(|| malformed("origin is not fresh or reused"))?;
-        let capture = address(&text(f.take("capture")?, "capture")?)?;
+        let address = address(&text(f.take("address")?, "address")?)?;
         f.finish()?;
 
         Ok(Self {
@@ -259,7 +259,7 @@ impl Outcome {
             tree,
             evidence_class,
             origin,
-            capture,
+            address,
         })
     }
 }
@@ -325,7 +325,7 @@ fn digest(value: Value, what: &str) -> Result<Digest, ReceiptError> {
 fn address(text: &str) -> Result<Address, ReceiptError> {
     match Address::parse(text) {
         Ok((address, None)) if address.to_string() == text => Ok(address),
-        _ => Err(malformed("capture is not a <writer id>:<seq> address")),
+        _ => Err(malformed("a result's address is not <writer id>:<seq>")),
     }
 }
 
@@ -481,4 +481,4 @@ impl Receipt {
 mod tests;
 
 #[cfg(test)]
-pub(crate) use tests::{capture as test_capture, device as test_device};
+pub(crate) use tests::{device as test_device, event as test_event};

@@ -99,17 +99,17 @@ fn each_command_takes_its_latest_call_with_the_result_that_answers_it() {
     ];
     let commands = ["check fmt", "check lint", "check test"].map(str::to_owned);
 
-    let got = captures(&lines, &commands);
+    let got = find(&lines, &commands);
 
     assert_eq!(
         got,
         [
-            Some(Capture {
+            Some(CheckEvents {
                 call: at(3),
                 result: at(4),
                 passed: true
             }),
-            Some(Capture {
+            Some(CheckEvents {
                 call: at(5),
                 result: at(6),
                 passed: false
@@ -123,11 +123,11 @@ fn each_command_takes_its_latest_call_with_the_result_that_answers_it() {
 fn a_command_must_match_byte_for_byte() {
     let lines = [call(1, "a", "check fmt "), result(2, "a", None)];
 
-    assert_eq!(captures(&lines, &["check fmt".to_owned()]), [None]);
+    assert_eq!(find(&lines, &["check fmt".to_owned()]), [None]);
 }
 
 #[test]
-fn a_latest_call_without_one_result_is_no_capture_even_after_an_earlier_one() {
+fn a_latest_call_without_one_result_finds_nothing_even_after_an_earlier_one() {
     let unanswered = [
         call(1, "a", "check fmt"),
         result(2, "a", None),
@@ -140,7 +140,7 @@ fn a_latest_call_without_one_result_is_no_capture_even_after_an_earlier_one() {
     ];
 
     for lines in [&unanswered[..], &answered_twice[..]] {
-        assert_eq!(captures(lines, &["check fmt".to_owned()]), [None]);
+        assert_eq!(find(lines, &["check fmt".to_owned()]), [None]);
     }
 }
 
@@ -157,7 +157,7 @@ fn only_lines_classed_as_a_tool_call_or_a_bash_result_count() {
         result(4, "a", None),
     ];
 
-    assert_eq!(captures(&lines, &["check fmt".to_owned()]), [None]);
+    assert_eq!(find(&lines, &["check fmt".to_owned()]), [None]);
 }
 
 /// A process that ingested a transcript of `lines` as run `t`.
@@ -184,7 +184,7 @@ fn the_run_s_lines_are_read_from_the_record_with_their_class() {
     assert_eq!(lines[0].provenance, Provenance::ToolCall);
     assert_eq!(lines[1].provenance, Provenance::ToolResult(BASH.to_owned()));
     assert_eq!(lines[0].address.seq.get() + 1, lines[1].address.seq.get());
-    let got = captures(&lines, &["check fmt".to_owned()]);
+    let got = find(&lines, &["check fmt".to_owned()]);
     assert_eq!(
         got[0].map(|c| (c.result, c.passed)),
         Some((lines[1].address, true))

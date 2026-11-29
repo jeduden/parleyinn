@@ -1,11 +1,11 @@
-//! The check captures of the editing run (ENG-42, LANE-05): each planned
-//! command's latest Bash tool call in the run's record, paired by its
+//! The events of each check in the editing run's record (ENG-42,
+//! LANE-05): each planned command's latest Bash tool call, paired by its
 //! tool-use id with the tool result that answers it.
 //!
-//! Only structural fields are read (LANE-05): an event's kind and
-//! provenance class, a line's type, a content block's type, a tool
-//! call's tool name, id and input command, and a tool result's tool-use
-//! id and `is_error`. A tool result's text is never read.
+//! It reads only structural fields, the tool result's structural
+//! `is_error` among them (LANE-05). It compares a tool call's input
+//! command byte for byte with a planned command and never carries it. It
+//! never reads a tool result's text.
 
 use record::event::{EventKind, Provenance};
 use record::id::Address;
@@ -15,10 +15,10 @@ use store::{Store, StoreError, Stored};
 /// The tool whose calls run a check.
 const BASH: &str = "Bash";
 
-/// One check's capture: the tool call that ran its planned command, and
-/// the tool result that answered it.
+/// The tool call that ran a check's planned command and the tool result
+/// that answered it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Capture {
+pub(crate) struct CheckEvents {
     /// The event recording the tool call.
     pub(crate) call: Address,
     /// The event recording its tool result.
@@ -36,8 +36,9 @@ pub(crate) struct Line {
     pub(crate) text: String,
 }
 
-/// The transcript lines of the run named `run` (a harness session, and
-/// the harness's agent id after a slash for a subagent's run), each of
+/// The transcript lines of the run named `run` (its harness session's
+/// `session_id`, with the harness's agent id after a slash for a
+/// subagent's run), each of
 /// its writers' in the order ingest recorded them, each writer's in seq
 /// order; none when the record holds no such run.
 ///
@@ -126,11 +127,11 @@ fn results(text: &str) -> Vec<(String, bool)> {
         .collect()
 }
 
-/// The capture of each of `commands`, in order: the latest Bash tool
+/// The check events of each of `commands`, in order: the latest Bash tool
 /// call among `lines` whose input command is the command byte for byte,
 /// with the one tool result that answers it. None for a command no call
 /// ran, and for a latest call with no recorded result or more than one.
-pub(crate) fn captures(lines: &[Line], commands: &[String]) -> Vec<Option<Capture>> {
+pub(crate) fn find(lines: &[Line], commands: &[String]) -> Vec<Option<CheckEvents>> {
     let mut called = Vec::new();
     let mut answered = Vec::new();
     for line in lines {
@@ -155,7 +156,7 @@ pub(crate) fn captures(lines: &[Line], commands: &[String]) -> Vec<Option<Captur
             let (call, id, _) = called.iter().rev().find(|(_, _, c)| c == command)?;
             let mut answers = answered.iter().filter(|(_, a, _)| a == id);
             let (result, _, passed) = answers.next()?;
-            answers.next().is_none().then_some(Capture {
+            answers.next().is_none().then_some(CheckEvents {
                 call: *call,
                 result: *result,
                 passed: *passed,

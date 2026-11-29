@@ -1,7 +1,7 @@
 use super::*;
 use std::collections::BTreeMap;
 
-use crate::result_receipt::make::{self, Captured, Inputs as Made};
+use crate::result_receipt::make::{self, CheckOnTree, Inputs as Made};
 use crate::result_receipt::receipt::{Body, test_device};
 
 const LIST: &[u8] = b"fmt|cargo fmt\nlint|cargo clippy\n";
@@ -19,10 +19,10 @@ fn list() -> CheckList {
 /// A receipt of both checks, passing and unbound, as `make` signs it.
 fn made(follows: Option<&[u8]>) -> Receipt {
     let list = list();
-    let captured: BTreeMap<String, Captured> = [("fmt", 4), ("lint", 6)]
+    let found: BTreeMap<String, CheckOnTree> = [("fmt", 4), ("lint", 6)]
         .into_iter()
         .map(|(name, seq)| {
-            let c = crate::result_receipt::make::tests::captured(seq, true, None);
+            let c = crate::result_receipt::make::tests::on_tree(seq, true, None);
             (name.to_owned(), c)
         })
         .collect();
@@ -32,7 +32,7 @@ fn made(follows: Option<&[u8]>) -> Receipt {
             list: &list,
             commit: COMMIT,
             tree: TREE,
-            captured: &captured,
+            found: &found,
             review: None,
             reviewer_definitions: None,
             follows,

@@ -1,14 +1,14 @@
 //! `parinn result-receipt plan`, `make` and `check` (ENG-42, ENG-44).
 //! `plan` names each check's planned command and starts none; `make`
-//! signs, with the node's device key, each check's capture from the
+//! signs, with the node's device key, each check's result from the
 //! editing run's record, read from the home's store without changing
 //! it; `check` holds a receipt to what the default branch lists, with no
 //! network, no agent and no model, and audits and counts each refusal
 //! and gap in the home's audit log (I6), the one thing it writes; the
 //! action gives it a home of its own. `make` records no principal act.
 //!
-//! The tree a capture was executed on is REC-20's worktree checkpoint,
-//! which is not built yet: every capture is `unbound` and signed as
+//! The tree a check was executed on is REC-20's worktree checkpoint,
+//! which is not built yet: every result is `unbound` and signed as
 //! `claim` (ENG-42) until it is, through [`Seams::tree`].
 
 use std::fmt;
@@ -29,18 +29,18 @@ use store::{Store, StoreError};
 
 use crate::{Context, EXIT_FAILURE, EXIT_OK, EXIT_USAGE};
 
-mod captures;
 mod check;
+mod check_events;
 mod flags;
 mod list;
 mod make;
 mod planned;
 mod receipt;
 
-use captures::Capture;
+use check_events::CheckEvents;
 use flags::Flags;
 use list::{CheckList, ListError};
-use make::{Captured, MakeError};
+use make::{CheckOnTree, MakeError};
 use planned::{NotPlain, Planner};
 
 const USAGE: &str = "usage: parinn result-receipt <plan|make|check> [flags]
@@ -73,13 +73,13 @@ pub(crate) fn result_receipt(
 struct Seams<'a> {
     /// The digest of the running executable.
     executable: &'a dyn Fn() -> io::Result<Digest>,
-    /// The tree a capture was executed on, none while unbound.
-    tree: &'a dyn Fn(&Capture) -> Option<String>,
+    /// The tree a check was executed on, none while unbound.
+    tree: &'a dyn Fn(&CheckEvents) -> Option<String>,
 }
 
-/// No capture's tree is bound yet: REC-20's worktree checkpoint at the
+/// No check's tree is bound yet: REC-20's worktree checkpoint at the
 /// check's tool call is what will bind it.
-fn unbound(_: &Capture) -> Option<String> {
+fn unbound(_: &CheckEvents) -> Option<String> {
     None
 }
 
@@ -264,14 +264,14 @@ fn make_receipt(
     let store = Store::open_read_only_made(&home.store())
         .map_err(Failure::Store)?
         .ok_or_else(|| Failure::NoRun(run.to_owned()))?;
-    let captured = captured(&store, run, &list, &planner, seams.tree)?;
+    let found = found(&store, run, &list, &planner, seams.tree)?;
     let receipt = make::make(
         &key,
         &make::Inputs {
             list: &list,
             commit,
             tree,
-            captured: &captured,
+            found: &found,
             review: review.as_deref(),
             reviewer_definitions: definitions.as_deref(),
             follows: follows.as_deref(),
@@ -283,16 +283,16 @@ fn make_receipt(
     print(stdout, &receipt.to_value())
 }
 
-/// Each check's capture in the run `run`, by name, with the tree `tree`
+/// Each check's events in the run `run`, by name, with the tree `tree`
 /// says it was executed on.
-fn captured(
+fn found(
     store: &Store,
     run: &str,
     list: &CheckList,
     planner: &Planner,
-    tree: &dyn Fn(&Capture) -> Option<String>,
-) -> Result<BTreeMap<String, Captured>, Failure> {
-    let lines = captures::run_lines(store, run)
+    tree: &dyn Fn(&CheckEvents) -> Option<String>,
+) -> Result<BTreeMap<String, CheckOnTree>, Failure> {
+    let lines = check_events::run_lines(store, run)
         .map_err(Failure::Store)?
         .ok_or_else(|| Failure::NoRun(run.to_owned()))?;
     let commands = list
@@ -301,19 +301,19 @@ fn captured(
         .map(|c| planner.command(c))
         .collect::<Result<Vec<_>, _>>()
         .map_err(Failure::Plan)?;
-    let found = captures::captures(&lines, &commands);
+    let events = check_events::find(&lines, &commands);
 
     Ok(list
         .checks
         .iter()
-        .zip(found)
-        .filter_map(|(check, capture)| {
-            let capture = capture?;
-            let captured = Captured {
-                tree: tree(&capture),
-                capture,
+        .zip(events)
+        .filter_map(|(check, events)| {
+            let events = events?;
+            let on_tree = CheckOnTree {
+                tree: tree(&events),
+                events,
             };
-            Some((check.name.clone(), captured))
+            Some((check.name.clone(), on_tree))
         })
         .collect())
 }

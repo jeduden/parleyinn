@@ -1,14 +1,14 @@
 use super::*;
-use crate::result_receipt::receipt::test_capture as at;
 use crate::result_receipt::receipt::test_device as device;
+use crate::result_receipt::receipt::test_event as at;
 
 const LIST: &[u8] = b"fmt|cargo fmt\nlint|cargo clippy\ntest|cargo test\n";
 const TREE: &str = "2222222222222222222222222222222222222222";
 
-/// A capture answered by event `seq`, passing or not, on `tree`.
-pub(crate) fn captured(seq: u64, passed: bool, tree: Option<&str>) -> Captured {
-    Captured {
-        capture: Capture {
+/// A check's events answered by event `seq`, passing or not, on `tree`.
+pub(crate) fn on_tree(seq: u64, passed: bool, tree: Option<&str>) -> CheckOnTree {
+    CheckOnTree {
+        events: CheckEvents {
             call: at(seq - 1),
             result: at(seq),
             passed,
@@ -17,12 +17,12 @@ pub(crate) fn captured(seq: u64, passed: bool, tree: Option<&str>) -> Captured {
     }
 }
 
-fn inputs<'a>(list: &'a CheckList, captured: &'a BTreeMap<String, Captured>) -> Inputs<'a> {
+fn inputs<'a>(list: &'a CheckList, found: &'a BTreeMap<String, CheckOnTree>) -> Inputs<'a> {
     Inputs {
         list,
         commit: "c",
         tree: TREE,
-        captured,
+        found,
         review: None,
         reviewer_definitions: None,
         follows: None,
@@ -30,25 +30,25 @@ fn inputs<'a>(list: &'a CheckList, captured: &'a BTreeMap<String, Captured>) -> 
     }
 }
 
-/// The bytes of the receipt `key` signs over `captured`.
-fn signed(key: &DeviceKey, list: &CheckList, captured: &BTreeMap<String, Captured>) -> Vec<u8> {
-    let receipt = make(key, &inputs(list, captured)).unwrap();
+/// The bytes of the receipt `key` signs over `found`.
+fn signed(key: &DeviceKey, list: &CheckList, found: &BTreeMap<String, CheckOnTree>) -> Vec<u8> {
+    let receipt = make(key, &inputs(list, found)).unwrap();
     serde_json::to_vec(&receipt.to_value()).unwrap()
 }
 
-fn by_name(items: Vec<(&str, Captured)>) -> BTreeMap<String, Captured> {
+fn by_name(items: Vec<(&str, CheckOnTree)>) -> BTreeMap<String, CheckOnTree> {
     items.into_iter().map(|(n, c)| (n.to_owned(), c)).collect()
 }
 
 #[test]
-fn each_unbound_capture_is_a_claim_bound_to_its_entry_in_the_list_s_order() {
+fn each_unbound_result_is_a_claim_bound_to_its_entry_in_the_list_s_order() {
     let list = CheckList::parse(LIST).unwrap();
-    let captured = by_name(vec![
-        ("test", captured(8, false, None)),
-        ("fmt", captured(4, true, None)),
+    let found = by_name(vec![
+        ("test", on_tree(8, false, None)),
+        ("fmt", on_tree(4, true, None)),
     ]);
 
-    let body = body(&inputs(&list, &captured), &device().public()).unwrap();
+    let body = body(&inputs(&list, &found), &device().public()).unwrap();
 
     assert_eq!(body.list_digest, list.digest);
     let names: Vec<&str> = body.results.iter().map(|r| r.name.as_str()).collect();
@@ -56,7 +56,7 @@ fn each_unbound_capture_is_a_claim_bound_to_its_entry_in_the_list_s_order() {
     let fmt = &body.results[0];
     assert_eq!(fmt.entry_digest, list.checks[0].entry_digest);
     assert_eq!(
-        (fmt.passed, fmt.capture, fmt.tree.as_deref()),
+        (fmt.passed, fmt.address, fmt.tree.as_deref()),
         (true, at(4), None)
     );
     assert_eq!(fmt.origin, Origin::Fresh);
@@ -66,15 +66,15 @@ fn each_unbound_capture_is_a_claim_bound_to_its_entry_in_the_list_s_order() {
 }
 
 #[test]
-fn a_capture_bound_to_the_receipt_s_tree_is_an_own_check_and_one_on_another_is_no_result() {
+fn a_result_bound_to_the_receipt_s_tree_is_an_own_check_and_one_on_another_is_no_result() {
     let list = CheckList::parse(LIST).unwrap();
     let other = TREE.replace('2', "3");
-    let captured = by_name(vec![
-        ("fmt", captured(4, true, Some(TREE))),
-        ("lint", captured(6, true, Some(&other))),
+    let found = by_name(vec![
+        ("fmt", on_tree(4, true, Some(TREE))),
+        ("lint", on_tree(6, true, Some(&other))),
     ]);
 
-    let body = body(&inputs(&list, &captured), &device().public()).unwrap();
+    let body = body(&inputs(&list, &found), &device().public()).unwrap();
 
     assert_eq!(body.results.len(), 1);
     assert_eq!(body.results[0].name, "fmt");
@@ -134,9 +134,9 @@ fn a_review_outcome_that_is_not_text_is_an_error() {
 #[test]
 fn make_signs_and_a_check_of_the_signature_passes() {
     let list = CheckList::parse(LIST).unwrap();
-    let captured = by_name(vec![("fmt", captured(4, true, None))]);
+    let found = by_name(vec![("fmt", on_tree(4, true, None))]);
 
-    let receipt = make(&device(), &inputs(&list, &captured)).unwrap();
+    let receipt = make(&device(), &inputs(&list, &found)).unwrap();
 
     assert!(receipt.verify().is_ok());
     assert_eq!(receipt.public, device().public());
@@ -164,15 +164,15 @@ fn each_error_has_its_message_and_signing_keeps_its_cause() {
 /// another, test unbound.
 fn earlier_by(key: &DeviceKey, list: &CheckList) -> Vec<u8> {
     let other = TREE.replace('2', "3");
-    let mut i_captured = by_name(vec![
-        ("fmt", captured(4, true, Some(TREE))),
-        ("test", captured(8, true, None)),
+    let mut i_found = by_name(vec![
+        ("fmt", on_tree(4, true, Some(TREE))),
+        ("test", on_tree(8, true, None)),
     ]);
-    let fmt_and_test = signed(key, list, &i_captured);
-    // lint's capture is on another tree, which make leaves out of a
+    let fmt_and_test = signed(key, list, &i_found);
+    // lint's result is on another tree, which make leaves out of a
     // receipt for this one, so its earlier receipt is one for that tree.
-    i_captured = by_name(vec![("lint", captured(6, true, Some(&other)))]);
-    let mut i = inputs(list, &i_captured);
+    i_found = by_name(vec![("lint", on_tree(6, true, Some(&other)))]);
+    let mut i = inputs(list, &i_found);
     i.tree = &other;
     let mut receipt = Receipt::parse(&fmt_and_test).unwrap();
     receipt
@@ -184,7 +184,7 @@ fn earlier_by(key: &DeviceKey, list: &CheckList) -> Vec<u8> {
 }
 
 #[test]
-fn a_check_with_no_fresh_capture_reuses_the_earlier_result_for_its_entry_on_this_tree() {
+fn a_check_with_no_fresh_result_reuses_the_earlier_result_for_its_entry_on_this_tree() {
     let list = CheckList::parse(LIST).unwrap();
     let earlier = earlier_by(&device(), &list);
     let none = BTreeMap::new();
@@ -202,21 +202,21 @@ fn a_check_with_no_fresh_capture_reuses_the_earlier_result_for_its_entry_on_this
     assert_eq!(fmt.name, "fmt");
     assert_eq!(fmt.origin, Origin::Reused);
     assert_eq!(fmt.evidence_class, OWN_CHECK);
-    assert_eq!((fmt.capture, fmt.tree.as_deref()), (at(4), Some(TREE)));
+    assert_eq!((fmt.address, fmt.tree.as_deref()), (at(4), Some(TREE)));
 }
 
 #[test]
-fn a_fresh_capture_is_signed_before_any_earlier_result() {
+fn a_fresh_result_is_signed_before_any_earlier_result() {
     let list = CheckList::parse(LIST).unwrap();
     let earlier = earlier_by(&device(), &list);
-    let captured = by_name(vec![("fmt", captured(20, false, None))]);
-    let mut i = inputs(&list, &captured);
+    let found = by_name(vec![("fmt", on_tree(20, false, None))]);
+    let mut i = inputs(&list, &found);
     i.follows = Some(&earlier);
 
     let body = body(&i, &device().public()).unwrap();
 
     assert_eq!(body.results[0].origin, Origin::Fresh);
-    assert_eq!(body.results[0].capture, at(20));
+    assert_eq!(body.results[0].address, at(20));
 }
 
 #[test]
