@@ -105,6 +105,8 @@ pub(super) enum Unknown {
     /// The default branch's list of checks could not be read, so whether
     /// the call is a planned check's is not known.
     ListUnread(repository::Error),
+    /// The default branch has no commit, or no file at the list's path.
+    NoList,
     /// The default branch's list of checks does not parse.
     ListUnparsed,
     /// The clone or the worktree could not be read.
@@ -149,6 +151,9 @@ impl Unknown {
             }
             Self::ListUnread(_) => {
                 "worktree match unknown: the default branch's list of checks could not be read"
+            }
+            Self::NoList => {
+                "worktree match unknown: the default branch holds no list of checks at its path"
             }
             Self::ListUnparsed => {
                 "worktree match unknown: the default branch's list of checks does not parse"
@@ -225,7 +230,7 @@ pub(super) fn decide(call: &Call, reading: &Reading) -> Decided {
         reading.deadline,
     ) {
         Ok(Some(listed)) => listed,
-        Ok(None) => return Decided::NotPlanned { refused: false },
+        Ok(None) => return unknown(Unknown::NoList),
         Err(e) => return unknown(Unknown::ListUnread(e)),
     };
     let Ok(list) = CheckList::parse(&listed) else {

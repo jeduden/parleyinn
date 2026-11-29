@@ -280,7 +280,6 @@ fn a_command_plan_does_not_give_for_the_default_branchs_list_records_nothing() {
     let commands = [
         World::command(other, "fmt", None),
         World::command("test|cargo test\n", "test", None),
-        fmt.replace(".parinn/checks", ".parinn/other"),
         fmt.replace("scripts/check.sh", "scripts/forged.sh")
             .replace(&digest, &"0".repeat(64)),
         fmt.replace(" fmt", " lint"),
@@ -315,6 +314,24 @@ fn a_list_path_that_leaves_the_repository_is_refused() {
         assert!(
             matches!(found, Decided::NotPlanned { refused: true }),
             "{path}: {found:?}"
+        );
+    }
+}
+
+#[test]
+fn a_list_the_default_branch_does_not_hold_leaves_the_call_unknown() {
+    let world = World::new();
+    let other = World::command(LIST, "fmt", None).replace(".parinn/checks", ".parinn/other");
+    let empty = World::new();
+    empty.git(&["checkout", "-q", "--orphan", "unborn"]);
+    for (world, command) in [(&world, other), (&empty, World::command(LIST, "fmt", None))] {
+        let call = input(&command, false);
+
+        let why = undecided(decided(world, &call, Some(&world.repo())));
+
+        assert_eq!(
+            why, "worktree match unknown: the default branch holds no list of checks at its path",
+            "{command}"
         );
     }
 }
@@ -510,6 +527,11 @@ fn each_reason_the_worktree_or_its_list_is_unknown_is_audited_with_fixed_text() 
             Unknown::ListUnread(io()),
             Kind::Failed,
             "unknown: the default branch's list of checks could not be read",
+        ),
+        (
+            Unknown::NoList,
+            Kind::Failed,
+            "unknown: the default branch holds no list of checks at its path",
         ),
         (
             Unknown::ListUnparsed,
