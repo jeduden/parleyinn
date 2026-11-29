@@ -492,8 +492,8 @@ fn line_of(text: &str, word: &str) -> usize {
 /// its file cites. The swap is the file's one change, so a linked
 /// finding at its line that cites the id the citation means is its
 /// finding, whether its sentence names the missing id or not. A line
-/// that ends in the missing id does not read, to the review or the
-/// grader.
+/// that ends in the missing id is kept at its place in no form, none of
+/// the specialist's findings, to the review and the grader.
 fn missing_requirement(name: &str, path: &str, id: &str, line: usize) -> Case {
     let prefix = id.split_once('-').map_or(id, |(p, _)| p);
     let missing = format!("{prefix}-99");

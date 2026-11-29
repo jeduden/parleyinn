@@ -882,7 +882,7 @@ fn a_run_that_answered_ends_with_the_outcome_its_lines_agree_with() {
 }
 
 #[test]
-fn the_record_s_report_leaves_out_a_finding_that_cites_an_id_the_world_lacks() {
+fn the_record_s_report_keeps_a_finding_that_cites_an_id_the_world_lacks_in_no_form() {
     let known = "docs/x.md:3 — if not addressed: a row loses its scenario — ENG-01";
     let unknown = "docs/x.md:9 — if not addressed: it cites a row no section has — ENG-99";
     let mut log = RunLog {
@@ -897,5 +897,9 @@ fn the_record_s_report_leaves_out_a_finding_that_cites_an_id_the_world_lacks() {
 
     let report = record_report(&log, &world);
 
-    assert_eq!(report, format!("{known}\noutcome: findings — two\n"));
+    let kept = review_gate::report::no_form("docs/x.md", 9, unknown);
+    assert_eq!(
+        report,
+        format!("{known}\n{kept}\noutcome: findings — two\n")
+    );
 }
