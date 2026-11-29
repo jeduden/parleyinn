@@ -193,6 +193,23 @@ fn a_key_with_no_value_holds_true_and_comments_hold_nothing() {
 }
 
 #[test]
+fn a_comment_starts_outside_quotes_only() {
+    let text = "[core]\n\tbare # x = y\n\tp = \"/a#b;c\" # note\n\tq = \"say \\\"hi\\\"\\t\\n\\\\\"\n\tr = a\\";
+    let found = settings(text);
+    let values: Vec<(&str, &str)> = found
+        .iter()
+        .map(|(_, k, v)| (k.as_str(), v.as_str()))
+        .collect();
+    let expected = [
+        ("bare", "true"),
+        ("p", "/a#b;c"),
+        ("q", "say \"hi\"\t\n\\"),
+        ("r", "a"),
+    ];
+    assert_eq!(values, expected);
+}
+
+#[test]
 fn a_plain_configuration_leaves_a_worktree_match_decidable() {
     let text = "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = False\n\
                 \tignorecase = true\n\tautocrlf = false\n[remote \"origin\"]\n\turl = x\n";

@@ -74,14 +74,47 @@ fn common_dir_of(git_dir: &Path) -> Result<PathBuf, Error> {
     }
 }
 
-/// The key and value of a configuration line, the key in lowercase and
-/// the value unquoted and without its comment, its case kept: a path's
-/// case matters.
+/// `line` without its comment, which starts at a `#` or `;` outside
+/// quotes.
+fn uncommented(line: &str) -> &str {
+    let (mut quoted, mut escaped) = (false, false);
+    for (at, c) in line.char_indices() {
+        match c {
+            _ if escaped => escaped = false,
+            '\\' => escaped = true,
+            '"' => quoted = !quoted,
+            '#' | ';' if !quoted => return &line[..at],
+            _ => {}
+        }
+    }
+    line
+}
+
+/// A value as git reads it: its quotes taken out and its escapes
+/// resolved, its case kept, as a path's matters.
+fn unquote(value: &str) -> String {
+    let mut out = String::new();
+    let mut chars = value.trim().chars();
+    while let Some(c) = chars.next() {
+        match (c, c == '\\') {
+            ('"', _) => {}
+            (_, true) => match chars.next() {
+                Some('n') => out.push('\n'),
+                Some('t') => out.push('\t'),
+                Some(other) => out.push(other),
+                None => {}
+            },
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+/// The key and value of a configuration line without its comment, the
+/// key in lowercase and the value as [`unquote`] gives it.
 fn entry(line: &str) -> Option<(String, String)> {
     let (key, value) = line.split_once('=')?;
-    let value = value.split(['#', ';']).next().unwrap_or("");
-    let value = value.trim().trim_matches('"').to_owned();
-    Some((key.trim().to_ascii_lowercase(), value))
+    Some((key.trim().to_ascii_lowercase(), unquote(value)))
 }
 
 /// Refuses an `extensions` setting this crate cannot read.
@@ -106,11 +139,11 @@ pub(crate) fn settings(text: &str) -> Vec<(String, String, String)> {
             section = name.trim().to_ascii_lowercase();
             rest = after.trim();
         }
-        let bare = rest.split(['#', ';']).next().unwrap_or("").trim();
+        let bare = uncommented(rest).trim();
         if bare.is_empty() {
             continue;
         }
-        if let Some((key, value)) = entry(rest) {
+        if let Some((key, value)) = entry(bare) {
             found.push((section.clone(), key, value));
         } else {
             found.push((
