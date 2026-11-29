@@ -23,15 +23,17 @@ mod check;
 mod flags;
 mod list;
 mod make;
+mod planned;
 mod receipt;
 
 use flags::Flags;
 use list::{CheckList, ListError};
 use make::MakeError;
+use planned::{NotPlain, Planner};
 
 const USAGE: &str = "usage: parinn result-receipt <plan|make|check> [flags]
 
-  plan --checks FILE
+  plan --checks FILE --script PATH --run COMMAND
   make --checks FILE --commit SHA --tree SHA --results FILE
        [--follows RECEIPT_FILE] [--review-outcome FILE]
        [--reviewer-definitions FILE]
@@ -61,7 +63,7 @@ fn dispatch(
 ) -> u8 {
     let verb = args.next();
     let (allowed, positional): (&[&str], usize) = match verb.as_deref() {
-        Some("plan") => (&["checks"], 0),
+        Some("plan") => (&["checks", "script", "run"], 0),
         Some("make") => (
             &[
                 "checks",
@@ -131,6 +133,8 @@ enum Failure {
         source: Box<dyn std::error::Error>,
     },
     List(ListError),
+    /// A check of the list has a name no planned command can hold.
+    Plan(NotPlain),
     Make(MakeError),
     Home(AdminError),
     Key(KeyError),
@@ -147,6 +151,7 @@ impl fmt::Display for Failure {
                 write!(f, "{} line {line}: {source}", path.display())
             }
             Self::List(e) => write!(f, "{e}"),
+            Self::Plan(e) => write!(f, "{e}"),
             Self::Make(e) => write!(f, "{e}"),
             Self::Home(e) => write!(f, "{e}"),
             Self::Key(e) => write!(f, "read the device key: {e}"),
@@ -162,6 +167,7 @@ impl std::error::Error for Failure {
             Self::Read { source, .. } => Some(source),
             Self::Entry { source, .. } => Some(source.as_ref()),
             Self::List(e) => Some(e),
+            Self::Plan(e) => Some(e),
             Self::Make(e) => Some(e),
             Self::Home(e) => Some(e),
             Self::Key(e) => Some(e),
@@ -171,11 +177,28 @@ impl std::error::Error for Failure {
     }
 }
 
-/// `parinn result-receipt plan --checks FILE`.
+/// `parinn result-receipt plan --checks FILE --script PATH --run
+/// COMMAND`: each check with the one tool call that runs it. It starts
+/// none.
 fn plan(flags: &Flags, stdout: &mut dyn Write) -> Result<u8, Failure> {
+    let planner = planner(flags)?;
     let list = read_list(flags)?;
 
-    print(stdout, &list.plan())
+    print(
+        stdout,
+        &planned::plan(&list, &planner).map_err(Failure::Plan)?,
+    )
+}
+
+/// The planner the flags name; a word that is not plain is a usage
+/// error.
+fn planner(flags: &Flags) -> Result<Planner<'_>, Failure> {
+    Planner::new(
+        flags.required("script")?,
+        flags.required("checks")?,
+        flags.required("run")?,
+    )
+    .map_err(|e| Failure::Usage(e.to_string()))
 }
 
 /// `parinn result-receipt make ...`.

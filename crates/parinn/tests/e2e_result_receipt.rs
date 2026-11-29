@@ -69,7 +69,19 @@ fn start_node(home: &Path) {
 /// `plan` names both checks, and starts none.
 #[track_caller]
 fn assert_plan_names_two_checks(home: &Path, checks: &str) {
-    let plan = parinn(home, &["result-receipt", "plan", "--checks", checks]);
+    let plan = parinn(
+        home,
+        &[
+            "result-receipt",
+            "plan",
+            "--checks",
+            checks,
+            "--script",
+            "check.sh",
+            "--run",
+            "gate.sh",
+        ],
+    );
     assert!(plan.status.success());
     let plan: Value = serde_json::from_str(&text(&plan)).unwrap();
     assert_eq!(plan["checks"].as_array().unwrap().len(), 2);

@@ -7,6 +7,8 @@ use crate::tests::{DEV, Process};
 
 const COMMIT: &str = "1111111111111111111111111111111111111111";
 const TREE: &str = "2222222222222222222222222222222222222222";
+const SCRIPT: &str = "scripts/check.sh";
+const RUN: &str = "scripts/ci-gate.sh";
 
 fn exe() -> io::Result<Digest> {
     Ok(Digest::of(&[b"parinn"]))
@@ -108,15 +110,49 @@ fn json(out: &str) -> Value {
 }
 
 #[test]
-fn plan_prints_the_list_digest_and_each_entry_and_changes_nothing() {
+fn plan_prints_each_check_with_its_planned_command_and_changes_nothing() {
     let w = World::new();
+    let checks = w.checks();
 
-    let (code, out, err) = w.run(&["plan", "--checks", &w.checks()]);
+    let (code, out, err) = w.run(&[
+        "plan", "--checks", &checks, "--script", SCRIPT, "--run", RUN,
+    ]);
 
     assert_eq!(code, EXIT_OK, "{err}");
     let plan = json(&out);
     assert_eq!(plan["checks"].as_array().unwrap().len(), 2);
     assert_eq!(plan["checks"][1]["name"], "lint");
+    let command = plan["checks"][1]["command"].as_str().unwrap();
+    assert!(
+        command.starts_with(&format!("{SCRIPT} --checks {checks} --entry ")),
+        "{command}"
+    );
+    assert!(
+        command.ends_with(&format!(" --run {RUN} lint")),
+        "{command}"
+    );
+}
+
+#[test]
+fn plan_refuses_a_flag_that_is_not_plain_and_a_check_it_cannot_name() {
+    let w = World::new();
+    let checks = w.checks();
+    let (code, _, err) = w.run(&[
+        "plan",
+        "--checks",
+        &checks,
+        "--script",
+        SCRIPT,
+        "--run",
+        "make test",
+    ]);
+    assert_eq!(code, EXIT_USAGE);
+    assert!(err.contains("--run holds white space"), "{err}");
+
+    let odd = w.file("odd.txt", "a;b|x\n");
+    let (code, _, err) = w.run(&["plan", "--checks", &odd, "--script", SCRIPT, "--run", RUN]);
+    assert_eq!(code, EXIT_FAILURE);
+    assert!(err.contains("check \"a;b\" holds white space"), "{err}");
 }
 
 #[test]
@@ -319,12 +355,16 @@ fn a_bad_command_line_exits_2() {
 fn files_that_do_not_read_fail_with_their_path_and_line() {
     let w = World::new();
     let missing = w.p.dir.path().join("missing").display().to_string();
-    let (code, _, err) = w.run(&["plan", "--checks", &missing]);
+    let (code, _, err) = w.run(&[
+        "plan", "--checks", &missing, "--script", SCRIPT, "--run", RUN,
+    ]);
     assert_eq!(code, EXIT_FAILURE);
     assert!(err.contains(&format!("read {missing}")), "{err}");
 
     let bad_list = w.file("bad.txt", "a|x\na|y\n");
-    let (code, _, err) = w.run(&["plan", "--checks", &bad_list]);
+    let (code, _, err) = w.run(&[
+        "plan", "--checks", &bad_list, "--script", SCRIPT, "--run", RUN,
+    ]);
     assert_eq!(code, EXIT_FAILURE);
     assert!(err.contains("names a twice"), "{err}");
 
@@ -367,9 +407,11 @@ fn a_closed_output_is_a_failure() {
 
     let code = w.p.with_context(&DEV, |ctx| {
         dispatch(
-            ["plan", "--checks", &checks]
-                .iter()
-                .map(|a| (*a).to_owned()),
+            [
+                "plan", "--checks", &checks, "--script", SCRIPT, "--run", RUN,
+            ]
+            .iter()
+            .map(|a| (*a).to_owned()),
             ctx,
             &exe,
             &mut Closed,
@@ -403,6 +445,13 @@ fn every_failure_has_its_message_and_cause() {
             true,
         ),
         (Failure::Make(MakeError::ReviewNotText), "not text", true),
+        (
+            Failure::Plan(NotPlain {
+                what: "--run".into(),
+            }),
+            "--run holds",
+            true,
+        ),
         (
             Failure::List(ListError::Duplicate { name: "a".into() }),
             "a twice",
