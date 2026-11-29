@@ -12,12 +12,12 @@ summary: >-
   structural event that names the identity it replaces (LANE-02). It has
   remotes and may carry room trailers in its commits and bundles as git refs.
 - **Branch**: A git branch, identified by repository identity, remote URL and
-  branch name (LANE-01). It belongs to the first of this node's principal's
+  branch name (LANE-35). It belongs to the first of this node's principal's
   rooms whose branch link names it, concurrent links resolving by Room merge
-  (LANE-01, LANE-31). So only that room takes a run's events on it, and the
+  (LANE-35, LANE-31). So only that room takes a run's events on it, and the
   room trailer of each commit on it names that room (LANE-28). It moves only
   when a room enters or leaves those rooms or a concurrent branch link arrives
-  (LANE-01); events recorded and commits made before it moves keep their room.
+  (LANE-35); events recorded and commits made before it moves keep their room.
   Whether a link another principal's seat wrote may win a concurrent tie over
   one a seat of this node's principal wrote is open (OQ-46).
 - **Commit**: A git commit.

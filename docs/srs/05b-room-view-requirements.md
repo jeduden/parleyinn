@@ -175,7 +175,7 @@ receipt outside `PARINN_HOME` when one exists and naming it, or saying "checked
 against ParleyInn's own copy only", and show per writer whether that head is
 still a prefix of its chain; MUST list, each linked by address to its event,
 every tombstone, quarantine, release, identity rebind, new writer (one a new
-seat key started included), refused segment and voided branch link (LANE-01)
+seat key started included), refused segment and voided branch link (LANE-35)
 since the starting point; MUST order its lines as integrity status and capture
 gaps, Needs you, failures, then finished runs, collapsing to per-room counts
 beyond ten rooms†; for each room with activity since the starting point, shown

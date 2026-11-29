@@ -13,23 +13,6 @@ summary: >-
 - Ver: T
 - Traces: I1, I10
 
-A room MUST have at most one intent, and its conversation, seats, pins and zero
-or more branches in any repositories, each named by a branch link.
-A branch MUST be identified by its repository's identity, its remote URL and its
-name; a branch with no remote MUST get a provisional, node-local identity,
-rebound on push, without rewriting the record.
-A principal MAY create a room through one of its seats, and an agent through
-`room_create`; a room an agent creates MUST be owned by its principal.
-Creating a room MUST be the first room act of the creating seat's writer.
-ParleyInn MUST NOT create a room on its own initiative, and MAY suggest one.
-A room id MUST derive from its create room act's seat's first key and 128 random
-bits the creating node mints, never chosen; any other create room act naming it
-MUST be void and shown; renaming a room MUST NOT change its id.
-A branch MUST belong to the first of this node's principal's rooms whose branch
-link names it, and MAY move only when a room enters or leaves them or concurrent
-branch links arrive; a foreign room's branch link MUST void none.
-Branch links naming one branch from two such rooms MUST resolve under LANE-31;
-every other MUST be void and shown.
 Every principal MUST have one personal room on each of its nodes, created as
 ADM-02 says, or carried over to a node clone, where every run has a seat from
 its first event.
@@ -56,7 +39,6 @@ An event's room MUST be its writer's seat's room, and its run, when it has one,
 MUST be named with it.
 A run's history MUST span its seats' writers, tied together by the run; a room
 MUST contain only the events routed to its seats.
-Branch names MUST be sanitized per LMK-03 before any structural use.
 
 ### LANE-02
 
@@ -332,3 +314,28 @@ link with a proof class.
 Purging a foreign room MUST stay possible while a landing link exists; the
 landing link then reads `not proven` with reason `evidence-removed`.
 Import MUST compute PRV-07 flags locally and ignore any flags a bundle carries.
+
+### LANE-35
+
+- Pri: P0
+- Ver: T
+- Traces: I1, I10
+
+A room MUST have at most one intent, and its conversation, seats, pins and zero
+or more branches in any repositories, each named by a branch link.
+A branch MUST be identified by its repository's identity, its remote URL and its
+name; a branch with no remote MUST get a provisional, node-local identity,
+rebound on push, without rewriting the record.
+A principal MAY create a room through one of its seats, and an agent through
+`room_create`; a room an agent creates MUST be owned by its principal.
+Creating a room MUST be the first room act of the creating seat's writer.
+ParleyInn MUST NOT create a room on its own initiative, and MAY suggest one.
+A room id MUST derive from its create room act's seat's first key and 128 random
+bits the creating node mints, never chosen; any other create room act naming it
+MUST be void and shown; renaming a room MUST NOT change its id.
+A branch MUST belong to the first of this node's principal's rooms whose branch
+link names it, and MAY move only when a room enters or leaves them or concurrent
+branch links arrive; a foreign room's branch link MUST void none.
+Branch links naming one branch from two such rooms MUST resolve under LANE-31;
+every other MUST be void and shown.
+Branch names MUST be sanitized per LMK-03 before any structural use.

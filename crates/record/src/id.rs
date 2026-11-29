@@ -61,7 +61,7 @@ id!(
 );
 id!(
     /// A room's id, derived from the creating seat's first key and 128
-    /// random bits its create room act fixes (LANE-01).
+    /// random bits its create room act fixes (LANE-35).
     RoomId
 );
 id!(

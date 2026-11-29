@@ -211,7 +211,7 @@ summary: >-
   rule format is one candidate.
   - Resolution path: Security team; before M1
 - **OQ-36**: Done (stakeholder, 5 October 2026): a room names any number of
-  branches in any number of repositories through branch links (LANE-01,
+  branches in any number of repositories through branch links (LANE-35,
   LANE-02); principals and agents create rooms, events go to one seat's writer,
   recall follows the agent's run and seats (RCL-05), and pins belong to rooms
   (PIN-10).
@@ -319,7 +319,7 @@ summary: >-
   other principal whose key is lost ends its add without a kick, which that
   principal's own leaving needs; and, until PRV-10 ships, which keys count as
   another principal's, on which branch ownership, a join without admission and a
-  node clone's rooms depend (LANE-01, LANE-23, REC-24).
+  node clone's rooms depend (LANE-35, LANE-01, LANE-23, REC-24).
   - Resolution path: Stakeholder; with PRV-10, in M7
 - **OQ-43**: What does a continuing run's seat become when its run-seat key is
   lost with its MCP server, on a harness resume or a restart (SEC-10, ASM-21)?
@@ -374,7 +374,7 @@ summary: >-
   the `room` and `rooms` scopes reach it; or no call reaches it.
   - Resolution path: Stakeholder; with RCL-10, before M8
 - **OQ-46**: Of two concurrent branch links naming one branch from two of this
-  node's principal's rooms, the one with the lower commitment stands (LANE-01,
+  node's principal's rooms, the one with the lower commitment stands (LANE-35,
   LANE-31).
   In a room two principals share, a seat of the other principal with the link
   capability (LANE-16) can win that tie on this principal's node: its node picks
@@ -440,7 +440,7 @@ summary: >-
   SRS (9 October 2026) need which rule?
   Each is a choice no requirement makes yet, and none breaks an invariant as
   written: (a) whether binding a provisional repository identity (LANE-02), or a
-  branch's provisional identity on push (LANE-01), is a structural event naming
+  branch's provisional identity on push (LANE-35), is a structural event naming
   both identities that moves their branch links with no principal act; (b) what
   the core certifies and appends while a platform key store holds a key but
   refuses access, which is neither a missing key (SEC-10) nor an unavailable

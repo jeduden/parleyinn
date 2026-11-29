@@ -118,7 +118,7 @@ summary: >-
   run names its worktree path and controlling terminal
 - `parinn room create <title> [--issue <host/repository/issue>]`: create a room
   the principal owns; the create room act, the first act of the creating device
-  seat's writer, is that seat's add (LANE-01); `--issue` shows the exact issue
+  seat's writer, is that seat's add (LANE-35); `--issue` shows the exact issue
   and destination, then adds a separate issue link room act without importing
   content or setting the intent (LANE-34)
 - `parinn room show <room> [--address <address>]`,
@@ -181,7 +181,7 @@ summary: >-
 - `parinn room post|link <room>`,
   `parinn room present|pick <room> <presentation> [--branch <b>]`: write a post
   to the room's conversation from the principal's device seat (PRV-01), or
-  record one qualified link, an issue link included (LANE-01, LANE-21, LANE-34),
+  record one qualified link, an issue link included (LANE-35, LANE-21, LANE-34),
   each a room act; put a presentation in the outcome window, by any seat with
   the present capability, or choose which one it shows, by a moderator or the
   owner; concurrent picks resolve by pick order (LANE-31, VIEW-22)
