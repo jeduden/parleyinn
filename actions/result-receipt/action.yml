@@ -1,0 +1,123 @@
+# The result receipt's GitHub action (ENG-43): a way the parinn CLI
+# ships to a forge. It downloads the parinn release the caller locks,
+# refuses it unless its SHA-256 is the locked one and its build
+# provenance was signed by this repository's release build on main,
+# and runs `parinn result-receipt check` with no network, no agent and
+# no model credential (ENG-44). It posts nothing: the calling workflow
+# decides what to do with its outputs. Its inputs, outputs and exit
+# status are a stable interface under semantic versioning;
+# docs/actions/result-receipt.md documents them.
+name: ParleyInn result receipt check
+description: Check a ParleyInn result receipt against the default branch's list of checks, keys and locked executables.
+inputs:
+  version:
+    description: The parinn release to run, such as v0.1.0. Take it from the default branch, never from the pull request.
+    required: true
+  sha256:
+    description: The SHA-256 the default branch locks for that release's parinn-linux-amd64.
+    required: true
+  receipt:
+    description: Path of the result receipt to check.
+    required: true
+  checks:
+    description: Path of the default branch's list of checks.
+    required: true
+  keys:
+    description: Path of the default branch's list of keys that may sign, one hex Ed25519 public key a line.
+    required: true
+  executables:
+    description: Path of the default branch's list of locked parinn SHA-256 digests, one a line.
+    required: true
+  commit:
+    description: The commit the receipt must name, the pull request's head.
+    required: true
+  tree:
+    description: The tree the receipt must name, that commit's tree.
+    required: true
+  reviewer-definitions:
+    description: Path of the default branch's reviewer definitions, when the receipt names their digest.
+    required: false
+    default: ""
+  follows:
+    description: Path of the earlier result receipt this one names, when it names one.
+    required: false
+    default: ""
+outputs:
+  accepted:
+    description: "true when the receipt was accepted with no refusal, else false."
+    value: ${{ steps.check.outputs.accepted }}
+  report:
+    description: Path of the JSON report, with its refusals, answered checks and gaps.
+    value: ${{ steps.check.outputs.report }}
+runs:
+  using: composite
+  steps:
+    - name: Download the locked parinn release
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        VERSION: ${{ inputs.version }}
+        DIR: ${{ runner.temp }}/parinn-result-receipt
+      run: |
+        set -Eeuo pipefail
+        case "$VERSION" in v[0-9]*) ;; *) echo "result-receipt: version must look like v0.1.0" >&2; exit 2 ;; esac
+        mkdir -p "$DIR"
+        gh release download "$VERSION" --repo jeduden/parleyinn \
+          --pattern parinn-linux-amd64 --dir "$DIR" --clobber
+    - name: Refuse a parinn the default branch does not lock
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        SHA256: ${{ inputs.sha256 }}
+        DIR: ${{ runner.temp }}/parinn-result-receipt
+      run: |
+        set -Eeuo pipefail
+        actual="$(sha256sum "$DIR/parinn-linux-amd64" | cut -d' ' -f1)"
+        if [ "$actual" != "$SHA256" ]; then
+          echo "result-receipt: parinn-linux-amd64 has SHA-256 $actual, not the locked $SHA256" >&2
+          exit 1
+        fi
+        gh attestation verify "$DIR/parinn-linux-amd64" --repo jeduden/parleyinn \
+          --cert-identity https://github.com/jeduden/parleyinn/.github/workflows/release-build.yml@refs/heads/main \
+          --source-ref refs/heads/main --deny-self-hosted-runners \
+          --predicate-type https://slsa.dev/provenance/v1
+        chmod +x "$DIR/parinn-linux-amd64"
+    - name: Check the result receipt
+      id: check
+      shell: bash
+      env:
+        DIR: ${{ runner.temp }}/parinn-result-receipt
+        RECEIPT: ${{ inputs.receipt }}
+        CHECKS: ${{ inputs.checks }}
+        KEYS: ${{ inputs.keys }}
+        EXECUTABLES: ${{ inputs.executables }}
+        COMMIT: ${{ inputs.commit }}
+        TREE: ${{ inputs.tree }}
+        DEFINITIONS: ${{ inputs.reviewer-definitions }}
+        FOLLOWS: ${{ inputs.follows }}
+      run: |
+        set -Eeuo pipefail
+        args=(result-receipt check "$RECEIPT" --checks "$CHECKS" --keys "$KEYS"
+          --executables "$EXECUTABLES" --commit "$COMMIT" --tree "$TREE")
+        [ -z "$DEFINITIONS" ] || args+=(--reviewer-definitions "$DEFINITIONS")
+        [ -z "$FOLLOWS" ] || args+=(--follows "$FOLLOWS")
+        report="$DIR/report.json"
+        status=0
+        PARINN_HOME="$DIR/home" HOME="$DIR/home" "$DIR/parinn-linux-amd64" "${args[@]}" > "$report" || status=$?
+        if [ "$status" -eq 2 ]; then
+          echo "result-receipt: parinn refused the command line" >&2
+          exit 2
+        fi
+        if [ "$status" -eq 0 ]; then accepted=true; else accepted=false; fi
+        {
+          echo "accepted=$accepted"
+          echo "report=$report"
+        } >> "$GITHUB_OUTPUT"
+        {
+          echo "### Result receipt"
+          echo
+          echo '```json'
+          cat "$report"
+          echo '```'
+        } >> "$GITHUB_STEP_SUMMARY"
+        exit "$status"
