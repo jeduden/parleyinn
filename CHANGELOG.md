@@ -9,6 +9,12 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
 
 ## Unreleased
 
+Nothing yet.
+
+## v0.1.0, 29 November 2026
+
+The first release.
+
 - `parinn result-receipt plan|make|check`, a first cut (ENG-42,
   ENG-44): `make` signs a result receipt of a commit's check results
   with the node's device key, and `check` checks one with no network.
@@ -141,4 +147,5 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
 ### Upgrade notes
 
 - An invariant change is a design change (§1.3), so the release that
-  carries this rewording is a new major version.
+  carries this rewording is a new major version. v0.1.0 is the first
+  release, so no earlier version upgrades to it.
