@@ -407,7 +407,7 @@ impl<'j> Recording<'j> {
     ) -> Result<(), &'static str> {
         let mut store = store.ok_or("store could not be opened")?;
         let binding = store
-            .session_binding(call.session)
+            .taken_session_start(call.session)
             .map_err(|_| "session binding could not be read")?;
         let bound = binding.as_ref().map(|h| &h.observation);
         // What is left once the read ends is the store's (NFR-02).

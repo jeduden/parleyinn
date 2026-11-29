@@ -28,7 +28,7 @@ use hook::Hook;
 use hook::input::HookInput;
 use hook::planned_check::PlannedCheck;
 use repository::{Deadline, UserGitConfig};
-use store::{Side, WorktreeMatch, WorktreeState};
+use store::{Side, WorktreeMatch, WorktreeMatchState};
 
 use crate::result_receipt::list::CheckList;
 use crate::result_receipt::planned::Planner;
@@ -208,8 +208,12 @@ pub(super) struct Reading<'r> {
 /// Decides `call` with `reading`: whether it is a planned check's, and
 /// if so its worktree match.
 pub(super) fn decide(call: &Call, reading: &Reading) -> Decided {
-    let unknown =
-        |why| Decided::Recorded(matched(call, None, None, WorktreeState::Unknown), Some(why));
+    let unknown = |why| {
+        Decided::Recorded(
+            matched(call, None, None, WorktreeMatchState::Unknown),
+            Some(why),
+        )
+    };
     let Some(worktree) = reading.worktree else {
         return unknown(Unknown::NoSessionBinding);
     };
@@ -247,30 +251,30 @@ pub(super) fn decide(call: &Call, reading: &Reading) -> Decided {
     };
     let found = repository::worktree_match(&located, user, reading.deadline);
     let (state, why) = match found.state {
-        repository::WorktreeMatchState::Matches => (WorktreeState::Matches, None),
-        repository::WorktreeMatchState::Differs => (WorktreeState::Differs, None),
+        repository::WorktreeMatchState::Matches => (WorktreeMatchState::Matches, None),
+        repository::WorktreeMatchState::Differs => (WorktreeMatchState::Differs, None),
         repository::WorktreeMatchState::Unknown(e) => {
-            (WorktreeState::Unknown, Some(Unknown::Repository(e)))
+            (WorktreeMatchState::Unknown, Some(Unknown::Repository(e)))
         }
     };
-    let commit = found.commit.as_ref().map(|c| c.as_str().to_owned());
-    let tree = found.tree.as_ref().map(|t| t.as_str().to_owned());
+    let commit_id = found.commit.as_ref().map(|c| c.as_str().to_owned());
+    let tree_id = found.tree.as_ref().map(|t| t.as_str().to_owned());
 
-    Decided::Recorded(matched(call, commit, tree, state), why)
+    Decided::Recorded(matched(call, commit_id, tree_id, state), why)
 }
 
 /// The worktree match of `call` with what was read.
 fn matched(
     call: &Call,
-    commit: Option<String>,
-    tree: Option<String>,
-    state: WorktreeState,
+    commit_id: Option<String>,
+    tree_id: Option<String>,
+    state: WorktreeMatchState,
 ) -> WorktreeMatch {
     WorktreeMatch {
         tool_use_id: call.tool_use_id.to_owned(),
         side: call.side,
-        commit,
-        tree,
+        commit_id,
+        tree_id,
         state,
     }
 }

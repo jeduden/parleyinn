@@ -119,14 +119,14 @@ pub fn content(held: &Held, run: WriterId) -> Value {
         ("tool_use_id", matched.map(|m| json!(m.tool_use_id))),
         ("side", matched.map(|m| json!(m.side.as_str()))),
         (
-            "commit",
-            matched.and_then(|m| m.commit.as_ref()).map(|c| json!(c)),
+            "commit_id",
+            matched.and_then(|m| m.commit_id.as_ref()).map(|c| json!(c)),
         ),
         (
-            "tree",
-            matched.and_then(|m| m.tree.as_ref()).map(|t| json!(t)),
+            "tree_id",
+            matched.and_then(|m| m.tree_id.as_ref()).map(|t| json!(t)),
         ),
-        ("worktree", matched.map(|m| json!(m.state.as_str()))),
+        ("state", matched.map(|m| json!(m.state.as_str()))),
     ];
     for (key, value) in fields {
         if let Some(value) = value {

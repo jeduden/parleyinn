@@ -9,9 +9,9 @@
 //! A prompt commitment is kept here alone, never in a segment, and is
 //! used up by the first line carrying its `prompt_id`.
 //!
-//! A tool call's hook observation holds a worktree match (REC-27) in a
-//! table of its own beside it, made when the first one is held: a store
-//! made before it holds none, and reads as it did.
+//! A tool call's hook observation is its worktree match (REC-27); its
+//! REC-27 fields sit in a table of their own, made when the first one is
+//! held: a store made before it holds none, and reads as it did.
 
 use record::commitment::{Commitment, CommitmentKey};
 use record::id::{Address, WriterId};
@@ -51,9 +51,10 @@ CREATE TABLE prompt_commitments (
 ) STRICT;
 ";
 
-/// The table of worktree matches (REC-27), each held beside the tool
-/// call's hook observation `observation` names; made when the first is
-/// held. It keeps only REC-27's structural fields (PRV-08).
+/// The table of worktree matches (REC-27): a tool call's hook
+/// observation, `observation` naming it, is its worktree match, and its
+/// REC-27 fields sit here, in a table of their own made when the first
+/// is held. It keeps only those structural fields (PRV-08).
 pub(crate) const WORKTREE_MATCHES: &str = "
 CREATE TABLE IF NOT EXISTS worktree_matches (
     observation INTEGER PRIMARY KEY,
@@ -112,7 +113,8 @@ pub struct Observation {
     pub harness: Option<u32>,
     /// When it was held, in seconds since the Unix epoch.
     pub at: u64,
-    /// A tool call's worktree match (REC-27); none for any other hook.
+    /// A tool call's hook observation is its worktree match: its REC-27
+    /// fields, which sit in a table of their own; none for any other hook.
     pub worktree_match: Option<WorktreeMatch>,
 }
 
@@ -146,7 +148,7 @@ impl Side {
 
 /// Whether a worktree matched its checked-out commit (REC-27).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WorktreeState {
+pub enum WorktreeMatchState {
     Matches,
     Differs,
     /// Not decided, or the call runs in the background: never read as
@@ -154,7 +156,7 @@ pub enum WorktreeState {
     Unknown,
 }
 
-impl WorktreeState {
+impl WorktreeMatchState {
     /// `matches`, `differs` or `unknown`.
     #[must_use]
     pub fn as_str(self) -> &'static str {
@@ -182,10 +184,10 @@ pub struct WorktreeMatch {
     pub tool_use_id: String,
     pub side: Side,
     /// The checked-out commit's id, when it was read.
-    pub commit: Option<String>,
+    pub commit_id: Option<String>,
     /// Its tree's id, when it was read.
-    pub tree: Option<String>,
-    pub state: WorktreeState,
+    pub tree_id: Option<String>,
+    pub state: WorktreeMatchState,
 }
 
 /// A hook observation the store holds.
@@ -266,7 +268,7 @@ fn worktree_match(row: MatchRow) -> Result<Option<WorktreeMatch>, StoreError> {
         Some(side) => side,
         None => return Err(corrupt("side", side)),
     };
-    let state = match state.as_deref().and_then(WorktreeState::parse) {
+    let state = match state.as_deref().and_then(WorktreeMatchState::parse) {
         Some(state) => state,
         None => return Err(corrupt("state", state)),
     };
@@ -274,8 +276,8 @@ fn worktree_match(row: MatchRow) -> Result<Option<WorktreeMatch>, StoreError> {
     Ok(Some(WorktreeMatch {
         tool_use_id,
         side,
-        commit,
-        tree,
+        commit_id: commit,
+        tree_id: tree,
         state,
     }))
 }
@@ -409,8 +411,8 @@ impl Store {
                     id,
                     m.tool_use_id,
                     m.side.as_str(),
-                    m.commit,
-                    m.tree,
+                    m.commit_id,
+                    m.tree_id,
                     m.state.as_str()
                 ],
             )?;
@@ -430,16 +432,15 @@ impl Store {
         observations(&self.conn, "", [])
     }
 
-    /// The session binding of `harness_session` an MCP server holds: the
-    /// latest of its `SessionStart` hook observations one took (REC-13),
-    /// whose `cwd` names the run's worktree (SEC-18). A binding no
-    /// server took, which any process able to run a hook handler could
-    /// forge, is none.
+    /// The latest `SessionStart` hook observation of `harness_session`
+    /// an MCP server took as its session binding (REC-13): its `cwd`
+    /// names the run's worktree (SEC-18). One no server took, which any
+    /// process able to run a hook handler could forge, is none.
     ///
     /// # Errors
     ///
     /// Fails when SQLite does.
-    pub fn session_binding(&self, harness_session: &str) -> Result<Option<Held>, StoreError> {
+    pub fn taken_session_start(&self, harness_session: &str) -> Result<Option<Held>, StoreError> {
         let mut bound = observations(
             &self.conn,
             "WHERE hook = 'SessionStart' AND taken = 1 AND harness_session = ?1",

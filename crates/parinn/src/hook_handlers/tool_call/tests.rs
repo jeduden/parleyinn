@@ -157,8 +157,8 @@ fn recorded(decided: Decided) -> (WorktreeMatch, Option<String>) {
 fn undecided(decided: Decided) -> String {
     let (m, why) = recorded(decided);
     assert_eq!(
-        (m.state, m.commit, m.tree),
-        (WorktreeState::Unknown, None, None)
+        (m.state, m.commit_id, m.tree_id),
+        (WorktreeMatchState::Unknown, None, None)
     );
     why.unwrap()
 }
@@ -231,9 +231,9 @@ fn a_planned_checks_call_on_a_clean_worktree_matches_its_commit_and_tree() {
             WorktreeMatch {
                 tool_use_id: "toolu_1".into(),
                 side: Side::Before,
-                commit: Some(commit.clone()),
-                tree: Some(tree.clone()),
-                state: WorktreeState::Matches,
+                commit_id: Some(commit.clone()),
+                tree_id: Some(tree.clone()),
+                state: WorktreeMatchState::Matches,
             }
         );
         assert_eq!(why, None);
@@ -241,7 +241,11 @@ fn a_planned_checks_call_on_a_clean_worktree_matches_its_commit_and_tree() {
     let call = input(&World::command(LIST, "fmt", Some("checker")), false);
     let below = world.repo().join("src");
     let (m, _) = recorded(decided(&world, &call, Some(&below)));
-    assert_eq!(m.state, WorktreeState::Matches, "from below the top level");
+    assert_eq!(
+        m.state,
+        WorktreeMatchState::Matches,
+        "from below the top level"
+    );
 }
 
 #[test]
@@ -261,8 +265,8 @@ fn a_changed_or_untracked_file_makes_the_worktree_differ() {
 
         let (m, why) = recorded(decided(&world, &call, Some(&world.repo())));
 
-        assert_eq!((m.state, why), (WorktreeState::Differs, None));
-        assert_eq!((m.commit, m.tree), commit_and_tree(&world));
+        assert_eq!((m.state, why), (WorktreeMatchState::Differs, None));
+        assert_eq!((m.commit_id, m.tree_id), commit_and_tree(&world));
     }
 }
 
@@ -359,8 +363,8 @@ fn a_planned_checks_call_in_the_background_is_unknown() {
     let (m, why) = recorded(decided(&world, &call, Some(&world.repo())));
 
     assert_eq!(
-        (m.commit, m.tree, m.state),
-        (None, None, WorktreeState::Unknown)
+        (m.commit_id, m.tree_id, m.state),
+        (None, None, WorktreeMatchState::Unknown)
     );
     assert_eq!(
         why.as_deref(),
@@ -420,14 +424,14 @@ fn a_clone_or_configuration_it_does_not_follow_is_unknown_never_matches() {
     };
 
     let (m, why) = read(None, &never);
-    assert_eq!((m.state, m.commit), (WorktreeState::Unknown, None));
+    assert_eq!((m.state, m.commit_id), (WorktreeMatchState::Unknown, None));
     assert_eq!(
         why.as_deref(),
         Some("worktree match unknown: the OS user's git configuration is not known")
     );
     let (m, why) = read(Some(&configured), &never);
-    assert_eq!(m.state, WorktreeState::Unknown);
-    assert!(m.commit.is_some(), "the commit is read before the walk");
+    assert_eq!(m.state, WorktreeMatchState::Unknown);
+    assert!(m.commit_id.is_some(), "the commit is read before the walk");
     assert_eq!(
         why.as_deref(),
         Some("worktree match unknown: a layout or setting it does not follow")

@@ -106,19 +106,19 @@ fn a_planned_checks_call_records_a_worktree_match_before_and_after_it() {
     let found = |side, state| store::WorktreeMatch {
         tool_use_id: "toolu_1".into(),
         side,
-        commit: Some(head.clone()),
-        tree: Some(tree.clone()),
+        commit_id: Some(head.clone()),
+        tree_id: Some(tree.clone()),
         state,
     };
     assert_eq!(
         matches_held(&p),
         [
             (
-                found(store::Side::Before, store::WorktreeState::Matches),
+                found(store::Side::Before, store::WorktreeMatchState::Matches),
                 Some(10)
             ),
             (
-                found(store::Side::After, store::WorktreeState::Differs),
+                found(store::Side::After, store::WorktreeMatchState::Differs),
                 Some(13)
             ),
         ]
@@ -175,8 +175,8 @@ fn a_planned_checks_call_with_no_session_binding_is_unknown_before_and_after_it(
     assert_eq!(sides, [store::Side::Before, store::Side::After]);
     for (m, offset) in &held {
         assert_eq!(
-            (m.state, &m.commit, &m.tree, offset),
-            (store::WorktreeState::Unknown, &None, &None, &None),
+            (m.state, &m.commit_id, &m.tree_id, offset),
+            (store::WorktreeMatchState::Unknown, &None, &None, &None),
             "no binding names its transcript"
         );
     }
@@ -205,8 +205,8 @@ fn a_planned_checks_call_in_the_background_is_unknown_before_and_after_it() {
     assert_eq!(sides, [store::Side::Before, store::Side::After]);
     for (m, _) in &held {
         assert_eq!(
-            (m.state, &m.commit, &m.tree),
-            (store::WorktreeState::Unknown, &None, &None)
+            (m.state, &m.commit_id, &m.tree_id),
+            (store::WorktreeMatchState::Unknown, &None, &None)
         );
     }
     let why = (
