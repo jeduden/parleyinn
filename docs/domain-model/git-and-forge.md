@@ -95,9 +95,11 @@ summary: >-
   that run's node, on the latest worktree checkpoint plus the edits recorded
   since, or, for a planned check, on its commit's tree when one worktree match
   before its tool call and one after both say `matches` for that commit and
-  tree, no other tool call of the run is recorded between them and none run in
-  the background is still running (LANE-05). Otherwise the result is marked
-  `unbound` and counts as a `claim`.
+  tree, no other tool call of any run in that worktree is recorded between them
+  and none run in the background is still running (LANE-05). Otherwise, when a
+  planned check lacks those matches or any own check's edits since its worktree
+  checkpoint are not fully recorded, the result is **unbound**: the mark a
+  result gets when its tree is not bound, counting as a `claim` (LANE-05).
 - **Witness check**: A check re-run through the launcher, outside any agent
   context, on a fresh checkout of the exact commit, by a node whose **git
   identity** (the author and commit-signing identities its git configuration
