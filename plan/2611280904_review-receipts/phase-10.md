@@ -1,7 +1,7 @@
 ---
 n: 10
 title: "Make the receipt answer: captured results and the audit"
-status: "🔲"
+status: "🔳"
 result: false
 ---
 # Phase 10: make the receipt answer
@@ -36,3 +36,22 @@ past the ENG-34 size list needs the stakeholder's consent comment.
 Gate. A receipt whose result is changed, moved to another tree or bound
 to another entry is refused; a check with no capture is a gap; each
 refusal and gap is counted.
+
+Progress, 29 November 2026. Built: each result is the capture of its
+check's Bash tool call in the editing run's record, its pass or fail
+from the tool result's structural `is_error`, bound to its entry by the
+planned command, which names the entry's digest and which `check.sh`
+holds the list's line to. The check may run as an unprivileged user in
+a process tree of its own (phase 4's finding). `check` refuses an
+`own check` off the receipt's tree, compares an earlier receipt on
+every entry and tree, and audits each refusal and gap under
+`result_receipt_refused` and `result_receipt_gap`.
+
+Open. LANE-05 takes a result's tree from a worktree checkpoint
+(REC-20), which is not built, so every capture is `unbound` and signed
+as `claim`, and every check stays a gap. How the tree is bound waits
+for the stakeholder. ENG-42's and ENG-44's scenarios name the token
+key (phase 11), and ENG-44's runs the decision code over the review
+outcome again (phase 5), so both stay `@pending` until those land. A
+result bound to another entry is a gap, as ENG-44 says, not a refusal
+as this phase's gate says.
