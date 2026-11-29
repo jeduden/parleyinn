@@ -438,3 +438,24 @@ A line that would be classified `user` or `harness_meta` MUST match its recorded
 shape exactly, with no key beyond those recorded; unknown keys MAY be tolerated
 only on lines classified untrusted (NFR-11).
 The shapes MUST be generated from the recorded fixtures (ENG-17).
+
+### REC-27
+
+- Pri: P1
+- Ver: T
+- Traces: I1, I6
+
+At each tool call of a planned check (ENG-42), before and after it, ParleyInn
+MUST record a worktree checkpoint as a structural hook observation: the call's
+tool-use id, the checked-out commit id, its tree id, and whether the worktree
+matches that commit (`matches`, `differs` or `unknown`), its tracked and
+non-ignored untracked files included, read inside the core within SEC-18 and its
+hook budget.
+When the state cannot be decided, it MUST record `unknown`, never `matches`, and
+count and audit why (I6); a planned check's call that runs in the background
+MUST record `unknown` before and after it.
+Its hook handler MUST write nothing to the agent: no output, nothing on stderr
+and exit 0 on every path, so nothing it records reaches the model (ASM-02).
+A planned check's result MUST be bound to a tree only when its call has exactly
+one worktree checkpoint before it and one after it, both `matches`, naming the
+same commit and that tree; otherwise its tree MUST be `unbound` (LANE-05).

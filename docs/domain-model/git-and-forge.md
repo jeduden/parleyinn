@@ -27,7 +27,12 @@ summary: >-
   repository's **git directory** is git's own store of objects and refs. Its
   repository identity is recorded by a structural event that names it by a keyed
   digest of its root path, so a node rebuilds which identity each worktree is
-  bound to from its writer logs (LANE-02).
+  bound to from its writer logs (LANE-02). Its **worktree match** is whether
+  its tracked and non-ignored untracked files are exactly the tree of its
+  checked-out commit: `matches`, `differs`, or `unknown` when that cannot be
+  decided, never read as `matches`. A worktree checkpoint (Record) before and
+  after each tool call of a planned check records it, as a structural hook
+  observation with the call's tool-use id, the commit and its tree (REC-27).
 - **Forge**: The service that keeps remotes, issues, pull requests, reviews
   and branch protection, and approves and lands; its **forge reports** count
   as `asserted` (LANE-08). A **forge import grant** is the credential owner's
@@ -72,7 +77,9 @@ summary: >-
 - **Check**: A command executed, or expected to execute because one of the
   intent's criteria names it (LANE-20), on a tree, with its exit status once it
   ends; its **check state** is one of §9.7.2's. A check the forge reports, one
-  of its **required checks** included, is a forge report, not a result.
+  of its **required checks** included, is a forge report, not a result. A
+  **planned check** is one `parinn result-receipt plan` names for a commit's
+  result receipt, run as its own tool call of the editing run (ENG-42).
 - **Result**: What a room's seats established: a check passing or failing on a
   **tree** (git's snapshot of a commit's files), or a claim stated in text. It
   names the intent version and carries one evidence class; it is derived from
