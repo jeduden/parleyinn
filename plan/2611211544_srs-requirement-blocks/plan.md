@@ -189,6 +189,7 @@ The review's agents MUST have no credential that can approve or write.
 | 22    | sonnet | ENG-39 holds how a review's runs end and what it posts; ENG-28 fits in 93 lines; the gates pass                                                                      |
 | 23    | sonnet | ENG-40 holds the specialist's report, ENG-41 the generalist's weighing; ENG-28 fits in 43 lines; the gates pass                                                      |
 | 24    | sonnet | ENG-39 to ENG-41's scenarios hold the steps their sentences lacked; the new drift cases are caught; the gates pass                                                   |
+| 25    | sonnet | LANE-35 holds LANE-01's rooms and branches; LANE-01 fits in 33 lines; the gates pass                                                                                 |
 
 ## Phases
 
