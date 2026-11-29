@@ -66,6 +66,15 @@ fn start_node(home: &Path) {
     );
 }
 
+/// `plan` names both checks, and starts none.
+#[track_caller]
+fn assert_plan_names_two_checks(home: &Path, checks: &str) {
+    let plan = parinn(home, &["result-receipt", "plan", "--checks", checks]);
+    assert!(plan.status.success());
+    let plan: Value = serde_json::from_str(&text(&plan)).unwrap();
+    assert_eq!(plan["checks"].as_array().unwrap().len(), 2);
+}
+
 #[test]
 fn plan_make_and_check_run_end_to_end() {
     let home = testkit::TempDir::new().unwrap();
@@ -79,10 +88,7 @@ fn plan_make_and_check_run_end_to_end() {
         "# gates\nfmt|fast|cargo fmt\nlint|fast|cargo clippy\n",
     );
 
-    let plan = parinn(home, &["result-receipt", "plan", "--checks", &checks]);
-    assert!(plan.status.success());
-    let plan: Value = serde_json::from_str(&text(&plan)).unwrap();
-    assert_eq!(plan["checks"].as_array().unwrap().len(), 2);
+    assert_plan_names_two_checks(home, &checks);
 
     let results = write(&work, "results.txt", "fmt 0\nlint 0\n");
     let made = parinn(
