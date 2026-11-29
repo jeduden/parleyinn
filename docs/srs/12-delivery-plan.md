@@ -52,6 +52,17 @@ scenario across the room model, remain `@pending` for M7. The room model in M7's
 scope includes that remainder. In M5's scope, “NFR-04 met” names M5's completion
 condition: M1 measured the target and did not meet it.
 
+On the stakeholder's ruling of 29 November 2026 on plan 2611280904 (its phase
+10, option A), REC-27 is pulled forward ahead of M7, with ENG-42 and ENG-44, so
+a planned check's result can be bound to its tree as an own check (LANE-05);
+REC-20's worktree checkpoints stay in M7. REC-27's scenario leaves `@pending`
+only once recordings on a supported Claude Code release show that a
+`PreToolUse`, `PostToolUse` or `PostToolUseFailure` hook answering with no
+output and exit 0 puts nothing where the model reads it, that
+`PostToolUseFailure` fires for a failed call, and that each of these hooks'
+harness timeouts is its own (ASM-02, ASM-10). NFR-01's target for these hooks
+is benchmarked with REC-27, ahead of the rest of NFR-01 in M7.
+
 ### M1 — Record and recall
 
 - Scope: REC P0 but REC-02 in part (its restore-block step waits for M2), PRV P0
