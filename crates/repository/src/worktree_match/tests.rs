@@ -1,3 +1,4 @@
+use std::ffi::OsString;
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 
@@ -206,6 +207,22 @@ fn a_setting_that_converts_content_is_unknown() {
     let (clone, _) = clean();
     clone.put(".git/config", "[core]\n\tautocrlf = true\n");
     assert!(matches!(unknown(&clone.check()), Error::Unsupported(_)));
+}
+
+#[test]
+fn a_git_configuration_variable_set_is_unknown_naming_it() {
+    let (clone, id) = clean();
+    let home = TempDir::new().unwrap();
+    let set = |name: &str| (name == "GIT_CONFIG_GLOBAL").then(|| OsString::from("/x"));
+    let user = UserGit::standard(home.path(), &home.path().join("etc"), &set);
+    let located = Located {
+        worktree: clone.root().to_path_buf(),
+        git_dir: clone.git(),
+    };
+    let found = of(&located, &user, &|| false);
+    let why = unknown(&found).to_string();
+    assert!(why.ends_with("named by GIT_CONFIG_GLOBAL"), "{why}");
+    assert_eq!(found.commit, Some(id));
 }
 
 #[test]

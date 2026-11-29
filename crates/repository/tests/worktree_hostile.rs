@@ -38,6 +38,7 @@ use std::sync::mpsc;
 use std::time::{Duration, SystemTime};
 
 use repository::{Error, MatchState, UserGit, locate, worktree_match};
+use testkit::TempDir;
 use world::World;
 
 /// How long a match of a hostile clone may take before it counts as
@@ -100,10 +101,11 @@ fn after(polls: u32, on_poll: impl Fn(u32) + Send + 'static) -> impl Fn() -> boo
     }
 }
 
-/// The state of the worktree match of `dir`, with no user git files,
-/// once the deadline has been asked `polls` times.
+/// The state of the worktree match of `dir`, with no user or system
+/// git files, once the deadline has been asked `polls` times.
 fn state(dir: &Path, polls: u32) -> (&'static str, Option<Error>) {
-    state_by(dir, UserGit::default(), after(polls, |_| {}))
+    let home = TempDir::new().unwrap();
+    state_by(dir, user_files(home.path()), after(polls, |_| {}))
 }
 
 fn check(dir: &Path) -> (&'static str, Option<Error>) {
@@ -276,12 +278,10 @@ fn a_worktree_match_writes_nothing() {
     untouched(&repo, "differs");
 }
 
-/// The user's git files below `home`, the system's left out.
+/// The user's git files below `home`, the system's below `home/etc`,
+/// with no variable of the environment set.
 fn user_files(home: &Path) -> UserGit {
-    let mut user = UserGit::standard(home, None);
-    user.config.retain(|path| path.starts_with(home));
-    user.attributes.retain(|path| path.starts_with(home));
-    user
+    UserGit::standard(home, &home.join("etc"), &|_| None)
 }
 
 #[test]
@@ -311,7 +311,8 @@ fn a_tracked_file_swapped_for_a_fifo_is_refused_and_never_waited_on() {
     let asked = Arc::new(AtomicU32::new(0));
     let counted = Arc::clone(&asked);
     let counting = after(u32::MAX, move |n| counted.store(n, Ordering::Relaxed));
-    assert_eq!(state_by(&repo, UserGit::default(), counting).0, "matches");
+    let user = user_files(&world.path("no-user"));
+    assert_eq!(state_by(&repo, user.clone(), counting).0, "matches");
     let (file, fifo) = (repo.join("a.txt"), world.path("swap-fifo"));
     let mut phases = Vec::new();
     for at in 1..=asked.load(Ordering::Relaxed) {
@@ -322,7 +323,7 @@ fn a_tracked_file_swapped_for_a_fifo_is_refused_and_never_waited_on() {
                 fs::rename(&from, &to).unwrap();
             }
         });
-        let found = state_by(&repo, UserGit::default(), swap);
+        let found = state_by(&repo, user.clone(), swap);
         assert!(!fifo.exists(), "the swap at poll {at} never ran");
         fs::remove_file(&file).unwrap();
         fs::write(&file, "alpha\n").unwrap();
