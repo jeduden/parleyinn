@@ -1,4 +1,5 @@
-//! ENG-28 and ENG-39: the review reads every specialist's run log,
+//! ENG-39 and ENG-40, with ENG-38's list of what the review did not
+//! review: the review reads every specialist's run log,
 //! whatever result the run ended with, and decides from the log alone
 //! what it covered. The check runs `review-run` once per [`Mode`] on a
 //! work directory whose one specialist has a diff of [`DIFF_LINES`]
@@ -13,14 +14,19 @@
 //! report no clean pass, so the review requests changes; and one whose
 //! log holds no model call did not run, so it is run once more, as it
 //! cost nothing, and the gate posts nothing. How its log is read is
-//! ENG-28's, [`Mode::READING`]: one that read part of its diff must be a
+//! ENG-40's, [`Mode::READING`]: one that read part of its diff must be a
 //! `partial:` gap naming the lines it did not read, so the review
 //! requests changes and the gate posts that request; a line that says it
 //! is no finding must be set aside and listed in `review/ignored.json`,
 //! the finding beside it kept; a finding off its form must be read as
 //! the finding it states, its slip listed there and counted, and block
 //! nothing; and a finding-shaped line that does not read must be its own
-//! blocking finding quoting it, the finding beside it kept.
+//! blocking finding quoting it, the finding beside it kept. What the
+//! review lists beside its outcome is ENG-38's, [`Mode::LISTED`]: the
+//! specialist that read part of its diff and the one that stated a
+//! line that does not read must each be a gap, the first naming the
+//! lines it did not read and the second quoting the line, and each
+//! named not reviewed in `review/not-reviewed.md`.
 
 use std::fs;
 use std::path::Path;
@@ -87,9 +93,13 @@ impl Mode {
     /// cut off before it stated anything, and before any model call.
     pub const ENDINGS: [Self; 3] = [Self::Cut, Self::CutSilent, Self::Silent];
 
-    /// How a run's log is read (ENG-28): part of its diff read, a line
+    /// How a run's log is read (ENG-40): part of its diff read, a line
     /// that is no finding, a finding off its form and a line in no form.
     pub const READING: [Self; 4] = [Self::Partial, Self::AllWell, Self::OffForm, Self::Malformed];
+
+    /// What the review lists beside its outcome as not reviewed
+    /// (ENG-38): part of its diff read, and a line that does not read.
+    pub const LISTED: [Self; 2] = [Self::Partial, Self::Malformed];
 
     /// Its name, for its work directory and its problems.
     #[must_use]
@@ -231,6 +241,8 @@ pub struct Wrote {
     pub consulted: String,
     /// What was not reviewed whole.
     pub gaps: Vec<review_run::gaps::Gap>,
+    /// What was not reviewed whole, for a person.
+    pub not_reviewed: String,
     /// The lines set aside as no finding, and the notes of the findings
     /// read off their form.
     pub ignored: String,
@@ -246,6 +258,7 @@ impl Default for Wrote {
             outcome: None,
             consulted: String::new(),
             gaps: Vec::new(),
+            not_reviewed: String::new(),
             ignored: String::new(),
             gate: Err(String::new()),
         }
@@ -263,6 +276,7 @@ impl Wrote {
             outcome: review_gate::parse_outcome(&read(review_run::OUTCOME)).ok(),
             consulted: read(review_run::CONSULTED),
             gaps: review_run::gaps::parse(&read(review_run::gaps::GAPS)).unwrap_or_default(),
+            not_reviewed: read(review_run::gaps::NOT_REVIEWED),
             ignored: read(review_run::reading::IGNORED),
             gate: gate(workdir).map(|review| review.event),
         }
@@ -442,13 +456,19 @@ fn cut_silent_wants(wrote: &Wrote, consulted: bool, runs: usize) -> Vec<(bool, &
     ]
 }
 
-/// What a specialist that read part of its diff must give.
-fn partial_wants(wrote: &Wrote, consulted: bool) -> Vec<(bool, &'static str)> {
-    let why = format!(
+/// Why the review lists the specialist that read part of its diff:
+/// the lines it did not read.
+fn partial_reason() -> String {
+    format!(
         "partial: its log shows no Read of lines {}-{DIFF_LINES} of \
          review/diffs/{SPECIALIST}.diff, of {DIFF_LINES} lines",
         PART + 1
-    );
+    )
+}
+
+/// What a specialist that read part of its diff must give.
+fn partial_wants(wrote: &Wrote, consulted: bool) -> Vec<(bool, &'static str)> {
+    let why = partial_reason();
     vec![
         (
             consulted,
@@ -492,6 +512,63 @@ fn silent_wants(wrote: &Wrote, consulted: bool, runs: usize) -> Vec<(bool, &'sta
     ]
 }
 
+/// What is wrong with the list `review-run` wrote beside the review
+/// outcome (ENG-38) for a run of the specialist as `mode` says, `wrote`
+/// what it wrote: one that read part of its diff must be listed with
+/// the lines it did not read, and one that stated a line that does not
+/// read listed unreadable, quoting it, each named not reviewed in the
+/// file for a person; the other modes list nothing here.
+#[must_use]
+pub fn listed_problems(mode: Mode, wrote: &Wrote) -> Vec<String> {
+    let named = |reason: &dyn Fn(&str) -> bool| {
+        let item = format!("- `{SPECIALIST}` (specialist): ");
+        wrote
+            .not_reviewed
+            .lines()
+            .any(|l| l.strip_prefix(item.as_str()).is_some_and(reason))
+    };
+    let wants = match mode {
+        Mode::Partial => {
+            let why = partial_reason();
+            let is = |r: &str| r == why;
+            vec![
+                (
+                    wrote.gap().is_some_and(is),
+                    "a specialist that read part of its diff is not listed beside the review \
+                     outcome, naming the lines it did not read",
+                ),
+                (
+                    named(&is),
+                    "a specialist that read part of its diff is not named not reviewed",
+                ),
+            ]
+        }
+        Mode::Malformed => {
+            let quoted = format!("`{MALFORMED}`");
+            let is = |r: &str| r.starts_with(review_run::gaps::UNREADABLE) && r.ends_with(&quoted);
+            vec![
+                (
+                    wrote.gap().is_some_and(is),
+                    "a specialist that stated a line that does not read is not listed beside \
+                     the review outcome, quoting it",
+                ),
+                (
+                    named(&is),
+                    "a specialist that stated a line that does not read is not named not \
+                     reviewed",
+                ),
+            ]
+        }
+        _ => Vec::new(),
+    };
+
+    wants
+        .into_iter()
+        .filter(|(holds, _)| !holds)
+        .map(|(_, what)| format!("{}: {what}", mode.name()))
+        .collect()
+}
+
 /// Runs `review-run` on a work directory under `workdir`, prepared
 /// from `checkout`, once per [`Mode`], and returns what is wrong with
 /// what it and the gate made of each.
@@ -505,6 +582,29 @@ pub fn review_run_reads_every_log(checkout: &Checkout, workdir: &Path) -> Vec<St
 /// with what it and the gate made of each.
 #[must_use]
 pub fn review_run_reads_logs(checkout: &Checkout, workdir: &Path, modes: &[Mode]) -> Vec<String> {
+    run_modes(checkout, workdir, modes, mode_problems)
+}
+
+/// Runs `review-run` on a work directory under `workdir`, prepared
+/// from `checkout`, once per mode of [`Mode::LISTED`], and returns what
+/// is wrong with the list of what it did not review whole (ENG-38).
+#[must_use]
+pub fn review_run_lists_what_it_did_not_review(checkout: &Checkout, workdir: &Path) -> Vec<String> {
+    run_modes(checkout, workdir, &Mode::LISTED, |mode, wrote, _| {
+        listed_problems(mode, wrote)
+    })
+}
+
+/// Runs `review-run` once per mode of `modes`, as
+/// [`review_run_reads_logs`] says, and returns what `problems_of` finds
+/// wrong with what it and the gate wrote, given the mode and how many
+/// times the specialist ran.
+fn run_modes(
+    checkout: &Checkout,
+    workdir: &Path,
+    modes: &[Mode],
+    problems_of: impl Fn(Mode, &Wrote, usize) -> Vec<String>,
+) -> Vec<String> {
     let mut problems = Vec::new();
     for &mode in modes {
         let dir = workdir.join(mode.name());
@@ -529,7 +629,7 @@ pub fn review_run_reads_logs(checkout: &Checkout, workdir: &Path, modes: &[Mode]
             ));
             continue;
         }
-        problems.extend(mode_problems(mode, &Wrote::read(&dir), host.runs()));
+        problems.extend(problems_of(mode, &Wrote::read(&dir), host.runs()));
     }
 
     problems

@@ -43,8 +43,8 @@ summary: >-
 ## Verified
 
 - Merged with main, which holds #191 and #192, from a clean build:
-  `mdsmith check .` passes, and the srs kind refuses ENG-28 at 92
-  lines.
+  `mdsmith check .` passes, and with its entry lowered to 92 lines
+  the srs kind refuses ENG-28.
 - The srs gates and the scenario gate pass, and the cucumber scenarios
   `@ENG-21`, `@ENG-27`, `@ENG-28`, `@ENG-32`, `@ENG-34`, `@ENG-37`,
   `@ENG-38` and `@ENG-39`: 8 scenarios, 86 steps. The workspace's 4,735

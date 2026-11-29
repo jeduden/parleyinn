@@ -3,8 +3,9 @@ title: "10.5 The review"
 summary: >-
   The review (ENG-28), what each review keeps for the next (ENG-37),
   what it may spend and what it reuses (ENG-38), how its runs end and
-  what it posts when one did not run (ENG-39) and its evaluation
-  (ENG-32). Part of §10.
+  what it posts when one did not run (ENG-39), the specialist's report
+  and how the review reads it (ENG-40), the generalist's weighing
+  (ENG-41) and its evaluation (ENG-32). Part of §10.
 ---
 # 10.5 The review
 
@@ -54,56 +55,6 @@ Every text the review writes, prints or uploads MUST first be scrubbed of every
 form of that OAuth token, and a review in which an agent's output held it MUST
 request changes, naming the leak in a blocking finding, and fail, so nothing is
 posted.
-A specialist's run log MUST be its report: it MUST state each finding as one
-line of its text when it finds it, as
-`path:line — if not addressed: <consequence> — <ID>[, <ID>...]`, linking the
-requirement ids or invariants that consequence breaks, or, where no requirement
-covers it, as a requirement request,
-`path:line — request: add|change|remove <requirement> — <motivation>`; it MUST
-weigh no finding and MUST answer its outcome line alone,
-`outcome: findings — <sentence>` or `outcome: none — <sentence>`.
-It MAY change a stated finding only with `revised: <finding line>`, which
-replaces what it stated at that place, or `withdrawn: path:line — <reason>`,
-which removes it.
-The tool MUST read every agent's run log, whatever result its run ended with,
-and MUST assemble each specialist's report from the finding, revision and
-withdrawal lines of its run log, in order, ended with the outcome line it
-answered, or with one derived from its lines when it answered none or one its
-lines contradict, and write it to a file the review keeps; a line of the log
-that says it is no finding, a note that all is well or a placeholder where a
-place belongs, MUST be set aside, listed beside the review outcome and counted,
-a finding line that names its place and its ids off its form, a remark after the
-ids, a sentence that ends with them and no dash before them or a request with no
-motivation set apart, MUST be read as the finding it states, written in its form
-in the report, and listed beside the review outcome and counted apart, and a
-finding-shaped line that does not read, in no form or citing an id no
-requirement or invariant has, MUST be its own blocking finding quoting it, those
-past the tenth of one report counted together in one more, and MUST NOT discard
-the report's other findings; a revision of a place where no finding was stated
-MUST stand as the finding it states, and a withdrawal of one MUST remove nothing
-and leave a note naming its place and reason in the report.
-The tool MUST decide from the `Read` calls of a specialist's run log, never from
-what the specialist says, whether it read every line of the diff it was given,
-its part's when it runs in parts, and MUST name each range it did not read in a
-blocking finding and in the list beside the review outcome, so the review
-requests changes and the posted review says why.
-A generalist MUST read its specialists' reports from those files, not from text
-another agent passes on, and alone weighs each finding `blocking` or `nit`, a
-request never blocking; a finding line of its answer the tool cannot read MUST
-be a blocking finding, never dropped.
-The tool MUST read a generalist's weighing from its whole run log: each finding,
-dropped and `none —` line it stated as it went, a later line at a place
-replacing what it stated there before, save that a `nit` MUST NOT replace a
-`blocking` finding, which stands beside it until a dropped line withdraws it,
-then its final answer.
-The tool, not the generalist, MUST decide that weighing partial when a finding
-or request of a specialist's report it takes is at a place no finding or dropped
-line of the weighing is at, covers as a range of at most 20 lines or names,
-whatever the generalist says of its scope, and MUST then name each such place in
-a blocking finding and the generalist as not reviewed; a partial weighing MUST
-NOT be stored or reused.
-A place a generalist names under the pull request's tree it reads MUST be read
-as the same place, for its weighing and for each finding it keeps.
 
 ## ENG-32
 
@@ -278,3 +229,65 @@ run with the reason the review outcome gives, and, where a cost cap (ENG-38)
 kept one from starting, what the pull request's reviews cost, the cap and how
 what they spent is reset, by deleting what the workflow keeps of each review's
 spend.
+
+## ENG-40
+
+- Pri: P0
+- Ver: T
+
+A specialist's run log MUST be its report: it MUST state each finding as one
+line of its text when it finds it, as
+`path:line — if not addressed: <consequence> — <ID>[, <ID>...]`, linking the
+requirement ids or invariants that consequence breaks, or, where no requirement
+covers it, as a requirement request,
+`path:line — request: add|change|remove <requirement> — <motivation>`; it MUST
+weigh no finding and MUST answer its outcome line alone,
+`outcome: findings — <sentence>` or `outcome: none — <sentence>`.
+It MAY change a stated finding only with `revised: <finding line>`, which
+replaces what it stated at that place, or `withdrawn: path:line — <reason>`,
+which removes it.
+The tool that runs the review (ENG-28) MUST read every agent's run log, whatever
+result its run ended with, and MUST assemble each specialist's report from the
+finding, revision and withdrawal lines of its run log, in order, ended with the
+outcome line it answered, or with one derived from its lines when it answered
+none or one its lines contradict, and write it to a file the review keeps; a
+line of the log that says it is no finding, a note that all is well or a
+placeholder where a place belongs, MUST be set aside, listed beside the review
+outcome and counted, a finding line that names its place and its ids off its
+form, a remark after the ids, a sentence that ends with them and no dash before
+them or a request with no motivation set apart, MUST be read as the finding it
+states, written in its form in the report, and listed beside the review outcome
+and counted apart, and a finding-shaped line that does not read, in no form or
+citing an id no requirement or invariant has, MUST be its own blocking finding
+quoting it, those past the tenth of one report counted together in one more, and
+MUST NOT discard the report's other findings; a revision of a place where no
+finding was stated MUST stand as the finding it states, and a withdrawal of one
+MUST remove nothing and leave a note naming its place and reason in the report.
+The tool MUST decide from the `Read` calls of a specialist's run log, never from
+what the specialist says, whether it read every line of the diff it was given,
+its part's when it runs in parts, and MUST name each range it did not read in a
+blocking finding and in the list beside the review outcome, so the review
+requests changes and the posted review says why.
+
+## ENG-41
+
+- Pri: P0
+- Ver: T
+
+A generalist MUST read its specialists' reports from those files (ENG-40), not
+from text another agent passes on, and alone weighs each finding `blocking` or
+`nit`, a request never blocking; a finding line of its answer the tool that runs
+the review (ENG-28) cannot read MUST be a blocking finding, never dropped.
+The tool MUST read a generalist's weighing from its whole run log: each finding,
+dropped and `none —` line it stated as it went, a later line at a place
+replacing what it stated there before, save that a `nit` MUST NOT replace a
+`blocking` finding, which stands beside it until a dropped line withdraws it,
+then its final answer.
+The tool, not the generalist, MUST decide that weighing partial when a finding
+or request of a specialist's report it takes is at a place no finding or dropped
+line of the weighing is at, covers as a range of at most 20 lines or names,
+whatever the generalist says of its scope, and MUST then name each such place in
+a blocking finding and the generalist as not reviewed; a partial weighing MUST
+NOT be stored or reused.
+A place a generalist names under the pull request's tree it reads MUST be read
+as the same place, for its weighing and for each finding it keeps.

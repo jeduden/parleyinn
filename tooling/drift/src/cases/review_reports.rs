@@ -134,7 +134,7 @@ pub(super) fn review_report_form_cases() -> Vec<Case> {
         ),
         case(
             "a report check taking an id no requirement has",
-            "ENG-28",
+            "ENG-40",
             Injection::replace(
                 REPORT,
                 "if let Some(id) = unknown_id(&Line::Linked(linked), known) {",
@@ -158,7 +158,7 @@ pub(super) fn review_run_report_cases() -> Vec<Case> {
     vec![
         case(
             "review-run holding a report to no requirement ids",
-            "ENG-28",
+            "ENG-40",
             Injection::replace(
                 OUTCOME,
                 "report_check(report, Some(answer), Some(known))",
@@ -172,7 +172,7 @@ pub(super) fn review_run_report_cases() -> Vec<Case> {
         ),
         case(
             "review-run reading the requirement ids from main's tree alone",
-            "ENG-28",
+            "ENG-40",
             Injection::replace(
                 "tooling/review-eval/src/requirements.rs",
                 "[workdir.join(SRS), workdir.join(PR_HEAD).join(SRS)]",
@@ -186,7 +186,7 @@ pub(super) fn review_run_report_cases() -> Vec<Case> {
         ),
         case(
             "review-run keeping a requirement request's finding blocking",
-            "ENG-28",
+            "ENG-41",
             Injection::replace(
                 OUTCOME,
                 "if f.severity == BLOCKING && from_request(plan, &name, reports, &f) {",
@@ -303,7 +303,7 @@ pub(super) fn review_report_grading_cases() -> Vec<Case> {
 }
 
 /// The drifts the report assembled from a specialist's run log exists
-/// to catch (ENG-28, ENG-39, ENG-32): an assembly that keeps a
+/// to catch (ENG-40, ENG-39, ENG-28, ENG-32): an assembly that keeps a
 /// withdrawn finding, a run whose log holds no model call read as one
 /// that ran, a gate taking an answer with no outcome line, a specialist
 /// given a writing tool, and a grader reading a finding stated only in
@@ -313,7 +313,7 @@ pub(super) fn review_log_report_cases() -> Vec<Case> {
     vec![
         case(
             "the assembly keeping a withdrawn finding",
-            "ENG-28",
+            "ENG-40",
             Injection::replace(
                 REPORT,
                 "kept.retain(|k| !k.at((&w.path, w.line)));",
