@@ -230,6 +230,16 @@ fn a_comment_after_a_quote_that_goes_on_ends_the_line() {
 }
 
 #[test]
+fn a_quote_left_open_at_the_end_of_a_line_does_not_reach_the_next() {
+    let text = "[core]\n\tp = \"x\\\ny\n\tb = x # c \\\n[extensions]\n\tobjectformat = sha256\n";
+    let keys: Vec<(String, String)> = settings(text).into_iter().map(|(s, k, _)| (s, k)).collect();
+    let expected = [("core", "p"), ("core", "b"), ("extensions", "objectformat")]
+        .map(|(s, k)| (s.to_owned(), k.to_owned()));
+    assert_eq!(keys, expected);
+    assert!(unsupported_format(text));
+}
+
+#[test]
 fn many_lines_that_go_on_are_read_in_linear_time() {
     let text = format!("[core]\n\tp = {}x\n", "a\\\n".repeat(200_000));
     let found = settings(&text);
