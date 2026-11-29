@@ -123,6 +123,8 @@ Feature: Pins (PIN)
     And the restore block names "L1", "L2" and the personal room by id
     And a later run of the same agent, by the harness's stable agent id, with no seat in "L1" or "L2", gets the same pins of those rooms in its restore block
     And a restore block names by id, with the reason class "inception unconfirmed", every pin of the run's principal it withholds because its writer's seat was certified by a key whose inception no confirm has counted (PRV-18)
+    And a restore block names by id, with the reason class "duplicity", every pin of the run's principal it withholds because its writer's seat was certified by a key of a key event following a duplicity no choose, reject or rotation has resolved (PRV-16, PRV-18)
+    And a restore block names by id, with the reason class "node identity changed", every pin of the run's principal it withholds because a node identity change event left the key that certified its writer's seat no key of this node's own (PRV-16, PRV-18)
 
   @PIN-11 @P2 @I3 @I6 @pending
   Scenario Outline: a pin that qualifies on another of the principal's nodes but not here is stated by count and reason
