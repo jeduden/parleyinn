@@ -1,7 +1,7 @@
 ---
 n: 25
 title: "LANE-01's rooms and branches in a requirement of their own"
-status: "🔳"
+status: "✅"
 result: false
 ---
 # Phase 25: LANE-01's rooms and branches in a requirement of their own
@@ -40,11 +40,11 @@ The appendices. Appendix B lists LANE-35 under I1 and I10 and counts
 94 P0 requirements in §5–§6. Appendix C gives it LANE-01's personas,
 U2, U3 and U4, in LANE-01's row. The parse gate counts 241 in §5–§6.
 
-What waits. The srs kind still lists LANE-01 at 51 lines; its entry
-leaves with the next change to `.mdsmith.yml`, so this needs no
-consent. The delivery plan names LANE-01's routing in M1, still true.
-It named no milestone for the sentences LANE-35 takes, and still
-names none.
+What waits. The srs kind still lists LANE-01 at 51 lines. Its entry
+leaves with the next change to `.mdsmith.yml`, which asks the
+stakeholder's consent; this change leaves that file as it is. The
+delivery plan names LANE-01's routing in M1, still true. It named no
+milestone for the sentences LANE-35 takes, and still names none.
 
 Gate. Each of these is recorded in the handoff:
 
