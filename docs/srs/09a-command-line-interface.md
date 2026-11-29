@@ -186,9 +186,10 @@ summary: >-
   `parinn room present|pick <room> <presentation> [--branch <b>]`: write a post
   to the room's conversation from the principal's device seat (PRV-01), or
   record one qualified link, an issue link included (LANE-35, LANE-21, LANE-34),
-  each a room act; put a presentation in the outcome window, by any seat with
-  the present capability, or choose which one it shows, by a moderator or the
-  owner; concurrent picks resolve by pick order (LANE-31, VIEW-22)
+  each a room act (LANE-01); put a presentation in the outcome window, by any
+  seat with the present capability, or choose which one it shows, by a
+  moderator or the owner; concurrent picks resolve by pick order (LANE-31,
+  VIEW-22)
 - `parinn room-summary write|request <room>`: write a room summary, a room act
   with provenance `summary`, never trusted, signed with the facilitator's device
   seat on the facilitator's own node, answering summary requests; the
