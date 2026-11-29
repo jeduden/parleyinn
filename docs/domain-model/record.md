@@ -74,9 +74,9 @@ summary: >-
   `harness_text` (Turn), `operator`, `post`, `summary`, `structural` and
   `unparsed`. `harness_meta` is what the harness reports, or the launcher
   records, about the harness's operation, never free text: turn triggers, model
-  tokens, metadata lines and sandbox state (PRV-08, OWN-22); only what the
-  launcher records is trusted, never what a hook handler or a transcript line
-  says.
+  tokens, metadata lines and sandbox state (PRV-08, OWN-22); only the
+  launcher's is trusted, never what a hook handler or a transcript line says
+  (PRV-15).
   `operator` is the class of principal acts, expire acts and device-seat pins,
   and `assistant` of run-seat pins; posts are `post`, room summaries `summary`,
   and every other room act takes its seat's **pin class**, `operator` for a
