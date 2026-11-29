@@ -393,6 +393,26 @@ fn a_derived_outcome_counts_the_findings_and_requests_the_lines_state() {
 }
 
 #[test]
+fn a_derived_outcome_names_the_lines_kept_in_no_form_beside_no_finding() {
+    let kept = |n: usize| no_form("a.rs", n, &format!("a.rs:{n} — if not addressed: x"));
+
+    assert_eq!(
+        derived_outcome(&kept(1)),
+        "outcome: none — no finding in its form stated in the run log, 1 line kept in no form \
+         for its generalist"
+    );
+    assert_eq!(
+        derived_outcome(&format!("{}\n{}", kept(1), kept(2))),
+        "outcome: none — no finding in its form stated in the run log, 2 lines kept in no form \
+         for its generalist"
+    );
+    assert_eq!(
+        derived_outcome(&format!("{}\n{}", kept(1), FIVE[0])),
+        "outcome: findings — 1 finding stated in the run log"
+    );
+}
+
+#[test]
 fn with_outcome_keeps_an_agreeing_answer_and_puts_the_derived_line_in_place_of_any_other() {
     let findings = format!("{}\noutcome: none — stale\n", FIVE[0]);
     for (clean, answer, want) in [

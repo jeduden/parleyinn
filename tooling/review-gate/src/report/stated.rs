@@ -279,13 +279,24 @@ fn stated(clean: &str) -> usize {
 }
 
 /// The outcome `clean`, a report's lines that read, gives: findings,
-/// with how many it states, when it states one, else none.
+/// with how many it states, when it states one, else none, saying how
+/// many lines it keeps in no form for its generalist when it keeps one,
+/// so the outcome never says nothing was stated beside a kept line.
 #[must_use]
 pub fn derived_outcome(clean: &str) -> String {
-    match stated(clean) {
-        0 => "outcome: none — nothing stated in the run log".to_owned(),
-        1 => "outcome: findings — 1 finding stated in the run log".to_owned(),
-        n => format!("outcome: findings — {n} findings stated in the run log"),
+    let kept = clean
+        .lines()
+        .filter(|l| matches!(line(l), Line::Unformed(_)))
+        .count();
+    match (stated(clean), kept) {
+        (0, 0) => "outcome: none — nothing stated in the run log".to_owned(),
+        (0, k) => format!(
+            "outcome: none — no finding in its form stated in the run log, {k} {} kept in no \
+             form for its generalist",
+            if k == 1 { "line" } else { "lines" }
+        ),
+        (1, _) => "outcome: findings — 1 finding stated in the run log".to_owned(),
+        (n, _) => format!("outcome: findings — {n} findings stated in the run log"),
     }
 }
 

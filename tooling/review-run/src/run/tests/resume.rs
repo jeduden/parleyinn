@@ -107,7 +107,10 @@ fn a_kept_part_is_read_again_and_its_line_that_does_not_read_kept_in_no_form_by_
         "{report}"
     );
     assert!(
-        report.contains("part 1, none — nothing stated in the run log"),
+        report.contains(
+            "part 1, none — no finding in its form stated in the run log, 1 line kept in no \
+             form for its generalist"
+        ),
         "{report}"
     );
 }
