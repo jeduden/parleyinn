@@ -60,6 +60,11 @@ summary: >-
   confirm's signature copied into a reject or a choose. It is back in
   PRV-16's scenario. The nits on two titles, OQ-53 and a comment are
   fixed.
+- A review of the fixes alone, against the head reviewed before them,
+  approves: 14 of 14 agents at 0.92 USD. Its nit would move the step
+  back to PRV-12's scenario, which records no confirm to copy; it
+  stays where its confirm is, and checks that a reject or a choose
+  with that signature counts for nothing, as PRV-16 says.
 
 ## Next
 
