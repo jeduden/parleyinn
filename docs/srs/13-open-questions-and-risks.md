@@ -213,9 +213,9 @@ summary: >-
   - Resolution path: Security team; before M1
 - **OQ-36**: Done (stakeholder, 5 October 2026): a room names any number of
   branches in any number of repositories through branch links (LANE-35,
-  LANE-02); principals and agents create rooms, events go to one seat's writer,
-  recall follows the agent's run and seats (RCL-05), and pins belong to rooms
-  (PIN-10).
+  LANE-02); principals and agents create rooms, events go to one seat's writer
+  (LANE-01), recall follows the agent's run and seats (RCL-05), and pins belong
+  to rooms (PIN-10).
   - Resolution path: Closed
 - **OQ-37**: May ParleyInn run, push or merge code itself?
   Until this closes, ADM-13 applies: ParleyInn writes to no repository or

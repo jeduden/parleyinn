@@ -243,8 +243,11 @@ Feature: Room (LANE)
     Then a room created by a principal, or by an agent for its principal, has an id derived from the creating seat's first key and 128 random bits minted by the creating node, and its create room act is the first act of the creating seat's writer and that seat's add, while a create room act naming that id from a seat whose first key does not derive it is void and shown
     And "Q" is owned by "alice"
     And a room has at most one intent, its conversation, seats and pins, and branches in any number of repositories, each named by a branch link
+    And each branch is identified by its repository's identity, its remote URL and its name, so a branch "feature/x" of repository "site" is not the branch "feature/x" of "app"
     And a branch with no remote gets a provisional, node-local identity, rebound when it is pushed, without rewriting the record
     And a branch belongs to the room whose branch link names it first in causal order, a branch link that would move it to another room is void and shown, and of two concurrent branch links naming one branch from two rooms the one with the lower commitment stands and the other is shown void
+    And "feature/x" stays in "R" until a room enters or leaves "alice"'s rooms or a concurrent branch link arrives
+    And a branch link naming "feature/x" from a foreign room voids no branch link of "R" or "Q"
     And renaming a room leaves its id unchanged
     And ParleyInn created no room on its own initiative
     And each branch name is sanitized per LMK-03 before any structural use
