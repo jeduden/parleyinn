@@ -24,9 +24,17 @@ tree: the action cannot tell where a file came from. Give the job
 `contents: read` and nothing else. No variable the job sets reaches
 `parinn`, only `PATH` and its own home, so no credential does.
 
-Pin the action by the full commit sha its release tag points to. The
-release workflow does not yet sign or attest the action itself, as
-ENG-43 asks; until it does, the sha is what fixes the code you run.
+Pin the action by the full commit sha its release tag points to. Each
+release also carries `result-receipt-action.tar.gz`. It holds the
+action's directory at that commit. The signed `checksums.txt` lists it,
+and it carries the same build provenance as `parinn`. Check it, then
+compare its files with the pinned commit's `actions/result-receipt`:
+
+```sh
+gh attestation verify result-receipt-action.tar.gz \
+  --repo jeduden/parleyinn \
+  --cert-identity https://github.com/jeduden/parleyinn/.github/workflows/release-build.yml@refs/heads/main
+```
 
 ## Inputs
 
@@ -55,9 +63,9 @@ ENG-43 asks; until it does, the sha is what fixes the code you run.
 
 - 0: accepted. Gaps do not fail the step; run each gap on the
   forge's CI.
-- 1: refused, or the executable is not the locked release.
+- 1: refused, the executable is not the locked release, or its
+  download or provenance check failed.
 - 2: a wrong input.
-- Any other status: the download or the provenance check failed.
 
 ## Stability
 

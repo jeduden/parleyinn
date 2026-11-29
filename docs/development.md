@@ -220,8 +220,8 @@ public tag pointing at nothing. The workflow takes these steps:
    above succeeded.
 5. Verify the release as published: a last `verify` job downloads the
    release's own assets and checks the checksum bundle with
-   `cosign verify-blob`, then each binary with `gh attestation verify`,
-   for its provenance and its SBOM attestation (ENG-20).
+   `cosign verify-blob`, then with `gh attestation verify` each binary's
+   provenance and SBOM and the action archive's provenance (ENG-43).
 
 Only the release calls
 [release-build.yml](../.github/workflows/release-build.yml). It calls
