@@ -88,6 +88,19 @@ fn a_body_without_a_canonical_encoding_is_refused() {
 fn signature_kinds_have_their_names() {
     assert_eq!(SignatureKind::KeyEvent.as_str(), "key_event");
     assert_eq!(SignatureKind::SeatCertificate.as_str(), "seat_certificate");
+    assert_eq!(SignatureKind::ResultReceipt.as_str(), "result_receipt");
+}
+
+#[test]
+fn a_result_receipt_signature_never_verifies_as_another_kind() {
+    let key = DeviceKey::mint(&mut Counted::default()).unwrap();
+    let body = json!({"a": 1});
+    let sig = key.sign(SignatureKind::ResultReceipt, &body).unwrap();
+
+    assert!(verify(&key.public(), SignatureKind::ResultReceipt, &body, &sig).is_ok());
+    for kind in [SignatureKind::KeyEvent, SignatureKind::SeatCertificate] {
+        assert!(verify(&key.public(), kind, &body, &sig).is_err());
+    }
 }
 
 #[test]
