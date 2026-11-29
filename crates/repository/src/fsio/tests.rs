@@ -193,7 +193,11 @@ fn a_user_file_is_read_through_a_link() {
     symlink(dir.path().join("real"), dir.path().join("link")).unwrap();
     let read = read_user_file(&dir.path().join("link"), 100).unwrap();
     assert_eq!(read.unwrap(), b"[core]\n");
-    assert!(read_user_file(&dir.path().join("none"), 100).unwrap().is_none());
+    assert!(
+        read_user_file(&dir.path().join("none"), 100)
+            .unwrap()
+            .is_none()
+    );
 }
 
 #[test]

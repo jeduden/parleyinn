@@ -1,0 +1,103 @@
+use std::fs;
+use std::os::unix::fs::symlink;
+use std::path::{Path, PathBuf};
+
+use testkit::TempDir;
+
+use super::{UserGit, path_of, rules};
+use crate::Error;
+
+/// The user files `standard` names below a temporary home, none there.
+fn user(home: &Path) -> UserGit {
+    let mut user = UserGit::standard(home, None);
+    user.config.retain(|path| path.starts_with(home));
+    user
+}
+
+fn put(path: &Path, text: &str) {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, text).unwrap();
+}
+
+fn unsupported<T: std::fmt::Debug>(result: Result<T, Error>) {
+    assert!(matches!(result, Err(Error::Unsupported(_))), "{result:?}");
+}
+
+#[test]
+fn standard_names_what_git_reads_for_the_user() {
+    let home = Path::new("/home/u");
+    let user = UserGit::standard(home, None);
+    let config = [
+        "/etc/gitconfig",
+        "/home/u/.config/git/config",
+        "/home/u/.gitconfig",
+    ];
+    assert_eq!(user.config, config.map(PathBuf::from));
+    assert_eq!(user.ignore, Some(home.join(".config/git/ignore")));
+    assert_eq!(user.attributes, Some(home.join(".config/git/attributes")));
+    let xdg = UserGit::standard(home, Some(Path::new("/x")));
+    assert_eq!(xdg.config[1], Path::new("/x/git/config"));
+    assert_eq!(xdg.ignore, Some(PathBuf::from("/x/git/ignore")));
+}
+
+#[test]
+fn no_user_files_give_no_patterns() {
+    let dir = TempDir::new().unwrap();
+    assert!(rules(&user(dir.path())).unwrap().is_empty());
+    assert!(rules(&UserGit::default()).unwrap().is_empty());
+}
+
+#[test]
+fn the_default_ignore_file_is_read() {
+    let dir = TempDir::new().unwrap();
+    put(&dir.path().join(".config/git/ignore"), "*.log\n");
+    assert_eq!(rules(&user(dir.path())).unwrap().len(), 1);
+}
+
+#[test]
+fn an_excludes_file_a_setting_names_is_read_through_a_link() {
+    let dir = TempDir::new().unwrap();
+    let home = dir.path();
+    put(&home.join("dotfiles/ignore"), "a\nb\n");
+    symlink(home.join("dotfiles/ignore"), home.join(".ignore")).unwrap();
+    put(
+        &home.join("dotfiles/gitconfig"),
+        "[core]\n\texcludesFile = ~/.ignore\n",
+    );
+    symlink(home.join("dotfiles/gitconfig"), home.join(".gitconfig")).unwrap();
+    assert_eq!(rules(&user(home)).unwrap().len(), 2);
+}
+
+#[test]
+fn a_converting_setting_or_attribute_of_the_user_is_unknown() {
+    let dir = TempDir::new().unwrap();
+    let home = dir.path();
+    put(&home.join(".gitconfig"), "[core]\n\tautocrlf = true\n");
+    unsupported(rules(&user(home)));
+    put(
+        &home.join(".gitconfig"),
+        "[core]\n\tattributesFile = ~/attrs\n",
+    );
+    put(&home.join("attrs"), "* text=auto\n");
+    unsupported(rules(&user(home)));
+    put(&home.join(".gitconfig"), "");
+    put(&home.join(".config/git/attributes"), "*.c filter=x\n");
+    unsupported(rules(&user(home)));
+}
+
+#[test]
+fn an_ignore_rule_of_the_user_outside_the_subset_is_unknown() {
+    let dir = TempDir::new().unwrap();
+    put(&dir.path().join(".config/git/ignore"), "!keep\n");
+    unsupported(rules(&user(dir.path())));
+}
+
+#[test]
+fn a_setting_s_path_is_absolute_or_below_the_home() {
+    let home = Path::new("/home/u");
+    assert_eq!(path_of("~/x", Some(home)).unwrap(), home.join("x"));
+    assert_eq!(path_of("/abs/x", Some(home)).unwrap(), Path::new("/abs/x"));
+    unsupported(path_of("relative", Some(home)));
+    unsupported(path_of("~other/x", Some(home)));
+    unsupported(path_of("~/x", None));
+}

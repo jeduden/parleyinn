@@ -34,7 +34,7 @@ use std::process::Command;
 use std::sync::mpsc;
 use std::time::{Duration, SystemTime};
 
-use repository::{Error, MatchState, locate, worktree_match};
+use repository::{Error, MatchState, UserGit, locate, worktree_match};
 use world::World;
 
 /// How long a match of a hostile clone may take before it counts as
@@ -66,7 +66,7 @@ fn state(dir: &Path, polls: u32) -> (&'static str, Option<Error>) {
             asked.get() > polls
         };
         let located = locate(&dir, None).unwrap().unwrap();
-        let found = worktree_match(&located, &deadline);
+        let found = worktree_match(&located, &UserGit::default(), &deadline);
         let name = found.state.as_str();
         let why = match found.state {
             MatchState::Unknown(e) => Some(e),

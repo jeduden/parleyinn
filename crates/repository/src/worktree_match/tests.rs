@@ -10,7 +10,7 @@ use crate::index::{Entry, MAX_INDEX, REGULAR, parse};
 use crate::sha1::object_id;
 use crate::tree_build::{nest, tree_id};
 use crate::worktree::stat_of;
-use crate::{CommitId, Error, Located};
+use crate::{CommitId, Error, Located, UserGit};
 
 /// A clone made in memory: a worktree with a `.git` directory.
 struct Clone {
@@ -77,7 +77,7 @@ impl Clone {
             worktree: self.root().to_path_buf(),
             git_dir: self.git(),
         };
-        of(&located, &deadline)
+        of(&located, &UserGit::default(), &deadline)
     }
 }
 

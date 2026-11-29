@@ -20,6 +20,7 @@ use crate::object::Kind;
 use crate::objects::Objects;
 use crate::refs::{self, MAX_PACKED_REFS};
 use crate::repo::{self, MAX_CONFIG, Repo};
+use crate::user_git::{self, UserGit};
 use crate::walk::tree_of;
 use crate::worktree::{MAX_RULES_FILE, Walk};
 use crate::{CommitId, Deadline, Error, Located, TreeId, attributes, tree_build};
@@ -64,13 +65,13 @@ pub struct WorktreeMatch {
 const NO_COMMIT: Error = Error::Unsupported("no commit checked out");
 
 /// See [`crate::worktree_match`].
-pub(crate) fn of(located: &Located, deadline: &dyn Deadline) -> WorktreeMatch {
+pub(crate) fn of(located: &Located, user: &UserGit, deadline: &dyn Deadline) -> WorktreeMatch {
     let mut found = WorktreeMatch {
         commit: None,
         tree: None,
         state: MatchState::Differs,
     };
-    found.state = match decide(located, deadline, &mut found) {
+    found.state = match decide(located, user, deadline, &mut found) {
         Ok(true) => MatchState::Matches,
         Ok(false) => MatchState::Differs,
         Err(e) => MatchState::Unknown(e),
@@ -82,6 +83,7 @@ pub(crate) fn of(located: &Located, deadline: &dyn Deadline) -> WorktreeMatch {
 /// as they are read.
 fn decide(
     located: &Located,
+    user: &UserGit,
     deadline: &dyn Deadline,
     found: &mut WorktreeMatch,
 ) -> Result<bool, Error> {
@@ -98,7 +100,8 @@ fn decide(
     if tree_build::tree_id(&tracked) != tree {
         return Ok(false);
     }
-    Walk::new(deadline, written, info_rules(&repo)?).root(&located.worktree, &tracked)
+    let rules = rules(&repo, user)?;
+    Walk::new(deadline, written, rules).root(&located.worktree, &tracked)
 }
 
 /// The tree of the commit `commit`.
@@ -132,13 +135,15 @@ fn read_index(repo: &Repo) -> Result<(Vec<u8>, (u32, u32)), Error> {
     Ok((bytes, (meta.mtime() as u32, meta.mtime_nsec() as u32)))
 }
 
-/// The rules of the repository's `info` directory: its attributes,
-/// refused when they may convert content, and its excludes.
-fn info_rules(repo: &Repo) -> Result<Rules, Error> {
+/// The rules in force before the worktree's own: the user's, then those
+/// of the repository's `info` directory, its attributes refused when
+/// they may convert content.
+fn rules(repo: &Repo, user: &UserGit) -> Result<Rules, Error> {
+    let mut rules = Rules::default();
+    rules.push(b"", user_git::rules(user)?);
     if let Some(text) = read_limited(&repo.common_dir, "info/attributes", MAX_RULES_FILE)? {
         attributes::check(&text)?;
     }
-    let mut rules = Rules::default();
     if let Some(text) = read_limited(&repo.common_dir, "info/exclude", MAX_RULES_FILE)? {
         rules.push(b"", ignore::parse(&text)?);
     }

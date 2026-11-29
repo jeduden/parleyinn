@@ -186,7 +186,9 @@ pub(crate) fn read_user_file(path: &Path, limit: u64) -> Result<Option<Vec<u8>>,
     let file = options
         .open(path)
         .map_err(Error::io("a git configuration file"))?;
-    let meta = file.metadata().map_err(Error::io("a git configuration file"))?;
+    let meta = file
+        .metadata()
+        .map_err(Error::io("a git configuration file"))?;
     let file = meta.is_file().then_some(file).ok_or(NOT_REGULAR)?;
     read_open(file, limit).map(Some)
 }

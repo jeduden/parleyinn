@@ -25,13 +25,20 @@ use std::fs;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::Path;
 
-use repository::{CommitId, Error, MatchState, TreeId, WorktreeMatch, locate, worktree_match};
+use repository::{
+    CommitId, Error, MatchState, TreeId, UserGit, WorktreeMatch, locate, worktree_match,
+};
 use world::World;
 
-/// The worktree match of the worktree `dir` is in.
-fn found(dir: &Path) -> WorktreeMatch {
+/// The worktree match of the worktree `dir` is in, with the user's git
+/// files of the world's home, which its git reads; it runs with no
+/// system configuration.
+fn found(world: &World, dir: &Path) -> WorktreeMatch {
     let located = locate(dir, None).unwrap().unwrap();
-    worktree_match(&located, &|| false)
+    let mut user = UserGit::standard(world.home.path(), None);
+    user.config
+        .retain(|path| path.starts_with(world.home.path()));
+    worktree_match(&located, &user, &|| false)
 }
 
 /// The worktree match of `dir`, asserted to agree with git: the same
@@ -39,9 +46,9 @@ fn found(dir: &Path) -> WorktreeMatch {
 /// is taken twice, before and after `git status` refreshes the index,
 /// so both hashed and stat-trusted entries are compared.
 fn agrees(world: &World, dir: &Path) -> &'static str {
-    let before = found(dir);
+    let before = found(world, dir);
     let status = world.git(dir, &["status", "--porcelain"]);
-    let after = found(dir);
+    let after = found(world, dir);
     let head = world.git(dir, &["rev-parse", "HEAD"]);
     let tree = world.git(dir, &["rev-parse", "HEAD^{tree}"]);
     for found in [&before, &after] {
@@ -62,8 +69,8 @@ fn agrees(world: &World, dir: &Path) -> &'static str {
 
 /// Asserts the worktree match of `dir` is `unknown` because of what the
 /// crate refuses to read, not because a read failed.
-fn unknown(dir: &Path) {
-    let found = found(dir);
+fn unknown(world: &World, dir: &Path) {
+    let found = found(world, dir);
     let refused = matches!(found.state, MatchState::Unknown(Error::Unsupported(_)));
     assert!(refused, "{found:?}");
 }
@@ -176,7 +183,7 @@ fn a_submodule_matches_uninitialized_and_is_unknown_checked_out() {
     let source = library.to_str().unwrap();
     world.git(&repo, &["submodule", "add", "-q", source, "lib"]);
     world.git(&repo, &["commit", "-q", "-m", "submodule"]);
-    unknown(&repo);
+    unknown(&world, &repo);
     let copy = world.path("copy");
     let from = repo.to_str().unwrap();
     world.git(
@@ -201,9 +208,35 @@ fn what_the_crate_does_not_read_is_unknown_where_git_decides() {
         fs::write(repo.join("planned.txt"), "planned").unwrap();
         fs::write(repo.join(".git/info/exclude"), "planned.txt\n").unwrap();
         world.git(&repo, step);
-        unknown(&repo);
+        unknown(&world, &repo);
     }
     let repo = committed(&world, "negation");
     world.commit(&repo, ".gitignore", "*.log\n!keep.log\n", "negation");
-    unknown(&repo);
+    unknown(&world, &repo);
+}
+
+#[test]
+fn the_user_s_git_configuration_is_followed() {
+    let Some(world) = World::new() else { return };
+    let repo = committed(&world, "user-ignore");
+    let ignore = world.path("global-ignore");
+    fs::write(&ignore, "*.log\n").unwrap();
+    world.git(
+        &repo,
+        &[
+            "config",
+            "--global",
+            "core.excludesFile",
+            ignore.to_str().unwrap(),
+        ],
+    );
+    fs::write(repo.join("build.log"), "ignored by the user's rules").unwrap();
+    assert_eq!(agrees(&world, &repo), "matches");
+    world.git(
+        &repo,
+        &["config", "--global", "--unset", "core.excludesFile"],
+    );
+    assert_eq!(agrees(&world, &repo), "differs");
+    world.git(&repo, &["config", "--global", "core.autocrlf", "true"]);
+    unknown(&world, &repo);
 }

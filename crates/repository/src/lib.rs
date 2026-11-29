@@ -26,6 +26,7 @@ mod refs;
 mod repo;
 mod sha1;
 mod tree_build;
+mod user_git;
 mod walk;
 mod worktree;
 mod worktree_match;
@@ -34,6 +35,7 @@ pub use deadline::Deadline;
 pub use error::Error;
 pub use identity::{CommitId, RepositoryIdentity, TreeId};
 pub use locate::{Located, git_dir, locate};
+pub use user_git::UserGit;
 pub use worktree_match::{MatchState, WorktreeMatch};
 
 use std::path::Path;
@@ -111,15 +113,19 @@ pub fn identity(git_dir: &Path, deadline: &dyn Deadline) -> Result<RepositoryIde
 /// The worktree match (REC-27) of the worktree and git directory that
 /// `located` names, as [`locate`] finds them: the checked-out commit, its
 /// tree, and whether the worktree's tracked and non-ignored untracked
-/// files are exactly that tree.
+/// files are exactly that tree. `user` names the OS user's own git
+/// configuration, which git reads beside the clone's: a setting there
+/// that converts content leaves the match undecided, and the ignore file
+/// it names is followed.
 ///
 /// It is `unknown`, never `matches`, whenever it cannot be decided: an
 /// error, a layout, setting or rule this crate does not follow, more
 /// than 64 MiB to hash, or `deadline` passing. It follows no symbolic
-/// link, enters no `.git` below the worktree's root, and writes nothing.
+/// link of the clone, enters no `.git` below the worktree's root, and
+/// writes nothing.
 #[must_use]
-pub fn worktree_match(located: &Located, deadline: &dyn Deadline) -> WorktreeMatch {
-    worktree_match::of(located, deadline)
+pub fn worktree_match(located: &Located, user: &UserGit, deadline: &dyn Deadline) -> WorktreeMatch {
+    worktree_match::of(located, user, deadline)
 }
 
 #[cfg(test)]
