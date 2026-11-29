@@ -29,9 +29,12 @@ The shortest path to a receipt this repository uses, in three steps.
    `<!-- parinn-result-receipt -->`, with the receipt as JSON in one
    fenced block. The list of checks, the keys in
    `.github/result-receipt-keys.txt` and the locked digest all come
-   from `main`. It reports beside CI and decides nothing. The first
-   key is the editing node's device key; an ephemeral node's key
-   changes with its container until token keys sign. This step
+   from `main`. It reports beside CI and decides nothing. Deviation:
+   ENG-42 has an ephemeral node sign with its access token's token key
+   and the list hold device keys, never one key per node. Token keys
+   cannot sign yet, so the first list holds the editing node's own
+   device key, which changes with its container. The workflow decides
+   nothing, so the deviation holds only until token keys sign. This step
    changes paths `CODEOWNERS` names, so it waits for the stakeholder's
    consent comment.
 
