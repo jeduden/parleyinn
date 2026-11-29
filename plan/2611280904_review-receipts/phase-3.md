@@ -1,7 +1,7 @@
 ---
 n: 3
 title: "The GitHub action, the first release and its pin"
-status: "🔳"
+status: "✅"
 result: false
 ---
 # Phase 3: the GitHub action, the first release and its pin
