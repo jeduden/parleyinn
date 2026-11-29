@@ -46,6 +46,8 @@ Feature: Engineering quality: result receipts (ENG)
       | one signed byte differs                                      | a refusal                               |
       | its domain tag is a principal act's                          | a refusal                               |
       | its signing key is not on the default branch's list          | a refusal                               |
+      | a token key signs, certified by a listed device key          | an accepted receipt                     |
+      | a token key signs, its certificate signed by an unlisted key | a refusal                               |
       | its executable digest is not one the default branch locks    | a refusal                               |
       | its list of checks is not the default branch's               | a refusal                               |
       | its commit is not the head under check                       | a refusal                               |
@@ -66,7 +68,9 @@ Feature: Engineering quality: result receipts (ENG)
     When the default branch's checks run again on the landed tree and "unit" fails for the same inputs
     Then the workflow opens a forge issue naming the receipt, its signing key, the check "unit" and both exit statuses
     When a later pull request's result receipt is checked before that issue is closed
-    Then it answers no check, and every check of that pull request runs on the forge runner
+    Then it answers no check, and every check of that pull request runs on the forge's CI
+    When that issue is closed while the default branch still fails
+    Then a result receipt still answers no check
     When the default branch's review runs again on the landed change and raises a blocking finding the receipt's review outcome did not hold
     Then the workflow opens a forge issue naming the receipt and the finding, counts it, and stops no result receipt
     And the second review holds a model credential of its own, its agents write nothing, and the workflow holds no permission to write but to open a forge issue

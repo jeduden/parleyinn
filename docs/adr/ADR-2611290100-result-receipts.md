@@ -7,7 +7,7 @@ summary: >-
   review on each commit, each check as a tool call of the editing run,
   and signs a result receipt with its device key or token key. A GitHub
   action released with parinn checks the receipt with no network, no
-  agent and no model credential. The forge runner still runs first on
+  agent and no model credential. The forge's CI still runs first on
   every path a code owner holds, and runs every check and the review
   again after each landing. Whether the author's own receipt may carry
   the review outcome as ENG-21's reviewer other than its author waits
@@ -17,7 +17,7 @@ summary: >-
 
 ## Context
 
-A change in this repository waits on the forge runner twice. On one
+A change in this repository waits on the forge's CI twice. On one
 measured round CI and the review took 9 min 51 s there. The same
 checks took 4 min 25 s on a fresh build in the ephemeral node where
 the agent edited, and 2 min 36 s again. The
@@ -71,18 +71,18 @@ says that the node holding a listed key signed, with a locked release,
 the results its editing run captured for exactly this tree under the
 default branch's checks and reviewer definitions. It does not say the
 results are true: the author is root where the receipt is signed. Two
-things stand around it. The forge runner runs every check again after
+things stand around it. The forge's CI runs every check again after
 each landing, and a check that contradicts a receipt stops all
 receipts until the default branch is green and the issue is closed;
 and the review runs again after each landing and opens a forge issue for
 each blocking finding the receipt's review outcome did not hold
 (ENG-45).
 
-Why the forge runner still goes first on the paths a code owner
+Why the forge's CI still goes first on the paths a code owner
 holds. Those paths guide the review and CI themselves. A wrong landing
 there changes the code that judges every later change, which a revert
 does not undo for the changes judged in between. So every check and
-every reviewer runs there on the forge runner before the landing, as
+every reviewer runs there on the forge's CI before the landing, as
 today (ENG-16).
 
 ## The ENG-21 question
@@ -96,7 +96,7 @@ branch's decision code over its reports, stand in for the review
 gate's own review on the paths no code owner holds, with the review
 after landing (ENG-45) as the check on it? Until the stakeholder rules,
 ENG-44 counts it as the author's own word, and the review gate runs the
-review on the forge runner as today. The ruling lands in ENG-21 and
+review on the forge's CI as today. The ruling lands in ENG-21 and
 ENG-28 and closes this question before plan 2611280904's acceptance
 phase.
 

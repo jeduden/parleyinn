@@ -300,7 +300,7 @@ as the same place, for its weighing and for each finding it keeps.
 
 After every landing on the default branch, the default branch's checks MUST run
 again on the landed tree, and its review MUST run again on the landed change on
-the forge runner, whatever a result receipt (ENG-42) answered.
+the forge's CI, whatever a result receipt (ENG-42) answered.
 A check that fails there for the same inputs a result receipt answered with a
 pass contradicts that receipt: the workflow MUST open a forge issue naming the
 receipt, its signing key, the check and both exit statuses, and no result

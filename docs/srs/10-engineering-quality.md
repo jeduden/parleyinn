@@ -212,8 +212,7 @@ CI MUST fail when that evidence is missing or shows more reach than the register
 A check of the list CI gates on MAY be answered by a result receipt only where
 `parinn result-receipt check` accepted it (ENG-44) and the default branch says
 that a result receipt may answer that check on the changed paths; every other
-check, and every check on a path `CODEOWNERS` names, MUST run on the forge
-runner.
+check, and every check on a path `CODEOWNERS` names, MUST run on the forge's CI.
 
 ### ENG-17
 
@@ -350,7 +349,7 @@ request that adds an unpinned action or an untrusted expansion fails.
 checks and a commit, which checks a result receipt for that commit needs, and
 MUST start none of them.
 Each check MUST run as its own tool call of the editing run, so its result is an
-own check (LANE-05); a check script each project copies and owns MAY start them,
+own check (LANE-05); a check script each repository copies and owns MAY start them,
 one per tool call, until the launcher takes the start over under an accepted
 ENG-29 decision record.
 `parinn result-receipt make` MUST then sign a result receipt holding the commit
@@ -414,7 +413,7 @@ commit's tree, and that each result's entry digest matches the default branch's
 list of checks.
 A check the default branch requires for the change that the receipt answers
 with no passing own check, or answers under another entry, MUST count as a gap
-for the forge runner to run, never as a pass or a failure.
+for the forge's CI to run, never as a pass or a failure.
 The review outcome a receipt carries MUST pass the default branch's decision
 code again over the reports beside it (ENG-28), and MUST count as the
 pull-request author's own word, never as a reviewer other than its author,
