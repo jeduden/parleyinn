@@ -10,21 +10,22 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
 ## Unreleased
 
 - A result receipt's results are taken from the record of every run
-  its node recorded (ENG-42, ENG-44). `plan --script PATH --program
-  PATH [--os-user NAME]` prints each check's planned command, one Bash
-  tool call; `make` finds each one's calls in those runs, byte for
-  byte, each with its tool result's `is_error`, and signs the one that
-  stands: bound to the receipt's tree before unbound, a failure before
-  a pass, then by writer id and seq. An earlier receipt it cannot reuse
-  stops no receipt and counts under `result_receipt_not_reused`. Each
-  result stays `claim` while its tree is unbound, so every check is
-  still a gap. `check` refuses an own check off the receipt's tree,
-  compares an earlier receipt on every entry, and counts each refusal
-  and gap in the audit log under `result_receipt_refused` and
-  `result_receipt_gap`. Upgrade notes: the receipt is format 2, which
-  v0.1.0's `check` cannot read, nor this one v0.1.0's receipts; `make
-  --results` is gone; copy `templates/result-receipt/check.sh` again,
-  which takes `--entry-digest HEX`, `--program PATH` and an optional
+  its node recorded (ENG-42, ENG-44). `plan --checks LIST --script PATH
+  --program PATH [--os-user NAME]` prints each check's planned command,
+  one Bash tool call; `make` finds each one's calls in those runs, byte
+  for byte, each with its tool result's `is_error`, and signs the one
+  that stands: bound to the receipt's tree before unbound, a failure
+  before a pass, then by writer id and seq. An earlier receipt it
+  cannot reuse stops no receipt and counts under
+  `result_receipt_not_reused`. Each result stays `claim` while its tree
+  is unbound, so every check is still a gap. `check` refuses an own
+  check off the receipt's tree, compares an earlier receipt on every
+  entry, and counts each refusal and gap in the audit log under
+  `result_receipt_refused` and `result_receipt_gap`. Upgrade notes: the
+  receipt is format 2, which v0.1.0's `check` cannot read, nor this one
+  v0.1.0's receipts; `make --results` is gone; copy
+  `templates/result-receipt/check.sh` again, which takes `--checks
+  LIST`, `--entry-digest HEX`, `--program PATH` and an optional
   `--os-user NAME` in place of `--results FILE` and `--run COMMAND`.
 - This repository checks its own result receipts: `mise.lock` locks
   `parinn` v0.1.0, and the Result receipt workflow runs v0.1.0's
