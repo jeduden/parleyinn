@@ -27,7 +27,7 @@ use testkit::boundary::{Component, Confinement};
 const COMMIT: &str = "1111111111111111111111111111111111111111";
 const TREE: &str = "2222222222222222222222222222222222222222";
 const SCRIPT: &str = "templates/result-receipt/check.sh";
-const RUN: &str = "scripts/ci-gate.sh";
+const PROGRAM: &str = "scripts/ci-gate.sh";
 const LIST: &str = "# gates\nfmt|fast|cargo fmt\nlint|fast|cargo clippy\ntest|fast|cargo test\ndoc|fast|cargo doc\n";
 
 /// Runs the core with `args` in `home`, confined; the exit code and the
@@ -98,8 +98,8 @@ fn plan(home: &Path, checks: &str) -> Vec<(String, String)> {
             checks,
             "--script",
             SCRIPT,
-            "--run",
-            RUN,
+            "--program",
+            PROGRAM,
         ],
     );
     assert!(plan.status.success());
@@ -143,9 +143,9 @@ fn make_args(checks: &str) -> Vec<&str> {
         TREE,
         "--script",
         SCRIPT,
+        "--program",
+        PROGRAM,
         "--run",
-        RUN,
-        "--editing-run",
         "t",
     ]
 }

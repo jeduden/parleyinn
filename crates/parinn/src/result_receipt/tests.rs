@@ -8,7 +8,7 @@ use crate::tests::{DEV, Process};
 const COMMIT: &str = "1111111111111111111111111111111111111111";
 const TREE: &str = "2222222222222222222222222222222222222222";
 const SCRIPT: &str = "scripts/check.sh";
-const RUN: &str = "scripts/ci-gate.sh";
+const PROGRAM: &str = "scripts/ci-gate.sh";
 
 const LIST: &str = "# gates\nfmt|cargo fmt\nlint|cargo clippy\n";
 
@@ -39,7 +39,7 @@ impl World {
         let w = Self { p, tree: None };
         let checks = w.checks();
         let list = CheckList::parse(LIST.as_bytes()).unwrap();
-        let planner = Planner::new(SCRIPT, &checks, RUN, None).unwrap();
+        let planner = Planner::new(SCRIPT, &checks, PROGRAM, None).unwrap();
         let command = |i: usize| planner.command(&list.checks[i]).unwrap();
         let lines: String = [bash(1, &command(0), false), bash(2, &command(1), true)]
             .concat()
@@ -142,9 +142,9 @@ fn make_args(checks: &str) -> Vec<&str> {
         TREE,
         "--script",
         SCRIPT,
+        "--program",
+        PROGRAM,
         "--run",
-        RUN,
-        "--editing-run",
         "t",
     ]
 }
@@ -159,7 +159,13 @@ fn plan_prints_each_check_with_its_planned_command_and_changes_nothing() {
     let checks = w.checks();
 
     let (code, out, err) = w.run(&[
-        "plan", "--checks", &checks, "--script", SCRIPT, "--run", RUN,
+        "plan",
+        "--checks",
+        &checks,
+        "--script",
+        SCRIPT,
+        "--program",
+        PROGRAM,
     ]);
 
     assert_eq!(code, EXIT_OK, "{err}");
@@ -168,11 +174,11 @@ fn plan_prints_each_check_with_its_planned_command_and_changes_nothing() {
     assert_eq!(plan["checks"][1]["name"], "lint");
     let command = plan["checks"][1]["command"].as_str().unwrap();
     assert!(
-        command.starts_with(&format!("{SCRIPT} --checks {checks} --entry ")),
+        command.starts_with(&format!("{SCRIPT} --checks {checks} --entry-digest ")),
         "{command}"
     );
     assert!(
-        command.ends_with(&format!(" --run {RUN} lint")),
+        command.ends_with(&format!(" --program {PROGRAM} lint")),
         "{command}"
     );
 }
@@ -187,14 +193,22 @@ fn plan_refuses_a_flag_that_is_not_plain_and_a_check_it_cannot_name() {
         &checks,
         "--script",
         SCRIPT,
-        "--run",
+        "--program",
         "make test",
     ]);
     assert_eq!(code, EXIT_USAGE);
-    assert!(err.contains("--run holds white space"), "{err}");
+    assert!(err.contains("--program holds white space"), "{err}");
 
     let odd = w.file("odd.txt", "a;b|x\n");
-    let (code, _, err) = w.run(&["plan", "--checks", &odd, "--script", SCRIPT, "--run", RUN]);
+    let (code, _, err) = w.run(&[
+        "plan",
+        "--checks",
+        &odd,
+        "--script",
+        SCRIPT,
+        "--program",
+        PROGRAM,
+    ]);
     assert_eq!(code, EXIT_FAILURE);
     assert!(err.contains("check \"a;b\" holds white space"), "{err}");
 }
@@ -266,26 +280,37 @@ fn a_result_bound_to_another_tree_is_no_result_of_this_commit() {
 }
 
 #[test]
-fn a_named_user_enters_each_planned_command_and_make_looks_for_it() {
+fn a_named_os_user_enters_each_planned_command_and_make_looks_for_it() {
     let w = World::new();
     let checks = w.checks();
     let (code, out, err) = w.run(&[
-        "plan", "--checks", &checks, "--script", SCRIPT, "--run", RUN, "--user", "checker",
+        "plan",
+        "--checks",
+        &checks,
+        "--script",
+        SCRIPT,
+        "--program",
+        PROGRAM,
+        "--os-user",
+        "checker",
     ]);
     assert_eq!(code, EXIT_OK, "{err}");
     let command = json(&out)["checks"][0]["command"]
         .as_str()
         .unwrap()
         .to_owned();
-    assert!(command.contains(" --user checker --run "), "{command}");
+    assert!(
+        command.contains(" --os-user checker --program "),
+        "{command}"
+    );
 
-    // The run ran the commands without --user, so none is this plan's.
-    let (code, receipt, err) = w.make(&["--user", "checker"]);
+    // The run ran the commands without --os-user, so none is this plan's.
+    let (code, receipt, err) = w.make(&["--os-user", "checker"]);
     assert_eq!(code, EXIT_OK, "{err}");
     assert_eq!(json(&receipt)["body"]["results"], serde_json::json!([]));
-    let (code, _, err) = w.make(&["--user", "a b"]);
+    let (code, _, err) = w.make(&["--os-user", "a b"]);
     assert_eq!(code, EXIT_USAGE);
-    assert!(err.contains("--user holds white space"), "{err}");
+    assert!(err.contains("--os-user holds white space"), "{err}");
 }
 
 /// The details of the audit entries of `p`'s home that `counter` counts.
@@ -501,14 +526,26 @@ fn files_that_do_not_read_fail_with_their_path_and_line() {
     let w = World::new();
     let missing = w.p.dir.path().join("missing").display().to_string();
     let (code, _, err) = w.run(&[
-        "plan", "--checks", &missing, "--script", SCRIPT, "--run", RUN,
+        "plan",
+        "--checks",
+        &missing,
+        "--script",
+        SCRIPT,
+        "--program",
+        PROGRAM,
     ]);
     assert_eq!(code, EXIT_FAILURE);
     assert!(err.contains(&format!("read {missing}")), "{err}");
 
     let bad_list = w.file("bad.txt", "a|x\na|y\n");
     let (code, _, err) = w.run(&[
-        "plan", "--checks", &bad_list, "--script", SCRIPT, "--run", RUN,
+        "plan",
+        "--checks",
+        &bad_list,
+        "--script",
+        SCRIPT,
+        "--program",
+        PROGRAM,
     ]);
     assert_eq!(code, EXIT_FAILURE);
     assert!(err.contains("names a twice"), "{err}");
@@ -553,7 +590,13 @@ fn a_closed_output_is_a_failure() {
     let code = w.p.with_context(&DEV, |ctx| {
         dispatch(
             [
-                "plan", "--checks", &checks, "--script", SCRIPT, "--run", RUN,
+                "plan",
+                "--checks",
+                &checks,
+                "--script",
+                SCRIPT,
+                "--program",
+                PROGRAM,
             ]
             .iter()
             .map(|a| (*a).to_owned()),
@@ -608,9 +651,9 @@ fn every_failure_has_its_message_and_cause() {
         ),
         (
             Failure::Plan(NotPlain {
-                what: "--run".into(),
+                what: "--program".into(),
             }),
-            "--run holds",
+            "--program holds",
             true,
         ),
         (

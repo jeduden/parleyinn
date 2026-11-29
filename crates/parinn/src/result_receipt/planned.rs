@@ -11,13 +11,13 @@ use super::list::{Check, CheckList};
 
 /// What a planned command is built from: the check script, the list of
 /// checks it reads, the program that runs one check and the unprivileged
-/// user, when one is named, it runs as in a process tree of its own.
+/// OS user, when one is named, it runs as in a process tree of its own.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Planner<'a> {
     script: &'a str,
     checks: &'a str,
-    run: &'a str,
-    user: Option<&'a str>,
+    program: &'a str,
+    os_user: Option<&'a str>,
 }
 
 /// A word no planned command may hold: what holds it, a flag or a check.
@@ -49,7 +49,8 @@ pub(crate) fn plain(word: &str) -> bool {
 
 impl<'a> Planner<'a> {
     /// The planner of `script`, run over the list of checks at `checks`
-    /// with the program `run`, as `user` when one is named.
+    /// with the program `program`, as the OS user `os_user` when one is
+    /// named.
     ///
     /// # Errors
     ///
@@ -57,11 +58,15 @@ impl<'a> Planner<'a> {
     pub(crate) fn new(
         script: &'a str,
         checks: &'a str,
-        run: &'a str,
-        user: Option<&'a str>,
+        program: &'a str,
+        os_user: Option<&'a str>,
     ) -> Result<Self, NotPlain> {
-        let named = [("--script", script), ("--checks", checks), ("--run", run)];
-        for (flag, word) in named.into_iter().chain(user.map(|u| ("--user", u))) {
+        let named = [
+            ("--script", script),
+            ("--checks", checks),
+            ("--program", program),
+        ];
+        for (flag, word) in named.into_iter().chain(os_user.map(|u| ("--os-user", u))) {
             if !plain(word) {
                 return Err(NotPlain {
                     what: flag.to_owned(),
@@ -72,8 +77,8 @@ impl<'a> Planner<'a> {
         Ok(Self {
             script,
             checks,
-            run,
-            user,
+            program,
+            os_user,
         })
     }
 
@@ -89,17 +94,17 @@ impl<'a> Planner<'a> {
             });
         }
 
-        let user = self
-            .user
-            .map(|u| format!(" --user {u}"))
+        let os_user = self
+            .os_user
+            .map(|u| format!(" --os-user {u}"))
             .unwrap_or_default();
 
         Ok(format!(
-            "{} --checks {} --entry {}{user} --run {} {}",
+            "{} --checks {} --entry-digest {}{os_user} --program {} {}",
             self.script,
             self.checks,
             check.entry_digest.to_hex(),
-            self.run,
+            self.program,
             check.name
         ))
     }

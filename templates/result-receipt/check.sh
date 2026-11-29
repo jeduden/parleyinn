@@ -5,7 +5,7 @@
 #
 # Run it once per check, each call as its own Bash tool call of the
 # editing run, exactly as `parinn result-receipt plan --checks LIST
-# --script PATH --run COMMAND` prints it: never in a loop, never from one
+# --script PATH --program PROGRAM` prints it: never in a loop, never from one
 # script that runs them all, never inside a longer command. The run's
 # transcript records the call and whether it failed (its tool result's
 # structural is_error field), and `parinn result-receipt make` finds the
@@ -13,21 +13,22 @@
 # result in the record: an own check (LANE-05) once a worktree checkpoint
 # binds its tree, a claim until then. No results file is written.
 #
-# usage: check.sh --checks LIST --entry HEX [--user USER] --run COMMAND NAME
+# usage: check.sh --checks LIST --entry-digest HEX [--os-user USER]
+#                 --program PROGRAM NAME
 #   LIST     the list of checks: one per line, fields separated by |, the
 #            name first; empty lines and # lines say nothing
 #   HEX      the SHA-256 of NAME's line in LIST, its newline excluded, as
 #            plan prints it
-#   USER     the unprivileged user to run the check as, in a process tree
+#   USER     the unprivileged OS user to run the check as, in a process tree
 #            of its own (unshare --pid --fork --mount-proc --kill-child,
 #            then setpriv --reuid and --regid of its uid and primary group,
 #            --init-groups), run as root, so the check
-#            cannot read the node's device key or its home; plan --user
+#            cannot read the node's device key or its home; plan --os-user
 #            names it in each planned command. Some tests fail as root.
 #            The user needs to read the toolchain and a cargo registry
 #            cache, which the node's setup provides: on a node where both
 #            sit under /root, mode 700, the user cannot reach them.
-#   COMMAND  the program that runs one check, given NAME as its argument:
+#   PROGRAM  the program that runs one check, given NAME as its argument:
 #            one path with no white space; for this repository
 #            scripts/ci-gate.sh
 #   NAME     the check to run
@@ -38,24 +39,24 @@
 set -Eeuo pipefail
 
 usage() {
-  echo "usage: check.sh --checks LIST --entry HEX [--user USER] --run COMMAND NAME" >&2
+  echo "usage: check.sh --checks LIST --entry-digest HEX [--os-user USER] --program PROGRAM NAME" >&2
   exit 2
 }
 
-checks="" entry="" user="" run="" name=""
+checks="" entry="" user="" program="" name=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --checks) [ "$#" -ge 2 ] || usage; checks="$2"; shift 2 ;;
-    --entry) [ "$#" -ge 2 ] || usage; entry="$2"; shift 2 ;;
-    --user) [ "$#" -ge 2 ] || usage; user="$2"; shift 2 ;;
-    --run) [ "$#" -ge 2 ] || usage; run="$2"; shift 2 ;;
+    --entry-digest) [ "$#" -ge 2 ] || usage; entry="$2"; shift 2 ;;
+    --os-user) [ "$#" -ge 2 ] || usage; user="$2"; shift 2 ;;
+    --program) [ "$#" -ge 2 ] || usage; program="$2"; shift 2 ;;
     -*) usage ;;
     *) [ -z "$name" ] || usage; name="$1"; shift ;;
   esac
 done
-{ [ -n "$checks" ] && [ -n "$entry" ] && [ -n "$run" ] && [ -n "$name" ]; } || usage
+{ [ -n "$checks" ] && [ -n "$entry" ] && [ -n "$program" ] && [ -n "$name" ]; } || usage
 [ -r "$checks" ] || { echo "check.sh: cannot read $checks" >&2; exit 2; }
-case "$name$run$user" in *[[:space:]]*) echo "check.sh: NAME, COMMAND and USER hold no white space" >&2; exit 2 ;; esac
+case "$name$program$user" in *[[:space:]]*) echo "check.sh: NAME, PROGRAM and USER hold no white space" >&2; exit 2 ;; esac
 case "$user" in -*) echo "check.sh: bad USER" >&2; exit 2 ;; esac
 
 # The line whose first field, trimmed, is NAME, kept byte for byte.
@@ -95,6 +96,6 @@ if [ -n "$user" ]; then
     setpriv --reuid="$uid" --regid="$gid" --init-groups)
 fi
 status=0
-${confine[@]+"${confine[@]}"} "$run" "$name" || status=$?
+${confine[@]+"${confine[@]}"} "$program" "$name" || status=$?
 echo "check.sh: $name exited $status" >&2
 exit "$status"

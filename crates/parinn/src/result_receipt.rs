@@ -45,9 +45,9 @@ use planned::{NotPlain, Planner};
 
 const USAGE: &str = "usage: parinn result-receipt <plan|make|check> [flags]
 
-  plan --checks FILE --script PATH --run COMMAND [--user NAME]
-  make --checks FILE --commit SHA --tree SHA --script PATH --run COMMAND
-       [--user NAME] --editing-run RUN [--follows RECEIPT_FILE]
+  plan --checks FILE --script PATH --program PATH [--os-user NAME]
+  make --checks FILE --commit SHA --tree SHA --script PATH --program PATH
+       [--os-user NAME] --run RUN [--follows RECEIPT_FILE]
        [--review-outcome FILE] [--reviewer-definitions FILE]
   check RECEIPT --checks FILE --keys FILE --executables FILE
        --commit SHA --tree SHA [--follows RECEIPT_FILE]
@@ -93,16 +93,16 @@ fn dispatch(
 ) -> u8 {
     let verb = args.next();
     let (allowed, positional): (&[&str], usize) = match verb.as_deref() {
-        Some("plan") => (&["checks", "script", "run", "user"], 0),
+        Some("plan") => (&["checks", "script", "program", "os-user"], 0),
         Some("make") => (
             &[
                 "checks",
                 "commit",
                 "tree",
                 "script",
+                "program",
+                "os-user",
                 "run",
-                "user",
-                "editing-run",
                 "follows",
                 "review-outcome",
                 "reviewer-definitions",
@@ -217,9 +217,9 @@ impl std::error::Error for Failure {
     }
 }
 
-/// `parinn result-receipt plan --checks FILE --script PATH --run
-/// COMMAND [--user NAME]`: each check with the one tool call that runs
-/// it, as NAME when given. It starts none.
+/// `parinn result-receipt plan --checks FILE --script PATH --program
+/// PATH [--os-user NAME]`: each check with the one tool call that runs
+/// it, as the OS user NAME when given. It starts none.
 fn plan(flags: &Flags, stdout: &mut dyn Write) -> Result<u8, Failure> {
     let planner = planner(flags)?;
     let list = read_list(flags)?;
@@ -236,8 +236,8 @@ fn planner(flags: &Flags) -> Result<Planner<'_>, Failure> {
     Planner::new(
         flags.required("script")?,
         flags.required("checks")?,
-        flags.required("run")?,
-        flags.get("user"),
+        flags.required("program")?,
+        flags.get("os-user"),
     )
     .map_err(|e| Failure::Usage(e.to_string()))
 }
@@ -250,8 +250,8 @@ fn make_receipt(
     stdout: &mut dyn Write,
 ) -> Result<u8, Failure> {
     let planner = planner(flags)?;
-    let run = flags.required("editing-run")?;
-    Selector::run(run).map_err(|e| Failure::Usage(format!("--editing-run: {e}")))?;
+    let run = flags.required("run")?;
+    Selector::run(run).map_err(|e| Failure::Usage(format!("--run: {e}")))?;
     let list = read_list(flags)?;
     let (commit, tree) = (flags.object("commit")?, flags.object("tree")?);
     let review = flags.get("review-outcome").map(read).transpose()?;
