@@ -438,3 +438,38 @@ A line that would be classified `user` or `harness_meta` MUST match its recorded
 shape exactly, with no key beyond those recorded; unknown keys MAY be tolerated
 only on lines classified untrusted (NFR-11).
 The shapes MUST be generated from the recorded fixtures (ENG-17).
+
+### REC-27
+
+- Pri: P1
+- Ver: T
+- Traces: I1, I2, I4, I6, I9
+
+Before and after each `Bash` tool call of a planned check (ENG-42), ParleyInn
+MUST record a worktree match: a structural hook observation of the call's
+tool-use id, the checked-out commit id, its tree id, and whether the worktree
+matches that commit (`matches`, `differs` or `unknown`), read inside the core
+within its hook budget, SEC-18 governing where the read starts and stays; a
+symbolic link inside the worktree MUST be hashed as its target text, never
+followed.
+A `Bash` call MUST count as a planned check's only when its `command` equals
+exactly the command `parinn result-receipt plan` gives for an entry of the
+default branch's list of checks, its entry digest included; any other `Bash`
+call MUST record no worktree match.
+The match MUST cover the worktree's tracked and non-ignored untracked files
+only; a change to an ignored file is not seen.
+When the state cannot be decided, it MUST record `unknown`, never `matches`, and
+count and audit why (I6); a planned check's call that runs in the background
+MUST record `unknown` before and after it.
+Its hook handler MUST write nothing to the agent: no output, nothing on stderr
+and exit 0 on every path, so nothing it records reaches the model (ASM-02); for
+a `Bash` call that is no planned check it MUST record nothing and exit at once.
+A planned check's result MUST be bound to its commit's tree only as LANE-05
+says: exactly one worktree match before its call and one after it both say
+`matches` for that commit and tree, no other tool call of any run in that
+worktree is recorded between them, and none run in the background is still
+running; otherwise its tree MUST be `unbound`, as it is when a side of its call
+has no worktree match or more than one.
+ParleyInn MUST NOT install the hooks that record worktree matches until
+recordings on a supported Claude Code release show that their empty answer with
+exit 0 puts nothing where the model reads it (ASM-02).

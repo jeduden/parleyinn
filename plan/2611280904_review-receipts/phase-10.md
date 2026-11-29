@@ -1,7 +1,7 @@
 ---
 n: 10
 title: "Make the receipt answer: captured results and the audit"
-status: "🔲"
+status: "🔳"
 result: false
 ---
 # Phase 10: make the receipt answer
@@ -33,6 +33,33 @@ crates, `features/result-receipt.feature`, `tooling/drift/src/cases.rs`
 for each check of the repository's records (ENG-27). A scenario file
 past the ENG-34 size list needs the stakeholder's consent comment.
 
-Gate. A receipt whose result is changed, moved to another tree or bound
-to another entry is refused; a check with no capture is a gap; each
-refusal and gap is counted.
+Gate. A receipt whose result is changed or moved to another tree is
+refused; a result bound to another entry, and a check with no result,
+is a gap; each refusal and gap is counted.
+
+Progress, 29 November 2026. Built: each result is the capture of its
+check's Bash tool call in the runs its node recorded, its pass or fail
+from the tool result's structural `is_error`, bound to its entry by the
+planned command, which names the entry's digest and which `check.sh`
+holds the list's line to. The check may run as an unprivileged user in
+a process tree of its own (phase 4's finding). `check` refuses an
+`own check` off the receipt's tree, compares an earlier receipt on
+every entry and tree, and audits each refusal and gap under
+`result_receipt_refused` and `result_receipt_gap`.
+
+Open. LANE-05 takes a result's tree from a worktree checkpoint
+(REC-20), which is not built, so every result is `unbound` and signed
+as `claim`, and every check stays a gap.
+
+Ruling, 29 November 2026. The stakeholder chose, in the plan's
+project thread, to bind the tree with a worktree match. It is recorded
+at each planned check's tool call, before and after it (REC-27,
+ADR-2611291647), and is pulled forward from M7. Two other options were
+not taken. One left every result unbound until REC-20. The other ran
+each check in a fresh checkout and would have changed LANE-05. The
+choice takes about seven pull requests and lifts the rule in section
+9.1 against a `PostToolUse` hook. Told so, the stakeholder kept it.
+
+ENG-42's and ENG-44's scenarios name the token key of phase 11. ENG-44's
+also runs the decision code over the review outcome again, in phase 5.
+So both stay `@pending` until those phases land.

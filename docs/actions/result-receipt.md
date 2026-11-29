@@ -22,7 +22,8 @@ Take every input from the default branch, never from the pull
 request's tree, except the receipt itself and the head's commit and
 tree: the action cannot tell where a file came from. Give the job
 `contents: read` and nothing else. No variable the job sets reaches
-`parinn`, only `PATH` and its own home, so no credential does.
+`parinn`, only `PATH` and its own home, so no credential does. In that
+home `parinn` also counts each refusal and each gap in its audit log.
 
 Pin the action by the full commit sha its release tag points to. Each
 release also carries `result-receipt-action.tar.gz`. It holds the

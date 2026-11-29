@@ -1,14 +1,22 @@
-//! `parinn result-receipt plan`, `make` and `check` (ENG-42, ENG-44):
-//! the first cut of the result receipt. `plan` reads the list of checks
-//! and starts none; `make` signs the results the editing run recorded
-//! with the node's device key; `check` holds a receipt to what the
-//! default branch lists, with no network, no agent and no model. `make`
-//! records no principal act, and `check` opens no home.
+//! `parinn result-receipt plan`, `make` and `check` (ENG-42, ENG-44).
+//! `plan` names each check's planned command and starts none; `make`
+//! signs, with the node's device key, each check's result from the
+//! runs the node recorded, read from the home's store without changing
+//! it; `check` holds a receipt to what the default branch lists, with no
+//! network, no agent and no model, and audits and counts each refusal
+//! and gap in the home's audit log (I6), the one thing it writes; the
+//! action gives it a home of its own. `make` records no principal act.
+//!
+//! The tree a check was executed on is REC-20's worktree checkpoint,
+//! which is not built yet: every result is `unbound` and signed as
+//! `claim` (ENG-42) until it is, through [`Seams::tree`].
 
 use std::fmt;
 use std::fs::File;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
+
+use std::collections::BTreeMap;
 
 use administration::AdminError;
 use key::KeyError;
@@ -16,25 +24,30 @@ use key::key_store::Entry;
 use key::signing::{DeviceKey, PublicKey};
 use record::digest::{Digest, Running};
 use serde_json::Value;
+use store::{Store, StoreError};
 
 use crate::{Context, EXIT_FAILURE, EXIT_OK, EXIT_USAGE};
 
 mod check;
+mod check_events;
 mod flags;
 mod list;
 mod make;
+mod planned;
 mod receipt;
 
+use check_events::CheckEvents;
 use flags::Flags;
 use list::{CheckList, ListError};
-use make::MakeError;
+use make::{CheckOnTree, MakeError};
+use planned::{NotPlain, Planner};
 
 const USAGE: &str = "usage: parinn result-receipt <plan|make|check> [flags]
 
-  plan --checks FILE
-  make --checks FILE --commit SHA --tree SHA --results FILE
-       [--follows RECEIPT_FILE] [--review-outcome FILE]
-       [--reviewer-definitions FILE]
+  plan --checks FILE --script PATH --program PATH [--os-user NAME]
+  make --checks FILE --commit SHA --tree SHA --script PATH --program PATH
+       [--os-user NAME] [--follows RECEIPT_FILE]
+       [--review-outcome FILE] [--reviewer-definitions FILE]
   check RECEIPT --checks FILE --keys FILE --executables FILE
        --commit SHA --tree SHA [--follows RECEIPT_FILE]
        [--reviewer-definitions FILE]
@@ -47,27 +60,47 @@ pub(crate) fn result_receipt(
     stdout: &mut dyn Write,
     stderr: &mut dyn Write,
 ) -> u8 {
-    dispatch(args, ctx, &own_executable_digest, stdout, stderr)
+    let seams = Seams {
+        executable: &own_executable_digest,
+        tree: &unbound,
+    };
+
+    dispatch(args, ctx, &seams, stdout, stderr)
 }
 
-/// [`result_receipt`], the digest of the running executable read by
-/// `executable`, which a test stands in for.
+/// What `make` reads that a test stands in for.
+struct Seams<'a> {
+    /// The digest of the running executable.
+    executable: &'a dyn Fn() -> io::Result<Digest>,
+    /// The tree a check was executed on, none while unbound.
+    tree: &'a dyn Fn(&CheckEvents) -> Option<String>,
+}
+
+/// No check's tree is bound yet: REC-20's worktree checkpoint at the
+/// check's tool call is what will bind it.
+fn unbound(_: &CheckEvents) -> Option<String> {
+    None
+}
+
+/// [`result_receipt`], with what `seams` stand in for.
 fn dispatch(
     mut args: impl Iterator<Item = String>,
     ctx: &Context,
-    executable: &dyn Fn() -> io::Result<Digest>,
+    seams: &Seams,
     stdout: &mut dyn Write,
     stderr: &mut dyn Write,
 ) -> u8 {
     let verb = args.next();
     let (allowed, positional): (&[&str], usize) = match verb.as_deref() {
-        Some("plan") => (&["checks"], 0),
+        Some("plan") => (&["checks", "script", "program", "os-user"], 0),
         Some("make") => (
             &[
                 "checks",
                 "commit",
                 "tree",
-                "results",
+                "script",
+                "program",
+                "os-user",
                 "follows",
                 "review-outcome",
                 "reviewer-definitions",
@@ -101,8 +134,8 @@ fn dispatch(
     };
     let outcome = match verb.as_str() {
         "plan" => plan(&flags, stdout),
-        "make" => make_receipt(&flags, ctx, executable, stdout),
-        _ => check_receipt(&flags, stdout, stderr),
+        "make" => make_receipt(&flags, ctx, seams, stdout),
+        _ => check_receipt(&flags, ctx, stdout, stderr),
     };
 
     match outcome {
@@ -131,8 +164,12 @@ enum Failure {
         source: Box<dyn std::error::Error>,
     },
     List(ListError),
+    /// A check of the list has a name no planned command can hold.
+    Plan(NotPlain),
     Make(MakeError),
     Home(AdminError),
+    /// The home's store cannot be read.
+    Store(StoreError),
     Key(KeyError),
     Executable(io::Error),
     Write(io::Error),
@@ -147,8 +184,10 @@ impl fmt::Display for Failure {
                 write!(f, "{} line {line}: {source}", path.display())
             }
             Self::List(e) => write!(f, "{e}"),
+            Self::Plan(e) => write!(f, "{e}"),
             Self::Make(e) => write!(f, "{e}"),
             Self::Home(e) => write!(f, "{e}"),
+            Self::Store(e) => write!(f, "read the record: {e}"),
             Self::Key(e) => write!(f, "read the device key: {e}"),
             Self::Executable(e) => write!(f, "read the running executable: {e}"),
             Self::Write(e) => write!(f, "write the output: {e}"),
@@ -162,8 +201,10 @@ impl std::error::Error for Failure {
             Self::Read { source, .. } => Some(source),
             Self::Entry { source, .. } => Some(source.as_ref()),
             Self::List(e) => Some(e),
+            Self::Plan(e) => Some(e),
             Self::Make(e) => Some(e),
             Self::Home(e) => Some(e),
+            Self::Store(e) => Some(e),
             Self::Key(e) => Some(e),
             Self::Executable(e) | Self::Write(e) => Some(e),
             Self::Usage(_) => None,
@@ -171,37 +212,65 @@ impl std::error::Error for Failure {
     }
 }
 
-/// `parinn result-receipt plan --checks FILE`.
+/// `parinn result-receipt plan --checks FILE --script PATH --program
+/// PATH [--os-user NAME]`: each check with the one tool call that runs
+/// it, as the OS user NAME when given. It starts none.
 fn plan(flags: &Flags, stdout: &mut dyn Write) -> Result<u8, Failure> {
+    let planner = planner(flags)?;
     let list = read_list(flags)?;
 
-    print(stdout, &list.plan())
+    print(
+        stdout,
+        &planned::plan(&list, &planner).map_err(Failure::Plan)?,
+    )
+}
+
+/// The planner the flags name; a word that is not plain is a usage
+/// error.
+fn planner(flags: &Flags) -> Result<Planner<'_>, Failure> {
+    Planner::new(
+        flags.required("script")?,
+        flags.required("checks")?,
+        flags.required("program")?,
+        flags.get("os-user"),
+    )
+    .map_err(|e| Failure::Usage(e.to_string()))
 }
 
 /// `parinn result-receipt make ...`.
 fn make_receipt(
     flags: &Flags,
     ctx: &Context,
-    executable: &dyn Fn() -> io::Result<Digest>,
+    seams: &Seams,
     stdout: &mut dyn Write,
 ) -> Result<u8, Failure> {
+    let planner = planner(flags)?;
     let list = read_list(flags)?;
     let (commit, tree) = (flags.object("commit")?, flags.object("tree")?);
-    let results = make::parse_results(&read(flags.required("results")?)?).map_err(Failure::Make)?;
     let review = flags.get("review-outcome").map(read).transpose()?;
     let follows = flags.get("follows").map(read).transpose()?;
     let definitions = flags.get("reviewer-definitions").map(read).transpose()?;
-    let executable = executable().map_err(Failure::Executable)?;
+    let executable = (seams.executable)().map_err(Failure::Executable)?;
     let home = ctx.home().map_err(Failure::Home)?;
     let key =
         DeviceKey::fetch(home.key_store().as_ref(), &Entry::device()).map_err(Failure::Key)?;
-    let receipt = make::make(
+    let commands = list
+        .checks
+        .iter()
+        .map(|c| planner.command(c))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(Failure::Plan)?;
+    let found = match Store::open_read_only_made(&home.store()).map_err(Failure::Store)? {
+        Some(store) => found(&store, &key.public(), &list, &commands, seams.tree, tree)?,
+        None => BTreeMap::new(),
+    };
+    let signed = make::make(
         &key,
         &make::Inputs {
             list: &list,
             commit,
             tree,
-            results: &results,
+            found: &found,
             review: review.as_deref(),
             reviewer_definitions: definitions.as_deref(),
             follows: follows.as_deref(),
@@ -209,15 +278,54 @@ fn make_receipt(
         },
     )
     .map_err(Failure::Make)?;
+    if let Some(why) = signed.not_reused {
+        crate::logged(
+            "audit an earlier result receipt reused from never",
+            ctx.audit(&why.occurrence()),
+        );
+    }
 
-    print(stdout, &receipt.to_value())
+    print(stdout, &signed.receipt.to_value())
+}
+
+/// Each check's result in the runs this node recorded, by name: among
+/// every candidate of its planned command in `commands`, the one
+/// [`make::choose`] lets stand on `on`, with the tree `tree` says each
+/// was executed on. A check no run ran has none.
+fn found(
+    store: &Store,
+    node_key: &PublicKey,
+    list: &CheckList,
+    commands: &[String],
+    tree: &dyn Fn(&CheckEvents) -> Option<String>,
+    on: &str,
+) -> Result<BTreeMap<String, CheckOnTree>, Failure> {
+    let mut candidates = vec![Vec::new(); commands.len()];
+    for writer in check_events::own_run_writers(store, node_key).map_err(Failure::Store)? {
+        let found =
+            check_events::writer_candidates(store, writer, commands).map_err(Failure::Store)?;
+        for (all, events) in candidates.iter_mut().zip(found) {
+            all.extend(events.into_iter().map(|events| CheckOnTree {
+                tree: tree(&events),
+                events,
+            }));
+        }
+    }
+
+    Ok(list
+        .checks
+        .iter()
+        .zip(candidates)
+        .filter_map(|(check, all)| Some((check.name.clone(), make::choose(all, on)?)))
+        .collect())
 }
 
 /// `parinn result-receipt check RECEIPT ...`: 0 with no refusal, gaps
 /// or not, and 1 with one. Each refusal and gap is also named on
-/// `stderr` (I6).
+/// `stderr`, and audited and counted in the home's audit log (I6).
 fn check_receipt(
     flags: &Flags,
+    ctx: &Context,
     stdout: &mut dyn Write,
     stderr: &mut dyn Write,
 ) -> Result<u8, Failure> {
@@ -239,15 +347,21 @@ fn check_receipt(
         follows: follows.as_deref(),
     });
     for reason in &report.refusals {
-        let _ = writeln!(stderr, "parinn result-receipt check: refused: {reason}");
+        let _ = writeln!(
+            stderr,
+            "parinn result-receipt check: refused: {}",
+            reason.reason()
+        );
     }
     for gap in &report.gaps {
         let _ = writeln!(
             stderr,
             "parinn result-receipt check: gap {}: {}",
-            gap.name, gap.reason
+            gap.name,
+            gap.why.reason()
         );
     }
+    audit_report(ctx, &report);
     print(stdout, &report.to_value())?;
 
     Ok(if report.accepted() {
@@ -255,6 +369,20 @@ fn check_receipt(
     } else {
         EXIT_FAILURE
     })
+}
+
+/// Audits and counts each refusal and each gap of `report` (I6). An
+/// audit that fails is logged and changes no exit status (I9).
+fn audit_report(ctx: &Context, report: &check::Report) {
+    for refusal in &report.refusals {
+        crate::logged(
+            "audit a result receipt's refusal",
+            ctx.audit(&refusal.occurrence()),
+        );
+    }
+    for gap in &report.gaps {
+        crate::logged("audit a result receipt's gap", ctx.audit(&gap.occurrence()));
+    }
 }
 
 /// Prints `value` as a line of JSON.

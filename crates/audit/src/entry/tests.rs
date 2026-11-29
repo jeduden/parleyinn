@@ -183,6 +183,19 @@ fn each_counter_of_the_mcp_server_has_its_name() {
 }
 
 #[test]
+fn each_counter_of_the_result_receipt_check_has_its_name() {
+    assert_eq!(
+        Counter::ResultReceiptRefused.as_str(),
+        "result_receipt_refused"
+    );
+    assert_eq!(Counter::ResultReceiptGap.as_str(), "result_receipt_gap");
+    assert_eq!(
+        Counter::ResultReceiptNotReused.as_str(),
+        "result_receipt_not_reused"
+    );
+}
+
+#[test]
 fn a_degraded_entry_names_its_kind_counter_operation_and_detail() {
     let e = Entry::next(&REJECTED, 7, 1_760_000_000, Digest::ZERO).unwrap();
     assert_eq!(e.number, 7);

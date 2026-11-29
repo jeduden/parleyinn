@@ -14,8 +14,8 @@ summary: >-
   prompts small (CliffCompaction-style).
   A proxy is a network component and would conflict with I4, so it could only
   ship as a separate, independently reviewed component.
-  Option (b) would add a `PreCompact` hook that writes, which OQ-51 (b) does not
-  exclude, since ParleyInn installs only the hooks through which it writes.
+  Option (b) would add a writing `PreCompact` hook, which OQ-51 (b) does not
+  exclude.
   Closed by the stakeholder (13 October 2026) on S6's findings: v1 takes (a),
   coexisting with native compaction, and NG1 stands.
   S6 found, on Claude Code 2.1.296, that a `PreCompact` hook whose command exits
@@ -478,8 +478,8 @@ summary: >-
     with its scenario, before the milestone that ships it
 - **OQ-51**: Closed by the stakeholder (11 October 2026) on the findings of
   spikes S1 and S3: (a) a harness fork starts a new run with a restore block,
-  and the lines it repeats are recorded once, the harness fork's run referring
-  to the original (REC-02, REC-04, INJ-02); (b) ParleyInn installs only the
+  its run referring to the lines it repeats, recorded once (REC-02, REC-04,
+  INJ-02); (b) ParleyInn installs only the
   hooks through which it writes to an agent, whose hook handlers write nothing
   to stderr and exit 0 on every path, and reads the rest from transcripts (§9.1,
   REC-13, OPS-05, ENG-04); (c) after an ambiguous compaction INJ-05 restores
@@ -492,6 +492,9 @@ summary: >-
   no secret, home path or record content (ADM-17); (i) recorded fixtures pass a
   residual-identifier check (ENG-17); and format drift is detected at runtime
   and nightly (REC-26, ENG-17).
+  Amended 29 November 2026 (ADR-2611291647): ParleyInn also installs REC-27's
+  `PreToolUse`, `PostToolUse` and `PostToolUseFailure` hooks, which write
+  nothing.
   - Resolution path: Stakeholder; security review, before M1 ships the hook
     handlers
 - **OQ-52**: Closed by the stakeholder (13 October 2026): PRV-12 makes key

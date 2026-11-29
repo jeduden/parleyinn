@@ -76,13 +76,17 @@ Feature: Room (LANE)
     And the class is derived from structural fields only, never from event text
 
     Examples:
-      | evidence                                                                                                                                                                         | class         | binding |
-      | an assistant message stating the tests pass                                                                                                                                      | claim         | —       |
-      | tool output alone                                                                                                                                                                | claim         | —       |
-      | a command, whether it failed by its tool result's structural "is_error" field, and its tree, recorded by capture from the transcript of the run that made the edits, on its node | own check     | bound   |
-      | a command capture recorded after edits made through a shell                                                                                                                      | claim         | unbound |
-      | the check re-run through the launcher on a fresh checkout of the exact commit by a node whose git identity authored no commit on the branch since it left its base               | witness check | —       |
-      | a CI attestation for the exact commit, signed by a CI key the room's owner enrolled in the room and brought in by the CI bridge                                                  | CI attested   | —       |
+      | evidence                                                                                                                                                                                            | class         | binding |
+      | an assistant message stating the tests pass                                                                                                                                                         | claim         | —       |
+      | tool output alone                                                                                                                                                                                   | claim         | —       |
+      | a command, whether it failed by its tool result's structural "is_error" field, and its tree, recorded by capture from the transcript of the run that made the edits, on its node                    | own check     | bound   |
+      | a command capture recorded after edits made through a shell                                                                                                                                         | claim         | unbound |
+      | a planned check's "Bash" tool call whose worktree matches before and after it both say "matches" for its commit and tree, with no other tool call of any run in that worktree recorded between them | own check     | bound   |
+      | a planned check's "Bash" tool call whose worktree match after it says "differs"                                                                                                                     | claim         | unbound |
+      | a planned check's "Bash" tool call with another tool call of any run in that worktree, a sibling subagent's included, recorded between its two worktree matches                                     | claim         | unbound |
+      | a planned check's "Bash" tool call made while a command the run started in the background still runs                                                                                                | claim         | unbound |
+      | the check re-run through the launcher on a fresh checkout of the exact commit by a node whose git identity authored no commit on the branch since it left its base                                  | witness check | —       |
+      | a CI attestation for the exact commit, signed by a CI key the room's owner enrolled in the room and brought in by the CI bridge                                                                     | CI attested   | —       |
 
   @LANE-06 @P1 @I6 @I10 @pending
   Scenario Outline: the rooms behind a landed commit carry one proof class
