@@ -24,6 +24,9 @@ pub(crate) const EXECUTABLE: u32 = 0o100_755;
 pub(crate) const SYMLINK: u32 = 0o120_000;
 pub(crate) const GITLINK: u32 = 0o160_000;
 
+/// The bytes checksummed between two asks of the deadline.
+const CHECKSUM_CHUNK: usize = 1 << 20;
+
 const BAD: Error = Error::Corrupt("index is invalid");
 const BAD_PATH: Error = Error::Corrupt("index names an invalid path");
 const BAD_ORDER: Error = Error::Corrupt("index entries are out of order");
@@ -194,7 +197,10 @@ pub(crate) fn parse(data: &[u8], deadline: &dyn Deadline) -> Result<Vec<Entry>, 
         .ok_or(BAD)?;
     let (body, sum) = data.split_at(split);
     let mut sha = Sha1::new();
-    sha.update(body);
+    for chunk in body.chunks(CHECKSUM_CHUNK) {
+        check(deadline)?;
+        sha.update(chunk);
+    }
     if sha.finish() != sum {
         return Err(Error::Corrupt("index checksum does not match"));
     }

@@ -13,6 +13,7 @@ use std::fs;
 use std::io::Read;
 use std::os::unix::fs::MetadataExt;
 
+use crate::deadline::check;
 use crate::fsio::{open_below, read_limited};
 use crate::ignore::{self, Rules};
 use crate::index::{self, MAX_INDEX};
@@ -62,6 +63,9 @@ pub struct WorktreeMatch {
     pub state: MatchState,
 }
 
+/// The bytes of the index read between two asks of the deadline.
+const INDEX_CHUNK: u64 = 1 << 20;
+
 const NO_COMMIT: Error = Error::Unsupported("no commit checked out");
 
 /// See [`crate::worktree_match`].
@@ -92,23 +96,27 @@ fn decide(
     repo::check_worktree_config(&String::from_utf8_lossy(&config))?;
     let commit = refs::resolve(&repo, "HEAD", deadline, MAX_PACKED_REFS)?.ok_or(NO_COMMIT)?;
     found.commit = Some(commit.clone());
-    let tree = commit_tree(&repo, &commit)?;
+    let tree = commit_tree(&repo, &commit, deadline)?;
     found.tree = Some(TreeId(tree.clone()));
-    let (bytes, written) = read_index(&repo)?;
+    let (bytes, written) = read_index(&repo, deadline)?;
     let entries = index::parse(&bytes, deadline)?;
     let tracked = tree_build::nest(&entries)?;
     if tree_build::tree_id(&tracked, deadline)? != tree {
         return Ok(false);
     }
     let rules = rules(&repo, user)?;
+    check(deadline)?;
     Walk::new(deadline, written, rules).root(&located.worktree, &tracked)
 }
 
-/// The tree of the commit `commit`.
-fn commit_tree(repo: &Repo, commit: &CommitId) -> Result<CommitId, Error> {
+/// The tree of the commit `commit`, the deadline asked before the read
+/// and after it.
+fn commit_tree(repo: &Repo, commit: &CommitId, deadline: &dyn Deadline) -> Result<CommitId, Error> {
+    check(deadline)?;
     let object = Objects::open(&repo.objects_dir())?
         .read(commit)?
         .ok_or_else(|| Error::Missing(commit.clone()))?;
+    check(deadline)?;
     if object.kind != Kind::Commit {
         return Err(Error::Corrupt("object is not a commit"));
     }
@@ -117,18 +125,27 @@ fn commit_tree(repo: &Repo, commit: &CommitId) -> Result<CommitId, Error> {
 
 /// The bytes of the index and when it was written, as (seconds,
 /// nanoseconds), both of the one file opened, so a racy entry is judged
-/// against the index it is in. Git keeps the low 32 bits of a time.
-fn read_index(repo: &Repo) -> Result<(Vec<u8>, (u32, u32)), Error> {
+/// against the index it is in. Git keeps the low 32 bits of a time. It
+/// is read a chunk at a time, the deadline asked before each.
+fn read_index(repo: &Repo, deadline: &dyn Deadline) -> Result<(Vec<u8>, (u32, u32)), Error> {
     if fs::symlink_metadata(repo.head_dir.join("index.lock")).is_ok() {
         return Err(Error::Unsupported("index being written"));
     }
     let file =
         open_below(&repo.head_dir, "index")?.ok_or(Error::Unsupported("worktree with no index"))?;
     let meta = file.metadata().map_err(Error::io("the index"))?;
+    let mut reader = file.take(MAX_INDEX + 1);
     let mut bytes = Vec::new();
-    file.take(MAX_INDEX + 1)
-        .read_to_end(&mut bytes)
-        .map_err(Error::io("the index"))?;
+    loop {
+        check(deadline)?;
+        let read = (&mut reader)
+            .take(INDEX_CHUNK)
+            .read_to_end(&mut bytes)
+            .map_err(Error::io("the index"))?;
+        if read == 0 {
+            break;
+        }
+    }
     if bytes.len() as u64 > MAX_INDEX {
         return Err(Error::TooLarge("index"));
     }

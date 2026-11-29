@@ -223,6 +223,30 @@ fn the_info_directory_s_rules_are_followed() {
 }
 
 #[test]
+fn a_deadline_passing_at_any_step_is_unknown() {
+    let (clone, _) = clean();
+    let asked = std::cell::Cell::new(0_u32);
+    let found = clone.check_by(&|| {
+        asked.set(asked.get() + 1);
+        false
+    });
+    assert!(matches!(found.state, MatchState::Matches));
+    let steps = asked.get();
+    assert!(
+        steps >= 8,
+        "the deadline is asked at each step, not {steps} times"
+    );
+    for after in 0..steps {
+        let asked = std::cell::Cell::new(0_u32);
+        let found = clone.check_by(&|| {
+            asked.set(asked.get() + 1);
+            asked.get() > after
+        });
+        assert!(matches!(unknown(&found), Error::Deadline), "{after}");
+    }
+}
+
+#[test]
 fn a_passed_deadline_is_unknown() {
     let (clone, _) = clean();
     let found = clone.check_by(&|| true);
