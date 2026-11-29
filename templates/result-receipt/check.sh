@@ -25,6 +25,11 @@
 #            --init-groups), run as root, so the check
 #            cannot read the node's device key or its home; plan --os-user
 #            names it in each planned command. Some tests fail as root.
+#            A USER whose uid is 0 or the caller's own confines nothing,
+#            so it is refused. The check starts through env -i with only
+#            PATH, HOME set to USER's home directory, and LANG, CARGO_HOME,
+#            RUSTUP_HOME and TMPDIR where they are set, so no other variable
+#            of the caller's, a credential say, reaches it.
 #            The user needs to read the toolchain and a cargo registry
 #            cache, which the node's setup provides: on a node where both
 #            sit under /root, mode 700, the user cannot reach them.
@@ -35,7 +40,8 @@
 #
 # It exits with the check's own exit status, 0 for a pass, and 2, having
 # run nothing, for a wrong command line, a NAME the list does not hold
-# once, a line whose digest is not HEX, or a USER that does not exist.
+# once, a line whose digest is not HEX, or a USER that does not exist or
+# whose uid is 0 or the caller's.
 set -Eeuo pipefail
 
 usage() {
@@ -87,13 +93,23 @@ if [ "$digest" != "$entry" ]; then
 fi
 
 # As USER, under its own uid and primary group, in a process tree of its
-# own that ends with the check.
+# own that ends with the check, with an environment of the allowed
+# variables alone.
 confine=()
 if [ -n "$user" ]; then
-  uid="$(id -u -- "$user" 2> /dev/null)" && gid="$(id -g -- "$user" 2> /dev/null)" ||
+  uid="$(id -u -- "$user" 2> /dev/null)" && gid="$(id -g -- "$user" 2> /dev/null)" &&
+    home="$(getent passwd -- "$user" 2> /dev/null | cut -d: -f6)" && [ -n "$home" ] ||
     { echo "check.sh: no user $user" >&2; exit 2; }
+  if [ "$uid" -eq 0 ] || [ "$uid" -eq "$(id -u)" ]; then
+    echo "check.sh: $user is root or the caller, so it confines nothing" >&2
+    exit 2
+  fi
+  allowed=("PATH=$PATH" "HOME=$home")
+  for variable in LANG CARGO_HOME RUSTUP_HOME TMPDIR; do
+    [ -z "${!variable+set}" ] || allowed+=("$variable=${!variable}")
+  done
   confine=(unshare --pid --fork --mount-proc --kill-child
-    setpriv --reuid="$uid" --regid="$gid" --init-groups)
+    setpriv --reuid="$uid" --regid="$gid" --init-groups env -i "${allowed[@]}")
 fi
 status=0
 ${confine[@]+"${confine[@]}"} "$program" "$name" || status=$?
