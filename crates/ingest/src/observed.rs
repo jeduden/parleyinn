@@ -118,8 +118,14 @@ pub fn content(held: &Held, run: WriterId) -> Value {
         ("nested", o.ancestry.map(|(_, n)| json!(n))),
         ("tool_use_id", matched.map(|m| json!(m.tool_use_id))),
         ("side", matched.map(|m| json!(m.side.as_str()))),
-        ("commit", matched.and_then(|m| m.commit.as_ref()).map(|c| json!(c))),
-        ("tree", matched.and_then(|m| m.tree.as_ref()).map(|t| json!(t))),
+        (
+            "commit",
+            matched.and_then(|m| m.commit.as_ref()).map(|c| json!(c)),
+        ),
+        (
+            "tree",
+            matched.and_then(|m| m.tree.as_ref()).map(|t| json!(t)),
+        ),
         ("worktree", matched.map(|m| json!(m.state.as_str()))),
     ];
     for (key, value) in fields {
