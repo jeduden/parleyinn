@@ -246,23 +246,26 @@ weigh no finding and MUST answer its outcome line alone,
 It MAY change a stated finding only with `revised: <finding line>`, which
 replaces what it stated at that place, or `withdrawn: path:line — <reason>`,
 which removes it.
+A finding MUST move only by its withdrawal and a new finding line, so a revision
+that names its old place before its new one is in no form.
 The tool that runs the review (ENG-28) MUST read every agent's run log, whatever
 result its run ended with, and MUST assemble each specialist's report from the
 finding, revision and withdrawal lines of its run log, in order, ended with the
 outcome line it answered, or with one derived from its lines when it answered
 none or one its lines contradict, and write it to a file the review keeps; a
-line of the log that says it is no finding, a note that all is well or a
-placeholder where a place belongs, MUST be set aside, listed beside the review
-outcome and counted, a finding line that names its place and its ids off its
-form, a remark after the ids, a sentence that ends with them and no dash before
-them or a request with no motivation set apart, MUST be read as the finding it
-states, written in its form in the report, and listed beside the review outcome
-and counted apart, and a finding-shaped line that does not read, in no form or
-citing an id no requirement or invariant has, MUST be its own blocking finding
-quoting it, those past the tenth of one report counted together in one more, and
-MUST NOT discard the report's other findings; a revision of a place where no
-finding was stated MUST stand as the finding it states, and a withdrawal of one
-MUST remove nothing and leave a note naming its place and reason in the report.
+line of the log that says it is no finding, a note that all is well, the note a
+withdrawal of nothing leaves or a placeholder where a place belongs, MUST be set
+aside, listed beside the review outcome and counted, a finding line that names
+its place and its ids off its form, a remark after the ids, a sentence that ends
+with them and no dash before them or a request with no motivation set apart,
+MUST be read as the finding it states, written in its form in the report, and
+listed beside the review outcome and counted apart, and a finding-shaped line
+that does not read, in no form or citing an id no requirement or invariant has,
+MUST be its own blocking finding quoting it, those past the tenth of one report
+counted together in one more, and MUST NOT discard the report's other findings;
+a revision of a place where no finding was stated MUST stand as the finding it
+states, and a withdrawal of one MUST remove nothing and leave a note naming its
+place and reason.
 The tool MUST decide from the `Read` calls of a specialist's run log, never from
 what the specialist says, whether it read every line of the diff it was given,
 its part's when it runs in parts, and MUST name each range it did not read in a
