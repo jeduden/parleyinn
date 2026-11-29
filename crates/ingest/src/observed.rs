@@ -1,6 +1,6 @@
 //! What the hook handlers observed of the harness sessions an ingest
-//! reads (REC-19, PRV-08, REC-04): held at each transcript's ingest
-//! marker, read here from the store. A `SessionStart` hook observation
+//! reads (REC-19, PRV-08, PRV-15, REC-04): held at each transcript's
+//! ingest marker, read here from the store. A `SessionStart` hook observation
 //! with `source` = `fork` is a fork observation; one that read the
 //! process ancestry lets a typed line be `user`, unless it found the
 //! harness session nested; a `UserPromptSubmit` hook observation says

@@ -9,7 +9,7 @@
 //!   against the hook input shapes recorded for the supported versions
 //!   ([`shape`], REC-26).
 //! - [`ancestry`]: the process ancestry a hook handler reads inside the
-//!   core, which tells a nested harness session (PRV-08).
+//!   core, which tells a nested harness session (PRV-15).
 
 pub mod ancestry;
 pub mod input;

@@ -183,7 +183,7 @@ starting
   `instructions`, MCP server instructions as `mcp_instructions_delta`, skills as
   `skill_listing`
 - Verified in: S3
-- Affects: PRV-01..03, PRV-08
+- Affects: PRV-01..03, PRV-08, PRV-15
 
 Context the harness adds for the model (CLAUDE.md files, MCP server
 instructions, skill listings, reminders) is written as `attachment` lines

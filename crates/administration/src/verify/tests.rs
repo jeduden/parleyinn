@@ -640,7 +640,7 @@ fn structural_provenance_in_an_ingest_seat_is_named() {
 
 #[test]
 fn a_transcripts_untrusted_harness_meta_verifies_in_an_ingest_seat() {
-    // A transcript line's harness_meta is untrusted (PRV-08): only what
+    // A transcript line's harness_meta is untrusted (PRV-15): only what
     // the launcher records is the trusted kind.
     let mut f = fixture();
     f.store

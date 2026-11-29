@@ -1,15 +1,16 @@
 //! The steps of SRS §5.2, provenance and trust (PRV), that phase 7 of
 //! plan 2609292012 carries: each transcript line's provenance comes
-//! from its structure (PRV-08), the classes a model can reproduce or
-//! the harness summarised are untrusted (PRV-03), and every event
-//! carries its writer and one class from the closed set (PRV-01).
+//! from its structure (PRV-08), a line no one typed at its harness
+//! session's input is untrusted (PRV-15), the classes a model can
+//! reproduce or the harness summarised are untrusted (PRV-03), and every
+//! event carries its writer and one class from the closed set (PRV-01).
 //!
 //! Each item is a Claude Code 2.1.296 line taken from the recordings,
 //! changed only where the item says, appended to a transcript under the
 //! default transcript root and ingested; its event is then read from the
-//! store and recalled through `event_get`. `@PRV-08` stays pending: its
-//! prompt matches and process ancestry need phase 9's hook observations,
-//! and its first row a signed sandbox state (OQ-40). `@PRV-01` stays
+//! store and recalled through `event_get`. `@PRV-08` stays pending for
+//! its trusted row, which needs a signed sandbox state (OQ-40), and
+//! `@PRV-15` for a subagent's delegated task. `@PRV-01` stays
 //! pending: its acts, pins, posts, tombstone, canary and backup come in
 //! later phases and milestones, and a call ingested apart from its
 //! result needs phase 8.
@@ -75,8 +76,8 @@ fn untrusted_item(item: &str) -> Result<Vec<Value>, String> {
     Ok(vec![line])
 }
 
-/// The lines PRV-08's items that need no hook observation append, the
-/// item's own line last.
+/// The lines PRV-08's and PRV-15's items that need no hook observation
+/// append, the item's own line last.
 fn structural_item(item: &str) -> Result<Vec<Value>, String> {
     let line = match item {
         r#"a "user" line whose promptSource is "system", carrying a task notification"# => {

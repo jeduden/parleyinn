@@ -299,7 +299,7 @@ to the room's owner and the principal of the post's author.
 - Traces: I10
 
 ParleyInn MUST split each run into spans, starting one at every user turn, every
-turn whose input a run's tool call supplied (PRV-08), compaction, subagent start
+turn whose input a run's tool call supplied (PRV-15), compaction, subagent start
 or end, each new transcript generation (REC-07), and whenever the run's events
 move to another seat's writer; a run's last span MUST close at its end, which
 the MCP server records as a structural event when a subagent's report

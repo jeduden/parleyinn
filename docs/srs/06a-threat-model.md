@@ -173,7 +173,7 @@ OS user; only a sandbox removes them.
   record can tell apart from the harness's own; so while any run on the node
   leaves R3 or R8 open, ParleyInn trusts no `user` event, no hook observation
   and no `harness_meta` but the launcher's, and no transcript line ends INJ-05's
-  ambiguity (PRV-08).
+  ambiguity (PRV-08, PRV-15).
   Such a process can still misattribute lines, or plant subagent transcripts
   that keep every compaction ambiguous and cost restored pins (I3), but never
   make content trusted

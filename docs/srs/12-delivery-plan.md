@@ -55,7 +55,7 @@ condition: M1 measured the target and did not meet it.
 ### M1 — Record and recall
 
 - Scope: REC P0 but REC-02 in part (its restore-block step waits for M2), PRV P0
-  but PRV-09, with PRV-01, PRV-02, PRV-04, PRV-05, PRV-06 and PRV-08 in part
+  but PRV-09, with PRV-01, PRV-02, PRV-04..06, PRV-08 and PRV-15 in part
   (PRV-09's refusal of a backup restore's events waits for M3 and its refusal of
   a peer's for M8; for the others, the rows that need a signed sandbox state, a
   room or the launcher wait for M7, and PRV-02's rows that need another node's
@@ -184,7 +184,7 @@ condition: M1 measured the target and did not meet it.
   ENG-12, ENG-16 changed, ENG-29's clause on building B1 to B3 components past a
   prototype, the rest of SEC-19 (B1 to B3 reach, and a feature that reaches off
   the machine through a tool the principal runs outside ParleyInn), the rest of
-  PRV-01, PRV-04, PRV-05, PRV-06 and PRV-08, and PRV-02's rows that need a
+  PRV-01, PRV-04..06, PRV-08 and PRV-15, and PRV-02's rows that need a
   signed sandbox state, a room or the launcher, PEER-10 in part (the
   `equivocated` mark and `parinn fork choose`, once the seals of REC-18 make a
   copy's events attributable); S9, S10, S11
