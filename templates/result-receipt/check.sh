@@ -56,6 +56,7 @@ if [ "$listed" != yes ]; then
 fi
 
 read -r -a command <<< "$run"
+[ "${#command[@]}" -gt 0 ] || usage
 status=0
 "${command[@]}" "$name" || status=$?
 
@@ -67,7 +68,7 @@ tmp="$(mktemp "${results}.XXXXXX")"
 trap 'rm -f "$tmp"' EXIT
 awk -v name="$name" '$1 != name' "$results" > "$tmp"
 printf '%s %s\n' "$name" "$status" >> "$tmp"
-cat "$tmp" > "$results"
+mv "$tmp" "$results"
 
 echo "check.sh: $name exited $status" >&2
 exit "$status"
