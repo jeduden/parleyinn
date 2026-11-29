@@ -3,6 +3,7 @@
 
 mod answers;
 mod architecture;
+mod assembly;
 mod boundary;
 mod ci;
 mod ci_gates;
@@ -19,6 +20,7 @@ mod review_reports;
 mod review_stability;
 mod spend;
 mod verdict;
+mod weighings;
 mod world;
 
 use architecture::*;
@@ -194,6 +196,9 @@ fn late_cases() -> Vec<Case> {
         merged_head::review_merged_head_cases(),
         review_plan_model_cases(),
         review_logs::review_listed_cases(),
+        assembly::cases(),
+        review_logs::review_deadline_cases(),
+        weighings::cases(),
     ]
     .concat()
 }
