@@ -1353,7 +1353,7 @@
       "texts": [
         {
           "file": "docs/domain-model/principals-and-agents.md",
-          "quote": "Its run records that task as untrusted `harness_text`, never `user` (PRV-08)"
+          "quote": "Its run records that task as untrusted `harness_text`, never `user` (PRV-15)"
         },
         {
           "file": "docs/srs/05e-provenance-requirements.md",
@@ -1910,7 +1910,7 @@
         },
         {
           "file": "docs/srs/06-security.md",
-          "quote": "or the input a run's tool call gives a harness session (PRV-08), into each run so started from its first event"
+          "quote": "or the input a run's tool call gives a harness session (PRV-15), into each run so started from its first event"
         }
       ]
     },
