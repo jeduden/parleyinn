@@ -10,7 +10,7 @@ const FIVE: [&str; 5] = [
 ];
 
 /// A report of five findings, a line saying all is well, a withdrawal
-/// at a placeholder and a finding line in no form.
+/// at a placeholder and a finding line in no form at a place.
 fn mixed() -> String {
     format!(
         "{}\n{}\nf.rs:6 — if not addressed: the range matches — no finding.\n{}\n\
@@ -21,12 +21,15 @@ fn mixed() -> String {
 }
 
 #[test]
-fn a_split_keeps_the_findings_and_sets_aside_what_is_no_finding_and_what_does_not_read() {
+fn a_split_keeps_the_findings_sets_aside_what_is_no_finding_and_keeps_a_line_in_no_form() {
     let got = split(&mixed());
 
     assert_eq!(
         got.clean,
-        format!("{}\noutcome: findings — five.\n", FIVE.join("\n"))
+        format!(
+            "{}\n{}\n{}\n{}\na.rs:9 — in no form: a.rs:9 — nit — x\n{}\noutcome: findings — five.\n",
+            FIVE[0], FIVE[1], FIVE[2], FIVE[3], FIVE[4]
+        )
     );
     assert_eq!(
         got.ignored,
@@ -41,16 +44,14 @@ fn a_split_keeps_the_findings_and_sets_aside_what_is_no_finding_and_what_does_no
                 text: "withdrawn: docs/srs/… — a placeholder".to_owned(),
                 reason: Reason::Placeholder,
             },
+            Ignored {
+                line: 7,
+                text: "a.rs:9 — nit — x".to_owned(),
+                reason: Reason::NoForm,
+            },
         ]
     );
-    assert_eq!(
-        got.unreadable,
-        [Unreadable {
-            line: 7,
-            text: "a.rs:9 — nit — x".to_owned(),
-            problem: Problem::Malformed { line: 7 },
-        }]
-    );
+    assert!(got.unreadable.is_empty());
     assert_eq!(
         report_check(Some(&got.clean), Some("outcome: findings — five."), None),
         None
@@ -143,7 +144,7 @@ fn a_split_keeps_a_revision_that_found_nothing_as_the_finding_it_states() {
 }
 
 #[test]
-fn a_split_names_each_line_that_does_not_read_with_the_gate_s_problem() {
+fn a_split_keeps_each_line_that_does_not_read_at_the_place_it_names() {
     let report = "I read it.\n\
                   a.rs:1 if not addressed: x — I2\n\
                   a.rs:2 — if not addressed: x\n\
@@ -151,11 +152,41 @@ fn a_split_names_each_line_that_does_not_read_with_the_gate_s_problem() {
                   `path:line` — if not addressed: x — I2\n\
                   revised: a.rs:4 — nit — x\n\
                   withdrawn: a.rs — no line\n\
+                  finding: a.rs:5 — if not addressed: x\n\
                   outcome: none — x";
 
     let got = split(report);
 
-    assert_eq!(got.clean, "I read it.\noutcome: none — x\n");
+    assert_eq!(
+        got.clean,
+        "I read it.\n\
+         a.rs:1 — in no form: a.rs:1 if not addressed: x — I2\n\
+         a.rs:2 — in no form: a.rs:2 — if not addressed: x\n\
+         a.rs:3 — in no form: a.rs:3 — the range matches\n\
+         a.rs:4 — in no form: revised: a.rs:4 — nit — x\n\
+         a.rs:5 — in no form: finding: a.rs:5 — if not addressed: x\n\
+         outcome: none — x\n"
+    );
+    assert_eq!(
+        got.ignored
+            .iter()
+            .map(|i| (i.line, i.reason))
+            .collect::<Vec<_>>(),
+        [2, 3, 4, 6, 8].map(|line| (line, Reason::NoForm))
+    );
+    assert_eq!(stated_check(&got.clean, None), None);
+}
+
+#[test]
+fn a_split_names_each_line_that_does_not_read_at_no_place_with_the_gate_s_problem() {
+    let report = "`path:line` — if not addressed: x — I2\n\
+                  withdrawn: a.rs — no line\n\
+                  — if not addressed: x — I2\n\
+                  outcome: none — x";
+
+    let got = split(report);
+
+    assert_eq!(got.clean, "outcome: none — x\n");
     assert!(got.ignored.is_empty());
     assert_eq!(
         got.unreadable
@@ -163,18 +194,25 @@ fn a_split_names_each_line_that_does_not_read_with_the_gate_s_problem() {
             .map(|u| (u.line, u.problem.clone()))
             .collect::<Vec<_>>(),
         [
-            (2, Problem::Undashed { line: 2 }),
-            (3, Problem::Unlinked { line: 3 }),
-            (4, Problem::Unlinked { line: 4 }),
-            (5, Problem::TemplatePlace { line: 5 }),
-            (6, Problem::Malformed { line: 6 }),
-            (7, Problem::Malformed { line: 7 }),
+            (1, Problem::TemplatePlace { line: 1 }),
+            (2, Problem::Malformed { line: 2 }),
+            (3, Problem::Malformed { line: 3 }),
         ]
     );
 }
 
 #[test]
-fn a_split_with_the_known_ids_sets_aside_a_finding_citing_an_unknown_one() {
+fn a_split_of_what_a_split_kept_keeps_it_as_it_stands() {
+    let first = split(&mixed());
+
+    let again = split(&first.clean);
+
+    assert_eq!(again.clean, first.clean);
+    assert!(again.ignored.is_empty() && again.unreadable.is_empty());
+}
+
+#[test]
+fn a_split_with_the_known_ids_keeps_a_finding_citing_an_unknown_one_in_no_form() {
     let report = "a.rs:1 — if not addressed: x — ENG-04\n\
                   b.rs:2 — if not addressed: y — PIN-99\n\
                   revised: c.rs:3 — if not addressed: z — ENG-98\n\
@@ -186,25 +224,20 @@ fn a_split_with_the_known_ids_sets_aside_a_finding_citing_an_unknown_one() {
 
     assert_eq!(
         got.clean,
-        "a.rs:1 — if not addressed: x — ENG-04\nd.rs:4 — request: add a cap — why\noutcome: findings — x\n"
+        "a.rs:1 — if not addressed: x — ENG-04\n\
+         b.rs:2 — in no form: b.rs:2 — if not addressed: y — PIN-99\n\
+         c.rs:3 — in no form: revised: c.rs:3 — if not addressed: z — ENG-98\n\
+         d.rs:4 — request: add a cap — why\noutcome: findings — x\n"
     );
     assert_eq!(
-        got.unreadable
+        got.ignored
             .iter()
-            .map(|u| u.problem.clone())
+            .map(|i| (i.line, i.reason))
             .collect::<Vec<_>>(),
-        [
-            Problem::UnknownId {
-                line: 2,
-                id: "PIN-99".to_owned()
-            },
-            Problem::UnknownId {
-                line: 3,
-                id: "ENG-98".to_owned()
-            },
-        ]
+        [(2, Reason::NoForm), (3, Reason::NoForm)]
     );
-    assert!(split(report).unreadable.is_empty());
+    assert!(got.unreadable.is_empty());
+    assert!(split(report).ignored.is_empty());
 }
 
 #[test]
@@ -250,9 +283,20 @@ fn a_line_that_says_all_is_well_then_names_a_defect_is_no_note() {
     ] {
         assert!(!says_all_well(text), "{text:?}");
         let got = split(&format!("{text}\noutcome: none — x"));
-        assert!(got.ignored.is_empty(), "{text:?}: {got:?}");
-        assert_eq!(got.unreadable.len(), 1, "{text:?}: {got:?}");
-        assert_eq!(got.unreadable[0].text, text);
+        assert!(got.unreadable.is_empty(), "{text:?}: {got:?}");
+        assert_eq!(
+            got.ignored,
+            [Ignored {
+                line: 1,
+                text: text.to_owned(),
+                reason: Reason::NoForm,
+            }],
+            "{text:?}"
+        );
+        assert_eq!(
+            got.clean,
+            format!("src/a.rs:9 — in no form: {text}\noutcome: none — x\n")
+        );
     }
 }
 
@@ -322,6 +366,10 @@ fn every_reason_reads_as_a_sentence_about_the_line() {
         (
             Reason::OffForm,
             "is a finding off its form, read as the finding it states",
+        ),
+        (
+            Reason::NoForm,
+            "is in no form, kept at its place for its generalist to weigh as it states",
         ),
     ] {
         assert_eq!(reason.to_string(), want);

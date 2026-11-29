@@ -55,14 +55,18 @@
 //! severity word where the consequence belongs, or a finding that links
 //! nothing, is the categorizing this format exists to end. The review
 //! reads a report whatever its lines hold ([`split_with`]): each such
-//! line, and each linked finding citing an id no requirement has, is set
-//! apart and named on its own, never handed to the generalist and never
-//! discarding the findings beside it, and a line that says it is no
-//! finding is set aside and counted; [`with_outcome`] ends what reads
-//! with an outcome its lines give. A report that still holds such a
-//! line, or ends with no outcome, is refused, and the gate fails the
-//! review closed on it (`report_check` with the known ids; the gate,
-//! which holds no tree, checks each id's shape alone).
+//! line, and each linked finding citing an id no requirement has, is
+//! kept at the place it names, as `path:line — in no form: <line>`
+//! ([`NO_FORM`]), for its generalist to weigh as it states, and counted,
+//! since a reader of forms cannot tell a line that says all is well from
+//! one that states a defect, and the generalist can; one that names no
+//! place is set apart and named on its own. Neither discards the
+//! findings beside it, and a line that says it is no finding is set
+//! aside and counted; [`with_outcome`] ends what reads with an outcome
+//! its lines give. A report that still holds a line in no form as its
+//! specialist wrote it, or ends with no outcome, is refused, and the
+//! gate fails the review closed on it (`report_check` with the known
+//! ids; the gate, which holds no tree, checks each id's shape alone).
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -94,6 +98,12 @@ pub const ALL_WELL: &str = "note: all is well, not a finding:";
 /// the line as its specialist wrote it; a line that starts with it is
 /// prose.
 pub const OFF_FORM: &str = "note: read off its form:";
+/// What stands after the place and dash of a line the review could not
+/// read, in the report it gives the generalist: `path:line — in no
+/// form: <the line as its specialist wrote it>`. The generalist weighs
+/// it as the line it states, so no line at a place is lost or blocks
+/// for its form alone (ENG-40).
+pub const NO_FORM: &str = "in no form:";
 /// The words a line saying all is well ends with, in any case, after
 /// its last dash: a finding line ending with one is a note, not refused.
 pub const ALL_WELL_WORDS: [&str; 5] = ["no finding", "no findings", "none", "fine", "sound"];
@@ -168,6 +178,9 @@ pub enum Line {
     Request(Request),
     Revised(Revision),
     Withdrawn(Withdrawal),
+    /// A line the review could not read, kept at its place for its
+    /// generalist ([`NO_FORM`]).
+    Unformed(Unformed),
     /// A finding, revision or withdrawal line in no form.
     Malformed,
     /// Any other line: blank, a heading or prose.
@@ -316,6 +329,9 @@ fn read(text: &str, near: bool) -> Line {
         };
     };
     let second = second.trim();
+    if let Some(said) = strip_word(second, NO_FORM) {
+        return unformed::read(path, number, said, rest);
+    }
     let read = if let Some(said) = strip_word(second, IF_NOT_ADDRESSED) {
         linked(said, rest)
             .or_else(|| near.then(|| near::linked(said, rest)).flatten())
@@ -448,7 +464,11 @@ fn revision(rest: &str, near: bool) -> Option<Revision> {
     let (path, number) = match read(finding, near) {
         Line::Linked(l) => (l.path, l.line),
         Line::Request(r) => (r.path, r.line),
-        Line::Revised(_) | Line::Withdrawn(_) | Line::Malformed | Line::Prose => return None,
+        Line::Revised(_)
+        | Line::Withdrawn(_)
+        | Line::Unformed(_)
+        | Line::Malformed
+        | Line::Prose => return None,
     };
 
     Some(Revision {
@@ -544,7 +564,7 @@ pub fn assemble(texts: &[String], answer: &str, incomplete: Option<&str>) -> Str
         let text = bare(raw).to_owned();
         match line(&text) {
             Line::Prose => {}
-            read @ (Line::Linked(_) | Line::Request(_)) => {
+            read @ (Line::Linked(_) | Line::Request(_) | Line::Unformed(_)) => {
                 push_unique(&mut kept, Kept::of(render(&read).unwrap_or(text.clone())));
                 note_off_form(&mut kept, &text);
             }
@@ -601,6 +621,7 @@ fn render(read: &Line) -> Option<String> {
             "{}:{} — {REQUEST} {} {} — {}",
             r.path, r.line, r.change, r.requirement, r.motivation
         )),
+        Line::Unformed(u) => Some(no_form(&u.path, u.line, &u.text)),
         Line::Revised(_) | Line::Withdrawn(_) | Line::Malformed | Line::Prose => None,
     }
 }
@@ -699,7 +720,9 @@ pub fn report_check(
 /// outside `known` when it is given, or an outcome that says otherwise
 /// than the lines do. A revision left in the text is read as the finding
 /// it states, and a withdrawal left in it as nothing, as the assembly
-/// reads them. A report with no outcome line is refused for that.
+/// reads them; a line the review kept in no form for its generalist
+/// ([`NO_FORM`]) holds no finding of the specialist's. A report with no
+/// outcome line is refused for that.
 #[must_use]
 pub fn findings_check(text: &str, known: Option<&BTreeSet<String>>) -> Option<Problem> {
     let Some((_, outcome)) = outcome_line(text) else {
@@ -709,7 +732,7 @@ pub fn findings_check(text: &str, known: Option<&BTreeSet<String>>) -> Option<Pr
     for (at, l) in text.lines().enumerate() {
         let number = at + 1;
         match line(l) {
-            Line::Prose | Line::Withdrawn(_) => {}
+            Line::Prose | Line::Withdrawn(_) | Line::Unformed(_) => {}
             Line::Malformed if all_well(l) && !at_template(l) => {}
             Line::Malformed => return Some(form_problem(l, number)),
             Line::Request(_) => held = true,
@@ -919,12 +942,14 @@ pub fn split_dashes(text: &str) -> Vec<&str> {
 
 mod near;
 mod stated;
+mod unformed;
 
 pub use near::NO_MOTIVATION;
 pub use stated::{
     CUT_BEFORE_STATING, Ignored, Reason, Split, Unreadable, derived_outcome, split, split_with,
     stated_check, states_nothing, with_outcome,
 };
+pub use unformed::{Unformed, no_form};
 
 #[cfg(test)]
 mod tests;

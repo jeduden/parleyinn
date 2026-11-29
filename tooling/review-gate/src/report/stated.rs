@@ -2,29 +2,35 @@
 //! (ENG-40, I6). A line that is no finding, or does not read as one,
 //! must not discard the findings beside it: [`split`] keeps the lines
 //! that read, sets aside the ones that say they are no finding and the
-//! notes of a finding read off its form, each with why, and names each
-//! one that does not read with the problem the report check gives it,
-//! so none is dropped unseen. [`with_outcome`]
+//! notes of a finding read off its form, each with why, keeps each one
+//! that does not read at the place it names, in no form
+//! ([`super::NO_FORM`]), for its generalist to weigh as it states, and
+//! names each one that names no place with the problem the report check
+//! gives it, so none is dropped unseen. [`with_outcome`]
 //! then ends the lines that read with an outcome that agrees with them.
 
 use std::collections::BTreeSet;
 use std::fmt;
 
 use super::{
-    ALL_WELL, ALL_WELL_WORDS, FINDINGS, Line, MARKUP, OFF_FORM, Problem, REVISED, TEMPLATE_PLACE,
-    WITHDRAWN, WITHDREW_NOTHING, all_well, answer_outcome, at_template, bare, defect_marked,
-    form_problem, line, outcome_of, place, report_check, split_dashes, strip_word, unknown_id,
+    ALL_WELL, ALL_WELL_WORDS, DASHES, FINDINGS, Line, MARKUP, OFF_FORM, Problem, REVISED,
+    TEMPLATE_PLACE, WITHDRAWN, WITHDREW_NOTHING, all_well, answer_outcome, at_template, bare,
+    defect_marked, form_problem, line, no_form, outcome_of, place, report_check, split_dashes,
+    strip_word, unknown_id,
 };
 
 /// A report split into the lines that read and those that do not.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Split {
-    /// Every line that reads, the outcome line among them, in order.
+    /// Every line that reads, the outcome line among them, and each line
+    /// that does not read kept at its place in no form, in order.
     pub clean: String,
     /// The lines that say they are no finding, and the notes of a
-    /// finding read off its form, set aside.
+    /// finding read off its form, set aside, and the lines kept in no
+    /// form as their specialist wrote them.
     pub ignored: Vec<Ignored>,
-    /// The finding, revision and withdrawal lines that do not read.
+    /// The finding, revision and withdrawal lines that do not read and
+    /// name no place.
     pub unreadable: Vec<Unreadable>,
 }
 
@@ -66,6 +72,10 @@ pub enum Reason {
     /// ([`OFF_FORM`]): the finding stands, in its form, and the note
     /// counts the slip.
     OffForm,
+    /// It does not read, yet names a place: the report keeps it there in
+    /// no form ([`super::NO_FORM`]), for its generalist to weigh as it
+    /// states, and this line counts it.
+    NoForm,
 }
 
 impl fmt::Display for Reason {
@@ -75,6 +85,9 @@ impl fmt::Display for Reason {
             Self::WithdrewNothing => "notes a withdrawal that removed nothing",
             Self::Placeholder => "names a placeholder where its place belongs, not a file and line",
             Self::OffForm => "is a finding off its form, read as the finding it states",
+            Self::NoForm => {
+                "is in no form, kept at its place for its generalist to weigh as it states"
+            }
         })
     }
 }
@@ -87,7 +100,9 @@ pub fn split(report: &str) -> Split {
 }
 
 /// `report` split into what reads and what does not. With `known`, a
-/// finding citing an id outside it does not read.
+/// finding citing an id outside it does not read. A line that does not
+/// read and names a place is kept there in no form ([`no_form`]) and
+/// listed as such; one that names none is named with its problem.
 #[must_use]
 pub fn split_with(report: &str, known: Option<&BTreeSet<String>>) -> Split {
     let mut out = Split {
@@ -105,11 +120,22 @@ pub fn split_with(report: &str, known: Option<&BTreeSet<String>>) -> Split {
                 reason,
             });
         } else if let Some(problem) = problem(raw, number, known) {
-            out.unreadable.push(Unreadable {
-                line: number,
-                text,
-                problem,
-            });
+            match stated_at(raw) {
+                Some((path, at)) => {
+                    out.clean.push_str(&no_form(&path, at, &text));
+                    out.clean.push('\n');
+                    out.ignored.push(Ignored {
+                        line: number,
+                        text,
+                        reason: Reason::NoForm,
+                    });
+                }
+                None => out.unreadable.push(Unreadable {
+                    line: number,
+                    text,
+                    problem,
+                }),
+            }
         } else {
             out.clean.push_str(raw);
             out.clean.push('\n');
@@ -117,6 +143,37 @@ pub fn split_with(report: &str, known: Option<&BTreeSet<String>>) -> Split {
     }
 
     out
+}
+
+/// The place `text`, a line that does not read, names: the place its
+/// first part before a dash is, or ends with after a label, after the
+/// `revised:` or `withdrawn:` it may start with, or its first word when
+/// no spaced dash follows it; none when it names no file and line, as
+/// the forms' template does.
+fn stated_at(text: &str) -> Option<(String, usize)> {
+    let read = bare(text);
+    let read = strip_word(read, REVISED)
+        .or_else(|| strip_word(read, WITHDRAWN))
+        .unwrap_or(read);
+    let solid = |at: &(String, usize)| !at.0.contains(char::is_whitespace);
+    let first = split_dashes(read).first().copied().unwrap_or_default();
+    place(first)
+        .filter(solid)
+        .or_else(|| {
+            first
+                .split_whitespace()
+                .last()
+                .and_then(place)
+                .filter(solid)
+        })
+        .or_else(|| {
+            let (head, _) = read.split_once(' ').unwrap_or((read, ""));
+            place(
+                head.trim_end_matches(DASHES)
+                    .trim_end_matches([':', ',', ';']),
+            )
+            .filter(solid)
+        })
 }
 
 /// Why `text`, a report's line, is no finding, or none when it may be
