@@ -14,8 +14,8 @@ summary: >-
   prompts small (CliffCompaction-style).
   A proxy is a network component and would conflict with I4, so it could only
   ship as a separate, independently reviewed component.
-  Option (b) would add a `PreCompact` hook that writes, which OQ-51 (b) allows:
-  ParleyInn's hooks write to an agent, REC-27's aside.
+  Option (b) would add a `PreCompact` hook that writes to an agent, which OQ-51
+  (b) does not exclude.
   Closed by the stakeholder (13 October 2026) on S6's findings: v1 takes (a),
   coexisting with native compaction, and NG1 stands.
   S6 found, on Claude Code 2.1.296, that a `PreCompact` hook whose command exits
@@ -478,11 +478,12 @@ summary: >-
     with its scenario, before the milestone that ships it
 - **OQ-51**: Closed by the stakeholder (11 October 2026) on the findings of
   spikes S1 and S3: (a) a harness fork starts a new run with a restore block,
-  and the lines it repeats are recorded once, the harness fork's run referring
-  to the original (REC-02, REC-04, INJ-02); (b) ParleyInn installs only the
-  hooks through which it writes to an agent (REC-27's aside, writing nothing),
-  whose hook handlers write nothing to stderr and exit 0 on every path, and
-  reads the rest from transcripts (§9.1, REC-13, OPS-05, ENG-04); (c) after an
+  its run referring to the lines it repeats, recorded once (REC-02, REC-04,
+  INJ-02); (b) ParleyInn installs only the hooks that write to an agent,
+  `SessionStart`, `UserPromptSubmit` and `PermissionRequest`, and REC-27's
+  `PreToolUse`, `PostToolUse` and `PostToolUseFailure`, which write nothing; its
+  hook handlers write nothing to stderr and exit 0 on every path, and it reads
+  the rest from transcripts (§9.1, REC-13, OPS-05, ENG-04); (c) after an
   ambiguous compaction INJ-05 restores only the pins that qualify for every
   candidate run and names the rest; (d)
   each hook handler leaves a start marker, counted when left behind (NFR-02),
