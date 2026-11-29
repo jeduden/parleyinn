@@ -211,8 +211,8 @@ fn plan_refuses_a_flag_that_is_not_plain_and_a_check_it_cannot_name() {
     assert!(err.contains("check \"a;b\" holds white space"), "{err}");
 }
 
-/// `results` are fresh unbound claims, passing as `passed` says, each
-/// from an event of its own.
+/// `results` are fresh unbound claims, passing as `passed` says, and
+/// name no event of the record.
 #[track_caller]
 fn assert_fresh_unbound_claims(results: &Value, passed: &[bool]) {
     let results = results.as_array().unwrap();
@@ -223,7 +223,7 @@ fn assert_fresh_unbound_claims(results: &Value, passed: &[bool]) {
         assert_eq!(result["reused"], false);
         assert_eq!(result["passed"], *passed);
     }
-    assert_ne!(results[0]["address"], results[1]["address"]);
+    assert!(results.iter().all(|r| r.get("address").is_none()));
 }
 
 #[test]
@@ -848,7 +848,6 @@ fn run_dispatches_the_result_receipt_command() {
 fn no_check_s_tree_is_bound_until_a_worktree_checkpoint_binds_it() {
     let events = CheckEvents {
         call: receipt::test_event(1),
-        result: receipt::test_event(2),
         passed: true,
     };
 

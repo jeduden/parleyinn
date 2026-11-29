@@ -10,7 +10,6 @@ use std::collections::BTreeSet;
 use key::KeyError;
 use key::signing::{DeviceKey, PublicKey, Signature, SignatureKind, verify};
 use record::digest::{Digest, HexError};
-use record::id::Address;
 use serde_json::{Map, Value, json};
 
 /// The body's format version.
@@ -46,8 +45,6 @@ pub(crate) struct CheckResult {
     pub(crate) tree: Option<String>,
     pub(crate) evidence_class: String,
     pub(crate) reuse: Reuse,
-    /// The address of the tool-result event that records it.
-    pub(crate) address: Address,
 }
 
 /// Whether a result ran for this receipt or was copied from the earlier
@@ -152,7 +149,6 @@ impl Body {
                     "tree": r.tree.as_deref().unwrap_or(UNBOUND),
                     "evidence_class": r.evidence_class,
                     "reused": r.reuse == Reuse::Reused,
-                    "address": r.address.to_string(),
                 })
             })
             .collect();
@@ -236,7 +232,6 @@ impl CheckResult {
             Value::Bool(false) => Reuse::Fresh,
             _ => return Err(malformed("reused is not true or false")),
         };
-        let address = address(&text(f.take("address")?, "address")?)?;
         f.finish()?;
 
         Ok(Self {
@@ -246,7 +241,6 @@ impl CheckResult {
             tree,
             evidence_class,
             reuse,
-            address,
         })
     }
 }
@@ -306,14 +300,6 @@ fn digest(value: Value, what: &str) -> Result<Digest, ReceiptError> {
         what: what.to_owned(),
         source,
     })
-}
-
-/// The address `text` spells in its one input form, `<writer id>:<seq>`.
-fn address(text: &str) -> Result<Address, ReceiptError> {
-    match Address::parse(text) {
-        Ok((address, None)) if address.to_string() == text => Ok(address),
-        _ => Err(malformed("a result's address is not <writer id>:<seq>")),
-    }
 }
 
 fn optional<T>(

@@ -10,7 +10,6 @@ pub(crate) fn on_tree(seq: u64, passed: bool, tree: Option<&str>) -> CheckOnTree
     CheckOnTree {
         events: CheckEvents {
             call: at(seq - 1),
-            result: at(seq),
             passed,
         },
         tree: tree.map(str::to_owned),
@@ -61,10 +60,7 @@ fn each_unbound_result_is_a_claim_bound_to_its_entry_in_the_list_s_order() {
     assert_eq!(names, ["fmt", "test"]);
     let fmt = &body.results[0];
     assert_eq!(fmt.entry_digest, list.checks[0].entry_digest);
-    assert_eq!(
-        (fmt.passed, fmt.address, fmt.tree.as_deref()),
-        (true, at(4), None)
-    );
+    assert_eq!((fmt.passed, fmt.tree.as_deref()), (true, None));
     assert_eq!(fmt.reuse, Reuse::Fresh);
     assert!(!body.results[1].passed);
     assert!(body.results.iter().all(|r| r.evidence_class == CLAIM));
@@ -194,7 +190,7 @@ fn a_check_with_no_fresh_result_reuses_the_earlier_result_for_its_entry_on_this_
     assert_eq!(fmt.name, "fmt");
     assert_eq!(fmt.reuse, Reuse::Reused);
     assert_eq!(fmt.evidence_class, OWN_CHECK);
-    assert_eq!((fmt.address, fmt.tree.as_deref()), (at(4), Some(TREE)));
+    assert_eq!(fmt.tree.as_deref(), Some(TREE));
 }
 
 #[test]
@@ -208,7 +204,7 @@ fn a_fresh_result_is_signed_before_any_earlier_result() {
     let body = body_of(&i).unwrap();
 
     assert_eq!(body.results[0].reuse, Reuse::Fresh);
-    assert_eq!(body.results[0].address, at(20));
+    assert!(!body.results[0].passed, "the fresh result failed");
 }
 
 /// What `make` signs over no fresh result with `follows` as the earlier
@@ -289,7 +285,6 @@ fn each_reason_to_reuse_nothing_is_audited_under_its_counter_with_a_fixed_detail
 fn in_writer(mut c: CheckOnTree, name: &[u8]) -> CheckOnTree {
     let writer = record::id::WriterId::parse(&Digest::of(&[name]).to_hex()).unwrap();
     c.events.call.writer = writer;
-    c.events.result.writer = writer;
     c
 }
 

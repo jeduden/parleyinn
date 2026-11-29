@@ -15,11 +15,10 @@ fn in_writer(name: &[u8], seq: u64) -> Address {
     Address::new(writer, Seq::new(seq).unwrap())
 }
 
-/// The candidate whose call is event `call` and result event `result`.
-fn candidate(call: u64, result: u64, passed: bool) -> CheckEvents {
+/// The candidate whose call is event `call`, passing or not.
+fn candidate(call: u64, passed: bool) -> CheckEvents {
     CheckEvents {
         call: at(call),
-        result: at(result),
         passed,
     }
 }
@@ -118,8 +117,8 @@ fn each_call_of_a_command_with_the_result_that_answers_it_is_a_candidate() {
     assert_eq!(
         got,
         [
-            vec![candidate(1, 2, false), candidate(3, 4, true)],
-            vec![candidate(5, 6, false)],
+            vec![candidate(1, false), candidate(3, true)],
+            vec![candidate(5, false)],
             vec![],
         ]
     );
@@ -147,7 +146,7 @@ fn a_call_without_exactly_one_result_is_no_candidate() {
 
     assert_eq!(
         find(&unanswered, &["check fmt".to_owned()]),
-        [vec![candidate(1, 2, true)]]
+        [vec![candidate(1, true)]]
     );
     assert_eq!(find(&answered_twice, &["check fmt".to_owned()]), [vec![]]);
 }
@@ -215,9 +214,7 @@ fn only_the_writers_of_this_node_s_own_ingested_runs_are_read() {
     assert_eq!(writers, runs, "the device seat is no run of this node's");
     let got = writer_candidates(&store, writers[0], &["check fmt".to_owned()]).unwrap();
     assert_eq!(got[0].len(), 1);
-    let found = got[0][0];
-    assert_eq!(found.call.seq.get() + 1, found.result.seq.get());
-    assert!(found.passed);
+    assert!(got[0][0].passed);
     let peer = key::signing::DeviceKey::from_seed(&"09".repeat(32)).unwrap();
     assert_eq!(
         own_run_writers(&store, &peer.public()).unwrap(),
@@ -233,7 +230,7 @@ fn every_one_of_many_calls_is_paired_with_its_own_result() {
             let id = format!("t{i}");
             [
                 call(2 * i + 1, &id, "check fmt"),
-                result(2 * i + 2, &id, None),
+                result(2 * i + 2, &id, Some(json!(i % 3 == 0))),
             ]
         })
         .collect();
@@ -241,9 +238,8 @@ fn every_one_of_many_calls_is_paired_with_its_own_result() {
     let got = find(&lines, &["check fmt".to_owned()]);
 
     assert_eq!(got[0].len(), 1000);
-    assert!(
-        got[0]
-            .iter()
-            .all(|c| c.result.seq.get() == c.call.seq.get() + 1)
-    );
+    for (i, c) in (0..).zip(&got[0]) {
+        assert_eq!(c.call, at(2 * i + 1));
+        assert_eq!(c.passed, i % 3 != 0, "call {i} has its own result");
+    }
 }

@@ -17,8 +17,11 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
   that stands: bound to the receipt's tree before unbound, a failure
   before a pass, then by writer id and seq. An earlier receipt it
   cannot reuse stops no receipt and counts under
-  `result_receipt_not_reused`. Each result stays `claim` while its tree
-  is unbound, so every check is still a gap. `check` refuses an own
+  `result_receipt_not_reused`. Each result holds its name, entry
+  digest, whether it passed, its tree, its evidence class and whether
+  it was reused, and names no writer or event of the record. Each
+  result stays `claim` while its tree is unbound, so every check is
+  still a gap. `check` refuses an own
   check off the receipt's tree, compares an earlier receipt on every
   entry, and counts each refusal and gap in the audit log under
   `result_receipt_refused` and `result_receipt_gap`. Upgrade notes: the

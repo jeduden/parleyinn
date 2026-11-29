@@ -144,12 +144,11 @@ fn fresh(check: &Check, found: &CheckOnTree, tree: &str) -> Option<CheckResult> 
         tree: found.tree.clone(),
         evidence_class: class.to_owned(),
         reuse: Reuse::Fresh,
-        address: found.events.result,
     })
 }
 
 /// The result `earlier` holds for `check`'s entry on `tree`, a bound
-/// tree, copied as reused and keeping its class and address.
+/// tree, copied as reused and keeping its class.
 fn reused(check: &Check, earlier: &Receipt, tree: &str) -> Option<CheckResult> {
     let found = earlier
         .body

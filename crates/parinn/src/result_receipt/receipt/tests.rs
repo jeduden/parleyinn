@@ -1,3 +1,4 @@
+use record::id::Address;
 use serde_json::json;
 
 use super::*;
@@ -25,7 +26,6 @@ pub(crate) fn body() -> Body {
                 tree: None,
                 evidence_class: CLAIM.into(),
                 reuse: Reuse::Fresh,
-                address: event(4),
             },
             CheckResult {
                 name: "lint".into(),
@@ -34,7 +34,6 @@ pub(crate) fn body() -> Body {
                 tree: Some("b".repeat(40)),
                 evidence_class: OWN_CHECK.into(),
                 reuse: Reuse::Reused,
-                address: event(9),
             },
         ],
         review: Some(Review {
@@ -180,23 +179,6 @@ fn a_result_and_a_review_are_held_to_their_types() {
         ),
         ("tree", json!("Unbound"), "not a Git object id or unbound"),
         ("reused", json!("yes"), "reused is not true or false"),
-        (
-            "address",
-            json!("x"),
-            "a result's address is not <writer id>:<seq>",
-        ),
-        (
-            "address",
-            json!(format!("{}:04", event(4).writer)),
-            "<writer id>:<seq>",
-        ),
-        (
-            "address",
-            json!(
-                event(4).full(&record::id::RoomId::parse(&Digest::of(&[b"r"]).to_hex()).unwrap())
-            ),
-            "<writer id>:<seq>",
-        ),
         ("name", json!(3), "name is not text"),
         ("entry_digest", json!("q"), "entry_digest"),
         ("evidence_class", json!(null), "evidence_class"),
@@ -290,14 +272,14 @@ fn a_field_name_outside_any_object_repeats_nothing() {
 }
 
 #[test]
-fn a_result_carries_its_tree_reuse_and_address() {
+fn a_result_carries_its_tree_and_reuse_and_no_address() {
     let value = body().to_value();
 
     let [fmt, lint] = [&value["results"][0], &value["results"][1]];
     assert_eq!(fmt["tree"], "unbound");
     assert_eq!(fmt["reused"], false);
     assert_eq!(fmt["passed"], true);
-    assert_eq!(fmt["address"], event(4).to_string());
+    assert!(fmt.get("address").is_none(), "no writer id is published");
     assert_eq!(lint["tree"], "b".repeat(40));
     assert_eq!(lint["reused"], true);
     assert_eq!(value["format"], 2);

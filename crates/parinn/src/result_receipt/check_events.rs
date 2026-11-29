@@ -30,8 +30,6 @@ const BASH: &str = "Bash";
 pub(crate) struct CheckEvents {
     /// The event recording the tool call.
     pub(crate) call: Address,
-    /// The event recording its tool result.
-    pub(crate) result: Address,
     /// Its tool result's `is_error` is absent or false.
     pub(crate) passed: bool,
 }
@@ -154,7 +152,7 @@ fn results(text: &str) -> Vec<(String, bool)> {
 /// (NFR-05).
 pub(crate) fn find(lines: &[Line], commands: &[String]) -> Vec<Vec<CheckEvents>> {
     let mut called = Vec::new();
-    let mut answers: BTreeMap<(WriterId, String), Vec<(Address, bool)>> = BTreeMap::new();
+    let mut answers: BTreeMap<(WriterId, String), Vec<bool>> = BTreeMap::new();
     for line in lines {
         match &line.provenance {
             Provenance::ToolCall => called.extend(
@@ -167,7 +165,7 @@ pub(crate) fn find(lines: &[Line], commands: &[String]) -> Vec<Vec<CheckEvents>>
                     answers
                         .entry((line.address.writer, id))
                         .or_default()
-                        .push((line.address, passed));
+                        .push(passed);
                 }
             }
             _ => {}
@@ -183,17 +181,13 @@ pub(crate) fn find(lines: &[Line], commands: &[String]) -> Vec<Vec<CheckEvents>>
 
     let mut found = vec![Vec::new(); commands.len()];
     for (call, id, command) in called {
-        let (Some(&i), Some(&[(result, passed)])) = (
+        let (Some(&i), Some(&[passed])) = (
             index.get(command.as_str()),
             answers.get(&(call.writer, id)).map(Vec::as_slice),
         ) else {
             continue;
         };
-        found[i].push(CheckEvents {
-            call,
-            result,
-            passed,
-        });
+        found[i].push(CheckEvents { call, passed });
     }
 
     found
