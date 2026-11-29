@@ -237,6 +237,7 @@ fn a_run_with_lines_past_its_ingest_marker_or_held_observations_is_refused() {
                 ancestry: None,
                 harness: None,
                 at: 1,
+                worktree_match: None,
             },
             None,
         )

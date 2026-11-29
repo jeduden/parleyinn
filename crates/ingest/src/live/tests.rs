@@ -207,6 +207,7 @@ fn a_held_hook_observation_lands_in_the_main_run_seat_where_its_hook_fired() {
         ancestry: Some((1, false)),
         harness: Some(7),
         at: 1,
+        worktree_match: None,
     };
     store.hold_observation(&observation, None).unwrap();
     let mut late = observation.clone();

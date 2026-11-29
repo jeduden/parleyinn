@@ -347,6 +347,7 @@ impl<'j> Recording<'j> {
             ancestry: ancestry.map(|a| (a.harnesses as u64, a.nested)),
             harness: ancestry.and_then(|a| a.harness),
             at: self.job.now,
+            worktree_match: None,
         };
         self.audit_limited(limited.get());
         let usable = !in_force.loaded.principal_layer_failed();
