@@ -310,10 +310,17 @@ fn a_class_above_own_check_answers_no_check() {
         let report = run(&receipt, &list(), None);
 
         assert!(report.answered.is_empty(), "{class}");
-        assert_eq!(
-            report.gaps[0].reason,
-            "its evidence class is above own check, which no result receipt may claim (ENG-42)"
-        );
+        let above =
+            "its evidence class is above own check, which no result receipt may claim (ENG-42)";
+        let expected: Vec<Gap> = ["fmt", "lint"]
+            .into_iter()
+            .map(|name| Gap {
+                name: name.to_owned(),
+                reason: above.to_owned(),
+            })
+            .chain([review_gap()])
+            .collect();
+        assert_eq!(report.gaps, expected, "{class}");
     }
 }
 
