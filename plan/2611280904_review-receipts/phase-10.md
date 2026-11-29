@@ -38,7 +38,7 @@ refused; a result bound to another entry, and a check with no result,
 is a gap; each refusal and gap is counted.
 
 Progress, 29 November 2026. Built: each result is the capture of its
-check's Bash tool call in the editing run's record, its pass or fail
+check's Bash tool call in the runs its node recorded, its pass or fail
 from the tool result's structural `is_error`, bound to its entry by the
 planned command, which names the entry's digest and which `check.sh`
 holds the list's line to. The check may run as an unprivileged user in
