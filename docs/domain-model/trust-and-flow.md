@@ -141,7 +141,8 @@ version
   template, or a new run from a worktree checkpoint, whose join to the room the
   retry itself asks for (OWN-28, LANE-23).
 - **Counter**: A count of dropped, rejected, redacted, truncated, coalesced,
-  timed-out or failed operations of one kind, each written to the node's
+  timed-out or failed operations of one kind, or of the checks a result receipt
+  left unanswered (ENG-44), each written to the node's
   append-only **audit log** of ParleyInn's own operations (OPS-01), shown by
   `parinn status` (ADM-11), failing `parinn doctor` until acknowledged
   (`parinn counter ack`, I6, OPS-03). The audit log also records every purge
