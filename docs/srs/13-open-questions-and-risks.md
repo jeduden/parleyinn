@@ -502,8 +502,8 @@ summary: >-
   - Resolution path: Closed: PRV-12.
 - **OQ-53**: How does a token-key-only node resumed with a changed node identity
   reach `witnessed` without its principal at a terminal and without reaching the
-  node that issued its access token, and how does it verify an issuing device
-  key its predecessor's issuer rotated to (PRV-16, PEER-06)?
+  node that issued its access token, and how does it verify the device key its
+  predecessor's issuer rotated to (PRV-12, PRV-16, PEER-06)?
   - Resolution path: Decide with M8: an access token carrying the issuer's
     rotations, or a bounded set of pre-certified token keys.
 - **OQ-54**: How does the harness session's MCP server tell which run made a

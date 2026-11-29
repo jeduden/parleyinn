@@ -269,7 +269,7 @@ Feature: Provenance and trust (PRV)
     And a recorded I2 security review of this requirement exists before it ships
 
   @PRV-12 @P0 @I2 @I6 @I10 @pending
-  Scenario: the node's device keys form a key event log that only its recovery key extends, and a key event that breaks its rules is void
+  Scenario: the node's device keys form a key event log whose rotations its recovery key signs, and a key event that breaks its rules is void
     Given an isolated ParleyInn home with no authenticator
     When ParleyInn starts for the first time
     Then a "minted" key event, the first event of the device seat that created the personal room, starts the genesis log, committing to the digest of its recovery key's public key
@@ -360,7 +360,7 @@ Feature: Provenance and trust (PRV)
       | a subagent's "user" line carrying the delegated task its parent's run wrote                     | harness_text | untrusted |
 
   @PRV-16 @P0 @I2 @I6 @I10 @pending
-  Scenario: an inception counts only once a confirm with a proof the forger lacks or a "recovered" names it, and a duplicity holds until a choose
+  Scenario: an inception counts only once a "recovered" joins it or a confirm that counts names it, a confirm counts only with a presence proof or a key that counts independently, and a duplicity holds until a choose
     Given an isolated ParleyInn home with no authenticator
     And a managed-policy listing, recorded as a structural event, naming a confirmation key held off the node
     When ParleyInn starts for the first time
@@ -381,6 +381,8 @@ Feature: Provenance and trust (PRV)
     Then every writer the missing key certified still reads origin "witnessed", and the new key's writers read "peer"
     When a confirm naming that inception, signed by the managed-policy confirmation key, is recorded
     Then the new key's writers read "witnessed", the confirm is audited, and "parinn doctor" exits 0
+    When the confirm's signature is copied into a reject or a choose naming the same inception
+    Then each verifies as nothing, since every signature names its kind, and each is audited and counted
     When a confirm and a reject of one inception, neither following the other, are both signed by the confirmation key
     Then they are a duplicity in which the reject holds, the inception's writers read "peer", and "parinn doctor" exits non-zero until a choose
     When two "minted anew" inceptions in different device seats replace one key and both are confirmed

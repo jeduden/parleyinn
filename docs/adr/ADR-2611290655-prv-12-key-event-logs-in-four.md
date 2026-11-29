@@ -71,11 +71,13 @@ approval ([ADR-2611152235][guard]).
   cites the part that holds it. Research notes, closed plans and
   accepted records keep what PRV-12 held when they were written.
 - PRV-12's scenario splits into four, `@pending`, each with the steps
-  of its part's sentences and the I2 review step. Two step texts
-  change. In PRV-12's and PRV-18's, the forging process lacks only the
-  device key, as no confirmation key is listed there. PRV-12's copies
-  the rotation's signature into a confirm, a choose or a reject, as
-  the confirm whose signature was copied before is PRV-16's.
+  of its part's sentences and the I2 review step. PRV-16's copies the
+  confirm's signature into a reject or a choose, after the confirm it
+  copies. In PRV-12's and PRV-18's, the forging process lacks only the
+  device key, as no confirmation key is listed there. PRV-12's gains
+  one step, which copies the rotation's signature into a confirm, a
+  choose or a reject, so its own scenario checks that every signature
+  names its kind.
 
 ### Security analysis (author)
 
