@@ -220,7 +220,9 @@ fn a_plain_path_has_no_empty_dot_or_dot_dot_part() {
     for path in [".parinn/checks", "checks", "a..b/.c/d."] {
         assert!(plain(path), "{path}");
     }
-    for path in ["", "/", "/a", "a/", "a//b", ".", "..", "./a", "a/./b", "a/../b"] {
+    for path in [
+        "", "/", "/a", "a/", "a//b", ".", "..", "./a", "a/./b", "a/../b",
+    ] {
         assert!(!plain(path), "{path:?}");
     }
 }
