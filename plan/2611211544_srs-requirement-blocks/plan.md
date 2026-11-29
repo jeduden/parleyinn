@@ -1,7 +1,7 @@
 ---
 id: 2611211544
 title: "Each SRS requirement under its own heading, in short lines"
-status: "🔳"
+status: "✅"
 summary: >-
   A requirement of the SRS is one row of a table, padded to the
   table's widest row: ENG-28's line holds 13,239 characters, and a
@@ -269,19 +269,21 @@ footer: |
 |     | ↳      | LANE-34's sentences on a person's reply to a forge issue item are LANE-36, after it, word for word but for the last, which each keeps for its own failures. LANE-34 keeps the issue link, the forge import grant and the imported items in 46 lines, under the srs kind's 50. Its scenario, the citations of an issue reply, M9's scope, Appendix B and C and the parse gate's count follow. No scenario comes off @pending.                                                                                                              |
 | 27  | ✅     | [PRV-08's lines no one typed in a requirement of their own](phase-27.md)                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 |     | ↳      | PRV-08's five sentences on the lines no one typed at a harness session's input are PRV-15, after PRV-14, word for word and in their order, with PRV-08's fields. PRV-08 keeps the rest in 47 lines, its user class within PRV-15's limits, and ENG-29 names PRV-15 as split off from what it guards. The record, the scenario rows, the citations, M1's and M7's scopes, Appendix B and C and the parse gate's count follow. No scenario comes off @pending.                                                                              |
-| 28  | 🔳     | [PRV-12's key event logs in four requirements](phase-28.md)                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| 28  | ✅     | [PRV-12's key event logs in four requirements](phase-28.md)                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+|     | ↳      | PRV-12's sentences are four requirements, word for word and in their order, each with PRV-12's fields and its I2 security review sentence: PRV-12 keeps the key event logs in 49 lines, PRV-16 holds what counts, PRV-17 the lock and the recovery key, and PRV-18 what ParleyInn shows, audits and reports. ENG-29 names each part, and the srs kind lists no requirement past 50 lines. The record, the scenarios, the citations, the scopes and the appendices follow. No scenario comes off @pending, and the plan is done.           |
 <?/catalog?>
 
 ## Acceptance Criteria
 
 - [x] Every requirement under `docs/srs` is a block, and the parser
       refuses a requirement table
-- [ ] No line of a requirement is longer than 80 characters, and
+- [x] No line of a requirement runs past 80 columns but by its last
+      word, as the stakeholder ruled on 22 November, and
       `mdsmith check .` passes
-- [ ] No requirement holds more than 50 lines, and the srs kind lists
+- [x] No requirement holds more than 50 lines, and the srs kind lists
       none
-- [ ] Each rewrite's review bundle shows no requirement changed, and
+- [x] Each rewrite's review bundle shows no requirement changed, and
       its review approves within the pull request's budget
-- [ ] The scenario gate, the srs gates, the derived cases and the drift
+- [x] The scenario gate, the srs gates, the derived cases and the drift
       suite pass after every rewrite
-- [ ] Unit tests, clippy denying warnings and rustfmt pass
+- [x] Unit tests, clippy denying warnings and rustfmt pass
