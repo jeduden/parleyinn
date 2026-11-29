@@ -20,11 +20,20 @@ The shortest path to a receipt this repository uses, in three steps.
    paths `CODEOWNERS` names, so this step waits for the stakeholder's
    consent comment.
 2. The first release, v0.1.0, through the release workflow (ENG-20).
-3. Its pin: `mise.lock` locks the release, and a job on `main`'s
-   review workflow runs the locked action, pinned by commit sha, on
-   each pull request's receipt. It reports beside CI and decides
-   nothing. This step also changes paths `CODEOWNERS` names, so it
-   waits for the stakeholder's consent comment.
+   Done on 29 November 2026; its verify job passed. The first run
+   stopped in preflight, which could not confine the end-to-end suite,
+   and the release workflow now prepares its runner as CI does.
+3. Its pin: `mise.lock` locks v0.1.0, and the Result receipt workflow
+   runs v0.1.0's action, pinned by the sha its tag names. A receipt
+   reaches it as a pull-request comment, marked
+   `<!-- parinn-result-receipt -->`, with the receipt as JSON in one
+   fenced block. The list of checks, the keys in
+   `.github/result-receipt-keys.txt` and the locked digest all come
+   from `main`. It reports beside CI and decides nothing. The first
+   key is the editing node's device key; an ephemeral node's key
+   changes with its container until token keys sign. This step
+   changes paths `CODEOWNERS` names, so it waits for the stakeholder's
+   consent comment.
 
 Gate. This repository's job runs the locked action on a pull request
 and reports its receipt.
