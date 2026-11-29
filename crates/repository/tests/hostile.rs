@@ -181,7 +181,18 @@ fn a_fifo_for_the_dot_git_file_does_not_stall() {
     mkfifo(&dir.path().join(".git"));
     let at = dir.path().to_path_buf();
     let found = prompt(move || git_dir(&at, None));
-    assert!(matches!(found, Ok(None) | Err(_)));
+    assert!(matches!(found, Ok(None)), "{found:?}");
+}
+
+#[test]
+fn a_fifo_for_the_dot_git_file_is_passed_over_for_the_one_above() {
+    let dir = TempDir::new().unwrap();
+    fs::create_dir(dir.path().join(".git")).unwrap();
+    let below = dir.path().join("below");
+    fs::create_dir(&below).unwrap();
+    mkfifo(&below.join(".git"));
+    let found = prompt(move || git_dir(&below, None));
+    assert_eq!(found.unwrap(), Some(dir.path().join(".git")));
 }
 
 #[test]

@@ -15,7 +15,7 @@
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::fs::{self, FileType, Metadata};
-use std::io::Read;
+use std::io::{self, Read};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
@@ -53,6 +53,12 @@ pub(crate) fn stat_of(meta: &Metadata) -> Stat {
         size: meta.size() as u32,
     }
 }
+
+/// A directory's entries by name, with their type as `lstat` gives it.
+type Listing = BTreeMap<Vec<u8>, FileType>;
+
+/// One entry as a directory read gives it: its name and its type.
+type ListedEntry = io::Result<(Vec<u8>, io::Result<FileType>)>;
 
 /// `rel` and `name` joined by a `/`, or `name` at the root.
 fn join(rel: &[u8], name: &[u8]) -> Vec<u8> {
@@ -135,20 +141,29 @@ impl<'a> Walk<'a> {
     }
 
     /// The entries of the directory `dir`, by name, with their type as
-    /// `lstat` gives it.
-    fn list(&mut self, dir: &Path) -> Result<BTreeMap<Vec<u8>, FileType>, Error> {
+    /// `lstat` gives it. A directory that cannot be listed is an error,
+    /// never read as empty.
+    fn list(&mut self, dir: &Path) -> Result<Listing, Error> {
+        let entries = fs::read_dir(dir).map_err(Error::io("a worktree directory"))?;
+        self.listed(entries.map(|entry| {
+            entry.map(|entry| (entry.file_name().as_bytes().to_vec(), entry.file_type()))
+        }))
+    }
+
+    /// The listing of `entries`, each a name and its type as a directory
+    /// read gives them. An entry or a type that cannot be read is an
+    /// error, never skipped.
+    fn listed(&mut self, entries: impl Iterator<Item = ListedEntry>) -> Result<Listing, Error> {
         let mut listed = BTreeMap::new();
-        for entry in fs::read_dir(dir).map_err(Error::io("a worktree directory"))? {
+        for entry in entries {
             check(self.deadline)?;
-            let entry = entry.map_err(Error::io("a worktree directory"))?;
+            let (name, kind) = entry.map_err(Error::io("a worktree directory"))?;
             self.entries_left = self
                 .entries_left
                 .checked_sub(1)
                 .ok_or(Error::TooLarge("worktree entries"))?;
-            let kind = entry
-                .file_type()
-                .map_err(Error::io("a worktree directory"))?;
-            listed.insert(entry.file_name().as_bytes().to_vec(), kind);
+            let kind = kind.map_err(Error::io("a worktree directory"))?;
+            listed.insert(name, kind);
         }
         Ok(listed)
     }
@@ -160,7 +175,7 @@ impl<'a> Walk<'a> {
         abs: &Path,
         rel: &[u8],
         tracked: &Dir<'_>,
-        listed: &BTreeMap<Vec<u8>, FileType>,
+        listed: &Listing,
         ignored: bool,
     ) -> Result<bool, Error> {
         for (&name, node) in tracked {
@@ -193,7 +208,7 @@ impl<'a> Walk<'a> {
         abs: &Path,
         rel: &[u8],
         tracked: &Dir<'_>,
-        listed: &BTreeMap<Vec<u8>, FileType>,
+        listed: &Listing,
     ) -> Result<bool, Error> {
         for (name, kind) in listed {
             if tracked.contains_key(name.as_slice()) || (rel.is_empty() && name == b".git") {

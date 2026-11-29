@@ -33,14 +33,12 @@ use world::World;
 
 /// The worktree match of the worktree `dir` is in, with the user's git
 /// files of the world's home, which its git reads; it runs with no
-/// system configuration.
+/// system configuration, so the system's files are an empty directory's.
 fn found(world: &World, dir: &Path) -> WorktreeMatch {
     let located = locate(dir, None).unwrap().unwrap();
-    let mut user = UserGit::standard(world.home.path(), None);
-    user.config
-        .retain(|path| path.starts_with(world.home.path()));
-    user.attributes
-        .retain(|path| path.starts_with(world.home.path()));
+    let home = world.home.path();
+    let xdg = |name: &str| (name == "XDG_CONFIG_HOME").then(|| home.join(".config").into());
+    let user = UserGit::standard(home, &world.path("no-system"), &xdg);
     worktree_match(&located, &user, &|| false)
 }
 

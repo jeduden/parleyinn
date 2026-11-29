@@ -1,3 +1,4 @@
+use std::ffi::OsString;
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 
@@ -209,6 +210,22 @@ fn a_setting_that_converts_content_is_unknown() {
 }
 
 #[test]
+fn a_git_configuration_variable_set_is_unknown_naming_it() {
+    let (clone, id) = clean();
+    let home = TempDir::new().unwrap();
+    let set = |name: &str| (name == "GIT_CONFIG_GLOBAL").then(|| OsString::from("/x"));
+    let user = UserGit::standard(home.path(), &home.path().join("etc"), &set);
+    let located = Located {
+        worktree: clone.root().to_path_buf(),
+        git_dir: clone.git(),
+    };
+    let found = of(&located, &user, &|| false);
+    let why = unknown(&found).to_string();
+    assert!(why.ends_with("named by GIT_CONFIG_GLOBAL"), "{why}");
+    assert_eq!(found.commit, Some(id));
+}
+
+#[test]
 fn the_info_directory_s_rules_are_followed() {
     let (clone, _) = clean();
     clone.put("build.log", "untracked");
@@ -262,15 +279,21 @@ fn a_git_directory_that_is_not_there_is_unknown() {
     assert_eq!(found.commit, None);
 }
 
-/// Puts `src` back where a swap took it, if one did.
-fn unswap(clone: &Clone) {
+/// Puts `src` back where a swap took it, and whether a swap did.
+fn unswap(clone: &Clone) -> bool {
     let (link, real) = (clone.root().join("src"), clone.root().join("src.real"));
-    if real.exists() {
+    let swapped = real.exists();
+    if swapped {
         fs::remove_file(&link).unwrap();
         fs::rename(&real, &link).unwrap();
     }
+    swapped
 }
 
+/// A directory swapped for a link at any step is never followed: the
+/// link to a directory that would match is seen as a link and differs,
+/// or, swapped after its directory was listed and before it is held
+/// open, it has changed while read and is unknown. Nothing else.
 #[test]
 fn a_directory_swapped_for_a_link_during_the_walk_is_never_followed() {
     let (clone, _) = clean();
@@ -284,6 +307,7 @@ fn a_directory_swapped_for_a_link_during_the_walk_is_never_followed() {
     });
     assert!(matches!(found.state, MatchState::Differs), "{found:?}");
     assert!(asked.get() >= 8, "the walk polled {} times", asked.get());
+    let (mut differs, mut changed) = (0, 0);
     for at in 1..=asked.get() {
         let polls = std::cell::Cell::new(0_u32);
         let found = clone.check_by(&|| {
@@ -294,7 +318,15 @@ fn a_directory_swapped_for_a_link_during_the_walk_is_never_followed() {
             }
             false
         });
-        unswap(&clone);
-        assert!(!matches!(found.state, MatchState::Matches), "{at}");
+        assert!(unswap(&clone), "the swap at poll {at} never ran");
+        match found.state {
+            MatchState::Differs => differs += 1,
+            MatchState::Unknown(Error::Changed) => changed += 1,
+            other => panic!("swapped at poll {at}: {other:?}"),
+        }
     }
+    assert!(
+        differs > 0 && changed > 0,
+        "{differs} differ, {changed} changed"
+    );
 }

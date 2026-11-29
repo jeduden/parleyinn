@@ -5,8 +5,13 @@
 //! Only the files at git's fixed places are read. A path a setting names,
 //! `core.excludesFile` or `core.attributesFile`, is received from
 //! configuration and lies outside every root SEC-18 allows, so it is
-//! refused and the match is unknown.
+//! refused and the match is unknown. So is a variable of the
+//! environment that makes git read other configuration, such as
+//! `GIT_CONFIG_GLOBAL`: the match is unknown, and its error names the
+//! variable (I6). The environment is read through a function the
+//! caller passes, so a test sets none of it.
 
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 #[cfg(target_os = "linux")]
@@ -18,40 +23,86 @@ use crate::{
     worktree::MAX_RULES_FILE,
 };
 
-/// Where the OS user's own git configuration is, outside any clone.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+/// The variables that make git read configuration other than its files
+/// at its fixed places, each with why a worktree match is then
+/// undecided. Set, even empty, one leaves the match unknown (I6).
+pub(crate) const ENVIRONMENT: [(&str, &str); 6] = [
+    (
+        "GIT_CONFIG_GLOBAL",
+        "git configuration named by GIT_CONFIG_GLOBAL",
+    ),
+    (
+        "GIT_CONFIG_SYSTEM",
+        "git configuration named by GIT_CONFIG_SYSTEM",
+    ),
+    (
+        "GIT_CONFIG_COUNT",
+        "git configuration given by GIT_CONFIG_COUNT",
+    ),
+    (
+        "GIT_CONFIG_PARAMETERS",
+        "git configuration given by GIT_CONFIG_PARAMETERS",
+    ),
+    (
+        "GIT_CONFIG_NOSYSTEM",
+        "git configuration changed by GIT_CONFIG_NOSYSTEM",
+    ),
+    ("GIT_CONFIG", "git configuration named by GIT_CONFIG"),
+];
+
+/// Where the OS user's own git configuration is, outside any clone, as
+/// [`UserGit::standard`] alone names it, and whether the environment
+/// leaves a worktree match undecided.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(test, derive(Default))]
 pub struct UserGit {
     /// The configuration files, in the order git reads them; one that is
     /// not there is skipped.
-    pub config: Vec<PathBuf>,
+    pub(crate) config: Vec<PathBuf>,
     /// The attributes files git reads by default, the system's first;
     /// one that is not there is skipped.
-    pub attributes: Vec<PathBuf>,
+    pub(crate) attributes: Vec<PathBuf>,
     /// The ignore file git reads by default.
-    pub ignore: Option<PathBuf>,
+    pub(crate) ignore: Option<PathBuf>,
+    /// Why the environment leaves a worktree match undecided: the first
+    /// of [`ENVIRONMENT`] set.
+    pub(crate) environment: Option<&'static str>,
 }
 
 impl UserGit {
-    /// What git installed under `/usr` reads for the OS user whose home
-    /// is `home`: `/etc/gitconfig`, then `git/config` in `xdg_config`
-    /// (`$XDG_CONFIG_HOME` when it is absolute, else `home/.config`, as
-    /// git ignores a relative one), then `home/.gitconfig`; the
-    /// attributes of `/etc/gitattributes`, then of the `attributes` file
-    /// beside that `git/config`, and the `ignore` file there.
+    /// What git reads for the OS user whose home is `home`, its system
+    /// files in `system` (`/etc` for a git installed under `/usr`),
+    /// with `environment` giving each variable's value, as
+    /// `std::env::var_os` does: `system/gitconfig`, then `git/config` in
+    /// the configuration directory (`$XDG_CONFIG_HOME` when it is
+    /// absolute, else `home/.config`, as git ignores a relative one),
+    /// then `home/.gitconfig`; the attributes of `system/gitattributes`,
+    /// then of the `attributes` file beside that `git/config`, and the
+    /// `ignore` file there. A variable of [`ENVIRONMENT`] set leaves the
+    /// match unknown.
     #[must_use]
-    pub fn standard(home: &Path, xdg_config: Option<&Path>) -> Self {
-        let git = xdg_config
+    pub fn standard(
+        home: &Path,
+        system: &Path,
+        environment: &dyn Fn(&str) -> Option<OsString>,
+    ) -> Self {
+        let git = environment("XDG_CONFIG_HOME")
+            .map(PathBuf::from)
             .filter(|path| path.is_absolute())
-            .map_or_else(|| home.join(".config"), Path::to_path_buf)
+            .unwrap_or_else(|| home.join(".config"))
             .join("git");
         Self {
             config: vec![
-                PathBuf::from("/etc/gitconfig"),
+                system.join("gitconfig"),
                 git.join("config"),
                 home.join(".gitconfig"),
             ],
-            attributes: vec![PathBuf::from("/etc/gitattributes"), git.join("attributes")],
+            attributes: vec![system.join("gitattributes"), git.join("attributes")],
             ignore: Some(git.join("ignore")),
+            environment: ENVIRONMENT
+                .iter()
+                .find(|(name, _)| environment(name).is_some())
+                .map(|&(_, why)| why),
         }
     }
 }
@@ -75,10 +126,14 @@ fn read(path: Option<&Path>) -> Result<Option<Vec<u8>>, Error> {
 /// # Errors
 ///
 /// [`Error::Unsupported`] for such a setting or attribute, a setting
-/// that names a file among them; the errors of an ignore file and of
+/// that names a file among them, or a variable of [`ENVIRONMENT`] set,
+/// which it names; the errors of an ignore file and of
 /// reading the files.
 #[cfg(target_os = "linux")]
 pub(crate) fn rules(user: &UserGit) -> Result<Vec<Pattern>, Error> {
+    if let Some(why) = user.environment {
+        return Err(Error::Unsupported(why));
+    }
     for path in &user.config {
         let Some(text) = read_user_file(path, MAX_CONFIG)? else {
             continue;

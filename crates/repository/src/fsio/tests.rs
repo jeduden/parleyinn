@@ -8,7 +8,6 @@ use testkit::TempDir;
 use super::{Pinned, read_user_file};
 use super::{open_below, open_checked, read_limited, refuse_symlink};
 use crate::Error;
-use crate::fixture::mkfifo;
 
 fn unsupported<T>(result: Result<T, Error>) -> bool {
     matches!(result, Err(Error::Unsupported(_)))
@@ -151,22 +150,12 @@ fn a_regular_file_is_opened_checked() {
     assert!(open_checked(&dir.path().join("f")).is_ok());
 }
 
+/// A device opened where a regular file was looked at is refused once
+/// opened. A FIFO swapped in so is refused and never waited on, which
+/// the integration tests prove with a real FIFO.
 #[test]
-fn a_fifo_swapped_in_after_the_look_is_refused_not_waited_on() {
-    let dir = TempDir::new().unwrap();
-    mkfifo(&dir.path().join("f"));
-    let path = dir.path().join("f");
-    let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let _ = tx.send(open_checked(&path).map(|_| ()));
-    });
-
-    let answer = rx.recv_timeout(std::time::Duration::from_secs(5));
-
-    assert!(
-        matches!(answer, Ok(Err(Error::Unsupported(_)))),
-        "{answer:?}"
-    );
+fn what_is_opened_and_is_not_a_regular_file_is_refused() {
+    assert!(unsupported(open_checked(Path::new("/dev/null"))));
 }
 
 #[test]
@@ -205,10 +194,9 @@ fn a_user_file_is_read_through_a_link() {
 
 #[cfg(target_os = "linux")]
 #[test]
-fn a_user_file_that_is_a_fifo_or_a_directory_is_refused_without_waiting() {
+fn a_user_file_that_is_a_device_or_a_directory_is_refused() {
     let dir = TempDir::new().unwrap();
-    mkfifo(&dir.path().join("fifo"));
-    assert!(unsupported(read_user_file(&dir.path().join("fifo"), 100)));
+    assert!(unsupported(read_user_file(Path::new("/dev/null"), 100)));
     assert!(unsupported(read_user_file(dir.path(), 100)));
 }
 
