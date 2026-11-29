@@ -4,7 +4,7 @@ use std::path::Path;
 
 use testkit::TempDir;
 
-use super::{open_below, open_checked, read_limited, read_user_file, refuse_symlink};
+use super::{Pinned, open_below, open_checked, read_limited, read_user_file, refuse_symlink};
 use crate::Error;
 use crate::fixture::mkfifo;
 
@@ -216,4 +216,39 @@ fn a_user_file_past_the_limit_or_unreachable_is_refused() {
     assert!(matches!(long, Err(Error::TooLarge(_))));
     let below = read_user_file(&dir.path().join("f/x"), 5);
     assert!(matches!(below, Err(Error::Io { .. })));
+}
+
+#[test]
+fn a_pinned_directory_is_read_wherever_it_is_moved() {
+    let dir = TempDir::new().unwrap();
+    let (at, moved, outside) = (
+        dir.path().join("d"),
+        dir.path().join("m"),
+        dir.path().join("o"),
+    );
+    fs::create_dir_all(&outside).unwrap();
+    fs::create_dir(&at).unwrap();
+    fs::write(at.join("inside"), "x").unwrap();
+    let pinned = Pinned::open(&at).unwrap();
+    fs::rename(&at, &moved).unwrap();
+    symlink(&outside, &at).unwrap();
+    let names: Vec<_> = fs::read_dir(pinned.path())
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    assert_eq!(names, ["inside"]);
+    assert_eq!(fs::read(pinned.path().join("inside")).unwrap(), b"x");
+}
+
+#[test]
+fn a_directory_replaced_by_a_link_or_a_file_has_changed() {
+    let dir = TempDir::new().unwrap();
+    fs::write(dir.path().join("f"), "x").unwrap();
+    symlink(dir.path(), dir.path().join("l")).unwrap();
+    for name in ["f", "l"] {
+        let result = Pinned::open(&dir.path().join(name)).map(|_| ());
+        assert!(matches!(result, Err(Error::Changed)), "{name}: {result:?}");
+    }
+    let gone = Pinned::open(&dir.path().join("gone")).map(|_| ());
+    assert!(matches!(gone, Err(Error::Io { .. })), "{gone:?}");
 }

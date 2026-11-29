@@ -12,6 +12,8 @@ use std::fs::{self, File};
 use std::io::{ErrorKind, Read};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
+#[cfg(target_os = "linux")]
+use std::{os::fd::AsRawFd, os::unix::fs::MetadataExt, path::PathBuf};
 
 use crate::Error;
 
@@ -191,6 +193,58 @@ pub(crate) fn read_user_file(path: &Path, limit: u64) -> Result<Option<Vec<u8>>,
         .map_err(Error::io("a git configuration file"))?;
     let file = meta.is_file().then_some(file).ok_or(NOT_REGULAR)?;
     read_open(file, limit).map(Some)
+}
+
+/// A worktree directory held open, with a path that names exactly the
+/// directory opened however it is moved, or whatever is put where it
+/// was: `/proc/self/fd/N`. A name joined to that path is looked up in
+/// that directory and nowhere else, as `openat` would look it up, so a
+/// parent swapped for a link after it was opened cannot send a later
+/// read outside the worktree. `/proc` gives it on Linux only.
+#[cfg(target_os = "linux")]
+pub(crate) struct Pinned {
+    _open: File,
+    path: PathBuf,
+}
+
+#[cfg(target_os = "linux")]
+impl Pinned {
+    /// Opens the directory at `path` without following a link or
+    /// waiting on a FIFO.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Changed`] when `path` is no longer a directory, a link
+    /// put in its place included; [`Error::Unsupported`] when `/proc`
+    /// does not name the directory opened; [`Error::Io`] when it cannot
+    /// be opened.
+    pub(crate) fn open(path: &Path) -> Result<Self, Error> {
+        let mut options = fs::OpenOptions::new();
+        options.read(true);
+        no_wait_no_follow(&mut options);
+        let open = match options.open(path) {
+            Ok(open) => open,
+            Err(_) if fs::symlink_metadata(path).is_ok_and(|m| m.is_symlink()) => {
+                return Err(Error::Changed);
+            }
+            Err(e) => return Err(Error::io("a worktree directory")(e)),
+        };
+        let meta = open.metadata().map_err(Error::io("a worktree directory"))?;
+        if !meta.is_dir() {
+            return Err(Error::Changed);
+        }
+        let path = PathBuf::from(format!("/proc/self/fd/{}", open.as_raw_fd()));
+        fs::metadata(&path)
+            .ok()
+            .filter(|named| (named.dev(), named.ino()) == (meta.dev(), meta.ino()))
+            .ok_or(Error::Unsupported("worktree read without /proc"))?;
+        Ok(Self { _open: open, path })
+    }
+
+    /// The path that names the directory opened.
+    pub(crate) fn path(&self) -> &Path {
+        &self.path
+    }
 }
 
 #[cfg(test)]

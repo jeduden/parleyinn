@@ -261,3 +261,39 @@ fn a_git_directory_that_is_not_there_is_unknown() {
     assert!(matches!(unknown(&found), Error::Io { .. }));
     assert_eq!(found.commit, None);
 }
+
+/// Puts `src` back where a swap took it, if one did.
+fn unswap(clone: &Clone) {
+    let (link, real) = (clone.root().join("src"), clone.root().join("src.real"));
+    if real.exists() {
+        fs::remove_file(&link).unwrap();
+        fs::rename(&real, &link).unwrap();
+    }
+}
+
+#[test]
+fn a_directory_swapped_for_a_link_during_the_walk_is_never_followed() {
+    let (clone, _) = clean();
+    clone.put("src/lib.rs", "fn y() {}\n");
+    let outside = TempDir::new().unwrap();
+    fs::write(outside.path().join("lib.rs"), "fn x() {}\n").unwrap();
+    let asked = std::cell::Cell::new(0_u32);
+    let found = clone.check_by(&|| {
+        asked.set(asked.get() + 1);
+        false
+    });
+    assert!(matches!(found.state, MatchState::Differs), "{found:?}");
+    for at in 1..=asked.get() {
+        let polls = std::cell::Cell::new(0_u32);
+        let found = clone.check_by(&|| {
+            polls.set(polls.get() + 1);
+            if polls.get() == at {
+                fs::rename(clone.root().join("src"), clone.root().join("src.real")).unwrap();
+                std::os::unix::fs::symlink(outside.path(), clone.root().join("src")).unwrap();
+            }
+            false
+        });
+        unswap(&clone);
+        assert!(!matches!(found.state, MatchState::Matches), "{at}");
+    }
+}

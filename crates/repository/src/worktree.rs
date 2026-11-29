@@ -5,8 +5,10 @@
 //! The walk lists each directory itself from the worktree's root down,
 //! so it never follows a symbolic link: a link is an entry of its
 //! directory, compared as a link and hashed as its target's text, and a
-//! directory reached through one is never entered. It does not enter a
-//! `.git`. It trusts the stat data git recorded for a file, as git does,
+//! directory reached through one is never entered. Each directory is
+//! held open while its entries are read, through [`Pinned`], so one
+//! swapped for a link mid-walk sends no read outside the worktree
+//! (SEC-18). It does not enter a `.git`. It trusts the stat data git recorded for a file, as git does,
 //! except for a racy entry, one changed no earlier than the index was
 //! written, which is hashed. It writes nothing.
 
@@ -19,7 +21,7 @@ use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
 use crate::deadline::check;
-use crate::fsio::{open_checked, read_limited};
+use crate::fsio::{Pinned, open_checked, read_limited};
 use crate::ignore::{self, Rules};
 use crate::index::{EXECUTABLE, Entry, GITLINK, SYMLINK, Stat};
 use crate::sha1::Sha1;
@@ -85,8 +87,8 @@ impl<'a> Walk<'a> {
         }
     }
 
-    /// Whether the worktree at `root` holds exactly `tracked` and no
-    /// untracked file the rules do not ignore.
+    /// Whether the worktree at `root`, its links resolved, holds exactly
+    /// `tracked` and no untracked file the rules do not ignore.
     ///
     /// # Errors
     ///
@@ -95,7 +97,8 @@ impl<'a> Walk<'a> {
     /// rule, a submodule or a file this walk does not follow, and
     /// [`Error::Io`].
     pub(crate) fn root(&mut self, root: &Path, tracked: &Dir<'_>) -> Result<bool, Error> {
-        self.dir(root, b"", tracked, false)
+        let root = fs::canonicalize(root).map_err(Error::io("a worktree directory"))?;
+        self.dir(&root, b"", tracked, false)
     }
 
     /// Whether the directory `abs`, at `rel` below the root, holds
@@ -111,6 +114,8 @@ impl<'a> Walk<'a> {
         if rel.split(|&b| b == b'/').count() > MAX_DEPTH {
             return Err(Error::TooLarge("worktree depth"));
         }
+        let pinned = Pinned::open(abs)?;
+        let abs = pinned.path();
         let listed = self.list(abs)?;
         if let Some(text) = read_limited(abs, ".gitattributes", MAX_RULES_FILE)? {
             attributes::check(&text)?;
@@ -295,7 +300,8 @@ fn submodule(path: &Path, kind: FileType) -> Result<bool, Error> {
     if !kind.is_dir() {
         return Ok(false);
     }
-    let mut entries = fs::read_dir(path).map_err(Error::io("a worktree directory"))?;
+    let pinned = Pinned::open(path)?;
+    let mut entries = fs::read_dir(pinned.path()).map_err(Error::io("a worktree directory"))?;
     if entries.next().is_some() {
         return Err(Error::Unsupported("submodule"));
     }
