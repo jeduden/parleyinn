@@ -280,19 +280,11 @@ fn has_duplicate_key(bytes: &[u8]) -> bool {
         match bytes[i] {
             b'"' => {
                 let start = i;
-                i += 1;
-                while i < bytes.len() && bytes[i] != b'"' {
-                    i += if bytes[i] == b'\\' { 2 } else { 1 };
-                }
-                let end = i.min(bytes.len().saturating_sub(1));
+                i = string_end(bytes, i);
                 if key_next {
                     key_next = false;
-                    let name: String =
-                        serde_json::from_slice(&bytes[start..=end]).unwrap_or_default();
-                    if let Some(Some(names)) = open.last_mut() {
-                        if !names.insert(name) {
-                            return true;
-                        }
+                    if repeats(&mut open, &bytes[start..=i]) {
+                        return true;
                     }
                 }
             }
@@ -315,6 +307,28 @@ fn has_duplicate_key(bytes: &[u8]) -> bool {
     }
 
     false
+}
+
+/// The index of the quote that closes the string opening at `start`, or
+/// of the last byte when it never closes.
+fn string_end(bytes: &[u8], start: usize) -> usize {
+    let mut i = start + 1;
+    while i < bytes.len() && bytes[i] != b'"' {
+        i += if bytes[i] == b'\\' { 2 } else { 1 };
+    }
+
+    i.min(bytes.len().saturating_sub(1))
+}
+
+/// Notes the field name `literal` spells in the innermost open object,
+/// and says whether it was there already.
+fn repeats(open: &mut [Option<BTreeSet<String>>], literal: &[u8]) -> bool {
+    let name: String = serde_json::from_slice(literal).unwrap_or_default();
+
+    match open.last_mut() {
+        Some(Some(names)) => !names.insert(name),
+        _ => false,
+    }
 }
 
 /// A body, the key that signed it and its signature.
