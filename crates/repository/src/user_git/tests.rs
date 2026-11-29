@@ -38,6 +38,15 @@ fn standard_names_what_git_reads_for_the_user() {
     let xdg = UserGit::standard(home, Some(Path::new("/x")));
     assert_eq!(xdg.config[1], Path::new("/x/git/config"));
     assert_eq!(xdg.ignore, Some(PathBuf::from("/x/git/ignore")));
+    let relative = UserGit::standard(home, Some(Path::new("x")));
+    assert_eq!(relative, user);
+}
+
+#[test]
+fn a_user_file_that_is_not_a_regular_file_is_unknown() {
+    let dir = TempDir::new().unwrap();
+    fs::create_dir(dir.path().join(".gitconfig")).unwrap();
+    unsupported(rules(&user(dir.path())));
 }
 
 #[test]

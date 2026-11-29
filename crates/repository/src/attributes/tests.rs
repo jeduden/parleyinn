@@ -26,6 +26,8 @@ fn a_converting_attribute_in_any_form_is_refused() {
 
 #[test]
 fn a_macro_or_a_quoted_pattern_is_refused() {
-    assert!(check(b"[attr]mine text\n").is_err());
-    assert!(check(b"\"a b\" diff\n").is_err());
+    for text in [&b"[attr]mine text\n"[..], b"\"a b\" diff\n"] {
+        let result = check(text);
+        assert!(matches!(result, Err(Error::Unsupported(_))), "{result:?}");
+    }
 }

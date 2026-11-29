@@ -28,11 +28,13 @@ pub struct UserGit {
 impl UserGit {
     /// What git reads for the OS user whose home is `home`:
     /// `/etc/gitconfig`, then `git/config` in `xdg_config`
-    /// (`$XDG_CONFIG_HOME`, else `home/.config`), then `home/.gitconfig`,
-    /// with the `attributes` and `ignore` files beside that `git/config`.
+    /// (`$XDG_CONFIG_HOME` when it is absolute, else `home/.config`, as
+    /// git ignores a relative one), then `home/.gitconfig`, with the
+    /// `attributes` and `ignore` files beside that `git/config`.
     #[must_use]
     pub fn standard(home: &Path, xdg_config: Option<&Path>) -> Self {
         let git = xdg_config
+            .filter(|path| path.is_absolute())
             .map_or_else(|| home.join(".config"), Path::to_path_buf)
             .join("git");
         Self {
