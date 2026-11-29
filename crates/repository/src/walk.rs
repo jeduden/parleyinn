@@ -21,20 +21,29 @@ const BAD_PARENT: Error = Error::Corrupt("commit has a parent that is not a comm
 const BAD_SHALLOW: Error = Error::Corrupt("shallow file lists something that is not a commit id");
 const NOT_A_COMMIT: Error = Error::Corrupt("object is not a commit");
 
-/// Confirms that `commit` parses as a commit: it opens with a `tree`
-/// header that names an id, as git writes it.
+/// The tree a commit object's bytes name in the `tree` header they open
+/// with, as git writes it.
 ///
 /// # Errors
 ///
-/// [`Error::Corrupt`] for bytes that do not.
-pub(crate) fn check_commit(commit: &[u8]) -> Result<(), Error> {
+/// [`Error::Corrupt`] for bytes that do not open with one.
+pub(crate) fn tree_of(commit: &[u8]) -> Result<CommitId, Error> {
     let first = commit.split(|&b| b == b'\n').next().unwrap_or_default();
     first
         .strip_prefix(b"tree ")
         .and_then(|text| std::str::from_utf8(text).ok())
         .and_then(CommitId::parse)
-        .map(|_| ())
         .ok_or(NOT_A_COMMIT)
+}
+
+/// Confirms that `commit` parses as a commit: it opens with a `tree`
+/// header that names an id.
+///
+/// # Errors
+///
+/// [`Error::Corrupt`] for bytes that do not.
+pub(crate) fn check_commit(commit: &[u8]) -> Result<(), Error> {
+    tree_of(commit).map(|_| ())
 }
 
 /// The commits `parent` headers name in a commit object's bytes.

@@ -1,10 +1,10 @@
-//! Repository identity (LANE-02), read inside the core from a git
-//! clone's own files.
+//! Repository identity (LANE-02) and the worktree match (REC-27), read
+//! inside the core from a git clone's own files.
 //!
 //! The crate starts no program and opens no socket (I4, SEC-01): it
-//! reads loose objects, packfiles and references itself, and writes
-//! nothing, so it needs no `git` binary and cannot be steered by a
-//! hostile clone's hooks or configuration.
+//! reads loose objects, packfiles, references, the index and the
+//! worktree itself, and writes nothing, so it needs no `git` binary and
+//! cannot be steered by a hostile clone's hooks or configuration.
 
 mod attributes;
 mod deadline;
@@ -28,11 +28,13 @@ mod sha1;
 mod tree_build;
 mod walk;
 mod worktree;
+mod worktree_match;
 
 pub use deadline::Deadline;
 pub use error::Error;
-pub use identity::{CommitId, RepositoryIdentity};
+pub use identity::{CommitId, RepositoryIdentity, TreeId};
 pub use locate::{Located, git_dir, locate};
+pub use worktree_match::{MatchState, WorktreeMatch};
 
 use std::path::Path;
 
@@ -104,6 +106,20 @@ pub fn has_commit(git_dir: &Path, id: &CommitId) -> Result<bool, Error> {
 /// See [`Error`].
 pub fn identity(git_dir: &Path, deadline: &dyn Deadline) -> Result<RepositoryIdentity, Error> {
     root_commit(git_dir, deadline).map(RepositoryIdentity::from_root)
+}
+
+/// The worktree match (REC-27) of the worktree and git directory that
+/// `located` names, as [`locate`] finds them: the checked-out commit, its
+/// tree, and whether the worktree's tracked and non-ignored untracked
+/// files are exactly that tree.
+///
+/// It is `unknown`, never `matches`, whenever it cannot be decided: an
+/// error, a layout, setting or rule this crate does not follow, more
+/// than 64 MiB to hash, or `deadline` passing. It follows no symbolic
+/// link, enters no `.git` below the worktree's root, and writes nothing.
+#[must_use]
+pub fn worktree_match(located: &Located, deadline: &dyn Deadline) -> WorktreeMatch {
+    worktree_match::of(located, deadline)
 }
 
 #[cfg(test)]
