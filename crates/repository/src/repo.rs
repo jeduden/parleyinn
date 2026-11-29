@@ -7,7 +7,7 @@ use crate::Error;
 use crate::fsio::read_limited;
 
 /// The largest `config` read.
-const MAX_CONFIG: u64 = 1 << 20;
+pub(crate) const MAX_CONFIG: u64 = 1 << 20;
 
 /// The largest `commondir` read.
 const MAX_COMMONDIR: u64 = 4096;
@@ -92,10 +92,12 @@ fn check_extension(key: &str, value: &str) -> Result<(), Error> {
     }
 }
 
-/// Refuses a configuration that declares an object format or a
-/// reference storage this crate does not read.
-pub(crate) fn check_config(text: &str) -> Result<(), Error> {
+/// Each setting of a configuration, in order: its section, its key and
+/// its value as [`entry`] gives them. A key with no `=` holds `true`, as
+/// git reads it.
+pub(crate) fn settings(text: &str) -> Vec<(String, String, String)> {
     let mut section = String::new();
+    let mut found = Vec::new();
     for line in text.lines() {
         let mut rest = line.trim();
         if let Some(inner) = rest.strip_prefix('[') {
@@ -103,13 +105,62 @@ pub(crate) fn check_config(text: &str) -> Result<(), Error> {
             section = name.trim().to_ascii_lowercase();
             rest = after.trim();
         }
-        if section == "extensions"
-            && let Some((key, value)) = entry(rest)
-        {
+        let bare = rest.split(['#', ';']).next().unwrap_or("").trim();
+        if bare.is_empty() {
+            continue;
+        }
+        if let Some((key, value)) = entry(rest) {
+            found.push((section.clone(), key, value));
+        } else {
+            found.push((
+                section.clone(),
+                bare.to_ascii_lowercase(),
+                "true".to_owned(),
+            ));
+        }
+    }
+    found
+}
+
+/// Refuses a configuration that declares an object format or a
+/// reference storage this crate does not read.
+pub(crate) fn check_config(text: &str) -> Result<(), Error> {
+    for (section, key, value) in settings(text) {
+        if section == "extensions" {
             check_extension(&key, &value)?;
         }
     }
     Ok(())
+}
+
+/// Whether a setting leaves a worktree match decidable: it does not
+/// convert content, name rules this crate does not read, move the
+/// worktree or include other configuration. A setting that only changes
+/// how git compares names or modes can make the worktree differ, never
+/// match, so it passes.
+fn decidable(section: &str, key: &str, value: &str) -> bool {
+    let falsy = matches!(value, "false" | "no" | "off" | "0" | "");
+    match (section, key) {
+        _ if section.starts_with("include") => false,
+        ("core", "autocrlf" | "bare" | "sparsecheckout") => falsy,
+        ("core", "excludesfile" | "attributesfile" | "worktree") => false,
+        ("extensions", "worktreeconfig") => falsy,
+        _ => true,
+    }
+}
+
+/// Refuses a configuration under which a worktree match (REC-27) cannot
+/// be decided; see [`decidable`].
+///
+/// # Errors
+///
+/// [`Error::Unsupported`] for such a setting.
+pub(crate) fn check_worktree_config(text: &str) -> Result<(), Error> {
+    if settings(text).iter().all(|(s, k, v)| decidable(s, k, v)) {
+        Ok(())
+    } else {
+        Err(Error::Unsupported("git configuration setting"))
+    }
 }
 
 #[cfg(test)]

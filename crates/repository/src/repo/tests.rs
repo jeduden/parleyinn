@@ -2,7 +2,7 @@ use std::fs;
 
 use testkit::TempDir;
 
-use super::{Repo, check_config};
+use super::{Repo, check_config, check_worktree_config, settings};
 use crate::Error;
 
 fn unsupported_format(text: &str) -> bool {
@@ -182,4 +182,37 @@ fn a_common_directory_that_is_a_file_is_refused() {
     fs::write(dir.path().join("commondir"), "file\n").unwrap();
     fs::write(dir.path().join("file"), "x").unwrap();
     assert!(unsupported(Repo::open(dir.path())));
+}
+
+#[test]
+fn a_key_with_no_value_holds_true_and_comments_hold_nothing() {
+    let found = settings("[Core]\n\tBare\n# a = b\n; c\n[x] y = \"Z\" ; note\n");
+    let expected = [("core", "bare", "true"), ("x", "y", "z")]
+        .map(|(s, k, v)| (s.to_owned(), k.to_owned(), v.to_owned()));
+    assert_eq!(found, expected);
+}
+
+#[test]
+fn a_plain_configuration_leaves_a_worktree_match_decidable() {
+    let text = "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\
+                \tignorecase = true\n\tautocrlf = false\n[remote \"origin\"]\n\turl = x\n";
+    assert!(check_worktree_config(text).is_ok());
+}
+
+#[test]
+fn a_setting_that_hides_what_git_compares_leaves_it_undecided() {
+    for text in [
+        "[core]\n\tautocrlf = input\n",
+        "[core]\n\tautocrlf\n",
+        "[core]\n\tbare = true\n",
+        "[core]\n\tsparseCheckout = true\n",
+        "[core]\n\texcludesFile = ~/.ignore\n",
+        "[core]\n\tattributesFile = x\n",
+        "[core]\n\tworktree = /elsewhere\n",
+        "[extensions]\n\tworktreeConfig = true\n",
+        "[include]\n\tpath = more\n",
+        "[includeIf \"onbranch:x\"]\n\tpath = more\n",
+    ] {
+        assert!(unsupported(check_worktree_config(text)), "{text:?}");
+    }
 }
