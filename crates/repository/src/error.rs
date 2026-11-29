@@ -29,6 +29,9 @@ pub enum Error {
     Deadline,
     /// A size or count passed its bound; the text says which.
     TooLarge(&'static str),
+    /// A worktree file changed while it was read, so what it holds is
+    /// not known.
+    Changed,
 }
 
 impl Error {
@@ -49,6 +52,7 @@ impl fmt::Display for Error {
             Self::Unsupported(what) => write!(f, "unsupported repository layout: {what}"),
             Self::Deadline => f.write_str("deadline passed"),
             Self::TooLarge(what) => write!(f, "too large: {what}"),
+            Self::Changed => f.write_str("worktree file changed while it was read"),
         }
     }
 }

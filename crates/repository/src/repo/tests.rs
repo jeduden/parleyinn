@@ -2,7 +2,9 @@ use std::fs;
 
 use testkit::TempDir;
 
-use super::{Repo, check_config};
+#[cfg(target_os = "linux")]
+use super::check_worktree_config;
+use super::{Repo, check_config, settings, unquote};
 use crate::Error;
 
 fn unsupported_format(text: &str) -> bool {
@@ -182,4 +184,91 @@ fn a_common_directory_that_is_a_file_is_refused() {
     fs::write(dir.path().join("commondir"), "file\n").unwrap();
     fs::write(dir.path().join("file"), "x").unwrap();
     assert!(unsupported(Repo::open(dir.path())));
+}
+
+#[test]
+fn a_key_with_no_value_holds_true_and_comments_hold_nothing() {
+    let found = settings("[Core]\n\tBare\n# a = b\n; c\n[x] y = \"Z\" ; note\n");
+    let expected = [("core", "bare", "true"), ("x", "y", "Z")]
+        .map(|(s, k, v)| (s.to_owned(), k.to_owned(), v.to_owned()));
+    assert_eq!(found, expected);
+}
+
+#[test]
+fn a_comment_starts_outside_quotes_only() {
+    let text = "[core]\n\tbare # x = y\n\tp = \"/a#b;c\" # note\n\tq = \"say \\\"hi\\\"\\t\\n\\\\\"\n\tr = a\\";
+    let found = settings(text);
+    let values: Vec<(&str, &str)> = found
+        .iter()
+        .map(|(_, k, v)| (k.as_str(), v.as_str()))
+        .collect();
+    let expected = [
+        ("bare", "true"),
+        ("p", "/a#b;c"),
+        ("q", "say \"hi\"\t\n\\"),
+        ("r", "a"),
+    ];
+    assert_eq!(values, expected);
+}
+
+#[test]
+fn a_line_ending_in_a_backslash_goes_on_in_the_next_but_a_comment_does_not() {
+    let text = "[core]\n\tautocrlf = \\\ntrue\n\tp = a\\\\\n# x \\\n\tbare = no\n";
+    let found = settings(text);
+    let values: Vec<(&str, &str)> = found
+        .iter()
+        .map(|(_, k, v)| (k.as_str(), v.as_str()))
+        .collect();
+    assert_eq!(values, [("autocrlf", "true"), ("p", "a\\"), ("bare", "no")]);
+}
+
+#[test]
+fn a_comment_after_a_quote_that_goes_on_ends_the_line() {
+    let text = "[core]\n\tp = \"x\\\ny\" # c \\\n\tautocrlf = true\n";
+    let keys: Vec<String> = settings(text).into_iter().map(|(_, k, _)| k).collect();
+    assert_eq!(keys, ["p", "autocrlf"]);
+}
+
+#[test]
+fn many_lines_that_go_on_are_read_in_linear_time() {
+    let text = format!("[core]\n\tp = {}x\n", "a\\\n".repeat(200_000));
+    let found = settings(&text);
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].2.len(), 200_001);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_plain_configuration_leaves_a_worktree_match_decidable() {
+    let text = "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = False\n\
+                \tignorecase = true\n\tautocrlf = false\n[remote \"origin\"]\n\turl = x\n";
+    assert!(check_worktree_config(text).is_ok());
+    for falsy in ["no", "off", "0", "", "FALSE"] {
+        let text = format!("[core]\n\tautocrlf = {falsy}\n\tsparseCheckout = {falsy}\n");
+        assert!(check_worktree_config(&text).is_ok(), "{falsy:?}");
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_setting_that_hides_what_git_compares_leaves_it_undecided() {
+    for text in [
+        "[core]\n\tautocrlf = input\n",
+        "[core]\n\tautocrlf\n",
+        "[core]\n\tbare = true\n",
+        "[core]\n\tsparseCheckout = true\n",
+        "[core]\n\texcludesFile = ~/.ignore\n",
+        "[core]\n\tattributesFile = x\n",
+        "[core]\n\tworktree = /elsewhere\n",
+        "[extensions]\n\tworktreeConfig = true\n",
+        "[include]\n\tpath = more\n",
+        "[includeIf \"onbranch:x\"]\n\tpath = more\n",
+    ] {
+        assert!(unsupported(check_worktree_config(text)), "{text:?}");
+    }
+}
+
+#[test]
+fn a_value_ending_in_a_lone_backslash_drops_it() {
+    assert_eq!(unquote(r#" "a\tb" c\"#), "a\tb c");
 }

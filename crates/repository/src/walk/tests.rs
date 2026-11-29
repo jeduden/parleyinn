@@ -5,7 +5,7 @@ use std::path::Path;
 
 use testkit::TempDir;
 
-use super::{MAX_COMMITS, check_commit, lowest_root, parents, read_shallow};
+use super::{MAX_COMMITS, check_commit, lowest_root, parents, read_shallow, tree_of};
 use crate::fixture::{commit_body, put_commit, put_object};
 use crate::objects::Objects;
 use crate::repo::Repo;
@@ -207,6 +207,13 @@ fn a_commit_opens_with_a_tree_header_that_names_an_id() {
     }
     let bytes = [b"tree ".as_slice(), &[0xff; 40], b"\n"].concat();
     assert!(corrupt(check_commit(&bytes)));
+}
+
+#[test]
+fn a_commit_names_its_tree_in_its_first_header() {
+    let body = format!("tree {}\nparent {}\n\nm\n", "a".repeat(40), "b".repeat(40));
+    assert_eq!(tree_of(body.as_bytes()).unwrap().as_str(), "a".repeat(40));
+    assert!(corrupt(tree_of(b"parent x\n").map(|_| ())));
 }
 
 #[test]

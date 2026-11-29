@@ -1,4 +1,4 @@
-use super::{CommitId, RepositoryIdentity};
+use super::{CommitId, RepositoryIdentity, TreeId};
 
 const ID: &str = "0123456789abcdef0123456789abcdef01234567";
 
@@ -46,6 +46,12 @@ fn ids_order_by_their_text() {
     let low = CommitId::parse(&"0".repeat(40)).unwrap();
     let high = CommitId::parse(&"f".repeat(40)).unwrap();
     assert!(low < high);
+}
+
+#[test]
+fn a_tree_id_parses_as_a_commit_id_does() {
+    assert_eq!(TreeId::parse(ID).unwrap().as_str(), ID);
+    assert!(TreeId::parse("abc").is_none());
 }
 
 #[test]

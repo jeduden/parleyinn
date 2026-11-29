@@ -10,6 +10,8 @@ use crate::inflate::adler32;
 use crate::loose;
 use crate::sha1::object_id;
 
+#[cfg(target_os = "linux")]
+pub(crate) mod index;
 pub(crate) mod pack;
 
 /// The bytes `text` spells in hexadecimal digits.
@@ -69,6 +71,29 @@ pub(crate) fn commit_body(parents: &[&CommitId], message: &str) -> String {
 /// real id, and returns the id.
 pub(crate) fn put_commit(objects: &Path, parents: &[&CommitId], message: &str) -> CommitId {
     put_object(objects, "commit", commit_body(parents, message).as_bytes())
+}
+
+/// Makes a FIFO at `path` with `mkfifo`, which std cannot, waiting for
+/// it up to a deadline (ENG-03).
+#[expect(
+    clippy::disallowed_types,
+    reason = "a test makes a FIFO with mkfifo; the crate under test starts no program"
+)]
+pub(crate) fn mkfifo(path: &Path) {
+    let mut child = std::process::Command::new("mkfifo")
+        .arg(path)
+        .spawn()
+        .unwrap();
+    let step = std::time::Duration::from_millis(10);
+    let mut waited = std::time::Duration::ZERO;
+    while child.try_wait().unwrap().is_none() {
+        assert!(
+            waited < std::time::Duration::from_secs(10),
+            "mkfifo did not exit"
+        );
+        std::thread::sleep(step);
+        waited += step;
+    }
 }
 
 /// A small deterministic generator (xorshift64*), so a corruption loop

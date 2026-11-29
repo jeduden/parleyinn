@@ -10,7 +10,11 @@
 
 use std::fs::{self, File};
 use std::io::{ErrorKind, Read};
+#[cfg(unix)]
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
+#[cfg(target_os = "linux")]
+use std::{os::fd::AsRawFd, os::unix::fs::MetadataExt, path::PathBuf};
 
 use crate::Error;
 
@@ -107,32 +111,50 @@ pub(crate) fn open_checked(path: &Path) -> Result<File, Error> {
     }
 }
 
-/// Makes `options` open without waiting on a FIFO and without following
-/// a link. `libc` would name these flags; the values are the platform's
-/// own, which std takes as plain integers.
+/// The flag that makes an open not wait on a FIFO, and the one that
+/// makes it not follow a link. `libc` would name them; the values are
+/// the platform's own, which std takes as plain integers. Elsewhere the
+/// look with `symlink_metadata` is all there is.
 #[cfg(target_os = "linux")]
-fn no_wait_no_follow(options: &mut fs::OpenOptions) {
-    use std::os::unix::fs::OpenOptionsExt;
-    const O_NONBLOCK: i32 = 0o4000;
-    #[cfg(any(target_arch = "aarch64", target_arch = "arm"))]
-    const O_NOFOLLOW: i32 = 0o100_000;
-    #[cfg(not(any(target_arch = "aarch64", target_arch = "arm")))]
-    const O_NOFOLLOW: i32 = 0o400_000;
-    options.custom_flags(O_NONBLOCK | O_NOFOLLOW);
-}
-
-/// See the Linux version.
+const O_NONBLOCK: i32 = 0o4000;
+#[cfg(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "arm")))]
+const O_NOFOLLOW: i32 = 0o100_000;
+#[cfg(all(
+    target_os = "linux",
+    not(any(target_arch = "aarch64", target_arch = "arm"))
+))]
+const O_NOFOLLOW: i32 = 0o400_000;
 #[cfg(target_os = "macos")]
+const O_NONBLOCK: i32 = 0x4;
+#[cfg(target_os = "macos")]
+const O_NOFOLLOW: i32 = 0x100;
+#[cfg(all(unix, not(any(target_os = "linux", target_os = "macos"))))]
+const O_NONBLOCK: i32 = 0;
+#[cfg(all(unix, not(any(target_os = "linux", target_os = "macos"))))]
+const O_NOFOLLOW: i32 = 0;
+
+/// Makes `options` open without waiting on a FIFO and without following
+/// a link. Off Unix there are no such flags, and the look is all there
+/// is.
+#[cfg(unix)]
 fn no_wait_no_follow(options: &mut fs::OpenOptions) {
-    use std::os::unix::fs::OpenOptionsExt;
-    const O_NONBLOCK: i32 = 0x4;
-    const O_NOFOLLOW: i32 = 0x100;
     options.custom_flags(O_NONBLOCK | O_NOFOLLOW);
 }
 
-/// Elsewhere the look with `symlink_metadata` is all there is.
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
-fn no_wait_no_follow(_options: &mut fs::OpenOptions) {}
+#[cfg(not(unix))]
+fn no_wait_no_follow(_: &mut fs::OpenOptions) {}
+
+/// All of the open `file`, up to `limit` bytes.
+fn read_open(file: File, limit: u64) -> Result<Vec<u8>, Error> {
+    let mut data = Vec::new();
+    file.take(limit.saturating_add(1))
+        .read_to_end(&mut data)
+        .map_err(Error::io("a repository file"))?;
+    if data.len() as u64 > limit {
+        return Err(Error::TooLarge("repository file"));
+    }
+    Ok(data)
+}
 
 /// The bytes of the regular file `rel` below `base`, or `None` when
 /// there is no such file.
@@ -146,14 +168,90 @@ pub(crate) fn read_limited(base: &Path, rel: &str, limit: u64) -> Result<Option<
     let Some(file) = open_below(base, rel)? else {
         return Ok(None);
     };
-    let mut data = Vec::new();
-    file.take(limit.saturating_add(1))
-        .read_to_end(&mut data)
-        .map_err(Error::io("a repository file"))?;
-    if data.len() as u64 > limit {
-        return Err(Error::TooLarge("repository file"));
+    read_open(file, limit).map(Some)
+}
+
+/// The bytes of the OS user's own file at `path`, such as their git
+/// configuration, or `None` when there is none. It is no file of a
+/// clone, so a symbolic link to it, as a dotfiles checkout makes, is
+/// followed; a FIFO, a device or a directory is still refused, and never
+/// waited on.
+///
+/// # Errors
+///
+/// [`Error::Unsupported`] for a file that is not a regular one;
+/// [`Error::TooLarge`] past `limit`; [`Error::Io`] when it cannot be
+/// read.
+#[cfg(target_os = "linux")]
+pub(crate) fn read_user_file(path: &Path, limit: u64) -> Result<Option<Vec<u8>>, Error> {
+    match fs::metadata(path) {
+        Ok(meta) if meta.is_file() => {}
+        Ok(_) => return Err(NOT_REGULAR),
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(Error::io("a git configuration file")(e)),
     }
-    Ok(Some(data))
+    let mut options = fs::OpenOptions::new();
+    options.read(true).custom_flags(O_NONBLOCK);
+    let file = options
+        .open(path)
+        .map_err(Error::io("a git configuration file"))?;
+    let meta = file
+        .metadata()
+        .map_err(Error::io("a git configuration file"))?;
+    let file = meta.is_file().then_some(file).ok_or(NOT_REGULAR)?;
+    read_open(file, limit).map(Some)
+}
+
+/// A worktree directory held open, with a path that names exactly the
+/// directory opened however it is moved, or whatever is put where it
+/// was: `/proc/self/fd/N`. A name joined to that path is looked up in
+/// that directory and nowhere else, as `openat` would look it up, so a
+/// parent swapped for a link after it was opened cannot send a later
+/// read outside the worktree. `/proc` gives it on Linux only.
+#[cfg(target_os = "linux")]
+pub(crate) struct Pinned {
+    _open: File,
+    path: PathBuf,
+}
+
+#[cfg(target_os = "linux")]
+impl Pinned {
+    /// Opens the directory at `path` without following a link or
+    /// waiting on a FIFO.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Changed`] when `path` is no longer a directory, a link
+    /// put in its place included; [`Error::Unsupported`] when `/proc`
+    /// does not name the directory opened; [`Error::Io`] when it cannot
+    /// be opened.
+    pub(crate) fn open(path: &Path) -> Result<Self, Error> {
+        let mut options = fs::OpenOptions::new();
+        options.read(true);
+        no_wait_no_follow(&mut options);
+        let open = match options.open(path) {
+            Ok(open) => open,
+            Err(_) if fs::symlink_metadata(path).is_ok_and(|m| m.is_symlink()) => {
+                return Err(Error::Changed);
+            }
+            Err(e) => return Err(Error::io("a worktree directory")(e)),
+        };
+        let meta = open.metadata().map_err(Error::io("a worktree directory"))?;
+        if !meta.is_dir() {
+            return Err(Error::Changed);
+        }
+        let path = PathBuf::from(format!("/proc/self/fd/{}", open.as_raw_fd()));
+        fs::metadata(&path)
+            .ok()
+            .filter(|named| (named.dev(), named.ino()) == (meta.dev(), meta.ino()))
+            .ok_or(Error::Unsupported("worktree read without /proc"))?;
+        Ok(Self { _open: open, path })
+    }
+
+    /// The path that names the directory opened.
+    pub(crate) fn path(&self) -> &Path {
+        &self.path
+    }
 }
 
 #[cfg(test)]

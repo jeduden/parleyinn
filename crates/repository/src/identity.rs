@@ -42,6 +42,26 @@ impl CommitId {
     }
 }
 
+/// A tree's id in git's SHA-1 object format: forty lowercase
+/// hexadecimal digits, as a commit's.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct TreeId(pub(crate) CommitId);
+
+impl TreeId {
+    /// The id `text` spells, or `None` unless it is exactly forty
+    /// lowercase hexadecimal digits.
+    #[must_use]
+    pub fn parse(text: &str) -> Option<Self> {
+        CommitId::parse(text).map(Self)
+    }
+
+    /// The forty lowercase hexadecimal digits.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        self.0.as_str()
+    }
+}
+
 /// What a directory's repository is called (LANE-02).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RepositoryIdentity {
