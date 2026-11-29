@@ -21,7 +21,7 @@ use record::digest::Digest;
 use serde_json::{Value, json};
 
 use super::list::{Check, CheckList};
-use super::receipt::{Body, CI_ATTESTED, CLAIM, OWN_CHECK, Outcome, Receipt, WITNESS_CHECK};
+use super::receipt::{Body, CI_ATTESTED, CLAIM, CheckResult, OWN_CHECK, Receipt, WITNESS_CHECK};
 
 /// The operation each audit entry of a check names.
 const OP: &str = "result-receipt check";
@@ -352,7 +352,7 @@ fn off_tree(body: &Body) -> Vec<Refusal> {
 }
 
 /// Whether two results name one check.
-fn duplicated(results: &[Outcome]) -> bool {
+fn duplicated(results: &[CheckResult]) -> bool {
     results
         .iter()
         .enumerate()
@@ -418,7 +418,7 @@ fn rank(class: &str) -> u8 {
 }
 
 /// Why the receipt does not answer `check`: none when it does.
-fn gap(check: &Check, results: &[Outcome]) -> Option<Why> {
+fn gap(check: &Check, results: &[CheckResult]) -> Option<Why> {
     let Some(result) = results.iter().find(|r| r.name == check.name) else {
         return Some(Why::NoResult);
     };

@@ -36,7 +36,7 @@ pub(crate) const CI_ATTESTED: &str = "CI attested";
 
 /// One check's recorded result.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Outcome {
+pub(crate) struct CheckResult {
     pub(crate) name: String,
     /// The digest of the check's entry in the list of checks.
     pub(crate) entry_digest: Digest,
@@ -80,7 +80,7 @@ pub(crate) struct Body {
     pub(crate) commit: String,
     pub(crate) tree: String,
     pub(crate) list_digest: Digest,
-    pub(crate) results: Vec<Outcome>,
+    pub(crate) results: Vec<CheckResult>,
     pub(crate) review: Option<Review>,
     /// The digest of the reviewer definitions the review ran under.
     pub(crate) reviewer_definitions: Option<Digest>,
@@ -187,7 +187,7 @@ impl Body {
         let results = match f.take("results")? {
             Value::Array(items) => items
                 .into_iter()
-                .map(Outcome::from_value)
+                .map(CheckResult::from_value)
                 .collect::<Result<_, _>>()?,
             _ => return Err(malformed("results is not a list")),
         };
@@ -212,7 +212,7 @@ impl Body {
     }
 }
 
-impl Outcome {
+impl CheckResult {
     fn from_value(value: Value) -> Result<Self, ReceiptError> {
         let mut f = Fields::of(value, "result")?;
         let name = text(f.take("name")?, "name")?;

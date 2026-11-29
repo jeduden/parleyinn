@@ -11,7 +11,7 @@ use record::digest::Digest;
 
 use super::check_events::CheckEvents;
 use super::list::{Check, CheckList};
-use super::receipt::{Body, CLAIM, OWN_CHECK, Outcome, Receipt, ReceiptError, Reuse, Review};
+use super::receipt::{Body, CLAIM, CheckResult, OWN_CHECK, Receipt, ReceiptError, Reuse, Review};
 
 /// A check's events, with the tree it was executed on: none while
 /// unbound.
@@ -73,14 +73,14 @@ impl std::error::Error for MakeError {
 /// `own check` on the tree it was bound to, and `claim` while unbound,
 /// as a receipt never raises a result's evidence class (ENG-42). A
 /// result bound to another tree is no result for this commit.
-fn fresh(check: &Check, found: &CheckOnTree, tree: &str) -> Option<Outcome> {
+fn fresh(check: &Check, found: &CheckOnTree, tree: &str) -> Option<CheckResult> {
     let class = match found.tree.as_deref() {
         None => CLAIM,
         Some(bound) if bound == tree => OWN_CHECK,
         Some(_) => return None,
     };
 
-    Some(Outcome {
+    Some(CheckResult {
         name: check.name.clone(),
         entry_digest: check.entry_digest,
         passed: found.events.passed,
@@ -93,14 +93,14 @@ fn fresh(check: &Check, found: &CheckOnTree, tree: &str) -> Option<Outcome> {
 
 /// The result `earlier` holds for `check`'s entry on `tree`, a bound
 /// tree, copied as reused and keeping its class and address.
-fn reused(check: &Check, earlier: &Receipt, tree: &str) -> Option<Outcome> {
+fn reused(check: &Check, earlier: &Receipt, tree: &str) -> Option<CheckResult> {
     let found = earlier
         .body
         .results
         .iter()
         .find(|r| r.entry_digest == check.entry_digest && r.tree.as_deref() == Some(tree))?;
 
-    Some(Outcome {
+    Some(CheckResult {
         reuse: Reuse::Reused,
         ..found.clone()
     })
@@ -126,7 +126,7 @@ fn earlier(bytes: Option<&[u8]>, signer: &PublicKey) -> Result<Option<Receipt>, 
 /// Each check's result, in the list's order: its fresh events for this
 /// commit, or else the earlier receipt's result for its entry on this
 /// tree; a check with neither has none.
-fn outcomes(inputs: &Inputs, earlier: Option<&Receipt>) -> Vec<Outcome> {
+fn check_results(inputs: &Inputs, earlier: Option<&Receipt>) -> Vec<CheckResult> {
     inputs
         .list
         .checks
@@ -164,7 +164,7 @@ pub(crate) fn body(inputs: &Inputs, signer: &PublicKey) -> Result<Body, MakeErro
         commit: inputs.commit.to_owned(),
         tree: inputs.tree.to_owned(),
         list_digest: inputs.list.digest,
-        results: outcomes(inputs, earlier.as_ref()),
+        results: check_results(inputs, earlier.as_ref()),
         review: inputs.review.map(review).transpose()?,
         reviewer_definitions: inputs.reviewer_definitions.map(|b| Digest::of(&[b])),
         follows: inputs.follows.map(|bytes| Digest::of(&[bytes])),

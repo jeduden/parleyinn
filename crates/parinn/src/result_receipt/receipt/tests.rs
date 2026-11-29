@@ -18,7 +18,7 @@ pub(crate) fn body() -> Body {
         tree: "b".repeat(40),
         list_digest: Digest::of(&[b"list"]),
         results: vec![
-            Outcome {
+            CheckResult {
                 name: "fmt".into(),
                 entry_digest: Digest::of(&[b"entry"]),
                 passed: true,
@@ -27,7 +27,7 @@ pub(crate) fn body() -> Body {
                 reuse: Reuse::Fresh,
                 address: event(4),
             },
-            Outcome {
+            CheckResult {
                 name: "lint".into(),
                 entry_digest: Digest::of(&[b"lint"]),
                 passed: false,
