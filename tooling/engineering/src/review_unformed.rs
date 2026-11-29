@@ -14,7 +14,7 @@
 use std::path::Path;
 
 use crate::Checkout;
-use crate::review_refusals::{GENERALIST, UNKNOWN_FINDING};
+use crate::review_refusals::{COUNTED, GENERALIST, UNKNOWN_FINDING};
 use crate::review_weighings::{
     ELSEWHERE, PLACE, WeighingHost, gaps_in, outcome_in, partial_problems, run_with,
 };
@@ -24,10 +24,6 @@ use crate::review_weighings::{
 pub const DROPS: &str = "src/a.rs:1 — dropped — it cites no requirement the change breaks";
 /// The one that keeps it as blocking.
 pub const KEEPS: &str = "src/a.rs:1 — blocking — a hook panics";
-
-/// What the summary says of the one line kept in no form.
-pub const COUNTED: &str =
-    "Kept at its place in no form, for its generalist to weigh as it states: 1 line";
 
 /// What is wrong with what `review-run` wrote in `workdir` for a
 /// generalist that dropped the line kept at [`PLACE`]: a review that

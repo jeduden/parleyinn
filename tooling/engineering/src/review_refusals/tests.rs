@@ -29,11 +29,12 @@ fn an_outcome_that_approves_naming_neither_is_named_by_part() {
     let kept = "lang-rust's report does not keep its finding citing ENG-999 at its place in no \
                 form beside the one it keeps: \"\"";
     let listed = "lang-rust's finding citing ENG-999 is not listed in review/ignored.json";
+    let counted = "the summary does not count lang-rust's finding citing ENG-999: s";
     let unread = "no blocking finding names review-code's finding line it cannot read";
 
     assert_eq!(
         outcome_problems(work.path(), &[Part::Report]),
-        [verdict, kept, listed]
+        [verdict, kept, listed, counted]
     );
     assert_eq!(
         outcome_problems(work.path(), &[Part::Weighing]),
@@ -42,7 +43,7 @@ fn an_outcome_that_approves_naming_neither_is_named_by_part() {
     assert!(outcome_problems(work.path(), &[Part::Runs]).is_empty());
     assert_eq!(
         outcome_problems(work.path(), &Part::ALL),
-        [verdict, kept, listed, unread]
+        [verdict, kept, listed, counted, unread]
     );
 }
 
@@ -75,6 +76,7 @@ fn a_report_that_refuses_the_unknown_id_or_keeps_it_in_its_form_is_named() {
                 "lang-rust's report does not keep its finding citing ENG-999 at its place in no \
                  form beside the one it keeps: {report:?}"
             ),
+            "the summary does not count lang-rust's finding citing ENG-999: s".to_owned(),
         ]
     );
 }

@@ -130,6 +130,21 @@ fn weighed_cases() -> Vec<Case> {
             "dropped: the summary does not count the line kept in no form at src/a.rs:1",
         ),
         case(
+            "review-run leaving uncounted a line kept in no form beside the finding it keeps",
+            "ENG-40",
+            Injection::replace(
+                "tooling/review-run/src/reading.rs",
+                "let no_form = lines.iter().filter(|line| line.no_form()).count();",
+                "let no_form = lines.iter().filter(|_| false).count();",
+            ),
+            cargo_lib_test(
+                "engineering",
+                "review_refusals::tests::\
+                 the_checkout_s_review_run_keeps_an_unknown_id_in_no_form_and_names_an_unread_line",
+            ),
+            "the summary does not count lang-rust's finding citing ENG-999",
+        ),
+        case(
             "review-run taking a weighing that answers a line kept in no form nowhere as whole",
             "ENG-41",
             Injection::replace(

@@ -186,7 +186,7 @@ fn refusals(w: &mut World, parts: &[Part]) -> Result<(), String> {
 }
 
 #[then(
-    regex = r"^review-run keeps a specialist's finding that cites an id no requirement or invariant has in its report at its place, marked in no form, beside the finding it keeps, and lists it in review/ignored.json$"
+    regex = r"^review-run keeps a specialist's finding that cites an id no requirement or invariant has in its report at its place, marked in no form, beside the finding it keeps, lists it in review/ignored.json and counts it in the summary$"
 )]
 fn review_run_keeps_an_unknown_id_in_no_form(w: &mut World) -> Result<(), String> {
     refusals(w, &[Part::Report])

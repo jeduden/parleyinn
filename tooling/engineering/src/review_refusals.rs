@@ -3,17 +3,17 @@
 //! tree, so it reads a cited id by its shape alone; the runner, which
 //! reads the SRS, keeps a specialist's finding that cites an id no
 //! requirement or invariant has in its report at its place, in no form,
-//! for its generalist to weigh, beside the finding it keeps, and lists
-//! it in `review/ignored.json` (ENG-40). A generalist's finding line the
-//! runner cannot read is named in a blocking finding, never dropped as
-//! prose (ENG-41). A specialist's run that was paid for is not run
-//! again though a line of its log names no file and line, and the gate,
-//! run on what `review-run` wrote, posts the request for changes rather
-//! than failing (ENG-39). The check runs `review-run` on a work
-//! directory with a stand-in for the `claude` command line whose
-//! specialist states such lines on every run and whose generalist
-//! answers such a line, and requires of each part it is given what that
-//! part holds.
+//! for its generalist to weigh, beside the finding it keeps, lists it
+//! in `review/ignored.json` and counts it in the summary (ENG-40). A
+//! generalist's finding line the runner cannot read is named in a
+//! blocking finding, never dropped as prose (ENG-41). A specialist's
+//! run that was paid for is not run again though a line of its log
+//! names no file and line, and the gate, run on what `review-run`
+//! wrote, posts the request for changes rather than failing (ENG-39).
+//! The check runs `review-run` on a work directory with a stand-in for
+//! the `claude` command line whose specialist states such lines on every
+//! run and whose generalist answers such a line, and requires of each
+//! part it is given what that part holds.
 
 use std::fs;
 use std::path::Path;
@@ -40,14 +40,17 @@ pub const PLACELESS: &str = "path:line — if not addressed: a copied form — I
 pub const KNOWN_FINDING: &str = "src/b.rs:2 — if not addressed: a panic stops the hook — I9";
 /// The finding line the generalist answers, its place unreadable.
 pub const UNREAD: &str = "src/a.rs:x — blocking — an unwrap — lang-rust";
+/// What the summary says of the one line kept in no form.
+pub const COUNTED: &str =
+    "Kept at its place in no form, for its generalist to weigh as it states: 1 line";
 
 /// A part of the check, each holding `review-run` to one requirement's
 /// sentences.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Part {
     /// ENG-40: the specialist's finding citing [`UNKNOWN_ID`] is kept in
-    /// its report at its place in no form, beside [`KNOWN_FINDING`], and
-    /// listed in `review/ignored.json`.
+    /// its report at its place in no form, beside [`KNOWN_FINDING`],
+    /// listed in `review/ignored.json` and counted in the summary.
     Report,
     /// ENG-41: the generalist's finding line [`UNREAD`] is named in a
     /// blocking finding, so the review requests changes.
@@ -160,9 +163,9 @@ pub fn prepare(checkout: &Checkout, workdir: &Path) -> Result<(), String> {
 /// the parts `parts` names: for the report and the weighing, a review
 /// that does not request changes; for the report, the specialist's
 /// finding citing [`UNKNOWN_ID`] refused in a blocking finding, not kept
-/// in its report at its place in no form, or not listed beside the
-/// outcome; for the weighing, the generalist's line not named in a
-/// blocking finding. The runs read no outcome.
+/// in its report at its place in no form, not listed beside the outcome
+/// or not counted in its summary; for the weighing, the generalist's
+/// line not named in a blocking finding. The runs read no outcome.
 #[must_use]
 pub fn outcome_problems(workdir: &Path, parts: &[Part]) -> Vec<String> {
     let report = parts.contains(&Part::Report);
@@ -187,7 +190,7 @@ pub fn outcome_problems(workdir: &Path, parts: &[Part]) -> Vec<String> {
         })
     };
     if report {
-        problems.extend(report_problems(workdir, named));
+        problems.extend(report_problems(workdir, &outcome.summary, named));
     }
     if weighing && !named("review/", UNREAD) {
         problems.push(format!(
@@ -200,10 +203,15 @@ pub fn outcome_problems(workdir: &Path, parts: &[Part]) -> Vec<String> {
 
 /// What is wrong with the specialist's report `review-run` wrote in
 /// `workdir`, by `named`, whether a blocking finding at a path holds
-/// some words: its finding citing [`UNKNOWN_ID`] refused in one, not
-/// kept at its place in no form beside [`KNOWN_FINDING`], or not listed
-/// in `review/ignored.json`.
-fn report_problems(workdir: &Path, named: impl Fn(&str, &str) -> bool) -> Vec<String> {
+/// some words, and the outcome's `summary`: its finding citing
+/// [`UNKNOWN_ID`] refused in one, not kept at its place in no form
+/// beside [`KNOWN_FINDING`], not listed in `review/ignored.json`, or not
+/// counted in the summary.
+fn report_problems(
+    workdir: &Path,
+    summary: &str,
+    named: impl Fn(&str, &str) -> bool,
+) -> Vec<String> {
     let mut problems = Vec::new();
     if named(
         &format!("review/reports/{SPECIALIST}.md"),
@@ -228,6 +236,11 @@ fn report_problems(workdir: &Path, named: impl Fn(&str, &str) -> bool) -> Vec<St
     if !ignored.contains(UNKNOWN_FINDING) {
         problems.push(format!(
             "{SPECIALIST}'s finding citing {UNKNOWN_ID} is not listed in review/ignored.json"
+        ));
+    }
+    if !summary.contains(COUNTED) {
+        problems.push(format!(
+            "the summary does not count {SPECIALIST}'s finding citing {UNKNOWN_ID}: {summary}"
         ));
     }
 
