@@ -8,9 +8,10 @@ summary: >-
   sentences on the lines no one typed at a harness session's input are
   now PRV-15, word for word and in their order, with PRV-08's priority,
   verification and trace, and ENG-29 names PRV-15 as split off from the
-  requirements it guards. PRV-08's sentence on the `user` class names
-  PRV-15's limits. No rule changes, and no invariant's words. The
-  security reviewer is the stakeholder, `jeduden`.
+  requirements it guards. PRV-08's sentence on the `user` class gains
+  three words, naming PRV-15's limits. No line's class or trust changes,
+  and no invariant's words do. The security reviewer is the stakeholder,
+  `jeduden`.
 ---
 # ADR-2611290614: PRV-08's rules for lines no one typed move to PRV-15
 
