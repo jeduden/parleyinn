@@ -73,7 +73,13 @@ fn a_hook_no_version_records_has_no_drift() {
 fn the_supported_hook_input_shapes_parse_and_record_the_installed_hooks() {
     let supported = supported();
     let version = supported.version("2.1.296").unwrap();
-    for hook in ["SessionStart", "UserPromptSubmit"] {
+    for hook in [
+        Hook::SessionStart,
+        Hook::UserPromptSubmit,
+        Hook::PreToolUse,
+        Hook::PostToolUse,
+    ] {
+        let hook = hook.name();
         assert!(version.shapes.contains_key(hook), "{hook}");
     }
     assert_eq!(
