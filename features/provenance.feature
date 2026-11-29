@@ -201,8 +201,9 @@ Feature: Provenance and trust (PRV)
       | a "last-prompt" transcript line repeating a typed prompt                                                                                         | harness_text     | untrusted |
 
     Examples:
-      | item                                                                                                                                             | provenance       | trust     |
-      | a "user" line carrying a prompt typed at the harness's input, matched, while every run on the node has a signed sandbox state blocking R3 and R8 | user             | trusted   |
+      | item                                                                                                                                                                                                                                                                               | provenance | trust     |
+      | a "user" line carrying a prompt typed at the harness's input, matched, while every run on the node has a signed sandbox state blocking R3 and R8                                                                                                                                   | user       | trusted   |
+      | a "PostToolUse" hook observation of a planned check's "Bash" call whose hook input carries its command, a path, a branch name and its tool response, keeping only REC-27's structural fields and the harness session and run it belongs to, while a run on the node leaves R8 open | structural | untrusted |
 
   @PRV-09 @P0 @I2 @I8 @pending
   Scenario Outline: an event's writer comes from the key that verifiably signed it, never from a field

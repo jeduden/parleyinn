@@ -65,7 +65,7 @@ adds `trigger` and `compact_summary`; `UserPromptSubmit` adds `prompt`; a
 - Evidence so far: Re-planned after S1 on Claude Code 2.1.296: recorded
   transcripts and nonce probes
 - Verified in: S1
-- Affects: INJ-*, §9.1
+- Affects: INJ-*, §9.1, REC-27
 
 `SessionStart` (every `source`), `UserPromptSubmit` and `PostToolUse` hooks can
 return `additionalContext`, and the model reads it; `PreCompact` and
@@ -170,7 +170,7 @@ A `PreCompact` hook exiting with code 2 blocks compaction
 - Evidence so far: Re-planned after S1 on Claude Code 2.1.296: measured in print
   and interactive mode
 - Verified in: S1
-- Affects: NFR-02, §9.1
+- Affects: NFR-02, §9.1, REC-27
 
 The harness timeout is configurable per hook, `SessionEnd` included; a
 `SessionEnd` hook configured without one gets ≈1.5 s; in print mode a `Stop`

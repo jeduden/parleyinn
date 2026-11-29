@@ -16,7 +16,10 @@ Reference hardware for performance targets: 2 vCPU, 4 GiB RAM, local SSD.
 - Ver: A
 
 Hook handler wall-clock time at p95 on a store with 1M events:
-`UserPromptSubmit` ≤ 50 ms; `SessionStart` ≤ 150 ms.
+`UserPromptSubmit` ≤ 50 ms; `SessionStart` ≤ 150 ms; `PreToolUse`,
+`PostToolUse` and `PostToolUseFailure` ≤ 150 ms, each worktree match
+(REC-27) included, over a generated worktree of 3,000 tracked files and 32 MiB,
+about ParleyInn's own repository's size.
 A `PermissionRequest` whose held request is kept waiting: ParleyInn's own
 processing ≤ 50 ms† beyond the wait, and the wait itself ≤ the principal's hold
 window, capped 10 s† below the harness timeout.

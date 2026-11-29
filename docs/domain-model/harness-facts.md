@@ -11,10 +11,9 @@ It changes only harness configuration, under I7.
 
 - **Harness**: The external program that runs agents, such as Claude Code or the
   Agent SDK. It keeps their transcripts, compacts their context and calls
-  ParleyInn
-  through hooks where ParleyInn writes to an agent; ParleyInn reads the rest of
-  a run
-  from its transcripts.
+  ParleyInn through hooks where ParleyInn writes to an agent, and, writing
+  nothing, where it records a planned check's worktree matches; ParleyInn reads
+  the rest of a run from its transcripts.
 - **Harness session**: The harness's own unit, which yields one transcript, plus
   one per subagent where the harness writes them apart (ASM-03). Named only when
   describing the harness, never as a ParleyInn unit. One whose harness process
@@ -54,12 +53,13 @@ It changes only harness configuration, under I7.
   line is kept whole, redacted, as untrusted `harness_text`, and such a hook
   input gets the empty answer.
 - **Hook**: The harness's callback into ParleyInn, carrying its **hook input**,
-a
-  JSON object (§9.1). The core's hook handlers answer it. ParleyInn installs
-  only
+  a JSON object (§9.1). The core's hook handlers answer it. ParleyInn installs
   the hooks through which it writes to an agent: `SessionStart`,
-  `UserPromptSubmit` and `PermissionRequest`. Git's hooks are always qualified,
-  as the commit hook.
+  `UserPromptSubmit` and `PermissionRequest`; beside them, matched to `Bash`,
+  `PreToolUse`, `PostToolUse` and `PostToolUseFailure`, which record a planned
+  check's worktree matches, record nothing for any other call and write no
+  output, so nothing to the agent (REC-27). Git's hooks are always qualified, as
+  the commit hook.
 - **Attended mark**: The harness's mark, in each hook handler's environment,
   that a harness session runs in the harness's own terminal interface, not in
   print mode or the Agent SDK (Claude Code: `CLAUDE_CODE_SESSION_ATTENDED` set
@@ -71,9 +71,10 @@ a
   prompt commitment was used up by, its `prompt_id` and whether it matched
   (PRV-08).
 - **Tool-use id**: The harness's id for one tool call, carried by the call's
-  transcript line and by its MCP call (Claude Code: `_meta`
-  `claudecode/toolUseId`). The MCP server finds the run that made a call only by
-  the transcript line carrying it (PRV-14).
+  transcript line, by its MCP call (Claude Code: `_meta`
+  `claudecode/toolUseId`) and by the call's hook inputs (REC-27). The MCP
+  server finds the run that made a call only by the transcript line carrying it
+  (PRV-14).
 - **Turn**: One exchange between the harness and the model, from an input to the
   model reply that ends it. A **turn end** is that reply: one that stops for no
   tool call and no harness pause. A **subagent end** is a subagent's
