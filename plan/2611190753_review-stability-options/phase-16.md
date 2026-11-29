@@ -1,7 +1,7 @@
 ---
 n: 16
 title: "A line on a place found sound blocks no review"
-status: "🔳"
+status: "✅"
 result: false
 ---
 # Phase 16: a line on a place found sound blocks no review

@@ -1,7 +1,7 @@
 ---
 id: 2611190753
 title: "Review stability: the open options, each with its tests"
-status: "🔳"
+status: "✅"
 summary: >-
   Plan 2610282358 closed the causes a case, an instruction or the
   bundle held. About one reviewer run in a hundred still departs, and
@@ -187,7 +187,8 @@ footer: |
 |     | ↳      | The case each SRS specialist gets for a MUST added with no change to its scenario adds a MUST that names its requirement and serves only what it traces. On the old sentence about two answers in five asked for the requirement to be fixed; on the new one none did. No requirement changes, and no scenario comes off @pending.                                                                                                                                                                                                                              |
 | 15  | ✅     | [A shared section's change is evaluated on each model](phase-15.md)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 |     | ↳      | A pull request that changes only a shared section has the cases of one component per distinct set of such sections and model run, where it ran one per set. On plan 2611211544's phase 17 the plan now holds persona-security-officer, on haiku, beside persona-agent. ENG-32 and its scenario's step change; no scenario comes off @pending.                                                                                                                                                                                                                   |
-| 16  | 🔳     | [A line on a place found sound blocks no review](phase-16.md)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| 16  | ✅     | [A line on a place found sound blocks no review](phase-16.md)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+|     | ↳      | A generalist's line at a place whose severity is none is read, as one of dropped is, as the dropped line it states, and the review counts it in its summary. A finding of another severity, such as note, still blocks the review it is in, but no answer holding one is stored, so the next review weighs again. The evaluation grades both as the review reads them. ENG-41's and ENG-32's scenarios each gain a step; no scenario comes off @pending.                                                                                                        |
 <?/catalog?>
 
 ## Acceptance Criteria
@@ -222,6 +223,6 @@ footer: |
       traces
 - [x] A shared section's change runs the cases of a component on each model
       that reads it
-- [ ] A generalist's line on a place it found sound blocks no review,
+- [x] A generalist's line on a place it found sound blocks no review,
       and a finding of another severity blocks one review, never every
       later one
