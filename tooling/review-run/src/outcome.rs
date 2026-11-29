@@ -14,9 +14,12 @@
 //! generalist's finding line the review cannot read are each named in a
 //! blocking finding of its own, so the review is decided all the same
 //! and the author sees why it was not approved; each line a specialist
-//! set aside as no finding is counted, and each finding read off its form. The gate still refuses to post a
-//! review a dispatched agent did not run in or whose report it refuses
-//! (ENG-39), as its consulted list and reports show it.
+//! set aside as no finding is counted, and each finding read off its
+//! form, as is each line at a place a generalist gives `dropped` or
+//! `none` as its severity, read as the dropped line it states (ENG-41).
+//! The gate still refuses to post a review a dispatched agent did not
+//! run in or whose report it refuses (ENG-39), as its consulted list and
+//! reports show it.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -115,6 +118,7 @@ pub fn decide(
             })
             .count(),
         ignored: crate::reading::summary(&ignored),
+        dropped_off_form: dropped_off_form(&weighings),
     };
 
     Decision {
@@ -145,6 +149,17 @@ pub fn decide(
         not_reviewed,
         ignored,
     }
+}
+
+/// How many lines of the generalists' `weighings` are dropped lines off
+/// their form, each read as the dropped line it states
+/// ([`report::dropped_off_form`]).
+fn dropped_off_form(weighings: &BTreeMap<String, String>) -> usize {
+    weighings
+        .values()
+        .flat_map(|w| w.lines())
+        .filter(|l| report::dropped_off_form(l))
+        .count()
 }
 
 /// The runs of `plan`'s specialists in `runs` that ran.
@@ -805,11 +820,13 @@ const SAYS_NOTHING: &str = "it answered no finding, no dropped one and no `none 
 /// Why one holding a finding line the review cannot read cannot.
 const UNREAD_LINE: &str = "it answered a finding line the review cannot read";
 
-/// The findings a generalist's `answer` keeps: each line that reads as
-/// a finding and is no dropped one, `nit` or `blocking` as it says, at
-/// its path in the repository ([`in_repository`]). A severity that is
-/// neither is read as blocking, the safe side, with the word it gave
-/// kept in its body.
+/// The findings a generalist's `answer` keeps: each line that reads as a
+/// finding and is no dropped one, `nit` or `blocking` as it says, at its
+/// path in the repository ([`in_repository`]). A line it gives `dropped`
+/// or `none` as its severity is a dropped one
+/// ([`report::dropped_off_form`]); any other severity is read as
+/// blocking, the safe side, with the word it gave kept in its body, and
+/// the store keeps no answer holding one.
 #[must_use]
 pub fn kept(answer: &str) -> Vec<Finding> {
     answer
@@ -871,6 +888,9 @@ struct Counts<'a> {
     /// What the summary says of the lines set aside as no finding and
     /// of the findings read off their form.
     ignored: String,
+    /// The generalists' dropped lines off their form, each read as the
+    /// dropped line it states ([`report::dropped_off_form`]).
+    dropped_off_form: usize,
 }
 
 /// The agents the summary names for what went wrong.
@@ -892,11 +912,12 @@ struct Named<'a> {
 
 /// The summary: who ran of whom, what the generalists kept, how many
 /// specialists were cut off with their whole diff read, how many
-/// generalists were cut off, how many lines
-/// were set aside, who did not run, who read part of their diff, whose
-/// report holds a line that does not read or the gate refuses, whose
-/// answer the review cannot read, who was consulted, and each
-/// generalist's closing sentence.
+/// generalists were cut off, how many lines were set aside, how many of
+/// the generalists' lines were read as the dropped line they state, who
+/// did not run, who read part of their diff, whose report holds a line
+/// that does not read or the gate refuses, whose answer the review
+/// cannot read, who was consulted, and each generalist's closing
+/// sentence.
 fn summary(counts: &Counts, named: &Named, closings: &[String]) -> String {
     let plan = counts.plan;
     let answered_of = |names: &[String]| {
@@ -942,6 +963,13 @@ fn summary(counts: &Counts, named: &Named, closings: &[String]) -> String {
         );
     }
     s.push_str(&counts.ignored);
+    if counts.dropped_off_form > 0 {
+        let _ = write!(
+            s,
+            " Read off its form, as the dropped line it states: {} of the generalists' answers.",
+            counted(counts.dropped_off_form, "line")
+        );
+    }
     for (label, names) in [
         ("Did not run", named.silent),
         ("Read part of their diff", named.partial),

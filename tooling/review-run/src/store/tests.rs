@@ -315,3 +315,23 @@ fn a_generalist_s_weighing_is_read_from_its_whole_log_not_its_final_answer_alone
     let err = accepted(Kind::Generalist, &unread_mid_run, None, &known()).unwrap_err();
     assert!(err.contains("cannot read"), "{err}");
 }
+
+#[test]
+fn a_generalist_s_answer_holding_a_finding_of_another_severity_is_not_accepted() {
+    let noted = review_eval::log::parse(&fake::log(
+        "src/a.rs:3 — note — the test reads the real checkout — test-engineer-unit\nsound.",
+        0.1,
+    ));
+    let dropped = review_eval::log::parse(&fake::log(
+        "src/a.rs:3 — none — nothing to add — test-engineer-unit\nsound.",
+        0.1,
+    ));
+
+    let err = accepted(Kind::Generalist, &noted, None, &known()).unwrap_err();
+    assert_eq!(
+        err,
+        "it answered a finding of a severity the review reads as blocking for its word alone: \
+         `src/a.rs:3 — note — the test reads the real checkout — test-engineer-unit`"
+    );
+    assert_eq!(accepted(Kind::Generalist, &dropped, None, &known()), Ok(()));
+}

@@ -992,3 +992,4 @@ fn the_places_told_are_the_places_a_weighing_is_held_to() {
 
 mod paths;
 mod read;
+mod severity;
