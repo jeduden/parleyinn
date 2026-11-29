@@ -138,8 +138,8 @@ may also name an expectation the reviewer met in other words.
   `dropped — path:line` or `none —` line it stated as it went, working notes
   left out, then its final answer's lines, all read; the last for a place and
   the source it names stands; a `blocking` finding stands beside a later `nit`;
-  each finding it must drop on a line that starts with `dropped` or gives it, or
-  `none`, as its severity, a slip; another severity fails its run. A consultant
+  each finding it must drop on a line that starts with `dropped` or at its place
+  gives it or `none`, a slip; another severity fails its run. A consultant
   is read from its answer. A case that holds its run to the pull request's tree
   fails a run that read or searched a file of the repository at the work
   directory's root, which is main's tree: every `Read`, `Grep` and `Glob` path

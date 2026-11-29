@@ -200,7 +200,7 @@ fn review_run_names_an_unread_line(w: &mut World) -> Result<(), String> {
 }
 
 #[then(
-    regex = r"^review-run reads a generalist's line at a place whose severity is none as the dropped line it states and counts it in the summary, and keeps a finding of severity note as blocking but stores no answer holding one, so a review given the answer store runs that generalist again$"
+    regex = r"^review-run reads a generalist's line at a place that gives dropped or none as the dropped line it states and counts it in the summary, and keeps a finding of severity note as blocking but stores no answer holding one, so a review given the answer store runs that generalist again$"
 )]
 fn review_run_reads_severities(w: &mut World) -> Result<(), String> {
     let work = testkit::TempDir::new().map_err(|e| format!("make a work directory: {e}"))?;

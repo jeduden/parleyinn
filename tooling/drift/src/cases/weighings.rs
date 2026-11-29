@@ -4,11 +4,11 @@
 //! weighing the place it holds, so a partial weighing passes as whole;
 //! a generalist told no report file, so it weighs reports it was never
 //! pointed to; a partial weighing stored, so the next review takes it
-//! from the answer store; a generalist's line at a place whose severity
-//! is none read as a finding, so a place it found sound blocks the
-//! review; such a line read as dropped but not counted (I6); and an
-//! answer holding a finding of another severity stored, so its block is
-//! taken again on every later review.
+//! from the answer store; a generalist's line at a place that gives
+//! none read as a finding, so a place it found sound blocks the review;
+//! such a line read as dropped but not counted (I6); and an answer
+//! holding a finding of a severity other than blocking or nit stored,
+//! so its block is taken again on every later review.
 
 use super::*;
 
@@ -17,12 +17,13 @@ fn check(test: &str) -> Check {
     cargo_lib_test("engineering", &format!("review_weighings::tests::{test}"))
 }
 
-/// The ENG-41 check of how the review reads a generalist's severity.
+/// The ENG-41 check of how the review reads the word a generalist's
+/// line at a place gives.
 fn severities() -> Check {
     cargo_lib_test(
         "engineering",
         "review_severities::tests::\
-         the_checkout_s_review_run_reads_a_none_line_as_dropped_and_stores_no_note",
+         the_checkout_s_review_run_reads_a_none_or_dropped_line_as_dropped_and_stores_no_note",
     )
 }
 
@@ -62,7 +63,7 @@ pub(super) fn cases() -> Vec<Case> {
             "review-code's partial weighing was stored as",
         ),
         case(
-            "review-run reading a generalist's line at a place whose severity is none as a finding",
+            "review-run reading a generalist's line at a place that gives none as a finding",
             "ENG-41",
             Injection::replace(
                 "tooling/review-eval/src/report.rs",
@@ -70,7 +71,7 @@ pub(super) fn cases() -> Vec<Case> {
                 "finding(line).is_some_and(|f| f.severity == DROPPED)",
             ),
             severities(),
-            "a line at src/a.rs:1 whose severity is none is not read as dropped",
+            "a line at src/a.rs:1 that gives none is not read as dropped",
         ),
         case(
             "review-run leaving a generalist's dropped line off its form uncounted",
@@ -81,7 +82,7 @@ pub(super) fn cases() -> Vec<Case> {
                 "        .filter(|_| false)\n        .count()",
             ),
             severities(),
-            "the summary does not count review-code's line at src/a.rs:1 whose severity is none",
+            "the summary does not count review-code's line at src/a.rs:1 that gives none",
         ),
         case(
             "review-run storing an answer holding a finding of another severity",
