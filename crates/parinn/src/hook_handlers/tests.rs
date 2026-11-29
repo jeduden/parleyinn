@@ -820,6 +820,36 @@ fn a_prompt_input_without_its_prompt_has_no_prompt_commitment() {
 }
 
 #[test]
+fn a_kept_cause_is_redacted_and_held_to_what_an_audit_entry_shows() {
+    let redactor = Redactor::new(&[]).unwrap().0;
+    let limited = Cell::new(0);
+    let redact = counting(&redactor, &limited);
+    let e = "the store: key AKIAIOSFODNN7EXAMPLE (os error 5)";
+
+    let unheld = Unheld::caused("could not be held:", &e, &redact);
+
+    let cause = unheld.cause.unwrap();
+    assert!(!cause.contains("AKIAIOSFODNN7EXAMPLE"), "{cause}");
+    assert!(cause.starts_with("the_store:_key_"), "{cause}");
+    assert!(
+        cause
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "_.:-".contains(c)),
+        "{cause}"
+    );
+    assert_eq!(unheld.detail, "could not be held:");
+    let long = Unheld::caused("x", &"y".repeat(500), &redact);
+    assert_eq!(long.cause.map(|c| c.len()), Some(CAUSE_CHARS));
+    assert_eq!(
+        Unheld::from("store could not be opened"),
+        Unheld {
+            detail: "store could not be opened",
+            cause: None
+        }
+    );
+}
+
+#[test]
 fn ingest_says_which_prompt_match_it_cannot_audit() {
     let mut p = Process::new();
     let path = prompt_matched_twice(&mut p);

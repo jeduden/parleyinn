@@ -276,8 +276,18 @@ impl<'j> Recording<'j> {
     /// observation held at its transcript's ingest marker. A failure is
     /// audited and counted, and the hook still answers (I9).
     fn record(&self, decoded: &Decoded, call: Option<&tool_call::Call>) {
-        if let Err(detail) = self.held(decoded, call) {
-            self.failed(detail);
+        let Err(unheld) = self.held(decoded, call) else {
+            return;
+        };
+        match &unheld.cause {
+            None => self.failed(unheld.detail),
+            Some(cause) => self.audit(&Occurrence::Keyed {
+                kind: Kind::Failed,
+                counter: Counter::HookFailed,
+                operation: self.job.hook.operation(),
+                detail: unheld.detail,
+                key: cause,
+            }),
         }
     }
 
@@ -308,7 +318,7 @@ impl<'j> Recording<'j> {
     }
 
     /// [`Self::record`]'s work, failing with what could not be done.
-    fn held(&self, decoded: &Decoded, call: Option<&tool_call::Call>) -> Result<(), &'static str> {
+    fn held(&self, decoded: &Decoded, call: Option<&tool_call::Call>) -> Result<(), Unheld> {
         let loaded = configuration::load(self.sources);
         // The redaction rules compile while the store opens, for the
         // patterns the settings layers name before any principal act is
@@ -346,7 +356,9 @@ impl<'j> Recording<'j> {
         }
         let roots = settings.texts("transcript.roots");
         if let Some(call) = call {
-            return self.hold_match(opened, call, roots);
+            let held = self.hold_match(opened, call, roots, &redact);
+            self.audit_limited(limited.get());
+            return held;
         }
         let input = &decoded.input;
         let (Some(session), Some(path)) = (&input.session_id, &input.transcript_path) else {
@@ -388,7 +400,7 @@ impl<'j> Recording<'j> {
             Some(mut store) if !holds_nothing => store
                 .hold_observation(&observation, commitment.as_ref())
                 .map(drop)
-                .map_err(|_| "hook observation could not be held"),
+                .map_err(|_| "hook observation could not be held".into()),
             _ => Ok(()),
         }
     }
@@ -400,17 +412,25 @@ impl<'j> Recording<'j> {
     /// ingest marker
     /// (REC-27, SEC-18). A call that is no planned check's holds
     /// nothing, a list path that leaves the repository audited; an
-    /// `unknown` is audited with its reason (I6).
+    /// `unknown` is audited with its reason (I6). A store that fails
+    /// is audited with its cause, through `redact` (ENG-04).
     fn hold_match(
         &self,
         store: Option<Store>,
         call: &tool_call::Call,
         roots: &[String],
-    ) -> Result<(), &'static str> {
+        redact: &dyn Fn(&str) -> String,
+    ) -> Result<(), Unheld> {
         let mut store = store.ok_or("store could not be opened")?;
         let binding = store
             .taken_session_start(call.harness_session)
-            .map_err(|_| "taken SessionStart hook observation could not be read")?;
+            .map_err(|e| {
+                Unheld::caused(
+                    "taken SessionStart hook observation could not be read:",
+                    &e,
+                    redact,
+                )
+            })?;
         let bound = binding.as_ref().map(|h| &h.observation);
         // What is left once the read ends is the store's (NFR-02).
         let until = self.job.deadline.checked_sub(WRITE_MARGIN);
@@ -461,7 +481,7 @@ impl<'j> Recording<'j> {
         store
             .hold_observation(&observation, None)
             .map(drop)
-            .map_err(|_| "worktree match could not be held")
+            .map_err(|e| Unheld::caused("worktree match could not be held:", &e, redact))
     }
 
     /// The size of the transcript at `path` when its hook fired: where
@@ -503,6 +523,56 @@ impl<'j> Recording<'j> {
                 self.failed("transcript path could not be read");
                 None
             }
+        }
+    }
+}
+
+/// Why a hook handler held nothing, which it audits: its fixed detail,
+/// and the cause of the error behind it when one is kept (ENG-04).
+#[derive(Debug, PartialEq, Eq)]
+struct Unheld {
+    detail: &'static str,
+    /// The cause, redacted, each character an audit entry's key cannot
+    /// hold made `_` (ENG-05).
+    cause: Option<String>,
+}
+
+impl From<&'static str> for Unheld {
+    fn from(detail: &'static str) -> Self {
+        Self {
+            detail,
+            cause: None,
+        }
+    }
+}
+
+/// How many characters of a cause an audit entry keeps.
+const CAUSE_CHARS: usize = 120;
+
+impl Unheld {
+    /// `detail`, caused by `e`: its text through `redact`, then held to
+    /// the characters an audit entry's key may hold, at most
+    /// [`CAUSE_CHARS`] of them, so the entry shows it (ENG-04, ENG-05).
+    fn caused(
+        detail: &'static str,
+        e: &dyn std::fmt::Display,
+        redact: &dyn Fn(&str) -> String,
+    ) -> Self {
+        let cause = redact(&e.to_string())
+            .chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || "_.:-".contains(c) {
+                    c
+                } else {
+                    '_'
+                }
+            })
+            .take(CAUSE_CHARS)
+            .collect();
+
+        Self {
+            detail,
+            cause: Some(cause),
         }
     }
 }

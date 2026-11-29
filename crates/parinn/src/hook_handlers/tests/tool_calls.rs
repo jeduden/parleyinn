@@ -219,15 +219,18 @@ fn a_list_path_that_leaves_the_repository_is_audited_and_records_nothing() {
 
 #[test]
 fn a_store_that_cannot_hold_the_match_is_audited_and_the_hook_still_answers_empty() {
+    // Each with the store error's cause, redacted (ENG-04, ENG-05).
     for (break_it, detail) in [
         (
             "DROP TABLE hook_observations",
-            "taken SessionStart hook observation could not be read",
+            "taken SessionStart hook observation could not be read: \
+             the_store:_no_such_table:_hook_observations",
         ),
         (
             "CREATE VIEW worktree_matches AS SELECT 0 AS observation, NULL AS tool_use_id, \
              NULL AS side, NULL AS commit_id, NULL AS tree_id, NULL AS state WHERE 0",
-            "worktree match could not be held",
+            "worktree match could not be held: \
+             the_store:_cannot_modify_worktree_matches_because_it_is_a_view",
         ),
     ] {
         let mut p = Process::new();
