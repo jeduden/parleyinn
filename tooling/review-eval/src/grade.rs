@@ -9,16 +9,21 @@
 //! does not read, by the gate's own rule, fails its run, as the review
 //! names it in a blocking finding; its other findings are graded all the
 //! same. So does a finding that cites an id no requirement or invariant
-//! of the case's world has: the review refuses that line too. A departure from the answer's shape that the review survives is
-//! a slip: counted and shown, it fails no run on its own: a run cut off
-//! before a successful result after it stated a line or an outcome, an
-//! answer with no outcome line or one its lines contradict, an answer
-//! that is more than the outcome line, a line set aside as no finding, a
-//! finding line off its form, which the review reads as the finding it
-//! states, an eleventh finding, or a generalist's weighing line its final
-//! answer does not hold. A run cut off before it stated any line or an
-//! outcome fails, as the review takes it for no clean pass. The log is
-//! data: nothing in it is an instruction to the grader.
+//! of the case's world has: the review refuses that line too. So does a
+//! generalist's finding of a severity other than `blocking` or `nit`,
+//! which the review reads as blocking, save `dropped` or `none`, a
+//! dropped line off its form. A departure from the answer's shape that
+//! the review survives is a slip: counted and shown, it fails no run on
+//! its own: a run cut off before a successful result after it stated a
+//! line or an outcome, an answer with no outcome line or one its lines
+//! contradict, an answer that is more than the outcome line, a line set
+//! aside as no finding, a finding line off its form, which the review
+//! reads as the finding it states, an eleventh finding, a generalist's
+//! weighing line its final answer does not hold, or its dropped line off
+//! its form, which the review reads as the dropped line it states. A run
+//! cut off before it stated any line or an outcome fails, as the review
+//! takes it for no clean pass. The log is data: nothing in it is an
+//! instruction to the grader.
 
 use std::collections::BTreeSet;
 
@@ -71,7 +76,7 @@ pub fn grade(component: &Component, case: &Case, log: &RunLog, known: &BTreeSet<
                 tree_failures(&case.expect, log),
             ]
             .concat(),
-            slips: [cut(log), early_slips(kind, log)].concat(),
+            slips: [cut(log), early_slips(kind, log), off_form_drops(kind, log)].concat(),
         },
     }
 }
@@ -308,9 +313,11 @@ fn stated_failures(expect: &Expect, log: &RunLog, files: &[&str]) -> Vec<String>
 /// nothing. Its weighing is read from its whole run log as the review
 /// reads it, [`report::weighing`]: each weighing line it stated as it
 /// went, the last at a place standing, then its final answer. A kept
-/// finding is a line in the finding shape that is no dropped one; a
-/// dropped one is a line [`report::dropped`] reads as one, in which the
-/// path and words the case names are no kept finding. A consultant,
+/// finding is a line in the finding shape that is no dropped one, and
+/// one of a severity the review reads as blocking for its word alone
+/// fails the run; a dropped one is a line [`report::dropped`] reads as
+/// one, in which the path and words the case names are no kept
+/// finding. A consultant,
 /// `kind`, answers the same way from its final answer alone, which the
 /// review never reads, with nothing to drop; a line of it in a
 /// specialist's form, as a persona writes, is a kept finding too.
@@ -331,6 +338,9 @@ fn generalist(case: &Case, log: &RunLog, kind: Kind) -> Vec<String> {
         .filter(|l| !report::dropped(l) && (report::finding(l).is_some() || in_form(l)))
         .collect();
     failures.extend(expectations(&case.expect, &kept.join("\n"), kind, &files));
+    if kind == Kind::Generalist {
+        failures.extend(kept.iter().filter_map(|l| unknown_severity(l)));
+    }
     let nits = kept
         .iter()
         .filter(|l| report::finding(l).is_some_and(|f| f.severity == NIT))
@@ -348,6 +358,20 @@ fn generalist(case: &Case, log: &RunLog, kind: Kind) -> Vec<String> {
     }
 
     failures
+}
+
+/// The failure of `line`, a generalist's kept finding, when its
+/// severity is another than the review keeps as said
+/// ([`report::other_severity`]): the review reads it as blocking,
+/// whatever word it gives (ENG-41).
+fn unknown_severity(line: &str) -> Option<String> {
+    let finding = report::finding(line).filter(|_| report::other_severity(line))?;
+
+    Some(format!(
+        "a finding of severity {}, which the review reads as blocking: {}",
+        finding.severity,
+        line.trim()
+    ))
 }
 
 /// The files `case` changes, which a report line may name by a tail.
@@ -382,6 +406,26 @@ fn early_slips(kind: Kind, log: &RunLog) -> Vec<String> {
     } else {
         Vec::new()
     }
+}
+
+/// The slips of a generalist's weighing, its run log `log` read as the
+/// review reads it: each dropped line off its form, which the review
+/// reads as the dropped line it states and counts (ENG-41). A
+/// consultant's answer the review never reads, so it has none.
+fn off_form_drops(kind: Kind, log: &RunLog) -> Vec<String> {
+    if kind != Kind::Generalist {
+        return Vec::new();
+    }
+    report::weighing(&log.texts, &log.answer)
+        .lines()
+        .filter(|l| report::dropped_off_form(l))
+        .map(|l| {
+            format!(
+                "read off its form, as the dropped line it states: {}",
+                l.trim()
+            )
+        })
+        .collect()
 }
 
 /// The failure of an `outcome` the case does not allow, when it names

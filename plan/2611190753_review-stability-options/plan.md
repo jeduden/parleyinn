@@ -12,8 +12,10 @@ summary: >-
   it, a stakeholder's comment changes nothing an agent reads, so no
   agent restates a missing consent, a review that runs dry says what to
   do, a generalist starts on what is left of the pull request's cap,
-  the evaluation holds ids to the known requirements,
-  and its world holds the files a pull request adds.
+  the evaluation holds ids to the known requirements, its world holds
+  the files a pull request adds, and a generalist's line on a place it
+  found sound is read as dropped, and an answer holding another
+  severity is never stored.
 model: opus
 depends-on: [2610282358]
 ---
@@ -107,6 +109,9 @@ its evidence asks for today.
     requirement and serves only what it traces (phase 14, ENG-32).
 15. A shared section's change is evaluated on each model that reads it,
     one component per set of sections and model (phase 15, ENG-32).
+16. A generalist's line at a place it gives `none` as its severity is
+    the dropped line it states, counted; a finding of another severity
+    blocks one review and is never stored (phase 16, ENG-41, ENG-32).
 
 ## Execution
 
@@ -127,6 +132,7 @@ its evidence asks for today.
 | 13    | opus  | The five specialists' cases pass on their models with 30 turns, above the most any recorded run took                |
 | 14    | opus  | Each SRS specialist's cases pass on its model, the requests against the added MUST counted beside the old one's     |
 | 15    | opus  | The plan of phase 17's change holds persona-security-officer; ENG-32's step and a drift case fail first             |
+| 16    | opus  | A none line at the specialist's place approves, counted; a note blocks once and runs again given the store          |
 
 ## Phases
 
@@ -181,6 +187,8 @@ footer: |
 |     | ↳      | The case each SRS specialist gets for a MUST added with no change to its scenario adds a MUST that names its requirement and serves only what it traces. On the old sentence about two answers in five asked for the requirement to be fixed; on the new one none did. No requirement changes, and no scenario comes off @pending.                                                                                                                                                                                                                              |
 | 15  | ✅     | [A shared section's change is evaluated on each model](phase-15.md)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 |     | ↳      | A pull request that changes only a shared section has the cases of one component per distinct set of such sections and model run, where it ran one per set. On plan 2611211544's phase 17 the plan now holds persona-security-officer, on haiku, beside persona-agent. ENG-32 and its scenario's step change; no scenario comes off @pending.                                                                                                                                                                                                                   |
+| 16  | ✅     | [A line on a place found sound blocks no review](phase-16.md)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+|     | ↳      | A generalist's line at a place whose severity is none is read, as one of dropped is, as the dropped line it states, and the review counts it in its summary. A finding of another severity, such as note, still blocks the review it is in, but no answer holding one is stored, so the next review weighs again. The evaluation grades both as the review reads them. ENG-41's and ENG-32's scenarios each gain a step; no scenario comes off @pending.                                                                                                        |
 <?/catalog?>
 
 ## Acceptance Criteria
@@ -215,3 +223,6 @@ footer: |
       traces
 - [x] A shared section's change runs the cases of a component on each model
       that reads it
+- [x] A generalist's line on a place it found sound blocks no review,
+      and a finding of another severity blocks one review, never every
+      later one

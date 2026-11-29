@@ -75,21 +75,33 @@ pub const STATED: &str = "src/a.rs:1 — if not addressed: a hook panics — I9"
 /// A stand-in for the `claude` command line: the specialist states
 /// [`STATED`] and answers its outcome line; the generalist states its
 /// weighing in one message, each line of `weighs` then its source, and
-/// answers a sentence on its scope alone. It keeps each run's agent and
-/// prompt.
+/// answers a sentence on its scope alone, or, `in_answer`, answers its
+/// weighing and then that sentence, as its instructions ask. It keeps
+/// each run's agent and prompt.
 #[derive(Debug, Default)]
 pub struct WeighingHost {
     pub weighs: &'static str,
+    pub in_answer: bool,
     runs: Mutex<Vec<(String, String)>>,
 }
 
 impl WeighingHost {
-    /// A stand-in whose generalist weighs as `weighs`.
+    /// A stand-in whose generalist weighs as `weighs` as it goes.
     #[must_use]
     pub fn new(weighs: &'static str) -> Self {
         Self {
             weighs,
+            in_answer: false,
             runs: Mutex::default(),
+        }
+    }
+
+    /// A stand-in whose generalist answers its weighing, `weighs`.
+    #[must_use]
+    pub fn answering(weighs: &'static str) -> Self {
+        Self {
+            in_answer: true,
+            ..Self::new(weighs)
         }
     }
 
@@ -122,7 +134,12 @@ impl Host for WeighingHost {
                 .lines()
                 .map(|line| format!("{line} — {SPECIALIST}"))
                 .collect();
-            (vec![weighed.join("\n"), scope.clone()], scope)
+            if self.in_answer {
+                let answer = format!("{}\n{scope}", weighed.join("\n"));
+                (vec![answer.clone()], answer)
+            } else {
+                (vec![weighed.join("\n"), scope.clone()], scope)
+            }
         } else {
             let outcome = "outcome: findings — one finding.".to_owned();
             (vec![STATED.to_owned(), outcome.clone()], outcome)
@@ -252,7 +269,7 @@ pub fn standing_problems(workdir: &Path) -> Vec<String> {
 }
 
 /// The review outcome `review-run` wrote in `workdir`, when it reads.
-fn outcome_in(workdir: &Path) -> Option<review_gate::ReviewOutcome> {
+pub(crate) fn outcome_in(workdir: &Path) -> Option<review_gate::ReviewOutcome> {
     let text = fs::read_to_string(workdir.join(review_run::OUTCOME)).ok()?;
     review_gate::parse_outcome(&text).ok()
 }
@@ -292,7 +309,7 @@ pub fn ranged_problems(workdir: &Path) -> Vec<String> {
 /// # Errors
 ///
 /// Fails when its gaps do not read.
-fn gaps_in(workdir: &Path) -> Result<Vec<review_run::gaps::Gap>, String> {
+pub(crate) fn gaps_in(workdir: &Path) -> Result<Vec<review_run::gaps::Gap>, String> {
     let path = workdir.join(review_run::gaps::GAPS);
     let text = fs::read_to_string(&path).map_err(|e| format!("read {}: {e}", path.display()))?;
     review_run::gaps::parse(&text)
@@ -325,7 +342,7 @@ pub fn files_problems(prompts: &[String]) -> Vec<String> {
 /// Runs `review-run` on `workdir`, prepared from `checkout`, with `host`
 /// and `extra` after its work directory: why it could not run, or
 /// nothing.
-fn run_with(
+pub(crate) fn run_with(
     checkout: &Checkout,
     workdir: &Path,
     host: &WeighingHost,
@@ -361,15 +378,18 @@ fn review(
     Ok(host.prompts(GENERALIST))
 }
 
+/// What a partial weighing is called where the store must not keep it.
+pub const PARTIAL: &str = "partial weighing";
+
 /// What is wrong with an answer store at `store` after the review in
-/// `workdir`, whose generalist's weighing was partial: the specialist's
-/// accepted answer not stored, any other answer stored, or a store that
-/// cannot be listed. The review ran no agent but the two, and a
-/// generalist's answer is stored under a key its specialists' reports
-/// are part of, which the run id does not record, so any other answer
-/// is the partial weighing.
+/// `workdir`, whose generalist's answer, `what`, the store must not
+/// keep: the specialist's accepted answer not stored, any other answer
+/// stored, or a store that cannot be listed. The review ran no agent but
+/// the two, and a generalist's answer is stored under a key its
+/// specialists' reports are part of, which the run id does not record,
+/// so any other answer is the generalist's.
 #[must_use]
-pub fn stored_problems(workdir: &Path, store: &Path) -> Vec<String> {
+pub fn stored_problems(workdir: &Path, store: &Path, what: &str) -> Vec<String> {
     let key = match key_in(workdir, SPECIALIST) {
         Ok(key) => key,
         Err(e) => return vec![e],
@@ -389,7 +409,7 @@ pub fn stored_problems(workdir: &Path, store: &Path) -> Vec<String> {
     };
     problems.extend(listed_problems(
         store,
-        &key,
+        (&key, what),
         entries.map(|entry| entry.map(|entry| entry.file_name())),
     ));
 
@@ -398,11 +418,11 @@ pub fn stored_problems(workdir: &Path, store: &Path) -> Vec<String> {
 
 /// What the listing of the answer store at `store` shows besides the
 /// specialist's answer under `key`: each entry that did not read, which
-/// could hold the generalist's partial weighing, then each answer
-/// stored under another key, which can only be that weighing.
+/// could hold the generalist's answer, `what`, then each answer stored
+/// under another key, which can only be that answer.
 fn listed_problems(
     store: &Path,
-    key: &str,
+    (key, what): (&str, &str),
     names: impl IntoIterator<Item = io::Result<OsString>>,
 ) -> Vec<String> {
     let mut problems = Vec::new();
@@ -422,17 +442,18 @@ fn listed_problems(
     problems.extend(
         others
             .into_iter()
-            .map(|other| format!("{GENERALIST}'s partial weighing was stored as {other}")),
+            .map(|other| format!("{GENERALIST}'s {what} was stored as {other}")),
     );
     problems
 }
 
-/// What is wrong with a review given an answer store a review whose
-/// weighing was partial filled, by `prompts`, the prompts of each of its
-/// runs of the specialist and of the generalist: the specialist run
-/// again, or the generalist not run again.
+/// What is wrong with a review given an answer store a review filled
+/// whose generalist answered `what`, which the store must not keep, by
+/// the prompts of each of its runs of the specialist and of the
+/// generalist: the specialist run again, or the generalist not run
+/// again.
 #[must_use]
-pub fn reused_problems(specialist: &[String], generalist: &[String]) -> Vec<String> {
+pub fn reused_problems(specialist: &[String], generalist: &[String], what: &str) -> Vec<String> {
     let mut problems = Vec::new();
     if !specialist.is_empty() {
         problems.push(format!(
@@ -441,7 +462,7 @@ pub fn reused_problems(specialist: &[String], generalist: &[String]) -> Vec<Stri
     }
     if generalist.is_empty() {
         problems.push(format!(
-            "a review given the store took {GENERALIST}'s partial weighing from it"
+            "a review given the store took {GENERALIST}'s {what} from it"
         ));
     }
 
@@ -464,12 +485,13 @@ pub fn review_run_keeps_no_partial_weighing(checkout: &Checkout, workdir: &Path)
     if let Err(e) = run_with(checkout, &first, &WeighingHost::new(ELSEWHERE), &extra) {
         return vec![e];
     }
-    let mut problems = stored_problems(&first, &store);
+    let mut problems = stored_problems(&first, &store, PARTIAL);
     let host = WeighingHost::new(ELSEWHERE);
     match run_with(checkout, &workdir.join("again"), &host, &extra) {
         Ok(()) => problems.extend(reused_problems(
             &host.prompts(SPECIALIST),
             &host.prompts(GENERALIST),
+            PARTIAL,
         )),
         Err(e) => problems.push(e),
     }

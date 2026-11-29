@@ -237,12 +237,13 @@ pub(super) fn review_ids_grading_cases() -> Vec<Case> {
     ]
 }
 
-/// The drifts the evaluation's grading of a specialist's report exists
-/// to catch: a grader that takes a line the review cannot read or
-/// reads a specialist's severity word, and a check that lets a
-/// generalist's case name a form.
+/// The drifts the evaluation's grading of a report exists to catch: a
+/// grader that takes a line the review cannot read or reads a
+/// specialist's severity word, a check that lets a generalist's case
+/// name a form, and those of a generalist's severities
+/// ([`review_severity_grading_cases`]).
 pub(super) fn review_report_grading_cases() -> Vec<Case> {
-    vec![
+    let mut cases = vec![
         case(
             "the grader passing a report line the review cannot read",
             "ENG-32",
@@ -298,6 +299,47 @@ pub(super) fn review_report_grading_cases() -> Vec<Case> {
                 "check::tests::a_generalist_s_case_that_names_a_form_is_named",
             ),
             "a_generalist_s_case_that_names_a_form_is_named",
+        ),
+    ];
+    cases.extend(review_severity_grading_cases());
+
+    cases
+}
+
+/// The drifts the evaluation's grading of a generalist's weighing by
+/// its severities exists to catch (ENG-32): a grader that passes a
+/// finding of a severity the review reads as blocking, or shows no slip
+/// for a dropped line off its form, which the review counts.
+fn review_severity_grading_cases() -> Vec<Case> {
+    vec![
+        case(
+            "the grader passing a generalist's finding of a severity the review reads as blocking",
+            "ENG-32",
+            Injection::replace(
+                "tooling/review-eval/src/grade.rs",
+                "failures.extend(kept.iter().filter_map(|l| unknown_severity(l)));",
+                "failures.extend(kept.iter().filter_map(|l| unknown_severity(l)).filter(|_| false));",
+            ),
+            cargo_lib_test(
+                "review-eval",
+                "grade::tests::generalist::a_generalist_finding_of_another_severity_fails_its_run_as_the_review_blocks_it",
+            ),
+            "a_generalist_finding_of_another_severity_fails_its_run_as_the_review_blocks_it",
+        ),
+        case(
+            "the grader showing no slip for a generalist's dropped line off its form",
+            "ENG-32",
+            Injection::replace(
+                "tooling/review-eval/src/grade.rs",
+                "        .filter(|l| report::dropped_off_form(l))",
+                "        .filter(|_| false)",
+            ),
+            cargo_lib_test(
+                "engineering",
+                "review_evaluation::tests::\
+                 the_grader_passes_a_generalist_s_blocking_nit_or_dropped_line_and_fails_any_other_word",
+            ),
+            "a generalist's line of severity dropped is not its run's slip, want it to be",
         ),
     ]
 }

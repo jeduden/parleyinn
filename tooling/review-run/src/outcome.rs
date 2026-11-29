@@ -14,12 +14,14 @@
 //! generalist's finding line the review cannot read are each named in a
 //! blocking finding of its own, so the review is decided all the same
 //! and the author sees why it was not approved; each line a specialist
-//! set aside as no finding is counted, and each finding read off its form. The gate still refuses to post a
-//! review a dispatched agent did not run in or whose report it refuses
-//! (ENG-39), as its consulted list and reports show it.
+//! set aside as no finding is counted, and each finding read off its
+//! form, as is each line at a place a generalist gives `dropped` or
+//! `none` as its severity, read as the dropped line it states (ENG-41).
+//! The gate still refuses to post a review a dispatched agent did not
+//! run in or whose report it refuses (ENG-39), as its consulted list and
+//! reports show it.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt::Write as _;
 
 use review_eval::component::Kind;
 use review_eval::report;
@@ -35,6 +37,10 @@ use crate::reading::ReportLine;
 use crate::run::AgentRun;
 
 mod errors;
+mod summary;
+
+pub(crate) use summary::counted;
+use summary::{Counts, Named, summary};
 
 pub use review_gate::REVIEW_PATH;
 
@@ -115,6 +121,7 @@ pub fn decide(
             })
             .count(),
         ignored: crate::reading::summary(&ignored),
+        dropped_off_form: dropped_off_form(&weighings),
     };
 
     Decision {
@@ -145,6 +152,17 @@ pub fn decide(
         not_reviewed,
         ignored,
     }
+}
+
+/// How many lines of the generalists' `weighings` are dropped lines off
+/// their form, each read as the dropped line it states
+/// ([`report::dropped_off_form`]).
+fn dropped_off_form(weighings: &BTreeMap<String, String>) -> usize {
+    weighings
+        .values()
+        .flat_map(|w| w.lines())
+        .filter(|l| report::dropped_off_form(l))
+        .count()
 }
 
 /// The runs of `plan`'s specialists in `runs` that ran.
@@ -805,11 +823,13 @@ const SAYS_NOTHING: &str = "it answered no finding, no dropped one and no `none 
 /// Why one holding a finding line the review cannot read cannot.
 const UNREAD_LINE: &str = "it answered a finding line the review cannot read";
 
-/// The findings a generalist's `answer` keeps: each line that reads as
-/// a finding and is no dropped one, `nit` or `blocking` as it says, at
-/// its path in the repository ([`in_repository`]). A severity that is
-/// neither is read as blocking, the safe side, with the word it gave
-/// kept in its body.
+/// The findings a generalist's `answer` keeps: each line that reads as a
+/// finding and is no dropped one, `nit` or `blocking` as it says, at its
+/// path in the repository ([`in_repository`]). A line it gives `dropped`
+/// or `none` as its severity is a dropped one
+/// ([`report::dropped_off_form`]); any other severity is read as
+/// blocking, the safe side, with the word it gave kept in its body, and
+/// the store keeps no answer holding one.
 #[must_use]
 pub fn kept(answer: &str) -> Vec<Finding> {
     answer
@@ -856,135 +876,6 @@ pub fn closing(answer: &str) -> Option<String> {
                 && report::finding(l).is_none()
         })
         .map(str::to_owned)
-}
-
-/// What the summary counts.
-struct Counts<'a> {
-    plan: &'a Plan,
-    consulted: &'a BTreeSet<String>,
-    /// The generalists' kept findings: blocking, then nits.
-    kept: (usize, usize),
-    /// The specialists cut off that read their whole diff.
-    cut: usize,
-    /// The generalists cut off, whose weighing is what their log states.
-    cut_generalists: usize,
-    /// What the summary says of the lines set aside as no finding and
-    /// of the findings read off their form.
-    ignored: String,
-}
-
-/// The agents the summary names for what went wrong.
-struct Named<'a> {
-    /// The agents that did not run.
-    silent: &'a [String],
-    /// The specialists, or parts, that did not read their whole diff.
-    partial: &'a [String],
-    /// The specialists, or parts, whose report holds a line that does
-    /// not read.
-    unreadable: &'a [String],
-    /// The specialists whose report the gate refuses.
-    refused: &'a [String],
-    /// The generalists whose answer the review cannot read.
-    unread: &'a [String],
-    /// Every agent or part not reviewed whole.
-    not_reviewed: &'a [String],
-}
-
-/// The summary: who ran of whom, what the generalists kept, how many
-/// specialists were cut off with their whole diff read, how many
-/// generalists were cut off, how many lines
-/// were set aside, who did not run, who read part of their diff, whose
-/// report holds a line that does not read or the gate refuses, whose
-/// answer the review cannot read, who was consulted, and each
-/// generalist's closing sentence.
-fn summary(counts: &Counts, named: &Named, closings: &[String]) -> String {
-    let plan = counts.plan;
-    let answered_of = |names: &[String]| {
-        names
-            .iter()
-            .filter(|n| counts.consulted.contains(*n))
-            .count()
-    };
-    let (specialists, generalists) = (plan.specialists(), plan.generalists());
-    let mut s = if plan.dispatch.is_empty() {
-        "The review bundle dispatched no agent.".to_owned()
-    } else {
-        format!(
-            "{} of {} dispatched agents ran and their logs were read: {} of {} {} and {} of {} \
-             {}. The generalists kept {} blocking and {} nit findings.",
-            counts.consulted.len(),
-            plan.agents().len(),
-            answered_of(&specialists),
-            specialists.len(),
-            plural(Kind::Specialist, specialists.len()),
-            answered_of(&generalists),
-            generalists.len(),
-            plural(Kind::Generalist, generalists.len()),
-            counts.kept.0,
-            counts.kept.1,
-        )
-    };
-    if counts.cut > 0 {
-        let _ = write!(
-            s,
-            " {} ended without a successful result, on a turn budget, a deadline, a cost cap \
-             or an error, with every line of their diff read: what each one's log states is \
-             its report.",
-            counted(counts.cut, "specialist")
-        );
-    }
-    if counts.cut_generalists > 0 {
-        let _ = write!(
-            s,
-            " {} ended without a successful result, on a turn budget, a deadline, a cost cap \
-             or an error: what each one's log states is its weighing.",
-            counted(counts.cut_generalists, "generalist")
-        );
-    }
-    s.push_str(&counts.ignored);
-    for (label, names) in [
-        ("Did not run", named.silent),
-        ("Read part of their diff", named.partial),
-        (
-            "Reports holding a line that does not read",
-            named.unreadable,
-        ),
-        ("Reports the gate refuses", named.refused),
-        ("Answers the review cannot read", named.unread),
-        ("Not reviewed", named.not_reviewed),
-    ] {
-        if !names.is_empty() {
-            let _ = write!(s, " {label}: {}.", names.join(", "));
-        }
-    }
-    if !counts.consulted.is_empty() {
-        let names: Vec<&str> = counts.consulted.iter().map(String::as_str).collect();
-        let _ = write!(s, " Consulted: {}.", names.join(", "));
-    }
-    for line in closings {
-        let _ = write!(s, " {line}");
-    }
-
-    s
-}
-
-/// `n` `word`s, said: `1 line`, `2 lines`.
-pub(crate) fn counted(n: usize, word: &str) -> String {
-    if n == 1 {
-        format!("1 {word}")
-    } else {
-        format!("{n} {word}s")
-    }
-}
-
-/// The word for `n` agents of `kind`.
-fn plural(kind: Kind, n: usize) -> String {
-    let word = kind.word();
-    if n == 1 {
-        word.to_owned()
-    } else {
-        format!("{word}s")
-    }
 }
 
 #[cfg(test)]
