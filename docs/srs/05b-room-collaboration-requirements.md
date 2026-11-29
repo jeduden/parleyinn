@@ -494,7 +494,7 @@ Failed fetches MUST be counted, audited and shown with their time.
 
 - Pri: P2
 - Ver: T
-- Traces: I4, I6, I10
+- Traces: I2, I4, I6, I10
 
 A person with post capability MAY write a post from their own device seat in the
 room responding to a forge issue item; only that person's separate widening
