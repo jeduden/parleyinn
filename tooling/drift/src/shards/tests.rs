@@ -336,24 +336,31 @@ fn cost_weighs_each_case_and_each_target_s_build_once() {
 
 #[test]
 fn pack_splits_a_group_too_heavy_for_one_shard_and_fits_the_rest_where_lightest() {
+    let one = |case| Group {
+        build: 3,
+        cases: vec![case],
+    };
     let groups = [
         Group {
             build: 3,
             cases: (0..4).collect(),
         },
-        Group {
-            build: 3,
-            cases: vec![4],
-        },
-        Group {
-            build: 3,
-            cases: vec![5],
-        },
+        one(4),
+        one(5),
+        one(6),
     ];
 
-    let bins = loads(pack(&groups, &[3, 3, 3, 3, 1, 1], 10));
+    let bins = loads(pack(&groups, &[3, 3, 3, 3, 3, 2, 1], 10));
 
-    assert_eq!(bins, [(9, vec![0, 2]), (9, vec![1, 3]), (8, vec![4, 5])]);
+    assert_eq!(
+        bins,
+        [
+            (9, vec![0, 2]),
+            (9, vec![1, 3]),
+            (6, vec![4]),
+            (9, vec![5, 6])
+        ]
+    );
 }
 
 #[test]
@@ -383,28 +390,28 @@ fn deal_hands_each_case_heaviest_first_to_the_lightest_shard() {
 fn spread_splits_the_first_heaviest_shard_of_two_cases_or_more() {
     let bins = vec![
         Bin {
-            load: 4,
-            cases: vec![0],
+            load: 5,
+            cases: vec![0, 1],
         },
         Bin {
             load: 7,
-            cases: vec![1, 2, 3, 4],
+            cases: vec![2, 3, 4, 5],
         },
         Bin {
             load: 7,
-            cases: vec![5, 6, 7, 8],
+            cases: vec![6, 7, 8, 9],
         },
     ];
 
-    let spread = loads(spread(bins, 4, &[1; 9], |cases| cases.len()));
+    let spread = loads(spread(bins, 4, &[1; 10], |cases| cases.len()));
 
     assert_eq!(
         spread,
         [
-            (4, vec![0]),
-            (2, vec![1, 3]),
-            (7, vec![5, 6, 7, 8]),
-            (2, vec![2, 4])
+            (5, vec![0, 1]),
+            (2, vec![2, 4]),
+            (7, vec![6, 7, 8, 9]),
+            (2, vec![3, 5])
         ]
     );
 }
