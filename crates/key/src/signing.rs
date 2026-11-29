@@ -105,6 +105,10 @@ impl std::error::Error for KeyError {
 pub enum SignatureKind {
     KeyEvent,
     SeatCertificate,
+    /// A result receipt (ENG-42): its domain tag, which no principal act,
+    /// post, pin or other receipt carries, so a result receipt's
+    /// signature never reads as another kind's.
+    ResultReceipt,
 }
 
 impl SignatureKind {
@@ -114,6 +118,7 @@ impl SignatureKind {
         match self {
             Self::KeyEvent => "key_event",
             Self::SeatCertificate => "seat_certificate",
+            Self::ResultReceipt => "result_receipt",
         }
     }
 }
