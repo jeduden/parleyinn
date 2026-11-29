@@ -34,13 +34,32 @@ pub(crate) struct CheckEvents {
     pub(crate) passed: bool,
 }
 
-/// A transcript line of a writer's log: its address, its provenance class
-/// and its recorded text.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Line {
+/// What a transcript line is to a check, by its provenance class alone:
+/// a tool call, or the Bash tool's result.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Class {
+    Call,
+    Result,
+}
+
+/// The class a line of `provenance` has to a check; none for every other
+/// line, whose text is never read.
+fn class(provenance: &Provenance) -> Option<Class> {
+    match provenance {
+        Provenance::ToolCall => Some(Class::Call),
+        Provenance::ToolResult(tool) if tool == BASH => Some(Class::Result),
+        _ => None,
+    }
+}
+
+/// A tool call or Bash tool result line of a writer's log: its address,
+/// its class and its recorded text, borrowed from the event that holds
+/// it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Line<'a> {
     pub(crate) address: Address,
-    pub(crate) provenance: Provenance,
-    pub(crate) text: String,
+    pub(crate) class: Class,
+    pub(crate) text: &'a str,
 }
 
 /// The writers of the runs this node recorded itself, in writer-id
@@ -63,8 +82,9 @@ pub(crate) fn own_run_writers(
 }
 
 /// The candidates of each of `commands` in `writer`'s log, as [`find`]
-/// gives them. One writer's log is read at a time, and only its
-/// transcript lines are kept while it is read.
+/// gives them. One writer's log is read at a time; only its tool call and
+/// Bash tool result lines are parsed, each from the text its event
+/// holds, never copied.
 ///
 /// # Errors
 ///
@@ -74,23 +94,25 @@ pub(crate) fn writer_candidates(
     writer: WriterId,
     commands: &[String],
 ) -> Result<Vec<Vec<CheckEvents>>, StoreError> {
-    let lines: Vec<Line> = store.log(writer)?.iter().filter_map(line).collect();
+    let log = store.log(writer)?;
 
-    Ok(find(&lines, commands))
+    Ok(find(log.iter().filter_map(line), commands))
 }
 
-/// The transcript line `event` records, when it records one whole.
-fn line(event: &Stored) -> Option<Line> {
+/// The tool call or Bash tool result line `event` records, when it
+/// records one whole; its class is read before its text is.
+fn line(event: &Stored) -> Option<Line<'_>> {
     let header = &event.link.header;
     if header.kind != EventKind::TranscriptLine {
         return None;
     }
+    let class = class(&header.provenance)?;
     let text = event.content.as_ref()?.get("text")?.as_str()?;
 
     Some(Line {
         address: header.address,
-        provenance: header.provenance.clone(),
-        text: text.to_owned(),
+        class,
+        text,
     })
 }
 
@@ -144,31 +166,33 @@ fn results(text: &str) -> Vec<(String, bool)> {
 }
 
 /// The candidates of each of `commands`, in order: each Bash tool call
-/// among `lines` whose input command is the command byte for byte, with
+/// of `lines` whose input command is the command byte for byte, with
 /// the one tool result of the same writer that answers it, in the order
 /// of `lines`. A call no result answers, or more than one does, is no
 /// candidate. Results and commands are each indexed once, so the work
 /// grows with `lines` times its logarithm, never with its square
 /// (NFR-05).
-pub(crate) fn find(lines: &[Line], commands: &[String]) -> Vec<Vec<CheckEvents>> {
+pub(crate) fn find<'a>(
+    lines: impl IntoIterator<Item = Line<'a>>,
+    commands: &[String],
+) -> Vec<Vec<CheckEvents>> {
     let mut called = Vec::new();
     let mut answers: BTreeMap<(WriterId, String), Vec<bool>> = BTreeMap::new();
     for line in lines {
-        match &line.provenance {
-            Provenance::ToolCall => called.extend(
-                calls(&line.text)
+        match line.class {
+            Class::Call => called.extend(
+                calls(line.text)
                     .into_iter()
                     .map(|(id, command)| (line.address, id, command)),
             ),
-            Provenance::ToolResult(tool) if tool == BASH => {
-                for (id, passed) in results(&line.text) {
+            Class::Result => {
+                for (id, passed) in results(line.text) {
                     answers
                         .entry((line.address.writer, id))
                         .or_default()
                         .push(passed);
                 }
             }
-            _ => {}
         }
     }
     // Each planned command ends with its check's name, which the list

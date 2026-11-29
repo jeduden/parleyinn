@@ -38,18 +38,40 @@ fn result_text(id: &str, is_error: Option<Value>) -> String {
     json!({"type": "user", "message": {"content": [block]}}).to_string()
 }
 
-fn call(seq: u64, id: &str, command: &str) -> Line {
-    Line {
+/// A line a test holds, which [`find`] borrows as a [`Line`].
+struct Held {
+    address: Address,
+    class: Class,
+    text: String,
+}
+
+impl Held {
+    fn line(&self) -> Line<'_> {
+        Line {
+            address: self.address,
+            class: self.class,
+            text: &self.text,
+        }
+    }
+}
+
+/// What [`find`] finds among `lines`.
+fn found(lines: &[Held], commands: &[String]) -> Vec<Vec<CheckEvents>> {
+    find(lines.iter().map(Held::line), commands)
+}
+
+fn call(seq: u64, id: &str, command: &str) -> Held {
+    Held {
         address: at(seq),
-        provenance: Provenance::ToolCall,
+        class: Class::Call,
         text: call_text(id, BASH, command),
     }
 }
 
-fn result(seq: u64, id: &str, is_error: Option<Value>) -> Line {
-    Line {
+fn result(seq: u64, id: &str, is_error: Option<Value>) -> Held {
+    Held {
         address: at(seq),
-        provenance: Provenance::ToolResult(BASH.to_owned()),
+        class: Class::Result,
         text: result_text(id, is_error),
     }
 }
@@ -112,7 +134,7 @@ fn each_call_of_a_command_with_the_result_that_answers_it_is_a_candidate() {
     ];
     let commands = ["check fmt", "check lint", "check test"].map(str::to_owned);
 
-    let got = find(&lines, &commands);
+    let got = found(&lines, &commands);
 
     assert_eq!(
         got,
@@ -128,7 +150,7 @@ fn each_call_of_a_command_with_the_result_that_answers_it_is_a_candidate() {
 fn a_command_must_match_byte_for_byte() {
     let lines = [call(1, "a", "check fmt "), result(2, "a", None)];
 
-    assert_eq!(find(&lines, &["check fmt".to_owned()]), [vec![]]);
+    assert_eq!(found(&lines, &["check fmt".to_owned()]), [vec![]]);
 }
 
 #[test]
@@ -145,10 +167,10 @@ fn a_call_without_exactly_one_result_is_no_candidate() {
     ];
 
     assert_eq!(
-        find(&unanswered, &["check fmt".to_owned()]),
+        found(&unanswered, &["check fmt".to_owned()]),
         [vec![candidate(1, true)]]
     );
-    assert_eq!(find(&answered_twice, &["check fmt".to_owned()]), [vec![]]);
+    assert_eq!(found(&answered_twice, &["check fmt".to_owned()]), [vec![]]);
 }
 
 #[test]
@@ -157,26 +179,22 @@ fn a_result_in_another_writer_s_log_never_answers_a_call() {
     elsewhere.address = in_writer(b"other", 2);
     let lines = [call(1, "a", "check fmt"), elsewhere];
 
-    assert_eq!(find(&lines, &["check fmt".to_owned()]), [vec![]]);
+    assert_eq!(found(&lines, &["check fmt".to_owned()]), [vec![]]);
 }
 
 #[test]
-fn only_lines_classed_as_a_tool_call_or_a_bash_result_count() {
-    let mut not_a_call = call(1, "a", "check fmt");
-    not_a_call.provenance = Provenance::HarnessText;
-    let mut other_tool = result(4, "b", None);
-    other_tool.provenance = Provenance::ToolResult("Read".to_owned());
-    // Each excluded line is the only one of its kind for its command, so
-    // without its class's filter the command would find a candidate.
-    let lines = [
-        not_a_call,
-        result(2, "a", None),
-        call(3, "b", "check lint"),
-        other_tool,
-    ];
-    let commands = ["check fmt", "check lint"].map(str::to_owned);
-
-    assert_eq!(find(&lines, &commands), [vec![], vec![]]);
+fn only_a_tool_call_or_a_bash_result_has_a_class_and_its_text_read() {
+    assert_eq!(class(&Provenance::ToolCall), Some(Class::Call));
+    assert_eq!(
+        class(&Provenance::ToolResult(BASH.to_owned())),
+        Some(Class::Result)
+    );
+    for other in [
+        Provenance::HarnessText,
+        Provenance::ToolResult("Read".to_owned()),
+    ] {
+        assert_eq!(class(&other), None, "{other:?}");
+    }
 }
 
 /// A process that ingested a transcript of `lines` as run `t`.
@@ -194,6 +212,9 @@ fn only_the_writers_of_this_node_s_own_ingested_runs_are_read() {
     let mut pair = testkit::transcript::pair(1, "ok").unwrap();
     pair[0]["message"]["content"][0]["input"]["command"] = json!("check fmt");
     pair[1]["message"]["content"][0]["is_error"] = json!(false);
+    let text = json!({"type": "assistant", "uuid": "8d0c2b8e-0000-4000-8000-000000000001",
+        "message": {"role": "assistant", "content": [{"type": "text", "text": "check fmt"}]}});
+    pair.push(text);
     let p = ingested(&pair);
     let key = p.with_context(&DEV, |ctx| {
         let home = ctx.home().unwrap();
@@ -212,6 +233,17 @@ fn only_the_writers_of_this_node_s_own_ingested_runs_are_read() {
         .map(|r| r.writer)
         .collect();
     assert_eq!(writers, runs, "the device seat is no run of this node's");
+    let log = store.log(writers[0]).unwrap();
+    let transcript_lines = log
+        .iter()
+        .filter(|e| e.link.header.kind == EventKind::TranscriptLine)
+        .count();
+    let classes: Vec<Class> = log.iter().filter_map(line).map(|l| l.class).collect();
+    assert_eq!(classes, [Class::Call, Class::Result]);
+    assert!(
+        transcript_lines > classes.len(),
+        "a transcript line with no class is left unread"
+    );
     let got = writer_candidates(&store, writers[0], &["check fmt".to_owned()]).unwrap();
     assert_eq!(got[0].len(), 1);
     assert!(got[0][0].passed);
@@ -225,7 +257,7 @@ fn only_the_writers_of_this_node_s_own_ingested_runs_are_read() {
 
 #[test]
 fn every_one_of_many_calls_is_paired_with_its_own_result() {
-    let lines: Vec<Line> = (0..1000)
+    let lines: Vec<Held> = (0..1000)
         .flat_map(|i| {
             let id = format!("t{i}");
             [
@@ -235,7 +267,7 @@ fn every_one_of_many_calls_is_paired_with_its_own_result() {
         })
         .collect();
 
-    let got = find(&lines, &["check fmt".to_owned()]);
+    let got = found(&lines, &["check fmt".to_owned()]);
 
     assert_eq!(got[0].len(), 1000);
     for (i, c) in (0..).zip(&got[0]) {
