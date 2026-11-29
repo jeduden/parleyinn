@@ -193,7 +193,7 @@ pub(super) fn release_verify_cases() -> Vec<Case> {
                 "release-build.yml@refs/heads/feature",
             ),
             PROVENANCE_GATE,
-            "job verify does not verify build provenance with --repo jeduden/parleyinn --cert-identity https://github.com/jeduden/parleyinn/.github/workflows/release-build.yml@refs/heads/main --source-ref refs/heads/main --deny-self-hosted-runners",
+            "job verify verifies an attestation against https://github.com/jeduden/parleyinn/.github/workflows/release-build.yml@refs/heads/feature, which no release signs at refs/heads/main",
         ),
         release_case(
             "the checksum bundle no longer verified",

@@ -122,15 +122,22 @@ jobs:
           pattern: "*-parinn"
           path: dist
           merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: result-receipt-action
+          path: dist
       - name: Generate the SPDX SBOM
         # ENG-20: an SPDX SBOM of the Cargo workspace the binaries were
         # built from, read from Cargo.lock. syft is pinned, never
         # "latest".
         run: syft . --output spdx-json=dist/parinn.spdx.json
       - name: Create checksums
-        # The SBOM is listed too, so the signed checksums cover it.
+        # The SBOM and the action are listed too, so the signed
+        # checksums cover them.
         working-directory: dist
-        run: sha256sum parinn-* parinn.spdx.json > checksums.txt
+        run: >-
+          sha256sum parinn-* parinn.spdx.json result-receipt-action.tar.gz
+          > checksums.txt
       - name: Attest the SBOM
         # Ties the SBOM to each binary's SHA-256, signed through
         # Sigstore. The build provenance is release-build.yml's.
@@ -159,6 +166,7 @@ jobs:
             --target "$GITHUB_SHA" \
             --title "$VERSION" \
             --generate-notes \
+            result-receipt-action.tar.gz \
             parinn-* parinn.spdx.json checksums.txt checksums.txt.sigstore.json
 
   # ENG-20: checks the release as published, not the files this run
@@ -214,3 +222,14 @@ jobs:
               --deny-self-hosted-runners \
               --predicate-type https://spdx.dev/Document/v2.3
           done
+      - name: Verify the action's provenance
+        working-directory: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh attestation verify result-receipt-action.tar.gz \
+            --repo jeduden/parleyinn \
+            --cert-identity https://github.com/jeduden/parleyinn/.github/workflows/release-build.yml@refs/heads/main \
+            --source-ref refs/heads/main --source-digest "$GITHUB_SHA" \
+            --deny-self-hosted-runners \
+            --predicate-type https://slsa.dev/provenance/v1
