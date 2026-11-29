@@ -58,6 +58,7 @@ fn mkfifo(path: &Path) {
 /// The state of the worktree match of `dir`, its name and, when
 /// unknown, why; a failure when it does not come back soon.
 fn state(dir: &Path, polls: u32) -> (&'static str, Option<Error>) {
+    let case = dir.display().to_string();
     let dir: PathBuf = dir.to_path_buf();
     let (send, receive) = mpsc::channel();
     std::thread::spawn(move || {
@@ -78,10 +79,10 @@ fn state(dir: &Path, polls: u32) -> (&'static str, Option<Error>) {
     match receive.recv_timeout(PROMPT) {
         Ok(found) => found,
         Err(mpsc::RecvTimeoutError::Timeout) => {
-            panic!("the worktree match stalled on a hostile clone")
+            panic!("the worktree match stalled on the hostile clone {case}")
         }
         Err(mpsc::RecvTimeoutError::Disconnected) => {
-            panic!("the worktree match panicked; its message is above")
+            panic!("the worktree match of {case} panicked; its message is above")
         }
     }
 }

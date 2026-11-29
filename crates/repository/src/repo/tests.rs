@@ -217,6 +217,10 @@ fn a_plain_configuration_leaves_a_worktree_match_decidable() {
     let text = "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = False\n\
                 \tignorecase = true\n\tautocrlf = false\n[remote \"origin\"]\n\turl = x\n";
     assert!(check_worktree_config(text).is_ok());
+    for falsy in ["no", "off", "0", "", "FALSE"] {
+        let text = format!("[core]\n\tautocrlf = {falsy}\n\tsparseCheckout = {falsy}\n");
+        assert!(check_worktree_config(&text).is_ok(), "{falsy:?}");
+    }
 }
 
 #[cfg(target_os = "linux")]

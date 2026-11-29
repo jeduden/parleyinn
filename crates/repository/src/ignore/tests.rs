@@ -66,6 +66,7 @@ fn what_the_subset_does_not_follow_is_refused() {
         refused(text);
     }
     refused(&"a".repeat(MAX_PATTERN + 1));
+    assert_eq!(parse("a".repeat(MAX_PATTERN).as_bytes()).unwrap().len(), 1);
 }
 
 #[test]

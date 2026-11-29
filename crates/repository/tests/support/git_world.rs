@@ -55,6 +55,8 @@ impl World {
         command
             .current_dir(dir)
             .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("XDG_CONFIG_HOME", self.home.path().join(".config"))
+            .env_remove("GIT_CONFIG_GLOBAL")
             .env("GIT_AUTHOR_NAME", "A")
             .env("GIT_AUTHOR_EMAIL", "a@example.com")
             .env("GIT_COMMITTER_NAME", "A")

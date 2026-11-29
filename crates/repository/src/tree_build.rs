@@ -32,11 +32,11 @@ pub(crate) type Dir<'a> = BTreeMap<&'a [u8], Node<'a>>;
 pub(crate) fn nest(entries: &[Entry]) -> Result<Dir<'_>, Error> {
     let mut root = Dir::new();
     for entry in entries {
-        let parts: Vec<&[u8]> = entry.path.split(|&b| b == b'/').collect();
-        if parts.len() > MAX_DEPTH {
+        let mut parents: Vec<&[u8]> = entry.path.split(|&b| b == b'/').collect();
+        if parents.len() > MAX_DEPTH {
             return Err(Error::TooLarge("index path depth"));
         }
-        let (name, parents) = parts.split_last().ok_or(CONFLICT)?;
+        let name = parents.pop().unwrap_or_default();
         let mut dir = &mut root;
         for part in parents {
             match dir.entry(part).or_insert_with(|| Node::Dir(Dir::new())) {
