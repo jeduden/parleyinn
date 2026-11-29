@@ -390,9 +390,10 @@ fn follows(body: &Body, given: Option<&[u8]>) -> Vec<Refusal> {
     }
 }
 
-/// A refusal for each result that gives another answer for an input the
-/// earlier receipt answered, on every entry of the list: the same entry
-/// digest on the same bound tree, whatever tree either receipt names.
+/// A refusal for each result bound to a tree that gives another answer
+/// for an input the earlier receipt answered, on every entry of the list:
+/// the same entry digest on the same bound tree. An unbound result names
+/// no tree to compare on, so it is compared with no earlier result.
 fn contradictions(body: &Body, earlier: &Receipt) -> Vec<Refusal> {
     body.results
         .iter()
