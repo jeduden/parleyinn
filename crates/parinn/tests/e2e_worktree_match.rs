@@ -108,6 +108,42 @@ fn tool_call(hook: &str, command: &str) -> String {
     .to_string()
 }
 
+/// A worktree match as the store at `store` holds it: its hook, tool
+/// use id, side, commit id, tree id and state.
+type Row = (
+    String,
+    String,
+    String,
+    Option<String>,
+    Option<String>,
+    String,
+);
+
+/// The worktree matches the store at `store` holds, in the order held.
+fn matches(store: &Path) -> Vec<Row> {
+    let conn = rusqlite::Connection::open(store).unwrap();
+    let mut rows = conn
+        .prepare(
+            "SELECT hook, tool_use_id, side, commit_id, tree_id, state
+             FROM worktree_matches
+             JOIN hook_observations ON observation = id ORDER BY id",
+        )
+        .unwrap();
+    rows.query_map([], |r| {
+        Ok((
+            r.get(0)?,
+            r.get(1)?,
+            r.get(2)?,
+            r.get(3)?,
+            r.get(4)?,
+            r.get(5)?,
+        ))
+    })
+    .unwrap()
+    .collect::<Result<_, _>>()
+    .unwrap()
+}
+
 #[test]
 fn a_planned_checks_call_records_its_worktree_matches_and_writes_nothing_to_the_agent() {
     let dir = TempDir::new().unwrap();
@@ -157,36 +193,7 @@ fn a_planned_checks_call_records_its_worktree_matches_and_writes_nothing_to_the_
     );
     quiet(home, &["hook", "PostToolUse"], "not json");
 
-    let conn = rusqlite::Connection::open(&store).unwrap();
-    let mut rows = conn
-        .prepare(
-            "SELECT hook, tool_use_id, side, commit_id, tree_id, state
-             FROM worktree_matches
-             JOIN hook_observations ON observation = id ORDER BY id",
-        )
-        .unwrap();
-    type Row = (
-        String,
-        String,
-        String,
-        Option<String>,
-        Option<String>,
-        String,
-    );
-    let found: Vec<Row> = rows
-        .query_map([], |r| {
-            Ok((
-                r.get(0)?,
-                r.get(1)?,
-                r.get(2)?,
-                r.get(3)?,
-                r.get(4)?,
-                r.get(5)?,
-            ))
-        })
-        .unwrap()
-        .collect::<Result<_, _>>()
-        .unwrap();
+    let found = matches(&store);
     assert_eq!(found.len(), 2, "{found:?}");
     let refused = GIT_VARIABLES
         .iter()
