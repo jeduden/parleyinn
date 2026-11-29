@@ -81,10 +81,10 @@ and §6.3, each inside one network boundary (I4).
   names: the forge bridge reads a linked issue or branch, its associated pull
   request, reviews and checks only after the read credential owner grants import
   of that exact target into the room, and sends only a person's explicit issue
-  or review reply (LANE-08, LANE-34, SEC-28), the CI bridge fetches attestations
-  and the notification bridge sends limited notices; off until a bridge is
-  enabled for a host (`parinn bridge on`), the widening act turning it on; it
-  runs while any bridge stands enabled.
+  or review reply (LANE-08, LANE-34, LANE-36, SEC-28), the CI bridge fetches
+  attestations and the notification bridge sends limited notices; off until a
+  bridge is enabled for a host (`parinn bridge on`), the widening act turning it
+  on; it runs while any bridge stands enabled.
 
 Each B1–B3 component's own entry point is started by the person, a service
 manager or an ephemeral node's entrypoint, and runs only while the act turning
