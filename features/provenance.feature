@@ -406,6 +406,7 @@ Feature: Provenance and trust (PRV)
       | an "mcp_instructions_delta" attachment from the MCP server "docs"                               | mcp:docs     | untrusted |
       | a "skill_listing" attachment                                                                    | harness_text | untrusted |
       | a "user" line of a harness session a run's Bash tool call started                               | harness_text | untrusted |
+      | a "mode" transcript line, a metadata line that carries no free text                             | harness_meta | untrusted |
 
     Examples:
       | item                                                                                            | provenance   | trust     |
