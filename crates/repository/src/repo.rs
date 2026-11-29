@@ -126,18 +126,39 @@ fn check_extension(key: &str, value: &str) -> Result<(), Error> {
     }
 }
 
+/// Whether a quote is open at the end of `line`, which starts inside one
+/// when `quoted`, and whether a comment starts in it.
+fn scan(line: &str, mut quoted: bool) -> (bool, bool) {
+    let mut escaped = false;
+    for c in line.chars() {
+        match c {
+            _ if escaped => escaped = false,
+            '\\' => escaped = true,
+            '"' => quoted = !quoted,
+            '#' | ';' if !quoted => return (quoted, true),
+            _ => {}
+        }
+    }
+    (quoted, false)
+}
+
 /// The lines of `text` as git reads them: one that ends in a backslash
-/// escaping nothing, outside a comment, goes on in the next.
+/// escaping nothing, outside a comment, goes on in the next. Each line
+/// is scanned once, its quote carried on, so the cost stays linear.
 fn joined(text: &str) -> Vec<String> {
     let mut lines = Vec::new();
     let mut held = String::new();
+    let mut quoted = false;
     for line in text.lines() {
+        let (open, commented) = scan(line, quoted);
         held.push_str(line);
-        let trailing = held.bytes().rev().take_while(|&b| b == b'\\').count();
-        if trailing % 2 == 1 && uncommented(&held).len() == held.len() {
+        let trailing = line.bytes().rev().take_while(|&b| b == b'\\').count();
+        if trailing % 2 == 1 && !commented {
             held.pop();
+            quoted = open;
         } else {
             lines.push(std::mem::take(&mut held));
+            quoted = false;
         }
     }
     if !held.is_empty() {

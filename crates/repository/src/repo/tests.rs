@@ -222,6 +222,21 @@ fn a_line_ending_in_a_backslash_goes_on_in_the_next_but_a_comment_does_not() {
     assert_eq!(values, [("autocrlf", "true"), ("p", "a\\"), ("bare", "no")]);
 }
 
+#[test]
+fn a_comment_after_a_quote_that_goes_on_ends_the_line() {
+    let text = "[core]\n\tp = \"x\\\ny\" # c \\\n\tautocrlf = true\n";
+    let keys: Vec<String> = settings(text).into_iter().map(|(_, k, _)| k).collect();
+    assert_eq!(keys, ["p", "autocrlf"]);
+}
+
+#[test]
+fn many_lines_that_go_on_are_read_in_linear_time() {
+    let text = format!("[core]\n\tp = {}x\n", "a\\\n".repeat(200_000));
+    let found = settings(&text);
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].2.len(), 200_001);
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn a_plain_configuration_leaves_a_worktree_match_decidable() {
