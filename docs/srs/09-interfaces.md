@@ -21,7 +21,9 @@ from them: this is not a hook observation of every tool call, which ParleyInn
 does not make. A `Bash` call MUST count as a planned check's only when its
 `command` equals exactly the command `parinn result-receipt plan` gives for an
 entry of the default branch's list of checks, its entry digest included; any
-other `Bash` call MUST record no worktree match (REC-27). ParleyInn MUST NOT
+other `Bash` call MUST record no worktree match, except one whose command holds
+to a planned check's grammar but whose planned check cannot be decided, which
+records `unknown` (REC-27). ParleyInn MUST NOT
 install these three hooks until recordings on a supported Claude Code release
 show that an empty answer with exit 0 puts nothing where the model reads it
 (ASM-02). It reads everything else from the harness's transcripts, which
@@ -48,8 +50,10 @@ output at all, so it makes no permission decision and changes no tool input
 With no `Notification` or `SessionEnd` hook, ParleyInn records neither a
 notification's text nor a `SessionEnd` `reason`. ParleyInn installs each hook
 with
-its own harness timeout (ASM-10), and the commands it installs carry no secret,
-no path under the OS user's home directory and no record content (ADM-17).
+its own harness timeout (ASM-10): 5 s each for `SessionStart`, `UserPromptSubmit`,
+`PreToolUse`, `PostToolUse` and `PostToolUseFailure`, and 30 s for
+`PermissionRequest`. The commands it installs carry no secret, no path under the
+OS user's home directory and no record content (ADM-17).
 
 | Hook                 | Matcher                                             | Inputs used                                                                                                                  | Output                                                                                                                                                                                                                                                                                            | Hook budget (NFR-02)                  | On internal failure                                                     |
 | -------------------- | --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- | ----------------------------------------------------------------------- |

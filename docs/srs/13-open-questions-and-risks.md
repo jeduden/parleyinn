@@ -492,9 +492,8 @@ summary: >-
   no secret, home path or record content (ADM-17); (i) recorded fixtures pass a
   residual-identifier check (ENG-17); and format drift is detected at runtime
   and nightly (REC-26, ENG-17).
-  Amended 29 November 2026 (ADR-2611291647): ParleyInn also installs REC-27's
-  `PreToolUse`, `PostToolUse` and `PostToolUseFailure` hooks, which write
-  nothing.
+  Amended 29 November 2026 (ADR-2611291647): REC-27 adds `PreToolUse`,
+  `PostToolUse` and `PostToolUseFailure` hooks writing nothing to the agent.
   - Resolution path: Stakeholder; security review, before M1 ships the hook
     handlers
 - **OQ-52**: Closed by the stakeholder (13 October 2026): PRV-12 makes key

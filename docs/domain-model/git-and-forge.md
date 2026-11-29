@@ -84,7 +84,11 @@ summary: >-
   forge reports, one of its **required checks** included, is a forge report,
   not a result. A **planned check** is one `parinn result-receipt plan` names
   for a commit's result receipt, run as its own tool call of the editing run
-  (ENG-42).
+  (ENG-42). The **list of checks** is the file on the default branch that names
+  each check a result receipt answers, one **entry** to a line: the check's
+  name and its command. An entry's **entry digest** is the SHA-256 of that
+  line's bytes, so a result binds to the exact entry it ran under and a changed
+  command is another entry (ENG-42). This entry is no key store entry.
 - **Result**: What a room's seats established: a check passing or failing on a
   **tree** (git's snapshot of a commit's files), or a claim stated in text. It
   names the intent version and carries one evidence class; it is derived from
@@ -100,10 +104,11 @@ summary: >-
   one worktree match before its tool call and one after both say `matches` for
   that commit and tree, no other tool call of any run in that worktree is
   recorded between them and none run in the background is still running
-  (LANE-05). Otherwise, when a planned check lacks those matches or any own
-  check's edits since its worktree checkpoint are not fully recorded, the
-  result is **unbound**: the mark a result gets when its tree is not bound,
-  counting as a `claim` (LANE-05).
+  (LANE-05). A result is **unbound** when no tree it was executed on is
+  established: for a planned check, REC-27 recorded no one `matches` before and
+  one after its call with nothing beside it; for any other own check, the edits
+  since its worktree checkpoint are not fully recorded. It counts as a `claim`
+  (LANE-05).
 - **Witness check**: A check re-run through the launcher, outside any agent
   context, on a fresh checkout of the exact commit, by a node whose **git
   identity** (the author and commit-signing identities its git configuration
