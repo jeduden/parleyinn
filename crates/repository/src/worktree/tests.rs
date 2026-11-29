@@ -159,6 +159,34 @@ fn a_root_that_cannot_be_listed_is_an_io_error() {
 }
 
 #[test]
+fn a_directory_that_cannot_be_listed_is_an_io_error_never_empty() {
+    let dir = TempDir::new().unwrap();
+    let mut walk = Walk::new(&|| false, LATER, Rules::default());
+    let result = walk.list(&dir.path().join("gone"));
+    assert!(matches!(result, Err(Error::Io { .. })), "{result:?}");
+    let file = dir.path().join("file");
+    put(dir.path(), "file", "x");
+    let result = walk.list(&file);
+    assert!(matches!(result, Err(Error::Io { .. })), "{result:?}");
+}
+
+#[test]
+fn an_entry_or_a_type_that_cannot_be_read_is_an_io_error_never_skipped() {
+    let kind = fs::symlink_metadata(Path::new("/")).unwrap().file_type();
+    let failed = || std::io::Error::other("unreadable");
+    let mut walk = Walk::new(&|| false, LATER, Rules::default());
+    let entry = walk.listed([Ok((b"a".to_vec(), Ok(kind))), Err(failed())].into_iter());
+    assert!(matches!(entry, Err(Error::Io { .. })), "{entry:?}");
+    let kind_failed = walk.listed([Ok((b"a".to_vec(), Err(failed())))].into_iter());
+    assert!(
+        matches!(kind_failed, Err(Error::Io { .. })),
+        "{kind_failed:?}"
+    );
+    let listed = walk.listed([Ok((b"a".to_vec(), Ok(kind)))].into_iter());
+    assert_eq!(listed.unwrap().keys().collect::<Vec<_>>(), [b"a"]);
+}
+
+#[test]
 fn the_hashed_bytes_add_up_across_files() {
     let mut walk = Walk::new(&|| false, LATER, Rules::default());
     walk.spend(MAX_HASHED / 2).unwrap();
