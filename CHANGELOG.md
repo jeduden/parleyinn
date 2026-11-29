@@ -9,8 +9,8 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
 
 ## Unreleased
 
-- A result receipt's results are captures from the record (ENG-42,
-  ENG-44). `plan --script PATH --run COMMAND [--user NAME]` prints
+- A result receipt's results are taken from the editing run's record
+  (ENG-42, ENG-44). `plan --script PATH --run COMMAND [--user NAME]` prints
   each check's planned command, one Bash tool call;
   `make --editing-run RUN` finds each one's latest call in the run's
   record, byte for byte, with its tool result's `is_error`. Each result

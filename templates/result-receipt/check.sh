@@ -9,8 +9,9 @@
 # script that runs them all, never inside a longer command. The run's
 # transcript records the call and whether it failed (its tool result's
 # structural is_error field), and `parinn result-receipt make` finds the
-# call there byte for byte: that capture is the check's result, an own
-# check (LANE-05). No results file is written; the record is the capture.
+# call there byte for byte: the call and its tool result are the check's
+# result in the record: an own check (LANE-05) once a worktree checkpoint
+# binds its tree, a claim until then. No results file is written.
 #
 # usage: check.sh --checks LIST --entry HEX [--user USER] --run COMMAND NAME
 #   LIST     the list of checks: one per line, fields separated by |, the
@@ -21,7 +22,7 @@
 #            of its own (unshare --pid --fork --mount-proc --kill-child,
 #            then setpriv --reuid and --regid of its uid and primary group,
 #            --init-groups), run as root, so the check
-#            cannot read the node's signing key or its home; plan --user
+#            cannot read the node's device key or its home; plan --user
 #            names it in each planned command. Some tests fail as root.
 #            The user needs to read the toolchain and a cargo registry
 #            cache, which the node's setup provides: on a node where both
