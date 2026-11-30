@@ -305,6 +305,7 @@ fn found(
         calls.insert(writer, found.calls);
     }
     let recorded = Recorded::read(store, node_key, calls).map_err(Failure::Store)?;
+    let binding = recorded.binding();
 
     Ok(list
         .checks
@@ -312,7 +313,7 @@ fn found(
         .zip(candidates)
         .filter_map(|(check, all)| {
             let on_tree = all.into_iter().map(|events| CheckOnTree {
-                tree: recorded.tree(&events, on.commit, on.tree),
+                tree: binding.tree(&events, on.commit, on.tree),
                 events,
             });
             Some((check.name.clone(), make::choose(on_tree, on.tree)?))

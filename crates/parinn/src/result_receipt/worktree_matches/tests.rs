@@ -73,7 +73,7 @@ fn recorded(found: Vec<WorktreeMatch>, own: Vec<CallInterval>, sib: Vec<CallInte
 
 /// The tree `record` binds the check's result to.
 fn tree_of(record: &Recorded) -> Option<String> {
-    record.tree(&check(), COMMIT, TREE)
+    record.binding().tree(&check(), COMMIT, TREE)
 }
 
 fn both() -> Vec<WorktreeMatch> {
@@ -86,8 +86,18 @@ fn one_match_each_side_on_the_commit_s_tree_with_nothing_beside_it_binds_the_tre
     let record = recorded(both(), beside_not.clone(), beside_not);
 
     assert_eq!(tree_of(&record), Some(TREE.to_owned()));
-    assert_eq!(record.tree(&check(), COMMIT, &TREE.replace('2', "3")), None);
-    assert_eq!(record.tree(&check(), &COMMIT.replace('1', "3"), TREE), None);
+    assert_eq!(
+        record
+            .binding()
+            .tree(&check(), COMMIT, &TREE.replace('2', "3")),
+        None
+    );
+    assert_eq!(
+        record
+            .binding()
+            .tree(&check(), &COMMIT.replace('1', "3"), TREE),
+        None
+    );
 }
 
 #[test]
@@ -137,7 +147,7 @@ fn a_check_run_in_the_background_is_never_bound() {
     let mut background = check();
     background.ran.background = true;
 
-    assert_eq!(record.tree(&background, COMMIT, TREE), None);
+    assert_eq!(record.binding().tree(&background, COMMIT, TREE), None);
 }
 
 #[test]
@@ -145,7 +155,7 @@ fn a_check_of_a_run_not_read_or_another_run_s_tool_use_id_is_never_bound() {
     let mut record = recorded(both(), vec![], vec![]);
     let mut elsewhere = check();
     elsewhere.call.writer = writer(b"sib");
-    assert_eq!(record.tree(&elsewhere, COMMIT, TREE), None);
+    assert_eq!(record.binding().tree(&elsewhere, COMMIT, TREE), None);
 
     record.runs.remove(&writer(b"main"));
     assert_eq!(tree_of(&record), None);
@@ -225,7 +235,7 @@ fn a_check_whose_own_lines_are_not_stamped_is_beside_every_call_of_a_sibling_run
     let record = recorded(both(), vec![], vec![call("s", 1, Some(2))]);
     let mut unstamped = check();
     unstamped.ran.called.transcript_timestamp = None;
-    assert_eq!(record.tree(&unstamped, COMMIT, TREE), None);
+    assert_eq!(record.binding().tree(&unstamped, COMMIT, TREE), None);
 
     let mut unanswered_at = check();
     unanswered_at.ran.answered = Some(LinePlace {
@@ -233,7 +243,7 @@ fn a_check_whose_own_lines_are_not_stamped_is_beside_every_call_of_a_sibling_run
         transcript_timestamp: None,
     });
     let record = recorded(both(), vec![], vec![call("s", 30, Some(31))]);
-    assert_eq!(record.tree(&unanswered_at, COMMIT, TREE), None);
+    assert_eq!(record.binding().tree(&unanswered_at, COMMIT, TREE), None);
 }
 
 #[test]
@@ -396,5 +406,170 @@ fn the_record_s_worktree_matches_are_read_from_this_node_s_device_seat() {
     assert!(
         Recorded::read(&store, &key, BTreeMap::new()).is_err(),
         "a device seat's log that does not read fails the read"
+    );
+}
+
+/// Whether `a <= b`, an unknown start lying before every place and an
+/// unknown end after it: the rule the index must keep.
+fn before<T: Ord>(a: Option<T>, b: Option<T>) -> bool {
+    match (a, b) {
+        (Some(a), Some(b)) => a <= b,
+        _ => true,
+    }
+}
+
+/// Whether `call` and the check `ran` meet, each from its start to its
+/// end, `start` and `end` reading a call's places: one by one, as REC-27
+/// says.
+fn meets<T: Ord>(
+    call: &CallInterval,
+    ran: &CallInterval,
+    start: impl Fn(&CallInterval) -> Option<T>,
+    end: impl Fn(&CallInterval) -> Option<T>,
+) -> bool {
+    let call_end = if call.background { None } else { end(call) };
+    before(start(call), end(ran)) && before(start(ran), call_end)
+}
+
+/// Every call of the grid: each start and answer among a few places,
+/// stamped or not, in the background or not.
+fn grid(id: &str) -> Vec<CallInterval> {
+    let place = |seq: u64, stamped: bool| LinePlace {
+        seq: Seq::new(seq).unwrap(),
+        transcript_timestamp: if stamped { at(seq) } else { None },
+    };
+    let mut all = Vec::new();
+    for called in [5, 10, 12, 20, 25] {
+        for answered in [
+            None,
+            Some(4),
+            Some(9),
+            Some(10),
+            Some(15),
+            Some(20),
+            Some(30),
+        ] {
+            for (stamped, background) in [(true, false), (true, true), (false, false)] {
+                all.push(CallInterval {
+                    tool_use_id: id.to_owned(),
+                    called: place(called, stamped),
+                    answered: answered.map(|a| place(a, stamped)),
+                    background,
+                });
+            }
+        }
+    }
+    all
+}
+
+#[test]
+fn the_index_decides_each_call_of_another_run_as_their_transcript_timestamps_do_one_by_one() {
+    let start = |c: &CallInterval| c.called.transcript_timestamp;
+    let end = |c: &CallInterval| c.answered.and_then(|m| m.transcript_timestamp);
+    let mut unstamped = check();
+    unstamped.ran.called.transcript_timestamp = None;
+    let mut unstamped_end = check();
+    unstamped_end.ran.answered = Some(LinePlace {
+        seq: Seq::new(20).unwrap(),
+        transcript_timestamp: None,
+    });
+    let calls = grid("s");
+    for events in [check(), unstamped, unstamped_end] {
+        for one in &calls {
+            for (other, same_run) in [(&calls[0], true), (&calls[7], false), (one, true)] {
+                let mut runs = BTreeMap::from([(writer(b"main"), vec![events.ran.clone()])]);
+                runs.entry(writer(b"sib")).or_default().push(one.clone());
+                let run = if same_run { b"sib" as &[u8] } else { b"far" };
+                runs.entry(writer(run)).or_default().push(other.clone());
+                let record = Recorded {
+                    matches: BTreeMap::from([((writer(b"main"), "c".to_owned()), both())]),
+                    runs,
+                };
+                let beside = [one, other]
+                    .into_iter()
+                    .any(|c| meets(c, &events.ran, start, end));
+
+                assert_eq!(
+                    record.binding().tree(&events, COMMIT, TREE).is_none(),
+                    beside,
+                    "{one:?} {other:?} {:?}",
+                    events.ran
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn the_index_decides_each_call_of_the_check_s_run_as_their_lines_do_one_by_one() {
+    let start = |c: &CallInterval| Some(c.called.seq);
+    let end = |c: &CallInterval| c.answered.map(|m| m.seq);
+    let mut calls = grid("o");
+    calls.extend(grid("c"));
+    for one in &calls {
+        for other in [&calls[0], &calls[40], &calls[110], one] {
+            let record = recorded(both(), vec![one.clone(), other.clone()], vec![]);
+            let the_check =
+                |c: &CallInterval| c.called.seq == check().ran.called.seq && c.tool_use_id == "c";
+            let beside = [one, other]
+                .into_iter()
+                .any(|c| !the_check(c) && meets(c, &check().ran, start, end));
+
+            assert_eq!(tree_of(&record).is_none(), beside, "{one:?} {other:?}");
+        }
+    }
+}
+
+#[test]
+fn a_check_answered_before_its_own_call_is_never_bound() {
+    let mut early = check();
+    early.ran.answered = Some(moment(5));
+    let record = Recorded {
+        matches: BTreeMap::from([((writer(b"main"), "c".to_owned()), both())]),
+        runs: BTreeMap::from([(writer(b"main"), vec![early.ran.clone()])]),
+    };
+
+    assert_eq!(record.binding().tree(&early, COMMIT, TREE), None);
+
+    let mut stamped_early = check();
+    stamped_early.ran.answered = Some(LinePlace {
+        seq: Seq::new(20).unwrap(),
+        transcript_timestamp: at(5),
+    });
+    let record = Recorded {
+        matches: BTreeMap::from([((writer(b"main"), "c".to_owned()), both())]),
+        runs: BTreeMap::from([(writer(b"main"), vec![stamped_early.ran.clone()])]),
+    };
+    assert_eq!(
+        record.binding().tree(&stamped_early, COMMIT, TREE),
+        Some(TREE.to_owned()),
+        "its lines' places order a run's own calls; no other run's call is there"
+    );
+}
+
+#[test]
+fn a_check_not_answered_runs_on_past_every_later_call_of_its_run() {
+    let mut open = check();
+    open.ran.answered = None;
+    let record = |later: Vec<CallInterval>| {
+        let mut calls = vec![open.ran.clone()];
+        calls.extend(later);
+        Recorded {
+            matches: BTreeMap::from([((writer(b"main"), "c".to_owned()), both())]),
+            runs: BTreeMap::from([(writer(b"main"), calls)]),
+        }
+    };
+
+    assert_eq!(
+        record(vec![call("a", 2, Some(3))])
+            .binding()
+            .tree(&open, COMMIT, TREE),
+        Some(TREE.to_owned())
+    );
+    assert_eq!(
+        record(vec![call("a", 99, Some(100))])
+            .binding()
+            .tree(&open, COMMIT, TREE),
+        None
     );
 }
