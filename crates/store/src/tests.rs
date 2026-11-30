@@ -833,10 +833,13 @@ fn a_visit_of_a_log_reads_only_the_events_it_keeps_in_seq_order() {
             (3, Some(json!({"line": 3, "text": "x".repeat(10)})))
         ]
     );
+    let err = store
+        .visit_log(writer(1), &|_, _| true, &mut |_| ())
+        .unwrap_err();
     assert!(
-        store
-            .visit_log(writer(1), &|_, _| true, &mut |_| ())
-            .is_err()
+        matches!(&err, StoreError::Payload { address, .. }
+            if address.writer == writer(1) && address.seq.get() == 2),
+        "{err}"
     );
 }
 

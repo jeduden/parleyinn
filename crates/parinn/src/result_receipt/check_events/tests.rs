@@ -211,8 +211,18 @@ fn a_result_passes_only_when_is_error_is_absent_or_false() {
             "{is_error:?}"
         );
     }
-    let no_id = json!({"type": "user", "message": {"content": [{"type": "tool_result"}]}});
-    assert!(results(&no_id.to_string()).is_empty());
+    for id in [None, Some(json!("")), Some(json!(7)), Some(json!(null))] {
+        let mut block = json!({"type": "tool_result", "is_error": false});
+        if let Some(id) = id.clone() {
+            block["tool_use_id"] = id;
+        }
+        let line = json!({"type": "user", "message": {"content": [block]}});
+        assert_eq!(
+            results(&line.to_string()),
+            [],
+            "a result with tool-use id {id:?} answers nothing"
+        );
+    }
     assert!(results(&call_text("t1", BASH, "x")).is_empty());
 }
 
