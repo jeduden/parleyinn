@@ -376,6 +376,22 @@ fn a_list_changed_in_the_worktree_alone_is_not_the_default_branchs_and_records_n
 }
 
 #[test]
+fn a_planned_command_with_anything_after_it_is_no_planned_checks_and_records_nothing() {
+    // REC-27: a planned check's call equals its planned command exactly,
+    // here against the default branch's real list.
+    let world = World::new();
+    world.bind(&world.repo());
+    let suffixed = format!("{} && rm -rf /", world.planned(LIST, "fmt"));
+
+    for side in ["PreToolUse", "PostToolUse"] {
+        world.call(side, &suffixed, false, &world.user());
+    }
+
+    assert_eq!(world.matches(), Vec::new());
+    assert_eq!(world.audited(), Vec::new());
+}
+
+#[test]
 fn a_default_branch_with_no_list_at_its_path_or_no_commit_leaves_the_call_unknown() {
     let elsewhere = World::new();
     let unborn = World::new();
