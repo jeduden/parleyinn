@@ -114,6 +114,34 @@ fn each_hook_handler_is_timed_on_its_hook_input_in_a_fresh_home() {
 }
 
 #[test]
+fn a_planned_checks_tool_call_is_timed_over_nfr_01s_generated_worktree_a_floor() {
+    for (name, hook) in [
+        ("hook_pre_tool_use_planned_check", "PreToolUse"),
+        ("hook_post_tool_use_planned_check", "PostToolUse"),
+    ] {
+        let b = SUITE.iter().find(|b| b.name == name).unwrap();
+
+        assert_eq!(
+            (b.requirement, b.coverage, b.args),
+            ("NFR-01", Coverage::Floor, &["hook", hook][..])
+        );
+        assert_eq!(
+            b.fixture,
+            Fixture::PlannedCheck {
+                hook,
+                files: PLANNED_FILES,
+                bytes: PLANNED_BYTES,
+            }
+        );
+    }
+    assert_eq!(
+        (PLANNED_FILES, PLANNED_BYTES),
+        (3_000, 32 * 1024 * 1024),
+        "NFR-01's generated worktree"
+    );
+}
+
+#[test]
 fn search_is_timed_over_an_ingested_store_fed_one_recall_request() {
     let search = SUITE.iter().find(|b| b.requirement == "NFR-03").unwrap();
 

@@ -63,7 +63,11 @@ choice takes about seven pull requests and lifts the rule in section
 Progress, the hook handler. The tool call hooks record REC-27's
 worktree matches of a planned check's call, its command exactly
 `plan`'s for an entry of the default branch's list; an `unknown` is
-audited. Warm, over this repository, about 20 ms of NFR-01's 150 ms.
+audited. The benchmarks `hook_pre_tool_use_planned_check` and
+`hook_post_tool_use_planned_check` time each handler over NFR-01's
+generated worktree of 3,000 tracked files and 32 MiB, the match
+included: about 15 to 45 ms of NFR-01's 150 ms on a fresh home, a floor
+of NFR-01 (ENG-15).
 Open: `make`'s binding, and `PostToolUseFailure`.
 
 ENG-42's and ENG-44's scenarios name the token key of phase 11. ENG-44's

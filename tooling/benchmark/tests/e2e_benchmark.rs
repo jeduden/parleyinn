@@ -21,6 +21,13 @@ fn benchmark(dir: &TempDir, args: &[&str]) -> Output {
         .unwrap()
 }
 
+/// The core's stand-in: it exits 0 whatever it is started with, and
+/// prints a plan when asked for one.
+const STAND_IN: &str = r#"#!/bin/sh
+[ "$1" = result-receipt ] && printf '%s' '{"checks":[{"command":"x"}]}'
+exit 0
+"#;
+
 fn text(bytes: &[u8]) -> String {
     String::from_utf8(bytes.to_vec()).unwrap()
 }
@@ -33,14 +40,14 @@ fn samples(ns: u64, n: u64) -> String {
 }
 
 /// A script stands in for the core: whatever `run` starts it with, it
-/// exits 0.
+/// exits 0, and asked to plan a list of checks it prints a plan.
 #[cfg(unix)]
 #[test]
 fn run_samples_the_suite_against_the_core_it_is_given() {
     use std::os::unix::fs::PermissionsExt;
     let dir = TempDir::new().unwrap();
     let core = dir.path().join("parinn");
-    fs::write(&core, "#!/bin/sh\nexit 0\n").unwrap();
+    fs::write(&core, STAND_IN).unwrap();
     fs::set_permissions(&core, fs::Permissions::from_mode(0o755)).unwrap();
 
     let out = benchmark(

@@ -12,7 +12,10 @@
 //! benchmarks time each handler on a hook input over a fresh home:
 //! `SessionStart` against its hook budget (NFR-02), `UserPromptSubmit`
 //! a floor of NFR-01's target, which a store of 1M events under fleet
-//! load sets. Its scale benchmark times one ingest of 50 runs, a floor
+//! load sets. Its planned check benchmarks time `PreToolUse` and
+//! `PostToolUse` on a planned check's call over a generated clone of
+//! NFR-01's 3,000 tracked files and 32 MiB, each worktree match
+//! included: floors of NFR-01 too. Its scale benchmark times one ingest of 50 runs, a floor
 //! of NFR-05's 50 runs writing at once into a store of 10M events. The
 //! ENG-15
 //! scenario stays pending until every NFR id it names has a
@@ -57,6 +60,17 @@ pub enum Fixture {
         lines: usize,
         prepare: &'static [&'static str],
     },
+    /// A fresh home holding one transcript of [`HOOK_LINES`] lines whose
+    /// run's worktree is a generated clone of `files` tracked files of
+    /// `bytes` in all, its default branch listing one check, bound as a
+    /// harness session's would be; on the core's stdin the hook input of
+    /// `hook`, `PreToolUse` or `PostToolUse`, on that planned check's
+    /// `Bash` call (REC-27). The clone is made once and shared.
+    PlannedCheck {
+        hook: &'static str,
+        files: usize,
+        bytes: u64,
+    },
     /// A fresh home as for [`Fixture::Transcript`], holding `runs`
     /// transcripts of `lines` lines each, every one its own harness
     /// session, so an ingest records `runs` runs.
@@ -92,6 +106,13 @@ pub struct Awaiting {
     pub on: &'static str,
 }
 
+/// The tracked files of a planned check's generated worktree: NFR-01's
+/// 3,000.
+pub const PLANNED_FILES: usize = 3_000;
+
+/// The bytes of those files: NFR-01's 32 MiB.
+pub const PLANNED_BYTES: u64 = 32 << 20;
+
 /// The lines the ingestion benchmark's transcript holds.
 pub const INGEST_LINES: usize = 2_000;
 
@@ -107,7 +128,7 @@ pub const SCALE_RUNS: usize = 50;
 pub const SCALE_LINES: usize = 10;
 
 /// The suite.
-pub const SUITE: [Benchmark; 6] = [
+pub const SUITE: [Benchmark; 8] = [
     Benchmark {
         name: "core_start_up",
         requirement: "NFR-01",
@@ -151,6 +172,36 @@ pub const SUITE: [Benchmark; 6] = [
         args: &["hook", "UserPromptSubmit"],
         fixture: Fixture::HookInput {
             hook: "UserPromptSubmit",
+        },
+    },
+    Benchmark {
+        name: "hook_pre_tool_use_planned_check",
+        requirement: "NFR-01",
+        coverage: Coverage::Floor,
+        measures: "`parinn hook PreToolUse` on a planned check's `Bash` call in a fresh home \
+                   whose run is bound to a generated clone of 3,000 tracked files and 32 MiB, \
+                   until it exits: the worktree match (REC-27) included, on a fresh home rather \
+                   than a store of 1M events under fleet load",
+        args: &["hook", "PreToolUse"],
+        fixture: Fixture::PlannedCheck {
+            hook: "PreToolUse",
+            files: PLANNED_FILES,
+            bytes: PLANNED_BYTES,
+        },
+    },
+    Benchmark {
+        name: "hook_post_tool_use_planned_check",
+        requirement: "NFR-01",
+        coverage: Coverage::Floor,
+        measures: "`parinn hook PostToolUse` on a planned check's `Bash` call in a fresh home \
+                   whose run is bound to a generated clone of 3,000 tracked files and 32 MiB, \
+                   until it exits: the worktree match (REC-27) included, on a fresh home rather \
+                   than a store of 1M events under fleet load",
+        args: &["hook", "PostToolUse"],
+        fixture: Fixture::PlannedCheck {
+            hook: "PostToolUse",
+            files: PLANNED_FILES,
+            bytes: PLANNED_BYTES,
         },
     },
     Benchmark {

@@ -11,12 +11,16 @@ use std::process::ExitCode;
 use benchmark::measure;
 
 fn main() -> ExitCode {
+    // The generated clones the samples share, removed before it exits.
+    let shared = measure::Shared::default();
     let code = benchmark::cli::run(
         std::env::args().skip(1),
         &mut io::stdout(),
         &mut io::stderr(),
         &|path| fs::read_to_string(path),
-        &|program, benchmark| measure::time_benchmark(program, benchmark, measure::DEADLINE),
+        &|program, benchmark| {
+            measure::time_benchmark(program, benchmark, measure::DEADLINE, &shared)
+        },
     );
 
     ExitCode::from(code)
