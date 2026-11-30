@@ -1,3 +1,5 @@
+use std::path::{Path, PathBuf};
+
 use record::digest::Digest;
 use record::id::{Address, Seq};
 use serde_json::json;
@@ -65,7 +67,7 @@ fn matches(side: Side) -> WorktreeMatch {
 /// another made the calls given, and the check's call has `found`.
 fn recorded(found: Vec<WorktreeMatch>, own: Vec<CallInterval>, sib: Vec<CallInterval>) -> Recorded {
     let run = |worktree: &str, calls| Run {
-        worktree: Some(worktree.to_owned()),
+        worktree: Some(PathBuf::from(worktree)),
         calls,
     };
     let mut own_calls = vec![check().ran];
@@ -240,18 +242,20 @@ fn a_check_whose_own_lines_are_not_stamped_is_beside_every_call_of_a_sibling_run
 }
 
 #[test]
-fn a_run_shares_a_worktree_unless_both_are_known_absolute_and_neither_holds_the_other() {
+fn a_run_shares_a_worktree_unless_both_worktrees_were_found_and_differ() {
     for (a, b, shared) in [
         (Some("/w/app"), Some("/w/app"), true),
-        (Some("/w/app"), Some("/w/app/src"), true),
-        (Some("/w/app/src"), Some("/w/app"), true),
-        (Some("/w/app"), Some("/w/application"), false),
+        (Some("/w/app"), Some("/w/app/sub"), false),
         (Some("/w/app"), Some("/w/other"), false),
-        (Some("/w/app"), Some("app"), true),
         (Some("/w/app"), None, true),
         (None, Some("/w/app"), true),
+        (None, None, true),
     ] {
-        assert_eq!(may_share(a, b), shared, "{a:?} {b:?}");
+        assert_eq!(
+            may_share(a.map(Path::new), b.map(Path::new)),
+            shared,
+            "{a:?} {b:?}"
+        );
     }
     let mut record = recorded(both(), vec![], vec![]);
     record.runs.get_mut(&writer(b"far")).unwrap().worktree = None;
@@ -270,6 +274,8 @@ fn a_hook_observation_is_read_as_a_worktree_match_of_its_run_and_tool_call() {
     );
 
     let unread = json!({"run": run, "tool_use_id": "c", "side": "x", "state": "x"});
+    let sideless = json!({"run": run, "tool_use_id": "c", "commit_id": COMMIT,
+        "tree_id": TREE, "state": "matches"});
     let unknown = |side| WorktreeMatch {
         tool_use_id: "c".to_owned(),
         side,
@@ -281,9 +287,21 @@ fn a_hook_observation_is_read_as_a_worktree_match_of_its_run_and_tool_call() {
         worktree_matches(&unread),
         [
             (key.clone(), unknown(Side::Before)),
-            (key, unknown(Side::After))
+            (key.clone(), unknown(Side::After))
         ]
     );
+    let on_both = worktree_matches(&sideless);
+    assert!(
+        on_both
+            .iter()
+            .all(|(_, m)| m.state == WorktreeMatchState::Unknown),
+        "one observation of no side never binds: {on_both:?}"
+    );
+    let record = Recorded {
+        matches: BTreeMap::from([(key, on_both.into_iter().map(|(_, m)| m).collect())]),
+        ..recorded(vec![], vec![], vec![])
+    };
+    assert_eq!(tree_of(&record), None);
     for none in [
         json!({"hook": "SessionStart", "run": run}),
         json!({"run": "x", "tool_use_id": "c", "side": "before"}),
@@ -370,17 +388,24 @@ fn the_record_s_worktree_matches_and_each_run_s_worktree_are_read_from_this_node
     let unknown = writer(b"no run");
     let calls = BTreeMap::from([(run, vec![]), (sub, vec![]), (unknown, vec![])]);
 
-    let got = Recorded::read(&store, &key, calls.clone()).unwrap();
+    let worktree = |cwd: &str| (cwd == "/w/app").then(|| PathBuf::from("/w/root"));
+    let got = Recorded::read(&store, &key, calls.clone(), &worktree).unwrap();
 
     assert_eq!(
         got.matches,
         BTreeMap::from([((run, "c".to_owned()), both())])
     );
-    assert_eq!(got.runs[&run].worktree.as_deref(), Some("/w/app"));
-    assert_eq!(got.runs[&sub].worktree.as_deref(), Some("/w/app"));
+    assert_eq!(
+        got.runs[&run].worktree.as_deref(),
+        Some(Path::new("/w/root"))
+    );
+    assert_eq!(
+        got.runs[&sub].worktree.as_deref(),
+        Some(Path::new("/w/root"))
+    );
     assert_eq!(got.runs[&unknown].worktree, None);
     let peer = key::signing::DeviceKey::from_seed(&"09".repeat(32)).unwrap();
-    let elsewhere = Recorded::read(&store, &peer.public(), calls).unwrap();
+    let elsewhere = Recorded::read(&store, &peer.public(), calls, &worktree).unwrap();
     assert_eq!(
         elsewhere.matches,
         BTreeMap::new(),
@@ -397,7 +422,39 @@ fn the_record_s_worktree_matches_and_each_run_s_worktree_are_read_from_this_node
         .unwrap();
     let store = Store::open_read_only(&p.parinn_home().join("store.db")).unwrap();
     assert!(
-        Recorded::read(&store, &key, BTreeMap::new()).is_err(),
+        Recorded::read(&store, &key, BTreeMap::new(), &worktree).is_err(),
         "a device seat's log that does not read fails the read"
+    );
+}
+
+#[test]
+fn a_worktree_is_found_through_symbolic_links_from_any_directory_inside_it() {
+    let dir = testkit::TempDir::new().unwrap();
+    let top = std::fs::canonicalize(dir.path()).unwrap();
+    let repo = top.join("repo");
+    for sub in [".git", "src", "docs"] {
+        std::fs::create_dir_all(repo.join(sub)).unwrap();
+    }
+    std::fs::create_dir_all(top.join("plain")).unwrap();
+    std::os::unix::fs::symlink(&repo, top.join("alias")).unwrap();
+    let found = |cwd: &Path| worktree_root(&cwd.display().to_string(), Some(&top));
+
+    for cwd in [
+        repo.clone(),
+        repo.join("src"),
+        repo.join("docs"),
+        top.join("alias/src"),
+    ] {
+        assert_eq!(found(&cwd), Some(repo.clone()), "{cwd:?}");
+    }
+    assert_eq!(
+        found(&top.join("plain")),
+        None,
+        "no repository below the ceiling"
+    );
+    assert_eq!(
+        found(&top.join("gone")),
+        None,
+        "a cwd that does not resolve"
     );
 }

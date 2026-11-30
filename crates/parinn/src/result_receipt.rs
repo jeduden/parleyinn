@@ -253,7 +253,12 @@ fn make_receipt(
         .collect::<Result<Vec<_>, _>>()
         .map_err(Failure::Plan)?;
     let found = match Store::open_read_only_made(&home.store()).map_err(Failure::Store)? {
-        Some(store) => found(&store, &key.public(), &list, &commands, commit, tree)?,
+        Some(store) => {
+            let ceiling = ctx.home.as_deref().map(Path::new);
+            let worktree = |cwd: &str| worktree_matches::worktree_root(cwd, ceiling);
+            let on = Commit { commit, tree };
+            found(&store, &key.public(), &list, &commands, on, &worktree)?
+        }
         None => BTreeMap::new(),
     };
     let signed = make::make(
@@ -282,16 +287,16 @@ fn make_receipt(
 
 /// Each check's result in the runs this node recorded, by name: among
 /// every candidate of its planned command in `commands`, the one
-/// [`make::choose`] lets stand on `on`, each bound to `commit`'s tree
-/// `on` only as the record's worktree matches say (REC-27). A check no
-/// run ran has none.
+/// [`make::choose`] lets stand on `on`'s tree, each bound to it only as
+/// the record's worktree matches say (REC-27), `worktree` finding each
+/// run's worktree. A check no run ran has none.
 fn found(
     store: &Store,
     node_key: &PublicKey,
     list: &CheckList,
     commands: &[String],
-    commit: &str,
-    on: &str,
+    on: Commit<'_>,
+    worktree: &dyn Fn(&str) -> Option<PathBuf>,
 ) -> Result<BTreeMap<String, CheckOnTree>, Failure> {
     let mut candidates = vec![Vec::new(); commands.len()];
     let mut calls = BTreeMap::new();
@@ -302,7 +307,7 @@ fn found(
         }
         calls.insert(writer, found.calls);
     }
-    let recorded = Recorded::read(store, node_key, calls).map_err(Failure::Store)?;
+    let recorded = Recorded::read(store, node_key, calls, worktree).map_err(Failure::Store)?;
 
     Ok(list
         .checks
@@ -310,12 +315,19 @@ fn found(
         .zip(candidates)
         .filter_map(|(check, all)| {
             let on_tree = all.into_iter().map(|events| CheckOnTree {
-                tree: recorded.tree(&events, commit, on),
+                tree: recorded.tree(&events, on.commit, on.tree),
                 events,
             });
-            Some((check.name.clone(), make::choose(on_tree, on)?))
+            Some((check.name.clone(), make::choose(on_tree, on.tree)?))
         })
         .collect())
+}
+
+/// The commit a receipt is made for, and its tree.
+#[derive(Debug, Clone, Copy)]
+struct Commit<'a> {
+    commit: &'a str,
+    tree: &'a str,
 }
 
 /// `parinn result-receipt check RECEIPT ...`: 0 with no refusal, gaps
