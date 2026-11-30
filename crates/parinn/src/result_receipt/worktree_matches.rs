@@ -1,10 +1,12 @@
 //! The tree a planned check's result is bound to (REC-27, LANE-05): its
-//! commit's tree only when exactly one worktree match before its call
-//! and exactly one after it, matched by tool-use id to the run that
-//! recorded the call, both say `matches` for that commit and tree; no
-//! other tool call of any run in that worktree ran beside it, a sibling
+//! commit's tree only when the record proves it clean. Exactly one
+//! worktree match before its call and exactly one after it, matched by
+//! tool-use id to the run that recorded the call, both say `matches` for
+//! that commit and tree; the record's structure shows that no other tool
+//! call of any run in that worktree ran between them, a sibling
 //! subagent's included; and no call run in the background may still be
-//! running. Otherwise its result is `unbound`.
+//! running. Otherwise its result is `unbound`, with why, for its check
+//! to be run again (ENG-42).
 //!
 //! The worktree matches are the hook observations this node's own
 //! device seat recorded (PRV-02, PRV-08), each naming its run. Only this
@@ -12,25 +14,27 @@
 //! of them counts as in that worktree: the record holds no run's
 //! resolved worktree, and resolving a session binding's `cwd` on the
 //! disk now would make the binding depend on more than the writer logs
-//! (I10). What cannot be decided is never read as bound: a tool call
-//! with no tool result, or run in the background, runs on; a line with
-//! no transcript timestamp may sit anywhere in time.
+//! (I10).
 //!
 //! Within the run that made the call, calls are ordered by their place
-//! in its writer's log; across runs, only their transcript timestamps
-//! can show two calls apart (REC-27); they order no event (REC-12).
-//! Nothing here reads a clock (I10).
+//! in its writer's log; a tool call with no tool result, or run in the
+//! background, runs on. Nothing in the record orders a call of another
+//! run against the check: transcript timestamps order no event (REC-12)
+//! and can be edited as any line can. So a tool call of any other run
+//! leaves the result `unbound` (ADR-2611301106). Nothing here reads a
+//! clock (I10).
 
 use std::collections::BTreeMap;
 
 use administration::origin::KeySet;
+use audit::entry::{Counter, Kind, Occurrence};
 use key::signing::PublicKey;
 use record::event::{EventKind, Provenance};
 use record::id::{Seq, WriterId};
 use serde_json::Value;
 use store::{Side, Store, StoreError, WorktreeMatch, WorktreeMatchState};
 
-use super::check_events::{CallInterval, CheckEvents, TranscriptTimestamp};
+use super::check_events::{CallInterval, CheckEvents};
 
 /// What the record holds that binds a planned check's result to a tree.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -41,6 +45,66 @@ pub(crate) struct Recorded {
     /// Every tool call, any tool's, of each of this node's own runs, by
     /// their writers.
     pub(crate) runs: BTreeMap<WriterId, Vec<CallInterval>>,
+}
+
+/// Why a planned check's result is `unbound` (REC-27, LANE-05): what the
+/// record cannot prove clean. `make` reports it with the check's planned
+/// command, to be run again, and counts it under
+/// `result_receipt_unbound` (ENG-42, I6).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Unbound {
+    /// The check's tool call ran in the background.
+    Background,
+    /// Its worktree matches do not say `matches` for the commit and tree
+    /// exactly once before the call and once after it.
+    NoMatch,
+    /// Its run's tool calls were not read.
+    RunNotRead,
+    /// Another tool call of its run, by its tool-use id, ran between its
+    /// worktree matches, or one of its lines is out of order.
+    BesideInItsRun { tool_use_id: String },
+    /// A tool call of another run, by that run's writer, which nothing in
+    /// the record orders against the check.
+    AnotherRun { run: WriterId },
+}
+
+impl Unbound {
+    /// Why, as fixed text ParleyInn ships, for the report and the audit
+    /// entry.
+    pub(crate) fn detail(&self) -> &'static str {
+        match self {
+            Self::Background => "its tool call ran in the background",
+            Self::NoMatch => {
+                "its worktree matches do not say matches for the commit's tree once each side"
+            }
+            Self::RunNotRead => "its run's tool calls were not read",
+            Self::BesideInItsRun { .. } => {
+                "another tool call of its run ran between its worktree matches"
+            }
+            Self::AnotherRun { .. } => "a tool call of another run cannot be ordered against it",
+        }
+    }
+
+    /// The tool call or run it names, when it names one.
+    pub(crate) fn names(&self) -> Option<String> {
+        match self {
+            Self::BesideInItsRun { tool_use_id } => Some(format!("tool call {tool_use_id:?}")),
+            Self::AnotherRun { run } => Some(format!("run {run}")),
+            _ => None,
+        }
+    }
+
+    /// Its audit entry for the check named `check`, counted under
+    /// `result_receipt_unbound` (I6).
+    pub(crate) fn occurrence<'a>(&self, check: &'a str) -> Occurrence<'a> {
+        Occurrence::Keyed {
+            kind: Kind::Rejected,
+            counter: Counter::ResultReceiptUnbound,
+            operation: super::make::OP,
+            detail: self.detail(),
+            key: check,
+        }
+    }
 }
 
 impl Recorded {
@@ -64,7 +128,7 @@ impl Recorded {
         Ok(Self { matches, runs })
     }
 
-    /// What binds a result to a tree, its runs' tool calls indexed once,
+    /// What binds a result to a tree, each run's tool calls indexed once,
     /// so each result is decided in time logarithmic in their number
     /// (NFR-05).
     pub(crate) fn binding(&self) -> Binding<'_> {
@@ -75,31 +139,48 @@ impl Recorded {
                 .iter()
                 .map(|(run, calls)| (*run, InLog::new(calls)))
                 .collect(),
-            in_time: InTime::new(&self.runs),
+            calling: self
+                .runs
+                .iter()
+                .filter(|(_, calls)| !calls.is_empty())
+                .map(|(run, _)| *run)
+                .take(2)
+                .collect(),
         }
     }
 }
 
-/// A [`Recorded`] with its runs' tool calls indexed by their places in
-/// each run's log and by their transcript timestamps.
+/// A [`Recorded`] with each run's tool calls indexed by their places in
+/// its log.
 #[derive(Debug)]
 pub(crate) struct Binding<'a> {
     recorded: &'a Recorded,
     in_log: BTreeMap<WriterId, InLog<'a>>,
-    in_time: InTime,
+    /// The first two runs, by writer, that made a tool call: enough to
+    /// name one other than any run's own.
+    calling: Vec<WriterId>,
 }
 
 impl Binding<'_> {
     /// The tree `events`' result is bound to: `tree`, when the record
-    /// binds it to `commit`'s tree `tree` as REC-27 says; none, its
-    /// result `unbound`, otherwise.
-    pub(crate) fn tree(&self, events: &CheckEvents, commit: &str, tree: &str) -> Option<String> {
+    /// proves it clean on `commit`'s tree `tree` as REC-27 says; why its
+    /// result is `unbound` otherwise.
+    pub(crate) fn tree(
+        &self,
+        events: &CheckEvents,
+        commit: &str,
+        tree: &str,
+    ) -> Result<String, Unbound> {
         let writer = events.call.writer;
         let ran = &events.ran;
+        if ran.background {
+            return Err(Unbound::Background);
+        }
         let found = self
             .recorded
             .matches
-            .get(&(writer, ran.tool_use_id.clone()))?;
+            .get(&(writer, ran.tool_use_id.clone()))
+            .ok_or(Unbound::NoMatch)?;
         let holds = |side| {
             let mut on = found.iter().filter(|m| m.side == side);
             match (on.next(), on.next()) {
@@ -111,12 +192,18 @@ impl Binding<'_> {
                 _ => false,
             }
         };
-        if ran.background || !holds(Side::Before) || !holds(Side::After) {
-            return None;
+        if !holds(Side::Before) || !holds(Side::After) {
+            return Err(Unbound::NoMatch);
         }
-        let alone = !self.in_log.get(&writer)?.beside(ran) && !self.in_time.beside(writer, ran);
+        let in_log = self.in_log.get(&writer).ok_or(Unbound::RunNotRead)?;
+        if let Some(tool_use_id) = in_log.beside(ran) {
+            return Err(Unbound::BesideInItsRun { tool_use_id });
+        }
+        if let Some(run) = self.calling.iter().find(|run| **run != writer) {
+            return Err(Unbound::AnotherRun { run: *run });
+        }
 
-        alone.then(|| tree.to_owned())
+        Ok(tree.to_owned())
     }
 }
 
@@ -179,169 +266,79 @@ fn worktree_matches(content: &Value) -> Vec<((WriterId, String), WorktreeMatch)>
         .collect()
 }
 
-/// The end of a tool call: a place, or never while it runs on.
+/// The end of a tool call: the seq of the line that answered it, or
+/// never while it runs on, run in the background or not answered.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum End<T> {
-    At(T),
+enum End {
+    At(Seq),
     Never,
 }
 
-/// The end of `call` by `of`: never while it runs on, run in the
-/// background or not answered at a known place.
-fn end<T>(call: &CallInterval, of: impl Fn(&CallInterval) -> Option<T>) -> End<T> {
-    match of(call) {
-        Some(at) if !call.background => End::At(at),
-        _ => End::Never,
+impl End {
+    fn of(call: &CallInterval) -> Self {
+        match call.answered {
+            Some(at) if !call.background => Self::At(at),
+            _ => Self::Never,
+        }
     }
-}
-
-/// The seq of the line that answered `call`.
-fn answered_seq(call: &CallInterval) -> Option<Seq> {
-    call.answered.map(|m| m.seq)
-}
-
-/// The transcript timestamp of the line that answered `call`.
-fn answered_at(call: &CallInterval) -> Option<TranscriptTimestamp> {
-    call.answered.and_then(|m| m.transcript_timestamp)
 }
 
 /// One run's tool calls by their places in its log: each one's line,
 /// tool-use id and end, in the order of their lines, with the latest end
-/// of the calls up to each.
+/// of the calls up to each and the tool-use id of a call that ends then.
 #[derive(Debug)]
 struct InLog<'a> {
-    calls: Vec<(Seq, &'a str, End<Seq>)>,
-    latest: Vec<End<Seq>>,
+    calls: Vec<(Seq, &'a str, End)>,
+    latest: Vec<(End, &'a str)>,
 }
 
 impl<'a> InLog<'a> {
     fn new(calls: &'a [CallInterval]) -> Self {
         let mut calls: Vec<_> = calls
             .iter()
-            .map(|c| (c.called.seq, c.tool_use_id.as_str(), end(c, answered_seq)))
+            .map(|c| (c.called, c.tool_use_id.as_str(), End::of(c)))
             .collect();
         calls.sort_unstable();
         let latest = calls
             .iter()
-            .scan(None, |latest: &mut Option<End<Seq>>, &(_, _, end)| {
-                let now = latest.map_or(end, |l| l.max(end));
-                *latest = Some(now);
-                Some(now)
-            })
+            .scan(
+                None,
+                |latest: &mut Option<(End, &'a str)>, &(_, id, end)| {
+                    let now = match *latest {
+                        Some(l) if l.0 >= end => l,
+                        _ => (end, id),
+                    };
+                    *latest = Some(now);
+                    Some(now)
+                },
+            )
             .collect();
 
         Self { calls, latest }
     }
 
-    /// Whether a call of this run other than the check `ran` itself ran
-    /// beside it: one called before it that ends at its call or later, or
-    /// one called within it that ends at its call or later. A check
-    /// answered before its own call is beside every call.
-    fn beside(&self, ran: &CallInterval) -> bool {
-        let start = ran.called.seq;
+    /// The tool-use id of a call of this run, other than the check `ran`
+    /// itself, that ran beside it: one called before it that ends at its
+    /// call or later, or one called within it that ends at its call or
+    /// later. A check answered before its own call names itself.
+    fn beside(&self, ran: &CallInterval) -> Option<String> {
+        let start = ran.called;
         let called_before = self.calls.partition_point(|c| c.0 < start);
-        let reaches = |end: End<Seq>| end >= End::At(start);
-        if called_before > 0 && reaches(self.latest[called_before - 1]) {
-            return true;
+        let reaches = |end: End| end >= End::At(start);
+        if let Some(&(end, id)) = called_before.checked_sub(1).map(|i| &self.latest[i])
+            && reaches(end)
+        {
+            return Some(id.to_owned());
         }
-        let called_within = match end(ran, answered_seq) {
-            End::At(answered) if answered < start => return true,
+        let called_within = match End::of(ran) {
+            End::At(answered) if answered < start => return Some(ran.tool_use_id.clone()),
             End::At(answered) => self.calls.partition_point(|c| c.0 <= answered),
             End::Never => self.calls.len(),
         };
         self.calls[called_before..called_within]
             .iter()
-            .any(|&(seq, id, end)| (seq != start || id != ran.tool_use_id) && reaches(end))
-    }
-}
-
-/// The latest end of the tool calls up to one, the run of a call that
-/// ends then, and the latest end of any other run's call.
-#[derive(Debug, Clone, Copy)]
-struct Latest {
-    end: End<TranscriptTimestamp>,
-    run: WriterId,
-    other: Option<End<TranscriptTimestamp>>,
-}
-
-/// Every run's tool calls by their transcript timestamps: each one's
-/// start, none before every time, its end and its run, in order of
-/// start, with the [`Latest`] of the calls up to each.
-#[derive(Debug)]
-struct InTime {
-    calls: Vec<(
-        Option<TranscriptTimestamp>,
-        End<TranscriptTimestamp>,
-        WriterId,
-    )>,
-    latest: Vec<Latest>,
-}
-
-impl InTime {
-    fn new(runs: &BTreeMap<WriterId, Vec<CallInterval>>) -> Self {
-        let mut calls: Vec<_> = runs
-            .iter()
-            .flat_map(|(run, calls)| {
-                calls
-                    .iter()
-                    .map(|c| (c.called.transcript_timestamp, end(c, answered_at), *run))
-            })
-            .collect();
-        calls.sort_unstable();
-        let latest = calls
-            .iter()
-            .scan(None, |latest: &mut Option<Latest>, &(_, end, run)| {
-                let now = match *latest {
-                    None => Latest {
-                        end,
-                        run,
-                        other: None,
-                    },
-                    Some(l) if l.run == run => Latest {
-                        end: l.end.max(end),
-                        ..l
-                    },
-                    Some(l) if end > l.end => Latest {
-                        end,
-                        run,
-                        other: Some(l.end),
-                    },
-                    Some(l) => Latest {
-                        other: Some(l.other.map_or(end, |o| o.max(end))),
-                        ..l
-                    },
-                };
-                *latest = Some(now);
-                Some(now)
-            })
-            .collect();
-
-        Self { calls, latest }
-    }
-
-    /// Whether a call of a run other than `own` ran beside the check
-    /// `ran`: unless their transcript timestamps show it answered before
-    /// the check's call or called after the check's result (REC-27). They
-    /// order no event (REC-12); a call not answered, or not stamped, may
-    /// lie anywhere from its call on.
-    fn beside(&self, own: WriterId, ran: &CallInterval) -> bool {
-        let called_by_its_end = match end(ran, answered_at) {
-            End::At(answered) => self
-                .calls
-                .partition_point(|c| c.0.is_none_or(|at| at <= answered)),
-            End::Never => self.calls.len(),
-        };
-        let Some(latest) = called_by_its_end.checked_sub(1).map(|i| self.latest[i]) else {
-            return false;
-        };
-        let other = if latest.run == own {
-            latest.other
-        } else {
-            Some(latest.end)
-        };
-        let start = ran.called.transcript_timestamp;
-
-        other.is_some_and(|end| start.is_none_or(|at| end >= End::At(at)))
+            .find(|&&(seq, id, end)| (seq != start || id != ran.tool_use_id) && reaches(end))
+            .map(|c| c.1.to_owned())
     }
 }
 

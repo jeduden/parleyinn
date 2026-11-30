@@ -15,11 +15,8 @@ fn in_writer(name: &[u8], seq: u64) -> Address {
     Address::new(writer, Seq::new(seq).unwrap())
 }
 
-fn moment(seq: u64) -> LinePlace {
-    LinePlace {
-        seq: Seq::new(seq).unwrap(),
-        transcript_timestamp: None,
-    }
+fn moment(seq: u64) -> Seq {
+    Seq::new(seq).unwrap()
 }
 
 /// The interval of call `id`, event `call`, answered by event `result`.
@@ -68,7 +65,6 @@ impl Held {
     fn line(&self) -> Line<'_> {
         Line {
             address: self.address,
-            transcript_timestamp: None,
             class: self.class,
             text: &self.text,
         }
@@ -357,33 +353,6 @@ fn every_tool_call_is_kept_with_when_it_ran_answered_or_not() {
     );
 }
 
-#[test]
-fn a_stamp_reads_only_rfc_3339_s_utc_form_and_orders_as_time_does() {
-    let stamp = |t: &str| TranscriptTimestamp::parse(t).unwrap_or_else(|| panic!("{t}"));
-    assert!(stamp("2026-11-29T10:00:00Z") < stamp("2026-11-29T10:00:00.000000001Z"));
-    assert!(stamp("2026-11-29T10:00:00.5Z") < stamp("2026-11-29T10:00:00.51Z"));
-    assert!(stamp("2026-11-29T09:59:59.999Z") < stamp("2026-11-29T10:00:00Z"));
-    assert!(stamp("2025-12-31T23:59:59Z") < stamp("2026-01-01T00:00:00Z"));
-    assert_eq!(
-        stamp("2026-11-29T10:00:00.5Z"),
-        stamp("2026-11-29T10:00:00.500Z")
-    );
-    for text in [
-        "",
-        "2026-11-29T10:00:00",
-        "2026-11-29T10:00:00+00:00",
-        "2026-11-29 10:00:00Z",
-        "2026-11-29T10:00:0dZ",
-        "2026-11-29T10:00:0xZ",
-        "2026-11-29T10:00:00.Z",
-        "2026-11-29T10:00:00.1234567890Z",
-        "2026-11-29T10:00:00.1a3Z",
-        "2026-11-29T10:00:00.5ZZ",
-    ] {
-        assert_eq!(TranscriptTimestamp::parse(text), None, "{text:?}");
-    }
-}
-
 /// A process that ingested a transcript of `lines` as run `t`.
 fn ingested(lines: &[Value]) -> Process {
     let p = Process::new();
@@ -438,18 +407,13 @@ fn only_the_writers_of_this_node_s_own_ingested_runs_are_read() {
     let got = writer_calls(&store, writers[0], &["check fmt".to_owned()]).unwrap();
     assert_eq!(got.candidates[0].len(), 1);
     assert!(got.candidates[0][0].passed);
-    let stamped = TranscriptTimestamp::parse(pair[0]["timestamp"].as_str().unwrap());
-    assert!(stamped.is_some());
     assert_eq!(
-        got.calls[0].called.transcript_timestamp, stamped,
-        "its transcript timestamp is kept"
+        got.calls[0].answered,
+        Some(got.candidates[0][0].ran.answered.unwrap()),
     );
-    let answered = TranscriptTimestamp::parse(pair[1]["timestamp"].as_str().unwrap());
-    assert!(answered.is_some());
-    assert_eq!(
-        got.calls[0].answered.and_then(|m| m.transcript_timestamp),
-        answered,
-        "so is its tool result's"
+    assert!(
+        got.calls[0].called < got.calls[0].answered.unwrap(),
+        "its tool result's line comes after its call's in the log"
     );
     let peer = key::signing::DeviceKey::from_seed(&"09".repeat(32)).unwrap();
     assert_eq!(

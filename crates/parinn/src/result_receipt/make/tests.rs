@@ -1,12 +1,13 @@
 use super::*;
-use crate::result_receipt::check_events::{CallInterval, LinePlace};
+use crate::result_receipt::check_events::CallInterval;
 use crate::result_receipt::receipt::test_device as device;
 use crate::result_receipt::receipt::test_event as at;
 
 const LIST: &[u8] = b"fmt|cargo fmt\nlint|cargo clippy\ntest|cargo test\n";
 const TREE: &str = "2222222222222222222222222222222222222222";
 
-/// A check's events answered by event `seq`, passing or not, on `tree`.
+/// A check's events answered by event `seq`, passing or not, on `tree`:
+/// unbound, for want of a worktree match, when none.
 pub(crate) fn on_tree(seq: u64, passed: bool, tree: Option<&str>) -> CheckOnTree {
     CheckOnTree {
         events: CheckEvents {
@@ -14,18 +15,12 @@ pub(crate) fn on_tree(seq: u64, passed: bool, tree: Option<&str>) -> CheckOnTree
             passed,
             ran: CallInterval {
                 tool_use_id: format!("t{seq}"),
-                called: LinePlace {
-                    seq: at(seq - 1).seq,
-                    transcript_timestamp: None,
-                },
-                answered: Some(LinePlace {
-                    seq: at(seq).seq,
-                    transcript_timestamp: None,
-                }),
+                called: at(seq - 1).seq,
+                answered: Some(at(seq).seq),
                 background: false,
             },
         },
-        tree: tree.map(str::to_owned),
+        tree: tree.map(str::to_owned).ok_or(Unbound::NoMatch),
     }
 }
 

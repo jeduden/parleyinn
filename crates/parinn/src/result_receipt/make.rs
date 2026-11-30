@@ -13,16 +13,17 @@ use record::digest::Digest;
 use super::check_events::CheckEvents;
 use super::list::{Check, ListOfChecks};
 use super::receipt::{Body, CLAIM, CheckResult, OWN_CHECK, Receipt, Reuse, Review};
+use super::worktree_matches::Unbound;
 
 /// The operation `make`'s audit entries name.
-const OP: &str = "result-receipt make";
+pub(crate) const OP: &str = "result-receipt make";
 
-/// A check's events, with the tree it was executed on: none while
-/// unbound.
+/// A check's events, with the tree it was executed on, or why its result
+/// is `unbound`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct CheckOnTree {
     pub(crate) events: CheckEvents,
-    pub(crate) tree: Option<String>,
+    pub(crate) tree: Result<String, Unbound>,
 }
 
 /// The candidate that stands for a check on `tree` (ENG-42, I10): one
@@ -37,8 +38,8 @@ pub(crate) fn choose(
 ) -> Option<CheckOnTree> {
     candidates
         .into_iter()
-        .filter(|c| c.tree.as_deref().is_none_or(|bound| bound == tree))
-        .max_by_key(|c| (c.tree.is_some(), !c.events.passed, c.events.call))
+        .filter(|c| c.tree.as_ref().map_or(true, |bound| bound == tree))
+        .max_by_key(|c| (c.tree.is_ok(), !c.events.passed, c.events.call))
 }
 
 /// What a receipt is made from.
@@ -131,17 +132,17 @@ pub(crate) struct Signed {
 /// as a receipt never raises a result's evidence class (ENG-42). A
 /// result bound to another tree is no result for this commit.
 fn fresh(check: &Check, found: &CheckOnTree, tree: &str) -> Option<CheckResult> {
-    let class = match found.tree.as_deref() {
-        None => CLAIM,
-        Some(bound) if bound == tree => OWN_CHECK,
-        Some(_) => return None,
+    let class = match &found.tree {
+        Err(_) => CLAIM,
+        Ok(bound) if bound == tree => OWN_CHECK,
+        Ok(_) => return None,
     };
 
     Some(CheckResult {
         name: check.name.clone(),
         entry_digest: check.entry_digest,
         passed: found.events.passed,
-        tree: found.tree.clone(),
+        tree: found.tree.clone().ok(),
         evidence_class: class.to_owned(),
         reuse: Reuse::Fresh,
     })

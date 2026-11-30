@@ -59,13 +59,18 @@ impl World {
     }
 
     fn recording(tree: Option<&str>) -> Self {
+        Self::matching(tree, 2)
+    }
+
+    /// The world whose worktree matches say `matches` for `tree` around
+    /// each of the first `calls` calls of run `t`, when a tree is given.
+    fn matching(tree: Option<&str>, calls: u64) -> Self {
         let p = Process::new();
         if let Some(tree) = tree {
-            let matched = [
-                both_sides("toolu_fixture1", tree),
-                both_sides("toolu_fixture2", tree),
-            ];
-            worktree_matches::tests::hold(&p, "t", "/w/app", &matched.concat());
+            let matched: Vec<_> = (1..=calls)
+                .flat_map(|n| both_sides(&format!("toolu_fixture{n}"), tree))
+                .collect();
+            worktree_matches::tests::hold(&p, "t", "/w/app", &matched);
         }
         let w = Self { p };
         let checks = w.checks();
@@ -910,26 +915,23 @@ fn run_dispatches_the_result_receipt_command() {
 
 #[test]
 fn a_bound_result_that_answers_an_earlier_receipt_s_input_differently_is_refused() {
-    let w = World::bound(TREE);
+    let w = World::matching(Some(TREE), 3);
     let (_, first, _) = w.make(&[]);
     assert_eq!(json(&first)["body"]["results"][0]["tree"], TREE);
     let first = w.file("first.json", &first);
-    // Run u fails fmt on the same tree later, its worktree matching
-    // before and after the call: a bound failure stands before t's bound
-    // pass. Stamped as t's lines are, the two checks would run beside
-    // each other in one worktree, and neither would be bound.
+    // Run t fails fmt on the same tree later, its worktree matching
+    // before and after the call: a bound failure stands before its
+    // earlier bound pass. A call of another run would leave both
+    // unbound.
     let checks = w.checks();
     let list = ListOfChecks::parse(LIST.as_bytes()).unwrap();
     let planner = Planner::new(SCRIPT, &checks, PROGRAM, None).unwrap();
-    let mut later = bash(3, &planner.command(&list.checks[0]).unwrap(), true);
-    for (line, second) in later.iter_mut().zip(["00", "01"]) {
-        line["timestamp"] = serde_json::json!(format!("2099-01-01T00:00:{second}Z"));
-    }
-    let lines: String = later.iter().map(|l| format!("{l}\n")).collect();
-    worktree_matches::tests::hold(&w.p, "u", "/w/app", &both_sides("toolu_fixture3", TREE));
-    let path = crate::tests::transcript_in(&w.p, "p", "u.jsonl", lines.as_bytes());
-    let (code, _, err) =
-        w.p.invoke(&["ingest", "--path", &path.display().to_string()], &DEV);
+    let later = bash(3, &planner.command(&list.checks[0]).unwrap(), true);
+    let t = w.p.dir.path().join(".claude/projects/p/t.jsonl");
+    let mut lines = fs::read_to_string(t).unwrap();
+    lines.extend(later.iter().map(|l| format!("{l}\n")));
+    let path = w.p.transcript(&lines);
+    let (code, _, err) = w.p.invoke(&["ingest", "--path", &path], &DEV);
     assert_eq!(code, EXIT_OK, "{err}");
 
     let (code, second, err) = w.make(&["--follows", &first]);
@@ -948,5 +950,61 @@ fn a_bound_result_that_answers_an_earlier_receipt_s_input_differently_is_refused
             "refused: it gives another answer for fmt, which the earlier receipt answered on the same tree"
         ),
         "{err}"
+    );
+}
+
+#[test]
+fn make_names_each_unbound_result_with_why_and_its_command_to_run_again_and_counts_it() {
+    let w = World::new();
+
+    let (code, _, err) = w.make(&[]);
+
+    assert_eq!(code, EXIT_OK, "{err}");
+    let checks = w.checks();
+    let list = ListOfChecks::parse(LIST.as_bytes()).unwrap();
+    let planner = Planner::new(SCRIPT, &checks, PROGRAM, None).unwrap();
+    let why = worktree_matches::Unbound::NoMatch.detail();
+    for (i, name) in ["fmt", "lint"].into_iter().enumerate() {
+        let command = planner.command(&list.checks[i]).unwrap();
+        let line =
+            format!("parinn result-receipt make: unbound {name}: {why}; run it again: {command}\n");
+        assert!(err.contains(&line), "{err}");
+    }
+    assert!(!err.contains("unbound test"), "no run ran test: {err}");
+    assert_eq!(
+        counted(&w.p, "result_receipt_unbound"),
+        [format!("{why} fmt"), format!("{why} lint")],
+        "each keyed by its check"
+    );
+}
+
+#[test]
+fn a_tool_call_of_another_run_leaves_every_result_unbound_and_names_that_run() {
+    let w = World::bound(TREE);
+    let (_, _, err) = w.make(&[]);
+    assert!(!err.contains("unbound"), "{err}");
+    let lines: String = bash(7, "ls", false)
+        .iter()
+        .map(|l| format!("{l}\n"))
+        .collect();
+    let path = crate::tests::transcript_in(&w.p, "p", "u.jsonl", lines.as_bytes());
+    let (code, _, err) =
+        w.p.invoke(&["ingest", "--path", &path.display().to_string()], &DEV);
+    assert_eq!(code, EXIT_OK, "{err}");
+
+    let (code, receipt, err) = w.make(&[]);
+
+    assert_eq!(code, EXIT_OK, "{err}");
+    assert_fresh_unbound_claims(&json(&receipt)["body"]["results"], &[true, false]);
+    let why = "a tool call of another run cannot be ordered against it (run ";
+    assert!(err.contains(&format!("unbound fmt: {why}")), "{err}");
+    assert!(err.contains(&format!("unbound lint: {why}")), "{err}");
+    let detail = worktree_matches::Unbound::AnotherRun {
+        run: record::id::WriterId::parse(&"0".repeat(64)).unwrap(),
+    }
+    .detail();
+    assert_eq!(
+        counted(&w.p, "result_receipt_unbound"),
+        [format!("{detail} fmt"), format!("{detail} lint")]
     );
 }

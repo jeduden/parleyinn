@@ -126,7 +126,7 @@ fn dispatch(
     };
     let outcome = match verb.as_str() {
         "plan" => plan(&flags, stdout),
-        "make" => make_receipt(&flags, ctx, seams, stdout),
+        "make" => make_receipt(&flags, ctx, seams, stdout, stderr),
         _ => check_receipt(&flags, ctx, stdout, stderr),
     };
 
@@ -229,12 +229,16 @@ fn planner(flags: &Flags) -> Result<Planner<'_>, Failure> {
     .map_err(|e| Failure::Usage(e.to_string()))
 }
 
-/// `parinn result-receipt make ...`.
+/// `parinn result-receipt make ...`. Each result signed as `claim`
+/// because its tree is unbound is named on `stderr` with why and its
+/// planned command, to be run again, and audited and counted (ENG-42,
+/// I6).
 fn make_receipt(
     flags: &Flags,
     ctx: &Context,
     seams: &Seams,
     stdout: &mut dyn Write,
+    stderr: &mut dyn Write,
 ) -> Result<u8, Failure> {
     let planner = planner(flags)?;
     let list = read_list(flags)?;
@@ -279,8 +283,38 @@ fn make_receipt(
             ctx.audit(&why.occurrence()),
         );
     }
+    report_unbound(ctx, stderr, &list, &commands, &found);
 
     print(stdout, &signed.receipt.to_value())
+}
+
+/// Names on `stderr` each check of `list` whose result in `found` is
+/// `unbound`, with why and its planned command in `commands`, for it to
+/// be run again, and audits and counts it (REC-27, ENG-42, I6). An
+/// audit that fails is logged and changes no exit status (I9).
+fn report_unbound(
+    ctx: &Context,
+    stderr: &mut dyn Write,
+    list: &ListOfChecks,
+    commands: &[String],
+    found: &BTreeMap<String, CheckOnTree>,
+) {
+    for (check, command) in list.checks.iter().zip(commands) {
+        let Some(Err(why)) = found.get(&check.name).map(|c| &c.tree) else {
+            continue;
+        };
+        let names = why.names().map(|n| format!(" ({n})")).unwrap_or_default();
+        let _ = writeln!(
+            stderr,
+            "parinn result-receipt make: unbound {}: {}{names}; run it again: {command}",
+            check.name,
+            why.detail()
+        );
+        crate::logged(
+            "audit a result receipt's unbound result",
+            ctx.audit(&why.occurrence(&check.name)),
+        );
+    }
 }
 
 /// Each check's result in the runs this node recorded, by name: among

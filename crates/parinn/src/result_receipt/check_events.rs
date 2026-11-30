@@ -10,10 +10,10 @@
 //! bundle's writer is never read, whatever its log holds.
 //!
 //! It reads only structural fields, the tool result's structural
-//! `is_error` among them (LANE-05), and each line's transcript
-//! timestamp, kept beside its header (REC-12). It compares a tool call's
-//! input command byte for byte with a planned command and never carries
-//! it. It never reads a tool result's text. A line of no class here is
+//! `is_error` among them (LANE-05), and each line's place in its
+//! writer's log. It compares a tool call's input command byte for byte
+//! with a planned command and never carries it. It never reads a tool
+//! result's text. A line of no class here is
 //! skipped before its content is loaded, so what is held grows with a
 //! writer's tool calls, never with its whole log.
 
@@ -46,70 +46,14 @@ pub(crate) struct CheckEvents {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct CallInterval {
     pub(crate) tool_use_id: String,
-    pub(crate) called: LinePlace,
-    /// None while no tool result answers it; the latest one when more
-    /// than one does.
-    pub(crate) answered: Option<LinePlace>,
+    /// The seq of its line in its writer's log.
+    pub(crate) called: Seq,
+    /// The seq of the tool result line that answered it: none while no
+    /// tool result answers it; the latest one when more than one does.
+    pub(crate) answered: Option<Seq>,
     /// Its input asks it to run in the background, so its tool result
     /// says nothing of when it ends.
     pub(crate) background: bool,
-}
-
-/// Where a line sits in the record: its seq in its writer's log, and its
-/// transcript timestamp, when that reads as one.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct LinePlace {
-    pub(crate) seq: Seq,
-    pub(crate) transcript_timestamp: Option<TranscriptTimestamp>,
-}
-
-/// A transcript timestamp in RFC 3339's UTC form, to the nanosecond:
-/// `YYYY-MM-DDTHH:MM:SS[.fraction]Z`. Its order is the time's order.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) struct TranscriptTimestamp {
-    /// Its date and time to the second, as fourteen digits.
-    seconds: [u8; 14],
-    nanos: u32,
-}
-
-/// The shape of a transcript timestamp's first 19 bytes: `d` is a digit.
-const SHAPE: &[u8; 19] = b"dddd-dd-ddTdd:dd:dd";
-
-impl TranscriptTimestamp {
-    /// The transcript timestamp `text` spells, none when it is not in
-    /// the one UTC form.
-    pub(crate) fn parse(text: &str) -> Option<Self> {
-        let bytes = text.as_bytes();
-        let (head, rest) = bytes.split_at_checked(SHAPE.len())?;
-        let mut seconds = [0; 14];
-        let mut digits = 0;
-        for (byte, shape) in head.iter().zip(SHAPE) {
-            match shape {
-                b'd' if byte.is_ascii_digit() => {
-                    seconds[digits] = *byte;
-                    digits += 1;
-                }
-                b'd' => return None,
-                _ if byte != shape => return None,
-                _ => {}
-            }
-        }
-        let fraction = match rest {
-            [b'Z'] => &[][..],
-            [b'.', fraction @ .., b'Z'] if (1..=9).contains(&fraction.len()) => fraction,
-            _ => return None,
-        };
-        if !fraction.iter().all(u8::is_ascii_digit) {
-            return None;
-        }
-        let nanos = fraction
-            .iter()
-            .chain(std::iter::repeat(&b'0'))
-            .take(9)
-            .fold(0, |n, d| n * 10 + u32::from(d - b'0'));
-
-        Some(Self { seconds, nanos })
-    }
 }
 
 /// What capture recorded of one writer's tool calls: the candidates of
@@ -145,12 +89,10 @@ fn class(provenance: &Provenance) -> Option<Class> {
 }
 
 /// A tool call or tool result line of a writer's log: its address, its
-/// transcript timestamp, its class and its recorded text, borrowed from
-/// the event that holds it.
+/// class and its recorded text, borrowed from the event that holds it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Line<'a> {
     pub(crate) address: Address,
-    pub(crate) transcript_timestamp: Option<TranscriptTimestamp>,
     pub(crate) class: Class,
     pub(crate) text: &'a str,
 }
@@ -213,10 +155,6 @@ fn line(event: &Stored) -> Option<Line<'_>> {
 
     Some(Line {
         address: header.address,
-        transcript_timestamp: event
-            .transcript_timestamp
-            .as_deref()
-            .and_then(TranscriptTimestamp::parse),
         class,
         text,
     })
@@ -322,10 +260,10 @@ fn results(text: &str) -> Vec<(String, bool)> {
 struct Scan<'c> {
     index: BTreeMap<&'c str, usize>,
     commands: usize,
-    called: Vec<(Address, Option<TranscriptTimestamp>, Called)>,
-    /// Each tool result by its writer and tool-use id: only one in the
-    /// same writer's log answers a call.
-    answers: BTreeMap<(WriterId, String), Vec<(LinePlace, bool)>>,
+    called: Vec<(Address, Called)>,
+    /// Each tool result's seq and whether it passed, by its writer and
+    /// tool-use id: only one in the same writer's log answers a call.
+    answers: BTreeMap<(WriterId, String), Vec<(Seq, bool)>>,
 }
 
 impl<'c> Scan<'c> {
@@ -349,22 +287,15 @@ impl<'c> Scan<'c> {
                 if found.is_empty() {
                     found.push(Called::unknown());
                 }
-                self.called.extend(
-                    found
-                        .into_iter()
-                        .map(|c| (line.address, line.transcript_timestamp, c)),
-                );
+                self.called
+                    .extend(found.into_iter().map(|c| (line.address, c)));
             }
             Class::Result => {
-                let place = LinePlace {
-                    seq: line.address.seq,
-                    transcript_timestamp: line.transcript_timestamp,
-                };
                 for (id, passed) in results(line.text) {
                     self.answers
                         .entry((line.address.writer, id))
                         .or_default()
-                        .push((place, passed));
+                        .push((line.address.seq, passed));
                 }
             }
         }
@@ -379,18 +310,15 @@ impl<'c> Scan<'c> {
             candidates: vec![Vec::new(); self.commands],
             calls: Vec::with_capacity(self.called.len()),
         };
-        for (call, transcript_timestamp, c) in self.called {
+        for (call, c) in self.called {
             let answers = self
                 .answers
                 .get(&(call.writer, c.id.clone()))
                 .map_or(&[][..], Vec::as_slice);
             let ran = CallInterval {
                 tool_use_id: c.id,
-                called: LinePlace {
-                    seq: call.seq,
-                    transcript_timestamp,
-                },
-                answered: answers.iter().map(|(m, _)| *m).max_by_key(|m| m.seq),
+                called: call.seq,
+                answered: answers.iter().map(|(seq, _)| *seq).max(),
                 background: c.background,
             };
             if let (Some(i), [(_, passed)]) = (c.planned, answers) {
