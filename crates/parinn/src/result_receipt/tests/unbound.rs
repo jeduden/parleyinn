@@ -1,0 +1,59 @@
+//! `make`'s report of each result it signs unbound (REC-27, ENG-42).
+
+use super::*;
+
+#[test]
+fn make_names_each_unbound_result_with_why_and_its_command_to_run_again_and_counts_it() {
+    let w = World::new();
+
+    let (code, _, err) = w.make(&[]);
+
+    assert_eq!(code, EXIT_OK, "{err}");
+    let checks = w.checks();
+    let list = ListOfChecks::parse(LIST.as_bytes()).unwrap();
+    let planner = Planner::new(SCRIPT, &checks, PROGRAM, None).unwrap();
+    let why = worktree_matches::Unbound::NoMatch.detail();
+    for (i, name) in ["fmt", "lint"].into_iter().enumerate() {
+        let command = planner.command(&list.checks[i]).unwrap();
+        let line =
+            format!("parinn result-receipt make: unbound {name}: {why}; run it again: {command}\n");
+        assert!(err.contains(&line), "{err}");
+    }
+    assert!(!err.contains("unbound test"), "no run ran test: {err}");
+    assert_eq!(
+        counted(&w.p, "result_receipt_unbound"),
+        [format!("{why} fmt"), format!("{why} lint")],
+        "each keyed by its check"
+    );
+}
+
+#[test]
+fn a_tool_call_of_another_run_leaves_every_result_unbound_and_names_that_run() {
+    let w = World::bound(TREE);
+    let (_, _, err) = w.make(&[]);
+    assert!(!err.contains("unbound"), "{err}");
+    let lines: String = bash(7, "ls", false)
+        .iter()
+        .map(|l| format!("{l}\n"))
+        .collect();
+    let path = crate::tests::transcript_in(&w.p, "p", "u.jsonl", lines.as_bytes());
+    let (code, _, err) =
+        w.p.invoke(&["ingest", "--path", &path.display().to_string()], &DEV);
+    assert_eq!(code, EXIT_OK, "{err}");
+
+    let (code, receipt, err) = w.make(&[]);
+
+    assert_eq!(code, EXIT_OK, "{err}");
+    assert_fresh_unbound_claims(&json(&receipt)["body"]["results"], &[true, false]);
+    let why = "a tool call of another run cannot be ordered against it (run ";
+    assert!(err.contains(&format!("unbound fmt: {why}")), "{err}");
+    assert!(err.contains(&format!("unbound lint: {why}")), "{err}");
+    let detail = worktree_matches::Unbound::AnotherRun {
+        run: record::id::WriterId::parse(&"0".repeat(64)).unwrap(),
+    }
+    .detail();
+    assert_eq!(
+        counted(&w.p, "result_receipt_unbound"),
+        [format!("{detail} fmt"), format!("{detail} lint")]
+    );
+}
