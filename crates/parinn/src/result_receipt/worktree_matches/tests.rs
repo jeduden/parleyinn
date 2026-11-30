@@ -132,6 +132,18 @@ fn without_exactly_one_match_each_side_both_saying_matches_the_result_is_unbound
 }
 
 #[test]
+fn worktree_matches_for_another_tool_use_id_of_the_run_never_bind_the_check() {
+    let record = recorded(both(), vec![], vec![]);
+    let mut other = check();
+    other.ran.tool_use_id = "d".to_owned();
+
+    assert_eq!(
+        record.binding().tree(&other, COMMIT, TREE),
+        Err(Unbound::NoMatch)
+    );
+}
+
+#[test]
 fn a_check_run_in_the_background_is_never_bound() {
     let record = recorded(both(), vec![], vec![]);
     let mut background = check();
@@ -178,7 +190,7 @@ fn another_call_of_the_same_run_beside_the_check_in_its_log_unbinds_it() {
         assert_eq!(
             tree_of(&record),
             Err(Unbound::BesideInItsRun {
-                tool_use_id: beside.tool_use_id.clone()
+                call: beside.called
             }),
             "{beside:?}"
         );
@@ -228,9 +240,7 @@ fn a_call_beside_the_check_in_its_own_run_is_named_before_another_run() {
 
     assert_eq!(
         tree_of(&record),
-        Err(Unbound::BesideInItsRun {
-            tool_use_id: "a".to_owned()
-        })
+        Err(Unbound::BesideInItsRun { call: moment(12) })
     );
 }
 
@@ -260,10 +270,8 @@ fn each_reason_a_result_is_unbound_says_why_and_names_what_it_can() {
         (Unbound::NoMatch, None),
         (Unbound::RunNotRead, None),
         (
-            Unbound::BesideInItsRun {
-                tool_use_id: "a".to_owned(),
-            },
-            Some("tool call \"a\"".to_owned()),
+            Unbound::BesideInItsRun { call: moment(3) },
+            Some("its run's tool call at seq 3".to_owned()),
         ),
         (Unbound::AnotherRun { run: sib }, Some(format!("run {sib}"))),
     ];
@@ -517,10 +525,8 @@ fn a_check_answered_before_its_own_call_is_never_bound() {
 
     assert_eq!(
         record.binding().tree(&early, COMMIT, TREE),
-        Err(Unbound::BesideInItsRun {
-            tool_use_id: "c".to_owned()
-        }),
-        "it names itself"
+        Err(Unbound::BesideInItsRun { call: moment(10) }),
+        "it names its own line"
     );
 }
 
@@ -547,8 +553,6 @@ fn a_check_not_answered_runs_on_past_every_later_call_of_its_run() {
         record(vec![call("a", 99, Some(100))])
             .binding()
             .tree(&open, COMMIT, TREE),
-        Err(Unbound::BesideInItsRun {
-            tool_use_id: "a".to_owned()
-        })
+        Err(Unbound::BesideInItsRun { call: moment(99) })
     );
 }

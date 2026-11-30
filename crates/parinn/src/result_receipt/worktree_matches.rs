@@ -60,9 +60,11 @@ pub(crate) enum Unbound {
     NoMatch,
     /// Its run's tool calls were not read.
     RunNotRead,
-    /// Another tool call of its run, by its tool-use id, ran between its
-    /// worktree matches, or one of its lines is out of order.
-    BesideInItsRun { tool_use_id: String },
+    /// Another tool call of its run, by the seq of its line, ran between
+    /// its worktree matches, or one of its lines is out of order. The
+    /// call is named by its place, never by its tool-use id, so no
+    /// transcript text reaches what `make` prints (I2).
+    BesideInItsRun { call: Seq },
     /// A tool call of another run, by that run's writer, which nothing in
     /// the record orders against the check.
     AnotherRun { run: WriterId },
@@ -85,10 +87,11 @@ impl Unbound {
         }
     }
 
-    /// The tool call or run it names, when it names one.
+    /// The tool call or run it names, when it names one, by structural
+    /// fields alone.
     pub(crate) fn names(&self) -> Option<String> {
         match self {
-            Self::BesideInItsRun { tool_use_id } => Some(format!("tool call {tool_use_id:?}")),
+            Self::BesideInItsRun { call } => Some(format!("its run's tool call at seq {call}")),
             Self::AnotherRun { run } => Some(format!("run {run}")),
             _ => None,
         }
@@ -196,8 +199,8 @@ impl Binding<'_> {
             return Err(Unbound::NoMatch);
         }
         let in_log = self.in_log.get(&writer).ok_or(Unbound::RunNotRead)?;
-        if let Some(tool_use_id) = in_log.beside(ran) {
-            return Err(Unbound::BesideInItsRun { tool_use_id });
+        if let Some(call) = in_log.beside(ran) {
+            return Err(Unbound::BesideInItsRun { call });
         }
         if let Some(run) = self.calling.iter().find(|run| **run != writer) {
             return Err(Unbound::AnotherRun { run: *run });
@@ -285,11 +288,11 @@ impl End {
 
 /// One run's tool calls by their places in its log: each one's line,
 /// tool-use id and end, in the order of their lines, with the latest end
-/// of the calls up to each and the tool-use id of a call that ends then.
+/// of the calls up to each and the line of a call that ends then.
 #[derive(Debug)]
 struct InLog<'a> {
     calls: Vec<(Seq, &'a str, End)>,
-    latest: Vec<(End, &'a str)>,
+    latest: Vec<(End, Seq)>,
 }
 
 impl<'a> InLog<'a> {
@@ -301,44 +304,41 @@ impl<'a> InLog<'a> {
         calls.sort_unstable();
         let latest = calls
             .iter()
-            .scan(
-                None,
-                |latest: &mut Option<(End, &'a str)>, &(_, id, end)| {
-                    let now = match *latest {
-                        Some(l) if l.0 >= end => l,
-                        _ => (end, id),
-                    };
-                    *latest = Some(now);
-                    Some(now)
-                },
-            )
+            .scan(None, |latest: &mut Option<(End, Seq)>, &(seq, _, end)| {
+                let now = match *latest {
+                    Some(l) if l.0 >= end => l,
+                    _ => (end, seq),
+                };
+                *latest = Some(now);
+                Some(now)
+            })
             .collect();
 
         Self { calls, latest }
     }
 
-    /// The tool-use id of a call of this run, other than the check `ran`
-    /// itself, that ran beside it: one called before it that ends at its
-    /// call or later, or one called within it that ends at its call or
-    /// later. A check answered before its own call names itself.
-    fn beside(&self, ran: &CallInterval) -> Option<String> {
+    /// The line of a call of this run, other than the check `ran` itself,
+    /// that ran beside it: one called before it that ends at its call or
+    /// later, or one called within it that ends at its call or later. A
+    /// check answered before its own call names its own line.
+    fn beside(&self, ran: &CallInterval) -> Option<Seq> {
         let start = ran.called;
         let called_before = self.calls.partition_point(|c| c.0 < start);
         let reaches = |end: End| end >= End::At(start);
-        if let Some(&(end, id)) = called_before.checked_sub(1).map(|i| &self.latest[i])
+        if let Some(&(end, seq)) = called_before.checked_sub(1).map(|i| &self.latest[i])
             && reaches(end)
         {
-            return Some(id.to_owned());
+            return Some(seq);
         }
         let called_within = match End::of(ran) {
-            End::At(answered) if answered < start => return Some(ran.tool_use_id.clone()),
+            End::At(answered) if answered < start => return Some(start),
             End::At(answered) => self.calls.partition_point(|c| c.0 <= answered),
             End::Never => self.calls.len(),
         };
         self.calls[called_before..called_within]
             .iter()
             .find(|&&(seq, id, end)| (seq != start || id != ran.tool_use_id) && reaches(end))
-            .map(|c| c.1.to_owned())
+            .map(|c| c.0)
     }
 }
 
