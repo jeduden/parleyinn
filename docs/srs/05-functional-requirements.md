@@ -475,14 +475,15 @@ a `Bash` call that is no planned check it MUST record nothing and exit at once.
 A planned check's result MUST be bound to its commit's tree only as LANE-05
 says: exactly one worktree match before its call and one after it both say
 `matches` for that commit and tree, no other tool call of any run in that
-worktree is recorded between them, and none run in the background is still
-running; otherwise its tree MUST be `unbound`, as it is when a side of its call
-has no worktree match or more than one.
+worktree ran between them, as decided below, and none run in the background is
+still running; otherwise its tree MUST be `unbound`, as it is when a side of its
+call has no worktree match or more than one.
 A match counts only when it names the call's run and tool-use id; each run this
 node ingested counts as in that worktree, as the record holds no run's resolved
-worktree. Transcript timestamps order no event (REC-12): a call of another run
-counts as between them unless its timestamps show it answered before the
-check's call or called after the check's result.
+worktree. Transcript timestamps order no event (REC-12) but may show two calls
+apart, so a wrong one can bind a result: a call of another run counts as between
+them unless its timestamps show it answered before the check's call or called
+after the check's result.
 ParleyInn MUST NOT install the hooks that record worktree matches until
 recordings on a supported Claude Code release show that their empty answer with
 exit 0 puts nothing where the model reads it (ASM-02).

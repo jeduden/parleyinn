@@ -29,8 +29,8 @@ summary: >-
   digest of its root path, so a node rebuilds which identity each worktree is
   bound to from its writer logs (LANE-02).
 - **Worktree match**: A structural hook observation recorded before and after
-  each `Bash` tool call of a planned check, holding the call's tool-use id, the
-  checked-out commit, its tree, and whether the worktree's tracked and
+  each `Bash` tool call of a planned check, holding the call's run and tool-use
+  id, the checked-out commit, its tree, and whether the worktree's tracked and
   non-ignored untracked files are exactly that tree: `matches`, `differs`, or
   `unknown` when that cannot be decided or the call runs in the background,
   never read as `matches` (REC-27). A
@@ -102,9 +102,9 @@ summary: >-
   tool result's structural `is_error`, on the latest worktree checkpoint plus
   the edits recorded since, or, for a planned check, on its commit's tree when
   one worktree match before its tool call and one after both say `matches` for
-  that commit and tree, no other tool call of any run in that worktree is
-  recorded between them and none run in the background is still running
-  (LANE-05). A result is **unbound** when no tree it was executed on is
+  that commit and tree, no other tool call of any run in that worktree ran
+  between them, as REC-27 decides, and none run in the background is still
+  running (LANE-05). A result is **unbound** when no tree it was executed on is
   established: for a planned check, REC-27 did not record exactly one `matches`
   before and one after its call for that commit and tree, another tool call ran
   beside it, or one in the background may still run; for any other own check,

@@ -109,17 +109,18 @@ it.
 - Traces: I2, I10
 
 Each result MUST carry exactly one evidence class from this closed set, ranked
-lowest first, derived only from structural fields, never from event text:
-`claim` (stated in text an agent or a principal wrote, or known only from tool
-output); `own check` (a command, whether it failed, from its tool result's
-structural `is_error` field, and the tree it was executed on, recorded by
-capture from the editing run's transcript on that run's node; the tree is the
-latest worktree checkpoint (REC-20) plus the edits recorded since, and when
-edits since it are not fully recorded, the result MUST be marked `unbound` and
-count as `claim`; a planned check's result (ENG-42) is instead bound to its
-commit's tree when the worktree matches REC-27 recorded before and after its
-tool call both say `matches` for that commit and tree, no other tool call of any
-run in that worktree is recorded between them and none run in the background is
+lowest first, derived only from structural fields and, for REC-27's comparison
+across runs, transcript timestamps, never from event text: `claim` (stated in
+text an agent or a principal wrote, or known only from tool output); `own check`
+(a command, whether it failed, from its tool result's structural `is_error`
+field, and the tree it was executed on, recorded by capture from the editing
+run's transcript on that run's node; the tree is the latest worktree checkpoint
+(REC-20) plus the edits recorded since, and when edits since it are not fully
+recorded, the result MUST be marked `unbound` and count as `claim`; a planned
+check's result (ENG-42) is instead bound to its commit's tree when exactly one
+worktree match REC-27 recorded before and one after its tool call both say
+`matches` for that commit and tree, no other tool call of any run in that
+worktree ran between them, as REC-27 decides, and none run in the background is
 still running, and is otherwise `unbound`, a change to an ignored file being one
 REC-27 does not see); `witness check` (the same command re-executed as OWN-18
 requires); `CI attested` (a CI attestation for the exact commit, signed by a CI
