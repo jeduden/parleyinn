@@ -25,7 +25,6 @@ use record::id::{Address, Seq, WriterId};
 use rusqlite::{Connection, TransactionBehavior, params};
 use serde_json::Value;
 
-use crate::hook::HAS_MATCHES;
 use crate::{NewEvent, Out, Store, StoreError, search_index, seq_of, source, sql};
 
 /// The journal of what a purge still has to finish.
@@ -308,11 +307,12 @@ const JOURNAL_ROW: &str = "INSERT OR IGNORE INTO purge_journal (kind, target) VA
 const ERASE: &str = "UPDATE events SET content = NULL, commitment_key = NULL, preview = NULL,
         payload = NULL, payload_size = NULL, transcript_timestamp = NULL
     WHERE writer = ?1 AND seq BETWEEN ?2 AND ?3";
-const OBSERVED_CALLS: &str = "SELECT content FROM events
-    WHERE writer = ?1 AND seq BETWEEN ?2 AND ?3 AND kind = ?4 AND content IS NOT NULL";
-const FORGET_MATCH: &str = "DELETE FROM worktree_matches WHERE tool_use_id = ?2 AND side = ?3
-    AND observation IN (SELECT id FROM hook_observations
-        WHERE harness_session = ?1 AND appended = 1)";
+const HAS_ADDRESSES: &str =
+    "SELECT count(*) FROM sqlite_master WHERE name = 'worktree_match_addresses'";
+const FORGET_MATCHES: &str = "DELETE FROM worktree_matches WHERE observation IN
+    (SELECT observation FROM worktree_match_addresses WHERE writer = ?1 AND seq BETWEEN ?2 AND ?3)";
+const FORGET_ADDRESSES: &str =
+    "DELETE FROM worktree_match_addresses WHERE writer = ?1 AND seq BETWEEN ?2 AND ?3";
 const FORGET_PROMPT: &str = "UPDATE prompt_commitments SET commitment_key = '', commitment = ''
     WHERE prompt_id = ?1 AND used = 1";
 
@@ -424,31 +424,16 @@ fn used_prompts(conn: &Connection, range: &Erase) -> Result<(), StoreError> {
 }
 
 /// Erases the worktree match of each tool call whose hook observation
-/// event lies in `range`: its commit and tree ids, held under its
-/// harness session, would outlast the purged run (REC-27, ADM-07). An
-/// observation that does not parse is the store damaged, never a call
-/// to skip (I6); one with no tool call's fields holds no match.
+/// event lies in `range`, by the address that event was appended at:
+/// its commit and tree ids would outlast the purged run, and no match
+/// of an event outside `range` goes with it (REC-27, ADM-07).
 fn matched_calls(conn: &Connection, range: &Erase) -> Result<(), StoreError> {
-    if !conn.query_row(HAS_MATCHES, [], |r| r.get::<_, bool>(0))? {
+    if !conn.query_row(HAS_ADDRESSES, [], |r| r.get::<_, bool>(0))? {
         return Ok(());
     }
-    let mut statement = conn.prepare(OBSERVED_CALLS)?;
-    let (writer, kind) = (
-        range.writer.to_string(),
-        EventKind::HookObservation.as_str(),
-    );
-    let bound = params![writer, sql(range.first), sql(range.last), kind];
-    let rows = statement.query_map(bound, |r| r.get::<_, String>(0))?;
-    for row in rows {
-        let content: Value = serde_json::from_str(&row?).map_err(|_| StoreError::Corrupt {
-            address: None,
-            what: "hook observation content that does not parse".to_owned(),
-        })?;
-        let call = ["harness_session", "tool_use_id", "side"].map(|key| content[key].as_str());
-        if let [Some(session), Some(id), Some(side)] = call {
-            conn.execute(FORGET_MATCH, params![session, id, side])?;
-        }
-    }
+    let bound = params![range.writer.to_string(), sql(range.first), sql(range.last)];
+    conn.execute(FORGET_MATCHES, bound)?;
+    conn.execute(FORGET_ADDRESSES, bound)?;
 
     Ok(())
 }

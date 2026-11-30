@@ -17,7 +17,7 @@ use record::commitment::{Commitment, CommitmentKey};
 use record::id::{Address, WriterId};
 use rusqlite::{Connection, OptionalExtension, Params, TransactionBehavior, params};
 
-use crate::{NewEvent, Out, Store, StoreError};
+use crate::{NewEvent, Out, Store, StoreError, sql};
 
 /// The tables of hook observations and prompt commitments, part of the
 /// store's schema.
@@ -66,9 +66,27 @@ CREATE TABLE IF NOT EXISTS worktree_matches (
 ) STRICT;
 ";
 
+/// The address of the hook observation event that records each
+/// appended worktree match (REC-27), made when the first is appended,
+/// so a purge erases the matches of the events it purges and no other
+/// (ADM-07).
+pub(crate) const WORKTREE_MATCH_ADDRESSES: &str = "
+CREATE TABLE IF NOT EXISTS worktree_match_addresses (
+    observation INTEGER PRIMARY KEY,
+    writer TEXT NOT NULL,
+    seq INTEGER NOT NULL
+) STRICT;
+CREATE INDEX IF NOT EXISTS worktree_match_addresses_event
+    ON worktree_match_addresses (writer, seq);
+";
+
+/// Keeps the address `?2`, `?3` of hook observation `?1`'s event when
+/// the observation holds a worktree match.
+const ADDRESS_MATCH: &str = "INSERT INTO worktree_match_addresses (observation, writer, seq)
+     SELECT ?1, ?2, ?3 WHERE EXISTS (SELECT 1 FROM worktree_matches WHERE observation = ?1)";
+
 /// Whether the store has made the table of worktree matches.
-pub(crate) const HAS_MATCHES: &str =
-    "SELECT count(*) FROM sqlite_master WHERE name = 'worktree_matches'";
+const HAS_MATCHES: &str = "SELECT count(*) FROM sqlite_master WHERE name = 'worktree_matches'";
 
 /// How many session bindings were taken (`?1` is 1) or not (0).
 const COUNT_BINDINGS: &str =
@@ -487,11 +505,13 @@ impl Store {
         .transpose()
     }
 
-    /// Appends `new_events` to `writer`'s log in one transaction, as
-    /// [`append`](Self::append) does, marking the hook observations
-    /// `observations` appended and the prompt commitments `used`, each
-    /// a harness session and `prompt_id`, used up in the same
-    /// transaction.
+    /// Appends `new_events`, then each event of `observed`, to
+    /// `writer`'s log in one transaction, as [`append`](Self::append)
+    /// does, marking the hook observation each event of `observed`
+    /// records, the id beside it, appended, and the prompt commitments
+    /// `used`, each a harness session and `prompt_id`, used up in the
+    /// same transaction. A worktree match keeps its event's address
+    /// (REC-27, ADM-07).
     ///
     /// # Errors
     ///
@@ -500,7 +520,7 @@ impl Store {
         &mut self,
         writer: WriterId,
         new_events: &[NewEvent],
-        observations: &[i64],
+        observed: &[(NewEvent, i64)],
         used: &[(String, String)],
     ) -> Result<Vec<Address>, StoreError> {
         let to = Out {
@@ -510,16 +530,29 @@ impl Store {
         let tx = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let out = if new_events.is_empty() {
+        let events: Vec<NewEvent> = new_events
+            .iter()
+            .chain(observed.iter().map(|(event, _)| event))
+            .cloned()
+            .collect();
+        let out = if events.is_empty() {
             Vec::new()
         } else {
-            to.append_chunk(&tx, writer, new_events, true)?
+            to.append_chunk(&tx, writer, &events, true)?
         };
-        for id in observations {
+        let matched = tx.query_row(HAS_MATCHES, [], |r| r.get::<_, bool>(0))?;
+        if matched {
+            tx.execute_batch(WORKTREE_MATCH_ADDRESSES)?;
+        }
+        for ((_, id), address) in observed.iter().zip(out.iter().skip(new_events.len())) {
             tx.execute(
                 "UPDATE hook_observations SET appended = 1 WHERE id = ?1",
                 [id],
             )?;
+            if matched {
+                let at = params![id, address.writer.to_string(), sql(address.seq)];
+                tx.execute(ADDRESS_MATCH, at)?;
+            }
         }
         for (session, prompt_id) in used {
             tx.execute(

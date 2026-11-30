@@ -615,7 +615,7 @@ fn the_worktree_match_of_a_purged_tool_call_goes_with_it() {
     for (n, call) in (2..).zip(&calls) {
         let id = store.hold_observation(call, None).unwrap();
         store
-            .append_observed(writer(1), &[observed(call, n)], &[id], &[])
+            .append_observed(writer(1), &[], &[(observed(call, n), id)], &[])
             .unwrap();
     }
     // A hook observation event with no tool call's fields, beside them.
@@ -645,6 +645,29 @@ fn the_worktree_match_of_a_purged_tool_call_goes_with_it() {
 }
 
 #[test]
+fn a_repeated_tool_call_outside_the_purged_range_keeps_its_worktree_match() {
+    let dir = TempDir::new().unwrap();
+    let mut store = filled(&dir, &["a line"]);
+    // The same harness session, tool_use_id and side twice, as a hook
+    // firing twice or a forged hook input would hold them.
+    let call = tool_call("s", crate::Side::Before);
+    for n in [2, 3] {
+        let id = store.hold_observation(&call, None).unwrap();
+        store
+            .append_observed(writer(1), &[], &[(observed(&call, n), id)], &[])
+            .unwrap();
+    }
+
+    store.purge(writer(2), &[], &[range(1, 2)]).unwrap();
+
+    assert_eq!(
+        matches_kept(&store),
+        [("s".to_owned(), "before".to_owned(), Some("c".repeat(40)))],
+        "only the purged observation's match goes"
+    );
+}
+
+#[test]
 fn a_purge_in_a_store_that_never_held_a_worktree_match_erases_as_before() {
     let dir = TempDir::new().unwrap();
     let mut store = filled(&dir, &["a line"]);
@@ -657,24 +680,27 @@ fn a_purge_in_a_store_that_never_held_a_worktree_match_erases_as_before() {
 }
 
 #[test]
-fn a_hook_observation_event_that_does_not_parse_fails_the_purge_as_corrupt() {
+fn a_damaged_hook_observation_event_s_worktree_match_goes_by_its_address() {
     let dir = TempDir::new().unwrap();
     let mut store = filled(&dir, &["a line"]);
     let call = tool_call("s", crate::Side::Before);
     let id = store.hold_observation(&call, None).unwrap();
     store
-        .append_observed(writer(1), &[observed(&call, 2)], &[id], &[])
+        .append_observed(writer(1), &[], &[(observed(&call, 2), id)], &[])
         .unwrap();
     store
         .conn
         .execute("UPDATE events SET content = 'not json' WHERE seq = 2", [])
         .unwrap();
 
-    let failed = store.purge(writer(2), &[], &[range(1, 2)]);
+    store.purge(writer(2), &[], &[range(1, 2)]).unwrap();
 
-    assert!(
-        matches!(&failed, Err(StoreError::Corrupt { what, .. }) if what.contains("hook observation")),
-        "{failed:?}"
-    );
-    assert_eq!(matches_kept(&store).len(), 1);
+    assert_eq!(matches_kept(&store), []);
+    let addresses: i64 = store
+        .conn
+        .query_row("SELECT count(*) FROM worktree_match_addresses", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(addresses, 0, "the purged event's address goes too");
 }
