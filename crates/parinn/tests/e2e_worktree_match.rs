@@ -38,7 +38,10 @@ const GIT_VARIABLES: [&str; 5] = [
 ];
 
 /// Runs the core with `args` in `home`, confined, on `input`, and
-/// asserts it wrote nothing and exited 0.
+/// asserts it wrote nothing and exited 0. The development build's seam
+/// widens the hook budget: under the confinement's trace on a loaded
+/// runner, creating the store can outrun 150 ms, and the handler then
+/// fails open and records nothing (NFR-02 has its own benchmark).
 #[track_caller]
 fn quiet(home: &Path, args: &[&str], input: &str) {
     let out = Confinement::of(Component::Core)
@@ -47,7 +50,10 @@ fn quiet(home: &Path, args: &[&str], input: &str) {
             Path::new(env!("CARGO_BIN_EXE_parinn")),
             args,
             home,
-            &[("GIT_CONFIG_COUNT", "0")],
+            &[
+                ("GIT_CONFIG_COUNT", "0"),
+                ("PARINN_TEST_HOOK_BUDGET_MS", "20000"),
+            ],
             Some(input.as_bytes()),
         )
         .unwrap_or_else(|e| panic!("{e}"));
