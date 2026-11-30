@@ -398,7 +398,7 @@ fn the_record_s_worktree_matches_are_read_from_this_node_s_device_seat() {
     rusqlite::Connection::open(p.parinn_home().join("store.db"))
         .unwrap()
         .execute(
-            "UPDATE events SET provenance = 'nonsense' WHERE writer = ?1",
+            "UPDATE events SET provenance = 'nonsense' WHERE writer = ?1 AND kind = 'hook_observation'",
             [device.to_string()],
         )
         .unwrap();
@@ -406,6 +406,11 @@ fn the_record_s_worktree_matches_are_read_from_this_node_s_device_seat() {
     assert!(
         Recorded::read(&store, &key, BTreeMap::new()).is_err(),
         "a device seat's log that does not read fails the read"
+    );
+    let err = device_worktree_matches(&store, device).unwrap_err();
+    assert!(
+        matches!(err, StoreError::Corrupt { .. }),
+        "its hook observations that do not read fail the read, never read as no match: {err}"
     );
 }
 
