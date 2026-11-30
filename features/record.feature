@@ -435,7 +435,7 @@ Feature: Record (REC)
     And each hook handler wrote nothing on stdout or stderr and exited 0, so no hook context attachment reaches the model
     And the call's result's tree is <tree>
     And each "unknown" is counted and audited with why
-    And ParleyInn read the worktree and git data inside the core, with no socket opened, no program started and each symbolic link hashed as its target text, never followed, only inside the run's worktree and its repository's git directory, within the hook budget, reading no worktree for a call that is no planned check, and wrote nothing in the repository
+    And ParleyInn read the worktree and git data inside the core, with no socket opened, no program started and each symbolic link hashed as its target text, never followed, only inside the run's worktree and its repository's git directory, and git's own fixed configuration files read-only at their fixed places, within the hook budget, reading no worktree for a call that is no planned check, and wrote nothing in the repository
     And the hooks that record worktree matches stay uninstalled until recordings on a supported Claude Code release show that their empty answer with exit 0 puts nothing where the model reads it
 
     Examples:

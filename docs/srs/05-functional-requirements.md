@@ -461,7 +461,8 @@ grammar but whose planned check cannot be decided, for want of the worktree or
 of the default branch's list of checks: it MUST record `unknown` on that side,
 and count and audit why (I6).
 The handler MUST read that list from the git objects of the default branch's
-tip at the relative path `--checks` names, never through the worktree, stopping
+tip at the relative path the command's `--checks` names, never the worktree,
+stopping
 at the hook budget's deadline and at 16 MiB an object.
 The match MUST cover the worktree's tracked and non-ignored untracked files
 only; a change to an ignored file is not seen.
@@ -478,8 +479,8 @@ worktree is recorded between them, and none run in the background is still
 running; otherwise its tree MUST be `unbound`, as it is when a side of its call
 has no worktree match or more than one.
 A match counts only when it names the call's run and tool-use id; a run is in
-that worktree unless its session binding's `cwd` and the check's are known and
-neither holds the other; a call of another run is ordered by its transcript
+that worktree unless its session binding's `cwd`, resolved as SEC-18 says, lies
+in another found worktree; a call of another run is ordered by its transcript
 timestamps, and one not ordered or not answered counts as between them.
 ParleyInn MUST NOT install the hooks that record worktree matches until
 recordings on a supported Claude Code release show that their empty answer with

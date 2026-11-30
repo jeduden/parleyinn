@@ -34,8 +34,10 @@ It changes only harness configuration, under I7.
   git directory (SEC-18). The one path ParleyInn may read outside every allowed
   root is a regular transcript file the principal names on `parinn ingest
   --path` at a terminal, as a widening principal act (REC-22, SEC-18); a path
-  from a hook input or transcript line never takes that exception. Every other
-  path outside every allowed root is refused. As a
+  from a hook input or transcript line never takes that exception. Git's own
+  fixed configuration files are no received path: REC-27 reads them read-only
+  at their fixed places (SEC-18). Every other path outside every allowed root is
+  refused. As a
   ParleyInn term, "source" is a transcript source or a trusted source; the
   harness's
   `source` field and §6.1's threat sources keep their own sense. Each
@@ -55,12 +57,13 @@ It changes only harness configuration, under I7.
 - **Hook**: The harness's callback into ParleyInn, carrying its **hook input**,
   a JSON object (§9.1). The core's hook handlers answer it. ParleyInn installs
   the hooks through which it writes to an agent: `SessionStart`,
-  `UserPromptSubmit` and `PermissionRequest`; beside them, matched to `Bash`,
-  `PreToolUse`, `PostToolUse` and `PostToolUseFailure`, which record a planned
-  check's worktree matches, `unknown` for a call on a planned check's grammar
-  whose planned check cannot be decided, and nothing for any other call, and
-  write no output, so nothing to the agent (REC-27). Git's hooks are always
-  qualified, as the commit hook.
+  `UserPromptSubmit` and `PermissionRequest`; beside them, matched to `Bash`
+  and once ASM-02's recordings allow, `PreToolUse`, `PostToolUse` and
+  `PostToolUseFailure`, which record a planned check's worktree matches,
+  `unknown` for one in the background or whose planned check cannot be decided,
+  and nothing for any other call, and write no output and nothing on stderr, so
+  nothing to the agent (REC-27). Git's hooks are always qualified, as the commit
+  hook.
 - **Attended mark**: The harness's mark, in each hook handler's environment,
   that a harness session runs in the harness's own terminal interface, not in
   print mode or the Agent SDK (Claude Code: `CLAUDE_CODE_SESSION_ATTENDED` set

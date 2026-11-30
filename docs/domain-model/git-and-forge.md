@@ -105,10 +105,11 @@ summary: >-
   that commit and tree, no other tool call of any run in that worktree is
   recorded between them and none run in the background is still running
   (LANE-05). A result is **unbound** when no tree it was executed on is
-  established: for a planned check, REC-27 recorded no one `matches` before and
-  one after its call with nothing beside it; for any other own check, the edits
-  since its worktree checkpoint are not fully recorded. It counts as a `claim`
-  (LANE-05).
+  established: for a planned check, REC-27 did not record exactly one `matches`
+  before and one after its call for that commit and tree, another tool call ran
+  beside it, or one in the background may still run; for any other own check,
+  the edits since its worktree checkpoint are not fully recorded. It counts as
+  a `claim` (LANE-05).
 - **Witness check**: A check re-run through the launcher, outside any agent
   context, on a fresh checkout of the exact commit, by a node whose **git
   identity** (the author and commit-signing identities its git configuration
@@ -117,7 +118,7 @@ summary: >-
   key the room's owner enrolled and recorded in the room (LANE-05, LANE-22).
 - **Result receipt**: The receipt (Record) of the own-check results the
   editing run's node recorded for one commit, each bound by digest to its entry
-  in the default branch's checks and keeping its evidence class, at most
+  in the default branch's list of checks and keeping its evidence class, at most
   `own check` (ENG-42; the classes are LANE-05's), with the review outcome
   ENG-28 writes, unchanged, and the digest of the executable that signed it.
   The node's device key signs it or, on an ephemeral node, the token key its
