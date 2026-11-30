@@ -131,3 +131,135 @@ fn the_search_requests_initialize_then_ask_event_search_in_the_room() {
     assert!(lines[1].contains(r#""scope":"room""#));
     assert!(SEARCH_REQUESTS.ends_with('\n'));
 }
+
+#[test]
+fn a_generated_file_is_its_size_of_lines_the_same_on_every_run() {
+    let text = generated(0, 100);
+
+    assert_eq!(text.len(), 100);
+    assert_eq!(generated(0, 100), text);
+    assert_ne!(generated(1, 100), text, "each file its own lines");
+    let first = String::from_utf8(text[..LINE].to_vec()).unwrap();
+    assert!(
+        first.starts_with("line ") && first.ends_with('\n'),
+        "{first}"
+    );
+    assert_eq!(first.len(), LINE);
+    assert_eq!(generated(3, 0), Vec::<u8>::new());
+}
+
+/// Every file under `dir`, by its path from `dir`, with its size.
+fn files_under(dir: &Path) -> Vec<(String, u64)> {
+    let mut found = Vec::new();
+    for entry in fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            found.extend(files_under(&path).into_iter().map(|(name, size)| {
+                let top = path.file_name().unwrap().to_string_lossy();
+                (format!("{top}/{name}"), size)
+            }));
+        } else {
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            found.push((name, fs::metadata(&path).unwrap().len()));
+        }
+    }
+    found.sort();
+    found
+}
+
+#[test]
+fn a_generated_worktree_holds_its_files_and_bytes_its_list_among_them() {
+    let base = TempDir::new().unwrap();
+
+    let worktree = Worktree::generate(base.path(), 203, 10_000).unwrap();
+
+    let found = files_under(worktree.root());
+    assert_eq!(found.len(), 203);
+    assert_eq!(found.iter().map(|(_, size)| size).sum::<u64>(), 10_000);
+    assert_eq!(
+        fs::read_to_string(worktree.root().join(CHECKS)).unwrap(),
+        PLANNED_LIST
+    );
+    assert!(found.iter().any(|(name, _)| name == "d02/f0201.txt"));
+    let sizes: Vec<u64> = found
+        .iter()
+        .filter(|(name, _)| name.starts_with('d'))
+        .map(|(_, size)| *size)
+        .collect();
+    assert!(sizes.iter().max().unwrap() - sizes.iter().min().unwrap() <= 1);
+    let other = Worktree::generate(base.path(), 2, 100).unwrap();
+    assert_ne!(other.root(), worktree.root());
+    let root = worktree.root().to_path_buf();
+    drop(worktree);
+    assert!(!root.exists());
+}
+
+#[test]
+fn a_worktree_with_no_room_for_its_list_or_nowhere_to_go_is_refused() {
+    let base = TempDir::new().unwrap();
+
+    for (files, bytes) in [(0, 100), (2, 3)] {
+        let e = Worktree::generate(base.path(), files, bytes).unwrap_err();
+        assert_eq!(
+            e.to_string(),
+            "no room for the list of checks",
+            "{files} {bytes}"
+        );
+    }
+    assert!(Worktree::generate(&base.path().join("f\0"), 2, 100).is_err());
+}
+
+#[test]
+fn a_plans_first_command_is_read_its_list_named_as_the_repository_does() {
+    let plan = r#"{"checks":[{"command":"run --checks /t/x/.parinn/checks \"a\\b\"\n\tA\/","name":"fmt"}]}"#;
+
+    assert_eq!(
+        planned_command(plan, "/t/x/.parinn/checks").as_deref(),
+        Some("run --checks .parinn/checks \"a\\b\"\n\tA/")
+    );
+    for plan in [
+        r#"{"checks":[]}"#,
+        r#"{"command":"cut"#,
+        r#"{"command":"cut\"#,
+        r#"{"command":"\uzzzz"}"#,
+        r#"{"command":"\ud800"}"#,
+    ] {
+        assert_eq!(planned_command(plan, "/t"), None, "{plan}");
+    }
+}
+
+#[test]
+fn a_tool_calls_hook_input_runs_its_command_in_the_homes_harness_session() {
+    let base = TempDir::new().unwrap();
+    let home = Home::with_transcript(base.path(), "x\n").unwrap();
+
+    let before = home.tool_call_input("PreToolUse", "a \"b\"");
+    let after = home.tool_call_input("PostToolUse", "c");
+
+    assert!(before.starts_with(r#"{"session_id":"bench","#), "{before}");
+    assert!(before.contains(r#""hook_event_name":"PreToolUse","tool_name":"Bash""#));
+    assert!(before.contains(r#""command":"a \"b\"""#), "{before}");
+    assert!(before.ends_with(r#""tool_use_id":"toolu_1"}"#), "{before}");
+    assert!(after.contains(r#""duration_ms":28}"#), "{after}");
+    let start = home.session_start_in(Path::new("/w/\"x\""));
+    assert!(start.contains(r#""cwd":"/w/\"x\"""#), "{start}");
+    assert!(!start.contains("/w/bench"), "{start}");
+}
+
+#[test]
+fn a_home_holds_a_file_it_is_handed_and_a_harness_stand_in() {
+    let base = TempDir::new().unwrap();
+    let home = Home::with_transcript(base.path(), "x\n").unwrap();
+
+    let path = home.write("start.json", "{}").unwrap();
+
+    assert_eq!(fs::read_to_string(&path).unwrap(), "{}");
+    assert!(home.write("no/such/dir", "").is_err());
+    #[cfg(unix)]
+    {
+        let harness = home.harness().unwrap();
+        assert_eq!(harness.file_name().unwrap(), "claude");
+        assert_eq!(fs::read_link(&harness).unwrap(), Path::new("/bin/sh"));
+        assert!(home.harness().is_err(), "made once");
+    }
+}

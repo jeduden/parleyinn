@@ -63,7 +63,13 @@ fn time_program_gives_up_at_its_deadline() {
 fn time_benchmark_times_each_benchmark_over_its_fixture() {
     const QUIET: [&str; 2] = ["--exact", "no_test_has_this_name"];
     let (program, _) = quiet();
-    for b in SUITE {
+    let shared = Shared::default();
+    // A planned check's fixture needs a core that plans: see below.
+    for b in SUITE
+        .iter()
+        .filter(|b| !matches!(b.fixture, Fixture::PlannedCheck { .. }))
+    {
+        let b = *b;
         let fixture = match b.fixture {
             Fixture::Search { lines, .. } => Fixture::Search {
                 lines,
@@ -77,7 +83,7 @@ fn time_benchmark_times_each_benchmark_over_its_fixture() {
             ..b
         };
 
-        let took = time_benchmark(&program, &quiet_benchmark, DEADLINE).unwrap();
+        let took = time_benchmark(&program, &quiet_benchmark, DEADLINE, &shared).unwrap();
 
         assert!(took > Duration::ZERO, "{}", b.name);
     }
@@ -281,13 +287,195 @@ fn a_search_fixture_that_cannot_be_prepared_names_the_benchmark() {
             lines: 1,
             prepare: &["--no-such-flag"],
         },
-        ..SUITE[4]
+        ..*SUITE.iter().find(|b| b.name == "search_events").unwrap()
     };
 
-    let err = time_benchmark(&program, &failing, DEADLINE).unwrap_err();
+    let err = time_benchmark(&program, &failing, DEADLINE, &Shared::default()).unwrap_err();
 
     assert!(
         err.starts_with("prepare the fixture of search_events: "),
         "{err}"
     );
+}
+
+/// A shell script under `dir` standing in for the core: `body` runs
+/// whatever it is started with.
+#[cfg(unix)]
+fn stand_in(dir: &Path, body: &str) -> std::path::PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let core = dir.join("parinn");
+    std::fs::write(&core, format!("#!/bin/sh\n{body}\n")).unwrap();
+    std::fs::set_permissions(&core, std::fs::Permissions::from_mode(0o755)).unwrap();
+    core
+}
+
+/// A core's stand-in that plans as the core does, `result-receipt
+/// plan` printing the command of its one check, and exits 0 for
+/// anything else; `hook` and `mcp` with `status`.
+#[cfg(unix)]
+fn planning(dir: &Path, status: u8) -> std::path::PathBuf {
+    stand_in(
+        dir,
+        &format!(
+            r#"case "$1" in
+result-receipt) printf '{{"checks":[{{"command":"run --checks %s fmt"}}]}}' "$4" ;;
+hook|mcp) exit {status} ;;
+esac"#
+        ),
+    )
+}
+
+/// A planned check's benchmark over a small generated clone.
+fn small_planned(hook: &'static str) -> Benchmark {
+    Benchmark {
+        fixture: Fixture::PlannedCheck {
+            hook,
+            files: 3,
+            bytes: 300,
+        },
+        ..*SUITE
+            .iter()
+            .find(|b| b.name == "hook_pre_tool_use_planned_check")
+            .unwrap()
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_planned_checks_call_is_timed_over_a_clone_its_samples_share() {
+    let dir = testkit::TempDir::new().unwrap();
+    let core = planning(dir.path(), 0);
+    let shared = Shared::default();
+
+    for hook in ["PreToolUse", "PostToolUse"] {
+        let took = time_benchmark(&core, &small_planned(hook), DEADLINE, &shared).unwrap();
+        assert!(took > Duration::ZERO, "{hook}");
+    }
+
+    let planned = shared.planned(&core, 3, 300).unwrap();
+    assert!(Rc::ptr_eq(
+        &planned,
+        &shared.planned(&core, 3, 300).unwrap()
+    ));
+    assert_eq!(planned.command, "run --checks .parinn/checks fmt");
+    assert!(
+        planned.worktree.root().join(".git/HEAD").exists(),
+        "committed with git"
+    );
+    let other = shared.planned(&core, 2, 300).unwrap();
+    assert_ne!(other.worktree.root(), planned.worktree.root());
+    let root = planned.worktree.root().to_path_buf();
+    drop((planned, other, shared));
+    assert!(!root.exists(), "removed with what the run shared");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_clone_is_planned_under_a_home_of_its_own_never_the_machine_s() {
+    let dir = testkit::TempDir::new().unwrap();
+    let seen = dir.path().join("seen");
+    let core = stand_in(
+        dir.path(),
+        &format!(
+            r#"printf '%s\n%s' "$HOME" "$PARINN_HOME" > '{}'
+printf '{{"checks":[{{"command":"run --checks %s fmt"}}]}}' "$4""#,
+            seen.display()
+        ),
+    );
+    let shared = Shared::default();
+
+    let planned = shared.planned(&core, 3, 300).unwrap();
+
+    let root = planned.worktree.root();
+    let homes = std::fs::read_to_string(&seen).unwrap();
+    assert_eq!(
+        homes,
+        format!(
+            "{}\n{}",
+            root.display(),
+            root.join(".git/parinn-home").display()
+        ),
+        "ENG-14: outside the worktree a match reads"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_planned_check_that_cannot_be_prepared_or_bound_says_why() {
+    let dir = testkit::TempDir::new().unwrap();
+    let (quiet_dir, failing_dir) = (dir.path().join("a"), dir.path().join("b"));
+    std::fs::create_dir_all(&quiet_dir).unwrap();
+    std::fs::create_dir_all(&failing_dir).unwrap();
+    let silent = stand_in(&quiet_dir, "exit 0");
+    let unbound = planning(&failing_dir, 3);
+    let shared = Shared::default();
+    let too_small = Benchmark {
+        fixture: Fixture::PlannedCheck {
+            hook: "PreToolUse",
+            files: 0,
+            bytes: 1,
+        },
+        ..small_planned("PreToolUse")
+    };
+
+    let no_command = time_benchmark(&silent, &small_planned("PreToolUse"), DEADLINE, &shared);
+    let no_room = time_benchmark(&silent, &too_small, DEADLINE, &shared);
+    let not_bound = time_benchmark(&unbound, &small_planned("PreToolUse"), DEADLINE, &shared);
+
+    let no_command = no_command.unwrap_err();
+    assert!(
+        no_command.ends_with("result-receipt plan gave no command"),
+        "{no_command}"
+    );
+    assert_eq!(
+        no_room.unwrap_err(),
+        "generate a worktree: no room for the list of checks"
+    );
+    let not_bound = not_bound.unwrap_err();
+    assert!(
+        not_bound.starts_with("hook_pre_tool_use_planned_check: bind the run to its worktree: "),
+        "{not_bound}"
+    );
+}
+
+#[test]
+fn output_of_gives_what_a_program_printed_and_fails_as_time_program_does() {
+    let (program, _) = quiet();
+
+    let printed = output_of(&program, &["--list"], &[], DEADLINE).unwrap();
+
+    assert!(
+        printed.contains("output_of_gives_what_a_program_printed"),
+        "{printed}"
+    );
+    let err = output_of(&program, &["--no-such-flag"], &[], DEADLINE).unwrap_err();
+    assert!(err.contains(" --no-such-flag exited "), "{err}");
+}
+
+#[test]
+fn a_planned_checks_sample_that_left_its_match_unknown_is_taken_again() {
+    let base = testkit::TempDir::new().unwrap();
+    let home = fixture::Home::with_transcript(base.path(), "x\n").unwrap();
+    assert_eq!(matched(&home, "b"), Ok(()));
+
+    let audit = home.env()[1].1.join("audit");
+    std::fs::create_dir_all(&audit).unwrap();
+    std::fs::write(
+        audit.join("audit-000001.jsonl"),
+        r#"{"counter":"worktree_match_unknown"}"#,
+    )
+    .unwrap();
+
+    let found = matched(&home, "b");
+    if cfg!(target_os = "linux") {
+        assert_eq!(
+            found,
+            Err(Attempt::Overran(
+                "b: the handler counted worktree_match_unknown: no worktree match was timed"
+                    .to_owned()
+            ))
+        );
+    } else {
+        assert_eq!(found, Ok(()));
+    }
 }

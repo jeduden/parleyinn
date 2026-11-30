@@ -2,7 +2,8 @@
 //! alone (REC-27): the default branch's list of checks a planned check's
 //! command names. The worktree is never read, so a path cannot leave the
 //! tree it names: each of its parts is looked up as an entry of a tree
-//! object, and `.`, `..` and an empty part name none.
+//! object, and a path with a `.`, `..` or empty part is refused before
+//! any object is read, whatever entry names a tree holds.
 
 use std::path::Path;
 
@@ -28,8 +29,9 @@ const TREE_MODE: &[u8] = b"40000";
 /// The bytes of the file at `path`, `/`-separated parts from the tree's
 /// top, in the tree of the default branch's tip of the clone whose git
 /// directory is `git_dir`; none when the branch has no commit or `path`
-/// names no regular file of that tree. A symbolic link or a submodule
-/// there is no file: neither is followed.
+/// names no regular file of that tree, or has a `.`, `..` or empty
+/// part. A symbolic link or a submodule there is no file: neither is
+/// followed.
 ///
 /// # Errors
 ///
@@ -43,6 +45,9 @@ pub(crate) fn read(
     path: &str,
     deadline: &dyn Deadline,
 ) -> Result<Option<Vec<u8>>, Error> {
+    if !plain(path) {
+        return Ok(None);
+    }
     let repo = Repo::open(git_dir)?;
     let Some(tip) = refs::default_branch_tip(&repo, deadline)? else {
         return Ok(None);
@@ -65,6 +70,13 @@ pub(crate) fn read(
             _ => return Ok(None),
         }
     }
+}
+
+/// Whether every `/`-separated part of `path` is a plain name: none
+/// empty, `.` or `..`, which git writes in no tree.
+fn plain(path: &str) -> bool {
+    path.split('/')
+        .all(|part| !part.is_empty() && part != "." && part != "..")
 }
 
 /// The bytes of the object `id`, which must be of `kind`, the deadline

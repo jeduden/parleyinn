@@ -696,19 +696,18 @@ impl<'s> Observing<'s> {
             return Ok(());
         }
         let ready: Vec<&Held> = held.drain(..due).collect();
-        let events = ready
+        let observed = ready
             .iter()
             .map(|h| {
-                structural(
-                    EventKind::HookObservation,
-                    observed::content(h, *run),
-                    entropy,
-                )
+                let content = observed::content(h, *run);
+                Ok((
+                    structural(EventKind::HookObservation, content, entropy)?,
+                    h.id,
+                ))
             })
-            .collect::<Result<Vec<_>, _>>()?;
-        let ids: Vec<i64> = ready.iter().map(|h| h.id).collect();
-        store.append_observed(*run, &events, &ids, &[])?;
-        self.appended += ids.len();
+            .collect::<Result<Vec<_>, IngestError>>()?;
+        store.append_observed(*run, &[], &observed, &[])?;
+        self.appended += observed.len();
 
         Ok(())
     }
@@ -813,23 +812,28 @@ fn record_observed(
         .main
         .filter(|_| seen.live.is_none())
         .map(|run| (run, seen.observed.pending(seen.session)));
-    let mut ids = Vec::new();
-    for (run, held) in pending
+    let held: Vec<(Value, i64)> = pending
         .iter()
-        .flat_map(|(r, h)| h.iter().map(move |h| (*r, h)))
-    {
-        contents.push((EventKind::HookObservation, observed::content(held, run)));
-        ids.push(held.id);
-    }
-    recorded.appended = ids.len();
-    if contents.is_empty() {
+        .flat_map(|(r, h)| h.iter().map(move |h| (observed::content(h, *r), h.id)))
+        .collect();
+    recorded.appended = held.len();
+    if contents.is_empty() && held.is_empty() {
         return Ok(recorded);
     }
     let events = contents
         .into_iter()
         .map(|(kind, content)| structural(kind, content, entropy))
         .collect::<Result<Vec<_>, IngestError>>()?;
-    store.append_observed(node.device_writer(), &events, &ids, &used)?;
+    let observed = held
+        .into_iter()
+        .map(|(content, id)| {
+            Ok((
+                structural(EventKind::HookObservation, content, entropy)?,
+                id,
+            ))
+        })
+        .collect::<Result<Vec<_>, IngestError>>()?;
+    store.append_observed(node.device_writer(), &events, &observed, &used)?;
 
     Ok(recorded)
 }
