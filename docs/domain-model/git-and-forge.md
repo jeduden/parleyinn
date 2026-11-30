@@ -101,15 +101,15 @@ summary: >-
   the editing run's transcript on that run's node, passing or failing by its
   tool result's structural `is_error`, on the latest worktree checkpoint plus
   the edits recorded since, or, for a planned check, on its commit's tree when
-  one worktree match before its tool call and one after both say `matches` for
-  that commit and tree, no other tool call of any run in that worktree ran
-  between them, as REC-27 decides, and none run in the background is still
-  running (LANE-05). A result is **unbound** when no tree it was executed on is
-  established: for a planned check, REC-27 did not record exactly one `matches`
-  before and one after its call for that commit and tree, another tool call ran
-  beside it, or one in the background may still run; for any other own check,
-  the edits since its worktree checkpoint are not fully recorded. It counts as
-  a `claim` (LANE-05).
+  exactly one worktree match before its tool call and exactly one after both say
+  `matches` for that commit and tree, no other tool call of any run in that
+  worktree ran between them, as REC-27 decides, and none run in the background
+  is still running (LANE-05). A result is **unbound** when no tree it was
+  executed on is established: for a planned check, REC-27 did not record exactly
+  one `matches` before and one after its call for that commit and tree, another
+  tool call ran between them, as REC-27 decides, or one in the background may
+  still run; for any other own check, the edits since its worktree checkpoint
+  are not fully recorded. It counts as a `claim` (LANE-05).
 - **Witness check**: A check re-run through the launcher, outside any agent
   context, on a fresh checkout of the exact commit, by a node whose **git
   identity** (the author and commit-signing identities its git configuration
