@@ -158,9 +158,8 @@ pub fn output_of(
         let started = Instant::now();
         let status = command.spawn().and_then(|mut child| {
             let mut out = String::new();
-            if let Some(mut stdout) = child.stdout.take() {
-                stdout.read_to_string(&mut out)?;
-            }
+            let piped = child.stdout.take();
+            piped.map_or(Ok(0), |mut s| s.read_to_string(&mut out))?;
             let _ = printed.send(out);
             child.wait()
         });

@@ -308,6 +308,8 @@ const JOURNAL_ROW: &str = "INSERT OR IGNORE INTO purge_journal (kind, target) VA
 const ERASE: &str = "UPDATE events SET content = NULL, commitment_key = NULL, preview = NULL,
         payload = NULL, payload_size = NULL, transcript_timestamp = NULL
     WHERE writer = ?1 AND seq BETWEEN ?2 AND ?3";
+const OBSERVED_CALLS: &str = "SELECT content FROM events
+    WHERE writer = ?1 AND seq BETWEEN ?2 AND ?3 AND kind = ?4 AND content IS NOT NULL";
 const FORGET_MATCH: &str = "DELETE FROM worktree_matches WHERE tool_use_id = ?2 AND side = ?3
     AND observation IN (SELECT id FROM hook_observations
         WHERE harness_session = ?1 AND appended = 1)";
@@ -428,19 +430,13 @@ fn matched_calls(conn: &Connection, range: &Erase) -> Result<(), StoreError> {
     if !conn.query_row(HAS_MATCHES, [], |r| r.get::<_, bool>(0))? {
         return Ok(());
     }
-    let mut statement = conn.prepare(
-        "SELECT content FROM events WHERE writer = ?1 AND seq BETWEEN ?2 AND ?3
-             AND kind = ?4 AND content IS NOT NULL",
-    )?;
-    let rows = statement.query_map(
-        params![
-            range.writer.to_string(),
-            sql(range.first),
-            sql(range.last),
-            EventKind::HookObservation.as_str()
-        ],
-        |r| r.get::<_, String>(0),
-    )?;
+    let mut statement = conn.prepare(OBSERVED_CALLS)?;
+    let (writer, kind) = (
+        range.writer.to_string(),
+        EventKind::HookObservation.as_str(),
+    );
+    let bound = params![writer, sql(range.first), sql(range.last), kind];
+    let rows = statement.query_map(bound, |r| r.get::<_, String>(0))?;
     for row in rows {
         let content: Value = serde_json::from_str(&row?).unwrap_or_default();
         let call = ["harness_session", "tool_use_id", "side"].map(|key| content[key].as_str());
