@@ -655,3 +655,26 @@ fn a_purge_in_a_store_that_never_held_a_worktree_match_erases_as_before() {
 
     assert_eq!(purged.events, 2);
 }
+
+#[test]
+fn a_hook_observation_event_that_does_not_parse_fails_the_purge_as_corrupt() {
+    let dir = TempDir::new().unwrap();
+    let mut store = filled(&dir, &["a line"]);
+    let call = tool_call("s", crate::Side::Before);
+    let id = store.hold_observation(&call, None).unwrap();
+    store
+        .append_observed(writer(1), &[observed(&call, 2)], &[id], &[])
+        .unwrap();
+    store
+        .conn
+        .execute("UPDATE events SET content = 'not json' WHERE seq = 2", [])
+        .unwrap();
+
+    let failed = store.purge(writer(2), &[], &[range(1, 2)]);
+
+    assert!(
+        matches!(&failed, Err(StoreError::Corrupt { what, .. }) if what.contains("hook observation")),
+        "{failed:?}"
+    );
+    assert_eq!(matches_kept(&store).len(), 1);
+}

@@ -425,7 +425,9 @@ fn used_prompts(conn: &Connection, range: &Erase) -> Result<(), StoreError> {
 
 /// Erases the worktree match of each tool call whose hook observation
 /// event lies in `range`: its commit and tree ids, held under its
-/// harness session, would outlast the purged run (REC-27, ADM-07).
+/// harness session, would outlast the purged run (REC-27, ADM-07). An
+/// observation that does not parse is the store damaged, never a call
+/// to skip (I6); one with no tool call's fields holds no match.
 fn matched_calls(conn: &Connection, range: &Erase) -> Result<(), StoreError> {
     if !conn.query_row(HAS_MATCHES, [], |r| r.get::<_, bool>(0))? {
         return Ok(());
@@ -438,7 +440,10 @@ fn matched_calls(conn: &Connection, range: &Erase) -> Result<(), StoreError> {
     let bound = params![writer, sql(range.first), sql(range.last), kind];
     let rows = statement.query_map(bound, |r| r.get::<_, String>(0))?;
     for row in rows {
-        let content: Value = serde_json::from_str(&row?).unwrap_or_default();
+        let content: Value = serde_json::from_str(&row?).map_err(|_| StoreError::Corrupt {
+            address: None,
+            what: "hook observation content that does not parse".to_owned(),
+        })?;
         let call = ["harness_session", "tool_use_id", "side"].map(|key| content[key].as_str());
         if let [Some(session), Some(id), Some(side)] = call {
             conn.execute(FORGET_MATCH, params![session, id, side])?;
