@@ -73,7 +73,8 @@ Feature: Room (LANE)
     When the room's results are derived
     Then the result carries the evidence class "<class>" and no other
     And the result's binding is "<binding>"
-    And the class is derived from structural fields and, for REC-27's comparison across runs, transcript timestamps, never from event text
+    And the class is derived from structural fields only, never from event text
+    And a planned check's result left "unbound" is reported with why and its planned command, for the check to be run again
 
     Examples:
       | evidence                                                                                                                                                                                                                               | class         | binding |
@@ -84,8 +85,7 @@ Feature: Room (LANE)
       | a planned check's "Bash" tool call with exactly one worktree match before it and one after, both saying "matches" for its commit and tree, with no other tool call of any run in that worktree running between them, as REC-27 decides | own check     | bound   |
       | a planned check's "Bash" tool call whose worktree match after it says "differs"                                                                                                                                                        | claim         | unbound |
       | a planned check's "Bash" tool call with another tool call of any run in that worktree, a sibling subagent's included, running between its two worktree matches, as REC-27 decides                                                      | claim         | unbound |
-      | a planned check's "Bash" tool call whose worktree matches both say "matches", beside a tool call of another run on this node that its transcript timestamps show answered before the check's call                                      | own check     | bound   |
-      | a planned check's "Bash" tool call whose worktree matches both say "matches", beside a tool call of another run on this node whose lines carry no transcript timestamp                                                                 | claim         | unbound |
+      | a planned check's "Bash" tool call whose worktree matches both say "matches", beside a tool call of another run on this node whose transcript timestamps show it answered before the check's call                                      | claim         | unbound |
       | a planned check's "Bash" tool call made while a command the run started in the background still runs                                                                                                                                   | claim         | unbound |
       | the check re-run through the launcher on a fresh checkout of the exact commit by a node whose git identity authored no commit on the branch since it left its base                                                                     | witness check | —       |
       | a CI attestation for the exact commit, signed by a CI key the room's owner enrolled in the room and brought in by the CI bridge                                                                                                        | CI attested   | —       |
