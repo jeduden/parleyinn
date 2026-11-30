@@ -277,7 +277,7 @@ impl World {
     fn audited(&self) -> Vec<(Option<String>, String)> {
         audit::log::Log::new(self.home().join(".parinn/audit"))
             .entries()
-            .unwrap_or_default()
+            .unwrap()
             .into_iter()
             .map(|e| (e.counter, e.detail))
             .collect()

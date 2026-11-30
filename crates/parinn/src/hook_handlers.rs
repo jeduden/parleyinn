@@ -381,7 +381,8 @@ impl<'j> Recording<'j> {
             at: self.job.now,
             worktree_match: None,
         };
-        self.audit_limited(limited.get());
+        let audited = limited.get();
+        self.audit_limited(audited);
         let usable = !in_force.loaded.principal_layer_failed();
         let commitment = match (self.job.hook, usable) {
             (Hook::UserPromptSubmit, true) => committed(input, &redactor),
@@ -396,13 +397,16 @@ impl<'j> Recording<'j> {
             }
             _ => None,
         };
-        match opened {
+        let held = match opened {
             Some(mut store) if !holds_nothing => store
                 .hold_observation(&observation, commitment.as_ref())
                 .map(drop)
-                .map_err(|_| "hook observation could not be held".into()),
+                .map_err(|e| Unheld::caused("hook observation could not be held:", &e, &redact)),
             _ => Ok(()),
-        }
+        };
+        // The cause is redacted too; a limit it reached is counted.
+        self.audit_limited(limited.get() - audited);
+        held
     }
 
     /// Holds the worktree match of `call`, a `Bash` call on a planned

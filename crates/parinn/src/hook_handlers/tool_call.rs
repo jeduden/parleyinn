@@ -18,8 +18,9 @@
 //! `matches`, with the reason for its audit entry (I6); a call shown to
 //! be no planned check's records nothing. Nothing here writes, opens a
 //! socket or starts a program (I4). Every read of the worktree and its
-//! clone goes through a [`Reader`], under the hook budget's deadline
-//! (ENG-03).
+//! clone goes through a [`Reader`], which asks the hook budget's
+//! deadline before each step (ENG-03); a step already begun, such as
+//! resolving the worktree's path, runs to its end.
 
 use std::fmt;
 use std::fs;

@@ -785,7 +785,9 @@ fn a_hook_observation_the_store_cannot_hold_is_counted_and_the_hook_answers_empt
         entries(&p),
         [(
             Some("hook_failed".into()),
-            "hook observation could not be held".into()
+            "hook observation could not be held: \
+             the_store:_no_such_table:_hook_observations"
+                .into()
         )],
         "no untaken session binding is counted from a store that cannot list them"
     );
