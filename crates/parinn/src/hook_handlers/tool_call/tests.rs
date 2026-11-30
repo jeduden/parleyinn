@@ -99,7 +99,7 @@ impl World {
     /// The command `plan` gives for `check` of `list`, as the tests'
     /// planner names it.
     pub(crate) fn command(list: &str, check: &str, os_user: Option<&str>) -> String {
-        let list = CheckList::parse(list.as_bytes()).unwrap();
+        let list = ListOfChecks::parse(list.as_bytes()).unwrap();
         let check = list.checks.iter().find(|c| c.name == check).unwrap();
         Planner::new(
             "scripts/check.sh",

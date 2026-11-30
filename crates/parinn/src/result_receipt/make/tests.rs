@@ -1,5 +1,5 @@
 use super::*;
-use crate::result_receipt::check_events::{CallInterval, Moment};
+use crate::result_receipt::check_events::{CallInterval, LinePlace};
 use crate::result_receipt::receipt::test_device as device;
 use crate::result_receipt::receipt::test_event as at;
 
@@ -14,13 +14,13 @@ pub(crate) fn on_tree(seq: u64, passed: bool, tree: Option<&str>) -> CheckOnTree
             passed,
             ran: CallInterval {
                 tool_use_id: format!("t{seq}"),
-                called: Moment {
+                called: LinePlace {
                     seq: at(seq - 1).seq,
-                    at: None,
+                    transcript_timestamp: None,
                 },
-                answered: Some(Moment {
+                answered: Some(LinePlace {
                     seq: at(seq).seq,
-                    at: None,
+                    transcript_timestamp: None,
                 }),
                 background: false,
             },
@@ -29,7 +29,7 @@ pub(crate) fn on_tree(seq: u64, passed: bool, tree: Option<&str>) -> CheckOnTree
     }
 }
 
-fn inputs<'a>(list: &'a CheckList, found: &'a BTreeMap<String, CheckOnTree>) -> Inputs<'a> {
+fn inputs<'a>(list: &'a ListOfChecks, found: &'a BTreeMap<String, CheckOnTree>) -> Inputs<'a> {
     Inputs {
         list,
         commit: "c",
@@ -49,7 +49,7 @@ fn body_of(i: &Inputs) -> Result<Body, MakeError> {
 }
 
 /// The bytes of the receipt `key` signs over `found`.
-fn signed(key: &DeviceKey, list: &CheckList, found: &BTreeMap<String, CheckOnTree>) -> Vec<u8> {
+fn signed(key: &DeviceKey, list: &ListOfChecks, found: &BTreeMap<String, CheckOnTree>) -> Vec<u8> {
     let signed = make(key, &inputs(list, found)).unwrap();
     serde_json::to_vec(&signed.receipt.to_value()).unwrap()
 }
@@ -60,7 +60,7 @@ fn by_name(items: Vec<(&str, CheckOnTree)>) -> BTreeMap<String, CheckOnTree> {
 
 #[test]
 fn each_unbound_result_is_a_claim_bound_to_its_entry_in_the_list_s_order() {
-    let list = CheckList::parse(LIST).unwrap();
+    let list = ListOfChecks::parse(LIST).unwrap();
     let found = by_name(vec![
         ("test", on_tree(8, false, None)),
         ("fmt", on_tree(4, true, None)),
@@ -82,7 +82,7 @@ fn each_unbound_result_is_a_claim_bound_to_its_entry_in_the_list_s_order() {
 
 #[test]
 fn a_result_bound_to_the_receipt_s_tree_is_an_own_check_and_one_on_another_is_no_result() {
-    let list = CheckList::parse(LIST).unwrap();
+    let list = ListOfChecks::parse(LIST).unwrap();
     let other = TREE.replace('2', "3");
     let found = by_name(vec![
         ("fmt", on_tree(4, true, Some(TREE))),
@@ -99,7 +99,7 @@ fn a_result_bound_to_the_receipt_s_tree_is_an_own_check_and_one_on_another_is_no
 
 #[test]
 fn the_review_outcome_and_the_earlier_receipt_are_signed_as_given() {
-    let list = CheckList::parse(LIST).unwrap();
+    let list = ListOfChecks::parse(LIST).unwrap();
     let none = BTreeMap::new();
     let earlier = signed(&device(), &list, &none);
     let mut i = inputs(&list, &none);
@@ -117,7 +117,7 @@ fn the_review_outcome_and_the_earlier_receipt_are_signed_as_given() {
 
 #[test]
 fn the_reviewer_definitions_are_bound_by_digest_and_null_when_not_given() {
-    let list = CheckList::parse(LIST).unwrap();
+    let list = ListOfChecks::parse(LIST).unwrap();
     let none = BTreeMap::new();
     let mut i = inputs(&list, &none);
     assert_eq!(body_of(&i).unwrap().reviewer_definitions, None);
@@ -132,7 +132,7 @@ fn the_reviewer_definitions_are_bound_by_digest_and_null_when_not_given() {
 
 #[test]
 fn a_review_outcome_that_is_not_text_is_an_error() {
-    let list = CheckList::parse(LIST).unwrap();
+    let list = ListOfChecks::parse(LIST).unwrap();
     let none = BTreeMap::new();
     let mut i = inputs(&list, &none);
     i.review = Some(b"\xff\xfe");
@@ -142,7 +142,7 @@ fn a_review_outcome_that_is_not_text_is_an_error() {
 
 #[test]
 fn make_signs_and_a_check_of_the_signature_passes() {
-    let list = CheckList::parse(LIST).unwrap();
+    let list = ListOfChecks::parse(LIST).unwrap();
     let found = by_name(vec![("fmt", on_tree(4, true, None))]);
 
     let signed = make(&device(), &inputs(&list, &found)).unwrap();
@@ -166,7 +166,7 @@ fn each_error_has_its_message_and_signing_keeps_its_cause() {
 
 /// An earlier receipt by `key`: fmt passing on this tree, lint on
 /// another, test unbound.
-fn earlier_by(key: &DeviceKey, list: &CheckList) -> Vec<u8> {
+fn earlier_by(key: &DeviceKey, list: &ListOfChecks) -> Vec<u8> {
     let other = TREE.replace('2', "3");
     let mut i_found = by_name(vec![
         ("fmt", on_tree(4, true, Some(TREE))),
@@ -186,7 +186,7 @@ fn earlier_by(key: &DeviceKey, list: &CheckList) -> Vec<u8> {
 
 #[test]
 fn a_check_with_no_fresh_result_reuses_the_earlier_result_for_its_entry_on_this_tree() {
-    let list = CheckList::parse(LIST).unwrap();
+    let list = ListOfChecks::parse(LIST).unwrap();
     let earlier = earlier_by(&device(), &list);
     let none = BTreeMap::new();
     let mut i = inputs(&list, &none);
@@ -208,7 +208,7 @@ fn a_check_with_no_fresh_result_reuses_the_earlier_result_for_its_entry_on_this_
 
 #[test]
 fn a_fresh_result_is_signed_before_any_earlier_result() {
-    let list = CheckList::parse(LIST).unwrap();
+    let list = ListOfChecks::parse(LIST).unwrap();
     let earlier = earlier_by(&device(), &list);
     let found = by_name(vec![("fmt", on_tree(20, false, None))]);
     let mut i = inputs(&list, &found);
@@ -223,7 +223,7 @@ fn a_fresh_result_is_signed_before_any_earlier_result() {
 /// What `make` signs over no fresh result with `follows` as the earlier
 /// receipt.
 fn following(follows: &[u8]) -> Signed {
-    let list = CheckList::parse(LIST).unwrap();
+    let list = ListOfChecks::parse(LIST).unwrap();
     let none = BTreeMap::new();
     let mut i = inputs(&list, &none);
     i.follows = Some(follows);
@@ -232,7 +232,7 @@ fn following(follows: &[u8]) -> Signed {
 
 #[test]
 fn an_earlier_receipt_another_key_signed_or_that_does_not_read_is_named_and_reused_from_never() {
-    let list = CheckList::parse(LIST).unwrap();
+    let list = ListOfChecks::parse(LIST).unwrap();
     let other = DeviceKey::from_seed(&"09".repeat(32)).unwrap();
     let foreign = earlier_by(&other, &list);
 
@@ -254,7 +254,7 @@ fn an_earlier_receipt_another_key_signed_or_that_does_not_read_is_named_and_reus
 
 #[test]
 fn an_own_earlier_receipt_with_a_changed_byte_is_reused_from_never() {
-    let list = CheckList::parse(LIST).unwrap();
+    let list = ListOfChecks::parse(LIST).unwrap();
     let mut earlier = Receipt::parse(&earlier_by(&device(), &list)).unwrap();
     earlier.body.results[0].passed = false;
     let tampered = serde_json::to_vec(&earlier.to_value()).unwrap();

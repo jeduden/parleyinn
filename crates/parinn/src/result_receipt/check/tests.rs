@@ -12,8 +12,8 @@ fn exe() -> Digest {
     Digest::of(&[b"parinn"])
 }
 
-fn list() -> CheckList {
-    CheckList::parse(LIST).unwrap()
+fn list() -> ListOfChecks {
+    ListOfChecks::parse(LIST).unwrap()
 }
 
 /// A receipt of both checks, passing and unbound, as `make` signs it.
@@ -49,7 +49,7 @@ fn bytes(r: &Receipt) -> Vec<u8> {
 
 /// What a check of `receipt` finds against `list`, with the one key and
 /// the one executable listed.
-fn run(receipt: &[u8], list: &CheckList, follows: Option<&[u8]>) -> Report {
+fn run(receipt: &[u8], list: &ListOfChecks, follows: Option<&[u8]>) -> Report {
     check(&Inputs {
         receipt,
         list,
@@ -208,7 +208,7 @@ fn a_key_or_executable_not_listed_is_refused() {
 
 #[test]
 fn another_list_commit_or_tree_is_refused() {
-    let other_list = CheckList::parse(b"fmt|cargo fmt --all\nlint|cargo clippy\n").unwrap();
+    let other_list = ListOfChecks::parse(b"fmt|cargo fmt --all\nlint|cargo clippy\n").unwrap();
     let r = bytes(&made(None));
 
     let by_list = run(&r, &other_list, None);

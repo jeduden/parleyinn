@@ -4,7 +4,7 @@ const LIST: &[u8] = b"# gates\n\nfmt|fast|cargo fmt\nlint | fast | cargo clippy\
 
 #[test]
 fn each_check_line_is_a_check_bound_to_its_bytes() {
-    let list = CheckList::parse(LIST).unwrap();
+    let list = ListOfChecks::parse(LIST).unwrap();
 
     assert_eq!(list.digest, Digest::of(&[LIST]));
     let names: Vec<&str> = list.checks.iter().map(|c| c.name.as_str()).collect();
@@ -21,8 +21,8 @@ fn each_check_line_is_a_check_bound_to_its_bytes() {
 
 #[test]
 fn a_changed_command_changes_its_entry_digest() {
-    let a = CheckList::parse(b"fmt|cargo fmt").unwrap();
-    let b = CheckList::parse(b"fmt|cargo fmt --check").unwrap();
+    let a = ListOfChecks::parse(b"fmt|cargo fmt").unwrap();
+    let b = ListOfChecks::parse(b"fmt|cargo fmt --check").unwrap();
 
     assert_ne!(a.checks[0].entry_digest, b.checks[0].entry_digest);
     assert_ne!(a.digest, b.digest);
@@ -30,25 +30,25 @@ fn a_changed_command_changes_its_entry_digest() {
 
 #[test]
 fn an_empty_list_has_no_checks() {
-    assert!(CheckList::parse(b"").unwrap().checks.is_empty());
+    assert!(ListOfChecks::parse(b"").unwrap().checks.is_empty());
 }
 
 #[test]
 fn a_bad_list_is_refused_with_its_line() {
     assert_eq!(
-        CheckList::parse(b"a|x\n\xff|y\n"),
+        ListOfChecks::parse(b"a|x\n\xff|y\n"),
         Err(ListError::NotText { line: 2 })
     );
     assert_eq!(
-        CheckList::parse(b"a|x\n|y\n"),
+        ListOfChecks::parse(b"a|x\n|y\n"),
         Err(ListError::BadName { line: 2 })
     );
     assert_eq!(
-        CheckList::parse(b"a b|x\n"),
+        ListOfChecks::parse(b"a b|x\n"),
         Err(ListError::BadName { line: 1 })
     );
     assert_eq!(
-        CheckList::parse(b"a|x\na|y\n"),
+        ListOfChecks::parse(b"a|x\na|y\n"),
         Err(ListError::Duplicate { name: "a".into() })
     );
 }

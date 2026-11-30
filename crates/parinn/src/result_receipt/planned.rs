@@ -10,7 +10,7 @@ use std::fmt;
 pub(crate) use hook::planned_check::plain_word;
 use serde_json::{Value, json};
 
-use super::list::{Check, CheckList};
+use super::list::{Check, ListOfChecks};
 
 /// What a planned command is built from: the check script, the list of
 /// checks it reads, the program that runs one check and the unprivileged
@@ -110,7 +110,7 @@ impl<'a> Planner<'a> {
 /// # Errors
 ///
 /// As [`Planner::command`].
-pub(crate) fn plan(list: &CheckList, planner: &Planner) -> Result<Value, NotPlain> {
+pub(crate) fn plan(list: &ListOfChecks, planner: &Planner) -> Result<Value, NotPlain> {
     let checks = list
         .checks
         .iter()

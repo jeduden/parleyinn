@@ -20,7 +20,7 @@ use key::signing::PublicKey;
 use record::digest::Digest;
 use serde_json::{Value, json};
 
-use super::list::{Check, CheckList};
+use super::list::{Check, ListOfChecks};
 use super::receipt::{Body, CI_ATTESTED, CLAIM, CheckResult, OWN_CHECK, Receipt, WITNESS_CHECK};
 
 /// The operation each audit entry of a check names.
@@ -32,7 +32,7 @@ pub(crate) const REVIEW: &str = "review";
 /// What a receipt is checked against.
 pub(crate) struct Inputs<'a> {
     pub(crate) receipt: &'a [u8],
-    pub(crate) list: &'a CheckList,
+    pub(crate) list: &'a ListOfChecks,
     /// The keys the default branch lists.
     pub(crate) keys: &'a [PublicKey],
     /// The executable digests the default branch locks.
@@ -296,7 +296,7 @@ fn review_gap() -> Gap {
 }
 
 /// A refused receipt answers nothing, so every check is a gap.
-fn refused(list: &CheckList, refusals: Vec<Refusal>) -> Report {
+fn refused(list: &ListOfChecks, refusals: Vec<Refusal>) -> Report {
     Report {
         refusals,
         answered: Vec::new(),

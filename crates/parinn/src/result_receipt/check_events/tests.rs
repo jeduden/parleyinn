@@ -15,10 +15,10 @@ fn in_writer(name: &[u8], seq: u64) -> Address {
     Address::new(writer, Seq::new(seq).unwrap())
 }
 
-fn moment(seq: u64) -> Moment {
-    Moment {
+fn moment(seq: u64) -> LinePlace {
+    LinePlace {
         seq: Seq::new(seq).unwrap(),
-        at: None,
+        transcript_timestamp: None,
     }
 }
 
@@ -68,7 +68,7 @@ impl Held {
     fn line(&self) -> Line<'_> {
         Line {
             address: self.address,
-            at: None,
+            transcript_timestamp: None,
             class: self.class,
             text: &self.text,
         }
@@ -317,7 +317,7 @@ fn every_tool_call_is_kept_with_when_it_ran_answered_or_not() {
 
 #[test]
 fn a_stamp_reads_only_rfc_3339_s_utc_form_and_orders_as_time_does() {
-    let stamp = |t: &str| Stamp::parse(t).unwrap_or_else(|| panic!("{t}"));
+    let stamp = |t: &str| TranscriptTimestamp::parse(t).unwrap_or_else(|| panic!("{t}"));
     assert!(stamp("2026-11-29T10:00:00Z") < stamp("2026-11-29T10:00:00.000000001Z"));
     assert!(stamp("2026-11-29T10:00:00.5Z") < stamp("2026-11-29T10:00:00.51Z"));
     assert!(stamp("2026-11-29T09:59:59.999Z") < stamp("2026-11-29T10:00:00Z"));
@@ -338,7 +338,7 @@ fn a_stamp_reads_only_rfc_3339_s_utc_form_and_orders_as_time_does() {
         "2026-11-29T10:00:00.1a3Z",
         "2026-11-29T10:00:00.5ZZ",
     ] {
-        assert_eq!(Stamp::parse(text), None, "{text:?}");
+        assert_eq!(TranscriptTimestamp::parse(text), None, "{text:?}");
     }
 }
 
@@ -396,16 +396,16 @@ fn only_the_writers_of_this_node_s_own_ingested_runs_are_read() {
     let got = writer_calls(&store, writers[0], &["check fmt".to_owned()]).unwrap();
     assert_eq!(got.candidates[0].len(), 1);
     assert!(got.candidates[0][0].passed);
-    let stamped = Stamp::parse(pair[0]["timestamp"].as_str().unwrap());
+    let stamped = TranscriptTimestamp::parse(pair[0]["timestamp"].as_str().unwrap());
     assert!(stamped.is_some());
     assert_eq!(
-        got.calls[0].called.at, stamped,
+        got.calls[0].called.transcript_timestamp, stamped,
         "its transcript timestamp is kept"
     );
-    let answered = Stamp::parse(pair[1]["timestamp"].as_str().unwrap());
+    let answered = TranscriptTimestamp::parse(pair[1]["timestamp"].as_str().unwrap());
     assert!(answered.is_some());
     assert_eq!(
-        got.calls[0].answered.and_then(|m| m.at),
+        got.calls[0].answered.and_then(|m| m.transcript_timestamp),
         answered,
         "so is its tool result's"
     );

@@ -17,8 +17,9 @@
 //! no transcript timestamp may sit anywhere in time.
 //!
 //! Within the run that made the call, calls are ordered by their place
-//! in its writer's log; across runs, by their transcript timestamps,
-//! recorded in the record (REC-12). Nothing here reads a clock (I10).
+//! in its writer's log; across runs, only their transcript timestamps
+//! can show two calls apart (REC-27); they order no event (REC-12).
+//! Nothing here reads a clock (I10).
 
 use std::collections::BTreeMap;
 
@@ -56,7 +57,7 @@ impl Recorded {
         runs: BTreeMap<WriterId, Vec<CallInterval>>,
     ) -> Result<Self, StoreError> {
         let matches = match KeySet::load(store, node_key)?.device_writer() {
-            Some(device) => device_matches(store, device)?,
+            Some(device) => device_worktree_matches(store, device)?,
             None => BTreeMap::new(),
         };
 
@@ -102,7 +103,7 @@ impl Recorded {
 
 /// The worktree matches the hook observations of the device seat whose
 /// writer is `device` record, by their run's writer and tool-use id.
-fn device_matches(
+fn device_worktree_matches(
     store: &Store,
     device: WriterId,
 ) -> Result<BTreeMap<(WriterId, String), Vec<WorktreeMatch>>, StoreError> {
@@ -168,7 +169,7 @@ fn before<T: Ord>(a: Option<T>, b: Option<T>) -> bool {
     }
 }
 
-/// Whether two spells, each from its start to its end, meet.
+/// Whether two intervals, each from its start to its end, meet.
 fn meet<T: Ord + Copy>(one: (Option<T>, Option<T>), other: (Option<T>, Option<T>)) -> bool {
     before(one.0, other.1) && before(other.0, one.1)
 }
@@ -193,8 +194,11 @@ fn beside_in_log(call: &CallInterval, ran: &CallInterval) -> bool {
 /// or called after the check's result (REC-27). They order no event
 /// (REC-12); a call not answered runs on from its call.
 fn beside_in_time(call: &CallInterval, ran: &CallInterval) -> bool {
-    let at = |c: &CallInterval| c.answered.and_then(|m| m.at);
-    meet((call.called.at, end(call, at)), (ran.called.at, at(ran)))
+    let at = |c: &CallInterval| c.answered.and_then(|m| m.transcript_timestamp);
+    meet(
+        (call.called.transcript_timestamp, end(call, at)),
+        (ran.called.transcript_timestamp, at(ran)),
+    )
 }
 
 #[cfg(test)]

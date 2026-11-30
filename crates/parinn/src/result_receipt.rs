@@ -38,7 +38,7 @@ mod receipt;
 mod worktree_matches;
 
 use flags::Flags;
-use list::{CheckList, ListError};
+use list::{ListError, ListOfChecks};
 use make::{CheckOnTree, MakeError};
 use planned::{NotPlain, Planner};
 use worktree_matches::Recorded;
@@ -291,7 +291,7 @@ fn make_receipt(
 fn found(
     store: &Store,
     node_key: &PublicKey,
-    list: &CheckList,
+    list: &ListOfChecks,
     commands: &[String],
     on: Commit<'_>,
 ) -> Result<BTreeMap<String, CheckOnTree>, Failure> {
@@ -399,8 +399,8 @@ fn print(stdout: &mut dyn Write, value: &Value) -> Result<u8, Failure> {
     Ok(EXIT_OK)
 }
 
-fn read_list(flags: &Flags) -> Result<CheckList, Failure> {
-    CheckList::parse(&read(flags.required("checks")?)?).map_err(Failure::List)
+fn read_list(flags: &Flags) -> Result<ListOfChecks, Failure> {
+    ListOfChecks::parse(&read(flags.required("checks")?)?).map_err(Failure::List)
 }
 
 fn read(path: &str) -> Result<Vec<u8>, Failure> {

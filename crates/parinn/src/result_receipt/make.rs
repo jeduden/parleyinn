@@ -11,7 +11,7 @@ use key::signing::{DeviceKey, PublicKey};
 use record::digest::Digest;
 
 use super::check_events::CheckEvents;
-use super::list::{Check, CheckList};
+use super::list::{Check, ListOfChecks};
 use super::receipt::{Body, CLAIM, CheckResult, OWN_CHECK, Receipt, Reuse, Review};
 
 /// The operation `make`'s audit entries name.
@@ -43,7 +43,7 @@ pub(crate) fn choose(
 
 /// What a receipt is made from.
 pub(crate) struct Inputs<'a> {
-    pub(crate) list: &'a CheckList,
+    pub(crate) list: &'a ListOfChecks,
     pub(crate) commit: &'a str,
     pub(crate) tree: &'a str,
     /// Each check's events in the record, by the check's name.

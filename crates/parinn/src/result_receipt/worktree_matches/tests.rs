@@ -4,7 +4,7 @@ use serde_json::json;
 use store::{Observation, Side, WorktreeMatchState};
 
 use super::*;
-use crate::result_receipt::check_events::{Moment, Stamp};
+use crate::result_receipt::check_events::{LinePlace, TranscriptTimestamp};
 use crate::tests::{DEV, HARNESS, Process};
 
 const COMMIT: &str = "1111111111111111111111111111111111111111";
@@ -14,15 +14,15 @@ fn writer(name: &[u8]) -> WriterId {
     WriterId::parse(&Digest::of(&[name]).to_hex()).unwrap()
 }
 
-/// The stamp of second `s` past ten.
-fn at(s: u64) -> Option<Stamp> {
-    Stamp::parse(&format!("2026-11-29T10:{:02}:{:02}Z", s / 60, s % 60))
+/// The transcript timestamp of second `s` past ten.
+fn at(s: u64) -> Option<TranscriptTimestamp> {
+    TranscriptTimestamp::parse(&format!("2026-11-29T10:{:02}:{:02}Z", s / 60, s % 60))
 }
 
-fn moment(seq: u64) -> Moment {
-    Moment {
+fn moment(seq: u64) -> LinePlace {
+    LinePlace {
         seq: Seq::new(seq).unwrap(),
-        at: at(seq),
+        transcript_timestamp: at(seq),
     }
 }
 
@@ -176,7 +176,7 @@ fn another_call_of_the_same_run_beside_the_check_in_its_log_unbinds_it() {
 #[test]
 fn a_call_of_any_other_run_of_this_node_beside_the_check_in_time_unbinds_it() {
     let unstamped = |mut c: CallInterval| {
-        c.called.at = None;
+        c.called.transcript_timestamp = None;
         c
     };
     let mut background = call("g", 3, Some(4));
@@ -193,9 +193,9 @@ fn a_call_of_any_other_run_of_this_node_beside_the_check_in_time_unbinds_it() {
         assert_eq!(tree_of(&record), None, "{beside:?}");
     }
     let mut unstamped_end = call("s", 3, Some(4));
-    unstamped_end.answered = Some(Moment {
+    unstamped_end.answered = Some(LinePlace {
         seq: Seq::new(4).unwrap(),
-        at: None,
+        transcript_timestamp: None,
     });
     let record = recorded(both(), vec![], vec![unstamped_end]);
     assert_eq!(tree_of(&record), None, "an end not stamped runs on");
@@ -224,13 +224,13 @@ fn a_call_of_another_run_with_the_check_s_tool_use_id_still_unbinds_it() {
 fn a_check_whose_own_lines_are_not_stamped_is_beside_every_call_of_a_sibling_run() {
     let record = recorded(both(), vec![], vec![call("s", 1, Some(2))]);
     let mut unstamped = check();
-    unstamped.ran.called.at = None;
+    unstamped.ran.called.transcript_timestamp = None;
     assert_eq!(record.tree(&unstamped, COMMIT, TREE), None);
 
     let mut unanswered_at = check();
-    unanswered_at.ran.answered = Some(Moment {
+    unanswered_at.ran.answered = Some(LinePlace {
         seq: Seq::new(20).unwrap(),
-        at: None,
+        transcript_timestamp: None,
     });
     let record = recorded(both(), vec![], vec![call("s", 30, Some(31))]);
     assert_eq!(record.tree(&unanswered_at, COMMIT, TREE), None);

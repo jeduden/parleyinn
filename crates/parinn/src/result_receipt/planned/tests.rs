@@ -18,7 +18,7 @@ fn every_command_the_plan_gives_reads_as_its_planned_check() {
         "--program",
         "-",
     ];
-    let list = CheckList::parse(b"fmt|x\n--program|y\na.b:c@d%e+f,g|z\n-|w\n").unwrap();
+    let list = ListOfChecks::parse(b"fmt|x\n--program|y\na.b:c@d%e+f,g|z\n-|w\n").unwrap();
     let users: Vec<Option<&str>> = std::iter::once(None).chain(words.map(Some)).collect();
     let mut planners = Vec::new();
     for script in words {
@@ -103,7 +103,7 @@ fn a_planner_refuses_a_word_that_is_not_plain_and_names_its_flag() {
 
 #[test]
 fn the_planned_command_runs_the_script_with_the_check_s_entry_and_name() {
-    let list = CheckList::parse(LIST).unwrap();
+    let list = ListOfChecks::parse(LIST).unwrap();
     let lint = &list.checks[1];
 
     let command = planner().command(lint).unwrap();
@@ -119,7 +119,7 @@ fn the_planned_command_runs_the_script_with_the_check_s_entry_and_name() {
 
 #[test]
 fn a_check_whose_name_is_not_plain_has_no_planned_command() {
-    let list = CheckList::parse(b"a$(x)|y\n").unwrap();
+    let list = ListOfChecks::parse(b"a$(x)|y\n").unwrap();
 
     let e = planner().command(&list.checks[0]).unwrap_err();
 
@@ -132,7 +132,7 @@ fn a_check_whose_name_is_not_plain_has_no_planned_command() {
 
 #[test]
 fn the_plan_names_the_list_and_each_check_with_its_planned_command() {
-    let list = CheckList::parse(LIST).unwrap();
+    let list = ListOfChecks::parse(LIST).unwrap();
 
     let plan = plan(&list, &planner()).unwrap();
 
@@ -146,7 +146,7 @@ fn the_plan_names_the_list_and_each_check_with_its_planned_command() {
 
 #[test]
 fn a_named_os_user_runs_the_check_confined_in_the_planned_command() {
-    let list = CheckList::parse(LIST).unwrap();
+    let list = ListOfChecks::parse(LIST).unwrap();
     let planner = Planner::new("check.sh", "c.txt", "gate.sh", Some("checker")).unwrap();
 
     let command = planner.command(&list.checks[0]).unwrap();

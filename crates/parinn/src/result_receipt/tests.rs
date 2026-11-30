@@ -69,7 +69,7 @@ impl World {
         }
         let w = Self { p };
         let checks = w.checks();
-        let list = CheckList::parse(LIST.as_bytes()).unwrap();
+        let list = ListOfChecks::parse(LIST.as_bytes()).unwrap();
         let planner = Planner::new(SCRIPT, &checks, PROGRAM, None).unwrap();
         let command = |i: usize| planner.command(&list.checks[i]).unwrap();
         let lines: String = [bash(1, &command(0), false), bash(2, &command(1), true)]
@@ -199,7 +199,7 @@ fn plan_prints_each_check_with_its_planned_command_and_changes_nothing() {
     let plan = json(&out);
     assert_eq!(plan["checks"].as_array().unwrap().len(), 2);
     assert_eq!(plan["checks"][1]["name"], "lint");
-    let digest = CheckList::parse(LIST.as_bytes()).unwrap().checks[1].entry_digest;
+    let digest = ListOfChecks::parse(LIST.as_bytes()).unwrap().checks[1].entry_digest;
     assert_eq!(
         plan["checks"][1]["command"],
         format!("{SCRIPT} --checks {checks} --entry-digest {digest} --program {PROGRAM} lint")
@@ -533,7 +533,7 @@ fn every_run_this_node_recorded_counts_and_a_recorded_failure_stands_before_a_pa
     // alone runs doc, so each run gives a result only it holds.
     let all = format!("{LIST}doc|cargo doc\n");
     let checks = w.file("checks.txt", &all);
-    let list = CheckList::parse(all.as_bytes()).unwrap();
+    let list = ListOfChecks::parse(all.as_bytes()).unwrap();
     let planner = Planner::new(SCRIPT, &checks, PROGRAM, None).unwrap();
     let command = |i: usize| planner.command(&list.checks[i]).unwrap();
     let lines: String = [
@@ -919,7 +919,7 @@ fn a_bound_result_that_answers_an_earlier_receipt_s_input_differently_is_refused
     // pass. Stamped as t's lines are, the two checks would run beside
     // each other in one worktree, and neither would be bound.
     let checks = w.checks();
-    let list = CheckList::parse(LIST.as_bytes()).unwrap();
+    let list = ListOfChecks::parse(LIST.as_bytes()).unwrap();
     let planner = Planner::new(SCRIPT, &checks, PROGRAM, None).unwrap();
     let mut later = bash(3, &planner.command(&list.checks[0]).unwrap(), true);
     for (line, second) in later.iter_mut().zip(["00", "01"]) {
