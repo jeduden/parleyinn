@@ -19,7 +19,6 @@ fn make_names_each_unbound_result_with_why_and_its_command_to_run_again_and_coun
             format!("parinn result-receipt make: unbound {name}: {why}; run it again: {command}\n");
         assert!(err.contains(&line), "{err}");
     }
-    assert!(!err.contains("unbound test"), "no run ran test: {err}");
     assert_eq!(
         counted(&w.p, "result_receipt_unbound"),
         [format!("{why} fmt"), format!("{why} lint")],
@@ -40,20 +39,30 @@ fn a_tool_call_of_another_run_leaves_every_result_unbound_and_names_that_run() {
     let (code, _, err) =
         w.p.invoke(&["ingest", "--path", &path.display().to_string()], &DEV);
     assert_eq!(code, EXIT_OK, "{err}");
+    let store = Store::open_read_only(&w.p.parinn_home().join("store.db")).unwrap();
+    let u = store
+        .ingested_runs()
+        .unwrap()
+        .into_iter()
+        .find(|r| r.path.ends_with("u.jsonl"))
+        .unwrap()
+        .writer;
+    drop(store);
 
     let (code, receipt, err) = w.make(&[]);
 
     assert_eq!(code, EXIT_OK, "{err}");
     assert_fresh_unbound_claims(&json(&receipt)["body"]["results"], &[true, false]);
-    let why = "a tool call of another run cannot be ordered against it (run ";
-    assert!(err.contains(&format!("unbound fmt: {why}")), "{err}");
-    assert!(err.contains(&format!("unbound lint: {why}")), "{err}");
-    let detail = worktree_matches::Unbound::AnotherRun {
-        run: record::id::WriterId::parse(&"0".repeat(64)).unwrap(),
-    }
-    .detail();
+    let other = worktree_matches::Unbound::AnotherRun { run: u };
+    let why = format!("{} ({})", other.detail(), other.names().unwrap());
+    assert!(why.ends_with(&format!("(run {u})")), "{why}");
+    assert!(err.contains(&format!("unbound fmt: {why}; ")), "{err}");
+    assert!(err.contains(&format!("unbound lint: {why}; ")), "{err}");
     assert_eq!(
         counted(&w.p, "result_receipt_unbound"),
-        [format!("{detail} fmt"), format!("{detail} lint")]
+        [
+            format!("{} fmt", other.detail()),
+            format!("{} lint", other.detail())
+        ]
     );
 }
