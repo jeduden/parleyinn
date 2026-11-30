@@ -265,12 +265,27 @@ fn a_hook_observation_is_read_as_a_worktree_match_of_its_run_and_tool_call() {
         ]
     );
     let on_both = worktree_matches(&sideless);
-    assert!(
-        on_both
-            .iter()
-            .all(|(_, m)| m.state == WorktreeMatchState::Unknown),
-        "one observation of no side never binds: {on_both:?}"
+    let unknown_on = |side| found(side, WorktreeMatchState::Unknown, COMMIT, TREE);
+    assert_eq!(
+        on_both,
+        [
+            (key.clone(), unknown_on(Side::Before)),
+            (key.clone(), unknown_on(Side::After))
+        ],
+        "one observation of no side never binds"
     );
+    for state in [None, Some("x"), Some("Matches")] {
+        let mut stateless = content.clone();
+        match state {
+            Some(s) => stateless["state"] = json!(s),
+            None => drop(stateless.as_object_mut().unwrap().remove("state")),
+        }
+        assert_eq!(
+            worktree_matches(&stateless),
+            [(key.clone(), unknown_on(Side::Before))],
+            "a state that is missing or does not read is unknown: {state:?}"
+        );
+    }
     let record = Recorded {
         matches: BTreeMap::from([(key, on_both.into_iter().map(|(_, m)| m).collect())]),
         ..recorded(vec![], vec![], vec![])
