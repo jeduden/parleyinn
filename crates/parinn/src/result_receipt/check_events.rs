@@ -129,8 +129,9 @@ pub(crate) enum Class {
 }
 
 /// The class a line of `provenance` has to a check; none for every other
-/// line, whose text is never read. A tool result takes its tool's class,
-/// or `harness_text` when its line answers several tools (PRV-01).
+/// line, whose text is never read. A tool result takes its tool's class
+/// (PRV-01). A `harness_text` line is never classified by its fields
+/// (REC-26), so a call it alone answers runs on.
 fn class(provenance: &Provenance) -> Option<Class> {
     match provenance {
         Provenance::ToolCall => Some(Class::Call),
@@ -138,8 +139,7 @@ fn class(provenance: &Provenance) -> Option<Class> {
         | Provenance::Mcp(_)
         | Provenance::Web
         | Provenance::File
-        | Provenance::SubagentResult
-        | Provenance::HarnessText => Some(Class::Result),
+        | Provenance::SubagentResult => Some(Class::Result),
         _ => None,
     }
 }
@@ -249,17 +249,35 @@ struct Called {
     background: bool,
 }
 
-/// The tool calls an assistant line makes, any tool's, each with a
-/// tool-use id, the planned commands named by their place in `index`.
+impl Called {
+    /// A tool call whose line or block does not read: it names no tool
+    /// call and runs on, so it may stand beside any check after it.
+    fn unknown() -> Self {
+        Self {
+            id: String::new(),
+            planned: None,
+            background: true,
+        }
+    }
+}
+
+/// The tool calls an assistant line makes, any tool's, the planned
+/// commands named by their place in `index`; a block with no tool-use id
+/// is an unknown call. A `run_in_background` that is neither absent nor
+/// `false` counts as in the background, so what cannot be decided never
+/// binds.
 fn calls(text: &str, index: &BTreeMap<&str, usize>) -> Vec<Called> {
     blocks(text, "assistant")
         .iter()
         .filter(|b| b.get("type").and_then(Value::as_str) == Some("tool_use"))
-        .filter_map(|b| {
-            let id = b
+        .map(|b| {
+            let Some(id) = b
                 .get("id")
                 .and_then(Value::as_str)
-                .filter(|id| !id.is_empty())?;
+                .filter(|id| !id.is_empty())
+            else {
+                return Called::unknown();
+            };
             let input = b.get("input");
             let bash = b.get("name").and_then(Value::as_str) == Some(BASH);
             let planned = input
@@ -267,14 +285,16 @@ fn calls(text: &str, index: &BTreeMap<&str, usize>) -> Vec<Called> {
                 .and_then(Value::as_str)
                 .filter(|_| bash)
                 .and_then(|command| index.get(command).copied());
-            let background =
-                input.and_then(|i| i.get("run_in_background")) == Some(&Value::Bool(true));
+            let background = !matches!(
+                input.and_then(|i| i.get("run_in_background")),
+                None | Some(Value::Bool(false))
+            );
 
-            Some(Called {
+            Called {
                 id: id.to_owned(),
                 planned,
                 background,
-            })
+            }
         })
         .collect()
 }
@@ -286,7 +306,10 @@ fn results(text: &str) -> Vec<(String, bool)> {
         .iter()
         .filter(|b| b.get("type").and_then(Value::as_str) == Some("tool_result"))
         .filter_map(|b| {
-            let id = b.get("tool_use_id").and_then(Value::as_str)?;
+            let id = b
+                .get("tool_use_id")
+                .and_then(Value::as_str)
+                .filter(|id| !id.is_empty())?;
             let passed = matches!(b.get("is_error"), None | Some(Value::Bool(false)));
             Some((id.to_owned(), passed))
         })
@@ -321,11 +344,17 @@ impl<'c> Scan<'c> {
 
     fn add(&mut self, line: Line<'_>) {
         match line.class {
-            Class::Call => self.called.extend(
-                calls(line.text, &self.index)
-                    .into_iter()
-                    .map(|c| (line.address, line.transcript_timestamp, c)),
-            ),
+            Class::Call => {
+                let mut found = calls(line.text, &self.index);
+                if found.is_empty() {
+                    found.push(Called::unknown());
+                }
+                self.called.extend(
+                    found
+                        .into_iter()
+                        .map(|c| (line.address, line.transcript_timestamp, c)),
+                );
+            }
             Class::Result => {
                 let place = LinePlace {
                     seq: line.address.seq,

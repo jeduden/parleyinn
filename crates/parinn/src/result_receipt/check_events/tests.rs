@@ -148,7 +148,29 @@ fn a_call_is_read_from_its_structural_fields_alone() {
                 "id": "t1", "name": BASH, "input": {"command": "x.sh a",
                 "run_in_background": "true"}}]}})
             .to_string(),
+            called("t1", Some(0), true),
+        ),
+        (
+            json!({"type": "assistant", "message": {"content": [{"type": "tool_use",
+                "id": "t1", "name": BASH, "input": {"command": "x.sh a",
+                "run_in_background": null}}]}})
+            .to_string(),
+            called("t1", Some(0), true),
+        ),
+        (
+            json!({"type": "assistant", "message": {"content": [{"type": "tool_use",
+                "id": "t1", "name": BASH, "input": {"command": "x.sh a",
+                "run_in_background": false}}]}})
+            .to_string(),
             called("t1", Some(0), false),
+        ),
+        (call_text("", BASH, "x.sh a"), Called::unknown()),
+        (
+            json!({"type": "assistant", "message": {"content": [
+                {"type": "tool_use", "name": BASH, "input": {"command": "x.sh a"}}
+            ]}})
+            .to_string(),
+            Called::unknown(),
         ),
         (
             json!({"type": "assistant", "message": {"content": [
@@ -161,7 +183,6 @@ fn a_call_is_read_from_its_structural_fields_alone() {
         assert_eq!(calls(&text, &index), [call], "{text}");
     }
     for text in [
-        call_text("", BASH, "x.sh a"),
         json!({"type": "assistant", "message": {"content": [
             {"type": "text", "id": "t1", "name": BASH, "input": {"command": "x"}}
         ]}})
@@ -265,11 +286,11 @@ fn only_a_tool_call_or_a_line_that_may_hold_a_tool_result_has_a_class() {
         Provenance::Web,
         Provenance::File,
         Provenance::SubagentResult,
-        Provenance::HarnessText,
     ] {
         assert_eq!(class(&result), Some(Class::Result), "{result:?}");
     }
     for other in [
+        Provenance::HarnessText,
         Provenance::User,
         Provenance::Assistant,
         Provenance::Structural,
@@ -296,6 +317,12 @@ fn every_tool_call_is_kept_with_when_it_ran_answered_or_not() {
         result(6, "e", None),
         background,
         result(8, "b", None),
+        Held {
+            address: at(9),
+            class: Class::Call,
+            text: "not json".to_owned(),
+        },
+        result(10, "", None),
     ];
 
     let got = find(lines.iter().map(Held::line), &["check fmt".to_owned()]);
@@ -310,6 +337,11 @@ fn every_tool_call_is_kept_with_when_it_ran_answered_or_not() {
             CallInterval {
                 background: true,
                 ..interval("b", 7, Some(8))
+            },
+            CallInterval {
+                tool_use_id: String::new(),
+                background: true,
+                ..interval("", 9, None)
             },
         ]
     );
