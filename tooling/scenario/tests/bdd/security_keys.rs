@@ -223,7 +223,7 @@ fn minted_carries_only(w: &mut World) -> Result<(), String> {
 }
 
 #[then(
-    regex = r"^the device key's recovery key is kept in an entry of its own, and no file in the home, backup or export, and no log or output line, contains its bytes raw, hex or base64$"
+    regex = r"^the device key's recovery key is kept in a key store entry of its own, and no file in the home, backup or export, and no log or output line, contains its bytes raw, hex or base64$"
 )]
 fn recovery_key_kept_apart(w: &mut World) -> Result<(), String> {
     let home = home(w)?;

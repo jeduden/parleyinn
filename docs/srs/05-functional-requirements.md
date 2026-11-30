@@ -453,8 +453,8 @@ within its hook budget, SEC-18 governing where the read starts and stays; a
 symbolic link inside the worktree MUST be hashed as its target text, never
 followed.
 A `Bash` call MUST count as a planned check's only when its `command` equals
-exactly the command `parinn result-receipt plan` gives for an entry of the
-default branch's list of checks, its entry digest included; any other `Bash`
+exactly the command `parinn result-receipt plan` gives for a check entry of
+the default branch's list of checks, its entry digest included; any other `Bash`
 call MUST record no worktree match.
 The one exception is a `Bash` call whose command holds to a planned check's
 grammar but whose planned check cannot be decided, for want of the worktree or

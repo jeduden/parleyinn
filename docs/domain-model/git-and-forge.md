@@ -85,10 +85,10 @@ summary: >-
   not a result. A **planned check** is one `parinn result-receipt plan` names
   for a commit's result receipt, run as its own tool call of the editing run
   (ENG-42). The **list of checks** is the file on the default branch that names
-  each check a result receipt answers, one **entry** to a line: the check's
-  name and its command. An entry's **entry digest** is the SHA-256 of that
-  line's bytes, so a result binds to the exact entry it ran under and a changed
-  command is another entry (ENG-42). This entry is no key store entry.
+  each check a result receipt answers, one **check entry** to a line: the
+  check's name and its command. A check entry's digest, its **entry digest**,
+  is the SHA-256 of that line's bytes, so a result binds to the exact check
+  entry it ran under and a changed command is another check entry (ENG-42).
 - **Result**: What a room's seats established: a check passing or failing on a
   **tree** (git's snapshot of a commit's files), or a claim stated in text. It
   names the intent version and carries one evidence class; it is derived from
@@ -116,16 +116,15 @@ summary: >-
   sets) authored no commit on the branch since it left its base (OWN-18).
 - **CI attestation**: A check's exit status for the exact commit, signed by a CI
   key the room's owner enrolled and recorded in the room (LANE-05, LANE-22).
-- **Result receipt**: The receipt (Record) of the own-check results the
-  editing run's node recorded for one commit, each bound by digest to its entry
-  in the default branch's list of checks and keeping its evidence class, at most
+- **Result receipt**: The receipt (Record) of the own-check results the editing
+  run's node recorded for one commit, each bound by digest to its check entry in
+  the default branch's list of checks and keeping its evidence class, at most
   `own check` (ENG-42; the classes are LANE-05's), with the review outcome
-  ENG-28 writes, unchanged, and the digest of the executable that signed it.
-  The node's device key signs it or, on an ephemeral node, the token key its
-  access token carries, with its token certificate, under a domain tag no
-  principal act, post, pin or other receipt carries. No CI key signs it, so it
-  is no CI attestation; `parinn result-receipt check` checks it with no
-  network (ENG-44).
+  ENG-28 writes, unchanged, and the digest of the executable that signed it. The
+  node's device key signs it or, on an ephemeral node, the token key its access
+  token carries, with its token certificate, under a domain tag no principal
+  act, post, pin or other receipt carries. No CI key signs it, so it is no CI
+  attestation; `parinn result-receipt check` checks it with no network (ENG-44).
 - **Landing**: Git or the forge merging commits into the repository's default
   branch or a branch the forge protects; a landing is never a verdict. A branch
   lands when its head lands.

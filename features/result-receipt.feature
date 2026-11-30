@@ -16,7 +16,7 @@ Feature: Engineering quality: result receipts (ENG)
     When each check runs as its own tool call of the editing run, "fmt" passing and "unit" failing
     And the agent runs "parinn result-receipt make" on that commit
     Then the result receipt opens with the result receipt's domain tag and is signed by the token key, with its token certificate
-    And it holds the commit, its tree, both results bound to their entries in the list of checks, each of evidence class "own check", the review outcome as written, the digests of the list of checks and the reviewer definitions, and the digest of the executable that signed it
+    And it holds the commit, its tree, both results bound to their check entries in the list of checks, each of evidence class "own check", the review outcome as written, the digests of the list of checks and the reviewer definitions, and the digest of the executable that signed it
     And it names the earlier result receipt it follows
     And it shows which results were reused and which ran fresh
     And a result whose tree is unbound is signed as "claim"
