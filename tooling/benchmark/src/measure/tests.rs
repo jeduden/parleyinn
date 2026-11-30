@@ -371,6 +371,36 @@ fn a_planned_checks_call_is_timed_over_a_clone_its_samples_share() {
 
 #[cfg(unix)]
 #[test]
+fn a_clone_is_planned_under_a_home_of_its_own_never_the_machine_s() {
+    let dir = testkit::TempDir::new().unwrap();
+    let seen = dir.path().join("seen");
+    let core = stand_in(
+        dir.path(),
+        &format!(
+            r#"printf '%s\n%s' "$HOME" "$PARINN_HOME" > '{}'
+printf '{{"checks":[{{"command":"run --checks %s fmt"}}]}}' "$4""#,
+            seen.display()
+        ),
+    );
+    let shared = Shared::default();
+
+    let planned = shared.planned(&core, 3, 300).unwrap();
+
+    let root = planned.worktree.root();
+    let homes = std::fs::read_to_string(&seen).unwrap();
+    assert_eq!(
+        homes,
+        format!(
+            "{}\n{}",
+            root.display(),
+            root.join(".git/parinn-home").display()
+        ),
+        "ENG-14: outside the worktree a match reads"
+    );
+}
+
+#[cfg(unix)]
+#[test]
 fn a_planned_check_that_cannot_be_prepared_or_bound_says_why() {
     let dir = testkit::TempDir::new().unwrap();
     let (quiet_dir, failing_dir) = (dir.path().join("a"), dir.path().join("b"));

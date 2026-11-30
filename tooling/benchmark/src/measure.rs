@@ -100,9 +100,12 @@ fn plan_clone(program: &Path, files: usize, bytes: u64) -> Result<Planned, Strin
     let root = worktree.root().to_path_buf();
     let top = root.to_string_lossy().into_owned();
     // `git` reads no configuration of the machine's: its home is the
-    // clone's own directory, which holds none.
+    // clone's own directory, which holds none. Nor does the core read
+    // the machine's ParleyInn home (ENG-14): its home is in the clone's
+    // git directory, outside the worktree a match reads.
     let env = [
         ("HOME", root.clone()),
+        ("PARINN_HOME", root.join(".git/parinn-home")),
         ("GIT_CONFIG_NOSYSTEM", PathBuf::from("1")),
     ];
     for step in [
