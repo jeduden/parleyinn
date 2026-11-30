@@ -483,7 +483,9 @@ node ingested counts as in that worktree, as the record holds no run's resolved
 worktree. Transcript timestamps order no event (REC-12) but may show two calls
 apart, so a wrong one can bind a result: a call of another run counts as between
 them unless its timestamps show it answered before the check's call or called
-after the check's result.
+after the check's result. A wrong or changed transcript timestamp can thus raise
+a result from `unbound` to `own check`, and `parinn verify` cannot catch a
+changed one, as it lies outside the chained header (ADR-2611301106).
 ParleyInn MUST NOT install the hooks that record worktree matches until
 recordings on a supported Claude Code release show that their empty answer with
 exit 0 puts nothing where the model reads it (ASM-02).
