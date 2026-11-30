@@ -92,10 +92,7 @@ impl Recorded {
                     .filter(|c| c.called.seq != ran.called.seq || c.tool_use_id != ran.tool_use_id)
                     .all(|c| !beside_in_log(c, ran))
             } else {
-                calls
-                    .iter()
-                    .filter(|c| c.tool_use_id != ran.tool_use_id)
-                    .all(|c| !beside_in_time(c, ran))
+                calls.iter().all(|c| !beside_in_time(c, ran))
             }
         });
 

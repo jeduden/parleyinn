@@ -214,10 +214,10 @@ fn a_call_of_any_other_run_of_this_node_beside_the_check_in_time_unbinds_it() {
 }
 
 #[test]
-fn the_same_call_recorded_by_another_run_never_unbinds() {
+fn a_call_of_another_run_with_the_check_s_tool_use_id_still_unbinds_it() {
     let record = recorded(both(), vec![], vec![call("c", 12, Some(14))]);
 
-    assert_eq!(tree_of(&record), Some(TREE.to_owned()));
+    assert_eq!(tree_of(&record), None, "a tool-use id is no run's");
 }
 
 #[test]
