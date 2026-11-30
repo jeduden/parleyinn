@@ -205,6 +205,12 @@ fn a_call_of_any_other_run_of_this_node_beside_the_check_in_time_unbinds_it() {
         Some(TREE.to_owned()),
         "a call that ended before the check began ran apart, its start or not"
     );
+    let record = recorded(both(), vec![], vec![call("s", 21, None)]);
+    assert_eq!(
+        tree_of(&record),
+        Some(TREE.to_owned()),
+        "a call called after the check's result ran apart, answered or not"
+    );
 }
 
 #[test]

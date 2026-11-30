@@ -283,6 +283,10 @@ fn only_a_tool_call_or_a_line_that_may_hold_a_tool_result_has_a_class() {
 fn every_tool_call_is_kept_with_when_it_ran_answered_or_not() {
     let mut edit = call(3, "e", "x");
     edit.text = call_text("e", "Edit", "x");
+    let mut background = call(7, "b", "sleep 9");
+    background.text = json!({"type": "assistant", "message": {"content": [{"type": "tool_use",
+        "id": "b", "name": BASH, "input": {"command": "sleep 9", "run_in_background": true}}]}})
+    .to_string();
     let lines = [
         call(1, "a", "check fmt"),
         result(2, "a", None),
@@ -290,6 +294,8 @@ fn every_tool_call_is_kept_with_when_it_ran_answered_or_not() {
         call(4, "u", "sleep 9"),
         result(5, "e", None),
         result(6, "e", None),
+        background,
+        result(8, "b", None),
     ];
 
     let got = find(lines.iter().map(Held::line), &["check fmt".to_owned()]);
@@ -301,6 +307,10 @@ fn every_tool_call_is_kept_with_when_it_ran_answered_or_not() {
             interval("a", 1, Some(2)),
             interval("e", 3, Some(6)),
             interval("u", 4, None),
+            CallInterval {
+                background: true,
+                ..interval("b", 7, Some(8))
+            },
         ]
     );
 }
@@ -391,6 +401,13 @@ fn only_the_writers_of_this_node_s_own_ingested_runs_are_read() {
     assert_eq!(
         got.calls[0].called.at, stamped,
         "its transcript timestamp is kept"
+    );
+    let answered = Stamp::parse(pair[1]["timestamp"].as_str().unwrap());
+    assert!(answered.is_some());
+    assert_eq!(
+        got.calls[0].answered.and_then(|m| m.at),
+        answered,
+        "so is its tool result's"
     );
     let peer = key::signing::DeviceKey::from_seed(&"09".repeat(32)).unwrap();
     assert_eq!(

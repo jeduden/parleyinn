@@ -31,25 +31,23 @@ It changes only harness configuration, under I7.
   **allowed root** is a directory within which every path ParleyInn receives
   from a hook input, transcript or settings layer must resolve: the transcript
   roots, the home, and, for reading only, a run's worktree and its repository's
-  git directory (SEC-18). The one path ParleyInn may read outside every allowed
-  root is a regular transcript file the principal names on `parinn ingest
-  --path` at a terminal, as a widening principal act (REC-22, SEC-18); a path
-  from a hook input or transcript line never takes that exception. Git's own
-  fixed configuration files are no received path: REC-27 reads them read-only
-  at their fixed places (SEC-18). Every other path outside every allowed root is
-  refused. As a
-  ParleyInn term, "source" is a transcript source or a trusted source; the
-  harness's
-  `source` field and §6.1's threat sources keep their own sense. Each
-  **transcript line** is one JSON value, recorded as one event. Its event
-  keeps the line's well-formed `timestamp` as its **transcript timestamp**, a
-  field outside the chained header that is no structural field and never
-  trusted; `seq` alone orders events (REC-12), and time marks alone age them
-  (REC-15). A harness
-  version's **recorded shape** is, per line type (an attachment by its type, a
-  `system` line by its subtype), the keys its recorded lines all carry and those
-  any carries, generated from that version's recorded transcripts (ENG-17), and
-  per hook the same of its recorded hook inputs. A
+  git directory (SEC-18). The one received path ParleyInn may read outside every
+  allowed root is a regular transcript file the principal names on `parinn
+  ingest --path` at a terminal, as a widening principal act (REC-22, SEC-18); a
+  path from a hook input or transcript line never takes that exception. Git's
+  own fixed configuration files are no received path: REC-27's read may open
+  them read-only at their fixed places (SEC-18). Every other path outside every
+  allowed root is refused. As a ParleyInn term, "source" is a transcript source
+  or a trusted source; the harness's `source` field and §6.1's threat sources
+  keep their own sense. Each **transcript line** is one JSON value, recorded as
+  one event. Its event keeps the line's well-formed `timestamp` as its
+  **transcript timestamp**, a field outside the chained header that is no
+  structural field and never trusted; `seq` alone orders events (REC-12), time
+  marks alone age them (REC-15), and REC-27 reads it only to show two runs' tool
+  calls apart. A harness version's **recorded shape** is, per line type (an
+  attachment by its type, a `system` line by its subtype), the keys its recorded
+  lines all carry and those any carries, generated from that version's recorded
+  transcripts (ENG-17), and per hook the same of its recorded hook inputs. A
   transcript line or hook input whose shape differs from the one recorded for
   its harness version is **format drift**, counted and audited (REC-26): such a
   line is kept whole, redacted, as untrusted `harness_text`, and such a hook
@@ -57,13 +55,13 @@ It changes only harness configuration, under I7.
 - **Hook**: The harness's callback into ParleyInn, carrying its **hook input**,
   a JSON object (§9.1). The core's hook handlers answer it. ParleyInn installs
   the hooks through which it writes to an agent: `SessionStart`,
-  `UserPromptSubmit` and `PermissionRequest`; beside them, matched to `Bash`
-  and once ASM-02's recordings allow, `PreToolUse`, `PostToolUse` and
-  `PostToolUseFailure`, which record a planned check's worktree matches,
-  `unknown` for one in the background or whose planned check cannot be decided,
-  and nothing for any other call, and write no output and nothing on stderr, so
-  nothing to the agent (REC-27). Git's hooks are always qualified, as the commit
-  hook.
+  `UserPromptSubmit` and `PermissionRequest`; beside them, matched to `Bash` and
+  once the recordings REC-27 names allow, hooks that write nothing to it:
+  `PreToolUse`, `PostToolUse` and `PostToolUseFailure`, which record a planned
+  check's worktree matches, `unknown` for one in the background or whose planned
+  check cannot be decided, and nothing for any other call, and write no output
+  and nothing on stderr, so nothing to the agent (REC-27). Git's hooks are
+  always qualified, as the commit hook.
 - **Attended mark**: The harness's mark, in each hook handler's environment,
   that a harness session runs in the harness's own terminal interface, not in
   print mode or the Agent SDK (Claude Code: `CLAUDE_CODE_SESSION_ATTENDED` set

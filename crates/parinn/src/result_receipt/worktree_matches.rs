@@ -191,8 +191,10 @@ fn beside_in_log(call: &CallInterval, ran: &CallInterval) -> bool {
     )
 }
 
-/// Whether `call`, of another run, ran beside the check `ran`, by their
-/// transcript timestamps.
+/// Whether `call`, of another run, ran beside the check `ran`: unless
+/// their transcript timestamps show it answered before the check's call
+/// or called after the check's result (REC-27). They order no event
+/// (REC-12); a call not answered runs on from its call.
 fn beside_in_time(call: &CallInterval, ran: &CallInterval) -> bool {
     let at = |c: &CallInterval| c.answered.and_then(|m| m.at);
     meet((call.called.at, end(call, at)), (ran.called.at, at(ran)))
