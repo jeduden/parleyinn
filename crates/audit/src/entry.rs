@@ -259,6 +259,11 @@ pub enum Counter {
     /// it reuses nothing from: one that does not read, that another key
     /// signed or that does not verify (ENG-42, I6).
     ResultReceiptNotReused,
+    /// `parinn result-receipt make` signed a check's result as `claim`
+    /// because the record does not prove the tree it ran on clean: its
+    /// result is `unbound`, for its check to be run again (REC-27,
+    /// ENG-42, I6).
+    ResultReceiptUnbound,
     /// A worktree match before or after a planned check's tool call was
     /// recorded `unknown`: its state could not be decided, or the call
     /// runs in the background (REC-27, I6).
@@ -338,6 +343,7 @@ impl Counter {
             Self::ResultReceiptRefused => "result_receipt_refused",
             Self::ResultReceiptGap => "result_receipt_gap",
             Self::ResultReceiptNotReused => "result_receipt_not_reused",
+            Self::ResultReceiptUnbound => "result_receipt_unbound",
             Self::WorktreeMatchUnknown => "worktree_match_unknown",
         }
     }
