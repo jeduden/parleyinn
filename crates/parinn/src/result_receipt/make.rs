@@ -38,7 +38,10 @@ pub(crate) fn choose(
 ) -> Option<CheckOnTree> {
     candidates
         .into_iter()
-        .filter(|c| c.tree.as_ref().map_or(true, |bound| bound == tree))
+        .filter(|c| match &c.tree {
+            Ok(bound) => bound == tree,
+            Err(_) => true,
+        })
         .max_by_key(|c| (c.tree.is_ok(), !c.events.passed, c.events.call))
 }
 

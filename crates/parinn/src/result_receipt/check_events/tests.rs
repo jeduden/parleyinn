@@ -295,8 +295,12 @@ fn only_a_tool_call_or_a_line_that_may_hold_a_tool_result_has_a_class() {
     ] {
         assert_eq!(class(&result), Some(Class::Result), "{result:?}");
     }
+    assert_eq!(
+        class(&Provenance::HarnessText),
+        Some(Class::HarnessText),
+        "a line kept whole as format drift may hold a tool call"
+    );
     for other in [
-        Provenance::HarnessText,
         Provenance::User,
         Provenance::Assistant,
         Provenance::Structural,
@@ -353,6 +357,46 @@ fn every_tool_call_is_kept_with_when_it_ran_answered_or_not() {
     );
 }
 
+#[test]
+fn each_tool_call_a_harness_text_line_seems_to_make_names_none_and_runs_on() {
+    let two = json!({"type": "assistant", "message": {"content": [
+        {"type": "tool_use", "id": "h", "name": BASH, "input": {"command": "check fmt"}},
+        {"type": "tool_use", "id": "i", "name": "Edit", "input": {}}
+    ]}})
+    .to_string();
+    let harness = |seq, text: String| Held {
+        address: at(seq),
+        class: Class::HarnessText,
+        text,
+    };
+    let lines = [
+        call(1, "a", "check fmt"),
+        harness(2, result_text("a", None)),
+        harness(3, two),
+        harness(4, "a system reminder".to_owned()),
+        harness(5, String::new()),
+        result(6, "h", None),
+    ];
+
+    let got = find(lines.iter().map(Held::line), &["check fmt".to_owned()]);
+
+    assert_eq!(
+        got.candidates,
+        [vec![]],
+        "it answers nothing, and is no check"
+    );
+    let unknown = CallInterval {
+        tool_use_id: String::new(),
+        background: true,
+        ..interval("", 3, None)
+    };
+    assert_eq!(
+        got.calls,
+        [interval("a", 1, None), unknown.clone(), unknown],
+        "its tool-use ids are never read"
+    );
+}
+
 /// A process that ingested a transcript of `lines` as run `t`.
 fn ingested(lines: &[Value]) -> Process {
     let p = Process::new();
@@ -400,6 +444,17 @@ fn only_the_writers_of_this_node_s_own_ingested_runs_are_read() {
         .count();
     let classes: Vec<Class> = log.iter().filter_map(line).map(|l| l.class).collect();
     assert_eq!(classes, [Class::Call, Class::Result]);
+    let called = log
+        .iter()
+        .find(|e| line(e).is_some_and(|l| l.class == Class::Call))
+        .unwrap();
+    let mut gone = called.clone();
+    gone.content = None;
+    assert_eq!(
+        line(&gone).map(|l| (l.class, l.text)),
+        Some((Class::Call, "")),
+        "a tool call line whose text is gone is still read, as a call that names none"
+    );
     assert!(
         transcript_lines > classes.len(),
         "a transcript line with no class is left unread"
