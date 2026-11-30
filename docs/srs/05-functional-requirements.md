@@ -462,8 +462,7 @@ of the default branch's list of checks: it MUST record `unknown` on that side,
 and count and audit why (I6).
 The handler MUST read that list from the git objects of the default branch's
 tip at the relative path the command's `--checks` names, never the worktree,
-stopping
-at the hook budget's deadline and at 16 MiB an object.
+stopping at the hook budget's deadline and at 16 MiB an object.
 The match MUST cover the worktree's tracked and non-ignored untracked files
 only; a change to an ignored file is not seen.
 When the state cannot be decided, it MUST record `unknown`, never `matches`, and
@@ -479,13 +478,14 @@ worktree ran between them, as decided below, and none run in the background is
 still running; otherwise its tree MUST be `unbound`, as it is when a side of its
 call has no worktree match or more than one.
 A match counts only when it names the call's run and tool-use id; each run this
-node ingested counts as in that worktree, as the record holds no run's resolved
-worktree. Transcript timestamps order no event (REC-12) but may show two calls
-apart, so a wrong one can bind a result: a call of another run counts as between
-them unless its timestamps show it answered before the check's call or called
-after the check's result. A wrong or changed transcript timestamp can thus raise
-a result from `unbound` to `own check`, and `parinn verify` cannot catch a
-changed one, as it lies outside the chained header (ADR-2611301106).
+node ingested counts as in that worktree, as the record holds no run's worktree.
+Within the check's run, `seq` alone orders its tool calls, and a call with no
+tool result, or run in the background, still runs.
+Nothing in the record's structure orders a call of another run against the
+check, and transcript timestamps order no event (REC-12), so any tool call of
+another run this node ingested MUST count as between them until such a link is
+recorded (OQ-59, ADR-2611301106); ENG-42 reports each such result to be run
+again.
 ParleyInn MUST NOT install the hooks that record worktree matches until
 recordings on a supported Claude Code release show that their empty answer with
 exit 0 puts nothing where the model reads it (ASM-02).

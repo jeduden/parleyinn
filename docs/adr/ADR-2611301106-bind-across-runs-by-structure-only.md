@@ -1,19 +1,25 @@
 ---
 id: ADR-2611301106
-title: "Transcript timestamps may show two runs' tool calls apart for LANE-05's binding"
-status: proposed
+title: "LANE-05's binding orders another run's tool calls by the record's structure only"
+status: accepted
 summary: >-
   REC-27 binds a planned check's result to its commit's tree only when
   no other tool call of any run in that worktree ran between its two
-  worktree matches. Across runs nothing structural orders tool calls,
-  so this record proposes that their transcript timestamps may show two
-  calls apart. A wrong or changed timestamp can then raise a result from
-  unbound to own check, and parinn verify cannot catch a changed one.
+  worktree matches. Across runs only the record's structure may order
+  tool calls, never transcript timestamps, which can be edited like
+  any transcript line. Until a structural link orders them, any tool
+  call of another run leaves the result unbound, and make reports it
+  for its check to be run again.
 ---
-# ADR-2611301106: transcript timestamps may show two runs' tool calls apart
+# ADR-2611301106: another run's tool calls are ordered by structure only
 
-Proposal. This record proposes option (a) below. It stays `proposed`
-until the stakeholder rules on it.
+Accepted on the stakeholder's ruling of 30 November 2026. This record
+first proposed transcript timestamps, option (b) below. The
+stakeholder rejected it: "we need to detect clean vs unclean runs. if
+the run is unclean. the agent needs to produce a clean one." Their
+reason is that a timestamp can be changed. The front matter's closed
+set of statuses has no `rejected`, so the record keeps its id and
+states the decision taken.
 
 ## Context
 
@@ -30,58 +36,49 @@ only at planned checks' calls, so they order no other call. The record
 also holds no run's resolved worktree, so every run this node ingested
 counts as in that worktree.
 
-What remains is each line's **transcript timestamp**: the line's
-`timestamp`, kept as metadata outside the chained header (REC-12). The
-model calls it no structural field and never trusted.
+Two links would order some of them. A subagent run could be tied to
+its parent run's Agent tool call by tool-use id, and a tool call run in
+the background to the notice that announces its end. The record holds
+each only as text, never as a structural field (PRV-01, PRV-08).
 
 [rec27]: ADR-2611291647-rec-27-worktree-matches-at-planned-checks.md
 
 ## Decision
 
-- **(a)** A tool call of another run counts as between a check's two
-  worktree matches unless its transcript timestamps show it answered
-  before the check's call or called after the check's result. A call
-  with no transcript timestamp, or no tool result, counts as between
-  them. Transcript timestamps still order no event (REC-12). They only
-  show two calls apart for LANE-05's binding.
-- LANE-05 derives the evidence class from structural fields and, for
-  REC-27's comparison across runs, transcript timestamps. REC-27 states
-  the rule and its weakness in one sentence each.
-- The model's **transcript timestamp** in
-  `docs/domain-model/harness-facts.md` says what it is trusted for: only
-  to show two runs' tool calls apart in REC-27's binding.
-
-### What this trusts
-
-A wrong or changed transcript timestamp can raise a result from
-`unbound` (a `claim`) to `own check`. A harness writing a wrong time
-could do it, and so could whoever can change a transcript before it is
-ingested. A transcript timestamp lies outside the chained header, so
-`parinn verify` cannot catch a timestamp changed after recording. The
-result receipt still caps the class at `own check` (ENG-42). A witness
-check (OWN-18) or a CI attestation stays the stronger evidence.
+- **(a)** Any tool call of another run this node ingested counts as
+  between a check's two worktree matches, so its result is `unbound`.
+  Within the check's run, `seq` alone orders the calls.
+- `parinn result-receipt make` signs an `unbound` result as `claim`,
+  names it on stderr with why and its check's planned command, and
+  audits and counts it under `result_receipt_unbound` (ENG-42, I6).
+  The agent runs that check again, alone, for a clean result.
+- Transcript timestamps stay no structural field and never trusted
+  (REC-12). The model's **transcript timestamp** says so again.
+- OQ-59 names the two missing links. Each needs a structural field
+  under PRV-08, so an ADR under ENG-29.
 
 ## Alternatives
 
-- **(b) Count every call of every other run as between them.** The
-  record holds every run this node ever ingested. On any node with a
-  second run that made a tool call, nearly every result would stay
-  `unbound`. That comes close to leaving every result `unbound` until
-  REC-20, which the stakeholder did not choose.
+- **(b) Show two runs' calls apart by their transcript timestamps.**
+  A call of another run would count as between unless its timestamps
+  showed it answered before the check's call or called after its
+  result. The stakeholder rejected it: a transcript timestamp lies
+  outside the chained header, so whoever can change a transcript could
+  raise a result from `unbound` to `own check`, and `parinn verify`
+  could not catch it.
 - **(c) Record a structural order of every call.** A hook observation
-  at every tool call would order calls across runs by the device seat's
-  `seq`. REC-27 records nothing for a call that is no planned check, and
-  the hook budget would be paid on every call.
+  at every tool call would order calls across runs by the device
+  seat's `seq`. REC-27 records nothing for a call that is no planned
+  check, and the hook budget would be paid on every call.
 
 ## Consequences
 
-- REC-27's scenario has rows for the rule. A call of another run shown
-  apart by its timestamps leaves the result bound, and so does one
-  called after the check's result. A call with no transcript timestamp
-  leaves it `unbound`, and one whose timestamps were changed to show it
-  apart leaves it bound.
-- If the stakeholder chooses (b) or (c), REC-27, LANE-05 and the model
-  change back in one pull request; `make`'s comparison across runs is
-  one function.
+- On a node with a second ingested run that made a tool call, nearly
+  every planned check's result is `unbound` until OQ-59's links exist.
+  Each one is reported for its check to be run again.
+- REC-27's scenario keeps its rows for a subagent run and a background
+  call finished before the check, as `bound`, pending OQ-59. Its rows
+  for a subagent run open during the check, a background call not yet
+  ended and another harness session in the worktree stay `unbound`.
 - Recording each session's resolved worktree root when its binding is
   taken would narrow the runs compared. It is a follow-up.

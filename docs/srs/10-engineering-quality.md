@@ -363,7 +363,9 @@ it (ENG-28), the digests of the list of checks and the reviewer definitions it
 ran under, the digest of the earlier result receipt it names, and the SHA-256
 digest of the `parinn` release executable that signs it, which that executable
 reads of itself.
-A result whose tree is `unbound` MUST be signed as `claim`.
+A result whose tree is `unbound` MUST be signed as `claim`, and `make` MUST name
+it with why and its check's planned command, for the check to be run again, and
+count and audit it (I6).
 `make` MUST sign every commit it is asked for, pass or fail, and MUST sign each
 result and the review outcome exactly as recorded, so a receipt never raises a
 result's evidence class and always shows which results were reused and which

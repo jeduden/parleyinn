@@ -109,9 +109,9 @@ it.
 - Traces: I2, I10
 
 Each result MUST carry exactly one evidence class from this closed set, ranked
-lowest first, derived only from structural fields and, for REC-27's comparison
-across runs, transcript timestamps, never from event text: `claim` (stated in
-text an agent or a principal wrote, or known only from tool output); `own check`
+lowest first, derived only from structural fields, never from event text:
+`claim` (stated in text an agent or a principal wrote, or known only from tool
+output); `own check`
 (a command, whether it failed, from its tool result's structural `is_error`
 field, and the tree it was executed on, recorded by capture from the editing
 run's transcript on that run's node; the tree is the latest worktree checkpoint
@@ -126,6 +126,8 @@ REC-27 does not see); `witness check` (the same command re-executed as OWN-18
 requires); `CI attested` (a CI attestation for the exact commit, signed by a CI
 key the room's owner enrolled in the room, brought in by the CI bridge).
 Where `witness check` or `CI attested` cannot exist, ParleyInn MUST say so.
+A planned check's result left `unbound` MUST be reported for its check to be run
+again (ENG-42).
 
 ### LANE-06
 

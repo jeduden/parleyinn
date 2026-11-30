@@ -41,11 +41,9 @@ It changes only harness configuration, under I7.
   harness's `source` field and §6.1's threat sources keep their own sense. Each
   **transcript line** is one JSON value, recorded as one event. Its event keeps
   the line's well-formed `timestamp` as its **transcript timestamp**, a field
-  outside the chained header that is no structural field and never trusted but
-  for one use: REC-27 reads it only to show two runs' tool calls apart in
-  LANE-05's binding, where a wrong or changed one, which `parinn verify` cannot
-  catch, can bind a result; `seq` alone orders events (REC-12), and time marks
-  alone age them (REC-15). A harness version's **recorded shape** is, per line
+  outside the chained header that is no structural field and never trusted;
+  `seq` alone orders events (REC-12), and time marks alone age them (REC-15). A
+  harness version's **recorded shape** is, per line
   type (an attachment by its type, a `system` line by its subtype), the keys its
   recorded lines all carry and those any carries, generated from that version's
   recorded transcripts (ENG-17), and per hook the same of its recorded hook
