@@ -292,6 +292,49 @@ fn a_main_run_with_a_tool_calls_observation_still_held_is_refused() {
 }
 
 #[test]
+fn a_tool_calls_observation_held_under_another_harness_session_leaves_the_purge_ready() {
+    let mut f = fixture();
+    f.store
+        .add_run(&store::IngestedRun {
+            writer: f.ingest.writer,
+            path: "/t/a.jsonl".to_owned(),
+            harness_session: "s".to_owned(),
+            agent_id: None,
+        })
+        .unwrap();
+    f.store
+        .hold_observation(
+            &store::Observation {
+                hook: "PostToolUse".to_owned(),
+                harness_session: "other".to_owned(),
+                transcript_path: String::new(),
+                cwd: String::new(),
+                offset: None,
+                source: None,
+                prompt_id: None,
+                attended: false,
+                ancestry: None,
+                harness: None,
+                at: 1,
+                worktree_match: Some(store::WorktreeMatch {
+                    tool_use_id: "toolu_1".to_owned(),
+                    side: store::Side::After,
+                    commit_id: None,
+                    tree_id: None,
+                    state: store::WorktreeMatchState::Unknown,
+                }),
+            },
+            None,
+        )
+        .unwrap();
+
+    assert!(
+        matches!(f.plan(1, 1), Planned::Ready(_)),
+        "another run's held call is no pending ingest of this one"
+    );
+}
+
+#[test]
 fn a_purge_records_its_act_and_tombstone_and_erases_the_content() {
     let mut f = fixture();
     let plan = ready(f.plan(1, 2));

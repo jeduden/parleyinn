@@ -214,3 +214,49 @@ fn the_deadline_is_asked_before_each_object_is_read() {
         }
     }
 }
+
+#[test]
+fn a_plain_path_has_no_empty_dot_or_dot_dot_part() {
+    for path in [".parinn/checks", "checks", "a..b/.c/d."] {
+        assert!(plain(path), "{path}");
+    }
+    for path in [
+        "", "/", "/a", "a/", "a//b", ".", "..", "./a", "a/./b", "a/../b",
+    ] {
+        assert!(!plain(path), "{path:?}");
+    }
+}
+
+#[test]
+fn a_dot_a_dot_dot_or_an_empty_part_names_nothing_even_where_a_tree_holds_one() {
+    let dir = TempDir::new().unwrap();
+    let git = dir.path();
+    let checks = blob(git, b"fmt|cargo fmt\n");
+    let parinn = tree(git, &[("100644", "checks", &checks)]);
+    // A crafted tree: git writes no entry of these names.
+    let top = tree(
+        git,
+        &[
+            ("40000", "", &parinn),
+            ("40000", ".", &parinn),
+            ("40000", "..", &parinn),
+            ("100644", "x", &checks),
+        ],
+    );
+    let tip = commit_of(git, &top);
+    write(git, "HEAD", &format!("{}\n", tip.as_str()));
+    let asked = Cell::new(0);
+    let deadline = || {
+        asked.set(asked.get() + 1);
+        false
+    };
+    for path in ["/checks", "./checks", "../checks", "x/", "x/.", "x/.."] {
+        assert_eq!(read(git, path, &deadline).unwrap(), None, "{path:?}");
+    }
+
+    assert_eq!(asked.get(), 0, "refused before any object is read");
+    assert_eq!(
+        read(git, "x", &deadline).unwrap(),
+        Some(b"fmt|cargo fmt\n".to_vec())
+    );
+}

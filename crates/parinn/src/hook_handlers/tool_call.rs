@@ -17,18 +17,20 @@
 //! its list of checks unread among them, records `unknown`, never
 //! `matches`, with the reason for its audit entry (I6); a call shown to
 //! be no planned check's records nothing. Nothing here writes, opens a
-//! socket or starts a program (I4).
+//! socket or starts a program (I4). Every read of the worktree and its
+//! clone goes through a [`Reader`], which asks the hook budget's
+//! deadline before each step (ENG-03); a step already begun, such as
+//! resolving the worktree's path, runs to its end.
 
 use std::fmt;
-
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use audit::entry::{Counter, Kind, Occurrence};
 use hook::Hook;
 use hook::input::HookInput;
 use hook::planned_check::PlannedCheck;
-use repository::{Deadline, UserGitConfig};
+use repository::{Deadline, Located, UserGitConfig};
 use store::{Side, WorktreeMatch, WorktreeMatchState};
 
 use crate::result_receipt::list::CheckList;
@@ -196,6 +198,91 @@ pub(super) enum Decided {
     Match(WorktreeMatch, Option<Unknown>),
 }
 
+/// What [`decide`] reads the run's worktree and its clone with, each
+/// read under the hook budget's deadline (ENG-03): the file system in a
+/// hook handler, a stand-in in a test.
+pub(super) trait Reader {
+    /// `worktree` with every symbolic link resolved.
+    fn resolve(
+        &self,
+        worktree: &Path,
+        deadline: &dyn Deadline,
+    ) -> Result<PathBuf, repository::Error>;
+
+    /// The repository `directory` is in, as [`repository::locate`]
+    /// finds it, the search stopping before `ceiling`.
+    fn locate(
+        &self,
+        directory: &Path,
+        ceiling: Option<&Path>,
+        deadline: &dyn Deadline,
+    ) -> Result<Option<Located>, repository::Error>;
+
+    /// The file at `path` of the default branch's tip, as
+    /// [`repository::default_branch_file`] reads it.
+    fn default_branch_file(
+        &self,
+        git_dir: &Path,
+        path: &str,
+        deadline: &dyn Deadline,
+    ) -> Result<Option<Vec<u8>>, repository::Error>;
+
+    /// The worktree match of `located`, as [`repository::worktree_match`]
+    /// reads it.
+    fn worktree_match(
+        &self,
+        located: &Located,
+        user: &UserGitConfig,
+        deadline: &dyn Deadline,
+    ) -> repository::WorktreeMatch;
+}
+
+/// The file system, read as the `repository` crate reads it.
+pub(super) struct OnDisk;
+
+impl Reader for OnDisk {
+    fn resolve(
+        &self,
+        worktree: &Path,
+        deadline: &dyn Deadline,
+    ) -> Result<PathBuf, repository::Error> {
+        if deadline.expired() {
+            return Err(repository::Error::Deadline);
+        }
+        fs::canonicalize(worktree).map_err(|source| repository::Error::Io {
+            context: "the worktree",
+            source,
+        })
+    }
+
+    fn locate(
+        &self,
+        directory: &Path,
+        ceiling: Option<&Path>,
+        deadline: &dyn Deadline,
+    ) -> Result<Option<Located>, repository::Error> {
+        repository::locate_within(directory, ceiling, deadline)
+    }
+
+    fn default_branch_file(
+        &self,
+        git_dir: &Path,
+        path: &str,
+        deadline: &dyn Deadline,
+    ) -> Result<Option<Vec<u8>>, repository::Error> {
+        repository::default_branch_file(git_dir, path, deadline)
+    }
+
+    fn worktree_match(
+        &self,
+        located: &Located,
+        user: &UserGitConfig,
+        deadline: &dyn Deadline,
+    ) -> repository::WorktreeMatch {
+        repository::worktree_match(located, user, deadline)
+    }
+}
+
 /// What the run's worktree is read with.
 pub(super) struct Reading<'r> {
     /// The `cwd` of the `SessionStart` hook observation an MCP server
@@ -206,6 +293,7 @@ pub(super) struct Reading<'r> {
     /// The OS user's own git configuration.
     pub(super) git_config: Option<&'r UserGitConfig>,
     pub(super) deadline: &'r dyn Deadline,
+    pub(super) reader: &'r dyn Reader,
 }
 
 /// Decides `call` with `reading`: whether it is a planned check's, and
@@ -217,21 +305,14 @@ pub(super) fn decide(call: &Call, reading: &Reading) -> Decided {
             Some(why),
         )
     };
-    let Some(worktree) = reading.worktree else {
-        return unknown(Unknown::NoSessionBinding);
-    };
-    let Ok(resolved) = fs::canonicalize(worktree) else {
-        return unknown(Unknown::Unresolved);
-    };
-    let located = match repository::locate(&resolved, reading.ceiling) {
-        Ok(Some(located)) => located,
-        Ok(None) => return unknown(Unknown::NoRepository),
-        Err(_) => return unknown(Unknown::Unlocated),
+    let located = match located(reading) {
+        Ok(located) => located,
+        Err(why) => return unknown(why),
     };
     if !inside(call.planned.checks) {
         return Decided::NotPlanned { refused: true };
     }
-    let listed = match repository::default_branch_file(
+    let listed = match reading.reader.default_branch_file(
         &located.git_dir,
         call.planned.checks,
         reading.deadline,
@@ -252,7 +333,9 @@ pub(super) fn decide(call: &Call, reading: &Reading) -> Decided {
     let Some(git_config) = reading.git_config else {
         return unknown(Unknown::NoUserGitConfig);
     };
-    let found = repository::worktree_match(&located, git_config, reading.deadline);
+    let found = reading
+        .reader
+        .worktree_match(&located, git_config, reading.deadline);
     let (state, why) = match found.state {
         repository::WorktreeMatchState::Matches => (WorktreeMatchState::Matches, None),
         repository::WorktreeMatchState::Differs => (WorktreeMatchState::Differs, None),
@@ -264,6 +347,32 @@ pub(super) fn decide(call: &Call, reading: &Reading) -> Decided {
     let tree_id = found.tree.as_ref().map(|t| t.as_str().to_owned());
 
     Decided::Match(matched(call, commit_id, tree_id, state), why)
+}
+
+/// The repository of the run's worktree `reading` names, or why it is
+/// not known: the hook budget passing among them, as a read of the
+/// clone's would.
+fn located(reading: &Reading) -> Result<Located, Unknown> {
+    let worktree = reading.worktree.ok_or(Unknown::NoSessionBinding)?;
+    let resolved = reading
+        .reader
+        .resolve(worktree, reading.deadline)
+        .map_err(|e| timed_out_or(e, Unknown::Unresolved))?;
+    reading
+        .reader
+        .locate(&resolved, reading.ceiling, reading.deadline)
+        .map_err(|e| timed_out_or(e, Unknown::Unlocated))?
+        .ok_or(Unknown::NoRepository)
+}
+
+/// Why a read that failed with `e` leaves the match unknown: the hook
+/// budget, when it passed, else `otherwise`.
+fn timed_out_or(e: repository::Error, otherwise: Unknown) -> Unknown {
+    if is_deadline(&e) {
+        Unknown::Repository(e)
+    } else {
+        otherwise
+    }
 }
 
 /// The worktree match of `call` with what was read.

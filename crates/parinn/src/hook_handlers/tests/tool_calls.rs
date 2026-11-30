@@ -32,16 +32,23 @@ fn tool_call(hook: &str, command: &str, background: bool) -> String {
     input.to_string()
 }
 
-/// The command `plan` gives for the check `fmt` of the tests' clone.
+/// The command `plan` gives for the check `fmt` of the tests' list.
 fn fmt_check() -> String {
-    tool_call::tests::World::command(tool_call::tests::LIST, "fmt", None)
+    tool_call::tests::command(tool_call::tests::LIST, "fmt", None)
 }
 
-/// A clone in the test's home, and `s1`'s `SessionStart` hook
-/// observation naming it, taken by its MCP server as its session
-/// binding; its transcript holds `transcript` bytes.
+/// A clone at `w/app` in the test's home whose default branch has no
+/// commit yet, so it holds no list of checks, made with no `git`; and
+/// `s1`'s `SessionStart` hook observation naming it, taken by its MCP
+/// server as its session binding; its transcript holds `transcript`
+/// bytes. The git-driven cases are the integration test
+/// `tool_call_worktree_match`'s.
 fn bound_clone(p: &mut Process, transcript: &str) -> PathBuf {
-    let repo = tool_call::tests::clone_in(p.dir.path());
+    let repo = p.dir.path().join("w").join("app");
+    let git_dir = repo.join(".git");
+    fs::create_dir_all(git_dir.join("refs").join("heads")).unwrap();
+    fs::create_dir_all(git_dir.join("objects")).unwrap();
+    fs::write(git_dir.join("HEAD"), "ref: refs/heads/main\n").unwrap();
     fs::write(transcript_path(p, "s1"), transcript).unwrap();
     let start = json!({
         "session_id": "s1",
@@ -85,18 +92,25 @@ fn a_bash_call_that_is_no_planned_checks_records_nothing_and_writes_nothing() {
     assert_eq!(markers(&p), Vec::<String>::new());
 }
 
+/// The audit entry of a worktree match the clone's default branch,
+/// holding no list of checks, leaves unknown.
+fn no_list() -> (Option<String>, String) {
+    (
+        Some("worktree_match_unknown".into()),
+        "worktree match unknown: the default branch holds no list of checks at its path".into(),
+    )
+}
+
 #[test]
-fn a_planned_checks_call_records_a_worktree_match_before_and_after_it() {
+fn a_planned_checks_call_records_its_worktree_match_before_and_after_it_keeping_no_path() {
     let mut p = Process::new();
     let repo = bound_clone(&mut p, "0123456789");
-    let head = tool_call::tests::git(p.dir.path(), &repo, &["rev-parse", "HEAD"]);
-    let tree = tool_call::tests::git(p.dir.path(), &repo, &["rev-parse", "HEAD^{tree}"]);
 
     let before = hook(&mut p, "PreToolUse", |_| {
         tool_call("PreToolUse", &fmt_check(), false)
     });
     fs::write(transcript_path(&p, "s1"), "0123456789abc").unwrap();
-    fs::write(repo.join("src/lib.rs"), "changed").unwrap();
+    fs::write(repo.join("changed"), "changed").unwrap();
     let after = hook(&mut p, "PostToolUse", |_| {
         tool_call("PostToolUse", &fmt_check(), false)
     });
@@ -104,25 +118,20 @@ fn a_planned_checks_call_records_a_worktree_match_before_and_after_it() {
     for ran in [before, after] {
         assert_eq!(ran, (EXIT_OK, String::new(), String::new()));
     }
-    let found = |side, state| store::WorktreeMatch {
+    let found = |side| store::WorktreeMatch {
         tool_use_id: "toolu_1".into(),
         side,
-        commit_id: Some(head.clone()),
-        tree_id: Some(tree.clone()),
-        state,
+        commit_id: None,
+        tree_id: None,
+        state: store::WorktreeMatchState::Unknown,
     };
     assert_eq!(
         matches_held(&p),
         [
-            (
-                found(store::Side::Before, store::WorktreeMatchState::Matches),
-                Some(10)
-            ),
-            (
-                found(store::Side::After, store::WorktreeMatchState::Differs),
-                Some(13)
-            ),
-        ]
+            (found(store::Side::Before), Some(10)),
+            (found(store::Side::After), Some(13)),
+        ],
+        "each at its transcript's ingest marker"
     );
     let held = held(&p);
     let o = &held.last().unwrap().observation;
@@ -155,14 +164,13 @@ fn a_planned_checks_call_records_a_worktree_match_before_and_after_it() {
         !stored(&p).contains(&fmt_check()) && !stored(&p).contains("cargo fmt"),
         "the command is never kept"
     );
-    assert_eq!(entries(&p), Vec::new());
+    assert_eq!(entries(&p), [no_list(), no_list()]);
     assert_eq!(markers(&p), Vec::<String>::new());
 }
 
 #[test]
 fn a_planned_checks_call_with_no_session_binding_is_unknown_before_and_after_it() {
     let mut p = Process::new();
-    tool_call::tests::clone_in(p.dir.path());
 
     for hook_name in ["PreToolUse", "PostToolUse"] {
         let ran = hook(&mut p, hook_name, |_| {
@@ -189,50 +197,6 @@ fn a_planned_checks_call_with_no_session_binding_is_unknown_before_and_after_it(
 }
 
 #[test]
-fn a_planned_checks_call_in_the_background_is_unknown_before_and_after_it() {
-    let mut p = Process::new();
-    tool_call::tests::clone_in(p.dir.path());
-    bound_clone_again(&mut p);
-
-    for hook_name in ["PreToolUse", "PostToolUse"] {
-        let ran = hook(&mut p, hook_name, |_| {
-            tool_call(hook_name, &fmt_check(), true)
-        });
-
-        assert_eq!(ran, (EXIT_OK, String::new(), String::new()));
-    }
-    let held = matches_held(&p);
-    let sides: Vec<_> = held.iter().map(|(m, _)| m.side).collect();
-    assert_eq!(sides, [store::Side::Before, store::Side::After]);
-    for (m, _) in &held {
-        assert_eq!(
-            (m.state, &m.commit_id, &m.tree_id),
-            (store::WorktreeMatchState::Unknown, &None, &None)
-        );
-    }
-    let why = (
-        Some("worktree_match_unknown".into()),
-        "worktree match unknown: the call runs in the background".into(),
-    );
-    assert_eq!(entries(&p), [why.clone(), why]);
-}
-
-/// Binds `s1` to the clone already in the test's home.
-fn bound_clone_again(p: &mut Process) {
-    let repo = p.dir.path().join("w").join("app");
-    let start = json!({
-        "session_id": "s1",
-        "transcript_path": transcript_path(p, "s1"),
-        "cwd": repo,
-        "hook_event_name": "SessionStart",
-        "source": "startup",
-    })
-    .to_string();
-    hook(p, "SessionStart", |_| start);
-    store(p).take_bindings(crate::tests::HARNESS).unwrap();
-}
-
-#[test]
 fn a_list_path_that_leaves_the_repository_is_audited_and_records_nothing() {
     let mut p = Process::new();
     bound_clone(&mut p, "");
@@ -255,15 +219,18 @@ fn a_list_path_that_leaves_the_repository_is_audited_and_records_nothing() {
 
 #[test]
 fn a_store_that_cannot_hold_the_match_is_audited_and_the_hook_still_answers_empty() {
+    // Each with the store error's cause, redacted (ENG-04, ENG-05).
     for (break_it, detail) in [
         (
             "DROP TABLE hook_observations",
-            "taken SessionStart hook observation could not be read",
+            "taken SessionStart hook observation could not be read: \
+             the_store:_no_such_table:_hook_observations",
         ),
         (
             "CREATE VIEW worktree_matches AS SELECT 0 AS observation, NULL AS tool_use_id, \
              NULL AS side, NULL AS commit_id, NULL AS tree_id, NULL AS state WHERE 0",
-            "worktree match could not be held",
+            "worktree match could not be held: \
+             the_store:_cannot_modify_worktree_matches_because_it_is_a_view",
         ),
     ] {
         let mut p = Process::new();
@@ -278,7 +245,16 @@ fn a_store_that_cannot_hold_the_match_is_audited_and_the_hook_still_answers_empt
         });
 
         assert_eq!(ran, (EXIT_OK, String::new(), String::new()));
-        assert_eq!(entries(&p), [(Some("hook_failed".into()), detail.into())]);
+        let failed = (Some("hook_failed".into()), detail.to_owned());
+        let decided = !detail.starts_with("taken");
+        assert_eq!(
+            entries(&p),
+            [decided.then(no_list), Some(failed)]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>(),
+            "{detail}"
+        );
     }
 }
 

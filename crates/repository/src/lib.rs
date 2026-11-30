@@ -40,7 +40,7 @@ mod worktree_match;
 pub use deadline::Deadline;
 pub use error::Error;
 pub use identity::{CommitId, RepositoryIdentity, TreeId};
-pub use locate::{Located, git_dir, locate};
+pub use locate::{Located, git_dir, locate, locate_within};
 pub use user_git::UserGitConfig;
 pub use worktree_match::{WorktreeMatch, WorktreeMatchState};
 

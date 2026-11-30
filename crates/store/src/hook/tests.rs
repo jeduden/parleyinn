@@ -318,7 +318,7 @@ fn a_prompt_commitment_is_kept_once_and_used_up_with_the_events_it_names() {
         transcript_timestamp: None,
     };
     let appended = store
-        .append_observed(writer, &[event], &[id], &[("s1".into(), "p1".into())])
+        .append_observed(writer, &[], &[(event, id)], &[("s1".into(), "p1".into())])
         .unwrap();
 
     assert_eq!(appended.len(), 1);
@@ -329,6 +329,18 @@ fn a_prompt_commitment_is_kept_once_and_used_up_with_the_events_it_names() {
         [true, false]
     );
     assert!(store.prompt_commitment("s1", "p1").unwrap().unwrap().used);
+    let addressed: bool = store
+        .conn
+        .query_row(
+            "SELECT count(*) FROM sqlite_master WHERE name = 'worktree_match_addresses'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(
+        !addressed,
+        "a store with no worktree match keeps no address"
+    );
     assert_eq!(
         store.append_observed(writer, &[], &[], &[]).unwrap(),
         Vec::new()

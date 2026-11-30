@@ -307,6 +307,12 @@ const JOURNAL_ROW: &str = "INSERT OR IGNORE INTO purge_journal (kind, target) VA
 const ERASE: &str = "UPDATE events SET content = NULL, commitment_key = NULL, preview = NULL,
         payload = NULL, payload_size = NULL, transcript_timestamp = NULL
     WHERE writer = ?1 AND seq BETWEEN ?2 AND ?3";
+const HAS_ADDRESSES: &str =
+    "SELECT count(*) FROM sqlite_master WHERE name = 'worktree_match_addresses'";
+const FORGET_MATCHES: &str = "DELETE FROM worktree_matches WHERE observation IN
+    (SELECT observation FROM worktree_match_addresses WHERE writer = ?1 AND seq BETWEEN ?2 AND ?3)";
+const FORGET_ADDRESSES: &str =
+    "DELETE FROM worktree_match_addresses WHERE writer = ?1 AND seq BETWEEN ?2 AND ?3";
 const FORGET_PROMPT: &str = "UPDATE prompt_commitments SET commitment_key = '', commitment = ''
     WHERE prompt_id = ?1 AND used = 1";
 
@@ -388,6 +394,7 @@ fn erase(conn: &Connection, range: &Erase) -> Result<u64, StoreError> {
         }
     }
     used_prompts(conn, range)?;
+    matched_calls(conn, range)?;
     conn.execute(ERASE, params![writer, first, last])?;
     if !held.is_empty() {
         journal(conn, INDEX, &format!("{writer}:{first}-{last}"))?;
@@ -412,6 +419,21 @@ fn used_prompts(conn: &Connection, range: &Erase) -> Result<(), StoreError> {
             conn.execute(FORGET_PROMPT, [id])?;
         }
     }
+
+    Ok(())
+}
+
+/// Erases the worktree match of each tool call whose hook observation
+/// event lies in `range`, by the address that event was appended at:
+/// its commit and tree ids would outlast the purged run, and no match
+/// of an event outside `range` goes with it (REC-27, ADM-07).
+fn matched_calls(conn: &Connection, range: &Erase) -> Result<(), StoreError> {
+    if !conn.query_row(HAS_ADDRESSES, [], |r| r.get::<_, bool>(0))? {
+        return Ok(());
+    }
+    let bound = params![range.writer.to_string(), sql(range.first), sql(range.last)];
+    conn.execute(FORGET_MATCHES, bound)?;
+    conn.execute(FORGET_ADDRESSES, bound)?;
 
     Ok(())
 }

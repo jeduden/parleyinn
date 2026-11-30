@@ -3,9 +3,12 @@
 //! slow sample, so a hung benchmark fails the run instead of stalling
 //! the CI job until its timeout.
 
-use std::io::Write;
-use std::path::Path;
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::rc::Rc;
 use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -32,9 +35,147 @@ pub fn time_program(program: &Path, args: &[&str], deadline: Duration) -> Result
     time_program_in(program, args, &[], deadline)
 }
 
+/// A generated clone and the planned command of its check, as a core
+/// plans it: made once, outside every sample's time, and shared by the
+/// samples of a planned check's benchmarks.
+#[derive(Debug)]
+pub struct Planned {
+    pub worktree: fixture::Worktree,
+    pub command: String,
+}
+
+/// What the samples of a run share, made the first time a benchmark
+/// needs it and removed when dropped: each generated clone, by the core
+/// that planned its check and its size.
+#[derive(Debug, Default)]
+pub struct Shared {
+    planned: RefCell<BTreeMap<(PathBuf, usize, u64), Rc<Planned>>>,
+}
+
+impl Shared {
+    /// The clone of `files` files and `bytes` bytes `program` planned
+    /// its check over, made now if no sample made it yet.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the worktree cannot be written, `git` cannot commit
+    /// it, or the core gives no planned command.
+    pub fn planned(&self, program: &Path, files: usize, bytes: u64) -> Result<Rc<Planned>, String> {
+        let key = (program.to_path_buf(), files, bytes);
+        if let Some(made) = self.planned.borrow().get(&key) {
+            return Ok(Rc::clone(made));
+        }
+        let made = Rc::new(plan_clone(program, files, bytes)?);
+        self.planned.borrow_mut().insert(key, Rc::clone(&made));
+
+        Ok(made)
+    }
+}
+
+/// The settings every `git` the fixture starts takes on its command
+/// line, so no configuration of the machine's changes the clone and no
+/// maintenance of git's writes while a sample reads it.
+const GIT_SETTINGS: [&str; 14] = [
+    "-c",
+    "user.name=benchmark",
+    "-c",
+    "user.email=benchmark@example.com",
+    "-c",
+    "commit.gpgsign=false",
+    "-c",
+    "init.defaultBranch=main",
+    "-c",
+    "gc.auto=0",
+    "-c",
+    "maintenance.auto=false",
+    "-c",
+    "core.autocrlf=false",
+];
+
+/// Generates a worktree of `files` files and `bytes` bytes, commits it
+/// with `git`, and has `program` plan its check.
+fn plan_clone(program: &Path, files: usize, bytes: u64) -> Result<Planned, String> {
+    let worktree = fixture::Worktree::generate(&std::env::temp_dir(), files, bytes)
+        .map_err(|e| format!("generate a worktree: {e}"))?;
+    let root = worktree.root().to_path_buf();
+    let top = root.to_string_lossy().into_owned();
+    // `git` reads no configuration of the machine's: its home is the
+    // clone's own directory, which holds none. Nor does the core read
+    // the machine's ParleyInn home (ENG-14): its home is in the clone's
+    // git directory, outside the worktree a match reads.
+    let env = [
+        ("HOME", root.clone()),
+        ("PARINN_HOME", root.join(".git/parinn-home")),
+        ("GIT_CONFIG_NOSYSTEM", PathBuf::from("1")),
+    ];
+    for step in [
+        &["init", "-q"][..],
+        &["add", "-A"],
+        &["commit", "-q", "-m", "generated"],
+    ] {
+        let args: Vec<&str> = ["-C", top.as_str()]
+            .into_iter()
+            .chain(GIT_SETTINGS)
+            .chain(step.iter().copied())
+            .collect();
+        time_program_in(Path::new("git"), &args, &env, PREPARE_DEADLINE)?;
+    }
+    let checks = root.join(fixture::CHECKS).to_string_lossy().into_owned();
+    let args = [
+        "result-receipt",
+        "plan",
+        "--checks",
+        checks.as_str(),
+        "--script",
+        "scripts/check.sh",
+        "--program",
+        "scripts/gate.sh",
+    ];
+    let plan = output_of(program, &args, &env, PREPARE_DEADLINE)?;
+    let command = fixture::planned_command(&plan, &checks)
+        .ok_or_else(|| format!("{} result-receipt plan gave no command", program.display()))?;
+
+    Ok(Planned { worktree, command })
+}
+
+/// What `program` started with `args` and `env` printed, by `deadline`.
+///
+/// # Errors
+///
+/// As [`time_program`].
+pub fn output_of(
+    program: &Path,
+    args: &[&str],
+    env: &[(&str, PathBuf)],
+    deadline: Duration,
+) -> Result<String, String> {
+    let mut command = Command::new(program);
+    command
+        .args(args)
+        .envs(env.iter().map(|(k, v)| (*k, v.as_os_str())))
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    let (printed, read) = mpsc::channel();
+    waited(program, args, deadline, move || {
+        let started = Instant::now();
+        let status = command.spawn().and_then(|mut child| {
+            let mut out = String::new();
+            let piped = child.stdout.take();
+            piped.map_or(Ok(0), |mut s| s.read_to_string(&mut out))?;
+            let _ = printed.send(out);
+            child.wait()
+        });
+        (started.elapsed(), status)
+    })?;
+
+    Ok(read.try_recv().unwrap_or_default())
+}
+
 /// Times one sample of `benchmark` against the core executable
 /// `program`: over a fresh fixture, made before and removed after, that
-/// counts nothing of the time.
+/// counts nothing of the time, but for what the samples of a run
+/// `shared`.
 ///
 /// # Errors
 ///
@@ -43,6 +184,7 @@ pub fn time_benchmark(
     program: &Path,
     benchmark: &Benchmark,
     deadline: Duration,
+    shared: &Shared,
 ) -> Result<Duration, String> {
     match benchmark.fixture {
         Fixture::None => time_program(program, benchmark.args, deadline),
@@ -69,6 +211,12 @@ pub fn time_benchmark(
         Fixture::HookInput { hook } => retried(ATTEMPTS, settle, || {
             hook_sample(program, benchmark, hook, deadline)
         }),
+        Fixture::PlannedCheck { hook, files, bytes } => {
+            let planned = shared.planned(program, files, bytes)?;
+            retried(ATTEMPTS, settle, || {
+                planned_sample(program, benchmark, hook, &planned, deadline)
+            })
+        }
     }
 }
 
@@ -142,6 +290,82 @@ fn hook_sample(
     let took = time_program_fed(program, benchmark.args, &home.env(), input, deadline)
         .map_err(Attempt::Failed)?;
     unexceeded(&home, benchmark.name).map(|()| took)
+}
+
+/// What a harness's stand-in runs to bind the run to its worktree: the
+/// core's `SessionStart` hook handler on the hook input at `$2`, then
+/// its MCP server, which takes that session binding as it starts. The
+/// last command is the shell's own, so the shell stays the server's
+/// parent rather than becoming the server.
+const BIND: &str = r#""$1" hook SessionStart < "$2" && "$1" mcp < /dev/null; s=$?; exit "$s""#;
+
+/// One sample of a planned check's tool call on `hook` over a fresh
+/// home whose run's worktree is `planned`'s clone, bound as a harness
+/// session's would be, outside the time. Failed as [`Attempt::Overran`]
+/// when its handler counted an overrun or left the match unknown.
+fn planned_sample(
+    program: &Path,
+    benchmark: &Benchmark,
+    hook: &str,
+    planned: &Planned,
+    deadline: Duration,
+) -> Result<Duration, Attempt> {
+    let name = benchmark.name;
+    let failed = |e: String| Attempt::Failed(format!("{name}: {e}"));
+    let home =
+        fixture::Home::with_transcript(&std::env::temp_dir(), &fixture::transcript(HOOK_LINES))
+            .map_err(|e| failed(format!("make the fixture: {e}")))?;
+    bind(program, &home, planned.worktree.root()).map_err(failed)?;
+    let _ = time_program(Path::new("sync"), &[], FLUSH_DEADLINE);
+    let input = home.tool_call_input(hook, &planned.command).into_bytes();
+    let took = time_program_fed(program, benchmark.args, &home.env(), input, deadline)
+        .map_err(Attempt::Failed)?;
+    unexceeded(&home, name)?;
+    matched(&home, name).map(|()| took)
+}
+
+/// Binds `home`'s harness session to the worktree at `worktree`: its
+/// `SessionStart` hook observation, taken by its MCP server under a
+/// harness process's stand-in.
+#[cfg(unix)]
+fn bind(program: &Path, home: &fixture::Home, worktree: &Path) -> Result<(), String> {
+    let start = home
+        .write("start.json", &home.session_start_in(worktree))
+        .map_err(|e| format!("write the hook input: {e}"))?;
+    let harness = home
+        .harness()
+        .map_err(|e| format!("make the harness's stand-in: {e}"))?;
+    let core = program.to_string_lossy();
+    let start = start.to_string_lossy();
+    let args = ["-c", BIND, "claude", &core, &start];
+    time_program_in(&harness, &args, &home.env(), PREPARE_DEADLINE)
+        .map(drop)
+        .map_err(|e| format!("bind the run to its worktree: {e}"))
+}
+
+/// Off Unix there is no shell to stand in for a harness process.
+#[cfg(not(unix))]
+fn bind(_: &Path, _: &fixture::Home, _: &Path) -> Result<(), String> {
+    Err("a planned check's benchmark binds its run under a Unix shell".to_owned())
+}
+
+/// Fails when the hook handler that ran over `home` left its worktree
+/// match unknown: no session binding was taken, the match met something
+/// it does not follow, or its read ran past the hook budget. Off Linux
+/// no process ancestry is read, so no binding is taken and the match is
+/// always unknown: there the sample times that.
+fn matched(home: &fixture::Home, name: &str) -> Result<(), Attempt> {
+    const COUNTER: &str = "worktree_match_unknown";
+    let counted = home
+        .counted(COUNTER)
+        .map_err(|e| Attempt::Failed(format!("{name}: read the audit log: {e}")))?;
+    if counted && cfg!(target_os = "linux") {
+        return Err(Attempt::Overran(format!(
+            "{name}: the handler counted {COUNTER}: no worktree match was timed"
+        )));
+    }
+
+    Ok(())
 }
 
 /// Fails when the hook handler that ran over `home` counted that it

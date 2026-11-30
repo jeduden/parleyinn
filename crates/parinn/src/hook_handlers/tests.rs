@@ -785,7 +785,9 @@ fn a_hook_observation_the_store_cannot_hold_is_counted_and_the_hook_answers_empt
         entries(&p),
         [(
             Some("hook_failed".into()),
-            "hook observation could not be held".into()
+            "hook observation could not be held: \
+             the_store:_no_such_table:_hook_observations"
+                .into()
         )],
         "no untaken session binding is counted from a store that cannot list them"
     );
@@ -817,6 +819,36 @@ fn a_prompt_input_without_its_prompt_has_no_prompt_commitment() {
     let redactor = Redactor::new(&[]).unwrap().0;
 
     assert_eq!(committed(&input, &redactor), None);
+}
+
+#[test]
+fn a_kept_cause_is_redacted_and_held_to_what_an_audit_entry_shows() {
+    let redactor = Redactor::new(&[]).unwrap().0;
+    let limited = Cell::new(0);
+    let redact = counting(&redactor, &limited);
+    let e = "the store: key AKIAIOSFODNN7EXAMPLE (os error 5)";
+
+    let unheld = Unheld::caused("could not be held:", &e, &redact);
+
+    let cause = unheld.cause.unwrap();
+    assert!(!cause.contains("AKIAIOSFODNN7EXAMPLE"), "{cause}");
+    assert!(cause.starts_with("the_store:_key_"), "{cause}");
+    assert!(
+        cause
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "_.:-".contains(c)),
+        "{cause}"
+    );
+    assert_eq!(unheld.detail, "could not be held:");
+    let long = Unheld::caused("x", &"y".repeat(500), &redact);
+    assert_eq!(long.cause.map(|c| c.len()), Some(CAUSE_CHARS));
+    assert_eq!(
+        Unheld::from("store could not be opened"),
+        Unheld {
+            detail: "store could not be opened",
+            cause: None
+        }
+    );
 }
 
 #[test]

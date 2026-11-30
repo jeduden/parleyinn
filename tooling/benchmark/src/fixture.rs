@@ -2,7 +2,9 @@
 //! outside its time: for ingestion (NFR-04), a fresh home holding one
 //! transcript under its transcript roots. `HOME` and `PARINN_HOME` both
 //! point inside it, so a sample never reaches the machine's own home,
-//! ParleyInn home or Claude Code configuration (ENG-14).
+//! ParleyInn home or Claude Code configuration (ENG-14). For a planned
+//! check's tool call (NFR-01, REC-27), a generated worktree whose clone
+//! its samples share.
 
 use std::fs;
 use std::io;
@@ -53,6 +55,113 @@ pub fn run_transcript(lines: usize, run: usize) -> String {
     transcript(lines)
         .replace(RECORDED_SESSION, &session)
         .replace("\"uuid\":\"c", &format!("\"uuid\":\"r{run}c"))
+}
+
+/// The default branch's list of checks in a generated clone: one check.
+pub const PLANNED_LIST: &str = "fmt|cargo fmt\n";
+
+/// Where a clone's list of checks is, as the repository names it.
+pub const CHECKS: &str = ".parinn/checks";
+
+/// The bytes of one generated line: `line `, 16 hexadecimal digits and
+/// a newline.
+const LINE: usize = 22;
+
+/// The text of the generated file `n`, `size` bytes of lines no other
+/// file repeats: what a person's worktree holds, as far as hashing it
+/// goes. It reads no clock or randomness, so every run generates the
+/// same worktree.
+#[must_use]
+pub fn generated(n: usize, size: usize) -> Vec<u8> {
+    let mut state = (n as u64).wrapping_add(1);
+    let mut out = Vec::with_capacity(size + LINE);
+    while out.len() < size {
+        state = state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        out.extend(format!("line {state:016x}\n").as_bytes());
+    }
+    out.truncate(size);
+
+    out
+}
+
+/// A generated worktree, removed when dropped: `files` tracked files of
+/// `bytes` in all once committed, [`PLANNED_LIST`] at [`CHECKS`] among
+/// them, the others a hundred to a directory.
+#[derive(Debug)]
+pub struct Worktree {
+    root: PathBuf,
+}
+
+impl Worktree {
+    /// Writes a fresh worktree of `files` files and `bytes` bytes under
+    /// `base`.
+    ///
+    /// # Errors
+    ///
+    /// Fails when a file cannot be written, or `files` or `bytes` leave
+    /// no room for the list of checks.
+    pub fn generate(base: &Path, files: usize, bytes: u64) -> io::Result<Self> {
+        let n = MADE.fetch_add(1, Ordering::Relaxed);
+        let root = base.join(format!("parinn-benchmark-clone-{}-{n}", std::process::id()));
+        let worktree = Self { root };
+        let others = files.checked_sub(1);
+        let rest = usize::try_from(bytes)
+            .ok()
+            .and_then(|b| b.checked_sub(PLANNED_LIST.len()));
+        let (Some(others), Some(rest)) = (others, rest) else {
+            return Err(io::Error::other("no room for the list of checks"));
+        };
+        let checks = worktree.root.join(CHECKS);
+        fs::create_dir_all(checks.parent().unwrap_or(&worktree.root))?;
+        fs::write(&checks, PLANNED_LIST)?;
+        for i in 0..others {
+            let size = rest / others + usize::from(i < rest % others);
+            let dir = worktree.root.join(format!("d{:02}", i / 100));
+            fs::create_dir_all(&dir)?;
+            fs::write(dir.join(format!("f{i:04}.txt")), generated(i, size))?;
+        }
+
+        Ok(worktree)
+    }
+
+    /// Its top level.
+    #[must_use]
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+}
+
+impl Drop for Worktree {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.root);
+    }
+}
+
+/// The command `parinn result-receipt plan`'s output `plan` gives its
+/// first check, the list it planned from at `checks` named as the
+/// repository does, [`CHECKS`]; none when it gives none.
+#[must_use]
+pub fn planned_command(plan: &str, checks: &str) -> Option<String> {
+    let (_, rest) = plan.split_once(r#""command":""#)?;
+    let mut command = String::new();
+    let mut chars = rest.chars();
+    loop {
+        match chars.next()? {
+            '"' => return Some(command.replace(checks, CHECKS)),
+            '\\' => command.push(match chars.next()? {
+                'n' => '\n',
+                't' => '\t',
+                'u' => {
+                    let hex: String = chars.by_ref().take(4).collect();
+                    char::from_u32(u32::from_str_radix(&hex, 16).ok()?)?
+                }
+                other => other,
+            }),
+            c => command.push(c),
+        }
+    }
 }
 
 /// A fresh home for one sample, removed when dropped.
@@ -135,6 +244,61 @@ impl Home {
             json_string(&transcript.to_string_lossy()),
             json_string(hook),
         )
+    }
+
+    /// The `SessionStart` hook input naming this home's transcript, as
+    /// [`hook_input`](Self::hook_input) gives it, with `cwd` the run's
+    /// worktree.
+    #[must_use]
+    pub fn session_start_in(&self, cwd: &Path) -> String {
+        self.hook_input("SessionStart").replace(
+            r#""cwd":"/w/bench""#,
+            &format!(r#""cwd":{}"#, json_string(&cwd.to_string_lossy())),
+        )
+    }
+
+    /// The hook input of `hook`, `PreToolUse` or `PostToolUse`, on a
+    /// `Bash` call of `command` in this home's harness session, in
+    /// Claude Code 2.1.296's recorded shape.
+    #[must_use]
+    pub fn tool_call_input(&self, hook: &str, command: &str) -> String {
+        let after = if hook == "PostToolUse" {
+            r#","tool_response":{"stdout":"","stderr":"","interrupted":false,"isImage":false,"noOutputExpected":false},"duration_ms":28"#
+        } else {
+            ""
+        };
+
+        format!(
+            r#"{{"session_id":"bench","transcript_path":"/elsewhere/forged.jsonl","cwd":"/elsewhere","prompt_id":"42e901b2-9dbf-4f74-aa71-f03b443f2fee","permission_mode":"default","effort":{{"level":"medium"}},"hook_event_name":{},"tool_name":"Bash","tool_input":{{"command":{},"description":"Run a check"}},"tool_use_id":"toolu_1"{after}}}"#,
+            json_string(hook),
+            json_string(command),
+        )
+    }
+
+    /// Writes `text` to the file `name` in this home; its path.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the file cannot be written.
+    pub fn write(&self, name: &str, text: &str) -> io::Result<PathBuf> {
+        let path = self.root.join(name);
+        fs::write(&path, text)?;
+        Ok(path)
+    }
+
+    /// A harness process's stand-in in this home: a link named `claude`
+    /// to the system's shell, so a hook handler and an MCP server it
+    /// starts find it as their harness session's (REC-13) and the
+    /// server takes the handler's session binding. A Unix shell's path.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the link cannot be made.
+    #[cfg(unix)]
+    pub fn harness(&self) -> io::Result<PathBuf> {
+        let path = self.root.join("claude");
+        std::os::unix::fs::symlink("/bin/sh", &path)?;
+        Ok(path)
     }
 
     /// Whether this home's audit log holds an entry counting `counter`.
