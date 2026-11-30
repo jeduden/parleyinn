@@ -307,8 +307,9 @@ has it.
 A path outside every root and not so named, or one that leaves its root once
 symlinks are resolved, MUST be rejected and audited.
 Git's own fixed configuration files, `/etc/gitconfig`, `~/.gitconfig`, the
-`config` and `attributes` files of the XDG git directory (`$XDG_CONFIG_HOME/git`,
-else `~/.config/git`) and `/etc/gitattributes`, are no received path: REC-27's
+`config`, `attributes` and `ignore` files of the XDG git configuration directory
+(`$XDG_CONFIG_HOME/git`, else `~/.config/git`) and `/etc/gitattributes`, are no
+received path: REC-27's
 read MAY open them read-only at those places, and MUST NOT open one at a path a
 hook input, a transcript line or configuration names.
 ParleyInn MUST NOT write inside the run's repository except where ADM-13 allows.

@@ -1,5 +1,3 @@
-use std::path::{Path, PathBuf};
-
 use record::digest::Digest;
 use record::id::{Address, Seq};
 use serde_json::json;
@@ -62,23 +60,14 @@ fn matches(side: Side) -> WorktreeMatch {
     found(side, WorktreeMatchState::Matches, COMMIT, TREE)
 }
 
-/// A record in which run `main`, in worktree `/w/app`, made the check
-/// and a sibling run `sib` in the same worktree and a run `far` in
-/// another made the calls given, and the check's call has `found`.
+/// A record in which run `main` made the check and another run `sib`
+/// made the calls given, and the check's call has `found`.
 fn recorded(found: Vec<WorktreeMatch>, own: Vec<CallInterval>, sib: Vec<CallInterval>) -> Recorded {
-    let run = |worktree: &str, calls| Run {
-        worktree: Some(PathBuf::from(worktree)),
-        calls,
-    };
     let mut own_calls = vec![check().ran];
     own_calls.extend(own);
     Recorded {
         matches: BTreeMap::from([((writer(b"main"), "c".to_owned()), found)]),
-        runs: BTreeMap::from([
-            (writer(b"main"), run("/w/app", own_calls)),
-            (writer(b"sib"), run("/w/app", sib)),
-            (writer(b"far"), run("/w/other", vec![call("f", 15, None)])),
-        ]),
+        runs: BTreeMap::from([(writer(b"main"), own_calls), (writer(b"sib"), sib)]),
     }
 }
 
@@ -185,7 +174,7 @@ fn another_call_of_the_same_run_beside_the_check_in_its_log_unbinds_it() {
 }
 
 #[test]
-fn a_call_of_a_run_that_may_share_the_worktree_beside_the_check_in_time_unbinds_it() {
+fn a_call_of_any_other_run_of_this_node_beside_the_check_in_time_unbinds_it() {
     let unstamped = |mut c: CallInterval| {
         c.called.at = None;
         c
@@ -219,7 +208,7 @@ fn a_call_of_a_run_that_may_share_the_worktree_beside_the_check_in_time_unbinds_
 }
 
 #[test]
-fn the_same_call_recorded_by_another_run_and_a_call_in_another_worktree_never_unbind() {
+fn the_same_call_recorded_by_another_run_never_unbinds() {
     let record = recorded(both(), vec![], vec![call("c", 12, Some(14))]);
 
     assert_eq!(tree_of(&record), Some(TREE.to_owned()));
@@ -239,27 +228,6 @@ fn a_check_whose_own_lines_are_not_stamped_is_beside_every_call_of_a_sibling_run
     });
     let record = recorded(both(), vec![], vec![call("s", 30, Some(31))]);
     assert_eq!(record.tree(&unanswered_at, COMMIT, TREE), None);
-}
-
-#[test]
-fn a_run_shares_a_worktree_unless_both_worktrees_were_found_and_differ() {
-    for (a, b, shared) in [
-        (Some("/w/app"), Some("/w/app"), true),
-        (Some("/w/app"), Some("/w/app/sub"), false),
-        (Some("/w/app"), Some("/w/other"), false),
-        (Some("/w/app"), None, true),
-        (None, Some("/w/app"), true),
-        (None, None, true),
-    ] {
-        assert_eq!(
-            may_share(a.map(Path::new), b.map(Path::new)),
-            shared,
-            "{a:?} {b:?}"
-        );
-    }
-    let mut record = recorded(both(), vec![], vec![]);
-    record.runs.get_mut(&writer(b"far")).unwrap().worktree = None;
-    assert_eq!(tree_of(&record), None, "a run in a worktree not known");
 }
 
 #[test]
@@ -335,7 +303,7 @@ fn observation(
 }
 
 /// Holds in `p`'s store, before harness session `session` is ingested,
-/// its session binding in worktree `cwd`, taken by its MCP server, and
+/// its session binding in `cwd`, taken by its MCP server, and
 /// each worktree match of `matched`, as its hook handlers would.
 pub(crate) fn hold(p: &Process, session: &str, cwd: &str, matched: &[WorktreeMatch]) {
     let home = administration::home::Home::locate(Some(p.parinn_home().as_os_str()), None).unwrap();
@@ -357,7 +325,7 @@ pub(crate) fn hold(p: &Process, session: &str, cwd: &str, matched: &[WorktreeMat
 }
 
 #[test]
-fn the_record_s_worktree_matches_and_each_run_s_worktree_are_read_from_this_node_s_store() {
+fn the_record_s_worktree_matches_are_read_from_this_node_s_device_seat() {
     let p = Process::new();
     hold(&p, "t", "/w/app", &both());
     let lines: String = testkit::transcript::pair(1, "ok")
@@ -368,12 +336,6 @@ fn the_record_s_worktree_matches_and_each_run_s_worktree_are_read_from_this_node
     let path = p.transcript(&lines);
     let (code, _, err) = p.invoke(&["ingest", "--path", &path], &DEV);
     assert_eq!(code, crate::EXIT_OK, "{err}");
-    // A subagent's run of the same harness session shares its worktree.
-    let subagent =
-        crate::tests::transcript_in(&p, "p/t/subagents", "agent-x.jsonl", lines.as_bytes());
-    let subagent = subagent.display().to_string();
-    let (code, _, err) = p.invoke(&["ingest", "--path", &subagent], &DEV);
-    assert_eq!(code, crate::EXIT_OK, "{err}");
     let key = p.with_context(&DEV, |ctx| {
         let home = ctx.home().unwrap();
         key::signing::DeviceKey::fetch(home.key_store().as_ref(), &key::key_store::Entry::device())
@@ -381,31 +343,20 @@ fn the_record_s_worktree_matches_and_each_run_s_worktree_are_read_from_this_node
             .public()
     });
     let store = Store::open_read_only(&p.parinn_home().join("store.db")).unwrap();
-    let runs = store.ingested_runs().unwrap();
-    assert_eq!(runs.len(), 2);
-    let run = runs.iter().find(|r| r.agent_id.is_none()).unwrap().writer;
-    let sub = runs.iter().find(|r| r.agent_id.is_some()).unwrap().writer;
-    let unknown = writer(b"no run");
-    let calls = BTreeMap::from([(run, vec![]), (sub, vec![]), (unknown, vec![])]);
+    let run = store.ingested_runs().unwrap()[0].writer;
+    let calls = BTreeMap::from([(run, vec![call("c", 1, Some(2))])]);
 
-    let worktree = |cwd: &str| (cwd == "/w/app").then(|| PathBuf::from("/w/root"));
-    let got = Recorded::read(&store, &key, calls.clone(), &worktree).unwrap();
+    let got = Recorded::read(&store, &key, calls.clone()).unwrap();
 
     assert_eq!(
-        got.matches,
-        BTreeMap::from([((run, "c".to_owned()), both())])
+        got,
+        Recorded {
+            matches: BTreeMap::from([((run, "c".to_owned()), both())]),
+            runs: calls.clone(),
+        }
     );
-    assert_eq!(
-        got.runs[&run].worktree.as_deref(),
-        Some(Path::new("/w/root"))
-    );
-    assert_eq!(
-        got.runs[&sub].worktree.as_deref(),
-        Some(Path::new("/w/root"))
-    );
-    assert_eq!(got.runs[&unknown].worktree, None);
     let peer = key::signing::DeviceKey::from_seed(&"09".repeat(32)).unwrap();
-    let elsewhere = Recorded::read(&store, &peer.public(), calls, &worktree).unwrap();
+    let elsewhere = Recorded::read(&store, &peer.public(), calls).unwrap();
     assert_eq!(
         elsewhere.matches,
         BTreeMap::new(),
@@ -422,39 +373,7 @@ fn the_record_s_worktree_matches_and_each_run_s_worktree_are_read_from_this_node
         .unwrap();
     let store = Store::open_read_only(&p.parinn_home().join("store.db")).unwrap();
     assert!(
-        Recorded::read(&store, &key, BTreeMap::new(), &worktree).is_err(),
+        Recorded::read(&store, &key, BTreeMap::new()).is_err(),
         "a device seat's log that does not read fails the read"
-    );
-}
-
-#[test]
-fn a_worktree_is_found_through_symbolic_links_from_any_directory_inside_it() {
-    let dir = testkit::TempDir::new().unwrap();
-    let top = std::fs::canonicalize(dir.path()).unwrap();
-    let repo = top.join("repo");
-    for sub in [".git", "src", "docs"] {
-        std::fs::create_dir_all(repo.join(sub)).unwrap();
-    }
-    std::fs::create_dir_all(top.join("plain")).unwrap();
-    std::os::unix::fs::symlink(&repo, top.join("alias")).unwrap();
-    let found = |cwd: &Path| worktree_root(&cwd.display().to_string(), Some(&top));
-
-    for cwd in [
-        repo.clone(),
-        repo.join("src"),
-        repo.join("docs"),
-        top.join("alias/src"),
-    ] {
-        assert_eq!(found(&cwd), Some(repo.clone()), "{cwd:?}");
-    }
-    assert_eq!(
-        found(&top.join("plain")),
-        None,
-        "no repository below the ceiling"
-    );
-    assert_eq!(
-        found(&top.join("gone")),
-        None,
-        "a cwd that does not resolve"
     );
 }

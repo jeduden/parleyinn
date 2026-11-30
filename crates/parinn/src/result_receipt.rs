@@ -254,10 +254,8 @@ fn make_receipt(
         .map_err(Failure::Plan)?;
     let found = match Store::open_read_only_made(&home.store()).map_err(Failure::Store)? {
         Some(store) => {
-            let ceiling = ctx.home.as_deref().map(Path::new);
-            let worktree = |cwd: &str| worktree_matches::worktree_root(cwd, ceiling);
             let on = Commit { commit, tree };
-            found(&store, &key.public(), &list, &commands, on, &worktree)?
+            found(&store, &key.public(), &list, &commands, on)?
         }
         None => BTreeMap::new(),
     };
@@ -288,15 +286,14 @@ fn make_receipt(
 /// Each check's result in the runs this node recorded, by name: among
 /// every candidate of its planned command in `commands`, the one
 /// [`make::choose`] lets stand on `on`'s tree, each bound to it only as
-/// the record's worktree matches say (REC-27), `worktree` finding each
-/// run's worktree. A check no run ran has none.
+/// the record's worktree matches say (REC-27). A check no run ran has
+/// none.
 fn found(
     store: &Store,
     node_key: &PublicKey,
     list: &CheckList,
     commands: &[String],
     on: Commit<'_>,
-    worktree: &dyn Fn(&str) -> Option<PathBuf>,
 ) -> Result<BTreeMap<String, CheckOnTree>, Failure> {
     let mut candidates = vec![Vec::new(); commands.len()];
     let mut calls = BTreeMap::new();
@@ -307,7 +304,7 @@ fn found(
         }
         calls.insert(writer, found.calls);
     }
-    let recorded = Recorded::read(store, node_key, calls, worktree).map_err(Failure::Store)?;
+    let recorded = Recorded::read(store, node_key, calls).map_err(Failure::Store)?;
 
     Ok(list
         .checks

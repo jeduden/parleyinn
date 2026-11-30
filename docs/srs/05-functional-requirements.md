@@ -478,10 +478,10 @@ says: exactly one worktree match before its call and one after it both say
 worktree is recorded between them, and none run in the background is still
 running; otherwise its tree MUST be `unbound`, as it is when a side of its call
 has no worktree match or more than one.
-A match counts only when it names the call's run and tool-use id; a run is in
-that worktree unless its session binding's `cwd`, resolved as SEC-18 says, lies
-in another found worktree; a call of another run is ordered by its transcript
-timestamps, and one not ordered or not answered counts as between them.
+A match counts only when it names the call's run and tool-use id; each run this
+node ingested counts as in that worktree, as the record holds no run's resolved
+worktree; a call of another run is ordered by its transcript timestamps, and one
+not ordered or not answered counts as between them.
 ParleyInn MUST NOT install the hooks that record worktree matches until
 recordings on a supported Claude Code release show that their empty answer with
 exit 0 puts nothing where the model reads it (ASM-02).

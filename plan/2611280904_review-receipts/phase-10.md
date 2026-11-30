@@ -66,10 +66,10 @@ worktree matches of a planned check's call, its command exactly
 audited. Warm, over this repository, about 20 ms of NFR-01's 150 ms.
 Open: `make`'s binding, and `PostToolUseFailure`.
 
-Progress, `make`'s binding. `make` binds a result by its recorded
-worktree matches (REC-27); ENG-44's contradiction now fires on a bound
-tree. A subagent's check stays `unbound`. REC-27 stays `@pending`:
-`PostToolUseFailure` has no recording.
+Progress, `make`'s binding. `make` binds a result by its worktree
+matches (REC-27). A subagent's check stays `unbound`. Every run counts
+as in the worktree until bindings record their worktree root (I10).
+REC-27 stays `@pending`: `PostToolUseFailure` has no recording.
 
 ENG-42's and ENG-44's scenarios name the token key of phase 11. ENG-44's
 also runs the decision code over the review outcome again, in phase 5.

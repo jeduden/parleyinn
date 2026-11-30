@@ -7,22 +7,20 @@
 //! running. Otherwise its result is `unbound`.
 //!
 //! The worktree matches are the hook observations this node's own
-//! device seat recorded (PRV-02, PRV-08), each naming its run; a run's
-//! worktree is the one the `cwd` of its harness session's session
-//! binding lies in, resolved through symbolic links and located as the
-//! hook handler locates it (SEC-18). Only this node's own ingested runs
-//! are read, as for the captures. What cannot be decided is never read
-//! as bound: a run whose worktree is not found may share any worktree; a
-//! tool call with no tool result, or run in the background, runs on; a
-//! line with no transcript timestamp may sit anywhere in time.
+//! device seat recorded (PRV-02, PRV-08), each naming its run. Only this
+//! node's own ingested runs are read, as for the captures, and every one
+//! of them counts as in that worktree: the record holds no run's
+//! resolved worktree, and resolving a session binding's `cwd` on the
+//! disk now would make the binding depend on more than the writer logs
+//! (I10). What cannot be decided is never read as bound: a tool call
+//! with no tool result, or run in the background, runs on; a line with
+//! no transcript timestamp may sit anywhere in time.
 //!
 //! Within the run that made the call, calls are ordered by their place
 //! in its writer's log; across runs, by their transcript timestamps,
 //! recorded in the record (REC-12). Nothing here reads a clock (I10).
 
 use std::collections::BTreeMap;
-use std::fs;
-use std::path::{Path, PathBuf};
 
 use administration::origin::KeySet;
 use key::signing::PublicKey;
@@ -33,32 +31,21 @@ use store::{Side, Store, StoreError, WorktreeMatch, WorktreeMatchState};
 
 use super::check_events::{CallInterval, CheckEvents};
 
-/// One of this node's own runs, as binding reads it.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct Run {
-    /// The root of the worktree its harness session's session binding's
-    /// `cwd` lies in: none when it is not found.
-    pub(crate) worktree: Option<PathBuf>,
-    /// Every tool call it recorded, any tool's.
-    pub(crate) calls: Vec<CallInterval>,
-}
-
 /// What the record holds that binds a planned check's result to a tree.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Recorded {
     /// The worktree matches by the writer of the run they name and the
     /// tool call's tool-use id.
     pub(crate) matches: BTreeMap<(WriterId, String), Vec<WorktreeMatch>>,
-    /// This node's own runs by their writers.
-    pub(crate) runs: BTreeMap<WriterId, Run>,
+    /// Every tool call, any tool's, of each of this node's own runs, by
+    /// their writers.
+    pub(crate) runs: BTreeMap<WriterId, Vec<CallInterval>>,
 }
 
 impl Recorded {
-    /// What `store` holds for the runs `calls` names, each with the tool
-    /// calls it recorded: the worktree matches of the device seat of
-    /// `node_key`, while it is this node's own (none otherwise), and the
-    /// worktree of each run, `worktree` giving the root of the worktree a
-    /// session binding's `cwd` lies in.
+    /// The worktree matches `store` holds beside `runs`, the tool calls
+    /// of each of this node's own runs: those of the device seat of
+    /// `node_key`, while it is this node's own (none otherwise).
     ///
     /// # Errors
     ///
@@ -66,28 +53,12 @@ impl Recorded {
     pub(crate) fn read(
         store: &Store,
         node_key: &PublicKey,
-        calls: BTreeMap<WriterId, Vec<CallInterval>>,
-        worktree: &dyn Fn(&str) -> Option<PathBuf>,
+        runs: BTreeMap<WriterId, Vec<CallInterval>>,
     ) -> Result<Self, StoreError> {
         let matches = match KeySet::load(store, node_key)?.device_writer() {
             Some(device) => device_matches(store, device)?,
             None => BTreeMap::new(),
         };
-        let mut sessions = BTreeMap::new();
-        let mut runs = BTreeMap::new();
-        for (writer, calls) in calls {
-            let found = match store.ingested_run_of(writer)? {
-                Some(run) => session_worktree(store, &mut sessions, run.harness_session, worktree)?,
-                None => None,
-            };
-            runs.insert(
-                writer,
-                Run {
-                    worktree: found,
-                    calls,
-                },
-            );
-        }
 
         Ok(Self { matches, runs })
     }
@@ -113,20 +84,18 @@ impl Recorded {
         if ran.background || !holds(Side::Before) || !holds(Side::After) {
             return None;
         }
-        let own = self.runs.get(&writer)?;
-        let alone = self.runs.iter().all(|(other, run)| {
+        self.runs.get(&writer)?;
+        let alone = self.runs.iter().all(|(other, calls)| {
             if *other == writer {
-                run.calls
+                calls
                     .iter()
                     .filter(|c| c.called.seq != ran.called.seq || c.tool_use_id != ran.tool_use_id)
                     .all(|c| !beside_in_log(c, ran))
             } else {
-                !may_share(own.worktree.as_deref(), run.worktree.as_deref())
-                    || run
-                        .calls
-                        .iter()
-                        .filter(|c| c.tool_use_id != ran.tool_use_id)
-                        .all(|c| !beside_in_time(c, ran))
+                calls
+                    .iter()
+                    .filter(|c| c.tool_use_id != ran.tool_use_id)
+                    .all(|c| !beside_in_time(c, ran))
             }
         });
 
@@ -155,39 +124,6 @@ fn device_matches(
     );
 
     visited.map(|()| matches)
-}
-
-/// The worktree of `session`, found once: the one `worktree` gives for
-/// the `cwd` of its session binding, the `SessionStart` hook
-/// observation an MCP server took.
-fn session_worktree(
-    store: &Store,
-    sessions: &mut BTreeMap<String, Option<PathBuf>>,
-    session: String,
-    worktree: &dyn Fn(&str) -> Option<PathBuf>,
-) -> Result<Option<PathBuf>, StoreError> {
-    if let Some(known) = sessions.get(&session) {
-        return Ok(known.clone());
-    }
-    let found = store
-        .taken_session_start(&session)?
-        .and_then(|held| worktree(&held.observation.cwd));
-    sessions.insert(session, found.clone());
-
-    Ok(found)
-}
-
-/// The root of the worktree `cwd` lies in, as the hook handler finds it
-/// (SEC-18): resolved through symbolic links, then the nearest directory
-/// holding `.git`, below `ceiling`. None when it cannot be resolved or
-/// lies in no repository.
-pub(crate) fn worktree_root(cwd: &str, ceiling: Option<&Path>) -> Option<PathBuf> {
-    let resolved = fs::canonicalize(cwd).ok()?;
-
-    repository::locate(&resolved, ceiling)
-        .ok()
-        .flatten()
-        .map(|located| located.worktree)
 }
 
 /// The worktree match a hook observation's `content` records, by the
@@ -224,12 +160,6 @@ fn worktree_matches(content: &Value) -> Vec<((WriterId, String), WorktreeMatch)>
             ((run, id.to_owned()), found)
         })
         .collect()
-}
-
-/// Whether two runs, their worktrees' roots `a` and `b`, may share a
-/// worktree: unless both were found and differ.
-fn may_share(a: Option<&Path>, b: Option<&Path>) -> bool {
-    a.zip(b).is_none_or(|(a, b)| a == b)
 }
 
 /// Whether `a <= b`, an unknown start lying before every place and an
