@@ -398,6 +398,19 @@ fn only_the_writers_of_this_node_s_own_ingested_runs_are_read() {
         [],
         "under another node's key the same writers read peer"
     );
+    drop(store);
+    rusqlite::Connection::open(p.parinn_home().join("store.db"))
+        .unwrap()
+        .execute(
+            "UPDATE events SET provenance = 'nonsense' WHERE writer = ?1",
+            [writers[0].to_string()],
+        )
+        .unwrap();
+    let store = Store::open_read_only(&p.parinn_home().join("store.db")).unwrap();
+    assert!(
+        writer_calls(&store, writers[0], &[]).is_err(),
+        "a log that does not read fails the read"
+    );
 }
 
 #[test]

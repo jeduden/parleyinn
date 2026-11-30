@@ -65,21 +65,10 @@ impl Recorded {
         node_key: &PublicKey,
         calls: BTreeMap<WriterId, Vec<CallInterval>>,
     ) -> Result<Self, StoreError> {
-        let mut matches: BTreeMap<_, Vec<_>> = BTreeMap::new();
-        if let Some(device) = KeySet::load(store, node_key)?.device_writer() {
-            store.visit_log(
-                device,
-                &|kind, provenance| {
-                    kind == EventKind::HookObservation && *provenance == Provenance::Structural
-                },
-                &mut |event| {
-                    let content = event.content.as_ref();
-                    for (key, found) in content.map(worktree_matches).unwrap_or_default() {
-                        matches.entry(key).or_default().push(found);
-                    }
-                },
-            )?;
-        }
+        let matches = match KeySet::load(store, node_key)?.device_writer() {
+            Some(device) => device_matches(store, device)?,
+            None => BTreeMap::new(),
+        };
         let mut sessions = BTreeMap::new();
         let mut runs = BTreeMap::new();
         for (writer, calls) in calls {
@@ -133,6 +122,29 @@ impl Recorded {
 
         alone.then(|| tree.to_owned())
     }
+}
+
+/// The worktree matches the hook observations of the device seat whose
+/// writer is `device` record, by their run's writer and tool-use id.
+fn device_matches(
+    store: &Store,
+    device: WriterId,
+) -> Result<BTreeMap<(WriterId, String), Vec<WorktreeMatch>>, StoreError> {
+    let mut matches: BTreeMap<_, Vec<_>> = BTreeMap::new();
+    let visited = store.visit_log(
+        device,
+        &|kind, provenance| {
+            kind == EventKind::HookObservation && *provenance == Provenance::Structural
+        },
+        &mut |event| {
+            let content = event.content.as_ref();
+            for (key, found) in content.map(worktree_matches).unwrap_or_default() {
+                matches.entry(key).or_default().push(found);
+            }
+        },
+    );
+
+    visited.map(|()| matches)
 }
 
 /// The worktree of `session`, read once: the `cwd` of its session

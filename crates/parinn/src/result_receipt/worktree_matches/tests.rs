@@ -350,6 +350,12 @@ fn the_record_s_worktree_matches_and_each_run_s_worktree_are_read_from_this_node
     let path = p.transcript(&lines);
     let (code, _, err) = p.invoke(&["ingest", "--path", &path], &DEV);
     assert_eq!(code, crate::EXIT_OK, "{err}");
+    // A subagent's run of the same harness session shares its worktree.
+    let subagent =
+        crate::tests::transcript_in(&p, "p/t/subagents", "agent-x.jsonl", lines.as_bytes());
+    let subagent = subagent.display().to_string();
+    let (code, _, err) = p.invoke(&["ingest", "--path", &subagent], &DEV);
+    assert_eq!(code, crate::EXIT_OK, "{err}");
     let key = p.with_context(&DEV, |ctx| {
         let home = ctx.home().unwrap();
         key::signing::DeviceKey::fetch(home.key_store().as_ref(), &key::key_store::Entry::device())
@@ -357,9 +363,12 @@ fn the_record_s_worktree_matches_and_each_run_s_worktree_are_read_from_this_node
             .public()
     });
     let store = Store::open_read_only(&p.parinn_home().join("store.db")).unwrap();
-    let run = store.ingested_runs().unwrap()[0].writer;
+    let runs = store.ingested_runs().unwrap();
+    assert_eq!(runs.len(), 2);
+    let run = runs.iter().find(|r| r.agent_id.is_none()).unwrap().writer;
+    let sub = runs.iter().find(|r| r.agent_id.is_some()).unwrap().writer;
     let unknown = writer(b"no run");
-    let calls = BTreeMap::from([(run, vec![]), (unknown, vec![])]);
+    let calls = BTreeMap::from([(run, vec![]), (sub, vec![]), (unknown, vec![])]);
 
     let got = Recorded::read(&store, &key, calls.clone()).unwrap();
 
@@ -368,6 +377,7 @@ fn the_record_s_worktree_matches_and_each_run_s_worktree_are_read_from_this_node
         BTreeMap::from([((run, "c".to_owned()), both())])
     );
     assert_eq!(got.runs[&run].worktree.as_deref(), Some("/w/app"));
+    assert_eq!(got.runs[&sub].worktree.as_deref(), Some("/w/app"));
     assert_eq!(got.runs[&unknown].worktree, None);
     let peer = key::signing::DeviceKey::from_seed(&"09".repeat(32)).unwrap();
     let elsewhere = Recorded::read(&store, &peer.public(), calls).unwrap();
@@ -375,5 +385,19 @@ fn the_record_s_worktree_matches_and_each_run_s_worktree_are_read_from_this_node
         elsewhere.matches,
         BTreeMap::new(),
         "another node's device seat"
+    );
+    let device = KeySet::load(&store, &key).unwrap().device_writer().unwrap();
+    drop(store);
+    rusqlite::Connection::open(p.parinn_home().join("store.db"))
+        .unwrap()
+        .execute(
+            "UPDATE events SET provenance = 'nonsense' WHERE writer = ?1",
+            [device.to_string()],
+        )
+        .unwrap();
+    let store = Store::open_read_only(&p.parinn_home().join("store.db")).unwrap();
+    assert!(
+        Recorded::read(&store, &key, BTreeMap::new()).is_err(),
+        "a device seat's log that does not read fails the read"
     );
 }
