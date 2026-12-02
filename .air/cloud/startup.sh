@@ -86,12 +86,18 @@ healthcheck() {
   log "healthcheck: toolchain"
   rustc --version
   cargo --version
-  mdsmith --version
-  frit --version >/dev/null
+  mdsmith version
+  frit version
   log "healthcheck: core runs"
   cargo run --locked -q -p parinn -- version
   log "healthcheck: specification gates"
   cargo test --locked -q -p srs --test gates
+  log "healthcheck: end-to-end smoke under a decoy HOME (ENG-14)"
+  local decoy
+  decoy=$(mktemp -d)
+  HOME=$decoy CARGO_HOME=${CARGO_HOME:-$HOME/.cargo} RUSTUP_HOME=${RUSTUP_HOME:-$HOME/.rustup} \
+    cargo test --locked -q -p parinn --test e2e_parinn
+  rm -rf "$decoy"
   log "healthcheck: mdsmith check"
   mdsmith check .
   log "healthcheck: passed"
