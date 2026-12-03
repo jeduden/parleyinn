@@ -855,3 +855,27 @@ fn a_list_path_inside_the_repository_is_relative_with_plain_parts() {
         assert!(!inside(path), "{path:?}");
     }
 }
+
+#[test]
+fn a_background_match_keys_its_located_root_and_an_unlocated_one_none() {
+    let reader = Fake::clean();
+    let user = user();
+    let root = |decided: Decided| match decided {
+        Decided::Match(_, _, root) => root,
+        other => panic!("{other:?}"),
+    };
+
+    let background = decided(&reader, &input(&command(LIST, "fmt", None), true));
+    let unlocated = decide_with(
+        &input(&command(LIST, "fmt", None), false),
+        &With {
+            worktree: None,
+            git_config: Some(&user),
+            deadline: &never,
+            reader: &reader,
+        },
+    );
+
+    assert_eq!(root(background), Some(located_app().worktree));
+    assert_eq!(root(unlocated), None);
+}
