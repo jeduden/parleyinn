@@ -9,12 +9,15 @@
 //! to be run again (ENG-42).
 //!
 //! The worktree matches are the hook observations this node's own
-//! device seat recorded (PRV-02, PRV-08), each naming its run. Only this
+//! device seat recorded (PRV-02, PRV-08), each naming its run: its
+//! harness session's main run, as the handler reads no `agent_id`, so a
+//! subagent's planned check finds no match (REC-27, OQ-59). Only this
 //! node's own ingested runs are read, as for the captures, and every one
 //! of them counts as in that worktree: the record holds no run's
 //! resolved worktree, and resolving a session binding's `cwd` on the
 //! disk now would make the binding depend on more than the writer logs
-//! (I10).
+//! (I10). A run not yet ingested when `make` starts is not compared, so
+//! `parinn ingest` runs before it (ENG-42).
 //!
 //! Within the run that made the call, calls are ordered by their place
 //! in its writer's log; a tool call with no tool result, or run in the
@@ -132,8 +135,7 @@ impl Recorded {
     }
 
     /// What binds a result to a tree, each run's tool calls indexed once,
-    /// so each result is decided in time logarithmic in their number
-    /// (NFR-05).
+    /// so each result is decided in time logarithmic in their number.
     pub(crate) fn binding(&self) -> Binding<'_> {
         Binding {
             recorded: self,

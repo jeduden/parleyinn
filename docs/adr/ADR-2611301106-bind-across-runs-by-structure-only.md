@@ -38,8 +38,10 @@ counts as in that worktree.
 
 Two links would order some of them. A subagent run could be tied to
 its parent run's Agent tool call by tool-use id, and a tool call run in
-the background to the task notification that announces its end. The
-record holds each only as text, never as a structural field (PRV-01,
+the background to the transcript line in which the harness announces
+its end. A subagent run's hook observations would also need its agent
+id, so its worktree matches name its own run. The record holds each
+only as text, or not at all, never as a structural field (PRV-01,
 PRV-08).
 
 [rec27]: ADR-2611291647-rec-27-worktree-matches-at-planned-checks.md

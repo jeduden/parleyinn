@@ -475,17 +475,17 @@ A planned check's result MUST be bound to its commit's tree only as LANE-05
 says: exactly one worktree match before its call and one after it both say
 `matches` for that commit and tree, no other tool call of any run in that
 worktree ran between them, as decided below, and none run in the background is
-still running; otherwise its tree MUST be `unbound`, as it is when a side of its
-call has no worktree match or more than one.
-A match counts only when it names the call's run and tool-use id; each run this
-node ingested counts as in that worktree, as the record holds no run's worktree.
+still running; otherwise its tree MUST be `unbound`, as when a side of its call
+has no worktree match or more than one.
+A match counts only when it names the call's run and tool-use id; the handler
+reads no `agent_id`, so a subagent's matches name its harness session's main run
+and its planned check stays `unbound` (OQ-59).
 Within the check's run, `seq` alone orders its tool calls, and a call with no
 tool result, or run in the background, still runs.
 Nothing in the record's structure orders a call of another run against the
 check, and transcript timestamps order no event (REC-12), so any tool call of
 another run this node ingested MUST count as between them until such a link is
-recorded (OQ-59, ADR-2611301106); ENG-42 reports each such result to be run
-again.
+recorded (OQ-59, ADR-2611301106).
 ParleyInn MUST NOT install the hooks that record worktree matches until
 recordings on a supported Claude Code release show that their empty answer with
 exit 0 puts nothing where the model reads it (ASM-02).
