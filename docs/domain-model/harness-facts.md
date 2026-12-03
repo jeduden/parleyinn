@@ -49,8 +49,9 @@ It changes only harness configuration, under I7.
   recorded transcripts (ENG-17), and per hook the same of its recorded hook
   inputs. A transcript line or hook input whose shape differs from the one
   recorded for its harness version is **format drift**, counted and audited
-  (REC-26): such a line is kept whole, redacted, as untrusted `harness_text`,
-  and such a hook input gets the empty answer.
+  (REC-26): such a line of a type no supported version records is stored
+  `unparsed` (REC-05), any other is kept whole, redacted, as untrusted
+  `harness_text`, and such a hook input gets the empty answer.
 - **Hook**: The harness's callback into ParleyInn, carrying its **hook input**,
   a JSON object (§9.1). The core's hook handlers answer it. ParleyInn installs
   the hooks through which it writes to an agent: `SessionStart`,

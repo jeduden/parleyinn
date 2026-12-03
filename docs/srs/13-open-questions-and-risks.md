@@ -18,8 +18,8 @@ summary: >-
   exclude.
   Closed by the stakeholder (13 October 2026) on S6's findings: v1 takes (a),
   coexisting with native compaction, and NG1 stands.
-  S6 found that a `PreCompact` hook exiting 2 blocks a manual compaction and
-  every automatic one (ASM-09).
+  S6 found, on Claude Code 2.1.296, that a `PreCompact` hook exiting 2 blocks a
+  manual compaction and every automatic one (ASM-09).
   The harness tries again each time it calls the model past its threshold.
   At the full context window it tries once more, then ends the turn with "Prompt
   is too long" before any `Stop` hook, and refuses every later prompt the same
@@ -492,7 +492,7 @@ summary: >-
   no secret, home path or record content (ADM-17); (i) recorded fixtures pass a
   residual-identifier check (ENG-17); and format drift is detected at runtime
   and nightly (REC-26, ENG-17).
-  Amended by ADR-2611291647: REC-27's Bash hooks write nothing.
+  REC-27's Bash hooks write nothing (ADR-2611291647).
   - Resolution path: Stakeholder; security review, before M1 ships the hook
     handlers
 - **OQ-52**: Closed by the stakeholder (13 October 2026): PRV-12 makes key
@@ -509,19 +509,19 @@ summary: >-
     rotations, or a bounded set of pre-certified token keys.
 - **OQ-54**: How does the harness session's MCP server tell which run made a
   tool call, to sign a room act with that run's seat key (SEC-10, LANE-24)?
-  S4 found that a `tools/call` names no run, only its tool-use id (`_meta`
-  `claudecode/toolUseId`); the transcript line carrying that id names the run,
-  main or subagent, but reached the transcript up to 0.5 s after the call, while
-  a `PreToolUse` hook input names the subagent (`agent_id`) and the tool-use id
-  before the call (S1).
+  S4 found, on Claude Code 2.1.296, that a `tools/call` names no run, only its
+  tool-use id (`_meta` `claudecode/toolUseId`); the transcript line carrying
+  that id names the run, main or subagent, but reached the transcript up to 0.5
+  s after the call, while a `PreToolUse` hook input names the subagent
+  (`agent_id`) and the tool-use id before the call (S1).
   Closed by the stakeholder (13 October 2026): the server finds the run through
   the ingested transcript (PRV-14).
   - Resolution path: Closed: PRV-14.
 - **OQ-55**: Moot (stakeholder, 21 October 2026): the MCP server mints every
   run-seat key, the main run's included, and nothing is handed over at launch
-  (SEC-10, ASM-21), because S4 found that a key in the harness's environment
-  reaches every tool the model runs and the model printed it through the Bash
-  tool.
+  (SEC-10, ASM-21), because S4 found, on Claude Code 2.1.296, that a key in the
+  harness's environment reaches every tool the model runs and the model printed
+  it through the Bash tool.
   Handing a key over only where a sandbox keeps it from the model's tools waits
   for the launcher and OWN-22's sandbox.
   - Resolution path: Closed
@@ -546,10 +546,9 @@ summary: >-
 - **OQ-58**: Should `parinn ingest --path`'s act name its path by a commitment?
   Its unkeyed digest lets a log's holder confirm a guess (REC-22, I8).
   - Resolution path: Before M8.
-- **OQ-59**: Which structural fields give REC-27 a subagent's agent id and
-  parent Agent call, and a background call's end? Each needs an ENG-29 ADR on
-  PRV-08, and turns REC-27's pending rows green.
-  - Resolution path: Before REC-27 ships.
+- **OQ-59**: Which structural fields give REC-27 a subagent's id and parent
+  Agent call, and a background call's end?
+  - Resolution path: ENG-29 ADRs on PRV-08, before REC-27 ships.
 
 ## 13.2 Risks
 
