@@ -800,3 +800,22 @@ fn a_purged_start_or_end_observation_forgets_its_worktree_digest_and_hook_order(
         "the purged start and end observations' alone"
     );
 }
+
+#[test]
+fn a_purge_of_a_store_holding_no_fields_table_forgets_its_matches() {
+    let dir = TempDir::new().unwrap();
+    let mut store = filled(&dir, &["a line"]);
+    let call = tool_call("s", crate::Side::Before);
+    let id = store.hold_observation(&call, None).unwrap();
+    store
+        .append_observed(writer(1), &[], &[(observed(&call, 2), id)], &[])
+        .unwrap();
+    store
+        .conn
+        .execute_batch("DROP TABLE hook_observation_fields")
+        .unwrap();
+
+    store.purge(writer(2), &[], &[range(1, 2)]).unwrap();
+
+    assert_eq!(matches_kept(&store), []);
+}
