@@ -20,8 +20,15 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
   `result_receipt_not_reused`. Each result holds its name, entry
   digest, whether it passed, its tree, its evidence class and whether
   it was reused, and names no writer or event of the record. Each
-  result stays `claim` while its tree is unbound, so every check is
-  still a gap. `check` refuses an own
+  result stays `claim` while its tree is unbound: `make` names each
+  one on stderr by its check's name with why, to run again, and never
+  prints its command, which `plan` gives, and
+  counts it under `result_receipt_unbound`. `make` first ingests every
+  transcript, as `parinn ingest --all` does, and reads the record as one
+  snapshot; a transcript that fails to ingest, or a hook observation
+  not yet in the record, leaves every result unbound. A tool call of
+  any other run leaves it unbound (ADR-2611301106), and the hooks that bind it
+  are not installed yet, so every check is still a gap. `check` refuses an own
   check off the receipt's tree, compares an earlier receipt on every
   entry, and counts each refusal and gap in the audit log under
   `result_receipt_refused` and `result_receipt_gap`. Upgrade notes: the

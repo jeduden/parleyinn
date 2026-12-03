@@ -239,11 +239,11 @@ Feature: Principal acts (OWN)
     And the act is recorded as their widening principal act
     And until that confirmation the command reached no terminal and the launcher did not run it
     And the confirmation sends the command to no agent, since what reaches an agent stays under I2 and OWN-03
-    And the witness check runs only through the launcher, started by "parinn witness-check start", outside any agent context, on a fresh checkout of the exact commit, by a node whose git identity authored no commit on the branch since it left its base, with network, local endpoints, the OS user's home directory (`HOME`), the principal's home (its platform key-store entries included) and every write outside that checkout (the repository's git directory and its other worktrees included) denied
+    And the witness check runs only through the launcher, started by "parinn witness-check start", outside any agent context, on a fresh checkout of the exact commit, by a node whose git identity authored no commit on the branch since it left its base, with network, local endpoints, the OS user's home directory (`HOME`), the principal's home (its platform key store entries included) and every write outside that checkout (the repository's git directory and its other worktrees included) denied
     And a check whose code writes to the repository's git directory, a git hook included, or to another of its worktrees leaves both byte-identical
     And its fresh checkout lies outside the run's worktree and adds no ref to the run's repository
     And the launcher records its command by commitment, its exit status and the tree hash as a structural event
-    And unless the platform can deny the check network, local endpoints, `HOME`, the principal's home with its key-store entries and every write outside its checkout, ParleyInn refuses the witness check before confirmation
+    And unless the platform can deny the check network, local endpoints, `HOME`, the principal's home with its key store entries and every write outside its checkout, ParleyInn refuses the witness check before confirmation
     And the refusal says which of them the platform cannot deny
 
   @OWN-19 @P1 @I1 @I4 @pending

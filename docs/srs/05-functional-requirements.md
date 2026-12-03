@@ -453,13 +453,16 @@ within its hook budget, SEC-18 governing where the read starts and stays; a
 symbolic link inside the worktree MUST be hashed as its target text, never
 followed.
 A `Bash` call MUST count as a planned check's only when its `command` equals
-exactly the command `parinn result-receipt plan` gives for an entry of the
-default branch's list of checks, its entry digest included; any other `Bash`
+exactly the command `parinn result-receipt plan` gives for a check entry of
+the default branch's list of checks, its entry digest included; any other `Bash`
 call MUST record no worktree match.
 The one exception is a `Bash` call whose command holds to a planned check's
 grammar but whose planned check cannot be decided, for want of the worktree or
 of the default branch's list of checks: it MUST record `unknown` on that side,
 and count and audit why (I6).
+The handler MUST read that list from the git objects of the default branch's
+tip at the relative path the command's `--checks` names, never the worktree,
+stopping at the hook budget's deadline and at 16 MiB an object.
 The match MUST cover the worktree's tracked and non-ignored untracked files
 only; a change to an ignored file is not seen.
 When the state cannot be decided, it MUST record `unknown`, never `matches`, and
@@ -471,9 +474,18 @@ a `Bash` call that is no planned check it MUST record nothing and exit at once.
 A planned check's result MUST be bound to its commit's tree only as LANE-05
 says: exactly one worktree match before its call and one after it both say
 `matches` for that commit and tree, no other tool call of any run in that
-worktree is recorded between them, and none run in the background is still
-running; otherwise its tree MUST be `unbound`, as it is when a side of its call
+worktree ran between them, as decided below, and none run in the background is
+still running; otherwise its tree MUST be `unbound`, as when a side of its call
 has no worktree match or more than one.
+A match counts only when it names the call's run and tool-use id; reading no
+`agent_id` (OQ-59), the handler names the harness session's main run for a
+subagent's call, so its planned check finds no match of its own run: `unbound`.
+Within the check's run, `seq` alone orders its tool calls, and a call with no
+tool result, or run in the background, still runs.
+Nothing in the record's structure orders a call of another run against the
+check, and transcript timestamps order no event (REC-12), so any tool call of
+another run this node ingested MUST count as between them until such a link is
+recorded (OQ-59, ADR-2611301106).
 ParleyInn MUST NOT install the hooks that record worktree matches until
 recordings on a supported Claude Code release show that their empty answer with
 exit 0 puts nothing where the model reads it (ASM-02).

@@ -26,19 +26,71 @@ pub(crate) fn bash(n: u64, command: &str, is_error: bool) -> Vec<Value> {
 }
 
 /// A process whose node has started by ingesting run `t`, which ran
-/// fmt's planned command, passing, and lint's, failing; a directory of
-/// files beside it; and the tree each result is bound to.
+/// fmt's planned command, passing, and lint's, failing; and a directory
+/// of files beside it.
+/// How a world's transcript reaches the record.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum By {
+    /// `parinn ingest`.
+    Ingest,
+    /// Live ingest, as the MCP server does (REC-19).
+    Live,
+}
+
 struct World {
     p: Process,
-    tree: Option<String>,
+}
+
+/// Each worktree match before and after the call `id`, each saying
+/// `matches` for the commit and `tree`.
+pub(crate) fn both_sides(id: &str, tree: &str) -> Vec<store::WorktreeMatch> {
+    [store::Side::Before, store::Side::After]
+        .map(|side| store::WorktreeMatch {
+            tool_use_id: id.to_owned(),
+            side,
+            commit_id: Some(COMMIT.to_owned()),
+            tree_id: Some(tree.to_owned()),
+            state: store::WorktreeMatchState::Matches,
+        })
+        .to_vec()
 }
 
 impl World {
     fn new() -> Self {
+        Self::recording(None)
+    }
+
+    /// The world in which each check's call recorded REC-27's worktree
+    /// matches, before and after it, saying `matches` for the commit
+    /// and `tree`.
+    fn bound(tree: &str) -> Self {
+        Self::recording(Some(tree))
+    }
+
+    fn recording(tree: Option<&str>) -> Self {
+        Self::matching(tree, 2)
+    }
+
+    /// The world whose worktree matches say `matches` for `tree` around
+    /// each of the first `calls` calls of run `t`, when a tree is given,
+    /// all of it ingested by `parinn ingest`.
+    fn matching(tree: Option<&str>, calls: u64) -> Self {
+        Self::recorded_by(tree, calls, By::Ingest)
+    }
+
+    /// [`matching`](Self::matching), its two calls of run `t` and their
+    /// worktree matches recorded as `by` says.
+    fn recorded_by(tree: Option<&str>, calls: u64, by: By) -> Self {
         let p = Process::new();
-        let w = Self { p, tree: None };
+        if let Some(tree) = tree {
+            let matched: Vec<_> = (1..=calls)
+                .flat_map(|n| both_sides(&format!("toolu_fixture{n}"), tree))
+                .collect();
+            worktree_matches::tests::hold(&p, "t", "/w/app", &matched);
+        }
+        let w = Self { p };
         let checks = w.checks();
-        let list = CheckList::parse(LIST.as_bytes()).unwrap();
+        let list = ListOfChecks::parse(LIST.as_bytes()).unwrap();
         let planner = Planner::new(SCRIPT, &checks, PROGRAM, None).unwrap();
         let command = |i: usize| planner.command(&list.checks[i]).unwrap();
         let lines: String = [bash(1, &command(0), false), bash(2, &command(1), true)]
@@ -47,15 +99,25 @@ impl World {
             .map(|l| format!("{l}\n"))
             .collect();
         let path = w.p.transcript(&lines);
+        if by == By::Live {
+            let home =
+                administration::home::Home::locate(Some(w.p.parinn_home().as_os_str()), None)
+                    .unwrap();
+            let read = ingest::live::ingest_live(
+                &home,
+                Path::new(&path),
+                &redaction::Redactor::new(&[]).unwrap().0,
+                &ingest::Inputs::default(),
+                &mut ingest::live::RunSeats::default(),
+                None,
+                &mut key::random::OsEntropy,
+            );
+            assert!(read.unwrap().is_some());
+            return w;
+        }
         let (code, _, err) = w.p.invoke(&["ingest", "--path", &path], &DEV);
         assert_eq!(code, EXIT_OK, "{err}");
         w
-    }
-
-    /// This world, each result bound to `tree`.
-    fn bound(mut self, tree: &str) -> Self {
-        self.tree = Some(tree.to_owned());
-        self
     }
 
     fn file(&self, name: &str, text: &str) -> String {
@@ -66,11 +128,7 @@ impl World {
 
     fn run(&self, args: &[&str]) -> (u8, String, String) {
         let (mut out, mut err) = (Vec::new(), Vec::new());
-        let tree = |_: &CheckEvents| self.tree.clone();
-        let seams = Seams {
-            executable: &exe,
-            tree: &tree,
-        };
+        let seams = Seams { executable: &exe };
         let code = self.p.with_context(&DEV, |ctx| {
             dispatch(
                 args.iter().map(|a| (*a).to_owned()),
@@ -178,14 +236,10 @@ fn plan_prints_each_check_with_its_planned_command_and_changes_nothing() {
     let plan = json(&out);
     assert_eq!(plan["checks"].as_array().unwrap().len(), 2);
     assert_eq!(plan["checks"][1]["name"], "lint");
-    let command = plan["checks"][1]["command"].as_str().unwrap();
-    assert!(
-        command.starts_with(&format!("{SCRIPT} --checks {checks} --entry-digest ")),
-        "{command}"
-    );
-    assert!(
-        command.ends_with(&format!(" --program {PROGRAM} lint")),
-        "{command}"
+    let digest = ListOfChecks::parse(LIST.as_bytes()).unwrap().checks[1].entry_digest;
+    assert_eq!(
+        plan["checks"][1]["command"],
+        format!("{SCRIPT} --checks {checks} --entry-digest {digest} --program {PROGRAM} lint")
     );
 }
 
@@ -258,7 +312,7 @@ fn make_signs_each_result_unbound_as_a_claim_and_check_finds_every_check_a_gap()
 
 #[test]
 fn a_result_bound_to_the_head_s_tree_is_an_own_check_that_answers_its_check() {
-    let w = World::new().bound(TREE);
+    let w = World::bound(TREE);
     let (code, receipt, err) = w.make(&[]);
     assert_eq!(code, EXIT_OK, "{err}");
     let results = &json(&receipt)["body"]["results"];
@@ -273,16 +327,6 @@ fn a_result_bound_to_the_head_s_tree_is_an_own_check_that_answers_its_check() {
     assert_eq!(report["answered"], serde_json::json!(["fmt"]));
     assert_eq!(report["gaps"][0]["name"], "lint");
     assert_eq!(report["gaps"][0]["reason"], "its result failed");
-}
-
-#[test]
-fn a_result_bound_to_another_tree_is_no_result_of_this_commit() {
-    let w = World::new().bound(&TREE.replace('2', "3"));
-
-    let (code, receipt, err) = w.make(&[]);
-
-    assert_eq!(code, EXIT_OK, "{err}");
-    assert_eq!(json(&receipt)["body"]["results"], serde_json::json!([]));
 }
 
 #[test]
@@ -314,6 +358,22 @@ fn a_named_os_user_enters_each_planned_command_and_make_looks_for_it() {
     let (code, receipt, err) = w.make(&["--os-user", "checker"]);
     assert_eq!(code, EXIT_OK, "{err}");
     assert_eq!(json(&receipt)["body"]["results"], serde_json::json!([]));
+    let lines: String = bash(3, &command, false)
+        .iter()
+        .map(|l| format!("{l}\n"))
+        .collect();
+    let path = crate::tests::transcript_in(&w.p, "p", "u.jsonl", lines.as_bytes());
+    let (code, _, err) =
+        w.p.invoke(&["ingest", "--path", &path.display().to_string()], &DEV);
+    assert_eq!(code, EXIT_OK, "{err}");
+    let (code, receipt, err) = w.make(&["--os-user", "checker"]);
+    assert_eq!(code, EXIT_OK, "{err}");
+    let results = &json(&receipt)["body"]["results"];
+    assert_fresh_unbound_claims(results, &[true]);
+    assert_eq!(
+        results[0]["name"], "fmt",
+        "the result run under its command is kept"
+    );
     let (code, _, err) = w.make(&["--os-user", "a b"]);
     assert_eq!(code, EXIT_USAGE);
     assert!(err.contains("--os-user holds white space"), "{err}");
@@ -500,7 +560,7 @@ fn every_run_this_node_recorded_counts_and_a_recorded_failure_stands_before_a_pa
     // alone runs doc, so each run gives a result only it holds.
     let all = format!("{LIST}doc|cargo doc\n");
     let checks = w.file("checks.txt", &all);
-    let list = CheckList::parse(all.as_bytes()).unwrap();
+    let list = ListOfChecks::parse(all.as_bytes()).unwrap();
     let planner = Planner::new(SCRIPT, &checks, PROGRAM, None).unwrap();
     let command = |i: usize| planner.command(&list.checks[i]).unwrap();
     let lines: String = [
@@ -577,16 +637,25 @@ fn make_in(p: &Process, seams: &Seams) -> (u8, String) {
 }
 
 #[test]
-fn make_without_a_started_node_names_the_missing_key() {
-    let seams = Seams {
-        executable: &exe,
-        tree: &unbound,
-    };
+fn make_whose_ingest_cannot_start_the_node_names_the_missing_key() {
+    let seams = Seams { executable: &exe };
+    let p = Process::new();
+    p.configure("[unclosed");
 
-    let (code, err) = make_in(&Process::new(), &seams);
+    let (code, err) = make_in(&p, &seams);
 
     assert_eq!(code, EXIT_FAILURE);
-    assert!(err.contains("device key"), "{err}");
+    let config = p.parinn_home().join("config.toml");
+    assert_eq!(
+        err,
+        format!(
+            "parinn ingest: configuration {}: not TOML at line 1, column 10\n\
+             parinn ingest: a settings layer failed, so its redaction patterns are unknown; \
+             fix it and ingest again\n\
+             parinn result-receipt make: read the device key: no key in the key store entry device\n",
+            config.display()
+        )
+    );
 }
 
 #[test]
@@ -595,7 +664,6 @@ fn a_failing_executable_read_fails_make() {
     let failing = || Err(io::Error::other("no exe"));
     let seams = Seams {
         executable: &failing,
-        tree: &unbound,
     };
 
     let (code, err) = make_in(&w.p, &seams);
@@ -713,10 +781,7 @@ fn a_closed_output_is_a_failure() {
             .iter()
             .map(|a| (*a).to_owned()),
             ctx,
-            &Seams {
-                executable: &exe,
-                tree: &unbound,
-            },
+            &Seams { executable: &exe },
             &mut Closed,
             &mut err,
         )
@@ -883,11 +948,44 @@ fn run_dispatches_the_result_receipt_command() {
 }
 
 #[test]
-fn no_check_s_tree_is_bound_until_a_worktree_checkpoint_binds_it() {
-    let events = CheckEvents {
-        call: receipt::test_event(1),
-        passed: true,
-    };
+fn a_bound_result_that_answers_an_earlier_receipt_s_input_differently_is_refused() {
+    let w = World::matching(Some(TREE), 3);
+    let (_, first, _) = w.make(&[]);
+    assert_eq!(json(&first)["body"]["results"][0]["tree"], TREE);
+    let first = w.file("first.json", &first);
+    // Run t fails fmt on the same tree later, its worktree matching
+    // before and after the call: a bound failure stands before its
+    // earlier bound pass. A call of another run would leave both
+    // unbound.
+    let checks = w.checks();
+    let list = ListOfChecks::parse(LIST.as_bytes()).unwrap();
+    let planner = Planner::new(SCRIPT, &checks, PROGRAM, None).unwrap();
+    let later = bash(3, &planner.command(&list.checks[0]).unwrap(), true);
+    let t = w.p.dir.path().join(".claude/projects/p/t.jsonl");
+    let mut lines = fs::read_to_string(t).unwrap();
+    lines.extend(later.iter().map(|l| format!("{l}\n")));
+    let path = w.p.transcript(&lines);
+    let (code, _, err) = w.p.invoke(&["ingest", "--path", &path], &DEV);
+    assert_eq!(code, EXIT_OK, "{err}");
 
-    assert_eq!(unbound(&events), None);
+    let (code, second, err) = w.make(&["--follows", &first]);
+    assert_eq!(code, EXIT_OK, "{err}");
+    let fmt = &json(&second)["body"]["results"][0];
+    assert_eq!(
+        (&fmt["tree"], &fmt["passed"]),
+        (&serde_json::json!(TREE), &serde_json::json!(false))
+    );
+    let second = w.file("second.json", &second);
+    let (code, _, err) = w.check(&second, &["--follows", &first]);
+
+    assert_eq!(code, EXIT_FAILURE);
+    assert!(
+        err.contains(
+            "refused: it gives another answer for fmt, which the earlier receipt answered on the same tree"
+        ),
+        "{err}"
+    );
 }
+
+mod binding;
+mod unbound;

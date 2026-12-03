@@ -368,7 +368,7 @@ A witness check MUST run only through the launcher
 (`parinn witness-check start`), outside any agent context, on a fresh checkout
 of the exact commit, by a node whose git identity authored no commit on the
 branch since it left its base (LANE-05), with network, local endpoints, the OS
-user's home directory (`HOME`), the principal's home (its platform key-store
+user's home directory (`HOME`), the principal's home (its platform key store
 entries included, SEC-10) and every write outside that checkout (the
 repository's git directory and its other worktrees included) denied, and MUST
 record its command by commitment, exit status and tree hash as a `structural`

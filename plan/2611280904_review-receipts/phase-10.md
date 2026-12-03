@@ -68,7 +68,10 @@ audited. The benchmarks `hook_pre_tool_use_planned_check` and
 generated worktree of 3,000 tracked files and 32 MiB, the match
 included: about 15 to 45 ms of NFR-01's 150 ms on a fresh home, a floor
 of NFR-01 (ENG-15).
-Open: `make`'s binding, and `PostToolUseFailure`.
+Open: `PostToolUseFailure`.
+
+Progress: `make` binds by worktree matches (REC-27, ADR-2611301106).
+REC-27 stays `@pending`.
 
 ENG-42's and ENG-44's scenarios name the token key of phase 11. ENG-44's
 also runs the decision code over the review outcome again, in phase 5.

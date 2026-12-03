@@ -348,19 +348,30 @@ request that adds an unpinned action or an untrusted expansion fails.
 `parinn result-receipt plan` MUST work out, from the default branch's list of
 checks and a commit, which checks a result receipt for that commit needs, and
 MUST start none of them.
+The list of checks MUST hold one check entry to a line, its check's name and its
+command, and a check entry's entry digest MUST be the SHA-256 of that line's
+bytes without its line feed, so a changed command is another check entry; `plan`
+and `make` read the list at the path `--checks` names, which each planned command
+carries (§9.5).
 Each check MUST run as its own tool call of the editing run, so its result is an
 own check (LANE-05); a check script each repository copies and owns MAY start them,
 one per tool call, until the launcher takes the start over under an accepted
 ENG-29 decision record.
 `parinn result-receipt make` MUST then sign a result receipt holding the commit
 and its tree, every own-check result its node recorded for that commit, each
-bound by digest to its entry in the default branch's list of checks and keeping
+bound by digest to its check entry in the default branch's list of checks and keeping
 its evidence class, at most `own check`, the review outcome as the review wrote
 it (ENG-28), the digests of the list of checks and the reviewer definitions it
 ran under, the digest of the earlier result receipt it names, and the SHA-256
 digest of the `parinn` release executable that signs it, which that executable
 reads of itself.
-A result whose tree is `unbound` MUST be signed as `claim`.
+`make` MUST first run the ingest `parinn ingest --all` runs, itself and starting
+no program, then compare the record as one snapshot holds it; while a transcript
+fails to ingest or a hook observation waits outside the record, every result
+MUST be `unbound`.
+A result whose tree is `unbound` MUST be signed as `claim`, and `make` MUST name
+its check with why, never its command, which `parinn result-receipt plan` gives,
+for the check to be run again, and count and audit it (I6).
 `make` MUST sign every commit it is asked for, pass or fail, and MUST sign each
 result and the review outcome exactly as recorded, so a receipt never raises a
 result's evidence class and always shows which results were reused and which

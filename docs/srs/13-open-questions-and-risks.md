@@ -1,7 +1,7 @@
 ---
 title: "13. Open questions and risks"
 summary: >-
-  Open questions OQ-01..58 with their resolution path, and the risk
+  Open questions OQ-01..59 with their resolution path, and the risk
   register with mitigations.
 ---
 # 13. Open questions and risks
@@ -18,8 +18,8 @@ summary: >-
   exclude.
   Closed by the stakeholder (13 October 2026) on S6's findings: v1 takes (a),
   coexisting with native compaction, and NG1 stands.
-  S6 found, on Claude Code 2.1.296, that a `PreCompact` hook whose command exits
-  2 blocks a manual compaction and every automatic one (ASM-09).
+  S6 found, on Claude Code 2.1.296, that a `PreCompact` hook exiting 2 blocks a
+  manual compaction and every automatic one (ASM-09).
   The harness tries again each time it calls the model past its threshold.
   At the full context window it tries once more, then ends the turn with "Prompt
   is too long" before any `Stop` hook, and refuses every later prompt the same
@@ -492,9 +492,7 @@ summary: >-
   no secret, home path or record content (ADM-17); (i) recorded fixtures pass a
   residual-identifier check (ENG-17); and format drift is detected at runtime
   and nightly (REC-26, ENG-17).
-  Amended 29 November 2026 (ADR-2611291647): ParleyInn also installs REC-27's
-  `PreToolUse`, `PostToolUse` and `PostToolUseFailure` hooks, which write
-  nothing.
+  REC-27's Bash hooks write nothing (ADR-2611291647).
   - Resolution path: Stakeholder; security review, before M1 ships the hook
     handlers
 - **OQ-52**: Closed by the stakeholder (13 October 2026): PRV-12 makes key
@@ -517,8 +515,7 @@ summary: >-
   s after the call, while a `PreToolUse` hook input names the subagent
   (`agent_id`) and the tool-use id before the call (S1).
   Closed by the stakeholder (13 October 2026): the server finds the run through
-  the ingested transcript, waiting a bounded time and refusing past it, with
-  each call logged and the edge cases tested (PRV-14).
+  the ingested transcript (PRV-14).
   - Resolution path: Closed: PRV-14.
 - **OQ-55**: Moot (stakeholder, 21 October 2026): the MCP server mints every
   run-seat key, the main run's included, and nothing is handed over at launch
@@ -549,6 +546,9 @@ summary: >-
 - **OQ-58**: Should `parinn ingest --path`'s act name its path by a commitment?
   Its unkeyed digest lets a log's holder confirm a guess (REC-22, I8).
   - Resolution path: Before M8.
+- **OQ-59**: Which structural fields give REC-27 a subagent's id and parent
+  Agent call, and a background call's end?
+  - Resolution path: ENG-29 ADRs on PRV-08, before REC-27 ships.
 
 ## 13.2 Risks
 

@@ -17,7 +17,7 @@ pub(crate) struct Check {
 
 /// The list of checks and its digest.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct CheckList {
+pub(crate) struct ListOfChecks {
     /// SHA-256 of the file's bytes.
     pub(crate) digest: Digest,
     pub(crate) checks: Vec<Check>,
@@ -49,7 +49,7 @@ impl fmt::Display for ListError {
 
 impl std::error::Error for ListError {}
 
-impl CheckList {
+impl ListOfChecks {
     /// The list `bytes` spell.
     ///
     /// # Errors

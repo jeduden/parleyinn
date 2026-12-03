@@ -29,13 +29,14 @@ summary: >-
   digest of its root path, so a node rebuilds which identity each worktree is
   bound to from its writer logs (LANE-02).
 - **Worktree match**: A structural hook observation recorded before and after
-  each `Bash` tool call of a planned check, holding the call's tool-use id, the
-  checked-out commit, its tree, and whether the worktree's tracked and
-  non-ignored untracked files are exactly that tree: `matches`, `differs`, or
-  `unknown` when that cannot be decided or the call runs in the background,
-  never read as `matches` (REC-27). A
-  change to an ignored file is not seen. It is no worktree checkpoint (Record):
-  it carries no branch and no diff.
+  each `Bash` tool call of a planned check, holding the run its hook input
+  identifies, the harness session's main run even for a subagent's call, as no
+  `agent_id` is read (OQ-59), the call's tool-use id, the checked-out commit,
+  its tree, and whether the worktree's tracked and non-ignored untracked files
+  are exactly that tree: `matches`, `differs`, or `unknown` when that cannot be
+  decided or the call runs in the background, never read as `matches` (REC-27).
+  A change to an ignored file is not seen. It is no worktree checkpoint
+  (Record): it carries no branch and no diff.
 - **Forge**: The service that keeps remotes, issues, pull requests, reviews
   and branch protection, and approves and lands; its **forge reports** count
   as `asserted` (LANE-08). A **forge import grant** is the credential owner's
@@ -84,7 +85,12 @@ summary: >-
   forge reports, one of its **required checks** included, is a forge report,
   not a result. A **planned check** is one `parinn result-receipt plan` names
   for a commit's result receipt, run as its own tool call of the editing run
-  (ENG-42).
+  (ENG-42). The **list of checks** is the file on the default branch that names
+  each check a result receipt answers, one **check entry** to a line: the
+  check's name and its command. A check entry's digest, its **entry digest**,
+  is the SHA-256 of that line's bytes without its line feed, so a result binds
+  to the exact check entry it ran under and a changed command is another check
+  entry (ENG-42).
 - **Result**: What a room's seats established: a check passing or failing on a
   **tree** (git's snapshot of a commit's files), or a claim stated in text. It
   names the intent version and carries one evidence class; it is derived from
@@ -97,29 +103,30 @@ summary: >-
   the editing run's transcript on that run's node, passing or failing by its
   tool result's structural `is_error`, on the latest worktree checkpoint plus
   the edits recorded since, or, for a planned check, on its commit's tree when
-  one worktree match before its tool call and one after both say `matches` for
-  that commit and tree, no other tool call of any run in that worktree is
-  recorded between them and none run in the background is still running
-  (LANE-05). Otherwise, when a planned check lacks those matches or any own
-  check's edits since its worktree checkpoint are not fully recorded, the
-  result is **unbound**: the mark a result gets when its tree is not bound,
-  counting as a `claim` (LANE-05).
+  exactly one worktree match before its tool call and exactly one after both say
+  `matches` for that commit and tree, no other tool call of any run in that
+  worktree ran between them, as REC-27 decides, and none run in the background
+  is still running (LANE-05). A result is **unbound** when no tree it was
+  executed on is established: for a planned check, REC-27 did not record exactly
+  one `matches` before and one after its call for that commit and tree, another
+  tool call ran between them, as REC-27 decides, or one in the background may
+  still run; for any other own check, the edits since its worktree checkpoint
+  are not fully recorded. It counts as a `claim` (LANE-05).
 - **Witness check**: A check re-run through the launcher, outside any agent
   context, on a fresh checkout of the exact commit, by a node whose **git
   identity** (the author and commit-signing identities its git configuration
   sets) authored no commit on the branch since it left its base (OWN-18).
 - **CI attestation**: A check's exit status for the exact commit, signed by a CI
   key the room's owner enrolled and recorded in the room (LANE-05, LANE-22).
-- **Result receipt**: The receipt (Record) of the own-check results the
-  editing run's node recorded for one commit, each bound by digest to its entry
-  in the default branch's checks and keeping its evidence class, at most
+- **Result receipt**: The receipt (Record) of the own-check results the editing
+  run's node recorded for one commit, each bound by digest to its check entry in
+  the default branch's list of checks and keeping its evidence class, at most
   `own check` (ENG-42; the classes are LANE-05's), with the review outcome
-  ENG-28 writes, unchanged, and the digest of the executable that signed it.
-  The node's device key signs it or, on an ephemeral node, the token key its
-  access token carries, with its token certificate, under a domain tag no
-  principal act, post, pin or other receipt carries. No CI key signs it, so it
-  is no CI attestation; `parinn result-receipt check` checks it with no
-  network (ENG-44).
+  ENG-28 writes, unchanged, and the digest of the executable that signed it. The
+  node's device key signs it or, on an ephemeral node, the token key its access
+  token carries, with its token certificate, under a domain tag no principal
+  act, post, pin or other receipt carries. No CI key signs it, so it is no CI
+  attestation; `parinn result-receipt check` checks it with no network (ENG-44).
 - **Landing**: Git or the forge merging commits into the repository's default
   branch or a branch the forge protects; a landing is never a verdict. A branch
   lands when its head lands.

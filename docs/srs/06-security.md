@@ -161,13 +161,13 @@ Every other seat key the node uses, whose writers the core seals once REC-18
 ships (an ingested run's, which ingest mints, included), and the device key MUST
 be generated on the node, kept in a platform key store the core reaches from
 inside the core (no socket, no program start) where one exists, named per OS, in
-an entry named per home, so two homes of one OS user never share a key, or else
-in a file only the principal's OS user can read (SEC-02), never inherited from
-the environment unless a configuration setting under ADM-04 opts in, and never
-logged, exported, backed up or placed in a segment; a token key MUST be kept the
-same way; keys kept in a platform key store, and a run-seat key in its MCP
-server's memory, are bound to the home (I8); `parinn status` MUST say when a key
-is a file an unsandboxed agent of the same OS user could read.
+a key store entry named per home, so two homes of one OS user never share a key,
+or else in a file only the principal's OS user can read (SEC-02), never
+inherited from the environment unless a configuration setting under ADM-04 opts
+in, and never logged, exported, backed up or placed in a segment; a token key
+MUST be kept the same way; keys kept in a platform key store, and a run-seat key
+in its MCP server's memory, are bound to the home (I8); `parinn status` MUST say
+when a key is a file an unsandboxed agent of the same OS user could read.
 A seat key missing from where it is kept MUST be audited and counted and minted
 anew under SEC-27.
 Every device key or token key the node starts using MUST be recorded as a
@@ -300,12 +300,19 @@ only, the run's worktree, found from the `cwd` of the `SessionStart` hook input
 its MCP server holds the session binding for (REC-13), never a transcript
 line's, up to the repository's top level after resolving symlinks, and its
 repository's git directory, the one that worktree names.
-The one exception is a path the principal names on `parinn ingest --path` at a
-terminal, an explicit widening principal act (OWN-11) allowed once resolved,
-symlinks included (REC-22); a path from hook input or a transcript line never
-has it.
+The one exception among received paths is a path the principal names on
+`parinn ingest --path` at a terminal, an explicit widening principal act
+(OWN-11) allowed once resolved, symlinks included (REC-22); a path from hook
+input or a transcript line never has it.
 A path outside every root and not so named, or one that leaves its root once
 symlinks are resolved, MUST be rejected and audited.
+Apart from received paths, REC-27's read MAY open git's own fixed configuration
+files read-only, and only at their fixed places: `/etc/gitconfig`,
+`~/.gitconfig`, the `config`, `attributes` and `ignore` files of the XDG git
+configuration directory (`$XDG_CONFIG_HOME/git`, else `~/.config/git`) and
+`/etc/gitattributes`. It MUST NOT open one at a path a hook input, a transcript
+line or configuration names, and a configuration that includes another or names
+its own ignore or attributes file leaves the match `unknown`.
 ParleyInn MUST NOT write inside the run's repository except where ADM-13 allows.
 
 ### SEC-19

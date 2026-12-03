@@ -33,7 +33,7 @@ use hook::planned_check::PlannedCheck;
 use repository::{Deadline, Located, UserGitConfig};
 use store::{Side, WorktreeMatch, WorktreeMatchState};
 
-use crate::result_receipt::list::CheckList;
+use crate::result_receipt::list::ListOfChecks;
 use crate::result_receipt::planned::Planner;
 
 /// A `Bash` tool call whose command reads as a planned check's. Its
@@ -321,7 +321,7 @@ pub(super) fn decide(call: &Call, reading: &Reading) -> Decided {
         Ok(None) => return unknown(Unknown::NoList),
         Err(e) => return unknown(Unknown::ListUnread(e)),
     };
-    let Ok(list) = CheckList::parse(&listed) else {
+    let Ok(list) = ListOfChecks::parse(&listed) else {
         return unknown(Unknown::ListUnparsed);
     };
     if !planned_by(call, &list) {
@@ -401,7 +401,7 @@ fn inside(path: &str) -> bool {
 /// Whether `call`'s command is exactly the command `plan` gives for the
 /// entry of `list` that it names, its entry digest included (REC-27).
 /// Words `plan` would refuse give no command, so none equals it.
-fn planned_by(call: &Call, list: &CheckList) -> bool {
+fn planned_by(call: &Call, list: &ListOfChecks) -> bool {
     let p = &call.planned;
     Planner::new(p.script, p.checks, p.program, p.os_user).is_ok_and(|planner| {
         list.checks

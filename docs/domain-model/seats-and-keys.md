@@ -113,12 +113,12 @@ summary: >-
   recorded managed-policy listing names whose signature lets a confirm, choose
   or reject count without a presence proof (SEC-22, PRV-16).
 - **Key store**: Where the core keeps the keys SEC-10 binds to a home, each in
-  its own **entry**, named for that home so two homes never share a key: the
-  platform key store where one exists (the macOS Keychain; on Windows, a file
-  DPAPI protects for the OS user), else a file only the principal's OS user can
-  read, which `parinn status` names. A key missing from its entry is told apart
-  from a key store that is locked or cannot be read, which never counts as a
-  missing key (SEC-10, PRV-17).
+  its own **key store entry**, named for that home so two homes never share a
+  key: the platform key store where one exists (the macOS Keychain; on Windows,
+  a file DPAPI protects for the OS user), else a file only the principal's OS
+  user can read, which `parinn status` names. A key missing from its key store
+  entry is told apart from a key store that is locked or cannot be read, which
+  never counts as a missing key (SEC-10, PRV-17).
 - **Seat certificate**: A device key's or token key's signature over a seat key,
   scoped to the seat's room and naming its seat kind and whether it is an ingest
   seat, that the seat key countersigns (PRV-10, PRV-11). Its **certificate
