@@ -3,17 +3,18 @@ id: ADR-2612031005
 title: "Five structural facts and a hook order let REC-27 prove a result clean"
 status: proposed
 summary: >-
-  ENG-29's record of a change to PRV-08. On the stakeholder's choice of
-  1 December 2026, the record gains five structural facts so that a
+  ENG-29's record of a change to PRV-08. On the stakeholder's choice
+  of 1 December 2026, the record gains five structural facts so that a
   planned check run again once the agent's other work is done binds to
-  its commit's tree: each harness session's worktree digest, its end
-  through a `SessionEnd` hook, a subagent run's parent tool call, a
-  background call's completion event, and the `agent_id` of a tool
-  call's hook observation. A hook order, taken as each hook fires,
-  orders start observations, end observations and worktree matches
-  across harness sessions. REC-29 binds only what these prove, and a
-  missing link still leaves the result unbound. No invariant's words
-  change. The security reviewer is the stakeholder, `jeduden`.
+  its commit's tree: the worktree digest of each harness session's
+  start observations, its end through a `SessionEnd` hook, a subagent
+  run's parent tool call, a background call's completion event, and
+  the `agent_id` of a tool call's hook observation. A hook order,
+  taken as each hook fires, orders start observations, end
+  observations and worktree matches across harness sessions. REC-29
+  binds only what these prove, and a missing link still leaves the
+  result unbound. No invariant's words change. The security reviewer
+  is the stakeholder, `jeduden`.
 ---
 # ADR-2612031005: five structural facts let REC-27 prove a result clean
 
@@ -113,13 +114,15 @@ back each fact, with four findings that shape the decision:
   hook order, its latest start or end observation before the first match is an
   end, or it has none and a start after the second, and no start of it lies
   between; (3) its run and the check's descend through parent links from one
-  run, in whose log the tool call each descends from, or the check's own call,
-  is answered before the other is made. A foreground `Agent` call is answered by
-  its tool result, a background call by its completion event. Whatever else
-  holds, a call run in the background with no completion event still runs. A run
-  reached through a parent link counts only when it, and every run below it,
-  holds no call run in the background, so an interim background-end line ends
-  nothing.
+  run, in whose run seat's writer the tool call each descends from, or the
+  check's own call, is answered before the other is made. A foreground `Agent`
+  call is answered by its tool result, a background call by its completion
+  event. Whatever else holds, a call run in the background with no completion
+  event still runs. A run reached through a parent link counts only when it, and
+  every run below it, holds no call run in the background, so an interim
+  background-end line ends nothing. A run's tool calls are ordered by `seq` only
+  within one writer, so a call in another writer counts as running between the
+  matches.
 - **PRV-08 changes.** Two of its sentences change, and its length stays
   at 50 lines. Its sentence on a `UserPromptSubmit` observation ends
   "…; a hook input without a `prompt_id` keeps none; a tool call's hook

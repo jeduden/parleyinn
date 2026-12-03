@@ -509,10 +509,10 @@ session, never its `reason`, and MUST write nothing to the agent: no output,
 nothing on stderr and exit 0 on every path, failing open within its hook budget
 (I9).
 Each start observation, end observation and worktree match MUST keep its hook
-order: its place among the hook observations this node's hook handlers held,
-taken under one lock across the home's processes while its hook runs,
-increasing and never reused on this node; one whose hook order cannot be taken
-within its hook budget MUST keep none, counted and audited (I6).
+order: its place among the hook observations this node's hook handlers recorded,
+taken under one lock across the home's processes while its hook runs, increasing
+and never reused on this node; one whose hook order cannot be taken within its
+hook budget MUST keep none, counted and audited (I6).
 Ingest MUST record a structural completion event naming the tool-use id that a
 background-end line's opening field names (ASM-25), only from a background-end
 line (Claude Code: `promptSource` `system` with `origin.kind`
@@ -540,11 +540,11 @@ them, its latest start or end observation before the check's first worktree
 match in hook order being an end observation, or it having none and a start
 observation after the second, and none of its start observations lying between
 the two; or (c) its run and the check's run descend, through parent links naming
-their parent's tool call (REC-02), from one run, in whose log each tool call of
-the other run, or the call it descends from, and the check's call, or the call
-the check's run descends from, are ordered, one answered before the other is
-made, a foreground `Agent` call being answered by its tool result and a call run
-in the background by its completion event (REC-28).
+their parent's tool call (REC-02), from one run, in whose run seat's writer each
+tool call of the other run, or the call it descends from, and the check's call,
+or the call the check's run descends from, are ordered, one answered before the
+other is made, a foreground `Agent` call being answered by its tool result and a
+call run in the background by its completion event (REC-28).
 A run reached through a parent link MUST count under (c) only when it and every
 run below it hold no call run in the background, so an interim background-end
 line ends nothing (ASM-25).
@@ -553,8 +553,11 @@ any run this node holds, MUST count as still running.
 A run of a harness session with no start observation, such as one only
 `parinn ingest` recorded, MUST count as in the check's worktree and running.
 A parent link that names no tool call, and a start observation, end observation
-or worktree match with no hook order, MUST order nothing.
+or worktree match with no hook order, MUST order nothing. A run's tool calls,
+the check's run's included, MUST be ordered by `seq` only within one writer: a
+tool call of the run in a writer other than the one that holds the check's call,
+or the parent's call, MUST count as running between the matches.
 Each result another run leaves `unbound` MUST be reported with why, naming that
-run by its writer, never by transcript text, and counted and audited under
+run by its writers, never by transcript text, and counted and audited under
 `result_receipt_unbound` (ENG-42, I6); the decision MUST read only the writer
 logs and the node's key set, never a clock or the disk (I10).
