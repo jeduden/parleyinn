@@ -18,7 +18,8 @@ Feature: Non-functional requirements (NFR)
     Examples:
       | Event              | target                                                                                                                                          |
       | UserPromptSubmit   | 50 ms                                                                                                                                           |
-      | SessionStart       | 150 ms                                                                                                                                          |
+      | SessionStart       | 150 ms, its hook order and worktree digest (REC-28) included                                                                                    |
+      | SessionEnd         | 150 ms, its hook order (REC-28) included                                                                                                        |
       | PermissionRequest  | 50 ms of ParleyInn's own processing beyond the wait, which ends within the principal's hold window and at least 10 s before the harness timeout |
       | PreToolUse         | 150 ms, its worktree match (REC-27) included, over a generated worktree of 3,000 tracked files and 32 MiB                                       |
       | PostToolUse        | 150 ms, its worktree match (REC-27) included, over a generated worktree of 3,000 tracked files and 32 MiB                                       |

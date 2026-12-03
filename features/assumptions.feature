@@ -272,7 +272,7 @@ Feature: Assumptions register (ASM)
     When its hook inputs and transcript lines are read
     Then the parent's "Agent" tool result names "toolUseResult.agentId", which each line of the subagent's transcript carries
     And every hook input of the subagent's tool calls carries its "agent_id", and no hook input of the main run's does
-    And each of the subagent's tool calls fires after the parent's "PreToolUse" of "Agent" and is answered before its "PostToolUse"
+    And each of the subagent's tool calls fires after the parent's "PreToolUse" of "Agent", and each one not run in the background is answered before the parent's "PostToolUse" of "Agent"
     And a recorded background "Agent" call's tool result says "isAsync"
     And a continued subagent writes no line after its parent's tool result unless another tool result names its agent id again
 
