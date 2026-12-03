@@ -491,7 +491,7 @@ fn a_parent_link_loop_or_a_parent_the_record_lacks_orders_nothing() {
             call: "x".to_owned(),
         },
     );
-    assert!(decide(&record).is_err());
+    assert_eq!(decide(&record).map_err(|b| b.run), Err(sub_run("s", "a")));
     let mut record = with_check();
     add(
         &mut record,
