@@ -297,9 +297,16 @@ fn only_a_tool_call_or_a_line_that_may_hold_a_tool_result_has_a_class() {
     }
     assert_eq!(
         class(&Provenance::HarnessText),
-        Some(Class::HarnessText),
+        Some(Class::Unclassified),
         "a line kept whole as format drift may hold a tool call"
     );
+    assert_eq!(
+        class(&Provenance::Unparsed),
+        Some(Class::Unclassified),
+        "so may a line of a type no supported version records"
+    );
+    assert!(recorded_line(EventKind::TranscriptLine) && recorded_line(EventKind::UnparsedLine));
+    assert!(!recorded_line(EventKind::HookObservation));
     for other in [
         Provenance::User,
         Provenance::Assistant,
@@ -366,7 +373,7 @@ fn each_tool_call_a_harness_text_line_seems_to_make_names_none_and_runs_on() {
     .to_string();
     let harness = |seq, text: String| Held {
         address: at(seq),
-        class: Class::HarnessText,
+        class: Class::Unclassified,
         text,
     };
     let lines = [
@@ -374,6 +381,14 @@ fn each_tool_call_a_harness_text_line_seems_to_make_names_none_and_runs_on() {
         harness(2, result_text("a", None)),
         harness(3, two),
         harness(4, "a system reminder".to_owned()),
+        harness(
+            4,
+            json!({"type": "x-new", "message": {"content": [{"type": "tool_use"}]}}).to_string(),
+        ),
+        harness(
+            4,
+            json!({"type": "x-new", "message": {"content": "text"}}).to_string(),
+        ),
         harness(5, String::new()),
         result(6, "h", None),
     ];
@@ -392,7 +407,15 @@ fn each_tool_call_a_harness_text_line_seems_to_make_names_none_and_runs_on() {
     };
     assert_eq!(
         got.calls,
-        [interval("a", 1, None), unknown.clone(), unknown],
+        [
+            interval("a", 1, None),
+            unknown.clone(),
+            unknown.clone(),
+            CallInterval {
+                called: moment(4),
+                ..unknown
+            }
+        ],
         "its tool-use ids are never read"
     );
 }
@@ -405,6 +428,26 @@ fn ingested(lines: &[Value]) -> Process {
     let (code, _, err) = p.invoke(&["ingest", "--path", &path], &DEV);
     assert_eq!(code, crate::EXIT_OK, "{err}");
     p
+}
+
+#[test]
+fn a_tool_call_line_whose_text_is_gone_is_read_as_a_call_that_names_none() {
+    let p = ingested(&testkit::transcript::pair(1, "ok").unwrap());
+    let store = Store::open_read_only(&p.parinn_home().join("store.db")).unwrap();
+    let run = store.ingested_runs().unwrap()[0].writer;
+    let log = store.log(run).unwrap();
+    let called = log
+        .iter()
+        .find(|e| line(e).is_some_and(|l| l.class == Class::Call))
+        .unwrap();
+    let mut gone = called.clone();
+    gone.content = None;
+
+    assert_eq!(
+        line(&gone).map(|l| (l.class, l.text)),
+        Some((Class::Call, "")),
+        "it is still read, so it runs on"
+    );
 }
 
 #[test]
@@ -440,20 +483,13 @@ fn only_the_writers_of_this_node_s_own_ingested_runs_are_read() {
     let log = store.log(writers[0]).unwrap();
     let transcript_lines = log
         .iter()
-        .filter(|e| e.link.header.kind == EventKind::TranscriptLine)
+        .filter(|e| recorded_line(e.link.header.kind))
         .count();
     let classes: Vec<Class> = log.iter().filter_map(line).map(|l| l.class).collect();
-    assert_eq!(classes, [Class::Call, Class::Result]);
-    let called = log
-        .iter()
-        .find(|e| line(e).is_some_and(|l| l.class == Class::Call))
-        .unwrap();
-    let mut gone = called.clone();
-    gone.content = None;
     assert_eq!(
-        line(&gone).map(|l| (l.class, l.text)),
-        Some((Class::Call, "")),
-        "a tool call line whose text is gone is still read, as a call that names none"
+        classes,
+        [Class::Unclassified, Class::Call, Class::Result],
+        "the unparsed first line is read for the tool calls it seems to make"
     );
     assert!(
         transcript_lines > classes.len(),
