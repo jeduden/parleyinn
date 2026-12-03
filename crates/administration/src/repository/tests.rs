@@ -857,3 +857,18 @@ fn other_key_events_leave_the_names_of_worktrees_as_they_were() {
     assert_eq!(f.bind(&one), Outcome::Bound { provisional: false });
     assert_eq!(f.bind(&two), Outcome::Bound { provisional: false });
 }
+
+#[test]
+fn a_worktrees_digest_from_its_resolved_root_and_device_key_is_the_bind_events() {
+    let mut f = fixture();
+    let app = f.path("app");
+    rooted(&app, "a");
+    f.bind(&app);
+    let resolved = fs::canonicalize(&app).unwrap();
+
+    let digest = worktree_digest_of(&device_name_secret(f.node.device()), &resolved);
+
+    assert_eq!(f.binds()[0]["worktree_digest"], digest.as_str());
+    assert_eq!(device_name_secret(f.node.device()), name_secret(&f.node));
+    assert_ne!(worktree_digest_of(&[0; 32], &resolved), digest);
+}
