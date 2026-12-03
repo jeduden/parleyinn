@@ -39,7 +39,8 @@ unbound.
 Each fact is a structural field of a hook observation or of a
 transcript line. I2 lets a hook observation count only as PRV-08
 allows, and ENG-29 guards PRV-08 ([ADR-2611152235][guard]). This
-record is the accepted ADR that change needs.
+record is the ADR that change needs, once the stakeholder accepts it;
+until then it is proposed and the change does not land.
 
 The recordings of Claude Code 2.1.296 under `testdata/claude-code`
 back each fact, with four findings that shape the decision:
@@ -211,6 +212,16 @@ review itself.
   could confirm a guessed path (as OQ-58 says for `parinn ingest`).
 - **Read a background-end line's `<status>`.** A `completed` one can be interim,
   so its status proves nothing the subagent rule does not.
+
+## Amends ADR-2611301106
+
+[ADR-2611301106][bind] decided that any tool call of another run leaves
+a result `unbound` until a structural link orders it. This record adds
+those links. REC-29 can now show another run's call apart from a
+check's worktree matches by a worktree digest, by hook order, or by
+parent links, so such a call no longer leaves the result `unbound` on
+its own. A run that no harness session names still keeps the earlier
+rule. ADR-2611301106's decision text stays as it is.
 
 ## Consequences
 

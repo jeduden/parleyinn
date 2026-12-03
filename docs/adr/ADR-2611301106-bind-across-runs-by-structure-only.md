@@ -13,6 +13,10 @@ summary: >-
 ---
 # ADR-2611301106: another run's tool calls are ordered by structure only
 
+Amended by [ADR-2612031005][amended].
+
+[amended]: ADR-2612031005-structural-links-for-a-clean-result.md
+
 Accepted on the stakeholder's ruling of 30 November 2026. This record
 first proposed transcript timestamps, option (b) below. The
 stakeholder rejected it: "we need to detect clean vs unclean runs. if
