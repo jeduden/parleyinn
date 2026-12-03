@@ -268,6 +268,10 @@ pub enum Counter {
     /// recorded `unknown`: its state could not be decided, or the call
     /// runs in the background (REC-27, I6).
     WorktreeMatchUnknown,
+    /// A start observation or worktree match keeps no worktree digest
+    /// because its worktree or the device key could not be read, or not
+    /// within the hook budget (REC-28, I6).
+    WorktreeDigestNotKept,
 }
 
 impl Counter {
@@ -345,6 +349,7 @@ impl Counter {
             Self::ResultReceiptNotReused => "result_receipt_not_reused",
             Self::ResultReceiptUnbound => "result_receipt_unbound",
             Self::WorktreeMatchUnknown => "worktree_match_unknown",
+            Self::WorktreeDigestNotKept => "worktree_digest_not_kept",
         }
     }
 }

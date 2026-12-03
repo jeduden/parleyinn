@@ -201,6 +201,10 @@ fn each_counter_of_the_result_receipt_check_has_its_name() {
         Counter::WorktreeMatchUnknown.as_str(),
         "worktree_match_unknown"
     );
+    assert_eq!(
+        Counter::WorktreeDigestNotKept.as_str(),
+        "worktree_digest_not_kept"
+    );
 }
 
 #[test]
