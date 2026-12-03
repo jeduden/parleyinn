@@ -39,6 +39,14 @@ mod between;
 mod check;
 mod check_events;
 mod flags;
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "make reads it once the binding reads the record's links"
+    )
+)]
+mod links;
 pub(crate) mod list;
 mod make;
 pub(crate) mod planned;
