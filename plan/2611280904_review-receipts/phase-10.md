@@ -69,7 +69,8 @@ Open: `PostToolUseFailure`.
 Progress: `make` binds by worktree matches (REC-27, ADR-2611301106).
 REC-27 stays `@pending`.
 
-Progress: ADR-2612031005's links (proposed) are built: REC-27's
+Progress: ADR-2612031005's links are built, to land once it is
+accepted: REC-27's
 `agent_id`, REC-28's facts, REC-02's parent tool call, and REC-29's
 binding in `make`. All stay `@pending` until recordings back ASM-02 and
 ASM-23 to ASM-25.

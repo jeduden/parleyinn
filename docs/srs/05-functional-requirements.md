@@ -502,7 +502,8 @@ Each `SessionStart` hook observation, a harness session's start observation, and
 each worktree match MUST keep the worktree digest of the worktree its harness
 session's `cwd` resolves to: LANE-02's keyed digest of its resolved root path,
 with the fingerprint of the device key whose secret keys it, never the path,
-and none when the `cwd` resolves to no worktree or not within the hook budget.
+and none when the `cwd` resolves to no worktree or not within the hook budget,
+or the home holds no device key yet.
 A `SessionEnd` hook handler MUST record the harness session's end observation, a
 structural hook observation keeping no field of its input but the harness
 session, never its `reason`, and MUST write nothing to the agent: no output,
