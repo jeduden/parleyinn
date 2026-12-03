@@ -109,8 +109,9 @@ use all of its 50 ms budget.
 The confined row cannot also require that no overrun was counted. The
 confinement alone can reach the core's own 50 ms stop. The absolute
 budget is held on the unconfined release core instead. The benchmark
-suite's hook samples (`hook_session_start`, `hook_user_prompt_submit`,
-`hook_pre_tool_use_planned_check`, `hook_post_tool_use_planned_check`)
+suite's hook samples (`hook_session_start`, `hook_session_end`,
+`hook_user_prompt_submit`, `hook_pre_tool_use_planned_check`,
+`hook_post_tool_use_planned_check`)
 fail when the handler counted `hook_budget_exceeded` in the sample's
 home (ENG-15). On Linux, a planned check's sample whose handler left
 the worktree match `unknown` counts as overrun too, so it never times
