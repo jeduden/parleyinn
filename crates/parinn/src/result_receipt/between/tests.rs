@@ -573,3 +573,24 @@ fn an_interim_background_end_line_orders_nothing_even_once_the_call_below_it_end
         "the line before the check may be interim, as no final one follows"
     );
 }
+
+#[test]
+fn a_writer_two_runs_hold_calls_in_is_the_first_run_s_in_run_order() {
+    let mut record = with_check();
+    add(
+        &mut record,
+        sub_run("s", "x"),
+        w(1),
+        vec![call("y", 30, Some(31))],
+        Parent::NamesNothing,
+    );
+    add(
+        &mut record,
+        main_run("r"),
+        w(1),
+        vec![call("z", 40, Some(41))],
+        Parent::None,
+    );
+
+    assert_eq!(record.index().run_of(w(1)), Some(&main_run("r")));
+}

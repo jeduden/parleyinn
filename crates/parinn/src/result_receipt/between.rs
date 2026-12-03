@@ -126,11 +126,14 @@ impl Record {
             }
         }
 
-        Index {
+        let mut index = Index {
             record: self,
             run_of,
             children,
-        }
+            unended: None,
+        };
+        index.unended = index.first_unended();
+        index
     }
 }
 
@@ -142,9 +145,13 @@ pub(crate) struct Index<'r> {
     record: &'r Record,
     run_of: BTreeMap<WriterId, &'r RunId>,
     children: BTreeMap<WriterId, Vec<&'r RunId>>,
+    /// The first run, in run order, holding a call run in the background
+    /// with no completion event in its own writer's log after it: found
+    /// once, as it does not depend on the check (NFR-05).
+    unended: Option<&'r RunId>,
 }
 
-impl Index<'_> {
+impl<'r> Index<'r> {
     /// As [`Record::between`] says.
     pub(crate) fn between(&self, check: &Check<'_>) -> Result<(), Between> {
         let blocked = |id: &RunId| Between {
@@ -152,7 +159,7 @@ impl Index<'_> {
             writers: self.record.runs.get(id).map(writers).unwrap_or_default(),
             still_running: false,
         };
-        if let Some(id) = self.unended() {
+        if let Some(id) = self.unended {
             return Err(Between {
                 still_running: true,
                 ..blocked(id)
@@ -170,9 +177,8 @@ impl Index<'_> {
             .map_or(Ok(()), |(id, _)| Err(blocked(id)))
     }
 
-    /// The first run, in run order, holding a call run in the background
-    /// with no completion event in its own writer's log after it.
-    fn unended(&self) -> Option<&RunId> {
+    /// As [`Index::unended`] says.
+    fn first_unended(&self) -> Option<&'r RunId> {
         self.record.runs.iter().find_map(|(id, run)| {
             run.calls
                 .iter()
