@@ -47,6 +47,7 @@ fn a_session_end_holds_the_end_observation_keeping_its_harness_session_alone() {
             harness: None,
             at: NOW,
             hook_order: Some(2),
+            worktree_digest: None,
             worktree_match: None,
         },
         "placed by the transcript its session binding names, after the start in hook order; \

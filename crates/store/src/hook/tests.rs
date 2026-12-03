@@ -24,6 +24,7 @@ fn observed(hook: &str, session: &str, at: u64) -> Observation {
         at,
         worktree_match: None,
         hook_order: None,
+        worktree_digest: None,
     }
 }
 
@@ -49,6 +50,7 @@ fn matched(
         harness: None,
         at: 7,
         hook_order: None,
+        worktree_digest: None,
         worktree_match: Some(WorktreeMatch {
             tool_use_id: "toolu_1".to_owned(),
             side,
@@ -264,6 +266,39 @@ fn start_and_end_observations_and_worktree_matches_take_an_increasing_hook_order
         store.foreign_schema_objects().unwrap(),
         Vec::<String>::new()
     );
+}
+
+#[test]
+fn a_start_observation_and_a_worktree_match_read_back_with_their_worktree_digest() {
+    let dir = TempDir::new().unwrap();
+    let mut store = open(&dir);
+    let digest = WorktreeDigest {
+        digest: "d".repeat(64),
+        key: "f".repeat(64),
+    };
+    let start = Observation {
+        worktree_digest: Some(digest.clone()),
+        ..observed("SessionStart", "s1", 1)
+    };
+    let before = Observation {
+        worktree_digest: Some(digest),
+        ..matched(
+            "PreToolUse",
+            "s1",
+            Side::Before,
+            WorktreeMatchState::Matches,
+        )
+    };
+    store.hold_observation(&start, None).unwrap();
+    store.hold_observation(&before, None).unwrap();
+
+    let held: Vec<Observation> = store
+        .hook_observations()
+        .unwrap()
+        .into_iter()
+        .map(|h| h.observation)
+        .collect();
+    assert_eq!(held, [ordered(&start, 1), ordered(&before, 2)]);
 }
 
 #[test]

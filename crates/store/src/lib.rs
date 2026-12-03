@@ -52,7 +52,9 @@ use rusqlite::{
 };
 use serde_json::Value;
 
-pub use hook::{Held, Observation, PromptCommitment, Side, WorktreeMatch, WorktreeMatchState};
+pub use hook::{
+    Held, Observation, PromptCommitment, Side, WorktreeDigest, WorktreeMatch, WorktreeMatchState,
+};
 pub use payload::{Disk, OsDisk, Payloads};
 pub use purge::{Erase, Finished, Purged};
 pub use recall::{EventFacts, RangeEvent, RecallReach, Stats};

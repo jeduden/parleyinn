@@ -474,6 +474,7 @@ fn hold_start(p: &Process, session: &str, at: u64) {
         harness: None,
         at,
         hook_order: None,
+        worktree_digest: None,
         worktree_match: None,
     };
     store(p).hold_observation(&observation, None).unwrap();

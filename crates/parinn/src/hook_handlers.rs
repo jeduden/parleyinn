@@ -529,6 +529,7 @@ impl<'j> Recording<'j> {
             harness: None,
             at: self.job.now,
             hook_order: None,
+            worktree_digest: None,
             worktree_match: found,
         }
     }

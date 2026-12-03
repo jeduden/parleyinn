@@ -18,6 +18,7 @@ fn held(id: i64, hook: &str, session: &str) -> Held {
             harness: None,
             at: 1,
             hook_order: None,
+            worktree_digest: None,
             worktree_match: None,
         },
         appended: false,
@@ -191,4 +192,18 @@ fn a_start_or_end_observation_event_holds_its_hook_order() {
         json!({"hook": "SessionEnd", "harness_session": "s", "run": run.to_string(),
                "offset": 10, "hook_order": 7})
     );
+}
+
+#[test]
+fn a_start_observation_event_holds_its_worktree_digest_and_its_key_never_a_path() {
+    let run = WriterId::derive(&[1; 32]);
+    let mut start = held(1, "SessionStart", "s");
+    start.observation.worktree_digest = Some(store::WorktreeDigest {
+        digest: "d".repeat(64),
+        key: "f".repeat(64),
+    });
+    let content = content(&start, run);
+    assert_eq!(content["worktree_digest"], "d".repeat(64));
+    assert_eq!(content["digest_key"], "f".repeat(64));
+    assert!(!content.to_string().contains(&start.observation.cwd));
 }

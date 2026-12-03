@@ -67,15 +67,18 @@ CREATE TABLE IF NOT EXISTS worktree_matches (
 ";
 
 /// The table of hook observations' fields REC-27 and REC-28 added after
-/// their tables were made: a worktree match's `agent_id`, and the hook
-/// order of a start observation, an end observation or a worktree match.
+/// their tables were made: a worktree match's `agent_id`, the hook order
+/// of a start observation, an end observation or a worktree match, and
+/// the worktree digest of a start observation or a worktree match.
 /// Made when the first is held, so a store made before it holds none,
 /// and reads as it did. It keeps only structural fields (PRV-08).
 pub(crate) const OBSERVATION_FIELDS: &str = "
 CREATE TABLE IF NOT EXISTS hook_observation_fields (
     observation INTEGER PRIMARY KEY,
     agent_id TEXT,
-    hook_order INTEGER
+    hook_order INTEGER,
+    worktree_digest TEXT,
+    digest_key TEXT
 ) STRICT;
 ";
 
@@ -134,10 +137,10 @@ const MATCHED: &str = ", m.tool_use_id, m.side, m.commit_id, m.tree_id, m.state"
 const UNMATCHED: &str = ", NULL, NULL, NULL, NULL, NULL";
 
 /// The columns of its later fields.
-const FIELDS: &str = ", f.agent_id, f.hook_order";
+const FIELDS: &str = ", f.agent_id, f.hook_order, f.worktree_digest, f.digest_key";
 
 /// The same columns, none, in a store with no such field.
-const NO_FIELDS: &str = ", NULL, NULL";
+const NO_FIELDS: &str = ", NULL, NULL, NULL, NULL";
 
 /// Where its worktree match is read from.
 const MATCHES_FROM: &str = " LEFT JOIN worktree_matches m ON m.observation = hook_observations.id";
@@ -184,6 +187,22 @@ pub struct Observation {
     /// for one held before the store took hook orders. Holding one sets
     /// it, whatever it was.
     pub hook_order: Option<u64>,
+    /// The worktree digest of the worktree its harness session's `cwd`
+    /// resolves to, a start observation's and a worktree match's: none
+    /// when it resolves to no worktree, or not within the hook budget
+    /// (REC-28).
+    pub worktree_digest: Option<WorktreeDigest>,
+}
+
+/// LANE-02's keyed digest of a worktree's resolved root path, never the
+/// path, with the fingerprint of the device key whose derived secret
+/// keys it (REC-28).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorktreeDigest {
+    /// The digest, in hex.
+    pub digest: String,
+    /// The device key's fingerprint, in hex.
+    pub key: String,
 }
 
 /// Which side of its tool call a worktree match was read on.
@@ -323,6 +342,11 @@ type MatchRow = (
     Option<String>,
 );
 
+/// A hook observation's later fields as SQLite returns them, beside its
+/// worktree match's agent id: its hook order and its worktree digest
+/// with its key.
+type Fields = (Option<i64>, Option<String>, Option<String>);
+
 /// The worktree match `row` holds, if any.
 ///
 /// # Errors
@@ -355,7 +379,8 @@ fn worktree_match(row: MatchRow) -> Result<Option<WorktreeMatch>, StoreError> {
     }))
 }
 
-fn held((row, matched, order): (Row, MatchRow, Option<i64>)) -> Result<Held, StoreError> {
+fn held((row, matched, fields): (Row, MatchRow, Fields)) -> Result<Held, StoreError> {
+    let (order, digest, key) = fields;
     let (id, hook, session, path, cwd, offset, source, prompt_id, attended) = (
         row.0, row.1, row.2, row.3, row.4, row.5, row.6, row.7, row.8,
     );
@@ -378,6 +403,9 @@ fn held((row, matched, order): (Row, MatchRow, Option<i64>)) -> Result<Held, Sto
             at: count(at),
             worktree_match: worktree_match(matched)?,
             hook_order: order.map(count),
+            worktree_digest: digest
+                .zip(key)
+                .map(|(digest, key)| WorktreeDigest { digest, key }),
         },
         appended,
         taken,
@@ -432,11 +460,46 @@ fn observations(
             r.get(19)?,
             r.get(20)?,
         );
-        Ok((row, matched, r.get(21)?))
+        Ok((row, matched, (r.get(21)?, r.get(22)?, r.get(23)?)))
     })?;
-    let rows: Vec<(Row, MatchRow, Option<i64>)> = rows.collect::<Result<_, _>>()?;
+    let rows: Vec<(Row, MatchRow, Fields)> = rows.collect::<Result<_, _>>()?;
 
     rows.into_iter().map(held).collect()
+}
+
+/// Holds the later fields of the observation `o`, held as `id`, inside
+/// its holding transaction `tx`: its worktree match's agent id, its
+/// worktree digest, and the next hook order when it keeps one (REC-27,
+/// REC-28).
+fn hold_fields(tx: &Connection, id: i64, o: &Observation) -> Result<(), StoreError> {
+    let ordered =
+        matches!(o.hook.as_str(), "SessionStart" | "SessionEnd") || o.worktree_match.is_some();
+    let order: Option<i64> = if ordered {
+        tx.execute_batch(HOOK_ORDERS)?;
+        tx.execute_batch(NEXT_ORDER)?;
+        Some(tx.query_row("SELECT last FROM hook_orders", [], |r| r.get(0))?)
+    } else {
+        None
+    };
+    let agent_id = o.worktree_match.as_ref().and_then(|m| m.agent_id.as_ref());
+    let digest = o.worktree_digest.as_ref();
+    if agent_id.is_some() || order.is_some() || digest.is_some() {
+        tx.execute_batch(OBSERVATION_FIELDS)?;
+        tx.execute(
+            "INSERT INTO hook_observation_fields
+                 (observation, agent_id, hook_order, worktree_digest, digest_key)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![
+                id,
+                agent_id,
+                order,
+                digest.map(|d| &d.digest),
+                digest.map(|d| &d.key)
+            ],
+        )?;
+    }
+
+    Ok(())
 }
 
 impl Store {
@@ -507,24 +570,7 @@ impl Store {
                 ],
             )?;
         }
-        let ordered =
-            matches!(o.hook.as_str(), "SessionStart" | "SessionEnd") || o.worktree_match.is_some();
-        let order: Option<i64> = if ordered {
-            tx.execute_batch(HOOK_ORDERS)?;
-            tx.execute_batch(NEXT_ORDER)?;
-            Some(tx.query_row("SELECT last FROM hook_orders", [], |r| r.get(0))?)
-        } else {
-            None
-        };
-        let agent_id = o.worktree_match.as_ref().and_then(|m| m.agent_id.as_ref());
-        if agent_id.is_some() || order.is_some() {
-            tx.execute_batch(OBSERVATION_FIELDS)?;
-            tx.execute(
-                "INSERT INTO hook_observation_fields (observation, agent_id, hook_order)
-                 VALUES (?1, ?2, ?3)",
-                params![id, agent_id, order],
-            )?;
-        }
+        hold_fields(&tx, id, o)?;
         tx.commit()?;
 
         Ok(id)

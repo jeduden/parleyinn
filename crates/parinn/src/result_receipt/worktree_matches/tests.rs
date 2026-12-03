@@ -389,6 +389,7 @@ fn observation(
         harness: Some(HARNESS),
         at: 0,
         hook_order: None,
+        worktree_digest: None,
         worktree_match: matched,
     }
 }

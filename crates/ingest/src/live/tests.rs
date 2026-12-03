@@ -208,6 +208,7 @@ fn a_held_hook_observation_lands_in_the_main_run_seat_where_its_hook_fired() {
         harness: Some(7),
         at: 1,
         hook_order: None,
+        worktree_digest: None,
         worktree_match: None,
     };
     store.hold_observation(&observation, None).unwrap();
