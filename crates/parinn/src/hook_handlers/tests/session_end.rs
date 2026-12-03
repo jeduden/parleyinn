@@ -73,7 +73,7 @@ fn a_session_end_with_no_session_binding_holds_its_end_observation_unplaced() {
 }
 
 #[test]
-fn a_session_end_without_a_harness_session_holds_nothing() {
+fn a_session_end_without_a_harness_session_holds_nothing_counted_and_audited() {
     let mut p = Process::new();
 
     let ran = hook(&mut p, "SessionEnd", |_| {
@@ -82,6 +82,14 @@ fn a_session_end_without_a_harness_session_holds_nothing() {
 
     assert_eq!(ran, (EXIT_OK, String::new(), String::new()));
     assert_eq!(held(&p), Vec::new());
+    assert!(
+        entries(&p)
+            .iter()
+            .any(|(counter, d)| counter.as_deref() == Some("hook_failed")
+                && d.contains("end observation not held: its hook input names no harness session")),
+        "{:?}",
+        entries(&p)
+    );
 }
 
 #[test]

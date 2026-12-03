@@ -619,9 +619,10 @@ impl<'j> Recording<'j> {
         roots: &[String],
         redact: &dyn Fn(&str) -> String,
     ) -> Result<(), Unheld> {
-        let Some(session) = input.session_id.as_deref() else {
-            return Ok(());
-        };
+        let session = input
+            .session_id
+            .as_deref()
+            .ok_or("end observation not held: its hook input names no harness session")?;
         let mut store = store.ok_or("store could not be opened")?;
         let binding = store.taken_session_start(session).map_err(|e| {
             Unheld::caused(
