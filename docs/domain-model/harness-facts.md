@@ -96,18 +96,21 @@ It changes only harness configuration, under I7.
 - **Turn**: One exchange between the harness and the model, from an input to the
   model reply that ends it. A **turn end** is that reply: one that stops for no
   tool call and no harness pause. A **subagent end** is a subagent's
-  `subagent_result` event (REC-19). A **user turn** is the turn that text typed
-  at the harness's own input starts (its prompt, or the terminal the launcher
-  hosts): a person's message in `interactive` deployment mode, a pipeline's in
-  `automation`. A line the launcher carried in starts no user turn: the launcher
-  records the carried text's commitment as its **turn trigger** (what started a
-  turn, LANE-14). Only that typed text is `user`, trusted only when matched to
-  the prompt commitment of the text a `UserPromptSubmit` hook got and its hook
-  handler found the attended mark (PRV-04), while no run on the node leaves R3
-  or R8 open (PRV-08). Other free text the harness writes or adds to the model's
-  input is `harness_text`, never `user` and never trusted, unless it is a turn's
-  model reply, a tool result, a file's or an MCP server's text or a subagent's
-  report (PRV-08, PRV-15, PRV-03).
+  `subagent_result` event (REC-19) or, for one run in the background, the
+  completion event of the background-end line naming it while no call it or a
+  run below it runs is still running (REC-28, REC-29). A **user turn** is the
+  turn that text typed at the harness's own input starts (its prompt, or the
+  terminal the launcher hosts): a person's message in `interactive` deployment
+  mode, a pipeline's in `automation`. A line the launcher carried in starts no
+  user turn: the launcher records the carried text's commitment as its **turn
+  trigger** (what started a turn, LANE-14). Only that typed text is `user`,
+  trusted only when matched to the prompt commitment of the text a
+  `UserPromptSubmit` hook got and its hook handler found the attended mark
+  (PRV-04), while no run on the node leaves R3 or R8 open (PRV-08). Other free
+  text the harness writes or adds to the model's input is `harness_text`, never
+  `user` and never trusted, unless it is a turn's model reply, a tool result, a
+  file's or an MCP server's text or a subagent's report (PRV-08, PRV-15,
+  PRV-03).
 - **Compaction**: The harness replacing earlier context with a compaction
   summary when the context window fills or when asked. ParleyInn neither
   performs

@@ -244,7 +244,7 @@ fn a_store_that_cannot_hold_the_match_is_audited_and_the_hook_still_answers_empt
     for (break_it, detail) in [
         (
             "DROP TABLE hook_observations",
-            "taken SessionStart hook observation could not be read: \
+            "taken session binding could not be read: \
              the_store:_no_such_table:_hook_observations",
         ),
         (

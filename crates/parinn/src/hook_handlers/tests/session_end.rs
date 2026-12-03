@@ -98,7 +98,7 @@ fn a_store_that_cannot_hold_the_end_observation_is_audited_and_the_hook_answers_
         (None, "store could not be opened"),
         (
             Some("DROP TABLE hook_observations"),
-            "taken SessionStart hook observation could not be read:",
+            "taken session binding could not be read:",
         ),
         (
             Some(

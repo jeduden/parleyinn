@@ -31,8 +31,8 @@ running the check again changes nothing. OQ-59 names the missing links.
 
 On 1 December 2026 the stakeholder chose to record four facts as
 structural fields, in one record and one pull request. Then "run it
-again once your other work is done" gives a clean result. The
-coordinator added a fifth the same day. A subagent's worktree match
+again once your other work is done" gives a clean result. A fifth
+was added the same day. A subagent's worktree match
 names its harness session's main run, so its own planned check stays
 unbound.
 
@@ -88,7 +88,7 @@ back each fact, with four findings that shape the decision:
   stderr, and exits 0 on every path, failing open (I9).
 - **The hook order (REC-28).** Each start observation, end observation
   and worktree match keeps its hook order: its place among the hook
-  observations this node's hook handlers held, taken under one lock
+  observations this node's hook handlers recorded, taken under one lock
   across the home's processes while its hook runs, increasing and never
   reused. Hook order, not the place an observation lands, orders them
   across harness sessions. One without a hook order orders nothing.
@@ -155,15 +155,15 @@ back each fact, with four findings that shape the decision:
 
 ### What an attacker who edits a transcript can and cannot do
 
-| Attacker                                               | Can                                                                                                             | Cannot                                                                                            |
-| ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| edits a transcript before ingest (R8)                  | forge a tool result's agent id or a background-end line, so a run looks linked or a background call looks ended | anything new: the same edit already forges the check's own `is_error`, which LANE-05 rests on     |
-| edits a recorded event's structural field after ingest | nothing unseen                                                                                                  | hide it: every new field lies inside the event's commitment, so `parinn verify` reports it        |
-| edits a transcript timestamp                           | nothing: REC-29 reads none                                                                                      | raise a result, as ADR-2611301106's option (b) would have let it                                  |
-| types background-end text at the prompt (R1)           | add a `queue-operation` line and a `user` line carrying it                                                      | record a completion event: only `promptSource` `system` with its `origin` records one             |
-| runs a hook handler with an input it made (R8)         | forge an end observation, a start observation in another worktree, or a worktree match                          | make content trusted or reach the model; every hook observation stays untrusted under R3/R8       |
-| deletes or withholds a hook input or line              | nothing useful                                                                                                  | raise a result: a missing start, end, link, background-end line or hook order leaves it `unbound` |
-| reads a segment off this node                          | see that two harness sessions share a worktree                                                                  | learn its path: the digest is keyed by a secret off every segment, backup and export (LANE-02)    |
+| Attacker                                               | Can                                                                                                             | Cannot                                                                                                              |
+| ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| edits a transcript before ingest (R8)                  | forge a tool result's agent id or a background-end line, so a run looks linked or a background call looks ended | anything new: the same edit already forges the check's own `is_error`, which LANE-05 rests on                       |
+| edits a recorded event's structural field after ingest | nothing unseen                                                                                                  | go unseen: every new field lies inside the event's commitment, so `parinn verify` reports it                        |
+| edits a transcript timestamp                           | nothing: REC-29 reads none                                                                                      | raise a result, as ADR-2611301106's option (b) would have let it                                                    |
+| types background-end text at the prompt (R1)           | add a `queue-operation` line and a `user` line carrying it                                                      | record a completion event: only `promptSource` `system` with its `origin` records one                               |
+| runs a hook handler with an input it made (R8)         | forge an end observation, a start observation in another worktree, or a worktree match                          | make content trusted or reach the model; a hook observation counts only for its structural fields, as PRV-08 allows |
+| deletes or withholds a hook input or line              | nothing useful                                                                                                  | raise a result: a missing start, end, link, background-end line or hook order leaves it `unbound`                   |
+| reads a segment off this node                          | see that two harness sessions share a worktree                                                                  | learn its path: the digest is keyed by a secret off every segment, backup and export (LANE-02)                      |
 
 So the change is no weaker than REC-27's worktree match, which an R8
 process can forge the same way. While any run leaves R3 or R8 open,
@@ -200,7 +200,7 @@ review itself.
   not when its hook fired (REC-19), so that place orders nothing across
   harness sessions. Appending each observation to the device seat as
   its hook fires would also work, but it changes REC-19 for every hook
-  and doubles the session binding's record.
+  and doubles what the session binding keeps.
 - **Record the completion from the `queue-operation` line.** The
   stakeholder's wording. The recordings show that line carries a typed
   prompt in the same shape, so typed text could forge a completion.

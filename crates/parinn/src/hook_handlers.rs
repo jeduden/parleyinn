@@ -559,13 +559,7 @@ impl<'j> Recording<'j> {
         let mut store = store.ok_or("store could not be opened")?;
         let binding = store
             .taken_session_start(call.harness_session)
-            .map_err(|e| {
-                Unheld::caused(
-                    "taken SessionStart hook observation could not be read:",
-                    &e,
-                    redact,
-                )
-            })?;
+            .map_err(|e| Unheld::caused("taken session binding could not be read:", &e, redact))?;
         let bound = binding.as_ref().map(|h| &h.observation);
         let expired = self.reading_deadline();
         let decided = tool_call::decide(
@@ -624,13 +618,9 @@ impl<'j> Recording<'j> {
             .as_deref()
             .ok_or("end observation not held: its hook input names no harness session")?;
         let mut store = store.ok_or("store could not be opened")?;
-        let binding = store.taken_session_start(session).map_err(|e| {
-            Unheld::caused(
-                "taken SessionStart hook observation could not be read:",
-                &e,
-                redact,
-            )
-        })?;
+        let binding = store
+            .taken_session_start(session)
+            .map_err(|e| Unheld::caused("taken session binding could not be read:", &e, redact))?;
         let offset = binding
             .as_ref()
             .and_then(|h| self.offset(Path::new(&h.observation.transcript_path), roots));
