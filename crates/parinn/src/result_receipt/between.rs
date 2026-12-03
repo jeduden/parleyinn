@@ -104,10 +104,52 @@ impl Record {
     /// Whether every tool call of a run other than `check`'s is shown
     /// not to run between its matches; else the first run, in run order,
     /// whose call counts as running between them.
+    #[cfg(test)]
+    pub(crate) fn between(&self, check: &Check<'_>) -> Result<(), Between> {
+        self.index().between(check)
+    }
+
+    /// The record with each writer's run and each writer's child runs
+    /// indexed once, so each check is decided in time near linear in
+    /// the runs (NFR-05).
+    pub(crate) fn index(&self) -> Index<'_> {
+        let mut run_of = BTreeMap::new();
+        for (id, run) in &self.runs {
+            for writer in run.calls.keys() {
+                run_of.entry(*writer).or_insert(id);
+            }
+        }
+        let mut children: BTreeMap<WriterId, Vec<&RunId>> = BTreeMap::new();
+        for (id, run) in &self.runs {
+            if let Parent::Names { writer, .. } = &run.parent {
+                children.entry(*writer).or_default().push(id);
+            }
+        }
+
+        Index {
+            record: self,
+            run_of,
+            children,
+        }
+    }
+}
+
+/// A [`Record`] with the run whose calls each writer holds, and the runs
+/// whose parent link names a call each writer holds, looked up by
+/// writer. Its maps are ordered (I10).
+#[derive(Debug)]
+pub(crate) struct Index<'r> {
+    record: &'r Record,
+    run_of: BTreeMap<WriterId, &'r RunId>,
+    children: BTreeMap<WriterId, Vec<&'r RunId>>,
+}
+
+impl Index<'_> {
+    /// As [`Record::between`] says.
     pub(crate) fn between(&self, check: &Check<'_>) -> Result<(), Between> {
         let blocked = |id: &RunId| Between {
             run: id.clone(),
-            writers: self.runs.get(id).map(writers).unwrap_or_default(),
+            writers: self.record.runs.get(id).map(writers).unwrap_or_default(),
             still_running: false,
         };
         if let Some(id) = self.unended() {
@@ -116,11 +158,12 @@ impl Record {
                 ..blocked(id)
             });
         }
-        let own = self.runs.get(check.run);
+        let own = self.record.runs.get(check.run);
         if own.is_some_and(|run| run.calls.keys().any(|w| *w != check.writer)) {
             return Err(blocked(check.run));
         }
-        self.runs
+        self.record
+            .runs
             .iter()
             .filter(|(id, run)| *id != check.run && run.calls.values().any(|c| !c.is_empty()))
             .find(|(id, _)| !self.apart(id, check))
@@ -130,7 +173,7 @@ impl Record {
     /// The first run, in run order, holding a call run in the background
     /// with no completion event in its own writer's log after it.
     fn unended(&self) -> Option<&RunId> {
-        self.runs.iter().find_map(|(id, run)| {
+        self.record.runs.iter().find_map(|(id, run)| {
             run.calls
                 .iter()
                 .any(|(w, calls)| {
@@ -152,7 +195,8 @@ impl Record {
     /// worktree digest under the device key of the check's matches that
     /// differs from theirs.
     fn elsewhere(&self, session: &str, check: &Check<'_>) -> bool {
-        let (Some(digest), Some(observed)) = (check.digest, self.sessions.get(session)) else {
+        let (Some(digest), Some(observed)) = (check.digest, self.record.sessions.get(session))
+        else {
             return false;
         };
         !observed.starts.is_empty()
@@ -170,7 +214,7 @@ impl Record {
     /// leaves this unshown.
     fn not_running(&self, session: &str, check: &Check<'_>) -> bool {
         let ((Some(first), Some(second)), Some(observed)) =
-            (check.orders, self.sessions.get(session))
+            (check.orders, self.record.sessions.get(session))
         else {
             return false;
         };
@@ -241,7 +285,7 @@ impl Record {
             if !seen.insert(at.clone()) {
                 return None;
             }
-            let run = self.runs.get(&at)?;
+            let run = self.record.runs.get(&at)?;
             match &run.parent {
                 Parent::None => {
                     steps.push((at, None));
@@ -277,7 +321,7 @@ impl Record {
     /// than the call `ours` the check's run descends from, is ordered
     /// against it in its writer.
     fn own_calls_ordered(&self, id: &RunId, ours: (WriterId, &CallInterval)) -> bool {
-        self.runs.get(id).is_some_and(|run| {
+        self.record.runs.get(id).is_some_and(|run| {
             run.calls.iter().all(|(writer, calls)| {
                 calls
                     .iter()
@@ -302,7 +346,8 @@ impl Record {
     /// runs on.
     fn end(&self, writer: WriterId, call: &CallInterval) -> Option<Seq> {
         let at = if call.background {
-            self.completions
+            self.record
+                .completions
                 .get(&(writer, call.tool_use_id.clone()))
                 .copied()
         } else {
@@ -314,38 +359,33 @@ impl Record {
     /// Whether the run `id`, or any run below it through parent links,
     /// holds a call run in the background.
     fn background_below(&self, id: &RunId) -> bool {
-        let mut below = vec![id.clone()];
+        let mut below = vec![id];
         let mut seen = BTreeSet::new();
         while let Some(at) = below.pop() {
-            if !seen.insert(at.clone()) {
+            if !seen.insert(at) {
                 continue;
             }
-            let Some(run) = self.runs.get(&at) else {
+            let Some(run) = self.record.runs.get(at) else {
                 continue;
             };
             if run.calls.values().flatten().any(|c| c.background) {
                 return true;
             }
-            let writers: BTreeSet<WriterId> = run.calls.keys().copied().collect();
-            below.extend(self.runs.iter().filter_map(|(child, r)| match &r.parent {
-                Parent::Names { writer, .. } if writers.contains(writer) => Some(child.clone()),
-                _ => None,
-            }));
+            for writer in run.calls.keys() {
+                below.extend(self.children.get(writer).into_iter().flatten().copied());
+            }
         }
         false
     }
 
     /// The run whose log `writer` is.
     fn run_of(&self, writer: WriterId) -> Option<&RunId> {
-        self.runs
-            .iter()
-            .find(|(_, run)| run.calls.contains_key(&writer))
-            .map(|(id, _)| id)
+        self.run_of.get(&writer).copied()
     }
 
     /// The tool call `id` in the log of `writer`, when exactly one.
     fn call(&self, writer: WriterId, id: &str) -> Option<&CallInterval> {
-        let run = self.runs.get(self.run_of(writer)?)?;
+        let run = self.record.runs.get(self.run_of(writer)?)?;
         let mut found = run
             .calls
             .get(&writer)?

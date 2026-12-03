@@ -212,9 +212,9 @@ fn a_subagent_run_s_writer_is_found_only_when_one_writer_names_it() {
         unread: Vec::new(),
     };
 
-    assert_eq!(lines.writer_of("s", "a"), Some(w(2)));
-    assert_eq!(lines.writer_of("s", "b"), None);
-    assert_eq!(lines.writer_of("t", "a"), None);
+    assert_eq!(lines.agents().writer_of("s", "a"), Some(w(2)));
+    assert_eq!(lines.agents().writer_of("s", "b"), None);
+    assert_eq!(lines.agents().writer_of("t", "a"), None);
 }
 
 #[test]

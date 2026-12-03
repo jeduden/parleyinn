@@ -510,7 +510,13 @@ fn the_record_s_worktree_matches_are_read_from_this_node_s_device_seat() {
         matches!(err, StoreError::Corrupt { .. }),
         "a device seat's log that does not read fails the read: {err}"
     );
-    let err = seat_events(&store, device, &Lines::default(), &mut Seen::default()).unwrap_err();
+    let err = seat_events(
+        &store,
+        device,
+        &Lines::default().agents(),
+        &mut Seen::default(),
+    )
+    .unwrap_err();
     assert!(
         matches!(err, StoreError::Corrupt { .. }),
         "its hook observations that do not read fail the read, never read as no match: {err}"
@@ -750,8 +756,8 @@ fn a_subagent_s_worktree_match_is_keyed_to_the_run_its_agent_id_names() {
     };
     let mut seen = Seen::default();
 
-    seen.add(EventKind::HookObservation, &content("a"), &lines);
-    seen.add(EventKind::HookObservation, &content("b"), &lines);
+    seen.add(EventKind::HookObservation, &content("a"), &lines.agents());
+    seen.add(EventKind::HookObservation, &content("b"), &lines.agents());
 
     let key = (writer(b"sub"), "c".to_owned());
     assert_eq!(
@@ -806,7 +812,7 @@ fn a_subagent_s_worktree_match_with_no_harness_session_is_left_out() {
         EventKind::HookObservation,
         &json!({"run": writer(b"main").to_string(), "tool_use_id": "c", "side": "before",
             "state": "matches", "agent_id": "a"}),
-        &lines,
+        &lines.agents(),
     );
 
     assert_eq!(seen.matches, BTreeMap::new());
@@ -841,18 +847,18 @@ fn a_worktree_match_that_names_no_run_or_no_one_run_is_counted_as_unread() {
     seen.add(
         EventKind::HookObservation,
         &json!({"hook": "PreToolUse", "tool_use_id": "c", "side": "before"}),
-        &lines,
+        &lines.agents(),
     );
     seen.add(
         EventKind::HookObservation,
         &json!({"hook": "PreToolUse", "harness_session": "s", "run": writer(b"main").to_string(),
             "tool_use_id": "c", "side": "before", "agent_id": "a"}),
-        &lines,
+        &lines.agents(),
     );
     seen.add(
         EventKind::HookObservation,
         &json!({"hook": "UserPromptSubmit", "harness_session": "s"}),
-        &lines,
+        &lines.agents(),
     );
 
     assert_eq!(

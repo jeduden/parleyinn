@@ -35,16 +35,73 @@ pub(crate) struct Lines {
 }
 
 impl Lines {
+    /// Each subagent's run, by its harness session and agent id, with
+    /// the writers whose lines name it and the `Agent` calls whose tool
+    /// results claim it, indexed once (NFR-05).
+    pub(crate) fn agents(&self) -> Agents<'_> {
+        let mut agents = Agents::default();
+        for (writer, (session, agent)) in &self.named {
+            if let Some(agent) = agent {
+                agents
+                    .writers
+                    .entry((session.as_str(), agent.as_str()))
+                    .or_default()
+                    .push(*writer);
+            }
+        }
+        for (writer, claims) in &self.claims {
+            let Some((session, _)) = self.named.get(writer) else {
+                continue;
+            };
+            for (agent, call) in claims {
+                agents
+                    .claims
+                    .entry((session.as_str(), agent.as_str()))
+                    .or_default()
+                    .push((*writer, call.as_str()));
+            }
+        }
+
+        agents
+    }
+}
+
+/// [`Lines`] indexed by subagent run. Nothing reads its maps' order
+/// (I10).
+#[derive(Debug, Default)]
+pub(crate) struct Agents<'l> {
+    writers: BTreeMap<(&'l str, &'l str), Vec<WriterId>>,
+    claims: BTreeMap<(&'l str, &'l str), Vec<(WriterId, &'l str)>>,
+}
+
+impl Agents<'_> {
     /// The writer whose lines name the subagent's run of `session` with
     /// the agent id `agent`, when exactly one writer's do.
     pub(crate) fn writer_of(&self, session: &str, agent: &str) -> Option<WriterId> {
-        let mut found = self
-            .named
-            .iter()
-            .filter(|(_, (s, a))| s == session && a.as_deref() == Some(agent));
-        match (found.next(), found.next()) {
-            (Some((writer, _)), None) => Some(*writer),
+        match self.writers.get(&(session, agent)).map(Vec::as_slice) {
+            Some([writer]) => Some(*writer),
             _ => None,
+        }
+    }
+
+    /// The parent link of the run `id`: none for a main run; for a
+    /// subagent's, the one `Agent` call of a run of its harness session
+    /// whose tool result claims its agent id, else one naming no tool
+    /// call.
+    fn parent(&self, id: &RunId) -> Parent {
+        let (session, Some(agent)) = id else {
+            return Parent::None;
+        };
+        match self
+            .claims
+            .get(&(session.as_str(), agent.as_str()))
+            .map(Vec::as_slice)
+        {
+            Some([(writer, call)]) => Parent::Names {
+                writer: *writer,
+                call: (*call).to_owned(),
+            },
+            _ => Parent::NamesNothing,
         }
     }
 }
@@ -132,10 +189,11 @@ pub(crate) fn record(
     lines: &Lines,
     observed: Observed,
 ) -> Record {
+    let agents = lines.agents();
     let mut runs: BTreeMap<RunId, Run> = BTreeMap::new();
     for (writer, held) in calls {
         let (id, parent) = match lines.named.get(writer) {
-            Some(id) => (id.clone(), parent(id, lines)),
+            Some(id) => (id.clone(), agents.parent(id)),
             None => (unnamed(*writer), Parent::NamesNothing),
         };
         let run = runs.entry(id).or_default();
@@ -154,32 +212,6 @@ pub(crate) fn record(
 /// harness session's, as no harness session is empty.
 fn unnamed(writer: WriterId) -> RunId {
     (String::new(), Some(writer.to_string()))
-}
-
-/// The parent link of the run `id`: none for a main run; for a
-/// subagent's, the one `Agent` call of a run of its harness session
-/// whose tool result claims its agent id, else one naming no tool call.
-fn parent(id: &RunId, lines: &Lines) -> Parent {
-    let (session, Some(agent)) = id else {
-        return Parent::None;
-    };
-    let mut claimed = lines
-        .claims
-        .iter()
-        .filter(|(w, _)| lines.named.get(*w).is_some_and(|run| run.0 == *session))
-        .flat_map(|(w, claims)| {
-            claims
-                .iter()
-                .filter(|(a, _)| a == agent)
-                .map(move |(_, call)| (*w, call))
-        });
-    match (claimed.next(), claimed.next()) {
-        (Some((writer, call)), None) => Parent::Names {
-            writer,
-            call: call.clone(),
-        },
-        _ => Parent::NamesNothing,
-    }
 }
 
 #[cfg(test)]

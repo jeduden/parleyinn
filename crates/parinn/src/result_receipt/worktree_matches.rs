@@ -42,7 +42,7 @@ use store::{Side, Store, StoreError, WorktreeDigest, WorktreeMatch, WorktreeMatc
 
 use super::between::{self, Between, RunId};
 use super::check_events::{CallInterval, CheckEvents};
-use super::links::{self, Lines, Observed};
+use super::links::{self, Agents, Lines, Observed};
 
 /// The hook order and worktree digest a worktree match keeps (REC-28).
 pub(crate) type Kept = (Option<u64>, Option<WorktreeDigest>);
@@ -184,8 +184,9 @@ impl Recorded {
     ) -> Result<Self, StoreError> {
         let device = KeySet::load(store, node_key)?.device_writer();
         let mut seen = Seen::default();
+        let agents = lines.agents();
         for seat in device.iter().chain(runs.keys()) {
-            seat_events(store, *seat, &lines, &mut seen)?;
+            seat_events(store, *seat, &agents, &mut seen)?;
         }
         let mut observed = seen.observed;
         let mut unread = lines.unread.clone();
@@ -224,6 +225,7 @@ impl Recorded {
                 .map(|(run, _)| *run)
                 .take(2)
                 .collect(),
+            index: self.links.index(),
         }
     }
 }
@@ -237,6 +239,8 @@ pub(crate) struct Binding<'a> {
     /// The first two runs, by writer, that made a tool call: enough to
     /// name one other than any run's own.
     calling: Vec<WriterId>,
+    /// REC-29's record, indexed once for every check.
+    index: between::Index<'a>,
 }
 
 impl Binding<'_> {
@@ -328,8 +332,7 @@ impl Binding<'_> {
             digest,
         };
 
-        self.recorded
-            .links
+        self.index
             .between(&check)
             .map_err(|b| Unbound::between(&b, writer))
     }
@@ -354,7 +357,7 @@ impl Seen {
     /// whose lines name that subagent's run in its harness session (see
     /// `lines`), and is left out when no one writer's do, so it never
     /// binds another run's check.
-    fn add(&mut self, kind: EventKind, content: &Value, lines: &Lines) {
+    fn add(&mut self, kind: EventKind, content: &Value, agents: &Agents<'_>) {
         self.observed.add(kind, content);
         if kind != EventKind::HookObservation {
             return;
@@ -370,7 +373,7 @@ impl Seen {
         for ((run, id), found) in found {
             let writer = match (&found.agent_id, session) {
                 (None, _) => Some(run),
-                (Some(agent), Some(session)) => lines.writer_of(session, agent),
+                (Some(agent), Some(session)) => agents.writer_of(session, agent),
                 (Some(_), None) => None,
             };
             let Some(writer) = writer else {
@@ -395,7 +398,7 @@ impl Seen {
 fn seat_events(
     store: &Store,
     seat: WriterId,
-    lines: &Lines,
+    agents: &Agents<'_>,
     seen: &mut Seen,
 ) -> Result<(), StoreError> {
     store.visit_log(
@@ -408,7 +411,7 @@ fn seat_events(
         },
         &mut |event| {
             if let Some(content) = event.content.as_ref() {
-                seen.add(event.link.header.kind, content, lines);
+                seen.add(event.link.header.kind, content, agents);
             }
         },
     )
