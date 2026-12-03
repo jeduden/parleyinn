@@ -133,7 +133,8 @@ impl Observed {
 
     /// A start observation keeps its hook order and worktree digest, an
     /// end observation its hook order; a field that does not read is
-    /// none, so it orders nothing.
+    /// none, so it orders nothing, and a hook order that does not read is
+    /// counted as unread (I6).
     fn observation(&mut self, content: &Value) {
         let text = |key| content.get(key).and_then(Value::as_str);
         let hook = text("hook");
@@ -145,7 +146,17 @@ impl Observed {
                 .push("a start or end observation names no harness session");
             return;
         };
-        let order = content.get("hook_order").and_then(Value::as_u64);
+        let order = match content.get("hook_order") {
+            None | Some(Value::Null) => None,
+            Some(order) => {
+                let order = order.as_u64();
+                if order.is_none() {
+                    self.unread
+                        .push("a start or end observation's hook order does not read");
+                }
+                order
+            }
+        };
         let observed = self.sessions.entry(session.to_owned()).or_default();
         if hook == Some("SessionEnd") {
             observed.ends.push(order);

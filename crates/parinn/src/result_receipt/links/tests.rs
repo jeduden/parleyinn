@@ -230,6 +230,21 @@ fn an_observation_or_completion_event_that_does_not_read_is_counted_as_unread() 
             EventKind::CompletionEvent,
             json!({"event": "no address", "tool_use_id": "b"}),
         ),
+        (
+            EventKind::CompletionEvent,
+            json!({
+                "event": format!("parinn:room/{}/w/{}/3", "ab".repeat(32), w(1)),
+                "tool_use_id": "b",
+            }),
+        ),
+        (
+            EventKind::HookObservation,
+            json!({"hook": "SessionEnd", "harness_session": "s", "hook_order": "7"}),
+        ),
+        (
+            EventKind::HookObservation,
+            json!({"hook": "SessionEnd", "harness_session": "s", "hook_order": null}),
+        ),
     ]);
 
     assert_eq!(
@@ -238,6 +253,10 @@ fn an_observation_or_completion_event_that_does_not_read_is_counted_as_unread() 
             "a start or end observation names no harness session",
             "a start or end observation names no harness session",
             "a completion event names no background-end line or tool call",
+            "a completion event names no background-end line or tool call",
+            "a start or end observation's hook order does not read",
         ]
     );
+    assert!(got.completions.is_empty(), "a room-scoped line ends nothing");
+    assert_eq!(got.sessions["s"].ends, [None, None]);
 }
