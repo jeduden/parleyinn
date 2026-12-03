@@ -81,10 +81,11 @@ PRV-08).
   Each one is reported for its check to be run again.
 - Today a subagent run or a background call that ended before the
   check leaves its result `unbound`, as any other run's call does.
-  REC-27's scenario holds them in an Examples block of `bound` rows
-  tagged `@pending`, which turn green only once OQ-59's links are
-  recorded. Its rows for a subagent run open during the check, a
-  background call not yet ended and another harness session in the
-  worktree stay `unbound` either way.
+  REC-27's scenario outline lists both as `bound` in its second
+  Examples table, "bound once the record links them structurally
+  (OQ-59)", tagged `@pending` until those links are recorded. Its first
+  Examples table keeps a subagent run open during the check, a
+  background call whose end the harness has not yet announced and
+  another harness session in the worktree as `unbound`.
 - Recording each session's resolved worktree root when its binding is
   taken would narrow the runs compared. It is a follow-up.
