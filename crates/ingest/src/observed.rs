@@ -140,7 +140,10 @@ pub fn content(held: &Held, run: WriterId) -> Value {
             "worktree_digest",
             o.worktree_digest.as_ref().map(|d| json!(d.digest)),
         ),
-        ("digest_key", o.worktree_digest.as_ref().map(|d| json!(d.key))),
+        (
+            "digest_key",
+            o.worktree_digest.as_ref().map(|d| json!(d.key)),
+        ),
     ];
     for (key, value) in fields {
         if let Some(value) = value {
