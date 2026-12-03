@@ -908,3 +908,17 @@ fn a_completion_event_is_read_as_one_and_never_as_a_worktree_match() {
     assert!(seen.unread.is_empty());
     assert_eq!(seen.observed.completions.len(), 1);
 }
+
+#[test]
+fn a_completion_event_at_or_before_its_call_s_own_line_never_ends_it() {
+    let at = |n| Seq::new(n).unwrap();
+    let background = CallInterval {
+        background: true,
+        ..call("bg", 5, Some(6))
+    };
+
+    for completed in [None, Some(at(4)), Some(at(5))] {
+        assert_eq!(End::of(&background, completed), End::Never, "{completed:?}");
+    }
+    assert_eq!(End::of(&background, Some(at(7))), End::At(at(7)));
+}
