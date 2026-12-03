@@ -5,9 +5,10 @@
 //! ran, so a planned check's result is bound to a tree only when no
 //! other call ran beside it (REC-27).
 //!
-//! It reads only the writers of ingest seats this node's own device key
-//! certified, whose origin is `ingested` (PRV-13): a peer's or a
-//! bundle's writer is never read, whatever its log holds.
+//! It reads only the writers of the run seats and ingest seats this
+//! node's own keys certified, whose origin is `witnessed` or `ingested`
+//! (PRV-13), never a device seat's: a peer's or a bundle's writer is
+//! never read, whatever its log holds.
 //!
 //! It reads only structural fields, the tool result's structural
 //! `is_error` among them (LANE-05), and each line's place in its
