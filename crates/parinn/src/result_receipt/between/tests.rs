@@ -540,3 +540,23 @@ fn a_run_below_that_holds_calls_in_the_writer_its_parent_link_names_is_walked_on
 
     assert_eq!(decided, Ok(()));
 }
+
+#[test]
+fn an_interim_background_end_line_orders_nothing_even_once_the_call_below_it_ends() {
+    let mut agent = background("a", 3);
+    agent.answered = Some(seq(4));
+    let mut record = with_subagent(agent, vec![background("x", 1)]);
+    record.completions.insert((w(1), "a".to_owned()), seq(8));
+    assert_eq!(
+        decide(&record).map_err(|b| (b.run, b.still_running)),
+        Err((sub_run("s", "sub"), true)),
+        "the call below runs on"
+    );
+
+    record.completions.insert((w(4), "x".to_owned()), seq(3));
+    assert_eq!(
+        decide(&record).map_err(|b| (b.run, b.still_running)),
+        Err((sub_run("s", "sub"), false)),
+        "the line before the check may be interim, as no final one follows"
+    );
+}
