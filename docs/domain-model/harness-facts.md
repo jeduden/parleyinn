@@ -41,7 +41,8 @@ It changes only harness configuration, under I7.
   principal act (REC-22, SEC-18); a path from a hook input or transcript line
   never takes that exception. Git's own fixed configuration files are no
   received path: REC-27's read may open them read-only at their fixed places
-  (SEC-18). Every other path outside every allowed root is refused. As a
+  (SEC-18). Apart from those files, every path outside every allowed root is
+  refused. As a
   ParleyInn term, "source" is a transcript source or a trusted source; the
   harness's `source` field and §6.1's threat sources keep their own sense. Each
   **transcript line** is one JSON value, recorded as one event. Its event keeps
@@ -54,8 +55,9 @@ It changes only harness configuration, under I7.
   recorded transcripts (ENG-17), and per hook the same of its recorded hook
   inputs. A transcript line or hook input whose shape differs from the one
   recorded for its harness version is **format drift**, counted and audited
-  (REC-26): such a line is kept whole, redacted, as untrusted `harness_text`,
-  and such a hook input gets the empty answer.
+  (REC-26): such a line of a type no supported version records is stored
+  `unparsed` (REC-05), any other is kept whole, redacted, as untrusted
+  `harness_text`, and such a hook input gets the empty answer.
 - **Hook**: The harness's callback into ParleyInn, carrying its **hook input**,
   a JSON object (§9.1). The core's hook handlers answer it. ParleyInn installs
   the hooks through which it writes to an agent: `SessionStart`,

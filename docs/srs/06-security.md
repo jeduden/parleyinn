@@ -300,19 +300,19 @@ only, the run's worktree, found from the `cwd` of the `SessionStart` hook input
 its MCP server holds the session binding for (REC-13), never a transcript
 line's, up to the repository's top level after resolving symlinks, and its
 repository's git directory, the one that worktree names.
-The one exception is a path the principal names on `parinn ingest --path` at a
-terminal, an explicit widening principal act (OWN-11) allowed once resolved,
-symlinks included (REC-22); a path from hook input or a transcript line never
-has it.
+The one exception among received paths is a path the principal names on
+`parinn ingest --path` at a terminal, an explicit widening principal act
+(OWN-11) allowed once resolved, symlinks included (REC-22); a path from hook
+input or a transcript line never has it.
 A path outside every root and not so named, or one that leaves its root once
 symlinks are resolved, MUST be rejected and audited.
-Git's own fixed configuration files, `/etc/gitconfig`, `~/.gitconfig`, the
-`config`, `attributes` and `ignore` files of the XDG git configuration directory
-(`$XDG_CONFIG_HOME/git`, else `~/.config/git`) and `/etc/gitattributes`, are no
-received path: REC-27's read MAY open them read-only at those places, and MUST
-NOT open one at a path a hook input, a transcript line or configuration names; a
-configuration that includes another or names its own ignore or attributes file
-leaves the match `unknown`.
+Apart from received paths, REC-27's read MAY open git's own fixed configuration
+files read-only, and only at their fixed places: `/etc/gitconfig`,
+`~/.gitconfig`, the `config`, `attributes` and `ignore` files of the XDG git
+configuration directory (`$XDG_CONFIG_HOME/git`, else `~/.config/git`) and
+`/etc/gitattributes`. It MUST NOT open one at a path a hook input, a transcript
+line or configuration names, and a configuration that includes another or names
+its own ignore or attributes file leaves the match `unknown`.
 ParleyInn MUST NOT write inside the run's repository except where ADM-13 allows.
 
 ### SEC-19

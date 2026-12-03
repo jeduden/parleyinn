@@ -90,7 +90,12 @@ summary: >-
 - `parinn result-receipt plan|make|check`: work out the checks a result
   receipt for a commit needs from the default branch's list of checks, starting
   none; sign the result receipt of the own-check results and review outcome
-  recorded for it; or check one with no network (ENG-42, ENG-44)
+  recorded for it; or check one with no network (ENG-42, ENG-44). `plan` and
+  `make` take `--checks PATH`, the list of checks they read, and each planned
+  command carries that path; REC-27's handler reads the list at it from the git
+  objects of the default branch's tip, as a path relative to the repository's
+  top level with no part empty, `.` or `..`, and any other path leaves the
+  match `unknown`
 - `parinn backup create|restore`: Create a backup, with no seat, device, token
   or at-rest key, or make a backup restore, a widening act (ADM-06)
 - `parinn migrate`: Segment and schema migration (ADM-05)
