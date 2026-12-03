@@ -19,6 +19,7 @@ use store::{NewEvent, Place, Source, Store};
 use transcript::shape::Shapes;
 
 use super::{Named, Runs, with_causes};
+use crate::completion::{self, Ending};
 use crate::prompt::{self, Outcome, PromptLine};
 use crate::read::{self, Line};
 use crate::repeat::{self, Decision, Facts, Owner, Rule};
@@ -74,6 +75,9 @@ pub(super) struct Plan {
     /// Each prompt line's event, by its index, with its `prompt_id` and
     /// what became of the prompt commitment it names (PRV-08).
     pub(super) prompts: Vec<(usize, String, Outcome)>,
+    /// Each background-end line's event, by its index, with the tool-use
+    /// id its opening field names (REC-28).
+    pub(super) completions: Vec<(usize, String)>,
     /// How many witnessed lines repeating another transcript's event
     /// were recorded as their own (REC-04).
     pub(super) witnessed_repeats: usize,
@@ -83,6 +87,20 @@ pub(super) struct Plan {
 }
 
 impl Plan {
+    /// Notes what the parsed line `parsed`, just added as its own event,
+    /// ends when it is a background-end line: the call whose tool-use id
+    /// its opening field names, or, when its opening fields do not read,
+    /// format drift, described through `redactor` (REC-28, REC-26).
+    fn ending(&mut self, parsed: &Value, redactor: &Redactor) {
+        match Ending::of(parsed) {
+            Some(Ending::Ended(id)) => self.completions.push((self.events.len() - 1, id)),
+            Some(Ending::Drift) => self
+                .drifts
+                .push(completion::drift(parsed).describe(&|t| redactor.redact_text(t).text)),
+            None => {}
+        }
+    }
+
     /// How many events it appends to each writer.
     pub(super) fn events_by_writer(&self) -> BTreeMap<WriterId, usize> {
         let mut out = BTreeMap::new();
@@ -194,6 +212,7 @@ impl<'a> Planner<'a> {
             }
             plan.unchecked += usize::from(self.unchecked(line, &read.parsed[i], read.redactor));
             let user = matches!(classified, Classified::Line(Provenance::User, _));
+            let referenced = matches!(decision, Decision::Reference { .. });
             let prompt = self.prompt(store, &read.parsed[i], &key, user, &decision, &read)?;
             let at = Planned {
                 writer,
@@ -205,6 +224,9 @@ impl<'a> Planner<'a> {
             if let Some((prompt_id, outcome)) = prompt {
                 plan.prompts
                     .push((plan.events.len() - 1, prompt_id, outcome));
+            }
+            if !referenced {
+                plan.ending(&read.parsed[i], read.redactor);
             }
         }
         plan.witnessed_repeats = self.witnessed_repeats;

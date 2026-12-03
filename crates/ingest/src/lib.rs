@@ -30,6 +30,7 @@
 //! from the whole transcript first, so a line before the one that names
 //! them is redacted too.
 
+pub mod completion;
 pub mod live;
 pub mod observed;
 pub mod prompt;

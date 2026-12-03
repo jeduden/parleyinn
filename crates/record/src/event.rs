@@ -56,6 +56,9 @@ pub enum EventKind {
     /// A time mark: the node's clock at an interval, from which a
     /// retention policy ages the events before it (REC-15).
     TimeMark,
+    /// A completion event: a tool call run in the background ended, as
+    /// the background-end line at the address it names says (REC-28).
+    CompletionEvent,
 }
 
 impl EventKind {
@@ -79,6 +82,7 @@ impl EventKind {
             Self::WriterLabel => "writer_label",
             Self::Tombstone => "tombstone",
             Self::TimeMark => "time_mark",
+            Self::CompletionEvent => "completion_event",
         }
     }
 
@@ -102,6 +106,7 @@ impl EventKind {
             Self::WriterLabel,
             Self::Tombstone,
             Self::TimeMark,
+            Self::CompletionEvent,
         ]
         .into_iter()
         .find(|k| k.as_str() == name)

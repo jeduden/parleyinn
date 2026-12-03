@@ -19,6 +19,7 @@ fn every_event_kind_round_trips_through_its_name() {
         (EventKind::WriterLabel, "writer_label"),
         (EventKind::Tombstone, "tombstone"),
         (EventKind::TimeMark, "time_mark"),
+        (EventKind::CompletionEvent, "completion_event"),
     ] {
         assert_eq!(kind.as_str(), name);
         assert_eq!(EventKind::parse(name), Some(kind));
