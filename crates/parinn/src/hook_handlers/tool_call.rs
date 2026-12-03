@@ -199,8 +199,10 @@ pub(super) enum Decided {
     /// says its list's path left the repository, which is audited
     /// (SEC-18).
     NotPlanned { refused: bool },
-    /// The worktree match to record, with why it is `unknown` when it is.
-    Match(WorktreeMatch, Option<Unknown>),
+    /// The worktree match to record, with why it is `unknown` when it is,
+    /// and the root of the worktree it read, when located: what its
+    /// worktree digest names (REC-28).
+    Match(WorktreeMatch, Option<Unknown>, Option<PathBuf>),
 }
 
 /// What [`decide`] reads the run's worktree and its clone with, each
@@ -304,16 +306,18 @@ pub(super) struct Reading<'r> {
 /// Decides `call` with `reading`: whether it is a planned check's, and
 /// if so its worktree match.
 pub(super) fn decide(call: &Call, reading: &Reading) -> Decided {
-    let unknown = |why| {
+    let unknown_in = |why, root| {
         Decided::Match(
             matched(call, None, None, WorktreeMatchState::Unknown),
             Some(why),
+            root,
         )
     };
     let located = match located(reading) {
         Ok(located) => located,
-        Err(why) => return unknown(why),
+        Err(why) => return unknown_in(why, None),
     };
+    let unknown = |why| unknown_in(why, Some(located.worktree.clone()));
     if !inside(call.planned.checks) {
         return Decided::NotPlanned { refused: true };
     }
@@ -351,7 +355,11 @@ pub(super) fn decide(call: &Call, reading: &Reading) -> Decided {
     let commit_id = found.commit.as_ref().map(|c| c.as_str().to_owned());
     let tree_id = found.tree.as_ref().map(|t| t.as_str().to_owned());
 
-    Decided::Match(matched(call, commit_id, tree_id, state), why)
+    Decided::Match(
+        matched(call, commit_id, tree_id, state),
+        why,
+        Some(located.worktree),
+    )
 }
 
 /// The repository of the run's worktree `reading` names, or why it is

@@ -191,7 +191,7 @@ fn decided(reader: &Fake, input: &HookInput) -> Decided {
 /// The worktree match `decided` recorded, and why it is unknown.
 fn recorded(decided: Decided) -> (WorktreeMatch, Option<Unknown>) {
     match decided {
-        Decided::Match(m, why) => (m, why),
+        Decided::Match(m, why, _) => (m, why),
         other => panic!("{other:?}"),
     }
 }

@@ -25,18 +25,21 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 use administration::home::Home;
+use administration::repository::{device_name_secret, worktree_digest_of};
 use allowed_root::{Access, AllowedRoots};
 use audit::entry::{Counter, Kind, Occurrence};
 use audit::log::Log;
 use configuration::Sources;
 use hook::input::HookInput;
 use hook::{Decoded, Failure, Hook};
+use key::key_store::Entry;
 use key::random::{OsEntropy, draw};
+use key::signing::DeviceKey;
 use record::commitment::{CommitmentKey, commit};
 use redaction::Redactor;
 use repository::UserGitConfig;
 use serde_json::json;
-use store::{Observation, PromptCommitment, Store, WorktreeMatch};
+use store::{Observation, PromptCommitment, Store, WorktreeDigest, WorktreeMatch};
 
 use crate::{Context, EXIT_OK, settings};
 
@@ -325,9 +328,11 @@ impl<'j> Recording<'j> {
         // read: most often the patterns in force (NFR-02).
         let guessed = configuration::resolve(&loaded.layers, &settings::accepted(&[]));
         let compiling = compile(extra_patterns(&guessed.settings));
-        // The process ancestry is read meanwhile too.
+        // The process ancestry is read meanwhile too, and the device key
+        // that keys a worktree digest (REC-28).
         let reading =
             (self.job.hook == Hook::SessionStart).then(|| in_background(self.job.ancestry));
+        let keying = (self.job.hook == Hook::SessionStart || call.is_some()).then(|| self.keying());
         // A handler leaves the store's log to the next opener: its
         // commit is durable already, and a checkpoint would cost it its
         // hook budget (NFR-02). A hook that holds nothing creates no
@@ -357,7 +362,7 @@ impl<'j> Recording<'j> {
         let roots = settings.texts("transcript.roots");
         if call.is_some() || self.job.hook == Hook::SessionEnd {
             let held = match call {
-                Some(call) => self.hold_match(opened, call, roots, &redact),
+                Some(call) => self.hold_match(opened, call, roots, keying, &redact),
                 None => self.hold_end(opened, &decoded.input, roots, &redact),
             };
             self.audit_limited(limited.get());
@@ -378,24 +383,17 @@ impl<'j> Recording<'j> {
             attended: self.job.attended,
             ancestry: ancestry.map(|a| (a.harnesses as u64, a.nested)),
             harness: ancestry.and_then(|a| a.harness),
+            worktree_digest: input
+                .cwd
+                .as_deref()
+                .and_then(|cwd| self.worktree_root(Path::new(cwd)))
+                .and_then(|root| self.digest(keying, &root)),
             ..self.pathless(session, self.offset(Path::new(path), roots), None)
         };
         let audited = limited.get();
         self.audit_limited(audited);
         let usable = !in_force.loaded.principal_layer_failed();
-        let commitment = match (self.job.hook, usable) {
-            (Hook::UserPromptSubmit, true) => committed(input, &redactor),
-            (Hook::UserPromptSubmit, false) if input.prompt_id.is_some() => {
-                self.audit(&Occurrence::Degraded {
-                    kind: Kind::Dropped,
-                    counter: Counter::PromptCommitmentDropped,
-                    operation: self.job.hook.operation(),
-                    detail: "prompt commitment dropped while a settings layer fails",
-                });
-                None
-            }
-            _ => None,
-        };
+        let commitment = self.commitment(input, &redactor, usable);
         let held = match opened {
             Some(mut store) if !holds_nothing => store
                 .hold_observation(&observation, commitment.as_ref())
@@ -406,6 +404,72 @@ impl<'j> Recording<'j> {
         // The cause is redacted too; a limit it reached is counted.
         self.audit_limited(limited.get() - audited);
         held
+    }
+
+    /// The prompt commitment a `UserPromptSubmit` hook handler keeps of
+    /// `input` through `redactor` (PRV-08): none while a settings layer
+    /// fails (`usable` false), counted and audited as dropped; none for
+    /// any other hook.
+    fn commitment(
+        &self,
+        input: &HookInput,
+        redactor: &Redactor,
+        usable: bool,
+    ) -> Option<PromptCommitment> {
+        match (self.job.hook, usable) {
+            (Hook::UserPromptSubmit, true) => committed(input, redactor),
+            (Hook::UserPromptSubmit, false) if input.prompt_id.is_some() => {
+                self.audit(&Occurrence::Degraded {
+                    kind: Kind::Dropped,
+                    counter: Counter::PromptCommitmentDropped,
+                    operation: self.job.hook.operation(),
+                    detail: "prompt commitment dropped while a settings layer fails",
+                });
+                None
+            }
+            _ => None,
+        }
+    }
+
+    /// Reads the device key on a thread of its own, which sends it once
+    /// read: none when the home holds none, or it cannot be read.
+    fn keying(&self) -> mpsc::Receiver<Option<DeviceKey>> {
+        let home = self.home.clone();
+        in_background(move || DeviceKey::fetch(home.key_store().as_ref(), &Entry::device()).ok())
+    }
+
+    /// The root of the worktree `cwd` resolves to, read within the hook
+    /// budget, the search stopping at the OS user's home; none when it
+    /// resolves to no worktree, or not in time (REC-28).
+    fn worktree_root(&self, cwd: &Path) -> Option<PathBuf> {
+        let expired = self.reading_deadline();
+        let reader = tool_call::OnDisk;
+        let resolved = tool_call::Reader::resolve(&reader, cwd, &expired).ok()?;
+        let located =
+            tool_call::Reader::locate(&reader, &resolved, self.job.os_home.as_deref(), &expired);
+        located.ok().flatten().map(|l| l.worktree)
+    }
+
+    /// The worktree digest of the worktree whose root is `root`, keyed
+    /// under the secret derived from the device key `keying` sends
+    /// within the hook budget (REC-28, LANE-02): none with no key.
+    fn digest(
+        &self,
+        keying: Option<mpsc::Receiver<Option<DeviceKey>>>,
+        root: &Path,
+    ) -> Option<WorktreeDigest> {
+        let device = keying?.recv_timeout(self.remaining()).ok().flatten()?;
+        Some(WorktreeDigest {
+            digest: worktree_digest_of(&device_name_secret(&device), root),
+            key: device.public().fingerprint().to_hex(),
+        })
+    }
+
+    /// Whether the part of the hook budget left for reading has passed:
+    /// what is left once a read ends is the store's (NFR-02).
+    fn reading_deadline(&self) -> impl Fn() -> bool + use<> {
+        let until = self.job.deadline.checked_sub(WRITE_MARGIN);
+        move || until.is_none_or(|until| now_instant() >= until)
     }
 
     /// Holds the worktree match of `call`, a `Bash` call on a planned
@@ -422,6 +486,7 @@ impl<'j> Recording<'j> {
         store: Option<Store>,
         call: &tool_call::Call,
         roots: &[String],
+        keying: Option<mpsc::Receiver<Option<DeviceKey>>>,
         redact: &dyn Fn(&str) -> String,
     ) -> Result<(), Unheld> {
         let mut store = store.ok_or("store could not be opened")?;
@@ -435,9 +500,7 @@ impl<'j> Recording<'j> {
                 )
             })?;
         let bound = binding.as_ref().map(|h| &h.observation);
-        // What is left once the read ends is the store's (NFR-02).
-        let until = self.job.deadline.checked_sub(WRITE_MARGIN);
-        let expired = move || until.is_none_or(|until| now_instant() >= until);
+        let expired = self.reading_deadline();
         let decided = tool_call::decide(
             call,
             &tool_call::Reading {
@@ -448,8 +511,8 @@ impl<'j> Recording<'j> {
                 reader: &tool_call::OnDisk,
             },
         );
-        let (found, why) = match decided {
-            tool_call::Decided::Match(found, why) => (found, why),
+        let (found, why, root) = match decided {
+            tool_call::Decided::Match(found, why, root) => (found, why, root),
             tool_call::Decided::NotPlanned { refused } => {
                 if refused {
                     self.audit(&Occurrence::Degraded {
@@ -466,7 +529,10 @@ impl<'j> Recording<'j> {
             self.audit(&why.occurrence(self.job.hook.operation()));
         }
         let offset = bound.and_then(|o| self.offset(Path::new(&o.transcript_path), roots));
-        let observation = self.pathless(call.harness_session, offset, Some(found));
+        let observation = Observation {
+            worktree_digest: root.and_then(|root| self.digest(keying, &root)),
+            ..self.pathless(call.harness_session, offset, Some(found))
+        };
         store
             .hold_observation(&observation, None)
             .map(drop)
@@ -482,7 +548,7 @@ impl<'j> Recording<'j> {
     fn hold_end(
         &self,
         store: Option<Store>,
-        input: &hook::HookInput,
+        input: &HookInput,
         roots: &[String],
         redact: &dyn Fn(&str) -> String,
     ) -> Result<(), Unheld> {

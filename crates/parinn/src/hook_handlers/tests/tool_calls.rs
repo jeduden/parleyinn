@@ -305,3 +305,75 @@ fn a_tool_call_handler_that_panics_or_meets_bad_input_writes_nothing_and_exits_0
         ]
     );
 }
+
+/// Starts the node of the test's home, as `parinn ingest` would, and
+/// gives its device key.
+fn started(p: &Process) -> key::signing::DeviceKey {
+    let home = administration::home::Home::locate(Some(p.parinn_home().as_os_str()), None).unwrap();
+    home.create().unwrap();
+    let mut store = Store::open(&home.store()).unwrap();
+    administration::node::Node::open(&home, &mut store, &mut key::random::OsEntropy).unwrap();
+    key::signing::DeviceKey::fetch(home.key_store().as_ref(), &key::key_store::Entry::device())
+        .unwrap()
+}
+
+/// LANE-02's keyed digest of the worktree at `repo` under `device`.
+fn digest_of(device: &key::signing::DeviceKey, repo: &Path) -> store::WorktreeDigest {
+    store::WorktreeDigest {
+        digest: administration::repository::worktree_digest_of(
+            &administration::repository::device_name_secret(device),
+            &fs::canonicalize(repo).unwrap(),
+        ),
+        key: device.public().fingerprint().to_hex(),
+    }
+}
+
+#[test]
+fn a_start_observation_and_a_planned_checks_match_keep_their_worktrees_digest() {
+    let mut p = Process::new();
+    let device = started(&p);
+    let repo = bound_clone(&mut p, "0123456789");
+
+    hook(&mut p, "PreToolUse", |_| {
+        tool_call("PreToolUse", &fmt_check(), false)
+    });
+
+    let held = held(&p);
+    let start = held
+        .iter()
+        .find(|h| h.observation.hook == "SessionStart")
+        .unwrap();
+    let before = held
+        .iter()
+        .find(|h| h.observation.hook == "PreToolUse")
+        .unwrap();
+    let digest = Some(digest_of(&device, &repo));
+    assert_eq!(start.observation.worktree_digest, digest);
+    assert_eq!(before.observation.worktree_digest, digest);
+    assert!(!format!("{:?}", before.observation).contains("w/app"));
+}
+
+#[test]
+fn with_no_device_key_or_no_worktree_an_observation_keeps_no_worktree_digest() {
+    let mut p = Process::new();
+    bound_clone(&mut p, "");
+    hook(&mut p, "PreToolUse", |_| {
+        tool_call("PreToolUse", &fmt_check(), false)
+    });
+    assert!(
+        held(&p)
+            .iter()
+            .all(|h| h.observation.worktree_digest.is_none())
+    );
+
+    let mut p = Process::new();
+    started(&p);
+    hook(&mut p, "SessionStart", |p| {
+        session_start(p, "s1", "startup")
+    });
+    let start = held(&p).pop().unwrap().observation;
+    assert_eq!(
+        (start.hook.as_str(), start.worktree_digest),
+        ("SessionStart", None)
+    );
+}
