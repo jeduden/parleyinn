@@ -242,6 +242,34 @@ fn a_tool_call_hook_input_decodes_into_only_the_fields_rec_27_uses() {
 }
 
 #[test]
+fn a_subagents_tool_call_hook_input_keeps_its_agent_id_and_never_its_agent_type() {
+    let mut input = pre_tool_use();
+    input["agent_id"] = json!("a666d62ff58fed26d");
+    input["agent_type"] = json!("general-purpose");
+    let decoded = decode(Hook::PreToolUse, &input.to_string()).unwrap();
+    assert_eq!(decoded.input.agent_id.as_deref(), Some("a666d62ff58fed26d"));
+    assert_eq!(decoded.drift, None);
+    input["agent_type"] = json!(7);
+    assert_eq!(
+        decode(Hook::PreToolUse, &input.to_string()).map(|d| d.input.agent_id),
+        Ok(Some("a666d62ff58fed26d".into()))
+    );
+    for bad in [json!("a/../b"), json!(1), json!("")] {
+        input["agent_id"] = bad.clone();
+        assert_eq!(
+            decode(Hook::PostToolUse, &{
+                let mut i = input.clone();
+                i["hook_event_name"] = json!("PostToolUse");
+                i
+            }
+            .to_string()),
+            Err(Failure::Invalid),
+            "agent_id = {bad}"
+        );
+    }
+}
+
+#[test]
 fn a_tool_call_hook_input_never_reads_the_tool_response_or_another_field() {
     for (field, value) in [
         ("tool_response", json!(42)),

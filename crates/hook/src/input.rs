@@ -8,10 +8,11 @@
 //! Nothing here reads a file, a clock or randomness.
 //!
 //! A tool call's hook input (`PreToolUse`, `PostToolUse`) is read only
-//! for what REC-27 uses (§9.1): its `session_id`, `tool_name`,
-//! `tool_use_id`, and its `tool_input`'s `command` and
-//! `run_in_background`. Its `tool_response`, its paths and every other
-//! field stay unread.
+//! for what REC-27 uses (§9.1): its `session_id`, its `agent_id` when a
+//! subagent made the call (ASM-24), `tool_name`, `tool_use_id`, and its
+//! `tool_input`'s `command` and `run_in_background`. Its
+//! `tool_response`, its `agent_type`, its paths and every other field
+//! stay unread.
 
 use std::fmt;
 
@@ -20,7 +21,8 @@ use transcript::Drift;
 
 use crate::{Failure, HOOK_INPUT_LIMIT, Hook, NESTING_LIMIT, shape};
 
-/// The longest id the schema takes (`session_id`, `prompt_id`, `tool_use_id`).
+/// The longest id the schema takes (`session_id`, `prompt_id`,
+/// `tool_use_id`, `agent_id`).
 pub const ID_LIMIT: usize = 128;
 
 /// The fields of a hook input a handler uses, each as the schema took
@@ -42,8 +44,12 @@ pub struct HookInput {
     /// The tool a tool call's hook input names (`PreToolUse`,
     /// `PostToolUse`).
     pub tool_name: Option<String>,
-    /// The tool call's tool-use id, a plain id.
+        /// The tool call's tool-use id, a plain id.
     pub tool_use_id: Option<String>,
+    /// The harness's agent id of the subagent that made the tool call, a
+    /// plain id; none for a call of the harness session's main run
+    /// (ASM-24).
+    pub agent_id: Option<String>,
     /// The tool call's `tool_input.command`: model-written text, used to
     /// tell a planned check's call and never kept (PRV-08).
     pub command: Option<String>,
@@ -64,7 +70,8 @@ impl fmt::Debug for HookInput {
             .field("prompt_id", &self.prompt_id)
             .field("prompt", &self.prompt.as_ref().map(|_| REDACTED))
             .field("tool_name", &self.tool_name)
-            .field("tool_use_id", &self.tool_use_id)
+                        .field("tool_use_id", &self.tool_use_id)
+            .field("agent_id", &self.agent_id)
             .field("command", &self.command.as_ref().map(|_| REDACTED))
             .field("run_in_background", &self.run_in_background)
             .finish()
@@ -146,7 +153,8 @@ fn tool_call(object: &Map<String, Value>) -> Result<HookInput, Failure> {
     Ok(HookInput {
         session_id: text(object, "session_id", true)?,
         tool_name: text(object, "tool_name", false)?,
-        tool_use_id: text(object, "tool_use_id", true)?,
+                tool_use_id: text(object, "tool_use_id", true)?,
+        agent_id: text(object, "agent_id", true)?,
         command,
         run_in_background,
         ..HookInput::default()
