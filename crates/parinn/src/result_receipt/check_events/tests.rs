@@ -459,6 +459,22 @@ fn a_tool_call_line_whose_text_is_gone_is_read_as_a_call_that_names_none() {
 }
 
 #[test]
+fn an_event_that_records_no_transcript_line_is_never_read_as_one() {
+    let p = ingested(&testkit::transcript::pair(1, "ok").unwrap());
+    let store = Store::open_read_only(&p.parinn_home().join("store.db")).unwrap();
+    let run = store.ingested_runs().unwrap()[0].writer;
+    let log = store.log(run).unwrap();
+    let called = log
+        .iter()
+        .find(|e| line(e).is_some_and(|l| l.class == Class::Call))
+        .unwrap();
+    let mut other = called.clone();
+    other.link.header.kind = EventKind::HookObservation;
+
+    assert!(line(&other).is_none(), "its class is never read");
+}
+
+#[test]
 fn only_the_writers_of_this_node_s_own_ingested_runs_are_read() {
     let mut pair = testkit::transcript::pair(1, "ok").unwrap();
     pair[0]["message"]["content"][0]["input"]["command"] = json!("check fmt");
