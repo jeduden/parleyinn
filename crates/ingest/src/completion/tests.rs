@@ -29,7 +29,9 @@ fn a_background_end_line_names_the_tool_use_id_its_opening_field_names() {
 #[test]
 fn a_tool_use_id_of_the_limit_s_length_reads() {
     let id = "x".repeat(ID_LIMIT);
-    let line = background_end(json!(RECORDED.replace("toolu_01Rhf8a7hcofE2XhhwFqzDoK", &id)));
+    let line = background_end(json!(
+        RECORDED.replace("toolu_01Rhf8a7hcofE2XhhwFqzDoK", &id)
+    ));
 
     assert_eq!(Ending::of(&line), Some(Ending::Ended(id)));
 }
