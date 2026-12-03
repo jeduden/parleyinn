@@ -186,19 +186,19 @@ signing key, does.
 This is the author's analysis for the security reviewer, not the
 review itself.
 
-| Risk                                                        | What answers it                                                                                     |
-| ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| the `SessionEnd` hook becomes a path to the model           | no output, nothing on stderr, exit 0 on every path; not installed until ASM-02's recordings show it |
-| a hook observation keeps model-written text or a path       | PRV-08 holds tool call and end observations to REC-27's and REC-28's fields; a digest, never a path |
-| typed text records a completion event                       | only a background-end line's marks record one (ASM-25); the `queue-operation` line never does       |
-| model text inside a background-end line names another call  | the tool-use id is read only from the line's opening field, before the model-written summary        |
-| an interim background-end line ends a subagent that runs on | a subagent run counts as answered only when it and every run below it hold no background call       |
-| a continued subagent writes after its parent's result       | ASM-24 must record it before REC-29 ships; a second tool result naming its agent id leaves no link  |
-| a held observation lands out of hook order                  | hook order is taken while the hook runs; one without it orders nothing                              |
-| a key change makes two digests of one worktree differ       | a digest under another device key never counts as differing                                         |
-| two paths to one worktree give two digests                  | the digest is of the resolved root path; one that cannot be resolved keeps none and counts as same  |
-| a crashed harness session never ends                        | it stays open, its worktree's results unbound, until it is resumed and ends again                   |
-| an `ingested` run with no start observation                 | it counts as in every worktree and open, so it still leaves results `unbound`                       |
+| Risk                                                        | What answers it                                                                                               |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| the `SessionEnd` hook becomes a path to the model           | no output, nothing on stderr, exit 0 on every path; not installed until a `SessionEnd` recording backs ASM-02 |
+| a hook observation keeps model-written text or a path       | PRV-08 holds tool call and end observations to REC-27's and REC-28's fields; a digest, never a path           |
+| typed text records a completion event                       | only a background-end line's marks record one (ASM-25); the `queue-operation` line never does                 |
+| model text inside a background-end line names another call  | the tool-use id is read only from the line's opening field, before the model-written summary                  |
+| an interim background-end line ends a subagent that runs on | a subagent run counts as answered only when it and every run below it hold no background call                 |
+| a continued subagent writes after its parent's result       | ASM-24 must record it before REC-29 ships; a second tool result naming its agent id leaves no link            |
+| a held observation lands out of hook order                  | hook order is taken while the hook runs; one without it orders nothing                                        |
+| a key change makes two digests of one worktree differ       | a digest under another device key never counts as differing                                                   |
+| two paths to one worktree give two digests                  | the digest is of the resolved root path; one that cannot be resolved keeps none and counts as same            |
+| a crashed harness session never ends                        | it stays open, its worktree's results unbound, until it is resumed and ends again                             |
+| an `ingested` run with no start observation                 | it counts as in every worktree and open, so it still leaves results `unbound`                                 |
 
 ## Alternatives
 
