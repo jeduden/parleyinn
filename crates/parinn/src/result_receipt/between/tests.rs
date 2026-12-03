@@ -350,9 +350,9 @@ fn a_background_subagent_ends_at_its_completion_event_and_not_before() {
     );
 }
 
-#[test]
-fn a_sibling_of_the_checks_subagent_is_apart_when_its_agent_call_was_answered_first() {
-    // Run "s" starts "sib" (2..4) then "chk" (5..20); the check runs in "chk".
+/// Run "s" starts "sib" (2..4) then "chk" (5..20), each a subagent's
+/// run; the check runs in "chk", whose calls are `chk` in writer 3.
+fn siblings(chk: Vec<CallInterval>) -> Record {
     let mut record = Record::default();
     add(
         &mut record,
@@ -375,12 +375,36 @@ fn a_sibling_of_the_checks_subagent_is_apart_when_its_agent_call_was_answered_fi
         &mut record,
         sub_run("s", "chk"),
         w(3),
-        vec![check_call()],
+        chk,
         Parent::Names {
             writer: w(1),
             call: "chk-a".to_owned(),
         },
     );
+    record
+}
+
+#[test]
+fn the_checks_subagent_holding_a_background_call_orders_nothing_through_its_parent_link() {
+    let mut record = siblings(vec![background("bg", 12), check_call()]);
+    record.completions.insert((w(3), "bg".to_owned()), seq(13));
+    let run = sub_run("s", "chk");
+    let checked = check_call();
+
+    let decided = record.between(&Check {
+        run: &run,
+        writer: w(3),
+        call: &checked,
+        orders: (Some(10), Some(20)),
+        digest: None,
+    });
+
+    assert_eq!(decided.map_err(|b| b.run), Err(main_run("s")));
+}
+
+#[test]
+fn a_sibling_of_the_checks_subagent_is_apart_when_its_agent_call_was_answered_first() {
+    let mut record = siblings(vec![check_call()]);
     let run = sub_run("s", "chk");
     let checked = check_call();
     let check = Check {

@@ -196,7 +196,8 @@ impl Record {
     /// writer each of `id`'s calls, or the call it descends from, and the
     /// check's call, or the call the check's run descends from, are
     /// ordered. A run reached through a parent link counts only when it
-    /// and every run below it hold no call run in the background.
+    /// and every run below it hold no call run in the background, on
+    /// either side.
     fn ordered(&self, id: &RunId, check: &Check<'_>) -> bool {
         let (Some(theirs), Some(ours)) = (self.lineage(id), self.lineage(check.run)) else {
             return false;
@@ -213,6 +214,9 @@ impl Record {
         let Some(ours_call) = self.side(&ours, ours_below, check) else {
             return false;
         };
+        if ours_below > 0 && self.background_below(&ours[ours_below - 1].0) {
+            return false;
+        }
         if theirs_below == 0 {
             return self.own_calls_ordered(id, ours_call);
         }
