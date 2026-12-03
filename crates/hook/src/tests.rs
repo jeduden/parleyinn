@@ -20,6 +20,7 @@ fn the_installed_hooks_parse_and_name_their_operation() {
         ),
         ("PreToolUse", Hook::PreToolUse, "hook PreToolUse"),
         ("PostToolUse", Hook::PostToolUse, "hook PostToolUse"),
+        ("SessionEnd", Hook::SessionEnd, "hook SessionEnd"),
     ] {
         assert_eq!(Hook::parse(name), Some(hook));
         assert_eq!(hook.operation(), operation);
@@ -129,4 +130,11 @@ fn each_hook_has_its_own_harness_timeout() {
             "{hook:?}"
         );
     }
+}
+
+#[test]
+fn a_session_end_hook_has_the_tool_call_hooks_budget_and_timeout() {
+    assert_eq!(Hook::SessionEnd.name(), "SessionEnd");
+    assert_eq!(Hook::SessionEnd.budget(), Duration::from_millis(150));
+    assert_eq!(Hook::SessionEnd.harness_timeout(), Duration::from_secs(5));
 }

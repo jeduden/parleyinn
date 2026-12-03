@@ -36,7 +36,7 @@ use record::commitment::{CommitmentKey, commit};
 use redaction::Redactor;
 use repository::UserGitConfig;
 use serde_json::json;
-use store::{Observation, PromptCommitment, Store};
+use store::{Observation, PromptCommitment, Store, WorktreeMatch};
 
 use crate::{Context, EXIT_OK, settings};
 
@@ -355,8 +355,11 @@ impl<'j> Recording<'j> {
             count_untaken(store, self.job.now, &|o| self.audit(o));
         }
         let roots = settings.texts("transcript.roots");
-        if let Some(call) = call {
-            let held = self.hold_match(opened, call, roots, &redact);
+        if call.is_some() || self.job.hook == Hook::SessionEnd {
+            let held = match call {
+                Some(call) => self.hold_match(opened, call, roots, &redact),
+                None => self.hold_end(opened, &decoded.input, roots, &redact),
+            };
             self.audit_limited(limited.get());
             return held;
         }
@@ -466,12 +469,61 @@ impl<'j> Recording<'j> {
         if let Some(why) = why {
             self.audit(&why.occurrence(self.job.hook.operation()));
         }
-        // The row keeps no path (PRV-08): the transcript's size alone
-        // places it, and its run is the harness session's.
-        let observation = Observation {
+        let offset = bound.and_then(|o| self.offset(Path::new(&o.transcript_path), roots));
+        let observation = self.pathless(call.harness_session, offset, Some(found));
+        store
+            .hold_observation(&observation, None)
+            .map(drop)
+            .map_err(|e| Unheld::caused("worktree match could not be held:", &e, redact))
+    }
+
+    /// Holds the end observation of the harness session `input` names
+    /// (REC-28): its harness session alone, never the hook input's
+    /// `reason`, `cwd` or transcript path, placed, as a worktree match
+    /// is, by the transcript its session binding names; with no binding,
+    /// unplaced. A store that fails is audited with its cause, through
+    /// `redact` (ENG-04).
+    fn hold_end(
+        &self,
+        store: Option<Store>,
+        input: &hook::HookInput,
+        roots: &[String],
+        redact: &dyn Fn(&str) -> String,
+    ) -> Result<(), Unheld> {
+        let Some(session) = input.session_id.as_deref() else {
+            return Ok(());
+        };
+        let mut store = store.ok_or("store could not be opened")?;
+        let binding = store.taken_session_start(session).map_err(|e| {
+            Unheld::caused(
+                "taken SessionStart hook observation could not be read:",
+                &e,
+                redact,
+            )
+        })?;
+        let offset = binding
+            .as_ref()
+            .and_then(|h| self.offset(Path::new(&h.observation.transcript_path), roots));
+        store
+            .hold_observation(&self.pathless(session, offset, None), None)
+            .map(drop)
+            .map_err(|e| Unheld::caused("end observation could not be held:", &e, redact))
+    }
+
+    /// This hook's observation of `session` keeping no path (PRV-08):
+    /// the transcript's size `offset` alone places it, and its run is
+    /// the harness session's; a tool call's holds its worktree match
+    /// `found`.
+    fn pathless(
+        &self,
+        session: &str,
+        offset: Option<u64>,
+        found: Option<WorktreeMatch>,
+    ) -> Observation {
+        Observation {
             hook: self.job.hook.name().to_owned(),
-            harness_session: call.harness_session.to_owned(),
-            offset: bound.and_then(|o| self.offset(Path::new(&o.transcript_path), roots)),
+            harness_session: session.to_owned(),
+            offset,
             transcript_path: String::new(),
             cwd: String::new(),
             source: None,
@@ -480,12 +532,8 @@ impl<'j> Recording<'j> {
             ancestry: None,
             harness: None,
             at: self.job.now,
-            worktree_match: Some(found),
-        };
-        store
-            .hold_observation(&observation, None)
-            .map(drop)
-            .map_err(|e| Unheld::caused("worktree match could not be held:", &e, redact))
+            worktree_match: found,
+        }
     }
 
     /// The size of the transcript at `path` when its hook fired: where

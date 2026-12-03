@@ -902,4 +902,5 @@ fn an_untaken_session_binding_says_whether_any_mcp_server_ever_took_one() {
         ]
     );
 }
+mod session_end;
 mod tool_calls;

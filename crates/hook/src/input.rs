@@ -12,7 +12,8 @@
 //! subagent made the call (ASM-24), `tool_name`, `tool_use_id`, and its
 //! `tool_input`'s `command` and `run_in_background`. Its
 //! `tool_response`, its `agent_type`, its paths and every other field
-//! stay unread.
+//! stay unread. A `SessionEnd` hook input is read for its `session_id`
+//! alone, never its `reason` or a path (REC-28).
 
 use std::fmt;
 
@@ -121,6 +122,14 @@ fn schema(hook: Hook, object: &Map<String, Value>) -> Result<HookInput, Failure>
     }
     if matches!(hook, Hook::PreToolUse | Hook::PostToolUse) {
         return tool_call(object);
+    }
+    if hook == Hook::SessionEnd {
+        // Its harness session alone: never its `reason` or a path
+        // (PRV-08, REC-28).
+        return Ok(HookInput {
+            session_id: text(object, "session_id", true)?,
+            ..HookInput::default()
+        });
     }
 
     Ok(HookInput {

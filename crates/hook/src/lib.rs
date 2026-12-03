@@ -50,6 +50,9 @@ pub enum Hook {
     PreToolUse,
     /// After a `Bash` tool call that succeeded.
     PostToolUse,
+    /// A harness session ended: its end observation (REC-28), recorded
+    /// once a release shows its empty answer reaches no model (ASM-02).
+    SessionEnd,
 }
 
 impl Hook {
@@ -62,6 +65,7 @@ impl Hook {
             "PermissionRequest" => Some(Self::PermissionRequest),
             "PreToolUse" => Some(Self::PreToolUse),
             "PostToolUse" => Some(Self::PostToolUse),
+            "SessionEnd" => Some(Self::SessionEnd),
             _ => None,
         }
     }
@@ -76,6 +80,7 @@ impl Hook {
             Self::PermissionRequest => "PermissionRequest",
             Self::PreToolUse => "PreToolUse",
             Self::PostToolUse => "PostToolUse",
+            Self::SessionEnd => "SessionEnd",
         }
     }
 
@@ -88,6 +93,7 @@ impl Hook {
             Self::PermissionRequest => "hook PermissionRequest",
             Self::PreToolUse => "hook PreToolUse",
             Self::PostToolUse => "hook PostToolUse",
+            Self::SessionEnd => "hook SessionEnd",
         }
     }
 
@@ -96,7 +102,9 @@ impl Hook {
     #[must_use]
     pub fn budget(self) -> Duration {
         match self {
-            Self::SessionStart | Self::PreToolUse | Self::PostToolUse => Duration::from_millis(150),
+            Self::SessionStart | Self::PreToolUse | Self::PostToolUse | Self::SessionEnd => {
+                Duration::from_millis(150)
+            }
             Self::UserPromptSubmit | Self::PermissionRequest => Duration::from_millis(50),
         }
     }
@@ -107,9 +115,11 @@ impl Hook {
     #[must_use]
     pub fn harness_timeout(self) -> Duration {
         match self {
-            Self::SessionStart | Self::UserPromptSubmit | Self::PreToolUse | Self::PostToolUse => {
-                Duration::from_secs(5)
-            }
+            Self::SessionStart
+            | Self::UserPromptSubmit
+            | Self::PreToolUse
+            | Self::PostToolUse
+            | Self::SessionEnd => Duration::from_secs(5),
             Self::PermissionRequest => Duration::from_secs(30),
         }
     }
