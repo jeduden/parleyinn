@@ -377,3 +377,60 @@ fn with_no_device_key_or_no_worktree_an_observation_keeps_no_worktree_digest() {
         ("SessionStart", None)
     );
 }
+
+#[test]
+fn a_device_key_that_does_not_read_leaves_each_digest_unkept_counted_and_audited() {
+    let mut p = Process::new();
+    started(&p);
+    fs::write(p.parinn_home().join("keys").join("device.key"), "not a key").unwrap();
+    bound_clone(&mut p, "0123456789");
+
+    hook(&mut p, "PreToolUse", |_| {
+        tool_call("PreToolUse", &fmt_check(), false)
+    });
+
+    assert!(
+        held(&p)
+            .iter()
+            .all(|h| h.observation.worktree_digest.is_none())
+    );
+    let unkept: Vec<_> = entries(&p)
+        .into_iter()
+        .filter(|(counter, _)| counter.as_deref() == Some("worktree_digest_not_kept"))
+        .collect();
+    let why = "worktree digest not kept: the device key could not be read".to_owned();
+    assert_eq!(
+        unkept,
+        [
+            (Some("worktree_digest_not_kept".to_owned()), why.clone()),
+            (Some("worktree_digest_not_kept".to_owned()), why)
+        ]
+    );
+}
+
+#[test]
+fn a_worktree_read_that_fails_or_times_out_is_audited_and_a_missing_one_is_not() {
+    let io = |kind| repository::Error::Io {
+        context: "worktree",
+        source: io::Error::from(kind),
+    };
+
+    assert_eq!(
+        super::super::unread_worktree(&repository::Error::Deadline),
+        Some((
+            Kind::TimedOut,
+            "worktree digest not kept: the worktree was not read within the hook budget"
+        ))
+    );
+    assert_eq!(
+        super::super::unread_worktree(&io(io::ErrorKind::PermissionDenied)),
+        Some((
+            Kind::Failed,
+            "worktree digest not kept: the worktree could not be read"
+        ))
+    );
+    assert_eq!(
+        super::super::unread_worktree(&io(io::ErrorKind::NotFound)),
+        None
+    );
+}

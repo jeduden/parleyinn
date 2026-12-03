@@ -32,6 +32,7 @@ use audit::log::Log;
 use configuration::Sources;
 use hook::input::HookInput;
 use hook::{Decoded, Failure, Hook};
+use key::KeyError;
 use key::key_store::Entry;
 use key::random::{OsEntropy, draw};
 use key::signing::DeviceKey;
@@ -153,6 +154,33 @@ fn budget_exceeded(ctx: &Context, hook: Hook, marker: Option<StartMarker>) {
 /// Audits `failure` under `operation`. Nowhere to report an audit log
 /// that takes no entry: the hook writes nothing to stderr. `parinn
 /// status` and `parinn doctor` name what keeps the home from taking it.
+/// What the device key read in the background found, for the worktree
+/// digest (REC-28).
+enum Keyed {
+    Key(Box<DeviceKey>),
+    /// The home holds no device key: no node started here.
+    NoKey,
+    /// The key store holds one that could not be read.
+    Unread,
+}
+
+/// How a worktree read that failed with `e` is audited, as the reason
+/// its worktree digest is not kept; none for a `cwd` that is not there,
+/// which resolves to no worktree (REC-28, I6).
+fn unread_worktree(e: &repository::Error) -> Option<(Kind, &'static str)> {
+    match e {
+        repository::Error::Deadline => Some((
+            Kind::TimedOut,
+            "worktree digest not kept: the worktree was not read within the hook budget",
+        )),
+        repository::Error::Io { source, .. } if source.kind() == io::ErrorKind::NotFound => None,
+        _ => Some((
+            Kind::Failed,
+            "worktree digest not kept: the worktree could not be read",
+        )),
+    }
+}
+
 fn audit_failure(ctx: &Context, operation: &'static str, failure: Failure) {
     audit(ctx, &failure.occurrence(operation));
 }
@@ -433,9 +461,15 @@ impl<'j> Recording<'j> {
 
     /// Reads the device key on a thread of its own, which sends it once
     /// read: none when the home holds none, or it cannot be read.
-    fn keying(&self) -> mpsc::Receiver<Option<DeviceKey>> {
+    fn keying(&self) -> mpsc::Receiver<Keyed> {
         let home = self.home.clone();
-        in_background(move || DeviceKey::fetch(home.key_store().as_ref(), &Entry::device()).ok())
+        in_background(
+            move || match DeviceKey::fetch(home.key_store().as_ref(), &Entry::device()) {
+                Ok(device) => Keyed::Key(Box::new(device)),
+                Err(KeyError::Missing { .. }) => Keyed::NoKey,
+                Err(_) => Keyed::Unread,
+            },
+        )
     }
 
     /// The root of the worktree `cwd` resolves to, read within the hook
@@ -444,21 +478,54 @@ impl<'j> Recording<'j> {
     fn worktree_root(&self, cwd: &Path) -> Option<PathBuf> {
         let expired = self.reading_deadline();
         let reader = tool_call::OnDisk;
-        let resolved = tool_call::Reader::resolve(&reader, cwd, &expired).ok()?;
-        let located =
-            tool_call::Reader::locate(&reader, &resolved, self.job.os_home.as_deref(), &expired);
-        located.ok().flatten().map(|l| l.worktree)
+        let located = tool_call::Reader::resolve(&reader, cwd, &expired).and_then(|resolved| {
+            tool_call::Reader::locate(&reader, &resolved, self.job.os_home.as_deref(), &expired)
+        });
+        match located {
+            Ok(located) => located.map(|l| l.worktree),
+            Err(e) => {
+                if let Some((kind, detail)) = unread_worktree(&e) {
+                    self.digest_not_kept(kind, detail);
+                }
+                None
+            }
+        }
+    }
+
+    /// Audits a worktree digest not kept as `kind`, saying why in
+    /// `detail` (REC-28, I6).
+    fn digest_not_kept(&self, kind: Kind, detail: &'static str) {
+        self.audit(&Occurrence::Degraded {
+            kind,
+            counter: Counter::WorktreeDigestNotKept,
+            operation: self.job.hook.operation(),
+            detail,
+        });
     }
 
     /// The worktree digest of the worktree whose root is `root`, keyed
     /// under the secret derived from the device key `keying` sends
-    /// within the hook budget (REC-28, LANE-02): none with no key.
-    fn digest(
-        &self,
-        keying: Option<mpsc::Receiver<Option<DeviceKey>>>,
-        root: &Path,
-    ) -> Option<WorktreeDigest> {
-        let device = keying?.recv_timeout(self.remaining()).ok().flatten()?;
+    /// within the hook budget (REC-28, LANE-02): none with no key, and
+    /// none, counted and audited, when the key is not read or not in time.
+    fn digest(&self, keying: Option<mpsc::Receiver<Keyed>>, root: &Path) -> Option<WorktreeDigest> {
+        let device = match keying?.recv_timeout(self.remaining()) {
+            Ok(Keyed::Key(device)) => *device,
+            Ok(Keyed::NoKey) => return None,
+            Ok(Keyed::Unread) => {
+                self.digest_not_kept(
+                    Kind::Failed,
+                    "worktree digest not kept: the device key could not be read",
+                );
+                return None;
+            }
+            Err(_) => {
+                self.digest_not_kept(
+                    Kind::TimedOut,
+                    "worktree digest not kept: the device key was not read within the hook budget",
+                );
+                return None;
+            }
+        };
         Some(WorktreeDigest {
             digest: worktree_digest_of(&device_name_secret(&device), root),
             key: device.public().fingerprint().to_hex(),
@@ -486,7 +553,7 @@ impl<'j> Recording<'j> {
         store: Option<Store>,
         call: &tool_call::Call,
         roots: &[String],
-        keying: Option<mpsc::Receiver<Option<DeviceKey>>>,
+        keying: Option<mpsc::Receiver<Keyed>>,
         redact: &dyn Fn(&str) -> String,
     ) -> Result<(), Unheld> {
         let mut store = store.ok_or("store could not be opened")?;
