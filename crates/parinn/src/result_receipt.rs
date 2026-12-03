@@ -258,7 +258,9 @@ fn make_receipt(
         .map(|c| planner.command(c))
         .collect::<Result<Vec<_>, _>>()
         .map_err(Failure::Plan)?;
-    // The ingest started the node, so its store holds a schema.
+    // The device key read means a node started here. The ingest opened
+    // its store, making the schema, before any step that refuses it, so
+    // a store that holds none is one that is not there, which fails.
     let store = Store::open_read_only(&home.store()).map_err(Failure::Store)?;
     let on = Commit { commit, tree };
     let found = found(&store, &key.public(), &list, &commands, on, ingested)?;

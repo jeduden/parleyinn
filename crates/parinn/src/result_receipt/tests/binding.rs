@@ -160,3 +160,24 @@ fn hold_for_a_session_not_yet_found(w: &World) {
     };
     store.hold_observation(&observation, None).unwrap();
 }
+
+/// The refused ingest opened the store first, which made its schema.
+#[test]
+fn make_signs_when_its_ingest_is_refused_over_a_store_that_holds_no_schema() {
+    let w = World::new();
+    let home = w.p.parinn_home();
+    for wal in ["store.db-wal", "store.db-shm"] {
+        let _ = fs::remove_file(home.join(wal));
+    }
+    fs::write(home.join("store.db"), b"").unwrap();
+    w.p.configure("[unclosed");
+
+    let (code, receipt, err) = w.make(&[]);
+
+    assert_eq!(code, EXIT_OK, "{err}");
+    assert!(
+        err.contains("parinn ingest: "),
+        "its ingest is refused: {err}"
+    );
+    assert_eq!(json(&receipt)["body"]["results"], serde_json::json!([]));
+}
