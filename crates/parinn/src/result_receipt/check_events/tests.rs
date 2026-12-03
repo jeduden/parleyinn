@@ -413,10 +413,18 @@ fn each_tool_call_a_harness_text_line_seems_to_make_names_none_and_runs_on() {
             unknown.clone(),
             CallInterval {
                 called: moment(4),
+                ..unknown.clone()
+            },
+            CallInterval {
+                called: moment(4),
+                ..unknown.clone()
+            },
+            CallInterval {
+                called: moment(5),
                 ..unknown
             }
         ],
-        "its tool-use ids are never read"
+        "its tool-use ids are never read, and a text that is no JSON seems one call"
     );
 }
 
@@ -498,12 +506,17 @@ fn only_the_writers_of_this_node_s_own_ingested_runs_are_read() {
     let got = writer_calls(&store, writers[0], &["check fmt".to_owned()]).unwrap();
     assert_eq!(got.candidates[0].len(), 1);
     assert!(got.candidates[0][0].passed);
+    assert_eq!(got.calls.len(), 2);
+    assert!(
+        got.calls[0].tool_use_id.is_empty() && got.calls[0].background,
+        "the unparsed first line, no JSON, seems one call that names none"
+    );
     assert_eq!(
-        got.calls[0].answered,
+        got.calls[1].answered,
         Some(got.candidates[0][0].ran.answered.unwrap()),
     );
     assert!(
-        got.calls[0].called < got.calls[0].answered.unwrap(),
+        got.calls[1].called < got.calls[1].answered.unwrap(),
         "its tool result's line comes after its call's in the log"
     );
     let peer = key::signing::DeviceKey::from_seed(&"09".repeat(32)).unwrap();

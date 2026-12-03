@@ -260,10 +260,12 @@ fn calls(text: &str, index: &BTreeMap<&str, usize>) -> Vec<Called> {
 
 /// How many tool calls a line never classified by its fields seems to
 /// make: the `tool_use` blocks of its message's content, whatever its
-/// line's type. Nothing else of it is read, its tool-use ids included.
+/// line's type, or one when its text is no JSON, as for a tool call line
+/// that cannot be read. Nothing else of it is read, its tool-use ids
+/// included.
 fn seeming_calls(text: &str) -> usize {
     let Ok(line) = serde_json::from_str::<Value>(text) else {
-        return 0;
+        return 1;
     };
     line.get("message")
         .and_then(|m| m.get("content"))
