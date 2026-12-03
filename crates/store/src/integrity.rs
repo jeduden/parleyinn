@@ -22,6 +22,7 @@ fn shipped() -> Result<BTreeSet<(String, String)>, StoreError> {
         source::SCHEMA,
         hook::SCHEMA,
         hook::WORKTREE_MATCHES,
+        hook::WORKTREE_MATCH_ADDRESSES,
         hook::OBSERVATION_FIELDS,
         hook::HOOK_ORDERS,
         origin::SCHEMA,
