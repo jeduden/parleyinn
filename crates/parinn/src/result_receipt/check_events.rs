@@ -11,8 +11,9 @@
 //! never read, whatever its log holds.
 //!
 //! It reads only structural fields, the tool result's structural
-//! `is_error` among them (LANE-05), and each line's place in its
-//! writer's log. It compares a tool call's input command byte for byte
+//! `is_error` among them (LANE-05), each line's harness session and
+//! agent id, the agent id and `isAsync` of an `Agent` tool call's tool
+//! result (REC-02), and each line's place in its writer's log. It compares a tool call's input command byte for byte
 //! with a planned command and never carries it. It never reads a tool
 //! result's text. A `harness_text` or `unparsed` line is read only for
 //! the tool calls it seems to make, each counted as one that names none
@@ -21,7 +22,7 @@
 //! what is held grows with a writer's tool calls, never with its whole
 //! log.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use administration::origin::{KeySet, Origin, is_device_seat};
 use key::signing::PublicKey;
@@ -30,8 +31,13 @@ use record::id::{Address, Seq, WriterId};
 use serde_json::Value;
 use store::{Store, StoreError, Stored};
 
+use super::between::RunId;
+
 /// The tool whose calls run a check.
 const BASH: &str = "Bash";
+
+/// The tool whose calls start a subagent's run (REC-02).
+const AGENT: &str = "Agent";
 
 /// The tool call that ran a check's planned command and the tool result
 /// that answered it.
@@ -61,11 +67,20 @@ pub(crate) struct CallInterval {
 }
 
 /// What capture recorded of one writer's tool calls: the candidates of
-/// each planned command, and every tool call with when it ran.
+/// each planned command, every tool call with when it ran, the run its
+/// lines name and the agent ids its `Agent` tool results claim.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct WriterCalls {
     pub(crate) candidates: Vec<Vec<CheckEvents>>,
     pub(crate) calls: Vec<CallInterval>,
+    /// The run every tool call and tool result line of the writer names
+    /// by its harness session and agent id; none when one names none, or
+    /// two name different runs, so it is never guessed.
+    pub(crate) run: Option<RunId>,
+    /// Each agent id a tool result of an `Agent` tool call names
+    /// (REC-02), with that call's tool-use id, in the order read: only
+    /// from a line holding that one tool result.
+    pub(crate) claims: Vec<(String, String)>,
 }
 
 /// What a transcript line is to a check, by its provenance class alone:
@@ -192,21 +207,42 @@ fn line(event: &Stored) -> Option<Line<'_>> {
     })
 }
 
-/// The content blocks of a line of `kind`, parsed from `text`.
-fn blocks(text: &str, kind: &str) -> Vec<Value> {
-    let Ok(Value::Object(mut line)) = serde_json::from_str::<Value>(text) else {
-        return Vec::new();
-    };
+/// A line's text parsed, or `null` when it is no JSON.
+fn parsed(text: &str) -> Value {
+    serde_json::from_str(text).unwrap_or(Value::Null)
+}
+
+/// The content blocks of `line` when it is a line of `kind`.
+fn blocks<'v>(line: &'v Value, kind: &str) -> &'v [Value] {
     if line.get("type").and_then(Value::as_str) != Some(kind) {
-        return Vec::new();
+        return &[];
     }
-    match line
-        .remove("message")
-        .and_then(|mut m| m.get_mut("content").map(Value::take))
-    {
-        Some(Value::Array(blocks)) => blocks,
-        _ => Vec::new(),
-    }
+    line.get("message")
+        .and_then(|m| m.get("content"))
+        .and_then(Value::as_array)
+        .map_or(&[], Vec::as_slice)
+}
+
+/// The run `line` names: its `sessionId`, and its `agentId` when it
+/// carries one; none when either does not read as a plain id.
+fn named_run(line: &Value) -> Option<RunId> {
+    let id = |v: &Value| v.as_str().filter(|s| !s.is_empty()).map(str::to_owned);
+    let session = line.get("sessionId").and_then(id)?;
+    let agent = match line.get("agentId") {
+        None => None,
+        Some(v) => Some(id(v)?),
+    };
+
+    Some((session, agent))
+}
+
+/// The tool-use ids of the `Agent` tool calls an assistant line makes.
+fn agent_calls(line: &Value) -> impl Iterator<Item = &str> {
+    blocks(line, "assistant")
+        .iter()
+        .filter(|b| b.get("type").and_then(Value::as_str) == Some("tool_use"))
+        .filter(|b| b.get("name").and_then(Value::as_str) == Some(AGENT))
+        .filter_map(|b| b.get("id").and_then(Value::as_str))
 }
 
 /// A tool call an assistant line makes: its tool-use id, which of the
@@ -236,8 +272,8 @@ impl Called {
 /// is an unknown call. A `run_in_background` that is neither absent nor
 /// `false` counts as in the background, so what cannot be decided never
 /// binds.
-fn calls(text: &str, index: &BTreeMap<&str, usize>) -> Vec<Called> {
-    blocks(text, "assistant")
+fn calls_of(line: &Value, index: &BTreeMap<&str, usize>) -> Vec<Called> {
+    blocks(line, "assistant")
         .iter()
         .filter(|b| b.get("type").and_then(Value::as_str) == Some("tool_use"))
         .map(|b| {
@@ -291,8 +327,8 @@ fn seeming_calls(text: &str) -> usize {
 
 /// The tool results a user line holds: each one's tool-use id, and
 /// whether it passed: its `is_error` absent or false.
-fn results(text: &str) -> Vec<(String, bool)> {
-    blocks(text, "user")
+fn results_of(line: &Value) -> Vec<(String, bool)> {
+    blocks(line, "user")
         .iter()
         .filter(|b| b.get("type").and_then(Value::as_str) == Some("tool_result"))
         .filter_map(|b| {
@@ -316,6 +352,16 @@ struct Scan<'c> {
     /// Each tool result's seq and whether it passed, by its writer and
     /// tool-use id: only one in the same writer's log answers a call.
     answers: BTreeMap<(WriterId, String), Vec<(Seq, bool)>>,
+    /// The run each tool call and tool result line names.
+    runs: BTreeSet<Option<RunId>>,
+    /// The tool-use ids of its `Agent` tool calls.
+    agents: BTreeSet<String>,
+    /// Each agent id a tool result's `toolUseResult` names, with the
+    /// tool-use id of the one tool result its line holds.
+    claims: Vec<(String, String)>,
+    /// The tool-use ids of the calls a tool result says the harness ran
+    /// in the background.
+    asynchronous: BTreeSet<String>,
 }
 
 impl<'c> Scan<'c> {
@@ -329,13 +375,20 @@ impl<'c> Scan<'c> {
             commands: commands.len(),
             called: Vec::new(),
             answers: BTreeMap::new(),
+            runs: BTreeSet::new(),
+            agents: BTreeSet::new(),
+            claims: Vec::new(),
+            asynchronous: BTreeSet::new(),
         }
     }
 
     fn add(&mut self, line: Line<'_>) {
         match line.class {
             Class::Call => {
-                let mut found = calls(line.text, &self.index);
+                let parsed = parsed(line.text);
+                self.runs.insert(named_run(&parsed));
+                self.agents.extend(agent_calls(&parsed).map(str::to_owned));
+                let mut found = calls_of(&parsed, &self.index);
                 if found.is_empty() {
                     found.push(Called::unknown());
                 }
@@ -348,7 +401,13 @@ impl<'c> Scan<'c> {
                     .extend((0..seemed).map(|_| (line.address, Called::unknown())));
             }
             Class::Result => {
-                for (id, passed) in results(line.text) {
+                let parsed = parsed(line.text);
+                self.runs.insert(named_run(&parsed));
+                let answered = results_of(&parsed);
+                if let [(id, _)] = answered.as_slice() {
+                    self.agent_result(&parsed, id);
+                }
+                for (id, passed) in answered {
                     self.answers
                         .entry((line.address.writer, id))
                         .or_default()
@@ -358,25 +417,56 @@ impl<'c> Scan<'c> {
         }
     }
 
+    /// What the `toolUseResult` of the line `parsed`, holding the one
+    /// tool result of the call `id`, says of it: the agent id it names,
+    /// and whether the harness ran the call in the background, its
+    /// `isAsync` neither absent nor `false`.
+    fn agent_result(&mut self, parsed: &Value, id: &str) {
+        let Some(result) = parsed.get("toolUseResult").filter(|r| r.is_object()) else {
+            return;
+        };
+        if let Some(agent) = result
+            .get("agentId")
+            .and_then(Value::as_str)
+            .filter(|a| !a.is_empty())
+        {
+            self.claims.push((agent.to_owned(), id.to_owned()));
+        }
+        if !matches!(result.get("isAsync"), None | Some(Value::Bool(false))) {
+            self.asynchronous.insert(id.to_owned());
+        }
+    }
+
     /// Each call with when it ran, and each planned command's
     /// candidates: its calls the one tool result answers, in the order
     /// read. Results are indexed once, so the work grows with the lines
     /// times its logarithm, never with its square.
     fn finish(self) -> WriterCalls {
+        let mut runs = self.runs.into_iter();
         let mut found = WriterCalls {
             candidates: vec![Vec::new(); self.commands],
             calls: Vec::with_capacity(self.called.len()),
+            run: match (runs.next(), runs.next()) {
+                (Some(run), None) => run,
+                _ => None,
+            },
+            claims: self
+                .claims
+                .into_iter()
+                .filter(|(_, id)| self.agents.contains(id))
+                .collect(),
         };
         for (call, c) in self.called {
             let answers = self
                 .answers
                 .get(&(call.writer, c.id.clone()))
                 .map_or(&[][..], Vec::as_slice);
+            let background = c.background || self.asynchronous.contains(&c.id);
             let ran = CallInterval {
                 tool_use_id: c.id,
                 called: call.seq,
                 answered: answers.iter().map(|(seq, _)| *seq).max(),
-                background: c.background,
+                background,
             };
             if let (Some(i), [(_, passed)]) = (c.planned, answers) {
                 found.candidates[i].push(CheckEvents {
