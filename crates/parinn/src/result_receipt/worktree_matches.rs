@@ -17,8 +17,9 @@
 //! and every one of them counts as in that worktree: the record holds no run's
 //! resolved worktree, and resolving a session binding's `cwd` on the
 //! disk now would make the binding depend on more than the writer logs
-//! (I10). A run not yet ingested when `make` starts is not compared, so
-//! `parinn ingest` runs before it (ENG-42).
+//! (I10). `make` ingests every transcript before it reads, and leaves
+//! every result `unbound` while one fails to ingest or a hook
+//! observation waits outside the record (ENG-42).
 //!
 //! Within the run that made the call, calls are ordered by their place
 //! in its writer's log; a tool call with no tool result, or run in the
@@ -72,6 +73,12 @@ pub(crate) enum Unbound {
     /// A tool call of another run, by that run's writer, which nothing in
     /// the record orders against the check.
     AnotherRun { run: WriterId },
+    /// A transcript `make` ingests first could not be ingested, so the
+    /// record may lack a tool call (ENG-42).
+    NotIngested,
+    /// A hook observation waits outside the record, so the record may
+    /// lack a tool call or a worktree match (ENG-42).
+    ObservationPending,
 }
 
 impl Unbound {
@@ -88,6 +95,12 @@ impl Unbound {
                 "another tool call of its run ran between its worktree matches"
             }
             Self::AnotherRun { .. } => "a tool call of another run cannot be ordered against it",
+            Self::NotIngested => {
+                "a transcript could not be ingested, so the record may lack a call"
+            }
+            Self::ObservationPending => {
+                "a hook observation is not yet in the record, so it may lack a call"
+            }
         }
     }
 

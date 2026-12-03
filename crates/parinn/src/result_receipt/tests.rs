@@ -28,6 +28,17 @@ pub(crate) fn bash(n: u64, command: &str, is_error: bool) -> Vec<Value> {
 /// A process whose node has started by ingesting run `t`, which ran
 /// fmt's planned command, passing, and lint's, failing; and a directory
 /// of files beside it.
+/// How a world's transcript reaches the record.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum By {
+    /// `parinn ingest`.
+    Ingest,
+    /// Live ingest, as the MCP server does (REC-19).
+    Live,
+    /// Nothing before `make`, which ingests it first (ENG-42).
+    Make,
+}
+
 struct World {
     p: Process,
 }
@@ -66,13 +77,12 @@ impl World {
     /// each of the first `calls` calls of run `t`, when a tree is given,
     /// all of it ingested by `parinn ingest`.
     fn matching(tree: Option<&str>, calls: u64) -> Self {
-        Self::recorded_by(tree, calls, false)
+        Self::recorded_by(tree, calls, By::Ingest)
     }
 
     /// [`matching`](Self::matching), its two calls of run `t` and their
-    /// worktree matches ingested live, as the MCP server does, when
-    /// `live` says so (REC-19).
-    fn recorded_by(tree: Option<&str>, calls: u64, live: bool) -> Self {
+    /// worktree matches recorded as `by` says.
+    fn recorded_by(tree: Option<&str>, calls: u64, by: By) -> Self {
         let p = Process::new();
         if let Some(tree) = tree {
             let matched: Vec<_> = (1..=calls)
@@ -91,7 +101,10 @@ impl World {
             .map(|l| format!("{l}\n"))
             .collect();
         let path = w.p.transcript(&lines);
-        if live {
+        if by == By::Make {
+            return w;
+        }
+        if by == By::Live {
             let home =
                 administration::home::Home::locate(Some(w.p.parinn_home().as_os_str()), None)
                     .unwrap();
@@ -629,12 +642,18 @@ fn make_in(p: &Process, seams: &Seams) -> (u8, String) {
 }
 
 #[test]
-fn make_without_a_started_node_names_the_missing_key() {
+fn make_whose_ingest_cannot_start_the_node_names_the_missing_key() {
     let seams = Seams { executable: &exe };
+    let p = Process::new();
+    p.configure("[unclosed");
 
-    let (code, err) = make_in(&Process::new(), &seams);
+    let (code, err) = make_in(&p, &seams);
 
     assert_eq!(code, EXIT_FAILURE);
+    assert!(
+        err.contains("parinn ingest: "),
+        "its ingest is refused: {err}"
+    );
     assert!(err.contains("device key"), "{err}");
 }
 

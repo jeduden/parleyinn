@@ -322,6 +322,8 @@ fn each_reason_a_result_is_unbound_says_why_and_names_what_it_can() {
             Some("its run's tool call at seq 3".to_owned()),
         ),
         (Unbound::AnotherRun { run: sib }, Some(format!("run {sib}"))),
+        (Unbound::NotIngested, None),
+        (Unbound::ObservationPending, None),
     ];
     let details: std::collections::BTreeSet<_> = reasons.iter().map(|(u, _)| u.detail()).collect();
     assert_eq!(details.len(), reasons.len(), "each says its own why");
