@@ -7,7 +7,9 @@
 //! worktree, and one the person names on `parinn ingest --path` at a
 //! terminal is a widening principal act (REC-22). The hook rows start a
 //! stand-in harness ([`crate::live`]) whose MCP server takes the session
-//! binding; the person rows run the core at a terminal.
+//! binding; the person rows run the core at a terminal. The git
+//! configuration row runs REC-27's hook handlers over a real clone, git's
+//! own configuration read at its fixed place alone.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -22,7 +24,7 @@ use crate::World;
 use crate::administration::configure;
 use crate::live::{self, lines_read, source_key, store, wait_until};
 use crate::provenance::typed;
-use crate::record::{home, last_run, run_core, run_core_at_terminal};
+use crate::record::{home, last_run, run_core, run_core_at_terminal, run_core_with};
 use crate::record_hooks::{SESSION, answered_empty, session_start};
 use crate::record_live::taken_bindings;
 use crate::record_transcript::{recalled_item, remember_counters, set_item};
@@ -418,4 +420,165 @@ fn refused_not_a_file(w: &mut World) -> Result<(), String> {
         return Err("no audit entry records the refusal as not a regular file".to_owned());
     }
     nothing_read(w)
+}
+
+/// The list of checks the clone's default branch holds.
+const CHECKS: &str = "fmt|cargo fmt\n";
+/// What the handler audits for a setting it does not follow.
+const UNFOLLOWED: &str = "worktree match unknown: a layout or setting it does not follow";
+/// The tool-use ids of the planned check's call without, then with, the
+/// git configuration file.
+const WITHOUT: &str = "toolu_without";
+const WITH: &str = "toolu_with";
+
+/// The core's environment for a hook handler over a clone: no git
+/// setting from the environment, and a hook budget the confinement's
+/// trace on a loaded runner cannot outrun (NFR-02 has its own benchmark).
+const CLONE_HOOK: [(&str, &str); 2] = [
+    ("GIT_CONFIG_COUNT", "0"),
+    ("PARINN_TEST_HOOK_BUDGET_MS", "20000"),
+];
+
+#[when(
+    regex = r#"^REC-27's worktree match read of a planned check's Bash tool call, at git's own fixed place, names the path "(.+)"$"#
+)]
+fn git_configuration_read(w: &mut World, shown: String) -> Result<(), String> {
+    let (text, _) = shown.split_once(" (").ok_or("no note on the path")?;
+    let gitconfig = expand(w, text);
+    let top = paths(w).top.clone().ok_or("no step made a repository")?;
+    let cwd = paths(w).cwd.clone().ok_or("no step named the run's cwd")?;
+    clone_listing_checks(w, &top)?;
+    take_binding(w, &cwd)?;
+    let planned = planned_command(w, &top)?;
+    pre_tool_use(w, &planned, WITHOUT)?;
+    let included = "[include]\n\tpath = ~/.gitconfig-more\n";
+    fs::write(&gitconfig, included).map_err(|e| e.to_string())?;
+    let mut files = Vec::new();
+    crate::security_redaction::home_files(&top, &mut files)?;
+    let steps = paths(w);
+    steps.path = Some(gitconfig);
+    steps.before = Some(included.as_bytes().to_vec());
+    steps.repository = files;
+    pre_tool_use(w, &planned, WITH)
+}
+
+/// Makes the run's repository at `top` a clone whose default branch
+/// lists [`CHECKS`] at `.parinn/checks`.
+fn clone_listing_checks(w: &World, top: &Path) -> Result<(), String> {
+    fs::remove_dir_all(top.join(".git")).map_err(|e| e.to_string())?;
+    fs::create_dir_all(top.join(".parinn")).map_err(|e| e.to_string())?;
+    fs::write(top.join(".parinn").join("checks"), CHECKS).map_err(|e| e.to_string())?;
+    for args in [
+        &["init", "-q"][..],
+        &["add", "."],
+        &["commit", "-q", "-m", "root"],
+    ] {
+        crate::lane::git(w, top, args)?;
+    }
+    Ok(())
+}
+
+/// Runs the `SessionStart` hook handler of a harness session whose
+/// worktree is `cwd`, and has its MCP server take the session binding.
+fn take_binding(w: &mut World, cwd: &Path) -> Result<(), String> {
+    let transcript = w.home.join(".claude/projects/p/git-configuration.jsonl");
+    fs::write(&transcript, "").map_err(|e| e.to_string())?;
+    let start = json!({
+        "session_id": SESSION,
+        "transcript_path": transcript,
+        "cwd": cwd,
+        "hook_event_name": "SessionStart",
+        "source": "startup",
+    });
+    run_core_with(
+        w,
+        &["hook", "SessionStart"],
+        Some(start.to_string().as_bytes()),
+        &CLONE_HOOK,
+    )?;
+    rusqlite::Connection::open(home(w)?.store())
+        .and_then(|c| c.execute("UPDATE hook_observations SET taken = 1", []))
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// The planned command of the check `fmt`, as `parinn result-receipt
+/// plan` gives it, its list named as the repository at `top` does.
+fn planned_command(w: &mut World, top: &Path) -> Result<String, String> {
+    let list = top.join(".parinn").join("checks").display().to_string();
+    run_core(
+        w,
+        &[
+            "result-receipt",
+            "plan",
+            "--checks",
+            &list,
+            "--script",
+            "scripts/check.sh",
+            "--program",
+            "scripts/gate.sh",
+        ],
+        None,
+    )?;
+    let plan: serde_json::Value =
+        serde_json::from_slice(&last_run(w)?.stdout).map_err(|e| e.to_string())?;
+    let command = plan["checks"][0]["command"]
+        .as_str()
+        .ok_or("plan named no command")?;
+    Ok(command.replace(&list, ".parinn/checks"))
+}
+
+/// Runs the `PreToolUse` hook handler for the `Bash` call of `command`
+/// whose tool-use id is `id`.
+fn pre_tool_use(w: &mut World, command: &str, id: &str) -> Result<(), String> {
+    let input = json!({
+        "session_id": SESSION,
+        "transcript_path": "/elsewhere/forged.jsonl",
+        "cwd": "/elsewhere",
+        "permission_mode": "default",
+        "hook_event_name": "PreToolUse",
+        "tool_name": "Bash",
+        "tool_input": {"command": command, "description": "Run a check"},
+        "tool_use_id": id,
+    });
+    run_core_with(
+        w,
+        &["hook", "PreToolUse"],
+        Some(input.to_string().as_bytes()),
+        &CLONE_HOOK,
+    )
+}
+
+#[then(
+    regex = r#"^the file is read there and never written, the repository is not written, and the call's worktree match says "unknown" with it where it said "matches" without it$"#
+)]
+fn git_configuration_leaves_unknown(w: &mut World) -> Result<(), String> {
+    let held = store(w)?.hook_observations().map_err(|e| e.to_string())?;
+    let state = |id: &str| {
+        held.iter()
+            .filter_map(|h| h.observation.worktree_match.as_ref())
+            .find(|m| m.tool_use_id == id)
+            .map(|m| m.state)
+    };
+    if state(WITHOUT) != Some(store::WorktreeMatchState::Matches) {
+        return Err(format!("without it the match was {:?}", state(WITHOUT)));
+    }
+    if state(WITH) != Some(store::WorktreeMatchState::Unknown) {
+        return Err(format!("with it the match was {:?}", state(WITH)));
+    }
+    if refusals(w, None, UNFOLLOWED)? == 0 {
+        return Err(format!("no audit entry records {UNFOLLOWED:?}"));
+    }
+    let steps = paths(w);
+    let gitconfig = steps.path.clone().ok_or("no step named a path")?;
+    if fs::read(&gitconfig).ok() != steps.before {
+        return Err("the git configuration file changed".to_owned());
+    }
+    let (top, before) = (steps.top.clone(), steps.repository.clone());
+    let mut now = Vec::new();
+    crate::security_redaction::home_files(&top.ok_or("no step made a repository")?, &mut now)?;
+    if now == before {
+        return Ok(());
+    }
+    Err("a file of the repository changed, or appeared".to_owned())
 }

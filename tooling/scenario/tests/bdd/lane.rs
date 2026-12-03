@@ -35,7 +35,7 @@ fn lane(w: &mut World) -> &mut LaneSteps {
 }
 
 /// Runs `git` in `dir` as a person with no configuration of their own.
-fn git(w: &World, dir: &Path, args: &[&str]) -> Result<String, String> {
+pub(crate) fn git(w: &World, dir: &Path, args: &[&str]) -> Result<String, String> {
     let out = testkit::isolate(&mut Command::new("git"), &w.home)
         .current_dir(dir)
         .env("GIT_CONFIG_NOSYSTEM", "1")
