@@ -318,9 +318,9 @@ fn report_unbound(
     }
 }
 
-/// Runs, in this process, the ingest `parinn ingest --all` runs, so the
-/// record `make` compares holds every transcript's tool calls the
-/// harness wrote before `make` began (ENG-42, ENG-16): whether every
+/// Runs itself, starting no program, the ingest `parinn ingest --all`
+/// runs, so the record `make` compares holds every transcript's tool
+/// calls the harness wrote before `make` began (ENG-42, ENG-16): whether every
 /// transcript was ingested. Its report is not printed; each failure is
 /// named on `stderr`, and audited and counted as `parinn ingest` does.
 fn ingest_first(ctx: &Context, stderr: &mut dyn Write) -> bool {

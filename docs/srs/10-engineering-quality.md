@@ -363,8 +363,8 @@ it (ENG-28), the digests of the list of checks and the reviewer definitions it
 ran under, the digest of the earlier result receipt it names, and the SHA-256
 digest of the `parinn` release executable that signs it, which that executable
 reads of itself.
-`make` MUST first ingest every transcript as `parinn ingest --all` does, in its
-own process, then compare the record as one snapshot holds it; while a transcript
+`make` MUST first run the ingest `parinn ingest --all` runs, itself and starting
+no program, then compare the record as one snapshot holds it; while a transcript
 fails to ingest or a hook observation waits outside the record, every result
 MUST be `unbound`.
 A result whose tree is `unbound` MUST be signed as `claim`, and `make` MUST name
