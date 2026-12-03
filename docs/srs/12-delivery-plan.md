@@ -63,6 +63,10 @@ output and exit 0 puts nothing where the model reads it, that
 `PostToolUseFailure` fires for a failed call, and that each of these hooks'
 harness timeouts is its own (ASM-02, ASM-10). NFR-01's target for these hooks
 is benchmarked with REC-27, ahead of the rest of NFR-01 in M7.
+On the stakeholder's choice of 1 December 2026, REC-28 and REC-29 join it, so a
+planned check run again once the agent's other work is done binds; their
+scenarios, and REC-27's rows they bind, leave `@pending` only once recordings
+back ASM-02 for the `SessionEnd` hook and ASM-23 to ASM-25 (ADR-2612031005).
 
 ### M1 — Record and recall
 
@@ -120,7 +124,10 @@ is benchmarked with REC-27, ahead of the rest of NFR-01 in M7.
   in M3); on the stakeholder's choice of 29 November 2026 (plan 2611280904),
   REC-27, ENG-42, ENG-44 in part (a receipt checked through a token certificate
   waits for token keys in M8) and LANE-05 in part (its clause on a planned
-  check's result) with NFR-01's target for REC-27's hooks
+  check's result) with NFR-01's target for REC-27's hooks; on the
+  stakeholder's choice of 1 December 2026 (ADR-2612031005), REC-28, REC-29 and
+  REC-02's parent link naming its parent's tool call, with NFR-01's target for
+  the `SessionEnd` hook
 - Exit criteria: Recall ≥ 95% at 1–3 compactions, measured without a model as
   §11.1's exception says; `verify` proves completeness; quarantine effective; CI
   gates green; two writers' logs rebuild one search index identical in content

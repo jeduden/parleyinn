@@ -257,3 +257,30 @@ Feature: Assumptions register (ASM)
       | workstation      | 0        | sdk-cli    | unset        |
       | Agent SDK worker | 0        | sdk-ts     | unset        |
       | forged-env       | 0        | sdk-cli    | set to "1"   |
+
+  @ASM-23 @pending
+  Scenario: a harness session's start and end hooks bracket its tool calls, but a call run in the background (S1, S13)
+    Given the recorded hook flows of Claude Code "supported"
+    When the hook inputs of each harness session are read in the order they fired
+    Then no "PreToolUse" of a harness session comes before its "SessionStart", and none after its "SessionEnd"
+    And a "SessionEnd" with "reason" "clear" ends one harness session before the next one's "SessionStart"
+    And a recorded call run in the background either ends before its harness session's "SessionEnd" or is named as outliving it
+
+  @ASM-24 @pending
+  Scenario: an "Agent" tool result names its subagent, and a foreground subagent lies between that call and its result (S1, S3)
+    Given the recorded harness session "subagent" of Claude Code "supported" with its transcripts
+    When its hook inputs and transcript lines are read
+    Then the parent's "Agent" tool result names "toolUseResult.agentId", which each line of the subagent's transcript carries
+    And every hook input of the subagent's tool calls carries its "agent_id", and no hook input of the main run's does
+    And each of the subagent's tool calls fires after the parent's "PreToolUse" of "Agent" and is answered before its "PostToolUse"
+    And a recorded background "Agent" call's tool result says "isAsync"
+    And a continued subagent writes no line after its parent's tool result unless another tool result names its agent id again
+
+  @ASM-25 @pending
+  Scenario: only the harness writes a line marked as its task notification, its opening fields before any text the model wrote (S13)
+    Given the recorded transcripts "-w-bg" of Claude Code "supported"
+    When their lines are read
+    Then each task notification line carries "promptSource" "system" and "origin.kind" "task-notification", and its content opens with "<task-id>" and "<tool-use-id>" before the summary
+    And no typed or SDK prompt line carries an "origin"
+    And a "queue-operation" "enqueue" line carries a typed prompt in the same shape as a notice, so it cannot tell them apart
+    And a background "Bash" call's task notification is recorded on the same terms

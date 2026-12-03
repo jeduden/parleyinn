@@ -546,9 +546,9 @@ summary: >-
   - Resolution path: Before M8.
 - **OQ-59**: Which structural fields tie a subagent run to its parent's Agent
   tool call, and a background tool call to its task notification?
-  Both are text only (PRV-01); each field changes PRV-08 (ENG-29) and turns
-  REC-27's pending bound rows green (ADR-2611301106).
-  - Resolution path: Before REC-27 ships.
+  Answered on 1 December 2026 (ADR-2612031005): REC-02's parent link names
+  the call, REC-28's completion event and hook order, and REC-29's binding.
+  - Resolution path: Closed once ADR-2612031005 is accepted.
 
 ## 13.2 Risks
 

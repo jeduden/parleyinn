@@ -2,7 +2,7 @@
 title: "2. Context"
 summary: >-
   Stakeholders, deployment context, the assumptions register
-  (ASM-01..21) about Claude Code behaviour that M0 must verify,
+  (ASM-01..25) about Claude Code behaviour that M0 must verify,
   the hard constraints (CON-01..06), and the personas U1–U9.
 ---
 # 2. Context
@@ -302,6 +302,61 @@ set to `1`) in each hook handler's environment only when the harness session
 runs in the harness's own terminal interface, not in print mode or the Agent
 SDK, whatever the environment that starts it sets; its MCP server gets no mark
 of its own and inherits what that environment sets
+
+### ASM-23
+
+- Evidence so far: Partly verified on Claude Code 2.1.296 by S1's and S13's
+  recorded hook order: in each flow `SessionStart` comes before the harness
+  session's first `PreToolUse`, and `SessionEnd`, where recorded, after its
+  last `PostToolUse`, after a background subagent's in print mode; `reason`
+  `clear` on a `/clear`; three flows record no `SessionEnd`; whether a call
+  run in the background outlives the end is not recorded
+- Verified in: S1, S13
+- Affects: REC-28, REC-29, §9.1
+
+A harness session makes no tool call before its `SessionStart` hook handlers
+return and none after its `SessionEnd` hook starts, but a call run in the
+background may outlive it; each later end records `SessionEnd` again, and a
+resume records `SessionStart` first; a `SessionEnd` may never start (ASM-10)
+
+### ASM-24
+
+- Evidence so far: Partly verified on Claude Code 2.1.296 by S1's recorded hook
+  order and S3's transcripts: the `-w-sub` parent's tool result names
+  `toolUseResult.agentId`, which each subagent line carries, and its hooks run
+  `PreToolUse` of `Agent`, then every subagent call, then `PostToolUse` of
+  `Agent`; a background call's result says `isAsync`; each subagent tool hook
+  input carries `agent_id`, the main run's none (OQ-54); a continued subagent
+  is not recorded
+- Verified in: S1, S3
+- Affects: REC-02, REC-27, REC-29
+
+The tool result of an `Agent` tool call names the subagent's agent id
+(`toolUseResult.agentId`) and whether it runs in the background (`isAsync`); a
+foreground subagent makes each tool call after its parent's `Agent` call and
+has it answered before that call's tool result, but calls it runs in the
+background; it writes no line after that tool result unless another tool
+result names its agent id again; and each of its tool hook inputs carries its
+`agent_id`
+
+### ASM-25
+
+- Evidence so far: Partly verified on Claude Code 2.1.296 by S13's recorded
+  transcripts: each typed or SDK prompt's line carries `promptSource` `typed`
+  or `sdk` and no `origin`, while each task notification's carries `system`
+  and `origin.kind` `task-notification`, its content opening with
+  `<task-id>` and `<tool-use-id>` before the model-written summary; the
+  `queue-operation` `enqueue` line carries a typed prompt in the same shape as
+  a notice; a notice may be interim, or removed and never written as a line;
+  only a background `Agent` call's notice is recorded, no background `Bash`
+  call's
+- Verified in: S13
+- Affects: REC-28, REC-29, PRV-08
+
+Only the harness writes a line marked as its task notification (Claude Code:
+`promptSource` `system` with `origin.kind` `task-notification`), never typed
+or SDK input, once a call run in the background ends, and its content opens
+with the task id and the call's tool-use id, before any text the model wrote
 
 ## 2.4 Constraints
 

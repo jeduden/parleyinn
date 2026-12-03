@@ -23,9 +23,9 @@ closed set: `user`, `assistant`, `tool_call`, `tool_result:<tool>`, `web`,
 Hook observations, seat-key rotations (SEC-27), key events and certificate
 records (PRV-12, PRV-16), tombstones, canary events (OPS-04), backup events
 (ADM-06), arrival events (PRV-13), node identity change events (REC-24),
-refused-segment events (REC-21) and time marks (REC-15) MUST carry `structural`,
-posts `post`, room summaries `summary`, and every other room act its seat's pin
-class.
+refused-segment events (REC-21), completion events (REC-28) and time marks
+(REC-15) MUST carry `structural`, posts `post`, room summaries `summary`, and
+every other room act its seat's pin class.
 
 ### PRV-02
 
@@ -142,10 +142,10 @@ A `UserPromptSubmit` hook handler MUST keep, as a structural hook observation,
 only the hook input's `prompt_id` and a prompt commitment: a commitment to the
 prompt's redacted text under its own random key of at least 256 bits, kept only
 on this node, outside every segment, backup and export, and erased with the
-commitment; a hook input without a `prompt_id` keeps none.
-A tool call's hook observation MUST keep only REC-27's structural fields and,
-as every hook observation does, the harness session and run it belongs to,
-never the command, a path, a branch name or the tool response.
+commitment; a hook input without a `prompt_id` keeps none; a tool call's hook
+observation MUST keep only REC-27's and REC-28's structural fields, and a
+`SessionEnd` one only REC-28's, each with its harness session and run, never the
+command, a path, a branch name or the tool response.
 The first line carrying a prompt commitment's `prompt_id` MUST use up that
 commitment, whatever its `promptSource`, and counts as matched only when it
 marks the prompt as typed (`typed`, never `sdk`) and its redacted text matches;
@@ -164,9 +164,9 @@ structural fields still usable (PRV-06).
 Each match result MUST be recorded as a structural event naming the `user` event
 and its `prompt_id`, so trust derives from the record alone (I10); purge erases
 prompt commitments as SEC-31 says.
-A structural event capture derives from a transcript line, such as a compaction
-or a match result, MUST be trusted only for its sanitized structural fields
-(PRV-06).
+A structural event capture derives from a transcript line, such as a compaction,
+a match result or a completion event (REC-28), MUST be trusted only for its
+sanitized structural fields (PRV-06).
 
 ### PRV-09
 
