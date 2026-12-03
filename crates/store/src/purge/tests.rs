@@ -618,7 +618,7 @@ fn the_worktree_match_of_a_purged_tool_call_goes_with_it() {
         tool_call("t", Before),
     ];
     for (n, call) in (2..).zip(&calls) {
-        let id = store.hold_observation(call, None).unwrap();
+        let id = store.hold_observation(call, None).unwrap().0;
         store
             .append_observed(writer(1), &[], &[(observed(call, n), id)], &[])
             .unwrap();
@@ -663,7 +663,7 @@ fn the_agent_id_of_a_purged_subagents_worktree_match_goes_with_it() {
         }
     }
     for (n, call) in (2..).zip(&calls) {
-        let id = store.hold_observation(call, None).unwrap();
+        let id = store.hold_observation(call, None).unwrap().0;
         store
             .append_observed(writer(1), &[], &[(observed(call, n), id)], &[])
             .unwrap();
@@ -693,7 +693,7 @@ fn a_repeated_tool_call_outside_the_purged_range_keeps_its_worktree_match() {
     // firing twice or a forged hook input would hold them.
     let call = tool_call("s", crate::Side::Before);
     for n in [2, 3] {
-        let id = store.hold_observation(&call, None).unwrap();
+        let id = store.hold_observation(&call, None).unwrap().0;
         store
             .append_observed(writer(1), &[], &[(observed(&call, n), id)], &[])
             .unwrap();
@@ -725,7 +725,7 @@ fn a_damaged_hook_observation_event_s_worktree_match_goes_by_its_address() {
     let dir = TempDir::new().unwrap();
     let mut store = filled(&dir, &["a line"]);
     let call = tool_call("s", crate::Side::Before);
-    let id = store.hold_observation(&call, None).unwrap();
+    let id = store.hold_observation(&call, None).unwrap().0;
     store
         .append_observed(writer(1), &[], &[(observed(&call, 2), id)], &[])
         .unwrap();
@@ -765,7 +765,7 @@ fn a_purged_start_or_end_observation_forgets_its_worktree_digest_and_hook_order(
         observation("SessionStart", Some("e")),
     ];
     for (n, o) in (2..).zip(&held) {
-        let id = store.hold_observation(o, None).unwrap();
+        let id = store.hold_observation(o, None).unwrap().0;
         store
             .append_observed(writer(1), &[], &[(observed(o, n), id)], &[])
             .unwrap();
@@ -806,7 +806,7 @@ fn a_purge_of_a_store_holding_no_fields_table_forgets_its_matches() {
     let dir = TempDir::new().unwrap();
     let mut store = filled(&dir, &["a line"]);
     let call = tool_call("s", crate::Side::Before);
-    let id = store.hold_observation(&call, None).unwrap();
+    let id = store.hold_observation(&call, None).unwrap().0;
     store
         .append_observed(writer(1), &[], &[(observed(&call, 2), id)], &[])
         .unwrap();
@@ -825,7 +825,7 @@ fn a_hook_order_a_purge_erased_is_never_reused() {
     let dir = TempDir::new().unwrap();
     let mut store = filled(&dir, &["a line"]);
     let call = tool_call("s", crate::Side::Before);
-    let id = store.hold_observation(&call, None).unwrap();
+    let id = store.hold_observation(&call, None).unwrap().0;
     store
         .append_observed(writer(1), &[], &[(observed(&call, 2), id)], &[])
         .unwrap();

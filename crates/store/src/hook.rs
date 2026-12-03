@@ -475,19 +475,38 @@ fn observations(
     rows.into_iter().map(held).collect()
 }
 
+/// The next hook order, taken inside the holding transaction `tx` under
+/// a savepoint, so a take that fails leaves the last order as it was.
+fn next_order(tx: &Connection) -> Result<i64, StoreError> {
+    tx.execute_batch("SAVEPOINT hook_order")?;
+    let taken = tx
+        .execute_batch(HOOK_ORDERS)
+        .and_then(|()| tx.execute_batch(NEXT_ORDER))
+        .and_then(|()| tx.query_row("SELECT last FROM hook_orders", [], |r| r.get(0)));
+    let ended = match taken {
+        Ok(_) => "RELEASE hook_order",
+        Err(_) => "ROLLBACK TO hook_order; RELEASE hook_order",
+    };
+    tx.execute_batch(ended)?;
+    Ok(taken?)
+}
+
 /// Holds the later fields of the observation `o`, held as `id`, inside
 /// its holding transaction `tx`: its worktree match's agent id, its
 /// worktree digest, and the next hook order when it keeps one (REC-27,
-/// REC-28).
-fn hold_fields(tx: &Connection, id: i64, o: &Observation) -> Result<(), StoreError> {
+/// REC-28). One whose hook order cannot be taken keeps none, and the
+/// cause is given back to be counted and audited (I6).
+fn hold_fields(
+    tx: &Connection,
+    id: i64,
+    o: &Observation,
+) -> Result<Option<StoreError>, StoreError> {
     let ordered =
         matches!(o.hook.as_str(), "SessionStart" | "SessionEnd") || o.worktree_match.is_some();
-    let order: Option<i64> = if ordered {
-        tx.execute_batch(HOOK_ORDERS)?;
-        tx.execute_batch(NEXT_ORDER)?;
-        Some(tx.query_row("SELECT last FROM hook_orders", [], |r| r.get(0))?)
-    } else {
-        None
+    let (order, unordered) = match ordered.then(|| next_order(tx)) {
+        Some(Ok(order)) => (Some(order), None),
+        Some(Err(e)) => (None, Some(e)),
+        None => (None, None),
     };
     let agent_id = o.worktree_match.as_ref().and_then(|m| m.agent_id.as_ref());
     let digest = o.worktree_digest.as_ref();
@@ -507,14 +526,15 @@ fn hold_fields(tx: &Connection, id: i64, o: &Observation) -> Result<(), StoreErr
         )?;
     }
 
-    Ok(())
+    Ok(unordered)
 }
 
 impl Store {
     /// Holds `observation` at its transcript's ingest marker, and
     /// `commitment` beside it when given, in one transaction (REC-19).
     /// A second commitment for the same harness session and `prompt_id`
-    /// leaves the first.
+    /// leaves the first. Gives back its id and, when its hook order could
+    /// not be taken, why: it is held with none then (REC-28).
     ///
     /// # Errors
     ///
@@ -523,7 +543,7 @@ impl Store {
         &mut self,
         observation: &Observation,
         commitment: Option<&PromptCommitment>,
-    ) -> Result<i64, StoreError> {
+    ) -> Result<(i64, Option<StoreError>), StoreError> {
         let o = observation;
         let tx = self
             .conn
@@ -578,10 +598,10 @@ impl Store {
                 ],
             )?;
         }
-        hold_fields(&tx, id, o)?;
+        let unordered = hold_fields(&tx, id, o)?;
         tx.commit()?;
 
-        Ok(id)
+        Ok((id, unordered))
     }
 
     /// Whether a hook observation the store holds waits to be appended

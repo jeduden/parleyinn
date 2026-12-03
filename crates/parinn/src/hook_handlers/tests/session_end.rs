@@ -137,3 +137,32 @@ fn a_store_that_cannot_hold_the_end_observation_is_audited_and_the_hook_answers_
         );
     }
 }
+
+#[test]
+fn an_end_observation_whose_hook_order_cannot_be_taken_is_held_with_none_counted() {
+    let mut p = Process::new();
+    hook(&mut p, "SessionStart", |p| {
+        session_start(p, "s1", "startup")
+    });
+    rusqlite::Connection::open(p.parinn_home().join("store.db"))
+        .unwrap()
+        .execute_batch(
+            "CREATE TRIGGER refuse BEFORE UPDATE ON hook_orders \
+             BEGIN SELECT RAISE(ABORT, 'refused'); END",
+        )
+        .unwrap();
+
+    let ran = hook(&mut p, "SessionEnd", |p| session_end(p, "s1"));
+
+    assert_eq!(ran, (EXIT_OK, String::new(), String::new()));
+    let end = held(&p).pop().unwrap().observation;
+    assert_eq!((end.hook.as_str(), end.hook_order), ("SessionEnd", None));
+    let audited = entries(&p);
+    assert!(
+        audited.iter().any(
+            |(counter, d)| counter.as_deref() == Some("hook_order_not_taken")
+                && d.starts_with("hook order not taken:")
+        ),
+        "{audited:?}"
+    );
+}

@@ -446,8 +446,8 @@ impl<'j> Recording<'j> {
         let held = match opened {
             Some(mut store) if !holds_nothing => store
                 .hold_observation(&observation, commitment.as_ref())
-                .map(drop)
-                .map_err(|e| Unheld::caused("hook observation could not be held:", &e, &redact)),
+                .map_err(|e| Unheld::caused("hook observation could not be held:", &e, &redact))
+                .map(|(_, unordered)| self.unordered(unordered, &redact)),
             _ => Ok(()),
         };
         // The cause is redacted too; a limit it reached is counted.
@@ -606,8 +606,8 @@ impl<'j> Recording<'j> {
         };
         store
             .hold_observation(&observation, None)
-            .map(drop)
             .map_err(|e| Unheld::caused("worktree match could not be held:", &e, redact))
+            .map(|(_, unordered)| self.unordered(unordered, redact))
     }
 
     /// Holds the end observation of the harness session `input` names
@@ -636,8 +636,23 @@ impl<'j> Recording<'j> {
             .and_then(|h| self.offset(Path::new(&h.observation.transcript_path), roots));
         store
             .hold_observation(&self.pathless(session, offset, None), None)
-            .map(drop)
             .map_err(|e| Unheld::caused("end observation could not be held:", &e, redact))
+            .map(|(_, unordered)| self.unordered(unordered, redact))
+    }
+
+    /// Counts and audits, with its cause through `redact`, why a held
+    /// observation keeps no hook order (REC-28, I6, ENG-04).
+    fn unordered(&self, unordered: Option<store::StoreError>, redact: &dyn Fn(&str) -> String) {
+        if let Some(e) = unordered {
+            let why = Unheld::caused("hook order not taken:", &e, redact);
+            self.audit(&Occurrence::Keyed {
+                kind: Kind::Failed,
+                counter: Counter::HookOrderNotTaken,
+                operation: self.job.hook.operation(),
+                detail: why.detail,
+                key: why.cause.as_deref().unwrap_or_default(),
+            });
+        }
     }
 
     /// This hook's observation of `session` keeping no path (PRV-08):

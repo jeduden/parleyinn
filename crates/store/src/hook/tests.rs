@@ -109,7 +109,7 @@ fn a_worktree_match_reads_back_with_the_hook_observation_that_holds_it() {
 
     let ids: Vec<i64> = [&start, &before, &after, &differs]
         .into_iter()
-        .map(|o| store.hold_observation(o, None).unwrap())
+        .map(|o| store.hold_observation(o, None).unwrap().0)
         .collect();
 
     let held: Vec<(i64, Observation)> = store
@@ -437,10 +437,11 @@ fn a_held_observation_reads_back_with_its_fields_not_appended() {
     prompt.offset = None;
     prompt.source = None;
 
-    let first = store.hold_observation(&start, None).unwrap();
+    let first = store.hold_observation(&start, None).unwrap().0;
     let second = store
         .hold_observation(&prompt, Some(&committed("s1", "p1", "hi")))
-        .unwrap();
+        .unwrap()
+        .0;
 
     let held = store.hook_observations().unwrap();
     assert_eq!(
@@ -470,7 +471,8 @@ fn a_prompt_commitment_is_kept_once_and_used_up_with_the_events_it_names() {
     prompt.prompt_id = Some("p1".into());
     let id = store
         .hold_observation(&prompt, Some(&committed("s1", "p1", "first")))
-        .unwrap();
+        .unwrap()
+        .0;
     store
         .hold_observation(&prompt, Some(&committed("s1", "p1", "second")))
         .unwrap();
@@ -524,7 +526,8 @@ fn an_untaken_session_binding_is_counted_by_one_reader_only() {
     let mut store = open(&dir);
     let old = store
         .hold_observation(&observed("SessionStart", "s1", 10), None)
-        .unwrap();
+        .unwrap()
+        .0;
     store
         .hold_observation(&observed("SessionStart", "s2", 50), None)
         .unwrap();
@@ -545,7 +548,8 @@ fn an_mcp_server_takes_its_own_harness_processs_bindings_once_and_none_is_counte
     let mut store = open(&dir);
     let own = store
         .hold_observation(&observed("SessionStart", "s1", 10), None)
-        .unwrap();
+        .unwrap()
+        .0;
     let mut other = observed("SessionStart", "s2", 10);
     other.harness = Some(41);
     store.hold_observation(&other, None).unwrap();
@@ -624,7 +628,8 @@ fn holding_and_counting_fail_when_sqlite_does() {
     let mut store = open(&dir);
     let id = store
         .hold_observation(&observed("SessionStart", "s1", 1), None)
-        .unwrap();
+        .unwrap()
+        .0;
     store
         .conn
         .execute_batch("DROP TABLE hook_observations")
@@ -703,7 +708,7 @@ fn a_pending_hook_observation_is_found_until_every_one_is_appended() {
     assert!(!store.has_pending_observation().unwrap(), "none held");
 
     let o = observed("SessionStart", "s1", 1);
-    let id = store.hold_observation(&o, None).unwrap();
+    let id = store.hold_observation(&o, None).unwrap().0;
     assert!(store.has_pending_observation().unwrap());
 
     store
@@ -751,4 +756,33 @@ fn fields_the_store_refuses_to_hold_fail_the_observation_s_hold() {
         store.hook_observations().unwrap().is_empty(),
         "nothing held"
     );
+}
+
+#[test]
+fn an_observation_whose_hook_order_cannot_be_taken_is_held_with_none() {
+    let dir = TempDir::new().unwrap();
+    let mut store = open(&dir);
+    store
+        .hold_observation(&observed("SessionStart", "s1", 1), None)
+        .unwrap();
+    let refuse = "CREATE TRIGGER refuse BEFORE UPDATE ON hook_orders \
+                  BEGIN SELECT RAISE(ABORT, 'refused'); END";
+    store.conn.execute_batch(refuse).unwrap();
+
+    let (_, unordered) = store
+        .hold_observation(&observed("SessionEnd", "s1", 2), None)
+        .unwrap();
+    store.conn.execute_batch("DROP TRIGGER refuse").unwrap();
+    store
+        .hold_observation(&observed("SessionEnd", "s1", 3), None)
+        .unwrap();
+
+    assert!(unordered.is_some(), "the cause is given back");
+    let orders: Vec<Option<u64>> = store
+        .hook_observations()
+        .unwrap()
+        .into_iter()
+        .map(|h| h.observation.hook_order)
+        .collect();
+    assert_eq!(orders, [Some(1), None, Some(2)]);
 }
