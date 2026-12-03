@@ -371,19 +371,14 @@ impl<'j> Recording<'j> {
             .and_then(|r| r.recv_timeout(self.remaining()).ok())
             .flatten();
         let observation = Observation {
-            hook: self.job.hook.name().to_owned(),
-            harness_session: session.clone(),
             transcript_path: redact(path),
             cwd: redact(input.cwd.as_deref().unwrap_or_default()),
-            offset: self.offset(Path::new(path), roots),
             source: input.source.as_deref().map(source_name),
             prompt_id: input.prompt_id.clone(),
             attended: self.job.attended,
             ancestry: ancestry.map(|a| (a.harnesses as u64, a.nested)),
             harness: ancestry.and_then(|a| a.harness),
-            at: self.job.now,
-            hook_order: None,
-            worktree_match: None,
+            ..self.pathless(session, self.offset(Path::new(path), roots), None)
         };
         let audited = limited.get();
         self.audit_limited(audited);
@@ -514,7 +509,7 @@ impl<'j> Recording<'j> {
     /// This hook's observation of `session` keeping no path (PRV-08):
     /// the transcript's size `offset` alone places it, and its run is
     /// the harness session's; a tool call's holds its worktree match
-    /// `found`.
+    /// `found`. The store sets its hook order as it holds it (REC-28).
     fn pathless(
         &self,
         session: &str,
