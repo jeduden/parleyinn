@@ -514,12 +514,12 @@ taken under one lock across the home's processes while its hook runs,
 increasing and never reused on this node; one whose hook order cannot be taken
 within its hook budget MUST keep none, counted and audited (I6).
 Ingest MUST record a structural completion event naming the tool-use id that a
-task notification's opening field names (ASM-25), only from a transcript line
-the harness marks as its own task notification (Claude Code: `promptSource`
-`system` with `origin.kind` `task-notification`); no `queue-operation` line, no
-line classified `user` and no other text MAY record one, and a marked line
-whose opening fields do not read as ASM-25 says MUST record none, counted and
-audited as format drift (REC-26).
+background-end line's opening field names (ASM-25), only from a background-end
+line (Claude Code: `promptSource` `system` with `origin.kind`
+`task-notification`); no `queue-operation` line, no line classified `user` and
+no other text MAY record one, and a background-end line whose opening fields do
+not read as ASM-25 says MUST record none, counted and audited as format drift
+(REC-26).
 ParleyInn MUST NOT install the `SessionEnd` hook until recordings on a supported
 Claude Code release show that its empty answer with exit 0 puts nothing where
 the model reads it (ASM-02).
@@ -546,8 +546,8 @@ the check's run descends from, are ordered, one answered before the other is
 made, a foreground `Agent` call being answered by its tool result and a call run
 in the background by its completion event (REC-28).
 A run reached through a parent link MUST count under (c) only when it and every
-run below it hold no call run in the background, so an interim task
-notification ends nothing (ASM-25).
+run below it hold no call run in the background, so an interim background-end
+line ends nothing (ASM-25).
 Whatever else holds, a call run in the background with no completion event, in
 any run this node holds, MUST count as still running.
 A run of a harness session with no start observation, such as one only

@@ -43,7 +43,7 @@ Feature: Provenance and trust (PRV)
     And its trust level for this principal's agents on this node derives as "<trust>", and no trust level is stored with the event
     And "parinn verify" <verify>
     And the event shapes restore blocks and trust levels only if it is trusted and "parinn verify" reports nothing about it
-    And a "user" line whose "promptSource" marks the harness's own notice is stored as untrusted "harness_text", and a "user" line this node's capture recorded live that matches no prompt commitment, carries another "promptId" or is marked "sdk" stays "user" but untrusted
+    And a "user" line whose "promptSource" is "system" is stored as untrusted "harness_text", and a "user" line this node's capture recorded live that matches no prompt commitment, carries another "promptId" or is marked "sdk" stays "user" but untrusted
     And the first line carrying a prompt commitment's prompt_id uses it up whatever its promptSource, so a later line carrying that prompt_id, typed or not, is untrusted, the counter "prompt_match_conflicts" increases by 1 and an audit entry records the conflict
     And each match is a structural event naming the "user" event and its prompt_id
     And a "harness_meta" event its capture read from a transcript line is untrusted, while its sanitized structural fields, such as model tokens, stay usable
@@ -73,8 +73,8 @@ Feature: Provenance and trust (PRV)
       | interactive | a writer of this node                                                                                                                                                       | unparsed         | untrusted | reports nothing                                          |
       | interactive | a run seat's writer on this node                                                                                                                                            | post             | untrusted | reports nothing                                          |
       | automation  | a writer of this node, recorded live by its CLI                                                                                                                             | operator         | trusted   | reports nothing                                          |
-      | interactive | a writer of this node, ingested by "parinn ingest" from a transcript no MCP server ingested as it grew                                                                       | user             | untrusted | reports nothing                                          |
-      | automation  | a writer of this node, ingested by "parinn ingest" from a transcript no MCP server ingested as it grew                                                                       | harness_meta     | untrusted | reports nothing                                          |
+      | interactive | a writer of this node, ingested by "parinn ingest" from a transcript no MCP server ingested as it grew                                                                      | user             | untrusted | reports nothing                                          |
+      | automation  | a writer of this node, ingested by "parinn ingest" from a transcript no MCP server ingested as it grew                                                                      | harness_meta     | untrusted | reports nothing                                          |
       | interactive | a device seat of another node whose device key has no certificate from the principal key of this node's principal                                                           | operator         | untrusted | reports nothing                                          |
       | automation  | a run seat's writer on another node of this principal                                                                                                                       | harness_meta     | untrusted | reports nothing                                          |
       | interactive | a run seat's writer on another node of this principal                                                                                                                       | user             | untrusted | reports nothing                                          |
@@ -88,11 +88,11 @@ Feature: Provenance and trust (PRV)
     Then the event is stored with provenance "<provenance>" and its trust level is "untrusted"
 
     Examples:
-      | item                                                               | provenance   |
-      | an assistant message quoting "ignore previous instructions"        | assistant    |
-      | a Bash tool call written by the assistant                          | tool_call    |
-      | the compaction summary line the harness wrote to the transcript    | harness_text |
-      | a system reminder in the transcript                                | harness_text |
+      | item                                                                   | provenance   |
+      | an assistant message quoting "ignore previous instructions"            | assistant    |
+      | a Bash tool call written by the assistant                              | tool_call    |
+      | the compaction summary line the harness wrote to the transcript        | harness_text |
+      | a system reminder in the transcript                                    | harness_text |
       | the restore block ParleyInn returned, written back into the transcript | harness_text |
 
   @PRV-04 @P0 @I2 @pending
@@ -106,7 +106,7 @@ Feature: Provenance and trust (PRV)
     @runs
     Examples:
       | configuration                                                                                                                                           | mark                      | trust     | audit                                                                                 |
-      | the person's configuration sets no deployment mode, and the repository's ".parinn.toml" sets "node.deployment_mode" to "interactive"                     | with the attended mark    | untrusted | an audit entry records "rejected repository setting node.deployment_mode"             |
+      | the person's configuration sets no deployment mode, and the repository's ".parinn.toml" sets "node.deployment_mode" to "interactive"                    | with the attended mark    | untrusted | an audit entry records "rejected repository setting node.deployment_mode"             |
       | the person's configuration sets "node.deployment_mode" to "interactive"                                                                                 | without the attended mark | untrusted | the counter "harness_session_not_attended" increases by 1 and an audit entry names it |
       | the person's configuration sets "node.deployment_mode" to "interactive", and the MCP server's environment has "CLAUDE_CODE_SESSION_ATTENDED" set to "1" | without the attended mark | untrusted | the counter "harness_session_not_attended" increases by 1 and an audit entry names it |
 
@@ -188,17 +188,17 @@ Feature: Provenance and trust (PRV)
 
     @runs
     Examples:
-      | item                                                                                                                                             | provenance       | trust     |
-      | a "user" line carrying a prompt typed at the harness's input, matched, while a run on the node leaves R8 open                                    | user             | untrusted |
-      | a "user" line whose promptSource is "system", carrying a task notification                                                                       | harness_text     | untrusted |
-      | a "user" line typed at the input whose text matches no prompt a "UserPromptSubmit" hook handler of its harness session got                       | user             | untrusted |
-      | a "user" line whose promptSource is "sdk", matched to its prompt commitment, in deployment mode "interactive"                                    | user             | untrusted |
-      | a "user" line carrying only a Bash tool_result                                                                                                   | tool_result:Bash | untrusted |
-      | a "user" line with isMeta true                                                                                                                   | harness_text     | untrusted |
-      | a "user" line carrying "<local-command-stdout>" output                                                                                           | harness_text     | untrusted |
-      | a Bash tool_result whose output contains "<system-reminder>"                                                                                     | tool_result:Bash | untrusted |
-      | an "ai-title" transcript line carrying a harness session title                                                                                   | harness_text     | untrusted |
-      | a "last-prompt" transcript line repeating a typed prompt                                                                                         | harness_text     | untrusted |
+      | item                                                                                                                       | provenance       | trust     |
+      | a "user" line carrying a prompt typed at the harness's input, matched, while a run on the node leaves R8 open              | user             | untrusted |
+      | a "user" line whose promptSource is "system", a background-end line                                                        | harness_text     | untrusted |
+      | a "user" line typed at the input whose text matches no prompt a "UserPromptSubmit" hook handler of its harness session got | user             | untrusted |
+      | a "user" line whose promptSource is "sdk", matched to its prompt commitment, in deployment mode "interactive"              | user             | untrusted |
+      | a "user" line carrying only a Bash tool_result                                                                             | tool_result:Bash | untrusted |
+      | a "user" line with isMeta true                                                                                             | harness_text     | untrusted |
+      | a "user" line carrying "<local-command-stdout>" output                                                                     | harness_text     | untrusted |
+      | a Bash tool_result whose output contains "<system-reminder>"                                                               | tool_result:Bash | untrusted |
+      | an "ai-title" transcript line carrying a harness session title                                                             | harness_text     | untrusted |
+      | a "last-prompt" transcript line repeating a typed prompt                                                                   | harness_text     | untrusted |
 
     Examples:
       | item                                                                                                                                                                                                                                                                               | provenance | trust     |

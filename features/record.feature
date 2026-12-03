@@ -216,9 +216,9 @@ Feature: Record (REC)
     Then the MCP server refuses to read it, audited, and opened no socket throughout
 
     Examples:
-      | stop                                                             | resume                             | auditor                                   |
-      | the MCP server stops after ingesting 120 lines of "main-run"     | the next MCP server for "main-run" | the MCP server                            |
-      | the MCP server is killed after ingesting 120 lines of "main-run" | "parinn ingest --all"               | "parinn ingest --all", finding the marker, |
+      | stop                                                             | resume                             | auditor                                    |
+      | the MCP server stops after ingesting 120 lines of "main-run"     | the next MCP server for "main-run" | the MCP server                             |
+      | the MCP server is killed after ingesting 120 lines of "main-run" | "parinn ingest --all"              | "parinn ingest --all", finding the marker, |
 
   @REC-14 @P1 @I1 @pending
   Scenario: Claude Agent SDK transcripts are ingested from configurable roots
@@ -387,13 +387,13 @@ Feature: Record (REC)
     And an unavailable node identity value counts as one changed identity, so a node that never reads a value changes once and not at every later start
 
     Examples:
-      | change                                                       |
-      | the home is part of a cloned runner image on another machine |
-      | the home is a copied volume mounted on another machine       |
-      | the home is recovered from a snapshot on another machine     |
-      | the node identity value is unavailable on every read        |
+      | change                                                                          |
+      | the home is part of a cloned runner image on another machine                    |
+      | the home is a copied volume mounted on another machine                          |
+      | the home is recovered from a snapshot on another machine                        |
+      | the node identity value is unavailable on every read                            |
       | the home is part of a cloned runner image on macOS, whose hardware UUID differs |
-      | the home is a copied volume on Windows, whose MachineGuid differs |
+      | the home is a copied volume on Windows, whose MachineGuid differs               |
 
   @REC-25 @P1 @I1 @I10 @pending
   Scenario: closed segments are merged later, outside every hook budget, so a writer has at most 48 segments a day
@@ -480,7 +480,7 @@ Feature: Record (REC)
     Examples: bound once the record's structure orders the other run (REC-29)
       | worktree                        | call                                                                                                                                                                                                         | before                       | after                        | tree                       |
       | the worktree matches the commit | the "Bash" tool call of a planned check in the foreground, after a subagent run the run started in the foreground ended, its parent link naming the run's "Agent" tool call answered before the check's call | one worktree match "matches" | one worktree match "matches" | bound to the commit's tree |
-      | the worktree matches the commit | the "Bash" tool call of a planned check in the foreground, after a command the run started in the background whose completion event the harness's task notification recorded before the check's call         | one worktree match "matches" | one worktree match "matches" | bound to the commit's tree |
+      | the worktree matches the commit | the "Bash" tool call of a planned check in the foreground, after a command the run started in the background whose completion event its background-end line recorded before the check's call                 | one worktree match "matches" | one worktree match "matches" | bound to the commit's tree |
       | the worktree matches the commit | the "Bash" tool call of a planned check in a subagent's run, its worktree matches naming that run by the hook input's "agent_id"                                                                             | one worktree match "matches" | one worktree match "matches" | bound to the commit's tree |
       | the worktree matches the commit | the "Bash" tool call of a planned check in the foreground, beside a tool call of another harness session whose start observation keeps another worktree digest                                               | one worktree match "matches" | one worktree match "matches" | bound to the commit's tree |
       | the worktree matches the commit | the "Bash" tool call of a planned check in the foreground, beside a tool call of another harness session whose end observation comes before the check's first worktree match in hook order                   | one worktree match "matches" | one worktree match "matches" | bound to the commit's tree |

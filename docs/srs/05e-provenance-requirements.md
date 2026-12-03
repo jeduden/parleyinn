@@ -135,8 +135,8 @@ MUST be untrusted `harness_text`, never `harness_meta`.
 Any other text marker inside content MAY move an event to an untrusted class and
 MUST NOT move it to a trusted one.
 A line MUST be classified `user` only when it marks its prompt as the harness's
-own input, not the harness's own notice (`promptSource` `typed` or `sdk`, not
-`system`, on Claude Code 2.1.296); a line marked as a notice MUST be untrusted
+own input, not one the harness wrote (`promptSource` `typed` or `sdk`, not
+`system`, on Claude Code 2.1.296); a line marked `system` MUST be untrusted
 `harness_text`.
 A `UserPromptSubmit` hook handler MUST keep, as a structural hook observation,
 only the hook input's `prompt_id` and a prompt commitment: a commitment to the

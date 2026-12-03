@@ -84,12 +84,13 @@ It changes only harness configuration, under I7.
   transcript line, by its MCP call (Claude Code: `_meta` `claudecode/toolUseId`)
   and by the call's hook inputs (REC-27), whose `agent_id` names a subagent's
   run (ASM-24). The MCP server finds the run that made a call only by the
-  transcript line carrying it (PRV-14). A **task notification** is the harness's
-  notice that a call run in the background ended, which only the harness writes
-  (Claude Code: a line marked `promptSource` `system` and `origin.kind`
-  `task-notification`, ASM-25); only such a line records a **completion event**,
-  the structural event naming the tool-use id of the call it reports, never a
-  `queue-operation` line, which can carry typed text (REC-28).
+  transcript line carrying it (PRV-14). A **background-end line** is the
+  transcript line the harness writes when a call run in the background ends,
+  which only the harness writes (Claude Code: `promptSource` `system` with
+  `origin.kind` `task-notification`, ASM-25); only such a line records a
+  **completion event**, the structural event naming the tool-use id of the call
+  it reports, never a `queue-operation` line, which can carry typed text
+  (REC-28).
 - **Turn**: One exchange between the harness and the model, from an input to the
   model reply that ends it. A **turn end** is that reply: one that stops for no
   tool call and no harness pause. A **subagent end** is a subagent's

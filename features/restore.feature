@@ -72,11 +72,11 @@ Feature: Restore and injection (INJ)
     And the command exits 0
 
     Examples:
-      | start                                                   | end                                       | sandbox                                                                            | after                                                                                                    |
-      | a foreground tool call with no tool result yet          | the subagent's tool result                | every run on the node has a signed sandbox state blocking R3 and R8                | returns the pins of the run of "parent-with-subagent" alone                                              |
-      | a background tool call whose tool result came at launch | the task notification naming the subagent | every run on the node has a signed sandbox state blocking R3 and R8                | returns the pins of the run of "parent-with-subagent" alone                                              |
-      | a foreground tool call with no tool result yet          | the subagent's tool result                | no run on the node has a recorded sandbox state                                    | is still ambiguous, until the harness session ends, and returns only the pins that qualify for both runs |
-      | a background tool call whose tool result came at launch | the task notification naming the subagent | every run's sandbox state on the node blocks R3 and R8, but no component signed it | is still ambiguous, until the harness session ends, and returns only the pins that qualify for both runs |
+      | start                                                   | end                                         | sandbox                                                                            | after                                                                                                    |
+      | a foreground tool call with no tool result yet          | the subagent's tool result                  | every run on the node has a signed sandbox state blocking R3 and R8                | returns the pins of the run of "parent-with-subagent" alone                                              |
+      | a background tool call whose tool result came at launch | the background-end line naming the subagent | every run on the node has a signed sandbox state blocking R3 and R8                | returns the pins of the run of "parent-with-subagent" alone                                              |
+      | a foreground tool call with no tool result yet          | the subagent's tool result                  | no run on the node has a recorded sandbox state                                    | is still ambiguous, until the harness session ends, and returns only the pins that qualify for both runs |
+      | a background tool call whose tool result came at launch | the background-end line naming the subagent | every run's sandbox state on the node blocks R3 and R8, but no component signed it | is still ambiguous, until the harness session ends, and returns only the pins that qualify for both runs |
 
   @INJ-06 @P0 @I10 @pending
   Scenario: an identical record yields a byte-identical restore block

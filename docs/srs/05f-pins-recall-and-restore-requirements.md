@@ -303,7 +303,7 @@ turn whose input a run's tool call supplied (PRV-15), compaction, subagent start
 or end, each new transcript generation (REC-07), and whenever the run's events
 move to another seat's writer; a run's last span MUST close at its end, which
 the MCP server records as a structural event when a subagent's report
-(`subagent_result`) or the task notification naming it reaches its parent's
+(`subagent_result`) or the background-end line naming it reaches its parent's
 transcript or the harness session ends.
 Span boundaries MUST be a deterministic function of the record.
 
@@ -418,7 +418,7 @@ of them by id and room id, with their count.
 A `SessionStart` with `source` = `compact` MUST be treated as ambiguous while,
 by the record, any subagent of its harness session may be running, from the tool
 call of a run of that harness session that started it until its tool result, or
-for a background subagent the task notification naming it, is recorded, and
+for a background subagent the background-end line naming it, is recorded, and
 while ingest of that harness session's transcripts has not reached their end,
 the candidate runs then including every run of that harness session in the
 record, among them each subagent run whose transcript the MCP server found under

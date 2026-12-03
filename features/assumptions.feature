@@ -277,10 +277,10 @@ Feature: Assumptions register (ASM)
     And a continued subagent writes no line after its parent's tool result unless another tool result names its agent id again
 
   @ASM-25 @pending
-  Scenario: only the harness writes a line marked as its task notification, its opening fields before any text the model wrote (S13)
+  Scenario: only the harness writes a background-end line, its opening fields before any text the model wrote (S13)
     Given the recorded transcripts "-w-bg" of Claude Code "supported"
     When their lines are read
-    Then each task notification line carries "promptSource" "system" and "origin.kind" "task-notification", and its content opens with "<task-id>" and "<tool-use-id>" before the summary
+    Then each background-end line carries "promptSource" "system" and "origin.kind" "task-notification", and its content opens with "<task-id>" and "<tool-use-id>" before the summary
     And no typed or SDK prompt line carries an "origin"
-    And a "queue-operation" "enqueue" line carries a typed prompt in the same shape as a notice, so it cannot tell them apart
-    And a background "Bash" call's task notification is recorded on the same terms
+    And a "queue-operation" "enqueue" line carries a typed prompt in the same shape as a background-end line's content, so it cannot tell them apart
+    And a background "Bash" call's background-end line is recorded on the same terms

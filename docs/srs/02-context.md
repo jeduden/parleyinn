@@ -342,21 +342,21 @@ result names its agent id again; and each of its tool hook inputs carries its
 ### ASM-25
 
 - Evidence so far: Partly verified on Claude Code 2.1.296 by S13's recorded
-  transcripts: each typed or SDK prompt's line carries `promptSource` `typed`
-  or `sdk` and no `origin`, while each task notification's carries `system`
-  and `origin.kind` `task-notification`, its content opening with
-  `<task-id>` and `<tool-use-id>` before the model-written summary; the
-  `queue-operation` `enqueue` line carries a typed prompt in the same shape as
-  a notice; a notice may be interim, or removed and never written as a line;
-  only a background `Agent` call's notice is recorded, no background `Bash`
-  call's
+  transcripts: each typed or SDK prompt's line carries `promptSource` `typed` or
+  `sdk` and no `origin`, while each background-end line carries `system` and
+  `origin.kind` `task-notification`, its content opening with `<task-id>` and
+  `<tool-use-id>` before the model-written summary; the `queue-operation`
+  `enqueue` line carries a typed prompt in the same shape as a background-end
+  line's content; such a line may be interim, or its `queue-operation` line
+  removed and the line never written; only a background `Agent` call's is
+  recorded, no background `Bash` call's
 - Verified in: S13
 - Affects: REC-28, REC-29, PRV-08
 
-Only the harness writes a line marked as its task notification (Claude Code:
-`promptSource` `system` with `origin.kind` `task-notification`), never typed
-or SDK input, once a call run in the background ends, and its content opens
-with the task id and the call's tool-use id, before any text the model wrote
+Only the harness writes a background-end line (Claude Code: a line with
+`promptSource` `system` and `origin.kind` `task-notification`), never typed or
+SDK input, once a call run in the background ends, and its content opens with
+the task id and the call's tool-use id, before any text the model wrote
 
 ## 2.4 Constraints
 
