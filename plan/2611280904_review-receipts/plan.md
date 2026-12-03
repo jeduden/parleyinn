@@ -166,6 +166,8 @@ part and acceptance follow.
 10. Added 29 November: the receipt answers. Results become captures
     bound to their tree and entry, and refusals are counted. This
     closes ENG-42 and ENG-44 and runs before phase 5 (phase 10).
+    On 1 December the stakeholder chose structural links so a check
+    run again binds: ADR-2612031005, proposed, adds REC-28 and REC-29.
 11. Added 29 November: token keys sign, so the key list stops changing
     per container. It runs after phase 10 and before phase 7
     (phase 11).
