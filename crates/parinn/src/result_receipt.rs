@@ -37,6 +37,7 @@ pub(crate) mod planned;
 mod receipt;
 mod worktree_matches;
 
+use check_events::CheckEvents;
 use flags::Flags;
 use list::{ListError, ListOfChecks};
 use make::{CheckOnTree, MakeError};
@@ -330,16 +331,8 @@ fn found(
     commands: &[String],
     on: Commit<'_>,
 ) -> Result<BTreeMap<String, CheckOnTree>, Failure> {
-    let mut candidates = vec![Vec::new(); commands.len()];
-    let mut calls = BTreeMap::new();
-    for writer in check_events::own_run_writers(store, node_key).map_err(Failure::Store)? {
-        let found = check_events::writer_calls(store, writer, commands).map_err(Failure::Store)?;
-        for (all, events) in candidates.iter_mut().zip(found.candidates) {
-            all.extend(events);
-        }
-        calls.insert(writer, found.calls);
-    }
-    let recorded = Recorded::read(store, node_key, calls).map_err(Failure::Store)?;
+    let (candidates, recorded) =
+        read_record(store, node_key, commands, &mut || {}).map_err(Failure::Store)?;
     let binding = recorded.binding();
 
     Ok(list
@@ -357,6 +350,36 @@ fn found(
             Some((check.name.clone(), make::choose(on_tree, on.tree)?))
         })
         .collect())
+}
+
+/// The candidates of each of `commands` in this node's own runs, and
+/// what binds them, read in one snapshot of the store, as the record
+/// stood when the read began: a line or match another connection
+/// appends meanwhile is never read beside what came before it (ENG-42).
+/// `between` runs once the runs are listed, before their calls are
+/// read.
+fn read_record(
+    store: &Store,
+    node_key: &PublicKey,
+    commands: &[String],
+    between: &mut dyn FnMut(),
+) -> Result<(Vec<Vec<CheckEvents>>, Recorded), StoreError> {
+    store.snapshot(|store| {
+        let mut candidates = vec![Vec::new(); commands.len()];
+        let mut calls = BTreeMap::new();
+        let writers = check_events::own_run_writers(store, node_key)?;
+        between();
+        for writer in writers {
+            let found = check_events::writer_calls(store, writer, commands)?;
+            for (all, events) in candidates.iter_mut().zip(found.candidates) {
+                all.extend(events);
+            }
+            calls.insert(writer, found.calls);
+        }
+        let recorded = Recorded::read(store, node_key, calls)?;
+
+        Ok((candidates, recorded))
+    })
 }
 
 /// The commit a receipt is made for, and its tree.
