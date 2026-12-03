@@ -819,3 +819,23 @@ fn a_purge_of_a_store_holding_no_fields_table_forgets_its_matches() {
 
     assert_eq!(matches_kept(&store), []);
 }
+
+#[test]
+fn a_hook_order_a_purge_erased_is_never_reused() {
+    let dir = TempDir::new().unwrap();
+    let mut store = filled(&dir, &["a line"]);
+    let call = tool_call("s", crate::Side::Before);
+    let id = store.hold_observation(&call, None).unwrap();
+    store
+        .append_observed(writer(1), &[], &[(observed(&call, 2), id)], &[])
+        .unwrap();
+    store.purge(writer(2), &[], &[range(1, 2)]).unwrap();
+    assert_eq!(matches_kept(&store), []);
+
+    store
+        .hold_observation(&tool_call("s", crate::Side::After), None)
+        .unwrap();
+
+    let held = store.hook_observations().unwrap().pop().unwrap();
+    assert_eq!(held.observation.hook_order, Some(2));
+}
