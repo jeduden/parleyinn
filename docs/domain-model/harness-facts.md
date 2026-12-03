@@ -23,10 +23,10 @@ It changes only harness configuration, under I7.
   of it descends from, read inside the core: a harness process above the harness
   session's own makes it nested. Its **start observation** is each of its
   `SessionStart` hook observations, keeping the worktree digest of the worktree
-  its `cwd` resolves to; the session binding its hook handler keeps in the home
-  (REC-13) is no start observation and lies outside the record, and its **end
-  observation** the structural hook observation its `SessionEnd` hook records,
-  keeping nothing of the input but the harness session (REC-28).
+  its `cwd` resolves to, and its **end observation** the structural hook
+  observation its `SessionEnd` hook records, keeping nothing of the input but
+  the harness session (REC-28). The session binding its hook handler keeps in
+  the home (REC-13) is no start observation and lies outside the record.
 - **Transcript**: The harness's file of what a harness session did. A
   **transcript source** is a transcript ParleyInn ingests (Ingest marker,
   `parinn ingest`); a shrunk transcript or a rewritten prefix starts a new

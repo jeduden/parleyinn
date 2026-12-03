@@ -17,7 +17,7 @@ summary: >-
     among them, the **MCP server** (the MCP tools of §9.2, one per harness
     session, serving its runs and ingesting their transcripts once it holds its
     **session binding**: the harness session id and transcript path a
-    `SessionStart` hook handler of its own harness process recorded in the home
+    `SessionStart` hook handler of its own harness process kept in the home
     and resolved under SEC-18 (REC-13), outside the record and no start
     observation), the **kernel worker**
     (running the kernel's executions), the **TUI** (the terminal room view), the
