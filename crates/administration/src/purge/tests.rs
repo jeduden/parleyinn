@@ -237,6 +237,7 @@ fn a_run_with_lines_past_its_ingest_marker_or_held_observations_is_refused() {
                 ancestry: None,
                 harness: None,
                 at: 1,
+                hook_order: None,
                 worktree_match: None,
             },
             None,
@@ -275,6 +276,7 @@ fn a_main_run_with_a_tool_calls_observation_still_held_is_refused() {
                     ancestry: None,
                     harness: None,
                     at: 1,
+                    hook_order: None,
                     worktree_match: None,
                 },
                 None,
@@ -316,6 +318,7 @@ fn a_tool_calls_observation_held_under_another_harness_session_leaves_the_purge_
                 ancestry: None,
                 harness: None,
                 at: 1,
+                hook_order: None,
                 worktree_match: Some(store::WorktreeMatch {
                     tool_use_id: "toolu_1".to_owned(),
                     side: store::Side::After,

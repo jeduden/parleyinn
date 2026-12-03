@@ -388,6 +388,7 @@ fn observation(
         ancestry: None,
         harness: Some(HARNESS),
         at: 0,
+        hook_order: None,
         worktree_match: matched,
     }
 }

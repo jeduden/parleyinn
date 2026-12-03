@@ -552,6 +552,7 @@ fn tool_call(session: &str, side: crate::Side) -> crate::Observation {
         ancestry: None,
         harness: None,
         at: 1,
+        hook_order: None,
         worktree_match: Some(crate::WorktreeMatch {
             tool_use_id: "toolu_1".to_owned(),
             side,

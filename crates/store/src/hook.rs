@@ -67,15 +67,31 @@ CREATE TABLE IF NOT EXISTS worktree_matches (
 ";
 
 /// The table of hook observations' fields REC-27 and REC-28 added after
-/// their tables were made: a worktree match's `agent_id`. Made when the
-/// first is held, so a store made before it holds none, and reads as it
-/// did. It keeps only structural fields (PRV-08).
+/// their tables were made: a worktree match's `agent_id`, and the hook
+/// order of a start observation, an end observation or a worktree match.
+/// Made when the first is held, so a store made before it holds none,
+/// and reads as it did. It keeps only structural fields (PRV-08).
 pub(crate) const OBSERVATION_FIELDS: &str = "
 CREATE TABLE IF NOT EXISTS hook_observation_fields (
     observation INTEGER PRIMARY KEY,
-    agent_id TEXT
+    agent_id TEXT,
+    hook_order INTEGER
 ) STRICT;
 ";
+
+/// The last hook order taken on this node (REC-28): one row, made when
+/// the first is taken, raised inside the transaction that holds each
+/// observation that keeps one, so under the store's write lock across
+/// the home's processes. It only grows: no purge or rebuild lowers it,
+/// so no hook order is used twice.
+pub(crate) const HOOK_ORDERS: &str = "
+CREATE TABLE IF NOT EXISTS hook_orders (last INTEGER NOT NULL) STRICT;
+";
+
+/// Takes the next hook order inside the holding transaction.
+const NEXT_ORDER: &str = "INSERT INTO hook_orders (last) SELECT 0
+    WHERE NOT EXISTS (SELECT 1 FROM hook_orders);
+UPDATE hook_orders SET last = last + 1;";
 
 /// The address of the hook observation event that records each
 /// appended worktree match (REC-27), made when the first is appended,
@@ -118,10 +134,10 @@ const MATCHED: &str = ", m.tool_use_id, m.side, m.commit_id, m.tree_id, m.state"
 const UNMATCHED: &str = ", NULL, NULL, NULL, NULL, NULL";
 
 /// The columns of its later fields.
-const FIELDS: &str = ", f.agent_id";
+const FIELDS: &str = ", f.agent_id, f.hook_order";
 
 /// The same columns, none, in a store with no such field.
-const NO_FIELDS: &str = ", NULL";
+const NO_FIELDS: &str = ", NULL, NULL";
 
 /// Where its worktree match is read from.
 const MATCHES_FROM: &str = " LEFT JOIN worktree_matches m ON m.observation = hook_observations.id";
@@ -162,6 +178,12 @@ pub struct Observation {
     /// A tool call's hook observation is its worktree match: its REC-27
     /// fields, which sit in a table of their own; none for any other hook.
     pub worktree_match: Option<WorktreeMatch>,
+    /// Its place among the hook observations this node's hook handlers
+    /// recorded, taken as it is held (REC-28): a start observation's, an
+    /// end observation's and a worktree match's; none for any other, and
+    /// for one held before the store took hook orders. Holding one sets
+    /// it, whatever it was.
+    pub hook_order: Option<u64>,
 }
 
 /// Which side of its tool call a worktree match was read on.
@@ -333,7 +355,7 @@ fn worktree_match(row: MatchRow) -> Result<Option<WorktreeMatch>, StoreError> {
     }))
 }
 
-fn held((row, matched): (Row, MatchRow)) -> Result<Held, StoreError> {
+fn held((row, matched, order): (Row, MatchRow, Option<i64>)) -> Result<Held, StoreError> {
     let (id, hook, session, path, cwd, offset, source, prompt_id, attended) = (
         row.0, row.1, row.2, row.3, row.4, row.5, row.6, row.7, row.8,
     );
@@ -355,6 +377,7 @@ fn held((row, matched): (Row, MatchRow)) -> Result<Held, StoreError> {
             harness: harness.and_then(|h| u32::try_from(h).ok()),
             at: count(at),
             worktree_match: worktree_match(matched)?,
+            hook_order: order.map(count),
         },
         appended,
         taken,
@@ -409,9 +432,9 @@ fn observations(
             r.get(19)?,
             r.get(20)?,
         );
-        Ok((row, matched))
+        Ok((row, matched, r.get(21)?))
     })?;
-    let rows: Vec<(Row, MatchRow)> = rows.collect::<Result<_, _>>()?;
+    let rows: Vec<(Row, MatchRow, Option<i64>)> = rows.collect::<Result<_, _>>()?;
 
     rows.into_iter().map(held).collect()
 }
@@ -483,13 +506,24 @@ impl Store {
                     m.state.as_str()
                 ],
             )?;
-            if let Some(agent_id) = &m.agent_id {
-                tx.execute_batch(OBSERVATION_FIELDS)?;
-                tx.execute(
-                    "INSERT INTO hook_observation_fields (observation, agent_id) VALUES (?1, ?2)",
-                    params![id, agent_id],
-                )?;
-            }
+        }
+        let ordered =
+            matches!(o.hook.as_str(), "SessionStart" | "SessionEnd") || o.worktree_match.is_some();
+        let order: Option<i64> = if ordered {
+            tx.execute_batch(HOOK_ORDERS)?;
+            tx.execute_batch(NEXT_ORDER)?;
+            Some(tx.query_row("SELECT last FROM hook_orders", [], |r| r.get(0))?)
+        } else {
+            None
+        };
+        let agent_id = o.worktree_match.as_ref().and_then(|m| m.agent_id.as_ref());
+        if agent_id.is_some() || order.is_some() {
+            tx.execute_batch(OBSERVATION_FIELDS)?;
+            tx.execute(
+                "INSERT INTO hook_observation_fields (observation, agent_id, hook_order)
+                 VALUES (?1, ?2, ?3)",
+                params![id, agent_id, order],
+            )?;
         }
         tx.commit()?;
 

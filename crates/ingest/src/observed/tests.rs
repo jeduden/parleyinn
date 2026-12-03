@@ -17,6 +17,7 @@ fn held(id: i64, hook: &str, session: &str) -> Held {
             ancestry: None,
             harness: None,
             at: 1,
+            hook_order: None,
             worktree_match: None,
         },
         appended: false,
@@ -175,5 +176,19 @@ fn a_subagents_tool_call_observation_event_holds_its_agent_id() {
         json!({"hook": "PreToolUse", "harness_session": "s", "run": run.to_string(),
                "offset": 10, "tool_use_id": "toolu_1", "side": "before",
                "state": "unknown", "agent_id": "a666d62ff58fed26d"})
+    );
+}
+
+#[test]
+fn a_start_or_end_observation_event_holds_its_hook_order() {
+    let run = WriterId::derive(&[1; 32]);
+    let mut end = held(1, "SessionEnd", "s");
+    end.observation.hook_order = Some(7);
+    end.observation.source = None;
+    end.observation.ancestry = None;
+    assert_eq!(
+        content(&end, run),
+        json!({"hook": "SessionEnd", "harness_session": "s", "run": run.to_string(),
+               "offset": 10, "hook_order": 7})
     );
 }

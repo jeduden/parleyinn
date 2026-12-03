@@ -382,6 +382,7 @@ impl<'j> Recording<'j> {
             ancestry: ancestry.map(|a| (a.harnesses as u64, a.nested)),
             harness: ancestry.and_then(|a| a.harness),
             at: self.job.now,
+            hook_order: None,
             worktree_match: None,
         };
         let audited = limited.get();
@@ -532,6 +533,7 @@ impl<'j> Recording<'j> {
             ancestry: None,
             harness: None,
             at: self.job.now,
+            hook_order: None,
             worktree_match: found,
         }
     }
