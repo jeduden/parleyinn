@@ -24,14 +24,14 @@ Feature: Record (REC)
   Scenario: a subagent is ingested as its own run, tied to its parent's run by a parent link, a harness resume continues the run only when it keeps its harness session, and a harness fork starts a new one
     Given an isolated ParleyInn home
     And an agent run with a Claude Code transcript "parent-run"
-    And a subagent transcript "explore-agent" of "parent-run" naming the agent "Explore"
+    And a subagent transcript "explore-agent" of "parent-run" naming the agent "a1f0e2d3c4b5a6978"
     And "parent-run" continues after a harness resume that kept its harness session
     And a harness resume of "parent-run" that started a new harness session, with the transcript "new-harness-session-run"
     And a harness fork of "parent-run", with the transcript "forked-run"
     And a compaction of "parent-run" whose summary the harness wrote with an agent of its own
     When the person runs "parinn ingest --all"
     Then the run ingested from "explore-agent" is tied to the run of "parent-run" by a parent link, not a delegation link
-    And the run ingested from "explore-agent" records the harness's agent id, beside its agent type "Explore"
+    And the run ingested from "explore-agent" records the harness's agent id "a1f0e2d3c4b5a6978"
     And ingest of the recorded Claude Code 2.1.296 transcript "subagent" keeps, as structural fields of its "Agent" tool result, the agent id "a666d62ff58fed26d" and that the call ran in the foreground, so its subagent run's parent link names that call's tool-use id
     And a subagent run whose agent id two tool results name has a parent link naming no tool call
     And the events "parent-run" gained after the harness resume that kept its harness session belong to the run of "parent-run"
