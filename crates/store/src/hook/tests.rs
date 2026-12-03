@@ -718,3 +718,37 @@ fn a_pending_hook_observation_is_found_until_every_one_is_appended() {
         "every one appended"
     );
 }
+
+#[test]
+fn a_pending_hook_observation_that_cannot_be_read_fails() {
+    let dir = TempDir::new().unwrap();
+    let store = open(&dir);
+    store
+        .conn
+        .execute_batch("DROP TABLE hook_observations")
+        .unwrap();
+
+    assert!(store.has_pending_observation().is_err());
+}
+
+#[test]
+fn fields_the_store_refuses_to_hold_fail_the_observation_s_hold() {
+    let dir = TempDir::new().unwrap();
+    let mut store = open(&dir);
+    store
+        .conn
+        .execute_batch(&format!(
+            "{}CREATE TRIGGER refuse BEFORE INSERT ON hook_observation_fields \
+             BEGIN SELECT RAISE(ABORT, 'refused'); END;",
+            super::OBSERVATION_FIELDS
+        ))
+        .unwrap();
+
+    let held = store.hold_observation(&observed("SessionStart", "s1", 1), None);
+
+    assert!(held.is_err());
+    assert!(
+        store.hook_observations().unwrap().is_empty(),
+        "nothing held"
+    );
+}
