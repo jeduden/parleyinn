@@ -19,6 +19,7 @@ use std::path::{Path, PathBuf};
 use std::collections::BTreeMap;
 
 use administration::AdminError;
+use audit::entry::{Counter, Kind, Occurrence};
 use key::KeyError;
 use key::key_store::Entry;
 use key::signing::{DeviceKey, PublicKey};
@@ -259,12 +260,14 @@ fn make_receipt(
         .map(|c| planner.command(c))
         .collect::<Result<Vec<_>, _>>()
         .map_err(Failure::Plan)?;
-    // The device key read means a node started here. The ingest opened
-    // its store, making the schema, before any step that refuses it, so
-    // a store that holds none is one that is not there, which fails.
-    let store = Store::open_read_only(&home.store()).map_err(Failure::Store)?;
     let on = Commit { commit, tree };
-    let found = found(&store, &key.public(), &list, &commands, on, ingested)?;
+    let found = match Store::open_read_only(&home.store()) {
+        Ok(store) => found(&store, &key.public(), &list, &commands, on, ingested)?,
+        Err(e @ StoreError::Newer { .. }) => return Err(Failure::Store(e)),
+        Err(e) => unopened(ctx, stderr, &e),
+    };
+    report_left_out(ctx, &found);
+    let found = found.checks;
     let signed = make::make(
         &key,
         &make::Inputs {
@@ -288,6 +291,55 @@ fn make_receipt(
     report_unbound(ctx, stderr, &list, &found);
 
     print(stdout, &signed.receipt.to_value())
+}
+
+/// What `make` signs when the record's store will not open: no result,
+/// so every check is a gap and nothing is claimed (ENG-42). It is named
+/// on `stderr` and audited and counted (I6). A store of a newer schema
+/// is refused instead (ADM-05).
+fn unopened(ctx: &Context, stderr: &mut dyn Write, e: &StoreError) -> Found {
+    const WHY: &str = "the record's store could not be opened, so every check is a gap";
+    let _ = writeln!(stderr, "parinn result-receipt make: {WHY}: {e}");
+    crate::logged(
+        "audit a result receipt's unopened store",
+        ctx.audit(&Occurrence::Degraded {
+            kind: Kind::Failed,
+            counter: Counter::ResultReceiptRecordUnread,
+            operation: make::OP,
+            detail: WHY,
+        }),
+    );
+
+    Found::default()
+}
+
+/// Audits and counts each result `found` left out as bound to another
+/// commit's tree, by its check, and each part of the record it could
+/// not read (I6). An audit that fails is logged (I9).
+fn report_left_out(ctx: &Context, found: &Found) {
+    for check in &found.other_tree {
+        crate::logged(
+            "audit a result receipt's result on another tree",
+            ctx.audit(&Occurrence::Keyed {
+                kind: Kind::Dropped,
+                counter: Counter::ResultReceiptOtherTree,
+                operation: make::OP,
+                detail: "a result bound to another commit's tree is no result of this commit",
+                key: check,
+            }),
+        );
+    }
+    for why in &found.unread {
+        crate::logged(
+            "audit a result receipt's unread record",
+            ctx.audit(&Occurrence::Degraded {
+                kind: Kind::Dropped,
+                counter: Counter::ResultReceiptRecordUnread,
+                operation: make::OP,
+                detail: why,
+            }),
+        );
+    }
 }
 
 /// Names on `stderr` each check of `list` whose result in `found` is
@@ -347,7 +399,7 @@ fn found(
     commands: &[String],
     on: Commit<'_>,
     ingested: bool,
-) -> Result<BTreeMap<String, CheckOnTree>, Failure> {
+) -> Result<Found, Failure> {
     let read = read_record(store, node_key, commands, &mut || {}).map_err(Failure::Store)?;
     let whole = match (ingested, read.pending) {
         (false, _) => Some(Unbound::NotIngested),
@@ -355,24 +407,41 @@ fn found(
         (true, false) => None,
     };
     let binding = read.recorded.binding();
+    let mut found = Found {
+        unread: read.recorded.unread.clone(),
+        ..Found::default()
+    };
+    for (check, all) in list.checks.iter().zip(read.candidates) {
+        let (elsewhere, here): (Vec<_>, Vec<_>) = all
+            .into_iter()
+            .partition(|events| binding.elsewhere(events, on.commit, on.tree));
+        if !elsewhere.is_empty() {
+            found.other_tree.push(check.name.clone());
+        }
+        let on_tree = here.into_iter().map(|events| CheckOnTree {
+            tree: whole
+                .clone()
+                .map_or_else(|| binding.tree(&events, on.commit, on.tree), Err),
+            events,
+        });
+        if let Some(chosen) = make::choose(on_tree, on.tree) {
+            found.checks.insert(check.name.clone(), chosen);
+        }
+    }
 
-    Ok(list
-        .checks
-        .iter()
-        .zip(read.candidates)
-        .filter_map(|(check, all)| {
-            let on_tree = all
-                .into_iter()
-                .filter(|events| !binding.elsewhere(events, on.commit, on.tree))
-                .map(|events| CheckOnTree {
-                    tree: whole
-                        .clone()
-                        .map_or_else(|| binding.tree(&events, on.commit, on.tree), Err),
-                    events,
-                });
-            Some((check.name.clone(), make::choose(on_tree, on.tree)?))
-        })
-        .collect())
+    Ok(found)
+}
+
+/// What `make` found of each check, and what it left out.
+#[derive(Debug, Default)]
+struct Found {
+    /// Each check's chosen result, by its name.
+    checks: BTreeMap<String, CheckOnTree>,
+    /// Each check whose result the record binds to another commit's
+    /// tree, left out of the receipt.
+    other_tree: Vec<String>,
+    /// Why each part of the record that does not read was left out.
+    unread: Vec<&'static str>,
 }
 
 /// What `make` reads of the record.
@@ -414,6 +483,10 @@ fn read_record(
                 lines.named.insert(writer, run);
             }
             lines.claims.insert(writer, found.claims);
+            lines.unread.extend(std::iter::repeat_n(
+                "a tool call or tool result line is no JSON object",
+                found.unread,
+            ));
         }
         let recorded = Recorded::read(store, node_key, calls, lines)?;
         let pending = store.hook_observations()?.iter().any(|h| !h.appended);

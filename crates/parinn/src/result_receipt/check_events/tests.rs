@@ -719,3 +719,25 @@ fn a_line_of_two_tool_results_claims_no_agent_id() {
 
     assert!(find(lines.iter().map(Held::line), &[]).claims.is_empty());
 }
+
+#[test]
+fn a_tool_call_or_tool_result_line_that_is_no_json_is_counted_as_unread() {
+    let unread = |text: &str, class| Held {
+        address: at(2),
+        class,
+        text: text.to_owned(),
+    };
+    let lines = [
+        call(1, "a", "x"),
+        unread("not json", Class::Result),
+        unread("[1]", Class::Call),
+        unread("not json", Class::Unclassified),
+    ];
+
+    let got = find(lines.iter().map(Held::line), &[]);
+
+    assert_eq!(
+        got.unread, 2,
+        "the harness_text or unparsed line is counted where it was stored"
+    );
+}

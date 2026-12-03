@@ -42,6 +42,33 @@ fn a_result_bound_to_another_tree_is_no_result_of_this_commit() {
     assert_eq!(code, EXIT_OK, "{err}");
     assert_eq!(json(&receipt)["body"]["results"], serde_json::json!([]));
     assert!(!err.contains("unbound"), "it is no claim either: {err}");
+    let why = "a result bound to another commit's tree is no result of this commit";
+    assert_eq!(
+        counted(&w.p, "result_receipt_other_tree"),
+        [format!("{why} fmt"), format!("{why} lint")],
+        "each left out, counted and keyed by its check (I6)"
+    );
+}
+
+#[test]
+fn make_signs_every_check_a_gap_when_its_store_will_not_open_and_counts_it() {
+    let w = World::new();
+    let home = w.p.parinn_home();
+    for wal in ["store.db-wal", "store.db-shm"] {
+        let _ = fs::remove_file(home.join(wal));
+    }
+    fs::write(home.join("store.db"), b"not a database, not even empty").unwrap();
+
+    let (code, receipt, err) = w.make(&[]);
+
+    assert_eq!(code, EXIT_OK, "{err}");
+    assert_eq!(json(&receipt)["body"]["results"], serde_json::json!([]));
+    let why = "the record's store could not be opened, so every check is a gap";
+    assert!(
+        err.contains(&format!("parinn result-receipt make: {why}: ")),
+        "{err}"
+    );
+    assert_eq!(counted(&w.p, "result_receipt_record_unread"), [why]);
 }
 
 #[test]

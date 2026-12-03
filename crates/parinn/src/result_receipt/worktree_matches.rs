@@ -63,6 +63,8 @@ pub(crate) struct Recorded {
     pub(crate) named: BTreeMap<WriterId, RunId>,
     /// What REC-29 reads of the record.
     pub(crate) links: between::Record,
+    /// Why each part of the record that does not read was left out (I6).
+    pub(crate) unread: Vec<&'static str>,
 }
 
 /// Why a planned check's result is `unbound` (REC-27, LANE-05): what the
@@ -185,7 +187,11 @@ impl Recorded {
         for seat in device.iter().chain(runs.keys()) {
             seat_events(store, *seat, &lines, &mut seen)?;
         }
-        let links = links::record(&runs, &lines, seen.observed);
+        let mut observed = seen.observed;
+        let mut unread = lines.unread.clone();
+        unread.append(&mut seen.unread);
+        unread.append(&mut observed.unread);
+        let links = links::record(&runs, &lines, observed);
 
         Ok(Self {
             matches: seen.matches,
@@ -193,6 +199,7 @@ impl Recorded {
             kept: seen.kept,
             named: lines.named,
             links,
+            unread,
         })
     }
 
@@ -337,6 +344,8 @@ struct Seen {
     matches: BTreeMap<(WriterId, String), Vec<WorktreeMatch>>,
     kept: BTreeMap<(WriterId, String), Vec<(Side, Kept)>>,
     observed: Observed,
+    /// Why each worktree match that does not read was left out.
+    unread: Vec<&'static str>,
 }
 
 impl Seen {
@@ -351,13 +360,22 @@ impl Seen {
             return;
         }
         let session = content.get("harness_session").and_then(Value::as_str);
-        for ((run, id), found) in worktree_matches(content) {
+        let found = worktree_matches(content);
+        if found.is_empty()
+            && (content.get("tool_use_id").is_some() || content.get("side").is_some())
+        {
+            self.unread
+                .push("a worktree match names no run or tool call");
+        }
+        for ((run, id), found) in found {
             let writer = match (&found.agent_id, session) {
                 (None, _) => Some(run),
                 (Some(agent), Some(session)) => lines.writer_of(session, agent),
                 (Some(_), None) => None,
             };
             let Some(writer) = writer else {
+                self.unread
+                    .push("a worktree match's agent id names no one run");
                 continue;
             };
             let key = (writer, id);

@@ -30,6 +30,8 @@ pub(crate) struct Lines {
     /// The agent ids each writer's `Agent` tool results claim, each with
     /// its call's tool-use id.
     pub(crate) claims: BTreeMap<WriterId, Vec<(String, String)>>,
+    /// Why each line that does not read was left out (I6).
+    pub(crate) unread: Vec<&'static str>,
 }
 
 impl Lines {
@@ -57,6 +59,9 @@ pub(crate) struct Observed {
     /// its background-end line and its tool-use id, at that line's seq,
     /// the latest when two do.
     pub(crate) completions: BTreeMap<(WriterId, String), Seq>,
+    /// Why each start or end observation or completion event that does
+    /// not read was left out (I6).
+    pub(crate) unread: Vec<&'static str>,
 }
 
 impl Observed {
@@ -75,14 +80,16 @@ impl Observed {
     /// none, so it orders nothing.
     fn observation(&mut self, content: &Value) {
         let text = |key| content.get(key).and_then(Value::as_str);
-        let Some(session) = text("harness_session").filter(|s| !s.is_empty()) else {
-            return;
-        };
-        let order = content.get("hook_order").and_then(Value::as_u64);
         let hook = text("hook");
         if !matches!(hook, Some("SessionStart" | "SessionEnd")) {
             return;
         }
+        let Some(session) = text("harness_session").filter(|s| !s.is_empty()) else {
+            self.unread
+                .push("a start or end observation names no harness session");
+            return;
+        };
+        let order = content.get("hook_order").and_then(Value::as_u64);
         let observed = self.sessions.entry(session.to_owned()).or_default();
         if hook == Some("SessionEnd") {
             observed.ends.push(order);
@@ -106,6 +113,8 @@ impl Observed {
             .and_then(|(address, room)| room.is_none().then_some(address));
         let (Some(event), Some(id)) = (event, text("tool_use_id").filter(|id| !id.is_empty()))
         else {
+            self.unread
+                .push("a completion event names no background-end line or tool call");
             return;
         };
         let at = self

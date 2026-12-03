@@ -651,6 +651,7 @@ fn named(record: Recorded, observed: Observed) -> Recorded {
             (writer(b"sib"), run_id("t", None)),
         ]),
         claims: BTreeMap::new(),
+        unread: Vec::new(),
     };
     let links = links::record(&record.runs, &lines, observed);
     let kept = |order| (Some(order), Some(digest("here")));
@@ -739,6 +740,7 @@ fn a_subagent_s_worktree_match_is_keyed_to_the_run_its_agent_id_names() {
     let lines = Lines {
         named: BTreeMap::from([(writer(b"sub"), run_id("s", Some("a")))]),
         claims: BTreeMap::new(),
+        unread: Vec::new(),
     };
     let main = writer(b"main").to_string();
     let content = |agent: &str| {
@@ -796,6 +798,7 @@ fn a_subagent_s_worktree_match_with_no_harness_session_is_left_out() {
     let lines = Lines {
         named: BTreeMap::from([(writer(b"sub"), run_id("s", Some("a")))]),
         claims: BTreeMap::new(),
+        unread: Vec::new(),
     };
     let mut seen = Seen::default();
 
@@ -828,4 +831,36 @@ fn matches_keeping_two_digests_show_no_other_session_in_another_worktree() {
             run: writer(b"sib")
         })
     );
+}
+
+#[test]
+fn a_worktree_match_that_names_no_run_or_no_one_run_is_counted_as_unread() {
+    let lines = Lines::default();
+    let mut seen = Seen::default();
+
+    seen.add(
+        EventKind::HookObservation,
+        &json!({"hook": "PreToolUse", "tool_use_id": "c", "side": "before"}),
+        &lines,
+    );
+    seen.add(
+        EventKind::HookObservation,
+        &json!({"hook": "PreToolUse", "harness_session": "s", "run": writer(b"main").to_string(),
+            "tool_use_id": "c", "side": "before", "agent_id": "a"}),
+        &lines,
+    );
+    seen.add(
+        EventKind::HookObservation,
+        &json!({"hook": "UserPromptSubmit", "harness_session": "s"}),
+        &lines,
+    );
+
+    assert_eq!(
+        seen.unread,
+        [
+            "a worktree match names no run or tool call",
+            "a worktree match's agent id names no one run",
+        ]
+    );
+    assert_eq!(seen.matches, BTreeMap::new());
 }

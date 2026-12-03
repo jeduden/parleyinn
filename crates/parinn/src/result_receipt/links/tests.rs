@@ -129,6 +129,7 @@ fn each_writer_s_calls_go_to_the_run_its_lines_name_or_to_a_run_of_its_own() {
     let lines = Lines {
         named: BTreeMap::from([(w(1), run("s", None)), (w(2), run("s", None))]),
         claims: BTreeMap::new(),
+        unread: Vec::new(),
     };
     let calls = BTreeMap::from([
         (w(1), vec![call("a", 1)]),
@@ -174,6 +175,7 @@ fn a_subagent_run_s_parent_link_names_the_one_agent_call_of_its_session_that_cla
         let lines = Lines {
             named: named.clone(),
             claims,
+            unread: Vec::new(),
         };
         record(&calls, &lines, Observed::default()).runs[&run("s", Some("a"))]
             .parent
@@ -207,9 +209,35 @@ fn a_subagent_run_s_writer_is_found_only_when_one_writer_names_it() {
             (w(4), run("s", Some("b"))),
         ]),
         claims: BTreeMap::new(),
+        unread: Vec::new(),
     };
 
     assert_eq!(lines.writer_of("s", "a"), Some(w(2)));
     assert_eq!(lines.writer_of("s", "b"), None);
     assert_eq!(lines.writer_of("t", "a"), None);
+}
+
+#[test]
+fn an_observation_or_completion_event_that_does_not_read_is_counted_as_unread() {
+    let got = observed(&[
+        (EventKind::HookObservation, json!({"hook": "SessionStart"})),
+        (
+            EventKind::HookObservation,
+            json!({"hook": "SessionEnd", "harness_session": ""}),
+        ),
+        (EventKind::HookObservation, json!({"hook": "PreToolUse"})),
+        (
+            EventKind::CompletionEvent,
+            json!({"event": "no address", "tool_use_id": "b"}),
+        ),
+    ]);
+
+    assert_eq!(
+        got.unread,
+        [
+            "a start or end observation names no harness session",
+            "a start or end observation names no harness session",
+            "a completion event names no background-end line or tool call",
+        ]
+    );
 }

@@ -81,6 +81,11 @@ pub(crate) struct WriterCalls {
     /// (REC-02), with that call's tool-use id, in the order read: only
     /// from a line holding that one tool result.
     pub(crate) claims: Vec<(String, String)>,
+    /// How many tool call and tool result lines were no JSON object:
+    /// each call counts as one that names none and runs on, and each
+    /// result answers nothing, so they can only leave a result unbound
+    /// or a gap (I6).
+    pub(crate) unread: usize,
 }
 
 /// What a transcript line is to a check, by its provenance class alone:
@@ -362,6 +367,8 @@ struct Scan<'c> {
     /// The tool-use ids of the calls a tool result says the harness ran
     /// in the background.
     asynchronous: BTreeSet<String>,
+    /// How many tool call and tool result lines were no JSON object.
+    unread: usize,
 }
 
 impl<'c> Scan<'c> {
@@ -379,6 +386,7 @@ impl<'c> Scan<'c> {
             agents: BTreeSet::new(),
             claims: Vec::new(),
             asynchronous: BTreeSet::new(),
+            unread: 0,
         }
     }
 
@@ -386,6 +394,7 @@ impl<'c> Scan<'c> {
         match line.class {
             Class::Call => {
                 let parsed = parsed(line.text);
+                self.unread += usize::from(!parsed.is_object());
                 self.runs.insert(named_run(&parsed));
                 self.agents.extend(agent_calls(&parsed).map(str::to_owned));
                 let mut found = calls_of(&parsed, &self.index);
@@ -402,6 +411,7 @@ impl<'c> Scan<'c> {
             }
             Class::Result => {
                 let parsed = parsed(line.text);
+                self.unread += usize::from(!parsed.is_object());
                 self.runs.insert(named_run(&parsed));
                 let answered = results_of(&parsed);
                 if let [(id, _)] = answered.as_slice() {
@@ -455,6 +465,7 @@ impl<'c> Scan<'c> {
                 .into_iter()
                 .filter(|(_, id)| self.agents.contains(id))
                 .collect(),
+            unread: self.unread,
         };
         for (call, c) in self.called {
             let answers = self
