@@ -15,7 +15,8 @@ Feature: Engineering quality: result receipts (ENG)
     Then it names the checks "fmt" and "unit" and starts no program
     When each check runs as its own tool call of the editing run, "fmt" passing and "unit" failing
     And the agent runs "parinn result-receipt make" on that commit
-    Then the result receipt opens with the result receipt's domain tag and is signed by the token key, with its token certificate
+    Then it first ingests every transcript in its own process and compares the record as one snapshot holds it, every result unbound while a transcript fails to ingest or a hook observation waits outside the record
+    And the result receipt opens with the result receipt's domain tag and is signed by the token key, with its token certificate
     And it holds the commit, its tree, both results bound to their check entries in the list of checks by each entry's digest, the SHA-256 of its line's bytes, each of evidence class "own check", the review outcome as written, the digests of the list of checks and the reviewer definitions, and the digest of the executable that signed it
     And it names the earlier result receipt it follows
     And it shows which results were reused and which ran fresh
