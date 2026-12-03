@@ -3,7 +3,7 @@
 use super::*;
 
 #[test]
-fn make_names_each_unbound_result_with_why_and_its_command_to_run_again_and_counts_it() {
+fn make_names_each_unbound_check_with_why_never_its_command_and_counts_it() {
     let w = World::new();
 
     let (code, _, err) = w.make(&[]);
@@ -14,10 +14,16 @@ fn make_names_each_unbound_result_with_why_and_its_command_to_run_again_and_coun
     let planner = Planner::new(SCRIPT, &checks, PROGRAM, None).unwrap();
     let why = worktree_matches::Unbound::NoMatch.detail();
     for (i, name) in ["fmt", "lint"].into_iter().enumerate() {
-        let command = planner.command(&list.checks[i]).unwrap();
-        let line =
-            format!("parinn result-receipt make: unbound {name}: {why}; run it again: {command}\n");
+        let line = format!(
+            "parinn result-receipt make: unbound {name}: {why}; \
+             parinn result-receipt plan gives its command\n"
+        );
         assert!(err.contains(&line), "{err}");
+        let command = planner.command(&list.checks[i]).unwrap();
+        assert!(
+            !err.contains(&command),
+            "repository text stays off stderr: {err}"
+        );
     }
     assert_eq!(
         counted(&w.p, "result_receipt_unbound"),

@@ -5,9 +5,10 @@
 //! ran, so a planned check's result is bound to a tree only when no
 //! other call ran beside it (REC-27).
 //!
-//! It reads only the writers of ingest seats this node's own device key
-//! certified, whose origin is `ingested` (PRV-13): a peer's or a
-//! bundle's writer is never read, whatever its log holds.
+//! It reads only the writers of the run seats and ingest seats this
+//! node's own keys certified, whose origin is `witnessed` or `ingested`
+//! (PRV-13), never a device seat's: a peer's or a bundle's writer is
+//! never read, whatever its log holds.
 //!
 //! It reads only structural fields, the tool result's structural
 //! `is_error` among them (LANE-05), and each line's place in its
@@ -22,7 +23,7 @@
 
 use std::collections::BTreeMap;
 
-use administration::origin::{self, Origin};
+use administration::origin::{KeySet, Origin, is_device_seat};
 use key::signing::PublicKey;
 use record::event::{EventKind, Provenance};
 use record::id::{Address, Seq, WriterId};
@@ -113,8 +114,10 @@ pub(crate) struct Line<'a> {
 
 /// The writers of the runs this node recorded itself, in writer-id
 /// order, so what is read of them never depends on the order their logs
-/// arrived in (I10): each writer of an ingest seat whose origin, derived
-/// from the record and `node_key`, is `ingested` (PRV-13).
+/// arrived in (I10): each writer of a run seat whose origin, derived
+/// from the record and `node_key`, is `witnessed`, as live ingest
+/// appends it, or of an ingest seat whose origin is `ingested`, as
+/// `parinn ingest` appends it (PRV-13, REC-19); never a device seat's.
 ///
 /// # Errors
 ///
@@ -123,11 +126,19 @@ pub(crate) fn own_run_writers(
     store: &Store,
     node_key: &PublicKey,
 ) -> Result<Vec<WriterId>, StoreError> {
-    Ok(origin::derive(store, node_key)?
-        .into_iter()
-        .filter(|(_, origin)| *origin == Origin::Ingested)
-        .map(|(writer, _)| writer)
-        .collect())
+    let keys = KeySet::load(store, node_key)?;
+    let mut writers: Vec<WriterId> = store
+        .seats()?
+        .iter()
+        .filter(|seat| {
+            !is_device_seat(seat)
+                && matches!(keys.origin_of(seat), Origin::Witnessed | Origin::Ingested)
+        })
+        .map(|seat| seat.writer)
+        .collect();
+    writers.sort_unstable();
+
+    Ok(writers)
 }
 
 /// The tool calls of `writer`'s log, and the candidates of each of

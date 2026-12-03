@@ -92,6 +92,43 @@ fn one_match_each_side_on_the_commit_s_tree_with_nothing_beside_it_binds_the_tre
 }
 
 #[test]
+fn a_clean_run_on_another_commit_s_tree_is_bound_there_never_here() {
+    let other = |commit: &str, tree: &str| {
+        let on = |side| found(side, WorktreeMatchState::Matches, commit, tree);
+        vec![on(Side::Before), on(Side::After)]
+    };
+    let (commit, tree) = (COMMIT.replace('1', "3"), TREE.replace('2', "3"));
+    for found in [
+        other(&commit, &tree),
+        other(COMMIT, &tree),
+        other(&commit, TREE),
+    ] {
+        let record = recorded(found.clone(), vec![], vec![]);
+        assert!(
+            record.binding().elsewhere(&check(), COMMIT, TREE),
+            "{found:?}"
+        );
+        assert_eq!(tree_of(&record), Err(Unbound::NoMatch), "{found:?}");
+    }
+    let here = recorded(both(), vec![], vec![]);
+    assert!(!here.binding().elsewhere(&check(), COMMIT, TREE));
+    let mixed = vec![
+        matches(Side::Before),
+        found(Side::After, WorktreeMatchState::Matches, COMMIT, &tree),
+    ];
+    for unbound in [
+        recorded(mixed, vec![], vec![]),
+        recorded(other(COMMIT, &tree), vec![call("a", 12, Some(14))], vec![]),
+        recorded(other(COMMIT, &tree), vec![], vec![call("s", 1, Some(2))]),
+    ] {
+        assert!(
+            !unbound.binding().elsewhere(&check(), COMMIT, TREE),
+            "a run the record does not bind anywhere may still be a claim: {unbound:?}"
+        );
+    }
+}
+
+#[test]
 fn without_exactly_one_match_each_side_both_saying_matches_the_result_is_unbound() {
     let other = TREE.replace('2', "3");
     let unknown = |side| found(side, WorktreeMatchState::Unknown, COMMIT, TREE);
@@ -286,6 +323,8 @@ fn each_reason_a_result_is_unbound_says_why_and_names_what_it_can() {
             Some("its run's tool call at seq 3".to_owned()),
         ),
         (Unbound::AnotherRun { run: sib }, Some(format!("run {sib}"))),
+        (Unbound::NotIngested, None),
+        (Unbound::ObservationPending, None),
     ];
     let details: std::collections::BTreeSet<_> = reasons.iter().map(|(u, _)| u.detail()).collect();
     assert_eq!(details.len(), reasons.len(), "each says its own why");
@@ -469,7 +508,7 @@ fn the_record_s_worktree_matches_are_read_from_this_node_s_device_seat() {
         matches!(err, StoreError::Corrupt { .. }),
         "a device seat's log that does not read fails the read: {err}"
     );
-    let err = device_worktree_matches(&store, device).unwrap_err();
+    let err = seat_worktree_matches(&store, device, &mut BTreeMap::new()).unwrap_err();
     assert!(
         matches!(err, StoreError::Corrupt { .. }),
         "its hook observations that do not read fail the read, never read as no match: {err}"

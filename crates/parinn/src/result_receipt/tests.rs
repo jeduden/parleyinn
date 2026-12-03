@@ -28,6 +28,17 @@ pub(crate) fn bash(n: u64, command: &str, is_error: bool) -> Vec<Value> {
 /// A process whose node has started by ingesting run `t`, which ran
 /// fmt's planned command, passing, and lint's, failing; and a directory
 /// of files beside it.
+/// How a world's transcript reaches the record.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum By {
+    /// `parinn ingest`.
+    Ingest,
+    /// Live ingest, as the MCP server does (REC-19).
+    Live,
+    /// Nothing before `make`, which ingests it first (ENG-42).
+    Make,
+}
+
 struct World {
     p: Process,
 }
@@ -64,8 +75,15 @@ impl World {
     }
 
     /// The world whose worktree matches say `matches` for `tree` around
-    /// each of the first `calls` calls of run `t`, when a tree is given.
+    /// each of the first `calls` calls of run `t`, when a tree is given,
+    /// all of it ingested by `parinn ingest`.
     fn matching(tree: Option<&str>, calls: u64) -> Self {
+        Self::recorded_by(tree, calls, By::Ingest)
+    }
+
+    /// [`matching`](Self::matching), its two calls of run `t` and their
+    /// worktree matches recorded as `by` says.
+    fn recorded_by(tree: Option<&str>, calls: u64, by: By) -> Self {
         let p = Process::new();
         if let Some(tree) = tree {
             let matched: Vec<_> = (1..=calls)
@@ -84,6 +102,25 @@ impl World {
             .map(|l| format!("{l}\n"))
             .collect();
         let path = w.p.transcript(&lines);
+        if by == By::Make {
+            return w;
+        }
+        if by == By::Live {
+            let home =
+                administration::home::Home::locate(Some(w.p.parinn_home().as_os_str()), None)
+                    .unwrap();
+            let read = ingest::live::ingest_live(
+                &home,
+                Path::new(&path),
+                &redaction::Redactor::new(&[]).unwrap().0,
+                &ingest::Inputs::default(),
+                &mut ingest::live::RunSeats::default(),
+                None,
+                &mut key::random::OsEntropy,
+            );
+            assert!(read.unwrap().is_some());
+            return w;
+        }
         let (code, _, err) = w.p.invoke(&["ingest", "--path", &path], &DEV);
         assert_eq!(code, EXIT_OK, "{err}");
         w
@@ -296,16 +333,6 @@ fn a_result_bound_to_the_head_s_tree_is_an_own_check_that_answers_its_check() {
     assert_eq!(report["answered"], serde_json::json!(["fmt"]));
     assert_eq!(report["gaps"][0]["name"], "lint");
     assert_eq!(report["gaps"][0]["reason"], "its result failed");
-}
-
-#[test]
-fn worktree_matches_for_another_tree_leave_each_result_unbound_a_claim() {
-    let w = World::bound(&TREE.replace('2', "3"));
-
-    let (code, receipt, err) = w.make(&[]);
-
-    assert_eq!(code, EXIT_OK, "{err}");
-    assert_fresh_unbound_claims(&json(&receipt)["body"]["results"], &[true, false]);
 }
 
 #[test]
@@ -616,12 +643,18 @@ fn make_in(p: &Process, seams: &Seams) -> (u8, String) {
 }
 
 #[test]
-fn make_without_a_started_node_names_the_missing_key() {
+fn make_whose_ingest_cannot_start_the_node_names_the_missing_key() {
     let seams = Seams { executable: &exe };
+    let p = Process::new();
+    p.configure("[unclosed");
 
-    let (code, err) = make_in(&Process::new(), &seams);
+    let (code, err) = make_in(&p, &seams);
 
     assert_eq!(code, EXIT_FAILURE);
+    assert!(
+        err.contains("parinn ingest: "),
+        "its ingest is refused: {err}"
+    );
     assert!(err.contains("device key"), "{err}");
 }
 
@@ -954,4 +987,5 @@ fn a_bound_result_that_answers_an_earlier_receipt_s_input_differently_is_refused
     );
 }
 
+mod binding;
 mod unbound;

@@ -37,11 +37,12 @@ pub(crate) mod planned;
 mod receipt;
 mod worktree_matches;
 
+use check_events::CheckEvents;
 use flags::Flags;
 use list::{ListError, ListOfChecks};
 use make::{CheckOnTree, MakeError};
 use planned::{NotPlain, Planner};
-use worktree_matches::Recorded;
+use worktree_matches::{Recorded, Unbound};
 
 const USAGE: &str = "usage: parinn result-receipt <plan|make|check> [flags]
 
@@ -230,9 +231,8 @@ fn planner(flags: &Flags) -> Result<Planner<'_>, Failure> {
 }
 
 /// `parinn result-receipt make ...`. Each result signed as `claim`
-/// because its tree is unbound is named on `stderr` with why and its
-/// planned command, to be run again, and audited and counted (ENG-42,
-/// I6).
+/// because its tree is unbound is named on `stderr` by its check, with
+/// why, to be run again, and audited and counted (ENG-42, I6).
 fn make_receipt(
     flags: &Flags,
     ctx: &Context,
@@ -248,6 +248,7 @@ fn make_receipt(
     let definitions = flags.get("reviewer-definitions").map(read).transpose()?;
     let executable = (seams.executable)().map_err(Failure::Executable)?;
     let home = ctx.home().map_err(Failure::Home)?;
+    let ingested = ingest_first(ctx, stderr);
     let key =
         DeviceKey::fetch(home.key_store().as_ref(), &Entry::device()).map_err(Failure::Key)?;
     let commands = list
@@ -256,13 +257,12 @@ fn make_receipt(
         .map(|c| planner.command(c))
         .collect::<Result<Vec<_>, _>>()
         .map_err(Failure::Plan)?;
-    let found = match Store::open_read_only_made(&home.store()).map_err(Failure::Store)? {
-        Some(store) => {
-            let on = Commit { commit, tree };
-            found(&store, &key.public(), &list, &commands, on)?
-        }
-        None => BTreeMap::new(),
-    };
+    // The device key read means a node started here. The ingest opened
+    // its store, making the schema, before any step that refuses it, so
+    // a store that holds none is one that is not there, which fails.
+    let store = Store::open_read_only(&home.store()).map_err(Failure::Store)?;
+    let on = Commit { commit, tree };
+    let found = found(&store, &key.public(), &list, &commands, on, ingested)?;
     let signed = make::make(
         &key,
         &make::Inputs {
@@ -283,30 +283,31 @@ fn make_receipt(
             ctx.audit(&why.occurrence()),
         );
     }
-    report_unbound(ctx, stderr, &list, &commands, &found);
+    report_unbound(ctx, stderr, &list, &found);
 
     print(stdout, &signed.receipt.to_value())
 }
 
 /// Names on `stderr` each check of `list` whose result in `found` is
-/// `unbound`, with why and its planned command in `commands`, for it to
-/// be run again, and audits and counts it (REC-27, ENG-42, I6). An
-/// audit that fails is logged and changes no exit status (I9).
+/// `unbound`, with why, for it to be run again, and audits and counts
+/// it (REC-27, ENG-42, I6). Its planned command, repository text, is
+/// never printed: `parinn result-receipt plan` gives it (I2). An audit
+/// that fails is logged and changes no exit status (I9).
 fn report_unbound(
     ctx: &Context,
     stderr: &mut dyn Write,
     list: &ListOfChecks,
-    commands: &[String],
     found: &BTreeMap<String, CheckOnTree>,
 ) {
-    for (check, command) in list.checks.iter().zip(commands) {
+    for check in &list.checks {
         let Some(Err(why)) = found.get(&check.name).map(|c| &c.tree) else {
             continue;
         };
         let names = why.names().map(|n| format!(" ({n})")).unwrap_or_default();
         let _ = writeln!(
             stderr,
-            "parinn result-receipt make: unbound {}: {}{names}; run it again: {command}",
+            "parinn result-receipt make: unbound {}: {}{names}; \
+             parinn result-receipt plan gives its command",
             check.name,
             why.detail()
         );
@@ -317,42 +318,105 @@ fn report_unbound(
     }
 }
 
+/// Runs itself, starting no program, the ingest `parinn ingest --all`
+/// runs, so the record `make` compares holds every transcript's tool
+/// calls the harness wrote before `make` began (ENG-42, ENG-16): whether every
+/// transcript was ingested. Its report is not printed; each failure is
+/// named on `stderr`, and audited and counted as `parinn ingest` does.
+fn ingest_first(ctx: &Context, stderr: &mut dyn Write) -> bool {
+    let mut report = Vec::new();
+    let all = std::iter::once("--all".to_owned());
+
+    crate::ingest_command::ingest(all, ctx, &mut report, stderr) == EXIT_OK
+}
+
 /// Each check's result in the runs this node recorded, by name: among
 /// every candidate of its planned command in `commands`, the one
 /// [`make::choose`] lets stand on `on`'s tree, each bound to it only as
-/// the record's worktree matches say (REC-27). A check no run ran has
-/// none.
+/// the record's worktree matches say (REC-27). One the record binds to
+/// another commit's tree is no result of this commit, not even a claim;
+/// a check no run ran has none. Every result is `unbound` when a
+/// transcript was not `ingested`, or while a hook observation waits
+/// outside the record, as the record may then lack a tool call (ENG-42).
 fn found(
     store: &Store,
     node_key: &PublicKey,
     list: &ListOfChecks,
     commands: &[String],
     on: Commit<'_>,
+    ingested: bool,
 ) -> Result<BTreeMap<String, CheckOnTree>, Failure> {
-    let mut candidates = vec![Vec::new(); commands.len()];
-    let mut calls = BTreeMap::new();
-    for writer in check_events::own_run_writers(store, node_key).map_err(Failure::Store)? {
-        let found = check_events::writer_calls(store, writer, commands).map_err(Failure::Store)?;
-        for (all, events) in candidates.iter_mut().zip(found.candidates) {
-            all.extend(events);
-        }
-        calls.insert(writer, found.calls);
-    }
-    let recorded = Recorded::read(store, node_key, calls).map_err(Failure::Store)?;
-    let binding = recorded.binding();
+    let read = read_record(store, node_key, commands, &mut || {}).map_err(Failure::Store)?;
+    let whole = match (ingested, read.pending) {
+        (false, _) => Some(Unbound::NotIngested),
+        (true, true) => Some(Unbound::ObservationPending),
+        (true, false) => None,
+    };
+    let binding = read.recorded.binding();
 
     Ok(list
         .checks
         .iter()
-        .zip(candidates)
+        .zip(read.candidates)
         .filter_map(|(check, all)| {
-            let on_tree = all.into_iter().map(|events| CheckOnTree {
-                tree: binding.tree(&events, on.commit, on.tree),
-                events,
-            });
+            let on_tree = all
+                .into_iter()
+                .filter(|events| !binding.elsewhere(events, on.commit, on.tree))
+                .map(|events| CheckOnTree {
+                    tree: whole
+                        .clone()
+                        .map_or_else(|| binding.tree(&events, on.commit, on.tree), Err),
+                    events,
+                });
             Some((check.name.clone(), make::choose(on_tree, on.tree)?))
         })
         .collect())
+}
+
+/// What `make` reads of the record.
+struct RecordRead {
+    /// The candidates of each planned command, in the list's order.
+    candidates: Vec<Vec<CheckEvents>>,
+    /// What binds them.
+    recorded: Recorded,
+    /// Whether a hook observation waits outside the record.
+    pending: bool,
+}
+
+/// The candidates of each of `commands` in this node's own runs, what
+/// binds them, and whether a hook observation waits outside the record,
+/// read in one snapshot of the store, as the record
+/// stood when the read began: a line or match another connection
+/// appends meanwhile is never read beside what came before it (ENG-42).
+/// `between` runs once the runs are listed, before their calls are
+/// read.
+fn read_record(
+    store: &Store,
+    node_key: &PublicKey,
+    commands: &[String],
+    between: &mut dyn FnMut(),
+) -> Result<RecordRead, StoreError> {
+    store.snapshot(|store| {
+        let mut candidates = vec![Vec::new(); commands.len()];
+        let mut calls = BTreeMap::new();
+        let writers = check_events::own_run_writers(store, node_key)?;
+        between();
+        for writer in writers {
+            let found = check_events::writer_calls(store, writer, commands)?;
+            for (all, events) in candidates.iter_mut().zip(found.candidates) {
+                all.extend(events);
+            }
+            calls.insert(writer, found.calls);
+        }
+        let recorded = Recorded::read(store, node_key, calls)?;
+        let pending = store.hook_observations()?.iter().any(|h| !h.appended);
+
+        Ok(RecordRead {
+            candidates,
+            recorded,
+            pending,
+        })
+    })
 }
 
 /// The commit a receipt is made for, and its tree.
