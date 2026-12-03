@@ -38,8 +38,10 @@ counts as in that worktree.
 
 Two links would order some of them. A subagent run could be tied to
 its parent run's Agent tool call by tool-use id, and a tool call run in
-the background to the task notification that announces its end. The
-record holds each only as text, never as a structural field (PRV-01,
+the background to the transcript line in which the harness announces
+its end. A subagent run's hook observations would also need its agent
+id, so its worktree matches name its own run. The record holds each
+only as text, or not at all, never as a structural field (PRV-01,
 PRV-08).
 
 [rec27]: ADR-2611291647-rec-27-worktree-matches-at-planned-checks.md
@@ -79,10 +81,11 @@ PRV-08).
   Each one is reported for its check to be run again.
 - Today a subagent run or a background call that ended before the
   check leaves its result `unbound`, as any other run's call does.
-  REC-27's scenario holds them in an Examples block of `bound` rows
-  tagged `@pending`, which turn green only once OQ-59's links are
-  recorded. Its rows for a subagent run open during the check, a
-  background call not yet ended and another harness session in the
-  worktree stay `unbound` either way.
+  REC-27's scenario outline lists both as `bound` in its second
+  Examples table, "bound once the record links them structurally
+  (OQ-59)", tagged `@pending` until those links are recorded. Its first
+  Examples table keeps a subagent run open during the check, a
+  background call whose end the harness has not yet announced and
+  another harness session in the worktree as `unbound`.
 - Recording each session's resolved worktree root when its binding is
   taken would narrow the runs compared. It is a follow-up.

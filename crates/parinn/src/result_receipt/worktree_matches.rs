@@ -9,12 +9,15 @@
 //! to be run again (ENG-42).
 //!
 //! The worktree matches are the hook observations this node's own
-//! device seat recorded (PRV-02, PRV-08), each naming its run. Only this
+//! device seat recorded (PRV-02, PRV-08), each naming its run: its
+//! harness session's main run, as the handler reads no `agent_id`, so a
+//! subagent's planned check finds no match (REC-27, OQ-59). Only this
 //! node's own ingested runs are read, as for the captures, and every one
 //! of them counts as in that worktree: the record holds no run's
 //! resolved worktree, and resolving a session binding's `cwd` on the
 //! disk now would make the binding depend on more than the writer logs
-//! (I10).
+//! (I10). A run not yet ingested when `make` starts is not compared, so
+//! `parinn ingest` runs before it (ENG-42).
 //!
 //! Within the run that made the call, calls are ordered by their place
 //! in its writer's log; a tool call with no tool result, or run in the
@@ -132,8 +135,7 @@ impl Recorded {
     }
 
     /// What binds a result to a tree, each run's tool calls indexed once,
-    /// so each result is decided in time logarithmic in their number
-    /// (NFR-05).
+    /// so each result is decided in time logarithmic in their number.
     pub(crate) fn binding(&self) -> Binding<'_> {
         Binding {
             recorded: self,
@@ -270,7 +272,8 @@ fn worktree_matches(content: &Value) -> Vec<((WriterId, String), WorktreeMatch)>
 }
 
 /// The end of a tool call: the seq of the line that answered it, or
-/// never while it runs on, run in the background or not answered.
+/// never while it runs on: run in the background, not answered, or
+/// answered at or before its own line, as no answer can be.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum End {
     At(Seq),
@@ -280,7 +283,7 @@ enum End {
 impl End {
     fn of(call: &CallInterval) -> Self {
         match call.answered {
-            Some(at) if !call.background => Self::At(at),
+            Some(at) if !call.background && at > call.called => Self::At(at),
             _ => Self::Never,
         }
     }
@@ -320,7 +323,7 @@ impl<'a> InLog<'a> {
     /// The line of a call of this run, other than the check `ran` itself,
     /// that ran beside it: one called before it that ends at its call or
     /// later, or one called within it that ends at its call or later. A
-    /// check answered before its own call names its own line.
+    /// check answered at or before its own call names its own line.
     fn beside(&self, ran: &CallInterval) -> Option<Seq> {
         let start = ran.called;
         let called_before = self.calls.partition_point(|c| c.0 < start);
@@ -330,8 +333,10 @@ impl<'a> InLog<'a> {
         {
             return Some(seq);
         }
+        if ran.answered.is_some_and(|answered| answered <= start) {
+            return Some(start);
+        }
         let called_within = match End::of(ran) {
-            End::At(answered) if answered < start => return Some(start),
             End::At(answered) => self.calls.partition_point(|c| c.0 <= answered),
             End::Never => self.calls.len(),
         };

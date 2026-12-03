@@ -13,8 +13,9 @@
 //! `is_error` among them (LANE-05), and each line's place in its
 //! writer's log. It compares a tool call's input command byte for byte
 //! with a planned command and never carries it. It never reads a tool
-//! result's text. A `harness_text` line is read only for the tool calls
-//! it seems to make, each counted as one that names none and runs on. A
+//! result's text. A `harness_text` or `unparsed` line is read only for
+//! the tool calls it seems to make, each counted as one that names none
+//! and runs on. A
 //! line of no class here is skipped before its content is loaded, so
 //! what is held grows with a writer's tool calls, never with its whole
 //! log.
@@ -67,21 +68,22 @@ pub(crate) struct WriterCalls {
 }
 
 /// What a transcript line is to a check, by its provenance class alone:
-/// a tool call, a line that may hold a tool's result, or a
-/// `harness_text` line, which may be a line kept whole as format drift.
+/// a tool call, a line that may hold a tool's result, or a line never
+/// classified by its fields: a `harness_text` line, which may be one kept
+/// whole as format drift, or an `unparsed` one (REC-05, REC-26).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Class {
     Call,
     Result,
-    HarnessText,
+    Unclassified,
 }
 
 /// The class a line of `provenance` has to a check; none for every other
 /// line, whose text is never read. A tool result takes its tool's class
-/// (PRV-01). A `harness_text` line is never classified by its fields
-/// (REC-26): a call it alone answers runs on, and each tool call it
-/// seems to make counts as one that names no tool call and runs on, so
-/// what it holds can only leave a result unbound.
+/// (PRV-01). A line never classified by its fields (REC-26) answers no
+/// call, and each tool call it seems to make, whatever its line's type,
+/// counts as one that names no tool call and runs on, so what it holds
+/// can only leave a result unbound.
 fn class(provenance: &Provenance) -> Option<Class> {
     match provenance {
         Provenance::ToolCall => Some(Class::Call),
@@ -90,9 +92,14 @@ fn class(provenance: &Provenance) -> Option<Class> {
         | Provenance::Web
         | Provenance::File
         | Provenance::SubagentResult => Some(Class::Result),
-        Provenance::HarnessText => Some(Class::HarnessText),
+        Provenance::HarnessText | Provenance::Unparsed => Some(Class::Unclassified),
         _ => None,
     }
+}
+
+/// Whether `kind` records a transcript line, parsed or not.
+fn recorded_line(kind: EventKind) -> bool {
+    matches!(kind, EventKind::TranscriptLine | EventKind::UnparsedLine)
 }
 
 /// A tool call or tool result line of a writer's log: its address, its
@@ -139,7 +146,7 @@ pub(crate) fn writer_calls(
     let mut scan = Scan::new(commands);
     store.visit_log(
         writer,
-        &|kind, provenance| kind == EventKind::TranscriptLine && class(provenance).is_some(),
+        &|kind, provenance| recorded_line(kind) && class(provenance).is_some(),
         &mut |event| {
             if let Some(line) = line(&event) {
                 scan.add(line);
@@ -156,7 +163,7 @@ pub(crate) fn writer_calls(
 /// names no tool call and runs on.
 fn line(event: &Stored) -> Option<Line<'_>> {
     let header = &event.link.header;
-    if header.kind != EventKind::TranscriptLine {
+    if !recorded_line(header.kind) {
         return None;
     }
     let class = class(&header.provenance)?;
@@ -251,6 +258,26 @@ fn calls(text: &str, index: &BTreeMap<&str, usize>) -> Vec<Called> {
         .collect()
 }
 
+/// How many tool calls a line never classified by its fields seems to
+/// make: the `tool_use` blocks of its message's content, whatever its
+/// line's type, or one when its text is no JSON, as for a tool call line
+/// that cannot be read. Nothing else of it is read, its tool-use ids
+/// included.
+fn seeming_calls(text: &str) -> usize {
+    let Ok(line) = serde_json::from_str::<Value>(text) else {
+        return 1;
+    };
+    line.get("message")
+        .and_then(|m| m.get("content"))
+        .and_then(Value::as_array)
+        .map_or(0, |blocks| {
+            blocks
+                .iter()
+                .filter(|b| b.get("type").and_then(Value::as_str) == Some("tool_use"))
+                .count()
+        })
+}
+
 /// The tool results a user line holds: each one's tool-use id, and
 /// whether it passed: its `is_error` absent or false.
 fn results(text: &str) -> Vec<(String, bool)> {
@@ -304,8 +331,8 @@ impl<'c> Scan<'c> {
                 self.called
                     .extend(found.into_iter().map(|c| (line.address, c)));
             }
-            Class::HarnessText => {
-                let seemed = calls(line.text, &self.index).len();
+            Class::Unclassified => {
+                let seemed = seeming_calls(line.text);
                 self.called
                     .extend((0..seemed).map(|_| (line.address, Called::unknown())));
             }
@@ -323,7 +350,7 @@ impl<'c> Scan<'c> {
     /// Each call with when it ran, and each planned command's
     /// candidates: its calls the one tool result answers, in the order
     /// read. Results are indexed once, so the work grows with the lines
-    /// times its logarithm, never with its square (NFR-05).
+    /// times its logarithm, never with its square.
     fn finish(self) -> WriterCalls {
         let mut found = WriterCalls {
             candidates: vec![Vec::new(); self.commands],
