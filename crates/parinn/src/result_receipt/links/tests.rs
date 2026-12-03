@@ -257,6 +257,9 @@ fn an_observation_or_completion_event_that_does_not_read_is_counted_as_unread() 
             "a start or end observation's hook order does not read",
         ]
     );
-    assert!(got.completions.is_empty(), "a room-scoped line ends nothing");
+    assert!(
+        got.completions.is_empty(),
+        "a room-scoped line ends nothing"
+    );
     assert_eq!(got.sessions["s"].ends, [None, None]);
 }
