@@ -11,23 +11,24 @@
 //! The worktree matches are the hook observations this node's own
 //! device seat recorded, as `parinn ingest` appends them, or one of its
 //! own run seats, as live ingest does (PRV-02, PRV-08, REC-19), each
-//! naming its run: its harness session's main run, as the handler reads
-//! no `agent_id`, so a subagent's planned check finds no match (REC-27,
-//! OQ-59). Only this node's own runs are read, witnessed or ingested,
-//! and every one of them counts as in that worktree: the record holds no run's
-//! resolved worktree, and resolving a session binding's `cwd` on the
-//! disk now would make the binding depend on more than the writer logs
-//! (I10). `make` ingests every transcript before it reads, and leaves
+//! naming its run: the subagent's run its `agent_id` names, whose
+//! writer's lines carry that agent id, else its harness session's main
+//! run (REC-27). Only this node's own runs are read, witnessed or
+//! ingested. A run counts as in another worktree only as REC-29 says,
+//! by the worktree digests its start observations keep: resolving a
+//! session binding's `cwd` on the disk now would make the binding
+//! depend on more than the writer logs (I10). `make` ingests every transcript before it reads, and leaves
 //! every result `unbound` while one fails to ingest or a hook
 //! observation waits outside the record (ENG-42).
 //!
 //! Within the run that made the call, calls are ordered by their place
-//! in its writer's log; a tool call with no tool result, or run in the
-//! background, runs on. Nothing in the record orders a call of another
-//! run against the check: transcript timestamps order no event (REC-12)
-//! and can be edited as any line can. So a tool call of any other run
-//! leaves the result `unbound` (ADR-2611301106). Nothing here reads a
-//! clock (I10).
+//! in its writer's log; a tool call with no tool result runs on, and one
+//! run in the background runs on until its completion event. A call of
+//! another run leaves the result `unbound` unless REC-29's structural
+//! links show it apart (ADR-2612031005); transcript timestamps order no
+//! event (REC-12). While the check's run is named by no harness session,
+//! nothing orders another run's call, so any leaves it `unbound`
+//! (ADR-2611301106). Nothing here reads a clock (I10).
 
 use std::collections::BTreeMap;
 
@@ -37,9 +38,14 @@ use key::signing::PublicKey;
 use record::event::{EventKind, Provenance};
 use record::id::{Seq, WriterId};
 use serde_json::Value;
-use store::{Side, Store, StoreError, WorktreeMatch, WorktreeMatchState};
+use store::{Side, Store, StoreError, WorktreeDigest, WorktreeMatch, WorktreeMatchState};
 
+use super::between::{self, Between, RunId};
 use super::check_events::{CallInterval, CheckEvents};
+use super::links::{self, Lines, Observed};
+
+/// The hook order and worktree digest a worktree match keeps (REC-28).
+pub(crate) type Kept = (Option<u64>, Option<WorktreeDigest>);
 
 /// What the record holds that binds a planned check's result to a tree.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -50,6 +56,13 @@ pub(crate) struct Recorded {
     /// Every tool call, any tool's, of each of this node's own runs, by
     /// their writers.
     pub(crate) runs: BTreeMap<WriterId, Vec<CallInterval>>,
+    /// What each worktree match keeps of its hook, by its side, keyed as
+    /// `matches` is.
+    pub(crate) kept: BTreeMap<(WriterId, String), Vec<(Side, Kept)>>,
+    /// The run each writer's lines name.
+    pub(crate) named: BTreeMap<WriterId, RunId>,
+    /// What REC-29 reads of the record.
+    pub(crate) links: between::Record,
 }
 
 /// Why a planned check's result is `unbound` (REC-27, LANE-05): what the
@@ -71,8 +84,11 @@ pub(crate) enum Unbound {
     /// transcript text reaches what `make` prints (I2).
     BesideInItsRun { call: Seq },
     /// A tool call of another run, by that run's writer, which nothing in
-    /// the record orders against the check.
+    /// the record orders against the check (REC-29).
     AnotherRun { run: WriterId },
+    /// A call run in the background with no completion event, by its
+    /// run's writer: it runs on, whatever else the record shows (REC-29).
+    StillRunning { run: WriterId },
     /// A transcript `make` ingests first could not be ingested, so the
     /// record may lack a tool call (ENG-42).
     NotIngested,
@@ -95,6 +111,9 @@ impl Unbound {
                 "another tool call of its run ran between its worktree matches"
             }
             Self::AnotherRun { .. } => "a tool call of another run cannot be ordered against it",
+            Self::StillRunning { .. } => {
+                "a tool call run in the background has no completion event"
+            }
             Self::NotIngested => {
                 "a transcript could not be ingested, so the record may lack a call"
             }
@@ -109,8 +128,26 @@ impl Unbound {
     pub(crate) fn names(&self) -> Option<String> {
         match self {
             Self::BesideInItsRun { call } => Some(format!("its run's tool call at seq {call}")),
-            Self::AnotherRun { run } => Some(format!("run {run}")),
+            Self::AnotherRun { run } | Self::StillRunning { run } => Some(format!("run {run}")),
             _ => None,
+        }
+    }
+
+    /// Why REC-29's `between` leaves the result of a check whose call
+    /// `writer` holds `unbound`, naming the run by a writer other than
+    /// `writer` where it has one.
+    fn between(between: &Between, writer: WriterId) -> Self {
+        let run = between
+            .writers
+            .iter()
+            .find(|w| **w != writer)
+            .or(between.writers.first())
+            .copied()
+            .unwrap_or(writer);
+        if between.still_running {
+            Self::StillRunning { run }
+        } else {
+            Self::AnotherRun { run }
         }
     }
 
@@ -128,10 +165,11 @@ impl Unbound {
 }
 
 impl Recorded {
-    /// The worktree matches `store` holds beside `runs`, the tool calls
-    /// of each of this node's own runs: those of the device seat of
-    /// `node_key`, while it is this node's own, and those of each run's
-    /// own seat.
+    /// The worktree matches, start and end observations and completion
+    /// events `store` holds beside `runs`, the tool calls of each of this
+    /// node's own runs, and `lines`, what their lines say of each run:
+    /// those of the device seat of `node_key`, while it is this node's
+    /// own, and those of each run's own seat.
     ///
     /// # Errors
     ///
@@ -140,14 +178,22 @@ impl Recorded {
         store: &Store,
         node_key: &PublicKey,
         runs: BTreeMap<WriterId, Vec<CallInterval>>,
+        lines: Lines,
     ) -> Result<Self, StoreError> {
         let device = KeySet::load(store, node_key)?.device_writer();
-        let mut matches = BTreeMap::new();
+        let mut seen = Seen::default();
         for seat in device.iter().chain(runs.keys()) {
-            seat_worktree_matches(store, *seat, &mut matches)?;
+            seat_events(store, *seat, &lines, &mut seen)?;
         }
+        let links = links::record(&runs, &lines, seen.observed);
 
-        Ok(Self { matches, runs })
+        Ok(Self {
+            matches: seen.matches,
+            runs,
+            kept: seen.kept,
+            named: lines.named,
+            links,
+        })
     }
 
     /// What binds a result to a tree, each run's tool calls indexed once,
@@ -158,7 +204,11 @@ impl Recorded {
             in_log: self
                 .runs
                 .iter()
-                .map(|(run, calls)| (*run, InLog::new(calls)))
+                .map(|(run, calls)| {
+                    let completed =
+                        |id: &str| self.links.completions.get(&(*run, id.to_owned())).copied();
+                    (*run, InLog::new(calls, completed))
+                })
                 .collect(),
             calling: self
                 .runs
@@ -236,35 +286,128 @@ impl Binding<'_> {
         if let Some(call) = in_log.beside(ran) {
             return Err(Unbound::BesideInItsRun { call });
         }
+        if let Some(run) = self.recorded.named.get(&writer) {
+            return self.apart(run, writer, ran).map(|()| bound);
+        }
         if let Some(run) = self.calling.iter().find(|run| **run != writer) {
             return Err(Unbound::AnotherRun { run: *run });
         }
 
         Ok(bound)
     }
+
+    /// Whether REC-29 shows every other run's tool call apart from the
+    /// check `ran` of the run `run`, whose call `writer` holds: by the
+    /// hook orders its worktree matches keep, and the worktree digest
+    /// both keep when they keep the same one.
+    fn apart(&self, run: &RunId, writer: WriterId, ran: &CallInterval) -> Result<(), Unbound> {
+        let kept = self.recorded.kept.get(&(writer, ran.tool_use_id.clone()));
+        let on = |side| {
+            let mut on = kept.into_iter().flatten().filter(|(s, _)| *s == side);
+            match (on.next(), on.next()) {
+                (Some((_, k)), None) => Some(k),
+                _ => None,
+            }
+        };
+        let (before, after) = (on(Side::Before), on(Side::After));
+        let digest = before
+            .and_then(|k| k.1.as_ref())
+            .filter(|d| after.and_then(|k| k.1.as_ref()) == Some(*d));
+        let check = between::Check {
+            run,
+            writer,
+            call: ran,
+            orders: (before.and_then(|k| k.0), after.and_then(|k| k.0)),
+            digest,
+        };
+
+        self.recorded
+            .links
+            .between(&check)
+            .map_err(|b| Unbound::between(&b, writer))
+    }
 }
 
-/// Adds to `matches` the worktree matches the hook observations of the
-/// seat whose writer is `seat` record, by their run's writer and
-/// tool-use id: `parinn ingest` appends them to the device seat, and
-/// live ingest to the main run's run seat (REC-19).
-fn seat_worktree_matches(
+/// What the structural events of the seats read hold that binds a
+/// result: each worktree match with what it keeps, by the writer of the
+/// run it names and its tool-use id, and the start and end observations
+/// and completion events.
+#[derive(Debug, Default)]
+struct Seen {
+    matches: BTreeMap<(WriterId, String), Vec<WorktreeMatch>>,
+    kept: BTreeMap<(WriterId, String), Vec<(Side, Kept)>>,
+    observed: Observed,
+}
+
+impl Seen {
+    /// Adds what the structural event of `kind` with `content` holds. A
+    /// worktree match that names an agent id is keyed to the one writer
+    /// whose lines name that subagent's run in its harness session (see
+    /// `lines`), and is left out when no one writer's do, so it never
+    /// binds another run's check.
+    fn add(&mut self, kind: EventKind, content: &Value, lines: &Lines) {
+        self.observed.add(kind, content);
+        if kind != EventKind::HookObservation {
+            return;
+        }
+        let session = content.get("harness_session").and_then(Value::as_str);
+        for ((run, id), found) in worktree_matches(content) {
+            let writer = match (&found.agent_id, session) {
+                (None, _) => Some(run),
+                (Some(agent), Some(session)) => lines.writer_of(session, agent),
+                (Some(_), None) => None,
+            };
+            let Some(writer) = writer else {
+                continue;
+            };
+            let key = (writer, id);
+            self.kept
+                .entry(key.clone())
+                .or_default()
+                .push((found.side, kept(content)));
+            self.matches.entry(key).or_default().push(found);
+        }
+    }
+}
+
+/// Adds to `seen` what the hook observations and completion events of
+/// the seat whose writer is `seat` record: `parinn ingest` appends them
+/// to the device seat, and live ingest its hook observations to the main
+/// run's run seat (REC-19).
+fn seat_events(
     store: &Store,
     seat: WriterId,
-    matches: &mut BTreeMap<(WriterId, String), Vec<WorktreeMatch>>,
+    lines: &Lines,
+    seen: &mut Seen,
 ) -> Result<(), StoreError> {
     store.visit_log(
         seat,
         &|kind, provenance| {
-            kind == EventKind::HookObservation && *provenance == Provenance::Structural
+            matches!(
+                kind,
+                EventKind::HookObservation | EventKind::CompletionEvent
+            ) && *provenance == Provenance::Structural
         },
         &mut |event| {
-            let content = event.content.as_ref();
-            for (key, found) in content.map(worktree_matches).unwrap_or_default() {
-                matches.entry(key).or_default().push(found);
+            if let Some(content) = event.content.as_ref() {
+                seen.add(event.link.header.kind, content, lines);
             }
         },
     )
+}
+
+/// The hook order and worktree digest a hook observation's `content`
+/// keeps; none of either that does not read.
+fn kept(content: &Value) -> Kept {
+    let text = |key| content.get(key).and_then(Value::as_str);
+    let digest = text("worktree_digest")
+        .zip(text("digest_key"))
+        .map(|(digest, key)| WorktreeDigest {
+            digest: digest.to_owned(),
+            key: key.to_owned(),
+        });
+
+    (content.get("hook_order").and_then(Value::as_u64), digest)
 }
 
 /// The worktree match a hook observation's `content` records, by the
@@ -297,16 +440,17 @@ fn worktree_matches(content: &Value) -> Vec<((WriterId, String), WorktreeMatch)>
                 commit_id: text("commit_id").map(str::to_owned),
                 tree_id: text("tree_id").map(str::to_owned),
                 state: state.unwrap_or(WorktreeMatchState::Unknown),
-                agent_id: None,
+                agent_id: text("agent_id").map(str::to_owned),
             };
             ((run, id.to_owned()), found)
         })
         .collect()
 }
 
-/// The end of a tool call: the seq of the line that answered it, or
-/// never while it runs on: run in the background, not answered, or
-/// answered at or before its own line, as no answer can be.
+/// The end of a tool call: the seq of the line that answered it, or of
+/// its completion event's background-end line for one run in the
+/// background; never while it runs on: not answered, or answered at or
+/// before its own line, as no answer can be.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum End {
     At(Seq),
@@ -314,9 +458,14 @@ enum End {
 }
 
 impl End {
-    fn of(call: &CallInterval) -> Self {
-        match call.answered {
-            Some(at) if !call.background && at > call.called => Self::At(at),
+    fn of(call: &CallInterval, completed: Option<Seq>) -> Self {
+        let at = if call.background {
+            completed
+        } else {
+            call.answered
+        };
+        match at {
+            Some(at) if at > call.called => Self::At(at),
             _ => Self::Never,
         }
     }
@@ -332,10 +481,15 @@ struct InLog<'a> {
 }
 
 impl<'a> InLog<'a> {
-    fn new(calls: &'a [CallInterval]) -> Self {
+    /// `calls`, each run in the background ending where `completed`
+    /// says, by its tool-use id.
+    fn new(calls: &'a [CallInterval], completed: impl Fn(&str) -> Option<Seq>) -> Self {
         let mut calls: Vec<_> = calls
             .iter()
-            .map(|c| (c.called, c.tool_use_id.as_str(), End::of(c)))
+            .map(|c| {
+                let end = End::of(c, completed(&c.tool_use_id));
+                (c.called, c.tool_use_id.as_str(), end)
+            })
             .collect();
         calls.sort_unstable();
         let latest = calls
@@ -369,7 +523,7 @@ impl<'a> InLog<'a> {
         if ran.answered.is_some_and(|answered| answered <= start) {
             return Some(start);
         }
-        let called_within = match End::of(ran) {
+        let called_within = match End::of(ran, None) {
             End::At(answered) => self.calls.partition_point(|c| c.0 <= answered),
             End::Never => self.calls.len(),
         };

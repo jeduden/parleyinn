@@ -28,24 +28,10 @@ use store::{Store, StoreError};
 
 use crate::{Context, EXIT_FAILURE, EXIT_OK, EXIT_USAGE};
 
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "make reads it once the record's links are read for it"
-    )
-)]
 mod between;
 mod check;
 mod check_events;
 mod flags;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "make reads it once the binding reads the record's links"
-    )
-)]
 mod links;
 pub(crate) mod list;
 mod make;
@@ -415,6 +401,7 @@ fn read_record(
     store.snapshot(|store| {
         let mut candidates = vec![Vec::new(); commands.len()];
         let mut calls = BTreeMap::new();
+        let mut lines = links::Lines::default();
         let writers = check_events::own_run_writers(store, node_key)?;
         between();
         for writer in writers {
@@ -423,8 +410,12 @@ fn read_record(
                 all.extend(events);
             }
             calls.insert(writer, found.calls);
+            if let Some(run) = found.run {
+                lines.named.insert(writer, run);
+            }
+            lines.claims.insert(writer, found.claims);
         }
-        let recorded = Recorded::read(store, node_key, calls)?;
+        let recorded = Recorded::read(store, node_key, calls, lines)?;
         let pending = store.hook_observations()?.iter().any(|h| !h.appended);
 
         Ok(RecordRead {

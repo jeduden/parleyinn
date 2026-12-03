@@ -59,6 +59,7 @@ fn recorded(found: Vec<WorktreeMatch>, own: Vec<CallInterval>, sib: Vec<CallInte
     Recorded {
         matches: BTreeMap::from([((writer(b"main"), "c".to_owned()), found)]),
         runs: BTreeMap::from([(writer(b"main"), own_calls), (writer(b"sib"), sib)]),
+        ..Recorded::default()
     }
 }
 
@@ -302,6 +303,7 @@ fn the_other_run_named_is_never_the_check_s_own_whatever_their_order() {
                 (writer(b"main"), vec![check().ran]),
                 (writer(other), vec![call("s", 1, Some(2))]),
             ]),
+            ..Recorded::default()
         };
 
         assert_eq!(
@@ -477,17 +479,17 @@ fn the_record_s_worktree_matches_are_read_from_this_node_s_device_seat() {
     let run = store.ingested_runs().unwrap()[0].writer;
     let calls = BTreeMap::from([(run, vec![call("c", 1, Some(2))])]);
 
-    let got = Recorded::read(&store, &key, calls.clone()).unwrap();
+    let got = Recorded::read(&store, &key, calls.clone(), Lines::default()).unwrap();
 
     assert_eq!(
-        got,
-        Recorded {
-            matches: BTreeMap::from([((run, "c".to_owned()), both())]),
-            runs: calls.clone(),
-        }
+        (got.matches, got.runs),
+        (
+            BTreeMap::from([((run, "c".to_owned()), both())]),
+            calls.clone()
+        )
     );
     let peer = key::signing::DeviceKey::from_seed(&"09".repeat(32)).unwrap();
-    let elsewhere = Recorded::read(&store, &peer.public(), calls).unwrap();
+    let elsewhere = Recorded::read(&store, &peer.public(), calls, Lines::default()).unwrap();
     assert_eq!(
         elsewhere.matches,
         BTreeMap::new(),
@@ -503,12 +505,12 @@ fn the_record_s_worktree_matches_are_read_from_this_node_s_device_seat() {
         )
         .unwrap();
     let store = Store::open_read_only(&p.parinn_home().join("store.db")).unwrap();
-    let err = Recorded::read(&store, &key, BTreeMap::new()).unwrap_err();
+    let err = Recorded::read(&store, &key, BTreeMap::new(), Lines::default()).unwrap_err();
     assert!(
         matches!(err, StoreError::Corrupt { .. }),
         "a device seat's log that does not read fails the read: {err}"
     );
-    let err = seat_worktree_matches(&store, device, &mut BTreeMap::new()).unwrap_err();
+    let err = seat_events(&store, device, &Lines::default(), &mut Seen::default()).unwrap_err();
     assert!(
         matches!(err, StoreError::Corrupt { .. }),
         "its hook observations that do not read fail the read, never read as no match: {err}"
@@ -589,6 +591,7 @@ fn a_check_answered_before_its_own_call_is_never_bound() {
     let record = Recorded {
         matches: BTreeMap::from([((writer(b"main"), "c".to_owned()), both())]),
         runs: BTreeMap::from([(writer(b"main"), vec![early.ran.clone()])]),
+        ..Recorded::default()
     };
 
     assert_eq!(
@@ -608,6 +611,7 @@ fn a_check_not_answered_runs_on_past_every_later_call_of_its_run() {
         Recorded {
             matches: BTreeMap::from([((writer(b"main"), "c".to_owned()), both())]),
             runs: BTreeMap::from([(writer(b"main"), calls)]),
+            ..Recorded::default()
         }
     };
 
@@ -622,5 +626,144 @@ fn a_check_not_answered_runs_on_past_every_later_call_of_its_run() {
             .binding()
             .tree(&open, COMMIT, TREE),
         Err(Unbound::BesideInItsRun { call: moment(99) })
+    );
+}
+
+fn run_id(session: &str, agent: Option<&str>) -> RunId {
+    (session.to_owned(), agent.map(str::to_owned))
+}
+
+fn digest(d: &str) -> WorktreeDigest {
+    WorktreeDigest {
+        digest: d.to_owned(),
+        key: "k".to_owned(),
+    }
+}
+
+/// `record` with run `main` named harness session "s"'s main run and
+/// `sib` harness session "t"'s, REC-29's record built from it beside
+/// `observed`, and the check's matches at hook orders 5 and 7, both in
+/// the worktree whose digest is "here".
+fn named(record: Recorded, observed: Observed) -> Recorded {
+    let lines = Lines {
+        named: BTreeMap::from([
+            (writer(b"main"), run_id("s", None)),
+            (writer(b"sib"), run_id("t", None)),
+        ]),
+        claims: BTreeMap::new(),
+    };
+    let links = links::record(&record.runs, &lines, observed);
+    let kept = |order| (Some(order), Some(digest("here")));
+    Recorded {
+        kept: BTreeMap::from([(
+            (writer(b"main"), "c".to_owned()),
+            vec![(Side::Before, kept(5)), (Side::After, kept(7))],
+        )]),
+        named: lines.named,
+        links,
+        ..record
+    }
+}
+
+/// What harness session "t" was observed doing: started in the
+/// worktree whose digest is `started_in`, at hook order 1.
+fn started(started_in: &str) -> Observed {
+    let mut observed = Observed::default();
+    observed.add(
+        EventKind::HookObservation,
+        &json!({"hook": "SessionStart", "harness_session": "t", "hook_order": 1,
+            "worktree_digest": started_in, "digest_key": "k"}),
+    );
+    observed
+}
+
+#[test]
+fn a_named_run_s_check_is_bound_when_rec_29_shows_each_other_run_apart() {
+    let sib = vec![call("x", 1, Some(2))];
+    let elsewhere = named(recorded(both(), vec![], sib.clone()), started("there"));
+    assert_eq!(tree_of(&elsewhere), Ok(TREE.to_owned()));
+
+    let here = named(recorded(both(), vec![], sib), started("here"));
+    assert_eq!(
+        tree_of(&here),
+        Err(Unbound::AnotherRun {
+            run: writer(b"sib")
+        })
+    );
+}
+
+#[test]
+fn a_background_call_with_no_completion_event_leaves_it_unbound_as_still_running() {
+    let mut background = call("q", 1, Some(2));
+    background.background = true;
+    let record = named(recorded(both(), vec![], vec![background]), started("there"));
+
+    let unbound = tree_of(&record).unwrap_err();
+
+    assert_eq!(
+        unbound,
+        Unbound::StillRunning {
+            run: writer(b"sib")
+        }
+    );
+    assert_eq!(
+        unbound.detail(),
+        "a tool call run in the background has no completion event"
+    );
+    assert_eq!(unbound.names(), Some(format!("run {}", writer(b"sib"))));
+}
+
+#[test]
+fn a_background_call_of_its_run_ends_at_its_completion_event() {
+    let mut background = call("q", 3, Some(4));
+    background.background = true;
+    let ended = |at: u64| {
+        let mut observed = started("there");
+        let line = Address::new(writer(b"main"), moment(at)).to_string();
+        observed.add(
+            EventKind::CompletionEvent,
+            &json!({"event": line, "tool_use_id": "q"}),
+        );
+        named(recorded(both(), vec![background.clone()], vec![]), observed)
+    };
+
+    assert_eq!(tree_of(&ended(6)), Ok(TREE.to_owned()));
+    assert_eq!(
+        tree_of(&ended(12)),
+        Err(Unbound::BesideInItsRun { call: moment(3) })
+    );
+}
+
+#[test]
+fn a_subagent_s_worktree_match_is_keyed_to_the_run_its_agent_id_names() {
+    let lines = Lines {
+        named: BTreeMap::from([(writer(b"sub"), run_id("s", Some("a")))]),
+        claims: BTreeMap::new(),
+    };
+    let main = writer(b"main").to_string();
+    let content = |agent: &str| {
+        json!({"hook": "PreToolUse", "harness_session": "s", "run": main, "tool_use_id": "c",
+            "side": "before", "state": "matches", "commit_id": COMMIT, "tree_id": TREE,
+            "agent_id": agent, "hook_order": 4, "worktree_digest": "here", "digest_key": "k"})
+    };
+    let mut seen = Seen::default();
+
+    seen.add(EventKind::HookObservation, &content("a"), &lines);
+    seen.add(EventKind::HookObservation, &content("b"), &lines);
+
+    let key = (writer(b"sub"), "c".to_owned());
+    assert_eq!(
+        seen.matches,
+        BTreeMap::from([(
+            key.clone(),
+            vec![WorktreeMatch {
+                agent_id: Some("a".to_owned()),
+                ..matches(Side::Before)
+            }]
+        )])
+    );
+    assert_eq!(
+        seen.kept,
+        BTreeMap::from([(key, vec![(Side::Before, (Some(4), Some(digest("here"))))])])
     );
 }
