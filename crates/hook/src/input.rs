@@ -44,7 +44,7 @@ pub struct HookInput {
     /// The tool a tool call's hook input names (`PreToolUse`,
     /// `PostToolUse`).
     pub tool_name: Option<String>,
-        /// The tool call's tool-use id, a plain id.
+    /// The tool call's tool-use id, a plain id.
     pub tool_use_id: Option<String>,
     /// The harness's agent id of the subagent that made the tool call, a
     /// plain id; none for a call of the harness session's main run
@@ -70,7 +70,7 @@ impl fmt::Debug for HookInput {
             .field("prompt_id", &self.prompt_id)
             .field("prompt", &self.prompt.as_ref().map(|_| REDACTED))
             .field("tool_name", &self.tool_name)
-                        .field("tool_use_id", &self.tool_use_id)
+            .field("tool_use_id", &self.tool_use_id)
             .field("agent_id", &self.agent_id)
             .field("command", &self.command.as_ref().map(|_| REDACTED))
             .field("run_in_background", &self.run_in_background)
@@ -153,7 +153,7 @@ fn tool_call(object: &Map<String, Value>) -> Result<HookInput, Failure> {
     Ok(HookInput {
         session_id: text(object, "session_id", true)?,
         tool_name: text(object, "tool_name", false)?,
-                tool_use_id: text(object, "tool_use_id", true)?,
+        tool_use_id: text(object, "tool_use_id", true)?,
         agent_id: text(object, "agent_id", true)?,
         command,
         run_in_background,

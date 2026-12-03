@@ -257,12 +257,15 @@ fn a_subagents_tool_call_hook_input_keeps_its_agent_id_and_never_its_agent_type(
     for bad in [json!("a/../b"), json!(1), json!("")] {
         input["agent_id"] = bad.clone();
         assert_eq!(
-            decode(Hook::PostToolUse, &{
-                let mut i = input.clone();
-                i["hook_event_name"] = json!("PostToolUse");
-                i
-            }
-            .to_string()),
+            decode(
+                Hook::PostToolUse,
+                &{
+                    let mut i = input.clone();
+                    i["hook_event_name"] = json!("PostToolUse");
+                    i
+                }
+                .to_string()
+            ),
             Err(Failure::Invalid),
             "agent_id = {bad}"
         );

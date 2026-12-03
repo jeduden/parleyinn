@@ -558,6 +558,7 @@ fn tool_call(session: &str, side: crate::Side) -> crate::Observation {
             commit_id: Some("c".repeat(40)),
             tree_id: Some("e".repeat(40)),
             state: crate::WorktreeMatchState::Matches,
+            agent_id: None,
         }),
     }
 }
@@ -642,6 +643,42 @@ fn the_worktree_match_of_a_purged_tool_call_goes_with_it() {
     );
     store.purge(writer(2), &[], &[range(3, 5)]).unwrap();
     assert_eq!(matches_kept(&store), []);
+}
+
+#[test]
+fn the_agent_id_of_a_purged_subagents_worktree_match_goes_with_it() {
+    let dir = TempDir::new().unwrap();
+    let mut store = filled(&dir, &["a line"]);
+    let mut calls = [
+        tool_call("s", crate::Side::Before),
+        tool_call("s", crate::Side::After),
+    ];
+    for call in &mut calls {
+        if let Some(m) = call.worktree_match.as_mut() {
+            m.agent_id = Some("a1".to_owned());
+        }
+    }
+    for (n, call) in (2..).zip(&calls) {
+        let id = store.hold_observation(call, None).unwrap();
+        store
+            .append_observed(writer(1), &[], &[(observed(call, n), id)], &[])
+            .unwrap();
+    }
+    let agent_ids = |store: &Store| -> Vec<String> {
+        store
+            .conn
+            .prepare("SELECT agent_id FROM hook_observation_fields ORDER BY observation")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    };
+    assert_eq!(agent_ids(&store), ["a1", "a1"]);
+
+    store.purge(writer(2), &[], &[range(1, 2)]).unwrap();
+
+    assert_eq!(agent_ids(&store), ["a1"], "the purged call's alone");
 }
 
 #[test]

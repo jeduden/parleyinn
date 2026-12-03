@@ -96,7 +96,8 @@ impl Observed {
 /// The content of the hook observation event for `held`, a hook
 /// observation of the run whose writer is `run`: its structural fields
 /// alone, never a path or a prompt's text. A tool call's holds its
-/// worktree match's alone (REC-27, PRV-08): never its command.
+/// worktree match's alone, a subagent's agent id among them (REC-27,
+/// PRV-08): never its command.
 #[must_use]
 pub fn content(held: &Held, run: WriterId) -> Value {
     let o = &held.observation;
@@ -127,6 +128,10 @@ pub fn content(held: &Held, run: WriterId) -> Value {
             matched.and_then(|m| m.tree_id.as_ref()).map(|t| json!(t)),
         ),
         ("state", matched.map(|m| json!(m.state.as_str()))),
+        (
+            "agent_id",
+            matched.and_then(|m| m.agent_id.as_ref()).map(|a| json!(a)),
+        ),
     ];
     for (key, value) in fields {
         if let Some(value) = value {

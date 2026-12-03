@@ -296,6 +296,7 @@ fn matched(
         commit_id,
         tree_id,
         state,
+        agent_id: None,
     }
 }
 

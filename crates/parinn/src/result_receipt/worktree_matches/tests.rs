@@ -43,6 +43,7 @@ fn found(side: Side, state: WorktreeMatchState, commit: &str, tree: &str) -> Wor
         commit_id: Some(commit.to_owned()),
         tree_id: Some(tree.to_owned()),
         state,
+        agent_id: None,
     }
 }
 
@@ -323,6 +324,7 @@ fn a_hook_observation_is_read_as_a_worktree_match_of_its_run_and_tool_call() {
         commit_id: None,
         tree_id: None,
         state: WorktreeMatchState::Unknown,
+        agent_id: None,
     };
     assert_eq!(
         worktree_matches(&unread),

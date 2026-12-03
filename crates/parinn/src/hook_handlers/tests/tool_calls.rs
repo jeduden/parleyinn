@@ -92,6 +92,26 @@ fn a_bash_call_that_is_no_planned_checks_records_nothing_and_writes_nothing() {
     assert_eq!(markers(&p), Vec::<String>::new());
 }
 
+#[test]
+fn a_subagents_planned_check_holds_its_agent_id_and_never_its_agent_type() {
+    let mut p = Process::new();
+    bound_clone(&mut p, "0123456789");
+
+    let ran = hook(&mut p, "PreToolUse", |_| {
+        let mut input: serde_json::Value =
+            serde_json::from_str(&tool_call("PreToolUse", &fmt_check(), false)).unwrap();
+        input["agent_id"] = json!("a666d62ff58fed26d");
+        input["agent_type"] = json!("general-purpose");
+        input.to_string()
+    });
+
+    assert_eq!(ran, (EXIT_OK, String::new(), String::new()));
+    let held = matches_held(&p);
+    assert_eq!(held.len(), 1, "{held:?}");
+    assert_eq!(held[0].0.agent_id.as_deref(), Some("a666d62ff58fed26d"));
+    assert!(!format!("{:?}", held).contains("general-purpose"));
+}
+
 /// The audit entry of a worktree match the clone's default branch,
 /// holding no list of checks, leaves unknown.
 fn no_list() -> (Option<String>, String) {
@@ -124,6 +144,7 @@ fn a_planned_checks_call_records_its_worktree_match_before_and_after_it_keeping_
         commit_id: None,
         tree_id: None,
         state: store::WorktreeMatchState::Unknown,
+        agent_id: None,
     };
     assert_eq!(
         matches_held(&p),

@@ -42,6 +42,7 @@ pub(crate) fn both_sides(id: &str, tree: &str) -> Vec<store::WorktreeMatch> {
             commit_id: Some(COMMIT.to_owned()),
             tree_id: Some(tree.to_owned()),
             state: store::WorktreeMatchState::Matches,
+            agent_id: None,
         })
         .to_vec()
 }

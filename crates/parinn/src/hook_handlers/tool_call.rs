@@ -42,6 +42,9 @@ use crate::result_receipt::planned::Planner;
 pub(super) struct Call<'a> {
     pub(super) harness_session: &'a str,
     pub(super) tool_use_id: &'a str,
+    /// The harness's agent id of the subagent that made it, a plain id;
+    /// none for the main run's (REC-27, ASM-24).
+    pub(super) agent_id: Option<&'a str>,
     pub(super) side: Side,
     /// Its command, model-written text: compared, never kept (PRV-08).
     command: &'a str,
@@ -55,6 +58,7 @@ impl fmt::Debug for Call<'_> {
         f.debug_struct("Call")
             .field("harness_session", &self.harness_session)
             .field("tool_use_id", &self.tool_use_id)
+            .field("agent_id", &self.agent_id)
             .field("side", &self.side)
             .field("background", &self.background)
             .finish_non_exhaustive()
@@ -79,6 +83,7 @@ impl<'a> Call<'a> {
         Some(Self {
             harness_session: input.session_id.as_deref()?,
             tool_use_id: input.tool_use_id.as_deref()?,
+            agent_id: input.agent_id.as_deref(),
             side,
             command,
             planned: PlannedCheck::from_command(command)?,
@@ -388,6 +393,7 @@ fn matched(
         commit_id,
         tree_id,
         state,
+        agent_id: call.agent_id.map(str::to_owned),
     }
 }
 

@@ -273,8 +273,27 @@ fn a_calls_debug_shows_no_command() {
 
     assert_eq!(
         shown,
-        r#"Call { harness_session: "s1", tool_use_id: "toolu_1", side: Before, background: false, .. }"#
+        r#"Call { harness_session: "s1", tool_use_id: "toolu_1", agent_id: None, side: Before, background: false, .. }"#
     );
+}
+
+#[test]
+fn a_subagents_planned_check_records_its_agent_id_whatever_its_state() {
+    let mut call = input(&command(LIST, "fmt", None), false);
+    call.agent_id = Some("a666d62ff58fed26d".into());
+    let clean = Fake::clean();
+
+    let (m, _) = recorded(decided(&clean, &call));
+    assert_eq!(m.agent_id.as_deref(), Some("a666d62ff58fed26d"));
+    assert_eq!(m.state, WorktreeMatchState::Matches);
+
+    call.run_in_background = Some(true);
+    let (m, why) = recorded(decided(&clean, &call));
+    assert_eq!(
+        (m.agent_id.as_deref(), m.state),
+        (Some("a666d62ff58fed26d"), WorktreeMatchState::Unknown)
+    );
+    assert!(matches!(why, Some(Unknown::Background)), "{why:?}");
 }
 
 #[test]
@@ -293,6 +312,7 @@ fn a_planned_checks_call_on_a_clean_worktree_matches_its_commit_and_tree() {
                 commit_id: Some(COMMIT.into()),
                 tree_id: Some(TREE.into()),
                 state: WorktreeMatchState::Matches,
+                agent_id: None,
             }
         );
         assert!(why.is_none(), "{why:?}");

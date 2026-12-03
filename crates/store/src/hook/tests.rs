@@ -53,6 +53,7 @@ fn matched(
             commit_id: decided.then(|| "a".repeat(40)),
             tree_id: decided.then(|| "b".repeat(40)),
             state: found,
+            agent_id: None,
         }),
     }
 }
@@ -148,6 +149,54 @@ fn a_store_made_before_worktree_matches_makes_their_table_as_it_holds_one() {
     assert_eq!(held.len(), 3);
     assert_eq!(held[1].observation, before);
     assert_eq!(held[2].observation, before);
+}
+
+/// Whether the store has made its table of hook observations' REC-27
+/// and REC-28 fields.
+fn has_fields_table(store: &Store) -> bool {
+    store
+        .conn
+        .query_row(
+            "SELECT count(*) FROM sqlite_master WHERE name = 'hook_observation_fields'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap()
+}
+
+#[test]
+fn a_subagents_worktree_match_reads_back_with_its_agent_id() {
+    let dir = TempDir::new().unwrap();
+    let mut store = open(&dir);
+    let main = matched(
+        "PreToolUse",
+        "s1",
+        Side::Before,
+        WorktreeMatchState::Matches,
+    );
+    store.hold_observation(&main, None).unwrap();
+    assert!(!has_fields_table(&store), "no table until a field is held");
+    let mut subagent = main.clone();
+    if let Some(m) = subagent.worktree_match.as_mut() {
+        m.agent_id = Some("a666d62ff58fed26d".to_owned());
+    }
+
+    store.hold_observation(&subagent, None).unwrap();
+
+    assert!(has_fields_table(&store));
+    assert_eq!(
+        store.foreign_schema_objects().unwrap(),
+        Vec::<String>::new()
+    );
+    let path = dir.path().join("store.db");
+    let held: Vec<Observation> = Store::open_read_only(&path)
+        .unwrap()
+        .hook_observations()
+        .unwrap()
+        .into_iter()
+        .map(|h| h.observation)
+        .collect();
+    assert_eq!(held, [main, subagent]);
 }
 
 #[test]

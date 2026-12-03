@@ -265,6 +265,7 @@ fn worktree_matches(content: &Value) -> Vec<((WriterId, String), WorktreeMatch)>
                 commit_id: text("commit_id").map(str::to_owned),
                 tree_id: text("tree_id").map(str::to_owned),
                 state: state.unwrap_or(WorktreeMatchState::Unknown),
+                agent_id: None,
             };
             ((run, id.to_owned()), found)
         })

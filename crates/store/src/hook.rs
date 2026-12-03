@@ -66,6 +66,17 @@ CREATE TABLE IF NOT EXISTS worktree_matches (
 ) STRICT;
 ";
 
+/// The table of hook observations' fields REC-27 and REC-28 added after
+/// their tables were made: a worktree match's `agent_id`. Made when the
+/// first is held, so a store made before it holds none, and reads as it
+/// did. It keeps only structural fields (PRV-08).
+pub(crate) const OBSERVATION_FIELDS: &str = "
+CREATE TABLE IF NOT EXISTS hook_observation_fields (
+    observation INTEGER PRIMARY KEY,
+    agent_id TEXT
+) STRICT;
+";
+
 /// The address of the hook observation event that records each
 /// appended worktree match (REC-27), made when the first is appended,
 /// so a purge erases the matches of the events it purges and no other
@@ -88,6 +99,10 @@ const ADDRESS_MATCH: &str = "INSERT INTO worktree_match_addresses (observation, 
 /// Whether the store has made the table of worktree matches.
 const HAS_MATCHES: &str = "SELECT count(*) FROM sqlite_master WHERE name = 'worktree_matches'";
 
+/// Whether the store has made the table of hook observations' fields.
+const HAS_FIELDS: &str =
+    "SELECT count(*) FROM sqlite_master WHERE name = 'hook_observation_fields'";
+
 /// How many session bindings were taken (`?1` is 1) or not (0).
 const COUNT_BINDINGS: &str =
     "SELECT count(*) FROM hook_observations WHERE hook = 'SessionStart' AND taken = ?1";
@@ -96,12 +111,24 @@ const COUNT_BINDINGS: &str =
 const OBSERVATION: &str = "SELECT id, hook, harness_session, transcript_path, cwd, byte_offset,
     source, prompt_id, attended, harnesses, nested, harness_process, at, appended, taken";
 
-/// The columns its worktree match is read from, and where.
-const MATCHED: &str = ", tool_use_id, side, commit_id, tree_id, state
-    FROM hook_observations LEFT JOIN worktree_matches ON observation = id";
+/// The columns its worktree match is read from.
+const MATCHED: &str = ", m.tool_use_id, m.side, m.commit_id, m.tree_id, m.state";
 
 /// The same columns, none, in a store with no worktree match.
-const UNMATCHED: &str = ", NULL, NULL, NULL, NULL, NULL FROM hook_observations";
+const UNMATCHED: &str = ", NULL, NULL, NULL, NULL, NULL";
+
+/// The columns of its later fields.
+const FIELDS: &str = ", f.agent_id";
+
+/// The same columns, none, in a store with no such field.
+const NO_FIELDS: &str = ", NULL";
+
+/// Where its worktree match is read from.
+const MATCHES_FROM: &str = " LEFT JOIN worktree_matches m ON m.observation = hook_observations.id";
+
+/// Where its later fields are read from.
+const FIELDS_FROM: &str =
+    " LEFT JOIN hook_observation_fields f ON f.observation = hook_observations.id";
 
 /// What one hook handler observed: only the hook input's structural
 /// fields, never a prompt's text.
@@ -207,6 +234,9 @@ pub struct WorktreeMatch {
     /// Its tree's id, when it was read.
     pub tree_id: Option<String>,
     pub state: WorktreeMatchState,
+    /// The harness's agent id of the subagent that made the call, from
+    /// its hook input; none for a call of the main run (REC-27, ASM-24).
+    pub agent_id: Option<String>,
 }
 
 /// A hook observation the store holds.
@@ -260,9 +290,10 @@ type Row = (
     bool,
 );
 
-/// A worktree match row as SQLite returns it: none of it for a hook
-/// observation that holds none.
+/// A worktree match row as SQLite returns it, its agent id last: none
+/// of it for a hook observation that holds none.
 type MatchRow = (
+    Option<String>,
     Option<String>,
     Option<String>,
     Option<String>,
@@ -276,7 +307,7 @@ type MatchRow = (
 ///
 /// [`StoreError::Corrupt`] for a side or a state that does not parse.
 fn worktree_match(row: MatchRow) -> Result<Option<WorktreeMatch>, StoreError> {
-    let (Some(tool_use_id), side, commit, tree, state) = row else {
+    let (Some(tool_use_id), side, commit, tree, state, agent_id) = row else {
         return Ok(None);
     };
     let corrupt = |what: &str, value: Option<String>| StoreError::Corrupt {
@@ -298,6 +329,7 @@ fn worktree_match(row: MatchRow) -> Result<Option<WorktreeMatch>, StoreError> {
         commit_id: commit,
         tree_id: tree,
         state,
+        agent_id,
     }))
 }
 
@@ -336,12 +368,21 @@ fn observations(
     filter: &str,
     params: impl Params,
 ) -> Result<Vec<Held>, StoreError> {
-    let from = if conn.query_row(HAS_MATCHES, [], |r| r.get::<_, bool>(0))? {
-        MATCHED
+    let has = |table| conn.query_row(table, [], |r| r.get::<_, bool>(0));
+    let (matched, matches_from) = if has(HAS_MATCHES)? {
+        (MATCHED, MATCHES_FROM)
     } else {
-        UNMATCHED
+        (UNMATCHED, "")
     };
-    let mut statement = conn.prepare(&format!("{OBSERVATION} {from} {filter} ORDER BY id"))?;
+    let (fields, fields_from) = if has(HAS_FIELDS)? {
+        (FIELDS, FIELDS_FROM)
+    } else {
+        (NO_FIELDS, "")
+    };
+    let mut statement = conn.prepare(&format!(
+        "{OBSERVATION}{matched}{fields} FROM hook_observations{matches_from}{fields_from} \
+         {filter} ORDER BY hook_observations.id"
+    ))?;
     let rows = statement.query_map(params, |r| {
         let row: Row = (
             r.get(0)?,
@@ -360,7 +401,14 @@ fn observations(
             r.get(13)?,
             r.get(14)?,
         );
-        let matched: MatchRow = (r.get(15)?, r.get(16)?, r.get(17)?, r.get(18)?, r.get(19)?);
+        let matched: MatchRow = (
+            r.get(15)?,
+            r.get(16)?,
+            r.get(17)?,
+            r.get(18)?,
+            r.get(19)?,
+            r.get(20)?,
+        );
         Ok((row, matched))
     })?;
     let rows: Vec<(Row, MatchRow)> = rows.collect::<Result<_, _>>()?;
@@ -435,6 +483,13 @@ impl Store {
                     m.state.as_str()
                 ],
             )?;
+            if let Some(agent_id) = &m.agent_id {
+                tx.execute_batch(OBSERVATION_FIELDS)?;
+                tx.execute(
+                    "INSERT INTO hook_observation_fields (observation, agent_id) VALUES (?1, ?2)",
+                    params![id, agent_id],
+                )?;
+            }
         }
         tx.commit()?;
 

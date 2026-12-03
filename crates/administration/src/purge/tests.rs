@@ -322,6 +322,7 @@ fn a_tool_calls_observation_held_under_another_harness_session_leaves_the_purge_
                     commit_id: None,
                     tree_id: None,
                     state: store::WorktreeMatchState::Unknown,
+                    agent_id: None,
                 }),
             },
             None,
