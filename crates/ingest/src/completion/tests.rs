@@ -27,6 +27,14 @@ fn a_background_end_line_names_the_tool_use_id_its_opening_field_names() {
 }
 
 #[test]
+fn a_tool_use_id_of_the_limit_s_length_reads() {
+    let id = "x".repeat(ID_LIMIT);
+    let line = background_end(json!(RECORDED.replace("toolu_01Rhf8a7hcofE2XhhwFqzDoK", &id)));
+
+    assert_eq!(Ending::of(&line), Some(Ending::Ended(id)));
+}
+
+#[test]
 fn only_a_line_the_harness_marks_system_and_task_notification_is_one() {
     let mut typed = background_end(json!(RECORDED));
     typed["promptSource"] = json!("typed");
