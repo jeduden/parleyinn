@@ -113,6 +113,7 @@ fn other_session(record: &mut Record, session: Session) -> Between {
     Between {
         run: main_run("t"),
         writers: vec![w(2)],
+        still_running: false,
     }
 }
 
@@ -267,6 +268,7 @@ fn the_checks_run_with_calls_in_two_writers_fails_closed() {
                 .collect::<BTreeSet<_>>()
                 .into_iter()
                 .collect(),
+            still_running: false,
         })
     );
 }
@@ -419,7 +421,14 @@ fn a_background_call_with_no_completion_event_runs_on_in_any_run() {
         .get_mut(&w(1))
         .unwrap()
         .push(background("q", 2));
-    assert_eq!(decide(&record).map_err(|b| b.run), Err(main_run("s")));
+    assert_eq!(
+        decide(&record),
+        Err(Between {
+            run: main_run("s"),
+            writers: vec![w(1)],
+            still_running: true,
+        })
+    );
 }
 
 #[test]

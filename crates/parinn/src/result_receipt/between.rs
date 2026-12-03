@@ -95,6 +95,9 @@ pub(crate) struct Check<'a> {
 pub(crate) struct Between {
     pub(crate) run: RunId,
     pub(crate) writers: Vec<WriterId>,
+    /// It holds a call run in the background with no completion event,
+    /// which runs on whatever else the record shows.
+    pub(crate) still_running: bool,
 }
 
 impl Record {
@@ -105,9 +108,13 @@ impl Record {
         let blocked = |id: &RunId| Between {
             run: id.clone(),
             writers: self.runs.get(id).map(writers).unwrap_or_default(),
+            still_running: false,
         };
         if let Some(id) = self.unended() {
-            return Err(blocked(id));
+            return Err(Between {
+                still_running: true,
+                ..blocked(id)
+            });
         }
         let own = self.runs.get(check.run);
         if own.is_some_and(|run| run.calls.keys().any(|w| *w != check.writer)) {
