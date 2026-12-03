@@ -47,14 +47,7 @@ fn a_result_bound_to_another_tree_is_no_result_of_this_commit() {
 #[test]
 fn make_reads_the_record_as_it_stood_when_its_read_began() {
     let w = World::new();
-    let checks = w.checks();
-    let list = ListOfChecks::parse(LIST.as_bytes()).unwrap();
-    let planner = Planner::new(SCRIPT, &checks, PROGRAM, None).unwrap();
-    let commands: Vec<String> = list
-        .checks
-        .iter()
-        .map(|c| planner.command(c).unwrap())
-        .collect();
+    let commands = planned_commands(&w);
     let key = w.p.with_context(&DEV, |ctx| {
         let home = ctx.home().unwrap();
         DeviceKey::fetch(home.key_store().as_ref(), &Entry::device())
@@ -88,17 +81,50 @@ fn make_reads_the_record_as_it_stood_when_its_read_began() {
     assert_eq!(later.candidates[0].len(), 2, "a later read finds it");
 }
 
+/// Each check's call is in a transcript of its own, so `make` finds both
+/// results only by ingesting both; each run's call then leaves the
+/// other's result unordered, and so unbound.
 #[test]
 fn make_ingests_every_transcript_before_it_reads_the_record() {
-    let w = World::recorded_by(Some(TREE), 2, By::Make);
+    let p = Process::new();
+    for (session, n) in [("t", 1), ("s", 2)] {
+        let matched = both_sides(&format!("toolu_fixture{n}"), TREE);
+        worktree_matches::tests::hold(&p, session, "/w/app", &matched);
+    }
+    let w = World { p };
+    let commands = planned_commands(&w);
+    let projects = w.p.dir.path().join(".claude").join("projects").join("p");
+    fs::create_dir_all(&projects).unwrap();
+    for (session, n, failing) in [("t", 1, false), ("s", 2, true)] {
+        let lines: String = bash(n, &commands[n as usize - 1], failing)
+            .iter()
+            .map(|l| format!("{l}\n"))
+            .collect();
+        fs::write(projects.join(format!("{session}.jsonl")), lines).unwrap();
+    }
 
     let (code, receipt, err) = w.make(&[]);
 
     assert_eq!(code, EXIT_OK, "{err}");
-    let results = &json(&receipt)["body"]["results"];
-    assert_eq!(results[0]["evidence_class"], "own check", "{receipt}");
-    assert_eq!(results[0]["tree"], TREE);
-    assert!(!err.contains("unbound"), "{err}");
+    assert_fresh_unbound_claims(&json(&receipt)["body"]["results"], &[true, false]);
+    for name in ["fmt", "lint"] {
+        let why = "a tool call of another run cannot be ordered against it";
+        assert!(
+            err.contains(&format!("unbound {name}: {why} (run ")),
+            "{err}"
+        );
+    }
+}
+
+/// The planned command of each check of [`LIST`], in `w`.
+fn planned_commands(w: &World) -> Vec<String> {
+    let checks = w.checks();
+    let list = ListOfChecks::parse(LIST.as_bytes()).unwrap();
+    let planner = Planner::new(SCRIPT, &checks, PROGRAM, None).unwrap();
+    list.checks
+        .iter()
+        .map(|c| planner.command(c).unwrap())
+        .collect()
 }
 
 /// Asserts that `make` in `w` signs every result unbound for `why`,
@@ -159,6 +185,14 @@ fn hold_for_a_session_not_yet_found(w: &World) {
         worktree_match: None,
     };
     store.hold_observation(&observation, None).unwrap();
+}
+
+#[test]
+fn a_refused_ingest_leaves_every_recorded_result_unbound() {
+    let w = World::bound(TREE);
+    w.p.configure("[unclosed");
+
+    assert_every_result_unbound_for(&w, &worktree_matches::Unbound::NotIngested);
 }
 
 /// The refused ingest opened the store first, which made its schema.

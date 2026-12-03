@@ -35,8 +35,6 @@ enum By {
     Ingest,
     /// Live ingest, as the MCP server does (REC-19).
     Live,
-    /// Nothing before `make`, which ingests it first (ENG-42).
-    Make,
 }
 
 struct World {
@@ -101,9 +99,6 @@ impl World {
             .map(|l| format!("{l}\n"))
             .collect();
         let path = w.p.transcript(&lines);
-        if by == By::Make {
-            return w;
-        }
         if by == By::Live {
             let home =
                 administration::home::Home::locate(Some(w.p.parinn_home().as_os_str()), None)
@@ -650,11 +645,17 @@ fn make_whose_ingest_cannot_start_the_node_names_the_missing_key() {
     let (code, err) = make_in(&p, &seams);
 
     assert_eq!(code, EXIT_FAILURE);
-    assert!(
-        err.contains("parinn ingest: "),
-        "its ingest is refused: {err}"
+    let config = p.parinn_home().join("config.toml");
+    assert_eq!(
+        err,
+        format!(
+            "parinn ingest: configuration {}: not TOML at line 1, column 10\n\
+             parinn ingest: a settings layer failed, so its redaction patterns are unknown; \
+             fix it and ingest again\n\
+             parinn result-receipt make: read the device key: no key in the key store entry device\n",
+            config.display()
+        )
     );
-    assert!(err.contains("device key"), "{err}");
 }
 
 #[test]
