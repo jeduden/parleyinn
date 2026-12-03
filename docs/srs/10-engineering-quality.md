@@ -350,7 +350,9 @@ checks and a commit, which checks a result receipt for that commit needs, and
 MUST start none of them.
 The list of checks MUST hold one check entry to a line, its check's name and its
 command, and a check entry's entry digest MUST be the SHA-256 of that line's
-bytes, so a changed command is another check entry.
+bytes without its line feed, so a changed command is another check entry; `plan`
+and `make` read the list at the path `--checks` names, which each planned command
+carries (§9.5).
 Each check MUST run as its own tool call of the editing run, so its result is an
 own check (LANE-05); a check script each repository copies and owns MAY start them,
 one per tool call, until the launcher takes the start over under an accepted
