@@ -280,7 +280,7 @@ Feature: Assumptions register (ASM)
   Scenario: only the harness writes a background-end line, its opening fields before any text the model wrote (S13)
     Given the recorded transcripts "-w-bg" of Claude Code "supported"
     When their lines are read
-    Then each background-end line carries "promptSource" "system" and "origin.kind" "task-notification", and its content opens with "<task-id>" and "<tool-use-id>" before the summary
-    And no typed or SDK prompt line carries an "origin"
+    Then each background-end line carries "promptSource" "system" and "origin.kind" "task-notification", and its content opens with "<task-id>" and "<tool-use-id>" before the model-written summary
+    And no typed or SDK prompt line carries an "origin" field
     And a "queue-operation" "enqueue" line carries a typed prompt in the same shape as a background-end line's content, so it cannot tell them apart
-    And only a background "Agent" call's background-end line is recorded, never a background "Bash" call's
+    And the recordings hold a background-end line only for a background "Agent" call, none yet for a background "Bash" call

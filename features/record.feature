@@ -28,7 +28,7 @@ Feature: Record (REC)
     And "parent-run" continues after a harness resume that kept its harness session
     And a harness resume of "parent-run" that started a new harness session, with the transcript "new-harness-session-run"
     And a harness fork of "parent-run", with the transcript "forked-run"
-    And a compaction of "parent-run" whose summary the harness wrote with an agent of its own
+    And a compaction of "parent-run" whose summary the harness's own call wrote
     When the person runs "parinn ingest --all"
     Then the run ingested from "explore-agent" is tied to the run of "parent-run" by a parent link, not a delegation link
     And the run ingested from "explore-agent" records the harness's agent id "a1f0e2d3c4b5a6978"
@@ -197,9 +197,9 @@ Feature: Record (REC)
   Scenario Outline: the harness session's MCP server ingests its transcripts as they grow, once bound to its harness session, and marks what it leaves when it stops
     Given an isolated ParleyInn home
     And an agent run with a Claude Code transcript "main-run" and a subagent transcript "explore-agent"
-    And the "SessionStart" hook handler of the run's harness process recorded the session binding at line 12 of "main-run"
+    And the "SessionStart" hook handler of the run's harness process kept the session binding at line 12 of "main-run"
     And a neighbouring transcript "other-run" in the same transcript directory
-    And a session binding another harness process's "SessionStart" hook handler recorded in the home for "other-run"
+    And a session binding another harness process's "SessionStart" hook handler kept in the home for "other-run"
     When the harness session's MCP server starts before any session binding exists, and the harness appends 5 lines to "main-run"
     Then none of those lines is ingested as witnessed
     When the MCP server takes the session binding of its own harness process, ignoring the one for "other-run"

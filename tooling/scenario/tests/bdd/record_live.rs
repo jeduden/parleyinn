@@ -198,7 +198,7 @@ fn run_with_subagent(w: &mut World, main: String, subagent: String) -> Result<()
 }
 
 #[given(
-    regex = r#"^the "SessionStart" hook handler of the run's harness process recorded the session binding at line (\d+) of "([^"]+)"$"#
+    regex = r#"^the "SessionStart" hook handler of the run's harness process kept the session binding at line (\d+) of "([^"]+)"$"#
 )]
 fn binding_at(w: &mut World, line: u64, _name: String) -> Result<(), String> {
     // The hook runs once the MCP server has started, at this line.
@@ -212,7 +212,7 @@ fn neighbour(w: &mut World, name: String) -> Result<(), String> {
 }
 
 #[given(
-    regex = r#"^a session binding another harness process's "SessionStart" hook handler recorded in the home for "([^"]+)"$"#
+    regex = r#"^a session binding another harness process's "SessionStart" hook handler kept in the home for "([^"]+)"$"#
 )]
 fn other_binding(w: &mut World, name: String) -> Result<(), String> {
     let mut other = live::start(w, false, &[])?;

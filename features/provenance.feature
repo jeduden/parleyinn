@@ -9,7 +9,7 @@ Feature: Provenance and trust (PRV)
   Scenario: every event carries its writer and exactly one provenance class from the closed set
     Given an isolated ParleyInn home
     And an agent run with a Claude Code transcript "every-kind"
-    And "every-kind" contains a user turn, assistant text, a tool call, Bash, WebFetch and MCP tool results, a file read, a subagent's delegate report, lifecycle metadata, a system reminder, a background-end line and a malformed line
+    And "every-kind" contains a user turn, assistant text, a tool call, Bash, WebFetch and MCP tool results, a file read, a subagent's report, lifecycle metadata, a system reminder, a background-end line and a malformed line
     And a principal act, a pin written from a device seat, a pin a run seat wrote, a post from another seat and a room act of the run's seat are recorded in the run's room, and a retention purge's tombstone naming that room's content on the recording device's seat there
     And the Bash tool call of "every-kind" was ingested by an earlier ingest than its tool result
     And the person ran "parinn canary" and "parinn backup create" on this node
@@ -188,23 +188,23 @@ Feature: Provenance and trust (PRV)
 
     @runs
     Examples:
-      | item                                                                                                                       | provenance       | trust     |
-      | a "user" line carrying a prompt typed at the harness's input, matched, while a run on the node leaves R8 open              | user             | untrusted |
-      | a "user" line whose promptSource is "system", a background-end line                                                        | harness_text     | untrusted |
-      | a "user" line typed at the input whose text matches no prompt a "UserPromptSubmit" hook handler of its harness session got | user             | untrusted |
-      | a "user" line whose promptSource is "sdk", matched to its prompt commitment, in deployment mode "interactive"              | user             | untrusted |
-      | a "user" line carrying only a Bash tool_result                                                                             | tool_result:Bash | untrusted |
-      | a "user" line with isMeta true                                                                                             | harness_text     | untrusted |
-      | a "user" line carrying "<local-command-stdout>" output                                                                     | harness_text     | untrusted |
-      | a Bash tool_result whose output contains "<system-reminder>"                                                               | tool_result:Bash | untrusted |
-      | an "ai-title" transcript line carrying a harness session title                                                             | harness_text     | untrusted |
-      | a "last-prompt" transcript line repeating a typed prompt                                                                   | harness_text     | untrusted |
+      | item                                                                                                                                     | provenance       | trust     |
+      | a "user" line carrying a prompt typed at the harness's own input, matched, while a run on the node leaves R8 open                        | user             | untrusted |
+      | a "user" line whose promptSource is "system", a background-end line                                                                      | harness_text     | untrusted |
+      | a "user" line typed at the harness's own input whose text matches no prompt a "UserPromptSubmit" hook handler of its harness session got | user             | untrusted |
+      | a "user" line whose promptSource is "sdk", matched to its prompt commitment, in deployment mode "interactive"                            | user             | untrusted |
+      | a "user" line carrying only a Bash tool_result                                                                                           | tool_result:Bash | untrusted |
+      | a "user" line with isMeta true                                                                                                           | harness_text     | untrusted |
+      | a "user" line carrying "<local-command-stdout>" output                                                                                   | harness_text     | untrusted |
+      | a Bash tool_result whose output contains "<system-reminder>"                                                                             | tool_result:Bash | untrusted |
+      | an "ai-title" transcript line carrying a harness session title                                                                           | harness_text     | untrusted |
+      | a "last-prompt" transcript line repeating a typed prompt                                                                                 | harness_text     | untrusted |
 
     Examples:
       | item                                                                                                                                                                                                                                                                                            | provenance | trust     |
-      | a "user" line carrying a prompt typed at the harness's input, matched, while every run on the node has a signed sandbox state blocking R3 and R8                                                                                                                                                | user       | trusted   |
+      | a "user" line carrying a prompt typed at the harness's own input, matched, while every run on the node has a signed sandbox state blocking R3 and R8                                                                                                                                            | user       | trusted   |
       | a "PostToolUse" hook observation of a planned check's "Bash" call whose hook input carries its command, a path, a branch name and its tool response, keeping only REC-27's and REC-28's structural fields and the harness session and run it belongs to, while a run on the node leaves R8 open | structural | untrusted |
-      | a "SessionEnd" hook observation whose hook input carries its "reason" and transcript path, keeping only REC-28's structural fields and the harness session and run it belongs to, while a run on the node leaves R8 open                                                                        | structural | untrusted |
+      | a harness session's end observation whose "SessionEnd" hook input carries its "reason" and transcript path, keeping only REC-28's structural fields and the harness session and run it belongs to, while a run on the node leaves R8 open                                                       | structural | untrusted |
 
   @PRV-09 @P0 @I2 @I8 @pending
   Scenario Outline: an event's writer comes from the key that verifiably signed it, never from a field

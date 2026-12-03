@@ -162,7 +162,7 @@ fn stored_with(w: &mut World, provenance: String, trust: String) -> Result<(), S
 }
 
 #[given(
-    regex = r#"^"([^"]+)" contains a user turn, assistant text, a tool call, Bash, WebFetch and MCP tool results, a file read, a subagent's delegate report, lifecycle metadata, a system reminder and a malformed line$"#
+    regex = r#"^"([^"]+)" contains a user turn, assistant text, a tool call, Bash, WebFetch and MCP tool results, a file read, a subagent's report, lifecycle metadata, a system reminder, a background-end line and a malformed line$"#
 )]
 fn every_kind(w: &mut World, name: String) -> Result<(), String> {
     let mut lines = vec![
@@ -179,6 +179,9 @@ fn every_kind(w: &mut World, name: String) -> Result<(), String> {
     lines.extend([call, result]);
     lines.push(recorded("a mode line", |l| l["type"] == "mode")?);
     lines.push(attachment("date")?);
+    lines.push(recorded("a background-end line", |l| {
+        l["origin"]["kind"] == "task-notification"
+    })?);
     for line in &lines {
         append(w, &name, line)?;
     }

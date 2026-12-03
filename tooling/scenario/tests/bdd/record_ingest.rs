@@ -480,9 +480,7 @@ fn forked(w: &mut World, parent: String, name: String) -> Result<(), String> {
     Ok(())
 }
 
-#[given(
-    regex = r#"^a compaction of "([^"]+)" whose summary the harness wrote with an agent of its own$"#
-)]
+#[given(regex = r#"^a compaction of "([^"]+)" whose summary the harness's own call wrote$"#)]
 fn compacted(w: &mut World, name: String) -> Result<(), String> {
     fill(w, &name, 6)?;
     let mut summary = recorded("a compaction summary", |l| l["isCompactSummary"] == true)?;
