@@ -124,8 +124,15 @@ back each fact, with four findings that shape the decision:
   background-end line ends nothing. A run's tool calls are ordered by `seq` only
   within one writer, so a call in another writer counts as running between the
   matches.
-- **PRV-08 changes.** Two of its sentences change, and its length stays
-  at 50 lines. Its sentence on a `UserPromptSubmit` observation ends
+- **PRV-08 changes.** Three of its sentences change, and its length stays
+  at 50 lines. Its sentence on a `user` line reads "A line MUST be
+  classified `user` only when it marks its prompt as the harness's own
+  input, not one the harness wrote (`promptSource` `typed` or `sdk`,
+  not `system`, on Claude Code 2.1.296); a line marked `system` MUST be
+  untrusted `harness_text`." It drops "notice", which the model keeps
+  for the opt-in notice, and classifies every line as before; a
+  background-end line is such a line. Its sentence on a
+  `UserPromptSubmit` observation ends
   "…; a hook input without a `prompt_id` keeps none; a tool call's hook
   observation MUST keep only REC-27's and REC-28's structural fields,
   and a `SessionEnd` one only REC-28's, each with its harness session
