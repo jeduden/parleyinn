@@ -31,9 +31,9 @@ Feature: Record (REC)
     And a compaction of "parent-run" whose summary the harness wrote with an agent of its own
     When the person runs "parinn ingest --all"
     Then the run ingested from "explore-agent" is tied to the run of "parent-run" by a parent link, not a delegation link
-    And the run ingested from "explore-agent" records the harness's agent id "Explore"
-    And the recorded Claude Code 2.1.296 harness session "subagent" keeps, as structural fields of its "Agent" tool result, the agent id "a666d62ff58fed26d" and that the call ran in the foreground, so its subagent run's parent link names that call's tool-use id
-    And a parent link whose agent id two tool results name names no tool call
+    And the run ingested from "explore-agent" records the harness's agent id, beside its agent type "Explore"
+    And ingest of the recorded Claude Code 2.1.296 transcript "subagent" keeps, as structural fields of its "Agent" tool result, the agent id "a666d62ff58fed26d" and that the call ran in the foreground, so its subagent run's parent link names that call's tool-use id
+    And a subagent run whose agent id two tool results name has a parent link naming no tool call
     And the events "parent-run" gained after the harness resume that kept its harness session belong to the run of "parent-run"
     And the events of "new-harness-session-run" belong to a new run, not to the run of "parent-run"
     And the events "forked-run" adds after the lines it repeats belong to a new run, not to the run of "parent-run"

@@ -305,12 +305,12 @@ of its own and inherits what that environment sets
 
 ### ASM-23
 
-- Evidence so far: Partly verified on Claude Code 2.1.296 by S1's and S13's
-  recorded hook order: in each flow `SessionStart` comes before the harness
-  session's first `PreToolUse`, and `SessionEnd`, where recorded, after its
-  last `PostToolUse`, after a background subagent's in print mode; `reason`
-  `clear` on a `/clear`; three flows record no `SessionEnd`; whether a call
-  run in the background outlives the end is not recorded
+- Evidence so far: Partly verified on Claude Code 2.1.296 by the order S1's and
+  S13's recordings show the hooks firing in: in each flow `SessionStart` comes
+  before the harness session's first `PreToolUse`, and `SessionEnd`, where
+  recorded, after its last `PostToolUse`, after a background subagent's in print
+  mode; `reason` `clear` on a `/clear`; three flows record no `SessionEnd`;
+  whether a call run in the background outlives the end is not recorded
 - Verified in: S1, S13
 - Affects: REC-28, REC-29, §9.1
 
@@ -321,13 +321,13 @@ resume records `SessionStart` first; a `SessionEnd` may never start (ASM-10)
 
 ### ASM-24
 
-- Evidence so far: Partly verified on Claude Code 2.1.296 by S1's recorded hook
-  order and S3's transcripts: the `-w-sub` parent's tool result names
-  `toolUseResult.agentId`, which each subagent line carries, and its hooks run
-  `PreToolUse` of `Agent`, then every subagent call, then `PostToolUse` of
-  `Agent`; a background call's result says `isAsync`; each subagent tool hook
-  input carries `agent_id`, the main run's none (OQ-54); a continued subagent
-  is not recorded
+- Evidence so far: Partly verified on Claude Code 2.1.296 by the order S1's
+  recordings show the hooks firing in, and S3's transcripts: the `-w-sub`
+  parent's tool result names `toolUseResult.agentId`, which each subagent line
+  carries, and its hooks run `PreToolUse` of `Agent`, then every subagent call,
+  then `PostToolUse` of `Agent`; a background call's result says `isAsync`; each
+  subagent tool hook input carries `agent_id`, the main run's none (OQ-54); a
+  continued subagent is not recorded
 - Verified in: S1, S3
 - Affects: REC-02, REC-27, REC-29
 

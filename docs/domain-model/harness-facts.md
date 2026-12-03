@@ -67,11 +67,11 @@ It changes only harness configuration, under I7.
   and nothing on stderr, so nothing to the agent (REC-27); and, writing nothing
   too and once REC-28's recordings allow, `SessionEnd`, which records a harness
   session's end observation (REC-28). A hook observation's **hook order** is its
-  place among those this node's hook handlers held, taken while its hook runs:
-  start observations, end observations and worktree matches keep it, and it
-  alone orders them across harness sessions, as their place in a writer follows
-  ingest, not the hook (REC-28, REC-29). Git's hooks are always qualified, as
-  the commit hook.
+  place among those this node's hook handlers recorded, taken while its hook
+  runs: start observations, end observations and worktree matches keep it, and
+  it alone orders them across harness sessions, as their place in a writer
+  follows ingest, not the hook (REC-28, REC-29). Git's hooks are always
+  qualified, as the commit hook.
 - **Attended mark**: The harness's mark, in each hook handler's environment,
   that a harness session runs in the harness's own terminal interface, not in
   print mode or the Agent SDK (Claude Code: `CLAUDE_CODE_SESSION_ATTENDED` set

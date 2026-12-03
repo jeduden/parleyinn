@@ -28,9 +28,10 @@ summary: >-
   repository identity is recorded by a structural event that names it by a keyed
   digest of its root path, so a node rebuilds which identity each worktree is
   bound to from its writer logs (LANE-02). That digest, with the fingerprint of
-  the device key that keys it, is the worktree's **worktree digest**: a harness
-  session's start observations and each worktree match keep it, never the path,
-  so the record shows which harness sessions share a worktree (REC-28).
+  the device key whose derived secret keys it, is the worktree's **worktree
+  digest**: a harness session's start observations and each worktree match keep
+  it, never the path, so the record shows which harness sessions share a
+  worktree (REC-28).
 - **Worktree match**: A structural hook observation recorded before and after
   each `Bash` tool call of a planned check, holding the call's run, a subagent's
   by the hook input's `agent_id`, and tool-use id, its worktree digest and hook
@@ -144,9 +145,10 @@ summary: >-
   (room to branch), a pull-request link (branch to its pull request, derived by
   ParleyInn from forge bridge events), an issue link (room to forge issue), a
   criterion link (result to criterion), a range link (post or pin to an address
-  range), a parent link (subagent run to parent run, naming the parent's `Agent`
-  tool call once that call's tool result names the subagent's agent id, REC-02),
-  a delegation link (delegating run to the delegate's run, under a delegation
+  range), a parent link (subagent run to parent run, naming the parent run's
+  `Agent` tool call once that call's tool result names the subagent's agent id,
+  and no other tool result or run of its harness session claims it, REC-02), a
+  delegation link (delegating run to the delegate's run, under a delegation
   grant), an invite link (which connects nothing: it carries an access token), a
   landing link and a trailer link (commit to a pin, post or marked range).
   "Link" never stands alone, except in the link act (Room act).
