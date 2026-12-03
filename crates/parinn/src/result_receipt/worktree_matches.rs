@@ -176,6 +176,24 @@ impl Binding<'_> {
         commit: &str,
         tree: &str,
     ) -> Result<String, Unbound> {
+        match self.bound(events)? {
+            on if on == (commit, tree) => Ok(tree.to_owned()),
+            _ => Err(Unbound::NoMatch),
+        }
+    }
+
+    /// Whether the record proves `events`' result clean on a commit and
+    /// tree other than `commit` and `tree`: bound there, it is no result
+    /// of this commit, not even a claim (ENG-42).
+    pub(crate) fn elsewhere(&self, events: &CheckEvents, commit: &str, tree: &str) -> bool {
+        self.bound(events).is_ok_and(|on| on != (commit, tree))
+    }
+
+    /// The commit and tree `events`' result is bound to as REC-27 says,
+    /// whichever they are: exactly one worktree match on each side, both
+    /// saying `matches` for the same commit and tree, and no tool call
+    /// beside it; why its result is `unbound` otherwise.
+    fn bound(&self, events: &CheckEvents) -> Result<(&str, &str), Unbound> {
         let writer = events.call.writer;
         let ran = &events.ran;
         if ran.background {
@@ -186,20 +204,18 @@ impl Binding<'_> {
             .matches
             .get(&(writer, ran.tool_use_id.clone()))
             .ok_or(Unbound::NoMatch)?;
-        let holds = |side| {
+        let on = |side| {
             let mut on = found.iter().filter(|m| m.side == side);
             match (on.next(), on.next()) {
-                (Some(m), None) => {
-                    m.state == WorktreeMatchState::Matches
-                        && m.commit_id.as_deref() == Some(commit)
-                        && m.tree_id.as_deref() == Some(tree)
+                (Some(m), None) if m.state == WorktreeMatchState::Matches => {
+                    m.commit_id.as_deref().zip(m.tree_id.as_deref())
                 }
-                _ => false,
+                _ => None,
             }
         };
-        if !holds(Side::Before) || !holds(Side::After) {
-            return Err(Unbound::NoMatch);
-        }
+        let bound = on(Side::Before)
+            .filter(|before| on(Side::After) == Some(*before))
+            .ok_or(Unbound::NoMatch)?;
         let in_log = self.in_log.get(&writer).ok_or(Unbound::RunNotRead)?;
         if let Some(call) = in_log.beside(ran) {
             return Err(Unbound::BesideInItsRun { call });
@@ -208,7 +224,7 @@ impl Binding<'_> {
             return Err(Unbound::AnotherRun { run: *run });
         }
 
-        Ok(tree.to_owned())
+        Ok(bound)
     }
 }
 

@@ -320,8 +320,9 @@ fn report_unbound(
 /// Each check's result in the runs this node recorded, by name: among
 /// every candidate of its planned command in `commands`, the one
 /// [`make::choose`] lets stand on `on`'s tree, each bound to it only as
-/// the record's worktree matches say (REC-27). A check no run ran has
-/// none.
+/// the record's worktree matches say (REC-27). One the record binds to
+/// another commit's tree is no result of this commit, not even a claim;
+/// a check no run ran has none.
 fn found(
     store: &Store,
     node_key: &PublicKey,
@@ -346,10 +347,13 @@ fn found(
         .iter()
         .zip(candidates)
         .filter_map(|(check, all)| {
-            let on_tree = all.into_iter().map(|events| CheckOnTree {
-                tree: binding.tree(&events, on.commit, on.tree),
-                events,
-            });
+            let on_tree = all
+                .into_iter()
+                .filter(|events| !binding.elsewhere(events, on.commit, on.tree))
+                .map(|events| CheckOnTree {
+                    tree: binding.tree(&events, on.commit, on.tree),
+                    events,
+                });
             Some((check.name.clone(), make::choose(on_tree, on.tree)?))
         })
         .collect())

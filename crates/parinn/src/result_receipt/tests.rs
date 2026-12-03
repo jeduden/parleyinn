@@ -298,13 +298,14 @@ fn a_result_bound_to_the_head_s_tree_is_an_own_check_that_answers_its_check() {
 }
 
 #[test]
-fn worktree_matches_for_another_tree_leave_each_result_unbound_a_claim() {
+fn a_result_bound_to_another_tree_is_no_result_of_this_commit() {
     let w = World::bound(&TREE.replace('2', "3"));
 
     let (code, receipt, err) = w.make(&[]);
 
     assert_eq!(code, EXIT_OK, "{err}");
-    assert_fresh_unbound_claims(&json(&receipt)["body"]["results"], &[true, false]);
+    assert_eq!(json(&receipt)["body"]["results"], serde_json::json!([]));
+    assert!(!err.contains("unbound"), "it is no claim either: {err}");
 }
 
 #[test]
