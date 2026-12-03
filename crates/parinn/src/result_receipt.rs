@@ -28,6 +28,14 @@ use store::{Store, StoreError};
 
 use crate::{Context, EXIT_FAILURE, EXIT_OK, EXIT_USAGE};
 
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "make reads it once the record's links are read for it"
+    )
+)]
+mod between;
 mod check;
 mod check_events;
 mod flags;
