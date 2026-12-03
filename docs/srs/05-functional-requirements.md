@@ -477,9 +477,9 @@ says: exactly one worktree match before its call and one after it both say
 worktree ran between them, as decided below, and none run in the background is
 still running; otherwise its tree MUST be `unbound`, as when a side of its call
 has no worktree match or more than one.
-A match counts only when it names the call's run and tool-use id; the handler
-reads no `agent_id`, so a subagent's matches name its harness session's main run
-and its planned check stays `unbound` (OQ-59).
+A match counts only when it names the call's run and tool-use id; reading no
+`agent_id` (OQ-59), the handler names the harness session's main run for a
+subagent's call, so its planned check finds no match of its own run: `unbound`.
 Within the check's run, `seq` alone orders its tool calls, and a call with no
 tool result, or run in the background, still runs.
 Nothing in the record's structure orders a call of another run against the
