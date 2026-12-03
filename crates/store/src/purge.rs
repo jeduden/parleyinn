@@ -313,6 +313,7 @@ const FORGET_MATCHES: &str = "DELETE FROM worktree_matches WHERE observation IN
     (SELECT observation FROM worktree_match_addresses WHERE writer = ?1 AND seq BETWEEN ?2 AND ?3)";
 const HAS_FIELDS: &str =
     "SELECT count(*) FROM sqlite_master WHERE name = 'hook_observation_fields'";
+const HAS_MATCHES: &str = "SELECT count(*) FROM sqlite_master WHERE name = 'worktree_matches'";
 const FORGET_FIELDS: &str = "DELETE FROM hook_observation_fields WHERE observation IN
     (SELECT observation FROM worktree_match_addresses WHERE writer = ?1 AND seq BETWEEN ?2 AND ?3)";
 const FORGET_ADDRESSES: &str =
@@ -431,13 +432,17 @@ fn used_prompts(conn: &Connection, range: &Erase) -> Result<(), StoreError> {
 /// event lies in `range`, by the address that event was appended at,
 /// its agent id with it: its commit and tree ids would outlast the
 /// purged run, and no match of an event outside `range` goes with it
-/// (REC-27, ADM-07).
+/// (REC-27, ADM-07). The hook order and worktree digest of each start
+/// or end observation and worktree match in `range` go the same way
+/// (REC-28).
 fn matched_calls(conn: &Connection, range: &Erase) -> Result<(), StoreError> {
     if !conn.query_row(HAS_ADDRESSES, [], |r| r.get::<_, bool>(0))? {
         return Ok(());
     }
     let bound = params![range.writer.to_string(), sql(range.first), sql(range.last)];
-    conn.execute(FORGET_MATCHES, bound)?;
+    if conn.query_row(HAS_MATCHES, [], |r| r.get::<_, bool>(0))? {
+        conn.execute(FORGET_MATCHES, bound)?;
+    }
     if conn.query_row(HAS_FIELDS, [], |r| r.get::<_, bool>(0))? {
         conn.execute(FORGET_FIELDS, bound)?;
     }

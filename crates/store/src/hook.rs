@@ -97,9 +97,10 @@ const NEXT_ORDER: &str = "INSERT INTO hook_orders (last) SELECT 0
 UPDATE hook_orders SET last = last + 1;";
 
 /// The address of the hook observation event that records each
-/// appended worktree match (REC-27), made when the first is appended,
-/// so a purge erases the matches of the events it purges and no other
-/// (ADM-07).
+/// appended worktree match (REC-27), or an observation keeping REC-28's
+/// fields, a start or end observation's among them, made when the first
+/// is appended, so a purge erases the matches and fields of the events
+/// it purges and no other (ADM-07).
 pub(crate) const WORKTREE_MATCH_ADDRESSES: &str = "
 CREATE TABLE IF NOT EXISTS worktree_match_addresses (
     observation INTEGER PRIMARY KEY,
@@ -112,8 +113,15 @@ CREATE INDEX IF NOT EXISTS worktree_match_addresses_event
 
 /// Keeps the address `?2`, `?3` of hook observation `?1`'s event when
 /// the observation holds a worktree match.
-const ADDRESS_MATCH: &str = "INSERT INTO worktree_match_addresses (observation, writer, seq)
+const ADDRESS_MATCH: &str =
+    "INSERT OR IGNORE INTO worktree_match_addresses (observation, writer, seq)
      SELECT ?1, ?2, ?3 WHERE EXISTS (SELECT 1 FROM worktree_matches WHERE observation = ?1)";
+
+/// Keeps the address `?2`, `?3` of hook observation `?1`'s event when
+/// the observation keeps REC-28's fields.
+const ADDRESS_FIELDS: &str =
+    "INSERT OR IGNORE INTO worktree_match_addresses (observation, writer, seq)
+     SELECT ?1, ?2, ?3 WHERE EXISTS (SELECT 1 FROM hook_observation_fields WHERE observation = ?1)";
 
 /// Whether the store has made the table of worktree matches.
 const HAS_MATCHES: &str = "SELECT count(*) FROM sqlite_master WHERE name = 'worktree_matches'";
@@ -676,7 +684,8 @@ impl Store {
             to.append_chunk(&tx, writer, &events, true)?
         };
         let matched = tx.query_row(HAS_MATCHES, [], |r| r.get::<_, bool>(0))?;
-        if matched {
+        let fielded = tx.query_row(HAS_FIELDS, [], |r| r.get::<_, bool>(0))?;
+        if matched || fielded {
             tx.execute_batch(WORKTREE_MATCH_ADDRESSES)?;
         }
         for ((_, id), address) in observed.iter().zip(out.iter().skip(new_events.len())) {
@@ -684,9 +693,12 @@ impl Store {
                 "UPDATE hook_observations SET appended = 1 WHERE id = ?1",
                 [id],
             )?;
+            let at = params![id, address.writer.to_string(), sql(address.seq)];
             if matched {
-                let at = params![id, address.writer.to_string(), sql(address.seq)];
                 tx.execute(ADDRESS_MATCH, at)?;
+            }
+            if fielded {
+                tx.execute(ADDRESS_FIELDS, at)?;
             }
         }
         for (session, prompt_id) in used {
