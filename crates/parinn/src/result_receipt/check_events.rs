@@ -323,7 +323,7 @@ impl<'c> Scan<'c> {
     /// Each call with when it ran, and each planned command's
     /// candidates: its calls the one tool result answers, in the order
     /// read. Results are indexed once, so the work grows with the lines
-    /// times its logarithm, never with its square (NFR-05).
+    /// times its logarithm, never with its square.
     fn finish(self) -> WriterCalls {
         let mut found = WriterCalls {
             candidates: vec![Vec::new(); self.commands],

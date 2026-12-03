@@ -449,9 +449,10 @@ fn the_record_s_worktree_matches_are_read_from_this_node_s_device_seat() {
         )
         .unwrap();
     let store = Store::open_read_only(&p.parinn_home().join("store.db")).unwrap();
+    let err = Recorded::read(&store, &key, BTreeMap::new()).unwrap_err();
     assert!(
-        Recorded::read(&store, &key, BTreeMap::new()).is_err(),
-        "a device seat's log that does not read fails the read"
+        matches!(err, StoreError::Corrupt { .. }),
+        "a device seat's log that does not read fails the read: {err}"
     );
     let err = device_worktree_matches(&store, device).unwrap_err();
     assert!(
@@ -505,11 +506,20 @@ fn the_index_decides_each_call_of_the_check_s_run_as_their_lines_do_one_by_one()
             let record = recorded(both(), vec![one.clone(), other.clone()], vec![]);
             let the_check =
                 |c: &CallInterval| c.called == check().ran.called && c.tool_use_id == "c";
-            let beside = [one, other]
+            let beside: Vec<Seq> = [one, other]
                 .into_iter()
-                .any(|c| !the_check(c) && meets(c, &check().ran));
+                .filter(|c| !the_check(c) && meets(c, &check().ran))
+                .map(|c| c.called)
+                .collect();
 
-            assert_eq!(tree_of(&record).is_err(), beside, "{one:?} {other:?}");
+            match tree_of(&record) {
+                Ok(tree) => assert!(beside.is_empty() && tree == TREE, "{one:?} {other:?}"),
+                Err(Unbound::BesideInItsRun { call }) => assert!(
+                    beside.contains(&call),
+                    "it names a call beside the check: {call} {one:?} {other:?}"
+                ),
+                Err(why) => panic!("{why:?} for {one:?} {other:?}"),
+            }
         }
     }
 }

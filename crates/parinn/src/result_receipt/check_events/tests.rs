@@ -485,9 +485,10 @@ fn only_the_writers_of_this_node_s_own_ingested_runs_are_read() {
         )
         .unwrap();
     let store = Store::open_read_only(&p.parinn_home().join("store.db")).unwrap();
+    let err = writer_calls(&store, writers[0], &[]).unwrap_err();
     assert!(
-        writer_calls(&store, writers[0], &[]).is_err(),
-        "a log that does not read fails the read"
+        matches!(err, StoreError::Corrupt { .. }),
+        "a log that does not read fails the read: {err}"
     );
 }
 
