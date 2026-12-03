@@ -362,17 +362,15 @@ impl Index<'_> {
         let mut below = vec![id];
         let mut seen = BTreeSet::new();
         while let Some(at) = below.pop() {
-            if !seen.insert(at) {
-                continue;
-            }
-            let Some(run) = self.record.runs.get(at) else {
-                continue;
-            };
-            if run.calls.values().flatten().any(|c| c.background) {
-                return true;
-            }
-            for writer in run.calls.keys() {
-                below.extend(self.children.get(writer).into_iter().flatten().copied());
+            if seen.insert(at)
+                && let Some(run) = self.record.runs.get(at)
+            {
+                if run.calls.values().flatten().any(|c| c.background) {
+                    return true;
+                }
+                for writer in run.calls.keys() {
+                    below.extend(self.children.get(writer).into_iter().flatten().copied());
+                }
             }
         }
         false

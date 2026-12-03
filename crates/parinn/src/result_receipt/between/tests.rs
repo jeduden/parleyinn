@@ -492,3 +492,51 @@ fn a_parent_link_loop_or_a_parent_the_record_lacks_orders_nothing() {
     );
     assert_eq!(decide(&record).map_err(|b| b.run), Err(sub_run("s", "a")));
 }
+
+#[test]
+fn a_subagent_whose_parent_link_names_a_call_its_parent_lacks_orders_nothing() {
+    let mut record = siblings(vec![check_call()]);
+    record.runs.get_mut(&sub_run("s", "chk")).unwrap().parent = Parent::Names {
+        writer: w(1),
+        call: "missing".to_owned(),
+    };
+    let run = sub_run("s", "chk");
+    let checked = check_call();
+
+    let decided = record.between(&Check {
+        run: &run,
+        writer: w(3),
+        call: &checked,
+        orders: (Some(10), Some(20)),
+        digest: None,
+    });
+
+    assert_eq!(decided.map_err(|b| b.run), Err(main_run("s")));
+}
+
+#[test]
+fn a_run_below_that_holds_calls_in_the_writer_its_parent_link_names_is_walked_once() {
+    let mut record = siblings(vec![check_call(), call("spawn", 12, Some(13))]);
+    record.runs.insert(
+        sub_run("s", "loop"),
+        Run {
+            calls: BTreeMap::from([(w(3), vec![call("y", 14, Some(15))])]),
+            parent: Parent::Names {
+                writer: w(3),
+                call: "spawn".to_owned(),
+            },
+        },
+    );
+    let run = sub_run("s", "chk");
+    let checked = check_call();
+
+    let decided = record.between(&Check {
+        run: &run,
+        writer: w(3),
+        call: &checked,
+        orders: (Some(10), Some(20)),
+        digest: None,
+    });
+
+    assert_eq!(decided, Ok(()));
+}
