@@ -66,8 +66,7 @@ impl Lines {
     }
 }
 
-/// [`Lines`] indexed by subagent run. Nothing reads its maps' order
-/// (I10).
+/// [`Lines`] indexed by subagent run, in ordered maps (I10).
 #[derive(Debug, Default)]
 pub(crate) struct Agents<'l> {
     writers: BTreeMap<(&'l str, &'l str), Vec<WriterId>>,
