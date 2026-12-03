@@ -210,8 +210,8 @@ impl Index<'_> {
     /// start or end observation before the first, in hook order, is an
     /// end observation, or it has none before the first and a start
     /// observation after the second; and none of its start observations
-    /// lies between the two. Any observation of it with no hook order
-    /// leaves this unshown.
+    /// lies between the two. Any observation of it with no hook order,
+    /// or no start observation of it, leaves this unshown.
     fn not_running(&self, session: &str, check: &Check<'_>) -> bool {
         let ((Some(first), Some(second)), Some(observed)) =
             (check.orders, self.record.sessions.get(session))
@@ -223,7 +223,7 @@ impl Index<'_> {
         let (Some(starts), Some(ends)) = (starts, ends) else {
             return false;
         };
-        if starts.iter().any(|o| first < *o && *o < second) {
+        if starts.is_empty() || starts.iter().any(|o| first < *o && *o < second) {
             return false;
         }
         let latest_start = starts.iter().filter(|o| **o < first).max();

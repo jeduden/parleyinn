@@ -251,6 +251,19 @@ fn a_run_with_no_start_observation_counts_as_in_the_worktree_and_running() {
 }
 
 #[test]
+fn a_session_with_end_observations_but_no_start_observation_counts_as_running() {
+    let mut record = with_check();
+    let other = other_session(
+        &mut record,
+        Session {
+            starts: vec![],
+            ends: vec![Some(5)],
+        },
+    );
+    assert_eq!(decide(&record), Err(other));
+}
+
+#[test]
 fn the_checks_run_with_calls_in_two_writers_fails_closed() {
     let mut record = with_check();
     record
