@@ -283,4 +283,4 @@ Feature: Assumptions register (ASM)
     Then each background-end line carries "promptSource" "system" and "origin.kind" "task-notification", and its content opens with "<task-id>" and "<tool-use-id>" before the summary
     And no typed or SDK prompt line carries an "origin"
     And a "queue-operation" "enqueue" line carries a typed prompt in the same shape as a background-end line's content, so it cannot tell them apart
-    And a background "Bash" call's background-end line is recorded on the same terms
+    And only a background "Agent" call's background-end line is recorded, never a background "Bash" call's
