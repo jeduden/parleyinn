@@ -128,7 +128,7 @@ ParleyInn MUST derive an event's provenance from its transcript line's
 structural fields (line, attachment and content block type, `isMeta`, and the
 tool call a tool result answers), never from its `renderedRole`.
 A transcript line MUST be classified `user` only when it contains text typed at
-the harness's input, within PRV-15's limits; a tool result is not, and an
+the harness's own input, within PRV-15's limits; a tool result is not, and an
 `isMeta` line, command output the harness writes as a `user` line, a line the
 launcher carried in (LANE-14) and free text a line carries outside a message
 MUST be untrusted `harness_text`, never `harness_meta`.
@@ -143,8 +143,8 @@ only the hook input's `prompt_id` and a prompt commitment: a commitment to the
 prompt's redacted text under its own random key of at least 256 bits, kept only
 on this node, outside every segment, backup and export, and erased with the
 commitment; a hook input without a `prompt_id` keeps none; a tool call's hook
-observation MUST keep only REC-27's and REC-28's structural fields, and a
-`SessionEnd` one only REC-28's, each with its harness session and run, never the
+observation MUST keep only REC-27's and REC-28's structural fields, and an end
+observation only REC-28's, each with its harness session and run, never the
 command, a path, a branch name or the tool response.
 The first line carrying a prompt commitment's `prompt_id` MUST use up that
 commitment, whatever its `promptSource`, and counts as matched only when it
@@ -161,12 +161,12 @@ active, a run with no recorded end counting as active (I10).
 While any run on the node leaves R3 or R8 open, no `user` event MAY be trusted,
 matched or not, and every hook observation MUST be untrusted, its sanitized
 structural fields still usable (PRV-06).
-Each match result MUST be recorded as a structural event naming the `user` event
+Each prompt match MUST be recorded as a structural event naming the `user` event
 and its `prompt_id`, so trust derives from the record alone (I10); purge erases
 prompt commitments as SEC-31 says.
-A structural event capture derives from a transcript line, such as a compaction,
-a match result or a completion event (REC-28), MUST be trusted only for its
-sanitized structural fields (PRV-06).
+A structural event that ingest derives from a transcript line, such as a
+compaction, a prompt match or a completion event (REC-28), MUST be trusted only
+for its sanitized structural fields (PRV-06).
 
 ### PRV-09
 
@@ -358,9 +358,9 @@ A subagent's delegated task, which its transcript carries as a `user` line, MUST
 be classified untrusted `harness_text`, never `user` (OWN-24).
 So MUST the input of a harness session whose process descends from a run's tool
 call, which the hook handlers MUST tell from their own process ancestry, read
-inside the core, any harness process among their ancestors making the session
-nested, recorded as a structural hook observation; a marker the harness sets,
-where spike S1 confirms one, MAY name the starting run.
+inside the core, any harness process among their ancestors making the harness
+session nested, recorded as a structural hook observation; a marker the harness
+sets, where spike S1 confirms one, MAY name the starting run.
 
 ### PRV-16
 

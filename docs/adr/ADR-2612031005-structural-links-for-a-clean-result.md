@@ -124,28 +124,35 @@ back each fact, with four findings that shape the decision:
   background-end line ends nothing. A run's tool calls are ordered by `seq` only
   within one writer, so a call in another writer counts as running between the
   matches.
-- **PRV-08 changes.** Three of its sentences change, and its length stays
-  at 50 lines. Its sentence on a `user` line reads "A line MUST be
-  classified `user` only when it marks its prompt as the harness's own
-  input, not one the harness wrote (`promptSource` `typed` or `sdk`,
-  not `system`, on Claude Code 2.1.296); a line marked `system` MUST be
-  untrusted `harness_text`." It drops "notice", which the model keeps
-  for the opt-in notice, and classifies every line as before; a
-  background-end line is such a line. Its sentence on a
-  `UserPromptSubmit` observation ends
-  "…; a hook input without a `prompt_id` keeps none; a tool call's hook
+- **PRV-08 changes.** Five of its sentences change, and its length stays
+  at 50 lines. Its first sentence on a `user` line now begins "A
+  transcript line MUST be classified `user` only when it contains text
+  typed at the harness's own input, within PRV-15's limits;…". Its
+  second reads "A line MUST be classified `user` only when it marks its
+  prompt as the harness's own input, not one the harness wrote
+  (`promptSource` `typed` or `sdk`, not `system`, on Claude Code
+  2.1.296); a line marked `system` MUST be untrusted `harness_text`."
+  It drops "notice", which the model keeps for the opt-in notice, and
+  classifies every line as before; a background-end line is such a
+  line. Its sentence on a `UserPromptSubmit` observation ends "…; a
+  hook input without a `prompt_id` keeps none; a tool call's hook
   observation MUST keep only REC-27's and REC-28's structural fields,
-  and a `SessionEnd` one only REC-28's, each with its harness session
+  and an end observation only REC-28's, each with its harness session
   and run, never the command, a path, a branch name or the tool
-  response." Its last sentence reads "A structural event capture
-  derives from a transcript line, such as a compaction, a match result
-  or a completion event (REC-28), MUST be trusted only for its
-  sanitized structural fields (PRV-06)." REC-27 adds the `agent_id` to
-  its fields, and REC-28 names the worktree digest and the hook order
-  and keeps the path and `reason` out. PRV-08 restricts no
-  `SessionStart` observation's fields today, and does not start to:
-  REC-28 gives the start observation a digest, never a path. The agent
-  id a tool result names is a structural field under REC-02.
+  response." Its sentence on a prompt match reads "Each prompt match
+  MUST be recorded as a structural event naming the `user` event and
+  its `prompt_id`, so trust derives from the record alone (I10); purge
+  erases prompt commitments as SEC-31 says." Its last sentence reads "A
+  structural event that ingest derives from a transcript line, such as
+  a compaction, a prompt match or a completion event (REC-28), MUST be
+  trusted only for its sanitized structural fields (PRV-06)." Two of
+  these only name the model's concepts: the harness's own input and
+  the prompt match. REC-27 adds the `agent_id` to its fields, and
+  REC-28 names the worktree digest and the hook order and keeps the
+  path and `reason` out. PRV-08 restricts no `SessionStart`
+  observation's fields today, and does not start to: REC-28 gives the
+  start observation a digest, never a path. The agent id a tool result
+  names is a structural field under REC-02.
 - **Three assumptions.** ASM-23: a harness session makes no tool call before its
   `SessionStart` hook returns, or after its `SessionEnd` hook starts, except
   calls run in the background. ASM-24: a foreground subagent's tool calls lie
@@ -157,8 +164,8 @@ back each fact, with four findings that shape the decision:
   harness session, the hook order, the worktree digest, the background-end line
   and the completion event; neither "notification" nor "notice" names a
   ParleyInn concept here, as the model keeps them for a person's notification
-  and the opt-in notice. The parent link gains its parent's tool call. - OQ-59
-  is closed by this record.
+  and the opt-in notice. The parent link gains its parent's tool call.
+- OQ-59 is closed by this record.
 
 ### What an attacker who edits a transcript can and cannot do
 
@@ -186,19 +193,19 @@ signing key, does.
 This is the author's analysis for the security reviewer, not the
 review itself.
 
-| Risk                                                        | What answers it                                                                                               |
-| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| the `SessionEnd` hook becomes a path to the model           | no output, nothing on stderr, exit 0 on every path; not installed until a `SessionEnd` recording backs ASM-02 |
-| a hook observation keeps model-written text or a path       | PRV-08 holds tool call and end observations to REC-27's and REC-28's fields; a digest, never a path           |
-| typed text records a completion event                       | only a background-end line's marks record one (ASM-25); the `queue-operation` line never does                 |
-| model text inside a background-end line names another call  | the tool-use id is read only from the line's opening field, before the model-written summary                  |
-| an interim background-end line ends a subagent that runs on | a subagent run counts as answered only when it and every run below it hold no background call                 |
-| a continued subagent writes after its parent's result       | ASM-24 must record it before REC-29 ships; a second tool result naming its agent id leaves no link            |
-| a held observation lands out of hook order                  | hook order is taken while the hook runs; one without it orders nothing                                        |
-| a key change makes two digests of one worktree differ       | a digest under another device key never counts as differing                                                   |
-| two paths to one worktree give two digests                  | the digest is of the resolved root path; one that cannot be resolved keeps none and counts as same            |
-| a crashed harness session never ends                        | it stays open, its worktree's results unbound, until it is resumed and ends again                             |
-| an `ingested` run with no start observation                 | it counts as in every worktree and open, so it still leaves results `unbound`                                 |
+| Risk                                                        | What answers it                                                                                                             |
+| ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| the `SessionEnd` hook becomes a path to the model           | no output, nothing on stderr, exit 0 on every path; not installed until a `SessionEnd` recording backs ASM-02               |
+| a hook observation keeps model-written text or a path       | PRV-08 limits a tool call's hook observation and an end observation to REC-27's and REC-28's fields; a digest, never a path |
+| typed text records a completion event                       | only a background-end line's marks record one (ASM-25); the `queue-operation` line never does                               |
+| model text inside a background-end line names another call  | the tool-use id is read only from the line's opening field, before the model-written summary                                |
+| an interim background-end line ends a subagent that runs on | a subagent run counts as answered only when it and every run below it hold no background call                               |
+| a continued subagent writes after its parent's result       | ASM-24 must record it before REC-29 ships; a second tool result naming its agent id leaves no link                          |
+| a held observation lands out of hook order                  | hook order is taken while the hook runs; one without it orders nothing                                                      |
+| a key change makes two digests of one worktree differ       | a digest under another device key never counts as differing                                                                 |
+| two paths to one worktree give two digests                  | the digest is of the resolved root path; one that cannot be resolved keeps none and counts as same                          |
+| a crashed harness session never ends                        | it stays open, its worktree's results unbound, until it is resumed and ends again                                           |
+| an `ingested` run with no start observation                 | it counts as in every worktree and open, so it still leaves results `unbound`                                               |
 
 ## Alternatives
 
@@ -236,21 +243,22 @@ rule. ADR-2611301106's decision text stays as it is.
   Claude Code release back ASM-02 for `SessionEnd` and ASM-23 to ASM-25.
   Unrecorded now: a background `Bash` call's background-end line, a continued
   subagent, and whether a call run in the background outlives its harness
-  session's end. - A harness session that never ends in the record, and any run
-  with no start observation, keep every check in its worktree `unbound`. The
-  agent ends or resumes and exits its other harness sessions, then runs the
-  check again. - A harness session started in another worktree can still write
-  into the check's worktree by path. Its worktree digest says where it started,
-  not what its tool calls touched. A change it leaves behind shows in the
-  worktree match after the call; a change it makes and undoes during the check
-  does not. - A tool the harness keeps running after its tool result without
+  session's end.
+- A harness session that never ends in the record, and any run with no start
+  observation, keep every check in its worktree `unbound`. The agent ends or
+  resumes and exits its other harness sessions, then runs the check again.
+- A harness session started in another worktree can still write into the check's
+  worktree by path. Its worktree digest says where it started, not what its tool
+  calls touched. A change it leaves behind shows in the worktree match after the
+  call; a change it makes and undoes during the check does not.
+- A tool the harness keeps running after its tool result without
   `run_in_background` (Claude Code's `Monitor`) is not recorded as running.
-  REC-27 treats it as ended at its result, as before. - `make` reads worktree
-  matches from the device seat's log alone, while live ingest appends held
-  observations to the main run's run seat. The code must read both before
-  REC-27's scenario can pass. - Installing the `SessionEnd` hook in this
-  repository's harness settings is a path the stakeholder owns, and asks for
-  consent when it lands.
+  REC-27 treats it as ended at its result, as before.
+- `make` reads worktree matches from the device seat's log alone, while live
+  ingest appends held observations to the main run's run seat. The code must
+  read both before REC-27's scenario can pass.
+- Installing the `SessionEnd` hook in this repository's harness settings is a
+  path the stakeholder owns, and asks for consent when it lands.
 
 ## Approval
 
