@@ -164,6 +164,27 @@ enum Keyed {
     Unread,
 }
 
+/// The device key the background read `received` found, none when the
+/// home holds none; else how its worktree digest not kept is audited:
+/// a key that does not read, or a read that did not end within the
+/// hook budget (REC-28, I6).
+fn keyed(
+    received: Result<Keyed, RecvTimeoutError>,
+) -> Result<Option<DeviceKey>, (Kind, &'static str)> {
+    match received {
+        Ok(Keyed::Key(device)) => Ok(Some(*device)),
+        Ok(Keyed::NoKey) => Ok(None),
+        Ok(Keyed::Unread) | Err(RecvTimeoutError::Disconnected) => Err((
+            Kind::Failed,
+            "worktree digest not kept: the device key could not be read",
+        )),
+        Err(RecvTimeoutError::Timeout) => Err((
+            Kind::TimedOut,
+            "worktree digest not kept: the device key was not read within the hook budget",
+        )),
+    }
+}
+
 /// How a worktree read that failed with `e` is audited, as the reason
 /// its worktree digest is not kept; none for a `cwd` that is not there,
 /// which resolves to no worktree (REC-28, I6).
@@ -508,21 +529,10 @@ impl<'j> Recording<'j> {
     /// within the hook budget (REC-28, LANE-02): none with no key, and
     /// none, counted and audited, when the key is not read or not in time.
     fn digest(&self, keying: Option<mpsc::Receiver<Keyed>>, root: &Path) -> Option<WorktreeDigest> {
-        let device = match keying?.recv_timeout(self.remaining()) {
-            Ok(Keyed::Key(device)) => *device,
-            Ok(Keyed::NoKey) => return None,
-            Ok(Keyed::Unread) => {
-                self.digest_not_kept(
-                    Kind::Failed,
-                    "worktree digest not kept: the device key could not be read",
-                );
-                return None;
-            }
-            Err(_) => {
-                self.digest_not_kept(
-                    Kind::TimedOut,
-                    "worktree digest not kept: the device key was not read within the hook budget",
-                );
+        let device = match keyed(keying?.recv_timeout(self.remaining())) {
+            Ok(device) => device?,
+            Err((kind, detail)) => {
+                self.digest_not_kept(kind, detail);
                 return None;
             }
         };

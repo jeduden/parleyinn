@@ -434,3 +434,30 @@ fn a_worktree_read_that_fails_or_times_out_is_audited_and_a_missing_one_is_not()
         None
     );
 }
+
+#[test]
+fn a_device_key_read_that_does_not_end_in_time_or_does_not_read_is_audited() {
+    use std::sync::mpsc::RecvTimeoutError;
+    let keyed = super::super::keyed;
+
+    assert_eq!(
+        keyed(Err(RecvTimeoutError::Timeout)).err(),
+        Some((
+            Kind::TimedOut,
+            "worktree digest not kept: the device key was not read within the hook budget"
+        ))
+    );
+    for unread in [
+        Err(RecvTimeoutError::Disconnected),
+        Ok(super::super::Keyed::Unread),
+    ] {
+        assert_eq!(
+            keyed(unread).err(),
+            Some((
+                Kind::Failed,
+                "worktree digest not kept: the device key could not be read"
+            ))
+        );
+    }
+    assert!(matches!(keyed(Ok(super::super::Keyed::NoKey)), Ok(None)));
+}
