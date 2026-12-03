@@ -272,7 +272,8 @@ fn worktree_matches(content: &Value) -> Vec<((WriterId, String), WorktreeMatch)>
 }
 
 /// The end of a tool call: the seq of the line that answered it, or
-/// never while it runs on, run in the background or not answered.
+/// never while it runs on: run in the background, not answered, or
+/// answered at or before its own line, as no answer can be.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum End {
     At(Seq),
@@ -282,7 +283,7 @@ enum End {
 impl End {
     fn of(call: &CallInterval) -> Self {
         match call.answered {
-            Some(at) if !call.background => Self::At(at),
+            Some(at) if !call.background && at > call.called => Self::At(at),
             _ => Self::Never,
         }
     }
@@ -322,7 +323,7 @@ impl<'a> InLog<'a> {
     /// The line of a call of this run, other than the check `ran` itself,
     /// that ran beside it: one called before it that ends at its call or
     /// later, or one called within it that ends at its call or later. A
-    /// check answered before its own call names its own line.
+    /// check answered at or before its own call names its own line.
     fn beside(&self, ran: &CallInterval) -> Option<Seq> {
         let start = ran.called;
         let called_before = self.calls.partition_point(|c| c.0 < start);
@@ -332,8 +333,10 @@ impl<'a> InLog<'a> {
         {
             return Some(seq);
         }
+        if ran.answered.is_some_and(|answered| answered <= start) {
+            return Some(start);
+        }
         let called_within = match End::of(ran) {
-            End::At(answered) if answered < start => return Some(start),
             End::At(answered) => self.calls.partition_point(|c| c.0 <= answered),
             End::Never => self.calls.len(),
         };

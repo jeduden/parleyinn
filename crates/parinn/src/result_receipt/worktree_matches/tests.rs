@@ -245,6 +245,17 @@ fn a_call_beside_the_check_in_its_own_run_is_named_before_another_run() {
 }
 
 #[test]
+fn a_call_beside_the_check_answered_before_its_own_line_runs_on() {
+    let record = recorded(both(), vec![call("a", 12, Some(5))], vec![]);
+
+    assert_eq!(
+        tree_of(&record),
+        Err(Unbound::BesideInItsRun { call: moment(12) }),
+        "no answer comes before its call"
+    );
+}
+
+#[test]
 fn the_other_run_named_is_never_the_check_s_own_whatever_their_order() {
     for other in [b"aaa" as &[u8], b"zzz"] {
         let record = Recorded {
@@ -465,8 +476,12 @@ fn the_record_s_worktree_matches_are_read_from_this_node_s_device_seat() {
 /// its call's line to the line that answered it, one that runs on never
 /// ending: one by one, as REC-27 says.
 fn meets(call: &CallInterval, ran: &CallInterval) -> bool {
-    let ends_at_or_after =
-        |c: &CallInterval, at: Seq| c.background || c.answered.is_none_or(|end| end >= at);
+    let ends_at_or_after = |c: &CallInterval, at: Seq| {
+        c.background
+            || c.answered
+                .filter(|&end| end > c.called)
+                .is_none_or(|end| end >= at)
+    };
     ends_at_or_after(ran, call.called) && ends_at_or_after(call, ran.called)
 }
 
