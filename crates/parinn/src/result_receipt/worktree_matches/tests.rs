@@ -767,3 +767,65 @@ fn a_subagent_s_worktree_match_is_keyed_to_the_run_its_agent_id_names() {
         BTreeMap::from([(key, vec![(Side::Before, (Some(4), Some(digest("here"))))])])
     );
 }
+
+#[test]
+fn a_run_rec_29_blocks_is_named_by_a_writer_other_than_the_check_s() {
+    let (own, other) = (writer(b"main"), writer(b"sib"));
+    let blocked = |writers: Vec<WriterId>, still_running| Between {
+        run: run_id("s", None),
+        writers,
+        still_running,
+    };
+
+    assert_eq!(
+        Unbound::between(&blocked(vec![own, other], false), own),
+        Unbound::AnotherRun { run: other }
+    );
+    assert_eq!(
+        Unbound::between(&blocked(vec![own], true), own),
+        Unbound::StillRunning { run: own }
+    );
+    assert_eq!(
+        Unbound::between(&blocked(vec![], false), own),
+        Unbound::AnotherRun { run: own }
+    );
+}
+
+#[test]
+fn a_subagent_s_worktree_match_with_no_harness_session_is_left_out() {
+    let lines = Lines {
+        named: BTreeMap::from([(writer(b"sub"), run_id("s", Some("a")))]),
+        claims: BTreeMap::new(),
+    };
+    let mut seen = Seen::default();
+
+    seen.add(
+        EventKind::HookObservation,
+        &json!({"run": writer(b"main").to_string(), "tool_use_id": "c", "side": "before",
+            "state": "matches", "agent_id": "a"}),
+        &lines,
+    );
+
+    assert_eq!(seen.matches, BTreeMap::new());
+    assert_eq!(seen.kept, BTreeMap::new());
+}
+
+#[test]
+fn matches_keeping_two_digests_show_no_other_session_in_another_worktree() {
+    let sib = vec![call("x", 1, Some(2))];
+    let mut record = named(recorded(both(), vec![], sib), started("there"));
+    record.kept.insert(
+        (writer(b"main"), "c".to_owned()),
+        vec![
+            (Side::Before, (Some(5), Some(digest("here")))),
+            (Side::After, (Some(7), Some(digest("moved")))),
+        ],
+    );
+
+    assert_eq!(
+        tree_of(&record),
+        Err(Unbound::AnotherRun {
+            run: writer(b"sib")
+        })
+    );
+}
