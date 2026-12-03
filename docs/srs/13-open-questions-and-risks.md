@@ -549,7 +549,7 @@ summary: >-
 - **OQ-59**: Which structural fields give REC-27 a subagent's agent id and
   parent Agent call, and a background call's end?
   Answered by ADR-2612031005: REC-02, REC-27, REC-28 and REC-29.
-  - Resolution path: Closed once ADR-2612031005 is accepted.
+  - Resolution path: Closed (ADR-2612031005 accepted, 3 December 2026).
 
 ## 13.2 Risks
 

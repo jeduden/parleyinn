@@ -1,7 +1,7 @@
 ---
 id: ADR-2612031005
 title: "Five structural facts and a hook order let REC-27 prove a result clean"
-status: proposed
+status: accepted
 summary: >-
   ENG-29's record of a change to PRV-08. On the stakeholder's choice
   of 1 December 2026, the record gains five structural facts so that a
@@ -39,8 +39,8 @@ unbound.
 Each fact is a structural field of a hook observation or of a
 transcript line. I2 lets a hook observation count only as PRV-08
 allows, and ENG-29 guards PRV-08 ([ADR-2611152235][guard]). This
-record is the ADR that change needs, once the stakeholder accepts it;
-until then it is proposed and the change does not land.
+record is the ADR that change needs; the stakeholder accepted it on
+3 December 2026 (see Approval).
 
 The recordings of Claude Code 2.1.296 under `testdata/claude-code`
 back each fact, with four findings that shape the decision:
@@ -252,4 +252,11 @@ for, as ADR-2611152235 records. The approval of this record is the
 stakeholder's comment on the pull request that lands it, which the
 review holds the change to. It binds to the change in that pull
 request, not to a later one, and can be checked apart from this record.
-Until then this record stays `proposed`.
+
+The stakeholder approved this record as security reviewer on
+3 December 2026. The consent is a [comment on #227][approval], the
+pull request that lands it.
+
+Approval: [given][approval].
+
+[approval]: https://github.com/jeduden/parleyinn/pull/227
