@@ -450,11 +450,11 @@ fn git_configuration_read(w: &mut World, shown: String) -> Result<(), String> {
     clone_listing_checks(w, &top)?;
     take_binding(w, &cwd)?;
     let planned = planned_command(w, &top)?;
+    let mut files = Vec::new();
+    crate::security_redaction::home_files(&top, &mut files)?;
     pre_tool_use(w, &planned, WITHOUT)?;
     let included = "[include]\n\tpath = ~/.gitconfig-more\n";
     fs::write(&gitconfig, included).map_err(|e| e.to_string())?;
-    let mut files = Vec::new();
-    crate::security_redaction::home_files(&top, &mut files)?;
     let steps = paths(w);
     steps.path = Some(gitconfig);
     steps.before = Some(included.as_bytes().to_vec());
@@ -479,7 +479,9 @@ fn clone_listing_checks(w: &World, top: &Path) -> Result<(), String> {
 }
 
 /// Runs the `SessionStart` hook handler of a harness session whose
-/// worktree is `cwd`, and has its MCP server take the session binding.
+/// worktree is `cwd`, then marks its session binding taken in the store
+/// directly, as its MCP server's take would leave it; no MCP server
+/// runs in this world.
 fn take_binding(w: &mut World, cwd: &Path) -> Result<(), String> {
     let transcript = w.home.join(".claude/projects/p/git-configuration.jsonl");
     fs::write(&transcript, "").map_err(|e| e.to_string())?;

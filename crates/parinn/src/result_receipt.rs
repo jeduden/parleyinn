@@ -1,8 +1,9 @@
 //! `parinn result-receipt plan`, `make` and `check` (ENG-42, ENG-44).
 //! `plan` names each check's planned command and starts none; `make`
 //! signs, with the node's device key, each check's result from the
-//! runs the node recorded, read from the home's store without changing
-//! it; `check` holds a receipt to what the default branch lists, with no
+//! runs the node recorded, read from the home's store after the same
+//! ingest as `parinn ingest --all`, which appends to the record what the
+//! harness's transcripts hold; `check` holds a receipt to what the default branch lists, with no
 //! network, no agent and no model, and audits and counts each refusal
 //! and gap in the home's audit log (I6), the one thing it writes; the
 //! action gives it a home of its own. `make` records no principal act.

@@ -36,7 +36,8 @@ It changes only harness configuration, under I7.
   principal act (REC-22, SEC-18); a path from a hook input or transcript line
   never takes that exception. Git's own fixed configuration files are no
   received path: REC-27's read may open them read-only at their fixed places
-  (SEC-18). Every other path outside every allowed root is refused. As a
+  (SEC-18). Apart from those files, every path outside every allowed root is
+  refused. As a
   ParleyInn term, "source" is a transcript source or a trusted source; the
   harness's `source` field and §6.1's threat sources keep their own sense. Each
   **transcript line** is one JSON value, recorded as one event. Its event keeps

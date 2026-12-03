@@ -88,8 +88,9 @@ summary: >-
   (ENG-42). The **list of checks** is the file on the default branch that names
   each check a result receipt answers, one **check entry** to a line: the
   check's name and its command. A check entry's digest, its **entry digest**,
-  is the SHA-256 of that line's bytes, so a result binds to the exact check
-  entry it ran under and a changed command is another check entry (ENG-42).
+  is the SHA-256 of that line's bytes without its line feed, so a result binds
+  to the exact check entry it ran under and a changed command is another check
+  entry (ENG-42).
 - **Result**: What a room's seats established: a check passing or failing on a
   **tree** (git's snapshot of a commit's files), or a claim stated in text. It
   names the intent version and carries one evidence class; it is derived from
