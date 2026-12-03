@@ -870,3 +870,41 @@ fn a_worktree_match_that_names_no_run_or_no_one_run_is_counted_as_unread() {
     );
     assert_eq!(seen.matches, BTreeMap::new());
 }
+
+#[test]
+fn a_check_side_keeping_two_hook_orders_orders_nothing() {
+    let sib = vec![call("x", 1, Some(2))];
+    let mut record = named(recorded(both(), vec![], sib), started("there"));
+    let kept = |order| (Some(order), Some(digest("here")));
+    record.kept.insert(
+        (writer(b"main"), "c".to_owned()),
+        vec![
+            (Side::Before, kept(5)),
+            (Side::Before, kept(6)),
+            (Side::After, kept(7)),
+        ],
+    );
+
+    assert_eq!(
+        tree_of(&record),
+        Err(Unbound::AnotherRun {
+            run: writer(b"sib")
+        })
+    );
+}
+
+#[test]
+fn a_completion_event_is_read_as_one_and_never_as_a_worktree_match() {
+    let mut seen = Seen::default();
+    let line = Address::new(writer(b"main"), moment(4)).to_string();
+
+    seen.add(
+        EventKind::CompletionEvent,
+        &json!({"event": line, "tool_use_id": "c", "side": "before"}),
+        &Lines::default().agents(),
+    );
+
+    assert_eq!(seen.matches, BTreeMap::new());
+    assert!(seen.unread.is_empty());
+    assert_eq!(seen.observed.completions.len(), 1);
+}
