@@ -22,7 +22,9 @@ It changes only harness configuration, under I7.
   **nested**. Its **process ancestry** is the chain of processes a hook handler
   of it descends from, read inside the core: a harness process above the harness
   session's own makes it nested. Its **start observation** is each of its
-  `SessionStart` hook observations, keeping its worktree digest, and its **end
+  `SessionStart` hook observations, keeping the worktree digest of the worktree
+  its `cwd` resolves to; the session binding its hook handler keeps in the home
+  is no start observation and lies outside the record (REC-13), and its **end
   observation** the structural hook observation its `SessionEnd` hook records,
   keeping nothing of the input but the harness session (REC-28).
 - **Transcript**: The harness's file of what a harness session did. A

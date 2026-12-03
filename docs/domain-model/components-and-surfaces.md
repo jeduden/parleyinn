@@ -17,10 +17,11 @@ summary: >-
     among them, the **MCP server** (the MCP tools of §9.2, one per harness
     session, serving its runs and ingesting their transcripts once it holds its
     **session binding**: the harness session id and transcript path a
-    `SessionStart` hook handler of its own harness process recorded, REC-13),
-    the **kernel worker** (running the kernel's executions), the **TUI** (the
-    terminal room view), the **commit hook** (LANE-28, run as the CLI), and
-    everything that builds what reaches the model.
+    `SessionStart` hook handler of its own harness process recorded in the home,
+    beside the record and no start observation, REC-13), the **kernel worker**
+    (running the kernel's executions), the **TUI** (the terminal room view), the
+    **commit hook** (LANE-28, run as the CLI), and everything that builds what
+    reaches the model.
   - The **harness adapter** is no component: ParleyInn's code for one harness,
   its
     transcript and hook part in the core and its run part in the launcher.
