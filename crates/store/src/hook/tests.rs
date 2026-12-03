@@ -695,3 +695,26 @@ fn session_bindings_are_counted_taken_and_untaken_and_a_prompt_is_neither() {
 
     assert_eq!(store.binding_counts().unwrap(), (1, 1));
 }
+
+#[test]
+fn a_pending_hook_observation_is_found_until_every_one_is_appended() {
+    let dir = TempDir::new().unwrap();
+    let mut store = open(&dir);
+    assert!(!store.has_pending_observation().unwrap(), "none held");
+
+    let o = observed("SessionStart", "s1", 1);
+    let id = store.hold_observation(&o, None).unwrap();
+    assert!(store.has_pending_observation().unwrap());
+
+    store
+        .conn
+        .execute(
+            "UPDATE hook_observations SET appended = 1 WHERE id = ?1",
+            [id],
+        )
+        .unwrap();
+    assert!(
+        !store.has_pending_observation().unwrap(),
+        "every one appended"
+    );
+}

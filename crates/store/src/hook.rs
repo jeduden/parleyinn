@@ -584,6 +584,21 @@ impl Store {
         Ok(id)
     }
 
+    /// Whether a hook observation the store holds waits to be appended:
+    /// the query stops at the first one, so it costs nothing per
+    /// appended observation (ENG-42, NFR-05).
+    ///
+    /// # Errors
+    ///
+    /// Fails when SQLite does.
+    pub fn has_pending_observation(&self) -> Result<bool, StoreError> {
+        Ok(self.conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM hook_observations WHERE appended = 0)",
+            [],
+            |r| r.get(0),
+        )?)
+    }
+
     /// Every hook observation the store holds, appended or not, in the
     /// order they were held.
     ///

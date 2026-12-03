@@ -489,7 +489,7 @@ fn read_record(
             ));
         }
         let recorded = Recorded::read(store, node_key, calls, lines)?;
-        let pending = store.hook_observations()?.iter().any(|h| !h.appended);
+        let pending = store.has_pending_observation()?;
 
         Ok(RecordRead {
             candidates,
