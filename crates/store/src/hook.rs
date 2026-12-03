@@ -584,9 +584,10 @@ impl Store {
         Ok(id)
     }
 
-    /// Whether a hook observation the store holds waits to be appended:
-    /// the query stops at the first one, so it costs nothing per
-    /// appended observation (ENG-42, NFR-05).
+    /// Whether a hook observation the store holds waits to be appended
+    /// (ENG-42): the query stops at the first one it finds, but with no
+    /// index on `appended` it reads every observation the store holds
+    /// while none waits (NFR-05).
     ///
     /// # Errors
     ///
