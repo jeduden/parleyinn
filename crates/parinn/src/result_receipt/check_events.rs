@@ -22,7 +22,7 @@
 
 use std::collections::BTreeMap;
 
-use administration::origin::{self, Origin};
+use administration::origin::{KeySet, Origin, is_device_seat};
 use key::signing::PublicKey;
 use record::event::{EventKind, Provenance};
 use record::id::{Address, Seq, WriterId};
@@ -113,8 +113,10 @@ pub(crate) struct Line<'a> {
 
 /// The writers of the runs this node recorded itself, in writer-id
 /// order, so what is read of them never depends on the order their logs
-/// arrived in (I10): each writer of an ingest seat whose origin, derived
-/// from the record and `node_key`, is `ingested` (PRV-13).
+/// arrived in (I10): each writer of a run seat whose origin, derived
+/// from the record and `node_key`, is `witnessed`, as live ingest
+/// appends it, or of an ingest seat whose origin is `ingested`, as
+/// `parinn ingest` appends it (PRV-13, REC-19); never a device seat's.
 ///
 /// # Errors
 ///
@@ -123,11 +125,19 @@ pub(crate) fn own_run_writers(
     store: &Store,
     node_key: &PublicKey,
 ) -> Result<Vec<WriterId>, StoreError> {
-    Ok(origin::derive(store, node_key)?
-        .into_iter()
-        .filter(|(_, origin)| *origin == Origin::Ingested)
-        .map(|(writer, _)| writer)
-        .collect())
+    let keys = KeySet::load(store, node_key)?;
+    let mut writers: Vec<WriterId> = store
+        .seats()?
+        .iter()
+        .filter(|seat| {
+            !is_device_seat(seat)
+                && matches!(keys.origin_of(seat), Origin::Witnessed | Origin::Ingested)
+        })
+        .map(|seat| seat.writer)
+        .collect();
+    writers.sort_unstable();
+
+    Ok(writers)
 }
 
 /// The tool calls of `writer`'s log, and the candidates of each of

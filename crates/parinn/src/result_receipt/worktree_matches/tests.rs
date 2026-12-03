@@ -502,7 +502,7 @@ fn the_record_s_worktree_matches_are_read_from_this_node_s_device_seat() {
         matches!(err, StoreError::Corrupt { .. }),
         "a device seat's log that does not read fails the read: {err}"
     );
-    let err = device_worktree_matches(&store, device).unwrap_err();
+    let err = seat_worktree_matches(&store, device, &mut BTreeMap::new()).unwrap_err();
     assert!(
         matches!(err, StoreError::Corrupt { .. }),
         "its hook observations that do not read fail the read, never read as no match: {err}"

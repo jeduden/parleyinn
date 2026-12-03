@@ -9,11 +9,12 @@
 //! to be run again (ENG-42).
 //!
 //! The worktree matches are the hook observations this node's own
-//! device seat recorded (PRV-02, PRV-08), each naming its run: its
-//! harness session's main run, as the handler reads no `agent_id`, so a
-//! subagent's planned check finds no match (REC-27, OQ-59). Only this
-//! node's own ingested runs are read, as for the captures, and every one
-//! of them counts as in that worktree: the record holds no run's
+//! device seat recorded, as `parinn ingest` appends them, or one of its
+//! own run seats, as live ingest does (PRV-02, PRV-08, REC-19), each
+//! naming its run: its harness session's main run, as the handler reads
+//! no `agent_id`, so a subagent's planned check finds no match (REC-27,
+//! OQ-59). Only this node's own runs are read, witnessed or ingested,
+//! and every one of them counts as in that worktree: the record holds no run's
 //! resolved worktree, and resolving a session binding's `cwd` on the
 //! disk now would make the binding depend on more than the writer logs
 //! (I10). A run not yet ingested when `make` starts is not compared, so
@@ -116,7 +117,8 @@ impl Unbound {
 impl Recorded {
     /// The worktree matches `store` holds beside `runs`, the tool calls
     /// of each of this node's own runs: those of the device seat of
-    /// `node_key`, while it is this node's own (none otherwise).
+    /// `node_key`, while it is this node's own, and those of each run's
+    /// own seat.
     ///
     /// # Errors
     ///
@@ -126,10 +128,11 @@ impl Recorded {
         node_key: &PublicKey,
         runs: BTreeMap<WriterId, Vec<CallInterval>>,
     ) -> Result<Self, StoreError> {
-        let matches = match KeySet::load(store, node_key)?.device_writer() {
-            Some(device) => device_worktree_matches(store, device)?,
-            None => BTreeMap::new(),
-        };
+        let device = KeySet::load(store, node_key)?.device_writer();
+        let mut matches = BTreeMap::new();
+        for seat in device.iter().chain(runs.keys()) {
+            seat_worktree_matches(store, *seat, &mut matches)?;
+        }
 
         Ok(Self { matches, runs })
     }
@@ -228,15 +231,17 @@ impl Binding<'_> {
     }
 }
 
-/// The worktree matches the hook observations of the device seat whose
-/// writer is `device` record, by their run's writer and tool-use id.
-fn device_worktree_matches(
+/// Adds to `matches` the worktree matches the hook observations of the
+/// seat whose writer is `seat` record, by their run's writer and
+/// tool-use id: `parinn ingest` appends them to the device seat, and
+/// live ingest to the main run's run seat (REC-19).
+fn seat_worktree_matches(
     store: &Store,
-    device: WriterId,
-) -> Result<BTreeMap<(WriterId, String), Vec<WorktreeMatch>>, StoreError> {
-    let mut matches: BTreeMap<_, Vec<_>> = BTreeMap::new();
-    let visited = store.visit_log(
-        device,
+    seat: WriterId,
+    matches: &mut BTreeMap<(WriterId, String), Vec<WorktreeMatch>>,
+) -> Result<(), StoreError> {
+    store.visit_log(
+        seat,
         &|kind, provenance| {
             kind == EventKind::HookObservation && *provenance == Provenance::Structural
         },
@@ -246,9 +251,7 @@ fn device_worktree_matches(
                 matches.entry(key).or_default().push(found);
             }
         },
-    );
-
-    visited.map(|()| matches)
+    )
 }
 
 /// The worktree match a hook observation's `content` records, by the

@@ -63,8 +63,16 @@ impl World {
     }
 
     /// The world whose worktree matches say `matches` for `tree` around
-    /// each of the first `calls` calls of run `t`, when a tree is given.
+    /// each of the first `calls` calls of run `t`, when a tree is given,
+    /// all of it ingested by `parinn ingest`.
     fn matching(tree: Option<&str>, calls: u64) -> Self {
+        Self::recorded_by(tree, calls, false)
+    }
+
+    /// [`matching`](Self::matching), its two calls of run `t` and their
+    /// worktree matches ingested live, as the MCP server does, when
+    /// `live` says so (REC-19).
+    fn recorded_by(tree: Option<&str>, calls: u64, live: bool) -> Self {
         let p = Process::new();
         if let Some(tree) = tree {
             let matched: Vec<_> = (1..=calls)
@@ -83,6 +91,22 @@ impl World {
             .map(|l| format!("{l}\n"))
             .collect();
         let path = w.p.transcript(&lines);
+        if live {
+            let home =
+                administration::home::Home::locate(Some(w.p.parinn_home().as_os_str()), None)
+                    .unwrap();
+            let read = ingest::live::ingest_live(
+                &home,
+                Path::new(&path),
+                &redaction::Redactor::new(&[]).unwrap().0,
+                &ingest::Inputs::default(),
+                &mut ingest::live::RunSeats::default(),
+                None,
+                &mut key::random::OsEntropy,
+            );
+            assert!(read.unwrap().is_some());
+            return w;
+        }
         let (code, _, err) = w.p.invoke(&["ingest", "--path", &path], &DEV);
         assert_eq!(code, EXIT_OK, "{err}");
         w
@@ -295,17 +319,6 @@ fn a_result_bound_to_the_head_s_tree_is_an_own_check_that_answers_its_check() {
     assert_eq!(report["answered"], serde_json::json!(["fmt"]));
     assert_eq!(report["gaps"][0]["name"], "lint");
     assert_eq!(report["gaps"][0]["reason"], "its result failed");
-}
-
-#[test]
-fn a_result_bound_to_another_tree_is_no_result_of_this_commit() {
-    let w = World::bound(&TREE.replace('2', "3"));
-
-    let (code, receipt, err) = w.make(&[]);
-
-    assert_eq!(code, EXIT_OK, "{err}");
-    assert_eq!(json(&receipt)["body"]["results"], serde_json::json!([]));
-    assert!(!err.contains("unbound"), "it is no claim either: {err}");
 }
 
 #[test]
@@ -954,4 +967,5 @@ fn a_bound_result_that_answers_an_earlier_receipt_s_input_differently_is_refused
     );
 }
 
+mod binding;
 mod unbound;
