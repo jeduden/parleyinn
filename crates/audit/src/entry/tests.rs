@@ -205,6 +205,7 @@ fn each_counter_of_the_result_receipt_check_has_its_name() {
         Counter::WorktreeDigestNotKept.as_str(),
         "worktree_digest_not_kept"
     );
+    assert_eq!(Counter::HookOrderNotTaken.as_str(), "hook_order_not_taken");
     assert_eq!(
         Counter::ResultReceiptOtherTree.as_str(),
         "result_receipt_other_tree"

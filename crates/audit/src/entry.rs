@@ -272,6 +272,9 @@ pub enum Counter {
     /// because its worktree or the device key could not be read, or not
     /// within the hook budget (REC-28, I6).
     WorktreeDigestNotKept,
+    /// A start observation, end observation or worktree match is held
+    /// with no hook order, as the store could not take one (REC-28, I6).
+    HookOrderNotTaken,
     /// `parinn result-receipt make` left out a check's result the record
     /// binds to another commit's tree: it is no result of this commit
     /// (ENG-42, I6).
@@ -359,6 +362,7 @@ impl Counter {
             Self::ResultReceiptUnbound => "result_receipt_unbound",
             Self::WorktreeMatchUnknown => "worktree_match_unknown",
             Self::WorktreeDigestNotKept => "worktree_digest_not_kept",
+            Self::HookOrderNotTaken => "hook_order_not_taken",
             Self::ResultReceiptOtherTree => "result_receipt_other_tree",
             Self::ResultReceiptRecordUnread => "result_receipt_record_unread",
         }
