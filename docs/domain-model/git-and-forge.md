@@ -33,14 +33,14 @@ summary: >-
   it, never the path, so the record shows which harness sessions share a
   worktree (REC-28).
 - **Worktree match**: A structural hook observation recorded before and after
-  each `Bash` tool call of a planned check, holding the call's run, a subagent's
-  by the hook input's `agent_id`, and tool-use id, its worktree digest and hook
-  order (REC-28), the checked-out commit, its tree, and whether the worktree's
-  tracked and non-ignored untracked files are exactly that tree: `matches`,
-  `differs`, or `unknown` when that cannot be decided or the call runs in the
-  background, never read as `matches` (REC-27). A change to an ignored file is
-  not seen. It is no worktree checkpoint (Record): it carries no branch and no
-  diff.
+  each `Bash` tool call of a planned check, holding the call's tool-use id and
+  run (a subagent's when the hook input carries its `agent_id`, else the harness
+  session's main run, REC-27), its worktree digest and hook order (REC-28), the
+  checked-out commit, its tree, and whether the worktree's tracked and
+  non-ignored untracked files are exactly that tree: `matches`, `differs`, or
+  `unknown` when that cannot be decided or the call runs in the background,
+  never read as `matches` (REC-27). A change to an ignored file is not seen. It
+  is no worktree checkpoint (Record): it carries no branch and no diff.
 - **Forge**: The service that keeps remotes, issues, pull requests, reviews
   and branch protection, and approves and lands; its **forge reports** count
   as `asserted` (LANE-08). A **forge import grant** is the credential owner's

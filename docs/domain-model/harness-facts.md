@@ -24,7 +24,7 @@ It changes only harness configuration, under I7.
   session's own makes it nested. Its **start observation** is each of its
   `SessionStart` hook observations, keeping the worktree digest of the worktree
   its `cwd` resolves to; the session binding its hook handler keeps in the home
-  is no start observation and lies outside the record (REC-13), and its **end
+  (REC-13) is no start observation and lies outside the record, and its **end
   observation** the structural hook observation its `SessionEnd` hook records,
   keeping nothing of the input but the harness session (REC-28).
 - **Transcript**: The harness's file of what a harness session did. A
