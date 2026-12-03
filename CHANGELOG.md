@@ -21,7 +21,8 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
   digest, whether it passed, its tree, its evidence class and whether
   it was reused, and names no writer or event of the record. Each
   result stays `claim` while its tree is unbound: `make` names each
-  one on stderr with why and its planned command to run again, and
+  one on stderr by its check's name with why, to run again, and never
+  prints its command, which `plan` gives, and
   counts it under `result_receipt_unbound`. `make` first ingests every
   transcript, as `parinn ingest --all` does, and reads the record as one
   snapshot; a transcript that fails to ingest, or a hook observation

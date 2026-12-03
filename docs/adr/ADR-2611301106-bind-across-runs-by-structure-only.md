@@ -52,7 +52,8 @@ PRV-08).
   between a check's two worktree matches, so its result is `unbound`.
   Within the check's run, `seq` alone orders the calls.
 - `parinn result-receipt make` signs an `unbound` result as `claim`,
-  names it on stderr with why and its check's planned command, and
+  names its check on stderr with why, never its command, which
+  `parinn result-receipt plan` gives (I2), and
   audits and counts it under `result_receipt_unbound` (ENG-42, I6).
   The agent runs that check again, alone, for a clean result.
 - Transcript timestamps stay no structural field and never trusted

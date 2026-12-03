@@ -368,8 +368,8 @@ no program, then compare the record as one snapshot holds it; while a transcript
 fails to ingest or a hook observation waits outside the record, every result
 MUST be `unbound`.
 A result whose tree is `unbound` MUST be signed as `claim`, and `make` MUST name
-it with why and its check's planned command, for the check to be run again, and
-count and audit it (I6).
+its check with why, never its command, which `parinn result-receipt plan` gives,
+for the check to be run again, and count and audit it (I6).
 `make` MUST sign every commit it is asked for, pass or fail, and MUST sign each
 result and the review outcome exactly as recorded, so a receipt never raises a
 result's evidence class and always shows which results were reused and which

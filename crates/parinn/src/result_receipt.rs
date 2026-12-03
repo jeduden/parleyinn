@@ -231,9 +231,8 @@ fn planner(flags: &Flags) -> Result<Planner<'_>, Failure> {
 }
 
 /// `parinn result-receipt make ...`. Each result signed as `claim`
-/// because its tree is unbound is named on `stderr` with why and its
-/// planned command, to be run again, and audited and counted (ENG-42,
-/// I6).
+/// because its tree is unbound is named on `stderr` by its check, with
+/// why, to be run again, and audited and counted (ENG-42, I6).
 fn make_receipt(
     flags: &Flags,
     ctx: &Context,
@@ -284,30 +283,31 @@ fn make_receipt(
             ctx.audit(&why.occurrence()),
         );
     }
-    report_unbound(ctx, stderr, &list, &commands, &found);
+    report_unbound(ctx, stderr, &list, &found);
 
     print(stdout, &signed.receipt.to_value())
 }
 
 /// Names on `stderr` each check of `list` whose result in `found` is
-/// `unbound`, with why and its planned command in `commands`, for it to
-/// be run again, and audits and counts it (REC-27, ENG-42, I6). An
-/// audit that fails is logged and changes no exit status (I9).
+/// `unbound`, with why, for it to be run again, and audits and counts
+/// it (REC-27, ENG-42, I6). Its planned command, repository text, is
+/// never printed: `parinn result-receipt plan` gives it (I2). An audit
+/// that fails is logged and changes no exit status (I9).
 fn report_unbound(
     ctx: &Context,
     stderr: &mut dyn Write,
     list: &ListOfChecks,
-    commands: &[String],
     found: &BTreeMap<String, CheckOnTree>,
 ) {
-    for (check, command) in list.checks.iter().zip(commands) {
+    for check in &list.checks {
         let Some(Err(why)) = found.get(&check.name).map(|c| &c.tree) else {
             continue;
         };
         let names = why.names().map(|n| format!(" ({n})")).unwrap_or_default();
         let _ = writeln!(
             stderr,
-            "parinn result-receipt make: unbound {}: {}{names}; run it again: {command}",
+            "parinn result-receipt make: unbound {}: {}{names}; \
+             parinn result-receipt plan gives its command",
             check.name,
             why.detail()
         );
