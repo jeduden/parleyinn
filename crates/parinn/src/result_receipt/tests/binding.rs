@@ -210,3 +210,39 @@ fn make_signs_when_its_ingest_is_refused_over_a_store_that_holds_no_schema() {
     );
     assert_eq!(json(&receipt)["body"]["results"], serde_json::json!([]));
 }
+
+#[test]
+fn make_refuses_a_store_of_a_newer_schema() {
+    let w = World::new();
+    rusqlite::Connection::open(w.p.parinn_home().join("store.db"))
+        .unwrap()
+        .execute(
+            "UPDATE meta SET value = '999' WHERE key = 'schema_version'",
+            [],
+        )
+        .unwrap();
+
+    let (code, receipt, err) = w.make(&[]);
+
+    assert_ne!(code, EXIT_OK, "{err}");
+    assert_eq!(receipt, "", "no receipt is signed");
+    assert!(err.contains("parinn result-receipt make: "), "{err}");
+}
+
+#[test]
+fn each_part_of_the_record_make_could_not_read_is_audited_and_counted() {
+    let w = World::new();
+    let why = "a worktree match names no run or tool call";
+
+    w.p.with_context(&DEV, |ctx| {
+        report_left_out(
+            ctx,
+            &Found {
+                unread: vec![why, why],
+                ..Found::default()
+            },
+        );
+    });
+
+    assert_eq!(counted(&w.p, "result_receipt_record_unread"), [why, why]);
+}
