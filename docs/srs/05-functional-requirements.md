@@ -198,8 +198,8 @@ ingestion time.
 The harness session's MCP server MUST ingest its transcripts, the main agent's
 and each subagent's, as the harness appends to them (NFR-15), once it holds its
 session binding: the harness session's id and transcript path, taken only from
-what a `SessionStart` hook handler of its own harness process recorded in the
-home and resolved under SEC-18; before that it MUST ingest nothing as witnessed.
+what a `SessionStart` hook handler of its own harness process kept in the home
+and resolved under SEC-18; before that it MUST ingest nothing as witnessed.
 It MUST watch by polling or the platform's file-change facility, opening no
 socket (I4), and open each path without following a symlink swapped in after
 SEC-18's check.
@@ -515,6 +515,9 @@ order: its place among the hook observations this node's hook handlers recorded,
 taken under one lock across the home's processes while its hook runs, increasing
 and never reused on this node; one whose hook order cannot be taken within its
 hook budget MUST keep none, counted and audited (I6).
+A worktree digest and a hook order MUST be kept as structural fields of the hook
+observation's event in the writer log that records it (REC-19), so REC-29 reads
+them from the writer logs alone (I10).
 Ingest MUST record a structural completion event naming the tool-use id that a
 background-end line's opening field names (ASM-25), only from a background-end
 line (Claude Code: `promptSource` `system` with `origin.kind`
@@ -524,7 +527,7 @@ not read as ASM-25 says MUST record none, counted and audited as format drift
 (REC-26).
 ParleyInn MUST NOT install the `SessionEnd` hook until recordings on a supported
 Claude Code release show that its empty answer with exit 0 puts nothing where
-the model reads it (ASM-02).
+the model reads it (ASM-23).
 
 ### REC-29
 

@@ -265,6 +265,7 @@ Feature: Assumptions register (ASM)
     Then no "PreToolUse" of a harness session comes before its "SessionStart", and none after its "SessionEnd"
     And a "SessionEnd" with "reason" "clear" ends one harness session before the next one's "SessionStart"
     And a recorded call run in the background either ends before its harness session's "SessionEnd" or is named as outliving it
+    And no line the model reads after a "SessionEnd" hook that wrote nothing and exited 0 carries anything of that hook
 
   @ASM-24 @pending
   Scenario: an "Agent" tool result names its subagent, and a foreground subagent lies between that call and its result (S1, S3)

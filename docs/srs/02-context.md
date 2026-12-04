@@ -310,14 +310,17 @@ of its own and inherits what that environment sets
   before the harness session's first `PreToolUse`, and `SessionEnd`, where
   recorded, after its last `PostToolUse`, after a background subagent's in print
   mode; `reason` `clear` on a `/clear`; three flows record no `SessionEnd`;
-  whether a call run in the background outlives the end is not recorded
+  whether a call run in the background outlives the end, and what a `SessionEnd`
+  hook's empty answer reaches, are not recorded
 - Verified in: S1, S13
 - Affects: REC-28, REC-29, §9.1
 
 A harness session makes no tool call before its `SessionStart` hook handlers
 return and none after its `SessionEnd` hook starts, but a call run in the
 background may outlive it; each later end records `SessionEnd` again, and a
-resume records `SessionStart` first; a `SessionEnd` may never start (ASM-10)
+resume records `SessionStart` first; a `SessionEnd` may never start (ASM-10); a
+`SessionEnd` hook that writes nothing and exits 0 puts nothing where the model
+reads it
 
 ### ASM-24
 

@@ -155,11 +155,12 @@ back each fact, with four findings that shape the decision:
   names is a structural field under REC-02.
 - **Three assumptions.** ASM-23: a harness session makes no tool call before its
   `SessionStart` hook returns, or after its `SessionEnd` hook starts, except
-  calls run in the background. ASM-24: a foreground subagent's tool calls lie
-  between its parent's `Agent` call and that call's tool result, except calls
-  run in the background, and its tool hook inputs carry its `agent_id`. ASM-25:
-  only the harness writes a background-end line, and its opening fields come
-  before any text the model wrote.
+  calls run in the background, and a `SessionEnd` hook that writes nothing and
+  exits 0 puts nothing where the model reads it. ASM-24: a foreground subagent's
+  tool calls lie between its parent's `Agent` call and that call's tool result,
+  except calls run in the background, and its tool hook inputs carry its
+  `agent_id`. ASM-25: only the harness writes a background-end line, and its
+  opening fields come before any text the model wrote.
 - **Names.** The model gains the start observation and end observation of a
   harness session, the hook order, the worktree digest, the background-end line
   and the completion event; neither "notification" nor "notice" names a
@@ -195,7 +196,7 @@ review itself.
 
 | Risk                                                        | What answers it                                                                                                             |
 | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| the `SessionEnd` hook becomes a path to the model           | no output, nothing on stderr, exit 0 on every path; not installed until a `SessionEnd` recording backs ASM-02               |
+| the `SessionEnd` hook becomes a path to the model           | no output, nothing on stderr, exit 0 on every path; not installed until a `SessionEnd` recording backs ASM-23               |
 | a hook observation keeps model-written text or a path       | PRV-08 limits a tool call's hook observation and an end observation to REC-27's and REC-28's fields; a digest, never a path |
 | typed text records a completion event                       | only a background-end line's marks record one (ASM-25); the `queue-operation` line never does                               |
 | model text inside a background-end line names another call  | the tool-use id is read only from the line's opening field, before the model-written summary                                |
@@ -240,7 +241,8 @@ rule. ADR-2611301106's decision text stays as it is.
 ## Consequences
 
 - REC-27, REC-28 and REC-29 stay `@pending` until recordings on a supported
-  Claude Code release back ASM-02 for `SessionEnd` and ASM-23 to ASM-25.
+  Claude Code release back ASM-23 to ASM-25, what a `SessionEnd` hook's empty
+  answer reaches among them.
   Unrecorded now: a background `Bash` call's background-end line, a continued
   subagent, and whether a call run in the background outlives its harness
   session's end.
