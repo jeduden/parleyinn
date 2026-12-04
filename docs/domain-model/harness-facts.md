@@ -23,7 +23,7 @@ It changes only harness configuration, under I7.
   of it descends from, read inside the core: a harness process above the harness
   session's own makes it nested. Its **start observation** is each of its
   `SessionStart` hook observations, keeping the worktree digest of the worktree
-  its `cwd` resolves to, and its **end observation** the structural hook
+  its `cwd` resolves to, and its **end observation** each structural hook
   observation its `SessionEnd` hook records, keeping nothing of the input but
   the harness session (REC-28). The session binding its hook handler keeps in
   the home (REC-13) is no start observation and lies outside the record.
@@ -99,14 +99,14 @@ It changes only harness configuration, under I7.
   model reply that ends it. A **turn end** is that reply: one that stops for no
   tool call and no harness pause. A **subagent end** is a subagent's
   `subagent_result` event (REC-19) or, for one run in the background, the
-  completion event of the background-end line naming it while no call it or a
-  run below it runs is still running (REC-28, REC-29). A **user turn** is the
-  turn that text typed at the harness's own input starts (its prompt, or the
-  terminal the launcher hosts): a person's message in `interactive` deployment
-  mode, a pipeline's in `automation`. A line the launcher carried in starts no
-  user turn: the launcher records the carried text's commitment as its **turn
-  trigger** (what started a turn, LANE-14). Only that typed text is `user`,
-  trusted only when matched to the prompt commitment of the text a
+  completion event of the background-end line naming it while neither it nor a
+  run below it runs a call in the background (LMK-01, REC-29). A **user turn**
+  is the turn that text typed at the harness's own input starts (its prompt, or
+  the terminal the launcher hosts): a person's message in `interactive`
+  deployment mode, a pipeline's in `automation`. A line the launcher carried in
+  starts no user turn: the launcher records the carried text's commitment as its
+  **turn trigger** (what started a turn, LANE-14). Only that typed text is
+  `user`, trusted only when matched to the prompt commitment of the text a
   `UserPromptSubmit` hook got and its hook handler found the attended mark
   (PRV-04), while no run on the node leaves R3 or R8 open (PRV-08). Other free
   text the harness writes or adds to the model's input is `harness_text`, never

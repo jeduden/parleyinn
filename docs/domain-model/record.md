@@ -131,13 +131,14 @@ from
   is recorded once, in the writer of the run it belongs to; every other run
   repeating it records a **repeat reference** to that event's address, never a
   copy (REC-04). The run it belongs to is the one no **fork observation**, a
-  start observation with `source` = `fork`, names; with none, the run that first
-  recorded it, as a structural **repeat owner** event in the device seat
-  records. A fork's line read before its owner's is **held** at an ingest marker
-  until its owner's transcript is ingested or gone, or 30 s pass. A repeated
-  line with a purged line's `uuid` is refused: audited, counted, never recorded
-  again (SEC-31). An **ingest position** is the byte length ingest read and its
-  consumed-prefix hash, purged lines' bytes zeroed (REC-03, SEC-31).
+  `SessionStart` hook observation with `source` = `fork` (REC-04), names; with
+  none, the run that first recorded it, as a structural **repeat owner** event
+  in the device seat records. A fork's line read before its owner's is **held**
+  at an ingest marker until its owner's transcript is ingested or gone, or 30 s
+  pass. A repeated line with a purged line's `uuid` is refused: audited,
+  counted, never recorded again (SEC-31). An **ingest position** is the byte
+  length ingest read and its consumed-prefix hash, purged lines' bytes zeroed
+  (REC-03, SEC-31).
 - **Worktree checkpoint**: An event recording a worktree's commit, branch and
   redacted diff since the previous worktree checkpoint (REC-20).
 - **Derived artifact**: Anything computed from the record and the node's key
