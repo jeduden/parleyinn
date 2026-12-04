@@ -256,11 +256,17 @@ Feature: Engineering quality (ENG)
     And each citation resolves to a test that exists and is not ignored
 
   @ENG-23 @P0 @pending
-  Scenario: releases are semver with a changelog, upgrade notes and migration tests
-    Given a release candidate version
+  Scenario Outline: releases are semver with a changelog and upgrade notes, and migration tests start at 1.0.0
+    Given a release candidate version "<version>" that <change>
     Then its version is valid semantic versioning
     And the changelog and upgrade notes have a section for it
-    And migrations from every previous minor version are tested
+    And <compatibility>
+
+    Examples:
+      | version | change                                     | compatibility                                                                                |
+      | 0.4.0   | raises a segment's format version in place | its upgrade notes name the change and say a segment at the earlier format version is refused |
+      | 1.0.0   | changes nothing                            | no migration test is required, since no earlier minor release at or after 1.0.0 exists       |
+      | 1.2.0   | raises a segment's format version          | migrations from 1.0 and 1.1 are tested, and each deprecation announced in 1.1 still works    |
 
   @ENG-24 @P0
   Scenario: SECURITY.md names a private channel and a 90-day disclosure policy

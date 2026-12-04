@@ -195,6 +195,8 @@ Open only the [SRS](docs/srs/index.md) section a task touches.
 - Every direct dependency needs an accepted ADR under `docs/adr/`, listed in
   [DEPENDENCIES.md](DEPENDENCIES.md) (ENG-18, ENG-26); aim to add none
 - Run `mdsmith merge-driver install` once per clone (development.md says why)
+- Before 1.0.0, keep no backward compatibility: change formats in place, with no
+  migration, old-format reader or deprecation; ADM-05 and ENG-23 start at 1.0.0
 
 ## Review
 
@@ -281,18 +283,16 @@ indexed by [PLAN.md](PLAN.md). The `plan-*` skills under `.claude/skills` drive
 them. When implementing work tracked by `plan/`:
 
 - Update the plan file **as part of implementation**, not a follow-up
-- Check off tasks and acceptance criteria as they're verified
+- Check off tasks and criteria as verified; if work deviates, update the plan
 - Move front-matter `status`: `🔲` → `🔳` on start, `✅` when done
-- If implementation deviates, update plan text to match
 - Run `mdsmith fix PLAN.md` after editing front matter
 - Each phase names the ids it closes and the scenarios it takes off `@pending`
 
 ## Reporting
 
-Report in the SRS's terms, not the source's.
+Report in the SRS's terms — requirements met, scenarios taken off `@pending`,
+invariants upheld — not in the functions or types touched.
 
-- Speak of requirements met, scenarios taken off `@pending`, and invariants
-  upheld — not the functions or types touched.
 - Reach for a source entity only when the requirement frame cannot carry the
   point, and trace from the requirement down to it.
 - Name the mechanism that verified a claim — cucumber scenario, fuzz target,

@@ -62,18 +62,24 @@ Feature: Administration and lifecycle (ADM)
       | a managed policy file the person's OS user can write, containing "recall.max_k = 5" | parinn status | exits 0, shows managed policy refused as writable by the person's OS user and counts "managed_policy_invalid"                                                               | records every event of the run                                                                              |
 
   @ADM-05 @P0 @I1 @pending
-  Scenario: segment and schema migrations run forward after a verified backup and newer versions are refused
+  Scenario Outline: from 1.0.0 on migrations run forward after a verified backup, an older version no migration covers is refused, and a newer version is always refused
     Given an isolated ParleyInn home
-    And a home whose segments and derived artifacts are at the previous version
+    And a node running ParleyInn release "<node>"
+    And a home whose segments and store were written by release "<home>", at format and schema versions older than release "<node>" writes
     And a segment whose format version is newer than this node supports
     When the person runs "parinn migrate"
-    Then a verified backup with its audit chain exists from before the migration
-    And the segments and derived artifacts report the current version
-    And the newer segment is refused, named in the output and left unchanged
+    Then <outcome>
+    And the newer segment is refused, named in the output, audited, counted and left unchanged
     Given derived artifacts whose schema version is newer than this node supports
     When the person runs "parinn status"
     Then the command exits 3
     And the derived artifacts are unchanged
+
+    Examples:
+      | node  | home  | outcome                                                                                                                                           |
+      | 0.5.0 | 0.4.0 | the home's segments and store are refused, named in the output, audited, counted and left unchanged                                               |
+      | 1.0.0 | 0.9.0 | the home's segments and store are refused, named in the output, audited, counted and left unchanged                                               |
+      | 1.1.0 | 1.0.0 | a verified backup with its audit chain exists from before the migration, and the segments and store report the current format and schema versions |
 
   @ADM-06 @P0 @I1 @I6 @pending
   Scenario: a backup restore keeps every later removal and never reuses a writer's log
