@@ -7,8 +7,8 @@
 //! It fails closed. A writer whose lines name no run, or two, is a run
 //! of its own that no harness session holds and no parent link names,
 //! so it orders nothing. A subagent's run whose agent id no `Agent` tool
-//! result of its harness session claims, or two claim, has a parent link
-//! naming no tool call. It reads only what it is given, from the writer
+//! result of its harness session claims, or two claim, or that two
+//! writers' lines name, has a parent link naming no tool call. It reads only what it is given, from the writer
 //! logs: no clock, no disk (I10).
 
 use std::collections::BTreeMap;
@@ -84,13 +84,16 @@ impl Agents<'_> {
     }
 
     /// The parent link of the run `id`: none for a main run; for a
-    /// subagent's, the one `Agent` call of a run of its harness session
-    /// whose tool result claims its agent id, else one naming no tool
-    /// call.
+    /// subagent's that one writer's lines name, the one `Agent` call of a
+    /// run of its harness session whose tool result claims its agent id;
+    /// else one naming no tool call (REC-02).
     fn parent(&self, id: &RunId) -> Parent {
         let (session, Some(agent)) = id else {
             return Parent::None;
         };
+        if self.writer_of(session, agent).is_none() {
+            return Parent::NamesNothing;
+        }
         match self
             .claims
             .get(&(session.as_str(), agent.as_str()))

@@ -268,3 +268,25 @@ fn an_observation_or_completion_event_that_does_not_read_is_counted_as_unread() 
     );
     assert_eq!(got.sessions["s"].ends, [None, None]);
 }
+
+#[test]
+fn a_subagent_run_two_writers_name_has_a_parent_link_naming_no_tool_call() {
+    let lines = Lines {
+        named: BTreeMap::from([
+            (w(1), run("s", None)),
+            (w(2), run("s", Some("a"))),
+            (w(3), run("s", Some("a"))),
+        ]),
+        claims: BTreeMap::from([(w(1), vec![("a".to_owned(), "t1".to_owned())])]),
+        unread: Vec::new(),
+    };
+    let calls: BTreeMap<_, _> = lines
+        .named
+        .keys()
+        .map(|w| (*w, vec![call("x", 1)]))
+        .collect();
+
+    let got = record(&calls, &lines, Observed::default());
+
+    assert_eq!(got.runs[&run("s", Some("a"))].parent, Parent::NamesNothing);
+}
