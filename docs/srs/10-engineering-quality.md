@@ -483,9 +483,16 @@ test that exists and is not ignored.
 - Pri: P0
 - Ver: T, I
 
-Releases MUST follow semantic versioning, ship a changelog and upgrade notes,
-and test migrations from every previous minor version.
-Deprecations MUST last at least one minor release.
+Releases MUST follow semantic versioning and ship a changelog and upgrade notes.
+Backward compatibility starts at 1.0.0: from 1.0.0 on, each release MUST test
+migrations from every earlier minor release at or after 1.0.0, and a deprecation
+MUST last at least one minor release.
+Before 1.0.0 a release MAY change a segment format, store schema, CLI command,
+MCP tool, settings key, event or the GitHub action's interface (ENG-43) in
+place, with no migration, old-format reader or deprecation, and its upgrade
+notes MUST name each such change; when it raises a segment's format version or
+the store's schema version, they MUST also say that a segment or store at the
+earlier version is refused (ADM-05).
 
 ### ENG-24
 

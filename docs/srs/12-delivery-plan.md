@@ -78,13 +78,15 @@ is benchmarked with REC-27, ahead of the rest of NFR-01 in M7.
   ingest, wait for M5), SEC-12 in part (quarantine by selector; its flag row
   waits for PRV-07 in M5), SEC-15..18 (SEC-17 in part: the recorded review and
   the release gate wait for M5), OPS-01..03, ADM-04, ADM-05 in part (versioned
-  segments and store, a newer version refused; migrations come with ADM-05
-  changed in M3), ADM-09 in part (its landmark row waits for LMK-01 in M3),
-  ADM-11, ENG P0 gates but ENG-23 in part (semantic versions and a changelog;
-  its migration tests wait for M5) and ENG-29 in part (the ADR gate on a change
-  to an invariant or an I2-review row; its clause on building B1 to B3
-  components past a prototype waits for M7), with ENG-06 in part (migration
-  kills wait for M3), NFR-03, NFR-04 and NFR-05 in part (benchmarked and gated
+  segments and store, an older or newer version refused; the migrations that
+  start at 1.0.0 come with ADM-05 changed in M3), ADM-09 in part (its landmark
+  row waits for LMK-01 in M3), ADM-11, ENG P0 gates but ENG-23 in part
+  (semantic versions, a changelog and upgrade notes naming each change made in
+  place; its migration tests from 1.0.0 on wait for M5) and ENG-29 in part (the
+  ADR gate on a change to an invariant or an I2-review row; its clause on
+  building B1 to B3 components past a prototype waits for M7), with ENG-06 in
+  part (migration kills wait for M3), NFR-03, NFR-04 and NFR-05 in part
+  (benchmarked and gated
   by ENG-15; NFR-04's target and NFR-05's target on the reference hardware wait
   for M5) and ENG-15 in part (NFR-01 waits for M7 but for REC-27's hooks,
   NFR-05's target for M5) and ENG-22 in part (every statement citing a passing

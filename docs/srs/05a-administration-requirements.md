@@ -95,11 +95,18 @@ makes such a change there (open: OQ-06).
 - Ver: T
 - Traces: I1
 
-Format changes to segments and schema changes to derived artifacts MUST be
-versioned forward-only migrations, preceded by an automatic verified backup
-under ADM-06.
+From 1.0.0 on, a change to a segment's format version or the store's schema
+version MUST come with a versioned forward-only migration from the format and
+schema versions of every earlier release at or after 1.0.0, preceded by an
+automatic verified backup under ADM-06.
+Before 1.0.0 such a change MUST raise the format or schema version in place,
+with no migration.
 ParleyInn MUST refuse to open a segment or store with a newer version than it
-supports.
+supports, and one with an older version that no migration covers: before 1.0.0
+every older one, and from 1.0.0 on one written by a release before 1.0.0.
+Each refusal MUST be audited, counted and named in the output, and MUST leave
+the segment or store unchanged, so the release that wrote it still reads it
+(I1).
 
 ### ADM-06
 
