@@ -657,3 +657,49 @@ fn a_background_call_in_a_run_below_the_check_s_subagent_orders_nothing_above_it
 
     assert_eq!(decided.map_err(|b| b.run), Err(main_run("s")));
 }
+
+#[test]
+fn a_completion_event_at_or_before_its_background_call_leaves_it_running() {
+    let mut record = with_check();
+    record
+        .runs
+        .get_mut(&main_run("s"))
+        .unwrap()
+        .calls
+        .get_mut(&w(1))
+        .unwrap()
+        .push(background("bg", 5));
+    for at in [4, 5] {
+        record.completions.insert((w(1), "bg".to_owned()), seq(at));
+        assert_eq!(
+            decide(&record).map_err(|b| (b.run, b.still_running)),
+            Err((main_run("s"), true)),
+            "{at}"
+        );
+    }
+}
+
+#[test]
+fn a_parent_link_naming_a_tool_use_id_two_calls_share_orders_nothing() {
+    let mut record = siblings(vec![check_call()]);
+    record
+        .runs
+        .get_mut(&main_run("s"))
+        .unwrap()
+        .calls
+        .get_mut(&w(1))
+        .unwrap()
+        .push(call("chk-a", 21, Some(22)));
+    let run = sub_run("s", "chk");
+    let checked = check_call();
+
+    let decided = record.between(&Check {
+        run: &run,
+        writer: w(3),
+        call: &checked,
+        orders: (Some(10), Some(20)),
+        digest: None,
+    });
+
+    assert_eq!(decided.map_err(|b| b.run), Err(main_run("s")));
+}
