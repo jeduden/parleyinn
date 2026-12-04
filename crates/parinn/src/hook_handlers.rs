@@ -432,11 +432,12 @@ impl<'j> Recording<'j> {
             attended: self.job.attended,
             ancestry: ancestry.map(|a| (a.harnesses as u64, a.nested)),
             harness: ancestry.and_then(|a| a.harness),
-            worktree_digest: input
-                .cwd
-                .as_deref()
-                .and_then(|cwd| self.worktree_root(Path::new(cwd)))
-                .and_then(|root| self.digest(keying, &root)),
+            // Only a start observation keeps a digest (REC-28): no other
+            // hook reads its worktree.
+            worktree_digest: keying.and_then(|keying| {
+                let root = self.worktree_root(Path::new(input.cwd.as_deref()?))?;
+                self.digest(Some(keying), &root)
+            }),
             ..self.pathless(session, self.offset(Path::new(path), roots), None)
         };
         let audited = limited.get();

@@ -906,3 +906,28 @@ fn an_untaken_session_binding_says_whether_any_mcp_server_ever_took_one() {
 }
 mod session_end;
 mod tool_calls;
+
+#[test]
+fn only_a_session_start_reads_its_worktree_for_a_digest() {
+    for name in ["SessionStart", "UserPromptSubmit"] {
+        let mut p = Process::new();
+        let file = p.parinn_home().parent().unwrap().join("a-file");
+        fs::write(&file, "x").unwrap();
+        let cwd = file.join("below");
+
+        hook(&mut p, name, |p| {
+            let mut input: Value = serde_json::from_str(&match name {
+                "SessionStart" => session_start(p, "s1", "startup"),
+                _ => user_prompt_submit(p, "s1", "p1", "hello"),
+            })
+            .unwrap();
+            input["cwd"] = json!(cwd);
+            input.to_string()
+        });
+
+        let read = entries(&p)
+            .iter()
+            .any(|(counter, _)| counter.as_deref() == Some("worktree_digest_not_kept"));
+        assert_eq!(read, name == "SessionStart", "{name}: {:?}", entries(&p));
+    }
+}
