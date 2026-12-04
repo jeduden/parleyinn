@@ -32,9 +32,9 @@ running the check again changes nothing. OQ-59 names the missing links.
 On 1 December 2026 the stakeholder chose to record four facts as
 structural fields, in one record and one pull request. Then "run it
 again once your other work is done" gives a clean result. A fifth
-was added the same day. A subagent's worktree match
-names its harness session's main run, so its own planned check stays
-unbound.
+was added the same day: without the hook input's `agent_id`, a
+subagent's worktree match would name its harness session's main run,
+and its own planned check would stay unbound.
 
 Each fact is a structural field of a hook observation or of a
 transcript line. I2 lets a hook observation count only as PRV-08
