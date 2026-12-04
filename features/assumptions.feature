@@ -264,6 +264,7 @@ Feature: Assumptions register (ASM)
     When the hook inputs of each harness session are read in the order they fired
     Then no "PreToolUse" of a harness session comes before its "SessionStart", and none after its "SessionEnd"
     And a "SessionEnd" with "reason" "clear" ends one harness session before the next one's "SessionStart"
+    And a resumed harness session records "SessionStart" again before its first "PreToolUse", and each later end of it records "SessionEnd" again
     And a recorded call run in the background either ends before its harness session's "SessionEnd" or is named as outliving it
     And no line the model reads after a "SessionEnd" hook that wrote nothing and exited 0 carries anything of that hook
 
