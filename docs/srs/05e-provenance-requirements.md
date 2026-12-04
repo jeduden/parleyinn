@@ -358,9 +358,9 @@ A subagent's delegated task, which its transcript carries as a `user` line, MUST
 be classified untrusted `harness_text`, never `user` (OWN-24).
 So MUST the input of a harness session whose process descends from a run's tool
 call, which the hook handlers MUST tell from their own process ancestry, read
-inside the core, any harness process among their ancestors making the harness
-session nested, recorded as a structural hook observation; a marker the harness
-sets, where spike S1 confirms one, MAY name the starting run.
+inside the core, any harness process among their ancestors making the session
+nested, recorded as a structural hook observation; a marker the harness sets,
+where spike S1 confirms one, MAY name the starting run.
 
 ### PRV-16
 
