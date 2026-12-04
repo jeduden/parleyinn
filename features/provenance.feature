@@ -9,7 +9,7 @@ Feature: Provenance and trust (PRV)
   Scenario: every event carries its writer and exactly one provenance class from the closed set
     Given an isolated ParleyInn home
     And an agent run with a Claude Code transcript "every-kind"
-    And "every-kind" contains a user turn, assistant text, a tool call, Bash, WebFetch and MCP tool results, a file read, a subagent's report, lifecycle metadata, a system reminder, a background-end line and a malformed line
+    And "every-kind" contains a user turn, assistant text, a tool call, Bash, WebFetch and MCP tool results, a file read, a subagent's delegate report, lifecycle metadata, a system reminder, a background-end line and a malformed line
     And a principal act, a pin written from a device seat, a pin a run seat wrote, a post from another seat and a room act of the run's seat are recorded in the run's room, and a retention purge's tombstone naming that room's content on the recording device's seat there
     And the Bash tool call of "every-kind" was ingested by an earlier ingest than its tool result
     And the person ran "parinn canary" and "parinn backup create" on this node
