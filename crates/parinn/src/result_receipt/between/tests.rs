@@ -312,6 +312,9 @@ fn with_subagent(agent: CallInterval, calls: Vec<CallInterval>) -> Record {
     record
 }
 
+/// Under REC-29 (c) a run reached through a parent link is ordered by
+/// the call it descends from, not by its own calls: the subagent's call
+/// in writer 4 lies inside its foreground `Agent` call.
 #[test]
 fn a_foreground_subagent_ordered_by_its_agent_call_is_apart() {
     for agent in [call("a", 3, Some(8)), call("a", 12, Some(14))] {
@@ -445,6 +448,29 @@ fn a_sibling_of_the_checks_subagent_is_apart_when_its_agent_call_was_answered_fi
         Err(main_run("s")),
         "made in the same message as the check's subagent's Agent call"
     );
+}
+
+#[test]
+fn a_call_of_the_common_run_in_another_writer_runs_between() {
+    let mut record = siblings(vec![check_call()]);
+    record
+        .runs
+        .get_mut(&main_run("s"))
+        .unwrap()
+        .calls
+        .insert(w(5), vec![call("y", 1, Some(2))]);
+    let run = sub_run("s", "chk");
+    let checked = check_call();
+
+    let decided = record.between(&Check {
+        run: &run,
+        writer: w(3),
+        call: &checked,
+        orders: (Some(10), Some(20)),
+        digest: None,
+    });
+
+    assert_eq!(decided.map_err(|b| b.run), Err(main_run("s")));
 }
 
 #[test]

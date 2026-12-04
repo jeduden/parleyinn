@@ -497,7 +497,7 @@ exit 0 puts nothing where the model reads it (ASM-02).
 
 - Pri: P1
 - Ver: T
-- Traces: I1, I2, I6, I9
+- Traces: I1, I2, I6, I9, I10
 
 Each `SessionStart` hook observation, a harness session's start observation, and
 each worktree match MUST keep the worktree digest of the worktree its harness
@@ -558,10 +558,12 @@ any run this node holds, MUST count as still running.
 A run of a harness session with no start observation, such as one only
 `parinn ingest` recorded, MUST count as in the check's worktree and running.
 A parent link that names no tool call, and a start observation, end observation
-or worktree match with no hook order, MUST order nothing. A run's tool calls,
-the check's run's included, MUST be ordered by `seq` only within one writer: a
-tool call of the run in a writer other than the one that holds the check's call,
-or the parent's call, MUST count as running between the matches.
+or worktree match with no hook order, MUST order nothing. A run's tool calls
+MUST be ordered by `seq` only within one writer: a tool call of the check's run,
+or of the run both descend from under (c), in a writer other than the one that
+holds the call it is ordered against MUST count as running between the matches.
+Under (c), a run reached through a parent link is ordered by the call it
+descends from, not by its own calls.
 Each result another run leaves `unbound` MUST be reported with why, naming that
 run by its writers, never by transcript text, and counted and audited under
 `result_receipt_unbound` (ENG-42, I6); the decision MUST read only the writer

@@ -121,9 +121,10 @@ back each fact, with four findings that shape the decision:
   event. Whatever else holds, a call run in the background with no completion
   event still runs. A run reached through a parent link counts only when it, and
   every run below it, holds no call run in the background, so an interim
-  background-end line ends nothing. A run's tool calls are ordered by `seq` only
-  within one writer, so a call in another writer counts as running between the
-  matches.
+  background-end line ends nothing. A run's tool calls are ordered by `seq`
+  only within one writer, so a call of the check's run, or of the run both
+  descend from, in another writer counts as running between the matches; a run
+  reached through a parent link is ordered by the call it descends from.
 - **PRV-08 changes.** Five of its sentences change, and its length stays
   at 50 lines. Its first sentence on a `user` line now begins "A
   transcript line MUST be classified `user` only when it contains text
