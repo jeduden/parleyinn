@@ -47,10 +47,6 @@ a process tree of its own (phase 4's finding). `check` refuses an
 every entry and tree, and audits each refusal and gap under
 `result_receipt_refused` and `result_receipt_gap`.
 
-Open. LANE-05 takes a result's tree from a worktree checkpoint
-(REC-20), which is not built, so every result is `unbound` and signed
-as `claim`, and every check stays a gap.
-
 Ruling, 29 November 2026. The stakeholder chose, in the plan's
 project thread, to bind the tree with a worktree match. It is recorded
 at each planned check's tool call, before and after it (REC-27,
@@ -72,6 +68,12 @@ Open: `PostToolUseFailure`.
 
 Progress: `make` binds by worktree matches (REC-27, ADR-2611301106).
 REC-27 stays `@pending`.
+
+Progress: ADR-2612031005, accepted on 3 December, has its links built:
+REC-27's
+`agent_id`, REC-28's facts, REC-02's parent tool call, and REC-29's
+binding in `make`. All stay `@pending` until recordings back ASM-02 and
+ASM-23 to ASM-25.
 
 ENG-42's and ENG-44's scenarios name the token key of phase 11. ENG-44's
 also runs the decision code over the review outcome again, in phase 5.

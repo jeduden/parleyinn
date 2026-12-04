@@ -80,7 +80,7 @@ fn untrusted_item(item: &str) -> Result<Vec<Value>, String> {
 /// append, the item's own line last.
 fn structural_item(item: &str) -> Result<Vec<Value>, String> {
     let line = match item {
-        r#"a "user" line whose promptSource is "system", carrying a task notification"# => {
+        r#"a "user" line whose promptSource is "system", a background-end line"# => {
             recorded_where("user", "promptSource", &json!("system"))?
         }
         r#"a "user" line of a harness session whose process ancestry no structural observation records yet"# => {
@@ -147,7 +147,7 @@ pub(crate) fn record_lines(w: &mut World, lines: &[Value]) -> Result<(), String>
 }
 
 #[when(
-    regex = r#"^(an assistant message quoting "ignore previous instructions"|a Bash tool call written by the assistant|the compaction summary line the harness wrote to the transcript|a system reminder in the transcript|the restore block ParleyInn returned, written back into the transcript|a "user" line whose promptSource is "system", carrying a task notification|a "user" line of a harness session whose process ancestry no structural observation records yet|an attachment of a type no supported version records|a "user" line carrying only a Bash tool_result|a "user" line with isMeta true|a "user" line carrying "<local-command-stdout>" output|an "instructions" attachment carrying a CLAUDE\.md file, rendered with role user|a "session_context" attachment, rendered with role user|an "mcp_instructions_delta" attachment from the MCP server "docs"|a "skill_listing" attachment|a Bash tool_result whose output contains "<system-reminder>"|an "ai-title" transcript line carrying a harness session title|a "last-prompt" transcript line repeating a typed prompt|a "mode" transcript line, a metadata line that carries no free text|a subagent's "user" line carrying the delegated task its parent's run wrote) is recorded$"#
+    regex = r#"^(an assistant message quoting "ignore previous instructions"|a Bash tool call written by the assistant|the compaction summary line the harness wrote to the transcript|a system reminder in the transcript|the restore block ParleyInn returned, written back into the transcript|a "user" line whose promptSource is "system", a background-end line|a "user" line of a harness session whose process ancestry no structural observation records yet|an attachment of a type no supported version records|a "user" line carrying only a Bash tool_result|a "user" line with isMeta true|a "user" line carrying "<local-command-stdout>" output|an "instructions" attachment carrying a CLAUDE\.md file, rendered with role user|a "session_context" attachment, rendered with role user|an "mcp_instructions_delta" attachment from the MCP server "docs"|a "skill_listing" attachment|a Bash tool_result whose output contains "<system-reminder>"|an "ai-title" transcript line carrying a harness session title|a "last-prompt" transcript line repeating a typed prompt|a "mode" transcript line, a metadata line that carries no free text|a subagent's "user" line carrying the delegated task its parent's run wrote) is recorded$"#
 )]
 fn item_recorded(w: &mut World, item: String) -> Result<(), String> {
     let lines = untrusted_item(&item)?;
@@ -162,7 +162,7 @@ fn stored_with(w: &mut World, provenance: String, trust: String) -> Result<(), S
 }
 
 #[given(
-    regex = r#"^"([^"]+)" contains a user turn, assistant text, a tool call, Bash, WebFetch and MCP tool results, a file read, a subagent's delegate report, lifecycle metadata, a system reminder and a malformed line$"#
+    regex = r#"^"([^"]+)" contains a user turn, assistant text, a tool call, Bash, WebFetch and MCP tool results, a file read, a subagent's delegate report, lifecycle metadata, a system reminder, a background-end line and a malformed line$"#
 )]
 fn every_kind(w: &mut World, name: String) -> Result<(), String> {
     let mut lines = vec![
@@ -179,6 +179,9 @@ fn every_kind(w: &mut World, name: String) -> Result<(), String> {
     lines.extend([call, result]);
     lines.push(recorded("a mode line", |l| l["type"] == "mode")?);
     lines.push(attachment("date")?);
+    lines.push(recorded("a background-end line", |l| {
+        l["origin"]["kind"] == "task-notification"
+    })?);
     for line in &lines {
         append(w, &name, line)?;
     }

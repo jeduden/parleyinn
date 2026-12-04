@@ -489,7 +489,7 @@ row: "- [{title}]({filename}) — {summary}"
 - [1. Introduction](01-introduction.md) — Purpose and intent of ParleyInn, and where the rest of section 1 lives: the invariants, the scope and the non-goals each in their own file, and every term in the domain model.
 - [1.4 Scope](01b-scope.md) — Scope by context layer: ParleyInn implements the record, pin, recall and kernel layers; long-term memory is out of scope. Claude first, room summaries from the facilitator, and the room view on loopback (B1), then on enrolled devices (B2), with any wider reach an open question (OQ-38).
 - [1.5 Non-goals for v1](01c-non-goals.md) — What ParleyInn v1 deliberately does not do, NG1 onward, each with its reason.
-- [2. Context](02-context.md) — Stakeholders, deployment context, the assumptions register (ASM-01..21) about Claude Code behaviour that M0 must verify, the hard constraints (CON-01..06), and the personas U1–U9.
+- [2. Context](02-context.md) — Stakeholders, deployment context, the assumptions register (ASM-01..25) about Claude Code behaviour that M0 must verify, the hard constraints (CON-01..06), and the personas U1–U9.
 - [3. Rationale](03-rationale.md) — The research findings behind the design — lossless record, verbatim pins, pull-only recall, code access, cache stability, and lessons from lcm.
 - [4. Reference architecture (non-normative)](04-reference-architecture.md) — Non-normative reference architecture: components, event-sourced state, the compaction and aggregation scenarios, and design decisions ADR-01..10.
 - [5. Functional requirements](05-functional-requirements.md) — Normative functional requirements for the record (REC). The other families continue in 05a to 05f.

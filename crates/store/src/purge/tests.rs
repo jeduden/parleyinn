@@ -552,12 +552,15 @@ fn tool_call(session: &str, side: crate::Side) -> crate::Observation {
         ancestry: None,
         harness: None,
         at: 1,
+        hook_order: None,
+        worktree_digest: None,
         worktree_match: Some(crate::WorktreeMatch {
             tool_use_id: "toolu_1".to_owned(),
             side,
             commit_id: Some("c".repeat(40)),
             tree_id: Some("e".repeat(40)),
             state: crate::WorktreeMatchState::Matches,
+            agent_id: None,
         }),
     }
 }
@@ -565,20 +568,22 @@ fn tool_call(session: &str, side: crate::Side) -> crate::Observation {
 /// The hook observation event ingest records for `observation` in
 /// writer 1's log.
 fn observed(observation: &crate::Observation, n: u8) -> NewEvent {
-    let m = observation.worktree_match.as_ref().unwrap();
+    let mut content = json!({
+        "hook": observation.hook,
+        "harness_session": observation.harness_session,
+        "run": writer(1).to_string(),
+    });
+    if let Some(m) = observation.worktree_match.as_ref() {
+        content["tool_use_id"] = json!(m.tool_use_id);
+        content["side"] = json!(m.side.as_str());
+        content["commit_id"] = json!(m.commit_id);
+        content["tree_id"] = json!(m.tree_id);
+        content["state"] = json!(m.state.as_str());
+    }
     NewEvent {
         kind: EventKind::HookObservation,
         provenance: Provenance::Structural,
-        content: json!({
-            "hook": observation.hook,
-            "harness_session": observation.harness_session,
-            "run": writer(1).to_string(),
-            "tool_use_id": m.tool_use_id,
-            "side": m.side.as_str(),
-            "commit_id": m.commit_id,
-            "tree_id": m.tree_id,
-            "state": m.state.as_str(),
-        }),
+        content,
         commitment_key: CommitmentKey::from_bytes([100 + n; 32]),
         transcript_timestamp: None,
     }
@@ -613,7 +618,7 @@ fn the_worktree_match_of_a_purged_tool_call_goes_with_it() {
         tool_call("t", Before),
     ];
     for (n, call) in (2..).zip(&calls) {
-        let id = store.hold_observation(call, None).unwrap();
+        let id = store.hold_observation(call, None).unwrap().0;
         store
             .append_observed(writer(1), &[], &[(observed(call, n), id)], &[])
             .unwrap();
@@ -645,6 +650,42 @@ fn the_worktree_match_of_a_purged_tool_call_goes_with_it() {
 }
 
 #[test]
+fn the_agent_id_of_a_purged_subagents_worktree_match_goes_with_it() {
+    let dir = TempDir::new().unwrap();
+    let mut store = filled(&dir, &["a line"]);
+    let mut calls = [
+        tool_call("s", crate::Side::Before),
+        tool_call("s", crate::Side::After),
+    ];
+    for call in &mut calls {
+        if let Some(m) = call.worktree_match.as_mut() {
+            m.agent_id = Some("a1".to_owned());
+        }
+    }
+    for (n, call) in (2..).zip(&calls) {
+        let id = store.hold_observation(call, None).unwrap().0;
+        store
+            .append_observed(writer(1), &[], &[(observed(call, n), id)], &[])
+            .unwrap();
+    }
+    let agent_ids = |store: &Store| -> Vec<String> {
+        store
+            .conn
+            .prepare("SELECT agent_id FROM hook_observation_fields ORDER BY observation")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    };
+    assert_eq!(agent_ids(&store), ["a1", "a1"]);
+
+    store.purge(writer(2), &[], &[range(1, 2)]).unwrap();
+
+    assert_eq!(agent_ids(&store), ["a1"], "the purged call's alone");
+}
+
+#[test]
 fn a_repeated_tool_call_outside_the_purged_range_keeps_its_worktree_match() {
     let dir = TempDir::new().unwrap();
     let mut store = filled(&dir, &["a line"]);
@@ -652,7 +693,7 @@ fn a_repeated_tool_call_outside_the_purged_range_keeps_its_worktree_match() {
     // firing twice or a forged hook input would hold them.
     let call = tool_call("s", crate::Side::Before);
     for n in [2, 3] {
-        let id = store.hold_observation(&call, None).unwrap();
+        let id = store.hold_observation(&call, None).unwrap().0;
         store
             .append_observed(writer(1), &[], &[(observed(&call, n), id)], &[])
             .unwrap();
@@ -684,7 +725,7 @@ fn a_damaged_hook_observation_event_s_worktree_match_goes_by_its_address() {
     let dir = TempDir::new().unwrap();
     let mut store = filled(&dir, &["a line"]);
     let call = tool_call("s", crate::Side::Before);
-    let id = store.hold_observation(&call, None).unwrap();
+    let id = store.hold_observation(&call, None).unwrap().0;
     store
         .append_observed(writer(1), &[], &[(observed(&call, 2), id)], &[])
         .unwrap();
@@ -703,4 +744,98 @@ fn a_damaged_hook_observation_event_s_worktree_match_goes_by_its_address() {
         })
         .unwrap();
     assert_eq!(addresses, 0, "the purged event's address goes too");
+}
+
+#[test]
+fn a_purged_start_or_end_observation_forgets_its_worktree_digest_and_hook_order() {
+    let dir = TempDir::new().unwrap();
+    let mut store = filled(&dir, &["a line"]);
+    let observation = |hook: &str, digest: Option<&str>| crate::Observation {
+        hook: hook.to_owned(),
+        worktree_match: None,
+        worktree_digest: digest.map(|d| crate::WorktreeDigest {
+            digest: d.to_owned(),
+            key: "k".to_owned(),
+        }),
+        ..tool_call("s", crate::Side::Before)
+    };
+    let held = [
+        observation("SessionStart", Some("d")),
+        observation("SessionEnd", None),
+        observation("SessionStart", Some("e")),
+    ];
+    for (n, o) in (2..).zip(&held) {
+        let id = store.hold_observation(o, None).unwrap().0;
+        store
+            .append_observed(writer(1), &[], &[(observed(o, n), id)], &[])
+            .unwrap();
+    }
+    let kept = |store: &Store| -> Vec<(Option<i64>, Option<String>)> {
+        store
+            .conn
+            .prepare(
+                "SELECT hook_order, worktree_digest FROM hook_observation_fields
+                 ORDER BY observation",
+            )
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    };
+    assert_eq!(
+        kept(&store),
+        [
+            (Some(1), Some("d".to_owned())),
+            (Some(2), None),
+            (Some(3), Some("e".to_owned()))
+        ]
+    );
+
+    store.purge(writer(2), &[], &[range(1, 3)]).unwrap();
+
+    assert_eq!(
+        kept(&store),
+        [(Some(3), Some("e".to_owned()))],
+        "the purged start and end observations' alone"
+    );
+}
+
+#[test]
+fn a_purge_of_a_store_holding_no_fields_table_forgets_its_matches() {
+    let dir = TempDir::new().unwrap();
+    let mut store = filled(&dir, &["a line"]);
+    let call = tool_call("s", crate::Side::Before);
+    let id = store.hold_observation(&call, None).unwrap().0;
+    store
+        .append_observed(writer(1), &[], &[(observed(&call, 2), id)], &[])
+        .unwrap();
+    store
+        .conn
+        .execute_batch("DROP TABLE hook_observation_fields")
+        .unwrap();
+
+    store.purge(writer(2), &[], &[range(1, 2)]).unwrap();
+
+    assert_eq!(matches_kept(&store), []);
+}
+
+#[test]
+fn a_hook_order_a_purge_erased_is_never_reused() {
+    let dir = TempDir::new().unwrap();
+    let mut store = filled(&dir, &["a line"]);
+    let call = tool_call("s", crate::Side::Before);
+    let id = store.hold_observation(&call, None).unwrap().0;
+    store
+        .append_observed(writer(1), &[], &[(observed(&call, 2), id)], &[])
+        .unwrap();
+    store.purge(writer(2), &[], &[range(1, 2)]).unwrap();
+    assert_eq!(matches_kept(&store), []);
+
+    store
+        .hold_observation(&tool_call("s", crate::Side::After), None)
+        .unwrap();
+
+    let held = store.hook_observations().unwrap().pop().unwrap();
+    assert_eq!(held.observation.hook_order, Some(2));
 }

@@ -92,6 +92,26 @@ fn a_bash_call_that_is_no_planned_checks_records_nothing_and_writes_nothing() {
     assert_eq!(markers(&p), Vec::<String>::new());
 }
 
+#[test]
+fn a_subagents_planned_check_holds_its_agent_id_and_never_its_agent_type() {
+    let mut p = Process::new();
+    bound_clone(&mut p, "0123456789");
+
+    let ran = hook(&mut p, "PreToolUse", |_| {
+        let mut input: serde_json::Value =
+            serde_json::from_str(&tool_call("PreToolUse", &fmt_check(), false)).unwrap();
+        input["agent_id"] = json!("a666d62ff58fed26d");
+        input["agent_type"] = json!("general-purpose");
+        input.to_string()
+    });
+
+    assert_eq!(ran, (EXIT_OK, String::new(), String::new()));
+    let held = matches_held(&p);
+    assert_eq!(held.len(), 1, "{held:?}");
+    assert_eq!(held[0].0.agent_id.as_deref(), Some("a666d62ff58fed26d"));
+    assert!(!format!("{:?}", held).contains("general-purpose"));
+}
+
 /// The audit entry of a worktree match the clone's default branch,
 /// holding no list of checks, leaves unknown.
 fn no_list() -> (Option<String>, String) {
@@ -124,6 +144,7 @@ fn a_planned_checks_call_records_its_worktree_match_before_and_after_it_keeping_
         commit_id: None,
         tree_id: None,
         state: store::WorktreeMatchState::Unknown,
+        agent_id: None,
     };
     assert_eq!(
         matches_held(&p),
@@ -223,7 +244,7 @@ fn a_store_that_cannot_hold_the_match_is_audited_and_the_hook_still_answers_empt
     for (break_it, detail) in [
         (
             "DROP TABLE hook_observations",
-            "taken SessionStart hook observation could not be read: \
+            "taken session binding could not be read: \
              the_store:_no_such_table:_hook_observations",
         ),
         (
@@ -283,4 +304,160 @@ fn a_tool_call_handler_that_panics_or_meets_bad_input_writes_nothing_and_exits_0
             Some("hook_input_rejected".into())
         ]
     );
+}
+
+/// Starts the node of the test's home, as `parinn ingest` would, and
+/// gives its device key.
+fn started(p: &Process) -> key::signing::DeviceKey {
+    let home = administration::home::Home::locate(Some(p.parinn_home().as_os_str()), None).unwrap();
+    home.create().unwrap();
+    let mut store = Store::open(&home.store()).unwrap();
+    administration::node::Node::open(&home, &mut store, &mut key::random::OsEntropy).unwrap();
+    key::signing::DeviceKey::fetch(home.key_store().as_ref(), &key::key_store::Entry::device())
+        .unwrap()
+}
+
+/// LANE-02's keyed digest of the worktree at `repo` under `device`.
+fn digest_of(device: &key::signing::DeviceKey, repo: &Path) -> store::WorktreeDigest {
+    store::WorktreeDigest {
+        digest: administration::repository::worktree_digest_of(
+            &administration::repository::device_name_secret(device),
+            &fs::canonicalize(repo).unwrap(),
+        ),
+        key: device.public().fingerprint().to_hex(),
+    }
+}
+
+#[test]
+fn a_start_observation_and_a_planned_checks_match_keep_their_worktrees_digest() {
+    let mut p = Process::new();
+    let device = started(&p);
+    let repo = bound_clone(&mut p, "0123456789");
+
+    hook(&mut p, "PreToolUse", |_| {
+        tool_call("PreToolUse", &fmt_check(), false)
+    });
+
+    let held = held(&p);
+    let start = held
+        .iter()
+        .find(|h| h.observation.hook == "SessionStart")
+        .unwrap();
+    let before = held
+        .iter()
+        .find(|h| h.observation.hook == "PreToolUse")
+        .unwrap();
+    let digest = Some(digest_of(&device, &repo));
+    assert_eq!(start.observation.worktree_digest, digest);
+    assert_eq!(before.observation.worktree_digest, digest);
+    assert!(!format!("{:?}", before.observation).contains("w/app"));
+}
+
+#[test]
+fn with_no_device_key_or_no_worktree_an_observation_keeps_no_worktree_digest() {
+    let mut p = Process::new();
+    bound_clone(&mut p, "");
+    hook(&mut p, "PreToolUse", |_| {
+        tool_call("PreToolUse", &fmt_check(), false)
+    });
+    assert!(
+        held(&p)
+            .iter()
+            .all(|h| h.observation.worktree_digest.is_none())
+    );
+
+    let mut p = Process::new();
+    started(&p);
+    hook(&mut p, "SessionStart", |p| {
+        session_start(p, "s1", "startup")
+    });
+    let start = held(&p).pop().unwrap().observation;
+    assert_eq!(
+        (start.hook.as_str(), start.worktree_digest),
+        ("SessionStart", None)
+    );
+}
+
+#[test]
+fn a_device_key_that_does_not_read_leaves_each_digest_unkept_counted_and_audited() {
+    let mut p = Process::new();
+    started(&p);
+    fs::write(p.parinn_home().join("keys").join("device.key"), "not a key").unwrap();
+    bound_clone(&mut p, "0123456789");
+
+    hook(&mut p, "PreToolUse", |_| {
+        tool_call("PreToolUse", &fmt_check(), false)
+    });
+
+    assert!(
+        held(&p)
+            .iter()
+            .all(|h| h.observation.worktree_digest.is_none())
+    );
+    let unkept: Vec<_> = entries(&p)
+        .into_iter()
+        .filter(|(counter, _)| counter.as_deref() == Some("worktree_digest_not_kept"))
+        .collect();
+    let why = "worktree digest not kept: the device key could not be read".to_owned();
+    assert_eq!(
+        unkept,
+        [
+            (Some("worktree_digest_not_kept".to_owned()), why.clone()),
+            (Some("worktree_digest_not_kept".to_owned()), why)
+        ]
+    );
+}
+
+#[test]
+fn a_worktree_read_that_fails_or_times_out_is_audited_and_a_missing_one_is_not() {
+    let io = |kind| repository::Error::Io {
+        context: "worktree",
+        source: io::Error::from(kind),
+    };
+
+    assert_eq!(
+        super::super::unread_worktree(&repository::Error::Deadline),
+        Some((
+            Kind::TimedOut,
+            "worktree digest not kept: the worktree was not read within the hook budget"
+        ))
+    );
+    assert_eq!(
+        super::super::unread_worktree(&io(io::ErrorKind::PermissionDenied)),
+        Some((
+            Kind::Failed,
+            "worktree digest not kept: the worktree could not be read"
+        ))
+    );
+    assert_eq!(
+        super::super::unread_worktree(&io(io::ErrorKind::NotFound)),
+        None
+    );
+}
+
+#[test]
+fn a_device_key_read_that_does_not_end_in_time_or_does_not_read_is_audited() {
+    use std::sync::mpsc::RecvTimeoutError;
+    let keyed = super::super::keyed;
+
+    assert_eq!(
+        keyed(Err(RecvTimeoutError::Timeout)).err(),
+        Some((
+            Kind::TimedOut,
+            "worktree digest not kept: the device key was not read within the hook budget"
+        ))
+    );
+    for unread in [
+        Err(RecvTimeoutError::Disconnected),
+        Ok(super::super::Keyed::Unread),
+    ] {
+        assert_eq!(
+            keyed(unread).err(),
+            Some((
+                Kind::Failed,
+                "worktree digest not kept: the device key could not be read"
+            ))
+        );
+    }
+    assert!(matches!(keyed(Ok(super::super::Keyed::NoKey)), Ok(None)));
 }

@@ -17,6 +17,8 @@ fn held(id: i64, hook: &str, session: &str) -> Held {
             ancestry: None,
             harness: None,
             at: 1,
+            hook_order: None,
+            worktree_digest: None,
             worktree_match: None,
         },
         appended: false,
@@ -133,6 +135,7 @@ fn a_tool_calls_observation_event_holds_only_its_worktree_matchs_fields() {
         commit_id: Some("a".repeat(40)),
         tree_id: Some("b".repeat(40)),
         state: WorktreeMatchState::Matches,
+        agent_id: None,
     });
     assert_eq!(
         content(&before, run),
@@ -147,6 +150,7 @@ fn a_tool_calls_observation_event_holds_only_its_worktree_matchs_fields() {
         commit_id: None,
         tree_id: None,
         state: WorktreeMatchState::Unknown,
+        agent_id: None,
     });
     assert_eq!(
         content(&after, run),
@@ -154,4 +158,52 @@ fn a_tool_calls_observation_event_holds_only_its_worktree_matchs_fields() {
                "offset": 10, "tool_use_id": "toolu_1", "side": "after", "state": "unknown"}),
         "no path and no command; the commit and the tree only once read"
     );
+}
+
+#[test]
+fn a_subagents_tool_call_observation_event_holds_its_agent_id() {
+    let run = WriterId::derive(&[1; 32]);
+    let mut before = held(1, "PreToolUse", "s");
+    before.observation.worktree_match = Some(WorktreeMatch {
+        tool_use_id: "toolu_1".into(),
+        side: Side::Before,
+        commit_id: None,
+        tree_id: None,
+        state: WorktreeMatchState::Unknown,
+        agent_id: Some("a666d62ff58fed26d".into()),
+    });
+    assert_eq!(
+        content(&before, run),
+        json!({"hook": "PreToolUse", "harness_session": "s", "run": run.to_string(),
+               "offset": 10, "tool_use_id": "toolu_1", "side": "before",
+               "state": "unknown", "agent_id": "a666d62ff58fed26d"})
+    );
+}
+
+#[test]
+fn a_start_or_end_observation_event_holds_its_hook_order() {
+    let run = WriterId::derive(&[1; 32]);
+    let mut end = held(1, "SessionEnd", "s");
+    end.observation.hook_order = Some(7);
+    end.observation.source = None;
+    end.observation.ancestry = None;
+    assert_eq!(
+        content(&end, run),
+        json!({"hook": "SessionEnd", "harness_session": "s", "run": run.to_string(),
+               "offset": 10, "hook_order": 7})
+    );
+}
+
+#[test]
+fn a_start_observation_event_holds_its_worktree_digest_and_its_key_never_a_path() {
+    let run = WriterId::derive(&[1; 32]);
+    let mut start = held(1, "SessionStart", "s");
+    start.observation.worktree_digest = Some(store::WorktreeDigest {
+        digest: "d".repeat(64),
+        key: "f".repeat(64),
+    });
+    let content = content(&start, run);
+    assert_eq!(content["worktree_digest"], "d".repeat(64));
+    assert_eq!(content["digest_key"], "f".repeat(64));
+    assert!(!content.to_string().contains(&start.observation.cwd));
 }

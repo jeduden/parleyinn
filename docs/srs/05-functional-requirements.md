@@ -31,6 +31,12 @@ or a run.
 ParleyInn MUST ingest each subagent as a separate run, tied to its parent's run
 by a parent link, recording the harness's agent id when the transcript provides
 it, and split a transcript containing several agents by run.
+Ingest MUST keep, as structural fields of the tool result of an `Agent` tool
+call, the agent id it names and whether the harness ran the call in the
+background (ASM-24), so the parent link of the subagent run with that agent id
+names that tool call by its tool-use id; the parent link of a subagent run whose
+agent id two tool results or two runs of one harness session claim MUST name no
+tool call, so it orders nothing under REC-29.
 An agent MUST be identified by its node, its harness and the harness's agent id
 across harness sessions, and where the harness gives no stable agent id, each
 run MUST be its own agent, as MUST each subagent's run, whatever agent id the
@@ -192,8 +198,8 @@ ingestion time.
 The harness session's MCP server MUST ingest its transcripts, the main agent's
 and each subagent's, as the harness appends to them (NFR-15), once it holds its
 session binding: the harness session's id and transcript path, taken only from
-what a `SessionStart` hook handler of its own harness process recorded in the
-home and resolved under SEC-18; before that it MUST ingest nothing as witnessed.
+what a `SessionStart` hook handler of its own harness process kept in the home
+and resolved under SEC-18; before that it MUST ingest nothing as witnessed.
 It MUST watch by polling or the platform's file-change facility, opening no
 socket (I4), and open each path without following a symlink swapped in after
 SEC-18's check.
@@ -447,11 +453,11 @@ The shapes MUST be generated from the recorded fixtures (ENG-17).
 
 Before and after each `Bash` tool call of a planned check (ENG-42), ParleyInn
 MUST record a worktree match: a structural hook observation of the call's
-tool-use id, the checked-out commit id, its tree id, and whether the worktree
-matches that commit (`matches`, `differs` or `unknown`), read inside the core
-within its hook budget, SEC-18 governing where the read starts and stays; a
-symbolic link inside the worktree MUST be hashed as its target text, never
-followed.
+tool-use id, the hook input's `agent_id` when present, the checked-out commit
+id, its tree id, and whether the worktree matches that commit (`matches`,
+`differs` or `unknown`), read inside the core within its hook budget, SEC-18
+governing where the read starts and stays; a symbolic link inside the worktree
+MUST be hashed as its target text, never followed.
 A `Bash` call MUST count as a planned check's only when its `command` equals
 exactly the command `parinn result-receipt plan` gives for a check entry of
 the default branch's list of checks, its entry digest included; any other `Bash`
@@ -474,18 +480,91 @@ a `Bash` call that is no planned check it MUST record nothing and exit at once.
 A planned check's result MUST be bound to its commit's tree only as LANE-05
 says: exactly one worktree match before its call and one after it both say
 `matches` for that commit and tree, no other tool call of any run in that
-worktree ran between them, as decided below, and none run in the background is
-still running; otherwise its tree MUST be `unbound`, as when a side of its call
-has no worktree match or more than one.
-A match counts only when it names the call's run and tool-use id; reading no
-`agent_id` (OQ-59), the handler names the harness session's main run for a
-subagent's call, so its planned check finds no match of its own run: `unbound`.
+worktree ran between them, as REC-29 decides, and none run in the background is
+still running; otherwise its tree MUST be `unbound`, as it is when a side of its
+call has no worktree match or more than one.
+A match counts only when it names the call's run and tool-use id, the run being
+a subagent's when the hook input carries its `agent_id` (ASM-24), else its
+harness session's main run.
 Within the check's run, `seq` alone orders its tool calls, and a call with no
-tool result, or run in the background, still runs.
-Nothing in the record's structure orders a call of another run against the
-check, and transcript timestamps order no event (REC-12), so any tool call of
-another run this node ingested MUST count as between them until such a link is
-recorded (OQ-59, ADR-2611301106).
+tool result, or run in the background with no completion event (REC-28), still
+runs; ENG-42 reports each `unbound` result to be run again.
 ParleyInn MUST NOT install the hooks that record worktree matches until
 recordings on a supported Claude Code release show that their empty answer with
 exit 0 puts nothing where the model reads it (ASM-02).
+
+### REC-28
+
+- Pri: P1
+- Ver: T
+- Traces: I1, I2, I6, I9, I10
+
+Each `SessionStart` hook observation, a harness session's start observation, and
+each worktree match MUST keep the worktree digest of the worktree its harness
+session's `cwd` resolves to: LANE-02's keyed digest of its resolved root path,
+with the fingerprint of the device key whose secret keys it, never the path,
+and none when the `cwd` resolves to no worktree or not within the hook budget,
+or the home holds no device key yet.
+A `SessionEnd` hook handler MUST record the harness session's end observation, a
+structural hook observation keeping no field of its input but the harness
+session, never its `reason`, and MUST write nothing to the agent: no output,
+nothing on stderr and exit 0 on every path, failing open within its hook budget
+(I9).
+Each start observation, end observation and worktree match MUST keep its hook
+order: its place among the hook observations this node's hook handlers recorded,
+taken under one lock across the home's processes while its hook runs, increasing
+and never reused on this node; one whose hook order cannot be taken within its
+hook budget MUST keep none, counted and audited (I6).
+A worktree digest and a hook order MUST be kept as structural fields of the hook
+observation's event in the writer log that records it (REC-19), so REC-29 reads
+them from the writer logs alone (I10).
+Ingest MUST record a structural completion event naming the tool-use id that a
+background-end line's opening field names (ASM-25), only from a background-end
+line (Claude Code: `promptSource` `system` with `origin.kind`
+`task-notification`); no `queue-operation` line, no line classified `user` and
+no other text MAY record one, and a background-end line whose opening fields do
+not read as ASM-25 says MUST record none, counted and audited as format drift
+(REC-26).
+ParleyInn MUST NOT install the `SessionEnd` hook until recordings on a supported
+Claude Code release show that its empty answer with exit 0 puts nothing where
+the model reads it (ASM-23).
+
+### REC-29
+
+- Pri: P1
+- Ver: T
+- Traces: I2, I6, I10
+
+A tool call of a run other than a planned check's MUST count as running between
+the check's two worktree matches (REC-27) unless the record's structure shows
+one of these, transcript timestamps never counting (REC-12): (a) its harness
+session is in another worktree, every start observation of it keeping a worktree
+digest under the device key of the check's worktree matches that differs from
+the one both of them keep (REC-28); (b) its harness session did not run between
+them, its latest start or end observation before the check's first worktree
+match in hook order being an end observation, or it having none and a start
+observation after the second, and none of its start observations lying between
+the two; or (c) its run and the check's run descend, through parent links naming
+their parent's tool call (REC-02), from one run, in whose run seat's writer each
+tool call of the other run, or the call it descends from, and the check's call,
+or the call the check's run descends from, are ordered, one answered before the
+other is made, a foreground `Agent` call being answered by its tool result and a
+call run in the background by its completion event (REC-28).
+A run reached through a parent link MUST count under (c) only when it and every
+run below it hold no call run in the background, so an interim background-end
+line ends nothing (ASM-25).
+Whatever else holds, a call run in the background with no completion event, in
+any run this node holds, MUST count as still running.
+A run of a harness session with no start observation, such as one only
+`parinn ingest` recorded, MUST count as in the check's worktree and running.
+A parent link that names no tool call, and a start observation, end observation
+or worktree match with no hook order, MUST order nothing. A run's tool calls
+MUST be ordered by `seq` only within one writer: a tool call of the check's run,
+or of the run both descend from under (c), in a writer other than the one that
+holds the call it is ordered against MUST count as running between the matches.
+Under (c), a run reached through a parent link is ordered by the call it
+descends from, not by its own calls.
+Each result another run leaves `unbound` MUST be reported with why, naming that
+run by its writers, never by transcript text, and counted and audited under
+`result_receipt_unbound` (ENG-42, I6); the decision MUST read only the writer
+logs and the node's key set, never a clock or the disk (I10).

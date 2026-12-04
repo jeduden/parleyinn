@@ -771,7 +771,8 @@ struct Recorded {
 }
 
 /// Records, in the device seat, a prompt match event for each prompt
-/// line of `plan`, whose events landed at `addresses`, and a hook
+/// line of `plan`, whose events landed at `addresses`, a completion
+/// event for each background-end line (REC-28), and a hook
 /// observation event for each hook observation the transcript's main
 /// run still held, using up the prompt commitments and marking the
 /// observations appended in the same transaction (REC-19, PRV-08).
@@ -805,6 +806,16 @@ fn record_observed(
                 "result": outcome.as_str(),
                 "attended": attended,
             }),
+        ));
+    }
+    let completions = plan
+        .completions
+        .iter()
+        .filter_map(|(index, id)| Some((addresses.get(*index)?, id)));
+    for (address, tool_use_id) in completions {
+        contents.push((
+            EventKind::CompletionEvent,
+            json!({"event": address.to_string(), "tool_use_id": tool_use_id}),
         ));
     }
     // Live, the main run's run seat took them (REC-19).

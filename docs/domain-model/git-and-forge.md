@@ -27,16 +27,21 @@ summary: >-
   repository's **git directory** is git's own store of objects and refs. Its
   repository identity is recorded by a structural event that names it by a keyed
   digest of its root path, so a node rebuilds which identity each worktree is
-  bound to from its writer logs (LANE-02).
+  bound to from its writer logs (LANE-02). That digest, with the fingerprint of
+  the device key whose derived secret keys it, is the worktree's **worktree
+  digest**: a start observation or a worktree match keeps it, when REC-28 can
+  take one, never the path, so the record shows which harness sessions share a
+  worktree (REC-28).
 - **Worktree match**: A structural hook observation recorded before and after
-  each `Bash` tool call of a planned check, holding the run its hook input
-  identifies, the harness session's main run even for a subagent's call, as no
-  `agent_id` is read (OQ-59), the call's tool-use id, the checked-out commit,
-  its tree, and whether the worktree's tracked and non-ignored untracked files
-  are exactly that tree: `matches`, `differs`, or `unknown` when that cannot be
-  decided or the call runs in the background, never read as `matches` (REC-27).
-  A change to an ignored file is not seen. It is no worktree checkpoint
-  (Record): it carries no branch and no diff.
+  each `Bash` tool call of a planned check, holding the call's tool-use id and
+  run (a subagent's when the hook input carries its `agent_id`, else the harness
+  session's main run, REC-27), its worktree digest and hook order when REC-28
+  can take them, the checked-out commit, its tree, and whether the worktree's
+  tracked and non-ignored untracked files are exactly that tree: `matches`,
+  `differs`, or `unknown` when that cannot be decided or the call runs in the
+  background, never read as `matches` (REC-27). A change to an ignored file is
+  not seen. It is no worktree checkpoint (Record): it carries no branch and no
+  diff.
 - **Forge**: The service that keeps remotes, issues, pull requests, reviews
   and branch protection, and approves and lands; its **forge reports** count
   as `asserted` (LANE-08). A **forge import grant** is the credential owner's
@@ -105,11 +110,11 @@ summary: >-
   the edits recorded since, or, for a planned check, on its commit's tree when
   exactly one worktree match before its tool call and exactly one after both say
   `matches` for that commit and tree, no other tool call of any run in that
-  worktree ran between them, as REC-27 decides, and none run in the background
+  worktree ran between them, as REC-29 decides, and none run in the background
   is still running (LANE-05). A result is **unbound** when no tree it was
   executed on is established: for a planned check, REC-27 did not record exactly
   one `matches` before and one after its call for that commit and tree, another
-  tool call ran between them, as REC-27 decides, or one in the background may
+  tool call ran between them, as REC-29 decides, or one in the background may
   still run; for any other own check, the edits since its worktree checkpoint
   are not fully recorded. It counts as a `claim` (LANE-05).
 - **Witness check**: A check re-run through the launcher, outside any agent
@@ -142,11 +147,13 @@ summary: >-
   (room to branch), a pull-request link (branch to its pull request, derived by
   ParleyInn from forge bridge events), an issue link (room to forge issue), a
   criterion link (result to criterion), a range link (post or pin to an address
-  range), a parent link (subagent run to parent run), a delegation link
-  (delegating run to the delegate's run, under a delegation grant), an invite
-  link (which connects nothing: it carries an access token), a landing link and
-  a trailer link (commit to a pin, post or marked range). "Link" never stands
-  alone, except in the link act (Room act).
+  range), a parent link (subagent run to parent run, naming the parent run's
+  `Agent` tool call once that call's tool result names the subagent's agent id,
+  and no other tool result or run of its harness session claims it, REC-02), a
+  delegation link (delegating run to the delegate's run, under a delegation
+  grant), an invite link (which connects nothing: it carries an access token), a
+  landing link and a trailer link (commit to a pin, post or marked range).
+  "Link" never stands alone, except in the link act (Room act).
 - **Comparison**: A side-by-side view of two branches: each one's exposure,
   results and evidence. It picks no winner.
 - **Outcome**: What a room's runs have produced so far: the heads of the

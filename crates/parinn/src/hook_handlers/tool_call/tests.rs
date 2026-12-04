@@ -191,7 +191,7 @@ fn decided(reader: &Fake, input: &HookInput) -> Decided {
 /// The worktree match `decided` recorded, and why it is unknown.
 fn recorded(decided: Decided) -> (WorktreeMatch, Option<Unknown>) {
     match decided {
-        Decided::Match(m, why) => (m, why),
+        Decided::Match(m, why, _) => (m, why),
         other => panic!("{other:?}"),
     }
 }
@@ -273,8 +273,27 @@ fn a_calls_debug_shows_no_command() {
 
     assert_eq!(
         shown,
-        r#"Call { harness_session: "s1", tool_use_id: "toolu_1", side: Before, background: false, .. }"#
+        r#"Call { harness_session: "s1", tool_use_id: "toolu_1", agent_id: None, side: Before, background: false, .. }"#
     );
+}
+
+#[test]
+fn a_subagents_planned_check_records_its_agent_id_whatever_its_state() {
+    let mut call = input(&command(LIST, "fmt", None), false);
+    call.agent_id = Some("a666d62ff58fed26d".into());
+    let clean = Fake::clean();
+
+    let (m, _) = recorded(decided(&clean, &call));
+    assert_eq!(m.agent_id.as_deref(), Some("a666d62ff58fed26d"));
+    assert_eq!(m.state, WorktreeMatchState::Matches);
+
+    call.run_in_background = Some(true);
+    let (m, why) = recorded(decided(&clean, &call));
+    assert_eq!(
+        (m.agent_id.as_deref(), m.state),
+        (Some("a666d62ff58fed26d"), WorktreeMatchState::Unknown)
+    );
+    assert!(matches!(why, Some(Unknown::Background)), "{why:?}");
 }
 
 #[test]
@@ -293,6 +312,7 @@ fn a_planned_checks_call_on_a_clean_worktree_matches_its_commit_and_tree() {
                 commit_id: Some(COMMIT.into()),
                 tree_id: Some(TREE.into()),
                 state: WorktreeMatchState::Matches,
+                agent_id: None,
             }
         );
         assert!(why.is_none(), "{why:?}");
@@ -834,4 +854,28 @@ fn a_list_path_inside_the_repository_is_relative_with_plain_parts() {
     for path in ["", "/a", "a/", "a//b", ".", "..", "a/./b", "a/../b", "../a"] {
         assert!(!inside(path), "{path:?}");
     }
+}
+
+#[test]
+fn a_background_match_keys_its_located_root_and_an_unlocated_one_none() {
+    let reader = Fake::clean();
+    let user = user();
+    let root = |decided: Decided| match decided {
+        Decided::Match(_, _, root) => root,
+        other => panic!("{other:?}"),
+    };
+
+    let background = decided(&reader, &input(&command(LIST, "fmt", None), true));
+    let unlocated = decide_with(
+        &input(&command(LIST, "fmt", None), false),
+        &With {
+            worktree: None,
+            git_config: Some(&user),
+            deadline: &never,
+            reader: &reader,
+        },
+    );
+
+    assert_eq!(root(background), Some(located_app().worktree));
+    assert_eq!(root(unlocated), None);
 }

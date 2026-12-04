@@ -92,6 +92,16 @@ fn index<'a>(commands: &[&'a str]) -> BTreeMap<&'a str, usize> {
     commands.iter().enumerate().map(|(i, c)| (*c, i)).collect()
 }
 
+/// The tool calls the assistant line `text` makes.
+fn calls(text: &str, index: &BTreeMap<&str, usize>) -> Vec<Called> {
+    calls_of(&parsed(text), index)
+}
+
+/// The tool results the user line `text` holds.
+fn results(text: &str) -> Vec<(String, bool)> {
+    results_of(&parsed(text))
+}
+
 fn called(id: &str, planned: Option<usize>, background: bool) -> Called {
     Called {
         id: id.to_owned(),
@@ -576,4 +586,158 @@ fn every_one_of_many_calls_is_paired_with_its_own_result() {
         assert_eq!(c.call, at(2 * i + 1));
         assert_eq!(c.passed, i % 3 != 0, "call {i} has its own result");
     }
+}
+
+/// `held` with each of `fields` set at its line's top level.
+fn with(mut held: Held, fields: &Value) -> Held {
+    let mut line: Value = serde_json::from_str(&held.text).unwrap();
+    for (key, value) in fields.as_object().unwrap() {
+        line[key] = value.clone();
+    }
+    held.text = line.to_string();
+    held
+}
+
+/// The run [`find`] names for `lines`.
+fn run_of(lines: &[Held]) -> Option<RunId> {
+    find(lines.iter().map(Held::line), &[]).run
+}
+
+#[test]
+fn a_writer_s_run_is_named_by_the_harness_session_and_agent_id_its_lines_carry() {
+    let main = json!({"sessionId": "s"});
+    let sub = json!({"sessionId": "s", "agentId": "a"});
+
+    assert_eq!(
+        run_of(&[
+            with(call(1, "t", "x"), &main),
+            with(result(2, "t", None), &main)
+        ]),
+        Some(("s".to_owned(), None))
+    );
+    assert_eq!(
+        run_of(&[
+            with(call(1, "t", "x"), &sub),
+            with(result(2, "t", None), &sub)
+        ]),
+        Some(("s".to_owned(), Some("a".to_owned())))
+    );
+    for lines in [
+        vec![
+            with(call(1, "t", "x"), &main),
+            with(result(2, "t", None), &sub),
+        ],
+        vec![with(call(1, "t", "x"), &main), result(2, "t", None)],
+        vec![with(call(1, "t", "x"), &json!({"sessionId": ""}))],
+        vec![with(
+            call(1, "t", "x"),
+            &json!({"sessionId": "s", "agentId": 7}),
+        )],
+        vec![],
+    ] {
+        assert_eq!(
+            run_of(&lines),
+            None,
+            "{:?}",
+            lines.iter().map(|l| &l.text).collect::<Vec<_>>()
+        );
+    }
+}
+
+#[test]
+fn an_agent_tool_result_claims_its_agent_id_for_the_call_it_answers() {
+    let agent = |seq, id: &str, result: Value| {
+        with(
+            Held {
+                address: at(seq),
+                class: Class::Result,
+                text: result_text(id, None),
+            },
+            &json!({"toolUseResult": result}),
+        )
+    };
+    let launch = |seq, id: &str| Held {
+        text: call_text(id, "Agent", "x"),
+        ..call(seq, id, "x")
+    };
+    let lines = [
+        launch(1, "f"),
+        agent(2, "f", json!({"agentId": "fg", "isAsync": false})),
+        launch(3, "b"),
+        agent(
+            4,
+            "b",
+            json!({"agentId": "bg", "isAsync": true, "status": "async_launched"}),
+        ),
+        launch(5, "n"),
+        agent(6, "n", json!({"agentId": "", "isAsync": "no"})),
+        agent(7, "z", json!({"agentId": "zz"})),
+        call(8, "s", "x"),
+        agent(9, "s", json!({"agentId": "sh"})),
+    ];
+
+    let got = find(lines.iter().map(Held::line), &[]);
+
+    assert_eq!(
+        got.claims,
+        [
+            ("fg".to_owned(), "f".to_owned()),
+            ("bg".to_owned(), "b".to_owned())
+        ]
+    );
+    let background: Vec<_> = got
+        .calls
+        .iter()
+        .map(|c| (c.tool_use_id.as_str(), c.background))
+        .collect();
+    assert_eq!(
+        background,
+        [("f", false), ("b", true), ("n", true), ("s", false)]
+    );
+}
+
+#[test]
+fn a_line_of_two_tool_results_claims_no_agent_id() {
+    let text = json!({"type": "user", "toolUseResult": {"agentId": "a"}, "message": {"content": [
+        {"type": "tool_result", "tool_use_id": "t"},
+        {"type": "tool_result", "tool_use_id": "u"}
+    ]}})
+    .to_string();
+    let launch = |seq, id: &str| Held {
+        text: call_text(id, "Agent", "x"),
+        ..call(seq, id, "x")
+    };
+    let lines = [
+        launch(1, "t"),
+        launch(2, "u"),
+        Held {
+            address: at(3),
+            class: Class::Result,
+            text,
+        },
+    ];
+
+    assert!(find(lines.iter().map(Held::line), &[]).claims.is_empty());
+}
+
+#[test]
+fn a_tool_call_or_tool_result_line_that_is_no_json_is_counted_as_unread() {
+    let unread = |text: &str, class| Held {
+        address: at(2),
+        class,
+        text: text.to_owned(),
+    };
+    let lines = [
+        call(1, "a", "x"),
+        unread("not json", Class::Result),
+        unread("[1]", Class::Call),
+        unread("not json", Class::Unclassified),
+    ];
+
+    let got = find(lines.iter().map(Held::line), &[]);
+
+    assert_eq!(
+        got.unread, 2,
+        "the harness_text or unparsed line is counted where it was stored"
+    );
 }

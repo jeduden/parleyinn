@@ -1,0 +1,168 @@
+//! The `SessionEnd` hook handler (REC-28): it holds the harness
+//! session's end observation, keeping no field of its input but the
+//! harness session, and writes nothing to the agent.
+
+use super::*;
+
+/// A `SessionEnd` hook input of `session` in Claude Code 2.1.296's
+/// recorded shape.
+fn session_end(p: &Process, session: &str) -> String {
+    json!({
+        "session_id": session,
+        "transcript_path": transcript_path(p, session),
+        "cwd": "/w/app",
+        "prompt_id": "42e901b2-9dbf-4f74-aa71-f03b443f2fee",
+        "hook_event_name": "SessionEnd",
+        "reason": "prompt_input_exit",
+    })
+    .to_string()
+}
+
+#[test]
+fn a_session_end_holds_the_end_observation_keeping_its_harness_session_alone() {
+    let mut p = Process::new();
+    hook(&mut p, "SessionStart", |p| {
+        session_start(p, "s1", "startup")
+    });
+    store(&p).take_bindings(crate::tests::HARNESS).unwrap();
+    fs::write(transcript_path(&p, "s1"), "0123456789abc").unwrap();
+
+    let ran = hook(&mut p, "SessionEnd", |p| session_end(p, "s1"));
+
+    assert_eq!(ran, (EXIT_OK, String::new(), String::new()));
+    let held = held(&p);
+    let end = &held.last().unwrap().observation;
+    assert_eq!(
+        end,
+        &store::Observation {
+            hook: "SessionEnd".into(),
+            harness_session: "s1".into(),
+            transcript_path: String::new(),
+            cwd: String::new(),
+            offset: Some(13),
+            source: None,
+            prompt_id: None,
+            attended: false,
+            ancestry: None,
+            harness: None,
+            at: NOW,
+            hook_order: Some(2),
+            worktree_digest: None,
+            worktree_match: None,
+        },
+        "placed by the transcript its session binding names, after the start in hook order; \
+         no path, no reason"
+    );
+    assert!(!stored(&p).contains("prompt_input_exit"));
+}
+
+#[test]
+fn a_session_end_with_no_session_binding_holds_its_end_observation_unplaced() {
+    let mut p = Process::new();
+
+    let ran = hook(&mut p, "SessionEnd", |p| session_end(p, "s2"));
+
+    assert_eq!(ran, (EXIT_OK, String::new(), String::new()));
+    let held = held(&p);
+    assert_eq!(held.len(), 1, "{held:?}");
+    let end = &held[0].observation;
+    assert_eq!(
+        (end.hook.as_str(), end.harness_session.as_str(), end.offset),
+        ("SessionEnd", "s2", None)
+    );
+}
+
+#[test]
+fn a_session_end_without_a_harness_session_holds_nothing_counted_and_audited() {
+    let mut p = Process::new();
+
+    let ran = hook(&mut p, "SessionEnd", |_| {
+        json!({"hook_event_name": "SessionEnd", "reason": "clear"}).to_string()
+    });
+
+    assert_eq!(ran, (EXIT_OK, String::new(), String::new()));
+    assert_eq!(held(&p), Vec::new());
+    assert!(
+        entries(&p)
+            .iter()
+            .any(|(counter, d)| counter.as_deref() == Some("hook_failed")
+                && d.contains("end observation not held: its hook input names no harness session")),
+        "{:?}",
+        entries(&p)
+    );
+}
+
+#[test]
+fn a_store_that_cannot_hold_the_end_observation_is_audited_and_the_hook_answers_empty() {
+    for (break_it, detail) in [
+        (None, "store could not be opened"),
+        (
+            Some("DROP TABLE hook_observations"),
+            "taken session binding could not be read:",
+        ),
+        (
+            Some(
+                "CREATE TRIGGER refuse BEFORE INSERT ON hook_observations \
+                 BEGIN SELECT RAISE(ABORT, 'refused'); END",
+            ),
+            "end observation could not be held:",
+        ),
+    ] {
+        let mut p = Process::new();
+        hook(&mut p, "SessionStart", |p| {
+            session_start(p, "s1", "startup")
+        });
+        let path = p.parinn_home().join("store.db");
+        match break_it {
+            Some(sql) => rusqlite::Connection::open(&path)
+                .unwrap()
+                .execute_batch(sql)
+                .unwrap(),
+            None => {
+                fs::remove_file(&path).unwrap();
+                crate::tests::owner_only_dirs(&path);
+            }
+        }
+
+        let ran = hook(&mut p, "SessionEnd", |p| session_end(p, "s1"));
+
+        assert_eq!(ran, (EXIT_OK, String::new(), String::new()), "{detail}");
+        let audited = entries(&p);
+        assert!(
+            audited
+                .iter()
+                .any(|(counter, d)| counter.as_deref() == Some("hook_failed")
+                    && d.starts_with(detail)),
+            "{detail}: {audited:?}"
+        );
+    }
+}
+
+#[test]
+fn an_end_observation_whose_hook_order_cannot_be_taken_is_held_with_none_counted() {
+    let mut p = Process::new();
+    hook(&mut p, "SessionStart", |p| {
+        session_start(p, "s1", "startup")
+    });
+    rusqlite::Connection::open(p.parinn_home().join("store.db"))
+        .unwrap()
+        .execute_batch(
+            "CREATE TRIGGER refuse BEFORE UPDATE ON hook_orders \
+             BEGIN SELECT RAISE(ABORT, 'refused'); END",
+        )
+        .unwrap();
+
+    let ran = hook(&mut p, "SessionEnd", |p| session_end(p, "s1"));
+
+    assert_eq!(ran, (EXIT_OK, String::new(), String::new()));
+    let end = held(&p).pop().unwrap().observation;
+    assert_eq!((end.hook.as_str(), end.hook_order), ("SessionEnd", None));
+    let audited = entries(&p);
+    assert!(
+        audited.iter().any(
+            |(counter, d)| counter.as_deref() == Some("hook_order_not_taken")
+                && d.starts_with("hook order not taken:")
+        ),
+        "{audited:?}"
+    );
+}

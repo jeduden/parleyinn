@@ -23,9 +23,9 @@ closed set: `user`, `assistant`, `tool_call`, `tool_result:<tool>`, `web`,
 Hook observations, seat-key rotations (SEC-27), key events and certificate
 records (PRV-12, PRV-16), tombstones, canary events (OPS-04), backup events
 (ADM-06), arrival events (PRV-13), node identity change events (REC-24),
-refused-segment events (REC-21) and time marks (REC-15) MUST carry `structural`,
-posts `post`, room summaries `summary`, and every other room act its seat's pin
-class.
+refused-segment events (REC-21), completion events (REC-28) and time marks
+(REC-15) MUST carry `structural`, posts `post`, room summaries `summary`, and
+every other room act its seat's pin class.
 
 ### PRV-02
 
@@ -128,24 +128,24 @@ ParleyInn MUST derive an event's provenance from its transcript line's
 structural fields (line, attachment and content block type, `isMeta`, and the
 tool call a tool result answers), never from its `renderedRole`.
 A transcript line MUST be classified `user` only when it contains text typed at
-the harness's input, within PRV-15's limits; a tool result is not, and an
+the harness's own input, within PRV-15's limits; a tool result is not, and an
 `isMeta` line, command output the harness writes as a `user` line, a line the
 launcher carried in (LANE-14) and free text a line carries outside a message
 MUST be untrusted `harness_text`, never `harness_meta`.
 Any other text marker inside content MAY move an event to an untrusted class and
 MUST NOT move it to a trusted one.
 A line MUST be classified `user` only when it marks its prompt as the harness's
-own input, not the harness's own notice (`promptSource` `typed` or `sdk`, not
-`system`, on Claude Code 2.1.296); a line marked as a notice MUST be untrusted
+own input, not one the harness wrote (`promptSource` `typed` or `sdk`, not
+`system`, on Claude Code 2.1.296); a line marked `system` MUST be untrusted
 `harness_text`.
 A `UserPromptSubmit` hook handler MUST keep, as a structural hook observation,
 only the hook input's `prompt_id` and a prompt commitment: a commitment to the
 prompt's redacted text under its own random key of at least 256 bits, kept only
 on this node, outside every segment, backup and export, and erased with the
-commitment; a hook input without a `prompt_id` keeps none.
-A tool call's hook observation MUST keep only REC-27's structural fields and,
-as every hook observation does, the harness session and run it belongs to,
-never the command, a path, a branch name or the tool response.
+commitment; a hook input without a `prompt_id` keeps none; a tool call's hook
+observation MUST keep only REC-27's and REC-28's structural fields, and an end
+observation only REC-28's, each with its harness session and run, never the
+command, a path, a branch name or the tool response.
 The first line carrying a prompt commitment's `prompt_id` MUST use up that
 commitment, whatever its `promptSource`, and counts as matched only when it
 marks the prompt as typed (`typed`, never `sdk`) and its redacted text matches;
@@ -161,12 +161,12 @@ active, a run with no recorded end counting as active (I10).
 While any run on the node leaves R3 or R8 open, no `user` event MAY be trusted,
 matched or not, and every hook observation MUST be untrusted, its sanitized
 structural fields still usable (PRV-06).
-Each match result MUST be recorded as a structural event naming the `user` event
+Each prompt match MUST be recorded as a structural event naming the `user` event
 and its `prompt_id`, so trust derives from the record alone (I10); purge erases
 prompt commitments as SEC-31 says.
-A structural event capture derives from a transcript line, such as a compaction
-or a match result, MUST be trusted only for its sanitized structural fields
-(PRV-06).
+A structural event that ingest derives from a transcript line, such as a
+compaction, a prompt match or a completion event (REC-28), MUST be trusted only
+for its sanitized structural fields (PRV-06).
 
 ### PRV-09
 

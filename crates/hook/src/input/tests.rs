@@ -242,6 +242,37 @@ fn a_tool_call_hook_input_decodes_into_only_the_fields_rec_27_uses() {
 }
 
 #[test]
+fn a_subagents_tool_call_hook_input_keeps_its_agent_id_and_never_its_agent_type() {
+    let mut input = pre_tool_use();
+    input["agent_id"] = json!("a666d62ff58fed26d");
+    input["agent_type"] = json!("general-purpose");
+    let decoded = decode(Hook::PreToolUse, &input.to_string()).unwrap();
+    assert_eq!(decoded.input.agent_id.as_deref(), Some("a666d62ff58fed26d"));
+    assert_eq!(decoded.drift, None);
+    input["agent_type"] = json!(7);
+    assert_eq!(
+        decode(Hook::PreToolUse, &input.to_string()).map(|d| d.input.agent_id),
+        Ok(Some("a666d62ff58fed26d".into()))
+    );
+    for bad in [json!("a/../b"), json!(1), json!("")] {
+        input["agent_id"] = bad.clone();
+        assert_eq!(
+            decode(
+                Hook::PostToolUse,
+                &{
+                    let mut i = input.clone();
+                    i["hook_event_name"] = json!("PostToolUse");
+                    i
+                }
+                .to_string()
+            ),
+            Err(Failure::Invalid),
+            "agent_id = {bad}"
+        );
+    }
+}
+
+#[test]
 fn a_tool_call_hook_input_never_reads_the_tool_response_or_another_field() {
     for (field, value) in [
         ("tool_response", json!(42)),
@@ -332,5 +363,46 @@ fn a_hook_inputs_debug_shows_no_command_and_no_prompt() {
     assert!(
         none.contains("prompt: None") && none.contains("command: None"),
         "{none}"
+    );
+}
+
+/// A `SessionEnd` hook input as Claude Code 2.1.296 recorded it.
+fn session_end() -> Value {
+    json!({
+        "session_id": "205beaae-e4b8-4798-a1aa-cdf50c807136",
+        "transcript_path": "/home/u/.claude/projects/-w-my-app/205beaae.jsonl",
+        "cwd": "/w/my_app",
+        "prompt_id": "42e901b2-9dbf-4f74-aa71-f03b443f2fee",
+        "scratchpad_dir": "/tmp/claude-u/-w-my-app/205beaae/scratchpad",
+        "hook_event_name": "SessionEnd",
+        "reason": "other",
+    })
+}
+
+#[test]
+fn a_session_end_hook_input_decodes_into_its_harness_session_alone() {
+    let decoded = decode(Hook::SessionEnd, &session_end().to_string()).unwrap();
+    assert_eq!(
+        decoded,
+        Decoded {
+            input: HookInput {
+                session_id: Some("205beaae-e4b8-4798-a1aa-cdf50c807136".into()),
+                ..HookInput::default()
+            },
+            drift: None,
+        }
+    );
+    let mut input = session_end();
+    input["reason"] = json!(7);
+    input["cwd"] = json!(null);
+    input["transcript_path"] = json!(1);
+    assert_eq!(
+        decode(Hook::SessionEnd, &input.to_string()).map(|d| d.input),
+        Ok(decoded.input)
+    );
+    input["session_id"] = json!("a b");
+    assert_eq!(
+        decode(Hook::SessionEnd, &input.to_string()),
+        Err(Failure::Invalid)
     );
 }

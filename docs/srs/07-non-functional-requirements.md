@@ -16,7 +16,8 @@ Reference hardware for performance targets: 2 vCPU, 4 GiB RAM, local SSD.
 - Ver: A
 
 Hook handler wall-clock time at p95 on a store with 1M events:
-`UserPromptSubmit` ≤ 50 ms; `SessionStart` ≤ 150 ms; `PreToolUse`,
+`UserPromptSubmit` ≤ 50 ms; `SessionStart` ≤ 150 ms, its hook order and worktree
+digest (REC-28) included; `SessionEnd` ≤ 150 ms, its hook order included; `PreToolUse`,
 `PostToolUse` and `PostToolUseFailure` ≤ 150 ms, each worktree match
 (REC-27) included, over a generated worktree of 3,000 tracked files and 32 MiB,
 about ParleyInn's own repository's size.

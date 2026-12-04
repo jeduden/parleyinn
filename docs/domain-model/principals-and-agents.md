@@ -77,8 +77,8 @@ summary: >-
   when it starts, joined then with that seat's role and no appointment, under
   its parent's join (LANE-23). It takes a delegated task without a delegation
   grant. Its run records that task as untrusted `harness_text`, never `user`
-  (PRV-15). Its planned check stays `unbound` (REC-27) while no `agent_id` is
-  read (OQ-59), for the reason Worktree match (Git and forge) gives.
+  (PRV-15). A worktree match of its tool call names its own run, by the
+  harness's agent id its hook input carries (REC-27, ASM-24).
 - **Ingested run**: A run ingested from a transcript no MCP server ingested as
   it grew, with origin `ingested`, whose events are untrusted (REC-22).
 - **Facilitator**: The service account, at most one per room, whose device seat,

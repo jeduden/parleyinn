@@ -356,6 +356,8 @@ fn observation(hook: &str, session: &str) -> store::Observation {
         ancestry: None,
         harness: None,
         at: 1,
+        hook_order: None,
+        worktree_digest: None,
         worktree_match: None,
     }
 }

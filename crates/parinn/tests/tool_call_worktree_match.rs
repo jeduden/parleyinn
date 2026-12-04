@@ -296,6 +296,7 @@ fn matched(
         commit_id,
         tree_id,
         state,
+        agent_id: None,
     }
 }
 
@@ -482,7 +483,14 @@ fn a_git_directory_that_is_a_symbolic_link_leaves_the_call_unknown() {
     assert_eq!(world.only_match().state, WorktreeMatchState::Unknown);
     assert_eq!(
         world.audited(),
-        [unknown("the worktree's repository could not be located")]
+        [
+            (
+                Some("worktree_digest_not_kept".to_owned()),
+                "worktree digest not kept: the worktree could not be read".to_owned()
+            ),
+            unknown("the worktree's repository could not be located")
+        ],
+        "the start observation's digest is not kept, and the match is unknown"
     );
 }
 

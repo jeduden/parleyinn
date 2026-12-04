@@ -29,6 +29,7 @@ use std::path::Path;
 
 use key::key_event::KeyEventKind;
 use key::random::{Entropy, draw};
+use key::signing::DeviceKey;
 use record::commitment::CommitmentKey;
 use record::digest::Digest;
 use record::event::{EventKind, Provenance};
@@ -98,7 +99,14 @@ const PROVISIONAL: &str = "provisional:";
 /// look for it.
 #[must_use]
 pub fn name_secret(node: &Node) -> [u8; 32] {
-    node.device().derive_secret(b"repository names")
+    device_name_secret(node.device())
+}
+
+/// [`name_secret`] of the node whose device key is `device`, for a hook
+/// handler, which reads the key but no seat (REC-28).
+#[must_use]
+pub fn device_name_secret(device: &DeviceKey) -> [u8; 32] {
+    device.derive_secret(b"repository names")
 }
 
 /// The digest of a worktree's root: keyed under `secret`, so it reveals
@@ -114,13 +122,21 @@ fn worktree_digest(secret: &[u8; 32], worktree: &Path) -> Result<String, AdminEr
         source,
     })?;
 
-    Ok(Digest::of(&[
+    Ok(worktree_digest_of(secret, &resolved))
+}
+
+/// The digest of the worktree whose root resolves to `resolved`, keyed
+/// under `secret`, reading nothing: the one [`bind`] names it by, which a
+/// hook observation keeps too (REC-28).
+#[must_use]
+pub fn worktree_digest_of(secret: &[u8; 32], resolved: &Path) -> String {
+    Digest::of(&[
         LABEL,
         b"worktree\0",
         secret,
         resolved.to_string_lossy().as_bytes(),
     ])
-    .to_hex())
+    .to_hex()
 }
 
 /// The name of a directory whose clone could not be read: its worktree

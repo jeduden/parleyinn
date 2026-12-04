@@ -546,9 +546,9 @@ summary: >-
 - **OQ-58**: Should `parinn ingest --path`'s act name its path by a commitment?
   Its unkeyed digest lets a log's holder confirm a guess (REC-22, I8).
   - Resolution path: Before M8.
-- **OQ-59**: Which structural fields give REC-27 a subagent's id and parent
-  Agent call, and a background call's end?
-  - Resolution path: ENG-29 ADRs on PRV-08, before REC-27 ships.
+- **OQ-59**: Which structural fields give REC-27 a subagent's agent id and
+  parent Agent call, and a background call's end?
+  - Resolution path: Closed: ADR-2612031005 (REC-02, REC-27 to REC-29).
 
 ## 13.2 Risks
 

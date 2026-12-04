@@ -12,16 +12,21 @@ It changes only harness configuration, under I7.
 - **Harness**: The external program that runs agents, such as Claude Code or the
   Agent SDK. It keeps their transcripts, compacts their context and calls
   ParleyInn through hooks where ParleyInn writes to an agent, and, writing
-  nothing, where it records a planned check's worktree matches; ParleyInn reads
-  the rest of a run from its transcripts.
+  nothing, where it records a planned check's worktree matches or a harness
+  session's end; ParleyInn reads the rest of a run from its transcripts.
 - **Harness session**: The harness's own unit, which yields one transcript, plus
   one per subagent where the harness writes them apart (ASM-03). Named only when
   describing the harness, never as a ParleyInn unit. One whose harness process
-  descends from a run's tool call records no `user` event (PRV-15); recall
-  taint passes between its runs and that run (SEC-13). Such a harness session
-  is **nested**. Its **process ancestry** is the chain of processes a hook
-  handler of it descends from, read inside the core: a harness process above
-  the harness session's own makes it nested.
+  descends from a run's tool call records no `user` event (PRV-15); recall taint
+  passes between its runs and that run (SEC-13). Such a harness session is
+  **nested**. Its **process ancestry** is the chain of processes a hook handler
+  of it descends from, read inside the core: a harness process above the harness
+  session's own makes it nested. Its **start observation** is each of its
+  `SessionStart` hook observations, keeping the worktree digest of the worktree
+  its `cwd` resolves to, and its **end observation** each structural hook
+  observation its `SessionEnd` hook records, keeping nothing of the input but
+  the harness session (REC-28). The session binding its hook handler keeps in
+  the home (REC-13) is no start observation and lies outside the record.
 - **Transcript**: The harness's file of what a harness session did. A
   **transcript source** is a transcript ParleyInn ingests (Ingest marker,
   `parinn ingest`); a shrunk transcript or a rewritten prefix starts a new
@@ -61,8 +66,14 @@ It changes only harness configuration, under I7.
   `PreToolUse`, `PostToolUse` and `PostToolUseFailure`, which record a planned
   check's worktree matches, `unknown` for one in the background or whose planned
   check cannot be decided, and nothing for any other call, and write no output
-  and nothing on stderr, so nothing to the agent (REC-27). Git's hooks are
-  always qualified, as the commit hook.
+  and nothing on stderr, so nothing to the agent (REC-27); and, writing nothing
+  too and once REC-28's recordings allow, `SessionEnd`, which records a harness
+  session's end observation (REC-28). A hook observation's **hook order** is its
+  place among those this node's hook handlers recorded, taken while its hook
+  runs: start observations, end observations and worktree matches keep it, and
+  it alone orders them across harness sessions, as their place in a writer
+  follows ingest, not the hook (REC-28, REC-29). Git's hooks are always
+  qualified, as the commit hook.
 - **Attended mark**: The harness's mark, in each hook handler's environment,
   that a harness session runs in the harness's own terminal interface, not in
   print mode or the Agent SDK (Claude Code: `CLAUDE_CODE_SESSION_ATTENDED` set
@@ -74,25 +85,34 @@ It changes only harness configuration, under I7.
   prompt commitment was used up by, its `prompt_id` and whether it matched
   (PRV-08).
 - **Tool-use id**: The harness's id for one tool call, carried by the call's
-  transcript line, by its MCP call (Claude Code: `_meta`
-  `claudecode/toolUseId`) and by the call's hook inputs (REC-27). The MCP
-  server finds the run that made a call only by the transcript line carrying it
-  (PRV-14).
+  transcript line, by its MCP call (Claude Code: `_meta` `claudecode/toolUseId`)
+  and by the call's hook inputs (REC-27), whose `agent_id` names a subagent's
+  run (ASM-24). The MCP server finds the run that made a call only by the
+  transcript line carrying it (PRV-14). A **background-end line** is the
+  transcript line the harness writes when a call run in the background ends,
+  which only the harness writes (Claude Code: `promptSource` `system` with
+  `origin.kind` `task-notification`, ASM-25); only such a line records a
+  **completion event**, the structural event naming the tool-use id of the call
+  it reports, never a `queue-operation` line, which can carry typed text
+  (REC-28).
 - **Turn**: One exchange between the harness and the model, from an input to the
   model reply that ends it. A **turn end** is that reply: one that stops for no
   tool call and no harness pause. A **subagent end** is a subagent's
-  `subagent_result` event (REC-19). A **user turn** is the turn that text typed
-  at the harness's own input starts (its prompt, or the terminal the launcher
-  hosts): a person's message in `interactive` deployment mode, a pipeline's in
-  `automation`. A line the launcher carried in starts no user turn: the launcher
-  records the carried text's commitment as its **turn trigger** (what started a
-  turn, LANE-14). Only that typed text is `user`, trusted only when matched to
-  the prompt commitment of the text a `UserPromptSubmit` hook got and its hook
-  handler found the attended mark (PRV-04), while no run on the node leaves R3
-  or R8 open (PRV-08). Other free text the harness writes or adds to the model's
-  input is `harness_text`, never `user` and never trusted, unless it is a turn's
-  model reply, a tool result, a file's or an MCP server's text or a subagent's
-  report (PRV-08, PRV-15, PRV-03).
+  `subagent_result` event (REC-19) or, for one run in the background, the
+  completion event of the background-end line naming it while neither it nor a
+  run below it runs a call in the background (LMK-01, REC-29). A **user turn**
+  is the turn that text typed at the harness's own input starts (its prompt, or
+  the terminal the launcher hosts): a person's message in `interactive`
+  deployment mode, a pipeline's in `automation`. A line the launcher carried in
+  starts no user turn: the launcher records the carried text's commitment as its
+  **turn trigger** (what started a turn, LANE-14). Only that typed text is
+  `user`, trusted only when matched to the prompt commitment of the text a
+  `UserPromptSubmit` hook got and its hook handler found the attended mark
+  (PRV-04), while no run on the node leaves R3 or R8 open (PRV-08). Other free
+  text the harness writes or adds to the model's input is `harness_text`, never
+  `user` and never trusted, unless it is a turn's model reply, a tool result, a
+  file's or an MCP server's text or a subagent's report (PRV-08, PRV-15,
+  PRV-03).
 - **Compaction**: The harness replacing earlier context with a compaction
   summary when the context window fills or when asked. ParleyInn neither
   performs

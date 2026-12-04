@@ -63,6 +63,11 @@ output and exit 0 puts nothing where the model reads it, that
 `PostToolUseFailure` fires for a failed call, and that each of these hooks'
 harness timeouts is its own (ASM-02, ASM-10). NFR-01's target for these hooks
 is benchmarked with REC-27, ahead of the rest of NFR-01 in M7.
+On the stakeholder's choice of 1 December 2026, REC-28 and REC-29 join it, so a
+planned check run again once the agent's other work is done binds; their
+scenarios, and REC-27's rows they bind, leave `@pending` only once recordings
+back ASM-23 to ASM-25, the `SessionEnd` hook's empty answer among them
+(ADR-2612031005).
 
 ### M1 — Record and recall
 
@@ -122,7 +127,10 @@ is benchmarked with REC-27, ahead of the rest of NFR-01 in M7.
   in M3); on the stakeholder's choice of 29 November 2026 (plan 2611280904),
   REC-27, ENG-42, ENG-44 in part (a receipt checked through a token certificate
   waits for token keys in M8) and LANE-05 in part (its clause on a planned
-  check's result) with NFR-01's target for REC-27's hooks
+  check's result) with NFR-01's target for REC-27's hooks; on the
+  stakeholder's choice of 1 December 2026 (ADR-2612031005), REC-28, REC-29 and
+  REC-02's parent link naming its parent's tool call, with NFR-01's target for
+  the `SessionEnd` hook
 - Exit criteria: Recall ≥ 95% at 1–3 compactions, measured without a model as
   §11.1's exception says; `verify` proves completeness; quarantine effective; CI
   gates green; two writers' logs rebuild one search index identical in content
@@ -200,14 +208,14 @@ is benchmarked with REC-27, ahead of the rest of NFR-01 in M7.
   inception, until which origin stays `peer`), the rest of PRV-12 and PRV-16..18
   (rotation, recovery, confirm, choose and reject), RCL-09, INJ-10, SEC-20,
   SEC-21, SEC-23, SEC-27, SEC-29, ADM-15, ADM-16, OPS-06, NFR-01 but REC-27's
-  hooks (with ENG-15's NFR-01 benchmark), NFR-09, NFR-15, ENG-12, ENG-16
-  changed, ENG-29's clause on building B1 to B3 components past a prototype, the
-  rest of SEC-19 (B1 to B3 reach, and a feature that reaches off the machine
-  through a tool the principal runs outside ParleyInn), the rest of PRV-01,
-  PRV-04..06, PRV-08 and PRV-15, and PRV-02's rows that need a signed sandbox
-  state, a room or the launcher, PEER-10 in part (the `equivocated` mark and
-  `parinn fork choose`, once the seals of REC-18 make a copy's events
-  attributable); S9, S10, S11
+  hooks and the `SessionEnd` hook (with ENG-15's NFR-01 benchmark), NFR-09,
+  NFR-15, ENG-12, ENG-16 changed, ENG-29's clause on building B1 to B3
+  components past a prototype, the rest of SEC-19 (B1 to B3 reach, and a feature
+  that reaches off the machine through a tool the principal runs outside
+  ParleyInn), the rest of PRV-01, PRV-04..06, PRV-08 and PRV-15, and PRV-02's
+  rows that need a signed sandbox state, a room or the launcher, PEER-10 in part
+  (the `equivocated` mark and `parinn fork choose`, once the seals of REC-18
+  make a copy's events attributable); S9, S10, S11
 - Exit criteria: With all but loopback denied, two harnesses' runs on separate
   worktrees show together in the room view with their branches' results and
   evidence; NFR-01 is met with the room view open and ten harnesses writing; the

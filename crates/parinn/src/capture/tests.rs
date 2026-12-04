@@ -91,6 +91,8 @@ impl Fixture {
             ancestry: Some((1, false)),
             harness: Some(harness),
             at: 1,
+            hook_order: None,
+            worktree_digest: None,
             worktree_match: None,
         };
         store.hold_observation(&observation, None).unwrap();

@@ -268,6 +268,22 @@ pub enum Counter {
     /// recorded `unknown`: its state could not be decided, or the call
     /// runs in the background (REC-27, I6).
     WorktreeMatchUnknown,
+    /// A start observation or worktree match keeps no worktree digest
+    /// because its worktree or the device key could not be read, or not
+    /// within the hook budget (REC-28, I6).
+    WorktreeDigestNotKept,
+    /// A start observation, end observation or worktree match is held
+    /// with no hook order, as the store could not take one (REC-28, I6).
+    HookOrderNotTaken,
+    /// `parinn result-receipt make` left out a check's result the record
+    /// binds to another commit's tree: it is no result of this commit
+    /// (ENG-42, I6).
+    ResultReceiptOtherTree,
+    /// `parinn result-receipt make` could not read part of the record it
+    /// compares: its store, or an event or line whose fields do not read,
+    /// which it leaves out so it can only leave a result unbound or a gap
+    /// (ENG-42, REC-29, I6).
+    ResultReceiptRecordUnread,
 }
 
 impl Counter {
@@ -345,6 +361,10 @@ impl Counter {
             Self::ResultReceiptNotReused => "result_receipt_not_reused",
             Self::ResultReceiptUnbound => "result_receipt_unbound",
             Self::WorktreeMatchUnknown => "worktree_match_unknown",
+            Self::WorktreeDigestNotKept => "worktree_digest_not_kept",
+            Self::HookOrderNotTaken => "hook_order_not_taken",
+            Self::ResultReceiptOtherTree => "result_receipt_other_tree",
+            Self::ResultReceiptRecordUnread => "result_receipt_record_unread",
         }
     }
 }

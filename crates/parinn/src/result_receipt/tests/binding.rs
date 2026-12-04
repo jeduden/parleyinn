@@ -42,6 +42,33 @@ fn a_result_bound_to_another_tree_is_no_result_of_this_commit() {
     assert_eq!(code, EXIT_OK, "{err}");
     assert_eq!(json(&receipt)["body"]["results"], serde_json::json!([]));
     assert!(!err.contains("unbound"), "it is no claim either: {err}");
+    let why = "a result bound to another commit's tree is no result of this commit";
+    assert_eq!(
+        counted(&w.p, "result_receipt_other_tree"),
+        [format!("{why} fmt"), format!("{why} lint")],
+        "each left out, counted and keyed by its check (I6)"
+    );
+}
+
+#[test]
+fn make_signs_every_check_a_gap_when_its_store_will_not_open_and_counts_it() {
+    let w = World::new();
+    let home = w.p.parinn_home();
+    for wal in ["store.db-wal", "store.db-shm"] {
+        let _ = fs::remove_file(home.join(wal));
+    }
+    fs::write(home.join("store.db"), b"not a database, not even empty").unwrap();
+
+    let (code, receipt, err) = w.make(&[]);
+
+    assert_eq!(code, EXIT_OK, "{err}");
+    assert_eq!(json(&receipt)["body"]["results"], serde_json::json!([]));
+    let why = "the record's store could not be opened, so every check is a gap";
+    assert!(
+        err.contains(&format!("parinn result-receipt make: {why}: ")),
+        "{err}"
+    );
+    assert_eq!(counted(&w.p, "result_receipt_record_unread"), [why]);
 }
 
 #[test]
@@ -183,6 +210,8 @@ fn hold_for_a_session_not_yet_found(w: &World) {
         harness: None,
         at: 0,
         worktree_match: None,
+        hook_order: None,
+        worktree_digest: None,
     };
     store.hold_observation(&observation, None).unwrap();
 }
@@ -214,4 +243,40 @@ fn make_signs_when_its_ingest_is_refused_over_a_store_that_holds_no_schema() {
         "its ingest is refused: {err}"
     );
     assert_eq!(json(&receipt)["body"]["results"], serde_json::json!([]));
+}
+
+#[test]
+fn make_refuses_a_store_of_a_newer_schema() {
+    let w = World::new();
+    rusqlite::Connection::open(w.p.parinn_home().join("store.db"))
+        .unwrap()
+        .execute(
+            "UPDATE meta SET value = '999' WHERE key = 'schema_version'",
+            [],
+        )
+        .unwrap();
+
+    let (code, receipt, err) = w.make(&[]);
+
+    assert_ne!(code, EXIT_OK, "{err}");
+    assert_eq!(receipt, "", "no receipt is signed");
+    assert!(err.contains("parinn result-receipt make: "), "{err}");
+}
+
+#[test]
+fn each_part_of_the_record_make_could_not_read_is_audited_and_counted() {
+    let w = World::new();
+    let why = "a worktree match names no run or tool call";
+
+    w.p.with_context(&DEV, |ctx| {
+        report_left_out(
+            ctx,
+            &Found {
+                unread: vec![why, why],
+                ..Found::default()
+            },
+        );
+    });
+
+    assert_eq!(counted(&w.p, "result_receipt_record_unread"), [why, why]);
 }

@@ -120,7 +120,7 @@ fn no_entry_names_the_mode(w: &mut World) -> Result<(), String> {
 }
 
 #[when(
-    regex = r#"^(a "user" line carrying a prompt typed at the harness's input, matched, while a run on the node leaves R8 open|a "user" line typed at the input whose text matches no prompt a "UserPromptSubmit" hook handler of its harness session got|a "user" line whose promptSource is "sdk", matched to its prompt commitment, in deployment mode "interactive"|a "user" line of a harness session a run's Bash tool call started) is recorded$"#
+    regex = r#"^(a "user" line carrying a prompt typed at the harness's own input, matched, while a run on the node leaves R8 open|a "user" line typed at the harness's own input whose text matches no prompt a "UserPromptSubmit" hook handler of its harness session got|a "user" line whose promptSource is "sdk", matched to its prompt commitment, in deployment mode "interactive"|a "user" line of a harness session a run's Bash tool call started) is recorded$"#
 )]
 fn observed_item_recorded(w: &mut World, item: String) -> Result<(), String> {
     if item.contains("Bash tool call started") {

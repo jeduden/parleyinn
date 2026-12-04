@@ -42,6 +42,9 @@ use crate::result_receipt::planned::Planner;
 pub(super) struct Call<'a> {
     pub(super) harness_session: &'a str,
     pub(super) tool_use_id: &'a str,
+    /// The harness's agent id of the subagent that made it, a plain id;
+    /// none for the main run's (REC-27, ASM-24).
+    pub(super) agent_id: Option<&'a str>,
     pub(super) side: Side,
     /// Its command, model-written text: compared, never kept (PRV-08).
     command: &'a str,
@@ -55,6 +58,7 @@ impl fmt::Debug for Call<'_> {
         f.debug_struct("Call")
             .field("harness_session", &self.harness_session)
             .field("tool_use_id", &self.tool_use_id)
+            .field("agent_id", &self.agent_id)
             .field("side", &self.side)
             .field("background", &self.background)
             .finish_non_exhaustive()
@@ -79,6 +83,7 @@ impl<'a> Call<'a> {
         Some(Self {
             harness_session: input.session_id.as_deref()?,
             tool_use_id: input.tool_use_id.as_deref()?,
+            agent_id: input.agent_id.as_deref(),
             side,
             command,
             planned: PlannedCheck::from_command(command)?,
@@ -194,8 +199,10 @@ pub(super) enum Decided {
     /// says its list's path left the repository, which is audited
     /// (SEC-18).
     NotPlanned { refused: bool },
-    /// The worktree match to record, with why it is `unknown` when it is.
-    Match(WorktreeMatch, Option<Unknown>),
+    /// The worktree match to record, with why it is `unknown` when it is,
+    /// and the root of the worktree it read, when located: what its
+    /// worktree digest names (REC-28).
+    Match(WorktreeMatch, Option<Unknown>, Option<PathBuf>),
 }
 
 /// What [`decide`] reads the run's worktree and its clone with, each
@@ -299,16 +306,18 @@ pub(super) struct Reading<'r> {
 /// Decides `call` with `reading`: whether it is a planned check's, and
 /// if so its worktree match.
 pub(super) fn decide(call: &Call, reading: &Reading) -> Decided {
-    let unknown = |why| {
+    let unknown_in = |why, root| {
         Decided::Match(
             matched(call, None, None, WorktreeMatchState::Unknown),
             Some(why),
+            root,
         )
     };
     let located = match located(reading) {
         Ok(located) => located,
-        Err(why) => return unknown(why),
+        Err(why) => return unknown_in(why, None),
     };
+    let unknown = |why| unknown_in(why, Some(located.worktree.clone()));
     if !inside(call.planned.checks) {
         return Decided::NotPlanned { refused: true };
     }
@@ -346,7 +355,11 @@ pub(super) fn decide(call: &Call, reading: &Reading) -> Decided {
     let commit_id = found.commit.as_ref().map(|c| c.as_str().to_owned());
     let tree_id = found.tree.as_ref().map(|t| t.as_str().to_owned());
 
-    Decided::Match(matched(call, commit_id, tree_id, state), why)
+    Decided::Match(
+        matched(call, commit_id, tree_id, state),
+        why,
+        Some(located.worktree),
+    )
 }
 
 /// The repository of the run's worktree `reading` names, or why it is
@@ -388,6 +401,7 @@ fn matched(
         commit_id,
         tree_id,
         state,
+        agent_id: call.agent_id.map(str::to_owned),
     }
 }
 

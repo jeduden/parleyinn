@@ -23,6 +23,8 @@ fn observed(hook: &str, session: &str, at: u64) -> Observation {
         harness: Some(40),
         at,
         worktree_match: None,
+        hook_order: None,
+        worktree_digest: None,
     }
 }
 
@@ -47,13 +49,25 @@ fn matched(
         ancestry: None,
         harness: None,
         at: 7,
+        hook_order: None,
+        worktree_digest: None,
         worktree_match: Some(WorktreeMatch {
             tool_use_id: "toolu_1".to_owned(),
             side,
             commit_id: decided.then(|| "a".repeat(40)),
             tree_id: decided.then(|| "b".repeat(40)),
             state: found,
+            agent_id: None,
         }),
+    }
+}
+
+/// `o` as the store reads it back once held `n`th among the
+/// observations that keep a hook order (REC-28).
+fn ordered(o: &Observation, n: u64) -> Observation {
+    Observation {
+        hook_order: Some(n),
+        ..o.clone()
     }
 }
 
@@ -95,7 +109,7 @@ fn a_worktree_match_reads_back_with_the_hook_observation_that_holds_it() {
 
     let ids: Vec<i64> = [&start, &before, &after, &differs]
         .into_iter()
-        .map(|o| store.hold_observation(o, None).unwrap())
+        .map(|o| store.hold_observation(o, None).unwrap().0)
         .collect();
 
     let held: Vec<(i64, Observation)> = store
@@ -107,10 +121,10 @@ fn a_worktree_match_reads_back_with_the_hook_observation_that_holds_it() {
     assert_eq!(
         held,
         [
-            (ids[0], start),
-            (ids[1], before),
-            (ids[2], after),
-            (ids[3], differs)
+            (ids[0], ordered(&start, 1)),
+            (ids[1], ordered(&before, 2)),
+            (ids[2], ordered(&after, 3)),
+            (ids[3], ordered(&differs, 4))
         ]
     );
 }
@@ -146,8 +160,165 @@ fn a_store_made_before_worktree_matches_makes_their_table_as_it_holds_one() {
     let read_only = Store::open_read_only(&path).unwrap();
     let held = read_only.hook_observations().unwrap();
     assert_eq!(held.len(), 3);
-    assert_eq!(held[1].observation, before);
-    assert_eq!(held[2].observation, before);
+    assert_eq!(held[1].observation, ordered(&before, 2));
+    assert_eq!(held[2].observation, ordered(&before, 3));
+}
+
+/// Whether the store has made its table of hook observations' REC-27
+/// and REC-28 fields.
+fn has_fields_table(store: &Store) -> bool {
+    store
+        .conn
+        .query_row(
+            "SELECT count(*) FROM sqlite_master WHERE name = 'hook_observation_fields'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap()
+}
+
+#[test]
+fn a_subagents_worktree_match_reads_back_with_its_agent_id() {
+    let dir = TempDir::new().unwrap();
+    let mut store = open(&dir);
+    let main = matched(
+        "PreToolUse",
+        "s1",
+        Side::Before,
+        WorktreeMatchState::Matches,
+    );
+    let prompt = Observation {
+        prompt_id: Some("p1".to_owned()),
+        ..observed("UserPromptSubmit", "s1", 2)
+    };
+    store.hold_observation(&prompt, None).unwrap();
+    assert!(!has_fields_table(&store), "no table until a field is held");
+    store.hold_observation(&main, None).unwrap();
+    let mut subagent = main.clone();
+    if let Some(m) = subagent.worktree_match.as_mut() {
+        m.agent_id = Some("a666d62ff58fed26d".to_owned());
+    }
+
+    store.hold_observation(&subagent, None).unwrap();
+
+    assert!(has_fields_table(&store));
+    assert_eq!(
+        store.foreign_schema_objects().unwrap(),
+        Vec::<String>::new()
+    );
+    let path = dir.path().join("store.db");
+    let held: Vec<Observation> = Store::open_read_only(&path)
+        .unwrap()
+        .hook_observations()
+        .unwrap()
+        .into_iter()
+        .map(|h| h.observation)
+        .collect();
+    assert_eq!(held, [prompt, ordered(&main, 1), ordered(&subagent, 2)]);
+}
+
+#[test]
+fn start_and_end_observations_and_worktree_matches_take_an_increasing_hook_order() {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("store.db");
+    let mut store = open(&dir);
+    let prompt = Observation {
+        prompt_id: Some("p1".to_owned()),
+        ..observed("UserPromptSubmit", "s1", 2)
+    };
+    let before = matched(
+        "PreToolUse",
+        "s1",
+        Side::Before,
+        WorktreeMatchState::Matches,
+    );
+    for o in [
+        &observed("SessionStart", "s1", 1),
+        &prompt,
+        &before,
+        &observed("SessionEnd", "s1", 3),
+    ] {
+        store.hold_observation(o, None).unwrap();
+    }
+    drop(store);
+    let mut store = Store::open(&path).unwrap();
+    store
+        .hold_observation(&observed("SessionStart", "s2", 4), None)
+        .unwrap();
+
+    let orders: Vec<(String, Option<u64>)> = store
+        .hook_observations()
+        .unwrap()
+        .into_iter()
+        .map(|h| (h.observation.hook, h.observation.hook_order))
+        .collect();
+    assert_eq!(
+        orders,
+        [
+            ("SessionStart".to_owned(), Some(1)),
+            ("UserPromptSubmit".to_owned(), None),
+            ("PreToolUse".to_owned(), Some(2)),
+            ("SessionEnd".to_owned(), Some(3)),
+            ("SessionStart".to_owned(), Some(4)),
+        ]
+    );
+    assert_eq!(
+        store.foreign_schema_objects().unwrap(),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
+fn a_start_observation_and_a_worktree_match_read_back_with_their_worktree_digest() {
+    let dir = TempDir::new().unwrap();
+    let mut store = open(&dir);
+    let digest = WorktreeDigest {
+        digest: "d".repeat(64),
+        key: "f".repeat(64),
+    };
+    let start = Observation {
+        worktree_digest: Some(digest.clone()),
+        ..observed("SessionStart", "s1", 1)
+    };
+    let before = Observation {
+        worktree_digest: Some(digest),
+        ..matched(
+            "PreToolUse",
+            "s1",
+            Side::Before,
+            WorktreeMatchState::Matches,
+        )
+    };
+    store.hold_observation(&start, None).unwrap();
+    store.hold_observation(&before, None).unwrap();
+
+    let held: Vec<Observation> = store
+        .hook_observations()
+        .unwrap()
+        .into_iter()
+        .map(|h| h.observation)
+        .collect();
+    assert_eq!(held, [ordered(&start, 1), ordered(&before, 2)]);
+}
+
+#[test]
+fn a_hook_order_is_never_reused_once_its_observations_fields_are_gone() {
+    let dir = TempDir::new().unwrap();
+    let mut store = open(&dir);
+    store
+        .hold_observation(&observed("SessionStart", "s1", 1), None)
+        .unwrap();
+    store
+        .conn
+        .execute_batch("DELETE FROM hook_observation_fields")
+        .unwrap();
+
+    store
+        .hold_observation(&observed("SessionEnd", "s1", 2), None)
+        .unwrap();
+
+    let last = store.hook_observations().unwrap().pop().unwrap();
+    assert_eq!(last.observation.hook_order, Some(2));
 }
 
 #[test]
@@ -266,10 +437,11 @@ fn a_held_observation_reads_back_with_its_fields_not_appended() {
     prompt.offset = None;
     prompt.source = None;
 
-    let first = store.hold_observation(&start, None).unwrap();
+    let first = store.hold_observation(&start, None).unwrap().0;
     let second = store
         .hold_observation(&prompt, Some(&committed("s1", "p1", "hi")))
-        .unwrap();
+        .unwrap()
+        .0;
 
     let held = store.hook_observations().unwrap();
     assert_eq!(
@@ -277,7 +449,7 @@ fn a_held_observation_reads_back_with_its_fields_not_appended() {
         [
             Held {
                 id: first,
-                observation: start,
+                observation: ordered(&start, 1),
                 appended: false,
                 taken: false,
             },
@@ -299,7 +471,8 @@ fn a_prompt_commitment_is_kept_once_and_used_up_with_the_events_it_names() {
     prompt.prompt_id = Some("p1".into());
     let id = store
         .hold_observation(&prompt, Some(&committed("s1", "p1", "first")))
-        .unwrap();
+        .unwrap()
+        .0;
     store
         .hold_observation(&prompt, Some(&committed("s1", "p1", "second")))
         .unwrap();
@@ -353,7 +526,8 @@ fn an_untaken_session_binding_is_counted_by_one_reader_only() {
     let mut store = open(&dir);
     let old = store
         .hold_observation(&observed("SessionStart", "s1", 10), None)
-        .unwrap();
+        .unwrap()
+        .0;
     store
         .hold_observation(&observed("SessionStart", "s2", 50), None)
         .unwrap();
@@ -374,7 +548,8 @@ fn an_mcp_server_takes_its_own_harness_processs_bindings_once_and_none_is_counte
     let mut store = open(&dir);
     let own = store
         .hold_observation(&observed("SessionStart", "s1", 10), None)
-        .unwrap();
+        .unwrap()
+        .0;
     let mut other = observed("SessionStart", "s2", 10);
     other.harness = Some(41);
     store.hold_observation(&other, None).unwrap();
@@ -453,7 +628,8 @@ fn holding_and_counting_fail_when_sqlite_does() {
     let mut store = open(&dir);
     let id = store
         .hold_observation(&observed("SessionStart", "s1", 1), None)
-        .unwrap();
+        .unwrap()
+        .0;
     store
         .conn
         .execute_batch("DROP TABLE hook_observations")
@@ -523,4 +699,90 @@ fn session_bindings_are_counted_taken_and_untaken_and_a_prompt_is_neither() {
     store.take_bindings(40).unwrap();
 
     assert_eq!(store.binding_counts().unwrap(), (1, 1));
+}
+
+#[test]
+fn a_pending_hook_observation_is_found_until_every_one_is_appended() {
+    let dir = TempDir::new().unwrap();
+    let mut store = open(&dir);
+    assert!(!store.has_pending_observation().unwrap(), "none held");
+
+    let o = observed("SessionStart", "s1", 1);
+    let id = store.hold_observation(&o, None).unwrap().0;
+    assert!(store.has_pending_observation().unwrap());
+
+    store
+        .conn
+        .execute(
+            "UPDATE hook_observations SET appended = 1 WHERE id = ?1",
+            [id],
+        )
+        .unwrap();
+    assert!(
+        !store.has_pending_observation().unwrap(),
+        "every one appended"
+    );
+}
+
+#[test]
+fn a_pending_hook_observation_that_cannot_be_read_fails() {
+    let dir = TempDir::new().unwrap();
+    let store = open(&dir);
+    store
+        .conn
+        .execute_batch("DROP TABLE hook_observations")
+        .unwrap();
+
+    assert!(store.has_pending_observation().is_err());
+}
+
+#[test]
+fn fields_the_store_refuses_to_hold_fail_the_observation_s_hold() {
+    let dir = TempDir::new().unwrap();
+    let mut store = open(&dir);
+    store
+        .conn
+        .execute_batch(&format!(
+            "{}CREATE TRIGGER refuse BEFORE INSERT ON hook_observation_fields \
+             BEGIN SELECT RAISE(ABORT, 'refused'); END;",
+            super::OBSERVATION_FIELDS
+        ))
+        .unwrap();
+
+    let held = store.hold_observation(&observed("SessionStart", "s1", 1), None);
+
+    assert!(held.is_err());
+    assert!(
+        store.hook_observations().unwrap().is_empty(),
+        "nothing held"
+    );
+}
+
+#[test]
+fn an_observation_whose_hook_order_cannot_be_taken_is_held_with_none() {
+    let dir = TempDir::new().unwrap();
+    let mut store = open(&dir);
+    store
+        .hold_observation(&observed("SessionStart", "s1", 1), None)
+        .unwrap();
+    let refuse = "CREATE TRIGGER refuse BEFORE UPDATE ON hook_orders \
+                  BEGIN SELECT RAISE(ABORT, 'refused'); END";
+    store.conn.execute_batch(refuse).unwrap();
+
+    let (_, unordered) = store
+        .hold_observation(&observed("SessionEnd", "s1", 2), None)
+        .unwrap();
+    store.conn.execute_batch("DROP TRIGGER refuse").unwrap();
+    store
+        .hold_observation(&observed("SessionEnd", "s1", 3), None)
+        .unwrap();
+
+    assert!(unordered.is_some(), "the cause is given back");
+    let orders: Vec<Option<u64>> = store
+        .hook_observations()
+        .unwrap()
+        .into_iter()
+        .map(|h| h.observation.hook_order)
+        .collect();
+    assert_eq!(orders, [Some(1), None, Some(2)]);
 }

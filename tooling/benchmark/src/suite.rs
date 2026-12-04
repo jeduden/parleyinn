@@ -128,7 +128,7 @@ pub const SCALE_RUNS: usize = 50;
 pub const SCALE_LINES: usize = 10;
 
 /// The suite.
-pub const SUITE: [Benchmark; 8] = [
+pub const SUITE: [Benchmark; 9] = [
     Benchmark {
         name: "core_start_up",
         requirement: "NFR-01",
@@ -161,6 +161,17 @@ pub const SUITE: [Benchmark; 8] = [
         fixture: Fixture::HookInput {
             hook: "SessionStart",
         },
+    },
+    Benchmark {
+        name: "hook_session_end",
+        requirement: "NFR-01",
+        coverage: Coverage::Floor,
+        measures: "`parinn hook SessionEnd` on a recorded-shape hook input in a fresh home, \
+                   until it exits: the handler holding the harness session's end \
+                   observation with its hook order, on a fresh home rather than a store \
+                   of 1M events under fleet load",
+        args: &["hook", "SessionEnd"],
+        fixture: Fixture::HookInput { hook: "SessionEnd" },
     },
     Benchmark {
         name: "hook_user_prompt_submit",

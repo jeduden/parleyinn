@@ -25,18 +25,22 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 use administration::home::Home;
+use administration::repository::{device_name_secret, worktree_digest_of};
 use allowed_root::{Access, AllowedRoots};
 use audit::entry::{Counter, Kind, Occurrence};
 use audit::log::Log;
 use configuration::Sources;
 use hook::input::HookInput;
 use hook::{Decoded, Failure, Hook};
+use key::KeyError;
+use key::key_store::Entry;
 use key::random::{OsEntropy, draw};
+use key::signing::DeviceKey;
 use record::commitment::{CommitmentKey, commit};
 use redaction::Redactor;
 use repository::UserGitConfig;
 use serde_json::json;
-use store::{Observation, PromptCommitment, Store};
+use store::{Observation, PromptCommitment, Store, WorktreeDigest, WorktreeMatch};
 
 use crate::{Context, EXIT_OK, settings};
 
@@ -150,6 +154,54 @@ fn budget_exceeded(ctx: &Context, hook: Hook, marker: Option<StartMarker>) {
 /// Audits `failure` under `operation`. Nowhere to report an audit log
 /// that takes no entry: the hook writes nothing to stderr. `parinn
 /// status` and `parinn doctor` name what keeps the home from taking it.
+/// What the device key read in the background found, for the worktree
+/// digest (REC-28).
+enum Keyed {
+    Key(Box<DeviceKey>),
+    /// The home holds no device key: no node started here.
+    NoKey,
+    /// The key store holds one that could not be read.
+    Unread,
+}
+
+/// The device key the background read `received` found, none when the
+/// home holds none; else how its worktree digest not kept is audited:
+/// a key that does not read, or a read that did not end within the
+/// hook budget (REC-28, I6).
+fn keyed(
+    received: Result<Keyed, RecvTimeoutError>,
+) -> Result<Option<DeviceKey>, (Kind, &'static str)> {
+    match received {
+        Ok(Keyed::Key(device)) => Ok(Some(*device)),
+        Ok(Keyed::NoKey) => Ok(None),
+        Ok(Keyed::Unread) | Err(RecvTimeoutError::Disconnected) => Err((
+            Kind::Failed,
+            "worktree digest not kept: the device key could not be read",
+        )),
+        Err(RecvTimeoutError::Timeout) => Err((
+            Kind::TimedOut,
+            "worktree digest not kept: the device key was not read within the hook budget",
+        )),
+    }
+}
+
+/// How a worktree read that failed with `e` is audited, as the reason
+/// its worktree digest is not kept; none for a `cwd` that is not there,
+/// which resolves to no worktree (REC-28, I6).
+fn unread_worktree(e: &repository::Error) -> Option<(Kind, &'static str)> {
+    match e {
+        repository::Error::Deadline => Some((
+            Kind::TimedOut,
+            "worktree digest not kept: the worktree was not read within the hook budget",
+        )),
+        repository::Error::Io { source, .. } if source.kind() == io::ErrorKind::NotFound => None,
+        _ => Some((
+            Kind::Failed,
+            "worktree digest not kept: the worktree could not be read",
+        )),
+    }
+}
+
 fn audit_failure(ctx: &Context, operation: &'static str, failure: Failure) {
     audit(ctx, &failure.occurrence(operation));
 }
@@ -325,9 +377,11 @@ impl<'j> Recording<'j> {
         // read: most often the patterns in force (NFR-02).
         let guessed = configuration::resolve(&loaded.layers, &settings::accepted(&[]));
         let compiling = compile(extra_patterns(&guessed.settings));
-        // The process ancestry is read meanwhile too.
+        // The process ancestry is read meanwhile too, and the device key
+        // that keys a worktree digest (REC-28).
         let reading =
             (self.job.hook == Hook::SessionStart).then(|| in_background(self.job.ancestry));
+        let keying = (self.job.hook == Hook::SessionStart || call.is_some()).then(|| self.keying());
         // A handler leaves the store's log to the next opener: its
         // commit is durable already, and a checkpoint would cost it its
         // hook budget (NFR-02). A hook that holds nothing creates no
@@ -355,8 +409,11 @@ impl<'j> Recording<'j> {
             count_untaken(store, self.job.now, &|o| self.audit(o));
         }
         let roots = settings.texts("transcript.roots");
-        if let Some(call) = call {
-            let held = self.hold_match(opened, call, roots, &redact);
+        if call.is_some() || self.job.hook == Hook::SessionEnd {
+            let held = match call {
+                Some(call) => self.hold_match(opened, call, roots, keying, &redact),
+                None => self.hold_end(opened, &decoded.input, roots, &redact),
+            };
             self.audit_limited(limited.get());
             return held;
         }
@@ -368,24 +425,49 @@ impl<'j> Recording<'j> {
             .and_then(|r| r.recv_timeout(self.remaining()).ok())
             .flatten();
         let observation = Observation {
-            hook: self.job.hook.name().to_owned(),
-            harness_session: session.clone(),
             transcript_path: redact(path),
             cwd: redact(input.cwd.as_deref().unwrap_or_default()),
-            offset: self.offset(Path::new(path), roots),
             source: input.source.as_deref().map(source_name),
             prompt_id: input.prompt_id.clone(),
             attended: self.job.attended,
             ancestry: ancestry.map(|a| (a.harnesses as u64, a.nested)),
             harness: ancestry.and_then(|a| a.harness),
-            at: self.job.now,
-            worktree_match: None,
+            // Only a start observation keeps a digest (REC-28): no other
+            // hook reads its worktree.
+            worktree_digest: keying.and_then(|keying| {
+                let root = self.worktree_root(Path::new(input.cwd.as_deref()?))?;
+                self.digest(Some(keying), &root)
+            }),
+            ..self.pathless(session, self.offset(Path::new(path), roots), None)
         };
         let audited = limited.get();
         self.audit_limited(audited);
         let usable = !in_force.loaded.principal_layer_failed();
-        let commitment = match (self.job.hook, usable) {
-            (Hook::UserPromptSubmit, true) => committed(input, &redactor),
+        let commitment = self.commitment(input, &redactor, usable);
+        let held = match opened {
+            Some(mut store) if !holds_nothing => store
+                .hold_observation(&observation, commitment.as_ref())
+                .map_err(|e| Unheld::caused("hook observation could not be held:", &e, &redact))
+                .map(|(_, unordered)| self.unordered(unordered, &redact)),
+            _ => Ok(()),
+        };
+        // The cause is redacted too; a limit it reached is counted.
+        self.audit_limited(limited.get() - audited);
+        held
+    }
+
+    /// The prompt commitment a `UserPromptSubmit` hook handler keeps of
+    /// `input` through `redactor` (PRV-08): none while a settings layer
+    /// fails (`usable` false), counted and audited as dropped; none for
+    /// any other hook.
+    fn commitment(
+        &self,
+        input: &HookInput,
+        redactor: &Redactor,
+        usable: bool,
+    ) -> Option<PromptCommitment> {
+        match (self.job.hook, usable) {
+            (Hook::UserPromptSubmit, true) => committed(input, redactor),
             (Hook::UserPromptSubmit, false) if input.prompt_id.is_some() => {
                 self.audit(&Occurrence::Degraded {
                     kind: Kind::Dropped,
@@ -396,17 +478,76 @@ impl<'j> Recording<'j> {
                 None
             }
             _ => None,
+        }
+    }
+
+    /// Reads the device key on a thread of its own, which sends it once
+    /// read: none when the home holds none, or it cannot be read.
+    fn keying(&self) -> mpsc::Receiver<Keyed> {
+        let home = self.home.clone();
+        in_background(
+            move || match DeviceKey::fetch(home.key_store().as_ref(), &Entry::device()) {
+                Ok(device) => Keyed::Key(Box::new(device)),
+                Err(KeyError::Missing { .. }) => Keyed::NoKey,
+                Err(_) => Keyed::Unread,
+            },
+        )
+    }
+
+    /// The root of the worktree `cwd` resolves to, read within the hook
+    /// budget, the search stopping at the OS user's home; none when it
+    /// resolves to no worktree, or not in time (REC-28).
+    fn worktree_root(&self, cwd: &Path) -> Option<PathBuf> {
+        let expired = self.reading_deadline();
+        let reader = tool_call::OnDisk;
+        let located = tool_call::Reader::resolve(&reader, cwd, &expired).and_then(|resolved| {
+            tool_call::Reader::locate(&reader, &resolved, self.job.os_home.as_deref(), &expired)
+        });
+        match located {
+            Ok(located) => located.map(|l| l.worktree),
+            Err(e) => {
+                if let Some((kind, detail)) = unread_worktree(&e) {
+                    self.digest_not_kept(kind, detail);
+                }
+                None
+            }
+        }
+    }
+
+    /// Audits a worktree digest not kept as `kind`, saying why in
+    /// `detail` (REC-28, I6).
+    fn digest_not_kept(&self, kind: Kind, detail: &'static str) {
+        self.audit(&Occurrence::Degraded {
+            kind,
+            counter: Counter::WorktreeDigestNotKept,
+            operation: self.job.hook.operation(),
+            detail,
+        });
+    }
+
+    /// The worktree digest of the worktree whose root is `root`, keyed
+    /// under the secret derived from the device key `keying` sends
+    /// within the hook budget (REC-28, LANE-02): none with no key, and
+    /// none, counted and audited, when the key is not read or not in time.
+    fn digest(&self, keying: Option<mpsc::Receiver<Keyed>>, root: &Path) -> Option<WorktreeDigest> {
+        let device = match keyed(keying?.recv_timeout(self.remaining())) {
+            Ok(device) => device?,
+            Err((kind, detail)) => {
+                self.digest_not_kept(kind, detail);
+                return None;
+            }
         };
-        let held = match opened {
-            Some(mut store) if !holds_nothing => store
-                .hold_observation(&observation, commitment.as_ref())
-                .map(drop)
-                .map_err(|e| Unheld::caused("hook observation could not be held:", &e, &redact)),
-            _ => Ok(()),
-        };
-        // The cause is redacted too; a limit it reached is counted.
-        self.audit_limited(limited.get() - audited);
-        held
+        Some(WorktreeDigest {
+            digest: worktree_digest_of(&device_name_secret(&device), root),
+            key: device.public().fingerprint().to_hex(),
+        })
+    }
+
+    /// Whether the part of the hook budget left for reading has passed:
+    /// what is left once a read ends is the store's (NFR-02).
+    fn reading_deadline(&self) -> impl Fn() -> bool + use<> {
+        let until = self.job.deadline.checked_sub(WRITE_MARGIN);
+        move || until.is_none_or(|until| now_instant() >= until)
     }
 
     /// Holds the worktree match of `call`, a `Bash` call on a planned
@@ -423,22 +564,15 @@ impl<'j> Recording<'j> {
         store: Option<Store>,
         call: &tool_call::Call,
         roots: &[String],
+        keying: Option<mpsc::Receiver<Keyed>>,
         redact: &dyn Fn(&str) -> String,
     ) -> Result<(), Unheld> {
         let mut store = store.ok_or("store could not be opened")?;
         let binding = store
             .taken_session_start(call.harness_session)
-            .map_err(|e| {
-                Unheld::caused(
-                    "taken SessionStart hook observation could not be read:",
-                    &e,
-                    redact,
-                )
-            })?;
+            .map_err(|e| Unheld::caused("taken session binding could not be read:", &e, redact))?;
         let bound = binding.as_ref().map(|h| &h.observation);
-        // What is left once the read ends is the store's (NFR-02).
-        let until = self.job.deadline.checked_sub(WRITE_MARGIN);
-        let expired = move || until.is_none_or(|until| now_instant() >= until);
+        let expired = self.reading_deadline();
         let decided = tool_call::decide(
             call,
             &tool_call::Reading {
@@ -449,8 +583,8 @@ impl<'j> Recording<'j> {
                 reader: &tool_call::OnDisk,
             },
         );
-        let (found, why) = match decided {
-            tool_call::Decided::Match(found, why) => (found, why),
+        let (found, why, root) = match decided {
+            tool_call::Decided::Match(found, why, root) => (found, why, root),
             tool_call::Decided::NotPlanned { refused } => {
                 if refused {
                     self.audit(&Occurrence::Degraded {
@@ -466,12 +600,76 @@ impl<'j> Recording<'j> {
         if let Some(why) = why {
             self.audit(&why.occurrence(self.job.hook.operation()));
         }
-        // The row keeps no path (PRV-08): the transcript's size alone
-        // places it, and its run is the harness session's.
+        let offset = bound.and_then(|o| self.offset(Path::new(&o.transcript_path), roots));
         let observation = Observation {
+            worktree_digest: root.and_then(|root| self.digest(keying, &root)),
+            ..self.pathless(call.harness_session, offset, Some(found))
+        };
+        store
+            .hold_observation(&observation, None)
+            .map_err(|e| Unheld::caused("worktree match could not be held:", &e, redact))
+            .map(|(_, unordered)| self.unordered(unordered, redact))
+    }
+
+    /// Holds the end observation of the harness session `input` names
+    /// (REC-28): its harness session alone, never the hook input's
+    /// `reason`, `cwd` or transcript path, placed, as a worktree match
+    /// is, by the transcript its session binding names; with no binding,
+    /// unplaced. A store that fails is audited with its cause, through
+    /// `redact` (ENG-04).
+    fn hold_end(
+        &self,
+        store: Option<Store>,
+        input: &HookInput,
+        roots: &[String],
+        redact: &dyn Fn(&str) -> String,
+    ) -> Result<(), Unheld> {
+        let session = input
+            .session_id
+            .as_deref()
+            .ok_or("end observation not held: its hook input names no harness session")?;
+        let mut store = store.ok_or("store could not be opened")?;
+        let binding = store
+            .taken_session_start(session)
+            .map_err(|e| Unheld::caused("taken session binding could not be read:", &e, redact))?;
+        let offset = binding
+            .as_ref()
+            .and_then(|h| self.offset(Path::new(&h.observation.transcript_path), roots));
+        store
+            .hold_observation(&self.pathless(session, offset, None), None)
+            .map_err(|e| Unheld::caused("end observation could not be held:", &e, redact))
+            .map(|(_, unordered)| self.unordered(unordered, redact))
+    }
+
+    /// Counts and audits, with its cause through `redact`, why a held
+    /// observation keeps no hook order (REC-28, I6, ENG-04).
+    fn unordered(&self, unordered: Option<store::StoreError>, redact: &dyn Fn(&str) -> String) {
+        if let Some(e) = unordered {
+            let why = Unheld::caused("hook order not taken:", &e, redact);
+            self.audit(&Occurrence::Keyed {
+                kind: Kind::Failed,
+                counter: Counter::HookOrderNotTaken,
+                operation: self.job.hook.operation(),
+                detail: why.detail,
+                key: why.cause.as_deref().unwrap_or_default(),
+            });
+        }
+    }
+
+    /// This hook's observation of `session` keeping no path (PRV-08):
+    /// the transcript's size `offset` alone places it, and its run is
+    /// the harness session's; a tool call's holds its worktree match
+    /// `found`. The store sets its hook order as it holds it (REC-28).
+    fn pathless(
+        &self,
+        session: &str,
+        offset: Option<u64>,
+        found: Option<WorktreeMatch>,
+    ) -> Observation {
+        Observation {
             hook: self.job.hook.name().to_owned(),
-            harness_session: call.harness_session.to_owned(),
-            offset: bound.and_then(|o| self.offset(Path::new(&o.transcript_path), roots)),
+            harness_session: session.to_owned(),
+            offset,
             transcript_path: String::new(),
             cwd: String::new(),
             source: None,
@@ -480,12 +678,10 @@ impl<'j> Recording<'j> {
             ancestry: None,
             harness: None,
             at: self.job.now,
-            worktree_match: Some(found),
-        };
-        store
-            .hold_observation(&observation, None)
-            .map(drop)
-            .map_err(|e| Unheld::caused("worktree match could not be held:", &e, redact))
+            hook_order: None,
+            worktree_digest: None,
+            worktree_match: found,
+        }
     }
 
     /// The size of the transcript at `path` when its hook fired: where

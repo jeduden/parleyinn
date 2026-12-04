@@ -24,14 +24,17 @@ Feature: Record (REC)
   Scenario: a subagent is ingested as its own run, tied to its parent's run by a parent link, a harness resume continues the run only when it keeps its harness session, and a harness fork starts a new one
     Given an isolated ParleyInn home
     And an agent run with a Claude Code transcript "parent-run"
-    And a subagent transcript "explore-agent" of "parent-run" naming the agent "Explore"
+    And a subagent transcript "explore-agent" of "parent-run" naming the agent "a1f0e2d3c4b5a6978"
+    And a subagent transcript "twice-claimed" of "parent-run" whose agent id two "Agent" tool results of "parent-run" name
     And "parent-run" continues after a harness resume that kept its harness session
     And a harness resume of "parent-run" that started a new harness session, with the transcript "new-harness-session-run"
     And a harness fork of "parent-run", with the transcript "forked-run"
-    And a compaction of "parent-run" whose summary the harness wrote with an agent of its own
+    And a compaction of "parent-run" whose summary the harness's own call wrote
     When the person runs "parinn ingest --all"
     Then the run ingested from "explore-agent" is tied to the run of "parent-run" by a parent link, not a delegation link
-    And the run ingested from "explore-agent" records the harness's agent id "Explore"
+    And the run ingested from "explore-agent" records the harness's agent id "a1f0e2d3c4b5a6978"
+    And ingest of the recorded Claude Code 2.1.296 transcript "subagent" keeps, as structural fields of its "Agent" tool result, the agent id "a666d62ff58fed26d" and that the call ran in the foreground, so its subagent run's parent link names that call's tool-use id
+    And the run ingested from "twice-claimed" has a parent link naming no tool call
     And the events "parent-run" gained after the harness resume that kept its harness session belong to the run of "parent-run"
     And the events of "new-harness-session-run" belong to a new run, not to the run of "parent-run"
     And the events "forked-run" adds after the lines it repeats belong to a new run, not to the run of "parent-run"
@@ -195,9 +198,9 @@ Feature: Record (REC)
   Scenario Outline: the harness session's MCP server ingests its transcripts as they grow, once bound to its harness session, and marks what it leaves when it stops
     Given an isolated ParleyInn home
     And an agent run with a Claude Code transcript "main-run" and a subagent transcript "explore-agent"
-    And the "SessionStart" hook handler of the run's harness process recorded the session binding at line 12 of "main-run"
+    And the "SessionStart" hook handler of the run's harness process kept the session binding at line 12 of "main-run"
     And a neighbouring transcript "other-run" in the same transcript directory
-    And a session binding another harness process's "SessionStart" hook handler recorded in the home for "other-run"
+    And a session binding another harness process's "SessionStart" hook handler kept in the home for "other-run"
     When the harness session's MCP server starts before any session binding exists, and the harness appends 5 lines to "main-run"
     Then none of those lines is ingested as witnessed
     When the MCP server takes the session binding of its own harness process, ignoring the one for "other-run"
@@ -214,9 +217,9 @@ Feature: Record (REC)
     Then the MCP server refuses to read it, audited, and opened no socket throughout
 
     Examples:
-      | stop                                                             | resume                             | auditor                                   |
-      | the MCP server stops after ingesting 120 lines of "main-run"     | the next MCP server for "main-run" | the MCP server                            |
-      | the MCP server is killed after ingesting 120 lines of "main-run" | "parinn ingest --all"               | "parinn ingest --all", finding the marker, |
+      | stop                                                             | resume                             | auditor                                    |
+      | the MCP server stops after ingesting 120 lines of "main-run"     | the next MCP server for "main-run" | the MCP server                             |
+      | the MCP server is killed after ingesting 120 lines of "main-run" | "parinn ingest --all"              | "parinn ingest --all", finding the marker, |
 
   @REC-14 @P1 @I1 @pending
   Scenario: Claude Agent SDK transcripts are ingested from configurable roots
@@ -385,13 +388,13 @@ Feature: Record (REC)
     And an unavailable node identity value counts as one changed identity, so a node that never reads a value changes once and not at every later start
 
     Examples:
-      | change                                                       |
-      | the home is part of a cloned runner image on another machine |
-      | the home is a copied volume mounted on another machine       |
-      | the home is recovered from a snapshot on another machine     |
-      | the node identity value is unavailable on every read        |
+      | change                                                                          |
+      | the home is part of a cloned runner image on another machine                    |
+      | the home is a copied volume mounted on another machine                          |
+      | the home is recovered from a snapshot on another machine                        |
+      | the node identity value is unavailable on every read                            |
       | the home is part of a cloned runner image on macOS, whose hardware UUID differs |
-      | the home is a copied volume on Windows, whose MachineGuid differs |
+      | the home is a copied volume on Windows, whose MachineGuid differs               |
 
   @REC-25 @P1 @I1 @I10 @pending
   Scenario: closed segments are merged later, outside every hook budget, so a writer has at most 48 segments a day
@@ -431,7 +434,7 @@ Feature: Record (REC)
     And <worktree>
     When the run makes <call>
     Then the record holds, for the call's tool-use id, <before> before the call and <after> after it, each worktree match a structural hook observation carrying the checked-out commit id, its tree id and whether the worktree matches that commit
-    And no worktree match carries the command, a path, a branch name or the tool response, beside those fields only the harness session and run it belongs to
+    And no worktree match carries the command, a path, a branch name or the tool response, beside those fields only the hook input's "agent_id", the worktree digest, its hook order and the harness session and run it belongs to
     And each hook handler wrote nothing on stdout or stderr and exited 0, so no hook context attachment reaches the model
     And the call's result's tree is <tree>
     And each "unknown" is counted and audited with why
@@ -460,8 +463,8 @@ Feature: Record (REC)
       | the worktree matches the commit                                                                                  | the "Bash" tool call of a planned check in the foreground, beside a tool call of another run on this node that no tool result answers                                          | one worktree match "matches"                     | one worktree match "matches"                     | "unbound"                         |
       | the worktree matches the commit                                                                                  | the "Bash" tool call of a planned check in the foreground, while a subagent run the run started in the foreground has not ended                                                | one worktree match "matches"                     | one worktree match "matches"                     | "unbound"                         |
       | the worktree matches the commit                                                                                  | the "Bash" tool call of a planned check in the foreground, after a command the run started in the background whose end the harness has not yet announced in its transcript     | one worktree match "matches"                     | one worktree match "matches"                     | "unbound"                         |
-      | the worktree matches the commit                                                                                  | the "Bash" tool call of a planned check in the foreground, beside a tool call of another harness session in that worktree                                                      | one worktree match "matches"                     | one worktree match "matches"                     | "unbound"                         |
-      | the worktree matches the commit                                                                                  | the "Bash" tool call of a planned check in a subagent's run, as the handler reads no agent id                                                                                  | one worktree match "matches" naming the main run | one worktree match "matches" naming the main run | "unbound"                         |
+      | the worktree matches the commit                                                                                  | the "Bash" tool call of a planned check in the foreground, beside a tool call of another harness session in that worktree with no end observation                              | one worktree match "matches"                     | one worktree match "matches"                     | "unbound"                         |
+      | the worktree matches the commit                                                                                  | the "Bash" tool call of a planned check in a subagent's run whose hook inputs carry no "agent_id", so its worktree matches name the main run                                   | one worktree match "matches" naming the main run | one worktree match "matches" naming the main run | "unbound"                         |
       | the worktree matches the commit                                                                                  | the "Bash" tool call of a planned check in the foreground, while a command the run started in the background still runs                                                        | one worktree match "matches"                     | one worktree match "matches"                     | "unbound"                         |
       | the run's harness session has no binding an MCP server took                                                      | the "Bash" tool call of a planned check in the foreground                                                                                                                      | one worktree match "unknown"                     | one worktree match "unknown"                     | "unbound"                         |
       | the default branch holds no list of checks at the planned path                                                   | the "Bash" tool call of a planned check in the foreground                                                                                                                      | one worktree match "unknown"                     | one worktree match "unknown"                     | "unbound"                         |
@@ -475,7 +478,10 @@ Feature: Record (REC)
       | the worktree matches the commit                                                                                  | a "Bash" tool call whose command differs from the planned one only in its entry digest                                                                                         | no worktree match                                | no worktree match                                | none, as it is no planned check's |
 
     @pending
-    Examples: bound once the record links them structurally (OQ-59)
-      | worktree                        | call                                                                                                                                                           | before                       | after                        | tree                       |
-      | the worktree matches the commit | the "Bash" tool call of a planned check in the foreground, after a subagent run the run started in the foreground ended                                        | one worktree match "matches" | one worktree match "matches" | bound to the commit's tree |
-      | the worktree matches the commit | the "Bash" tool call of a planned check in the foreground, after a command the run started in the background whose end the harness announced in its transcript | one worktree match "matches" | one worktree match "matches" | bound to the commit's tree |
+    Examples: bound once the record's structure orders the other run (REC-29)
+      | worktree                        | call                                                                                                                                                                                                         | before                       | after                        | tree                       |
+      | the worktree matches the commit | the "Bash" tool call of a planned check in the foreground, after a subagent run the run started in the foreground ended, its parent link naming the run's "Agent" tool call answered before the check's call | one worktree match "matches" | one worktree match "matches" | bound to the commit's tree |
+      | the worktree matches the commit | the "Bash" tool call of a planned check in the foreground, after a command the run started in the background whose completion event its background-end line recorded before the check's call                 | one worktree match "matches" | one worktree match "matches" | bound to the commit's tree |
+      | the worktree matches the commit | the "Bash" tool call of a planned check in a subagent's run, its worktree matches naming that run by the hook input's "agent_id"                                                                             | one worktree match "matches" | one worktree match "matches" | bound to the commit's tree |
+      | the worktree matches the commit | the "Bash" tool call of a planned check in the foreground, beside a tool call of another harness session whose start observation keeps another worktree digest                                               | one worktree match "matches" | one worktree match "matches" | bound to the commit's tree |
+      | the worktree matches the commit | the "Bash" tool call of a planned check in the foreground, beside a tool call of another harness session whose end observation comes before the check's first worktree match in hook order                   | one worktree match "matches" | one worktree match "matches" | bound to the commit's tree |
