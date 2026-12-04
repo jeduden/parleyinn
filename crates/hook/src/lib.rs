@@ -51,7 +51,7 @@ pub enum Hook {
     /// After a `Bash` tool call that succeeded.
     PostToolUse,
     /// A harness session ended: its end observation (REC-28), recorded
-    /// once a release shows its empty answer reaches no model (ASM-02).
+    /// once a release shows its empty answer reaches no model (ASM-23).
     SessionEnd,
 }
 

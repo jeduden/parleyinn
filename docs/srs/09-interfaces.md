@@ -28,8 +28,9 @@ to a planned check's grammar but whose planned check cannot be decided, which
 records `unknown` (REC-27). ParleyInn MUST NOT
 install these four hooks until recordings on a supported Claude Code release
 show that an empty answer with exit 0 puts nothing where the model reads it
-(ASM-02). It reads everything else from the harness's transcripts, which
-the harness session's MCP server ingests as they grow (REC-13). It installs no
+(ASM-02; for `SessionEnd`, ASM-23). It reads everything else from the
+harness's transcripts, which the harness session's MCP server ingests as they
+grow (REC-13). It installs no
 `PreCompact`, `PostCompact`, `Stop`, `SubagentStart`, `SubagentStop` or
 `Notification` hook, and no `PreToolUse`, `PostToolUse` or
 `PostToolUseFailure` hook for any other tool: the harness repeats some hooks'

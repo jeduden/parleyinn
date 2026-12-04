@@ -66,7 +66,8 @@ is benchmarked with REC-27, ahead of the rest of NFR-01 in M7.
 On the stakeholder's choice of 1 December 2026, REC-28 and REC-29 join it, so a
 planned check run again once the agent's other work is done binds; their
 scenarios, and REC-27's rows they bind, leave `@pending` only once recordings
-back ASM-02 for the `SessionEnd` hook and ASM-23 to ASM-25 (ADR-2612031005).
+back ASM-23 to ASM-25, the `SessionEnd` hook's empty answer among them
+(ADR-2612031005).
 
 ### M1 — Record and recall
 
