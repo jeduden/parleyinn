@@ -25,6 +25,7 @@ Feature: Record (REC)
     Given an isolated ParleyInn home
     And an agent run with a Claude Code transcript "parent-run"
     And a subagent transcript "explore-agent" of "parent-run" naming the agent "a1f0e2d3c4b5a6978"
+    And a subagent transcript "twice-claimed" of "parent-run" whose agent id two "Agent" tool results of "parent-run" name
     And "parent-run" continues after a harness resume that kept its harness session
     And a harness resume of "parent-run" that started a new harness session, with the transcript "new-harness-session-run"
     And a harness fork of "parent-run", with the transcript "forked-run"
@@ -33,7 +34,7 @@ Feature: Record (REC)
     Then the run ingested from "explore-agent" is tied to the run of "parent-run" by a parent link, not a delegation link
     And the run ingested from "explore-agent" records the harness's agent id "a1f0e2d3c4b5a6978"
     And ingest of the recorded Claude Code 2.1.296 transcript "subagent" keeps, as structural fields of its "Agent" tool result, the agent id "a666d62ff58fed26d" and that the call ran in the foreground, so its subagent run's parent link names that call's tool-use id
-    And a subagent run whose agent id two tool results name has a parent link naming no tool call
+    And the run ingested from "twice-claimed" has a parent link naming no tool call
     And the events "parent-run" gained after the harness resume that kept its harness session belong to the run of "parent-run"
     And the events of "new-harness-session-run" belong to a new run, not to the run of "parent-run"
     And the events "forked-run" adds after the lines it repeats belong to a new run, not to the run of "parent-run"

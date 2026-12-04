@@ -34,8 +34,9 @@ it, and split a transcript containing several agents by run.
 Ingest MUST keep, as structural fields of the tool result of an `Agent` tool
 call, the agent id it names and whether the harness ran the call in the
 background (ASM-24), so the parent link of the subagent run with that agent id
-names that tool call by its tool-use id; an agent id that two tool results or
-two runs of one harness session claim MUST name no tool call (REC-29).
+names that tool call by its tool-use id; the parent link of a subagent run whose
+agent id two tool results or two runs of one harness session claim MUST name no
+tool call, so it orders nothing under REC-29.
 An agent MUST be identified by its node, its harness and the harness's agent id
 across harness sessions, and where the harness gives no stable agent id, each
 run MUST be its own agent, as MUST each subagent's run, whatever agent id the
