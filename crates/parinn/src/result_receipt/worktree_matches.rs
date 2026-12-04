@@ -370,6 +370,11 @@ impl Seen {
             self.unread
                 .push("a worktree match names no run or tool call");
         }
+        let fields = if found.is_empty() {
+            (None, None)
+        } else {
+            kept(content, &mut self.unread)
+        };
         for ((run, id), found) in found {
             let writer = match (&found.agent_id, session) {
                 (None, _) => Some(run),
@@ -385,7 +390,7 @@ impl Seen {
             self.kept
                 .entry(key.clone())
                 .or_default()
-                .push((found.side, kept(content)));
+                .push((found.side, fields.clone()));
             self.matches.entry(key).or_default().push(found);
         }
     }
@@ -418,17 +423,32 @@ fn seat_events(
 }
 
 /// The hook order and worktree digest a hook observation's `content`
-/// keeps; none of either that does not read.
-fn kept(content: &Value) -> Kept {
-    let text = |key| content.get(key).and_then(Value::as_str);
-    let digest = text("worktree_digest")
-        .zip(text("digest_key"))
-        .map(|(digest, key)| WorktreeDigest {
-            digest: digest.to_owned(),
-            key: key.to_owned(),
-        });
+/// keeps: none of either that it does not keep, and none of either that
+/// does not read, counted in `unread` (I6).
+fn kept(content: &Value, unread: &mut Vec<&'static str>) -> Kept {
+    let field = |key| content.get(key).filter(|v| !v.is_null());
+    let order = field("hook_order").map(Value::as_u64);
+    if order == Some(None) {
+        unread.push("a worktree match's hook order does not read");
+    }
+    let digest = match (field("worktree_digest"), field("digest_key")) {
+        (None, None) => None,
+        (digest, key) => {
+            let read = digest
+                .and_then(Value::as_str)
+                .zip(key.and_then(Value::as_str))
+                .map(|(digest, key)| WorktreeDigest {
+                    digest: digest.to_owned(),
+                    key: key.to_owned(),
+                });
+            if read.is_none() {
+                unread.push("a worktree match's worktree digest does not read");
+            }
+            read
+        }
+    };
 
-    (content.get("hook_order").and_then(Value::as_u64), digest)
+    (order.flatten(), digest)
 }
 
 /// The worktree match a hook observation's `content` records, by the

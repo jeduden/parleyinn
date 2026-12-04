@@ -922,3 +922,38 @@ fn a_completion_event_at_or_before_its_call_s_own_line_never_ends_it() {
     }
     assert_eq!(End::of(&background, Some(at(7))), End::At(at(7)));
 }
+
+#[test]
+fn a_worktree_match_s_hook_order_or_digest_that_does_not_read_is_counted() {
+    let mut seen = Seen::default();
+    let main = writer(b"main").to_string();
+
+    seen.add(
+        EventKind::HookObservation,
+        &json!({"run": main, "tool_use_id": "c", "side": "before", "state": "matches",
+            "hook_order": "7", "worktree_digest": "d", "digest_key": "k"}),
+        &Lines::default().agents(),
+    );
+    seen.add(
+        EventKind::HookObservation,
+        &json!({"run": main, "tool_use_id": "c", "side": "after", "state": "matches",
+            "hook_order": 8, "worktree_digest": "d"}),
+        &Lines::default().agents(),
+    );
+    seen.add(
+        EventKind::HookObservation,
+        &json!({"run": main, "tool_use_id": "e", "side": "after", "state": "matches"}),
+        &Lines::default().agents(),
+    );
+
+    assert_eq!(
+        seen.unread,
+        [
+            "a worktree match's hook order does not read",
+            "a worktree match's worktree digest does not read",
+        ]
+    );
+    let kept = &seen.kept[&(writer(b"main"), "c".to_owned())];
+    assert_eq!(kept[0].1.0, None);
+    assert_eq!(kept[1].1, (Some(8), None));
+}

@@ -245,6 +245,10 @@ fn an_observation_or_completion_event_that_does_not_read_is_counted_as_unread() 
             EventKind::HookObservation,
             json!({"hook": "SessionEnd", "harness_session": "s", "hook_order": null}),
         ),
+        (
+            EventKind::HookObservation,
+            json!({"hook": "SessionStart", "harness_session": "s", "worktree_digest": "d"}),
+        ),
     ]);
 
     assert_eq!(
@@ -255,6 +259,7 @@ fn an_observation_or_completion_event_that_does_not_read_is_counted_as_unread() 
             "a completion event names no background-end line or tool call",
             "a completion event names no background-end line or tool call",
             "a start or end observation's hook order does not read",
+            "a start observation's worktree digest does not read",
         ]
     );
     assert!(

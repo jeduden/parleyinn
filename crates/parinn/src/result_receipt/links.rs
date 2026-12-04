@@ -157,8 +157,8 @@ impl Observed {
                 order
             }
         };
-        let observed = self.sessions.entry(session.to_owned()).or_default();
         if hook == Some("SessionEnd") {
+            let observed = self.sessions.entry(session.to_owned()).or_default();
             observed.ends.push(order);
             return;
         }
@@ -168,6 +168,12 @@ impl Observed {
                 digest: digest.to_owned(),
                 key: key.to_owned(),
             });
+        let field = |key| content.get(key).is_some_and(|v| !v.is_null());
+        if digest.is_none() && (field("worktree_digest") || field("digest_key")) {
+            self.unread
+                .push("a start observation's worktree digest does not read");
+        }
+        let observed = self.sessions.entry(session.to_owned()).or_default();
         observed.starts.push((order, digest));
     }
 
