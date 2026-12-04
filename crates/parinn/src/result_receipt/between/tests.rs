@@ -594,3 +594,66 @@ fn a_writer_two_runs_hold_calls_in_is_the_first_run_s_in_run_order() {
 
     assert_eq!(record.index().run_of(w(1)), Some(&main_run("r")));
 }
+
+#[test]
+fn the_common_run_s_own_background_call_is_ordered_by_its_completion_event() {
+    let mut record = siblings(vec![check_call()]);
+    record
+        .runs
+        .get_mut(&main_run("s"))
+        .unwrap()
+        .calls
+        .get_mut(&w(1))
+        .unwrap()
+        .push(background("bg", 1));
+    let run = sub_run("s", "chk");
+    let checked = check_call();
+    let check = Check {
+        run: &run,
+        writer: w(3),
+        call: &checked,
+        orders: (Some(10), Some(20)),
+        digest: None,
+    };
+
+    record.completions.insert((w(1), "bg".to_owned()), seq(3));
+    assert_eq!(
+        record.between(&check),
+        Ok(()),
+        "a call of the common run itself, not a run reached through a parent link"
+    );
+    record.completions.insert((w(1), "bg".to_owned()), seq(6));
+    assert_eq!(
+        record.between(&check).map_err(|b| b.run),
+        Err(main_run("s")),
+        "ended after the call the check's run descends from was made"
+    );
+}
+
+#[test]
+fn a_background_call_in_a_run_below_the_check_s_subagent_orders_nothing_above_it() {
+    let mut record = siblings(vec![check_call(), call("spawn", 12, Some(13))]);
+    record.runs.insert(
+        sub_run("s", "gc"),
+        Run {
+            calls: BTreeMap::from([(w(7), vec![background("y", 1)])]),
+            parent: Parent::Names {
+                writer: w(3),
+                call: "spawn".to_owned(),
+            },
+        },
+    );
+    record.completions.insert((w(7), "y".to_owned()), seq(2));
+    let run = sub_run("s", "chk");
+    let checked = check_call();
+
+    let decided = record.between(&Check {
+        run: &run,
+        writer: w(3),
+        call: &checked,
+        orders: (Some(10), Some(20)),
+        digest: None,
+    });
+
+    assert_eq!(decided.map_err(|b| b.run), Err(main_run("s")));
+}
