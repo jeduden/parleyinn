@@ -255,3 +255,41 @@ fn a_uuid_is_kept_only_when_redaction_leaves_it_whole() {
     assert_eq!(kept_uuid(&json!({"uuid": 7}), &redactor), None);
     assert_eq!(kept_uuid(&json!({}), &redactor), None);
 }
+
+#[test]
+fn a_background_end_line_notes_the_call_it_ends_and_one_that_does_not_read_is_drift() {
+    let line = |content: &str| {
+        json!({
+            "type": "user",
+            "promptSource": "system",
+            "origin": {"kind": "task-notification"},
+            "version": "2.1.296",
+            "message": {"role": "user", "content": content},
+        })
+    };
+    let event = NewEvent {
+        kind: EventKind::TranscriptLine,
+        provenance: Provenance::HarnessText,
+        content: json!({}),
+        commitment_key: CommitmentKey::from_bytes([7; 32]),
+        transcript_timestamp: None,
+    };
+    let mut plan = Plan {
+        events: vec![event.clone(), event],
+        ..Plan::default()
+    };
+
+    plan.ending(
+        &line("<task-notification>\n<task-id>t1</task-id>\n<tool-use-id>toolu_9</tool-use-id>\n"),
+        &redactor(),
+    );
+    plan.ending(
+        &line("<task-notification>\n<task-id>t1</task-id>\n"),
+        &redactor(),
+    );
+    plan.ending(&json!({"type": "user"}), &redactor());
+
+    assert_eq!(plan.completions, [(1, "toolu_9".to_owned())]);
+    assert_eq!(plan.drifts.len(), 1, "{:?}", plan.drifts);
+    assert!(plan.drifts[0].contains("2.1.296"), "{:?}", plan.drifts);
+}
