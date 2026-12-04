@@ -206,14 +206,14 @@ back ASM-23 to ASM-25, the `SessionEnd` hook's empty answer among them
   inception, until which origin stays `peer`), the rest of PRV-12 and PRV-16..18
   (rotation, recovery, confirm, choose and reject), RCL-09, INJ-10, SEC-20,
   SEC-21, SEC-23, SEC-27, SEC-29, ADM-15, ADM-16, OPS-06, NFR-01 but REC-27's
-  hooks (with ENG-15's NFR-01 benchmark), NFR-09, NFR-15, ENG-12, ENG-16
-  changed, ENG-29's clause on building B1 to B3 components past a prototype, the
-  rest of SEC-19 (B1 to B3 reach, and a feature that reaches off the machine
-  through a tool the principal runs outside ParleyInn), the rest of PRV-01,
-  PRV-04..06, PRV-08 and PRV-15, and PRV-02's rows that need a signed sandbox
-  state, a room or the launcher, PEER-10 in part (the `equivocated` mark and
-  `parinn fork choose`, once the seals of REC-18 make a copy's events
-  attributable); S9, S10, S11
+  hooks and the `SessionEnd` hook (with ENG-15's NFR-01 benchmark), NFR-09,
+  NFR-15, ENG-12, ENG-16 changed, ENG-29's clause on building B1 to B3
+  components past a prototype, the rest of SEC-19 (B1 to B3 reach, and a feature
+  that reaches off the machine through a tool the principal runs outside
+  ParleyInn), the rest of PRV-01, PRV-04..06, PRV-08 and PRV-15, and PRV-02's
+  rows that need a signed sandbox state, a room or the launcher, PEER-10 in part
+  (the `equivocated` mark and `parinn fork choose`, once the seals of REC-18
+  make a copy's events attributable); S9, S10, S11
 - Exit criteria: With all but loopback denied, two harnesses' runs on separate
   worktrees show together in the room view with their branches' results and
   evidence; NFR-01 is met with the room view open and ten harnesses writing; the

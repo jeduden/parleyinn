@@ -7,7 +7,7 @@ Feature: Record: what orders another run against a planned check (REC)
   still tagged @pending is declared but not yet written: its steps are
   bound when the plan that implements the requirement lands.
 
-  @REC-28 @P1 @I1 @I2 @I6 @I9 @pending
+  @REC-28 @P1 @I1 @I2 @I6 @I9 @I10 @pending
   Scenario Outline: the hooks and ingest record the worktree digest of a harness session's start observations, its end observation, a hook order and a completion event as structural fields only
     Given an isolated ParleyInn home
     And a harness session on a git worktree
