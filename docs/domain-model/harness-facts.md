@@ -65,9 +65,10 @@ It changes only harness configuration, under I7.
   `api-request-shape`, `data-flow-records` and `tools-used`). An
   `api-request-blob` line copies a request's messages, the run's tool calls
   and tool results among them. A bookkeeping line is recorded like any other
-  line and is untrusted (PRV-02), and counts as holding no tool call and no
-  tool result, whatever copy of one it holds (REC-29). One that drifts is
-  format drift like any other line (REC-26).
+  line, as `harness_meta` (`atis-latch`, `cost-state`, `mode`) or
+  `harness_text` (the rest), and is untrusted (PRV-02), and counts as holding
+  no tool call and no tool result, whatever copy of one it holds (REC-29). One
+  that drifts is format drift like any other line (REC-26).
 - **Hook**: The harness's callback into ParleyInn, carrying its **hook input**,
   a JSON object (§9.1). The core's hook handlers answer it. ParleyInn installs
   the hooks through which it writes to an agent: `SessionStart`,
