@@ -43,9 +43,9 @@ under LANE-23.
 Phase 1 fixes the test approach; later phases are declared once its
 handoff shows the real shape (plan-new).
 
-| Phase | Model | Gate                                                              |
-| ----- | ----- | ----------------------------------------------------------------- |
-| 1     | opus  | `@PIN-01` and `@PIN-02` pass against `parinn` in an isolated home |
+| Phase | Model | Gate                                                                               |
+| ----- | ----- | ---------------------------------------------------------------------------------- |
+| 1     | opus  | `@PIN-01` and `@PIN-02` pass, and a pin survives a compaction in the restore block |
 
 ## Phases
 
