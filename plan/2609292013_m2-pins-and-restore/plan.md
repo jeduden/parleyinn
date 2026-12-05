@@ -38,6 +38,41 @@ under LANE-23.
    pin size, PIN-08's pin budget and INJ-07's restore block limit,
    each with its evidence, removing its † and its §12.3 row
 
+## Execution
+
+Phase 1 fixes the test approach; later phases are declared once its
+handoff shows the real shape (plan-new).
+
+| Phase | Model | Gate                                                              |
+| ----- | ----- | ----------------------------------------------------------------- |
+| 1     | opus  | `@PIN-01` and `@PIN-02` pass against `parinn` in an isolated home |
+
+## Phases
+
+<?catalog
+glob:
+  - "phase-*.md"
+  - "phase-*.result.md"
+sort: numeric:n
+header: |
+
+  | # | Status | Phase |
+  |---|--------|-------|
+row-expr: |
+  [if result {
+    "|  | ↳ | \(summary) |"
+  }, if !result {
+    "| \(n) | \(status) | [\(title)](phase-\(n).md) |"
+  }][0]
+footer: |
+
+?>
+
+| #   | Status | Phase                                                                          |
+| --- | ------ | ------------------------------------------------------------------------------ |
+| 1   | 🔲     | [Proving slice: a pin only a principal creates, a candidate never](phase-1.md) |
+<?/catalog?>
+
 ## Acceptance Criteria
 
 - [ ] Every scenario in scope passes; none of them is still @pending
