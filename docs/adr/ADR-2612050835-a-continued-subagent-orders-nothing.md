@@ -15,9 +15,9 @@ summary: >-
 ---
 # ADR-2612050835: a continued subagent orders nothing
 
-Accepted on 5 December 2026 under the stakeholder's ruling of 30
-November 2026, applied here to OQ-60: an ordering the record cannot
-prove is unclean, and no timestamp may order anything.
+Accepted on 5 December 2026. It applies the stakeholder's ruling of 30
+November 2026 to OQ-60. An ordering the record cannot prove is unclean.
+No timestamp may order anything.
 
 ## Context
 
