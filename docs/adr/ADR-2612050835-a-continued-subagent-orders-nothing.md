@@ -10,14 +10,14 @@ summary: >-
   tool result as a second claim on the subagent's run, so its parent
   link names no tool call, and REC-29 counts that run as holding a call
   run in the background, so no result in it or below it binds as clean.
-  It fails closed, as the stakeholder ruled; it closes OQ-60. No
+  It fails closed, as the stakeholder's ruling of 30 November asks; it closes OQ-60. No
   requirement ENG-29 guards changes.
 ---
 # ADR-2612050835: a continued subagent orders nothing
 
-Accepted on the stakeholder's ruling for OQ-60, relayed on 5 December
-2026. An ordering the record cannot prove is unclean. No timestamp may
-order anything.
+Accepted on 5 December 2026 under the stakeholder's ruling of 30
+November 2026, applied here to OQ-60: an ordering the record cannot
+prove is unclean, and no timestamp may order anything.
 
 ## Context
 
