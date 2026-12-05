@@ -21,26 +21,26 @@ const PROJECTS: &str = "testdata/claude-code/2.1.337/transcripts/projects";
 /// its `api-request-blob` lines: each copies a request's messages, so a
 /// `tool_use` block in one counts as a call that names no tool call and
 /// runs on (REC-26), which alone would leave every result unbound and
-/// hide what REC-02 and REC-29 decide.
-fn copy_project(p: &Process, project: &str) {
+/// hide what REC-02 and REC-29 decide. Each kept line is `edit`ed.
+fn copy_project(p: &Process, project: &str, edit: &dyn Fn(&str) -> String) {
     let from = testkit::repo_root().join(PROJECTS).join(project);
     let to = p.dir.path().join(".claude").join("projects").join(project);
-    copy_tree(&from, &to);
+    copy_tree(&from, &to, edit);
 }
 
-fn copy_tree(from: &Path, to: &Path) {
+fn copy_tree(from: &Path, to: &Path, edit: &dyn Fn(&str) -> String) {
     fs::create_dir_all(to).unwrap();
     for entry in fs::read_dir(from).unwrap() {
         let entry = entry.unwrap();
         let target = to.join(entry.file_name());
         if entry.file_type().unwrap().is_dir() {
-            copy_tree(&entry.path(), &target);
+            copy_tree(&entry.path(), &target, edit);
         } else {
             let text = fs::read_to_string(entry.path()).unwrap();
             let kept: String = text
                 .lines()
                 .filter(|l| !l.starts_with("{\"type\":\"api-request-blob\""))
-                .map(|l| format!("{l}\n"))
+                .map(|l| format!("{}\n", edit(l)))
                 .collect();
             fs::write(target, kept).unwrap();
         }
@@ -50,8 +50,13 @@ fn copy_tree(from: &Path, to: &Path) {
 /// What REC-29 reads of the record after `parinn ingest --all` of the
 /// recorded project `project`, in a process of its own.
 fn replayed(project: &str) -> Recorded {
+    replayed_with(project, &str::to_owned)
+}
+
+/// [`replayed`], each line of the recording `edit`ed first.
+fn replayed_with(project: &str, edit: &dyn Fn(&str) -> String) -> Recorded {
     let p = Process::new();
-    copy_project(&p, project);
+    copy_project(&p, project, edit);
     let (code, _, err) = p.invoke(&["ingest", "--all"], &DEV);
     assert_eq!(code, EXIT_OK, "{err}");
     let key = p.with_context(&DEV, |ctx| {
@@ -157,4 +162,25 @@ fn a_subagent_run_only_its_agent_result_names_keeps_its_parent_link() {
         Ok(()),
         "its parent's only call is the Agent call it descends from (REC-29 (c))"
     );
+}
+
+#[test]
+fn a_continuing_agent_id_that_does_not_read_is_counted_as_unread() {
+    let recorded = replayed_with("-w-subagent-continue", &|l| {
+        l.replace(
+            "\"resumedAgentId\":\"a7ce0a1c1ac816fee\"",
+            "\"resumedAgentId\":7",
+        )
+    });
+
+    assert_eq!(
+        recorded
+            .unread
+            .iter()
+            .filter(|u| **u == "a tool result's continuing agent id does not read")
+            .count(),
+        1
+    );
+    let run = &recorded.links.runs[&run_of(&recorded, Some("a7ce0a1c1ac816fee"))];
+    assert!(run.continued, "its revivedAgentId still names it");
 }

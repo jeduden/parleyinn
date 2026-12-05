@@ -735,6 +735,11 @@ fn a_tool_result_continuing_a_subagent_names_it_whatever_the_tool_or_line() {
             json!({"resumedAgentId": "", "revivedAgentId": 3}),
         ),
         continuing(9, &["y"], json!("resumedAgentId")),
+        continuing(
+            10,
+            &["x"],
+            json!({"resumedAgentId": null, "revivedAgentId": null}),
+        ),
     ];
 
     let got = find(lines.iter().map(Held::line), &[]);
@@ -746,7 +751,8 @@ fn a_tool_result_continuing_a_subagent_names_it_whatever_the_tool_or_line() {
     assert!(got.claims.is_empty(), "a continuation starts no run");
     assert_eq!(
         got.unread_continued, 2,
-        "an empty or non-text continuing agent id is counted, never skipped"
+        "an empty or non-text continuing agent id is counted, never skipped; \
+         a null one is no continuation and not counted"
     );
 }
 
