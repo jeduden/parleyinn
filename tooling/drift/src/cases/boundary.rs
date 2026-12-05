@@ -418,5 +418,16 @@ pub(super) fn transcript_contract_cases() -> Vec<Case> {
             contract("every_recorded_hook_input_decodes_without_rejection_or_format_drift"),
             "hook input failed schema validation",
         ),
+        case(
+            "an assumption whose flow no supported version records",
+            "ENG-17",
+            Injection::replace(
+                "testdata/claude-code/2.1.296/manifest.json",
+                "\"cleanup\": \"cleanup.json\",",
+                "\"cleanup_off\": \"cleanup.json\",",
+            ),
+            scenario("ASM-05"),
+            "no supported version records cleanup",
+        ),
     ]
 }
