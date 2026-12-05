@@ -398,6 +398,57 @@ fn a_continued_subagent_counts_as_holding_a_background_call() {
     );
 }
 
+/// REC-29: no result in a continued run, or in a run reached through
+/// one, binds as clean, even when no other run holds a call.
+#[test]
+fn a_check_in_a_continued_run_or_below_one_never_binds_alone() {
+    let mut record = with_check();
+    assert_eq!(decide(&record), Ok(()), "alone and not continued");
+    record.runs.get_mut(&main_run("s")).unwrap().continued = true;
+    assert_eq!(
+        decide(&record).map_err(|b| (b.run, b.still_running)),
+        Err((main_run("s"), false))
+    );
+
+    let mut record = Record::default();
+    add(
+        &mut record,
+        sub_run("s", "continued"),
+        w(4),
+        vec![],
+        Parent::NamesNothing,
+    );
+    record
+        .runs
+        .get_mut(&sub_run("s", "continued"))
+        .unwrap()
+        .continued = true;
+    add(
+        &mut record,
+        sub_run("s", "chk"),
+        w(5),
+        vec![check_call()],
+        Parent::Names {
+            writer: w(4),
+            call: "spawn".to_owned(),
+        },
+    );
+    let run = sub_run("s", "chk");
+    let checked = check_call();
+    let decided = record.between(&Check {
+        run: &run,
+        writer: w(5),
+        call: &checked,
+        orders: (Some(10), Some(20)),
+        digest: None,
+    });
+    assert_eq!(
+        decided.map_err(|b| b.run),
+        Err(sub_run("s", "continued")),
+        "a run reached through a continued one"
+    );
+}
+
 #[test]
 fn a_background_subagent_ends_at_its_completion_event_and_not_before() {
     let mut agent = background("a", 3);
