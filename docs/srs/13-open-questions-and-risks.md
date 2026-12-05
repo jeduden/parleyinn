@@ -548,9 +548,8 @@ summary: >-
   - Resolution path: Before M8.
 - **OQ-59**: Which fields link subagent runs and background-end lines?
   - Resolution path: Closed: ADR-2612031005 (REC-02, REC-27 to REC-29).
-- **OQ-60**: How do REC-02 and REC-29 take `SendMessage`-continued subagents
-  (ASM-24)?
-  - Resolution path: M1
+- **OQ-60**: How do REC-02 and REC-29 take continued subagents?
+  - Resolution path: Closed: ADR-2612050835.
 
 ## 13.2 Risks
 

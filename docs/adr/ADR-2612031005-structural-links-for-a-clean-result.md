@@ -18,6 +18,10 @@ summary: >-
 ---
 # ADR-2612031005: five structural facts let REC-27 prove a result clean
 
+Amended by [ADR-2612050835][amended].
+
+[amended]: ADR-2612050835-a-continued-subagent-orders-nothing.md
+
 ## Context
 
 [ADR-2611301106][bind] binds a planned check's result to its commit's

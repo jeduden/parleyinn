@@ -149,7 +149,8 @@ summary: >-
   criterion link (result to criterion), a range link (post or pin to an address
   range), a parent link (subagent run to parent run, naming the parent run's
   `Agent` tool call once that call's tool result names the subagent's agent id,
-  and no other tool result or run of its harness session claims it, REC-02), a
+  and no other tool result or run of its harness session claims it, nor any tool
+  result continues the subagent, REC-02), a
   delegation link (delegating run to the delegate's run, under a delegation
   grant), an invite link (which connects nothing: it carries an access token), a
   landing link and a trailer link (commit to a pin, post or marked range).

@@ -78,7 +78,11 @@ summary: >-
   its parent's join (LANE-23). It takes a delegated task without a delegation
   grant. Its run records that task as untrusted `harness_text`, never `user`
   (PRV-15). A worktree match of its tool call names its own run, by the
-  harness's agent id its hook input carries (REC-27, ASM-24).
+  harness's agent id its hook input carries (REC-27, ASM-24). A subagent is
+  **continued** when a later tool result names its agent id as one the harness
+  runs again (Claude Code: `SendMessage`'s `resumedAgentId`), not a harness
+  resume: it keeps its run, which runs on in the background, and its parent
+  link names no tool call (REC-02, REC-29).
 - **Ingested run**: A run ingested from a transcript no MCP server ingested as
   it grew, with origin `ingested`, whose events are untrusted (REC-22).
 - **Facilitator**: The service account, at most one per room, whose device seat,
