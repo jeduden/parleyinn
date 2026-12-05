@@ -7,8 +7,8 @@
 //! `unparsed` event. A line that fails the check otherwise is format
 //! drift, kept whole as untrusted `harness_text` and never classified
 //! by its fields. A line that fits the shape of one of the harness's
-//! bookkeeping line types is a [`Bookkeeping`] line, from which no tool
-//! call, tool result, prompt or model reply is read. Nothing here reads
+//! bookkeeping line types is a [`Bookkeeping`] line, which holds no tool
+//! call and no tool result (REC-29). Nothing here reads
 //! a file, a clock or randomness.
 
 pub mod shape;
@@ -128,7 +128,8 @@ pub enum Parsed<'a> {
 
 /// The line types of the harness's bookkeeping lines: what it writes of
 /// its own requests to the model and of its harness session's state
-/// (Claude Code from 2.1.337), never a run's act. An `api-request-blob`
+/// (Claude Code; the `api-request` ones, `data-flow-records` and
+/// `tools-used` from 2.1.337), never a run's act. An `api-request-blob`
 /// line copies a request's messages, the run's earlier tool calls and
 /// tool results among them.
 pub const BOOKKEEPING: [&str; 9] = [
@@ -144,9 +145,9 @@ pub const BOOKKEEPING: [&str; 9] = [
 ];
 
 /// Tells the harness's bookkeeping lines by the shapes recorded for them.
-/// No tool call, tool result, prompt or model reply is read from a
-/// bookkeeping line, whatever copy of one it holds; it stays recorded,
-/// untrusted, like any other line (REC-26, PRV-08).
+/// A bookkeeping line holds no tool call and no tool result,
+/// whatever copy of one it holds (REC-29); it stays recorded,
+/// untrusted, like any other line (REC-26, PRV-02).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Bookkeeping {
     shapes: Shapes,

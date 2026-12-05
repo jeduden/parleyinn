@@ -19,7 +19,7 @@ const PROJECTS: &str = "testdata/claude-code/2.1.337/transcripts/projects";
 /// Copies every transcript of the recorded project `project` under the
 /// process's default transcript root, its subagents' with it, each line
 /// `edit`ed. Its `api-request-blob` lines stay: a bookkeeping line makes
-/// no call, whatever `tool_use` block it copies (REC-26).
+/// no call, whatever `tool_use` block it copies (REC-29).
 fn copy_project(p: &Process, project: &str, edit: &dyn Fn(&str) -> String) {
     let from = testkit::repo_root().join(PROJECTS).join(project);
     let to = p.dir.path().join(".claude").join("projects").join(project);

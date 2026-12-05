@@ -20,7 +20,7 @@
 //! the tool calls it seems to make, each counted as one that names none
 //! and runs on; a bookkeeping line, one that fits the shape of a
 //! harness bookkeeping line type, makes none, whatever copy of a tool
-//! call it holds (REC-26, PRV-08). A
+//! call it holds (REC-29). A
 //! line of no class here is skipped before its content is loaded, so
 //! what is held grows with a writer's tool calls, never with its whole
 //! log.
