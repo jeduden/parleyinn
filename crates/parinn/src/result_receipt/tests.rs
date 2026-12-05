@@ -989,5 +989,6 @@ fn a_bound_result_that_answers_an_earlier_receipt_s_input_differently_is_refused
 }
 
 mod binding;
+mod bookkeeping;
 mod continued;
 mod unbound;

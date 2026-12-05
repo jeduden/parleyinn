@@ -57,7 +57,22 @@ It changes only harness configuration, under I7.
   recorded for its harness version is **format drift**, counted and audited
   (REC-26): such a line of a type no supported version records is stored
   `unparsed` (REC-05), any other is kept whole, redacted, as untrusted
-  `harness_text`, and such a hook input gets the empty answer.
+  `harness_text`, and such a hook input gets the empty answer. A **bookkeeping
+  line** is a transcript line that matches exactly, every key it needs and none
+  beyond, the recorded shape of a line type the harness writes of its own
+  requests to the model and its harness session's state, never a run's act
+  (Claude Code: `atis-latch`, `cost-state` and `mode`,
+  and from 2.1.337 `api-request`, `api-request-blob`, `api-request-route`,
+  `api-request-shape`, `data-flow-records` and `tools-used`). An
+  `api-request-blob` line copies a request's messages, the run's tool calls
+  and tool results among them. A bookkeeping line is recorded like any other
+  line, as `harness_meta` (`atis-latch`, `cost-state`, `mode`) or
+  `harness_text` (the rest), and is untrusted (PRV-02), and counts as holding
+  no tool call and no tool result, whatever copy of one it holds (REC-29). Its
+  `harness_meta` ones are among the metadata lines, beside model tokens, that
+  `harness_meta` holds (Record). Any other line of such a type counts each tool
+  call it seems to hold, as one that drifts, format drift like any other line,
+  does (REC-26, REC-29).
 - **Hook**: The harness's callback into ParleyInn, carrying its **hook input**,
   a JSON object (§9.1). The core's hook handlers answer it. ParleyInn installs
   the hooks through which it writes to an agent: `SessionStart`,

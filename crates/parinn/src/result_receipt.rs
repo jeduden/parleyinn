@@ -474,8 +474,9 @@ fn read_record(
         let mut lines = links::Lines::default();
         let writers = check_events::own_run_writers(store, node_key)?;
         between();
+        let bookkeeping = ingest::Bookkeeping::supported();
         for writer in writers {
-            let found = check_events::writer_calls(store, writer, commands)?;
+            let found = check_events::writer_calls(store, writer, commands, &bookkeeping)?;
             for (all, events) in candidates.iter_mut().zip(found.candidates) {
                 all.extend(events);
             }

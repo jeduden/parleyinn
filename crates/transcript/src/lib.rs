@@ -6,7 +6,10 @@
 //! supported version records, is one ParleyInn cannot parse: stored as an
 //! `unparsed` event. A line that fails the check otherwise is format
 //! drift, kept whole as untrusted `harness_text` and never classified
-//! by its fields. Nothing here reads a file, a clock or randomness.
+//! by its fields. A line that matches exactly the shape of one of the
+//! harness's bookkeeping line types is a [`Bookkeeping`] line, which
+//! holds no tool call and no tool result (REC-29). Nothing here reads a
+//! file, a clock or randomness.
 
 pub mod shape;
 
@@ -121,6 +124,69 @@ pub enum Parsed<'a> {
     /// Format drift: kept whole, never classified by its fields.
     Drifted(Line, Drift),
     Fits(Fit<'a>),
+}
+
+/// The line types of the harness's bookkeeping lines: what it writes of
+/// its own requests to the model and of its harness session's state
+/// (Claude Code; the `api-request` ones, `data-flow-records` and
+/// `tools-used` from 2.1.337), never a run's act. An `api-request-blob`
+/// line copies a request's messages, the run's earlier tool calls and
+/// tool results among them.
+pub const BOOKKEEPING: [&str; 9] = [
+    "api-request",
+    "api-request-blob",
+    "api-request-route",
+    "api-request-shape",
+    "atis-latch",
+    "cost-state",
+    "data-flow-records",
+    "mode",
+    "tools-used",
+];
+
+/// Tells the harness's bookkeeping lines by the shapes recorded for them.
+/// A bookkeeping line holds no tool call and no tool result,
+/// whatever copy of one it holds (REC-29); it stays recorded,
+/// untrusted, like any other line (REC-26, PRV-02).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Bookkeeping {
+    shapes: Shapes,
+}
+
+impl Bookkeeping {
+    /// Bookkeeping lines as `shapes` record them.
+    #[must_use]
+    pub fn new(shapes: Shapes) -> Self {
+        Self { shapes }
+    }
+
+    /// Bookkeeping lines as the supported versions record them.
+    #[must_use]
+    pub fn supported() -> Self {
+        Self::new(Shapes::supported())
+    }
+
+    /// Whether `text` is a bookkeeping line: it matches exactly the
+    /// shape its harness version records for a bookkeeping line type,
+    /// every key it needs and none beyond those it allows. A line of such
+    /// a type that drifts is none: it is never classified by its fields
+    /// (REC-26). Ingest calls a `harness_meta` line with a key beyond its
+    /// shape drift; one classed `harness_text` it records as fitting, but
+    /// here it is none too, so whatever cannot be decided counts its calls.
+    #[must_use]
+    pub fn is_line(&self, text: &str) -> bool {
+        match parse(text, &self.shapes) {
+            Parsed::Fits(fit) => {
+                fit.beyond().is_none()
+                    && fit
+                        .line
+                        .get("type")
+                        .and_then(Value::as_str)
+                        .is_some_and(|kind| BOOKKEEPING.contains(&kind))
+            }
+            Parsed::Unparsed(_) | Parsed::Drifted(..) => false,
+        }
+    }
 }
 
 /// Parses one transcript line against the supported versions' `shapes`.

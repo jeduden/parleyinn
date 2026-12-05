@@ -76,12 +76,23 @@ impl Held {
 /// What capture recorded of the tool calls among `lines`, all of one
 /// writer's log and in its order, as [`Scan`] reads them.
 fn find<'a>(lines: impl IntoIterator<Item = Line<'a>>, commands: &[String]) -> WriterCalls {
-    let mut scan = Scan::new(commands);
+    let bookkeeping = Bookkeeping::supported();
+    let mut scan = Scan::new(commands, &bookkeeping);
     for line in lines {
         scan.add(line);
     }
 
     scan.finish()
+}
+
+/// The tool calls of `writer`'s log as [`writer_calls`] reads them,
+/// bookkeeping lines told by the supported versions' shapes.
+fn calls_in(
+    store: &Store,
+    writer: WriterId,
+    commands: &[String],
+) -> Result<WriterCalls, StoreError> {
+    writer_calls(store, writer, commands, &Bookkeeping::supported())
 }
 
 /// The candidates [`find`] finds among `lines`.
@@ -440,6 +451,43 @@ fn each_tool_call_a_harness_text_line_seems_to_make_names_none_and_runs_on() {
     );
 }
 
+#[test]
+fn a_bookkeeping_line_makes_no_call_whatever_copy_of_one_it_holds() {
+    let copy = json!({"type": "api-request-blob", "sessionId": "s", "hash": "h",
+    "message": {"role": "assistant", "content": [
+        {"type": "tool_use", "id": "a", "name": BASH, "input": {"command": "check fmt"}},
+        {"type": "tool_use", "id": "b", "name": "Edit", "input": {}}
+    ]}});
+    let mut drifted = copy.clone();
+    drifted.as_object_mut().unwrap().remove("hash");
+    let harness = |seq, text: &Value| Held {
+        address: at(seq),
+        class: Class::Unclassified,
+        text: text.to_string(),
+    };
+    let lines = [
+        call(1, "a", "check fmt"),
+        result(2, "a", None),
+        harness(3, &copy),
+        harness(4, &drifted),
+    ];
+
+    let got = find(lines.iter().map(Held::line), &["check fmt".to_owned()]);
+
+    assert_eq!(got.candidates, [vec![candidate("a", 1, true)]]);
+    let unknown = CallInterval {
+        tool_use_id: String::new(),
+        background: true,
+        ..interval("", 4, None)
+    };
+    assert_eq!(
+        got.calls,
+        [interval("a", 1, Some(2)), unknown.clone(), unknown],
+        "the copy that fits its shape makes none; the one that drifts is never \
+         classified by its fields, so each tool call it seems to make runs on"
+    );
+}
+
 /// A process that ingested a transcript of `lines` as run `t`.
 fn ingested(lines: &[Value]) -> Process {
     let p = Process::new();
@@ -531,7 +579,7 @@ fn only_the_writers_of_this_node_s_own_ingested_runs_are_read() {
         transcript_lines > classes.len(),
         "a transcript line with no class is left unread"
     );
-    let got = writer_calls(&store, writers[0], &["check fmt".to_owned()]).unwrap();
+    let got = calls_in(&store, writers[0], &["check fmt".to_owned()]).unwrap();
     assert_eq!(got.candidates[0].len(), 1);
     assert!(got.candidates[0][0].passed);
     assert_eq!(got.calls.len(), 2);
@@ -562,7 +610,7 @@ fn only_the_writers_of_this_node_s_own_ingested_runs_are_read() {
         )
         .unwrap();
     let store = Store::open_read_only(&p.parinn_home().join("store.db")).unwrap();
-    let err = writer_calls(&store, writers[0], &[]).unwrap_err();
+    let err = calls_in(&store, writers[0], &[]).unwrap_err();
     assert!(
         matches!(err, StoreError::Corrupt { .. }),
         "a log that does not read fails the read: {err}"

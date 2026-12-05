@@ -18,7 +18,9 @@
 //! with a planned command and never carries it. It never reads a tool
 //! result's text. A `harness_text` or `unparsed` line is read only for
 //! the tool calls it seems to make, each counted as one that names none
-//! and runs on. A
+//! and runs on; a bookkeeping line, one that matches exactly the shape of a
+//! harness bookkeeping line type, makes none, whatever copy of a tool
+//! call it holds (REC-29). A
 //! line of no class here is skipped before its content is loaded, so
 //! what is held grows with a writer's tool calls, never with its whole
 //! log.
@@ -26,6 +28,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use administration::origin::{KeySet, Origin, is_device_seat};
+use ingest::Bookkeeping;
 use key::signing::PublicKey;
 use record::event::{EventKind, Provenance};
 use record::id::{Address, Seq, WriterId};
@@ -113,7 +116,8 @@ pub(crate) enum Class {
 /// (PRV-01). A line never classified by its fields (REC-26) answers no
 /// call, and each tool call it seems to make, whatever its line's type,
 /// counts as one that names no tool call and runs on, so what it holds
-/// can only leave a result unbound.
+/// can only leave a result unbound; but for a bookkeeping line, which
+/// [`Scan`] tells by its recorded shape and reads for nothing.
 fn class(provenance: &Provenance) -> Option<Class> {
     match provenance {
         Provenance::ToolCall => Some(Class::Call),
@@ -173,7 +177,8 @@ pub(crate) fn own_run_writers(
 /// The tool calls of `writer`'s log, and the candidates of each of
 /// `commands` among them, as [`Scan`] reads them. Only its tool call
 /// and tool result lines are loaded, one at a time, each parsed from
-/// the text its event holds; no other line's content is read.
+/// the text its event holds; no other line's content is read, and a
+/// line `bookkeeping` tells as the harness's bookkeeping makes no call.
 ///
 /// # Errors
 ///
@@ -182,8 +187,9 @@ pub(crate) fn writer_calls(
     store: &Store,
     writer: WriterId,
     commands: &[String],
+    bookkeeping: &Bookkeeping,
 ) -> Result<WriterCalls, StoreError> {
-    let mut scan = Scan::new(commands);
+    let mut scan = Scan::new(commands, bookkeeping);
     store.visit_log(
         writer,
         &|kind, provenance| recorded_line(kind) && class(provenance).is_some(),
@@ -323,7 +329,7 @@ fn calls_of(line: &Value, index: &BTreeMap<&str, usize>) -> Vec<Called> {
 /// make: the `tool_use` blocks of its message's content, whatever its
 /// line's type, or one when its text is no JSON, as for a tool call line
 /// that cannot be read. Nothing else of it is read, its tool-use ids
-/// included.
+/// included. [`Scan`] never asks it of a bookkeeping line.
 fn seeming_calls(text: &str) -> usize {
     let Ok(line) = serde_json::from_str::<Value>(text) else {
         return 1;
@@ -382,6 +388,8 @@ fn continued(line: &Value) -> (Vec<String>, usize) {
 /// order. Each planned command ends with its check's name, which the
 /// list holds once, so no two commands are the same.
 struct Scan<'c> {
+    /// Tells the harness's bookkeeping lines, which make no call.
+    bookkeeping: &'c Bookkeeping,
     index: BTreeMap<&'c str, usize>,
     commands: usize,
     called: Vec<(Address, Called)>,
@@ -408,8 +416,9 @@ struct Scan<'c> {
 }
 
 impl<'c> Scan<'c> {
-    fn new(commands: &'c [String]) -> Self {
+    fn new(commands: &'c [String], bookkeeping: &'c Bookkeeping) -> Self {
         Self {
+            bookkeeping,
             index: commands
                 .iter()
                 .enumerate()
@@ -443,6 +452,9 @@ impl<'c> Scan<'c> {
                     .extend(found.into_iter().map(|c| (line.address, c)));
             }
             Class::Unclassified => {
+                if self.bookkeeping.is_line(line.text) {
+                    return;
+                }
                 let seemed = seeming_calls(line.text);
                 self.called
                     .extend((0..seemed).map(|_| (line.address, Called::unknown())));
