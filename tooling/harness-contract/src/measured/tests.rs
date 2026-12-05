@@ -112,6 +112,15 @@ fn configures_finds_a_trial_in_its_mode_configuring_every_hook() {
 }
 
 #[test]
+fn configures_needs_every_hook_in_one_trial_of_its_mode() {
+    let d = json!({"trials": {"stop-only": {"mode": "print", "configured": ["Stop"]}}});
+
+    assert!(configures(&d, "print", &["Stop"]));
+    assert!(!configures(&d, "print", &["Stop", "SessionEnd"]));
+    assert!(!configures(&d, "interactive", &["Stop"]));
+}
+
+#[test]
 fn configures_with_matches_the_hooks_own_harness_timeout() {
     let d = json!({"trials": {
         "flat": {"mode": "print", "configured": ["Stop"], "timeout_s": 4},
