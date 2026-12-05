@@ -18,7 +18,9 @@
 //!   `unparsed_line` of provenance `unparsed` (REC-05); a line that
 //!   drifts from its recorded shape is kept whole as `harness_text`
 //!   (REC-26). A typed line is `user` only once a hook observation read
-//!   its harness session's process ancestry, not nested (PRV-15).
+//!   its harness session's process ancestry, not nested (PRV-15). A
+//!   bookkeeping line ([`Bookkeeping`]) is recorded verbatim, redacted
+//!   and untrusted, like any other line.
 //! - The hook observations the hook handlers held for the transcript's
 //!   harness session ([`observed`]) reach the record with it, as
 //!   structural events of the device seat, each prompt line's prompt
@@ -38,6 +40,10 @@ pub mod read;
 mod reading;
 pub mod repeat;
 pub mod run;
+
+/// The harness's bookkeeping lines, as the transcript parser tells them
+/// apart: what reads a run's tool calls from the record skips them.
+pub use transcript::{BOOKKEEPING, Bookkeeping};
 
 use std::collections::BTreeSet;
 use std::fmt;
