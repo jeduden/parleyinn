@@ -235,6 +235,31 @@ fn a_line_is_a_bookkeeping_line_only_when_it_fits_a_bookkeeping_type_s_shape() {
 }
 
 #[test]
+fn a_bookkeeping_line_with_a_key_beyond_its_shape_is_none() {
+    let bookkeeping = Bookkeeping::supported();
+    let shapes = Shapes::supported();
+    let recorded = shapes.version("2.1.337").unwrap();
+    for kind in ["atis-latch", "cost-state", "mode"] {
+        let shape = &recorded.shapes[kind];
+        let mut fields: Line = shape
+            .needs
+            .iter()
+            .map(|k| (k.clone(), json!("x")))
+            .collect();
+        fields.insert("type".to_owned(), json!(kind));
+        let fits = Value::Object(fields.clone()).to_string();
+        fields.insert("unrecorded".to_owned(), json!("x"));
+        let beyond = Value::Object(fields).to_string();
+
+        assert!(bookkeeping.is_line(&fits), "{kind}");
+        assert!(
+            !bookkeeping.is_line(&beyond),
+            "ingest calls a harness_meta line with a key beyond its shape drift (REC-26): {kind}"
+        );
+    }
+}
+
+#[test]
 fn every_bookkeeping_type_is_recorded_and_a_copied_tool_call_line_is_one() {
     let bookkeeping = Bookkeeping::supported();
     let shapes = Shapes::supported();

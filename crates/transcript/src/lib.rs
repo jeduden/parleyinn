@@ -166,18 +166,24 @@ impl Bookkeeping {
         Self::new(Shapes::supported())
     }
 
-    /// Whether `text` is a bookkeeping line: it fits the shape its
-    /// harness version records for a bookkeeping line type. A line of
-    /// such a type that drifts is none: it is never classified by its
-    /// fields (REC-26).
+    /// Whether `text` is a bookkeeping line: it matches exactly the
+    /// shape its harness version records for a bookkeeping line type,
+    /// every key it needs and none beyond those it allows. A line of such
+    /// a type that drifts is none: it is never classified by its fields
+    /// (REC-26). Ingest calls a `harness_meta` line with a key beyond its
+    /// shape drift; one classed `harness_text` it records as fitting, but
+    /// here it is none too, so whatever cannot be decided counts its calls.
     #[must_use]
     pub fn is_line(&self, text: &str) -> bool {
         match parse(text, &self.shapes) {
-            Parsed::Fits(fit) => fit
-                .line
-                .get("type")
-                .and_then(Value::as_str)
-                .is_some_and(|kind| BOOKKEEPING.contains(&kind)),
+            Parsed::Fits(fit) => {
+                fit.beyond().is_none()
+                    && fit
+                        .line
+                        .get("type")
+                        .and_then(Value::as_str)
+                        .is_some_and(|kind| BOOKKEEPING.contains(&kind))
+            }
             Parsed::Unparsed(_) | Parsed::Drifted(..) => false,
         }
     }
