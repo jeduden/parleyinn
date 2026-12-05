@@ -134,8 +134,8 @@ fn a_subagent_run_a_send_message_result_continues_orders_nothing_and_holds_a_bac
         let err = index.between(&check(&recorded, sub, id)).unwrap_err();
         assert_eq!(
             err.run,
-            run_of(&recorded, None),
-            "{id} binds as clean nowhere"
+            run_of(&recorded, agent),
+            "{id} lies in the continued run, so it binds as clean nowhere"
         );
     }
 }
