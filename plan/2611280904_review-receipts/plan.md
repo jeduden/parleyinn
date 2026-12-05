@@ -168,7 +168,10 @@ part and acceptance follow.
     closes ENG-42 and ENG-44 and runs before phase 5 (phase 10).
     On 1 December the stakeholder chose structural links so a check
     run again binds: ADR-2612031005, accepted on 3 December, adds REC-28
-    and REC-29.
+    and REC-29. On 5 December the stakeholder chose that an assumption's
+    scenario checks it on each supported version that records its flow,
+    at least one recording it (ENG-17), and ruled that a continued
+    subagent fails closed (ADR-2612050835).
 11. Added 29 November: token keys sign, so the key list stops changing
     per container. It runs after phase 10 and before phase 7
     (phase 11).

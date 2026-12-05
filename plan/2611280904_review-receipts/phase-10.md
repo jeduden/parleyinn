@@ -66,14 +66,12 @@ included: about 15 to 45 ms of NFR-01's 150 ms on a fresh home, a floor
 of NFR-01 (ENG-15).
 Now recorded: `PostToolUseFailure`.
 
-Progress: `make` binds by worktree matches (REC-27, ADR-2611301106).
-REC-27 stays `@pending`.
-
-Progress: ADR-2612031005, accepted on 3 December, has its links built:
-REC-27's
-`agent_id`, REC-28's facts, REC-02's parent tool call, and REC-29's
-binding in `make`. All stay `@pending`; 2.1.337 backs ASM-02
-(OQ-60: ASM-24 fails in part).
+Progress: `make` binds by REC-27's worktree matches and REC-29's
+links (ADR-2611301106, ADR-2612031005). ADR-2612050835 closes OQ-60,
+failing closed: a continued subagent's parent link names no tool call,
+and its run holds a background call. All stay `@pending`. Open:
+2.1.337's `api-request-blob` copies of `tool_use` leave results
+`unbound`.
 
 ENG-42's and ENG-44's scenarios name the token key of phase 11. ENG-44's
 also runs the decision code over the review outcome again, in phase 5.

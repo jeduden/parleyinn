@@ -177,7 +177,7 @@ A `PreCompact` hook exiting with code 2 blocks compaction
   and interactive mode. Verified for the tool hooks on Claude Code 2.1.337 by
   its recordings, in print mode: harness timeouts of 2 s for `PreToolUse`, 4 s
   for `PostToolUse` and 6 s for `PostToolUseFailure` stopped their hook
-  handlers at about 1.96 s, 3.92 s and 5.99 s, each hook's its own
+  handlers at about 1.96 s, 3.92 s and 5.99 s, each by that hook's own timeout
 - Verified in: S1, the 2.1.337 recordings
 - Affects: NFR-02, §9.1, REC-27
 
@@ -343,16 +343,16 @@ reads it
   carries, and its hooks run `PreToolUse` of `Agent`, then every subagent call,
   then `PostToolUse` of `Agent`; a background call's result says `isAsync`; each
   subagent tool hook input carries `agent_id`, the main run's none (OQ-54).
-  Fails in part on Claude Code 2.1.337 by its recordings: a subagent continued
-  by `SendMessage` writes lines to its transcript after its parent's `Agent`
-  tool result, and runs in the background, its end a background-end line whose
-  task id is its agent id and whose tool-use id is the `SendMessage` call's;
-  that tool result names it by `resumedAgentId` and `revivedAgentId`, not
+  Amended on Claude Code 2.1.337 by its recordings: a subagent continued by
+  `SendMessage` writes lines to its transcript after its parent's `Agent` tool
+  result, and runs in the background, its end a background-end line whose task
+  id is its agent id and whose tool-use id is the `SendMessage` call's; that
+  tool result names it by `resumedAgentId` and `revivedAgentId`, not
   `toolUseResult.agentId`, and its tool hook inputs carry the same `agent_id`.
-  Whether REC-02 reads `resumedAgentId` as a second claim on the subagent run,
-  and REC-29 counts that continued run as a call run in the background by the
-  run that continued it, is open (OQ-60). A foreground subagent's tool result says
-  `status` `completed` and no `isAsync`
+  REC-02 reads such a tool result as a second claim on the subagent's run, and
+  REC-29 counts that continued run as holding a call run in the background
+  (OQ-60). A foreground subagent's tool result says `status` `completed` and no
+  `isAsync`
 - Verified in: S1, S3; partly in the 2.1.337 recordings
 - Affects: REC-02, REC-27, REC-29
 
@@ -361,8 +361,9 @@ The tool result of an `Agent` tool call names the subagent's agent id
 foreground subagent makes each tool call after its parent's `Agent` call and
 has it answered before that call's tool result, but calls it runs in the
 background; it writes no line after that tool result unless another tool
-result names its agent id again; and each of its tool hook inputs carries its
-`agent_id`
+result names its agent id again, as one the harness continued
+(`resumedAgentId` or `revivedAgentId`), after which it runs in the background;
+and each of its tool hook inputs carries its `agent_id`
 
 ### ASM-25
 

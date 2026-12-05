@@ -37,6 +37,11 @@ background (ASM-24), so the parent link of the subagent run with that agent id
 names that tool call by its tool-use id; the parent link of a subagent run whose
 agent id two tool results or two runs of one harness session claim MUST name no
 tool call, so it orders nothing under REC-29.
+A tool result, any tool's, that names an agent id as a subagent the harness
+continued (Claude Code 2.1.337: `resumedAgentId` or `revivedAgentId` of
+`SendMessage`'s, ASM-24) MUST count as a second claim on it, in any harness
+session, kept as a structural field like the `Agent` tool result's, so that
+subagent's run is continued and its parent link names no tool call.
 An agent MUST be identified by its node, its harness and the harness's agent id
 across harness sessions, and where the harness gives no stable agent id, each
 run MUST be its own agent, as MUST each subagent's run, whatever agent id the
@@ -553,6 +558,9 @@ call run in the background by its completion event (REC-28).
 A run reached through a parent link MUST count under (c) only when it and every
 run below it hold no call run in the background, so an interim background-end
 line ends nothing (ASM-25).
+A continued subagent's run (REC-02) MUST count as holding a call run in the
+background, so no result in it, or in a run reached through it, binds as clean
+under (c), and (c) shows no check apart from it.
 Whatever else holds, a call run in the background with no completion event, in
 any run this node holds, MUST count as still running.
 A run of a harness session with no start observation, such as one only

@@ -220,10 +220,12 @@ check, and every check on a path `CODEOWNERS` names, MUST run on the forge's CI.
 - Ver: T
 
 Contract tests MUST replay recorded hook inputs and transcripts for every
-supported Claude Code version (NFR-11): on the stakeholder's choice of 5
-December 2026, an assumption is checked on each supported version that records
-its flow; at least one must. A nightly live end-to-end test MUST
-drive real Claude Code headlessly through compaction, restore, and recall.
+supported Claude Code version (NFR-11).
+An assumption's scenario MUST check it on each supported version that records
+its flow, and at least one supported version MUST record it (the stakeholder's
+choice of 5 December 2026 in plan 2611280904's project thread).
+A nightly live end-to-end test MUST drive real Claude Code headlessly through
+compaction, restore, and recall.
 The nightly job MUST also record a transcript and hook inputs from the newest
 Claude Code release and fail on any format drift (REC-26).
 Recorded fixtures MUST pass a check for residual identifiers, such as an
