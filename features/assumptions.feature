@@ -4,8 +4,9 @@ Feature: Assumptions register (ASM)
   assumptions carry neither priority nor traces, so a scenario here
   carries its id alone. Each is a contract test (ENG-17) that replays
   hook inputs and transcripts recorded from Claude Code by the M0 spike
-  named in the assumption's "Verified in" field, and is re-run against every
-  supported Claude Code release. A scenario still tagged @pending is
+  named in the assumption's "Verified in" field. On the stakeholder's choice
+  of 5 December 2026, it is re-run on each supported Claude Code release
+  that records its flow; at least one must. A scenario still tagged @pending is
   declared but not yet written: its steps are bound when the spike's
   recorded fixtures land.
 
