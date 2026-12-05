@@ -7,6 +7,18 @@ summary: >-
 Every release gets a section here, newest first, with its changes and
 its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
 
+## Unreleased
+
+- This repository installs the receipt hooks: `.claude/settings.json`
+  runs `parinn hook` for `SessionStart`, `PreToolUse`, `PostToolUse`,
+  `PostToolUseFailure` (matched to `Bash`) and `SessionEnd`, and
+  `.mcp.json` registers `parinn mcp`, each only when `parinn` is on
+  `PATH` and outside CI. `mise.lock` locks `parinn` v0.2.0, and the
+  Result receipt workflow runs v0.2.0's action. docs/ci.md says how an
+  agent makes a receipt and re-runs a check `make` names unbound
+  (REC-29). REC-27 to REC-29 and ASM-23 to ASM-25 keep their scenarios
+  `@pending` until they are written.
+
 ## v0.2.0, 5 December 2026
 
 - `parinn hook PreToolUse`, `PostToolUse` and `PostToolUseFailure`,
