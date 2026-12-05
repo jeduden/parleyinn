@@ -353,7 +353,7 @@ reads it
   and REC-29 must count that continued run as a call run in the background by
   the run that continued it (OQ-60). A foreground subagent's tool result says
   `status` `completed` and no `isAsync`
-- Verified in: S1, S3, the 2.1.337 recordings
+- Verified in: S1, S3; partly in the 2.1.337 recordings
 - Affects: REC-02, REC-27, REC-29
 
 The tool result of an `Agent` tool call names the subagent's agent id

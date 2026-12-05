@@ -547,9 +547,9 @@ summary: >-
   Its unkeyed digest lets a log's holder confirm a guess (REC-22, I8).
   - Resolution path: Before M8.
 - **OQ-59**: Which fields link subagent runs and background-end lines?
-  - Resolution path: Closed: ADR-2612031005.
-- **OQ-60**: How do REC-02 and REC-29 take a subagent run continued by
-  `SendMessage` (ASM-24)?
+  - Resolution path: Closed: ADR-2612031005 (REC-02, REC-27 to REC-29).
+- **OQ-60**: How do REC-02 and REC-29 take `SendMessage`-continued subagents
+  (ASM-24)?
   - Resolution path: M1
 
 ## 13.2 Risks

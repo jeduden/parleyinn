@@ -171,6 +171,7 @@ Feature: Engineering quality (ENG)
     Given recorded hook inputs and transcripts for each supported Claude Code version
     When the contract suite replays them
     Then every one parses without an unparsed event or format drift
+    And each assumption scenario checks each supported version that records its flow, and fails when none does
     And a nightly job drives real Claude Code through compaction, restore and recall
     And the nightly job records a transcript and hook inputs from the newest Claude Code release and fails on any format drift
     And the residual-identifier check runs in CI over every file under "testdata/claude-code", and in the nightly job before any recording is logged or kept as an artifact
