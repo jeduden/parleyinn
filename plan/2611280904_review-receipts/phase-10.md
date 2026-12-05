@@ -51,8 +51,7 @@ Ruling, 29 November 2026. The stakeholder chose, in the plan's
 project thread, to bind the tree with a worktree match. It is recorded
 at each planned check's tool call, before and after it (REC-27,
 ADR-2611291647), and is pulled forward from M7. Two other options were
-not taken. One left every result unbound until REC-20. The other ran
-each check in a fresh checkout and would have changed LANE-05. The
+not taken: unbound until REC-20, or fresh checkouts changing LANE-05. The
 choice takes about seven pull requests and lifts the rule in section
 9.1 against a `PostToolUse` hook. Told so, the stakeholder kept it.
 
@@ -62,15 +61,17 @@ worktree matches of a planned check's call, its command exactly
 audited. The benchmarks `hook_pre_tool_use_planned_check` and
 `hook_post_tool_use_planned_check` time each handler over NFR-01's
 generated worktree of 3,000 tracked files and 32 MiB, the match
-included: about 15 to 45 ms of NFR-01's 150 ms on a fresh home, a floor
+included. Each takes 15 to 45 ms of NFR-01's 150 ms on a fresh home, a floor
 of NFR-01 (ENG-15).
-Now recorded: `PostToolUseFailure`.
 
 Progress: `make` binds by REC-27's worktree matches and REC-29's
 links (ADR-2611301106, ADR-2612031005). ADR-2612050835 closes OQ-60,
 failing closed: a continued subagent's parent link names no tool call,
 and its run holds a background call. All stay `@pending`. Bookkeeping
 lines, 2.1.337's `api-request-blob` among them, make no call.
+
+December 5: hooks installed, v0.2.0 locked; a planned check bound
+end to end.
 
 ENG-42's and ENG-44's scenarios name the token key of phase 11. ENG-44's
 also runs the decision code over the review outcome again, in phase 5.
