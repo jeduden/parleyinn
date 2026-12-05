@@ -166,30 +166,30 @@ url_api = "https://api.github.com/repos/jeduden/mdsmith/releases/assets/53581958
 provenance = "github-attestations"
 
 [[tools."github:jeduden/parleyinn"]]
-version = "0.1.0"
+version = "0.2.0"
 backend = "github:jeduden/parleyinn"
-specifiers = ["0.1.0"]
+specifiers = ["0.2.0"]
 
 [tools."github:jeduden/parleyinn".options]
 matching_regex = "^parinn-"
 
 [tools."github:jeduden/parleyinn"."platforms.linux-arm64"]
-checksum = "sha256:4d8091c3a0ad9c59672ec1e20b64dfc311eab47568f13bd3fccabf5dfefd6e8f"
-url = "https://github.com/jeduden/parleyinn/releases/download/v0.1.0/parinn-linux-arm64"
-url_api = "https://api.github.com/repos/jeduden/parleyinn/releases/assets/807962237"
+checksum = "sha256:3d89afd699928fdaf8e2ea712a4e49a73560898000990f13302dffbd06f78de7"
+url = "https://github.com/jeduden/parleyinn/releases/download/v0.2.0/parinn-linux-arm64"
+url_api = "https://api.github.com/repos/jeduden/parleyinn/releases/assets/836655953"
 provenance = "github-attestations"
 
 [tools."github:jeduden/parleyinn"."platforms.linux-x64"]
-checksum = "sha256:6c2de9cd09758853a4067b8d457003b03811e53bae004ba122dd7929047b79fb"
-url = "https://github.com/jeduden/parleyinn/releases/download/v0.1.0/parinn-linux-amd64"
-url_api = "https://api.github.com/repos/jeduden/parleyinn/releases/assets/807962240"
+checksum = "sha256:ae60fb302b84015a7dc02d43a63611d91ac79b5ad5d5356f8415fcb21a06a895"
+url = "https://github.com/jeduden/parleyinn/releases/download/v0.2.0/parinn-linux-amd64"
+url_api = "https://api.github.com/repos/jeduden/parleyinn/releases/assets/836655948"
 provenance = "github-attestations"
 provenance_verified = true
 
 [tools."github:jeduden/parleyinn"."platforms.macos-arm64"]
-checksum = "sha256:c93432f64adf12b0a9a1d8c86350855b6e07d4180744319fc5b09d24a0711144"
-url = "https://github.com/jeduden/parleyinn/releases/download/v0.1.0/parinn-darwin-arm64"
-url_api = "https://api.github.com/repos/jeduden/parleyinn/releases/assets/807962248"
+checksum = "sha256:f30dccdac0c4c21f7794c8228107f05bd8899dd6e4bf8fde7938671fd710cd7b"
+url = "https://github.com/jeduden/parleyinn/releases/download/v0.2.0/parinn-darwin-arm64"
+url_api = "https://api.github.com/repos/jeduden/parleyinn/releases/assets/836655952"
 provenance = "github-attestations"
 
 [[tools."github:rustsec/rustsec"]]
