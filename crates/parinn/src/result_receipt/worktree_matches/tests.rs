@@ -657,6 +657,7 @@ fn named(record: Recorded, observed: Observed) -> Recorded {
             (writer(b"sib"), run_id("t", None)),
         ]),
         claims: BTreeMap::new(),
+        continued: Default::default(),
         unread: Vec::new(),
     };
     let links = links::record(&record.runs, &lines, observed);
@@ -746,6 +747,7 @@ fn a_subagent_s_worktree_match_is_keyed_to_the_run_its_agent_id_names() {
     let lines = Lines {
         named: BTreeMap::from([(writer(b"sub"), run_id("s", Some("a")))]),
         claims: BTreeMap::new(),
+        continued: Default::default(),
         unread: Vec::new(),
     };
     let main = writer(b"main").to_string();
@@ -804,6 +806,7 @@ fn a_subagent_s_worktree_match_with_no_harness_session_is_left_out() {
     let lines = Lines {
         named: BTreeMap::from([(writer(b"sub"), run_id("s", Some("a")))]),
         claims: BTreeMap::new(),
+        continued: Default::default(),
         unread: Vec::new(),
     };
     let mut seen = Seen::default();

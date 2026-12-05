@@ -57,6 +57,7 @@ fn with_check() -> Record {
         Run {
             calls: BTreeMap::from([(w(1), vec![check_call()])]),
             parent: Parent::None,
+            continued: false,
         },
     );
     record.sessions.insert(
@@ -95,6 +96,7 @@ fn add(record: &mut Record, id: RunId, writer: WriterId, calls: Vec<CallInterval
         Run {
             calls: BTreeMap::from([(writer, calls)]),
             parent,
+            continued: false,
         },
     );
 }
@@ -346,6 +348,56 @@ fn a_subagent_whose_parent_link_names_no_tool_call_orders_nothing() {
     assert_eq!(decide(&record).map_err(|b| b.run), Err(sub_run("s", "sub")));
 }
 
+/// A continued subagent's run holds a call run in the background
+/// (REC-02, REC-29), even with a parent link naming its `Agent` call:
+/// it, and every run whose lineage passes through it, orders nothing.
+#[test]
+fn a_continued_subagent_counts_as_holding_a_background_call() {
+    let mut record = with_subagent(call("a", 3, Some(8)), vec![call("x", 1, Some(2))]);
+    assert_eq!(decide(&record), Ok(()), "before it is continued");
+    record.runs.get_mut(&sub_run("s", "sub")).unwrap().continued = true;
+    assert_eq!(decide(&record).map_err(|b| b.run), Err(sub_run("s", "sub")));
+
+    let mut record = siblings(vec![check_call(), call("spawn", 12, Some(13))]);
+    add(
+        &mut record,
+        sub_run("s", "below"),
+        w(5),
+        vec![call("y", 1, Some(2))],
+        Parent::Names {
+            writer: w(3),
+            call: "spawn".to_owned(),
+        },
+    );
+    let run = sub_run("s", "chk");
+    let checked = check_call();
+    let check = Check {
+        run: &run,
+        writer: w(3),
+        call: &checked,
+        orders: (Some(10), Some(20)),
+        digest: None,
+    };
+    assert_eq!(record.between(&check), Ok(()), "before either is continued");
+    record.runs.get_mut(&sub_run("s", "sib")).unwrap().continued = true;
+    assert_eq!(
+        record.between(&check).map_err(|b| b.run),
+        Err(sub_run("s", "sib"))
+    );
+    record.runs.get_mut(&sub_run("s", "sib")).unwrap().continued = false;
+    record
+        .runs
+        .get_mut(&sub_run("s", "below"))
+        .unwrap()
+        .continued = true;
+    assert_eq!(
+        record.between(&check).map_err(|b| b.run),
+        Err(main_run("s")),
+        "a continued run below the check's run leaves it unordered, \
+         even against the run both descend from"
+    );
+}
+
 #[test]
 fn a_background_subagent_ends_at_its_completion_event_and_not_before() {
     let mut agent = background("a", 3);
@@ -564,6 +616,7 @@ fn a_run_below_that_holds_calls_in_the_writer_its_parent_link_names_is_walked_on
                 writer: w(3),
                 call: "spawn".to_owned(),
             },
+            continued: false,
         },
     );
     let run = sub_run("s", "chk");
@@ -667,6 +720,7 @@ fn a_background_call_in_a_run_below_the_check_s_subagent_orders_nothing_above_it
                 writer: w(3),
                 call: "spawn".to_owned(),
             },
+            continued: false,
         },
     );
     record.completions.insert((w(7), "y".to_owned()), seq(2));

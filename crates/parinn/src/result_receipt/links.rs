@@ -8,10 +8,14 @@
 //! of its own that no harness session holds and no parent link names,
 //! so it orders nothing. A subagent's run whose agent id no `Agent` tool
 //! result of its harness session claims, or two claim, or that two
-//! writers' lines name, has a parent link naming no tool call. It reads only what it is given, from the writer
-//! logs: no clock, no disk (I10).
+//! writers' lines name, has a parent link naming no tool call. A tool
+//! result naming an agent id by `resumedAgentId` or `revivedAgentId`, in
+//! any harness session, claims it again: the subagent's run with that
+//! agent id has a parent link naming no tool call and counts as holding
+//! a call run in the background. It reads only what it is given, from
+//! the writer logs: no clock, no disk (I10).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use record::event::EventKind;
 use record::id::{Address, Seq, WriterId};
@@ -30,6 +34,9 @@ pub(crate) struct Lines {
     /// The agent ids each writer's `Agent` tool results claim, each with
     /// its call's tool-use id.
     pub(crate) claims: BTreeMap<WriterId, Vec<(String, String)>>,
+    /// The agent ids any writer's tool results name by `resumedAgentId`
+    /// or `revivedAgentId`: subagents' runs the harness continued.
+    pub(crate) continued: BTreeSet<String>,
     /// Why each line that does not read was left out (I6).
     pub(crate) unread: Vec<&'static str>,
 }
@@ -39,7 +46,10 @@ impl Lines {
     /// the writers whose lines name it and the `Agent` calls whose tool
     /// results claim it, indexed once (NFR-05).
     pub(crate) fn agents(&self) -> Agents<'_> {
-        let mut agents = Agents::default();
+        let mut agents = Agents {
+            continued: self.continued.iter().map(String::as_str).collect(),
+            ..Agents::default()
+        };
         for (writer, (session, agent)) in &self.named {
             if let Some(agent) = agent {
                 agents
@@ -71,6 +81,7 @@ impl Lines {
 pub(crate) struct Agents<'l> {
     writers: BTreeMap<(&'l str, &'l str), Vec<WriterId>>,
     claims: BTreeMap<(&'l str, &'l str), Vec<(WriterId, &'l str)>>,
+    continued: BTreeSet<&'l str>,
 }
 
 impl Agents<'_> {
@@ -83,15 +94,23 @@ impl Agents<'_> {
         }
     }
 
+    /// Whether the run `id` is a subagent's whose agent id a tool result
+    /// names by `resumedAgentId` or `revivedAgentId`.
+    fn continued(&self, id: &RunId) -> bool {
+        id.1.as_deref()
+            .is_some_and(|agent| self.continued.contains(agent))
+    }
+
     /// The parent link of the run `id`: none for a main run; for a
-    /// subagent's that one writer's lines name, the one `Agent` call of a
-    /// run of its harness session whose tool result claims its agent id;
-    /// else one naming no tool call (REC-02).
+    /// subagent's that one writer's lines name and no tool result
+    /// continues, the one `Agent` call of a run of its harness session
+    /// whose tool result claims its agent id; else one naming no tool
+    /// call (REC-02).
     fn parent(&self, id: &RunId) -> Parent {
         let (session, Some(agent)) = id else {
             return Parent::None;
         };
-        if self.writer_of(session, agent).is_none() {
+        if self.writer_of(session, agent).is_none() || self.continued(id) {
             return Parent::NamesNothing;
         }
         match self
@@ -215,8 +234,10 @@ pub(crate) fn record(
             Some(id) => (id.clone(), agents.parent(id)),
             None => (unnamed(*writer), Parent::NamesNothing),
         };
+        let continued = agents.continued(&id);
         let run = runs.entry(id).or_default();
         run.parent = parent;
+        run.continued = continued;
         run.calls.insert(*writer, held.clone());
     }
 

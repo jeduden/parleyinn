@@ -13,7 +13,8 @@
 //! It reads only structural fields, the tool result's structural
 //! `is_error` among them (LANE-05), each line's harness session and
 //! agent id, the agent id and `isAsync` of an `Agent` tool call's tool
-//! result (REC-02), and each line's place in its writer's log. It compares a tool call's input command byte for byte
+//! result, the `resumedAgentId` and `revivedAgentId` of any tool result
+//! (REC-02), and each line's place in its writer's log. It compares a tool call's input command byte for byte
 //! with a planned command and never carries it. It never reads a tool
 //! result's text. A `harness_text` or `unparsed` line is read only for
 //! the tool calls it seems to make, each counted as one that names none
@@ -81,6 +82,10 @@ pub(crate) struct WriterCalls {
     /// (REC-02), with that call's tool-use id, in the order read: only
     /// from a line holding that one tool result.
     pub(crate) claims: Vec<(String, String)>,
+    /// Each agent id a tool result names by `resumedAgentId` or
+    /// `revivedAgentId`, any tool's, from any line holding tool results:
+    /// a subagent's run the harness continued (REC-02).
+    pub(crate) continued: BTreeSet<String>,
     /// How many tool call and tool result lines were no JSON object:
     /// each call counts as one that names none and runs on, and each
     /// result answers nothing, so they can only leave a result unbound
@@ -347,6 +352,19 @@ fn results_of(line: &Value) -> Vec<(String, bool)> {
         .collect()
 }
 
+/// The agent ids the `toolUseResult` of the tool result line `line`
+/// names by `resumedAgentId` or `revivedAgentId`: each names a subagent's
+/// run the harness continued, in the background, whatever tool's result
+/// it is (REC-02, ASM-24).
+fn continued(line: &Value) -> impl Iterator<Item = String> {
+    let result = line.get("toolUseResult").filter(|r| r.is_object());
+    ["resumedAgentId", "revivedAgentId"]
+        .into_iter()
+        .filter_map(move |key| result?.get(key)?.as_str())
+        .filter(|a| !a.is_empty())
+        .map(str::to_owned)
+}
+
 /// A writer's tool calls and tool results as its lines are read, in
 /// order. Each planned command ends with its check's name, which the
 /// list holds once, so no two commands are the same.
@@ -364,6 +382,9 @@ struct Scan<'c> {
     /// Each agent id a tool result's `toolUseResult` names, with the
     /// tool-use id of the one tool result its line holds.
     claims: Vec<(String, String)>,
+    /// Each agent id a tool result names by `resumedAgentId` or
+    /// `revivedAgentId`.
+    continued: BTreeSet<String>,
     /// The tool-use ids of the calls a tool result says the harness ran
     /// in the background.
     asynchronous: BTreeSet<String>,
@@ -385,6 +406,7 @@ impl<'c> Scan<'c> {
             runs: BTreeSet::new(),
             agents: BTreeSet::new(),
             claims: Vec::new(),
+            continued: BTreeSet::new(),
             asynchronous: BTreeSet::new(),
             unread: 0,
         }
@@ -414,6 +436,9 @@ impl<'c> Scan<'c> {
                 self.unread += usize::from(!parsed.is_object());
                 self.runs.insert(named_run(&parsed));
                 let answered = results_of(&parsed);
+                if !answered.is_empty() {
+                    self.continued.extend(continued(&parsed));
+                }
                 if let [(id, _)] = answered.as_slice() {
                     self.agent_result(&parsed, id);
                 }
@@ -465,6 +490,7 @@ impl<'c> Scan<'c> {
                 .into_iter()
                 .filter(|(_, id)| self.agents.contains(id))
                 .collect(),
+            continued: self.continued,
             unread: self.unread,
         };
         for (call, c) in self.called {

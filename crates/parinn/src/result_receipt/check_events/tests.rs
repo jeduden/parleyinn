@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use record::digest::Digest;
 use record::id::{Seq, WriterId};
 use serde_json::{Value, json};
@@ -694,6 +696,54 @@ fn an_agent_tool_result_claims_its_agent_id_for_the_call_it_answers() {
         background,
         [("f", false), ("b", true), ("n", true), ("s", false)]
     );
+}
+
+#[test]
+fn a_tool_result_continuing_a_subagent_names_it_whatever_the_tool_or_line() {
+    let continuing = |seq, ids: &[&str], result: Value| {
+        let blocks: Vec<Value> = ids
+            .iter()
+            .map(|id| json!({"type": "tool_result", "tool_use_id": id}))
+            .collect();
+        Held {
+            address: at(seq),
+            class: Class::Result,
+            text: json!({"type": "user", "toolUseResult": result,
+                "message": {"content": blocks}})
+            .to_string(),
+        }
+    };
+    let send = |seq, id: &str| Held {
+        text: call_text(id, "SendMessage", "x"),
+        ..call(seq, id, "x")
+    };
+    let lines = [
+        send(1, "m"),
+        continuing(
+            2,
+            &["m"],
+            json!({"resumedAgentId": "r", "revivedAgentId": "r"}),
+        ),
+        send(3, "n"),
+        continuing(4, &["n"], json!({"revivedAgentId": "v"})),
+        send(5, "o"),
+        send(6, "q"),
+        continuing(7, &["o", "q"], json!({"resumedAgentId": "two"})),
+        continuing(
+            8,
+            &["z"],
+            json!({"resumedAgentId": "", "revivedAgentId": 3}),
+        ),
+        continuing(9, &["y"], json!("resumedAgentId")),
+    ];
+
+    let got = find(lines.iter().map(Held::line), &[]);
+
+    assert_eq!(
+        got.continued,
+        BTreeSet::from(["r".to_owned(), "two".to_owned(), "v".to_owned()])
+    );
+    assert!(got.claims.is_empty(), "a continuation starts no run");
 }
 
 #[test]

@@ -40,6 +40,10 @@ pub(crate) struct Run {
     /// Its parent link: the `Agent` tool call of its parent's run that
     /// started it, none for a main run.
     pub(crate) parent: Parent,
+    /// A tool result names its agent id by `resumedAgentId` or
+    /// `revivedAgentId`: the harness continued it, in the background, so
+    /// it counts as holding a call run in the background (REC-02).
+    pub(crate) continued: bool,
 }
 
 /// A run's parent link (REC-02).
@@ -51,7 +55,8 @@ pub(crate) enum Parent {
     /// The `Agent` tool call, by its tool-use id, in the log of `writer`.
     Names { writer: WriterId, call: String },
     /// One that names no tool call: no tool result names its agent id,
-    /// or two tool results or two runs claim it. It orders nothing.
+    /// or two tool results or two runs claim it, a tool result that
+    /// continues it among them. It orders nothing.
     NamesNothing,
 }
 
@@ -363,7 +368,8 @@ impl<'r> Index<'r> {
     }
 
     /// Whether the run `id`, or any run below it through parent links,
-    /// holds a call run in the background.
+    /// holds a call run in the background, a continued subagent's run
+    /// counting as one that does (REC-02).
     fn background_below(&self, id: &RunId) -> bool {
         let mut below = vec![id];
         let mut seen = BTreeSet::new();
@@ -371,7 +377,7 @@ impl<'r> Index<'r> {
             if seen.insert(at)
                 && let Some(run) = self.record.runs.get(at)
             {
-                if run.calls.values().flatten().any(|c| c.background) {
+                if run.continued || run.calls.values().flatten().any(|c| c.background) {
                     return true;
                 }
                 for writer in run.calls.keys() {

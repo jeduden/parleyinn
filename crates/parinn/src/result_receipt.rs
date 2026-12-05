@@ -484,6 +484,7 @@ fn read_record(
                 lines.named.insert(writer, run);
             }
             lines.claims.insert(writer, found.claims);
+            lines.continued.extend(found.continued);
             lines.unread.extend(std::iter::repeat_n(
                 "a tool call or tool result line is no JSON object",
                 found.unread,
