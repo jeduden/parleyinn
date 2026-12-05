@@ -872,6 +872,22 @@ fn the_walk_up_to_a_continued_run_ends_at_a_writer_the_node_does_not_hold() {
             call: "absent".to_owned(),
         },
     );
+    add(
+        &mut record,
+        sub_run("s", "elsewhere"),
+        w(8),
+        vec![call("x", 1, Some(2))],
+        Parent::NamesNothing,
+    );
+    record
+        .runs
+        .get_mut(&sub_run("s", "elsewhere"))
+        .unwrap()
+        .continued = true;
 
-    assert_eq!(record.index().continued_above(&sub_run("s", "chk")), None);
+    assert_eq!(
+        record.index().continued_above(&sub_run("s", "chk")),
+        None,
+        "the walk stops at writer 9, never searching on to a continued run elsewhere"
+    );
 }
