@@ -15,11 +15,14 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
   writing nothing to the agent (REC-27, §9.1). `parinn hook SessionEnd`
   records a harness session's end observation, and each `SessionStart`
   hook observation and worktree match keeps its worktree digest
-  (REC-28). Claude Code 2.1.337 joins the supported releases, checked
-  per release on each flow it records (ENG-17, ASM-02, ASM-23 to
-  ASM-25). Upgrade note: install these four hooks beside `SessionStart`
-  as §9.1 lists them, and the MCP server, for a planned check's result
-  to bind; without them every result stays a `claim`.
+  (REC-28). Claude Code 2.1.337 joins the supported releases: each
+  assumption's contract check runs on every supported release that
+  records its flow (ENG-17), and its recordings back ASM-02 and ASM-23
+  to ASM-25 for §9.1's install gate. Upgrade note: install these four
+  hooks beside `SessionStart` as §9.1 lists them, and the MCP server,
+  which takes each harness session's session binding, for a newly
+  recorded planned check's result to bind; without them such a result
+  stays a `claim`.
 - A result receipt's results are taken from the record of every run
   its node recorded (ENG-42, ENG-44). `plan --checks LIST --script PATH
   --program PATH [--os-user NAME]` prints each check's planned command,
