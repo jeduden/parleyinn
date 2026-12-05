@@ -57,7 +57,17 @@ It changes only harness configuration, under I7.
   recorded for its harness version is **format drift**, counted and audited
   (REC-26): such a line of a type no supported version records is stored
   `unparsed` (REC-05), any other is kept whole, redacted, as untrusted
-  `harness_text`, and such a hook input gets the empty answer.
+  `harness_text`, and such a hook input gets the empty answer. A **bookkeeping
+  line** is a transcript line that fits the recorded shape of a line type the
+  harness writes of its own requests to the model and its harness session's
+  state, never a run's act (Claude Code from 2.1.337: `api-request`,
+  `api-request-blob`, `api-request-route`, `api-request-shape`, `atis-latch`,
+  `cost-state`, `data-flow-records`, `mode` and `tools-used`). An
+  `api-request-blob` line copies a request's messages, the run's tool calls
+  and tool results among them. A bookkeeping line is recorded verbatim,
+  redacted and untrusted like any other line, and no tool call, tool result,
+  prompt or model reply is read from it, so a copy it holds is no tool call
+  under REC-29 (PRV-08). One that drifts is format drift like any other line.
 - **Hook**: The harness's callback into ParleyInn, carrying its **hook input**,
   a JSON object (§9.1). The core's hook handlers answer it. ParleyInn installs
   the hooks through which it writes to an agent: `SessionStart`,
