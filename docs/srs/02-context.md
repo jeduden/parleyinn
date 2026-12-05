@@ -349,9 +349,9 @@ reads it
   task id is its agent id and whose tool-use id is the `SendMessage` call's;
   that tool result names it by `resumedAgentId` and `revivedAgentId`, not
   `toolUseResult.agentId`, and its tool hook inputs carry the same `agent_id`.
-  So REC-02 must read `resumedAgentId` as a second claim on the subagent run,
-  and REC-29 must count that continued run as a call run in the background by
-  the run that continued it (OQ-60). A foreground subagent's tool result says
+  Whether REC-02 reads `resumedAgentId` as a second claim on the subagent run,
+  and REC-29 counts that continued run as a call run in the background by the
+  run that continued it, is open (OQ-60). A foreground subagent's tool result says
   `status` `completed` and no `isAsync`
 - Verified in: S1, S3; partly in the 2.1.337 recordings
 - Affects: REC-02, REC-27, REC-29
