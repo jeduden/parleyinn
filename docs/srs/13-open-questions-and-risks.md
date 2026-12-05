@@ -40,9 +40,9 @@ summary: >-
   principal act or a new closed path in I2; and (c).
   Taking either of the first two up changes the domain model's Compaction, Hook
   and Launcher, and I2 for the second, with an ADR and a security review.
-  The published `PreCompact` veto pattern, memory plugins and meta-harnesses
-  such as Omnigent leave compaction to the harness or bound such a veto; none
-  found blocks it for good.
+  Published `PreCompact` vetoes, memory plugins and meta-harnesses such as
+  Omnigent leave compaction to the harness or bound the veto; none blocks it
+  for good.
   - Resolution path: S6 (closed); the kept options: UC-006
 - **OQ-02**: Does `PreCompact` output reliably influence the compaction summary,
   including for subagents?
@@ -546,9 +546,11 @@ summary: >-
 - **OQ-58**: Should `parinn ingest --path`'s act name its path by a commitment?
   Its unkeyed digest lets a log's holder confirm a guess (REC-22, I8).
   - Resolution path: Before M8.
-- **OQ-59**: Which structural fields give REC-27 a subagent's agent id and
-  parent Agent call, and a background call's end?
-  - Resolution path: Closed: ADR-2612031005 (REC-02, REC-27 to REC-29).
+- **OQ-59**: Which fields link subagent runs and background-end lines?
+  - Resolution path: Closed: ADR-2612031005.
+- **OQ-60**: How do REC-02 and REC-29 take a subagent run continued by
+  `SendMessage` (ASM-24)?
+  - Resolution path: M1
 
 ## 13.2 Risks
 
