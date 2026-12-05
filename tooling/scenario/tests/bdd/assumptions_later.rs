@@ -15,7 +15,7 @@ use crate::assumptions::*;
 
 #[given(regex = r#"^the hook timeouts measured on Claude Code "([^"]+)"$"#)]
 fn timeouts_measured(w: &mut World, version: String) -> Result<(), String> {
-    open_versions(w, &version)?;
+    open_recording(w, &version, &["timeouts"])?;
     each(w, |v| {
         v.timeouts = recording::json(&v.path("timeouts")?)?;
         v.measurements = measured::measurements(&v.timeouts)?;

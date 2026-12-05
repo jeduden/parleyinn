@@ -180,7 +180,7 @@ fn the_tree_holds_nothing_out_of_place() {
 
 #[test]
 fn the_measurements_parse() {
-    for (dir, manifest) in versions().unwrap() {
+    for (dir, manifest) in versions_recording("timeouts").unwrap() {
         let timeouts =
             recording::json(&dir.join(recording::named(&manifest, "timeouts").unwrap())).unwrap();
 
