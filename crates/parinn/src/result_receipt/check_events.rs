@@ -86,6 +86,9 @@ pub(crate) struct WriterCalls {
     /// `revivedAgentId`, any tool's, from any line holding tool results:
     /// a subagent's run the harness continued (REC-02).
     pub(crate) continued: BTreeSet<String>,
+    /// How many `resumedAgentId` or `revivedAgentId` fields were present
+    /// but no plain agent id (I6).
+    pub(crate) unread_continued: usize,
     /// How many tool call and tool result lines were no JSON object:
     /// each call counts as one that names none and runs on, and each
     /// result answers nothing, so they can only leave a result unbound
@@ -355,14 +358,23 @@ fn results_of(line: &Value) -> Vec<(String, bool)> {
 /// The agent ids the `toolUseResult` of the tool result line `line`
 /// names by `resumedAgentId` or `revivedAgentId`: each names a subagent's
 /// run the harness continued, in the background, whatever tool's result
-/// it is (REC-02, ASM-24).
-fn continued(line: &Value) -> impl Iterator<Item = String> {
-    let result = line.get("toolUseResult").filter(|r| r.is_object());
-    ["resumedAgentId", "revivedAgentId"]
-        .into_iter()
-        .filter_map(move |key| result?.get(key)?.as_str())
-        .filter(|a| !a.is_empty())
-        .map(str::to_owned)
+/// it is (REC-02, ASM-24). Beside them, how many such fields are present
+/// but no plain agent id, so a changed form is counted, never read as no
+/// continuation without a trace (I6).
+fn continued(line: &Value) -> (Vec<String>, usize) {
+    let Some(result) = line.get("toolUseResult").filter(|r| r.is_object()) else {
+        return (Vec::new(), 0);
+    };
+    let mut ids = Vec::new();
+    let mut unread = 0;
+    for key in ["resumedAgentId", "revivedAgentId"] {
+        match result.get(key) {
+            None | Some(Value::Null) => {}
+            Some(Value::String(id)) if !id.is_empty() => ids.push(id.clone()),
+            Some(_) => unread += 1,
+        }
+    }
+    (ids, unread)
 }
 
 /// A writer's tool calls and tool results as its lines are read, in
@@ -385,6 +397,8 @@ struct Scan<'c> {
     /// Each agent id a tool result names by `resumedAgentId` or
     /// `revivedAgentId`.
     continued: BTreeSet<String>,
+    /// How many continuing agent ids did not read.
+    unread_continued: usize,
     /// The tool-use ids of the calls a tool result says the harness ran
     /// in the background.
     asynchronous: BTreeSet<String>,
@@ -407,6 +421,7 @@ impl<'c> Scan<'c> {
             agents: BTreeSet::new(),
             claims: Vec::new(),
             continued: BTreeSet::new(),
+            unread_continued: 0,
             asynchronous: BTreeSet::new(),
             unread: 0,
         }
@@ -437,7 +452,9 @@ impl<'c> Scan<'c> {
                 self.runs.insert(named_run(&parsed));
                 let answered = results_of(&parsed);
                 if !answered.is_empty() {
-                    self.continued.extend(continued(&parsed));
+                    let (ids, unread) = continued(&parsed);
+                    self.continued.extend(ids);
+                    self.unread_continued += unread;
                 }
                 if let [(id, _)] = answered.as_slice() {
                     self.agent_result(&parsed, id);
@@ -491,6 +508,7 @@ impl<'c> Scan<'c> {
                 .filter(|(_, id)| self.agents.contains(id))
                 .collect(),
             continued: self.continued,
+            unread_continued: self.unread_continued,
             unread: self.unread,
         };
         for (call, c) in self.called {

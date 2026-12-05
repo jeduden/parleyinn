@@ -744,6 +744,10 @@ fn a_tool_result_continuing_a_subagent_names_it_whatever_the_tool_or_line() {
         BTreeSet::from(["r".to_owned(), "two".to_owned(), "v".to_owned()])
     );
     assert!(got.claims.is_empty(), "a continuation starts no run");
+    assert_eq!(
+        got.unread_continued, 2,
+        "an empty or non-text continuing agent id is counted, never skipped"
+    );
 }
 
 #[test]
