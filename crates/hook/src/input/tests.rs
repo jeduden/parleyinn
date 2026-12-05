@@ -241,6 +241,57 @@ fn a_tool_call_hook_input_decodes_into_only_the_fields_rec_27_uses() {
     assert_eq!(decoded.drift, None);
 }
 
+/// A `PostToolUseFailure` hook input of a failed `Bash` call as Claude
+/// Code 2.1.337 recorded it.
+fn post_tool_use_failure() -> Value {
+    json!({
+        "session_id": "704a58b6-bc6a-4981-afe8-84733a969bfa",
+        "transcript_path": "/home/u/.claude/projects/-w-tools-empty/704a58b6.jsonl",
+        "cwd": "/w/tools-empty",
+        "prompt_id": "aa456df9-3944-4895-a3b5-7c2f3f3ff0b6",
+        "permission_mode": "default",
+        "effort": {"level": "medium"},
+        "hook_event_name": "PostToolUseFailure",
+        "tool_name": "Bash",
+        "tool_input": {"command": "exit 3", "description": "Exit with status 3"},
+        "tool_use_id": "toolu_01QPAu9q8mRKmwoqJG8UKCKs",
+        "error": "Exit code 3",
+        "is_interrupt": false,
+        "duration_ms": 11,
+    })
+}
+
+#[test]
+fn a_failed_calls_hook_input_decodes_as_a_tool_call_and_never_reads_the_failure() {
+    let decoded = decode(
+        Hook::PostToolUseFailure,
+        &post_tool_use_failure().to_string(),
+    )
+    .unwrap();
+    assert_eq!(
+        decoded,
+        Decoded {
+            input: HookInput {
+                session_id: Some("704a58b6-bc6a-4981-afe8-84733a969bfa".into()),
+                tool_name: Some("Bash".into()),
+                tool_use_id: Some("toolu_01QPAu9q8mRKmwoqJG8UKCKs".into()),
+                command: Some("exit 3".into()),
+                ..HookInput::default()
+            },
+            drift: None,
+        }
+    );
+    for value in [json!(42), json!({"text": ["not", "text"]})] {
+        let mut input = post_tool_use_failure();
+        input["error"] = value.clone();
+        assert_eq!(
+            decode(Hook::PostToolUseFailure, &input.to_string()).map(|d| d.input),
+            Ok(decoded.input.clone()),
+            "error = {value}"
+        );
+    }
+}
+
 #[test]
 fn a_subagents_tool_call_hook_input_keeps_its_agent_id_and_never_its_agent_type() {
     let mut input = pre_tool_use();

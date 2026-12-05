@@ -243,6 +243,10 @@ fn only_a_bash_call_on_a_planned_checks_grammar_is_a_call_to_decide() {
         Call::planned(Hook::PostToolUse, &input(&command, true)).map(|c| (c.side, c.background)),
         Some((Side::After, true))
     );
+    assert_eq!(
+        Call::planned(Hook::PostToolUseFailure, &call).map(|c| c.side),
+        Some(Side::After)
+    );
     let mut not_bash = call.clone();
     not_bash.tool_name = Some("Write".into());
     let mut no_session = call.clone();

@@ -20,14 +20,19 @@ fn the_installed_hooks_parse_and_name_their_operation() {
         ),
         ("PreToolUse", Hook::PreToolUse, "hook PreToolUse"),
         ("PostToolUse", Hook::PostToolUse, "hook PostToolUse"),
+        // Recorded first by Claude Code 2.1.337 (REC-26).
+        (
+            "PostToolUseFailure",
+            Hook::PostToolUseFailure,
+            "hook PostToolUseFailure",
+        ),
         ("SessionEnd", Hook::SessionEnd, "hook SessionEnd"),
     ] {
         assert_eq!(Hook::parse(name), Some(hook));
+        assert_eq!(hook.name(), name);
         assert_eq!(hook.operation(), operation);
     }
-    // No `PostToolUseFailure` input is recorded for a supported release
-    // yet, so the hook input shapes cannot hold one (REC-26).
-    for name in ["Stop", "sessionstart", "", "PostToolUseFailure"] {
+    for name in ["Stop", "sessionstart", "", "postToolUseFailure"] {
         assert_eq!(Hook::parse(name), None, "{name}");
     }
 }
@@ -107,6 +112,7 @@ fn each_hook_names_itself_with_a_budget_below_its_harness_timeout() {
         (Hook::PermissionRequest, "PermissionRequest", 50),
         (Hook::PreToolUse, "PreToolUse", 150),
         (Hook::PostToolUse, "PostToolUse", 150),
+        (Hook::PostToolUseFailure, "PostToolUseFailure", 150),
     ] {
         assert_eq!(hook.name(), name);
         assert_eq!(Hook::parse(name), Some(hook));
@@ -123,6 +129,7 @@ fn each_hook_has_its_own_harness_timeout() {
         (Hook::PermissionRequest, 30),
         (Hook::PreToolUse, 5),
         (Hook::PostToolUse, 5),
+        (Hook::PostToolUseFailure, 5),
     ] {
         assert_eq!(
             hook.harness_timeout(),

@@ -37,10 +37,9 @@ pub const NESTING_LIMIT: usize = 64;
 /// which ParleyInn writes to an agent, and, matched to `Bash`, those
 /// that record a planned check's worktree matches and write nothing to
 /// the agent (REC-27). Which of them are installed is §9.1's and
-/// ASM-02's to say, not this list's. `PostToolUseFailure` joins once a
-/// supported release records its hook input, so its shape is known
-/// (REC-26); until then a failed planned check's call has no worktree
-/// match after it, and its tree stays `unbound`.
+/// ASM-02's to say, not this list's. `PostToolUseFailure` joined once
+/// Claude Code 2.1.337 recorded its hook input, so its shape is known
+/// (REC-26).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Hook {
     SessionStart,
@@ -50,6 +49,8 @@ pub enum Hook {
     PreToolUse,
     /// After a `Bash` tool call that succeeded.
     PostToolUse,
+    /// After a `Bash` tool call that failed.
+    PostToolUseFailure,
     /// A harness session ended: its end observation (REC-28), recorded
     /// once a release shows its empty answer reaches no model (ASM-23).
     SessionEnd,
@@ -65,6 +66,7 @@ impl Hook {
             "PermissionRequest" => Some(Self::PermissionRequest),
             "PreToolUse" => Some(Self::PreToolUse),
             "PostToolUse" => Some(Self::PostToolUse),
+            "PostToolUseFailure" => Some(Self::PostToolUseFailure),
             "SessionEnd" => Some(Self::SessionEnd),
             _ => None,
         }
@@ -80,6 +82,7 @@ impl Hook {
             Self::PermissionRequest => "PermissionRequest",
             Self::PreToolUse => "PreToolUse",
             Self::PostToolUse => "PostToolUse",
+            Self::PostToolUseFailure => "PostToolUseFailure",
             Self::SessionEnd => "SessionEnd",
         }
     }
@@ -93,6 +96,7 @@ impl Hook {
             Self::PermissionRequest => "hook PermissionRequest",
             Self::PreToolUse => "hook PreToolUse",
             Self::PostToolUse => "hook PostToolUse",
+            Self::PostToolUseFailure => "hook PostToolUseFailure",
             Self::SessionEnd => "hook SessionEnd",
         }
     }
@@ -102,9 +106,11 @@ impl Hook {
     #[must_use]
     pub fn budget(self) -> Duration {
         match self {
-            Self::SessionStart | Self::PreToolUse | Self::PostToolUse | Self::SessionEnd => {
-                Duration::from_millis(150)
-            }
+            Self::SessionStart
+            | Self::PreToolUse
+            | Self::PostToolUse
+            | Self::PostToolUseFailure
+            | Self::SessionEnd => Duration::from_millis(150),
             Self::UserPromptSubmit | Self::PermissionRequest => Duration::from_millis(50),
         }
     }
@@ -119,6 +125,7 @@ impl Hook {
             | Self::UserPromptSubmit
             | Self::PreToolUse
             | Self::PostToolUse
+            | Self::PostToolUseFailure
             | Self::SessionEnd => Duration::from_secs(5),
             Self::PermissionRequest => Duration::from_secs(30),
         }

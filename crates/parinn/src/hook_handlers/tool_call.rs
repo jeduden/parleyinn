@@ -72,7 +72,7 @@ impl<'a> Call<'a> {
     pub(super) fn planned(hook: Hook, input: &'a HookInput) -> Option<Self> {
         let side = match hook {
             Hook::PreToolUse => Side::Before,
-            Hook::PostToolUse => Side::After,
+            Hook::PostToolUse | Hook::PostToolUseFailure => Side::After,
             _ => return None,
         };
         if input.tool_name.as_deref() != Some("Bash") {

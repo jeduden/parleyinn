@@ -267,7 +267,11 @@ impl Job {
         }
         let decoded = hook::decode(self.hook, &self.text)?;
         let call = tool_call::Call::planned(self.hook, &decoded.input);
-        if matches!(self.hook, Hook::PreToolUse | Hook::PostToolUse) && call.is_none() {
+        let tool_hook = matches!(
+            self.hook,
+            Hook::PreToolUse | Hook::PostToolUse | Hook::PostToolUseFailure
+        );
+        if tool_hook && call.is_none() {
             return Ok(String::new());
         }
         if let Some((home, sources)) = &self.home {
