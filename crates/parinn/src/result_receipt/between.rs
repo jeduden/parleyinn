@@ -170,6 +170,9 @@ impl<'r> Index<'r> {
                 ..blocked(id)
             });
         }
+        if let Some(id) = self.continued_above(check.run) {
+            return Err(blocked(&id));
+        }
         let own = self.record.runs.get(check.run);
         if own.is_some_and(|run| run.calls.keys().any(|w| *w != check.writer)) {
             return Err(blocked(check.run));
@@ -180,6 +183,26 @@ impl<'r> Index<'r> {
             .filter(|(id, run)| *id != check.run && run.calls.values().any(|c| !c.is_empty()))
             .find(|(id, _)| !self.apart(id, check))
             .map_or(Ok(()), |(id, _)| Err(blocked(id)))
+    }
+
+    /// The first run, from `id` up its parent links naming a tool call,
+    /// that a tool result continued: no result in it, or in a run reached
+    /// through it, binds as clean, even when no other run holds a call
+    /// (REC-02, REC-29).
+    fn continued_above(&self, id: &RunId) -> Option<RunId> {
+        let mut seen = BTreeSet::new();
+        let mut at = id;
+        while seen.insert(at) {
+            let run = self.record.runs.get(at)?;
+            if run.continued {
+                return Some(at.clone());
+            }
+            let Parent::Names { writer, .. } = &run.parent else {
+                return None;
+            };
+            at = self.run_of(*writer)?;
+        }
+        None
     }
 
     /// As [`Index::unended`] says.

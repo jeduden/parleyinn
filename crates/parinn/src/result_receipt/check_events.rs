@@ -86,7 +86,8 @@ pub(crate) struct WriterCalls {
     /// from a line holding that one tool result.
     pub(crate) claims: Vec<(String, String)>,
     /// Each agent id a tool result names by `resumedAgentId` or
-    /// `revivedAgentId`, any tool's, from any line holding tool results:
+    /// `revivedAgentId`, any tool's, from any tool result line, whether or
+    /// not its tool result names a call:
     /// a subagent's run the harness continued (REC-02).
     pub(crate) continued: BTreeSet<String>,
     /// How many `resumedAgentId` or `revivedAgentId` fields were present
@@ -462,12 +463,10 @@ impl<'c> Scan<'c> {
                 let parsed = parsed(line.text);
                 self.unread += usize::from(!parsed.is_object());
                 self.runs.insert(named_run(&parsed));
+                let (ids, unread) = continued(&parsed);
+                self.continued.extend(ids);
+                self.unread_continued += unread;
                 let answered = results_of(&parsed);
-                if !answered.is_empty() {
-                    let (ids, unread) = continued(&parsed);
-                    self.continued.extend(ids);
-                    self.unread_continued += unread;
-                }
                 if let [(id, _)] = answered.as_slice() {
                     self.agent_result(&parsed, id);
                 }
