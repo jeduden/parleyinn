@@ -18,7 +18,7 @@
 //! with a planned command and never carries it. It never reads a tool
 //! result's text. A `harness_text` or `unparsed` line is read only for
 //! the tool calls it seems to make, each counted as one that names none
-//! and runs on; a bookkeeping line, one that fits the shape of a
+//! and runs on; a bookkeeping line, one that matches exactly the shape of a
 //! harness bookkeeping line type, makes none, whatever copy of a tool
 //! call it holds (REC-29). A
 //! line of no class here is skipped before its content is loaded, so

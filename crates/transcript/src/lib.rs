@@ -6,10 +6,10 @@
 //! supported version records, is one ParleyInn cannot parse: stored as an
 //! `unparsed` event. A line that fails the check otherwise is format
 //! drift, kept whole as untrusted `harness_text` and never classified
-//! by its fields. A line that fits the shape of one of the harness's
-//! bookkeeping line types is a [`Bookkeeping`] line, which holds no tool
-//! call and no tool result (REC-29). Nothing here reads
-//! a file, a clock or randomness.
+//! by its fields. A line that matches exactly the shape of one of the
+//! harness's bookkeeping line types is a [`Bookkeeping`] line, which
+//! holds no tool call and no tool result (REC-29). Nothing here reads a
+//! file, a clock or randomness.
 
 pub mod shape;
 

@@ -19,8 +19,9 @@
 //!   drifts from its recorded shape is kept whole as `harness_text`
 //!   (REC-26). A typed line is `user` only once a hook observation read
 //!   its harness session's process ancestry, not nested (PRV-15). A
-//!   bookkeeping line ([`Bookkeeping`]) is recorded verbatim, redacted
-//!   and untrusted, like any other line.
+//!   bookkeeping line ([`Bookkeeping`]) is recorded as any other line
+//!   of its class, `harness_meta` or `harness_text`, is: its redacted
+//!   text kept whole, and untrusted (PRV-02).
 //! - The hook observations the hook handlers held for the transcript's
 //!   harness session ([`observed`]) reach the record with it, as
 //!   structural events of the device seat, each prompt line's prompt

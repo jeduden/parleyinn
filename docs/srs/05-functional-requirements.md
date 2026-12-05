@@ -555,11 +555,13 @@ tool call of the other run, or the call it descends from, and the check's call,
 or the call the check's run descends from, are ordered, one answered before the
 other is made, a foreground `Agent` call being answered by its tool result and a
 call run in the background by its completion event (REC-28).
-A bookkeeping line, one that fits the recorded shape of a line type the harness
-writes of its own requests to the model and its harness session's state (Claude
-Code: `api-request-blob` and the like), MUST count as holding no tool call and
-no tool result, whatever copy of one it holds; one that drifts is format drift
-like any other line (REC-26).
+A bookkeeping line, one that matches exactly the recorded shape of a line type
+the harness writes of its own requests to the model and its harness session's
+state (Claude Code: `api-request-blob` and the like), every key that shape needs
+and none beyond those it allows, MUST count as holding no tool call and no tool
+result, whatever copy of one it holds; any other line of such a type MUST count
+each `tool_use` block it seems to hold as a tool call that names none and runs
+on, as a line that drifts does (REC-26).
 A run reached through a parent link MUST count under (c) only when it and every
 run below it hold no call run in the background, so an interim background-end
 line ends nothing (ASM-25).

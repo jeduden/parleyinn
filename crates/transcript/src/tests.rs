@@ -272,6 +272,12 @@ fn every_bookkeeping_type_is_recorded_and_a_copied_tool_call_line_is_one() {
         {"type": "tool_use", "id": "toolu_1", "name": "Bash", "input": {"command": "true"}}
     ]}});
     assert!(bookkeeping.is_line(&copy.to_string()));
+    let mut beyond = copy.clone();
+    beyond["unrecorded"] = json!("x");
+    assert!(
+        !bookkeeping.is_line(&beyond.to_string()),
+        "one with a key beyond its shape counts the calls it seems to hold (REC-29)"
+    );
     assert!(
         !bookkeeping.is_line(&json!({"type": "api-request-blob", "sessionId": "s"}).to_string()),
         "one that drifts is never classified by its fields"
