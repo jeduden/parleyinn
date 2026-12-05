@@ -858,3 +858,20 @@ fn the_walk_up_to_a_continued_run_stops_at_a_parent_link_loop() {
         Some(sub_run("s", "b"))
     );
 }
+
+#[test]
+fn the_walk_up_to_a_continued_run_ends_at_a_writer_the_node_does_not_hold() {
+    let mut record = Record::default();
+    add(
+        &mut record,
+        sub_run("s", "chk"),
+        w(1),
+        vec![check_call()],
+        Parent::Names {
+            writer: w(9),
+            call: "absent".to_owned(),
+        },
+    );
+
+    assert_eq!(record.index().continued_above(&sub_run("s", "chk")), None);
+}
