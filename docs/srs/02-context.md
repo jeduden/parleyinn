@@ -63,8 +63,14 @@ adds `trigger` and `compact_summary`; `UserPromptSubmit` adds `prompt`; a
 ### ASM-02
 
 - Evidence so far: Re-planned after S1 on Claude Code 2.1.296: recorded
-  transcripts and nonce probes
-- Verified in: S1
+  transcripts and nonce probes. Verified for the tool hooks on Claude Code
+  2.1.337 by its recordings: a `PreToolUse`, `PostToolUse` or
+  `PostToolUseFailure` hook that writes nothing and exits 0 leaves no
+  transcript line; one that prints plain stdout and exits 0 leaves only a
+  `hook_success` attachment, and the model, asked for any text after the call,
+  reports none; `PostToolUseFailure`, not `PostToolUse`, fires for a failed
+  call
+- Verified in: S1, the 2.1.337 recordings
 - Affects: INJ-*, §9.1, REC-27
 
 `SessionStart` (every `source`), `UserPromptSubmit` and `PostToolUse` hooks can
@@ -168,8 +174,11 @@ A `PreCompact` hook exiting with code 2 blocks compaction
 ### ASM-10
 
 - Evidence so far: Re-planned after S1 on Claude Code 2.1.296: measured in print
-  and interactive mode
-- Verified in: S1
+  and interactive mode. Verified for the tool hooks on Claude Code 2.1.337 by
+  its recordings, in print mode: harness timeouts of 2 s for `PreToolUse`, 4 s
+  for `PostToolUse` and 6 s for `PostToolUseFailure` stopped their hook
+  handlers at about 1.96 s, 3.92 s and 5.99 s, each hook's its own
+- Verified in: S1, the 2.1.337 recordings
 - Affects: NFR-02, §9.1, REC-27
 
 The harness timeout is configurable per hook, `SessionEnd` included; a
@@ -309,10 +318,14 @@ of its own and inherits what that environment sets
   S13's recordings show the hooks firing in: in each flow `SessionStart` comes
   before the harness session's first `PreToolUse`, and `SessionEnd`, where
   recorded, after its last `PostToolUse`, after a background subagent's in print
-  mode; `reason` `clear` on a `/clear`; three flows record no `SessionEnd`;
-  whether a call run in the background outlives the end, and what a `SessionEnd`
-  hook's empty answer reaches, are not recorded
-- Verified in: S1, S13
+  mode; `reason` `clear` on a `/clear`; three flows record no `SessionEnd`.
+  On Claude Code 2.1.337 its recordings show a `SessionEnd` hook that writes
+  nothing and exits 0 leaving no transcript line, and a harness resume after it
+  firing `SessionStart` first, the model quoting nothing of `SessionEnd`; in
+  print mode the harness waited for a `Bash` call run in the background, which
+  ended about 0.9 s before `SessionEnd`; whether such a call outlives an
+  interactive harness session is not recorded
+- Verified in: S1, S13, the 2.1.337 recordings
 - Affects: REC-28, REC-29, §9.1
 
 A harness session makes no tool call before its `SessionStart` hook handlers
@@ -329,9 +342,18 @@ reads it
   parent's tool result names `toolUseResult.agentId`, which each subagent line
   carries, and its hooks run `PreToolUse` of `Agent`, then every subagent call,
   then `PostToolUse` of `Agent`; a background call's result says `isAsync`; each
-  subagent tool hook input carries `agent_id`, the main run's none (OQ-54); a
-  continued subagent is not recorded
-- Verified in: S1, S3
+  subagent tool hook input carries `agent_id`, the main run's none (OQ-54).
+  Fails in part on Claude Code 2.1.337 by its recordings: a subagent continued
+  by `SendMessage` writes lines to its transcript after its parent's `Agent`
+  tool result, and runs in the background, its end a background-end line whose
+  task id is its agent id and whose tool-use id is the `SendMessage` call's;
+  that tool result names it by `resumedAgentId` and `revivedAgentId`, not
+  `toolUseResult.agentId`, and its tool hook inputs carry the same `agent_id`.
+  Whether REC-02 reads `resumedAgentId` as a second claim on the subagent run,
+  and REC-29 counts that continued run as a call run in the background by the
+  run that continued it, is open (OQ-60). A foreground subagent's tool result says
+  `status` `completed` and no `isAsync`
+- Verified in: S1, S3; partly in the 2.1.337 recordings
 - Affects: REC-02, REC-27, REC-29
 
 The tool result of an `Agent` tool call names the subagent's agent id
@@ -352,8 +374,13 @@ result names its agent id again; and each of its tool hook inputs carries its
   `enqueue` line carries a typed prompt in the same shape as a background-end
   line's content; such a line may be interim, or its `queue-operation` line
   removed and the line never written; only a background `Agent` call's is
-  recorded, no background `Bash` call's
-- Verified in: S13
+  recorded, no background `Bash` call's. On Claude Code 2.1.337 its recordings
+  show a background `Bash` call's too: its tool result carries
+  `backgroundTaskId`, and its background-end line carries `promptSource`
+  `system` and `origin` `kind` `task-notification`, its content opening with
+  the task id and the call's tool-use id, after a `queue-operation` `enqueue`
+  of the same content
+- Verified in: S13, the 2.1.337 recordings
 - Affects: REC-28, REC-29, PRV-08
 
 Only the harness writes a background-end line (Claude Code: a line with

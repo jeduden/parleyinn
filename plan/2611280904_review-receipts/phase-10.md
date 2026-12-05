@@ -64,7 +64,7 @@ audited. The benchmarks `hook_pre_tool_use_planned_check` and
 generated worktree of 3,000 tracked files and 32 MiB, the match
 included: about 15 to 45 ms of NFR-01's 150 ms on a fresh home, a floor
 of NFR-01 (ENG-15).
-Open: `PostToolUseFailure`.
+Now recorded: `PostToolUseFailure`.
 
 Progress: `make` binds by worktree matches (REC-27, ADR-2611301106).
 REC-27 stays `@pending`.
@@ -72,8 +72,8 @@ REC-27 stays `@pending`.
 Progress: ADR-2612031005, accepted on 3 December, has its links built:
 REC-27's
 `agent_id`, REC-28's facts, REC-02's parent tool call, and REC-29's
-binding in `make`. All stay `@pending` until recordings back ASM-02 and
-ASM-23 to ASM-25.
+binding in `make`. All stay `@pending`; 2.1.337 backs ASM-02
+(OQ-60: ASM-24 fails in part).
 
 ENG-42's and ENG-44's scenarios name the token key of phase 11. ENG-44's
 also runs the decision code over the review outcome again, in phase 5.

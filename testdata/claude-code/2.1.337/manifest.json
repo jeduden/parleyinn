@@ -1,0 +1,85 @@
+{
+  "claude_code": "2.1.337",
+  "hook_flows": {
+    "tools-empty": "print mode: `echo alpha`, then `exit 3`; each hook ran record/snap.sh, which answers nothing but SessionStart's nonce: SessionStart, PreToolUse, PostToolUse for the call that succeeded, PreToolUse, PostToolUseFailure (not PostToolUse) for the call that failed, SessionEnd with reason other",
+    "tools-plain": "print mode: the calls of tools-empty, the three tool hooks running record/plain.sh, which prints a nonce as plain stdout and exits 0; their hook inputs are not kept, only SessionStart's and SessionEnd's",
+    "tools-timeouts": "print mode: the calls of tools-empty, the three tool hooks running record/tick.sh for 15 s with timeouts of 2 s (PreToolUse), 4 s (PostToolUse) and 6 s (PostToolUseFailure); the tool hooks' inputs are what each tick.sh read on stdin",
+    "resume-after-end": "print mode, --resume of the tools-empty harness session after its SessionEnd, with one prompt asking for any text received since the previous reply",
+    "bg-bash-end": "print mode: a background Bash call (run_in_background) of 6 s, and the main agent waiting for its end",
+    "bg-outlive": "print mode: a background Bash call of 20 s that writes a timestamp to MARK when it ends, and an immediate reply",
+    "subagent-default": "print mode: one Agent call whose prompt leaves run_in_background unset, its subagent running Bash",
+    "subagent-continue": "print mode: one foreground Agent call running `echo one`, then SendMessage to its agent id asking it to run `echo two`"
+  },
+  "projects": "transcripts/projects",
+  "hook_context": [
+    "transcripts/projects/-w-tools-empty/704a58b6-bc6a-4981-afe8-84733a969bfa.jsonl"
+  ],
+  "timeouts": "timeouts.json",
+  "tool_hooks": {
+    "empty": {
+      "hooks": "tools-empty",
+      "transcript": "transcripts/projects/-w-tools-empty/704a58b6-bc6a-4981-afe8-84733a969bfa.jsonl"
+    },
+    "plain": {
+      "hooks": "tools-plain",
+      "transcript": "transcripts/projects/-w-tools-plain/67ac8474-0b4b-4e44-92f4-780819000190.jsonl",
+      "nonces": {
+        "PreToolUse": [
+          "3aa71b8f56cb",
+          "c9d3fbd1fcf2"
+        ],
+        "PostToolUse": [
+          "d51a667fe754"
+        ],
+        "PostToolUseFailure": [
+          "fef2980ba2de"
+        ]
+      }
+    },
+    "timeouts": {
+      "hooks": "tools-timeouts",
+      "transcript": "transcripts/projects/-w-tools-timeouts/01cf7efe-48cd-4e6d-89cb-da1663b2ed7f.jsonl"
+    }
+  },
+  "resume_after_end": {
+    "hooks": "resume-after-end",
+    "transcript": "transcripts/projects/-w-tools-empty/704a58b6-bc6a-4981-afe8-84733a969bfa.jsonl",
+    "nonces": {
+      "SessionStart": [
+        "cc4aad32",
+        "2ca84a01"
+      ]
+    }
+  },
+  "background_bash": {
+    "end": {
+      "hooks": "bg-bash-end",
+      "transcript": "transcripts/projects/-w-bg-bash-end/53b777cf-e4f4-41e5-9576-a28b2a761866.jsonl"
+    },
+    "outlive": {
+      "hooks": "bg-outlive",
+      "transcript": "transcripts/projects/-w-bg-outlive/9cc2d509-08f3-4581-bf08-3918766a4e75.jsonl"
+    }
+  },
+  "subagents": {
+    "default": {
+      "hooks": "subagent-default",
+      "parent_transcript": "transcripts/projects/-w-subagent-default/7cd6d71f-4965-4b34-ae8d-242f8baf6fff.jsonl",
+      "subagent_transcript": "transcripts/projects/-w-subagent-default/7cd6d71f-4965-4b34-ae8d-242f8baf6fff/subagents/agent-ac826669af858a3cf.jsonl"
+    },
+    "continued": {
+      "hooks": "subagent-continue",
+      "parent_transcript": "transcripts/projects/-w-subagent-continue/43791e47-12f2-488d-aada-dcc9b5104b0d.jsonl",
+      "subagent_transcript": "transcripts/projects/-w-subagent-continue/43791e47-12f2-488d-aada-dcc9b5104b0d/subagents/agent-a7ce0a1c1ac816fee.jsonl"
+    }
+  },
+  "notes": {
+    "method": "Recorded on 5 December 2026 in print mode through record/ccx: a scratch HOME and CLAUDE_CONFIG_DIR and a clean environment (env -i, only PATH, proxy and CA settings), so no variable of the recording session leaks in. Hooks ran record/snap.sh (each hook input with a snapshot of every transcript of its harness session beside it as .snap; SessionStart answers RESTORE-<nonce>), record/plain.sh or record/tick.sh. Redacted with record/redact.sh and stripped with record/strip.sh, which also replaces each text an api-request-blob line holds with a placeholder.",
+    "tool_hooks": "A tool hook that answers nothing and exits 0 leaves no transcript line. One printing plain stdout with exit 0 leaves only a hook_success attachment (content, stdout), and the model, asked for any text after either call, answers NONE: neither reaches the model. PostToolUseFailure, not PostToolUse, fires for a call that failed. Each tool hook's timeout is its own: killed at about 1.96 s, 3.92 s and 5.99 s against 2, 4 and 6 s; the transcript holds a hook_cancelled attachment per handler killed.",
+    "resume_after_end": "SessionStart (source resume) fires first; the model quotes only its nonce (2ca84a01) and the skill listing, nothing from the earlier harness session's SessionEnd.",
+    "background_bash": "The background call's tool result carries backgroundTaskId and backgroundOutputPath. Its end is a queue-operation enqueue and then a user line with promptSource system and origin {kind: task-notification, producer: session-task, runId}, content opening <task-notification><task-id> with the task id and <tool-use-id> with the call's; UserPromptSubmit fires for it. In bg-outlive, print mode waited for the call: it wrote MARK about 0.9 s before SessionEnd fired, and its end line was written. Interactive mode is not recorded.",
+    "subagent_default": "The prompt left run_in_background unset, but the model passed false, so the subagent ran in the foreground (status completed, no isAsync); the default itself is not recorded. The tool description says subagents run in the background by default. Its Bash hook inputs carry agent_id and agent_type.",
+    "subagent_continued": "SendMessage's tool result names resumedAgentId and revivedAgentId, not agentId. The subagent writes six more lines to the same agent-<id>.jsonl after the Agent call's tool result (14 lines at its first PostToolUse, 23 at its second, 27 in all), its hook inputs carry the same agent_id, and it runs in the background: its end is a task-notification whose task id is the agent id and whose tool-use id is SendMessage's.",
+    "new_lines": "Transcripts carry line types 2.1.296 did not record: api-request, api-request-blob, api-request-shape, api-request-route, data-flow-records and tools-used."
+  }
+}

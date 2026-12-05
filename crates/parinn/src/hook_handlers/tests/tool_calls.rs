@@ -6,8 +6,9 @@ use super::super::tool_call;
 use super::*;
 
 /// A `Bash` tool call's hook input of `hook` in Claude Code 2.1.296's
-/// recorded shape, in harness session `s1`, running `command`. Its
-/// `cwd` names a directory the handler must not read.
+/// recorded shape (2.1.337's for `PostToolUseFailure`), in harness
+/// session `s1`, running `command`. Its `cwd` names a directory the
+/// handler must not read.
 fn tool_call(hook: &str, command: &str, background: bool) -> String {
     let mut input = json!({
         "session_id": "s1",
@@ -28,6 +29,11 @@ fn tool_call(hook: &str, command: &str, background: bool) -> String {
         input["tool_response"] = json!({"stdout": "", "stderr": "", "interrupted": false,
             "isImage": false, "noOutputExpected": false});
         input["duration_ms"] = json!(28);
+    }
+    if hook == "PostToolUseFailure" {
+        input["error"] = json!("Exit code 3 FAILURE-TEXT");
+        input["is_interrupt"] = json!(false);
+        input["duration_ms"] = json!(11);
     }
     input.to_string()
 }
@@ -78,6 +84,7 @@ fn a_bash_call_that_is_no_planned_checks_records_nothing_and_writes_nothing() {
     for (hook_name, command) in [
         ("PreToolUse", "cargo fmt".to_owned()),
         ("PostToolUse", "echo hi".to_owned()),
+        ("PostToolUseFailure", "exit 3".to_owned()),
         ("PreToolUse", format!("{listed} && rm -rf /")),
     ] {
         let ran = hook(&mut p, hook_name, |_| tool_call(hook_name, &command, false));
@@ -187,6 +194,34 @@ fn a_planned_checks_call_records_its_worktree_match_before_and_after_it_keeping_
     );
     assert_eq!(entries(&p), [no_list(), no_list()]);
     assert_eq!(markers(&p), Vec::<String>::new());
+}
+
+#[test]
+fn a_planned_checks_failed_call_records_its_worktree_match_after_it_and_never_the_failure() {
+    let mut p = Process::new();
+    bound_clone(&mut p, "0123456789");
+
+    let after = hook(&mut p, "PostToolUseFailure", |_| {
+        tool_call("PostToolUseFailure", &fmt_check(), false)
+    });
+
+    assert_eq!(after, (EXIT_OK, String::new(), String::new()));
+    let held = matches_held(&p);
+    assert_eq!(held.len(), 1, "{held:?}");
+    assert_eq!(
+        (held[0].0.side, held[0].0.tool_use_id.as_str()),
+        (store::Side::After, "toolu_1")
+    );
+    let observed = self::held(&p);
+    assert_eq!(
+        observed.last().unwrap().observation.hook,
+        "PostToolUseFailure"
+    );
+    assert!(
+        !stored(&p).contains("FAILURE-TEXT"),
+        "the failure's text is never kept"
+    );
+    assert_eq!(entries(&p), [no_list()]);
 }
 
 #[test]

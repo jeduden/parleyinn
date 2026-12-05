@@ -91,14 +91,8 @@ pub fn session_end_after_stop_timeout(doc: &Value) -> Result<(usize, Vec<String>
     let mut checked = 0;
     let mut problems = Vec::new();
     for (name, trial) in trials {
-        let configured = |hook: &str| {
-            trial
-                .get("configured")
-                .and_then(Value::as_array)
-                .is_some_and(|c| c.iter().any(|h| h.as_str() == Some(hook)))
-        };
         let stop_timed_out = in_trial(&all, name, "Stop").any(|m| !m.finished);
-        if text(trial, "mode") != "print" || !configured("SessionEnd") || !stop_timed_out {
+        if text(trial, "mode") != "print" || !configured(trial, "SessionEnd") || !stop_timed_out {
             continue;
         }
         checked += 1;
@@ -109,6 +103,37 @@ pub fn session_end_after_stop_timeout(doc: &Value) -> Result<(usize, Vec<String>
         }
     }
     Ok((checked, problems))
+}
+
+/// Whether a trial of `doc` in `mode` configured every hook of `hooks`.
+#[must_use]
+pub fn configures(doc: &Value, mode: &str, hooks: &[&str]) -> bool {
+    trials_in(doc, mode).any(|t| hooks.iter().all(|h| configured(t, h)))
+}
+
+/// Whether a trial of `doc` in `mode` configured `hook` with the
+/// harness timeout `timeout_s`, none meaning the harness's default.
+#[must_use]
+pub fn configures_with(doc: &Value, mode: &str, hook: &str, timeout_s: Option<f64>) -> bool {
+    trials_in(doc, mode).any(|t| {
+        let set = t.get("timeout_s").map(|v| v.get(hook).unwrap_or(v));
+        configured(t, hook) && set.and_then(Value::as_f64) == timeout_s
+    })
+}
+
+fn trials_in<'a>(doc: &'a Value, mode: &'a str) -> impl Iterator<Item = &'a Value> {
+    doc.get("trials")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flat_map(serde_json::Map::values)
+        .filter(move |t| text(t, "mode") == mode)
+}
+
+fn configured(trial: &Value, hook: &str) -> bool {
+    trial
+        .get("configured")
+        .and_then(Value::as_array)
+        .is_some_and(|c| c.iter().any(|h| h.as_str() == Some(hook)))
 }
 
 fn in_trial<'a>(

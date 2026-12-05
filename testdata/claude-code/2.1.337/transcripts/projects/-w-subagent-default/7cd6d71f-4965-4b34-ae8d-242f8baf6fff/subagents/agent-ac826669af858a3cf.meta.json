@@ -1,0 +1,1 @@
+{"agentType":"general-purpose","isBuiltIn":true,"description":"Run echo three","toolUseId":"toolu_01DKFKYv2awbULkPX6T3GeBo","spawnDepth":1,"requestShape":"foreground","requestNonInteractive":true,"model":"claude-sonnet-5-5","modelNotNamed":true,"pickedEffortModel":"claude-sonnet-5-5","finished":true}

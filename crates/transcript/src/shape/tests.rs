@@ -176,10 +176,18 @@ fn the_supported_versions_are_the_shapes_recorded_beside_the_crate() {
     let shapes = Shapes::supported();
 
     let versions: Vec<&str> = shapes.versions().map(|r| r.version.as_str()).collect();
-    assert_eq!(versions, ["2.1.296"]);
+    assert_eq!(versions, ["2.1.296", "2.1.337"]);
     assert!(shapes.version("2.1.296").is_some());
+    assert!(shapes.version("2.1.337").is_some());
     assert!(shapes.version("0.0.1").is_none());
-    for kind in ["user", "assistant", "attachment", "system", "last-prompt"] {
+    for kind in [
+        "user",
+        "assistant",
+        "attachment",
+        "system",
+        "last-prompt",
+        "api-request",
+    ] {
         assert!(shapes.knows_type(kind), "{kind}");
     }
     assert!(!shapes.knows_type("future_kind"));

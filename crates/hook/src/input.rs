@@ -120,7 +120,10 @@ fn schema(hook: Hook, object: &Map<String, Value>) -> Result<HookInput, Failure>
         Some(Value::String(name)) if name == hook.name() => {}
         Some(_) => return Err(Failure::Invalid),
     }
-    if matches!(hook, Hook::PreToolUse | Hook::PostToolUse) {
+    if matches!(
+        hook,
+        Hook::PreToolUse | Hook::PostToolUse | Hook::PostToolUseFailure
+    ) {
         return tool_call(object);
     }
     if hook == Hook::SessionEnd {

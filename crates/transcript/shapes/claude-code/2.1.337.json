@@ -1,0 +1,774 @@
+{
+  "harness": "claude-code",
+  "shapes": {
+    "api-request": {
+      "allows": [
+        "agentId",
+        "base",
+        "cacheControl",
+        "echoWireToolInputs",
+        "id",
+        "keep",
+        "params",
+        "querySource",
+        "requestDigest",
+        "sessionId",
+        "shapeHash",
+        "tail",
+        "thread",
+        "timestamp",
+        "type",
+        "version"
+      ],
+      "needs": [
+        "cacheControl",
+        "echoWireToolInputs",
+        "id",
+        "keep",
+        "params",
+        "querySource",
+        "requestDigest",
+        "sessionId",
+        "shapeHash",
+        "tail",
+        "thread",
+        "timestamp",
+        "type",
+        "version"
+      ]
+    },
+    "api-request-blob": {
+      "allows": [
+        "agentId",
+        "hash",
+        "message",
+        "sessionId",
+        "type"
+      ],
+      "needs": [
+        "hash",
+        "message",
+        "sessionId",
+        "type"
+      ]
+    },
+    "api-request-route": {
+      "allows": [
+        "credential",
+        "provider",
+        "sessionId",
+        "type"
+      ],
+      "needs": [
+        "credential",
+        "provider",
+        "sessionId",
+        "type"
+      ]
+    },
+    "api-request-shape": {
+      "allows": [
+        "agentId",
+        "sessionId",
+        "shape",
+        "shapeHash",
+        "timestamp",
+        "type",
+        "version"
+      ],
+      "needs": [
+        "sessionId",
+        "shape",
+        "shapeHash",
+        "timestamp",
+        "type",
+        "version"
+      ]
+    },
+    "assistant": {
+      "allows": [
+        "agentId",
+        "apiBlockIndex",
+        "attributionAgent",
+        "cwd",
+        "dataFlowOn",
+        "effort",
+        "entrypoint",
+        "gitBranch",
+        "isSidechain",
+        "madeBy",
+        "message",
+        "parentUuid",
+        "perTurnEffort",
+        "promptCacheRequested",
+        "requestId",
+        "requestRef",
+        "requestedModel",
+        "sessionId",
+        "thinkingDisplay",
+        "thinkingDurationMs",
+        "timestamp",
+        "toolInputStreamMs",
+        "toolLimits",
+        "type",
+        "userType",
+        "uuid",
+        "version",
+        "wireToolInputs"
+      ],
+      "needs": [
+        "apiBlockIndex",
+        "cwd",
+        "dataFlowOn",
+        "effort",
+        "entrypoint",
+        "gitBranch",
+        "isSidechain",
+        "madeBy",
+        "message",
+        "parentUuid",
+        "perTurnEffort",
+        "promptCacheRequested",
+        "requestId",
+        "requestRef",
+        "requestedModel",
+        "sessionId",
+        "timestamp",
+        "type",
+        "userType",
+        "uuid",
+        "version"
+      ]
+    },
+    "atis-latch": {
+      "allows": [
+        "atis",
+        "sessionId",
+        "type"
+      ],
+      "needs": [
+        "atis",
+        "sessionId",
+        "type"
+      ]
+    },
+    "attachment.agent_listing_delta": {
+      "allows": [
+        "agentId",
+        "attachment",
+        "cwd",
+        "dataFlowOn",
+        "entrypoint",
+        "gitBranch",
+        "isSidechain",
+        "parentUuid",
+        "rendered",
+        "renderedRole",
+        "sessionId",
+        "timestamp",
+        "toolLimits",
+        "type",
+        "userType",
+        "uuid",
+        "version"
+      ],
+      "needs": [
+        "attachment",
+        "cwd",
+        "dataFlowOn",
+        "entrypoint",
+        "gitBranch",
+        "isSidechain",
+        "parentUuid",
+        "rendered",
+        "renderedRole",
+        "sessionId",
+        "timestamp",
+        "type",
+        "userType",
+        "uuid",
+        "version"
+      ]
+    },
+    "attachment.date": {
+      "allows": [
+        "agentId",
+        "attachment",
+        "cwd",
+        "dataFlowOn",
+        "entrypoint",
+        "gitBranch",
+        "isSidechain",
+        "parentUuid",
+        "rendered",
+        "renderedRole",
+        "sessionId",
+        "timestamp",
+        "toolLimits",
+        "type",
+        "userType",
+        "uuid",
+        "version"
+      ],
+      "needs": [
+        "attachment",
+        "cwd",
+        "dataFlowOn",
+        "entrypoint",
+        "gitBranch",
+        "isSidechain",
+        "parentUuid",
+        "rendered",
+        "renderedRole",
+        "sessionId",
+        "timestamp",
+        "type",
+        "userType",
+        "uuid",
+        "version"
+      ]
+    },
+    "attachment.deferred_tools_delta": {
+      "allows": [
+        "agentId",
+        "attachment",
+        "cwd",
+        "dataFlowOn",
+        "entrypoint",
+        "gitBranch",
+        "isSidechain",
+        "parentUuid",
+        "rendered",
+        "renderedRole",
+        "sessionId",
+        "timestamp",
+        "toolLimits",
+        "type",
+        "userType",
+        "uuid",
+        "version"
+      ],
+      "needs": [
+        "attachment",
+        "cwd",
+        "dataFlowOn",
+        "entrypoint",
+        "gitBranch",
+        "isSidechain",
+        "parentUuid",
+        "rendered",
+        "renderedRole",
+        "sessionId",
+        "timestamp",
+        "type",
+        "userType",
+        "uuid",
+        "version"
+      ]
+    },
+    "attachment.deferred_tools_record": {
+      "allows": [
+        "attachment",
+        "cwd",
+        "dataFlowOn",
+        "entrypoint",
+        "gitBranch",
+        "isSidechain",
+        "parentUuid",
+        "sessionId",
+        "timestamp",
+        "type",
+        "userType",
+        "uuid",
+        "version"
+      ],
+      "needs": [
+        "attachment",
+        "cwd",
+        "dataFlowOn",
+        "entrypoint",
+        "gitBranch",
+        "isSidechain",
+        "parentUuid",
+        "sessionId",
+        "timestamp",
+        "type",
+        "userType",
+        "uuid",
+        "version"
+      ]
+    },
+    "attachment.environment": {
+      "allows": [
+        "agentId",
+        "attachment",
+        "cwd",
+        "dataFlowOn",
+        "entrypoint",
+        "gitBranch",
+        "isSidechain",
+        "parentUuid",
+        "rendered",
+        "renderedRole",
+        "sessionId",
+        "timestamp",
+        "toolLimits",
+        "type",
+        "userType",
+        "uuid",
+        "version"
+      ],
+      "needs": [
+        "attachment",
+        "cwd",
+        "dataFlowOn",
+        "entrypoint",
+        "gitBranch",
+        "isSidechain",
+        "parentUuid",
+        "rendered",
+        "renderedRole",
+        "sessionId",
+        "timestamp",
+        "type",
+        "userType",
+        "uuid",
+        "version"
+      ]
+    },
+    "attachment.hook_additional_context": {
+      "allows": [
+        "attachment",
+        "cwd",
+        "dataFlowOn",
+        "entrypoint",
+        "gitBranch",
+        "isSidechain",
+        "parentUuid",
+        "rendered",
+        "renderedRole",
+        "sessionId",
+        "timestamp",
+        "type",
+        "userType",
+        "uuid",
+        "version"
+      ],
+      "needs": [
+        "attachment",
+        "cwd",
+        "dataFlowOn",
+        "entrypoint",
+        "gitBranch",
+        "isSidechain",
+        "parentUuid",
+        "rendered",
+        "renderedRole",
+        "sessionId",
+        "timestamp",
+        "type",
+        "userType",
+        "uuid",
+        "version"
+      ]
+    },
+    "attachment.hook_cancelled": {
+      "allows": [
+        "attachment",
+        "cwd",
+        "dataFlowOn",
+        "entrypoint",
+        "gitBranch",
+        "isSidechain",
+        "parentUuid",
+        "sessionId",
+        "timestamp",
+        "type",
+        "userType",
+        "uuid",
+        "version"
+      ],
+      "needs": [
+        "attachment",
+        "cwd",
+        "dataFlowOn",
+        "entrypoint",
+        "gitBranch",
+        "isSidechain",
+        "parentUuid",
+        "sessionId",
+        "timestamp",
+        "type",
+        "userType",
+        "uuid",
+        "version"
+      ]
+    },
+    "attachment.hook_success": {
+      "allows": [
+        "attachment",
+        "cwd",
+        "dataFlowOn",
+        "entrypoint",
+        "gitBranch",
+        "isSidechain",
+        "parentUuid",
+        "sessionId",
+        "timestamp",
+        "type",
+        "userType",
+        "uuid",
+        "version"
+      ],
+      "needs": [
+        "attachment",
+        "cwd",
+        "dataFlowOn",
+        "entrypoint",
+        "gitBranch",
+        "isSidechain",
+        "parentUuid",
+        "sessionId",
+        "timestamp",
+        "type",
+        "userType",
+        "uuid",
+        "version"
+      ]
+    },
+    "attachment.model": {
+      "allows": [
+        "agentId",
+        "attachment",
+        "cwd",
+        "dataFlowOn",
+        "entrypoint",
+        "gitBranch",
+        "isSidechain",
+        "parentUuid",
+        "rendered",
+        "renderedRole",
+        "sessionId",
+        "timestamp",
+        "toolLimits",
+        "type",
+        "userType",
+        "uuid",
+        "version"
+      ],
+      "needs": [
+        "attachment",
+        "cwd",
+        "dataFlowOn",
+        "entrypoint",
+        "gitBranch",
+        "isSidechain",
+        "parentUuid",
+        "rendered",
+        "renderedRole",
+        "sessionId",
+        "timestamp",
+        "type",
+        "userType",
+        "uuid",
+        "version"
+      ]
+    },
+    "attachment.prompt_snapshot": {
+      "allows": [
+        "agentId",
+        "attachment",
+        "cwd",
+        "dataFlowOn",
+        "entrypoint",
+        "gitBranch",
+        "isSidechain",
+        "parentUuid",
+        "sessionId",
+        "timestamp",
+        "toolLimits",
+        "type",
+        "userType",
+        "uuid",
+        "version"
+      ],
+      "needs": [
+        "attachment",
+        "cwd",
+        "dataFlowOn",
+        "entrypoint",
+        "gitBranch",
+        "isSidechain",
+        "parentUuid",
+        "sessionId",
+        "timestamp",
+        "type",
+        "userType",
+        "uuid",
+        "version"
+      ]
+    },
+    "attachment.remote_session_change": {
+      "allows": [
+        "agentId",
+        "attachment",
+        "cwd",
+        "dataFlowOn",
+        "entrypoint",
+        "gitBranch",
+        "isSidechain",
+        "parentUuid",
+        "rendered",
+        "renderedBesideToolResult",
+        "renderedRole",
+        "sessionId",
+        "timestamp",
+        "toolLimits",
+        "type",
+        "userType",
+        "uuid",
+        "version"
+      ],
+      "needs": [
+        "attachment",
+        "cwd",
+        "dataFlowOn",
+        "entrypoint",
+        "gitBranch",
+        "isSidechain",
+        "parentUuid",
+        "rendered",
+        "renderedBesideToolResult",
+        "renderedRole",
+        "sessionId",
+        "timestamp",
+        "type",
+        "userType",
+        "uuid",
+        "version"
+      ]
+    },
+    "attachment.session_context": {
+      "allows": [
+        "agentId",
+        "attachment",
+        "cwd",
+        "dataFlowOn",
+        "entrypoint",
+        "gitBranch",
+        "isSidechain",
+        "parentUuid",
+        "sessionId",
+        "timestamp",
+        "toolLimits",
+        "type",
+        "userType",
+        "uuid",
+        "version"
+      ],
+      "needs": [
+        "attachment",
+        "cwd",
+        "dataFlowOn",
+        "entrypoint",
+        "gitBranch",
+        "isSidechain",
+        "parentUuid",
+        "sessionId",
+        "timestamp",
+        "type",
+        "userType",
+        "uuid",
+        "version"
+      ]
+    },
+    "attachment.skill_listing": {
+      "allows": [
+        "agentId",
+        "attachment",
+        "cwd",
+        "dataFlowOn",
+        "entrypoint",
+        "gitBranch",
+        "isSidechain",
+        "parentUuid",
+        "rendered",
+        "renderedRole",
+        "sessionId",
+        "timestamp",
+        "toolLimits",
+        "type",
+        "userType",
+        "uuid",
+        "version"
+      ],
+      "needs": [
+        "attachment",
+        "cwd",
+        "dataFlowOn",
+        "entrypoint",
+        "gitBranch",
+        "isSidechain",
+        "parentUuid",
+        "rendered",
+        "renderedRole",
+        "sessionId",
+        "timestamp",
+        "type",
+        "userType",
+        "uuid",
+        "version"
+      ]
+    },
+    "cost-state": {
+      "allows": [
+        "hasUnknownModelCost",
+        "modelUsage",
+        "sessionId",
+        "startTime",
+        "totalAPIDuration",
+        "totalAPIDurationWithoutRetries",
+        "totalCostUSD",
+        "totalDuration",
+        "totalLinesAdded",
+        "totalLinesRemoved",
+        "totalToolDuration",
+        "type"
+      ],
+      "needs": [
+        "hasUnknownModelCost",
+        "modelUsage",
+        "sessionId",
+        "startTime",
+        "totalAPIDuration",
+        "totalAPIDurationWithoutRetries",
+        "totalCostUSD",
+        "totalDuration",
+        "totalLinesAdded",
+        "totalLinesRemoved",
+        "totalToolDuration",
+        "type"
+      ]
+    },
+    "data-flow-records": {
+      "allows": [
+        "agentId",
+        "records",
+        "sessionId",
+        "type",
+        "v"
+      ],
+      "needs": [
+        "records",
+        "sessionId",
+        "type",
+        "v"
+      ]
+    },
+    "last-prompt": {
+      "allows": [
+        "lastPrompt",
+        "leafUuid",
+        "sessionId",
+        "type"
+      ],
+      "needs": [
+        "lastPrompt",
+        "leafUuid",
+        "sessionId",
+        "type"
+      ]
+    },
+    "mode": {
+      "allows": [
+        "mode",
+        "sessionId",
+        "type"
+      ],
+      "needs": [
+        "mode",
+        "sessionId",
+        "type"
+      ]
+    },
+    "queue-operation": {
+      "allows": [
+        "content",
+        "operation",
+        "sessionId",
+        "timestamp",
+        "type"
+      ],
+      "needs": [
+        "operation",
+        "sessionId",
+        "timestamp",
+        "type"
+      ]
+    },
+    "tools-used": {
+      "allows": [
+        "sessionId",
+        "tools",
+        "type"
+      ],
+      "needs": [
+        "sessionId",
+        "tools",
+        "type"
+      ]
+    },
+    "user": {
+      "allows": [
+        "agentId",
+        "cwd",
+        "dataFlowOn",
+        "entrypoint",
+        "gitBranch",
+        "isMeta",
+        "isSidechain",
+        "message",
+        "origin",
+        "parentUuid",
+        "permissionDecision",
+        "permissionMode",
+        "promptId",
+        "promptSource",
+        "queueSkipAttachments",
+        "rowSource",
+        "sandboxed",
+        "sentAtMs",
+        "sessionId",
+        "sourceToolAssistantUUID",
+        "timestamp",
+        "toolLimits",
+        "toolResultScreened",
+        "toolUseResult",
+        "turnOrigin",
+        "turnPosition",
+        "turnPromptId",
+        "type",
+        "userType",
+        "uuid",
+        "version"
+      ],
+      "needs": [
+        "cwd",
+        "dataFlowOn",
+        "entrypoint",
+        "gitBranch",
+        "isSidechain",
+        "message",
+        "parentUuid",
+        "promptId",
+        "sessionId",
+        "timestamp",
+        "type",
+        "userType",
+        "uuid",
+        "version"
+      ]
+    }
+  },
+  "version": "2.1.337"
+}

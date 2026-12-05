@@ -72,18 +72,24 @@ fn a_hook_no_version_records_has_no_drift() {
 #[test]
 fn the_supported_hook_input_shapes_parse_and_record_the_installed_hooks() {
     let supported = supported();
-    let version = supported.version("2.1.296").unwrap();
-    for hook in [
-        Hook::SessionStart,
-        Hook::UserPromptSubmit,
-        Hook::PreToolUse,
-        Hook::PostToolUse,
-    ] {
-        let hook = hook.name();
-        assert!(version.shapes.contains_key(hook), "{hook}");
+    for name in ["2.1.296", "2.1.337"] {
+        let version = supported.version(name).unwrap();
+        for hook in [
+            Hook::SessionStart,
+            Hook::UserPromptSubmit,
+            Hook::PreToolUse,
+            Hook::PostToolUse,
+            Hook::SessionEnd,
+        ] {
+            let hook = hook.name();
+            assert!(version.shapes.contains_key(hook), "{name} {hook}");
+        }
     }
+    // 2.1.337 is the first to record a failed call's hook input.
+    let newest = supported.version("2.1.337").unwrap();
+    assert!(newest.shapes.contains_key("PostToolUseFailure"));
     assert_eq!(
         Shapes::from_texts(&SUPPORTED).map(|s| s.versions().count()),
-        Ok(1)
+        Ok(2)
     );
 }

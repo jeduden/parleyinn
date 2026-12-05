@@ -12,10 +12,16 @@ use crate::Hook;
 
 /// Each supported version with its hook input shapes' text, oldest
 /// first. A newly recorded version joins with its generated file.
-const SUPPORTED: [(&str, &str); 1] = [(
-    "2.1.296",
-    include_str!("../shapes/claude-code/2.1.296.json"),
-)];
+const SUPPORTED: [(&str, &str); 2] = [
+    (
+        "2.1.296",
+        include_str!("../shapes/claude-code/2.1.296.json"),
+    ),
+    (
+        "2.1.337",
+        include_str!("../shapes/claude-code/2.1.337.json"),
+    ),
+];
 
 /// The supported versions' hook input shapes, as this crate compiles
 /// them in. This crate's unit test proves every one parses; were one
