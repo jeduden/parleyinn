@@ -69,9 +69,8 @@ Now recorded: `PostToolUseFailure`.
 Progress: `make` binds by REC-27's worktree matches and REC-29's
 links (ADR-2611301106, ADR-2612031005). ADR-2612050835 closes OQ-60,
 failing closed: a continued subagent's parent link names no tool call,
-and its run holds a background call. All stay `@pending`. Open:
-2.1.337's `api-request-blob` copies of `tool_use` leave results
-`unbound`.
+and its run holds a background call. All stay `@pending`. Bookkeeping
+lines, 2.1.337's `api-request-blob` among them, make no call.
 
 ENG-42's and ENG-44's scenarios name the token key of phase 11. ENG-44's
 also runs the decision code over the review outcome again, in phase 5.
