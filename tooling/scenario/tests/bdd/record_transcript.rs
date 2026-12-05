@@ -481,7 +481,13 @@ fn drift_counted_and_named(w: &mut World) -> Result<(), String> {
     // The harness version the drifting line names, or for a hook input,
     // which names none, the newest supported version it was checked
     // against.
-    let named_version = [VERSION, "9.9.9"]
+    let supported = transcript::shape::Shapes::supported();
+    let newest = supported
+        .versions()
+        .map(|r| r.version.clone())
+        .last()
+        .unwrap_or_default();
+    let named_version = [VERSION, newest.as_str(), "9.9.9"]
         .iter()
         .any(|v| detail.contains(&format!("claude-code:{v}:")));
     let differed = [

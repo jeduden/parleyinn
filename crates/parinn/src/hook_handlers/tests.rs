@@ -221,7 +221,7 @@ fn a_drifting_hook_input_is_audited_and_what_it_carries_still_held() {
         entries(&p),
         [(
             Some("format_drift".into()),
-            "format drift claude-code:2.1.296:SessionStart:missing:source".into()
+            "format drift claude-code:2.1.337:SessionStart:missing:source".into()
         )]
     );
     assert_eq!(held(&p)[0].observation.source, None);

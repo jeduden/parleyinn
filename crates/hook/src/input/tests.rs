@@ -98,7 +98,7 @@ fn a_missing_or_extra_key_is_format_drift_while_the_rest_decodes() {
             drift.differed
         ),
         (
-            Some("2.1.296"),
+            Some("2.1.337"),
             "SessionStart",
             Differed::Missing("source".into())
         )

@@ -1,0 +1,57 @@
+{
+  "claude_code": "2.1.337",
+  "method": "Each handler logs its start, then a tick every 100 ms for 15 s unless killed; ran_ms is last tick minus start. A trial lists the hooks configured in it; a configured hook missing from measurements never started.",
+  "trials": {
+    "tools-timeouts": {
+      "mode": "print",
+      "configured": [
+        "PreToolUse",
+        "PostToolUse",
+        "PostToolUseFailure"
+      ],
+      "timeout_s": {
+        "PreToolUse": 2,
+        "PostToolUse": 4,
+        "PostToolUseFailure": 6
+      }
+    }
+  },
+  "measurements": [
+    {
+      "mode": "print",
+      "trial": "tools-timeouts",
+      "event": "PreToolUse",
+      "configured_timeout_s": 2,
+      "handler_sleep_s": 15,
+      "ran_ms": 1964,
+      "finished": false
+    },
+    {
+      "mode": "print",
+      "trial": "tools-timeouts",
+      "event": "PostToolUse",
+      "configured_timeout_s": 4,
+      "handler_sleep_s": 15,
+      "ran_ms": 3917,
+      "finished": false
+    },
+    {
+      "mode": "print",
+      "trial": "tools-timeouts",
+      "event": "PreToolUse",
+      "configured_timeout_s": 2,
+      "handler_sleep_s": 15,
+      "ran_ms": 1958,
+      "finished": false
+    },
+    {
+      "mode": "print",
+      "trial": "tools-timeouts",
+      "event": "PostToolUseFailure",
+      "configured_timeout_s": 6,
+      "handler_sleep_s": 15,
+      "ran_ms": 5992,
+      "finished": false
+    }
+  ]
+}

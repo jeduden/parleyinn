@@ -78,7 +78,7 @@ fn a_hook_input_replays_through_the_cores_decoder() {
     assert_eq!(
         replay_hook_input(&drifts).unwrap(),
         [format!(
-            "{}: format drift claude-code:2.1.296:SessionStart:missing:source",
+            "{}: format drift claude-code:2.1.337:SessionStart:missing:source",
             drifts.display()
         )]
     );

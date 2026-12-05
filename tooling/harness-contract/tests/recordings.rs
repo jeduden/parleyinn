@@ -78,7 +78,9 @@ fn a_supported_version_is_recorded() {
         .map(|(d, _)| d.file_name().unwrap().to_string_lossy().into_owned())
         .collect();
 
-    assert!(names.contains(&"2.1.296".to_owned()), "{names:?}");
+    for supported in ["2.1.296", "2.1.337"] {
+        assert!(names.contains(&supported.to_owned()), "{names:?}");
+    }
 }
 
 #[test]

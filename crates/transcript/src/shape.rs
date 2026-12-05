@@ -16,10 +16,16 @@ pub const HARNESS: &str = "claude-code";
 
 /// Each supported version with its recorded shapes' text, oldest first.
 /// A newly recorded version joins with its generated file.
-const SUPPORTED: [(&str, &str); 1] = [(
-    "2.1.296",
-    include_str!("../shapes/claude-code/2.1.296.json"),
-)];
+const SUPPORTED: [(&str, &str); 2] = [
+    (
+        "2.1.296",
+        include_str!("../shapes/claude-code/2.1.296.json"),
+    ),
+    (
+        "2.1.337",
+        include_str!("../shapes/claude-code/2.1.337.json"),
+    ),
+];
 
 /// A line's shape key: its type, an attachment's followed by its
 /// attachment type and a `system` line's by its subtype, each after a
