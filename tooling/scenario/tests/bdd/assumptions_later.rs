@@ -38,6 +38,11 @@ fn handler_sleeps(
         Some(timeout.parse::<f64>().map_err(|e| e.to_string())?)
     };
     asm(w).flow = format!("{event}/{mode}");
+    keep_recording(
+        w,
+        &format!("a {mode}-mode trial of {event} with {timeout:?} s"),
+        |v| measured::configures_with(&v.timeouts, &mode, &event, timeout),
+    )?;
     each(w, |v| {
         let picked: Vec<Measurement> = measured::matching(&v.measurements, &event, &mode, timeout)
             .into_iter()
@@ -71,6 +76,9 @@ fn terminated_after(w: &mut World, limit: f64) -> Result<(), String> {
     regex = r#"^no "SessionEnd" handler started in a print-mode harness session whose "Stop" handler reached its harness timeout$"#
 )]
 fn session_end_skipped(w: &mut World) -> Result<(), String> {
+    keep_recording(w, "a print-mode trial of Stop and SessionEnd", |v| {
+        measured::configures(&v.timeouts, "print", &["Stop", "SessionEnd"])
+    })?;
     each(w, |v| {
         let (checked, mut problems) = measured::session_end_after_stop_timeout(&v.timeouts)?;
         if checked == 0 {
@@ -86,7 +94,7 @@ fn session_end_skipped(w: &mut World) -> Result<(), String> {
     regex = r#"^a recorded transcript for Claude Code "([^"]+)" (?:from a worktree with a CLAUDE\.md file, an MCP server and a skill|with an assistant reply carrying two tool calls|with a Bash tool call and its tool result)$"#
 )]
 fn the_harness_context_transcript(w: &mut World, version: String) -> Result<(), String> {
-    open_versions(w, &version)?;
+    open_recording(w, &version, &["harness_context"])?;
     each(w, |v| {
         v.transcripts = vec![v.path("harness_context.transcript")?];
         Ok(Vec::new())
@@ -183,9 +191,12 @@ fn tool_result_problems(w: &mut World, source: bool) -> Result<(), String> {
 )]
 fn line_type_lacks_keys(w: &mut World, kind: String, missing: String) -> Result<(), String> {
     let both = missing.starts_with("neither");
+    keep_recording(w, &format!("a line of type {kind}"), |v| {
+        transcript::keys_by_type(&v.lines, &kind).0 > 0
+    })?;
     each(w, |v| {
         let (n, uuid, timestamp) = transcript::keys_by_type(&v.lines, &kind);
-        let mut problems = none_unless(n > 0, || format!("no line of type {kind}"));
+        let mut problems = Vec::new();
         if uuid > 0 {
             problems.push(format!("{uuid} of {n} {kind} lines carry a uuid"));
         }
@@ -230,7 +241,7 @@ fn read_target(v: &mut Version, key: &str) -> Result<(), String> {
     regex = r#"^the stub ParleyInn plugin recorded for Claude Code "([^"]+)", bundling ParleyInn's hooks and a stub MCP server$"#
 )]
 fn the_stub_plugin(w: &mut World, version: String) -> Result<(), String> {
-    open_versions(w, &version)?;
+    open_recording(w, &version, &["plugin"])?;
     each(w, |v| {
         let kit = v.path("plugin.kit")?;
         v.registered = plugin::registered(&recording::json(&kit.join("hooks/hooks.json"))?)?;
@@ -285,7 +296,7 @@ fn lists_the_parinn_tools(w: &mut World) -> Result<(), String> {
 
 #[given(regex = r#"^the stub ParleyInn plugin's recording "([^"]+)" for Claude Code "([^"]+)"$"#)]
 fn a_plugin_recording(w: &mut World, recording: String, version: String) -> Result<(), String> {
-    open_versions(w, &version)?;
+    open_recording(w, &version, &["plugin"])?;
     each(w, |v| {
         let target = format!("plugin.targets.{recording}");
         let key = if recording::named(&v.manifest, &target).is_ok() {

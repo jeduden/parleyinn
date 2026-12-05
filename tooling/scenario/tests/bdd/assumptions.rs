@@ -106,6 +106,33 @@ pub(crate) fn each(
     outcome(problems)
 }
 
+/// Leaves out of the scenario every version whose recordings lack its
+/// flow, `what`, as `records` tells: on the stakeholder's choice of 5
+/// December 2026 an assumption is checked on each supported version that
+/// records its flow (ENG-17). Fails when none does.
+pub(crate) fn keep_recording(
+    w: &mut World,
+    what: &str,
+    records: impl Fn(&Version) -> bool,
+) -> Result<(), String> {
+    let versions = &mut asm(w).versions;
+    versions.retain(|v| records(v));
+    if versions.is_empty() {
+        return Err(format!("no supported version records {what}"));
+    }
+    Ok(())
+}
+
+/// [`open_versions`], keeping the versions whose manifest names each of
+/// `keys`, dotted paths, as [`keep_recording`] does.
+pub(crate) fn open_recording(w: &mut World, version: &str, keys: &[&str]) -> Result<(), String> {
+    open_versions(w, version)?;
+    keep_recording(w, &keys.join(", "), |v| {
+        keys.iter()
+            .all(|k| harness_contract::at(&v.manifest, k).is_some())
+    })
+}
+
 pub(crate) fn open_versions(w: &mut World, version: &str) -> Result<(), String> {
     if version != "supported" {
         return Err(format!(
@@ -135,7 +162,11 @@ pub(crate) fn none_unless(found: bool, what: impl FnOnce() -> String) -> Vec<Str
 
 #[given(regex = r#"^the hook inputs recorded from Claude Code "([^"]+)" in the "([^"]+)" flow$"#)]
 fn hook_inputs_of_a_flow(w: &mut World, version: String, flow: String) -> Result<(), String> {
-    open_versions(w, &version)?;
+    open_recording(
+        w,
+        &version,
+        &[&format!("hook_flows.{flow}"), "hook_flows.startup"],
+    )?;
     asm(w).flow = flow;
     Ok(())
 }
@@ -208,7 +239,11 @@ fn the_last_ones_harness_session(
     regex = r#"^the transcripts recorded from Claude Code "([^"]+)" with every hook answering "additionalContext"$"#
 )]
 fn transcripts_answering_context(w: &mut World, version: String) -> Result<(), String> {
-    open_versions(w, &version)?;
+    open_recording(
+        w,
+        &version,
+        &["hook_flows.startup", "stderr", "resume_context"],
+    )?;
     each(w, |v| {
         let list = v.manifest.get("hook_context").and_then(Value::as_array);
         v.transcripts = list
@@ -393,7 +428,7 @@ fn a_tree_after_harness_sessions(
     version: String,
     cwds: String,
 ) -> Result<(), String> {
-    open_versions(w, &version)?;
+    open_recording(w, &version, &["directories"])?;
     asm(w).cwds = hook_input::names(&cwds)?;
     Ok(())
 }
@@ -473,7 +508,7 @@ fn harness_sessions_share_a_directory(w: &mut World, dir: String) -> Result<(), 
     regex = r#"^a recorded transcript before and after a "([^"]+)" flow for Claude Code "([^"]+)"$"#
 )]
 fn before_and_after(w: &mut World, flow: String, version: String) -> Result<(), String> {
-    open_versions(w, &version)?;
+    open_recording(w, &version, &[&format!("appends.{flow}")])?;
     asm(w).flow = flow;
     Ok(())
 }
@@ -531,7 +566,7 @@ fn line_appended(w: &mut World, kind: String) -> Result<(), String> {
     regex = r#"^a recorded "~/.claude/projects" listing before and after harness starts with "cleanupPeriodDays" of (\d+) for Claude Code "([^"]+)"$"#
 )]
 fn tree_before_after_cleanup(w: &mut World, days: u32, version: String) -> Result<(), String> {
-    open_versions(w, &version)?;
+    open_recording(w, &version, &["cleanup"])?;
     each(w, |v| {
         v.cleanup_doc = recording::json(&v.path("cleanup")?)?;
         let period = v
@@ -597,6 +632,9 @@ fn during_compaction(w: &mut World, case: String) -> Result<(), String> {
     };
     asm(w).compaction = format!("subagent_compaction.{key}");
     let base = asm(w).compaction.clone();
+    keep_recording(w, &base, |v| {
+        harness_contract::at(&v.manifest, &base).is_some()
+    })?;
     each(w, |v| {
         let flow = recording::named(&v.manifest, &format!("{base}.hooks"))?.to_owned();
         v.inputs = recording::hook_inputs(&v.dir, &flow)?;
@@ -761,6 +799,9 @@ fn no_boundary_at_hook_time(w: &mut World) -> Result<(), String> {
 fn a_blocking_pre_compact(w: &mut World, recording: String) -> Result<(), String> {
     asm(w).blocked = format!("compaction_blocked.{}", recording.replace(' ', "_"));
     let base = asm(w).blocked.clone();
+    keep_recording(w, &base, |v| {
+        harness_contract::at(&v.manifest, &base).is_some()
+    })?;
     each(w, |v| {
         let flow = recording::named(&v.manifest, &format!("{base}.hooks"))?.to_owned();
         v.inputs = recording::hook_inputs(&v.dir, &flow)?;
