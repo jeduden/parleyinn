@@ -107,10 +107,10 @@ it is.
   continued subagent, and a unit test replays the `subagent-continue`
   and `subagent-default` flows.
 - On 2.1.337 an `api-request-blob` line copies the request's messages,
-  `tool_use` blocks included. REC-26 counts each such block as a call
-  that names no tool call and runs on, which leaves every result of
-  that harness session `unbound` on its own. That is a separate
-  finding, not decided here.
+  `tool_use` blocks included. Ingest currently reads each such block as
+  a call that names no tool call and runs on, which leaves every result
+  of that harness session `unbound` on its own. No requirement asks for
+  that reading; it is a separate finding, not decided here.
 
 [links]: ADR-2612031005-structural-links-for-a-clean-result.md
 [bind]: ADR-2611301106-bind-across-runs-by-structure-only.md

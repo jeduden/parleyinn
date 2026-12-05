@@ -757,6 +757,26 @@ fn a_tool_result_continuing_a_subagent_names_it_whatever_the_tool_or_line() {
 }
 
 #[test]
+fn a_continuing_agent_id_is_read_from_a_result_line_whose_tool_result_names_no_call() {
+    let line = |seq, result: Value| Held {
+        address: at(seq),
+        class: Class::Result,
+        text: json!({"type": "user", "toolUseResult": result,
+            "message": {"content": [{"type": "tool_result", "tool_use_id": ""}]}})
+        .to_string(),
+    };
+    let lines = [
+        line(1, json!({"resumedAgentId": "r"})),
+        line(2, json!({"revivedAgentId": 7})),
+    ];
+
+    let got = find(lines.iter().map(Held::line), &[]);
+
+    assert_eq!(got.continued, BTreeSet::from(["r".to_owned()]));
+    assert_eq!(got.unread_continued, 1);
+}
+
+#[test]
 fn a_line_of_two_tool_results_claims_no_agent_id() {
     let text = json!({"type": "user", "toolUseResult": {"agentId": "a"}, "message": {"content": [
         {"type": "tool_result", "tool_use_id": "t"},
