@@ -7,8 +7,19 @@ summary: >-
 Every release gets a section here, newest first, with its changes and
 its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
 
-## Unreleased
+## v0.2.0, 5 December 2026
 
+- `parinn hook PreToolUse`, `PostToolUse` and `PostToolUseFailure`,
+  matched to `Bash`, record a worktree match before and after each
+  planned check's tool call and return at once for any other call,
+  writing nothing to the agent (REC-27, §9.1). `parinn hook SessionEnd`
+  records a harness session's end observation, and each `SessionStart`
+  hook observation and worktree match keeps its worktree digest
+  (REC-28). Claude Code 2.1.337 joins the supported releases, checked
+  per release on each flow it records (ENG-17, ASM-02, ASM-23 to
+  ASM-25). Upgrade note: install these four hooks beside `SessionStart`
+  as §9.1 lists them, and the MCP server, for a planned check's result
+  to bind; without them every result stays a `claim`.
 - A result receipt's results are taken from the record of every run
   its node recorded (ENG-42, ENG-44). `plan --checks LIST --script PATH
   --program PATH [--os-user NAME]` prints each check's planned command,
@@ -26,9 +37,13 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
   counts it under `result_receipt_unbound`. `make` first ingests every
   transcript, as `parinn ingest --all` does, and reads the record as one
   snapshot; a transcript that fails to ingest, or a hook observation
-  not yet in the record, leaves every result unbound. A tool call of
-  any other run leaves it unbound (ADR-2611301106), and the hooks that bind it
-  are not installed yet, so every check is still a gap. `check` refuses an own
+  not yet in the record, leaves every result unbound. A result binds
+  as an `own check` only when exactly one worktree match before its
+  call and one after both say `matches` for the receipt's commit and
+  tree (REC-27), and the record's structural links show that no other
+  tool call of any run in that worktree ran between them, none in the
+  background still runs, and no continued subagent is involved
+  (REC-28, REC-29); no timestamp orders anything. `check` refuses an own
   check off the receipt's tree, compares an earlier receipt on every
   entry, and counts each refusal and gap in the audit log under
   `result_receipt_refused` and `result_receipt_gap`. Upgrade notes: the
