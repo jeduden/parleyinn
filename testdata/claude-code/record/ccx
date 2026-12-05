@@ -1,0 +1,14 @@
+#!/bin/sh
+# ccx — run claude isolated under $REC_ROOT in a clean environment: env -i
+# keeps only PATH, the proxy and CA settings, TERM and LANG, and HOME and
+# CLAUDE_CONFIG_DIR point into $REC_ROOT. Unlike cc, which drops a named
+# list, no variable of an enclosing session (Claude Code's or any other)
+# can leak in. The 2.1.337 recordings ran through it. Copy the credentials
+# into "$REC_ROOT/home/.claude" first; never point this at the real
+# ~/.claude.
+: "${REC_ROOT:?set REC_ROOT to a scratch directory}"
+exec env -i PATH="$PATH" HTTPS_PROXY="${HTTPS_PROXY:-}" https_proxy="${https_proxy:-}" \
+  NO_PROXY="${NO_PROXY:-}" no_proxy="${no_proxy:-}" ANTHROPIC_BASE_URL="${ANTHROPIC_BASE_URL:-}" \
+  NODE_EXTRA_CA_CERTS="${NODE_EXTRA_CA_CERTS:-}" SSL_CERT_FILE="${SSL_CERT_FILE:-}" \
+  TERM=dumb LANG=C.UTF-8 HOME="$REC_ROOT/home" CLAUDE_CONFIG_DIR="$REC_ROOT/home/.claude" \
+  REC_OUT="${REC_OUT:-$REC_ROOT/out}" claude "$@"
