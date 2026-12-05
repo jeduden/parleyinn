@@ -143,13 +143,13 @@ fn a_bookkeeping_line_stays_in_the_record_verbatim_and_untrusted() {
                 continue;
             };
             assert_eq!(header.kind, EventKind::TranscriptLine, "{text}");
-            assert!(
-                matches!(
-                    header.provenance,
-                    Provenance::HarnessText | Provenance::HarnessMeta
-                ),
-                "{text}"
-            );
+            let metadata = ["atis-latch", "cost-state", "mode"];
+            let class = if metadata.contains(&line_type(text).as_str()) {
+                Provenance::HarnessMeta
+            } else {
+                Provenance::HarnessText
+            };
+            assert_eq!(header.provenance, class, "{text}");
             let witnessed = Input {
                 provenance: &header.provenance,
                 kind: header.kind,
