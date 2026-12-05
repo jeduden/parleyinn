@@ -21,6 +21,20 @@ fn versions() -> Result<Vec<(PathBuf, Value)>, String> {
         .collect()
 }
 
+/// The versions whose manifest records `key`, a dotted path; a version
+/// that did not record that flow is left out. Fails when none records
+/// it, so a check over them never passes empty.
+fn versions_recording(key: &str) -> Result<Vec<(PathBuf, Value)>, String> {
+    let found: Vec<_> = versions()?
+        .into_iter()
+        .filter(|(_, manifest)| harness_contract::at(manifest, key).is_some())
+        .collect();
+    if found.is_empty() {
+        return Err(format!("no version records {key}"));
+    }
+    Ok(found)
+}
+
 /// Every path a manifest names: its strings, except its version, the
 /// flow descriptions, the notes, the markers, and the probes' nonces and
 /// answers.
@@ -167,10 +181,13 @@ fn the_measurements_parse() {
     for (dir, manifest) in versions().unwrap() {
         let timeouts =
             recording::json(&dir.join(recording::named(&manifest, "timeouts").unwrap())).unwrap();
+
+        assert!(!measured::measurements(&timeouts).unwrap().is_empty());
+    }
+    for (dir, manifest) in versions_recording("cleanup").unwrap() {
         let cleanup =
             recording::json(&dir.join(recording::named(&manifest, "cleanup").unwrap())).unwrap();
 
-        assert!(!measured::measurements(&timeouts).unwrap().is_empty());
         let (deleted, kept) = measured::cleanup(&cleanup).unwrap();
         assert!(!deleted.is_empty() && !kept.is_empty());
     }
@@ -178,7 +195,7 @@ fn the_measurements_parse() {
 
 #[test]
 fn every_marker_appears_in_an_attachment() {
-    for (dir, manifest) in versions().unwrap() {
+    for (dir, manifest) in versions_recording("harness_context").unwrap() {
         let path = dir.join(recording::named(&manifest, "harness_context.transcript").unwrap());
         let lines = recording::lines(&path).unwrap();
         for (what, marker) in recording::pairs(&manifest, "harness_context.markers").unwrap() {
@@ -210,7 +227,7 @@ fn blocked(dir: &std::path::Path, manifest: &Value, key: &str) -> Result<Vec<Val
 
 #[test]
 fn a_blocked_manual_compaction_shows_as_command_output_and_is_answered() {
-    for (dir, manifest) in versions().unwrap() {
+    for (dir, manifest) in versions_recording("compaction_blocked.manual").unwrap() {
         let lines = blocked(&dir, &manifest, "manual").unwrap();
         let shown = transcript::where_shown(&lines, "Compaction blocked by PreCompact hook");
         assert!(shown.contains(&transcript::Shown::CommandOutput));
@@ -222,7 +239,7 @@ fn a_blocked_manual_compaction_shows_as_command_output_and_is_answered() {
 
 #[test]
 fn the_full_context_window_ends_in_refusals_no_model_reply_follows() {
-    for (dir, manifest) in versions().unwrap() {
+    for (dir, manifest) in versions_recording("compaction_blocked.full_window").unwrap() {
         let lines = blocked(&dir, &manifest, "full_window").unwrap();
         assert!(!transcript::has_compaction(&lines));
         assert!(!transcript::refusals(&lines).is_empty());
