@@ -137,6 +137,25 @@ fn configures_with_matches_the_hooks_own_harness_timeout() {
 }
 
 #[test]
+fn configures_with_reads_a_missing_timeout_as_the_harness_default() {
+    let d = json!({"trials": {
+        "unset": {"mode": "print", "configured": ["Stop"]},
+        "other-hook": {"mode": "interactive", "configured": ["Stop"], "timeout_s": {"SessionEnd": 10}}
+    }});
+
+    assert!(
+        configures_with(&d, "print", "Stop", None),
+        "no timeout_s key"
+    );
+    assert!(
+        configures_with(&d, "interactive", "Stop", None),
+        "a per-hook timeout that omits the hook"
+    );
+    assert!(!configures_with(&d, "print", "Stop", Some(4.0)));
+    assert!(!configures_with(&d, "interactive", "Stop", Some(10.0)));
+}
+
+#[test]
 fn cleanup_splits_deleted_from_kept() {
     let d = json!({
         "before": [{"path": "a", "age_days": 40}, {"path": "b", "age_days": 20}, {"path": "c", "age_days": 0}],

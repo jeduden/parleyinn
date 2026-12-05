@@ -177,7 +177,7 @@ A `PreCompact` hook exiting with code 2 blocks compaction
   and interactive mode. Verified for the tool hooks on Claude Code 2.1.337 by
   its recordings, in print mode: harness timeouts of 2 s for `PreToolUse`, 4 s
   for `PostToolUse` and 6 s for `PostToolUseFailure` stopped their hook
-  handlers at about 1.96 s, 3.92 s and 5.99 s, each hook's its own
+  handlers at about 1.96 s, 3.92 s and 5.99 s, each by that hook's own timeout
 - Verified in: S1, the 2.1.337 recordings
 - Affects: NFR-02, §9.1, REC-27
 
