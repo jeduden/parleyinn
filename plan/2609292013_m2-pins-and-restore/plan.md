@@ -43,9 +43,11 @@ under LANE-23.
 Phase 1 fixes the test approach; later phases are declared once its
 handoff shows the real shape (plan-new).
 
-| Phase | Model | Gate                                                                               |
-| ----- | ----- | ---------------------------------------------------------------------------------- |
-| 1     | opus  | `@PIN-01` and `@PIN-02` pass, and a pin survives a compaction in the restore block |
+| Phase | Model | Gate                                                                        |
+| ----- | ----- | --------------------------------------------------------------------------- |
+| 1     | opus  | `@PIN-01` passes under cucumber, stamp and capability rows included         |
+| 2     | opus  | `@PIN-02` passes under cucumber                                             |
+| 3     | opus  | A named end-to-end test: a pin survives one compaction in the restore block |
 
 ## Phases
 
@@ -71,6 +73,8 @@ footer: |
 | #   | Status | Phase                                                                          |
 | --- | ------ | ------------------------------------------------------------------------------ |
 | 1   | 🔲     | [Proving slice: a pin only a principal creates, a candidate never](phase-1.md) |
+| 2   | 🔲     | [A pin candidate an agent proposes never restores](phase-2.md)                 |
+| 3   | 🔲     | [A pin survives one compaction in the restore block](phase-3.md)               |
 <?/catalog?>
 
 ## Acceptance Criteria

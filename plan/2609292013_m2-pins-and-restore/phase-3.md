@@ -1,0 +1,23 @@
+---
+n: 3
+title: "A pin survives one compaction in the restore block"
+status: "🔲"
+result: false
+---
+# Phase 3: a pin survives one compaction in the restore block
+
+Requirements. The thin path of INJ-01: after a pin is added and one
+compaction runs, the restore block holds the pin's text word for word.
+The full restore builder, budget and naming of omitted pins stay with
+later phases. No scenario comes off `@pending` here; the gate is a named
+end-to-end test.
+
+RED. A test adds a pin through `parinn pin add`, runs one compaction in
+an isolated `PARINN_HOME`, and reads the restore block: it holds the
+pin's text verbatim.
+
+GREEN. Build the restore block from qualifying pins only, as
+`TrustedText` (I2, I3).
+
+Gate. The end-to-end test passes; fmt, clippy and `mdsmith check .`
+pass.
