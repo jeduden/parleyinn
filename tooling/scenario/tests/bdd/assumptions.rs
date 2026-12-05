@@ -162,11 +162,7 @@ pub(crate) fn none_unless(found: bool, what: impl FnOnce() -> String) -> Vec<Str
 
 #[given(regex = r#"^the hook inputs recorded from Claude Code "([^"]+)" in the "([^"]+)" flow$"#)]
 fn hook_inputs_of_a_flow(w: &mut World, version: String, flow: String) -> Result<(), String> {
-    open_recording(
-        w,
-        &version,
-        &[&format!("hook_flows.{flow}"), "hook_flows.startup"],
-    )?;
+    open_recording(w, &version, &[&format!("hook_flows.{flow}")])?;
     asm(w).flow = flow;
     Ok(())
 }
