@@ -834,3 +834,27 @@ fn a_parent_link_naming_a_tool_use_id_two_calls_share_orders_nothing() {
 
     assert_eq!(decided.map_err(|b| b.run), Err(main_run("s")));
 }
+
+#[test]
+fn the_walk_up_to_a_continued_run_stops_at_a_parent_link_loop() {
+    let mut record = Record::default();
+    for (agent, writer, parent) in [("a", 1, 2), ("b", 2, 1)] {
+        add(
+            &mut record,
+            sub_run("s", agent),
+            w(writer),
+            vec![call(agent, 1, Some(2))],
+            Parent::Names {
+                writer: w(parent),
+                call: "loop".to_owned(),
+            },
+        );
+    }
+    assert_eq!(record.index().continued_above(&sub_run("s", "a")), None);
+
+    record.runs.get_mut(&sub_run("s", "b")).unwrap().continued = true;
+    assert_eq!(
+        record.index().continued_above(&sub_run("s", "a")),
+        Some(sub_run("s", "b"))
+    );
+}
