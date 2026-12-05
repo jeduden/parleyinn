@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "parinn": {
+      "command": "sh",
+      "args": [
+        "-c",
+        "[ -z \"${CI:-}\" ] && command -v parinn >/dev/null 2>&1 && exec parinn mcp; exit 0"
+      ]
+    }
+  }
+}
