@@ -80,7 +80,7 @@ summary: >-
   (PRV-15). A worktree match of its tool call names its own run, by the
   harness's agent id its hook input carries (REC-27, ASM-24). A subagent is
   **continued** when a later tool result names its agent id as one the harness
-  runs again (Claude Code: `SendMessage`'s `resumedAgentId`), not a harness
+  runs again (Claude Code: `resumedAgentId` or `revivedAgentId`), not a harness
   resume: it keeps its run, which runs on in the background, and its parent
   link names no tool call (REC-02, REC-29).
 - **Ingested run**: A run ingested from a transcript no MCP server ingested as

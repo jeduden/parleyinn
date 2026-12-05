@@ -278,7 +278,7 @@ Feature: Assumptions register (ASM)
     And each of the subagent's tool calls fires after the parent's "PreToolUse" of "Agent", and each one not run in the background is answered before the parent's "PostToolUse" of "Agent"
     And a recorded background "Agent" call's tool result says "isAsync"
     And a continued subagent writes no line after its parent's tool result unless another tool result names its agent id again
-    And in the recorded harness session "subagent-continue" of Claude Code 2.1.337, the "SendMessage" tool result names the subagent by "resumedAgentId" and "revivedAgentId", not "toolUseResult.agentId", the subagent writes lines after its parent's "Agent" tool result, and its end is a background-end line whose task id is its agent id and whose tool-use id is the "SendMessage" call's
+    And in the recorded harness session "subagent-continue" of Claude Code 2.1.337, the "SendMessage" tool result names the subagent by one of "resumedAgentId" and "revivedAgentId" (it names it by both), not "toolUseResult.agentId", the subagent writes lines after its parent's "Agent" tool result, and its end is a background-end line whose task id is its agent id and whose tool-use id is the "SendMessage" call's
 
   @ASM-25 @pending
   Scenario: only the harness writes a background-end line, its opening fields before any text the model wrote (S13)
