@@ -104,6 +104,30 @@ fn session_end_after_stop_timeout_needs_runs_and_measurements() {
 }
 
 #[test]
+fn configures_finds_a_trial_in_its_mode_configuring_every_hook() {
+    assert!(configures(&doc(), "print", &["Stop", "SessionEnd"]));
+    assert!(configures(&doc(), "interactive", &["Stop"]));
+    assert!(!configures(&doc(), "interactive", &["PostToolUse"]));
+    assert!(!configures(&json!({}), "print", &["Stop"]));
+}
+
+#[test]
+fn configures_with_matches_the_hooks_own_harness_timeout() {
+    let d = json!({"trials": {
+        "flat": {"mode": "print", "configured": ["Stop"], "timeout_s": 4},
+        "per-hook": {"mode": "print", "configured": ["SessionEnd"], "timeout_s": {"SessionEnd": 10}},
+        "default": {"mode": "interactive", "configured": ["SessionEnd"], "timeout_s": null}
+    }});
+
+    assert!(configures_with(&d, "print", "Stop", Some(4.0)));
+    assert!(configures_with(&d, "print", "SessionEnd", Some(10.0)));
+    assert!(configures_with(&d, "interactive", "SessionEnd", None));
+    assert!(!configures_with(&d, "print", "Stop", Some(10.0)));
+    assert!(!configures_with(&d, "print", "SessionEnd", None));
+    assert!(!configures_with(&d, "interactive", "Stop", None));
+}
+
+#[test]
 fn cleanup_splits_deleted_from_kept() {
     let d = json!({
         "before": [{"path": "a", "age_days": 40}, {"path": "b", "age_days": 20}, {"path": "c", "age_days": 0}],
