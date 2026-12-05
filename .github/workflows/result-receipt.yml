@@ -80,7 +80,7 @@ jobs:
         # Reports beside CI and decides nothing (ADR-2611290100).
         continue-on-error: true
         timeout-minutes: 5
-        uses: jeduden/parleyinn/actions/result-receipt@00098f9282c66e199aa4a58cd3d5a0e251b824df # v0.2.0
+        uses: jeduden/parleyinn/actions/result-receipt@06f9f9c76fc5c2803613a9161e69e43722e37a46 # v0.1.0
         with:
           version: ${{ steps.inputs.outputs.version }}
           sha256: ${{ steps.inputs.outputs.sha256 }}
