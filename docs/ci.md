@@ -180,6 +180,34 @@ half that.
 `PARINN_REVIEW_CI_LOCAL=1` it runs `scripts/ci-local.sh` first. It stops
 when a gate failed.
 
+## Result receipts
+
+A result receipt carries the gates' results run here, signed (ENG-42). The
+hooks in `.claude/settings.json` and the MCP server in `.mcp.json` run
+`parinn` when it is on `PATH`, outside CI, and do nothing otherwise. With
+them, each planned check's tool call gets a worktree match before and after
+it (REC-27), so its result can bind to the commit's tree (LANE-05). Without
+`parinn` on `PATH`, every result stays a claim.
+
+To make a receipt for a commit, print its planned checks:
+
+```sh
+parinn result-receipt plan --checks scripts/ci-gates.txt \
+  --script templates/result-receipt/check.sh --program scripts/ci-gate.sh
+```
+
+Run each printed command as its own Bash tool call, exactly as printed, in
+the foreground: never in a loop, a wrapper or a longer command. Then run
+`parinn result-receipt make` with the same flags, the commit and its tree.
+
+`make` names on stderr each result left unbound, with why. A result is
+unbound when another tool call of any run in the worktree ran between the
+check's two worktree matches, when one in the background may still run, or
+when the worktree did not match the commit (REC-29). Run each such check
+again, by its printed command, once no other work runs in the worktree, or
+in a fresh worktree of the commit, then run `make` again. Repeat until every
+result binds. Post no receipt that still holds an unbound result.
+
 ## Stable
 
 - Every action is fixed to a commit SHA and every tool to its pin.

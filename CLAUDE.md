@@ -195,6 +195,7 @@ Open only the [SRS](docs/srs/index.md) section a task touches.
 - Every direct dependency needs an accepted ADR under `docs/adr/`, listed in
   [DEPENDENCIES.md](DEPENDENCIES.md) (ENG-18, ENG-26); aim to add none
 - Run `mdsmith merge-driver install` once per clone (development.md says why)
+- Re-run each planned check `result-receipt make` names unbound (ci.md)
 - Before 1.0.0, keep no backward compatibility: change formats in place, with no
   migration, old-format reader or deprecation; ADM-05 and ENG-23 start at 1.0.0
 
@@ -244,8 +245,7 @@ file goes deep on it (`.claude/agents/domain-model-*.md`). Consult them:
 - on every change to the SRS under `docs/srs` and to the scenarios;
 - before naming a function, type, module, crate, CLI verb, MCP tool, settings
   key or event;
-- on documentation, UX and UI copy, and developer experience: error and help
-  text, logs, setup.
+- on docs, UX and UI copy, and developer experience: errors, help, logs, setup.
 
 Speak only in the domain model's concepts. A new concept lands there before
 anything uses it. Its findings block a change until fixed or the stakeholder
