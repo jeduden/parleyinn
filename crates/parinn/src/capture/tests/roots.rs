@@ -99,3 +99,39 @@ fn a_known_subagent_s_directory_swapped_for_a_link_is_refused_before_its_next_re
         "not read again"
     );
 }
+
+/// A link swapped in for a transcript between its check and its open is
+/// refused by the open: that transcript is dropped, its binding with it
+/// when it is a main run's, and the refusal is audited once (SEC-18).
+#[test]
+fn a_transcript_the_open_refuses_as_a_link_is_dropped_and_refused_once() {
+    let f = Fixture::new();
+    std::fs::write(f.main(), line(1, None)).unwrap();
+    f.bind(SESSION, &f.main(), HARNESS);
+    let mut running = f.running(Some(HARNESS), None);
+    running.bind();
+    running.poll();
+    let refused = || IngestError::Read {
+        path: f.main(),
+        source: io::Error::from(io::ErrorKind::InvalidInput),
+    };
+
+    running.failed(&f.main(), &refused());
+    running.failed(&f.main(), &refused());
+
+    assert_eq!(f.counted(), ["path_outside_allowed_roots"]);
+    assert!(!running.transcripts.contains_key(&f.main()));
+    assert!(running.sessions.is_empty(), "its binding is dropped");
+}
+
+/// The line fields of a transcript no longer held are not read.
+#[test]
+fn line_fields_of_a_transcript_no_longer_held_are_not_read() {
+    let f = Fixture::new();
+    let mut running = f.running(Some(HARNESS), None);
+
+    running.read_line_fields(&f.main());
+
+    assert!(running.transcripts.is_empty());
+    assert!(f.counted().is_empty());
+}
