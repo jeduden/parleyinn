@@ -274,7 +274,7 @@ Feature: Provenance and trust (PRV)
   Scenario: the node's device keys form a key event log whose rotations its recovery key signs, and a key event that breaks its rules is void
     Given an isolated ParleyInn home with no authenticator
     When ParleyInn starts for the first time
-    Then a "minted" key event, the first event of the device seat that created the personal room, starts the genesis log, committing to the digest of its recovery key's public key
+    Then a "minted" key event, the first event of the device seat that created the personal room, starts the genesis log, committing to one SHA-384 digest of its recovery key, which names its hash and algorithm set and covers its Ed25519 and ML-DSA-87 public keys
     Given a witnessed run whose run seat the device key certified, with a certificate record, and a pin "P" written from the device seat
     And another process that can append to the store but cannot use the device key
     When that process appends a "revoked" of the current device key signed by none of the revoked key, its recovery key or a principal key
@@ -282,7 +282,7 @@ Feature: Provenance and trust (PRV)
     When that process appends a "rotated" key event not signed by the committed recovery key
     Then it is void, audited and counted, and "parinn verify" exits non-zero naming it
     When the person runs "parinn device-key rotate" at the controlling terminal
-    Then a "rotated" key event follows the newest one, carries the recovery key's public key and the device seat writer's chain head, is signed by the recovery key and by the key it replaces, names a freshly minted device key, and a new recovery key is minted and written in the same act
+    Then a "rotated" key event follows the newest one, carries every public key of the recovery key, which hash to the digest the key event before it committed to, and the device seat writer's chain head, is signed by the recovery key and by the key it replaces, names a freshly minted device key, and a new recovery key is minted and written in the same act
     When the rotation's signature is copied into a confirm, a choose or a reject
     Then each verifies as nothing, since every signature names its kind, and each is audited and counted
     When a "minted anew" carries a chain head at a lower seq than a certificate record of the key it replaces

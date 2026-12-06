@@ -247,7 +247,7 @@ This requirement MUST pass a recorded I2 security review before it ships.
 
 A node's device keys, or on a token-key-only node its token keys, MUST form key
 event logs: hash-linked chains of the key events of SEC-10, each committing by
-digest to its recovery key's public key and recorded in a device seat of the
+digest to its recovery key and recorded in a device seat of the
 personal room that a key of its key event log certified.
 Only key events this node recorded, none an arrival event names, count; key
 events from before a node identity change that counts count only to find the
@@ -255,9 +255,9 @@ genesis log and follow it to the key the node identity change event names.
 Every signature ParleyInn makes names its kind (key event, confirm, choose,
 reject, seat certificate), so one kind never verifies as another.
 A key event MUST carry only its kind, the key's fingerprint, the digest of its
-recovery key's public key, the digest of the key event it follows, the
+recovery key, the digest of the key event it follows, the
 fingerprint of each key it replaces and its signatures; a rotation also its
-recovery key's public key; a rotation, a `minted anew` and a `revoked` also, per
+recovery key's public keys; a rotation, a `minted anew` and a `revoked` also, per
 key event log it continues, replaces or revokes in, the chain head of the device
 seat writer that recorded that key event log's newest key event; a `recovered`
 the digest of the newest key event of the key event log it joins; a
@@ -417,8 +417,14 @@ processes, re-reading the key event logs under it, and no hook handler MAY wait
 on that lock or the key store beyond its budget (I9).
 A locked or unreachable key store MUST NOT count as a missing key: appends wait
 at an ingest marker, counted and audited.
+A recovery key MUST be a composite of an Ed25519 key and an ML-DSA-87 key, and
+the digest a key event commits to MUST name its hash, SHA-384, and cover the
+algorithm set and every public key, in the order the set names them, so that no
+recovery key starts classical-only and a rotation reveals every public key it
+committed to.
 Where an authenticator is enrolled, the recovery key's public half MUST come
-from it, its private half never on the node.
+from it, its private half never on the node, except for a half it cannot hold
+(ML-DSA-87), which ParleyInn mints and keeps as it does without an authenticator.
 Otherwise ParleyInn MUST mint it with each inception and rotation and keep it in
 its own entry, never logged, exported, backed up or placed in a segment, until
 it leaves the node: where a recorded managed-policy listing names a recipient
