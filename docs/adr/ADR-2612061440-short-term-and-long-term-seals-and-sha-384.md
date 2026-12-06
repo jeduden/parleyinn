@@ -12,7 +12,8 @@ summary: >-
   node setting and SLH-DSA-128s is the next registry entry. REC-31 moves
   every digest of the record to SHA-384, naming its hash, with SHA3-384
   reserved. No requirement ENG-29 guards
-  changes: REC-31 leaves the digests PRV-13 names on their
+  changes: REC-31 leaves the digests PRV-13 names and the ids and
+  fingerprints derived from keys (PRV-12, PRV-16) on their
   present hash until an ADR under ENG-29 moves them.
 ---
 # ADR-2612061440: short-term and long-term seals, ML-DSA-87 now and SHA-384
@@ -22,7 +23,8 @@ thread "Report on seal overhead of hybrid signing". It chooses between
 the seal options of the post-quantum migration plan (§5.4) and records
 the numbers that decided it. It changes no requirement ENG-29
 guards, so it needs no named reviewer's approval; moving the digests
-PRV-13 names to SHA-384 is a later ADR with that approval.
+PRV-13 names, and key fingerprints and ids, to SHA-384 is a later ADR
+with that approval.
 
 ## Context
 
@@ -116,7 +118,8 @@ signature per append.
 [ADR-2612061441][succ] replaces it, with the `sha2` crate's SHA-384 and
 HMAC-SHA-384 for the commitment, and the old record is marked
 superseded. The audit chain stays SHA-256, and digests
-PRV-13 names keep their hash until an ADR under ENG-29 moves them.
+PRV-13 names, and key fingerprints and ids, keep SHA-256 until an ADR
+under ENG-29 moves them.
 
 ## Alternatives
 

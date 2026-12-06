@@ -612,7 +612,8 @@ The post-quantum algorithm MUST be a setting, in configuration, naming a
 registry entry, ML-DSA-87 until SLH-DSA-128s joins the registry under its own
 accepted ADR; a change MUST be a seat-key rotation, seals made before it MUST
 stay verifiable, and a verifier MUST refuse a seal whose algorithm set its key
-does not declare. Managed policy MAY fix the setting.
+does not declare, or from which a signature is removed, counting and
+auditing each refusal (I6). Managed policy MAY fix the setting.
 A long-term seal covers every event of its writer through its chain head, so it
 covers what each earlier seal's head covers; the earlier seals are not signed
 over, and dropping one loses nothing a long-term seal covers. `parinn status`
