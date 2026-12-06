@@ -272,10 +272,16 @@ Purge and redaction on import MUST erase `k_e` with the content.
 - Ver: T
 - Traces: I6, I10
 
-Every writer MUST be sealed, with its seat key, over the writer id, a `seq` and
-the chain head at that `seq`. `parinn verify` MUST check every seal against the
-seat key that made it and exit 3 on a mismatch.
+Every writer MUST be sealed with its seat key over the writer id, a `seq` and the
+chain head at that `seq`: a short-term seal is one Ed25519 signature, a
+long-term seal (REC-30) carries a second, post-quantum one.
+`parinn verify` MUST check every seal against the seat key that made it, each
+signature of a long-term seal included, and exit 3 on a mismatch.
 Events after a writer's newest seal MUST be shown and recalled as unsigned.
+`parinn verify`, `parinn status`, the room view and the recall envelope MUST show
+each address range's seal class, `unsigned`, `short-term sealed` or
+`long-term sealed`, that of the strongest seal covering it, and that seal.
+Two seals of different kinds at one chain head are never equivocation (PEER-10).
 
 ### REC-19
 
@@ -286,37 +292,37 @@ Events after a writer's newest seal MUST be shown and recalled as unsigned.
 A witnessed run's MCP server MUST seal each of its run seats' writers but the
 seat ingest starts, covering the hook handlers' appends, within 2 s† of any
 unsealed append and when the run stops; a paired phone MUST seal its device
-seat's writer (open: OQ-39), and the core every other writer, after each append
-(open: OQ-40); `parinn ingest` MUST append, even while that server runs, to one
-run seat it starts beside each run seat it extends, which every later
-`parinn ingest` extends, in that seat's room, naming it, taking over its role
-and sharing its add where it has one (beside a personal-room seat, a member
-while that seat is), whose key the core MUST keep like a device seat's, and
-which only the key that certified the run seat it names, or the key a rotation
-names in its place (PRV-12), MAY certify, by a seat certificate naming it an
-ingest seat beside that run seat (PRV-11, PRV-13); any other seat naming a run
-seat MUST share no add or role (SEC-27); after a node identity change (REC-24),
-or once a key such a seat needs is missing (SEC-10), `parinn ingest` MUST append
-what remains of a run recorded before it to such a seat in the personal room,
-certified by a device key or token key that makes its writer `witnessed`
-(PRV-13), by a seat certificate naming it an ingest seat.
-Until a witnessed run's MCP server holds its run-seat key, the hook handlers
-MUST append nothing for that run, holding what they observed at the transcript's
-ingest marker, at the offset where its hook fired, for the MCP server to append
-once it does; a run no MCP server serves MUST reach the record only through
-`parinn ingest` (REC-22), and each harness session for whose `SessionStart` hook
-observation no MCP server took the session binding within 30 s†, which the first
-of each later hook handler of that harness session, `parinn status` and
-`parinn ingest` to find it MUST count and audit as a failure, once, saying
-whether any MCP server has taken a session binding on this node (`parinn status`
-MUST say so too), each run whose harness session ends before any MCP server
-holds its run-seat key, and each run whose MCP server stopped with part of its
-transcript past an ingest marker, MUST be counted and audited until its events
-reach the record (I6), each earlier wait only audited.
-A writer MUST close its open segment at every turn end and subagent end its
-transcripts record, at its harness session's end, and at least every 30 s† while
-a run is active. `parinn verify` and `parinn status` MUST report every writer
-chain ended without a closed segment.
+seat's writer (open: OQ-39), and the core every other writer, within 2 s† of any
+unsealed append, never after each append (open: OQ-40, who holds the key);
+`parinn ingest` MUST append, even while that server runs, to one run seat it
+starts beside each run seat it extends, which every later `parinn ingest`
+extends, in that seat's room, naming it, taking over its role and sharing its
+add where it has one (beside a personal-room seat, a member while that seat is),
+whose key the core MUST keep like a device seat's, and which only the key that
+certified the run seat it names, or the key a rotation names in its place
+(PRV-12), MAY certify, by a seat certificate naming it an ingest seat beside
+that run seat (PRV-11, PRV-13); any other seat naming a run seat MUST share no
+add or role (SEC-27); after a node identity change (REC-24), or once a key such
+a seat needs is missing (SEC-10), `parinn ingest` MUST append what remains of a
+run recorded before it to such a seat in the personal room, certified by a
+device key or token key that makes its writer `witnessed` (PRV-13), by a seat
+certificate naming it an ingest seat. Until a witnessed run's MCP server holds
+its run-seat key, the hook handlers MUST append nothing for that run, holding
+what they observed at the transcript's ingest marker, at the offset where its
+hook fired, for the MCP server to append once it does; a run no MCP server
+serves MUST reach the record only through `parinn ingest` (REC-22), and each
+harness session for whose `SessionStart` hook observation no MCP server took the
+session binding within 30 s†, which the first of each later hook handler of that
+harness session, `parinn status` and `parinn ingest` to find it MUST count and
+audit as a failure, once, saying whether any MCP server has taken a session
+binding on this node (`parinn status` MUST say so too), each run whose harness
+session ends before any MCP server holds its run-seat key, and each run whose
+MCP server stopped with part of its transcript past an ingest marker, MUST be
+counted and audited until its events reach the record (I6), each earlier wait
+only audited. A writer MUST close its open segment at every turn end and
+subagent end its transcripts record, at its harness session's end, and at least
+every 30 s† while a run is active. `parinn verify` and `parinn status` MUST
+report every writer chain ended without a closed segment.
 
 ### REC-20
 
@@ -583,3 +589,43 @@ Each result another run leaves `unbound` MUST be reported with why, naming that
 run by its writers, never by transcript text, and counted and audited under
 `result_receipt_unbound` (ENG-42, I6); the decision MUST read only the writer
 logs and the node's key set, never a clock or the disk (I10).
+
+### REC-30
+
+- Pri: P1
+- Ver: T
+- Traces: I6, I8, I10
+
+A long-term seal MUST be a seal (REC-18) holding two signatures over the same
+bytes, Ed25519 and a post-quantum one, in a list that names each signature's
+algorithm; its signed bytes MUST name the algorithm set, so that no signature
+can be stripped, and its seat key MUST declare that set (PRV-12). A writer MUST
+make a long-term seal at its run's stop, at a seat-key rotation, before a range
+leaves the node in a peer offer, a bundle, a backup or an export, and at least
+every 5 min† while it is active; no setting MAY raise that interval above 1 h†,
+and managed policy MAY fix it. A long-term seal MUST never delay a short-term
+seal: one whose signing fails or overruns its budget MUST be counted and audited
+(I6), the writer keeps making short-term seals, and the next trigger tries
+again. The post-quantum algorithm MUST be a setting, in configuration, naming a
+registry entry, ML-DSA-87 until SLH-DSA-128s joins the registry under its own
+accepted ADR; a change MUST be a seat-key rotation, seals made before it MUST
+stay verifiable, and a verifier MUST refuse a seal whose algorithm set its key
+does not declare. Managed policy MAY fix the setting. A long-term seal covers
+every earlier seal of its writer through the chain head. `parinn status` MUST
+show, per writer, the age of its oldest short-term seal newer than its newest
+long-term seal, computed when shown and never stored.
+
+### REC-31
+
+- Pri: P1
+- Ver: T
+- Traces: I1, I10
+
+Every digest the record's hash chain, commitments, seals, audit log's hash chain
+and canonical digests use MUST be SHA-384 and name its hash, so that a change of
+hash is a new algorithm id and an encoding version recorded in `meta`, never a
+silent reinterpretation; the registry MUST reserve SHA3-384 and SHA-512. A
+segment's digest (REC-21) and an arrival event's range digest are among them; a
+result receipt's and the release executable's digests are not the record's. A
+verifier MUST refuse a digest whose hash it does not know or that `meta` does
+not record, and count and audit each refusal (I6).

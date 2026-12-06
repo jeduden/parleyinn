@@ -47,7 +47,15 @@ summary: >-
   seals its writer. A **seat-key rotation**, signed by the old and the new key,
   keeps the seat's id and writer (SEC-27). Any other key minted in its place
   starts a new seat and writer that names the old one, inherits no add, role or
-  appointment and is a member only as Seat says (SEC-27).
+  appointment and is a member only as Seat says (SEC-27). A seat
+  key may hold a post-quantum key beside its Ed25519 one, and declares its
+  algorithm set (REC-30, PRV-12). It makes two kinds of seal (REC-18). A
+  **short-term seal** is one Ed25519 signature, kept like any seal and covered
+  by a later long-term seal. A **long-term seal** adds a post-quantum signature
+  (REC-30) and covers every earlier seal of its writer through the chain head,
+  which an ingest seat, having no run, makes only at the other triggers. An
+  address range's **seal class** is `unsigned`, `short-term sealed` or
+  `long-term sealed`: that of the strongest seal covering it.
 - **Device key**: A device's key, certified by a principal key's **device
   certificate**, with a **device scope** (the kinds of principal act it may
   sign, and of post and pin its seats may write) and a maximum rule level. It

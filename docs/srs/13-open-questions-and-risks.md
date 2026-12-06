@@ -247,8 +247,8 @@ summary: >-
   the bridge component record?
   LANE-24 needs the device seat's key for a room act taken in the browser room
   view, which SEC-10 keeps in the core, and REC-19 needs a core process to seal
-  after each append the room view makes, which no requirement provides (VIEW-03,
-  OWN-22, SEC-28).
+  within 2 s† of each room-view append, which no
+  requirement provides (VIEW-03, OWN-22, SEC-28).
   Options: only the core holds keys, and each component passes what it records
   to the core, which checks it (recommended); components append unsigned events
   and the core seals them later, passing only acts signed when recorded; each

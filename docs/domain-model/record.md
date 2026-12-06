@@ -56,9 +56,9 @@ summary: >-
   ADM-11). A node refuses to open a store or segment newer than it supports
   (ADM-05), and refuses and audits a segment of any version it does not support
   (REC-21).
-- **Seal**: A seat key's signature over its writer id, a seq and the chain head
-  at that seq (REC-18), made where that key lives (REC-19). Events after the
-  newest seal are unsigned.
+- **Seal**: A seat key's signature, two for a long-term seal, over its
+  writer id, a seq and the chain head there (REC-18), made where that key
+  lives (REC-19). Later events are unsigned.
 - **Prompt commitment**: A commitment to the
   redacted text a `UserPromptSubmit` hook handler got, under its own random key
   kept only on this node, recorded with the hook input's `prompt_id` in a

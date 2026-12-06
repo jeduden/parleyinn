@@ -76,13 +76,13 @@ Purge replaces event content with nothing and keeps the row's address, `hash`,
 ## 8.3 Canonical encoding
 
 The hash chain (REC-10) and the audit chain (OPS-02) MUST use the JSON
-Canonicalization Scheme (RFC 8785) over a documented field set, with SHA-256
-**(N)**. The field set and encoding version are recorded in `meta` so that
-future changes remain verifiable.
+Canonicalization Scheme (RFC 8785) over a documented field set, with the hash
+REC-31 names **(N)**. The field set and encoding version are recorded in `meta`
+so that future changes remain verifiable.
 
 The [canonical digest](../domain-model/record.md) of a derived artifact
-(ADM-08) MUST be SHA-256 over the canonical encoding of its content: every
-value any read of it can return, row by row in key order, together with its
+(ADM-08) MUST be a digest (REC-31) over the canonical encoding of its content:
+every value any read of it can return, row by row in key order, together with its
 schema and every stored setting that decides what a read returns, such as the
 search index's tokenizer and ranking configuration. Its field set and version
 are recorded in `meta` **(N)**.
