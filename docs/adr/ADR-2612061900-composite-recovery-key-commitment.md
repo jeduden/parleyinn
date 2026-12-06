@@ -82,6 +82,9 @@ It amends the commitment digest of ADR-2610142218.
   randomized; verification is a pure function of bytes and the key set.
 - A PQ verification failure rejects the object, counted and audited, and
   never accepts unverified content (I2, I6, I9).
+- Custody widens for a node with an authenticator: none holds ML-DSA-87
+  today, so such a node keeps the whole recovery key, as a node without
+  an authenticator does, until it leaves the node.
 - A signature grows by about 4.6 KB per ML-DSA-87 signature; key events
   and certificates are rare, so the store barely grows.
 - Left to later records: verification policy (`accept-classical`,

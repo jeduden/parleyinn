@@ -410,7 +410,7 @@ Feature: Provenance and trust (PRV)
     Then the waiting appends land and no "minted anew" was recorded
     Given a second isolated ParleyInn home with no authenticator and no managed-policy recipient key
     When ParleyInn starts there for the first time
-    Then its recovery key is kept in an entry of its own, and "parinn status" shows it is on the node
+    Then its recovery key, a composite of an Ed25519 key and an ML-DSA-87 key, is kept in an entry of its own, and "parinn status" shows it is on the node
     When the person runs "parinn recovery-key write" at the controlling terminal, naming a new file outside every worktree and the ParleyInn home, and types a passphrase twice
     Then the file is created exclusively, readable only by the person's OS user, holds none of the recovery key's bytes raw, hex or base64, its header names the key derivation's parameters, it is read back and checked against the committed digest, and only then is the recovery key erased from the node
     And the principal act is recorded with provenance "operator" and names no file
@@ -424,6 +424,9 @@ Feature: Provenance and trust (PRV)
     Then it is void, audited and counted
     When a managed-policy listing naming a recipient key and a directory is recorded
     Then each new recovery key is written at once, encrypted to the recipient key, to a new file in that directory, audited, and erased from the node
+    Given a third isolated ParleyInn home with an enrolled authenticator that cannot hold an ML-DSA-87 key
+    When ParleyInn starts there for the first time
+    Then the authenticator supplies none of the recovery key, ParleyInn mints the whole composite and keeps it in an entry of its own, and "parinn status" shows it is on the node
     And a recorded I2 security review of this requirement exists before it ships
 
   @PRV-18 @P0 @I2 @I6 @I10 @pending
