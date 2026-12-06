@@ -1,7 +1,7 @@
 ---
 id: ADR-2612061440
 title: "Short-term and long-term seals, ML-DSA-87 now and SHA-384"
-status: proposed
+status: accepted
 summary: >-
   On the stakeholder's choice of 6 December 2026, REC-18 gains two kinds
   of seal: a short-term seal, one Ed25519 signature within 2 s of an
@@ -12,20 +12,19 @@ summary: >-
   node setting and SLH-DSA-128s is the next registry entry. REC-31 moves
   every digest of the record to SHA-384, naming its hash, with SHA3-384
   reserved. REC-31 moves the chain head that
-  PRV-12 and PRV-16 carry, so ENG-29 asks for a named human security
-  reviewer's approval, still to be recorded; until then this stays
-  proposed.
+  PRV-12 and PRV-16 carry, and the named human security reviewer,
+  Jan-Eric (`jeduden`), approved that on 6 December 2026 (ENG-29).
 ---
 # ADR-2612061440: short-term and long-term seals, ML-DSA-87 now and SHA-384
 
-Proposed on 6 December 2026, on the stakeholder's choices in the project
+Accepted on 6 December 2026, on the stakeholder's choices in the project
 thread "Report on seal overhead of hybrid signing". It chooses between
 the seal options of the post-quantum migration plan (§5.4) and records
 the numbers that decided it. REC-31 moves the chain head that PRV-12
 and PRV-16 carry to SHA-384, so ENG-29 asks for a named human security
-reviewer's approval. It is not recorded yet, and this ADR is accepted
-only once it is. The digests PRV-13 names, and key fingerprints and
-ids, move in a later ADR.
+reviewer's approval. Jan-Eric (`jeduden`) gave it on 6 December 2026
+by choosing "Approve" on that question in the project thread. The
+digests PRV-13 names, and key fingerprints and ids, move in a later ADR.
 
 ## Context
 
@@ -76,7 +75,8 @@ Xeon.
   within 2 s of any unsealed append, never after each append. Who holds
   the key stays open.
 - **Hash (REC-31).** Every digest of the record's hash chain,
-  commitments, seals and canonical digests is SHA-384 and
+  commitments, seals and canonical digests, but the arrival digest
+  PRV-13 names, is SHA-384 and
   names its hash. The registry reserves SHA3-384 and SHA-512. A
   verifier refuses a digest whose hash it does not know. The audit
   chain's digests (OPS-02), receipts' check-entry digests and the release
@@ -115,8 +115,8 @@ signature per append.
 
 ## ADR-2610142218 on acceptance
 
-[ADR-2610142218][hash] fixed the record's hash to SHA-256 and stays
-accepted until this record is. [ADR-2612061441][succ] then replaces it,
+[ADR-2610142218][hash] fixed the record's hash to SHA-256.
+[ADR-2612061441][succ] replaces it,
 with the `sha2` crate's SHA-384 and HMAC-SHA-384 for the commitment, and
 the old record is marked superseded in the same change. The audit
 chain stays SHA-256, and digests PRV-13 names, and key fingerprints and
