@@ -265,12 +265,14 @@ Feature: Record (REC)
   @REC-18 @P1 @I6 @I10 @pending
   Scenario: writer seals are verified and events past the newest seal show as unsigned
     Given an isolated ParleyInn home
-    And a writer whose log contains 30 events and is sealed at seq 20 with its seat key
-    And a second writer whose seal at seq 10 has one altered byte
+    And a writer whose log contains 30 events and is sealed at seq 20 with a short-term seal of its seat key and at seq 10 with a long-term seal
+    And a second writer whose short-term seal at seq 10 has one altered byte, and a fourth whose short-term and long-term seals both sit at seq 10 and verify
+    And a third writer whose long-term seal at seq 10 has one altered byte of its post-quantum signature
     When the person runs "parinn verify"
-    Then the command exits 3 and names the second writer's seal at seq 10 as a mismatch
-    And the first writer's seal, over its writer id, seq 20 and the chain head at seq 20, verifies against the seat key that made it
-    And events 21 to 30 of the first writer are shown and recalled as "unsigned"
+    Then the command exits 3 and names the second writer's seal at seq 10 and the third writer's seal at seq 10 as mismatches
+    And the fourth writer's two seals at one chain head are not reported as a fork
+    And the first writer's seals, over its writer id, the seq and the chain head at that seq, verify against the seat key that made them, both signatures of the long-term seal included
+    And events 21 to 30 of the first writer are shown and recalled as "unsigned", events 11 to 20 as "short-term sealed" and events 1 to 10 as "long-term sealed", each with the seal it rests on, by "parinn verify", "parinn status", the room view and the recall envelope
     And each seal refers to event content only through the commitments its chain head covers
     And merging the first writer's closed segments outside every hook budget, or rewriting them for a purge, keeps each of its seals verifiable
     And "parinn backup create" copies an open segment only up to a fresh seal
@@ -293,8 +295,8 @@ Feature: Record (REC)
     And a third harness session, for whose "SessionStart" hook observation no MCP server took the session binding within 30 s, is counted and audited as a failure once, by whichever of its next hook handler, "parinn status" and "parinn ingest" finds it first
     And that failure's audit entry and "parinn status" each say whether any MCP server on this node has taken a session binding
     And "parinn verify" and "parinn status" each report the other writer's chain as ended without a closed segment
-    And the paired phone sealed its device seat's writer with that seat's key after each append to it
-    And the core sealed every writer but the witnessed run's run seats' and the paired phone's, the ingested run's run seat's writer and this node's device seat's writer included, after each append to it
+    And the paired phone sealed its device seat's writer with that seat's key within 2 s of each unsealed append to it
+    And the core sealed every writer but the witnessed run's run seats' and the paired phone's, the ingested run's run seat's writer and this node's device seat's writer included, within 2 s of each unsealed append to it, so that a burst of 20 appends in 1 s is covered by one seal and not by 20
 
     Examples:
       | moment                                                             |
