@@ -52,7 +52,7 @@ summary: >-
   algorithm set (REC-30, PRV-12). It makes two kinds of seal (REC-18). A
   **short-term seal** is one Ed25519 signature, kept like any seal and covered
   by a later long-term seal. A **long-term seal** adds a post-quantum signature
-  (REC-30) and covers every earlier seal of its writer through the chain head,
+  (REC-30) and covers every event of its writer through the chain head,
   which an ingest seat, having no run, makes only at the other triggers. An
   address range's **seal class** is `unsigned`, `short-term sealed` or
   `long-term sealed`: that of the strongest seal covering it.

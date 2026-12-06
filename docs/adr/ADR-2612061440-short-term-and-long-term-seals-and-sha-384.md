@@ -69,11 +69,11 @@ Xeon.
   within 2 s of any unsealed append, never after each append. Who holds
   the key stays open.
 - **Hash (REC-31).** Every digest of the record's hash chain,
-  commitments, seals, audit chain and canonical digests is SHA-384 and
+  commitments, seals and canonical digests is SHA-384 and
   names its hash. The registry reserves SHA3-384 and SHA-512. A
-  verifier refuses a digest whose hash it does not know. Receipts'
-  check-entry digests and the release executable's digest stay SHA-256
-  until a record of their own moves them.
+  verifier refuses a digest whose hash it does not know. The audit
+  chain's digests (OPS-02), receipts' check-entry digests and the release
+  executable's digest stay SHA-256 until a record of their own moves them.
 
 ## Why
 
@@ -89,7 +89,7 @@ Xeon.
   forge only the short-term seals newer than the writer's newest
   long-term seal: none after a clean stop, at most 5 min of seals after a
   crash. The chain is SHA-256 now and SHA-384 later; a seal commits to
-  its head by hash, so one long-term seal covers all earlier history.
+  its head by hash, so one long-term seal covers all earlier events.
 - **SHA-384 follows the CNSA 2.0 profile** the advisory of December 2026
   names, at 2.9 % more event bytes and a short-term seal 32 bytes
   larger. It is slower than SHA-256 on this machine and faster on a
@@ -104,6 +104,15 @@ bytes, that is 38 KB an hour in place of 437 KB. A component's newest
 appends are unsigned for up to 2 s, not for none, and show as such
 (REC-18). The core needs one seal timer per writer it holds, not one
 signature per append.
+
+## Amends ADR-2610142218
+
+[ADR-2610142218][hash] fixed the record's hash to SHA-256 and its
+commitment to HMAC-SHA-256. From the version REC-31 ships, the hash
+chain, ids and fingerprints derived from keys, canonical digests and
+seals use SHA-384 and the commitment HMAC-SHA-384, each naming its hash.
+That record's decision text stays as it is until then, and its
+dependency, the `sha2` crate, serves both. The audit chain stays SHA-256.
 
 ## Alternatives
 
@@ -133,3 +142,5 @@ signature per append.
   SHA3-384 speed on a machine without SHA-256 instructions; and the
   stakeholder's reading of a cheaper attack on Ed25519, for which no
   source exists yet, which could shorten the interval.
+
+[hash]: ADR-2610142218-hash-sha2.md

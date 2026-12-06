@@ -599,21 +599,24 @@ logs and the node's key set, never a clock or the disk (I10).
 A long-term seal MUST be a seal (REC-18) holding two signatures over the same
 bytes, Ed25519 and a post-quantum one, in a list that names each signature's
 algorithm; its signed bytes MUST name the algorithm set, so that no signature
-can be stripped, and its seat key MUST declare that set (PRV-12). A writer MUST
-make a long-term seal at its run's stop, at a seat-key rotation, before a range
-leaves the node in a peer offer, a bundle, a backup or an export, and at least
-every 5 min† while it is active; no setting MAY raise that interval above 1 h†,
-and managed policy MAY fix it. A long-term seal MUST never delay a short-term
-seal: one whose signing fails or overruns its budget MUST be counted and audited
-(I6), the writer keeps making short-term seals, and the next trigger tries
-again. The post-quantum algorithm MUST be a setting, in configuration, naming a
+can be stripped, and its seat key MUST declare that set (PRV-12).
+A writer MUST make a long-term seal at its run's stop, at a seat-key rotation
+and before a range leaves the node in a peer offer, a bundle, a backup or an
+export, and, while it is active, at an interval a setting names: 5 min† by
+default, never above 1 h†, which managed policy MAY fix.
+A long-term seal MUST never delay a short-term seal: one whose signing fails or
+overruns its budget MUST be counted and audited (I6), the writer keeps making
+short-term seals, and the next trigger tries again.
+The post-quantum algorithm MUST be a setting, in configuration, naming a
 registry entry, ML-DSA-87 until SLH-DSA-128s joins the registry under its own
 accepted ADR; a change MUST be a seat-key rotation, seals made before it MUST
 stay verifiable, and a verifier MUST refuse a seal whose algorithm set its key
-does not declare. Managed policy MAY fix the setting. A long-term seal covers
-every earlier seal of its writer through the chain head. `parinn status` MUST
-show, per writer, the age of its oldest short-term seal newer than its newest
-long-term seal, computed when shown and never stored.
+does not declare. Managed policy MAY fix the setting.
+A long-term seal covers every event of its writer through its chain head, so it
+covers what each earlier seal's head covers; the earlier seals are not signed
+over, and dropping one loses nothing a long-term seal covers. `parinn status`
+MUST show, per writer, the age of its oldest short-term seal newer than its
+newest long-term seal, computed when shown and never stored.
 
 ### REC-31
 
@@ -621,11 +624,12 @@ long-term seal, computed when shown and never stored.
 - Ver: T
 - Traces: I1, I10
 
-Every digest the record's hash chain, commitments, seals, audit log's hash chain
-and canonical digests use MUST be SHA-384 and name its hash, so that a change of
-hash is a new algorithm id and an encoding version recorded in `meta`, never a
-silent reinterpretation; the registry MUST reserve SHA3-384 and SHA-512. A
-segment's digest (REC-21) and an arrival event's range digest are among them; a
-result receipt's and the release executable's digests are not the record's. A
+Every digest the record's hash chain, commitments, seals and canonical digests
+use MUST be SHA-384 and name its hash, so that a change of hash is a new
+algorithm id and an encoding version recorded in `meta`, never a silent
+reinterpretation; the registry MUST reserve SHA3-384 and SHA-512. A segment's
+digest (REC-21) and an arrival event's range digest are among them; the audit
+chain's (OPS-02), a result receipt's and the release executable's digests are
+not the record's and keep SHA-256 until a requirement of their own moves them. A
 verifier MUST refuse a digest whose hash it does not know or that `meta` does
 not record, and count and audit each refusal (I6).
