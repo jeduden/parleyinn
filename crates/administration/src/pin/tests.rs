@@ -60,6 +60,8 @@ fn a_pin_act_missing_a_field_is_no_pin() {
         json!({"room": "r", "priority": 1, "text": "t"}),
         json!({"room": "r", "pin_type": "constraint", "text": "t"}),
         json!({"room": "r", "pin_type": "constraint", "priority": 1}),
+        json!({"room": "r", "pin_type": "constraint", "priority": "1", "text": "t"}),
+        json!({"room": "r", "pin_type": "constraint", "priority": -1, "text": "t"}),
     ];
     for content in bad {
         assert!(pins(&[recorded(1, ADD, content)]).is_empty());

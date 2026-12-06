@@ -213,3 +213,17 @@ fn a_text_holding_a_secret_is_refused_not_stored_altered() {
     let (_, listed, _) = p.invoke(&["pin", "list"], &DEV);
     assert_eq!(listed, "");
 }
+
+#[test]
+fn a_pin_is_refused_while_the_principal_s_configuration_fails() {
+    let p = Process::new();
+    p.configure("recall.max_k = 500\n");
+
+    let (code, out, err) = p.invoke(&["pin", "add", "t"], &DEV);
+
+    assert_eq!((code, out.as_str()), (EXIT_USAGE, ""));
+    assert!(err.contains("key \"recall.max_k\": out of range"), "{err}");
+    p.configure("");
+    let (_, listed, _) = p.invoke(&["pin", "list"], &DEV);
+    assert_eq!(listed, "");
+}

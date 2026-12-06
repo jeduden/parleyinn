@@ -103,6 +103,12 @@ fn add(
         Ok(t) => t,
         Err(e) => return failed(OP, &e, stderr),
     };
+    // While the principal's configuration fails, its redaction patterns
+    // are unknown, so no text is checked against them (SEC-08).
+    let loaded = &taking.settings.loaded;
+    if loaded.principal_layer_failed() {
+        return crate::invalid_layers(OP, loaded, stderr);
+    }
     // A pin's text is stored verbatim, so text a redaction would change
     // is refused, never stored altered or with its secret (SEC-08, PIN-03).
     let redactor = crate::ingest_command::redactor(ctx, &taking.settings.resolved.settings, stderr);
