@@ -7,9 +7,9 @@
 # or read, it says in the job's summary and goes on with no comparison,
 # and it never fails the review (I6, I9).
 #
-# Run by .github/workflows/review.yml, which hands it its values in
-# the environment; it takes the shell's default, no pipefail. Writes
-# `file` to the step's outputs, empty when no earlier report qualifies.
+# Run by scripts/review-usage.sh, which has the values the workflow hands
+# it in the environment; it takes the shell's default, no pipefail.
+# Prints the file's path, nothing when no earlier report qualifies.
 set +e
 
 dir="$RUNNER_TEMP/previous-usage"
@@ -41,10 +41,10 @@ fetch() {
 if ! fetch; then
   file=""
   note="The usage report of the earlier review could not be fetched, so the report compares nothing."
-  echo "::warning::$note"
+  echo "::warning::$note" >&2
 fi
 
-echo "::notice::$note"
+echo "::notice::$note" >&2
 echo "$note" >> "$GITHUB_STEP_SUMMARY"
-echo "file=$file" >> "$GITHUB_OUTPUT"
+echo "$file"
 exit 0

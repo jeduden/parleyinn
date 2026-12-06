@@ -10,6 +10,9 @@
 # takes the shell's default, no pipefail.
 set +e
 
+# The previous review's report, best effort and only from main's review
+# workflow's artifacts; it prints its path, or nothing.
+PREVIOUS_USAGE=$(scripts/review-previous-usage.sh)
 if cargo run --locked --quiet --offline -p review-run -- usage --workdir . --out review/usage \
   --spent-before "${SPENT:-0}" ${PREVIOUS_USAGE:+--previous "$PREVIOUS_USAGE"}; then
   echo "The token-usage report, report.html, and its data, usage.json, are in the review-usage-$PULL artifact." >> "$GITHUB_STEP_SUMMARY"
