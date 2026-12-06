@@ -486,7 +486,8 @@ Feature: Engineering quality (ENG)
     Given the repository checkout
     When the review workflow runs, whatever the review's end
     Then it writes the token-usage report after the review with always() by review-run usage, a step that fails open, and the scrub of the Claude Code OAuth token covers review/usage
+    And a review the workflow reuses runs no agent and writes no report, and review-run usage, given the staged credential, scrubs every text it prints and writes of the Claude Code OAuth token itself and fails the job on a form found
     And the workflow keeps both files for 90 days as an artifact named for the pull request only after the scrub of the Claude Code OAuth token covered them and succeeded
-    And given a review whose agents' run logs hold results with their model usage, review-run usage writes review/usage/usage.json and a self-contained review/usage/report.html with each run's tokens by class and cost from its result, its tier, the review's cost by tier, the cost cap used and the requirement ids repeated across context files and the bundle written to each generalist
+    And given a review whose agents' run logs hold results with their model usage, review-run usage writes review/usage/usage.json and a self-contained review/usage/report.html with no script and no network, each run's agent, tier, part, model, turns, duration, outcome, tokens by class, cost from its result, bytes handed and files read, the review's cost by token class and tier, the cost cap used and the requirement ids repeated across review contexts and the bundle written to each generalist
     And given the previous review's usage report from main's review workflow's artifacts it compares the two reviews
     And a log, a previous report or a write that fails is a counted warning and a note on the page, and the review does not fail

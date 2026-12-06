@@ -334,18 +334,18 @@ the forge issue holds no other permission to write.
 - Pri: P1
 - Ver: T
 
-Every review the workflow runs MUST write, whatever its end, a token-usage
-report of its agents' runs: `review/usage/usage.json`, the data, and
-`review/usage/report.html`, one page with its style and charts inline, no
+Every review the workflow runs MUST write, whatever its end, a run report (the
+token-usage report) of its agents' runs: `review/usage/usage.json`, the data,
+and `review/usage/report.html`, one page with its style and charts inline, no
 script and no network, on which every string an agent's run shaped stands as
 escaped text. A review the workflow reuses (ENG-37) runs no agent and writes no
 report.
-It MUST take each run's tokens by class and its cost from the result of that
+It MUST take each run's model tokens by class and its cost from the result of that
 run's log, which sums the run, and MUST show, for each run, the agent, its tier,
 its part, its model, its turns, its duration, its outcome, its cost, the bytes
 it was handed and the files it read; for the review, the cost by token class,
 overall and by tier, the cost cap used (ENG-38), the requirement ids quoted in
-more than one agent's context file and the bundle written to each generalist.
+more than one agent's review context and the bundle written to each generalist.
 Given the previous review's report, fetched best effort from main's review
 workflow's artifacts only, it MUST compare the two reviews.
 The workflow MUST keep both files for 90 days as an artifact named for the pull
@@ -353,4 +353,9 @@ request, only once the scrub of the Claude Code OAuth token (ENG-28) covered
 them and succeeded.
 A failure to read a log, to fetch the previous report or to write the report
 MUST be a warning and a note on the page, counted, and MUST NOT fail the
-review.
+review; a report that cannot be written has no page, so its note goes to the
+job summary.
+`review-run usage` MUST scrub every text it prints and writes, notes included,
+of the Claude Code OAuth token itself, given the staged credential, before the
+workflow's scrub step (ENG-28), quote and bound every string an agent chose that
+a note names, and end the job in a failure when it found a form of the token.
