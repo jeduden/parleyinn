@@ -629,7 +629,7 @@ Every digest the record's hash chain, commitments, seals and canonical digests
 use MUST be SHA-384 and name its hash, so that a change of hash is a new
 algorithm id and an encoding version recorded in `meta`, never a silent
 reinterpretation; the registry MUST reserve SHA3-384 and SHA-512. A segment's
-digest (REC-21) is among them, and a digest that PRV-08 or PRV-13 names keeps its
+digest (REC-21) is among them, and a digest that PRV-13 names keeps its
 hash until an ADR under ENG-29 moves it; the audit
 chain's (OPS-02), a result receipt's and the release executable's digests are
 not the record's and keep SHA-256 until a requirement of their own moves them. A

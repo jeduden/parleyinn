@@ -28,7 +28,7 @@ Feature: Short-term and long-term seals, and the digest they and the record rest
     And a record of 40 events with seals and a canonical digest of a derived artifact
     When the person runs "parinn verify"
     Then the command exits 0
-    And every digest of the hash chain, the commitments, the seals and the canonical digest is SHA-384, and the audit chain's, a result receipt's and the release executable's stay SHA-256 and name their hash
+    And every digest of the hash chain, the commitments, the seals and the canonical digest is SHA-384, the range digest PRV-13 names, the audit chain's, a result receipt's and the release executable's stay as they were and name their hash
     And "meta" records the hash and its encoding version
     And the registry reserves SHA3-384 and SHA-512 and no digest of either is accepted until its own version ships
     When one digest of the chain is rewritten to name a hash the verifier does not know

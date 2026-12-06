@@ -58,7 +58,7 @@ summary: >-
   (REC-21).
 - **Seal**: A seat key's signature, two for a long-term seal, over its
   writer id, a seq and the chain head there (REC-18), made where that key
-  lives (REC-19). Later events are unsigned.
+  lives (REC-19). Newer events are unsigned.
 - **Prompt commitment**: A commitment to the
   redacted text a `UserPromptSubmit` hook handler got, under its own random key
   kept only on this node, recorded with the hook input's `prompt_id` in a
