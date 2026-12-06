@@ -177,7 +177,7 @@ fn report_cases() -> Vec<Case> {
                 "if let Some(previous) = previous.filter(|_| false) {",
             ),
             check(),
-            "a page with no comparison",
+            "compares no rounds",
         ),
     ]
 }
