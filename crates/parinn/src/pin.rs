@@ -7,12 +7,13 @@
 use std::io::Write;
 
 use administration::act::{self, Act};
-use administration::pin::{self, Pin};
+use administration::pin::{self, Candidate, Pin};
 use audit::entry::{Counter, Kind, Occurrence};
 use redaction::Redactor;
 use serde_json::json;
 
 use crate::act::{Taking, at_terminal};
+use crate::event::inline;
 use crate::{Context, EXIT_FAILURE, EXIT_USAGE, failed, json_flag, written};
 
 /// The pin type and priority a pin takes when the person names none.
@@ -167,14 +168,14 @@ fn list(
         Ok(t) => t,
         Err(e) => return failed(OP, &e, stderr),
     };
-    let acts = act::acts(&taking.store, &taking.node);
-    let pins = acts
-        .map(|acts| pin::pins(&acts))
-        .map_err(|e| failed(OP, &e, stderr));
+    let read = |e: administration::AdminError| failed(OP, &e, stderr);
+    let acts = act::acts(&taking.store, &taking.node).map(|acts| pin::pins(&acts));
+    let candidates = pin::candidates(&taking.store, &taking.node);
+    let both = acts.and_then(|p| candidates.map(|c| (p, c)));
 
-    pins.map_or_else(
+    both.map_err(read).map_or_else(
         |code| code,
-        |p| written(write_pins(&p, as_json, stdout), stderr),
+        |(p, c)| written(write_listing(&p, &c, as_json, stdout), stderr),
     )
 }
 
@@ -201,11 +202,19 @@ fn rejected(
     code
 }
 
-/// Writes `pins`, one a line, or as one JSON array.
-fn write_pins(pins: &[Pin], as_json: bool, out: &mut dyn Write) -> std::io::Result<()> {
+/// Writes `pins`, then the pin candidates, one a line, or as one JSON
+/// object. A candidate is shown with provenance `assistant`, marked
+/// untrusted (PIN-02).
+fn write_listing(
+    pins: &[Pin],
+    candidates: &[Candidate],
+    as_json: bool,
+    out: &mut dyn Write,
+) -> std::io::Result<()> {
     if as_json {
-        let items: Vec<_> = pins.iter().map(as_value).collect();
-        return writeln!(out, "{}", json!(items));
+        let pins: Vec<_> = pins.iter().map(as_value).collect();
+        let candidates: Vec<_> = candidates.iter().map(candidate_value).collect();
+        return writeln!(out, "{}", json!({"pins": pins, "candidates": candidates}));
     }
     for pin in pins {
         let (seq, kind, priority) = (pin.seq, &pin.pin_type, pin.priority);
@@ -217,8 +226,27 @@ fn write_pins(pins: &[Pin], as_json: bool, out: &mut dyn Write) -> std::io::Resu
         let line = format!("{seq} {kind} {priority} {standing}: {}", pin.text);
         writeln!(out, "{line}")?;
     }
+    for c in candidates {
+        let line = format!(
+            "candidate {} {} assistant untrusted: {}",
+            c.address,
+            c.pin_type,
+            inline(&c.text)
+        );
+        writeln!(out, "{line}")?;
+    }
 
     Ok(())
+}
+
+fn candidate_value(c: &Candidate) -> serde_json::Value {
+    json!({
+        "address": c.address.to_string(),
+        "type": c.pin_type,
+        "text": c.text,
+        "provenance": "assistant",
+        "trust": "untrusted",
+    })
 }
 
 fn as_value(pin: &Pin) -> serde_json::Value {

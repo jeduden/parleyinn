@@ -527,3 +527,40 @@ fn a_recorded_pin_add_reads_back_as_a_qualifying_pin() {
     assert_eq!(pins.len(), 1);
     assert!(pins[0].qualifies());
 }
+
+#[test]
+fn a_recorded_pin_candidate_reads_back_untrusted_beside_no_pin() {
+    use record::commitment::CommitmentKey;
+    use store::NewEvent;
+
+    let mut s = started();
+    let candidate = |content: serde_json::Value| NewEvent {
+        kind: EventKind::PinCandidate,
+        provenance: Provenance::Assistant,
+        content,
+        commitment_key: CommitmentKey::from_bytes([7; 32]),
+        transcript_timestamp: None,
+    };
+    let unreadable = [
+        candidate(json!({"text": "no type"})),
+        candidate(json!({"pin_type": "fact"})),
+    ];
+    let writer = s.node.device_writer();
+    s.store
+        .append(
+            writer,
+            &[
+                candidate(json!({"text": "Always run tests", "pin_type": "constraint"})),
+                unreadable[0].clone(),
+                unreadable[1].clone(),
+            ],
+        )
+        .unwrap();
+
+    let found = crate::pin::candidates(&s.store, &s.node).unwrap();
+
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].text, "Always run tests");
+    assert_eq!(found[0].pin_type, "constraint");
+    assert!(crate::pin::pins(&acts(&s.store, &s.node).unwrap()).is_empty());
+}

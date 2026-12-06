@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use std::sync::mpsc;
 use testkit::TempDir;
 
+mod candidate_calls;
 mod erasure_calls;
 mod recall_calls;
 mod recall_scopes;
@@ -157,6 +158,7 @@ fn tools_list_offers_event_get_with_its_schema() {
             "landmark_list",
             "pin_list",
             "stat_list",
+            "pin_candidate_propose",
             "mcp_server_get"
         ]
     );
@@ -170,11 +172,13 @@ fn tools_list_offers_event_get_with_its_schema() {
         assert!(tool["description"].as_str().unwrap().contains("envelope"));
     }
     assert!(
-        tools[6]["description"]
+        tools[7]["description"]
             .as_str()
             .unwrap()
             .contains("never recalled content")
     );
+    let proposing = tools[6]["description"].as_str().unwrap();
+    assert!(proposing.contains("never as a pin"), "{proposing}");
 }
 
 #[test]
