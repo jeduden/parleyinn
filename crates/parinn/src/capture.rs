@@ -362,13 +362,12 @@ impl Running {
                 .collect();
             subagents.sort();
             for path in subagents {
-                if self.transcripts.contains_key(&path) {
-                    if self.still_resolves(&path) {
-                        found.push(path);
-                    }
-                } else if let Some(resolved) = self.resolve(&path) {
-                    found.push(resolved);
-                }
+                let read = if self.transcripts.contains_key(&path) {
+                    self.still_resolves(&path).then_some(path)
+                } else {
+                    self.resolve(&path)
+                };
+                found.extend(read);
             }
         }
 

@@ -93,5 +93,9 @@ fn a_known_subagent_s_directory_swapped_for_a_link_is_refused_before_its_next_re
     running.poll();
 
     assert_eq!(f.counted(), ["path_outside_allowed_roots"]);
-    assert_eq!(running.transcripts.get(&subagent).copied(), read, "not read again");
+    assert_eq!(
+        running.transcripts.get(&subagent).copied(),
+        read,
+        "not read again"
+    );
 }
