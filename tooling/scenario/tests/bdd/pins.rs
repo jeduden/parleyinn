@@ -52,6 +52,24 @@ fn repository_declares_a_pin(w: &mut World, text: String) -> Result<(), String> 
     run_core_at_terminal(w, &["pin", "list"])
 }
 
+#[when(
+    regex = r#"^the person's configuration declares a pin and a widening principal act recorded its digest with the text "([^"]*)"$"#
+)]
+fn configuration_declares_an_accepted_pin(w: &mut World, text: String) -> Result<(), String> {
+    let toml = format!("[configuration_pin.no-main]\ntext = {text:?}\ntype = \"constraint\"\n");
+    crate::administration::configure(w, &toml)?;
+    run_core_at_terminal(w, &["configuration", "accept"])?;
+    let out = last_run(w)?;
+    if out.status.success() {
+        return Ok(());
+    }
+    Err(format!(
+        "parinn configuration accept exited {}: {}",
+        out.status,
+        String::from_utf8_lossy(&out.stderr).trim()
+    ))
+}
+
 #[then(regex = r"^the qualifying pin count is (\d+)$")]
 fn qualifying_pin_count(w: &mut World, want: usize) -> Result<(), String> {
     let got = qualifying(w)?;

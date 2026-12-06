@@ -137,6 +137,49 @@ impl Pin {
     }
 }
 
+/// A pin the principal's configuration declares under one slot (PIN-01,
+/// ADM-04).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Declared {
+    pub slot: String,
+    pub pin_type: String,
+    pub priority: u64,
+    pub text: String,
+}
+
+/// The configuration pins `settings`, the settings a configuration
+/// acceptance recorded, declare, in slot order. A slot with no text is
+/// none; its pin type defaults to `constraint` and its pin priority to 1,
+/// as `parinn pin add` defaults them.
+#[must_use]
+pub fn declared(settings: &serde_json::Value) -> Vec<Declared> {
+    let Some(map) = settings.as_object() else {
+        return Vec::new();
+    };
+    let slots: std::collections::BTreeSet<&str> = map
+        .keys()
+        .filter_map(|k| k.strip_prefix("configuration_pin.")?.split('.').next())
+        .collect();
+
+    slots
+        .into_iter()
+        .filter_map(|slot| {
+            let get = |setting: &str| map.get(&format!("configuration_pin.{slot}.{setting}"));
+            Some(Declared {
+                slot: slot.to_owned(),
+                text: get("text")?.as_str()?.to_owned(),
+                pin_type: get("type")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("constraint")
+                    .to_owned(),
+                priority: get("priority")
+                    .and_then(serde_json::Value::as_u64)
+                    .unwrap_or(1),
+            })
+        })
+        .collect()
+}
+
 /// The pins the acts `acts` add, in seq order. An act that does not
 /// read as a pin is none.
 #[must_use]
