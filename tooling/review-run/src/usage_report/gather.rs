@@ -1,0 +1,216 @@
+//! The runs, read from the logs under `review/logs/`: each log is one
+//! run, an attempt of an agent, a specialist's part or both. What each
+//! was handed and read is sized from the work directory's files.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Component, Path};
+
+use review_eval::component::{Kind, kind_of};
+use review_eval::log::{self, RunLog, Usage};
+
+use super::{FileUse, Handed, ModelUse, RunUse};
+use crate::reading::diff_file;
+use crate::{LOGS, REPORTS};
+
+/// Where the review bundle is, under the work directory.
+pub const BUNDLE: &str = "review/bundle.md";
+/// Where a specialist's context is, before its name.
+const CONTEXT: &str = "review/context";
+/// The run list, whose first line holds the review's start and end.
+const AGENT_RUNS: &str = "review/agent-runs.jsonl";
+
+/// What a log's file name says: the agent, its part, its attempt.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Stem {
+    pub agent: String,
+    pub part: Option<usize>,
+    pub attempt: String,
+}
+
+/// Reads `<name>[.<part>][.first|.second].jsonl`; none for any other
+/// file name.
+#[must_use]
+pub fn stem(file: &str) -> Option<Stem> {
+    let rest = file.strip_suffix(".jsonl")?;
+    let (rest, attempt) = ["first", "second"]
+        .iter()
+        .find_map(|a| rest.strip_suffix(&format!(".{a}")).map(|r| (r, *a)))
+        .unwrap_or((rest, "final"));
+    let (agent, part) = match rest.rsplit_once('.') {
+        Some((agent, n)) if !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) => {
+            (agent, n.parse().ok())
+        }
+        _ => (rest, None),
+    };
+    (!agent.is_empty()).then(|| Stem {
+        agent: agent.to_owned(),
+        part,
+        attempt: attempt.to_owned(),
+    })
+}
+
+/// Every run the logs hold, in file order; a log that does not read is
+/// a note.
+pub fn runs(workdir: &Path, notes: &mut Vec<String>) -> Vec<RunUse> {
+    let dir = workdir.join(LOGS);
+    let Ok(entries) = fs::read_dir(&dir) else {
+        notes.push(format!("no run logs under {}", dir.display()));
+        return Vec::new();
+    };
+    let mut files: Vec<String> = entries
+        .filter_map(Result::ok)
+        .filter_map(|e| e.file_name().into_string().ok())
+        .collect();
+    files.sort();
+    let mut out = Vec::new();
+    for file in files {
+        let Some(stem) = stem(&file) else { continue };
+        match fs::read(dir.join(&file)) {
+            Ok(bytes) => {
+                let log = log::parse(&String::from_utf8_lossy(&bytes));
+                out.push(run_of(workdir, stem, &log));
+            }
+            Err(e) => notes.push(format!("read {file}: {e}")),
+        }
+    }
+
+    out
+}
+
+/// One run's usage over `log`.
+fn run_of(workdir: &Path, stem: Stem, log: &RunLog) -> RunUse {
+    let kind = kind_of(&stem.agent);
+    let files = files_of(workdir, log);
+    RunUse {
+        tier: tier(kind).to_owned(),
+        handed: handed(workdir, &stem, kind, &files),
+        agent: stem.agent,
+        part: stem.part,
+        attempt: stem.attempt,
+        model: log.resolved_model.clone(),
+        turns: log.turns,
+        duration_ms: log.duration_ms,
+        outcome: log.subtype.clone(),
+        cost_usd: log.cost,
+        models: log.usage.iter().map(|(m, u)| model_use(m, u)).collect(),
+        files,
+    }
+}
+
+/// The tier's name.
+fn tier(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Specialist => "specialist",
+        Kind::Generalist => "generalist",
+        Kind::Consultant => "consultant",
+    }
+}
+
+/// One model's usage as the report keeps it.
+fn model_use(model: &str, u: &Usage) -> ModelUse {
+    let mut m = ModelUse {
+        model: model.to_owned(),
+        calls: u.calls,
+        input_tokens: u.fresh,
+        output_tokens: u.output,
+        cache_read_input_tokens: u.cache_read,
+        cache_creation_input_tokens: u.cache_write,
+        cache_creation_ephemeral_5m_input_tokens: u.cache_write_5m,
+        cache_creation_ephemeral_1h_input_tokens: u.cache_write_1h,
+        cost_usd: u.cost,
+        ..ModelUse::default()
+    };
+    m.class_cost = m.share_cost();
+
+    m
+}
+
+/// `path` as the work directory holds it: a relative path as it is, less
+/// a leading `./`; an absolute one less the run's directory; none for a
+/// path outside the tree or one that climbs out of it.
+fn inside(path: &str, cwd: &str, workdir: &Path) -> Option<String> {
+    let rel = if path.starts_with('/') {
+        let root = if cwd.is_empty() {
+            workdir.to_string_lossy().into_owned()
+        } else {
+            cwd.to_owned()
+        };
+        path.strip_prefix(&format!("{}/", root.trim_end_matches('/')))?
+    } else {
+        path.strip_prefix("./").unwrap_or(path)
+    };
+    let plain = Path::new(rel)
+        .components()
+        .all(|c| matches!(c, Component::Normal(_)));
+    (plain && !rel.is_empty()).then(|| rel.to_owned())
+}
+
+/// The size of the regular file at `rel` under the work directory.
+fn size(workdir: &Path, rel: &str) -> u64 {
+    fs::metadata(workdir.join(rel)).map_or(0, |m| if m.is_file() { m.len() } else { 0 })
+}
+
+/// The files the run read and searched, each once with its count, the
+/// most used first.
+fn files_of(workdir: &Path, log: &RunLog) -> Vec<FileUse> {
+    let mut counts: BTreeMap<(&str, &str), u64> = BTreeMap::new();
+    for r in &log.reads {
+        *counts.entry(("read", r.path.as_str())).or_default() += 1;
+    }
+    for s in &log.searches {
+        *counts.entry(("search", s.path.as_str())).or_default() += 1;
+    }
+    let mut files: Vec<FileUse> = counts
+        .into_iter()
+        .map(|((tool, path), count)| FileUse {
+            path: path.to_owned(),
+            tool: tool.to_owned(),
+            count,
+            bytes: inside(path, &log.cwd, workdir).map_or(0, |rel| size(workdir, &rel)),
+        })
+        .collect();
+    files.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.path.cmp(&b.path)));
+
+    files
+}
+
+/// What the agent was handed: its context, its diff, the bundle for a
+/// generalist and the reports its log shows it read.
+fn handed(workdir: &Path, stem: &Stem, kind: Kind, files: &[FileUse]) -> Handed {
+    let own = |rel: String| size(workdir, &rel);
+    let diff = match stem.part {
+        Some(n) => diff_file(&format!("{}.{n}", stem.agent)),
+        None => diff_file(&stem.agent),
+    };
+    let generalist = kind == Kind::Generalist;
+    let reports = format!("{REPORTS}/");
+    let read: Vec<&FileUse> = files
+        .iter()
+        .filter(|f| f.tool == "read" && f.path.contains(&reports))
+        .collect();
+    Handed {
+        context_bytes: own(format!("{CONTEXT}/{}.md", stem.agent)),
+        diff_bytes: own(diff),
+        bundle_bytes: if generalist {
+            own(BUNDLE.to_owned())
+        } else {
+            0
+        },
+        reports_bytes: read.iter().map(|f| f.bytes).sum(),
+    }
+}
+
+/// From the first run's start to the last one's end, from the run
+/// list's header; none when it is not there or names no times.
+#[must_use]
+pub fn wall_ms(workdir: &Path) -> Option<u64> {
+    let text = fs::read_to_string(workdir.join(AGENT_RUNS)).ok()?;
+    let header: serde_json::Value = serde_json::from_str(text.lines().next()?).ok()?;
+    let at = |key: &str| header["review"][key].as_u64();
+
+    at("finished")?.checked_sub(at("started")?)
+}
+
+#[cfg(test)]
+mod tests;
