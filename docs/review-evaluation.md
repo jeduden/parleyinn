@@ -121,11 +121,11 @@ may also name an expectation the reviewer met in other words.
   review's reading tools and turn budget, on the component's model, or the
   evaluation's default for an agent that names none, or the one `--model`
   names. `review-run` starts each agent of a review through the same runner.
-  Each run, a case's too, has its tier's cost cap, `--max-budget-usd`. It
-  refuses a component whose front matter names a key outside name,
-  description, tools, model, effort, maxTurns and generalist, or a tool its
-  kind may not use, so a definition under test cannot start a process or widen
-  its reach through the run (I4).
+  Each run, a case's too, has its tier's cost cap, `--max-budget-usd`, and
+  writes the five-minute prompt cache, not the dearer hour's. It refuses a
+  component whose front matter names a key outside name, description, tools,
+  model, effort, maxTurns and generalist, or a tool its kind may not use, so a
+  definition under test cannot start a process or widen its reach (I4).
 - **The grader** is deterministic and reads the run log alone. A specialist
   writes no file: its specialist report is assembled from the log as
   `review-run` assembles it, every finding, request, `revised:` and `withdrawn:`
