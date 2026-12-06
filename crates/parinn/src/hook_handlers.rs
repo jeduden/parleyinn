@@ -25,7 +25,6 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 use administration::home::Home;
-use administration::node::Node;
 use administration::repository::{device_name_secret, worktree_digest_of};
 use allowed_root::{Access, AllowedRoots};
 use audit::entry::{Counter, Kind, Occurrence};
@@ -279,26 +278,14 @@ impl Job {
             Recording::new(&self, home, sources).record(&decoded, call.as_ref());
         }
 
-        Ok(self.restore(decoded.input.source.as_deref()))
-    }
-}
+        let compacted =
+            self.hook == Hook::SessionStart && decoded.input.source.as_deref() == Some("compact");
 
-impl Job {
-    /// The restore block a `SessionStart` after a compaction answers
-    /// with (INJ-01); empty for any other hook or when the home does
-    /// not read, so the hook fails open (I9).
-    fn restore(&self, source: Option<&str>) -> String {
-        let compacted = self.hook == Hook::SessionStart && source == Some("compact");
-        let Some((home, _)) = self.home.as_ref().filter(|_| compacted) else {
-            return String::new();
-        };
-        let store = Store::open(&home.store()).and_then(Store::without_checkpoint_on_close);
-        let opened = store.ok().and_then(|store| {
-            let node = Node::find(home, &store).ok()?;
-            crate::restore::after_compaction(&store, &node)
-        });
-
-        opened.unwrap_or_default()
+        Ok(self
+            .home
+            .as_ref()
+            .filter(|_| compacted)
+            .map_or_else(String::new, |(home, _)| crate::restore::of(home)))
     }
 }
 

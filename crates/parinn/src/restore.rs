@@ -3,6 +3,7 @@
 //! text alone: nothing a stored event says reaches it (I2).
 
 use administration::act;
+use administration::home::Home;
 use administration::node::Node;
 use administration::pin;
 use restore_block::block;
@@ -26,6 +27,19 @@ pub(crate) fn answer(block: &str) -> String {
 pub(crate) fn after_compaction(store: &Store, node: &Node) -> Option<String> {
     let acts = act::acts(store, node).ok()?;
     block(&pin::pins(&acts)).map(|b| answer(b.as_str()))
+}
+
+/// The answer of a `SessionStart` after a compaction in `home`: empty
+/// when the home does not read, so the hook fails open (I9). The store
+/// is left uncheckpointed, as every hook handler leaves it.
+pub(crate) fn of(home: &Home) -> String {
+    let store = Store::open(&home.store()).and_then(Store::without_checkpoint_on_close);
+    let opened = store.ok().and_then(|store| {
+        let node = Node::find(home, &store).ok()?;
+        after_compaction(&store, &node)
+    });
+
+    opened.unwrap_or_default()
 }
 
 #[cfg(test)]
