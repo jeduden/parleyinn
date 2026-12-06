@@ -8,16 +8,16 @@ use administration::node::Node;
 use administration::pin;
 use audit::entry::{Counter, Kind, Occurrence};
 use audit::log::Log;
-use restore_block::block;
+use restore_block::{TrustedText, block};
 use store::Store;
 
 /// The hook answer for a restore block: the harness's `SessionStart`
 /// output carrying it as additional context.
-pub(crate) fn answer(block: &str) -> String {
+pub(crate) fn answer(block: &TrustedText) -> String {
     serde_json::json!({
         "hookSpecificOutput": {
             "hookEventName": "SessionStart",
-            "additionalContext": block,
+            "additionalContext": block.as_str(),
         }
     })
     .to_string()
@@ -39,7 +39,7 @@ pub(crate) fn after_compaction(store: &Store, node: &Node) -> Result<Built, &'st
     let built = block(&pin::pins(&acts));
 
     Ok(Built {
-        answer: built.text.map(|b| answer(b.as_str())),
+        answer: built.text.map(|b| answer(&b)),
         refused: built.refused,
     })
 }

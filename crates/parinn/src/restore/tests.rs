@@ -6,13 +6,24 @@ use super::*;
 
 #[test]
 fn the_answer_is_the_harness_s_session_start_output_carrying_the_block() {
-    let answer: Value = serde_json::from_str(&answer("b")).unwrap();
+    let pin = administration::pin::Pin {
+        seq: record::id::Seq::new(1).unwrap(),
+        room: "r".to_owned(),
+        pin_type: "constraint".to_owned(),
+        priority: 1,
+        text: "b".to_owned(),
+    };
+    let block = block(&[pin]).text.unwrap();
+    let answer: Value = serde_json::from_str(&answer(&block)).unwrap();
 
     assert_eq!(
         answer["hookSpecificOutput"]["hookEventName"],
         "SessionStart"
     );
-    assert_eq!(answer["hookSpecificOutput"]["additionalContext"], "b");
+    assert_eq!(
+        answer["hookSpecificOutput"]["additionalContext"],
+        block.as_str()
+    );
 }
 
 #[test]
