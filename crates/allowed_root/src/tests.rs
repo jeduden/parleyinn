@@ -75,6 +75,7 @@ fn a_path_outside_every_root_or_climbing_out_is_refused() {
         l.at(".ssh/id_ed25519"),
         l.at(".ssh/missing"),
         l.at(".claude/projects/nowhere/../../../.ssh/missing"),
+        PathBuf::from("no-such-relative/missing.jsonl"),
         PathBuf::from("/"),
     ] {
         assert_eq!(
