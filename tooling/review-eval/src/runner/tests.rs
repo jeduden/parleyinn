@@ -506,3 +506,21 @@ fn every_agent_is_refused_reads_outside_its_trees_and_of_the_process_files() {
     );
     assert!(has(&args_of(&c), ["--settings", SETTINGS]));
 }
+
+#[test]
+fn every_run_writes_the_five_minute_prompt_cache() {
+    // Pinned as text: the variable outranks every setting of the command
+    // line, which on a Claude subscription writes the hour's cache unasked.
+    assert_eq!(CACHE_TTL, ("CLAUDE_CODE_PROMPT_CACHE_TTL", "5m"));
+    for kind in [Kind::Specialist, Kind::Generalist, Kind::Consultant] {
+        let c = command(
+            &component(kind, "lang-rust"),
+            &world("standard"),
+            None,
+            &PathBuf::from("/l"),
+            Duration::from_secs(1),
+        );
+        let ttl = (CACHE_TTL.0.to_owned(), CACHE_TTL.1.to_owned());
+        assert_eq!(c.env, vec![ttl], "{kind:?}");
+    }
+}
