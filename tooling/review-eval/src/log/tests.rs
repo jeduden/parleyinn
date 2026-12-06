@@ -387,3 +387,13 @@ fn a_model_usage_without_token_counts_leaves_the_stream_s_counts() {
 
     assert_eq!(log.usage["claude-haiku-5-5"].output, 42);
 }
+
+#[test]
+fn a_call_without_a_message_id_still_gives_its_text_and_counts_no_usage() {
+    let text = r#"{"type":"assistant","message":{"model":"claude-haiku-5-5","usage":{"output_tokens":9},"content":[{"type":"text","text":"reading"}]}}"#;
+
+    let log = parse(text);
+
+    assert_eq!(log.texts, ["reading"]);
+    assert!(log.usage.is_empty());
+}
