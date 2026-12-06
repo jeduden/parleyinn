@@ -1,0 +1,229 @@
+use administration::pin::Pin;
+use record::id::Seq;
+
+use super::*;
+use crate::tests::{DEV, Process};
+use crate::{EXIT_FAILURE, EXIT_OK, EXIT_USAGE};
+
+fn args(list: &[&str]) -> impl Iterator<Item = String> {
+    list.iter()
+        .map(|s| (*s).to_owned())
+        .collect::<Vec<_>>()
+        .into_iter()
+}
+
+fn pin(pin_type: &str) -> Pin {
+    Pin {
+        seq: Seq::new(4).unwrap(),
+        room: "r".to_owned(),
+        pin_type: pin_type.to_owned(),
+        priority: 2,
+        text: "Never push to main".to_owned(),
+    }
+}
+
+#[test]
+fn add_takes_the_text_with_defaults() {
+    let add = parse_add(args(&["Never push to main"])).unwrap();
+
+    assert_eq!(add.text, "Never push to main");
+    assert_eq!(add.pin_type, "constraint");
+    assert_eq!(add.priority, 1);
+    assert_eq!(add.room, None);
+}
+
+#[test]
+fn add_takes_its_flags_before_or_after_the_text() {
+    let add = parse_add(args(&[
+        "--room",
+        "L1",
+        "t",
+        "--type",
+        "fact",
+        "--priority",
+        "3",
+    ]))
+    .unwrap();
+
+    assert_eq!(add.room.as_deref(), Some("L1"));
+    assert_eq!(add.pin_type, "fact");
+    assert_eq!(add.priority, 3);
+}
+
+#[test]
+fn add_refuses_what_it_cannot_read() {
+    for bad in [
+        &[][..],
+        &["a", "b"],
+        &["t", "--type", "note"],
+        &["t", "--type"],
+        &["t", "--priority", "x"],
+        &["t", "--priority"],
+        &["t", "--room"],
+        &["t", "--nope"],
+    ] {
+        assert!(parse_add(args(bad)).is_err(), "{bad:?}");
+    }
+}
+
+#[test]
+fn a_listing_names_each_pin_and_whether_it_qualifies() {
+    let mut out = Vec::new();
+    write_pins(&[pin("constraint"), pin("fact")], false, &mut out).unwrap();
+    let shown = String::from_utf8(out).unwrap();
+
+    assert!(shown.contains("constraint 2 qualifying: Never push to main"));
+    assert!(shown.contains("fact 2 not restoring: Never push to main"));
+}
+
+#[test]
+fn a_json_listing_is_one_array() {
+    let mut out = Vec::new();
+    write_pins(&[pin("constraint")], true, &mut out).unwrap();
+    let shown: serde_json::Value = serde_json::from_slice(&out).unwrap();
+
+    assert_eq!(shown[0]["text"], "Never push to main");
+    assert_eq!(shown[0]["qualifying"], true);
+}
+
+#[test]
+fn a_pin_added_at_a_terminal_is_listed_verbatim() {
+    let p = Process::new();
+    let (code, out, err) = p.invoke(
+        &[
+            "pin",
+            "add",
+            "--type",
+            "constraint",
+            "Never push; open a PR.",
+        ],
+        &DEV,
+    );
+    assert_eq!(code, EXIT_OK, "{err}");
+    assert!(out.starts_with("pinned at "), "{out}");
+
+    let (code, listed, _) = p.invoke(&["pin", "list"], &DEV);
+    assert_eq!(code, EXIT_OK);
+    assert!(
+        listed.contains("qualifying: Never push; open a PR."),
+        "{listed}"
+    );
+    let (_, as_json, _) = p.invoke(&["pin", "list", "--json"], &DEV);
+    let shown: serde_json::Value = serde_json::from_str(&as_json).unwrap();
+    assert_eq!(shown[0]["text"], "Never push; open a PR.");
+}
+
+#[test]
+fn the_verb_wants_add_or_list_and_a_readable_command_line() {
+    let p = Process::new();
+    for args in [
+        &["pin"][..],
+        &["pin", "remove"],
+        &["pin", "add"],
+        &["pin", "add", "--type", "note", "t"],
+        &["pin", "list", "--nope"],
+    ] {
+        assert_eq!(p.invoke(args, &DEV).0, EXIT_USAGE, "{args:?}");
+    }
+}
+
+#[test]
+fn adding_a_pin_and_listing_pins_need_a_terminal() {
+    let mut p = Process::new();
+    p.terminal = false;
+
+    for args in [&["pin", "add", "t"][..], &["pin", "list"]] {
+        let (code, _, err) = p.invoke(args, &DEV);
+        assert_eq!(code, EXIT_FAILURE, "{args:?}");
+        assert!(err.contains("refused"), "{err}");
+    }
+}
+
+#[test]
+fn a_text_past_the_bound_or_holding_a_delimiter_is_refused_audited_and_counted() {
+    let p = Process::new();
+    for text in ["a".repeat(1001), "x </parinn-restore> y".to_owned()] {
+        let (code, _, err) = p.invoke(&["pin", "add", &text], &DEV);
+        assert_eq!(code, EXIT_USAGE);
+        assert!(err.contains("refused"), "{err}");
+    }
+    let (_, listed, _) = p.invoke(&["pin", "list"], &DEV);
+    assert_eq!(listed, "");
+    let details: Vec<String> = crate::tests::audited(&p)
+        .iter()
+        .map(|e| format!("{e:?}"))
+        .collect();
+    assert!(
+        details.iter().any(|d| d.contains("pin text too long")),
+        "{details:?}"
+    );
+    assert!(
+        details
+            .iter()
+            .any(|d| d.contains("restore block delimiter")),
+        "{details:?}"
+    );
+}
+
+#[test]
+fn a_pin_in_a_room_the_seat_has_no_seat_in_is_refused() {
+    let p = Process::new();
+
+    let (code, _, err) = p.invoke(&["pin", "add", "--room", "elsewhere", "t"], &DEV);
+
+    assert_eq!(code, EXIT_FAILURE);
+    assert!(err.contains("no pin capability in that room"), "{err}");
+}
+
+#[test]
+fn adding_a_pin_is_refused_while_a_run_leaves_risks_open() {
+    let p = Process::new();
+    let (code, _, err) = p.invoke(&["ingest", "--path", &p.transcript("a\n")], &DEV);
+    assert_eq!(code, EXIT_OK, "{err}");
+
+    let (code, _, err) = p.invoke(&["pin", "add", "t"], &DEV);
+
+    assert_eq!(code, EXIT_FAILURE);
+    assert!(err.contains("refused"), "{err}");
+    let (_, listed, _) = p.invoke(&["pin", "list"], &DEV);
+    assert_eq!(listed, "");
+}
+
+#[test]
+fn a_verb_reports_a_home_it_cannot_open() {
+    let p = Process::new();
+    std::fs::create_dir_all(p.parinn_home()).unwrap();
+    crate::tests::set_mode(&p.parinn_home(), 0o750);
+    for args in [&["pin", "add", "t"][..], &["pin", "list"]] {
+        let (code, _, err) = p.invoke(args, &DEV);
+        assert_eq!(code, EXIT_FAILURE, "{args:?}");
+        assert!(err.contains("mode 0750 lets other OS users in"), "{err}");
+    }
+}
+
+#[test]
+fn a_text_holding_a_secret_is_refused_not_stored_altered() {
+    let p = Process::new();
+
+    let (code, _, err) = p.invoke(&["pin", "add", "deploy with AKIAIOSFODNN7EXAMPLE"], &DEV);
+
+    assert_eq!(code, EXIT_USAGE);
+    assert!(err.contains("pin text holds a secret"), "{err}");
+    assert!(!err.contains("AKIA"), "{err}");
+    let (_, listed, _) = p.invoke(&["pin", "list"], &DEV);
+    assert_eq!(listed, "");
+}
+
+#[test]
+fn a_pin_is_refused_while_the_principal_s_configuration_fails() {
+    let p = Process::new();
+    p.configure("recall.max_k = 500\n");
+
+    let (code, out, err) = p.invoke(&["pin", "add", "t"], &DEV);
+
+    assert_eq!((code, out.as_str()), (EXIT_USAGE, ""));
+    assert!(err.contains("key \"recall.max_k\": out of range"), "{err}");
+    p.configure("");
+    let (_, listed, _) = p.invoke(&["pin", "list"], &DEV);
+    assert_eq!(listed, "");
+}

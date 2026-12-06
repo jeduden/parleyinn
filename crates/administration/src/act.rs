@@ -184,6 +184,14 @@ pub enum Act {
     /// widening. It names the resolved path by its digest, never the
     /// path: the act replicates.
     IngestPath { path_digest: Digest },
+    /// Add a pin: `text`, verbatim, of `pin_type` and `priority` to the
+    /// room `room` (PIN-01, PIN-03). Widening: it adds to what restores.
+    PinAdd {
+        room: String,
+        pin_type: String,
+        priority: u64,
+        text: String,
+    },
 }
 
 impl Act {
@@ -200,6 +208,7 @@ impl Act {
             Self::QuarantineRelease { .. } => quarantine::RELEASE,
             Self::Purge { .. } => "purge",
             Self::IngestPath { .. } => "ingest_path",
+            Self::PinAdd { .. } => crate::pin::ADD,
         }
     }
 
@@ -254,6 +263,17 @@ impl Act {
             }
             Self::IngestPath { path_digest } => {
                 content.insert("path_digest".into(), json!(path_digest.to_hex()));
+            }
+            Self::PinAdd {
+                room,
+                pin_type,
+                priority,
+                text,
+            } => {
+                content.insert("room".into(), json!(room));
+                content.insert("pin_type".into(), json!(pin_type));
+                content.insert("priority".into(), json!(priority));
+                content.insert("text".into(), json!(text));
             }
         }
 

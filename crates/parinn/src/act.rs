@@ -31,7 +31,7 @@ pub(crate) struct Taking {
     pub(crate) store: Store,
     pub(crate) node: Node,
     acts: Vec<Recorded>,
-    settings: InForce,
+    pub(crate) settings: InForce,
 }
 
 impl Taking {

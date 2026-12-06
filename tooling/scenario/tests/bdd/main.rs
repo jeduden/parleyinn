@@ -49,6 +49,7 @@ mod live;
 mod memory_boundary;
 mod non_functional;
 mod observability;
+mod pins;
 mod principal_acts;
 mod provenance;
 mod provenance_hooks;
