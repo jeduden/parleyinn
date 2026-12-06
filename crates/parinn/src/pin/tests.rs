@@ -340,3 +340,22 @@ fn a_declared_pin_held_already_with_another_type_says_its_change_waits() {
         "{err}"
     );
 }
+
+#[test]
+fn a_store_that_takes_no_pin_act_fails_the_acceptance_after_its_own_act() {
+    let p = Process::new();
+    p.configure("[configuration_pin.a]\ntext = \"Run the tests\"\n");
+    p.invoke(&["pin", "list"], &DEV);
+    let conn = rusqlite::Connection::open(p.parinn_home().join("store.db")).unwrap();
+    conn.execute_batch(
+        "CREATE TRIGGER refuse BEFORE INSERT ON events \
+         WHEN NEW.kind = 'principal_act' AND NEW.content LIKE '%pin_add%' \
+         BEGIN SELECT RAISE(ABORT, 'refused by the test'); END;",
+    )
+    .unwrap();
+
+    let (code, _, err) = p.invoke(&["configuration", "accept"], &DEV);
+
+    assert_eq!(code, EXIT_FAILURE, "{err}");
+    assert!(err.contains("refused by the test"), "{err}");
+}
