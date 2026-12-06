@@ -126,24 +126,31 @@ fn contexts(workdir: &Path, notes: &mut Vec<String>) -> (Quotes, usize, u64) {
     (quotes, files, bytes)
 }
 
-/// The bundle each generalist's last run was handed.
+/// The bundle each generalist's last run was handed: its final run, or
+/// else its second attempt; a first attempt a later one replaced is not
+/// the last.
 fn bundles(runs: &[RunUse]) -> Vec<BundleUse> {
-    let mut out: Vec<BundleUse> = runs
+    let rank = |attempt: &str| u8::from(attempt == "final");
+    let mut last: Vec<(u8, BundleUse)> = runs
         .iter()
         .filter(|r| r.tier == "generalist" && r.attempt != "first")
-        .map(|r| BundleUse {
-            agent: r.agent.clone(),
-            bytes: r.handed.bundle_bytes,
-            read: r
+        .map(|r| {
+            let read = r
                 .files
                 .iter()
-                .any(|f| f.tool == "read" && f.path.ends_with(BUNDLE)),
+                .any(|f| f.tool == "read" && f.path.ends_with(BUNDLE));
+            let bundle = BundleUse {
+                agent: r.agent.clone(),
+                bytes: r.handed.bundle_bytes,
+                read,
+            };
+            (rank(&r.attempt), bundle)
         })
         .collect();
-    out.sort_by(|a, b| a.agent.cmp(&b.agent));
-    out.dedup_by(|a, b| a.agent == b.agent);
+    last.sort_by(|a, b| a.1.agent.cmp(&b.1.agent).then_with(|| b.0.cmp(&a.0)));
+    last.dedup_by(|a, b| a.1.agent == b.1.agent);
 
-    out
+    last.into_iter().map(|(_, b)| b).collect()
 }
 
 /// The review's duplication, from the context files under `workdir` and

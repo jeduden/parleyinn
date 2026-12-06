@@ -157,3 +157,28 @@ fn a_context_directory_that_cannot_be_listed_is_a_note() {
     assert_eq!(notes.len(), 1, "{notes:?}");
     assert!(notes[0].starts_with("read review/context:"));
 }
+
+#[test]
+fn a_final_run_is_the_last_whichever_order_the_runs_come_in() {
+    for runs in [
+        vec![
+            generalist("review-code", "second", 100, false),
+            generalist("review-code", "final", 900, true),
+        ],
+        vec![
+            generalist("review-code", "final", 900, true),
+            generalist("review-code", "second", 100, false),
+        ],
+    ] {
+        let got = bundles(&runs);
+
+        assert_eq!(
+            got,
+            vec![BundleUse {
+                agent: "review-code".to_owned(),
+                bytes: 900,
+                read: true
+            }]
+        );
+    }
+}

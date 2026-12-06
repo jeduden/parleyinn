@@ -469,3 +469,25 @@ fn a_whole_diff_that_is_missing_or_that_one_read_returns_has_no_ranges_to_tell()
     assert_eq!(whole_reading(dir.path(), "lang-rust"), None);
     assert_eq!(whole_reading(dir.path(), "lang-toml"), None);
 }
+
+#[test]
+fn a_merge_adds_the_cache_writes_by_lifetime() {
+    let one = |five, hour| {
+        let mut log = RunLog::default();
+        log.usage.insert(
+            "claude-haiku-5-5".to_owned(),
+            Usage {
+                cache_write_5m: five,
+                cache_write_1h: hour,
+                ..Usage::default()
+            },
+        );
+        log
+    };
+    let mut sum = one(1, 10);
+
+    add_usage(&mut sum, &one(2, 20));
+
+    let u = &sum.usage["claude-haiku-5-5"];
+    assert_eq!((u.cache_write_5m, u.cache_write_1h), (3, 30));
+}
