@@ -167,8 +167,7 @@ The review's tooling words are engineering-tooling words too, described in
   pull-request state.
 - **Run list**: a review's file with one entry per agent run, holding its
   tokens, its cost and why its answer was not taken.
-- **Run report**: the static HTML of the run list or, as the usage report, of
-  the run logs.
+- **Run report**: the static HTML of the run list or of the run logs.
 - **Answer key, answer store**: a hash of everything one review agent's answer
   depends on, and the directory of accepted answers filed under such keys. The
   key is a content hash, not a ParleyInn key and not a seat or signing key.
