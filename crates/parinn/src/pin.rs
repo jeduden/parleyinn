@@ -122,6 +122,15 @@ fn checked(
     parsed: Add,
     stderr: &mut dyn Write,
 ) -> Result<Act, u8> {
+    if !pin::is_type(&parsed.pin_type) {
+        return Err(rejected(
+            ctx,
+            operation,
+            "no such pin type",
+            EXIT_USAGE,
+            stderr,
+        ));
+    }
     if let Err(refusal) = pin::check_text(&parsed.text) {
         return Err(rejected(
             ctx,
@@ -244,16 +253,23 @@ pub(crate) fn place_declared(
         .map_err(|e| failed(operation, &e, stderr))
         .map(|acts| pin::pins(&acts))?;
     let mut added = 0;
-    for (slot, add) in declared_adds(settings) {
+    let mut placed: Vec<String> = Vec::new();
+    for (_, add) in declared_adds(settings) {
         match held.iter().find(|p| p.text == add.text) {
             Some(p) if p.pin_type != add.pin_type || p.priority != add.priority => {
-                let _ = writeln!(
+                // Audited and counted: the change waits for pin versions.
+                rejected(
+                    ctx,
+                    operation,
+                    "a pin held already keeps its type and priority until pin versions",
+                    crate::EXIT_OK,
                     stderr,
-                    "parinn {operation}: configuration pin {slot} is held already; its change waits for pin versions"
                 );
             }
             Some(_) => {}
+            None if placed.contains(&add.text) => {}
             None => {
+                placed.push(add.text.clone());
                 place(taking, ctx, operation, add, stderr)?;
                 added += 1;
             }

@@ -336,7 +336,7 @@ fn a_declared_pin_held_already_with_another_type_says_its_change_waits() {
 
     assert_eq!(code, EXIT_OK, "{err}");
     assert!(
-        err.contains("configuration pin a is held already; its change waits for pin versions"),
+        err.contains("a pin held already keeps its type and priority until pin versions"),
         "{err}"
     );
 }
@@ -358,4 +358,29 @@ fn a_store_that_takes_no_pin_act_fails_the_acceptance_after_its_own_act() {
 
     assert_eq!(code, EXIT_FAILURE, "{err}");
     assert!(err.contains("refused by the test"), "{err}");
+}
+
+#[test]
+fn a_declared_pin_of_no_pin_type_stops_the_acceptance() {
+    let p = Process::new();
+    p.configure("[configuration_pin.x]\ntext = \"Run the tests\"\ntype = \"constrant\"\n");
+
+    let (code, _, err) = p.invoke(&["configuration", "accept"], &DEV);
+
+    assert_eq!(code, EXIT_USAGE, "{err}");
+    assert!(err.contains("no such pin type"), "{err}");
+}
+
+#[test]
+fn two_slots_declaring_one_text_add_it_once() {
+    let p = Process::new();
+    p.configure(
+        "[configuration_pin.a]\ntext = \"Run the tests\"\n[configuration_pin.b]\ntext = \"Run the tests\"\n",
+    );
+
+    let (code, out, err) = p.invoke(&["configuration", "accept", "--json"], &DEV);
+
+    assert_eq!(code, EXIT_OK, "{err}");
+    let shown: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(shown["pinned"], 1);
 }
