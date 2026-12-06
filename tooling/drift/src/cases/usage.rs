@@ -98,24 +98,6 @@ fn workflow_cases() -> Vec<Case> {
             "not scrubbed of the Claude token",
         ),
         case(
-            "the token-usage report's step run without the staged credential, so its notes reach the job log unscrubbed",
-            "ENG-28",
-            Injection::replace(
-                SCRIPT,
-                "  --credential \"$RUNNER_TEMP/claude-credential\" \\\n",
-                "",
-            ),
-            check(),
-            "gives review-run usage no --credential",
-        ),
-        case(
-            "the token-usage report's command with no deadline",
-            "ENG-03",
-            Injection::replace(SCRIPT, "timeout 600 cargo run", "cargo run"),
-            check(),
-            "no deadline on review-run usage",
-        ),
-        case(
             "the previous report picked with no check of the run that uploaded it",
             "ENG-46",
             Injection::replace(
@@ -338,15 +320,35 @@ fn report_cases() -> Vec<Case> {
 
 /// The drift of what `review-run usage` prints and writes of the token.
 fn scrub_cases() -> Vec<Case> {
-    vec![case(
-        "a report that prints and writes the token it was given unscrubbed",
-        "ENG-28",
-        Injection::replace(
-            REPORT,
-            "scrubber.map_or_else(|| (text.to_owned(), 0), |s| s.scrub(text))",
-            "(text.to_owned(), 0)",
+    vec![
+        case(
+            "the token-usage report's step run without the staged credential, so its notes reach the job log unscrubbed",
+            "ENG-28",
+            Injection::replace(
+                SCRIPT,
+                "  --credential \"$RUNNER_TEMP/claude-credential\" \\\n",
+                "",
+            ),
+            check(),
+            "gives review-run usage no --credential",
         ),
-        check(),
-        "unscrubbed",
-    )]
+        case(
+            "the token-usage report's command with no deadline",
+            "ENG-03",
+            Injection::replace(SCRIPT, "timeout 600 cargo run", "cargo run"),
+            check(),
+            "no deadline on review-run usage",
+        ),
+        case(
+            "a report that prints and writes the token it was given unscrubbed",
+            "ENG-28",
+            Injection::replace(
+                REPORT,
+                "scrubber.map_or_else(|| (text.to_owned(), 0), |s| s.scrub(text))",
+                "(text.to_owned(), 0)",
+            ),
+            check(),
+            "unscrubbed",
+        ),
+    ]
 }
