@@ -102,29 +102,29 @@ impl AllowedRoots {
 }
 
 /// `path` with every symbolic link resolved. For one that does not
-/// exist, not even as a dangling link, its nearest ancestor that does is
-/// resolved and the missing parts joined, so a missing file within a
-/// root, or in a directory of it not made yet, is reported as missing,
-/// not as outside. A missing part that climbs (`..`) resolves nothing:
-/// what it would name is not known until it exists.
+/// exist, its nearest ancestor that exists is resolved and the missing
+/// parts joined, so a missing file within a root, or in a directory of
+/// it not made yet, is reported as missing, not as outside. Nothing
+/// resolves when that ancestor does not: a dangling link, or a part that
+/// cannot be looked at, names what is not known until it exists; nor
+/// when a missing part climbs (`..`).
 fn resolved(path: &Path) -> Option<PathBuf> {
-    match fs::canonicalize(path) {
-        Ok(p) => Some(p),
-        Err(e)
-            if e.kind() == std::io::ErrorKind::NotFound && fs::symlink_metadata(path).is_err() =>
-        {
-            let (base, rest) = path
-                .ancestors()
-                .skip(1)
-                .find_map(|a| fs::canonicalize(a).ok().map(|b| (b, path.strip_prefix(a))))?;
-            let rest = rest.ok()?;
-            let plain = rest
-                .components()
-                .all(|c| matches!(c, std::path::Component::Normal(_)));
-            plain.then(|| base.join(rest))
-        }
-        Err(_) => None,
+    let base = path
+        .ancestors()
+        .find_map(|a| match fs::symlink_metadata(a) {
+            Ok(_) => Some(Some(a)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(_) => Some(None),
+        })??;
+    let resolved = fs::canonicalize(base).ok()?;
+    let rest = path.strip_prefix(base).ok()?;
+    if rest.as_os_str().is_empty() {
+        return Some(resolved);
     }
+    let plain = rest
+        .components()
+        .all(|c| matches!(c, std::path::Component::Normal(_)));
+    plain.then(|| resolved.join(rest))
 }
 
 /// The top level of the repository `cwd` lies in, and the git directory

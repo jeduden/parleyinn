@@ -231,6 +231,30 @@ fn a_missing_part_that_climbs_is_refused() {
 
 #[cfg(unix)]
 #[test]
+fn a_missing_path_below_a_dangling_link_is_refused() {
+    let l = Layout::new();
+    link(&l.at("later-outside"), &l.at(".claude/projects/dangling"));
+    assert_eq!(
+        l.roots()
+            .resolve(&l.at(".claude/projects/dangling/x/t.jsonl"), Access::Read),
+        Err(PathOutsideAllowedRoots)
+    );
+}
+
+#[test]
+fn an_existing_file_resolves_to_exactly_its_canonical_path() {
+    let l = Layout::new();
+    let file = l.at(".claude/projects/p/t.jsonl");
+    let found = l.roots().resolve(&file, Access::Read).unwrap();
+    assert_eq!(
+        found.path().as_os_str(),
+        fs::canonicalize(&file).unwrap().as_os_str(),
+        "no separator is added after the file's name"
+    );
+}
+
+#[cfg(unix)]
+#[test]
 fn a_path_that_cannot_be_resolved_for_another_reason_is_refused() {
     let l = Layout::new();
     let file = l.at(".claude/projects/p/t.jsonl");
