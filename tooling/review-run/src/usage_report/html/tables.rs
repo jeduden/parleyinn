@@ -229,7 +229,7 @@ pub fn duplication(r: &Report) -> String {
             ]
         })
         .collect();
-    let mut out = table(&["", ""], 9, &summary);
+    let mut out = table(&[], 9, &summary);
     out.push_str("<h3>Most repeated ids</h3>\n");
     out.push_str(&table(&["id", "files", "bytes past the first"], 1, &top));
     out.push_str(&format!(

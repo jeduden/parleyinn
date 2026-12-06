@@ -170,6 +170,16 @@ jobs:
           REPO: ${{ github.repository }}
           PULL: ${{ steps.pull_head.outputs.number }}
         run: scripts/review-previous.sh
+      # The previous review's token-usage report, for the comparison in
+      # this one's: best effort, only main's review workflow's artifacts.
+      - name: Fetch the previous review's usage report
+        id: previous_usage
+        if: steps.pull_head.outputs.number != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PULL: ${{ steps.pull_head.outputs.number }}
+        run: scripts/review-previous-usage.sh
       - name: Fetch what the pull request's reviews spent
         id: spend
         if: steps.pull_head.outputs.number != ''
@@ -225,6 +235,19 @@ jobs:
           cargo run --locked --quiet --offline -p review-run -- --workdir . --parallel 32 \
             --credential "$RUNNER_TEMP/claude-credential" --spent-before "$SPENT" \
             --head-sha "$HEAD_SHA" ${PREVIOUS:+--previous "$PREVIOUS"} > review/run.txt
+      # What the review used, as a page and its data, from the run logs,
+      # whatever the review's end: tokens by class, per model and per
+      # agent, what each agent was handed, and the previous review's
+      # beside it. It holds numbers and paths, never a tool result, is
+      # scrubbed below, and only reports: it never fails the review.
+      - name: Report the review's token usage
+        id: usage
+        if: always() && steps.pull_head.outputs.number != '' && steps.verdict.outputs.reused != 'true'
+        env:
+          PULL: ${{ steps.pull_head.outputs.number }}
+          PREVIOUS_USAGE: ${{ steps.previous_usage.outputs.file }}
+          SPENT: ${{ steps.spend.outputs.spent }}
+        run: scripts/review-usage.sh
       # Whatever review-run wrote is scrubbed of the token once more, a
       # run cut off before its own scrub included, before any step reads
       # or uploads it; a form found fails the job. Then the credential goes.
@@ -298,6 +321,20 @@ jobs:
         with:
           name: review-spend-pr-${{ steps.pull_head.outputs.number }}-a${{ github.run_attempt }}
           path: review/spend.json
+          retention-days: 90
+          if-no-files-found: warn
+      # The token-usage report and its data, for the review's readers and
+      # for the next review's comparison; kept only once the scrub passed,
+      # and never failing the review.
+      - name: Keep the token-usage report
+        if: always() && steps.scrub.outputs.scrubbed == 'true'
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: review-usage-${{ steps.pull_head.outputs.number }}
+          path: |
+            review/usage/report.html
+            review/usage/usage.json
           retention-days: 90
           if-no-files-found: warn
       # The run logs under review/logs/ stay in the job: they hold every

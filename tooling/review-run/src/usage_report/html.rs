@@ -83,18 +83,21 @@ pub fn secs(ms: u64) -> String {
 }
 
 /// A table: `head`'s columns from `numeric` on are right-aligned; every
-/// cell is escaped.
+/// cell is escaped. With no `head` it has no header row.
 #[must_use]
 pub fn table(head: &[&str], numeric: usize, rows: &[Vec<String>]) -> String {
     let cell = |tag: &str, at: usize, text: &str| {
         let class = if at >= numeric { " class=\"n\"" } else { "" };
         format!("<{tag}{class}>{}</{tag}>", esc(text))
     };
-    let mut out = String::from("<table>\n<tr>");
-    for (at, h) in head.iter().enumerate() {
-        out.push_str(&cell("th", at, h));
+    let mut out = String::from("<table>\n");
+    if !head.is_empty() {
+        out.push_str("<tr>");
+        for (at, h) in head.iter().enumerate() {
+            out.push_str(&cell("th", at, h));
+        }
+        out.push_str("</tr>\n");
     }
-    out.push_str("</tr>\n");
     for row in rows {
         out.push_str("<tr>");
         for (at, text) in row.iter().enumerate() {
@@ -209,7 +212,7 @@ fn headline(r: &Report) -> String {
         vec!["agent time added up".to_owned(), secs(r.agent_ms)],
     ];
 
-    table(&["", ""], 9, &rows)
+    table(&[], 9, &rows)
 }
 
 /// The page for `report`, compared with `previous` when given.

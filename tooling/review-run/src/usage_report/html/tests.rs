@@ -118,6 +118,14 @@ fn a_table_escapes_every_cell_and_right_aligns_its_numbers() {
 }
 
 #[test]
+fn a_table_without_a_head_has_no_header_row() {
+    let t = table(&[], 0, &[vec!["k".to_owned(), "v".to_owned()]]);
+
+    assert!(!t.contains("<th"));
+    assert!(t.contains("<td class=\"n\">v</td>"));
+}
+
+#[test]
 fn the_page_holds_every_section_and_no_script_or_link() {
     let page = render(&report(0.5), None);
 

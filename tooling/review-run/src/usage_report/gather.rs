@@ -88,13 +88,23 @@ fn run_of(workdir: &Path, stem: Stem, log: &RunLog) -> RunUse {
         agent: stem.agent,
         part: stem.part,
         attempt: stem.attempt,
-        model: log.resolved_model.clone(),
+        model: model_of(log),
         turns: log.turns,
         duration_ms: log.duration_ms,
         outcome: log.subtype.clone(),
         cost_usd: log.cost,
         models: log.usage.iter().map(|(m, u)| model_use(m, u)).collect(),
         files,
+    }
+}
+
+/// The model the run's main thread first ran on; a run whose log shows
+/// no call names the first model its result's usage holds.
+fn model_of(log: &RunLog) -> String {
+    if log.resolved_model.is_empty() {
+        log.usage.keys().next().cloned().unwrap_or_default()
+    } else {
+        log.resolved_model.clone()
     }
 }
 

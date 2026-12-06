@@ -5,8 +5,8 @@ summary: >-
   what it may spend and what it reuses (ENG-38), how its runs end and
   what it posts when one did not run (ENG-39), the specialist's report
   and how the review reads it (ENG-40), the generalist's weighing
-  (ENG-41), its evaluation (ENG-32) and the review again after every
-  landing (ENG-45). Part of §10.
+  (ENG-41), its evaluation (ENG-32), the review again after every
+  landing (ENG-45) and its token-usage report (ENG-46). Part of §10.
 ---
 # 10.5 The review
 
@@ -328,3 +328,27 @@ by itself, since a second review of the same change may differ honestly.
 The second review MUST hold a model credential of its own and read the landed
 change as data; its agents write nothing (ENG-28), and the workflow that opens
 the forge issue holds no other permission to write.
+
+## ENG-46
+
+- Pri: P1
+- Ver: T
+
+Every review the workflow runs MUST write, whatever its end, a token-usage
+report of its agents' runs: `review/usage/usage.json`, the data, and
+`review/usage/report.html`, one page with its style and charts inline, no
+script and no network.
+It MUST take each run's tokens by class and its cost from the result of that
+run's log, which sums the run, and MUST show, for each run, the agent, its tier,
+its part, its model, its turns, its duration, its outcome, its cost, the bytes
+it was handed and the files it read; for the round, the cost by token class,
+overall and by tier, the cost cap used (ENG-38), the requirement ids quoted in
+more than one agent's context file and the bundle written to each generalist.
+Given the previous review's report, fetched best effort from main's review
+workflow's artifacts only, it MUST compare the two rounds.
+The workflow MUST keep both files for 90 days as an artifact named for the pull
+request, only once the scrub of the Claude Code OAuth token (ENG-28) covered
+them and succeeded.
+A failure to read a log, to fetch the previous report or to write the report
+MUST be a warning and a note on the page, counted, and MUST NOT fail the
+review.

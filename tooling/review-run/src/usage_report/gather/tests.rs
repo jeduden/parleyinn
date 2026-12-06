@@ -90,7 +90,8 @@ fn each_log_is_a_run_with_its_tier_model_usage_and_cost() {
     let run = &runs[1];
     assert_eq!((run.turns, run.duration_ms), (4, 1500));
     assert_eq!(run.outcome, "success");
-    assert_eq!(run.model, "");
+    // No call is in the log: the result's model stands.
+    assert_eq!(run.model, "claude-haiku-5-5");
     let m = &run.models[0];
     assert_eq!((m.input_tokens, m.output_tokens), (3, 9));
     assert_eq!(
@@ -146,6 +147,10 @@ fn what_an_agent_was_handed_and_read_is_sized_from_the_work_directory() {
         Some("review"),
     );
     put(dir.path(), "review/logs/review-code.jsonl", &generalist);
+    assert_eq!(
+        super::model_of(&log::parse(&generalist)),
+        "claude-haiku-5-5"
+    );
     put(
         dir.path(),
         "review/logs/lang-rust.jsonl",
@@ -213,4 +218,25 @@ fn the_review_s_wall_time_is_the_run_list_header_s_end_less_its_start() {
     assert_eq!(wall_ms(dir.path()), None);
     put(dir.path(), "review/agent-runs.jsonl", "{\"review\":{}}\n");
     assert_eq!(wall_ms(dir.path()), None);
+}
+
+#[test]
+fn an_agent_the_dispatch_never_names_is_a_consultant_and_a_log_without_a_directory_uses_the_work_directory()
+ {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path().to_string_lossy().into_owned();
+    put(dir.path(), "review/bundle.md", "0123");
+    // No system line names the run's directory, so its absolute paths are
+    // taken from the work directory.
+    let text = log("", &[&format!("{root}/review/bundle.md")], None)
+        .lines()
+        .skip(1)
+        .collect::<Vec<_>>()
+        .join("\n");
+    put(dir.path(), "review/logs/persona-agent.jsonl", &text);
+
+    let runs = runs(dir.path(), &mut Vec::new());
+
+    assert_eq!(runs[0].tier, "consultant");
+    assert_eq!(runs[0].files[0].bytes, 4);
 }
