@@ -11,18 +11,18 @@ summary: >-
   rule, which settles OQ-40's seal cadence. The long-term algorithm is a
   node setting and SLH-DSA-128s is the next registry entry. REC-31 moves
   every digest of the record to SHA-384, naming its hash, with SHA3-384
-  reserved. No text of a requirement ENG-29 guards
-  changes; REC-31's hash applies to digests PRV-08 and PRV-13 name, so
-  ENG-29 asks for the named reviewer's approval (see below).
+  reserved. No requirement ENG-29 guards
+  changes: REC-31 leaves the digests PRV-08 and PRV-13 name on their
+  present hash until an ADR under ENG-29 moves them.
 ---
 # ADR-2612061440: short-term and long-term seals, ML-DSA-87 now and SHA-384
 
 Accepted on 6 December 2026, on the stakeholder's choices in the project
 thread "Report on seal overhead of hybrid signing". It chooses between
 the seal options of the post-quantum migration plan (§5.4) and records
-the numbers that decided it. The named human security reviewer is the
-stakeholder, Jan-Eric (`jeduden`); his approval of the hash change to the
-digests PRV-08 and PRV-13 name is given by merging this change.
+the numbers that decided it. It changes no requirement ENG-29
+guards, so it needs no named reviewer's approval; moving the digests
+PRV-08 and PRV-13 name to SHA-384 is a later ADR with that approval.
 
 ## Context
 
