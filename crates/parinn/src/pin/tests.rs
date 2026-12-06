@@ -200,3 +200,16 @@ fn a_verb_reports_a_home_it_cannot_open() {
         assert!(err.contains("mode 0750 lets other OS users in"), "{err}");
     }
 }
+
+#[test]
+fn a_text_holding_a_secret_is_refused_not_stored_altered() {
+    let p = Process::new();
+
+    let (code, _, err) = p.invoke(&["pin", "add", "deploy with AKIAIOSFODNN7EXAMPLE"], &DEV);
+
+    assert_eq!(code, EXIT_USAGE);
+    assert!(err.contains("pin text holds a secret"), "{err}");
+    assert!(!err.contains("AKIA"), "{err}");
+    let (_, listed, _) = p.invoke(&["pin", "list"], &DEV);
+    assert_eq!(listed, "");
+}

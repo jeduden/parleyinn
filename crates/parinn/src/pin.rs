@@ -9,6 +9,7 @@ use std::io::Write;
 use administration::act::{self, Act};
 use administration::pin::{self, Pin};
 use audit::entry::{Counter, Kind, Occurrence};
+use redaction::Redactor;
 use serde_json::json;
 
 use crate::act::{Taking, at_terminal};
@@ -102,6 +103,18 @@ fn add(
         Ok(t) => t,
         Err(e) => return failed(OP, &e, stderr),
     };
+    // A pin's text is stored verbatim, so text a redaction would change
+    // is refused, never stored altered or with its secret (SEC-08, PIN-03).
+    let redactor = crate::ingest_command::redactor(ctx, &taking.settings.resolved.settings, stderr);
+    let unchanged = |r: Redactor| {
+        let redacted = r.redact_text(&parsed.text);
+        redacted.text == parsed.text && !redacted.limited
+    };
+    let clean = redactor.map(unchanged).map_err(|e| failed(OP, &e, stderr));
+    if clean != Ok(true) {
+        let mut secret = || rejected(ctx, OP, "pin text holds a secret", EXIT_USAGE, stderr);
+        return clean.map_or_else(|code| code, |_| secret());
+    }
     // This node's device seat holds a seat, and so the pin capability,
     // in its personal room alone until joins ship (LANE-23, LANE-26).
     let personal = taking.node.personal_room().to_string();
