@@ -891,3 +891,18 @@ fn the_walk_up_to_a_continued_run_ends_at_a_writer_the_node_does_not_hold() {
         "the walk stops at writer 9, never searching on to a continued run elsewhere"
     );
 }
+
+/// A run the record does not hold has no continued run above it: the
+/// walk up its parent links finds nothing to start from.
+#[test]
+fn a_run_the_record_does_not_hold_has_no_continued_run_above_it() {
+    let mut record = with_check();
+    record.runs.get_mut(&main_run("s")).unwrap().continued = true;
+    let index = record.index();
+    assert_eq!(index.continued_above(&main_run("nowhere")), None);
+    assert_eq!(
+        index.continued_above(&main_run("s")),
+        Some(main_run("s")),
+        "the held run itself is found"
+    );
+}

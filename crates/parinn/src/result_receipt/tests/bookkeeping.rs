@@ -114,6 +114,13 @@ fn a_tool_call_a_bookkeeping_line_copies_leaves_no_check_unbound() {
 
     let calls = calls_by_run(&full);
     assert!(
+        calls
+            .values()
+            .flatten()
+            .any(|id| id == "toolu_01BuXSqMrNqTmXvhfNj7jfY8"),
+        "the replay holds the SendMessage call its assistant line made: {calls:?}"
+    );
+    assert!(
         calls.values().flatten().all(|id| !id.is_empty()),
         "the copied SendMessage tool call is no unknown call that runs on: {calls:?}"
     );
