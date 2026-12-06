@@ -176,6 +176,8 @@ fn the_arguments_read_or_are_refused_with_why() {
         "o",
         "--previous",
         "p",
+        "--previous-missing",
+        "why",
         "--spent-before",
         "1.25",
     ]))
@@ -186,6 +188,7 @@ fn the_arguments_read_or_are_refused_with_why() {
             workdir: "w".into(),
             out: "o".into(),
             previous: Some("p".into()),
+            previous_missing: Some("why".into()),
             spent_before: 1.25
         }
     );
@@ -340,4 +343,30 @@ fn a_listing_entry_that_fails_or_is_not_text_is_a_note_never_left_out_unsaid() {
     assert_eq!(notes.len(), 2, "{notes:?}");
     assert!(notes[0].starts_with("review/context holds a name that is not text"));
     assert_eq!(notes[1], "list review/context: an entry did not list: gone");
+}
+
+#[test]
+fn a_previous_report_that_could_not_be_fetched_is_a_counted_note_on_the_page() {
+    let dir = TempDir::new().unwrap();
+    review(dir.path());
+    let work = dir.path().to_str().unwrap();
+    let out = dir.path().join("o");
+    let out = out.to_str().unwrap();
+
+    let (code, said, err) = run_with(&[
+        "--workdir",
+        work,
+        "--out",
+        out,
+        "--previous-missing",
+        "api.github.com did not answer",
+    ]);
+
+    assert_eq!(code, EXIT_OK);
+    assert!(said.ends_with("usage_notes=1\n"), "{said}");
+    let want = "previous report not fetched: api.github.com did not answer";
+    assert!(err.contains(want), "{err}");
+    let page = fs::read_to_string(format!("{out}/{PAGE}")).unwrap();
+    assert!(page.contains(want));
+    assert!(!page.contains("Against the previous review"));
 }

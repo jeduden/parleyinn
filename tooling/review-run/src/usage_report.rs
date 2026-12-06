@@ -31,8 +31,7 @@ mod html;
 pub use duplication::{BundleUse, Duplication, Repeated};
 
 /// How to call it.
-pub const USAGE: &str =
-    "usage: review-run usage --workdir DIR --out DIR [--previous USAGE_JSON] [--spent-before USD]";
+pub const USAGE: &str = "usage: review-run usage --workdir DIR --out DIR [--previous USAGE_JSON] [--previous-missing REASON] [--spent-before USD]";
 /// Where, under the work directory, the report is written by default.
 pub const OUT: &str = "review/usage";
 /// The data file, under the output directory.
@@ -405,10 +404,13 @@ struct Asked {
     workdir: String,
     out: String,
     previous: Option<String>,
+    /// Why the previous report could not be fetched, when it could not.
+    previous_missing: Option<String>,
     spent_before: f64,
 }
 
-/// Reads `--workdir`, `--out`, `--previous` and `--spent-before`.
+/// Reads `--workdir`, `--out`, `--previous`, `--previous-missing` and
+/// `--spent-before`.
 fn parse(args: &[String]) -> Result<Asked, String> {
     let mut asked = Asked::default();
     let mut args = args.iter();
@@ -418,6 +420,7 @@ fn parse(args: &[String]) -> Result<Asked, String> {
             "--workdir" => asked.workdir.clone_from(value),
             "--out" => asked.out.clone_from(value),
             "--previous" => asked.previous = Some(value.clone()),
+            "--previous-missing" => asked.previous_missing = Some(value.clone()),
             "--spent-before" => {
                 asked.spent_before = value
                     .parse::<f64>()
@@ -482,6 +485,11 @@ pub fn run(args: &[String], stdout: &mut dyn Write, stderr: &mut dyn Write) -> u
         }
     };
     let mut report = collect(Path::new(&asked.workdir), asked.spent_before);
+    if let Some(why) = &asked.previous_missing {
+        report
+            .notes
+            .push(format!("previous report not fetched: {why}"));
+    }
     let previous = asked
         .previous
         .as_deref()

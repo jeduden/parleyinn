@@ -160,6 +160,10 @@ fn usage_step_problems(step: &str) -> Vec<String> {
         ),
         ("--previous", "gives review-run usage no previous report"),
         (
+            "--previous-missing",
+            "gives review-run usage no reason a previous report could not be fetched, to note on the page",
+        ),
+        (
             "set +e",
             "may fail the review: its script does not ignore a failed command",
         ),
@@ -224,11 +228,36 @@ fn previous_problems(script: &str) -> Vec<String> {
         ("set +e", "may fail the review on a failed command"),
         ("exit 0", "may fail the review: it does not end in 0"),
         ("::warning::", "says nothing of a report it could not fetch"),
+        (
+            "on api.github.com",
+            "names no host in the warning of a call that failed (ENG-03)",
+        ),
+        (
+            "missing.txt",
+            "leaves no reason for the page's note when it fetches nothing",
+        ),
+        (
+            "lookups_failed",
+            "says nothing of a run look-up that failed",
+        ),
     ]
     .into_iter()
     .filter(|(needle, _)| !script.contains(needle))
     .map(|(_, why)| format!("{PREVIOUS_SCRIPT} {why}"))
+    .chain(script.lines().filter(|l| undeadlined(l)).map(|l| {
+        format!(
+            "{PREVIOUS_SCRIPT} gives a call to api.github.com no deadline (ENG-03): {}",
+            l.trim()
+        )
+    }))
     .collect()
+}
+
+/// Whether `line` runs `gh api`, a call to api.github.com, with no
+/// `timeout` before it.
+fn undeadlined(line: &str) -> bool {
+    let code = line.trim_start();
+    !code.starts_with('#') && code.contains("gh api ") && !code.contains("timeout ")
 }
 
 mod report;

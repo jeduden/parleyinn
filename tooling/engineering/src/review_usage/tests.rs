@@ -77,7 +77,7 @@ fn a_usage_step_before_the_review_or_after_the_scrub_is_named() {
 fn a_usage_step_that_runs_only_with_the_review_or_can_fail_it_is_named() {
     let step = "      - name: x\n        run: |\n          cargo run -p review-run -- usage\n";
     let got = usage_step_problems(step);
-    assert_eq!(got.len(), 7, "{got:?}");
+    assert_eq!(got.len(), 8, "{got:?}");
 
     let strict = format!("{step}          set -e\n");
     assert!(mentions(
@@ -140,6 +140,51 @@ fn a_fetch_that_is_not_main_s_or_may_fail_the_review_is_named() {
 
     let got = previous_problems("echo\n");
 
-    assert_eq!(got.len(), 4, "{got:?}");
+    assert_eq!(got.len(), 7, "{got:?}");
     assert!(mentions(&got, "main's review workflow's artifacts"));
+}
+
+#[test]
+fn a_call_to_the_forge_without_a_deadline_is_named() {
+    let script = repo().read(PREVIOUS_SCRIPT).unwrap();
+    let bare = script.replacen("timeout 120 gh api --paginate", "gh api --paginate", 1);
+
+    let got = previous_problems(&bare);
+
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert!(mentions(&got, "no deadline (ENG-03): gh api --paginate"));
+    assert!(!undeadlined("  # gh api is called below"));
+    assert!(!undeadlined("  timeout 60 gh api x"));
+    assert!(undeadlined("  gh api x"));
+}
+
+/// A job of the review, the usage report's step and the scrub in the
+/// order `order` names them: `r` the review, `u` the report, `s` the scrub.
+fn ordered(order: &str) -> String {
+    order
+        .chars()
+        .map(|c| match c {
+            'r' => "      - name: r\n        run: cargo run -p review-run -- --workdir .\n",
+            'u' => "      - name: u\n        run: cargo run -p review-run -- usage\n",
+            _ => "      - name: s\n        run: cargo run -p review-eval -- scrub --path review/usage\n",
+        })
+        .collect()
+}
+
+#[test]
+fn a_usage_step_misordered_among_steps_that_all_exist_is_named() {
+    let right = run_problems(&ordered("rus"));
+    assert!(!mentions(&right, "after the review"), "{right:?}");
+    assert!(!mentions(&right, "after the scrub"), "{right:?}");
+
+    let early = run_problems(&ordered("urs"));
+    assert!(
+        mentions(&early, "not written after the review"),
+        "{early:?}"
+    );
+    assert!(!mentions(&early, "after the scrub"), "{early:?}");
+
+    let late = run_problems(&ordered("rsu"));
+    assert!(mentions(&late, "written after the scrub"), "{late:?}");
+    assert!(!mentions(&late, "not written after the review"), "{late:?}");
 }

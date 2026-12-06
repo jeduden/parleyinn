@@ -13,8 +13,12 @@ set +e
 # The previous review's report, best effort and only from main's review
 # workflow's artifacts; it prints its path, or nothing.
 PREVIOUS_USAGE=$(scripts/review-previous-usage.sh)
+# Why it could not fetch one, when it could not: a counted note on the
+# page, and not only a line in the job's log (ENG-46, I6).
+PREVIOUS_MISSING=$(cat "$RUNNER_TEMP/previous-usage/missing.txt" 2>/dev/null)
 if cargo run --locked --quiet --offline -p review-run -- usage --workdir . --out review/usage \
-  --spent-before "${SPENT:-0}" ${PREVIOUS_USAGE:+--previous "$PREVIOUS_USAGE"}; then
+  --spent-before "${SPENT:-0}" ${PREVIOUS_USAGE:+--previous "$PREVIOUS_USAGE"} \
+  ${PREVIOUS_MISSING:+--previous-missing "$PREVIOUS_MISSING"}; then
   echo "The token-usage report, report.html, and its data, usage.json, are in the review-usage-$PULL artifact." >> "$GITHUB_STEP_SUMMARY"
 else
   echo "::warning::the review's token-usage report could not be written; the review is unaffected"

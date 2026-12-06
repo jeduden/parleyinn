@@ -78,7 +78,7 @@ pub const USAGE: &str = "usage: review-run --workdir DIR [--parallel N] [--deadl
 [--answers DIR [--answers-read-only]] [--previous FINDINGS] [--max-resumes N] [--summary FILE] \
 [--credential DIR]\n\
        review-run answers drop KEY --answers DIR\n\
-       review-run usage --workdir DIR --out DIR [--previous USAGE_JSON] [--spent-before USD]";
+       review-run usage --workdir DIR --out DIR [--previous USAGE_JSON] [--previous-missing REASON] [--spent-before USD]";
 
 /// The command line, read.
 #[derive(Debug, Clone, PartialEq)]
