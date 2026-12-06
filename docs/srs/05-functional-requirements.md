@@ -599,8 +599,8 @@ logs and the node's key set, never a clock or the disk (I10).
 A long-term seal MUST be a seal (REC-18) holding two signatures over the same
 bytes, Ed25519 and a post-quantum one, in a list that names each signature's
 algorithm; its signed bytes MUST name the algorithm set, so that no signature
-can be stripped, and its seat key MUST declare that set in
-its seat certificate.
+can be stripped, and its seat key MUST declare that set in an event its
+writer records, signed by that key and outside every seat certificate.
 A writer MUST make a long-term seal at its run's stop, at a seat-key rotation
 and before a range leaves the node in a peer offer, a bundle, a backup or an
 export, and, while it is active, at an interval a setting names: 5 min† by

@@ -4,7 +4,7 @@ Feature: Short-term and long-term seals, and the digest they and the record rest
   @REC-30 @P1 @I6 @I8 @I10 @pending
   Scenario Outline: a long-term seal adds a post-quantum signature at the moments that must last, never delays a short-term seal, and follows a setting that a key rotation changes
     Given an isolated ParleyInn home
-    And a witnessed run whose seat key declares the algorithm set Ed25519 and ML-DSA-87
+    And a witnessed run whose writer recorded an event, signed by its seat key, declaring the algorithm set Ed25519 and ML-DSA-87
     When the run appends events for 12 minutes and then stops
     Then each unsealed append is covered by a short-term seal within 2 s, an Ed25519 signature over the writer id, the seq and the chain head
     And a long-term seal, holding an Ed25519 and an ML-DSA-87 signature over the same bytes and naming both algorithms, was made at the run's stop and, while the run was active, every 5 minutes, the default interval
@@ -28,7 +28,7 @@ Feature: Short-term and long-term seals, and the digest they and the record rest
     And a record of 40 events with seals and a canonical digest of a derived artifact
     When the person runs "parinn verify"
     Then the command exits 0
-    And every digest of the hash chain, the commitments, the seals and the canonical digest is SHA-384, and the audit chain's stays SHA-256 and names its hash
+    And every digest of the hash chain, the commitments, the seals and the canonical digest is SHA-384, and the audit chain's, a result receipt's and the release executable's stay SHA-256 and name their hash
     And "meta" records the hash and its encoding version
     And the registry reserves SHA3-384 and SHA-512 and no digest of either is accepted until its own version ships
     When one digest of the chain is rewritten to name a hash the verifier does not know

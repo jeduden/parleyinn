@@ -91,8 +91,8 @@ Xeon.
   cost of verifying every seal decide it.
 - **The window is bounded.** After an Ed25519 break an attacker could
   forge only the short-term seals newer than the writer's newest
-  long-term seal: none after a clean stop, at most 5 min of seals after a
-  crash. The chain is SHA-256 now and SHA-384 later; a seal commits to
+  long-term seal: none after a clean stop, at most one interval of seals
+  after a crash, 5 min by default. The chain is SHA-256 now and SHA-384 later; a seal commits to
   its head by hash, so one long-term seal covers all earlier events.
 - **SHA-384 follows the CNSA 2.0 profile** the advisory of December 2026
   names, at 2.9 % more event bytes and a short-term seal 32 bytes
