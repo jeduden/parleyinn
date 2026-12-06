@@ -1,7 +1,7 @@
 ---
 id: ADR-2612061440
 title: "Short-term and long-term seals, ML-DSA-87 now and SHA-384"
-status: accepted
+status: proposed
 summary: >-
   On the stakeholder's choice of 6 December 2026, REC-18 gains two kinds
   of seal: a short-term seal, one Ed25519 signature within 2 s of an
@@ -11,20 +11,21 @@ summary: >-
   rule, which settles OQ-40's seal cadence. The long-term algorithm is a
   node setting and SLH-DSA-128s is the next registry entry. REC-31 moves
   every digest of the record to SHA-384, naming its hash, with SHA3-384
-  reserved. No requirement ENG-29 guards
-  changes: REC-31 leaves the digests PRV-13 names and the ids and
-  fingerprints derived from keys (PRV-12, PRV-16) on their
-  present hash until an ADR under ENG-29 moves them.
+  reserved. REC-31 moves the chain head that
+  PRV-12 and PRV-16 carry, so ENG-29 asks for a named human security
+  reviewer's approval, still to be recorded; until then this stays
+  proposed.
 ---
 # ADR-2612061440: short-term and long-term seals, ML-DSA-87 now and SHA-384
 
-Accepted on 6 December 2026, on the stakeholder's choices in the project
+Proposed on 6 December 2026, on the stakeholder's choices in the project
 thread "Report on seal overhead of hybrid signing". It chooses between
 the seal options of the post-quantum migration plan (§5.4) and records
-the numbers that decided it. It changes no requirement ENG-29
-guards, so it needs no named reviewer's approval; moving the digests
-PRV-13 names, and key fingerprints and ids, to SHA-384 is a later ADR
-with that approval.
+the numbers that decided it. REC-31 moves the chain head that PRV-12
+and PRV-16 carry to SHA-384, so ENG-29 asks for a named human security
+reviewer's approval. It is not recorded yet, and this ADR is accepted
+only once it is. The digests PRV-13 names, and key fingerprints and
+ids, move in a later ADR.
 
 ## Context
 
@@ -112,14 +113,14 @@ appends are unsigned for up to 2 s, not for none, and show as such
 (REC-18). The core needs one seal timer per writer it holds, not one
 signature per append.
 
-## ADR-2610142218 is superseded
+## ADR-2610142218 on acceptance
 
-[ADR-2610142218][hash] fixed the record's hash to SHA-256. The new
-[ADR-2612061441][succ] replaces it, with the `sha2` crate's SHA-384 and
-HMAC-SHA-384 for the commitment, and the old record is marked
-superseded. The audit chain stays SHA-256, and digests
-PRV-13 names, and key fingerprints and ids, keep SHA-256 until an ADR
-under ENG-29 moves them.
+[ADR-2610142218][hash] fixed the record's hash to SHA-256 and stays
+accepted until this record is. [ADR-2612061441][succ] then replaces it,
+with the `sha2` crate's SHA-384 and HMAC-SHA-384 for the commitment, and
+the old record is marked superseded in the same change. The audit
+chain stays SHA-256, and digests PRV-13 names, and key fingerprints and
+ids, keep SHA-256 until an ADR under ENG-29 moves them.
 
 ## Alternatives
 
