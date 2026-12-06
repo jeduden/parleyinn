@@ -243,6 +243,11 @@ pub(crate) fn configuration(
         Ok(a) => a,
         Err(code) => return code,
     };
+    let declared = crate::settings::recorded(&taking.settings.loaded.layers.configuration);
+    let pinned = match crate::pin::place_declared(&mut taking, ctx, OP, &declared, stderr) {
+        Ok(n) => n,
+        Err(code) => return code,
+    };
     let applying: Vec<&str> = taking
         .settings
         .resolved
@@ -251,19 +256,33 @@ pub(crate) fn configuration(
         .map(|k| k.name())
         .collect();
     let line = if as_json {
-        json!({"digest": digest.to_hex(), "act": address.to_string(), "applying": applying})
+        json!({"digest": digest.to_hex(), "act": address.to_string(), "applying": applying, "pinned": pinned})
             .to_string()
     } else if applying.is_empty() {
-        format!("accepted the configuration with digest {}", digest.to_hex())
+        format!(
+            "accepted the configuration with digest {}{}",
+            digest.to_hex(),
+            pinned_note(pinned)
+        )
     } else {
         format!(
-            "accepted the configuration with digest {}; now applying: {}",
+            "accepted the configuration with digest {}; now applying: {}{}",
             digest.to_hex(),
-            applying.join(", ")
+            applying.join(", "),
+            pinned_note(pinned)
         )
     };
 
     written(writeln!(stdout, "{line}"), stderr)
+}
+
+/// What the acceptance says of the configuration pins it added.
+pub(crate) fn pinned_note(pinned: usize) -> String {
+    if pinned == 0 {
+        String::new()
+    } else {
+        format!("; pinned {pinned}")
+    }
 }
 
 /// The acceptance of the principal's configuration as it stands, unless

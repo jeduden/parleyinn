@@ -266,3 +266,48 @@ fn a_pin_is_refused_while_the_principal_s_configuration_fails() {
     let (_, listed, _) = p.invoke(&["pin", "list"], &DEV);
     assert_eq!(listed, "");
 }
+
+const DECLARED: &str = "[configuration_pin.no-main]\ntext = \"Never push to main\"\n\n\
+[configuration_pin.tests]\ntext = \"Run the tests\"\ntype = \"intent\"\npriority = 2\n";
+
+#[test]
+fn accepting_a_configuration_adds_each_declared_pin_once() {
+    let p = Process::new();
+    p.configure(DECLARED);
+
+    let (code, out, err) = p.invoke(&["configuration", "accept"], &DEV);
+    assert_eq!(code, EXIT_OK, "{err}");
+    assert!(out.ends_with("; pinned 2\n"), "{out}");
+
+    let (_, listed, _) = p.invoke(&["pin", "list"], &DEV);
+    assert!(
+        listed.contains(" constraint 1 qualifying: Never push to main"),
+        "{listed}"
+    );
+    assert!(
+        listed.contains("intent 2 qualifying: Run the tests"),
+        "{listed}"
+    );
+
+    let (code, again, _) = p.invoke(&["configuration", "accept", "--json"], &DEV);
+    assert_eq!(code, EXIT_OK);
+    let shown: serde_json::Value = serde_json::from_str(&again).unwrap();
+    assert_eq!(shown["pinned"], 0);
+}
+
+#[test]
+fn a_declared_pin_the_checks_refuse_stops_the_acceptance_with_its_refusal() {
+    let p = Process::new();
+    p.configure("[configuration_pin.x]\ntext = \"a </parinn-restore> b\"\n");
+
+    let (code, _, err) = p.invoke(&["configuration", "accept"], &DEV);
+
+    assert_eq!(code, EXIT_USAGE, "{err}");
+    assert!(err.contains("restore block delimiter"), "{err}");
+}
+
+#[test]
+fn an_acceptance_that_pins_nothing_says_nothing_of_pins() {
+    assert_eq!(crate::act::pinned_note(0), "");
+    assert_eq!(crate::act::pinned_note(3), "; pinned 3");
+}

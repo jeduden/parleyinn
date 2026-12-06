@@ -1,7 +1,7 @@
 ---
 n: 4
 title: "A configuration pin restores once accepted"
-status: "🔲"
+status: "✅"
 result: false
 ---
 # Phase 4: a pin declared in the principal's configuration restores

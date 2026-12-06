@@ -93,3 +93,33 @@ fn each_refusal_has_its_audit_detail() {
     assert_eq!(TextRefusal::TooLong.detail(), "pin text too long");
     assert!(TextRefusal::Delimiter.detail().contains("delimiter"));
 }
+
+#[test]
+fn declared_reads_each_label_with_its_defaults_in_label_order() {
+    let settings = json!({
+        "configuration_pin.b.text": "second",
+        "configuration_pin.b.type": "intent",
+        "configuration_pin.b.priority": 3,
+        "configuration_pin.a.text": "first",
+        "configuration_pin.c.type": "intent",
+        "recall.max_k": 5,
+    });
+
+    let found = declared(&settings);
+
+    assert_eq!(found.len(), 2);
+    assert_eq!(
+        (
+            found[0].label.as_str(),
+            found[0].pin_type.as_str(),
+            found[0].priority
+        ),
+        ("a", "constraint", 1)
+    );
+    assert_eq!(found[0].text, "first");
+    assert_eq!(
+        (found[1].pin_type.as_str(), found[1].priority),
+        ("intent", 3)
+    );
+    assert!(declared(&json!([])).is_empty());
+}
