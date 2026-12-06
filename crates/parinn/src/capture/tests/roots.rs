@@ -3,6 +3,7 @@
 
 use super::*;
 
+#[cfg(unix)]
 #[test]
 fn a_transcript_outside_the_roots_or_a_link_swapped_in_is_refused_once() {
     let f = Fixture::new();
@@ -26,7 +27,6 @@ fn a_transcript_outside_the_roots_or_a_link_swapped_in_is_refused_once() {
     let secret = f.dir.path().join("id_ed25519");
     std::fs::write(&secret, "key\n").unwrap();
     std::fs::remove_file(&subagent).unwrap();
-    #[cfg(unix)]
     std::os::unix::fs::symlink(&secret, &subagent).unwrap();
     running.poll();
     running.poll();

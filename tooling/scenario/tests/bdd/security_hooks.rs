@@ -64,12 +64,12 @@ pub struct PathSteps {
     before: Option<Vec<u8>>,
     /// Every file of the repository, with its bytes, before it was named.
     repository: Vec<(PathBuf, Vec<u8>)>,
-    /// What the harness makes of the path's missing project directory
+    /// What the harness makes of the path's missing directory under `~/.claude/projects`
     /// once the MCP server took its session binding.
     later: Option<Later>,
 }
 
-/// A project directory the harness makes after `SessionStart`.
+/// A directory under `~/.claude/projects` the harness makes after `SessionStart`.
 #[derive(Debug)]
 enum Later {
     /// The directory, with the transcript in it.
@@ -79,7 +79,7 @@ enum Later {
 }
 
 impl Later {
-    /// Makes the project directory of the transcript `path`.
+    /// Makes the directory of the transcript `path`.
     fn make(&self, path: &Path) -> Result<(), String> {
         match self {
             Self::Directory => write_transcript(path),
@@ -164,11 +164,9 @@ fn fixture(w: &mut World, shown: &str) -> Result<PathBuf, String> {
         fs::create_dir_all(&path).map_err(|e| e.to_string())?;
     } else if note.starts_with("a regular file") {
         write_transcript(&path)?;
-    } else if note == "in a project directory made later" {
+    } else if note == "in a directory made later" {
         paths(w).later = Some(Later::Directory);
-    } else if let Some(target) =
-        note.strip_prefix("its project directory made later as a symlink to ")
-    {
+    } else if let Some(target) = note.strip_prefix("its directory made later as a symlink to ") {
         paths(w).later = Some(Later::Link(expand(w, target)));
     }
     Ok(path)

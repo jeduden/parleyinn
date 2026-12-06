@@ -60,8 +60,8 @@ It changes only harness configuration, under I7.
   `harness_text`, and such a hook input gets the empty answer. A **bookkeeping
   line** is a transcript line that matches exactly, every key it needs and none
   beyond, the recorded shape of a line type the harness writes of its own
-  requests to the model and its harness session's state, never a run's own act
-  even where it copies one
+  requests to the model and its harness session's state, holding no tool call
+  and no tool result whatever copy of one it holds
   (Claude Code: `atis-latch`, `cost-state` and `mode`,
   and from 2.1.337 `api-request`, `api-request-blob`, `api-request-route`,
   `api-request-shape`, `data-flow-records` and `tools-used`). An

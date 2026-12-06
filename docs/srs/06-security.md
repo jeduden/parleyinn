@@ -306,12 +306,12 @@ The one exception among received paths is a path the principal names on
 input or a transcript line never has it.
 A path outside every root and not so named, or one that leaves its root once
 symlinks are resolved, MUST be rejected and audited.
-A path whose last parts do not exist yet, such as a transcript in a project
-directory the harness makes after `SessionStart`, MUST resolve through its
-nearest existing ancestor, and lies within a root only when that ancestor does
-and no missing part climbs (`..`); a path read again later MUST be resolved
-again before each read, so a missing part made since as a symlink out of every
-root is rejected and audited.
+A path whose last parts do not exist yet, such as a transcript in a directory
+under `~/.claude/projects` the harness makes after `SessionStart`, MUST resolve
+through its nearest existing ancestor, and lies within a root only when that
+ancestor does and no missing part climbs (`..`); a path read again later MUST be
+resolved again before each read, so a missing part made since as a symlink out
+of every root is rejected and audited.
 Apart from received paths, REC-27's read MAY open git's own fixed configuration
 files read-only, and only at their fixed places: `/etc/gitconfig`,
 `~/.gitconfig`, the `config`, `attributes` and `ignore` files of the XDG git
