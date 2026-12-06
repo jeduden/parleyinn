@@ -424,10 +424,10 @@ recovery key starts classical-only and a rotation reveals every public key it
 committed to.
 A rotation or revocation a recovery key signs MUST carry a valid signature from
 every key of the composite over the same bytes, or it is void.
-Where an authenticator is enrolled and holds both halves of the composite, the
-recovery key's public keys MUST come from it, its private keys never on the
-node; an authenticator that cannot hold both supplies none of the recovery key,
-and ParleyInn mints and keeps the whole composite as it does without one.
+Where an authenticator is enrolled, the public key of each half of the
+composite it holds MUST come from it, that half's private key never on the
+node; ParleyInn mints and keeps only the halves it cannot hold, as it does
+without an authenticator.
 Otherwise ParleyInn MUST mint it with each inception and rotation and keep it in
 its own entry, never logged, exported, backed up or placed in a segment, until
 it leaves the node: where a recorded managed-policy listing names a recipient

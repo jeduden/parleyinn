@@ -52,10 +52,10 @@ It amends the commitment digest of ADR-2610142218.
 - **Composite recovery key.** An Ed25519 key and an ML-DSA-87 key, minted
   together. A rotation or revocation it signs needs a valid signature from
   every key of the set over the same bytes (PRV-17).
-- **Custody.** An authenticator that cannot hold both halves supplies none
-  of the recovery key: ParleyInn mints the whole composite and keeps it as it
-  does without an authenticator, so no half ever stays on the node beside
-  the other half's authenticator.
+- **Custody.** An authenticator supplies each half it can hold, its private
+  key never on the node, as before the change. ParleyInn mints and keeps only
+  the halves it cannot hold, until each leaves the node. A rotation needs
+  both signatures, so a compromised node alone cannot forge one.
 - **Commitment.** One digest, SHA-384, naming its hash: the hash of a
   fixed label, the algorithm set and each public key in the set's order.
   Inception and every rotation commit to the next composite; a rotation
@@ -82,9 +82,9 @@ It amends the commitment digest of ADR-2610142218.
   randomized; verification is a pure function of bytes and the key set.
 - A PQ verification failure rejects the object, counted and audited, and
   never accepts unverified content (I2, I6, I9).
-- Custody widens for a node with an authenticator: none holds ML-DSA-87
-  today, so such a node keeps the whole recovery key, as a node without
-  an authenticator does, until it leaves the node.
+- Custody of the Ed25519 half does not change for a node with an
+  authenticator. No authenticator holds ML-DSA-87 today, so such a node
+  keeps that half until it leaves the node.
 - A signature grows by about 4.6 KB per ML-DSA-87 signature; key events
   and certificates are rare, so the store barely grows.
 - Left to later records: verification policy (`accept-classical`,

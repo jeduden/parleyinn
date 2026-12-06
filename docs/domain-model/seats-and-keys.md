@@ -106,10 +106,9 @@ summary: >-
   each inception and rotation commits to by one digest naming its hash, SHA-384,
   and the algorithm set, covering every public key, which signs only the
   rotation or revocation it is committed for, with a signature from each of its
-  keys, and never becomes the new key. Where an authenticator holds both
-  halves and supplies it, its private keys never touch the node; one that
-  cannot hold both supplies no part of it. Otherwise a device key's recovery
-  key leaves the node once:
+  keys, and never becomes the new key. Where an authenticator holds a
+  half and supplies it, that half's private key never touches the node. Every
+  other half of a device key's recovery key leaves the node once:
   encrypted to a **recipient key** a recorded managed-policy listing names, or
   by `parinn recovery-key write` under a passphrase. A token key's stays with
   the node that issued its access token, which signs the rotation a later

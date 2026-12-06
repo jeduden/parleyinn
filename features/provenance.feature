@@ -424,9 +424,11 @@ Feature: Provenance and trust (PRV)
     Then it is void, audited and counted
     When a managed-policy listing naming a recipient key and a directory is recorded
     Then each new recovery key is written at once, encrypted to the recipient key, to a new file in that directory, audited, and erased from the node
-    Given a third isolated ParleyInn home with an enrolled authenticator that cannot hold an ML-DSA-87 key
+    Given a third isolated ParleyInn home with an enrolled authenticator that holds an Ed25519 key but cannot hold an ML-DSA-87 key
     When ParleyInn starts there for the first time
-    Then the authenticator supplies none of the recovery key, ParleyInn mints the whole composite and keeps it in an entry of its own, and "parinn status" shows it is on the node
+    Then the authenticator supplies the Ed25519 half and its private key never touches the node, ParleyInn mints and keeps only the ML-DSA-87 half in an entry of its own, and "parinn status" shows it is on the node
+    When a rotation carries a valid signature from the ML-DSA-87 half only
+    Then it is void, audited and counted
     And a recorded I2 security review of this requirement exists before it ships
 
   @PRV-18 @P0 @I2 @I6 @I10 @pending
