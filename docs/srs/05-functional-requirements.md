@@ -561,7 +561,7 @@ state (Claude Code: `api-request-blob` and the like), every key that shape needs
 and none beyond those it allows, MUST count as holding no tool call and no tool
 result, whatever copy of one it holds; any other line of such a type MUST count
 each `tool_use` block it seems to hold as a tool call that names none and runs
-on.
+on, as a line that drifts does (REC-26).
 A run reached through a parent link MUST count under (c) only when it and every
 run below it hold no call run in the background, so an interim background-end
 line ends nothing (ASM-25).
