@@ -126,24 +126,36 @@ fn each_kind_gets_its_prompt() {
         "{generalist}"
     );
     assert!(
-        generalist
-            .contains("The review class is standard; `review/bundle.md` lists the 1 touched ids."),
+        generalist.contains("The review class is standard and the change touches 1 ids."),
         "{generalist}"
     );
     assert!(
-        generalist.contains("reports are `review/reports/lang-rust.md`."),
+        generalist.contains(
+            "Your weighing pack, `review/packs/review-code.md`, holds the class and the touched \
+             ids, your specialists' reports, `review/reports/lang-rust.md`, whole, the hunk at \
+             each place they name, where to read each requirement they cite, and the diff of \
+             your specialists' files: read it whole."
+        ),
         "{generalist}"
     );
+    assert!(
+        generalist.contains(
+            "Open files of `pr-head/` or `review/pr.diff` only to confirm a place the pack \
+             does not show."
+        ),
+        "{generalist}"
+    );
+    assert!(!generalist.contains("review/bundle.md"), "{generalist}");
 
     let mut bare = world("light");
     bare.touched = 0;
     bare.seeded.clear();
     let generalist = prompt(&component(Kind::Generalist, "review-code"), &bare);
     assert!(
-        generalist.contains("lists the 0 touched ids."),
+        generalist.contains("the change touches 0 ids."),
         "{generalist}"
     );
-    assert!(generalist.contains("reports are none."), "{generalist}");
+    assert!(generalist.contains("reports, none, whole"), "{generalist}");
 }
 
 #[test]

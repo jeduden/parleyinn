@@ -43,6 +43,12 @@ a review context the review bundle writes for it, which names the review class,
 the touched ids, its dispatch row, the deterministic findings on its files and
 the change's ENG-29 record and quotes whole each touched requirement its files
 change or name, never the whole bundle.
+Before it runs a generalist, the tool MUST write it a weighing pack,
+`review/packs/<its name>.md`, and tell it to read the pack whole, never the
+bundle: the review class and the touched ids, each of its specialists' reports
+whole, the hunk at each place those reports name, where to read each
+requirement they cite and the diff of the files its specialists were dispatched
+for.
 A deep review MUST consult each generalist's deep instance in its place, which
 runs, like every agent, on the effort, model and turn budget its own definition
 names and no other text states.

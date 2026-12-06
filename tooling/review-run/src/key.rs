@@ -20,10 +20,11 @@
 //! weighed.
 //!
 //! The key under-approximates what an agent reads: it may Read or Grep
-//! any file of `pr-head/` or `pr.diff`, and a generalist the whole
-//! `review/bundle.md`, which no key holds whole (a specialist reads only
-//! its diff and its context, both in its key), so a change there that its own diff does not show is
-//! not seen. The salt narrows that: it hashes the files of the pull
+//! any file of `pr-head/` or `pr.diff`, and a generalist reads its weighing
+//! pack, which is a function of its specialists' reports and diffs, both
+//! in its keys; a specialist reads only its diff and its context, both in
+//! its key, so a change elsewhere that its own diff does not show is not
+//! seen. The salt narrows that: it hashes the files of the pull
 //! request most agents read whatever their diff, [`INVALIDATE_ON`], and
 //! those main's checkout hands every session, [`SESSION`], so a change
 //! to any of them changes every key. Main's agent definitions are not

@@ -470,7 +470,7 @@ fn scrub_agent_output(
     runs: &mut [AgentRun],
 ) -> Result<(), String> {
     let mut leaked = leak::scrub_runs(scrubber, runs);
-    for dir in [crate::LOGS, crate::REPORTS] {
+    for dir in [crate::LOGS, crate::REPORTS, review_eval::pack::PACKS] {
         leaked += scrubber.scrub_tree(&workdir.join(dir))?;
     }
     leaks.fetch_add(leaked, Ordering::SeqCst);

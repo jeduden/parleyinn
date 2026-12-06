@@ -168,12 +168,15 @@ pub fn prompt_over(component: &Component, world: &World, diff: Option<&str>) -> 
                     .collect::<Vec<_>>()
                     .join(", ")
             };
+            let pack = crate::pack::file_of(name);
             format!(
                 "You are `{name}`, a generalist of ParleyInn's review of a pull request \
-                 (ENG-28). The review class is {}; `review/bundle.md` lists the {} \
-                 touched ids. Your specialists' reports are {reports}. Read the bundle \
-                 and each report whole, then the parts of `review/pr.diff` the findings \
-                 and your scope name. {HEAD_TREE} {LINE_NUMBERS} Report as your \
+                 (ENG-28). The review class is {} and the change touches {} ids. Your weighing \
+                 pack, `{pack}`, holds the class and the touched ids, your specialists' \
+                 reports, {reports}, whole, the hunk at each place they name, where to read \
+                 each requirement they cite, and the diff of your specialists' files: read it \
+                 whole. Open files of `pr-head/` or `review/pr.diff` only to confirm a place \
+                 the pack does not show. {HEAD_TREE} {LINE_NUMBERS} Report as your \
                  instructions say.",
                 world.class, world.touched
             )
