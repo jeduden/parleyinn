@@ -21,7 +21,7 @@ pub struct TrustedText(String);
 impl TrustedText {
     /// Fixed text ParleyInn ships.
     #[must_use]
-    pub fn fixed(text: &'static str) -> Self {
+    fn fixed(text: &'static str) -> Self {
         Self(text.to_owned())
     }
 
@@ -29,14 +29,14 @@ impl TrustedText {
     /// the pin bounds again as it is read, so no restore delimiter is in
     /// it. The text is verbatim (I3).
     #[must_use]
-    pub fn pin(pin: &Pin) -> Option<Self> {
+    fn pin(pin: &Pin) -> Option<Self> {
         (pin.qualifies() && pin::check_text(&pin.text).is_ok())
             .then(|| Self(format!("- [{}] {}", pin.pin_type, pin.text)))
     }
 
     /// Trusted text already built, one after another with `between`.
     #[must_use]
-    pub fn join(parts: &[Self], between: &Self) -> Self {
+    fn join(parts: &[Self], between: &Self) -> Self {
         let texts: Vec<&str> = parts.iter().map(Self::as_str).collect();
 
         Self(texts.join(between.as_str()))

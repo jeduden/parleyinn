@@ -9,7 +9,10 @@ use administration::pin;
 use audit::entry::{Counter, Kind, Occurrence};
 use audit::log::Log;
 use restore_block::{TrustedText, block};
-use store::Store;
+use std::fmt;
+use store::{Store, StoreError};
+
+use administration::AdminError;
 
 /// The hook answer for a restore block: the harness's `SessionStart`
 /// output carrying it as additional context.
@@ -23,6 +26,49 @@ pub(crate) fn answer(block: &TrustedText) -> String {
     .to_string()
 }
 
+/// Why a restore block could not be built, with the cause kept (ENG-04).
+#[derive(Debug)]
+pub(crate) enum RestoreError {
+    Store(StoreError),
+    Node(AdminError),
+    Acts(AdminError),
+}
+
+impl RestoreError {
+    /// The fixed words the audit log holds for it.
+    fn detail(&self) -> &'static str {
+        match self {
+            Self::Store(_) => "store not read",
+            Self::Node(_) => "node not found",
+            Self::Acts(_) => "acts not read",
+        }
+    }
+}
+
+impl fmt::Display for RestoreError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}: {}", self.detail(), self.source_text())
+    }
+}
+
+impl RestoreError {
+    fn source_text(&self) -> String {
+        match self {
+            Self::Store(e) => e.to_string(),
+            Self::Node(e) | Self::Acts(e) => e.to_string(),
+        }
+    }
+}
+
+impl std::error::Error for RestoreError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Store(e) => Some(e),
+            Self::Node(e) | Self::Acts(e) => Some(e),
+        }
+    }
+}
+
 /// What a restore block's build left behind besides the block: the
 /// pins left out, and why no block was built.
 #[derive(Debug, PartialEq, Eq)]
@@ -34,8 +80,8 @@ pub(crate) struct Built {
 /// The answer for a `SessionStart` after a compaction: a restore block
 /// of the node's qualifying pins, none without any. A record that does
 /// not read is an error naming what failed.
-pub(crate) fn after_compaction(store: &Store, node: &Node) -> Result<Built, &'static str> {
-    let acts = act::acts(store, node).map_err(|_| "acts not read")?;
+pub(crate) fn after_compaction(store: &Store, node: &Node) -> Result<Built, RestoreError> {
+    let acts = act::acts(store, node).map_err(RestoreError::Acts)?;
     let built = block(&pin::pins(&acts));
 
     Ok(Built {
@@ -56,7 +102,8 @@ pub(crate) fn of(home: &Home, now: u64) -> String {
             operation: "hook SessionStart",
             detail,
         };
-        let _ = log.append(&occurrence, now);
+        let audited = log.append(&occurrence, now);
+        let _ = audited.map_err(|e| tracing::warn!(error = %e, "audit a restore refusal"));
     };
     let built = open(home).and_then(|(store, node)| after_compaction(&store, &node));
 
@@ -65,7 +112,7 @@ pub(crate) fn of(home: &Home, now: u64) -> String {
 
 /// The answer `built` gives, each failure and each pin left out noted.
 fn report(
-    built: Result<Built, &'static str>,
+    built: Result<Built, RestoreError>,
     note: &dyn Fn(Counter, Kind, &'static str),
 ) -> String {
     match built {
@@ -79,8 +126,9 @@ fn report(
             }
             built.answer.unwrap_or_default()
         }
-        Err(detail) => {
-            note(Counter::RestoreFailed, Kind::Failed, detail);
+        Err(error) => {
+            tracing::warn!(error = %error, "build the restore block");
+            note(Counter::RestoreFailed, Kind::Failed, error.detail());
             String::new()
         }
     }
@@ -88,11 +136,11 @@ fn report(
 
 /// The store and node of `home`, as a hook leaves the store: not
 /// checkpointed on close.
-fn open(home: &Home) -> Result<(Store, Node), &'static str> {
+fn open(home: &Home) -> Result<(Store, Node), RestoreError> {
     let store = Store::open(&home.store())
         .and_then(Store::without_checkpoint_on_close)
-        .map_err(|_| "store not read")?;
-    let node = Node::find(home, &store).map_err(|_| "node not found")?;
+        .map_err(RestoreError::Store)?;
+    let node = Node::find(home, &store).map_err(RestoreError::Node)?;
 
     Ok((store, node))
 }

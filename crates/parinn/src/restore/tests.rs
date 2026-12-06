@@ -2,6 +2,8 @@ use serde_json::Value;
 
 use administration::home::Home;
 
+use std::error::Error;
+
 use super::*;
 
 #[test]
@@ -38,9 +40,10 @@ fn a_record_that_does_not_read_gives_no_block_and_is_audited_and_counted() {
     assert_eq!(entries.len(), 1);
     assert_eq!(entries[0].counter.as_deref(), Some("restore_failed"));
     assert_eq!(entries[0].operation, "hook SessionStart");
+    assert_eq!(entries[0].detail, "node not found");
 }
 
-fn noted(built: Result<Built, &'static str>) -> (String, Vec<(Counter, Kind, &'static str)>) {
+fn noted(built: Result<Built, RestoreError>) -> (String, Vec<(Counter, Kind, &'static str)>) {
     let seen = std::cell::RefCell::new(Vec::new());
     let answer = report(built, &|counter, kind, detail| {
         seen.borrow_mut().push((counter, kind, detail));
@@ -74,10 +77,27 @@ fn no_block_and_nothing_refused_notes_nothing_and_a_failure_is_noted_once() {
 
     assert_eq!(noted(Ok(none)), (String::new(), Vec::new()));
     assert_eq!(
-        noted(Err("store not read")),
+        noted(Err(RestoreError::Store(StoreError::Permissions {
+            mode: 0o644
+        }))),
         (
             String::new(),
             vec![(Counter::RestoreFailed, Kind::Failed, "store not read")]
         )
     );
+}
+
+#[test]
+fn each_failure_keeps_its_cause_and_has_fixed_words_of_its_own() {
+    let store = RestoreError::Store(StoreError::Permissions { mode: 0o644 });
+    let node = RestoreError::Node(AdminError::NoHome);
+    let acts = RestoreError::Acts(AdminError::NoHome);
+
+    assert_eq!(store.detail(), "store not read");
+    assert_eq!(node.detail(), "node not found");
+    assert_eq!(acts.detail(), "acts not read");
+    for error in [&store, &node, &acts] {
+        assert!(error.source().is_some());
+        assert!(error.to_string().starts_with(error.detail()));
+    }
 }
