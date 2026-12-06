@@ -310,6 +310,54 @@ fn review_carries_spend(w: &mut World) -> Result<(), String> {
     )?)
 }
 
+#[when(regex = r"^the review workflow runs, whatever the review's end$")]
+fn review_workflow_runs(w: &mut World) -> Result<(), String> {
+    let job = engineering::review_usage::review_job(eng(w).checkout()?)?;
+    eng(w).job = job;
+    Ok(())
+}
+
+#[then(
+    regex = r"^it writes the token-usage report after the review with always\(\) by review-run usage, a step that fails open, and the scrub of the Claude Code OAuth token covers review/usage$"
+)]
+fn usage_step_runs(w: &mut World) -> Result<(), String> {
+    outcome(engineering::review_usage::run_problems(&eng(w).job))
+}
+
+#[then(
+    regex = r"^the workflow keeps both files for 90 days as an artifact named for the pull request only after the scrub of the Claude Code OAuth token covered them and succeeded$"
+)]
+fn usage_report_kept(w: &mut World) -> Result<(), String> {
+    outcome(engineering::review_usage::keep_problems(&eng(w).job))
+}
+
+#[then(
+    regex = r"^given a review whose agents' run logs hold results with their model usage, review-run usage writes review/usage/usage.json and a self-contained review/usage/report.html with each run's tokens by class and cost from its result, its tier, the round's cost by tier, the cost cap used and the requirement ids repeated across context files and the bundle written to each generalist$"
+)]
+fn usage_report_written(_w: &mut World) -> Result<(), String> {
+    let work = testkit::TempDir::new().map_err(|e| format!("make a work directory: {e}"))?;
+    outcome(engineering::review_usage::report_problems(work.path()))
+}
+
+#[then(
+    regex = r"^given the previous review's usage report from main's review workflow's artifacts it compares the two rounds$"
+)]
+fn usage_report_compares(_w: &mut World) -> Result<(), String> {
+    let work = testkit::TempDir::new().map_err(|e| format!("make a work directory: {e}"))?;
+    outcome(engineering::review_usage::compare_problems(work.path()))
+}
+
+#[then(
+    regex = r"^a log, a previous report or a write that fails is a counted warning and a note on the page, and the review does not fail$"
+)]
+fn usage_report_fails_open(w: &mut World) -> Result<(), String> {
+    let work = testkit::TempDir::new().map_err(|e| format!("make a work directory: {e}"))?;
+    outcome(engineering::review_usage::fail_open_problems(
+        eng(w).checkout()?,
+        work.path(),
+    )?)
+}
+
 #[then(
     regex = r"^review-run runs no more an agent whose gap recurred the same way in two resumes in a row, and names it stalled in a blocking finding so a person acts$"
 )]

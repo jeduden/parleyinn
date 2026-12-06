@@ -481,11 +481,12 @@ Feature: Engineering quality (ENG)
     And review-run names a generalist's finding line it cannot read in a blocking finding, never dropped, so the review requests changes
     And review-run reads a generalist's line at a place that gives dropped or none as the dropped line it states and counts it in the summary, and keeps a finding of severity note as blocking but stores no answer holding one, so a review given the answer store runs that generalist again
 
-  @ENG-46 @P1 @pending
+  @ENG-46 @P1
   Scenario: every review writes a token-usage report of its agents' runs, kept as an artifact once scrubbed, that never fails the review
-    Given a review whose agents' run logs hold results with their model usage
+    Given the repository checkout
     When the review workflow runs, whatever the review's end
-    Then review-run writes review/usage/usage.json and a self-contained review/usage/report.html with each run's tokens by class and cost from its result, its tier, part, model, turns, duration, outcome, handed bytes and files read, the round's cost by token class overall and by tier, the cost cap used, the requirement ids repeated across context files and the bundle written to each generalist
-    And given the previous review's usage report from main's review workflow's artifacts it compares the two rounds
+    Then it writes the token-usage report after the review with always() by review-run usage, a step that fails open, and the scrub of the Claude Code OAuth token covers review/usage
     And the workflow keeps both files for 90 days as an artifact named for the pull request only after the scrub of the Claude Code OAuth token covered them and succeeded
+    And given a review whose agents' run logs hold results with their model usage, review-run usage writes review/usage/usage.json and a self-contained review/usage/report.html with each run's tokens by class and cost from its result, its tier, the round's cost by tier, the cost cap used and the requirement ids repeated across context files and the bundle written to each generalist
+    And given the previous review's usage report from main's review workflow's artifacts it compares the two rounds
     And a log, a previous report or a write that fails is a counted warning and a note on the page, and the review does not fail

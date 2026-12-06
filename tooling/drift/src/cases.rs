@@ -20,6 +20,7 @@ mod review_reports;
 mod review_stability;
 mod spend;
 mod unformed;
+mod usage;
 mod verdict;
 mod weighings;
 mod world;
@@ -179,6 +180,7 @@ pub fn cases() -> Vec<Case> {
 fn late_cases() -> Vec<Case> {
     [
         eng_29_requirement_cases(),
+        usage::review_usage_cases(),
         review_logs::review_reading_cases(),
         context::review_consent_cases(),
         context::review_quote_cases(),
