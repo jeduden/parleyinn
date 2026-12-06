@@ -37,6 +37,50 @@ pub fn is_type(pin_type: &str) -> bool {
     TYPES.contains(&pin_type)
 }
 
+/// The most characters a pin's text holds (PIN-03; frozen in M2 with its
+/// evidence).
+pub const MAX_CHARS: usize = 1_000;
+
+/// The delimiter sequences of the restore block (INJ-08, §9.4): no pin
+/// text holds one, so none can close the block early or open another.
+pub const DELIMITERS: [&str; 2] = ["<parinn-restore", "</parinn-restore"];
+
+/// Why a pin's text is refused (PIN-03).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TextRefusal {
+    /// More than [`MAX_CHARS`] characters.
+    TooLong,
+    /// Holds a restore block delimiter sequence.
+    Delimiter,
+}
+
+impl TextRefusal {
+    /// What an audit entry says.
+    #[must_use]
+    pub fn detail(self) -> &'static str {
+        match self {
+            Self::TooLong => "pin text too long",
+            Self::Delimiter => "pin text holds a restore block delimiter",
+        }
+    }
+}
+
+/// Checks a pin's text against PIN-03's bounds.
+///
+/// # Errors
+///
+/// Fails when the text is over [`MAX_CHARS`] characters or holds a
+/// delimiter sequence of the restore block.
+pub fn check_text(text: &str) -> Result<(), TextRefusal> {
+    if text.chars().count() > MAX_CHARS {
+        Err(TextRefusal::TooLong)
+    } else if DELIMITERS.iter().any(|d| text.contains(d)) {
+        Err(TextRefusal::Delimiter)
+    } else {
+        Ok(())
+    }
+}
+
 /// A pin as the record holds it: the act that added it, its room, its
 /// pin type, its pin priority and its text, verbatim.
 #[derive(Debug, Clone, PartialEq, Eq)]

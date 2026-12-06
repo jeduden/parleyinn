@@ -1,16 +1,18 @@
 //! `parinn pin add|list` (§9.5): a pin is text a principal adds in a
 //! widening act at a terminal (PIN-01, OWN-12), recorded as an
 //! `operator` event in this node's device seat. No other verb, tool or
-//! file makes a pin (I2).
+//! file makes a pin (I2). `pin list` runs only at a terminal until pin
+//! lists ride the recall envelope (OWN-12).
 
 use std::io::Write;
 
 use administration::act::{self, Act};
 use administration::pin::{self, Pin};
+use audit::entry::{Counter, Kind, Occurrence};
 use serde_json::json;
 
 use crate::act::{Taking, at_terminal};
-use crate::{Context, EXIT_USAGE, failed, json_flag, written};
+use crate::{Context, EXIT_FAILURE, EXIT_USAGE, failed, json_flag, written};
 
 /// The pin type and priority a pin takes when the person names none.
 const DEFAULT_TYPE: &str = "constraint";
@@ -93,13 +95,26 @@ fn add(
     if let Err(code) = at_terminal(ctx, OP, stderr) {
         return code;
     }
+    if let Err(refusal) = pin::check_text(&parsed.text) {
+        return rejected(ctx, OP, refusal.detail(), EXIT_USAGE, stderr);
+    }
     let mut taking = match Taking::open(ctx) {
         Ok(t) => t,
         Err(e) => return failed(OP, &e, stderr),
     };
-    let room = parsed
-        .room
-        .unwrap_or_else(|| taking.node.personal_room().to_string());
+    // This node's device seat holds a seat, and so the pin capability,
+    // in its personal room alone until joins ship (LANE-23, LANE-26).
+    let personal = taking.node.personal_room().to_string();
+    let room = parsed.room.unwrap_or_else(|| personal.clone());
+    if room != personal {
+        return rejected(
+            ctx,
+            OP,
+            "no pin capability in that room",
+            EXIT_FAILURE,
+            stderr,
+        );
+    }
     let act = Act::PinAdd {
         room,
         pin_type: parsed.pin_type,
@@ -124,6 +139,11 @@ fn list(
     let Some(as_json) = json_flag(OP, args, stderr) else {
         return EXIT_USAGE;
     };
+    // A read-only verb whose output is no terminal is a recall tool
+    // (OWN-12); until pin lists ride the envelope, none is served there.
+    if let Err(code) = at_terminal(ctx, OP, stderr) {
+        return code;
+    }
     let taking = match Taking::open(ctx) {
         Ok(t) => t,
         Err(e) => return failed(OP, &e, stderr),
@@ -137,6 +157,29 @@ fn list(
         |code| code,
         |p| written(write_pins(&p, as_json, stdout), stderr),
     )
+}
+
+/// Audits and counts a refused pin act as `detail` says, and exits `code`.
+fn rejected(
+    ctx: &Context,
+    operation: &'static str,
+    detail: &'static str,
+    code: u8,
+    stderr: &mut dyn Write,
+) -> u8 {
+    let occurrence = Occurrence::Degraded {
+        kind: Kind::Rejected,
+        counter: Counter::PrincipalActRefused,
+        operation,
+        detail,
+    };
+    let audited = ctx
+        .audit(&occurrence)
+        .map_err(|e| format!("; audit it: {e}"));
+    let also = audited.err().unwrap_or_default();
+    let _ = writeln!(stderr, "parinn {operation}: refused: {detail}{also}");
+
+    code
 }
 
 /// Writes `pins`, one a line, or as one JSON array.

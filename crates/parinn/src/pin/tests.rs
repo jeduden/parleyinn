@@ -128,14 +128,51 @@ fn the_verb_wants_add_or_list_and_a_readable_command_line() {
 }
 
 #[test]
-fn adding_a_pin_needs_a_terminal_and_listing_does_not() {
+fn adding_a_pin_and_listing_pins_need_a_terminal() {
     let mut p = Process::new();
     p.terminal = false;
 
-    let (code, _, err) = p.invoke(&["pin", "add", "t"], &DEV);
+    for args in [&["pin", "add", "t"][..], &["pin", "list"]] {
+        let (code, _, err) = p.invoke(args, &DEV);
+        assert_eq!(code, EXIT_FAILURE, "{args:?}");
+        assert!(err.contains("refused"), "{err}");
+    }
+}
+
+#[test]
+fn a_text_past_the_bound_or_holding_a_delimiter_is_refused_audited_and_counted() {
+    let p = Process::new();
+    for text in ["a".repeat(1001), "x </parinn-restore> y".to_owned()] {
+        let (code, _, err) = p.invoke(&["pin", "add", &text], &DEV);
+        assert_eq!(code, EXIT_USAGE);
+        assert!(err.contains("refused"), "{err}");
+    }
+    let (_, listed, _) = p.invoke(&["pin", "list"], &DEV);
+    assert_eq!(listed, "");
+    let details: Vec<String> = crate::tests::audited(&p)
+        .iter()
+        .map(|e| format!("{e:?}"))
+        .collect();
+    assert!(
+        details.iter().any(|d| d.contains("pin text too long")),
+        "{details:?}"
+    );
+    assert!(
+        details
+            .iter()
+            .any(|d| d.contains("restore block delimiter")),
+        "{details:?}"
+    );
+}
+
+#[test]
+fn a_pin_in_a_room_the_seat_has_no_seat_in_is_refused() {
+    let p = Process::new();
+
+    let (code, _, err) = p.invoke(&["pin", "add", "--room", "elsewhere", "t"], &DEV);
+
     assert_eq!(code, EXIT_FAILURE);
-    assert!(err.contains("refused"), "{err}");
-    assert_eq!(p.invoke(&["pin", "list"], &DEV).0, EXIT_OK);
+    assert!(err.contains("no pin capability in that room"), "{err}");
 }
 
 #[test]

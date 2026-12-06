@@ -23,6 +23,14 @@ act recorded a configuration's digest. A repository's `.parinn.toml` and
 a harness skill's call yield a qualifying pin count of 0. `parinn pin
 list` lists the pins.
 
+Scope stays safe before restore ships:
+
+- A pin's text over 1,000 characters is refused (PIN-03).
+- So is text holding a restore block delimiter (INJ-08).
+- The room is the personal one until joins give a seat elsewhere.
+- `pin list` runs only at a terminal until lists ride the recall
+  envelope (OWN-12).
+
 GREEN. Add the pin event and its act to the crates that hold the record
 and the acts; no new dependency (ENG-18).
 

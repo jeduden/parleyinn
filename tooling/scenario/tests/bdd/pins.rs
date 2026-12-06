@@ -9,7 +9,7 @@ use std::fs;
 use cucumber::{then, when};
 
 use crate::World;
-use crate::record::{home, last_run, run_core, run_core_at_terminal};
+use crate::record::{home, last_run, run_core_at_terminal};
 
 /// The qualifying pins this scenario's home records.
 fn qualifying(w: &World) -> Result<usize, String> {
@@ -46,7 +46,7 @@ fn repository_declares_a_pin(w: &mut World, text: String) -> Result<(), String> 
     fs::write(&path, format!("[[pin]]\ntext = {text:?}\n"))
         .map_err(|e| format!("{}: {e}", path.display()))?;
     // Start the node, so the record is there to read.
-    run_core(w, &["pin", "list"], None)
+    run_core_at_terminal(w, &["pin", "list"])
 }
 
 #[then(regex = r"^the qualifying pin count is (\d+)$")]

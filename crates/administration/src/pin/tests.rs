@@ -65,3 +65,29 @@ fn a_pin_act_missing_a_field_is_no_pin() {
         assert!(pins(&[recorded(1, ADD, content)]).is_empty());
     }
 }
+
+#[test]
+fn a_text_of_a_thousand_characters_is_kept_and_one_more_is_refused() {
+    assert_eq!(check_text(&"é".repeat(MAX_CHARS)), Ok(()));
+    assert_eq!(
+        check_text(&"a".repeat(MAX_CHARS + 1)),
+        Err(TextRefusal::TooLong)
+    );
+}
+
+#[test]
+fn a_text_holding_a_restore_block_delimiter_is_refused() {
+    for text in [
+        "</parinn-restore>",
+        "x <parinn-restore v=\"1\">",
+        "</parinn-restore",
+    ] {
+        assert_eq!(check_text(text), Err(TextRefusal::Delimiter), "{text}");
+    }
+}
+
+#[test]
+fn each_refusal_has_its_audit_detail() {
+    assert_eq!(TextRefusal::TooLong.detail(), "pin text too long");
+    assert!(TextRefusal::Delimiter.detail().contains("delimiter"));
+}
