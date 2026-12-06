@@ -823,6 +823,7 @@ mod quarantine;
 mod rebuild;
 mod recall;
 mod repository_identity;
+mod restore;
 mod result_receipt;
 mod retention;
 mod segments;

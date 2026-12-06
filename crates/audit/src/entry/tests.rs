@@ -106,6 +106,8 @@ fn each_counter_of_hook_runs_and_prompts_has_its_name() {
         (Counter::HookInputRejected, "hook_input_rejected"),
         (Counter::HookBudgetExceeded, "hook_budget_exceeded"),
         (Counter::HookFailed, "hook_failed"),
+        (Counter::RestoreFailed, "restore_failed"),
+        (Counter::RestorePinRefused, "restore_pin_refused"),
         (Counter::HookUnfinished, "hook_unfinished"),
         (Counter::SessionBindingNotTaken, "session_binding_not_taken"),
         (
