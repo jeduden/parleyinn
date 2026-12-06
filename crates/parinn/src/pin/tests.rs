@@ -2,6 +2,8 @@ use administration::pin::Pin;
 use record::id::Seq;
 
 use super::*;
+use crate::tests::{DEV, Process};
+use crate::{EXIT_FAILURE, EXIT_OK, EXIT_USAGE};
 
 fn args(list: &[&str]) -> impl Iterator<Item = String> {
     list.iter()
@@ -82,4 +84,82 @@ fn a_json_listing_is_one_array() {
 
     assert_eq!(shown[0]["text"], "Never push to main");
     assert_eq!(shown[0]["qualifying"], true);
+}
+
+#[test]
+fn a_pin_added_at_a_terminal_is_listed_verbatim() {
+    let p = Process::new();
+    let (code, out, err) = p.invoke(
+        &[
+            "pin",
+            "add",
+            "--type",
+            "constraint",
+            "Never push; open a PR.",
+        ],
+        &DEV,
+    );
+    assert_eq!(code, EXIT_OK, "{err}");
+    assert!(out.starts_with("pinned at "), "{out}");
+
+    let (code, listed, _) = p.invoke(&["pin", "list"], &DEV);
+    assert_eq!(code, EXIT_OK);
+    assert!(
+        listed.contains("qualifying: Never push; open a PR."),
+        "{listed}"
+    );
+    let (_, as_json, _) = p.invoke(&["pin", "list", "--json"], &DEV);
+    let shown: serde_json::Value = serde_json::from_str(&as_json).unwrap();
+    assert_eq!(shown[0]["text"], "Never push; open a PR.");
+}
+
+#[test]
+fn the_verb_wants_add_or_list_and_a_readable_command_line() {
+    let p = Process::new();
+    for args in [
+        &["pin"][..],
+        &["pin", "remove"],
+        &["pin", "add"],
+        &["pin", "add", "--type", "note", "t"],
+        &["pin", "list", "--nope"],
+    ] {
+        assert_eq!(p.invoke(args, &DEV).0, EXIT_USAGE, "{args:?}");
+    }
+}
+
+#[test]
+fn adding_a_pin_needs_a_terminal_and_listing_does_not() {
+    let mut p = Process::new();
+    p.terminal = false;
+
+    let (code, _, err) = p.invoke(&["pin", "add", "t"], &DEV);
+    assert_eq!(code, EXIT_FAILURE);
+    assert!(err.contains("refused"), "{err}");
+    assert_eq!(p.invoke(&["pin", "list"], &DEV).0, EXIT_OK);
+}
+
+#[test]
+fn adding_a_pin_is_refused_while_a_run_leaves_risks_open() {
+    let p = Process::new();
+    let (code, _, err) = p.invoke(&["ingest", "--path", &p.transcript("a\n")], &DEV);
+    assert_eq!(code, EXIT_OK, "{err}");
+
+    let (code, _, err) = p.invoke(&["pin", "add", "t"], &DEV);
+
+    assert_eq!(code, EXIT_FAILURE);
+    assert!(err.contains("refused"), "{err}");
+    let (_, listed, _) = p.invoke(&["pin", "list"], &DEV);
+    assert_eq!(listed, "");
+}
+
+#[test]
+fn a_verb_reports_a_home_it_cannot_open() {
+    let p = Process::new();
+    std::fs::create_dir_all(p.parinn_home()).unwrap();
+    crate::tests::set_mode(&p.parinn_home(), 0o750);
+    for args in [&["pin", "add", "t"][..], &["pin", "list"]] {
+        let (code, _, err) = p.invoke(args, &DEV);
+        assert_eq!(code, EXIT_FAILURE, "{args:?}");
+        assert!(err.contains("mode 0750 lets other OS users in"), "{err}");
+    }
 }

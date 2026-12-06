@@ -128,12 +128,15 @@ fn list(
         Ok(t) => t,
         Err(e) => return failed(OP, &e, stderr),
     };
-    let pins = match act::acts(&taking.store, &taking.node) {
-        Ok(acts) => pin::pins(&acts),
-        Err(e) => return failed(OP, &e, stderr),
-    };
+    let acts = act::acts(&taking.store, &taking.node);
+    let pins = acts
+        .map(|acts| pin::pins(&acts))
+        .map_err(|e| failed(OP, &e, stderr));
 
-    written(write_pins(&pins, as_json, stdout), stderr)
+    pins.map_or_else(
+        |code| code,
+        |p| written(write_pins(&p, as_json, stdout), stderr),
+    )
 }
 
 /// Writes `pins`, one a line, or as one JSON array.
@@ -143,19 +146,14 @@ fn write_pins(pins: &[Pin], as_json: bool, out: &mut dyn Write) -> std::io::Resu
         return writeln!(out, "{}", json!(items));
     }
     for pin in pins {
-        writeln!(
-            out,
-            "{} {} {} {}: {}",
-            pin.seq,
-            pin.pin_type,
-            pin.priority,
-            if pin.qualifies() {
-                "qualifying"
-            } else {
-                "not restoring"
-            },
-            pin.text
-        )?;
+        let (seq, kind, priority) = (pin.seq, &pin.pin_type, pin.priority);
+        let standing = if pin.qualifies() {
+            "qualifying"
+        } else {
+            "not restoring"
+        };
+        let line = format!("{seq} {kind} {priority} {standing}: {}", pin.text);
+        writeln!(out, "{line}")?;
     }
 
     Ok(())
