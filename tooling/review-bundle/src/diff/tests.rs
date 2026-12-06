@@ -422,3 +422,63 @@ fn hunk_reads_the_lines_a_header_counts() {
         assert_eq!(hunk(odd), None, "{odd}");
     }
 }
+
+const TWO_HUNKS: &str = "\
+diff --git a/a.rs b/a.rs
+--- a/a.rs
++++ b/a.rs
+@@ -1,2 +1,3 @@
+ one
++two
+ three
+@@ -10,2 +11,2 @@
+-ten
++eleven
+ twelve
+diff --git a/b.rs b/b.rs
+--- a/b.rs
++++ b/b.rs
+@@ -1 +1 @@
+-x
++y
+";
+
+#[test]
+fn sections_lists_each_file_with_its_text_and_leaves_the_preamble_out() {
+    let got = sections(&format!("preamble\n{TWO_HUNKS}"));
+
+    let paths: Vec<&str> = got.iter().map(|(p, _)| p.as_str()).collect();
+    assert_eq!(paths, ["a.rs", "b.rs"]);
+    assert!(got[0].1.starts_with("diff --git a/a.rs"), "{got:?}");
+    assert!(got[1].1.ends_with("+y\n"), "{got:?}");
+}
+
+#[test]
+fn hunk_at_returns_the_hunk_that_holds_the_line() {
+    let numbered = numbered(TWO_HUNKS);
+
+    let first = hunk_at(&numbered, "a.rs", 2).unwrap();
+    let second = hunk_at(&numbered, "a.rs", 11).unwrap();
+
+    assert!(first.starts_with("@@ -1,2 +1,3 @@\n"), "{first}");
+    assert!(first.contains("    2 +two\n"), "{first}");
+    assert!(!first.contains("eleven"), "{first}");
+    assert!(second.starts_with("@@ -10,2 +11,2 @@\n"), "{second}");
+    assert!(second.contains("   11 +eleven\n"), "{second}");
+}
+
+#[test]
+fn hunk_at_is_none_off_every_hunk_and_for_an_unknown_file() {
+    let numbered = numbered(TWO_HUNKS);
+
+    assert_eq!(hunk_at(&numbered, "a.rs", 6), None);
+    assert_eq!(hunk_at(&numbered, "a.rs", 0), None);
+    assert_eq!(hunk_at(&numbered, "c.rs", 1), None);
+}
+
+#[test]
+fn hunk_at_holds_the_place_of_a_hunk_that_only_removes() {
+    let diff = "diff --git a/a.rs b/a.rs\n--- a/a.rs\n+++ b/a.rs\n@@ -4,2 +3,0 @@\n-a\n-b\n";
+
+    assert!(hunk_at(&numbered(diff), "a.rs", 3).is_some());
+}
