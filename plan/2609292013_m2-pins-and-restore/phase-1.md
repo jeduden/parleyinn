@@ -1,7 +1,7 @@
 ---
 n: 1
 title: "Proving slice: a pin only a principal creates, a candidate never"
-status: "🔲"
+status: "✅"
 result: false
 ---
 # Phase 1: a pin only a principal creates, a candidate never
