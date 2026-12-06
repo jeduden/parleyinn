@@ -23,7 +23,7 @@ use serde_json::Value;
 /// its reach when it joined (plan 2609292012, phase 1). `cargo
 /// metadata` resolves every platform and unifies features across the
 /// workspace, so the list holds a few crates a given build leaves out.
-const REACHABLE: [&str; 78] = [
+const REACHABLE: [&str; 79] = [
     // The core's own library crates, each with the same clippy bans.
     "administration",
     "allowed_root",
@@ -39,6 +39,7 @@ const REACHABLE: [&str; 78] = [
     "record",
     "redaction",
     "repository",
+    "restore_block",
     "search",
     "store",
     "structured_log",

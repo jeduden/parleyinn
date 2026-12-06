@@ -41,13 +41,16 @@ under LANE-23.
 ## Execution
 
 Phase 1 fixes the test approach. Phases 2 and 3 are declared up front
-and follow it in order.
+and follow it in order. Phase 4 takes the last row of PIN-01. INJ-01's
+full block (the statement of other pins, the landmark index, the recall
+hint) stays open for a later phase; phase 3 builds the pin part only.
 
 | Phase | Model | Gate                                                                        |
 | ----- | ----- | --------------------------------------------------------------------------- |
 | 1     | opus  | `@PIN-01` passes under cucumber, stamp and capability rows included         |
 | 2     | opus  | `@PIN-02` passes under cucumber                                             |
 | 3     | opus  | A named end-to-end test: a pin survives one compaction in the restore block |
+| 4     | opus  | `@PIN-01` passes with no row pending, a configuration pin included          |
 
 ## Phases
 
@@ -72,9 +75,10 @@ footer: |
 
 | #   | Status | Phase                                                                          |
 | --- | ------ | ------------------------------------------------------------------------------ |
-| 1   | 🔲     | [Proving slice: a pin only a principal creates, a candidate never](phase-1.md) |
+| 1   | ✅     | [Proving slice: a pin only a principal creates, a candidate never](phase-1.md) |
 | 2   | ✅     | [A pin candidate an agent proposes never restores](phase-2.md)                 |
-| 3   | 🔲     | [A pin survives one compaction in the restore block](phase-3.md)               |
+| 3   | ✅     | [A pin survives one compaction in the restore block](phase-3.md)               |
+| 4   | ✅     | [A configuration pin restores once accepted](phase-4.md)                       |
 <?/catalog?>
 
 ## Acceptance Criteria

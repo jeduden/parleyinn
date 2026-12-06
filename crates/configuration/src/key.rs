@@ -355,6 +355,34 @@ const RETENTION: Spec = spec(
     Acceptance::AnyChange,
 );
 
+/// A configuration pin's text, in characters (PIN-03).
+const PIN_TEXT: Spec = spec(
+    Kind::Text { max: 1000 },
+    None,
+    Repository::Never,
+    Acceptance::AnyChange,
+);
+
+/// A configuration pin's pin type, checked against the pin types where
+/// the acceptance reads it.
+const PIN_TYPE: Spec = spec(
+    Kind::Text { max: 32 },
+    None,
+    Repository::Never,
+    Acceptance::AnyChange,
+);
+
+/// A configuration pin's pin priority.
+const PIN_PRIORITY: Spec = spec(
+    Kind::Integer {
+        min: 0,
+        max: 1_000_000,
+    },
+    None,
+    Repository::Never,
+    Acceptance::AnyChange,
+);
+
 /// A trust policy key: it is validated, then ignored in every layer.
 const TRUST_POLICY: Spec = spec(
     Kind::Choice(&["trusted", "untrusted"]),
@@ -474,6 +502,17 @@ pub fn lookup(segments: &[&str]) -> Lookup {
                 spec: RETENTION,
             })
         }
+        ["configuration_pin"] => Lookup::Table,
+        ["configuration_pin", slot] if is_slot(slot) => Lookup::Table,
+        ["configuration_pin", slot, setting] if is_slot(slot) => match *setting {
+            "text" => Some(PIN_TEXT),
+            "type" => Some(PIN_TYPE),
+            "priority" => Some(PIN_PRIORITY),
+            _ => None,
+        }
+        .map_or(Lookup::Unknown, |spec| {
+            Lookup::Key(SettingsKey { name, spec })
+        }),
         ["trust_policy", class] if is_class(class) => Lookup::Key(SettingsKey {
             name,
             spec: TRUST_POLICY,
@@ -498,6 +537,15 @@ pub fn fixed() -> impl Iterator<Item = SettingsKey> {
         name: (*name).to_owned(),
         spec: *spec,
     })
+}
+
+/// Whether `slot` is a slot a configuration gives a configuration pin:
+/// 1 to 32 letters, digits, `_` and `-`.
+fn is_slot(slot: &str) -> bool {
+    (1..=32).contains(&slot.len())
+        && slot
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }
 
 /// Whether `room` names a room in a retention policy: `*` for every

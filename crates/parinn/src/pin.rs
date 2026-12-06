@@ -9,6 +9,7 @@ use std::io::Write;
 use administration::act::{self, Act};
 use administration::pin::{self, Candidate, Pin};
 use audit::entry::{Counter, Kind, Occurrence};
+use record::id::Address;
 use redaction::Redactor;
 use serde_json::json;
 
@@ -22,11 +23,11 @@ const DEFAULT_PRIORITY: u64 = 1;
 
 /// What `parinn pin add` was asked to add; no room means the personal one.
 #[derive(Debug, PartialEq, Eq)]
-struct Add {
-    room: Option<String>,
-    pin_type: String,
-    priority: u64,
-    text: String,
+pub(crate) struct Add {
+    pub(crate) room: Option<String>,
+    pub(crate) pin_type: String,
+    pub(crate) priority: u64,
+    pub(crate) text: String,
 }
 
 /// Reads the arguments of `parinn pin add`: flags, then the text, which
@@ -104,11 +105,46 @@ fn add(
         Ok(t) => t,
         Err(e) => return failed(OP, &e, stderr),
     };
+    let address = match place(&mut taking, ctx, OP, parsed, stderr) {
+        Ok(a) => a,
+        Err(code) => return code,
+    };
+
+    written(writeln!(stdout, "pinned at {address}"), stderr)
+}
+
+/// The pin act for `parsed`, after every check `parinn pin add` makes,
+/// each refusal audited and counted.
+fn checked(
+    taking: &Taking,
+    ctx: &Context,
+    operation: &'static str,
+    parsed: Add,
+    stderr: &mut dyn Write,
+) -> Result<Act, u8> {
+    if !pin::is_type(&parsed.pin_type) {
+        return Err(rejected(
+            ctx,
+            operation,
+            "no such pin type",
+            EXIT_USAGE,
+            stderr,
+        ));
+    }
+    if let Err(refusal) = pin::check_text(&parsed.text) {
+        return Err(rejected(
+            ctx,
+            operation,
+            refusal.detail(),
+            EXIT_USAGE,
+            stderr,
+        ));
+    }
     // While the principal's configuration fails, its redaction patterns
     // are unknown, so no text is checked against them (SEC-08).
     let loaded = &taking.settings.loaded;
     if loaded.principal_layer_failed() {
-        return crate::invalid_layers(OP, loaded, stderr);
+        return Err(crate::invalid_layers(operation, loaded, stderr));
     }
     // A pin's text is stored verbatim, so text a redaction would change
     // is refused, never stored altered or with its secret (SEC-08, PIN-03).
@@ -117,36 +153,130 @@ fn add(
         let redacted = r.redact_text(&parsed.text);
         redacted.text == parsed.text && !redacted.limited
     };
-    let clean = redactor.map(unchanged).map_err(|e| failed(OP, &e, stderr));
+    let clean = redactor
+        .map(unchanged)
+        .map_err(|e| failed(operation, &e, stderr));
     if clean != Ok(true) {
-        let mut secret = || rejected(ctx, OP, "pin text holds a secret", EXIT_USAGE, stderr);
-        return clean.map_or_else(|code| code, |_| secret());
+        let mut secret = || {
+            rejected(
+                ctx,
+                operation,
+                "pin text holds a secret",
+                EXIT_USAGE,
+                stderr,
+            )
+        };
+        return Err(clean.map_or_else(|code| code, |_| secret()));
     }
     // This node's device seat holds a seat, and so the pin capability,
     // in its personal room alone until joins ship (LANE-23, LANE-26).
     let personal = taking.node.personal_room().to_string();
     let room = parsed.room.unwrap_or_else(|| personal.clone());
     if room != personal {
-        return rejected(
+        return Err(rejected(
             ctx,
-            OP,
+            operation,
             "no pin capability in that room",
             EXIT_FAILURE,
             stderr,
-        );
+        ));
     }
-    let act = Act::PinAdd {
+
+    Ok(Act::PinAdd {
         room,
         pin_type: parsed.pin_type,
         priority: parsed.priority,
         text: parsed.text,
-    };
-    let address = match taking.take(ctx, OP, &act, stderr) {
-        Ok(a) => a,
-        Err(code) => return code,
-    };
+    })
+}
 
-    written(writeln!(stdout, "pinned at {address}"), stderr)
+/// Adds the pin `parsed` as the person's pin act, after every check.
+pub(crate) fn place(
+    taking: &mut Taking,
+    ctx: &Context,
+    operation: &'static str,
+    parsed: Add,
+    stderr: &mut dyn Write,
+) -> Result<Address, u8> {
+    let act = checked(taking, ctx, operation, parsed, stderr)?;
+
+    taking.take(ctx, operation, &act, stderr)
+}
+
+/// The pins the recorded `settings` declare, as adds.
+fn declared_adds(settings: &serde_json::Value) -> Vec<(String, Add)> {
+    pin::declared(settings)
+        .into_iter()
+        .map(|d| {
+            let add = Add {
+                room: None,
+                pin_type: d.pin_type,
+                priority: d.priority,
+                text: d.text,
+            };
+            (d.slot, add)
+        })
+        .collect()
+}
+
+/// Checks each pin the recorded `settings` declare as `parinn pin add`
+/// would, before the acceptance records them: no pin text with a secret
+/// or a restore block delimiter reaches the record in a settings act
+/// (SEC-08, INJ-08).
+pub(crate) fn vet_declared(
+    taking: &Taking,
+    ctx: &Context,
+    operation: &'static str,
+    settings: &serde_json::Value,
+    stderr: &mut dyn Write,
+) -> Result<(), u8> {
+    for (_, add) in declared_adds(settings) {
+        checked(taking, ctx, operation, add, stderr)?;
+    }
+
+    Ok(())
+}
+
+/// Adds each pin the recorded `settings` declare whose text no pin of
+/// the personal room holds yet, in slot order, as `place` adds one, and
+/// returns how many it added. A pin held already with another pin type
+/// or pin priority is said so: its change waits for pin versions
+/// (PIN-01, ADM-04, PIN-04).
+pub(crate) fn place_declared(
+    taking: &mut Taking,
+    ctx: &Context,
+    operation: &'static str,
+    settings: &serde_json::Value,
+    stderr: &mut dyn Write,
+) -> Result<usize, u8> {
+    let held = act::acts(&taking.store, &taking.node)
+        .map_err(|e| failed(operation, &e, stderr))
+        .map(|acts| pin::pins(&acts))?;
+    let mut added = 0;
+    let mut placed: Vec<String> = Vec::new();
+    for (_, add) in declared_adds(settings) {
+        match held.iter().find(|p| p.text == add.text) {
+            Some(p) if p.pin_type != add.pin_type || p.priority != add.priority => {
+                // Audited and counted: the change waits for pin versions.
+                rejected(
+                    ctx,
+                    operation,
+                    "a pin held already keeps its type and priority until pin versions",
+                    crate::EXIT_OK,
+                    stderr,
+                );
+            }
+            Some(_) => {}
+            None if placed.contains(&add.text) => {}
+            None => {
+                placed.push(add.text.clone());
+                place(taking, ctx, operation, add, stderr)?;
+                added += 1;
+            }
+        }
+    }
+
+    Ok(added)
 }
 
 fn list(

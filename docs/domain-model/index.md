@@ -99,11 +99,11 @@ errors and logs use the model's words.
   `--writer`, `--run`, `--room`.
 - The versioned `kind` filter of `event_search` is the one retained exception:
   it selects a provenance class family under RCL-02 and never an event kind.
-- A **settings key** names one setting in a settings layer:
-  `<concept>.<setting>`, or `<concept>.<room>.<setting>` or
-  `<concept>.<room>.<qualifier>` per room, the concept singular and in snake
-  case (`node.deployment_mode`). A multi-word concept is snake case in MCP tools
-  and settings keys, kebab case in CLI commands.
+- A **settings key** names a setting in a settings layer:
+  `<concept>.<setting>`, `<concept>.<room>.<setting>` (or `.<qualifier>`) per
+  room, or `<concept>.<slot>.<setting>` per configuration pin; the concept
+  singular, snake case (`node.deployment_mode`). A multi-word concept is snake
+  case in MCP tools and settings keys, kebab in CLI commands.
 - Layout words (such as tab, panel, pane, gutter, sheet, stack, tile, pill,
   rail, composer and command palette) name parts of a screen, never concepts.
 - ParleyInn defines no slash commands. A harness skill may call MCP tools or the

@@ -1039,6 +1039,7 @@ dependencies = [
  "record",
  "redaction",
  "repository",
+ "restore_block",
  "rusqlite",
  "serde_json",
  "store",
@@ -1243,6 +1244,14 @@ name = "repository"
 version = "0.0.0"
 dependencies = [
  "testkit",
+]
+
+[[package]]
+name = "restore_block"
+version = "0.0.0"
+dependencies = [
+ "administration",
+ "record",
 ]
 
 [[package]]

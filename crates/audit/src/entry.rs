@@ -147,6 +147,12 @@ pub enum Counter {
     HookBudgetExceeded,
     /// A hook handler failed to record its hook observation (I6).
     HookFailed,
+    /// A `SessionStart` after a compaction answered no restore block
+    /// because the record could not be read (I6, INJ-01).
+    RestoreFailed,
+    /// A pin that restores was left out of a restore block because its
+    /// text no longer passes the pin bounds (I3, I6).
+    RestorePinRefused,
     /// A start marker was left behind by a hook handler the harness
     /// stopped before it finished (NFR-02).
     HookUnfinished,
@@ -328,6 +334,8 @@ impl Counter {
             Self::HookInputRejected => "hook_input_rejected",
             Self::HookBudgetExceeded => "hook_budget_exceeded",
             Self::HookFailed => "hook_failed",
+            Self::RestoreFailed => "restore_failed",
+            Self::RestorePinRefused => "restore_pin_refused",
             Self::HookUnfinished => "hook_unfinished",
             Self::SessionBindingNotTaken => "session_binding_not_taken",
             Self::PromptCommitmentDropped => "prompt_commitment_dropped",
