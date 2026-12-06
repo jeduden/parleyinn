@@ -266,10 +266,11 @@ Feature: Record (REC)
   Scenario: writer seals are verified and events past the newest seal show as unsigned
     Given an isolated ParleyInn home
     And a writer whose log contains 30 events and is sealed at seq 20 with a short-term seal of its seat key and at seq 10 with a long-term seal
-    And a second writer whose short-term seal at seq 10 has one altered byte
+    And a second writer whose short-term seal at seq 10 has one altered byte, and a fourth whose short-term and long-term seals both sit at seq 10 and verify
     And a third writer whose long-term seal at seq 10 has one altered byte of its post-quantum signature
     When the person runs "parinn verify"
     Then the command exits 3 and names the second writer's seal at seq 10 and the third writer's seal at seq 10 as mismatches
+    And the fourth writer's two seals at one chain head are not reported as a fork
     And the first writer's seals, over its writer id, the seq and the chain head at that seq, verify against the seat key that made them, both signatures of the long-term seal included
     And events 21 to 30 of the first writer are shown and recalled as "unsigned", events 11 to 20 as "short-term sealed" and events 1 to 10 as "long-term sealed", each with the seal it rests on, by "parinn verify", "parinn status", the room view and the recall envelope
     And each seal refers to event content only through the commitments its chain head covers

@@ -19,7 +19,7 @@ Feature: Short-term and long-term seals, and the digest they and the record rest
     Examples:
       | way out                    |
       | a peer offer               |
-      | a bundle              |
+      | a bundle                   |
       | a backup or an export      |
 
   @REC-31 @P1 @I1 @I10 @pending

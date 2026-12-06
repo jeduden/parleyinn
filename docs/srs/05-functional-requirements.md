@@ -599,7 +599,8 @@ logs and the node's key set, never a clock or the disk (I10).
 A long-term seal MUST be a seal (REC-18) holding two signatures over the same
 bytes, Ed25519 and a post-quantum one, in a list that names each signature's
 algorithm; its signed bytes MUST name the algorithm set, so that no signature
-can be stripped, and its seat key MUST declare that set (PRV-12).
+can be stripped, and its seat key MUST declare that set in
+its seat certificate.
 A writer MUST make a long-term seal at its run's stop, at a seat-key rotation
 and before a range leaves the node in a peer offer, a bundle, a backup or an
 export, and, while it is active, at an interval a setting names: 5 min† by
@@ -628,7 +629,8 @@ Every digest the record's hash chain, commitments, seals and canonical digests
 use MUST be SHA-384 and name its hash, so that a change of hash is a new
 algorithm id and an encoding version recorded in `meta`, never a silent
 reinterpretation; the registry MUST reserve SHA3-384 and SHA-512. A segment's
-digest (REC-21) and an arrival event's range digest are among them; the audit
+digest (REC-21) is among them, and a digest another requirement names but
+REC-31 does not list takes the hash REC-31 sets; the audit
 chain's (OPS-02), a result receipt's and the release executable's digests are
 not the record's and keep SHA-256 until a requirement of their own moves them. A
 verifier MUST refuse a digest whose hash it does not know or that `meta` does

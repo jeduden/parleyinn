@@ -49,7 +49,7 @@ summary: >-
   starts a new seat and writer that names the old one, inherits no add, role or
   appointment and is a member only as Seat says (SEC-27). A seat
   key may hold a post-quantum key beside its Ed25519 one, and declares its
-  algorithm set (REC-30, PRV-12). It makes two kinds of seal (REC-18). A
+  algorithm set (REC-30). It makes two kinds of seal (REC-18). A
   **short-term seal** is one Ed25519 signature, kept like any seal and covered
   by a later long-term seal. A **long-term seal** adds a post-quantum signature
   (REC-30) and covers every event of its writer through the chain head,
