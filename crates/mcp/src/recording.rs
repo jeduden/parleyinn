@@ -63,6 +63,10 @@ pub enum Note {
     /// assigned: the store failed, which is no missing label (RCL-08,
     /// I6). The cause is kept for the log.
     LabelsFailed { tool: &'static str, cause: String },
+    /// A pin candidate was refused for the reason given (PIN-02, I6).
+    PinCandidateRefused(&'static str),
+    /// A pin candidate's event could not be appended (PIN-02, I6).
+    PinCandidateNotRecorded,
     /// A secret was redacted from the call's arguments before they were
     /// recorded, by the rule named (SEC-08).
     Redacted(String),

@@ -59,6 +59,10 @@ pub enum EventKind {
     /// A completion event: a tool call run in the background ended, as
     /// the background-end line at the address it names says (REC-28).
     CompletionEvent,
+    /// A pin candidate: text an agent proposed through the MCP tool
+    /// `pin_candidate_propose`, provenance `assistant`, never a pin
+    /// and with no pin author (PIN-02).
+    PinCandidate,
 }
 
 impl EventKind {
@@ -83,6 +87,7 @@ impl EventKind {
             Self::Tombstone => "tombstone",
             Self::TimeMark => "time_mark",
             Self::CompletionEvent => "completion_event",
+            Self::PinCandidate => "pin_candidate",
         }
     }
 
@@ -107,6 +112,7 @@ impl EventKind {
             Self::Tombstone,
             Self::TimeMark,
             Self::CompletionEvent,
+            Self::PinCandidate,
         ]
         .into_iter()
         .find(|k| k.as_str() == name)

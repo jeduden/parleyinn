@@ -223,6 +223,9 @@ pub enum Counter {
     /// A recall call was refused: its scope was not served, or the record
     /// holds a gap inside the range it asked for (RCL-04, RCL-05, I6).
     RecallRefused,
+    /// A pin candidate an agent proposed was refused, or its event could
+    /// not be appended to the record (PIN-02, PIN-03, I6).
+    PinCandidateRefused,
     /// A purge of a range was refused: the range holds an event a purge
     /// keeps, none that holds content, or lies in a run with a pending
     /// ingest marker (ADM-07, I6).
@@ -349,6 +352,7 @@ impl Counter {
             Self::RecallTruncated => "recall_truncated",
             Self::RecallNotRecorded => "recall_not_recorded",
             Self::RecallRefused => "recall_refused",
+            Self::PinCandidateRefused => "pin_candidate_refused",
             Self::PurgeRefused => "purge_refused",
             Self::PurgeUnfinished => "purge_unfinished",
             Self::TranscriptPrefixUnconfirmed => "transcript_prefix_unconfirmed",

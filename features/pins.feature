@@ -18,13 +18,13 @@ Feature: Pins (PIN)
       | automation  | the person runs "parinn pin add"                                                            | 1          |
       | interactive | the person runs "parinn pin add"                                                            | 1          |
       | interactive | the repository's ".parinn.toml" declares a pin                                              | 0          |
+      | automation  | a harness skill calls the MCP tool "pin_candidate_propose"                                 | 0          |
 
     Examples:
       | mode        | action                                                                                     | qualifying |
       | automation  | the person's configuration declares a pin and a widening principal act recorded its digest | 1          |
-      | automation  | a harness skill calls the MCP tool "pin_candidate_propose"                                 | 0          |
 
-  @PIN-02 @P0 @I2 @pending
+  @PIN-02 @P0 @I2
   Scenario: text an agent proposes stays a pin candidate with no pin author
     Given an isolated ParleyInn home
     And deployment mode "interactive"
