@@ -40,10 +40,10 @@ fn a_record_that_does_not_read_gives_no_block_and_is_audited_and_counted() {
     assert_eq!(entries[0].operation, "hook SessionStart");
 }
 
-fn noted(built: Result<Built, &'static str>) -> (String, Vec<(Counter, &'static str)>) {
+fn noted(built: Result<Built, &'static str>) -> (String, Vec<(Counter, Kind, &'static str)>) {
     let seen = std::cell::RefCell::new(Vec::new());
-    let answer = report(built, &|counter, _, detail| {
-        seen.borrow_mut().push((counter, detail));
+    let answer = report(built, &|counter, kind, detail| {
+        seen.borrow_mut().push((counter, kind, detail));
     });
 
     (answer, seen.into_inner())
@@ -59,7 +59,10 @@ fn each_pin_left_out_is_noted_and_the_answer_is_kept() {
 
     assert_eq!(answer, "a");
     assert_eq!(seen.len(), 2);
-    assert!(seen.iter().all(|(c, _)| *c == Counter::RestorePinRefused));
+    assert!(
+        seen.iter()
+            .all(|(c, k, _)| *c == Counter::RestorePinRefused && *k == Kind::Rejected)
+    );
 }
 
 #[test]
@@ -74,7 +77,7 @@ fn no_block_and_nothing_refused_notes_nothing_and_a_failure_is_noted_once() {
         noted(Err("store not read")),
         (
             String::new(),
-            vec![(Counter::RestoreFailed, "store not read")]
+            vec![(Counter::RestoreFailed, Kind::Failed, "store not read")]
         )
     );
 }
