@@ -332,7 +332,7 @@ fn usage_report_kept(w: &mut World) -> Result<(), String> {
 }
 
 #[then(
-    regex = r"^given a review whose agents' run logs hold results with their model usage, review-run usage writes review/usage/usage.json and a self-contained review/usage/report.html with each run's tokens by class and cost from its result, its tier, the round's cost by tier, the cost cap used and the requirement ids repeated across context files and the bundle written to each generalist$"
+    regex = r"^given a review whose agents' run logs hold results with their model usage, review-run usage writes review/usage/usage.json and a self-contained review/usage/report.html with each run's tokens by class and cost from its result, its tier, the review's cost by tier, the cost cap used and the requirement ids repeated across context files and the bundle written to each generalist$"
 )]
 fn usage_report_written(_w: &mut World) -> Result<(), String> {
     let work = testkit::TempDir::new().map_err(|e| format!("make a work directory: {e}"))?;
@@ -340,7 +340,7 @@ fn usage_report_written(_w: &mut World) -> Result<(), String> {
 }
 
 #[then(
-    regex = r"^given the previous review's usage report from main's review workflow's artifacts it compares the two rounds$"
+    regex = r"^given the previous review's usage report from main's review workflow's artifacts it compares the two reviews$"
 )]
 fn usage_report_compares(_w: &mut World) -> Result<(), String> {
     let work = testkit::TempDir::new().map_err(|e| format!("make a work directory: {e}"))?;

@@ -3,7 +3,7 @@
 use super::{bytes, count, esc, label, secs, table, usd};
 use crate::usage_report::Report;
 
-/// A tier's or the round's tokens and cost, class by class.
+/// A tier's or the review's tokens and cost, class by class.
 pub fn classes(r: &Report) -> String {
     let mut head = vec![
         "class".to_owned(),

@@ -160,7 +160,7 @@ fn a_page_that_is_not_self_contained_or_is_bare_is_named() {
 }
 
 #[test]
-fn the_checkout_s_report_compares_two_rounds_and_fails_open() {
+fn the_checkout_s_report_compares_two_reviews_and_fails_open() {
     let work = TempDir::new().unwrap();
 
     assert_eq!(compare_problems(work.path()), Vec::<String>::new());
@@ -213,11 +213,11 @@ fn the_outputs_of_a_command_that_wrote_none_or_bad_ones_are_named() {
 }
 
 #[test]
-fn a_page_that_compares_no_rounds_is_named() {
+fn a_page_that_compares_no_reviews_is_named() {
     assert!(comparison_problems("<h2>Against the previous review</h2>").is_empty());
     assert!(mentions(
         &comparison_problems("<h2>Runs</h2>"),
-        "compares no rounds"
+        "compares no reviews"
     ));
 }
 

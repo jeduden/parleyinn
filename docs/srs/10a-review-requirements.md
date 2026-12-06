@@ -337,15 +337,17 @@ the forge issue holds no other permission to write.
 Every review the workflow runs MUST write, whatever its end, a token-usage
 report of its agents' runs: `review/usage/usage.json`, the data, and
 `review/usage/report.html`, one page with its style and charts inline, no
-script and no network.
+script and no network, on which every string an agent's run shaped stands as
+escaped text. A review the workflow reuses (ENG-37) runs no agent and writes no
+report.
 It MUST take each run's tokens by class and its cost from the result of that
 run's log, which sums the run, and MUST show, for each run, the agent, its tier,
 its part, its model, its turns, its duration, its outcome, its cost, the bytes
-it was handed and the files it read; for the round, the cost by token class,
+it was handed and the files it read; for the review, the cost by token class,
 overall and by tier, the cost cap used (ENG-38), the requirement ids quoted in
 more than one agent's context file and the bundle written to each generalist.
 Given the previous review's report, fetched best effort from main's review
-workflow's artifacts only, it MUST compare the two rounds.
+workflow's artifacts only, it MUST compare the two reviews.
 The workflow MUST keep both files for 90 days as an artifact named for the pull
 request, only once the scrub of the Claude Code OAuth token (ENG-28) covered
 them and succeeded.

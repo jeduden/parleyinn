@@ -4,9 +4,9 @@
 //! one self-contained page over it, with no script and no network. The
 //! result event's `modelUsage` is the source of truth for tokens and
 //! cost; the bytes each agent was handed and the files it read are
-//! counted beside them, so a round's cost can be set against what it was
+//! counted beside them, so a review's cost can be set against what it was
 //! given. Given the previous review's `usage.json` the page compares the
-//! two rounds.
+//! two reviews.
 //!
 //! It only reports. `review-run usage` runs after the review, whatever
 //! the review's end, and a failure of its own is a warning the workflow
@@ -86,7 +86,7 @@ impl<T: Copy + Add<Output = T> + Default> Classes<T> {
     }
 }
 
-/// One model's usage over a run, or over the round.
+/// One model's usage over a run, or over the review.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ModelUse {

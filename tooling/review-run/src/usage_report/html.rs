@@ -157,7 +157,7 @@ fn bar(label: &str, classes: &Classes<f64>, scale: f64, y: f64) -> String {
     out
 }
 
-/// The stacked bars: the whole round, then each tier, on one scale.
+/// The stacked bars: the whole review, then each tier, on one scale.
 fn bars(r: &Report) -> String {
     let mut rows: Vec<(String, Classes<f64>)> = vec![("all".to_owned(), r.class_cost)];
     rows.extend(r.tiers.iter().map(|t| (t.tier.clone(), t.class_cost)));
@@ -236,7 +236,7 @@ pub fn render(report: &Report, previous: Option<&Report>) -> String {
     out.push_str(&tables::handed(report));
     out.push_str("<h2>Files each agent read and searched</h2>\n");
     out.push_str(&tables::files(report, FILES_SHOWN));
-    out.push_str("<h2>Duplication within the round</h2>\n");
+    out.push_str("<h2>Duplication within the review</h2>\n");
     out.push_str(&tables::duplication(report));
     if let Some(previous) = previous {
         out.push_str("<h2>Against the previous review</h2>\n");

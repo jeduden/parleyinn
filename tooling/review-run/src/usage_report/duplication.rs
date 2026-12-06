@@ -1,4 +1,4 @@
-//! What a round hands its agents twice: the requirement ids more than
+//! What a review hands its agents twice: the requirement ids more than
 //! one specialist's context file quotes, with the bytes of the lines
 //! that quote them past the first file, and the bundle written to each
 //! generalist.
@@ -39,7 +39,7 @@ pub struct BundleUse {
     pub read: bool,
 }
 
-/// The duplication within the round.
+/// The duplication within the review.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Duplication {
@@ -146,7 +146,7 @@ fn bundles(runs: &[RunUse]) -> Vec<BundleUse> {
     out
 }
 
-/// The round's duplication, from the context files under `workdir` and
+/// The review's duplication, from the context files under `workdir` and
 /// the runs' handed bundles.
 #[must_use]
 pub fn measure(workdir: &Path, runs: &[RunUse], notes: &mut Vec<String>) -> Duplication {

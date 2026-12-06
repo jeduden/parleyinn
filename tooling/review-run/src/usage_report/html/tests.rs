@@ -141,7 +141,7 @@ fn the_page_holds_every_section_and_no_script_or_link() {
         "What each agent was handed",
         "Files each agent read and searched",
         "and 3 more in usage.json",
-        "Duplication within the round",
+        "Duplication within the review",
         "Most repeated ids",
         "The bundle written to each generalist",
         "Not read",
@@ -186,7 +186,7 @@ fn a_page_without_a_wall_time_files_or_notes_says_so() {
 fn bars_scale_to_the_round_and_an_empty_round_draws_none_wide() {
     let mut r = report(0.5);
     let page = render(&r, None);
-    // The whole round's bar spans the full width: its segments add to it.
+    // The whole review's bar spans the full width: its segments add to it.
     let widths: Vec<f64> = page
         .split("<rect")
         .skip(1)
@@ -223,7 +223,7 @@ fn a_run_is_labelled_by_its_agent_part_and_attempt() {
 }
 
 #[test]
-fn the_comparison_sets_each_run_against_the_previous_round_s() {
+fn the_comparison_sets_each_run_against_the_previous_review_s() {
     let now = report(0.5);
     let mut before = report(0.25);
     before.runs.remove(1);

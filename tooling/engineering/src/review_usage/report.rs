@@ -82,7 +82,7 @@ fn run_usage(workdir: &Path, out: &Path, extra: &[&str]) -> (u8, String) {
 /// written in `workdir`: it must write `usage.json`, the data, and
 /// `report.html`, a page with no script, link or address, holding each
 /// run's agent, tier and tokens by class and its cost from its result,
-/// the round's cost by tier and the cost cap; and the requirement ids
+/// the review's cost by tier and the cost cap; and the requirement ids
 /// its context files repeat and the bundle.
 #[must_use]
 pub fn report_problems(workdir: &Path) -> Vec<String> {
@@ -122,7 +122,7 @@ fn written(workdir: &Path, out: &Path, extra: &[&str]) -> Result<(), String> {
 }
 
 /// What is wrong with the report's data: each run with its tier, tokens
-/// by class and the cost its result reported, the round's cost by tier,
+/// by class and the cost its result reported, the review's cost by tier,
 /// the cap used, and what its context files repeat and its bundle.
 fn data_problems(report: &Report) -> Vec<String> {
     let mut problems = Vec::new();
@@ -172,7 +172,7 @@ fn data_problems(report: &Report) -> Vec<String> {
         ));
     }
     if report.tokens.output != 550 || report.class_cost.output <= 0.0 {
-        problems.push("usage.json does not give the round's tokens and cost by class".to_owned());
+        problems.push("usage.json does not give the review's tokens and cost by class".to_owned());
     }
     if (report.cap_usd - PULL_REQUEST_COST_USD).abs() > 1e-9
         || (report.spent_before_usd - 0.5).abs() > 1e-9
@@ -280,7 +280,7 @@ fn page_problems(page: &str) -> Vec<String> {
 
 /// What is wrong with the comparison, over a review written in
 /// `workdir`: given the report's own data as the previous review's, the
-/// page compares the two rounds.
+/// page compares the two reviews.
 #[must_use]
 pub fn compare_problems(workdir: &Path) -> Vec<String> {
     let out = workdir.join("usage");
@@ -300,13 +300,13 @@ pub fn compare_problems(workdir: &Path) -> Vec<String> {
 }
 
 /// What is wrong with a `page` written given a previous report: it must
-/// compare the two rounds.
+/// compare the two reviews.
 fn comparison_problems(page: &str) -> Vec<String> {
     if page.contains("Against the previous review") {
         return Vec::new();
     }
 
-    vec!["report.html given the previous review's report compares no rounds".to_owned()]
+    vec!["report.html given the previous review's report compares no reviews".to_owned()]
 }
 
 /// What is wrong with how the report fails open, over a review written

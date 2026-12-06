@@ -10,7 +10,7 @@ fn delta(now: f64, before: f64) -> String {
     format!("{:+.4}", now - before)
 }
 
-/// The round's totals, then each run's cost, side by side.
+/// The review's totals, then each run's cost, side by side.
 pub fn table_of(now: &Report, before: &Report) -> String {
     let tokens = |r: &Report| count(r.tokens.total());
     let rows = vec![
@@ -57,7 +57,7 @@ pub fn table_of(now: &Report, before: &Report) -> String {
     out
 }
 
-/// Each run in either round, this round's dearest first.
+/// Each run in either review, this review's dearest first.
 fn per_run(now: &Report, before: &Report) -> String {
     let key = |r: &crate::usage_report::RunUse| label(r);
     let was: BTreeMap<String, f64> = before.runs.iter().map(|r| (key(r), r.cost_usd)).collect();
