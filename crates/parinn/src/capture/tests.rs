@@ -392,6 +392,35 @@ fn a_transcript_outside_the_roots_or_a_link_swapped_in_is_refused_once() {
     assert_eq!(running.transcripts.len(), 1, "only the main run's is read");
 }
 
+/// A transcript bound before its project directory exists is resolved
+/// again before each read: that directory made later as a link out of
+/// the roots is refused, audited once, and never read (SEC-18).
+#[cfg(unix)]
+#[test]
+fn a_transcript_bound_before_its_directory_exists_is_resolved_again_before_each_read() {
+    let f = Fixture::new();
+    let fresh = f.dir.path().join("projects").join("new");
+    let main = fresh.join(format!("{SESSION}.jsonl"));
+    f.bind(SESSION, &main, HARNESS);
+    let mut running = f.running(Some(HARNESS), None);
+    running.bind();
+    assert_eq!(
+        running.sessions.len(),
+        1,
+        "bound while its directory is missing"
+    );
+    let outside = f.dir.path().join("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    std::fs::write(outside.join(format!("{SESSION}.jsonl")), line(1, None)).unwrap();
+    std::os::unix::fs::symlink(&outside, &fresh).unwrap();
+
+    running.poll();
+    running.poll();
+
+    assert_eq!(f.counted(), ["path_outside_allowed_roots"]);
+    assert!(running.transcripts.is_empty(), "{:?}", running.transcripts);
+}
+
 #[test]
 fn a_path_named_by_a_transcript_line_is_checked_but_never_becomes_a_root() {
     let f = Fixture::new();
