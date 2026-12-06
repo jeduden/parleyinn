@@ -259,7 +259,7 @@ fn starts_first(w: &mut World) -> Result<(), String> {
 }
 
 #[then(
-    regex = r#"^a "minted" key event, the first event of the device seat that created the personal room, starts the genesis log, committing to the digest of its recovery key's public key$"#
+    regex = r#"^a "minted" key event, the first event of the device seat that created the personal room, starts the genesis log, committing to one SHA-384 digest of its recovery key, which names its hash and algorithm set and covers its Ed25519 and ML-DSA-87 public keys$"#
 )]
 fn genesis_minted(w: &mut World) -> Result<(), String> {
     let home = home(w)?;

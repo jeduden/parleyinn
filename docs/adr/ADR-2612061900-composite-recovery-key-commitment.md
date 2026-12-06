@@ -32,12 +32,15 @@ keys keeps the recovery key out of a quantum attacker's reach until
 then. Existing commitments cannot be upgraded afterwards.
 
 The stakeholder ruled on 6 December 2026 that ML-DSA-87 is the one level
-for keys, certificates and long-term seals (REC-18, REC-30), that
-SLH-DSA-128s is a reserved id only, and that 1.0.0 waits for hybrid
-recovery keys. Before 1.0.0 ParleyInn keeps no backward compatibility,
-so the format changes in place.
+for keys, certificates and long-term seals (the seal PRs #240 and #243).
+SLH-DSA-128s is a reserved id only. 1.0.0 waits for hybrid recovery keys.
+Before 1.0.0 ParleyInn keeps no backward compatibility, so the format
+changes in place.
 
 ## Decision
+
+It supersedes in part ADR-2610142219, whose recovery keys are Ed25519.
+It amends the commitment digest of ADR-2610142218.
 
 - **Tag.** Every signature, public key, seal and key-list line names its
   algorithm, `ed25519` or `ml-dsa-87`, and the signed bytes name the
@@ -46,12 +49,17 @@ so the format changes in place.
   `slh-dsa-128s` is reserved in the registry and implemented only when a
   requirement needs it.
 - **Composite recovery key.** An Ed25519 key and an ML-DSA-87 key, minted
-  together. Both signatures must verify a rotation.
+  together. A rotation or revocation it signs needs a valid signature from
+  every key of the set over the same bytes (PRV-17).
+- **Custody.** An authenticator that cannot hold both halves supplies none
+  of the recovery key: ParleyInn mints the whole composite and keeps it as it
+  does without an authenticator, so no half ever stays on the node beside
+  the other half's authenticator.
 - **Commitment.** One digest, SHA-384, naming its hash: the hash of a
   fixed label, the algorithm set and each public key in the set's order.
   Inception and every rotation commit to the next composite; a rotation
   reveals every public key. Key ids and fingerprints stay SHA-256, as
-  ADR-2612061441 has them, until an ENG-29 record moves them.
+  ADR-2610142218 has them, until an ENG-29 record moves them.
 - **No classical start.** The ML-DSA crate's ADR (ENG-18, ENG-26) lands
   before 1.0.0, ahead of the first hybrid key. Until it does, no store
   holds a key log worth keeping.

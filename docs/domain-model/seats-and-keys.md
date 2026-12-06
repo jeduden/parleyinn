@@ -104,9 +104,11 @@ summary: >-
   resolves (PRV-12, PRV-16).
 - **Recovery key**: The composite key, an Ed25519 key and an ML-DSA-87 key,
   each inception and rotation commits to by one digest naming its hash, SHA-384,
-  and the algorithm set, which signs only the rotation that follows and never
-  becomes the new key. Where an authenticator supplies it, its private half
-  never touches the node. Otherwise a device key's leaves the node once:
+  and the algorithm set, covering every public key, which signs only the
+  rotation that follows, with a signature from each of its keys, and never
+  becomes the new key. Where an authenticator holds both halves and supplies it,
+  its private keys never touch the node; one that cannot supplies none.
+  Otherwise a device key's leaves the node once:
   encrypted to a **recipient key** a recorded managed-policy listing names, or
   by `parinn recovery-key write` under a passphrase. A token key's stays with
   the node that issued its access token, which signs the rotation a later

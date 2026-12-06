@@ -420,6 +420,8 @@ Feature: Provenance and trust (PRV)
     Then the recovery key stays on the node, and the failure is counted and audited
     When the person runs "parinn device-key rotate" with that file and a wrong passphrase
     Then it is refused, counted and audited
+    When a rotation carries a valid signature from only one of the recovery key's two keys
+    Then it is void, audited and counted
     When a managed-policy listing naming a recipient key and a directory is recorded
     Then each new recovery key is written at once, encrypted to the recipient key, to a new file in that directory, audited, and erased from the node
     And a recorded I2 security review of this requirement exists before it ships

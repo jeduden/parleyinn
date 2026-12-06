@@ -422,9 +422,12 @@ the digest a key event commits to MUST name its hash, SHA-384, and cover the
 algorithm set and every public key, in the order the set names them, so that no
 recovery key starts classical-only and a rotation reveals every public key it
 committed to.
-Where an authenticator is enrolled, the recovery key's public half MUST come
-from it, its private half never on the node, except for a half it cannot hold
-(ML-DSA-87), which ParleyInn mints and keeps as it does without an authenticator.
+A rotation or revocation a recovery key signs MUST carry a valid signature from
+every key of the composite over the same bytes, or it is void.
+Where an authenticator is enrolled and holds both halves of the composite, the
+recovery key's public keys MUST come from it, its private keys never on the
+node; an authenticator that cannot hold both supplies none of the recovery key,
+and ParleyInn mints and keeps the whole composite as it does without one.
 Otherwise ParleyInn MUST mint it with each inception and rotation and keep it in
 its own entry, never logged, exported, backed up or placed in a segment, until
 it leaves the node: where a recorded managed-policy listing names a recipient
