@@ -4,10 +4,14 @@
 //! repository's configuration writes is ever one (I2). The pins, and
 //! which of them qualify, are a function of those acts (I10).
 
-use record::id::Seq;
+use record::event::EventKind;
+use record::id::{Address, Seq};
 use serde_json::Value;
+use store::Store;
 
+use crate::AdminError;
 use crate::act::Recorded;
+use crate::node::Node;
 
 /// The act's name in the record.
 pub const ADD: &str = "pin_add";
@@ -79,6 +83,38 @@ pub fn check_text(text: &str) -> Result<(), TextRefusal> {
     } else {
         Ok(())
     }
+}
+
+/// A pin candidate as the record holds it: text an agent proposed, with
+/// the address of the event that holds it. Never a pin, and with no pin
+/// author: it is untrusted (PIN-02).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Candidate {
+    pub address: Address,
+    pub pin_type: String,
+    pub text: String,
+}
+
+/// The pin candidates in `node`'s device seat's writer, in seq order.
+///
+/// # Errors
+///
+/// Fails when the store does.
+pub fn candidates(store: &Store, node: &Node) -> Result<Vec<Candidate>, AdminError> {
+    let log = store.log(node.device_writer())?;
+
+    Ok(log
+        .into_iter()
+        .filter(|s| s.link.header.kind == EventKind::PinCandidate)
+        .filter_map(|s| {
+            let content = s.content?;
+            Some(Candidate {
+                address: s.link.header.address,
+                pin_type: content.get("pin_type")?.as_str()?.to_owned(),
+                text: content.get("text")?.as_str()?.to_owned(),
+            })
+        })
+        .collect())
 }
 
 /// A pin as the record holds it: the act that added it, its room, its

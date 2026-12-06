@@ -96,6 +96,18 @@ pub(crate) fn audit_notes(ctx: &Context, notes: &[mcp::Note]) {
                     detail: "a recall call was refused: the writer labels could not be assigned",
                 }
             }
+            mcp::Note::PinCandidateRefused(detail) => Occurrence::Degraded {
+                kind: Kind::Rejected,
+                counter: Counter::PinCandidateRefused,
+                operation: "pin_candidate_propose",
+                detail,
+            },
+            mcp::Note::PinCandidateNotRecorded => Occurrence::Degraded {
+                kind: Kind::Failed,
+                counter: Counter::PinCandidateRefused,
+                operation: "pin_candidate_propose",
+                detail: "a pin candidate could not be recorded",
+            },
             mcp::Note::RedactionLimited => crate::scan_limited_occurrence("mcp"),
             mcp::Note::Redacted(rule) => Occurrence::Keyed {
                 kind: Kind::Redacted,

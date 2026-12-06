@@ -105,6 +105,27 @@ fn a_call_refused_for_its_scope_or_a_gap_is_counted_as_refused() {
 }
 
 #[test]
+fn a_pin_candidate_refused_or_unrecorded_is_counted_under_its_own_counter() {
+    let p = Process::new();
+
+    let got = entries(
+        &p,
+        &[
+            Note::PinCandidateRefused("text too long"),
+            Note::PinCandidateNotRecorded,
+        ],
+    );
+
+    assert_eq!(got.len(), 2);
+    assert_eq!(got[0].0, "rejected");
+    assert_eq!(got[1].0, "failed");
+    for entry in &got {
+        assert_eq!(entry.1.as_deref(), Some("pin_candidate_refused"));
+        assert_eq!(entry.2, "pin_candidate_propose");
+    }
+}
+
+#[test]
 fn the_recall_writer_redacts_by_the_patterns_it_was_given_and_records_in_the_device_writer() {
     let writer = WriterId::derive(&[4; 32]);
     let (redactor, _) = Redactor::new(&["ACME-[0-9]{8}".to_owned()]).unwrap();
