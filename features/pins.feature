@@ -12,13 +12,17 @@ Feature: Pins (PIN)
     When <action> with the text "Never push directly to main"
     Then the qualifying pin count is <qualifying>
 
+    @runs
     Examples:
       | mode        | action                                                                                     | qualifying |
       | automation  | the person runs "parinn pin add"                                                            | 1          |
-      | automation  | the person's configuration declares a pin and a widening principal act recorded its digest | 1          |
       | interactive | the person runs "parinn pin add"                                                            | 1          |
-      | automation  | a harness skill calls the MCP tool "pin_candidate_propose"                                 | 0          |
       | interactive | the repository's ".parinn.toml" declares a pin                                              | 0          |
+
+    Examples:
+      | mode        | action                                                                                     | qualifying |
+      | automation  | the person's configuration declares a pin and a widening principal act recorded its digest | 1          |
+      | automation  | a harness skill calls the MCP tool "pin_candidate_propose"                                 | 0          |
 
   @PIN-02 @P0 @I2 @pending
   Scenario: text an agent proposes stays a pin candidate with no pin author

@@ -6,7 +6,8 @@ result: false
 ---
 # Phase 2: a pin candidate an agent proposes never restores
 
-Requirements. PIN-02 (P0) closes.
+Requirements. PIN-02 (P0) closes, and row 4 of PIN-01 (the MCP tool
+creates no qualifying pin) runs.
 
 BDD coverage decision: `@PIN-02` comes off `@pending` and binds in
 `tooling/scenario/tests/bdd/`. No `@S<n>` scenario applies.
