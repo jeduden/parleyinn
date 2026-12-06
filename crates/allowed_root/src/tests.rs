@@ -74,7 +74,7 @@ fn a_path_outside_every_root_or_climbing_out_is_refused() {
         l.at(".claude/projects/../../.ssh/id_ed25519"),
         l.at(".ssh/id_ed25519"),
         l.at(".ssh/missing"),
-        l.at(".claude/projects/nowhere/missing.jsonl"),
+        l.at(".claude/projects/nowhere/../../../.ssh/missing"),
         PathBuf::from("/"),
     ] {
         assert_eq!(
@@ -196,6 +196,37 @@ fn a_missing_file_within_a_root_resolves_for_its_read_to_fail() {
             .unwrap()
             .join("missing.jsonl")
     );
+}
+
+#[test]
+fn a_missing_file_in_a_missing_directory_within_a_root_resolves() {
+    let l = Layout::new();
+    let found = l
+        .roots()
+        .resolve(&l.at(".claude/projects/new/missing.jsonl"), Access::Read)
+        .unwrap();
+    assert_eq!(
+        found.path(),
+        fs::canonicalize(l.at(".claude/projects"))
+            .unwrap()
+            .join("new/missing.jsonl")
+    );
+}
+
+#[test]
+fn a_missing_part_that_climbs_is_refused() {
+    let l = Layout::new();
+    let roots = l.roots();
+    for path in [
+        ".claude/projects/new/../p/t.jsonl",
+        ".claude/projects/new/../../../.ssh/id_ed25519",
+    ] {
+        assert_eq!(
+            roots.resolve(&l.at(path), Access::Read),
+            Err(PathOutsideAllowedRoots),
+            "{path}"
+        );
+    }
 }
 
 #[cfg(unix)]

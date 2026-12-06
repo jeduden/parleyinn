@@ -101,19 +101,27 @@ impl AllowedRoots {
     }
 }
 
-/// `path` with every symbolic link resolved; for one that does not
-/// exist, not even as a dangling link, its parent resolved and its name
-/// joined, so a missing file within a root is reported as missing, not
-/// as outside.
+/// `path` with every symbolic link resolved. For one that does not
+/// exist, not even as a dangling link, its nearest ancestor that does is
+/// resolved and the missing parts joined, so a missing file within a
+/// root, or in a directory of it not made yet, is reported as missing,
+/// not as outside. A missing part that climbs (`..`) resolves nothing:
+/// what it would name is not known until it exists.
 fn resolved(path: &Path) -> Option<PathBuf> {
     match fs::canonicalize(path) {
         Ok(p) => Some(p),
         Err(e)
             if e.kind() == std::io::ErrorKind::NotFound && fs::symlink_metadata(path).is_err() =>
         {
-            let name = path.file_name()?;
-            let parent = fs::canonicalize(path.parent()?).ok()?;
-            Some(parent.join(name))
+            let (base, rest) = path
+                .ancestors()
+                .skip(1)
+                .find_map(|a| fs::canonicalize(a).ok().map(|b| (b, path.strip_prefix(a))))?;
+            let rest = rest.ok()?;
+            let plain = rest
+                .components()
+                .all(|c| matches!(c, std::path::Component::Normal(_)));
+            plain.then(|| base.join(rest))
         }
         Err(_) => None,
     }

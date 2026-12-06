@@ -291,6 +291,23 @@ fn a_transcript_path_outside_the_roots_is_refused_and_never_read() {
 }
 
 #[test]
+fn a_transcript_in_a_project_directory_not_made_yet_holds_offset_zero_unaudited() {
+    // Claude Code 2.1.337 fires `SessionStart` before it writes the
+    // transcript, and in a worktree new to it before the project
+    // directory exists (SEC-18, REC-19).
+    let mut p = Process::new();
+    transcript_path(&p, "s1");
+    let fresh = p.dir.path().join(".claude/projects/-w-new/s1.jsonl");
+    let mut input: Value = serde_json::from_str(&session_start(&p, "s1", "startup")).unwrap();
+    input["transcript_path"] = json!(fresh);
+
+    hook(&mut p, "SessionStart", |_| input.to_string());
+
+    assert_eq!(entries(&p), []);
+    assert_eq!(held(&p)[0].observation.offset, Some(0));
+}
+
+#[test]
 fn a_transcript_path_below_a_file_cannot_be_read_and_is_counted_as_a_failure() {
     let mut p = Process::new();
     let file = transcript_path(&p, "s1");
