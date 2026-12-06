@@ -40,8 +40,8 @@ under LANE-23.
 
 ## Execution
 
-Phase 1 fixes the test approach; later phases are declared once its
-handoff shows the real shape (plan-new).
+Phase 1 fixes the test approach. Phases 2 and 3 are declared up front
+and follow it in order.
 
 | Phase | Model | Gate                                                                        |
 | ----- | ----- | --------------------------------------------------------------------------- |

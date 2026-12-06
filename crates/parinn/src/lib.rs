@@ -94,6 +94,8 @@ commands:
   ingest --all | --path P [--json]       record every transcript under the roots, or the one at P
   licenses                               print the third-party license texts built in
   mcp                                    serve the MCP tools over stdio
+  pin add [--room ID] [--type T] [--priority N] TEXT  add a pin (widening)
+  pin list [--json]                      list the pins
   purge --range RANGE [--reason TEXT]    erase the content of an address range (widening)
   quarantine add SELECTOR [--reason T]   hold events out of recall (cut)
   quarantine release SELECTOR            take a quarantine back (widening)
@@ -331,6 +333,7 @@ pub fn run(
         Some("ingest") => ingest(args, ctx, stdout, stderr),
         Some("licenses") => licenses::licenses(args, stdout, stderr),
         Some("mcp") => mcp(args, ctx, stdout, stderr),
+        Some("pin") => pin::pin(args, ctx, stdout, stderr),
         Some("purge") => purge::purge(args, ctx, stdout, stderr),
         Some("quarantine") => quarantine::quarantine(args, ctx, stdout, stderr),
         Some("rebuild") => rebuild::rebuild(args, ctx, stdout, stderr),
@@ -814,6 +817,7 @@ mod ingest_command;
 mod ingest_path;
 mod ingest_report;
 mod licenses;
+mod pin;
 mod purge;
 mod quarantine;
 mod rebuild;

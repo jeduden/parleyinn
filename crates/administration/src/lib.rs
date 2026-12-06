@@ -12,6 +12,7 @@ pub mod label;
 pub mod node;
 pub mod node_identity;
 pub mod origin;
+pub mod pin;
 pub mod purge;
 pub mod quarantine;
 pub mod repository;

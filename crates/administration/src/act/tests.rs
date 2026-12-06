@@ -494,3 +494,36 @@ fn an_ingest_of_a_named_path_is_a_widening_act_that_names_the_path_by_digest() {
         })
     );
 }
+
+fn pin_add() -> Act {
+    Act::PinAdd {
+        room: "r".to_owned(),
+        pin_type: "constraint".to_owned(),
+        priority: 2,
+        text: "Never push directly to main".to_owned(),
+    }
+}
+
+#[test]
+fn a_pin_add_is_a_widening_act_with_its_text_verbatim() {
+    let act = pin_add();
+
+    assert_eq!(act.name(), "pin_add");
+    assert_eq!(act.class(), Class::Widening);
+    let content = act.content();
+    assert_eq!(content["text"], "Never push directly to main");
+    assert_eq!(content["pin_type"], "constraint");
+    assert_eq!(content["priority"], 2);
+    assert_eq!(content["room"], "r");
+}
+
+#[test]
+fn a_recorded_pin_add_reads_back_as_a_qualifying_pin() {
+    let mut s = started();
+    record(&mut s.store, &s.node, &pin_add(), &mut OsEntropy).unwrap();
+
+    let pins = crate::pin::pins(&acts(&s.store, &s.node).unwrap());
+
+    assert_eq!(pins.len(), 1);
+    assert!(pins[0].qualifies());
+}
