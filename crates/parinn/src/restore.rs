@@ -1,34 +1,12 @@
 //! The restore block a `SessionStart` hook returns after a compaction
-//! (INJ-01, INJ-08). Built only from [`TrustedText`] and fixed text
-//! ParleyInn ships: nothing a stored event says reaches it (I2).
+//! (INJ-01, INJ-08). Built by the `restore_block` crate from trusted
+//! text alone: nothing a stored event says reaches it (I2).
 
 use administration::act;
 use administration::node::Node;
-use administration::pin::{self, TrustedText};
+use administration::pin;
+use restore_block::block;
 use store::Store;
-
-/// The block's opening delimiter (INJ-08).
-const OPEN: &str = "<parinn-restore>";
-/// The block's closing delimiter (INJ-08).
-const CLOSE: &str = "</parinn-restore>";
-/// Fixed text ahead of the pins.
-const PINS_HEADING: &str = "Pins your principal set, restored verbatim:";
-
-/// The restore block that holds `pins`, none when there are none.
-pub(crate) fn block(pins: &[TrustedText]) -> Option<String> {
-    if pins.is_empty() {
-        return None;
-    }
-    let lines: Vec<String> = pins
-        .iter()
-        .map(|p| format!("- [{}] {}", p.pin_type(), p.text()))
-        .collect();
-
-    Some(format!(
-        "{OPEN}\n{PINS_HEADING}\n{}\n{CLOSE}",
-        lines.join("\n")
-    ))
-}
 
 /// The hook answer for a restore block: the harness's `SessionStart`
 /// output carrying it as additional context.
@@ -47,12 +25,7 @@ pub(crate) fn answer(block: &str) -> String {
 /// not read gives none and the hook fails open (I9).
 pub(crate) fn after_compaction(store: &Store, node: &Node) -> Option<String> {
     let acts = act::acts(store, node).ok()?;
-    let trusted: Vec<TrustedText> = pin::pins(&acts)
-        .iter()
-        .filter_map(|p| p.trusted())
-        .collect();
-
-    block(&trusted).map(|b| answer(&b))
+    block(&pin::pins(&acts)).map(|b| answer(b.as_str()))
 }
 
 #[cfg(test)]

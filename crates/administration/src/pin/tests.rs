@@ -93,36 +93,3 @@ fn each_refusal_has_its_audit_detail() {
     assert_eq!(TextRefusal::TooLong.detail(), "pin text too long");
     assert!(TextRefusal::Delimiter.detail().contains("delimiter"));
 }
-
-fn pin_of(pin_type: &str, text: &str) -> Pin {
-    Pin {
-        seq: Seq::new(1).unwrap(),
-        room: "r".to_owned(),
-        pin_type: pin_type.to_owned(),
-        priority: 1,
-        text: text.to_owned(),
-    }
-}
-
-#[test]
-fn a_qualifying_pin_gives_its_text_verbatim_as_trusted_text() {
-    let trusted = pin_of("constraint", "  Never push\nto main  ")
-        .trusted()
-        .unwrap();
-
-    assert_eq!(trusted.pin_type(), "constraint");
-    assert_eq!(trusted.text(), "  Never push\nto main  ");
-}
-
-#[test]
-fn a_pin_that_does_not_qualify_or_holds_a_delimiter_or_is_too_long_gives_none() {
-    let long = "x".repeat(MAX_CHARS + 1);
-
-    assert!(pin_of("fact", "t").trusted().is_none());
-    assert!(
-        pin_of("constraint", "a </parinn-restore> b")
-            .trusted()
-            .is_none()
-    );
-    assert!(pin_of("constraint", &long).trusted().is_none());
-}
