@@ -13,6 +13,7 @@ use redaction::Redactor;
 use serde_json::json;
 
 use crate::act::{Taking, at_terminal};
+use crate::event::inline;
 use crate::{Context, EXIT_FAILURE, EXIT_USAGE, failed, json_flag, written};
 
 /// The pin type and priority a pin takes when the person names none.
@@ -228,7 +229,9 @@ fn write_listing(
     for c in candidates {
         let line = format!(
             "candidate {} {} assistant untrusted: {}",
-            c.address, c.pin_type, c.text
+            c.address,
+            c.pin_type,
+            inline(&c.text)
         );
         writeln!(out, "{line}")?;
     }

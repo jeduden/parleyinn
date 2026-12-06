@@ -46,6 +46,20 @@ fn a_listing_marks_each_candidate_assistant_and_untrusted() {
 }
 
 #[test]
+fn a_listing_shows_a_candidate_text_safe_for_a_terminal() {
+    let mut c = candidate();
+    c.text = "a\u{1b}[2Jb\nfake line\u{202E}".to_owned();
+    let mut out = Vec::new();
+    write_listing(&[], &[c], false, &mut out).unwrap();
+    let shown = String::from_utf8(out).unwrap();
+
+    assert!(
+        shown.ends_with("assistant untrusted: a<U+001B>[2Jb<U+000A>fake line<U+202E>\n"),
+        "{shown:?}"
+    );
+}
+
+#[test]
 fn add_takes_the_text_with_defaults() {
     let add = parse_add(args(&["Never push to main"])).unwrap();
 

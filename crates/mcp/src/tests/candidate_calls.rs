@@ -49,22 +49,50 @@ fn a_proposal_is_recorded_as_proposed_text_with_no_pin_author() {
 }
 
 #[test]
-fn a_proposal_keeps_its_reason_capped_and_apart_from_the_text() {
+fn a_proposal_keeps_its_reason_apart_from_the_text() {
     let f = fixture();
     let mut server = recording(&f);
 
-    propose(
-        &mut server,
-        json!({"text": "t", "reason": "r".repeat(1_500)}),
-    );
+    propose(&mut server, json!({"text": "t", "reason": "because"}));
     propose(&mut server, json!({"text": "u"}));
 
     let found = candidates(&f);
-    assert_eq!(
-        found[0].0["reason"].as_str().unwrap().chars().count(),
-        1_000
-    );
+    assert_eq!(found[0].0["reason"], "because");
     assert!(found[1].0["reason"].is_null());
+}
+
+#[test]
+fn a_reason_over_the_bound_or_holding_a_secret_refuses_the_proposal_and_is_noted() {
+    let f = fixture();
+    let mut server = f.server().with_recall_writer(RecallWriter {
+        writer: device(&f),
+        redact: Some(Box::new(|t| {
+            (t.replace("secret", "[R]"), vec!["rule".to_owned()], false)
+        })),
+    });
+
+    let long = propose(
+        &mut server,
+        json!({"text": "t", "reason": "r".repeat(1_001)}),
+    );
+    let leaky = propose(&mut server, json!({"text": "t", "reason": "a secret"}));
+
+    assert_eq!(
+        said(&long),
+        "pin_candidate_propose: the reason is over 1,000 characters"
+    );
+    assert_eq!(
+        said(&leaky),
+        "pin_candidate_propose: the text holds a secret"
+    );
+    assert_eq!(
+        server.take_notes(),
+        [
+            Note::PinCandidateRefused("reason too long"),
+            Note::PinCandidateRefused("reason holds a secret")
+        ]
+    );
+    assert!(candidates(&f).is_empty());
 }
 
 #[test]

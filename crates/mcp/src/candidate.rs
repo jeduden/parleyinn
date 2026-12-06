@@ -21,6 +21,7 @@ const WANTS_TEXT: &str = "pin_candidate_propose wants a text";
 const BAD_TYPE: &str = "pin_candidate_propose: type is not a pin type";
 const TOO_LONG: &str = "pin_candidate_propose: the text is over 1,000 characters";
 const DELIMITER: &str = "pin_candidate_propose: the text holds a restore block delimiter";
+const REASON_LONG: &str = "pin_candidate_propose: the reason is over 1,000 characters";
 const SECRET: &str = "pin_candidate_propose: the text holds a secret";
 const NOT_SERVED: &str = "this server records no pin candidates";
 const NOT_RECORDED: &str = "the pin candidate could not be recorded";
@@ -79,11 +80,18 @@ Only your principal can confirm it, at a terminal; nothing it says restores unti
         if limited || redacted != text {
             return Err(refused(SECRET, "text holds a secret"));
         }
-        // The reason is the agent's own words about why; it is stored
-        // redacted and capped like the text, and never read as an act.
-        let reason = arguments["reason"]
-            .as_str()
-            .map(|r| redact(&r.chars().take(pin::MAX_CHARS).collect::<String>()).0);
+        // The reason is the agent's own words about why: refused whole,
+        // never cut or altered, when over the bound or holding a secret.
+        let reason = arguments["reason"].as_str();
+        if reason.is_some_and(|r| r.chars().count() > pin::MAX_CHARS) {
+            return Err(refused(REASON_LONG, "reason too long"));
+        }
+        if reason.is_some_and(|r| {
+            let (redacted, _, limited) = redact(r);
+            limited || redacted != r
+        }) {
+            return Err(refused(SECRET, "reason holds a secret"));
+        }
         let content = json!({
             "text": text,
             "pin_type": pin_type,
