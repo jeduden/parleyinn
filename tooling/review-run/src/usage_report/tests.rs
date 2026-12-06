@@ -512,3 +512,29 @@ fn a_previous_report_that_stats_but_does_not_read_is_refused_with_why() {
 
     assert!(e.starts_with("read "), "{e}");
 }
+
+#[test]
+fn a_credential_with_no_token_or_a_work_directory_that_does_not_read_fails_closed() {
+    let dir = TempDir::new().unwrap();
+    let cred = credential(dir.path(), TOKEN);
+    let out = dir.path().join("o");
+    let out = out.to_str().unwrap();
+    let empty = dir.path().join("empty");
+    fs::create_dir_all(&empty).unwrap();
+    let missing = dir.path().join("gone");
+
+    for (work, cred) in [
+        (dir.path(), empty.to_str().unwrap()),
+        (missing.as_path(), cred.as_str()),
+    ] {
+        let (code, said, _) = run_with(&[
+            "--workdir",
+            work.to_str().unwrap(),
+            "--out",
+            out,
+            "--credential",
+            cred,
+        ]);
+        assert_eq!((code, said.as_str()), (EXIT_FAILURE, ""));
+    }
+}

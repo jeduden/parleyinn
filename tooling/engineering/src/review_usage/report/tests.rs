@@ -294,3 +294,18 @@ fn a_report_that_prints_or_writes_the_token_unscrubbed_or_a_check_that_cannot_st
     fs::remove_file(work.path().join("scrubbed")).unwrap();
     assert_eq!(scrub_problems(work.path()), None);
 }
+
+#[test]
+fn a_work_directory_that_cannot_hold_the_scrub_check_s_review_is_named() {
+    let work = TempDir::new().unwrap();
+    let file = work.path().join("file");
+    fs::write(&file, "x").unwrap();
+
+    let got = scrubbed_problems(&file);
+
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert_eq!(
+        scrubbed_problems(&work.path().join("fresh")),
+        Vec::<String>::new()
+    );
+}
