@@ -323,6 +323,8 @@ pub(crate) fn add_usage(log: &mut RunLog, other: &RunLog) {
         sum.calls += u.calls;
         sum.fresh += u.fresh;
         sum.cache_write += u.cache_write;
+        sum.cache_write_5m += u.cache_write_5m;
+        sum.cache_write_1h += u.cache_write_1h;
         sum.cache_read += u.cache_read;
         sum.output += u.output;
         sum.cost += u.cost;

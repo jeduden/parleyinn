@@ -343,3 +343,47 @@ fn a_log_reads_its_work_directory_and_each_path_the_main_thread_searched() {
     assert_eq!(bare.cwd, "");
     assert!(bare.searches.is_empty());
 }
+
+/// An early stream snapshot of a call's usage, the later events of the
+/// same message, and the result, whose `modelUsage` sums the run.
+const SNAPSHOTS: &str = r#"{"type":"assistant","message":{"id":"m1","model":"claude-haiku-5-5","usage":{"input_tokens":3,"output_tokens":1},"content":[{"type":"text","text":"a"}]}}
+{"type":"assistant","message":{"id":"m1","model":"claude-haiku-5-5","usage":{"input_tokens":3,"output_tokens":40},"content":[{"type":"tool_use","id":"t1","name":"Read","input":{"file_path":"x"}}]}}
+{"type":"assistant","message":{"id":"m2","model":"claude-haiku-5-5","usage":{"input_tokens":1,"output_tokens":2},"content":[{"type":"text","text":"b"}]}}
+"#;
+
+const SUMMED: &str = r#"{"type":"result","subtype":"success","result":"ok","total_cost_usd":0.2,"num_turns":2,"duration_ms":9,"modelUsage":{"claude-haiku-5-5":{"inputTokens":4,"outputTokens":99,"cacheReadInputTokens":50,"cacheCreationInputTokens":30,"cacheCreationEphemeral5mInputTokens":10,"cacheCreationEphemeral1hInputTokens":20,"costUSD":0.2}}}
+"#;
+
+#[test]
+fn the_result_s_model_usage_is_the_run_s_usage_even_for_a_model_the_calls_showed() {
+    let log = parse(&format!("{SNAPSHOTS}{SUMMED}"));
+
+    let usage = &log.usage["claude-haiku-5-5"];
+    // Calls come from the stream; every token count from the result.
+    assert_eq!(usage.calls, 2);
+    assert_eq!((usage.fresh, usage.output), (4, 99));
+    assert_eq!((usage.cache_read, usage.cache_write), (50, 30));
+    assert_eq!((usage.cache_write_5m, usage.cache_write_1h), (10, 20));
+    assert!((usage.cost - 0.2).abs() < 1e-9);
+}
+
+#[test]
+fn a_run_without_a_result_counts_each_call_at_its_latest_snapshot() {
+    let log = parse(SNAPSHOTS);
+
+    let usage = &log.usage["claude-haiku-5-5"];
+    assert_eq!(usage.calls, 2);
+    assert_eq!((usage.fresh, usage.output), (4, 42));
+}
+
+#[test]
+fn a_model_usage_without_token_counts_leaves_the_stream_s_counts() {
+    let text = format!(
+        "{SNAPSHOTS}{}",
+        r#"{"type":"result","subtype":"success","result":"ok","modelUsage":{"claude-haiku-5-5":{"costUSD":0.2}}}"#
+    );
+
+    let log = parse(&text);
+
+    assert_eq!(log.usage["claude-haiku-5-5"].output, 42);
+}

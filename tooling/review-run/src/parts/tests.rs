@@ -116,6 +116,7 @@ fn part_run(failure: Option<&str>, answer: &str, cost: f64) -> AgentRun {
             cache_read: 4,
             output: 5,
             cost,
+            ..Usage::default()
         },
     );
     AgentRun {
@@ -320,6 +321,7 @@ fn a_merge_adds_every_usage_field_and_its_cost_by_model() {
         cache_read: 8,
         output: 10,
         cost: 0.375,
+        ..Usage::default()
     };
     let opus = Usage {
         calls: 1,
@@ -328,6 +330,7 @@ fn a_merge_adds_every_usage_field_and_its_cost_by_model() {
         cache_read: 4,
         output: 5,
         cost: 0.5,
+        ..Usage::default()
     };
     assert_eq!(
         run.log.usage,
