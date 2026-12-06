@@ -285,7 +285,7 @@ impl Job {
             .home
             .as_ref()
             .filter(|_| compacted)
-            .map_or_else(String::new, |(home, _)| crate::restore::of(home)))
+            .map_or_else(String::new, |(home, _)| crate::restore::of(home, self.now)))
     }
 }
 

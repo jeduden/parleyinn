@@ -6,7 +6,7 @@
 use administration::pin::{self, Pin};
 
 /// The block's opening delimiter (INJ-08).
-const OPEN: &str = "<parinn-restore>";
+const OPEN: &str = "<parinn-restore v=\"1\">";
 /// The block's closing delimiter (INJ-08).
 const CLOSE: &str = "</parinn-restore>";
 /// Fixed text ahead of the pins.
@@ -55,13 +55,26 @@ impl std::fmt::Display for TrustedText {
     }
 }
 
-/// The restore block that holds the qualifying pins of `pins`, none when
-/// no pin qualifies.
+/// A restore block, and how many restoring pins it left out.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Block {
+    /// The block, none when no pin qualifies.
+    pub text: Option<TrustedText>,
+    /// The pins that restore but whose text fails the pin bounds as
+    /// they are read; each is counted by the caller (I3, I6).
+    pub refused: usize,
+}
+
+/// The restore block that holds the qualifying pins of `pins`.
 #[must_use]
-pub fn block(pins: &[Pin]) -> Option<TrustedText> {
+pub fn block(pins: &[Pin]) -> Block {
     let lines: Vec<TrustedText> = pins.iter().filter_map(TrustedText::pin).collect();
+    let refused = pins.iter().filter(|p| p.qualifies()).count() - lines.len();
     if lines.is_empty() {
-        return None;
+        return Block {
+            text: None,
+            refused,
+        };
     }
     let line_break = TrustedText::fixed(LINE_BREAK);
     let parts = [
@@ -71,7 +84,10 @@ pub fn block(pins: &[Pin]) -> Option<TrustedText> {
         TrustedText::fixed(CLOSE),
     ];
 
-    Some(TrustedText::join(&parts, &line_break))
+    Block {
+        text: Some(TrustedText::join(&parts, &line_break)),
+        refused,
+    }
 }
 
 #[cfg(test)]

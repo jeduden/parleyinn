@@ -88,7 +88,7 @@ fn a_pin_survives_one_compaction_in_the_restore_block_word_for_word() {
 
     let block = context(&session_start(home.path(), "compact"));
 
-    assert!(block.starts_with("<parinn-restore>\n"), "{block}");
+    assert!(block.starts_with("<parinn-restore v=\"1\">\n"), "{block}");
     assert!(block.ends_with("\n</parinn-restore>"), "{block}");
     assert!(block.contains(&format!("- [constraint] {PIN}")), "{block}");
 }

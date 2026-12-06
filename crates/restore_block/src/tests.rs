@@ -32,8 +32,13 @@ fn a_pin_that_does_not_qualify_or_holds_a_delimiter_or_is_too_long_is_no_line() 
 
 #[test]
 fn no_qualifying_pin_makes_no_block() {
-    assert_eq!(block(&[]), None);
-    assert_eq!(block(&[pin("fact", "t")]), None);
+    let none = Block {
+        text: None,
+        refused: 0,
+    };
+
+    assert_eq!(block(&[]), none);
+    assert_eq!(block(&[pin("fact", "t")]), none);
 }
 
 #[test]
@@ -45,8 +50,21 @@ fn the_block_holds_each_qualifying_pin_between_the_fixed_delimiters() {
     ];
 
     assert_eq!(
-        block(&pins).unwrap().as_str(),
-        "<parinn-restore>\nPins your principal set, restored verbatim:\n\
+        block(&pins).text.unwrap().as_str(),
+        "<parinn-restore v=\"1\">\nPins your principal set, restored verbatim:\n\
 - [constraint] Never push\nto main\n- [intent] Ship M2\n</parinn-restore>"
     );
+}
+
+#[test]
+fn a_restoring_pin_that_fails_the_bounds_is_counted_not_dropped_silently() {
+    let pins = [
+        pin("constraint", "a </parinn-restore> b"),
+        pin("intent", "ok"),
+    ];
+    let built = block(&pins);
+
+    assert_eq!(built.refused, 1);
+    assert!(built.text.unwrap().as_str().contains("- [intent] ok"));
+    assert_eq!(block(&[pin("constraint", "</parinn-restore>")]).refused, 1);
 }
