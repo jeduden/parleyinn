@@ -1,0 +1,105 @@
+//! A pin survives one compaction (INJ-01, thin path; I3): the built core
+//! adds a pin at a terminal, then the `SessionStart` hook with source
+//! `compact` returns a restore block holding the pin's text word for
+//! word, in an isolated home, every start confined (ENG-12).
+
+#![allow(
+    clippy::unwrap_used,
+    reason = "a test's helpers unwrap: a failure is the assertion"
+)]
+#![allow(
+    clippy::panic,
+    reason = "a start the confinement refuses fails the test with its message"
+)]
+
+use std::path::Path;
+use std::process::Output;
+
+use serde_json::{Value, json};
+use testkit::TempDir;
+use testkit::boundary::{Component, Confinement};
+
+const CORE: &str = env!("CARGO_BIN_EXE_parinn");
+const PIN: &str = "Never push to main; open a pull request instead.";
+
+fn core() -> Confinement {
+    Confinement::of(Component::Core).unwrap_or_else(|e| panic!("{e}"))
+}
+
+/// Adds `text` as a constraint pin, as the person does at a terminal.
+#[track_caller]
+fn add_pin(home: &Path, text: &str) {
+    let out = core()
+        .run_at_terminal(
+            Path::new(CORE),
+            &["pin", "add", "--type", "constraint", text],
+            home,
+            &[],
+        )
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+/// Runs the `SessionStart` hook for a session that began as `source`.
+#[track_caller]
+fn session_start(home: &Path, source: &str) -> Output {
+    let input = json!({
+        "session_id": "686aa14f-b535-45bc-9ed0-5400ea84bec7",
+        "transcript_path": "/home/u/.claude/projects/-w-my-app/686aa14f-b535-45bc-9ed0-5400ea84bec7.jsonl",
+        "cwd": "/w/my_app",
+        "hook_event_name": "SessionStart",
+        "source": source,
+    })
+    .to_string();
+    let env = [("PARINN_TEST_HOOK_BUDGET_MS", "20000")];
+    core()
+        .run_in(
+            Path::new(CORE),
+            &["hook", "SessionStart"],
+            home,
+            &env,
+            Some(input.as_bytes()),
+        )
+        .unwrap_or_else(|e| panic!("{e}"))
+}
+
+fn context(out: &Output) -> String {
+    assert!(out.status.success(), "{:?}", out.status);
+    let answer: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(
+        answer["hookSpecificOutput"]["hookEventName"],
+        "SessionStart"
+    );
+
+    answer["hookSpecificOutput"]["additionalContext"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+#[test]
+fn a_pin_survives_one_compaction_in_the_restore_block_word_for_word() {
+    let home = TempDir::new().unwrap();
+    add_pin(home.path(), PIN);
+
+    let block = context(&session_start(home.path(), "compact"));
+
+    assert!(block.starts_with("<parinn-restore>\n"), "{block}");
+    assert!(block.ends_with("\n</parinn-restore>"), "{block}");
+    assert!(block.contains(&format!("- [constraint] {PIN}")), "{block}");
+}
+
+#[test]
+fn a_session_start_other_than_a_compaction_returns_no_restore_block_yet() {
+    let home = TempDir::new().unwrap();
+    add_pin(home.path(), PIN);
+
+    let out = session_start(home.path(), "startup");
+
+    assert!(out.status.success());
+    assert!(out.stdout.is_empty(), "{:?}", out.stdout);
+}

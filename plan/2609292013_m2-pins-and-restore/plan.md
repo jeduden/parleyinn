@@ -74,7 +74,7 @@ footer: |
 | --- | ------ | ------------------------------------------------------------------------------ |
 | 1   | 🔲     | [Proving slice: a pin only a principal creates, a candidate never](phase-1.md) |
 | 2   | ✅     | [A pin candidate an agent proposes never restores](phase-2.md)                 |
-| 3   | 🔲     | [A pin survives one compaction in the restore block](phase-3.md)               |
+| 3   | ✅     | [A pin survives one compaction in the restore block](phase-3.md)               |
 <?/catalog?>
 
 ## Acceptance Criteria

@@ -137,6 +137,41 @@ impl Pin {
     }
 }
 
+/// A pin's text that may reach a restore block: the text of a qualifying
+/// pin, still within the pin bounds and holding no restore delimiter.
+/// Nothing else makes one, so a restore block holds nothing else (I2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrustedText {
+    pin_type: String,
+    text: String,
+}
+
+impl TrustedText {
+    /// The pin type the text carries.
+    #[must_use]
+    pub fn pin_type(&self) -> &str {
+        &self.pin_type
+    }
+
+    /// The text, verbatim (I3).
+    #[must_use]
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+}
+
+impl Pin {
+    /// The pin's text for a restore block: none unless the pin qualifies
+    /// and its text passes the bounds again as it is read.
+    #[must_use]
+    pub fn trusted(&self) -> Option<TrustedText> {
+        (self.qualifies() && check_text(&self.text).is_ok()).then(|| TrustedText {
+            pin_type: self.pin_type.clone(),
+            text: self.text.clone(),
+        })
+    }
+}
+
 /// The pins the acts `acts` add, in seq order. An act that does not
 /// read as a pin is none.
 #[must_use]
