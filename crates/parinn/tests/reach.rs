@@ -43,7 +43,7 @@ const REACHABLE: [&str; 78] = [
     "store",
     "structured_log",
     "transcript",
-    // SHA-256 (ADR-2610142218): pure computation over bytes, with its
+    // SHA-384 (ADR-2612061441): pure computation over bytes, with its
     // digest traits and the CPU feature probe of its fast paths.
     "sha2",
     "digest",
