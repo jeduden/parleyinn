@@ -6,13 +6,15 @@ result: false
 ---
 # Phase 1: a pin only a principal creates, a candidate never
 
-Requirements. PIN-01 (P0) closes. The slice also lays the first thin
+Requirements. PIN-01 (P0) lands in part. The slice also lays the first thin
 path through PIN-03 (verbatim text, room, creating address), which a
 later phase completes. Phases 2 and 3 take PIN-02 and the restore.
 
-BDD coverage decision: `@PIN-01` comes off `@pending`. Its steps bind in
-`tooling/scenario/tests/bdd/`. No `@S<n>` scenario applies, as nothing
-here crosses hosts.
+BDD coverage decision: `@PIN-01` stays `@pending` for two rows; the rest
+run in an Examples block tagged `@runs`. Row 2 (a configuration pin,
+ADM-04) waits for its phase. Row 4 (the MCP tool) moves to phase 2.
+The steps bind in `tooling/scenario/tests/bdd/`. No `@S<n>` scenario
+applies, as nothing here crosses hosts.
 
 RED. Bind the steps of `@PIN-01` in an isolated `PARINN_HOME`, then
 watch them fail against today's build: `parinn pin add` records a pin as
@@ -30,5 +32,5 @@ refused for a seat without the pin capability, and a pin act refused as
 unauthorized under OWN-11 and OWN-12. A harness skill's call of
 `parinn pin add` creates no qualifying pin.
 
-Gate. `@PIN-01` passes under cucumber; the scenario gate, fmt,
+Gate. The `@runs` rows of `@PIN-01` pass under cucumber; the scenario gate, fmt,
 clippy and `mdsmith check .` pass.

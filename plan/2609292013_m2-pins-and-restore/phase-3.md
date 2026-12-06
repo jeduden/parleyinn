@@ -12,9 +12,10 @@ The full restore builder, budget and naming of omitted pins stay with
 later phases. No scenario comes off `@pending` here; the gate is a named
 end-to-end test.
 
-RED. A test adds a pin through `parinn pin add`, runs one compaction in
-an isolated `PARINN_HOME`, and reads the restore block: it holds the
-pin's text verbatim.
+RED. An end-to-end test (the `e2e` layer of docs/testing.md) adds a pin
+through `parinn pin add --type constraint`, then runs the `SessionStart`
+hook with source `compact` in an isolated `PARINN_HOME`. The returned
+`additionalContext` holds the pin's text verbatim.
 
 GREEN. Build the restore block from qualifying pins only, as
 `TrustedText` (I2, I3).
