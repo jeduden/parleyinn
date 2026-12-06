@@ -341,9 +341,9 @@ impl Running {
         same
     }
 
-    /// The transcripts of the bound harness sessions: each main run's,
-    /// resolved again before each read (SEC-18), and each subagent's
-    /// that has appeared, resolved.
+    /// The transcripts of the bound harness sessions: each main run's
+    /// and each subagent's that has appeared, resolved again before each
+    /// read (SEC-18).
     fn transcripts(&mut self) -> Vec<PathBuf> {
         let mut found = Vec::new();
         for bound in self.sessions.clone() {
@@ -363,7 +363,9 @@ impl Running {
             subagents.sort();
             for path in subagents {
                 if self.transcripts.contains_key(&path) {
-                    found.push(path);
+                    if self.still_resolves(&path) {
+                        found.push(path);
+                    }
                 } else if let Some(resolved) = self.resolve(&path) {
                     found.push(resolved);
                 }
