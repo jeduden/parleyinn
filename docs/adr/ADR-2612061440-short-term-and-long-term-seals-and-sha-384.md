@@ -110,14 +110,13 @@ appends are unsigned for up to 2 s, not for none, and show as such
 (REC-18). The core needs one seal timer per writer it holds, not one
 signature per append.
 
-## Amends ADR-2610142218
+## Supersedes ADR-2610142218
 
-[ADR-2610142218][hash] fixed the record's hash to SHA-256 and its
-commitment to HMAC-SHA-256. From the version REC-31 ships, the hash
-chain, ids and fingerprints derived from keys, canonical digests and
-seals use SHA-384 and the commitment HMAC-SHA-384, each naming its hash.
-That record's decision text stays as it is until then, and its
-dependency, the `sha2` crate, serves both. The audit chain stays SHA-256.
+[ADR-2610142218][hash] fixed the record's hash to SHA-256. The new
+[ADR-2612061441][succ] replaces it, with the `sha2` crate's SHA-384 and
+HMAC-SHA-384 for the commitment, and the old record is marked
+superseded. The audit chain stays SHA-256, and digests PRV-08 and
+PRV-13 name keep their hash until an ADR under ENG-29 moves them.
 
 ## Alternatives
 
@@ -149,3 +148,4 @@ dependency, the `sha2` crate, serves both. The audit chain stays SHA-256.
   source exists yet, which could shorten the interval.
 
 [hash]: ADR-2610142218-hash-sha2.md
+[succ]: ADR-2612061441-hash-sha2-sha-384.md
