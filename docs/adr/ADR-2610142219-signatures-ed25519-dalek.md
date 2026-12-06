@@ -57,3 +57,6 @@ signatures. The default features stay on: precomputed tables, and
 - An authenticator that offers only P-256 (OWN-11) signs presence
   proofs in its own scheme; that choice is its requirement's to
   record.
+- ADR-2612061900 supersedes in part its recovery keys: they are a
+  composite of an Ed25519 key and an ML-DSA-87 key, and the key events
+  hold hybrid signatures.
