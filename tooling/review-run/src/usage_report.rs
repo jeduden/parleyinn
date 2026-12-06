@@ -19,6 +19,8 @@ use std::io::{self, Write};
 use std::ops::Add;
 use std::path::Path;
 
+use review_eval::credential;
+use review_eval::secret::Scrubber;
 use serde::{Deserialize, Serialize};
 
 use crate::cli::{EXIT_FAILURE, EXIT_OK, EXIT_USAGE};
@@ -31,7 +33,12 @@ mod html;
 pub use duplication::{BundleUse, Duplication, Repeated};
 
 /// How to call it.
-pub const USAGE: &str = "usage: review-run usage --workdir DIR --out DIR [--previous USAGE_JSON] [--previous-missing REASON] [--spent-before USD]";
+pub const USAGE: &str = "usage: review-run usage --workdir DIR --out DIR [--previous USAGE_JSON] [--previous-missing REASON] [--spent-before USD] [--credential DIR]";
+/// The exit code of a report that held a form of the Claude token: the
+/// files are written, redacted, and the review's job fails (ENG-28).
+pub const EXIT_LEAK: u8 = 3;
+/// The most characters of an agent-chosen text a note quotes.
+pub const NOTE_TEXT_CHARS: usize = 120;
 /// Where, under the work directory, the report is written by default.
 pub const OUT: &str = "review/usage";
 /// The data file, under the output directory.
@@ -329,13 +336,8 @@ pub fn collect(workdir: &Path, spent_before: f64) -> Report {
             .then_with(|| (&a.agent, a.part, &a.attempt).cmp(&(&b.agent, b.part, &b.attempt)))
     });
     let duplication = duplication::measure(workdir, &runs, &mut notes);
-    summarize(
-        runs,
-        duplication,
-        spent_before,
-        gather::wall_ms(workdir),
-        notes,
-    )
+    let wall_ms = gather::wall_ms(workdir, &mut notes);
+    summarize(runs, duplication, spent_before, wall_ms, notes)
 }
 
 /// The report over `runs`: totals, tiers and models.
@@ -407,10 +409,12 @@ struct Asked {
     /// Why the previous report could not be fetched, when it could not.
     previous_missing: Option<String>,
     spent_before: f64,
+    /// The directory the Claude token was staged in, when given.
+    credential: Option<String>,
 }
 
-/// Reads `--workdir`, `--out`, `--previous`, `--previous-missing` and
-/// `--spent-before`.
+/// Reads `--workdir`, `--out`, `--previous`, `--previous-missing`,
+/// `--spent-before` and `--credential`.
 fn parse(args: &[String]) -> Result<Asked, String> {
     let mut asked = Asked::default();
     let mut args = args.iter();
@@ -421,6 +425,7 @@ fn parse(args: &[String]) -> Result<Asked, String> {
             "--out" => asked.out.clone_from(value),
             "--previous" => asked.previous = Some(value.clone()),
             "--previous-missing" => asked.previous_missing = Some(value.clone()),
+            "--credential" => asked.credential = Some(value.clone()),
             "--spent-before" => {
                 asked.spent_before = value
                     .parse::<f64>()
@@ -457,31 +462,91 @@ pub fn read_previous(path: &str) -> Result<Report, String> {
     serde_json::from_str(&text).map_err(|e| format!("{path} does not read as a usage report: {e}"))
 }
 
-/// Writes the data and the page under `out`.
+/// `text` quoted for a note: an agent chose it, so it is escaped, as a
+/// debug string is, and cut at [`NOTE_TEXT_CHARS`] characters.
+#[must_use]
+pub fn quoted(text: &str) -> String {
+    let mut cut: String = text.chars().take(NOTE_TEXT_CHARS).collect();
+    let more = text.chars().nth(NOTE_TEXT_CHARS).is_some();
+    cut = format!("{cut:?}");
+    if more {
+        cut.insert_str(cut.len() - 1, "...");
+    }
+
+    cut
+}
+
+/// Writes the data and the page under `out`, each scrubbed first by
+/// `scrubber` when given, and answers how many forms of the token it
+/// replaced (ENG-28).
 ///
 /// # Errors
 ///
 /// Fails when the directory or either file cannot be written.
-pub fn write(out: &Path, report: &Report, previous: Option<&Report>) -> Result<(), String> {
+pub fn write(
+    out: &Path,
+    report: &Report,
+    previous: Option<&Report>,
+    scrubber: Option<&Scrubber>,
+) -> Result<usize, String> {
     fs::create_dir_all(out).map_err(|e| format!("create {}: {e}", out.display()))?;
     let data = serde_json::to_string_pretty(report).map_err(|e| format!("encode: {e}"))?;
-    let put = |name: &str, text: String| {
+    let mut found = 0;
+    let mut put = |name: &str, text: String| {
+        let (text, n) = scrubbed(scrubber, &text);
+        found += n;
         let path = out.join(name);
         fs::write(&path, text).map_err(|e| format!("write {}: {e}", path.display()))
     };
     put(DATA, format!("{data}\n"))?;
-    put(PAGE, html::render(report, previous))
+    put(PAGE, html::render(report, previous))?;
+
+    Ok(found)
+}
+
+/// `text` scrubbed by `scrubber`, when there is one, and how many forms
+/// of the token it held.
+fn scrubbed(scrubber: Option<&Scrubber>, text: &str) -> (String, usize) {
+    scrubber.map_or_else(|| (text.to_owned(), 0), |s| s.scrub(text))
+}
+
+/// The scrubber for the token staged under `dir`, when given; key-shaped
+/// texts the work directory's tree holds are the tree's own and no leak.
+///
+/// # Errors
+///
+/// Fails when the credential does not resolve or read, its token is too
+/// short for the scrub to match, or the work directory does not read.
+fn guard(asked: &Asked) -> Result<Option<Scrubber>, String> {
+    let Some(dir) = asked.credential.as_deref() else {
+        return Ok(None);
+    };
+    let located = credential::locate(Path::new(dir))?;
+    let token = credential::read(&located)?;
+    let theirs = review_eval::secret::shaped_under(Path::new(&asked.workdir), Some(&located))?;
+
+    Ok(Some(Scrubber::guarded(&[&token])?.sparing(theirs)))
 }
 
 /// Runs `usage` with `args`, the arguments after it, and returns its
 /// exit code. A previous report that does not read is a note on the
-/// page and a warning, never a failure.
+/// page and a warning, never a failure. Given `--credential`, every
+/// text it prints or writes is scrubbed of the token first, and a form
+/// found ends it in [`EXIT_LEAK`] (ENG-28, I6).
 pub fn run(args: &[String], stdout: &mut dyn Write, stderr: &mut dyn Write) -> u8 {
     let asked = match parse(args) {
         Ok(asked) => asked,
         Err(msg) => {
             let _ = writeln!(stderr, "review-run usage: {msg}\n{USAGE}");
             return EXIT_USAGE;
+        }
+    };
+    // Fails closed, never naming the token: nothing is printed raw.
+    let scrubber = match guard(&asked) {
+        Ok(scrubber) => scrubber,
+        Err(e) => {
+            let _ = writeln!(stderr, "review-run usage: {e}");
+            return EXIT_FAILURE;
         }
     };
     let mut report = collect(Path::new(&asked.workdir), asked.spent_before);
@@ -500,20 +565,38 @@ pub fn run(args: &[String], stdout: &mut dyn Write, stderr: &mut dyn Write) -> u
                 None
             }
         });
-    for note in &report.notes {
+    let mut found = 0;
+    for note in &mut report.notes {
+        let (clean, n) = scrubbed(scrubber.as_ref(), note);
+        found += n;
+        *note = clean;
         let _ = writeln!(stderr, "review-run usage: {note}");
     }
-    match write(Path::new(&asked.out), &report, previous.as_ref()) {
-        Ok(()) => {
+    match write(
+        Path::new(&asked.out),
+        &report,
+        previous.as_ref(),
+        scrubber.as_ref(),
+    ) {
+        Ok(more) => {
+            found += more;
             let _ = writeln!(
                 stdout,
                 "usage_cost={:.4}\nusage_notes={}",
                 report.total_cost_usd,
                 report.notes.len()
             );
+            if found > 0 {
+                let _ = writeln!(
+                    stderr,
+                    "review-run usage: the report held the Claude token: {found} redacted; revoke and rotate it"
+                );
+                return EXIT_LEAK;
+            }
             EXIT_OK
         }
         Err(e) => {
+            let (e, _) = scrubbed(scrubber.as_ref(), &e);
             let _ = writeln!(stderr, "review-run usage: {e}");
             EXIT_FAILURE
         }

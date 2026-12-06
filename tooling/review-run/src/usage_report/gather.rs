@@ -84,6 +84,16 @@ pub fn runs(workdir: &Path, notes: &mut Vec<String>) -> Vec<RunUse> {
 fn run_of(workdir: &Path, stem: Stem, log: &RunLog, notes: &mut Vec<String>) -> RunUse {
     let kind = kind_of(&stem.agent);
     let files = files_of(workdir, log, notes);
+    let outside = files
+        .iter()
+        .filter(|f| inside(&f.path, &log.cwd, workdir).is_none())
+        .count();
+    if outside > 0 {
+        notes.push(format!(
+            "{}: {outside} path(s) read or searched outside the work directory, counted as 0 bytes",
+            super::quoted(&stem.agent)
+        ));
+    }
     RunUse {
         tier: tier(kind).to_owned(),
         handed: handed(workdir, &stem, kind, &files, notes),
@@ -168,7 +178,10 @@ fn size(workdir: &Path, rel: &str, notes: &mut Vec<String>) -> u64 {
         Ok(_) => 0,
         Err(e) if e.kind() == ErrorKind::NotFound => 0,
         Err(e) => {
-            notes.push(format!("size of {rel} unread, counted as 0 bytes: {e}"));
+            notes.push(format!(
+                "size of {} unread, counted as 0 bytes: {e}",
+                super::quoted(rel)
+            ));
             0
         }
     }
@@ -231,14 +244,31 @@ fn handed(
 }
 
 /// From the first run's start to the last one's end, from the run
-/// list's header; none when it is not there or names no times.
+/// list's header; none, and a note saying why, when it does not read,
+/// is no header or names no times in order (I6).
 #[must_use]
-pub fn wall_ms(workdir: &Path) -> Option<u64> {
-    let text = fs::read_to_string(workdir.join(AGENT_RUNS)).ok()?;
-    let header: serde_json::Value = serde_json::from_str(text.lines().next()?).ok()?;
-    let at = |key: &str| header["review"][key].as_u64();
-
-    at("finished")?.checked_sub(at("started")?)
+pub fn wall_ms(workdir: &Path, notes: &mut Vec<String>) -> Option<u64> {
+    let path = workdir.join(AGENT_RUNS);
+    let wall = fs::read_to_string(&path)
+        .map_err(|e| format!("read {AGENT_RUNS}: {e}"))
+        .and_then(|text| {
+            let first = text.lines().next().ok_or("it is empty")?;
+            let header: serde_json::Value =
+                serde_json::from_str(first).map_err(|e| format!("its header: {e}"))?;
+            let at = |key: &str| header["review"][key].as_u64();
+            let (start, end) = (at("started"), at("finished"));
+            start
+                .zip(end)
+                .and_then(|(s, f)| f.checked_sub(s))
+                .ok_or_else(|| "its header names no start before its end".to_owned())
+        });
+    match wall {
+        Ok(ms) => Some(ms),
+        Err(why) => {
+            notes.push(format!("wall time unknown: {why}"));
+            None
+        }
+    }
 }
 
 #[cfg(test)]

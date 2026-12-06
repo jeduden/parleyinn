@@ -149,7 +149,7 @@ fn a_review_with_no_logs_reports_the_failure_to_read_them() {
     assert_eq!(r.runs.len(), 0);
     assert_eq!(r.total_cost_usd, 0.0);
     assert_eq!(r.wall_ms, None);
-    assert_eq!(r.notes.len(), 1);
+    assert_eq!(r.notes.len(), 2, "{:?}", r.notes);
 }
 
 fn args(list: &[&str]) -> Vec<String> {
@@ -180,6 +180,8 @@ fn the_arguments_read_or_are_refused_with_why() {
         "why",
         "--spent-before",
         "1.25",
+        "--credential",
+        "c",
     ]))
     .unwrap();
     assert_eq!(
@@ -189,7 +191,8 @@ fn the_arguments_read_or_are_refused_with_why() {
             out: "o".into(),
             previous: Some("p".into()),
             previous_missing: Some("why".into()),
-            spent_before: 1.25
+            spent_before: 1.25,
+            credential: Some("c".into())
         }
     );
     for (list, want) in [
@@ -369,4 +372,143 @@ fn a_previous_report_that_could_not_be_fetched_is_a_counted_note_on_the_page() {
     let page = fs::read_to_string(format!("{out}/{PAGE}")).unwrap();
     assert!(page.contains(want));
     assert!(!page.contains("Against the previous review"));
+}
+
+/// A staged credential under `dir`: its directory and the token.
+fn credential(dir: &Path, token: &str) -> String {
+    put(
+        dir,
+        "cred/.credentials.json",
+        &format!("{{\"claudeAiOauth\":{{\"accessToken\":\"{token}\"}}}}"),
+    );
+    dir.join("cred").to_str().unwrap().to_owned()
+}
+
+const TOKEN: &str = "sk-ant-oat01-abcdefghijklmnopqrstuvwxyz0123456789";
+
+#[test]
+fn a_note_the_token_reached_is_redacted_on_stderr_and_in_both_files_and_the_run_ends_in_a_leak() {
+    let dir = TempDir::new().unwrap();
+    review(dir.path());
+    let cred = credential(dir.path(), TOKEN);
+    let work = dir.path().to_str().unwrap();
+    let out = dir.path().join("o");
+    let out = out.to_str().unwrap();
+    // An agent's path with the token in it: a log that reads it.
+    put(
+        dir.path(),
+        "review/logs/lang-evil.jsonl",
+        &format!(
+            "{{\"type\":\"assistant\",\"message\":{{\"id\":\"m\",\"model\":\"m\",\"usage\":{{\"output_tokens\":1}},\"content\":[{{\"type\":\"tool_use\",\"id\":\"r\",\"name\":\"Read\",\"input\":{{\"file_path\":\"review/bundle.md/{TOKEN}\"}}}}]}}}}\n"
+        ),
+    );
+
+    let (code, said, err) = run_with(&[
+        "--workdir",
+        work,
+        "--out",
+        out,
+        "--credential",
+        &cred,
+        "--previous-missing",
+        TOKEN,
+    ]);
+
+    assert_eq!(code, EXIT_LEAK);
+    for text in [
+        &said,
+        &err,
+        &fs::read_to_string(format!("{out}/{DATA}")).unwrap(),
+        &fs::read_to_string(format!("{out}/{PAGE}")).unwrap(),
+    ] {
+        assert!(!text.contains(TOKEN), "{text}");
+    }
+    assert!(err.contains("revoke and rotate it"), "{err}");
+    assert!(err.contains("size of"), "{err}");
+}
+
+#[test]
+fn a_report_the_token_never_reached_ends_in_0_given_the_credential() {
+    let dir = TempDir::new().unwrap();
+    review(dir.path());
+    let cred = credential(dir.path(), TOKEN);
+
+    let (code, _, err) = run_with(&[
+        "--workdir",
+        dir.path().to_str().unwrap(),
+        "--out",
+        dir.path().join("o").to_str().unwrap(),
+        "--credential",
+        &cred,
+    ]);
+
+    assert_eq!(code, EXIT_OK, "{err}");
+}
+
+#[test]
+fn a_credential_that_does_not_read_or_is_too_short_fails_closed_naming_no_token() {
+    let dir = TempDir::new().unwrap();
+    review(dir.path());
+    let work = dir.path().to_str().unwrap();
+    let out = dir.path().join("o");
+    let out = out.to_str().unwrap();
+    let short = credential(dir.path(), "tiny");
+    for cred in [dir.path().join("none").to_str().unwrap().to_owned(), short] {
+        let (code, said, err) = run_with(&["--workdir", work, "--out", out, "--credential", &cred]);
+        assert_eq!(code, EXIT_FAILURE, "{err}");
+        assert!(said.is_empty());
+        assert!(!err.contains("tiny"), "{err}");
+    }
+    assert!(!dir.path().join("o").exists());
+}
+
+#[test]
+fn a_text_an_agent_chose_is_quoted_escaped_and_cut() {
+    assert_eq!(quoted("a\nb\"c"), "\"a\\nb\\\"c\"");
+    let long = "y".repeat(NOTE_TEXT_CHARS + 5);
+    let got = quoted(&long);
+    assert_eq!(got, format!("\"{}...\"", "y".repeat(NOTE_TEXT_CHARS)));
+    let exact = "y".repeat(NOTE_TEXT_CHARS);
+    assert_eq!(quoted(&exact), format!("\"{exact}\""));
+}
+
+#[test]
+fn runs_and_models_of_equal_cost_come_in_name_order() {
+    let dir = TempDir::new().unwrap();
+    for agent in ["lang-b", "lang-a"] {
+        put(
+            dir.path(),
+            &format!("review/logs/{agent}.jsonl"),
+            &result("claude-haiku-5-5", 0.5, 1, 1),
+        );
+    }
+    for (agent, model) in [("lang-c", "claude-zed-5-5"), ("lang-d", "claude-alpha-5-5")] {
+        put(
+            dir.path(),
+            &format!("review/logs/{agent}.jsonl"),
+            &result(model, 0.25, 1, 1),
+        );
+    }
+
+    let r = collect(dir.path(), 0.0);
+
+    let agents: Vec<_> = r.runs.iter().map(|x| x.agent.as_str()).collect();
+    assert_eq!(agents[..2], ["lang-a", "lang-b"]);
+    let models: Vec<_> = r.models.iter().map(|m| m.model.as_str()).collect();
+    assert_eq!(
+        models,
+        ["claude-haiku-5-5", "claude-alpha-5-5", "claude-zed-5-5"]
+    );
+}
+
+#[test]
+fn a_previous_report_that_stats_but_does_not_read_is_refused_with_why() {
+    let dir = TempDir::new().unwrap();
+    // A file with no read permission; a directory would fail the same way.
+    let path = dir.path().join("p.json");
+    fs::create_dir(&path).unwrap();
+
+    let e = read_previous(path.to_str().unwrap()).unwrap_err();
+
+    assert!(e.starts_with("read "), "{e}");
 }

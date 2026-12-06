@@ -203,21 +203,32 @@ fn what_an_agent_was_handed_and_read_is_sized_from_the_work_directory() {
 #[test]
 fn the_review_s_wall_time_is_the_run_list_header_s_end_less_its_start() {
     let dir = TempDir::new().unwrap();
-    assert_eq!(wall_ms(dir.path()), None);
+    let mut notes = Vec::new();
+    assert_eq!(wall_ms(dir.path(), &mut notes), None);
+    assert!(notes[0].starts_with("wall time unknown: read review/agent-runs.jsonl"));
     put(
         dir.path(),
         "review/agent-runs.jsonl",
         "{\"review\":{\"started\":1000,\"finished\":4500}}\n{}\n",
     );
-    assert_eq!(wall_ms(dir.path()), Some(3500));
-    put(
-        dir.path(),
-        "review/agent-runs.jsonl",
-        "{\"review\":{\"started\":9,\"finished\":4}}\n",
-    );
-    assert_eq!(wall_ms(dir.path()), None);
-    put(dir.path(), "review/agent-runs.jsonl", "{\"review\":{}}\n");
-    assert_eq!(wall_ms(dir.path()), None);
+    let mut notes = Vec::new();
+    assert_eq!(wall_ms(dir.path(), &mut notes), Some(3500));
+    assert!(notes.is_empty());
+    for (text, why) in [
+        (
+            "{\"review\":{\"started\":9,\"finished\":4}}\n",
+            "names no start before its end",
+        ),
+        ("{\"review\":{}}\n", "names no start before its end"),
+        ("", "it is empty"),
+        ("{\n", "its header"),
+    ] {
+        put(dir.path(), "review/agent-runs.jsonl", text);
+        let mut notes = Vec::new();
+        assert_eq!(wall_ms(dir.path(), &mut notes), None);
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        assert!(notes[0].contains(why), "{notes:?}");
+    }
 }
 
 #[test]
@@ -259,7 +270,7 @@ fn a_size_that_cannot_be_read_is_a_note_and_a_missing_file_or_a_directory_is_not
     );
     assert_eq!(notes.len(), 1);
     assert!(
-        notes[0].starts_with("size of review/context/lang-rust.md unread, counted as 0 bytes:"),
+        notes[0].starts_with("size of \"review/context/lang-rust.md\" unread, counted as 0 bytes:"),
         "{notes:?}"
     );
 }
@@ -322,4 +333,44 @@ fn a_run_s_model_is_the_main_thread_s_and_only_without_one_the_first_in_usage_or
 
     log.resolved_model.clear();
     assert_eq!(model_of(&log), "claude-aaa-1");
+}
+
+#[test]
+fn a_path_an_agent_chose_is_quoted_and_cut_in_the_note_that_names_it() {
+    let dir = TempDir::new().unwrap();
+    put(dir.path(), "review/bundle.md", "0123");
+    let path = format!("review/bundle.md/line\nbreak-{}", "x".repeat(300));
+    let mut notes = Vec::new();
+
+    assert_eq!(size(dir.path(), &path, &mut notes), 0);
+
+    assert_eq!(notes.len(), 1);
+    assert!(!notes[0].contains('\n'), "{notes:?}");
+    assert!(notes[0].contains("line\\nbreak"), "{notes:?}");
+    assert!(notes[0].contains("...\" unread"), "{notes:?}");
+    assert!(notes[0].len() < 260, "{notes:?}");
+}
+
+#[test]
+fn paths_outside_the_work_directory_are_one_counted_note_for_the_run() {
+    let dir = TempDir::new().unwrap();
+    put(
+        dir.path(),
+        "review/logs/lang-rust.jsonl",
+        &log(
+            "",
+            &["../outside", "/elsewhere/file", "review/bundle.md"],
+            None,
+        ),
+    );
+    let mut notes = Vec::new();
+
+    runs(dir.path(), &mut notes);
+
+    assert_eq!(
+        notes,
+        [
+            "\"lang-rust\": 2 path(s) read or searched outside the work directory, counted as 0 bytes"
+        ]
+    );
 }
