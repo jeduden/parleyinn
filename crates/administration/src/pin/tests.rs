@@ -95,7 +95,7 @@ fn each_refusal_has_its_audit_detail() {
 }
 
 #[test]
-fn declared_reads_each_label_with_its_defaults_in_label_order() {
+fn declared_reads_each_slot_with_its_defaults_in_slot_order() {
     let settings = json!({
         "configuration_pin.b.text": "second",
         "configuration_pin.b.type": "intent",
@@ -110,7 +110,7 @@ fn declared_reads_each_label_with_its_defaults_in_label_order() {
     assert_eq!(found.len(), 2);
     assert_eq!(
         (
-            found[0].label.as_str(),
+            found[0].slot.as_str(),
             found[0].pin_type.as_str(),
             found[0].priority
         ),

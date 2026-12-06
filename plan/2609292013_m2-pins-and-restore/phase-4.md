@@ -18,30 +18,30 @@ the scenario drops `@pending`. The steps bind in
 `tooling/scenario/tests/bdd/pins.rs`. No `@S<n>` scenario applies.
 
 Design. The principal's configuration declares a configuration pin
-under the settings keys `configuration_pin.<label>.text`,
-`configuration_pin.<label>.type` and `configuration_pin.<label>.priority`,
-where `<label>` is a label the configuration chooses for it. Each such
+under the settings keys `configuration_pin.<slot>.text`,
+`configuration_pin.<slot>.type` and `configuration_pin.<slot>.priority`,
+where `<slot>` is a slot the configuration chooses for it. Each such
 key adds a pin, so it waits for acceptance (ADM-04). A configuration pin
 belongs to the personal room, as every pin the node adds does until joins
 give a seat elsewhere. Repository configuration never adds one
 (SEC-11): its `configuration_pin.*` keys are ignored, audited and
 counted. Accepting the configuration records the digest act, then one
-pin act per declared label whose text no pin of the personal room holds
+pin act per declared slot whose text no pin of the personal room holds
 yet, through the same checks `parinn pin add` makes.
 
 This phase only adds. Editing a configuration pin (a new pin version) and
 unpinning one that the configuration no longer declares wait for the pin
 versions and the unpin of PIN-04; until then such a change stands as it
-stood and is reported at acceptance.
+stood, and the acceptance says so for each pin it holds already.
 
 RED. Bind the last row. It fails today: `configuration_pin.*` is no
 settings key, so the configuration fails validation naming the key.
 
-GREEN. Add the `configuration_pin.<label>` keys to the settings schema
+GREEN. Add the `configuration_pin.<slot>` keys to the settings schema
 in the configuration crate, give them an acceptance kind of adding a
-pin, and have the acceptance in the core record the pin acts. The
-domain-model agent has reviewed the key names; `<label>` lands in
-`docs/domain-model/pins-and-context.md` with the keys.
+pin, and have the acceptance in the core record the pin acts. `<slot>`
+lands in `docs/domain-model/pins-and-context.md` and the settings-key
+rule of its hub with the keys.
 
 Gate. `@PIN-01` passes under cucumber with no row pending; fmt, clippy,
 the coverage floors and `mdsmith check .` pass.

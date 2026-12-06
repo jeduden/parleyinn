@@ -113,15 +113,15 @@ fn add(
     written(writeln!(stdout, "pinned at {address}"), stderr)
 }
 
-/// Adds the pin `parsed` as the person's pin act, after every check
-/// `parinn pin add` makes, each refusal audited and counted.
-pub(crate) fn place(
-    taking: &mut Taking,
+/// The pin act for `parsed`, after every check `parinn pin add` makes,
+/// each refusal audited and counted.
+fn checked(
+    taking: &Taking,
     ctx: &Context,
     operation: &'static str,
     parsed: Add,
     stderr: &mut dyn Write,
-) -> Result<Address, u8> {
+) -> Result<Act, u8> {
     if let Err(refusal) = pin::check_text(&parsed.text) {
         return Err(rejected(
             ctx,
@@ -172,19 +172,67 @@ pub(crate) fn place(
             stderr,
         ));
     }
-    let act = Act::PinAdd {
+
+    Ok(Act::PinAdd {
         room,
         pin_type: parsed.pin_type,
         priority: parsed.priority,
         text: parsed.text,
-    };
+    })
+}
+
+/// Adds the pin `parsed` as the person's pin act, after every check.
+pub(crate) fn place(
+    taking: &mut Taking,
+    ctx: &Context,
+    operation: &'static str,
+    parsed: Add,
+    stderr: &mut dyn Write,
+) -> Result<Address, u8> {
+    let act = checked(taking, ctx, operation, parsed, stderr)?;
 
     taking.take(ctx, operation, &act, stderr)
 }
 
+/// The pins the recorded `settings` declare, as adds.
+fn declared_adds(settings: &serde_json::Value) -> Vec<(String, Add)> {
+    pin::declared(settings)
+        .into_iter()
+        .map(|d| {
+            let add = Add {
+                room: None,
+                pin_type: d.pin_type,
+                priority: d.priority,
+                text: d.text,
+            };
+            (d.slot, add)
+        })
+        .collect()
+}
+
+/// Checks each pin the recorded `settings` declare as `parinn pin add`
+/// would, before the acceptance records them: no pin text with a secret
+/// or a restore block delimiter reaches the record in a settings act
+/// (SEC-08, INJ-08).
+pub(crate) fn vet_declared(
+    taking: &Taking,
+    ctx: &Context,
+    operation: &'static str,
+    settings: &serde_json::Value,
+    stderr: &mut dyn Write,
+) -> Result<(), u8> {
+    for (_, add) in declared_adds(settings) {
+        checked(taking, ctx, operation, add, stderr)?;
+    }
+
+    Ok(())
+}
+
 /// Adds each pin the recorded `settings` declare whose text no pin of
-/// the personal room holds yet, in label order, as `place` adds one, and
-/// returns how many it added (PIN-01, ADM-04).
+/// the personal room holds yet, in slot order, as `place` adds one, and
+/// returns how many it added. A pin held already with another pin type
+/// or pin priority is said so: its change waits for pin versions
+/// (PIN-01, ADM-04, PIN-04).
 pub(crate) fn place_declared(
     taking: &mut Taking,
     ctx: &Context,
@@ -196,18 +244,20 @@ pub(crate) fn place_declared(
         .map_err(|e| failed(operation, &e, stderr))
         .map(|acts| pin::pins(&acts))?;
     let mut added = 0;
-    for declared in pin::declared(settings) {
-        if held.iter().any(|p| p.text == declared.text) {
-            continue;
+    for (slot, add) in declared_adds(settings) {
+        match held.iter().find(|p| p.text == add.text) {
+            Some(p) if p.pin_type != add.pin_type || p.priority != add.priority => {
+                let _ = writeln!(
+                    stderr,
+                    "parinn {operation}: configuration pin {slot} is held already; its change waits for pin versions"
+                );
+            }
+            Some(_) => {}
+            None => {
+                place(taking, ctx, operation, add, stderr)?;
+                added += 1;
+            }
         }
-        let add = Add {
-            room: None,
-            pin_type: declared.pin_type,
-            priority: declared.priority,
-            text: declared.text,
-        };
-        place(taking, ctx, operation, add, stderr)?;
-        added += 1;
     }
 
     Ok(added)

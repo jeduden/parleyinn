@@ -503,8 +503,8 @@ pub fn lookup(segments: &[&str]) -> Lookup {
             })
         }
         ["configuration_pin"] => Lookup::Table,
-        ["configuration_pin", label] if is_label(label) => Lookup::Table,
-        ["configuration_pin", label, setting] if is_label(label) => match *setting {
+        ["configuration_pin", slot] if is_slot(slot) => Lookup::Table,
+        ["configuration_pin", slot, setting] if is_slot(slot) => match *setting {
             "text" => Some(PIN_TEXT),
             "type" => Some(PIN_TYPE),
             "priority" => Some(PIN_PRIORITY),
@@ -539,11 +539,11 @@ pub fn fixed() -> impl Iterator<Item = SettingsKey> {
     })
 }
 
-/// Whether `label` is a label a configuration gives a configuration pin:
+/// Whether `slot` is a slot a configuration gives a configuration pin:
 /// 1 to 32 letters, digits, `_` and `-`.
-fn is_label(label: &str) -> bool {
-    (1..=32).contains(&label.len())
-        && label
+fn is_slot(slot: &str) -> bool {
+    (1..=32).contains(&slot.len())
+        && slot
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }

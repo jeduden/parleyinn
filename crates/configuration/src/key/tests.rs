@@ -52,12 +52,12 @@ fn lookup_finds_retention_policies_per_room_and_class() {
 }
 
 #[test]
-fn lookup_finds_the_keys_of_a_configuration_pin_per_label() {
+fn lookup_finds_the_keys_of_a_configuration_pin_per_slot() {
     assert_eq!(lookup(&["configuration_pin"]), Lookup::Table);
     assert_eq!(lookup(&["configuration_pin", "no-main"]), Lookup::Table);
     for setting in ["text", "type", "priority"] {
         let Lookup::Key(key) = lookup(&["configuration_pin", "no-main", setting]) else {
-            panic!("configuration_pin.<label>.{setting} is a key");
+            panic!("configuration_pin.<slot>.{setting} is a key");
         };
         assert_eq!(key.spec().repository, Repository::Never);
         assert_eq!(key.spec().acceptance, Acceptance::AnyChange);

@@ -30,10 +30,10 @@ summary: >-
   criterion, only the owner's confirmation, as a new version of the room's
   intent pin (PIN-02, PIN-05, LANE-20).
 - **Configuration pin**: A pin the principal's configuration declares under a
-  label it chooses, the `<label>` of the settings keys
-  `configuration_pin.<label>.text`, `.type` and `.priority`, which its device
+  slot it chooses, the `<slot>` of the settings keys
+  `configuration_pin.<slot>.text`, `.type` and `.priority`, which its device
   seat on that node adds, edits or unpins when that configuration is accepted
-  (PIN-01, ADM-04).
+  (PIN-01, ADM-04). A slot names one pin of the configuration, never a room.
 - **Pin priority**: An integer the pin's author sets with it, lower first, by
   which PIN-08 orders qualifying pins in the pin budget. A pin keeps the
   priority and pin type it was written with (PIN-04).

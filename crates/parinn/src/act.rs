@@ -239,11 +239,14 @@ pub(crate) fn configuration(
         Ok(accepting) => accepting,
         Err(code) => return code,
     };
+    let declared = crate::settings::recorded(&taking.settings.loaded.layers.configuration);
+    if let Err(code) = crate::pin::vet_declared(&taking, ctx, OP, &declared, stderr) {
+        return code;
+    }
     let address = match taking.take(ctx, OP, &act, stderr) {
         Ok(a) => a,
         Err(code) => return code,
     };
-    let declared = crate::settings::recorded(&taking.settings.loaded.layers.configuration);
     let pinned = match crate::pin::place_declared(&mut taking, ctx, OP, &declared, stderr) {
         Ok(n) => n,
         Err(code) => return code,

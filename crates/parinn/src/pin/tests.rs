@@ -311,3 +311,32 @@ fn an_acceptance_that_pins_nothing_says_nothing_of_pins() {
     assert_eq!(crate::act::pinned_note(0), "");
     assert_eq!(crate::act::pinned_note(3), "; pinned 3");
 }
+
+#[test]
+fn a_declared_pin_with_a_secret_is_refused_before_the_acceptance_is_taken() {
+    let p = Process::new();
+    p.configure("[configuration_pin.x]\ntext = \"deploy with AKIAIOSFODNN7EXAMPLE\"\n");
+
+    let (code, _, err) = p.invoke(&["configuration", "accept"], &DEV);
+
+    assert_eq!(code, EXIT_USAGE, "{err}");
+    assert!(err.contains("pin text holds a secret"), "{err}");
+    let (_, listed, _) = p.invoke(&["pin", "list"], &DEV);
+    assert_eq!(listed, "");
+}
+
+#[test]
+fn a_declared_pin_held_already_with_another_type_says_its_change_waits() {
+    let p = Process::new();
+    p.configure("[configuration_pin.a]\ntext = \"Run the tests\"\n");
+    p.invoke(&["configuration", "accept"], &DEV);
+    p.configure("[configuration_pin.a]\ntext = \"Run the tests\"\ntype = \"intent\"\n");
+
+    let (code, _, err) = p.invoke(&["configuration", "accept"], &DEV);
+
+    assert_eq!(code, EXIT_OK, "{err}");
+    assert!(
+        err.contains("configuration pin a is held already; its change waits for pin versions"),
+        "{err}"
+    );
+}
