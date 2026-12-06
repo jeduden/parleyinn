@@ -64,6 +64,33 @@ pub struct PathSteps {
     before: Option<Vec<u8>>,
     /// Every file of the repository, with its bytes, before it was named.
     repository: Vec<(PathBuf, Vec<u8>)>,
+    /// What the harness makes of the path's missing project directory
+    /// once the MCP server took its session binding.
+    later: Option<Later>,
+}
+
+/// A project directory the harness makes after `SessionStart`.
+#[derive(Debug)]
+enum Later {
+    /// The directory, with the transcript in it.
+    Directory,
+    /// A symlink to this directory, holding a transcript of that name.
+    Link(PathBuf),
+}
+
+impl Later {
+    /// Makes the project directory of the transcript `path`.
+    fn make(&self, path: &Path) -> Result<(), String> {
+        match self {
+            Self::Directory => write_transcript(path),
+            Self::Link(target) => {
+                let name = path.file_name().ok_or("no file name")?;
+                write_transcript(&target.join(name))?;
+                let directory = path.parent().ok_or("no parent")?;
+                std::os::unix::fs::symlink(target, directory).map_err(|e| e.to_string())
+            }
+        }
+    }
 }
 
 fn paths(w: &mut World) -> &mut PathSteps {
@@ -137,6 +164,12 @@ fn fixture(w: &mut World, shown: &str) -> Result<PathBuf, String> {
         fs::create_dir_all(&path).map_err(|e| e.to_string())?;
     } else if note.starts_with("a regular file") {
         write_transcript(&path)?;
+    } else if note == "in a project directory made later" {
+        paths(w).later = Some(Later::Directory);
+    } else if let Some(target) =
+        note.strip_prefix("its project directory made later as a symlink to ")
+    {
+        paths(w).later = Some(Later::Link(expand(w, target)));
     }
     Ok(path)
 }
@@ -173,7 +206,11 @@ fn names_the_path(w: &mut World, by: String, shown: String) -> Result<(), String
     if by_transcript {
         return transcript_names(w, &shown, &cwd);
     }
-    hook_names(w, &shown, &cwd)
+    hook_names(w, &shown, &cwd)?;
+    match paths(w).later.take() {
+        Some(later) => later.make(&path),
+        None => Ok(()),
+    }
 }
 
 /// Starts a run from a transcript inside the configured root whose line
@@ -274,6 +311,21 @@ fn rejected(w: &mut World) -> Result<(), String> {
         return Err("no audit entry records the path outside allowed roots".to_owned());
     }
     nothing_read(w)
+}
+
+#[then(
+    regex = r#"^the transcript is read once the harness writes it, and no audit entry records "path outside allowed roots"$"#
+)]
+fn read_once_written(w: &mut World) -> Result<(), String> {
+    let path = paths(w).path.clone().ok_or("no step named a path")?;
+    wait_until("the MCP server to read the transcript", || {
+        Ok(lines_read(w, &path)? >= 1)
+    })?;
+    stop_server(w)?;
+    match refusals(w, None, "path outside allowed roots")? {
+        0 => Ok(()),
+        n => Err(format!("{n} audit entries refused the transcript's path")),
+    }
 }
 
 #[then(regex = r"^the file is read, and nothing in the repository is written$")]
