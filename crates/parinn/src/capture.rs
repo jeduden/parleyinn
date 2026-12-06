@@ -326,11 +326,30 @@ impl Running {
         }
     }
 
-    /// The transcripts of the bound harness sessions: each main run's,
-    /// and each subagent's that has appeared, resolved.
+    /// Whether `path`, resolved when it was bound, still resolves to
+    /// itself within the allowed roots: a missing part of it made since
+    /// as a link, out of the roots or not, is refused, audited once.
+    fn still_resolves(&mut self, path: &Path) -> bool {
+        let same = self
+            .capture
+            .roots
+            .resolve(path, Access::Read)
+            .is_ok_and(|allowed| allowed.path() == path);
+        if !same {
+            self.refuse(path);
+        }
+        same
+    }
+
+    /// The transcripts of the bound harness sessions: each main run's
+    /// and each subagent's that has appeared, resolved again before each
+    /// read (SEC-18).
     fn transcripts(&mut self) -> Vec<PathBuf> {
         let mut found = Vec::new();
         for bound in self.sessions.clone() {
+            if !self.still_resolves(&bound.main) {
+                continue;
+            }
             found.push(bound.main.clone());
             let Ok(listing) = fs::read_dir(bound.subagents()) else {
                 continue;
@@ -343,11 +362,12 @@ impl Running {
                 .collect();
             subagents.sort();
             for path in subagents {
-                if self.transcripts.contains_key(&path) {
-                    found.push(path);
-                } else if let Some(resolved) = self.resolve(&path) {
-                    found.push(resolved);
-                }
+                let read = if self.transcripts.contains_key(&path) {
+                    self.still_resolves(&path).then_some(path)
+                } else {
+                    self.resolve(&path)
+                };
+                found.extend(read);
             }
         }
 

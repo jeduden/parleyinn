@@ -8,6 +8,8 @@ use testkit::TempDir;
 
 use super::*;
 
+mod roots;
+
 const SESSION: &str = "5e55a0de-0000-4000-8000-0000000000d1";
 pub(super) const HARNESS: u32 = 77;
 
@@ -359,37 +361,6 @@ fn no_marker_directory_and_files_that_are_not_markers_are_passed_over() {
     std::fs::write(f.home.root().join(MARKERS).join("x.staged"), "").unwrap();
     std::fs::create_dir(f.home.root().join(MARKERS).join("d.marker")).unwrap();
     assert_eq!(count_stopped(&f.home, "ingest", &audit), 0);
-}
-
-#[test]
-fn a_transcript_outside_the_roots_or_a_link_swapped_in_is_refused_once() {
-    let f = Fixture::new();
-    let outside = f.dir.path().join("elsewhere.jsonl");
-    std::fs::write(&outside, line(1, None)).unwrap();
-    f.bind(SESSION, &outside, HARNESS);
-    let mut running = f.running(Some(HARNESS), None);
-    running.bind();
-    running.poll();
-    assert_eq!(f.counted(), ["path_outside_allowed_roots"]);
-
-    let f = Fixture::new();
-    std::fs::write(f.main(), line(1, None)).unwrap();
-    let subagent = f.subagent("a2");
-    std::fs::write(&subagent, line(1, None)).unwrap();
-    f.bind(SESSION, &f.main(), HARNESS);
-    let mut running = f.running(Some(HARNESS), None);
-    running.bind();
-    running.poll();
-    let secret = f.dir.path().join("id_ed25519");
-    std::fs::write(&secret, "key\n").unwrap();
-    std::fs::remove_file(&subagent).unwrap();
-    #[cfg(unix)]
-    std::os::unix::fs::symlink(&secret, &subagent).unwrap();
-    running.poll();
-    running.poll();
-
-    assert_eq!(f.counted(), ["path_outside_allowed_roots"]);
-    assert_eq!(running.transcripts.len(), 1, "only the main run's is read");
 }
 
 #[test]

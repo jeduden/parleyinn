@@ -101,22 +101,30 @@ impl AllowedRoots {
     }
 }
 
-/// `path` with every symbolic link resolved; for one that does not
-/// exist, not even as a dangling link, its parent resolved and its name
-/// joined, so a missing file within a root is reported as missing, not
-/// as outside.
+/// `path` with every symbolic link resolved. For one that does not
+/// exist, its nearest ancestor that exists is resolved and the missing
+/// parts joined, so a missing file within a root, or in a directory of
+/// it not made yet, is reported as missing, not as outside. Nothing
+/// resolves when that ancestor does not: a dangling link, or a part that
+/// cannot be looked at, names what is not known until it exists; nor
+/// when a missing part climbs (`..`).
 fn resolved(path: &Path) -> Option<PathBuf> {
-    match fs::canonicalize(path) {
-        Ok(p) => Some(p),
-        Err(e)
-            if e.kind() == std::io::ErrorKind::NotFound && fs::symlink_metadata(path).is_err() =>
-        {
-            let name = path.file_name()?;
-            let parent = fs::canonicalize(path.parent()?).ok()?;
-            Some(parent.join(name))
-        }
-        Err(_) => None,
+    let base = path
+        .ancestors()
+        .find_map(|a| match fs::symlink_metadata(a) {
+            Ok(_) => Some(Some(a)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(_) => Some(None),
+        })??;
+    let resolved = fs::canonicalize(base).ok()?;
+    let rest = path.strip_prefix(base).ok()?;
+    if rest.as_os_str().is_empty() {
+        return Some(resolved);
     }
+    let plain = rest
+        .components()
+        .all(|c| matches!(c, std::path::Component::Normal(_)));
+    plain.then(|| resolved.join(rest))
 }
 
 /// The top level of the repository `cwd` lies in, and the git directory

@@ -9,6 +9,15 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
 
 ## Unreleased
 
+- A transcript path in a directory under `~/.claude/projects` the
+  harness has not made yet now resolves within its transcript root
+  (SEC-18): Claude Code 2.1.337 fires `SessionStart` before it writes
+  the transcript, so each
+  harness session in a new worktree no longer audits
+  `path_outside_allowed_roots` from its hook handler and MCP server. A
+  missing part that climbs (`..`) is still refused, and the MCP server
+  resolves each transcript again before each read, so a missing part
+  made later as a link out of the roots is refused at its next read.
 - This repository installs the receipt hooks: `.claude/settings.json`
   runs `parinn hook` for `SessionStart`, `PreToolUse`, `PostToolUse`,
   `PostToolUseFailure` (matched to `Bash`) and `SessionEnd`, and
