@@ -6,7 +6,8 @@ summary: >-
   what it posts when one did not run (ENG-39), the specialist's report
   and how the review reads it (ENG-40), the generalist's weighing
   (ENG-41), its evaluation (ENG-32), the review again after every
-  landing (ENG-45) and its token-usage report (ENG-46). Part of §10.
+  landing (ENG-45), its token-usage report (ENG-46) and a later round's review of
+  what changed (ENG-47). Part of §10.
 ---
 # 10.5 The review
 
@@ -366,3 +367,35 @@ job summary.
 of the Claude Code OAuth token itself, given the staged credential, before the
 workflow's scrub step (ENG-28), quote and bound every string an agent chose that
 a note names, and end the job in a failure when it found a form of the token.
+
+## ENG-47
+
+- Pri: P0
+- Ver: T
+
+A review of a pull request that the previous review of it left with an open
+blocking finding MUST be an interdiff round, and every other review a full
+round, the tool that runs the review (ENG-28) deciding which from the previous
+review's kept record and the two diffs alone.
+Each review MUST keep, beside its tracked findings (ENG-37), the head it
+reviewed and, for each file the pull request changes, a fingerprint of that
+file's diff against the pull request's own merge base with the default branch,
+over the lines the change adds and removes and not over its context, its hunk
+places or its index lines, so that a merge of the default branch changes the
+fingerprint of no file it did not alter.
+An interdiff round MUST dispatch only the files whose fingerprint differs from
+the one the previous review kept, a file the pull request no longer changes and
+a file it newly changes among them, each to its specialists with the file's
+whole diff and the previous review's open findings on that file to check again,
+MUST carry forward as they stood, marked carried, the open findings on each file
+whose fingerprint is unchanged, and MUST say in its job summary the mode it ran
+and each file it did not dispatch.
+A previous review whose head is not an ancestor of the reviewed head or equal to
+it, one that kept no fingerprints, or one with no open blocking finding MUST
+make a full round, and a record that does not read MUST be named and counted,
+never taken for an empty one (I6).
+An interdiff round that leaves no open blocking finding MUST be followed, in the
+same review run, by a full round on that head; the review gate MUST never
+approve from an interdiff round, only from a full round of the exact head it
+approves, and MUST name an approval that rests on an interdiff round as
+malformed.

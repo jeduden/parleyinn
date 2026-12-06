@@ -59,6 +59,12 @@ and the `ci-review` skill measures them.
   artifact, the run report `report.html` and the run list `agent-runs.jsonl`;
   read those before timing a review again.
 
+A later round of a pull request's review reads what changed (ENG-46).
+When the last review left an open blocking finding, only the files whose
+diff changed since its head are dispatched. The findings on the rest are
+carried. A full round on the head still runs before the gate can approve.
+The decision lives in `review-run`; the workflow does not call it yet.
+
 ## Feedback time
 
 The loop is edit, check here, review here, push, CI, fix. Each turn of it

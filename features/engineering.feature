@@ -491,3 +491,9 @@ Feature: Engineering quality (ENG)
     And given a review whose agents' run logs hold results with their model usage, review-run usage writes review/usage/usage.json and a self-contained review/usage/report.html with no script and no network, each run's agent, tier, part, model, turns, duration, outcome, tokens by class, cost from its result, bytes handed and files read, the review's cost by token class and tier, the cost cap used and the requirement ids repeated across review contexts and the bundle written to each generalist
     And given the previous review's usage report from main's review workflow's artifacts it compares the two reviews
     And a log, a previous report or a write that fails is a counted warning and a note on the page, and the review does not fail
+
+  @ENG-47 @P0 @pending
+  Scenario: a later round reviews only the files whose diff changed since the last reviewed head, and only a full review of the exact head approves
+    Given the repository checkout
+    Then review-run decides an interdiff round only when the previous review of the pull request left an open blocking finding with its head an ancestor or equal and its file fingerprints kept, dispatches only the files whose fingerprint over added and removed lines changed, carries the open findings on the others as they stood, and says its mode in the job summary
+    And an interdiff round that leaves no open blocking finding is followed in the same run by a full round on that head, and the review gate approves from no interdiff round

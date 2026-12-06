@@ -31,6 +31,7 @@ pub mod cli;
 pub mod controls;
 pub mod findings;
 pub mod gaps;
+pub mod interdiff;
 pub mod key;
 pub mod leak;
 pub mod live;
