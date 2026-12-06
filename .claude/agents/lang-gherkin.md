@@ -34,10 +34,11 @@ that no binding, or more than one, matches. Check neither, and search for
 neither.
 
 Your turns are few: each message spends one, however many reads it holds. In
-your first message read your diff and your context, which quotes whole each
-requirement your files touch. Then send one message with a finding line for
-each problem they show, each changed step weighed first against main's step
-beside it in your diff, then against its requirement as the context quotes it.
+your first message read your diff and your context, which names where to read
+each requirement your files touch, and those you weigh at the `offset` and
+`limit` it gives. Then send one message with a finding line for each problem
+they show, each changed step weighed first against main's step beside it in
+your diff, then against its requirement as the context places it.
 Read a scenario whole in `pr-head/` only where your diff shows part of it;
 search nothing, and never read `review/bundle.md`. Then send your outcome.
 

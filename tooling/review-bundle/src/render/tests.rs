@@ -17,6 +17,7 @@ fn req(id: &str, text: &str, traces: &[&str]) -> srs::Requirement {
         text: text.into(),
         path: "docs/srs/05.md".into(),
         line: 9,
+        lines: 4,
     }
 }
 
@@ -324,7 +325,7 @@ fn context_names_the_class_the_specialist_s_row_its_files_and_their_findings() {
 }
 
 #[test]
-fn context_quotes_each_requirement_its_files_touch_one_sentence_per_line() {
+fn context_names_each_requirement_its_files_touch_by_where_to_read_it() {
     let mut head = base();
     head.requirements[0].text = "Ingest each line. Keep `a. b; c` whole; name the rest.".into();
     let a = analyse(
@@ -341,12 +342,17 @@ fn context_quotes_each_requirement_its_files_touch_one_sentence_per_line() {
     assert!(
         srs.contains(
             "\n## Requirements your files touch\n\n\
-             `REC-01` (`docs/srs/05.md:9`), Pri P0, Ver T, Traces I1:\n\n\
-             > Ingest each line.\n\
-             > Keep `a. b; c` whole;\n\
-             > name the rest.\n\n## Deterministic findings on your files\n"
+             Each is a section of the specification: read the ones you weigh with the \
+             Read tool at the `offset` and `limit` given, and search for none.\n\n\
+             - `REC-01`, Pri P0, Ver T, Traces I1: `pr-head/docs/srs/05.md`, \
+             offset 9, limit 4\n\
+             \n## Deterministic findings on your files\n"
         ),
         "{srs}"
+    );
+    assert!(
+        !srs.contains("Ingest each line"),
+        "no text is quoted: {srs}"
     );
     assert!(
         rust.contains("\n## Requirements your files touch\n\nNone.\n"),
@@ -355,7 +361,43 @@ fn context_quotes_each_requirement_its_files_touch_one_sentence_per_line() {
 }
 
 #[test]
-fn context_quotes_a_requirement_the_pull_request_removes_as_main_has_it() {
+fn context_points_at_main_for_a_requirement_the_pull_request_leaves_in_place() {
+    let mut head = base();
+    head.requirements[0].text = "Changed.".into();
+    let a = analyse(
+        &base(),
+        &head,
+        "diff --git a/docs/srs/05.md b/docs/srs/05.md\n+REC-01\n\
+         diff --git a/a.rs b/a.rs\n+REC-02\n",
+        &[],
+    );
+
+    let got = context(&a, &base(), &head, "lang-rust");
+
+    assert!(
+        got.contains(
+            "- `REC-02`, Pri P0, Ver T, Traces none: `docs/srs/05.md`, offset 9, limit 4\n"
+        ),
+        "{got}"
+    );
+}
+
+#[test]
+fn context_points_at_the_pull_request_when_a_requirement_moved() {
+    let mut head = base();
+    head.requirements[1].line = 20;
+    let a = analyse(&base(), &head, "diff --git a/a.rs b/a.rs\n+REC-02\n", &[]);
+
+    let got = context(&a, &base(), &head, "lang-rust");
+
+    assert!(
+        got.contains("`pr-head/docs/srs/05.md`, offset 20, limit 4\n"),
+        "{got}"
+    );
+}
+
+#[test]
+fn context_points_at_main_for_a_requirement_the_pull_request_removes() {
     let mut head = base();
     head.requirements.remove(1);
     let a = analyse(
@@ -369,8 +411,8 @@ fn context_quotes_a_requirement_the_pull_request_removes_as_main_has_it() {
 
     assert!(
         got.contains(
-            "`REC-02` (`docs/srs/05.md:9` on main, which this pull request removes it from), \
-             Pri P0, Ver T, Traces none:\n\n> Link.\n"
+            "- `REC-02`, Pri P0, Ver T, Traces none: `docs/srs/05.md`, offset 9, limit 4, \
+             on main, which this pull request removes it from\n"
         ),
         "{got}"
     );
@@ -392,18 +434,9 @@ fn context_says_when_neither_tree_defines_a_touched_id_its_files_touch() {
     let got = context(&a, &main, &head, "lang-gherkin");
 
     assert!(
-        got.contains("\n## Requirements your files touch\n\n`REC-09`: neither tree defines it.\n"),
+        got.contains("\n- `REC-09`: neither tree defines it.\n"),
         "{got}"
     );
-}
-
-#[test]
-fn a_text_is_split_after_each_sentence_and_clause_outside_code() {
-    assert_eq!(sentences("One. Two; three"), ["One.", "Two;", "three"]);
-    assert_eq!(sentences("Keep `a. b` whole."), ["Keep `a. b` whole."]);
-    assert_eq!(sentences("Ends here. "), ["Ends here."]);
-    assert_eq!(sentences("1.5 USD, no break"), ["1.5 USD, no break"]);
-    assert!(sentences(" ").is_empty());
 }
 
 #[test]

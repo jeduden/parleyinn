@@ -4,7 +4,7 @@
 //! takes off `@pending`, and the requirements, scenarios and invariants the
 //! change touches, each from main and, where it differs, from the pull
 //! request; and the small context each specialist reads in its place,
-//! which quotes the requirements its own files touch.
+//! which names where to read the requirements its own files touch.
 
 use std::fmt::Write as _;
 
@@ -257,10 +257,13 @@ fn touched(b: &mut String, a: &Analysis, base: &Snapshot, head: &Snapshot) {
     }
 }
 
-/// The requirements `files` touch ([`Analysis::named`]), each as the
-/// pull request has it, `head`, or as main has it, `base`, when the
-/// pull request removes it: a specialist reads them here, whole, and
-/// searches the specification for none.
+/// The requirements `files` touch ([`Analysis::named`]), each named by
+/// the place to read it, never quoted: the path and the `offset` and
+/// `limit` of the Read tool for its section, in the pull request's tree,
+/// `head`, when the pull request adds, changes or moves it, else in
+/// main's, `base`, which is also where one the pull request removes is.
+/// A specialist reads the ones it weighs and searches the specification
+/// for none.
 fn own_requirements(
     b: &mut String,
     a: &Analysis,
@@ -275,25 +278,42 @@ fn own_requirements(
         .collect();
     if ids.is_empty() {
         b.push_str("\nNone.\n");
+        return;
     }
+    b.push_str(
+        "\nEach is a section of the specification: read the ones you weigh with the \
+         Read tool at the `offset` and `limit` given, and search for none.\n\n",
+    );
     for id in ids {
-        let defined = |s: &Snapshot| s.requirements.iter().find(|r| &r.id == id).cloned();
-        match (defined(head), defined(base)) {
-            (Some(is), _) => quoted(b, &is, ""),
-            (None, Some(was)) => {
-                quoted(b, &was, " on main, which this pull request removes it from")
+        match (defined(head, id), defined(base, id)) {
+            (Some(is), was) => {
+                let in_head = was.is_none_or(|w| {
+                    a.requirements.contains_key(id)
+                        || (&w.path, w.line, w.lines) != (&is.path, is.line, is.lines)
+                });
+                place(b, is, if in_head { "pr-head/" } else { "" }, "");
             }
+            (None, Some(was)) => place(
+                b,
+                was,
+                "",
+                ", on main, which this pull request removes it from",
+            ),
             (None, None) => {
-                let _ = writeln!(b, "\n`{}`: neither tree defines it.", code(id));
+                let _ = writeln!(b, "- `{}`: neither tree defines it.", code(id));
             }
         }
     }
 }
 
-/// Requirement `r`, its place followed by `whose`, then its text one
-/// sentence or clause per line ([`sentences`]), each quoted, so no line
-/// of the pull request's starts a line of the context.
-fn quoted(b: &mut String, r: &srs::Requirement, whose: &str) {
+/// The requirement `id` in `s`, if it defines one.
+fn defined<'a>(s: &'a Snapshot, id: &str) -> Option<&'a srs::Requirement> {
+    s.requirements.iter().find(|r| r.id == id)
+}
+
+/// Requirement `r` and where to read it: its path under `tree`, then
+/// the `offset` and `limit` of its section, followed by `whose`.
+fn place(b: &mut String, r: &srs::Requirement, tree: &str, whose: &str) {
     let traces = if r.traces.is_empty() {
         "none".to_owned()
     } else {
@@ -301,37 +321,14 @@ fn quoted(b: &mut String, r: &srs::Requirement, whose: &str) {
     };
     let _ = writeln!(
         b,
-        "\n`{}` (`{}:{}`{whose}), Pri {}, Ver {}, Traces {traces}:\n",
+        "- `{}`, Pri {}, Ver {}, Traces {traces}: `{tree}{}`, offset {}, limit {}{whose}",
         code(&r.id),
-        r.path.display(),
-        r.line,
         or_none(&r.priority),
         or_none(&r.verify),
+        code(&r.path.display().to_string()),
+        r.line,
+        r.lines,
     );
-    for sentence in sentences(&r.text) {
-        let _ = writeln!(b, "> {}", one_line(sentence));
-    }
-}
-
-/// `text` split after each `. ` and `; ` outside a code span, each part
-/// trimmed and none empty: a requirement's sentences and clauses.
-fn sentences(text: &str) -> Vec<&str> {
-    let mut out = Vec::new();
-    let (mut start, mut in_code) = (0, false);
-    for (i, c) in text.char_indices() {
-        match c {
-            '`' => in_code = !in_code,
-            '.' | ';' if !in_code && text[i + 1..].starts_with(' ') => {
-                out.push(text[start..=i].trim());
-                start = i + 1;
-            }
-            _ => {}
-        }
-    }
-    out.push(text[start..].trim());
-    out.retain(|s| !s.is_empty());
-
-    out
 }
 
 /// One requirement under `label`.
