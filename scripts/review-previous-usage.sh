@@ -38,7 +38,7 @@ fetch() {
     fi
   done
   jq -s . "$dir/runs.ndjson" > "$dir/runs.json" || return 1
-  picked=$(cargo run --locked --quiet --offline -p review-run -- previous select --of usage \
+  picked=$(timeout 600 cargo run --locked --quiet --offline -p review-run -- previous select --of usage \
     --pull "$PULL" --artifacts "$dir/artifacts.json" --runs "$dir/runs.json") || return 1
   id=$(sed -n 's/^previous_artifact=//p' <<< "$picked")
   [ -n "$id" ] || return 0

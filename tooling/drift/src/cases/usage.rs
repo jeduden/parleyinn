@@ -31,6 +31,7 @@ pub(super) fn review_usage_cases() -> Vec<Case> {
         order_cases(),
         upload_cases(),
         report_cases(),
+        scrub_cases(),
     ]
     .concat()
 }
@@ -48,6 +49,17 @@ fn workflow_cases() -> Vec<Case> {
             ),
             check(),
             "lacks if: always()",
+        ),
+        case(
+            "the token-usage report's step run for a review the workflow reuses",
+            "ENG-46",
+            Injection::replace(
+                WORKFLOW,
+                "number != '' && steps.verdict.outputs.reused != 'true'\n        env:\n          GH_TOKEN: ${{ github.token }}\n          REPO: ${{ github.repository }}\n          PULL:",
+                "number != ''\n        env:\n          GH_TOKEN: ${{ github.token }}\n          REPO: ${{ github.repository }}\n          PULL:",
+            ),
+            check(),
+            "runs for a reused review",
         ),
         case(
             "the token-usage report's script failing the review on a failed command",
@@ -84,6 +96,24 @@ fn workflow_cases() -> Vec<Case> {
             ),
             check(),
             "not scrubbed of the Claude token",
+        ),
+        case(
+            "the token-usage report's step run without the staged credential, so its notes reach the job log unscrubbed",
+            "ENG-28",
+            Injection::replace(
+                SCRIPT,
+                "  --credential \"$RUNNER_TEMP/claude-credential\" \\\n",
+                "",
+            ),
+            check(),
+            "gives review-run usage no --credential",
+        ),
+        case(
+            "the token-usage report's command with no deadline",
+            "ENG-03",
+            Injection::replace(SCRIPT, "timeout 600 cargo run", "cargo run"),
+            check(),
+            "no deadline on review-run usage",
         ),
         case(
             "the previous report picked with no check of the run that uploaded it",
@@ -304,4 +334,19 @@ fn report_cases() -> Vec<Case> {
             "no right files it read",
         ),
     ]
+}
+
+/// The drift of what `review-run usage` prints and writes of the token.
+fn scrub_cases() -> Vec<Case> {
+    vec![case(
+        "a report that prints and writes the token it was given unscrubbed",
+        "ENG-28",
+        Injection::replace(
+            REPORT,
+            "scrubber.map_or_else(|| (text.to_owned(), 0), |s| s.scrub(text))",
+            "(text.to_owned(), 0)",
+        ),
+        check(),
+        "unscrubbed",
+    )]
 }

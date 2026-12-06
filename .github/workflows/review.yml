@@ -213,7 +213,8 @@ jobs:
           cargo run --locked --quiet --offline -p review-run -- --workdir . --parallel 32 \
             --credential "$RUNNER_TEMP/claude-credential" --spent-before "$SPENT" \
             --head-sha "$HEAD_SHA" ${PREVIOUS:+--previous "$PREVIOUS"} > review/run.txt
-      # The token-usage report (ENG-46) from the run logs, scrubbed below; it only reports.
+      # The token-usage report (ENG-46) from the run logs; review-run usage scrubs what it prints and
+      # writes of the Claude token itself, and the step below scrubs it again; it only reports.
       - name: Report the review's token usage
         if: always() && steps.pull_head.outputs.number != '' && steps.verdict.outputs.reused != 'true'
         env:

@@ -385,6 +385,53 @@ fn noted(workdir: &Path, what: &str, args: &[&str], note: &str) -> Option<String
     })
 }
 
+/// What is wrong with how `review-run usage` scrubs what it prints and
+/// writes of the Claude token, over a review written in `workdir`
+/// (ENG-28, I6).
+#[must_use]
+pub fn scrubbed_problems(workdir: &Path) -> Vec<String> {
+    match write_review(workdir) {
+        Ok(()) => scrub_problems(workdir).into_iter().collect(),
+        Err(e) => vec![e],
+    }
+}
+
+/// A token-shaped secret staged for the check, and the path an agent
+/// chose that holds it.
+const TOKEN: &str = "sk-ant-oat01-check0123456789abcdefghijklmnopqrstuvwxyz";
+
+/// What is wrong with how `review-run usage` scrubs, given the staged credential, a log whose agent read a path
+/// holding the token must leave no form of it on stderr, in `usage.json`
+/// or on `report.html`, and the run must end in 3 (ENG-28, I6).
+fn scrub_problems(workdir: &Path) -> Option<String> {
+    let cred = workdir.join("credential");
+    let out = workdir.join("scrubbed");
+    let call = format!(
+        "{{\"type\":\"assistant\",\"message\":{{\"id\":\"m\",\"model\":\"m\",\"usage\":{{\"output_tokens\":1}},\"content\":[{{\"type\":\"tool_use\",\"id\":\"r\",\"name\":\"Read\",\"input\":{{\"file_path\":\"review/bundle.md/{TOKEN}\"}}}}]}}}}\n"
+    );
+    let staged = fs::create_dir_all(&cred)
+        .and_then(|()| {
+            fs::write(
+                cred.join(".credentials.json"),
+                format!("{{\"claudeAiOauth\":{{\"accessToken\":\"{TOKEN}\"}}}}"),
+            )
+        })
+        .and_then(|()| fs::write(workdir.join("review/logs/lang-leak.jsonl"), call));
+    if let Err(e) = staged {
+        return Some(format!("stage the credential for the scrub check: {e}"));
+    }
+    let (code, err) = run_usage(workdir, &out, &["--credential", &cred.to_string_lossy()]);
+    let held = [usage_report::DATA, usage_report::PAGE]
+        .iter()
+        .any(|file| fs::read_to_string(out.join(file)).map_or(true, |t| t.contains(TOKEN)));
+
+    (code != usage_report::EXIT_LEAK || err.contains(TOKEN) || held).then(|| {
+        format!(
+            "review-run usage given the credential exited {code} and printed or wrote the Claude token unscrubbed: {err}"
+        )
+    })
+}
+
 /// What is wrong with `review-run usage` writing to `out`, a path that
 /// cannot be written: it must fail, so the step raises its warning.
 fn fails_to_write(workdir: &Path, out: &Path) -> Option<String> {

@@ -273,3 +273,24 @@ fn inputs_that_cannot_be_made_are_named() {
     let got = fail_open_problems(&repo(), work.path()).unwrap();
     assert!(mentions(&got, "make "), "{got:?}");
 }
+
+#[test]
+fn a_report_that_prints_or_writes_the_token_unscrubbed_or_a_check_that_cannot_stage_is_named() {
+    let work = TempDir::new().unwrap();
+    // No review/logs directory: the credential's log cannot be staged.
+    let got = scrub_problems(work.path()).unwrap();
+    assert!(
+        got.starts_with("stage the credential for the scrub check"),
+        "{got}"
+    );
+
+    // An output that cannot be made ends in 1, not in the leak's 3.
+    write_review(work.path()).unwrap();
+    fs::write(work.path().join("scrubbed"), "a file").unwrap();
+    let got = scrub_problems(work.path()).unwrap();
+    assert!(got.contains("exited 1"), "{got}");
+
+    // The real command scrubs and ends in 3.
+    fs::remove_file(work.path().join("scrubbed")).unwrap();
+    assert_eq!(scrub_problems(work.path()), None);
+}

@@ -77,7 +77,15 @@ fn a_usage_step_before_the_review_or_after_the_scrub_is_named() {
 fn a_usage_step_that_runs_only_with_the_review_or_can_fail_it_is_named() {
     let step = "      - name: x\n        run: |\n          cargo run -p review-run -- usage\n";
     let got = usage_step_problems(step);
-    assert_eq!(got.len(), 8, "{got:?}");
+    assert_eq!(got.len(), 10, "{got:?}");
+    assert!(
+        mentions(&got, "gives review-run usage no --credential"),
+        "{got:?}"
+    );
+    assert!(
+        mentions(&got, "no deadline on review-run usage (ENG-03)"),
+        "{got:?}"
+    );
 
     let strict = format!("{step}          set -e\n");
     assert!(mentions(
@@ -187,4 +195,18 @@ fn a_usage_step_misordered_among_steps_that_all_exist_is_named() {
     let late = run_problems(&ordered("rsu"));
     assert!(mentions(&late, "written after the scrub"), "{late:?}");
     assert!(!mentions(&late, "not written after the review"), "{late:?}");
+}
+
+#[test]
+fn a_usage_step_that_runs_for_a_reused_review_or_is_missing_is_named() {
+    assert_eq!(reuse_problems(&job()), Vec::<String>::new());
+
+    let unguarded = mutated(
+        " && steps.verdict.outputs.reused != 'true'\n        env:\n          GH_TOKEN",
+        "\n        env:\n          GH_TOKEN",
+    );
+    let got = reuse_problems(&unguarded);
+    assert!(mentions(&got, "runs for a reused review"), "{got:?}");
+
+    assert!(mentions(&reuse_problems(""), "no step writes"));
 }

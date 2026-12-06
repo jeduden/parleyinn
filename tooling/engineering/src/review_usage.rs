@@ -58,6 +58,7 @@ pub fn usage_problems(checkout: &Checkout, workdir: &Path) -> Result<Vec<String>
     let mut problems = workflow_problems(&review_job(checkout)?);
     problems.extend(report_problems(&workdir.join("report")));
     problems.extend(compare_problems(&workdir.join("compare")));
+    problems.extend(scrubbed_problems(&workdir.join("scrub")));
     problems.extend(fail_open_problems(checkout, &workdir.join("open"))?);
 
     Ok(problems)
@@ -68,6 +69,7 @@ pub fn usage_problems(checkout: &Checkout, workdir: &Path) -> Result<Vec<String>
 #[must_use]
 pub fn workflow_problems(job: &str) -> Vec<String> {
     let mut problems = run_problems(job);
+    problems.extend(reuse_problems(job));
     problems.extend(keep_problems(job));
 
     problems
@@ -106,6 +108,24 @@ pub fn run_problems(job: &str) -> Vec<String> {
     }
 
     problems
+}
+
+/// What is wrong with how the review job's text `job` treats a review it
+/// reuses (ENG-37): the usage step must not run for it, since a reused
+/// review runs no agent and has no logs to report (ENG-46).
+#[must_use]
+pub fn reuse_problems(job: &str) -> Vec<String> {
+    let steps = steps(job);
+    match steps.iter().find(|s| s.contains(USAGE_RUN)) {
+        None => vec![format!(
+            "no step writes the token-usage report with review-run usage ({USAGE_RUN})"
+        )],
+        Some(step) if !step.contains("steps.verdict.outputs.reused != 'true'") => vec![
+            "the step that writes the token-usage report runs for a reused review, which runs no agent"
+                .to_owned(),
+        ],
+        Some(_) => Vec::new(),
+    }
 }
 
 /// What is wrong with how the review job's text `job` keeps the report:
@@ -159,6 +179,11 @@ fn usage_step_problems(step: &str) -> Vec<String> {
             "fetches no previous report to compare with",
         ),
         ("--previous", "gives review-run usage no previous report"),
+        (
+            "--credential \"$RUNNER_TEMP/claude-credential\"",
+            "gives review-run usage no --credential, so its notes reach the job log unscrubbed of the Claude token (ENG-28)",
+        ),
+        ("timeout ", "puts no deadline on review-run usage (ENG-03)"),
         (
             "--previous-missing",
             "gives review-run usage no reason a previous report could not be fetched, to note on the page",
@@ -262,7 +287,7 @@ fn undeadlined(line: &str) -> bool {
 
 mod report;
 
-pub use report::{compare_problems, fail_open_problems, report_problems};
+pub use report::{compare_problems, fail_open_problems, report_problems, scrubbed_problems};
 
 #[cfg(test)]
 mod tests;
