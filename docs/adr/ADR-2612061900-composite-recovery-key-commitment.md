@@ -1,7 +1,7 @@
 ---
 id: ADR-2612061900
 title: "A key event commits to a composite recovery key, hybrid from the first inception"
-status: proposed
+status: accepted
 summary: >-
   PRV-12's recovery key becomes a composite of an Ed25519 key and an
   ML-DSA-87 key. Each key event commits to one SHA-384 digest that names
@@ -12,13 +12,14 @@ summary: >-
   signature, key and seal carries an algorithm tag, and ML-DSA-87 is the
   one level, recorded as a parameter; SLH-DSA-128s is a reserved id only.
   The stakeholder's ruling of 6 December 2026 chose the level and gates
-  1.0.0 on hybrid recovery keys. ENG-29 applies: it needs a named human
-  security reviewer's approval before it is accepted.
+  1.0.0 on hybrid recovery keys. The security reviewer is the stakeholder,
+  `jeduden`, who approved it on pull request 246.
 ---
 # ADR-2612061900: a composite recovery key commitment
 
-Proposed on 6 December 2026, for the stakeholder's security review
-under ENG-29. It changes PRV-12.
+Accepted on 6 December 2026. The stakeholder, `jeduden`, the named
+security reviewer under ENG-29, approved it and consented to the PRV-12
+and PRV-17 changes in a comment on pull request 246.
 
 ## Context
 
