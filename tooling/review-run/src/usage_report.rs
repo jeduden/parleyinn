@@ -13,8 +13,9 @@
 //! counts, never a failed review (I6, I9).
 
 use std::collections::BTreeMap;
+use std::ffi::OsString;
 use std::fs;
-use std::io::Write;
+use std::io::{self, Write};
 use std::ops::Add;
 use std::path::Path;
 
@@ -295,6 +296,26 @@ impl RunUse {
             .iter()
             .fold(Classes::default(), |sum, m| sum.plus(&m.tokens()))
     }
+}
+
+/// The names a directory listing gave, in listing order; an entry that
+/// did not list or a name that is not text is a note naming `dir`, so
+/// no file is left out unsaid (I6).
+fn names(
+    entries: impl Iterator<Item = io::Result<OsString>>,
+    dir: &str,
+    notes: &mut Vec<String>,
+) -> Vec<String> {
+    let mut out = Vec::new();
+    for entry in entries {
+        match entry.map(OsString::into_string) {
+            Ok(Ok(name)) => out.push(name),
+            Ok(Err(name)) => notes.push(format!("{dir} holds a name that is not text: {name:?}")),
+            Err(e) => notes.push(format!("list {dir}: an entry did not list: {e}")),
+        }
+    }
+
+    out
 }
 
 /// Reads the review under `workdir` into a report; every file that does

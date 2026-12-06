@@ -240,3 +240,86 @@ fn an_agent_the_dispatch_never_names_is_a_consultant_and_a_log_without_a_directo
     assert_eq!(runs[0].tier, "consultant");
     assert_eq!(runs[0].files[0].bytes, 4);
 }
+
+#[test]
+fn a_size_that_cannot_be_read_is_a_note_and_a_missing_file_or_a_directory_is_not() {
+    let dir = TempDir::new().unwrap();
+    // `review/context` is a file, so nothing under it can be sized.
+    put(dir.path(), "review/context", "x");
+    put(dir.path(), "review/bundle.md", "0123");
+    let mut notes = Vec::new();
+
+    assert_eq!(size(dir.path(), "review/bundle.md", &mut notes), 4);
+    assert_eq!(size(dir.path(), "review/gone.md", &mut notes), 0);
+    assert_eq!(size(dir.path(), "review", &mut notes), 0);
+    assert!(notes.is_empty(), "{notes:?}");
+    assert_eq!(
+        size(dir.path(), "review/context/lang-rust.md", &mut notes),
+        0
+    );
+    assert_eq!(notes.len(), 1);
+    assert!(
+        notes[0].starts_with("size of review/context/lang-rust.md unread, counted as 0 bytes:"),
+        "{notes:?}"
+    );
+}
+
+#[test]
+fn a_run_handed_or_reading_a_file_that_cannot_be_sized_is_a_note() {
+    let dir = TempDir::new().unwrap();
+    put(dir.path(), "review/context", "x");
+    put(dir.path(), "review/bundle.md", "0123");
+    put(
+        dir.path(),
+        "review/logs/lang-rust.jsonl",
+        &log("", &["review/bundle.md/inside"], None),
+    );
+    let mut notes = Vec::new();
+
+    let runs = runs(dir.path(), &mut notes);
+
+    assert_eq!(runs.len(), 1);
+    assert_eq!(notes.len(), 2, "{notes:?}");
+    assert!(
+        notes
+            .iter()
+            .any(|n| n.contains("review/context/lang-rust.md"))
+    );
+    assert!(notes.iter().any(|n| n.contains("review/bundle.md/inside")));
+}
+
+#[test]
+fn a_log_whose_name_is_not_text_is_a_note() {
+    use std::ffi::OsString;
+    use std::os::unix::ffi::OsStringExt;
+    let dir = TempDir::new().unwrap();
+    put(
+        dir.path(),
+        "review/logs/lang-rust.jsonl",
+        &log("", &[], None),
+    );
+    let bad = dir
+        .path()
+        .join("review/logs")
+        .join(OsString::from_vec(vec![0x6c, 0xff, b'.', b'j']));
+    fs::write(bad, "x").unwrap();
+    let mut notes = Vec::new();
+
+    let runs = runs(dir.path(), &mut notes);
+
+    assert_eq!(runs.len(), 1);
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert!(notes[0].contains("not text"));
+}
+
+#[test]
+fn a_run_s_model_is_the_main_thread_s_and_only_without_one_the_first_in_usage_order() {
+    let mut log = log::parse(&log("", &[], None));
+    log.usage
+        .insert("claude-aaa-1".to_owned(), Usage::default());
+    log.resolved_model = "claude-zzz-9".to_owned();
+    assert_eq!(model_of(&log), "claude-zzz-9");
+
+    log.resolved_model.clear();
+    assert_eq!(model_of(&log), "claude-aaa-1");
+}

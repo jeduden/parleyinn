@@ -142,3 +142,18 @@ fn the_bundle_is_counted_once_for_each_generalist_s_last_run() {
         ]
     );
 }
+
+#[test]
+fn a_context_directory_that_cannot_be_listed_is_a_note() {
+    let dir = TempDir::new().unwrap();
+    // `review/context` is a file, so it lists as nothing but an error.
+    fs::create_dir_all(dir.path().join("review")).unwrap();
+    fs::write(dir.path().join(CONTEXT), "x").unwrap();
+    let mut notes = Vec::new();
+
+    let d = measure(dir.path(), &[], &mut notes);
+
+    assert_eq!(d.context_files, 0);
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert!(notes[0].starts_with("read review/context:"));
+}

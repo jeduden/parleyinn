@@ -322,3 +322,22 @@ fn a_wrong_command_line_or_an_output_that_cannot_be_written_fails_with_why() {
     assert_eq!(code, EXIT_FAILURE);
     assert!(err.contains("write"), "{err}");
 }
+
+#[test]
+fn a_listing_entry_that_fails_or_is_not_text_is_a_note_never_left_out_unsaid() {
+    use std::os::unix::ffi::OsStringExt;
+    let entries = vec![
+        Ok(OsString::from("a.md")),
+        Ok(OsString::from_vec(vec![0x66, 0xff])),
+        Err(io::Error::other("gone")),
+        Ok(OsString::from("b.md")),
+    ];
+    let mut notes = Vec::new();
+
+    let got = names(entries.into_iter(), "review/context", &mut notes);
+
+    assert_eq!(got, ["a.md", "b.md"]);
+    assert_eq!(notes.len(), 2, "{notes:?}");
+    assert!(notes[0].starts_with("review/context holds a name that is not text"));
+    assert_eq!(notes[1], "list review/context: an entry did not list: gone");
+}

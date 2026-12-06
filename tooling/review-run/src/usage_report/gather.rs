@@ -4,6 +4,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
+use std::io::ErrorKind;
 use std::path::{Component, Path};
 
 use review_eval::component::{Kind, kind_of};
@@ -58,10 +59,11 @@ pub fn runs(workdir: &Path, notes: &mut Vec<String>) -> Vec<RunUse> {
         notes.push(format!("no run logs under {}", dir.display()));
         return Vec::new();
     };
-    let mut files: Vec<String> = entries
-        .filter_map(Result::ok)
-        .filter_map(|e| e.file_name().into_string().ok())
-        .collect();
+    let mut files = super::names(
+        entries.map(|e| e.map(|e| e.file_name())),
+        &dir.display().to_string(),
+        notes,
+    );
     files.sort();
     let mut out = Vec::new();
     for file in files {
@@ -69,7 +71,7 @@ pub fn runs(workdir: &Path, notes: &mut Vec<String>) -> Vec<RunUse> {
         match fs::read(dir.join(&file)) {
             Ok(bytes) => {
                 let log = log::parse(&String::from_utf8_lossy(&bytes));
-                out.push(run_of(workdir, stem, &log));
+                out.push(run_of(workdir, stem, &log, notes));
             }
             Err(e) => notes.push(format!("read {file}: {e}")),
         }
@@ -79,12 +81,12 @@ pub fn runs(workdir: &Path, notes: &mut Vec<String>) -> Vec<RunUse> {
 }
 
 /// One run's usage over `log`.
-fn run_of(workdir: &Path, stem: Stem, log: &RunLog) -> RunUse {
+fn run_of(workdir: &Path, stem: Stem, log: &RunLog, notes: &mut Vec<String>) -> RunUse {
     let kind = kind_of(&stem.agent);
-    let files = files_of(workdir, log);
+    let files = files_of(workdir, log, notes);
     RunUse {
         tier: tier(kind).to_owned(),
-        handed: handed(workdir, &stem, kind, &files),
+        handed: handed(workdir, &stem, kind, &files, notes),
         agent: stem.agent,
         part: stem.part,
         attempt: stem.attempt,
@@ -156,14 +158,25 @@ fn inside(path: &str, cwd: &str, workdir: &Path) -> Option<String> {
     (plain && !rel.is_empty()).then(|| rel.to_owned())
 }
 
-/// The size of the regular file at `rel` under the work directory.
-fn size(workdir: &Path, rel: &str) -> u64 {
-    fs::metadata(workdir.join(rel)).map_or(0, |m| if m.is_file() { m.len() } else { 0 })
+/// The size of the regular file at `rel` under the work directory; 0
+/// for a directory or a file that is gone, and for a file whose size
+/// cannot be read, which is a note, so the bytes shown are never
+/// understated unsaid.
+fn size(workdir: &Path, rel: &str, notes: &mut Vec<String>) -> u64 {
+    match fs::metadata(workdir.join(rel)) {
+        Ok(m) if m.is_file() => m.len(),
+        Ok(_) => 0,
+        Err(e) if e.kind() == ErrorKind::NotFound => 0,
+        Err(e) => {
+            notes.push(format!("size of {rel} unread, counted as 0 bytes: {e}"));
+            0
+        }
+    }
 }
 
 /// The files the run read and searched, each once with its count, the
 /// most used first.
-fn files_of(workdir: &Path, log: &RunLog) -> Vec<FileUse> {
+fn files_of(workdir: &Path, log: &RunLog, notes: &mut Vec<String>) -> Vec<FileUse> {
     let mut counts: BTreeMap<(&str, &str), u64> = BTreeMap::new();
     for r in &log.reads {
         *counts.entry(("read", r.path.as_str())).or_default() += 1;
@@ -177,7 +190,7 @@ fn files_of(workdir: &Path, log: &RunLog) -> Vec<FileUse> {
             path: path.to_owned(),
             tool: tool.to_owned(),
             count,
-            bytes: inside(path, &log.cwd, workdir).map_or(0, |rel| size(workdir, &rel)),
+            bytes: inside(path, &log.cwd, workdir).map_or(0, |rel| size(workdir, &rel, notes)),
         })
         .collect();
     files.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.path.cmp(&b.path)));
@@ -187,8 +200,14 @@ fn files_of(workdir: &Path, log: &RunLog) -> Vec<FileUse> {
 
 /// What the agent was handed: its context, its diff, the bundle for a
 /// generalist and the reports its log shows it read.
-fn handed(workdir: &Path, stem: &Stem, kind: Kind, files: &[FileUse]) -> Handed {
-    let own = |rel: String| size(workdir, &rel);
+fn handed(
+    workdir: &Path,
+    stem: &Stem,
+    kind: Kind,
+    files: &[FileUse],
+    notes: &mut Vec<String>,
+) -> Handed {
+    let mut own = |rel: String| size(workdir, &rel, notes);
     let diff = match stem.part {
         Some(n) => diff_file(&format!("{}.{n}", stem.agent)),
         None => diff_file(&stem.agent),

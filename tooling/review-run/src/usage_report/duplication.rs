@@ -5,6 +5,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
+use std::io::ErrorKind;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -99,13 +100,15 @@ fn quote(quotes: &mut Quotes, file: &str, text: &str) {
 /// Reads every context file; a file that does not read is a note.
 fn contexts(workdir: &Path, notes: &mut Vec<String>) -> (Quotes, usize, u64) {
     let dir = workdir.join(CONTEXT);
-    let mut names: Vec<String> = fs::read_dir(&dir)
-        .into_iter()
-        .flatten()
-        .filter_map(Result::ok)
-        .filter_map(|e| e.file_name().into_string().ok())
-        .filter(|n| n.ends_with(".md"))
-        .collect();
+    let mut names: Vec<String> = match fs::read_dir(&dir) {
+        Ok(entries) => super::names(entries.map(|e| e.map(|e| e.file_name())), CONTEXT, notes),
+        Err(e) if e.kind() == ErrorKind::NotFound => Vec::new(),
+        Err(e) => {
+            notes.push(format!("read {CONTEXT}: {e}"));
+            Vec::new()
+        }
+    };
+    names.retain(|n| n.ends_with(".md"));
     names.sort();
     let mut quotes = Quotes::new();
     let (mut files, mut bytes) = (0, 0);
