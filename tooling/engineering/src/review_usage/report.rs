@@ -22,6 +22,9 @@ fn result(model: &str, cost: f64, output: u64, cache_read: u64) -> String {
     )
 }
 
+/// The generalist's first line: a call of the model that reads the bundle.
+const READ_BUNDLE: &str = "{\"type\":\"assistant\",\"message\":{\"id\":\"m\",\"model\":\"claude-sonnet-5-5\",\"usage\":{\"output_tokens\":1},\"content\":[{\"type\":\"tool_use\",\"id\":\"r\",\"name\":\"Read\",\"input\":{\"file_path\":\"review/bundle.md\"}}]}}\n";
+
 /// The files of a review in `dir`: a specialist's, a second specialist's
 /// and a generalist's run logs, each with the result's model usage, the
 /// two specialists' context files quoting one id, and a bundle.
@@ -37,7 +40,10 @@ fn write_review(dir: &Path) -> Result<(), String> {
         ),
         (
             "review/logs/review-code.jsonl",
-            result("claude-sonnet-5-5", 1.0, 400, 5000),
+            format!(
+                "{READ_BUNDLE}{}",
+                result("claude-sonnet-5-5", 1.0, 400, 5000)
+            ),
         ),
         ("review/context/lang-rust.md", "PIN-02 a\n".to_owned()),
         ("review/context/lang-toml.md", "PIN-02 a\n".to_owned()),
@@ -184,8 +190,58 @@ fn data_problems(report: &Report) -> Vec<String> {
     {
         problems.push("usage.json does not name the id both context files quote".to_owned());
     }
+    problems.extend(field_problems(report));
     if report.duplication.bundle_bytes != 10 {
         problems.push("usage.json does not give the bundle's bytes".to_owned());
+    }
+
+    problems
+}
+
+/// What is wrong with the fields of each run the requirement names past
+/// its tokens and cost: the part, the model, the turns, the duration, the
+/// outcome, the bytes it was handed and the files it read. The review
+/// `write_review` makes has no part, two turns of two seconds each, a
+/// success, a context file of 9 bytes for each specialist and a bundle of
+/// 10 bytes for the generalist, who read the bundle once.
+fn field_problems(report: &Report) -> Vec<String> {
+    let mut problems = Vec::new();
+    for (agent, model, context, bundle) in [
+        ("lang-rust", "claude-haiku-5-5", 9, 0),
+        ("lang-toml", "claude-haiku-5-5", 9, 0),
+        ("review-code", "claude-sonnet-5-5", 0, 10),
+    ] {
+        let Some(r) = report.runs.iter().find(|r| r.agent == agent) else {
+            continue;
+        };
+        let files: Vec<(&str, &str, u64, u64)> = r
+            .files
+            .iter()
+            .map(|f| (f.path.as_str(), f.tool.as_str(), f.count, f.bytes))
+            .collect();
+        let read = if bundle > 0 {
+            vec![("review/bundle.md", "read", 1, 10)]
+        } else {
+            Vec::new()
+        };
+        for (field, right) in [
+            ("part", r.part.is_none()),
+            ("model", r.model == model),
+            ("turns", r.turns == 2),
+            ("duration", r.duration_ms == 2000),
+            ("outcome", r.outcome == "success"),
+            (
+                "bytes it was handed",
+                (r.handed.context_bytes, r.handed.bundle_bytes) == (context, bundle),
+            ),
+            ("files it read", files == read),
+        ] {
+            if !right {
+                problems.push(format!(
+                    "usage.json gives {agent} no right {field}, as its log and the files show"
+                ));
+            }
+        }
     }
 
     problems
@@ -276,6 +332,12 @@ pub fn fail_open_problems(checkout: &Checkout, workdir: &Path) -> Result<Vec<Str
             ));
             problems.extend(noted(
                 workdir,
+                "a previous report that could not be fetched",
+                &["--previous-missing", "api.github.com did not answer"],
+                "previous report not fetched: api.github.com did not answer",
+            ));
+            problems.extend(noted(
+                workdir,
                 "a log that does not read",
                 &[],
                 "read lang-bad.jsonl",
@@ -313,8 +375,12 @@ fn noted(workdir: &Path, what: &str, args: &[&str], note: &str) -> Option<String
     let both = [usage_report::DATA, usage_report::PAGE]
         .iter()
         .all(|file| out.join(file).is_file());
+    // The note is on the page as well as stderr, so a reader of the page
+    // sees what the report could not read (ENG-46).
+    let on_page =
+        fs::read_to_string(out.join(usage_report::PAGE)).is_ok_and(|page| page.contains(note));
 
-    (code != 0 || !both || !err.contains(note)).then(|| {
+    (code != 0 || !both || !err.contains(note) || !on_page).then(|| {
         format!("review-run usage given {what} exited {code}: {err}, not a note beside both files")
     })
 }

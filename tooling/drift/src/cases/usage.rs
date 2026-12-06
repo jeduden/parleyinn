@@ -26,7 +26,13 @@ fn check() -> Check {
 
 /// The drifts the token-usage report exists to rule out (ENG-46, I6, I9).
 pub(super) fn review_usage_cases() -> Vec<Case> {
-    [workflow_cases(), upload_cases(), report_cases()].concat()
+    [
+        workflow_cases(),
+        order_cases(),
+        upload_cases(),
+        report_cases(),
+    ]
+    .concat()
 }
 
 /// The drifts of the step that writes the report and of the scrub.
@@ -92,6 +98,80 @@ fn workflow_cases() -> Vec<Case> {
         ),
     ]
 }
+
+/// The drifts of the report's place among the steps and of the fetch of
+/// the previous report.
+fn order_cases() -> Vec<Case> {
+    vec![
+        case(
+            "the token-usage report's step moved before the review it reports",
+            "ENG-46",
+            Injection::replace(
+                WORKFLOW,
+                "      - name: Review\n        id: review\n",
+                "      - name: Report the review's token usage\n        if: always()\n        run: scripts/review-usage.sh\n      - name: Review\n        id: review\n",
+            ),
+            check(),
+            "not written after the review",
+        ),
+        case(
+            "the token-usage report's step moved after the scrub that covers it",
+            "ENG-46",
+            Injection::replace(WORKFLOW, SWAPPED_FROM, SWAPPED_TO),
+            check(),
+            "written after the scrub",
+        ),
+        case(
+            "a call to api.github.com for the previous report with no deadline",
+            "ENG-46",
+            Injection::replace(
+                "scripts/review-previous-usage.sh",
+                "  timeout 120 gh api --paginate",
+                "  gh api --paginate",
+            ),
+            check(),
+            "no deadline (ENG-03)",
+        ),
+        case(
+            "the reason a previous report was not fetched kept off the page",
+            "ENG-46",
+            Injection::replace(
+                SCRIPT,
+                " \\\n  ${PREVIOUS_MISSING:+--previous-missing \"$PREVIOUS_MISSING\"}",
+                "",
+            ),
+            check(),
+            "no reason a previous report could not be fetched",
+        ),
+    ]
+}
+
+/// The report's step and the scrub's, as the workflow has them, and the
+/// scrub's before the report's.
+const SWAPPED_FROM: &str = "      - name: Report the review's token usage
+        if: always() && steps.pull_head.outputs.number != '' && steps.verdict.outputs.reused != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PULL: ${{ steps.pull_head.outputs.number }}
+          SPENT: ${{ steps.spend.outputs.spent }}
+        run: scripts/review-usage.sh
+      # Whatever review-run wrote is scrubbed of the token once more, a
+      # run cut off before its own scrub included, before any step reads
+      # or uploads it; a form found fails the job. Then the credential goes.
+      - name: Scrub what the review wrote of the Claude token
+        id: scrub
+        if: always() && steps.pull_head.outputs.number != ''
+        run: scripts/review-scrub.sh
+";
+const SWAPPED_TO: &str = "      - name: Scrub what the review wrote of the Claude token
+        id: scrub
+        if: always() && steps.pull_head.outputs.number != ''
+        run: scripts/review-scrub.sh
+      - name: Report the review's token usage
+        if: always() && steps.pull_head.outputs.number != '' && steps.verdict.outputs.reused != 'true'
+        run: scripts/review-usage.sh
+";
 
 /// The drifts of the upload.
 fn upload_cases() -> Vec<Case> {
@@ -178,6 +258,50 @@ fn report_cases() -> Vec<Case> {
             ),
             check(),
             "compares no rounds",
+        ),
+        case(
+            "a report page that leaves the previous report's missing reason off",
+            "ENG-46",
+            Injection::replace(
+                REPORT,
+                ".push(format!(\"previous report not fetched: {why}\"));",
+                ".push(String::new().to_owned() + &why[..0]);",
+            ),
+            check(),
+            "not a note beside both files",
+        ),
+        case(
+            "a report page that shows no note",
+            "ENG-46",
+            Injection::replace(
+                "tooling/review-run/src/usage_report/html/tables.rs",
+                "    if r.notes.is_empty() {",
+                "    if true {",
+            ),
+            check(),
+            "not a note beside both files",
+        ),
+        case(
+            "a report that drops a run's turns",
+            "ENG-46",
+            Injection::replace(
+                "tooling/review-run/src/usage_report/gather.rs",
+                "        turns: log.turns,\n",
+                "        turns: 0,\n",
+            ),
+            check(),
+            "no right turns",
+        ),
+        case(
+            "a report that counts the files a run read as none",
+            "ENG-46",
+            Injection::replace(
+                "tooling/review-run/src/usage_report/gather.rs",
+                "        files,\n    }\n}",
+                "        files: Vec::new(),\n    }\n}",
+            ),
+            check(),
+            "no right files it read",
         ),
     ]
 }

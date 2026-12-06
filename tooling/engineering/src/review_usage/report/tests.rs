@@ -85,15 +85,70 @@ fn a_run_with_the_wrong_tokens_is_named() {
     let work = TempDir::new().unwrap();
     write_review(work.path()).unwrap();
     let out = work.path().join("usage");
-    assert_eq!(run_usage(work.path(), &out, &[]).0, 0);
+    assert_eq!(
+        run_usage(work.path(), &out, &["--spent-before", "0.5"]).0,
+        0
+    );
     let text = std::fs::read_to_string(out.join(usage_report::DATA)).unwrap();
     let mut report: Report = serde_json::from_str(&text).unwrap();
     report.runs[0].models[0].input_tokens += 1;
-    report.runs.iter_mut().for_each(|r| r.models.clear());
 
     let got = data_problems(&report);
 
+    // Only the first run's tokens differ, so no run goes missing models.
     assert!(mentions(&got, "by class, not the result's"), "{got:?}");
+    assert!(mentions(&got, "Some((11, "), "{got:?}");
+    assert_eq!(got.len(), 1, "{got:?}");
+}
+
+/// The report `review-run usage` writes over the review in `work`.
+fn real_report(work: &Path) -> Report {
+    write_review(work).unwrap();
+    let out = work.join("usage");
+    assert_eq!(run_usage(work, &out, &["--spent-before", "0.5"]).0, 0);
+    let text = std::fs::read_to_string(out.join(usage_report::DATA)).unwrap();
+
+    serde_json::from_str(&text).unwrap()
+}
+
+#[test]
+fn the_report_review_run_usage_writes_holds_every_field_of_each_run() {
+    let work = TempDir::new().unwrap();
+    let report = real_report(work.path());
+
+    assert_eq!(data_problems(&report), Vec::<String>::new());
+}
+
+#[test]
+fn a_run_that_drops_a_field_the_requirement_names_is_named_for_each() {
+    let work = TempDir::new().unwrap();
+    let report = real_report(work.path());
+    type Drop = fn(&mut usage_report::RunUse);
+    let drops: [(&str, Drop); 7] = [
+        ("part", |r| r.part = Some(9)),
+        ("model", |r| r.model.clear()),
+        ("turns", |r| r.turns = 0),
+        ("duration", |r| r.duration_ms = 0),
+        ("outcome", |r| r.outcome = "none".to_owned()),
+        ("bytes it was handed", |r| {
+            r.handed = usage_report::Handed::default()
+        }),
+        ("files it read", |r| r.files.clear()),
+    ];
+    for (field, drop) in drops {
+        let mut report = report.clone();
+        report.runs.iter_mut().for_each(drop);
+
+        let got = data_problems(&report);
+
+        assert!(
+            mentions(
+                &got,
+                &format!("usage.json gives review-code no right {field}")
+            ),
+            "{field}: {got:?}"
+        );
+    }
 }
 
 #[test]
@@ -173,6 +228,22 @@ fn a_command_that_does_not_end_in_a_note_beside_both_files_is_named() {
 
     let got = noted(work.path(), "nothing wrong", &[], "a note nobody wrote").unwrap();
 
+    assert!(got.contains("not a note beside both files"), "{got}");
+}
+
+#[test]
+fn a_note_on_stderr_that_the_page_does_not_hold_is_named() {
+    let work = TempDir::new().unwrap();
+    write_review(work.path()).unwrap();
+    let missing = ["--previous-missing", "api.github.com did not answer"];
+
+    // A previous report that could not be fetched is a note on both.
+    let got = noted(work.path(), "a missing report", &missing, "not fetched");
+    assert_eq!(got, None);
+
+    // The page shows a `<` as text, so the raw note is not on it.
+    let angle = ["--previous-missing", "a<b"];
+    let got = noted(work.path(), "an angle", &angle, "not fetched: a<b").unwrap();
     assert!(got.contains("not a note beside both files"), "{got}");
 }
 
