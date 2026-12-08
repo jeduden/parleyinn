@@ -67,7 +67,7 @@ pub struct KeyEvent {
     pub kind: KeyEventKind,
     /// The key's fingerprint.
     pub key: Digest,
-    /// The digest of its recovery key's public key.
+    /// The digest of its recovery key.
     pub recovery: Digest,
     /// The digest of the key event it follows; none for an inception.
     pub follows: Option<Digest>,

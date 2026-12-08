@@ -75,9 +75,9 @@ summary: >-
 - **Key event**: The structural event a node records in a device seat in its
   personal room for a device key or, on a token-key-only node, a token key,
   carrying only its kind, the key's fingerprint, the digest of its recovery
-  key's public key, the digest of the key event it follows, the fingerprint of
+  key, the digest of the key event it follows, the fingerprint of
   each key it replaces and its signatures, with what PRV-12 adds per kind, a
-  rotation also its recovery key's public key. Only key events this node
+  rotation also its recovery key's public keys. Only key events this node
   recorded, none an arrival event names, count, judged in the order the hash
   links give. Key events form a **key event log**, started by an **inception**
   (`minted`, `token key adopted`, or `minted anew` after a loss), continued by
@@ -102,10 +102,13 @@ summary: >-
   replace one key, or two node identity change events that leave one key
   event log, are a **duplicity**, which only a choose, a reject or a rotation
   resolves (PRV-12, PRV-16).
-- **Recovery key**: The key each inception and rotation commits to by its
-  public key's digest, which signs only the rotation that follows and never
-  becomes the new key. Where an authenticator supplies it, its private half
-  never touches the node. Otherwise a device key's leaves the node once:
+- **Recovery key**: The composite key, an Ed25519 key and an ML-DSA-87 key,
+  each inception and rotation commits to by one digest naming its hash, SHA-384,
+  and the algorithm set, covering every public key, which signs only the
+  rotation or revocation it is committed for, with a signature from each of its
+  keys, and never becomes the new key. Where an authenticator holds a
+  half and supplies it, that half's private key never touches the node. Every
+  other half of a device key's recovery key leaves the node once:
   encrypted to a **recipient key** a recorded managed-policy listing names, or
   by `parinn recovery-key write` under a passphrase. A token key's stays with
   the node that issued its access token, which signs the rotation a later
