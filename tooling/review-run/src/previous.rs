@@ -29,7 +29,7 @@ use crate::findings;
 
 /// How to call it.
 pub const USAGE: &str = "usage: review-run previous select --pull N --artifacts FILE --runs FILE \
-[--of findings|spend]\n\
+[--of findings|spend|usage]\n\
        review-run previous check FILE\n\
        review-run previous spend FILE...\n\
        review-run previous verdict --dir DIR --head SHA --dispatch FILE";
@@ -45,6 +45,9 @@ pub const MAX_BYTES: usize = 1 << 20;
 /// How the name of the artifact a pull request's findings are kept
 /// under starts, its number after it.
 pub const FINDINGS: &str = "review-findings-pr-";
+/// How the name of the artifact a pull request's token-usage report is
+/// kept under starts, its number after it.
+pub const USAGE_REPORT: &str = "review-usage-";
 /// How the name of the artifact what a pull request's reviews spent is
 /// kept under starts, its number after it, then [`ATTEMPT`].
 pub const SPEND: &str = "review-spend-pr-";
@@ -336,6 +339,7 @@ pub fn run(args: &[String], stdout: &mut dyn Write, stderr: &mut dyn Write) -> u
             Ok(match s.of {
                 Of::Spend => spends(&s.pull, &a, &r)?.lines(),
                 Of::Findings => select(&s.pull, &a, &r)?.lines(),
+                Of::Usage => select_of(USAGE_REPORT, &s.pull, &a, &r)?.lines(),
             })
         }),
         Some("spend") => spend_of(&args[1..]),
@@ -432,11 +436,12 @@ impl From<String> for Usage {
     }
 }
 
-/// Which artifacts `select` picks: the previous review's findings, or
-/// every earlier review's spend.
+/// Which artifacts `select` picks: the previous review's findings,
+/// every earlier review's spend, or the previous review's usage report.
 enum Of {
     Findings,
     Spend,
+    Usage,
 }
 
 /// What `select` was asked: which artifacts, the pull request and the
@@ -448,7 +453,7 @@ struct Select {
     runs: String,
 }
 
-/// Reads `--pull N --artifacts FILE --runs FILE [--of findings|spend]`,
+/// Reads `--pull N --artifacts FILE --runs FILE [--of findings|spend|usage]`,
 /// in any order.
 fn parse_select(args: &[String]) -> Result<Select, Usage> {
     let (mut pull, mut artifacts, mut runs, mut of) = (None, None, None, None);
@@ -470,9 +475,10 @@ fn parse_select(args: &[String]) -> Result<Select, Usage> {
     let of = match of.as_deref() {
         None | Some("findings") => Of::Findings,
         Some("spend") => Of::Spend,
+        Some("usage") => Of::Usage,
         Some(other) => {
             return Err(Usage::Wrong(format!(
-                "--of {other:?} is neither findings nor spend"
+                "--of {other:?} is neither findings, spend nor usage"
             )));
         }
     };

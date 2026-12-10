@@ -116,6 +116,7 @@ fn part_run(failure: Option<&str>, answer: &str, cost: f64) -> AgentRun {
             cache_read: 4,
             output: 5,
             cost,
+            ..Usage::default()
         },
     );
     AgentRun {
@@ -320,6 +321,7 @@ fn a_merge_adds_every_usage_field_and_its_cost_by_model() {
         cache_read: 8,
         output: 10,
         cost: 0.375,
+        ..Usage::default()
     };
     let opus = Usage {
         calls: 1,
@@ -328,6 +330,7 @@ fn a_merge_adds_every_usage_field_and_its_cost_by_model() {
         cache_read: 4,
         output: 5,
         cost: 0.5,
+        ..Usage::default()
     };
     assert_eq!(
         run.log.usage,
@@ -465,4 +468,26 @@ fn a_whole_diff_that_is_missing_or_that_one_read_returns_has_no_ranges_to_tell()
 
     assert_eq!(whole_reading(dir.path(), "lang-rust"), None);
     assert_eq!(whole_reading(dir.path(), "lang-toml"), None);
+}
+
+#[test]
+fn a_merge_adds_the_cache_writes_by_lifetime() {
+    let one = |five, hour| {
+        let mut log = RunLog::default();
+        log.usage.insert(
+            "claude-haiku-5-5".to_owned(),
+            Usage {
+                cache_write_5m: five,
+                cache_write_1h: hour,
+                ..Usage::default()
+            },
+        );
+        log
+    };
+    let mut sum = one(1, 10);
+
+    add_usage(&mut sum, &one(2, 20));
+
+    let u = &sum.usage["claude-haiku-5-5"];
+    assert_eq!((u.cache_write_5m, u.cache_write_1h), (3, 30));
 }
