@@ -16,10 +16,11 @@ say() { printf '%s\n' "$*"; blocked=1; }
 fail() { printf 'pr-blockers: %s\n' "$*" >&2; exit 2; }
 
 local_check() {
-  local sha shas
+  local sha shas header
   shas=$(git rev-list origin/main..HEAD) || fail "no origin/main to compare with"
   for sha in $shas; do
-    git cat-file commit "$sha" | sed '/^$/q' | grep -q '^gpgsig' ||
+    header=$(git cat-file commit "$sha" | sed '/^$/q')
+    grep -q '^gpgsig' <<<"$header" ||
       say "unsigned: $(git log -1 --format='%h %s' "$sha")"
   done
   if [ "$blocked" = 1 ]; then
