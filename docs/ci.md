@@ -120,6 +120,15 @@ is short, because a finding found late costs a whole round.
   why its agents ran. A comment made while a review runs waits for it
   and cancels no running review, so consent can be given at any time; of
   several comments made meanwhile, the newest one's review runs.
+- Every review writes a token-usage report (ENG-46), `review/usage/report.html`
+  and its data, `usage.json`, from the run logs, and the workflow keeps both
+  for 90 days as the `review-usage-<N>` artifact once the token scrub passed.
+  It shows what each agent's run used and cost by token class, what it was
+  handed and which files it read, what the round handed twice, and the
+  previous review's figures beside this one's. It only reports: a log,
+  fetch or write that fails is a warning and a note on the page, never a
+  failed review. `review-run usage --workdir . --out DIR` builds it again from
+  the logs of a job.
 - CI ends within ten minutes of a push. The slowest chain of jobs sets
   that; a job that grows toward its five-minute limit is split before it
   fails.
