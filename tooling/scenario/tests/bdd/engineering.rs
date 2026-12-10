@@ -20,6 +20,8 @@ pub struct Engineering {
     pub adrs: Vec<Adr>,
     pub drifts: Vec<Case>,
     pub flow: Workflow,
+    /// The review job's text, the scripts its steps run inlined.
+    pub job: String,
     /// The reviewer app's key, as a step last named it.
     pub key: String,
     /// Where the reviewer evaluation cases are read from (ENG-32).

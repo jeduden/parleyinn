@@ -77,7 +77,8 @@ pub const USAGE: &str = "usage: review-run --workdir DIR [--parallel N] [--deadl
 [--breaker-fraction N/D] \
 [--answers DIR [--answers-read-only]] [--previous FINDINGS] [--max-resumes N] [--summary FILE] \
 [--credential DIR]\n\
-       review-run answers drop KEY --answers DIR";
+       review-run answers drop KEY --answers DIR\n\
+       review-run usage --workdir DIR --out DIR [--previous USAGE_JSON] [--previous-missing REASON] [--spent-before USD] [--credential DIR]";
 
 /// The command line, read.
 #[derive(Debug, Clone, PartialEq)]
@@ -126,6 +127,9 @@ pub fn run_with(
     let args: Vec<String> = args.into_iter().collect();
     if let Some(rest) = answers::subcommand(&args) {
         return answers::run(&rest, stdout, stderr);
+    }
+    if let Some(rest) = crate::usage_report::subcommand(&args) {
+        return crate::usage_report::run(&rest, stdout, stderr);
     }
     if let Some(rest) = previous::subcommand(&args) {
         return previous::run(&rest, stdout, stderr);

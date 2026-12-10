@@ -12,6 +12,9 @@ fn the_previous_command_of_review_run_starts_no_agent() {
         "target/debug/review-run previous check f",
         "target/release/review-run   previous check f",
         "cargo run -p review-run --   previous check f",
+        // The token-usage report (ENG-46) reads logs and starts none.
+        "cargo run --locked --quiet --offline -p review-run -- usage --workdir . --out review/usage",
+        "target/debug/review-run usage --workdir . --out o",
     ] {
         assert!(!runs_agent_step(text), "{text}");
         assert!(!runs_agents(text), "{text}");
@@ -24,6 +27,8 @@ fn every_other_use_of_review_run_still_starts_agents() {
         "cargo run --locked --quiet --offline -p review-run -- --workdir . previous",
         "cargo run -p review-run -- previously",
         "cargo run -p review-run -- previousx select",
+        "cargo run -p review-run -- usagex --workdir .",
+        "cargo run -p review-run -- --workdir . usage",
         "cargo run -p review-run -- --previous f --workdir .",
         "target/debug/review-run --previous f",
         "cargo run -p review-run -- answers drop K",

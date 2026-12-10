@@ -504,6 +504,8 @@ fn select_of_spend_names_every_artifact_by_the_same_origin_rule() {
             artifact(13, SPEND_NAME, "2026-11-01T12:30:00Z", 130, false),
             artifact(15, RERUN_NAME, "2026-11-01T14:00:00Z", 130, false),
             artifact(12, NAME, "2026-11-01T12:00:00Z", 130, false),
+            artifact(16, "review-usage-7", "2026-11-01T12:10:00Z", 130, false),
+            artifact(17, "review-usage-7", "2026-11-01T12:20:00Z", 140, false),
         ]),
     )
     .unwrap();
@@ -534,6 +536,11 @@ fn select_of_spend_names_every_artifact_by_the_same_origin_rule() {
             String::new()
         )
     );
+    // The newest usage report from a run of main's workflow.
+    assert_eq!(
+        line(&["--of", "usage"]).1,
+        "previous_artifact=16\nprevious_skipped=1\n"
+    );
     assert_eq!(
         line(&["--of", "findings"]).1,
         "previous_artifact=12\nprevious_skipped=0\n"
@@ -542,7 +549,7 @@ fn select_of_spend_names_every_artifact_by_the_same_origin_rule() {
     for (extra, want) in [
         (
             &["--of", "costs"][..],
-            "--of \"costs\" is neither findings nor spend",
+            "--of \"costs\" is neither findings, spend nor usage",
         ),
         (
             &["--except-run", "150"],

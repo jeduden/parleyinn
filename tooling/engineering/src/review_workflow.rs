@@ -229,13 +229,14 @@ fn starts_cli(line: &str) -> bool {
     })
 }
 
-/// The command of `review-run` that only picks and checks the findings
-/// a review carries: it returns before the command line reads an
-/// agent, so it starts none.
-const NO_AGENT_COMMAND: &str = "previous";
+/// The commands of `review-run` that only pick and check the findings
+/// a review carries, or write its token-usage report from the logs
+/// (ENG-46): each returns before the command line reads an agent, so
+/// it starts none.
+const NO_AGENT_COMMANDS: [&str; 2] = ["previous", "usage"];
 
 /// Whether `text` starts `review-run` in any spelling of it, other than
-/// as its [`NO_AGENT_COMMAND`]: the word after the marker, on the same
+/// as one of its [`NO_AGENT_COMMANDS`]: the word after the marker, on the same
 /// line, is that command and nothing longer, never a flag such as
 /// `--previous`. A marker ending its line starts `review-run` with no
 /// command at all.
@@ -247,7 +248,7 @@ fn starts_review_run(text: &str) -> bool {
             text.match_indices(marker).any(|(at, _)| {
                 let rest = text[at + marker.len()..].trim_start_matches([' ', '\t']);
                 let word = rest.split(char::is_whitespace).next().unwrap_or_default();
-                word != NO_AGENT_COMMAND
+                !NO_AGENT_COMMANDS.contains(&word)
             })
         })
 }

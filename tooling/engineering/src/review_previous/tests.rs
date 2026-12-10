@@ -321,3 +321,20 @@ fn a_warning_that_goes_into_the_runs_for_jq_is_named() {
     assert_eq!(got.len(), 1, "{got:?}");
     assert!(got[0].contains("stdout, into jq"), "{got:?}");
 }
+
+#[test]
+fn the_usage_report_s_and_the_spend_s_selection_are_not_the_findings_fetch() {
+    for of in ["usage", "spend"] {
+        let only = format!(
+            "      - name: a\n        run: cargo run -p review-run -- previous select --of {of}\n"
+        );
+
+        let got = workflow_problems(&only);
+
+        assert!(
+            got.iter()
+                .any(|p| p.contains("no step picks the previous review's findings")),
+            "{of}: {got:?}"
+        );
+    }
+}
