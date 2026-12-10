@@ -147,6 +147,12 @@ pub enum Counter {
     HookBudgetExceeded,
     /// A hook handler failed to record its hook observation (I6).
     HookFailed,
+    /// A `SessionStart` after a compaction answered no restore block
+    /// because the record could not be read (I6, INJ-01).
+    RestoreFailed,
+    /// A pin that restores was left out of a restore block because its
+    /// text no longer passes the pin bounds (I3, I6).
+    RestorePinRefused,
     /// A start marker was left behind by a hook handler the harness
     /// stopped before it finished (NFR-02).
     HookUnfinished,
@@ -223,6 +229,9 @@ pub enum Counter {
     /// A recall call was refused: its scope was not served, or the record
     /// holds a gap inside the range it asked for (RCL-04, RCL-05, I6).
     RecallRefused,
+    /// A pin candidate an agent proposed was refused, or its event could
+    /// not be appended to the record (PIN-02, PIN-03, I6).
+    PinCandidateRefused,
     /// A purge of a range was refused: the range holds an event a purge
     /// keeps, none that holds content, or lies in a run with a pending
     /// ingest marker (ADM-07, I6).
@@ -325,6 +334,8 @@ impl Counter {
             Self::HookInputRejected => "hook_input_rejected",
             Self::HookBudgetExceeded => "hook_budget_exceeded",
             Self::HookFailed => "hook_failed",
+            Self::RestoreFailed => "restore_failed",
+            Self::RestorePinRefused => "restore_pin_refused",
             Self::HookUnfinished => "hook_unfinished",
             Self::SessionBindingNotTaken => "session_binding_not_taken",
             Self::PromptCommitmentDropped => "prompt_commitment_dropped",
@@ -349,6 +360,7 @@ impl Counter {
             Self::RecallTruncated => "recall_truncated",
             Self::RecallNotRecorded => "recall_not_recorded",
             Self::RecallRefused => "recall_refused",
+            Self::PinCandidateRefused => "pin_candidate_refused",
             Self::PurgeRefused => "purge_refused",
             Self::PurgeUnfinished => "purge_unfinished",
             Self::TranscriptPrefixUnconfirmed => "transcript_prefix_unconfirmed",

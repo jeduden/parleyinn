@@ -1,0 +1,23 @@
+[package]
+name = "restore_block"
+version = "0.0.0"
+description = "The restore block's trusted text: the one crate that builds TrustedText, from qualifying pins and fixed text ParleyInn ships (SEC-07, ENG-16)"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+administration.workspace = true
+
+[dev-dependencies]
+record.workspace = true
+
+[lints]
+workspace = true
+
+# ENG-02: see crates/parinn/Cargo.toml.
+[package.metadata.parinn]
+responsibility = "Builds the restore block from trusted text alone"
+may-depend-on = ["administration"]
+may-dev-depend-on = ["record"]

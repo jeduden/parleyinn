@@ -258,8 +258,13 @@ fn starts_first(w: &mut World) -> Result<(), String> {
     crate::record_keys::ingest_one_line(w, "first")
 }
 
+/// PRV-12's composite commitment (ADR-2612061900) is not built yet: the step
+/// fails closed until the digest covers both public keys, so it cannot pass
+/// on a classical-only commitment.
+const COMPOSITE_COMMITMENT_BUILT: bool = false;
+
 #[then(
-    regex = r#"^a "minted" key event, the first event of the device seat that created the personal room, starts the genesis log, committing to the digest of its recovery key's public key$"#
+    regex = r#"^a "minted" key event, the first event of the device seat that created the personal room, starts the genesis log, committing to one SHA-384 digest of its recovery key, which names its hash and algorithm set and covers its Ed25519 and ML-DSA-87 public keys$"#
 )]
 fn genesis_minted(w: &mut World) -> Result<(), String> {
     let home = home(w)?;
@@ -284,6 +289,7 @@ fn genesis_minted(w: &mut World) -> Result<(), String> {
     .map_err(|e| e.to_string())?;
     if minted.check_minted(&node.device().public()).is_err()
         || !created
+        || !COMPOSITE_COMMITMENT_BUILT
         || minted.recovery != recovery.public().digest()
     {
         return Err("the genesis device seat does not begin with the device key's minted, committing to its recovery key".to_owned());

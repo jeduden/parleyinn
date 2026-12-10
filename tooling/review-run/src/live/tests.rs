@@ -100,6 +100,7 @@ fn agent_run(name: &str, failure: Option<&str>, reused: bool) -> AgentRun {
             cache_read: 3,
             output: 4,
             cost: 0.5,
+            ..Usage::default()
         },
     );
     let log = RunLog {

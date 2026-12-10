@@ -112,11 +112,11 @@ pub fn workflow_problems(job: &str) -> Vec<String> {
     }
     let steps = steps(job);
     let at = |needle: &str| steps.iter().position(|s| s.contains(needle));
-    // The spend is picked by the same command, `--of spend`: it is not
-    // the findings' fetch.
-    let fetch = steps
-        .iter()
-        .position(|s| s.contains("previous select") && !s.contains("--of spend"));
+    // The spend and the usage report are picked by the same command,
+    // `--of spend` and `--of usage`: neither is the findings' fetch.
+    let fetch = steps.iter().position(|s| {
+        s.contains("previous select") && !s.contains("--of spend") && !s.contains("--of usage")
+    });
     match fetch {
         None => problems.push(
             "no step picks the previous review's findings with review-run previous select"

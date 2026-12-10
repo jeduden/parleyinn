@@ -6,7 +6,7 @@
 //! searches, the result's answer, cost, turns and duration, and the
 //! model the run resolved to.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -20,6 +20,12 @@ pub struct Usage {
     pub calls: u64,
     pub fresh: u64,
     pub cache_write: u64,
+    /// The part of `cache_write` kept five minutes, when the result says.
+    #[serde(default)]
+    pub cache_write_5m: u64,
+    /// The part of `cache_write` kept one hour, when the result says.
+    #[serde(default)]
+    pub cache_write_1h: u64,
     pub cache_read: u64,
     pub output: u64,
     pub cost: f64,
@@ -139,8 +145,11 @@ impl RunLog {
 #[derive(Default)]
 struct Reading {
     log: RunLog,
-    /// The message ids seen, so a call's blocks count once.
-    seen: BTreeSet<String>,
+    /// Each message id's model and largest usage so far, so a call's
+    /// blocks count once, at the latest snapshot of its usage.
+    calls: BTreeMap<String, (String, Usage)>,
+    /// The result's `modelUsage`, applied once every call is summed.
+    model_usage: Value,
     /// Each main-thread read's place in `reads`, by its tool use id.
     reads: BTreeMap<String, usize>,
     /// Each main-thread search's place in `searches`, by its tool use id.
@@ -172,8 +181,7 @@ pub fn parse(text: &str) -> RunLog {
             _ => {}
         }
     }
-
-    reading.log
+    reading.finish()
 }
 
 impl Reading {
@@ -182,17 +190,16 @@ impl Reading {
     fn assistant(&mut self, value: &Value) {
         let main = value["parent_tool_use_id"].is_null();
         let message = &value["message"];
-        if let Some(id) = message["id"].as_str()
-            && self.seen.insert(id.to_owned())
-        {
+        if let Some(id) = message["id"].as_str() {
             let model = message["model"].as_str().unwrap_or("unknown");
             if main && self.log.resolved_model.is_empty() {
                 self.log.resolved_model = model.to_owned();
             }
-            add_usage(
-                self.log.usage.entry(model.to_owned()).or_default(),
-                &message["usage"],
-            );
+            let (_, seen) = self
+                .calls
+                .entry(id.to_owned())
+                .or_insert_with(|| (model.to_owned(), Usage::default()));
+            raise_usage(seen, &message["usage"]);
         }
         for block in message["content"].as_array().into_iter().flatten() {
             match block["type"].as_str() {
@@ -282,7 +289,22 @@ impl Reading {
         log.turns =
             usize::try_from(value["num_turns"].as_u64().unwrap_or_default()).unwrap_or(usize::MAX);
         log.duration_ms = value["duration_ms"].as_u64().unwrap_or_default();
-        add_model_usage(&mut log.usage, &value["modelUsage"]);
+        self.model_usage = value["modelUsage"].clone();
+    }
+
+    /// The log: each model's calls summed, then the result's
+    /// `modelUsage` laid over them.
+    fn finish(mut self) -> RunLog {
+        for (model, call) in self.calls.into_values() {
+            let into = self.log.usage.entry(model).or_default();
+            into.calls += 1;
+            into.fresh += call.fresh;
+            into.cache_write += call.cache_write;
+            into.cache_read += call.cache_read;
+            into.output += call.output;
+        }
+        add_model_usage(&mut self.log.usage, &self.model_usage);
+        self.log
     }
 }
 
@@ -300,27 +322,37 @@ fn number(value: &Value) -> Result<Option<usize>, ()> {
         .ok_or(())
 }
 
-/// Adds one call's `usage` to `into`.
-fn add_usage(into: &mut Usage, usage: &Value) {
+/// Raises `into`, one call's usage so far, to what `usage` shows: a
+/// stream's later events of a call carry its usage as it grew.
+fn raise_usage(into: &mut Usage, usage: &Value) {
     let n = |key: &str| usage[key].as_u64().unwrap_or_default();
-    into.calls += 1;
-    into.fresh += n("input_tokens");
-    into.cache_write += n("cache_creation_input_tokens");
-    into.cache_read += n("cache_read_input_tokens");
-    into.output += n("output_tokens");
+    into.fresh = into.fresh.max(n("input_tokens"));
+    into.cache_write = into.cache_write.max(n("cache_creation_input_tokens"));
+    into.cache_read = into.cache_read.max(n("cache_read_input_tokens"));
+    into.output = into.output.max(n("output_tokens"));
 }
 
-/// Takes each model's cost from the result's `modelUsage`, and the
-/// usage of a model the log's calls did not show, such as a model a
-/// subagent ran on whose calls the log did not forward.
+/// Takes each model's cost and, when it counts tokens, every token
+/// count from the result's `modelUsage`, which sums the whole run,
+/// subagents' calls and a call's final usage included: the source of
+/// truth over the stream's snapshots. A model the calls did not show
+/// is added.
 fn add_model_usage(into: &mut BTreeMap<String, Usage>, by_model: &Value) {
+    const COUNTS: [&str; 4] = [
+        "inputTokens",
+        "outputTokens",
+        "cacheReadInputTokens",
+        "cacheCreationInputTokens",
+    ];
     for (model, usage) in by_model.as_object().into_iter().flatten() {
         let entry = into.entry(model.clone()).or_default();
         entry.cost = usage["costUSD"].as_f64().unwrap_or_default();
-        if entry.calls == 0 {
+        if COUNTS.iter().any(|key| usage.get(key).is_some()) {
             let n = |key: &str| usage[key].as_u64().unwrap_or_default();
             entry.fresh = n("inputTokens");
             entry.cache_write = n("cacheCreationInputTokens");
+            entry.cache_write_5m = n("cacheCreationEphemeral5mInputTokens");
+            entry.cache_write_1h = n("cacheCreationEphemeral1hInputTokens");
             entry.cache_read = n("cacheReadInputTokens");
             entry.output = n("outputTokens");
         }
