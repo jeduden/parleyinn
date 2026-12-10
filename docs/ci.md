@@ -180,6 +180,15 @@ half that.
 `PARINN_REVIEW_CI_LOCAL=1` it runs `scripts/ci-local.sh` first. It stops
 when a gate failed.
 
+Main's ruleset refuses a commit without a verified signature, which shows
+only as a blocked merge, found late. `scripts/pr-blockers.sh --local` before a
+push names each commit not yet on `origin/main` that carries no signature.
+`scripts/pr-blockers.sh <number>` names what blocks an open pull request: each
+unverified commit with GitHub's reason, a conflict, a branch behind main, a
+failing check. An agent that opened a pull request runs it before reporting
+the pull request as waiting only on review, and re-signs and force-pushes its
+own branch when it finds an unsigned commit.
+
 ## Result receipts
 
 A result receipt carries the gates' results run here, signed (ENG-42). The

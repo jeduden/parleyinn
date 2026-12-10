@@ -188,8 +188,9 @@ Open only the [SRS](docs/srs/index.md) section a task touches.
 ## Development Workflow
 
 - Red/Green TDD: failing test, pass, commit; keep commits small, one change each
-- Run tools through `mise exec --`; `mdsmith check .` must pass before a push
-- Run `scripts/review-local.sh` before a push ([ci.md](docs/ci.md))
+- Run tools through `mise exec --`; `mdsmith check .` must pass before a push,
+  as must `scripts/review-local.sh` and `scripts/pr-blockers.sh --local`;
+  call a PR waiting on review only after `scripts/pr-blockers.sh <number>`
 - A harness session's main agent hands code changes to specialized subagents
 - Never modify `.mdsmith.yml` (linter configuration) without explicit consent
 - Every direct dependency needs an accepted ADR under `docs/adr/`, listed in
@@ -247,9 +248,8 @@ file goes deep on it (`.claude/agents/domain-model-*.md`). Consult them:
   key or event;
 - on docs, UX and UI copy, and developer experience: errors, help, logs, setup.
 
-Speak only in the domain model's concepts. A new concept lands there before
-anything uses it. Its findings block a change until fixed or the stakeholder
-rules on them.
+Speak only in the domain model's concepts. A new concept lands there first.
+Its findings block a change until fixed or the stakeholder rules on them.
 
 ## Agents
 
