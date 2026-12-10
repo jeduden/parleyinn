@@ -341,3 +341,12 @@ fn terminated_ends_a_text_with_one_newline() {
     assert_eq!(terminated("a"), "a\n");
     assert_eq!(terminated("a\n"), "a\n");
 }
+
+#[test]
+fn an_invariant_a_finding_cites_is_no_requirement_to_read() {
+    let report = "crates/x/src/a.rs:2 — if not addressed: it panics — I9, ENG-04\n";
+
+    let (_, ids) = cited(&[report]);
+
+    assert_eq!(ids, BTreeSet::from(["ENG-04".to_owned()]));
+}
