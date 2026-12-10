@@ -28,6 +28,20 @@ local_check() {
   fi
 }
 
+# Prints the items of every page of a list endpoint, one JSON array per
+# page; $2 is the jq path to the array. Reads past the 100th item, so no
+# blocker hides beyond the first page.
+all_pages() {
+  local page=1 body count
+  while :; do
+    body=$(gh api "$1?per_page=100&page=$page") || return 1
+    count=$(jq "$2 | length" <<<"$body") || return 1
+    jq -c "$2" <<<"$body"
+    [ "$count" -lt 100 ] && return 0
+    page=$((page + 1))
+  done
+}
+
 pull_check() {
   local n=$1 repo=${REPO:-} pr head state
   if [ -z "$repo" ]; then
@@ -38,8 +52,8 @@ pull_check() {
   state=$(jq -r .mergeable_state <<<"$pr")
 
   local commits unverified
-  commits=$(gh api "repos/$repo/pulls/$n/commits?per_page=100") || fail "cannot read its commits"
-  unverified=$(jq -r '.[] | select(.commit.verification.verified | not)
+  commits=$(all_pages "repos/$repo/pulls/$n/commits" .) || fail "cannot read its commits"
+  unverified=$(jq -rs 'add | .[] | select(.commit.verification.verified | not)
     | "unverified (\(.commit.verification.reason)): \(.sha[0:9]) \(.commit.message | split("\n")[0])"' <<<"$commits")
   if [ -n "$unverified" ]; then
     say "$unverified"
@@ -48,10 +62,10 @@ pull_check() {
   [ "$state" = dirty ] && say "merge conflict with main"
   [ "$state" = behind ] && say "branch is behind main"
 
-  local failing
-  failing=$(gh api "repos/$repo/commits/$head/check-runs?per_page=100" --jq \
-    '.check_runs[] | select(.conclusion | IN("failure","cancelled","timed_out")) | "failing check: \(.name)"') ||
-    fail "cannot read its checks"
+  local failing checks
+  checks=$(all_pages "repos/$repo/commits/$head/check-runs" .check_runs) || fail "cannot read its checks"
+  failing=$(jq -rs 'add | .[] | select(.conclusion | IN("failure","cancelled","timed_out"))
+    | "failing check: \(.name)"' <<<"$checks")
   [ -n "$failing" ] && say "$failing"
 
   [ "$blocked" = 0 ] && echo "no blocker found besides review (mergeable_state: $state)"
