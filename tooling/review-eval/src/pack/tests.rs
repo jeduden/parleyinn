@@ -325,3 +325,19 @@ fn touched_reads_only_the_heads_of_the_touched_section() {
         ["REC-01"]
     );
 }
+
+#[test]
+fn a_line_in_no_form_names_its_place() {
+    let report = "docs/b.md:1 — in no form: it reads oddly\noutcome: findings — one\n";
+
+    let (places, ids) = cited(&[report]);
+
+    assert_eq!(places, BTreeSet::from([("docs/b.md".to_owned(), 1)]));
+    assert!(ids.is_empty());
+}
+
+#[test]
+fn terminated_ends_a_text_with_one_newline() {
+    assert_eq!(terminated("a"), "a\n");
+    assert_eq!(terminated("a\n"), "a\n");
+}
