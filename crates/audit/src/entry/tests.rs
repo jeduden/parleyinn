@@ -106,6 +106,8 @@ fn each_counter_of_hook_runs_and_prompts_has_its_name() {
         (Counter::HookInputRejected, "hook_input_rejected"),
         (Counter::HookBudgetExceeded, "hook_budget_exceeded"),
         (Counter::HookFailed, "hook_failed"),
+        (Counter::RestoreFailed, "restore_failed"),
+        (Counter::RestorePinRefused, "restore_pin_refused"),
         (Counter::HookUnfinished, "hook_unfinished"),
         (Counter::SessionBindingNotTaken, "session_binding_not_taken"),
         (
@@ -142,6 +144,7 @@ fn each_counter_of_the_mcp_server_has_its_name() {
         (Counter::RecallTruncated, "recall_truncated"),
         (Counter::RecallNotRecorded, "recall_not_recorded"),
         (Counter::RecallRefused, "recall_refused"),
+        (Counter::PinCandidateRefused, "pin_candidate_refused"),
         (Counter::PurgeRefused, "purge_refused"),
         (Counter::PurgeUnfinished, "purge_unfinished"),
         (Counter::IngestSourceUnread, "ingest_source_unread"),

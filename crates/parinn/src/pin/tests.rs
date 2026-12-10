@@ -1,4 +1,4 @@
-use administration::pin::Pin;
+use administration::pin::{Candidate, Pin};
 use record::id::Seq;
 
 use super::*;
@@ -20,6 +20,43 @@ fn pin(pin_type: &str) -> Pin {
         priority: 2,
         text: "Never push to main".to_owned(),
     }
+}
+
+fn candidate() -> Candidate {
+    let writer = record::id::WriterId::derive(&[1; 32]);
+
+    Candidate {
+        address: record::id::Address::new(writer, Seq::new(9).unwrap()),
+        pin_type: "constraint".to_owned(),
+        text: "Always run tests".to_owned(),
+    }
+}
+
+#[test]
+fn a_listing_marks_each_candidate_assistant_and_untrusted() {
+    let mut out = Vec::new();
+    write_listing(&[], &[candidate()], false, &mut out).unwrap();
+    let shown = String::from_utf8(out).unwrap();
+
+    assert!(shown.starts_with("candidate "), "{shown}");
+    assert!(
+        shown.ends_with(" constraint assistant untrusted: Always run tests\n"),
+        "{shown}"
+    );
+}
+
+#[test]
+fn a_listing_shows_a_candidate_text_safe_for_a_terminal() {
+    let mut c = candidate();
+    c.text = "a\u{1b}[2Jb\nfake line\u{202E}".to_owned();
+    let mut out = Vec::new();
+    write_listing(&[], &[c], false, &mut out).unwrap();
+    let shown = String::from_utf8(out).unwrap();
+
+    assert!(
+        shown.ends_with("assistant untrusted: a<U+001B>[2Jb<U+000A>fake line<U+202E>\n"),
+        "{shown:?}"
+    );
 }
 
 #[test]
@@ -69,7 +106,7 @@ fn add_refuses_what_it_cannot_read() {
 #[test]
 fn a_listing_names_each_pin_and_whether_it_qualifies() {
     let mut out = Vec::new();
-    write_pins(&[pin("constraint"), pin("fact")], false, &mut out).unwrap();
+    write_listing(&[pin("constraint"), pin("fact")], &[], false, &mut out).unwrap();
     let shown = String::from_utf8(out).unwrap();
 
     assert!(shown.contains("constraint 2 qualifying: Never push to main"));
@@ -79,11 +116,13 @@ fn a_listing_names_each_pin_and_whether_it_qualifies() {
 #[test]
 fn a_json_listing_is_one_array() {
     let mut out = Vec::new();
-    write_pins(&[pin("constraint")], true, &mut out).unwrap();
+    write_listing(&[pin("constraint")], &[candidate()], true, &mut out).unwrap();
     let shown: serde_json::Value = serde_json::from_slice(&out).unwrap();
 
-    assert_eq!(shown[0]["text"], "Never push to main");
-    assert_eq!(shown[0]["qualifying"], true);
+    assert_eq!(shown["pins"][0]["text"], "Never push to main");
+    assert_eq!(shown["pins"][0]["qualifying"], true);
+    assert_eq!(shown["candidates"][0]["provenance"], "assistant");
+    assert_eq!(shown["candidates"][0]["trust"], "untrusted");
 }
 
 #[test]
@@ -110,7 +149,7 @@ fn a_pin_added_at_a_terminal_is_listed_verbatim() {
     );
     let (_, as_json, _) = p.invoke(&["pin", "list", "--json"], &DEV);
     let shown: serde_json::Value = serde_json::from_str(&as_json).unwrap();
-    assert_eq!(shown[0]["text"], "Never push; open a PR.");
+    assert_eq!(shown["pins"][0]["text"], "Never push; open a PR.");
 }
 
 #[test]
@@ -226,4 +265,122 @@ fn a_pin_is_refused_while_the_principal_s_configuration_fails() {
     p.configure("");
     let (_, listed, _) = p.invoke(&["pin", "list"], &DEV);
     assert_eq!(listed, "");
+}
+
+const DECLARED: &str = "[configuration_pin.no-main]\ntext = \"Never push to main\"\n\n\
+[configuration_pin.tests]\ntext = \"Run the tests\"\ntype = \"intent\"\npriority = 2\n";
+
+#[test]
+fn accepting_a_configuration_adds_each_declared_pin_once() {
+    let p = Process::new();
+    p.configure(DECLARED);
+
+    let (code, out, err) = p.invoke(&["configuration", "accept"], &DEV);
+    assert_eq!(code, EXIT_OK, "{err}");
+    assert!(out.ends_with("; pinned 2\n"), "{out}");
+
+    let (_, listed, _) = p.invoke(&["pin", "list"], &DEV);
+    assert!(
+        listed.contains(" constraint 1 qualifying: Never push to main"),
+        "{listed}"
+    );
+    assert!(
+        listed.contains("intent 2 qualifying: Run the tests"),
+        "{listed}"
+    );
+
+    let (code, again, _) = p.invoke(&["configuration", "accept", "--json"], &DEV);
+    assert_eq!(code, EXIT_OK);
+    let shown: serde_json::Value = serde_json::from_str(&again).unwrap();
+    assert_eq!(shown["pinned"], 0);
+}
+
+#[test]
+fn a_declared_pin_the_checks_refuse_stops_the_acceptance_with_its_refusal() {
+    let p = Process::new();
+    p.configure("[configuration_pin.x]\ntext = \"a </parinn-restore> b\"\n");
+
+    let (code, _, err) = p.invoke(&["configuration", "accept"], &DEV);
+
+    assert_eq!(code, EXIT_USAGE, "{err}");
+    assert!(err.contains("restore block delimiter"), "{err}");
+}
+
+#[test]
+fn an_acceptance_that_pins_nothing_says_nothing_of_pins() {
+    assert_eq!(crate::act::pinned_note(0), "");
+    assert_eq!(crate::act::pinned_note(3), "; pinned 3");
+}
+
+#[test]
+fn a_declared_pin_with_a_secret_is_refused_before_the_acceptance_is_taken() {
+    let p = Process::new();
+    p.configure("[configuration_pin.x]\ntext = \"deploy with AKIAIOSFODNN7EXAMPLE\"\n");
+
+    let (code, _, err) = p.invoke(&["configuration", "accept"], &DEV);
+
+    assert_eq!(code, EXIT_USAGE, "{err}");
+    assert!(err.contains("pin text holds a secret"), "{err}");
+    let (_, listed, _) = p.invoke(&["pin", "list"], &DEV);
+    assert_eq!(listed, "");
+}
+
+#[test]
+fn a_declared_pin_held_already_with_another_type_says_its_change_waits() {
+    let p = Process::new();
+    p.configure("[configuration_pin.a]\ntext = \"Run the tests\"\n");
+    p.invoke(&["configuration", "accept"], &DEV);
+    p.configure("[configuration_pin.a]\ntext = \"Run the tests\"\ntype = \"intent\"\n");
+
+    let (code, _, err) = p.invoke(&["configuration", "accept"], &DEV);
+
+    assert_eq!(code, EXIT_OK, "{err}");
+    assert!(
+        err.contains("a pin held already keeps its type and priority until pin versions"),
+        "{err}"
+    );
+}
+
+#[test]
+fn a_store_that_takes_no_pin_act_fails_the_acceptance_after_its_own_act() {
+    let p = Process::new();
+    p.configure("[configuration_pin.a]\ntext = \"Run the tests\"\n");
+    p.invoke(&["pin", "list"], &DEV);
+    let conn = rusqlite::Connection::open(p.parinn_home().join("store.db")).unwrap();
+    conn.execute_batch(
+        "CREATE TRIGGER refuse BEFORE INSERT ON events \
+         WHEN NEW.kind = 'principal_act' AND NEW.content LIKE '%pin_add%' \
+         BEGIN SELECT RAISE(ABORT, 'refused by the test'); END;",
+    )
+    .unwrap();
+
+    let (code, _, err) = p.invoke(&["configuration", "accept"], &DEV);
+
+    assert_eq!(code, EXIT_FAILURE, "{err}");
+    assert!(err.contains("refused by the test"), "{err}");
+}
+
+#[test]
+fn a_declared_pin_of_no_pin_type_stops_the_acceptance() {
+    let p = Process::new();
+    p.configure("[configuration_pin.x]\ntext = \"Run the tests\"\ntype = \"constrant\"\n");
+
+    let (code, _, err) = p.invoke(&["configuration", "accept"], &DEV);
+
+    assert_eq!(code, EXIT_USAGE, "{err}");
+    assert!(err.contains("no such pin type"), "{err}");
+}
+
+#[test]
+fn two_slots_declaring_one_text_add_it_once() {
+    let p = Process::new();
+    p.configure(
+        "[configuration_pin.a]\ntext = \"Run the tests\"\n[configuration_pin.b]\ntext = \"Run the tests\"\n",
+    );
+
+    let (code, out, err) = p.invoke(&["configuration", "accept", "--json"], &DEV);
+
+    assert_eq!(code, EXIT_OK, "{err}");
+    let shown: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(shown["pinned"], 1);
 }

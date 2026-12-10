@@ -4,10 +4,14 @@
 //! repository's configuration writes is ever one (I2). The pins, and
 //! which of them qualify, are a function of those acts (I10).
 
-use record::id::Seq;
+use record::event::EventKind;
+use record::id::{Address, Seq};
 use serde_json::Value;
+use store::Store;
 
+use crate::AdminError;
 use crate::act::Recorded;
+use crate::node::Node;
 
 /// The act's name in the record.
 pub const ADD: &str = "pin_add";
@@ -81,6 +85,38 @@ pub fn check_text(text: &str) -> Result<(), TextRefusal> {
     }
 }
 
+/// A pin candidate as the record holds it: text an agent proposed, with
+/// the address of the event that holds it. Never a pin, and with no pin
+/// author: it is untrusted (PIN-02).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Candidate {
+    pub address: Address,
+    pub pin_type: String,
+    pub text: String,
+}
+
+/// The pin candidates in `node`'s device seat's writer, in seq order.
+///
+/// # Errors
+///
+/// Fails when the store does.
+pub fn candidates(store: &Store, node: &Node) -> Result<Vec<Candidate>, AdminError> {
+    let log = store.log(node.device_writer())?;
+
+    Ok(log
+        .into_iter()
+        .filter(|s| s.link.header.kind == EventKind::PinCandidate)
+        .filter_map(|s| {
+            let content = s.content?;
+            Some(Candidate {
+                address: s.link.header.address,
+                pin_type: content.get("pin_type")?.as_str()?.to_owned(),
+                text: content.get("text")?.as_str()?.to_owned(),
+            })
+        })
+        .collect())
+}
+
 /// A pin as the record holds it: the act that added it, its room, its
 /// pin type, its pin priority and its text, verbatim.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -99,6 +135,49 @@ impl Pin {
     pub fn qualifies(&self) -> bool {
         restores(&self.pin_type)
     }
+}
+
+/// A pin the principal's configuration declares under one slot (PIN-01,
+/// ADM-04).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Declared {
+    pub slot: String,
+    pub pin_type: String,
+    pub priority: u64,
+    pub text: String,
+}
+
+/// The configuration pins `settings`, the settings a configuration
+/// acceptance recorded, declare, in slot order. A slot with no text is
+/// none; its pin type defaults to `constraint` and its pin priority to 1,
+/// as `parinn pin add` defaults them.
+#[must_use]
+pub fn declared(settings: &serde_json::Value) -> Vec<Declared> {
+    let Some(map) = settings.as_object() else {
+        return Vec::new();
+    };
+    let slots: std::collections::BTreeSet<&str> = map
+        .keys()
+        .filter_map(|k| k.strip_prefix("configuration_pin.")?.split('.').next())
+        .collect();
+
+    slots
+        .into_iter()
+        .filter_map(|slot| {
+            let get = |setting: &str| map.get(&format!("configuration_pin.{slot}.{setting}"));
+            Some(Declared {
+                slot: slot.to_owned(),
+                text: get("text")?.as_str()?.to_owned(),
+                pin_type: get("type")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("constraint")
+                    .to_owned(),
+                priority: get("priority")
+                    .and_then(serde_json::Value::as_u64)
+                    .unwrap_or(1),
+            })
+        })
+        .collect()
 }
 
 /// The pins the acts `acts` add, in seq order. An act that does not

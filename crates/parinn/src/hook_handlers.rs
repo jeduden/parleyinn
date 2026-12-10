@@ -278,7 +278,14 @@ impl Job {
             Recording::new(&self, home, sources).record(&decoded, call.as_ref());
         }
 
-        Ok(String::new())
+        let compacted =
+            self.hook == Hook::SessionStart && decoded.input.source.as_deref() == Some("compact");
+
+        Ok(self
+            .home
+            .as_ref()
+            .filter(|_| compacted)
+            .map_or_else(String::new, |(home, _)| crate::restore::of(home, self.now)))
     }
 }
 

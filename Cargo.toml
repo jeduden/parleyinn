@@ -54,6 +54,7 @@ mcp = { path = "crates/mcp" }
 provenance = { path = "crates/provenance" }
 record = { path = "crates/record" }
 redaction = { path = "crates/redaction" }
+restore_block = { path = "crates/restore_block" }
 room = { path = "crates/room" }
 repository = { path = "crates/repository" }
 search = { path = "crates/search" }

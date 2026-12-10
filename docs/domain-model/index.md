@@ -13,8 +13,8 @@ documentation and every screen use only them. These files are their one source;
 the [specification](../srs/index.md) defines no terms and links here. Every
 ParleyInn concept has one name and every word one meaning. Where English uses
 one
-word for several things, each sense gets a qualified name, such as a branch link
-or a held request. An outside thing keeps its own name when its domain qualifies
+word for several things, each sense is qualified, as in a branch link or a held
+request. An outside thing keeps its own name when its domain qualifies
 it: a network or email address, a command-line flag, a code owner or a persona
 name.
 
@@ -25,8 +25,8 @@ These verbs each have one job:
 - A principal, an agent or a run *has a seat in* a room through any of its seats
   that is a member, its agents' run seats included; an agent has a seat in a
   room through its runs' seats that are members.
-- A node *holds* writer logs, rooms and whatever else it stores. "Owns" is said
-  of rooms and "holds" of nodes ("held request" and "hold window" are names);
+- A node *holds* writer logs, rooms and whatever else it stores. "Owns" is
+  said of rooms, "holds" of nodes ("held request" and "hold window" are names);
   "holds a room" never means owning a room or being a member of it.
 
 ## Concepts
@@ -99,11 +99,11 @@ errors and logs use the model's words.
   `--writer`, `--run`, `--room`.
 - The versioned `kind` filter of `event_search` is the one retained exception:
   it selects a provenance class family under RCL-02 and never an event kind.
-- A **settings key** names one setting in a settings layer:
-  `<concept>.<setting>`, or `<concept>.<room>.<setting>` or
-  `<concept>.<room>.<qualifier>` per room, the concept singular and in snake
-  case (`node.deployment_mode`). A multi-word concept is snake case in MCP tools
-  and settings keys, kebab case in CLI commands.
+- A **settings key** names a setting in a settings layer:
+  `<concept>.<setting>`, `<concept>.<room>.<setting>` (or `.<qualifier>`) per
+  room, or `<concept>.<slot>.<setting>` per configuration pin; the concept
+  singular, snake case (`node.deployment_mode`). A multi-word concept is snake
+  case in MCP tools and settings keys, kebab in CLI commands.
 - Layout words (such as tab, panel, pane, gutter, sheet, stack, tile, pill,
   rail, composer and command palette) name parts of a screen, never concepts.
 - ParleyInn defines no slash commands. A harness skill may call MCP tools or the
@@ -167,7 +167,7 @@ The review's tooling words are engineering-tooling words too, described in
   pull-request state.
 - **Run list**: a review's file with one entry per agent run, holding its
   tokens, its cost and why its answer was not taken.
-- **Run report**: the static HTML built from the run list.
+- **Run report**: the static HTML of the run list or of the run logs.
 - **Answer key, answer store**: a hash of everything one review agent's answer
   depends on, and the directory of accepted answers filed under such keys. The
   key is a content hash, not a ParleyInn key and not a seat or signing key.
@@ -186,15 +186,15 @@ The run list's `verdict` and `attempt` fields are ENG-28 and ENG-32 tool
 fields, covered by the engineering-tooling carve-out above.
 
 A review here is one run of the whole review of a pull request. An agent run is
-one run of a review's agent, and a case run one run of a reviewer component on a
+one run of a review's agent, a case run one run of a reviewer component on a
 case; neither is a ParleyInn run, and a run-list entry is no span.
 
 Build and packaging words have no ParleyInn meaning: crate, lockfile, release
 build, executable, release target and GitHub action. They are
 engineering-tooling words.
 Requirements may use them in their ordinary sense wherever they name a
-built artifact, as ADM-01 does with "core executable" and the `licenses`
-entry of the command-line section does.
+built artifact, as ADM-01 does with "core executable" and the command-line
+section's `licenses` entry.
 
 ## Changing the model
 

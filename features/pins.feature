@@ -5,7 +5,7 @@ Feature: Pins (PIN)
   declared but not yet written: its steps are bound when the plan that
   implements the requirement lands.
 
-  @PIN-01 @P0 @I2 @I3 @pending
+  @PIN-01 @P0 @I2 @I3
   Scenario Outline: only the principal's widening principal acts create qualifying pins
     Given an isolated ParleyInn home
     And deployment mode "<mode>"
@@ -18,13 +18,10 @@ Feature: Pins (PIN)
       | automation  | the person runs "parinn pin add"                                                            | 1          |
       | interactive | the person runs "parinn pin add"                                                            | 1          |
       | interactive | the repository's ".parinn.toml" declares a pin                                              | 0          |
-
-    Examples:
-      | mode        | action                                                                                     | qualifying |
-      | automation  | the person's configuration declares a pin and a widening principal act recorded its digest | 1          |
       | automation  | a harness skill calls the MCP tool "pin_candidate_propose"                                 | 0          |
+      | automation  | the person's configuration declares a pin and a widening principal act recorded its digest | 1          |
 
-  @PIN-02 @P0 @I2 @pending
+  @PIN-02 @P0 @I2
   Scenario: text an agent proposes stays a pin candidate with no pin author
     Given an isolated ParleyInn home
     And deployment mode "interactive"

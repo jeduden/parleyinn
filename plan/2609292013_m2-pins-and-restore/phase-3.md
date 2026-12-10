@@ -1,7 +1,7 @@
 ---
 n: 3
 title: "A pin survives one compaction in the restore block"
-status: "🔲"
+status: "✅"
 result: false
 ---
 # Phase 3: a pin survives one compaction in the restore block

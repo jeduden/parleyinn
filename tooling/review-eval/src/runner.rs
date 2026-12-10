@@ -30,6 +30,13 @@ pub const DISALLOWED: &str = "Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch,Ag
 /// `--disallowedTools`.
 pub const SETTINGS: &str = r#"{"permissions":{"blockReadsOutsideWorkingDirectories":true}}"#;
 
+/// The prompt cache every run writes, set in its environment: five
+/// minutes. On a Claude subscription the command line writes the hour's
+/// cache unasked, at twice the input price against 1.25 times for five
+/// minutes, and a run is one session of minutes whose prefix no run an
+/// hour later starts from. The variable outranks every setting.
+pub const CACHE_TTL: (&str, &str) = ("CLAUDE_CODE_PROMPT_CACHE_TTL", "5m");
+
 /// The most, in US dollars, one specialist's run may spend, passed as
 /// `--max-budget-usd`: real specialist runs cost 0.01 to 0.22 each, so
 /// this leaves room for a long diff, stops a run gone round in circles,
@@ -242,9 +249,13 @@ pub fn command_over(
     }
     let refs: Vec<&str> = args.iter().map(String::as_str).collect();
 
-    Command::new(PROGRAM, &refs, &world.main)
+    let mut command = Command::new(PROGRAM, &refs, &world.main)
         .logging_to(log)
-        .within(deadline)
+        .within(deadline);
+    command
+        .env
+        .push((CACHE_TTL.0.to_owned(), CACHE_TTL.1.to_owned()));
+    command
 }
 
 /// Runs `command` and reads its log.

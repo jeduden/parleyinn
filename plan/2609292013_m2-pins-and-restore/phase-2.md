@@ -1,7 +1,7 @@
 ---
 n: 2
 title: "A pin candidate an agent proposes never restores"
-status: "🔲"
+status: "✅"
 result: false
 ---
 # Phase 2: a pin candidate an agent proposes never restores

@@ -409,6 +409,7 @@ PRV-10 ships, for that principal's own agents only (I2).
 | `redaction.extra_patterns`                                                                   | `[]`                     | No                                   |
 | `flag.enabled`                                                                               | `true`                   | Only `true`                          |
 | `retention_policy.<room>.<provenance>` (`*` for every room)                                  | keep forever             | No                                   |
+| `configuration_pin.<slot>.text` / `.type` / `.priority` (PIN-01)                             | unset                    | No                                   |
 | `kernel.enabled`                                                                             | `true` (when shipped)    | Only to `false`                      |
 | `kernel.wall_seconds` / `kernel.memory_mib`                                                  | 10 / 512                 | Only lower                           |
 | `recall.default_scope`                                                                       | `run`                    | Only `run`                           |

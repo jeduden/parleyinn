@@ -193,7 +193,7 @@ fn no_key_anywhere(w: &mut World) -> Result<(), String> {
 }
 
 #[then(
-    regex = r#"^a structural key event in the device seat in the personal room carries only its kind "minted", the device key's fingerprint, the digest of its recovery key's public key and its signatures$"#
+    regex = r#"^a structural key event in the device seat in the personal room carries only its kind "minted", the device key's fingerprint, the digest of its recovery key and its signatures$"#
 )]
 fn minted_carries_only(w: &mut World) -> Result<(), String> {
     let home = home(w)?;

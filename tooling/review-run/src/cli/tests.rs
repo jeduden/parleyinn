@@ -860,3 +860,24 @@ fn a_value_that_does_not_encode_is_an_error_naming_its_file() {
 }
 
 mod failures;
+
+#[test]
+fn the_usage_command_runs_without_starting_an_agent() {
+    let dir = TempDir::new().unwrap();
+    let out_dir = dir.path().join("usage");
+    let line = args(&[
+        "usage",
+        "--workdir",
+        dir.path().to_str().unwrap(),
+        "--out",
+        out_dir.to_str().unwrap(),
+    ]);
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let host = FakeHost::new(|_| Err("no agent runs".to_owned()));
+
+    let code = run(&host, line, &mut out, &mut err);
+
+    assert_eq!(code, 0, "{}", String::from_utf8_lossy(&err));
+    assert!(out_dir.join("usage.json").is_file());
+    assert!(host.agents().is_empty());
+}

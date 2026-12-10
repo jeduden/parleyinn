@@ -274,7 +274,7 @@ Feature: Provenance and trust (PRV)
   Scenario: the node's device keys form a key event log whose rotations its recovery key signs, and a key event that breaks its rules is void
     Given an isolated ParleyInn home with no authenticator
     When ParleyInn starts for the first time
-    Then a "minted" key event, the first event of the device seat that created the personal room, starts the genesis log, committing to the digest of its recovery key's public key
+    Then a "minted" key event, the first event of the device seat that created the personal room, starts the genesis log, committing to one SHA-384 digest of its recovery key, which names its hash and algorithm set and covers its Ed25519 and ML-DSA-87 public keys
     Given a witnessed run whose run seat the device key certified, with a certificate record, and a pin "P" written from the device seat
     And another process that can append to the store but cannot use the device key
     When that process appends a "revoked" of the current device key signed by none of the revoked key, its recovery key or a principal key
@@ -282,7 +282,7 @@ Feature: Provenance and trust (PRV)
     When that process appends a "rotated" key event not signed by the committed recovery key
     Then it is void, audited and counted, and "parinn verify" exits non-zero naming it
     When the person runs "parinn device-key rotate" at the controlling terminal
-    Then a "rotated" key event follows the newest one, carries the recovery key's public key and the device seat writer's chain head, is signed by the recovery key and by the key it replaces, names a freshly minted device key, and a new recovery key is minted and written in the same act
+    Then a "rotated" key event follows the newest one, carries every public key of the recovery key, which hash to the digest the key event before it committed to, and the device seat writer's chain head, is signed by the recovery key and by the key it replaces, names a freshly minted device key, and a new recovery key is minted and written in the same act
     When the rotation's signature is copied into a confirm, a choose or a reject
     Then each verifies as nothing, since every signature names its kind, and each is audited and counted
     When a "minted anew" carries a chain head at a lower seq than a certificate record of the key it replaces
@@ -410,7 +410,7 @@ Feature: Provenance and trust (PRV)
     Then the waiting appends land and no "minted anew" was recorded
     Given a second isolated ParleyInn home with no authenticator and no managed-policy recipient key
     When ParleyInn starts there for the first time
-    Then its recovery key is kept in an entry of its own, and "parinn status" shows it is on the node
+    Then its recovery key, a composite of an Ed25519 key and an ML-DSA-87 key, is kept in an entry of its own, and "parinn status" shows it is on the node
     When the person runs "parinn recovery-key write" at the controlling terminal, naming a new file outside every worktree and the ParleyInn home, and types a passphrase twice
     Then the file is created exclusively, readable only by the person's OS user, holds none of the recovery key's bytes raw, hex or base64, its header names the key derivation's parameters, it is read back and checked against the committed digest, and only then is the recovery key erased from the node
     And the principal act is recorded with provenance "operator" and names no file
@@ -420,8 +420,15 @@ Feature: Provenance and trust (PRV)
     Then the recovery key stays on the node, and the failure is counted and audited
     When the person runs "parinn device-key rotate" with that file and a wrong passphrase
     Then it is refused, counted and audited
+    When a rotation carries a valid signature from only one of the recovery key's two keys
+    Then it is void, audited and counted
     When a managed-policy listing naming a recipient key and a directory is recorded
     Then each new recovery key is written at once, encrypted to the recipient key, to a new file in that directory, audited, and erased from the node
+    Given a third isolated ParleyInn home with an enrolled authenticator that holds an Ed25519 key but cannot hold an ML-DSA-87 key
+    When ParleyInn starts there for the first time
+    Then the authenticator supplies the Ed25519 half and its private key never touches the node, ParleyInn mints and keeps only the ML-DSA-87 half in an entry of its own, and "parinn status" shows it is on the node
+    When a rotation carries a valid signature from the ML-DSA-87 half only
+    Then it is void, audited and counted
     And a recorded I2 security review of this requirement exists before it ships
 
   @PRV-18 @P0 @I2 @I6 @I10 @pending

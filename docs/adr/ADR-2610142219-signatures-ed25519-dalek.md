@@ -4,10 +4,9 @@ title: "The signatures: Ed25519 through ed25519-dalek"
 status: accepted
 scope: dependencies
 summary: >-
-  Device and seat keys, and the recovery keys ParleyInn mints, are Ed25519
-  keys; every signature ParleyInn makes is Ed25519 through ed25519-dalek,
-  verified strictly. Each
-  signature signs a label, its kind and the canonical body, so one kind
+  Device and seat keys are Ed25519 keys, and the recovery keys ParleyInn
+  mints are composites under ADR-2612061900. Every Ed25519 signature goes
+  through ed25519-dalek, verified strictly. Each signature signs a label, its kind and the canonical body, so one kind
   never verifies as another (PRV-12).
 ---
 # ADR-2610142219: The signatures
@@ -57,3 +56,6 @@ signatures. The default features stay on: precomputed tables, and
 - An authenticator that offers only P-256 (OWN-11) signs presence
   proofs in its own scheme; that choice is its requirement's to
   record.
+- ADR-2612061900 supersedes in part its recovery keys: they are a
+  composite of an Ed25519 key and an ML-DSA-87 key, and the key events
+  hold hybrid signatures.
