@@ -305,7 +305,7 @@ jobs:
           name: review-usage-${{ steps.pull_head.outputs.number }}
           path: review/usage/
           retention-days: 90
-          if-no-files-found: warn
+          overwrite: true
       # The run logs under review/logs/ stay in the job: they hold every
       # tool result an agent read, scrubbed of the token but whatever
       # else it read (ENG-28).

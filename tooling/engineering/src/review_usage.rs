@@ -234,6 +234,10 @@ fn upload_problems(step: &str) -> Vec<String> {
         ("path: review/usage/", "keeps no directory of the report"),
         ("retention-days: 90", "does not keep the report for 90 days"),
         ("continue-on-error: true", "may fail the review"),
+        (
+            "overwrite: true",
+            "keeps an earlier attempt's report on a rerun",
+        ),
     ]
     .into_iter()
     .filter(|(needle, _)| !step.contains(needle))

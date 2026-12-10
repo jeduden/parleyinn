@@ -133,10 +133,11 @@ fn an_upload_that_is_missing_or_before_the_scrub_is_named() {
 fn an_upload_missing_what_it_needs_is_named_for_each() {
     let got = upload_problems("uses: actions/upload-artifact@x\n");
 
-    assert_eq!(got.len(), 6, "{got:?}");
+    assert_eq!(got.len(), 7, "{got:?}");
     assert!(mentions(&got, "wait for the scrub to succeed"));
     assert!(mentions(&got, "90 days"));
     assert!(mentions(&got, "may fail the review"));
+    assert!(mentions(&got, "earlier attempt's report on a rerun"));
 }
 
 #[test]

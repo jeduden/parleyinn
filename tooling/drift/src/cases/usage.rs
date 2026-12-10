@@ -222,6 +222,17 @@ fn upload_cases() -> Vec<Case> {
             "may fail the review",
         ),
         case(
+            "a rerun of the review keeping the earlier attempt's token-usage report",
+            "ENG-46",
+            Injection::replace(
+                WORKFLOW,
+                "path: review/usage/\n          retention-days: 90\n          overwrite: true",
+                "path: review/usage/\n          retention-days: 90",
+            ),
+            check(),
+            "keeps an earlier attempt's report on a rerun",
+        ),
+        case(
             "the token-usage report kept under one name for every pull request",
             "ENG-46",
             Injection::replace(
