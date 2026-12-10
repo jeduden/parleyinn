@@ -397,6 +397,22 @@ fn context_points_at_the_pull_request_when_a_requirement_moved() {
 }
 
 #[test]
+fn context_points_at_the_pull_request_for_a_requirement_it_adds() {
+    let mut main = base();
+    main.requirements.remove(1);
+    let a = analyse(&main, &base(), "diff --git a/a.rs b/a.rs\n+REC-02\n", &[]);
+
+    let got = context(&a, &main, &base(), "lang-rust");
+
+    assert!(
+        got.contains(
+            "- `REC-02`, Pri P0, Ver T, Traces none: `pr-head/docs/srs/05.md`, offset 9, limit 4\n"
+        ),
+        "{got}"
+    );
+}
+
+#[test]
 fn context_points_at_main_for_a_requirement_the_pull_request_removes() {
     let mut head = base();
     head.requirements.remove(1);
