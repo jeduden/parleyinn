@@ -68,7 +68,12 @@ pull_check() {
     | "failing check: \(.name)"' <<<"$checks")
   [ -n "$failing" ] && say "$failing"
 
-  [ "$blocked" = 0 ] && echo "no blocker found besides review (mergeable_state: $state)"
+  if [ "$blocked" = 0 ]; then
+    case $state in
+      unknown | null | '') fail "GitHub has not computed whether it merges; run again shortly" ;;
+    esac
+    echo "no blocker found besides review (mergeable_state: $state)"
+  fi
 }
 
 case ${1:-} in
