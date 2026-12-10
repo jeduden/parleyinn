@@ -16,62 +16,69 @@ say() { printf '%s\n' "$*"; blocked=1; }
 fail() { printf 'pr-blockers: %s\n' "$*" >&2; exit 2; }
 
 local_check() {
-  local sha shas header
+  local sha shas commit header
   shas=$(git rev-list origin/main..HEAD) || fail "no origin/main to compare with"
   for sha in $shas; do
-    header=$(git cat-file commit "$sha" | sed '/^$/q')
-    grep -q '^gpgsig' <<<"$header" ||
-      say "unsigned: $(git log -1 --format='%h %s' "$sha")"
+    commit=$(git cat-file commit "$sha") || fail "cannot read commit $sha"
+    header=${commit%%$'\n\n'*}
+    case $'\n'$header in
+      *$'\ngpgsig '*) ;;
+      *) say "unsigned: $(git log -1 --format='%h %s' "$sha")" ;;
+    esac
   done
   if [ "$blocked" = 1 ]; then
     echo "sign them: git rebase --exec 'git commit --amend --no-edit -S' origin/main"
   fi
 }
 
-# Prints the items of every page of a list endpoint, one JSON array per
-# page; $2 is the jq path to the array. Reads past the 100th item, so no
-# blocker hides beyond the first page.
+# Prints every item of a list endpoint as one JSON array. $2 is the jq path
+# to the page's array. It reads past the 100th item, so no blocker hides
+# beyond the first page.
 all_pages() {
-  local page=1 body count
+  local page=1 body items pages='' count
   while :; do
     body=$(gh api "$1?per_page=100&page=$page") || return 1
-    count=$(jq "$2 | length" <<<"$body") || return 1
-    jq -c "$2" <<<"$body"
-    [ "$count" -lt 100 ] && return 0
+    items=$(jq -c "$2" <<<"$body") || return 1
+    pages+=$items$'\n'
+    count=$(jq 'length' <<<"$items") || return 1
+    [ "$count" -lt 100 ] && break
     page=$((page + 1))
   done
+  jq -cs 'add // []' <<<"$pages"
+}
+
+origin_repo() {
+  local url
+  url=$(git remote get-url origin) || fail "no origin remote"
+  url=${url%.git}
+  printf '%s\n' "${url##*github.com[:/]}"
 }
 
 pull_check() {
-  local n=$1 repo=${REPO:-} pr head state
-  if [ -z "$repo" ]; then
-    repo=$(git remote get-url origin | sed -E 's#^.*github\.com[:/]##; s#\.git$##') || fail "no origin remote"
-  fi
+  local n=$1 repo=${REPO:-} pr head state commits unverified checks failing
+  [ -n "$repo" ] || repo=$(origin_repo) || exit 2
   pr=$(gh api "repos/$repo/pulls/$n") || fail "cannot read pull request $n of $repo"
-  head=$(jq -r .head.sha <<<"$pr")
-  state=$(jq -r .mergeable_state <<<"$pr")
+  head=$(jq -er .head.sha <<<"$pr") || fail "cannot read the head of pull request $n"
+  state=$(jq -r '.mergeable_state // "unknown"' <<<"$pr") || fail "cannot read its merge state"
 
-  local commits unverified
   commits=$(all_pages "repos/$repo/pulls/$n/commits" .) || fail "cannot read its commits"
-  unverified=$(jq -rs 'add | .[] | select(.commit.verification.verified | not)
-    | "unverified (\(.commit.verification.reason)): \(.sha[0:9]) \(.commit.message | split("\n")[0])"' <<<"$commits")
+  unverified=$(jq -r '.[] | select(.commit.verification.verified | not)
+    | "unverified (\(.commit.verification.reason)): \(.sha[0:9]) \(.commit.message | split("\n")[0])"' \
+    <<<"$commits") || fail "cannot parse its commits"
   if [ -n "$unverified" ]; then
     say "$unverified"
-    echo "main requires verified signatures: the author re-signs these commits and force-pushes the branch"
+    echo "main requires verified signatures: the author re-signs these commits and force-pushes (--force-with-lease) the branch"
   fi
   [ "$state" = dirty ] && say "merge conflict with main"
   [ "$state" = behind ] && say "branch is behind main"
 
-  local failing checks
   checks=$(all_pages "repos/$repo/commits/$head/check-runs" .check_runs) || fail "cannot read its checks"
-  failing=$(jq -rs 'add | .[] | select(.conclusion | IN("failure","cancelled","timed_out"))
-    | "failing check: \(.name)"' <<<"$checks")
+  failing=$(jq -r '.[] | select(.conclusion | IN("failure","cancelled","timed_out"))
+    | "failing check: \(.name)"' <<<"$checks") || fail "cannot parse its checks"
   [ -n "$failing" ] && say "$failing"
 
   if [ "$blocked" = 0 ]; then
-    case $state in
-      unknown | null | '') fail "GitHub has not computed whether it merges; run again shortly" ;;
-    esac
+    [ "$state" = unknown ] && fail "GitHub has not computed whether it merges; run again shortly"
     echo "no blocker found besides review (mergeable_state: $state)"
   fi
 }
