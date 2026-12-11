@@ -84,8 +84,9 @@ fn signed_lines<'a>(diff: &'a str, sign: char, file_header: &str) -> Vec<(String
 
 /// Each file's change in `diff`, by the new path of its header (or the
 /// header line itself when its paths do not read): the lines it adds
-/// and removes, a rename's `rename from` and `rename to` lines and a
-/// binary file's `index` and `Binary files` lines, and nothing else. A
+/// and removes, a rename's `rename from` and `rename to` lines, a mode
+/// change's `old mode` and `new mode` lines and a binary file's `index`
+/// and `Binary files` or `GIT binary patch` lines, and nothing else. A
 /// file's hunk places, context lines, similarity and index hashes of a
 /// text file are left out, so the same change read against another merge
 /// base reads the same.
@@ -126,6 +127,8 @@ pub fn file_changes(diff: &str) -> BTreeMap<String, String> {
 fn changed_line(line: &str, in_hunk: bool) -> bool {
     line.starts_with("rename from ")
         || line.starts_with("rename to ")
+        || line.starts_with("old mode ")
+        || line.starts_with("new mode ")
         || ((line.starts_with('+') || line.starts_with('-'))
             && (in_hunk || !(line.starts_with("+++ ") || line.starts_with("--- "))))
 }

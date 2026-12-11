@@ -381,13 +381,17 @@ head or equal to it, and the two diffs alone.
 Each review MUST keep, beside its tracked findings (ENG-37), the head it
 reviewed and, for each file the pull request changes, a fingerprint of that
 file's diff against the pull request's own merge base with the default branch,
-over the lines the change adds and removes and not over its context, its hunk
-places or its index lines, so that a merge of the default branch changes the
-fingerprint of no file it did not alter.
+over the lines the change adds and removes and its old and new mode lines, and
+not over its context, its hunk places or its index lines (a binary file's index
+line excepted), so that a merge of the default branch changes the fingerprint of
+no file it did not alter.
 An interdiff round MUST dispatch only the files whose fingerprint differs from
 the one the previous review kept, a file the pull request no longer changes and
 a file it newly changes among them, each to its specialists with the file's
-whole diff and the previous review's open findings on that file to check again,
+whole diff and the previous review's open findings on that file to check again
+(a file the pull request no longer changes has no diff, so its open findings go
+to the specialists the round runs, or, with none left, are carried forward
+marked carried and its path is said in the job summary as not dispatched),
 MUST carry forward as they stood, marked carried, the open findings on each file
 whose fingerprint is unchanged, and MUST say in its job summary the mode it ran
 and each file it did not dispatch.

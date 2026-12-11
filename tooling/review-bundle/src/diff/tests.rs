@@ -579,3 +579,24 @@ fn file_changes_ignore_lines_before_the_first_file_header() {
     assert_eq!(got.keys().collect::<Vec<_>>(), ["a.rs"]);
     assert!(!got["a.rs"].contains("stray"));
 }
+
+#[test]
+fn file_changes_of_a_git_binary_patch_hold_its_index_and_marker_lines() {
+    let patch =
+        "diff --git a/b.bin b/b.bin\nindex 1..2 100644\nGIT binary patch\nliteral 3\nKcmZQz\n\n";
+
+    let got = file_changes(patch);
+
+    assert_eq!(got["b.bin"], "index 1..2 100644\nGIT binary patch\n");
+}
+
+#[test]
+fn file_changes_of_a_mode_change_hold_its_mode_lines() {
+    let mode =
+        |new: &str| format!("diff --git a/run.sh b/run.sh\nold mode 100644\nnew mode {new}\n");
+
+    let (a, b) = (file_changes(&mode("100755")), file_changes(&mode("100644")));
+
+    assert_eq!(a["run.sh"], "old mode 100644\nnew mode 100755\n");
+    assert_ne!(a["run.sh"], b["run.sh"]);
+}
