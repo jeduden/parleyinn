@@ -84,7 +84,7 @@ fn with_server(mut config: Value) -> Value {
 
 /// The lines `new` adds to `old`, as a diff of `path`.
 fn diff(path: &Path, old: &Value, new: &Value) -> Option<String> {
-    let pretty = |v: &Value| serde_json::to_string_pretty(v).unwrap_or_default();
+    let pretty = |v: &Value| format!("{v:#}");
     let before = pretty(old);
     let known: Vec<&str> = before.lines().collect();
     let after = pretty(new);
@@ -144,10 +144,10 @@ fn changes(home: &Path) -> Result<Vec<Change>, String> {
 /// Writes each change.
 fn apply(changes: &[Change]) -> Result<(), String> {
     for c in changes.iter().filter(|c| c.old != c.new) {
-        let text = serde_json::to_string_pretty(&c.new).map_err(|e| e.to_string())?;
-        let parent = c.path.parent().unwrap_or_else(|| Path::new("."));
-        std::fs::create_dir_all(parent)
-            .and_then(|()| std::fs::write(&c.path, format!("{text}\n")))
+        let parent = c.path.parent().map(std::fs::create_dir_all);
+        parent
+            .unwrap_or(Ok(()))
+            .and_then(|()| std::fs::write(&c.path, format!("{:#}\n", c.new)))
             .map_err(|e| format!("{}: {e}", c.path.display()))?;
     }
 
