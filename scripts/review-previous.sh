@@ -11,8 +11,9 @@
 # It fetches the previous review's round record from the same artifact
 # (ENG-47) and says, by git, whether the round's head is an ancestor of
 # this review's head or equal to it; `review-run` decides the round from
-# the two. A record the artifact lacks, or one cut at the cap, is said in
-# the job's summary and makes no round: a full round.
+# the two. A record the artifact lacks is said in the job's summary and
+# makes no round: a full round. One cut at the cap is handed on and
+# refused by `review-run` with a progress line, which makes a full round.
 #
 # Run by .github/workflows/review.yml, which hands it its values in
 # the environment; it takes the shell's default, no pipefail. Writes
