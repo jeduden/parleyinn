@@ -90,6 +90,7 @@ fn a_leak_makes_the_review_request_changes_with_a_named_blocking_finding() {
         verdict: APPROVE_VERDICT.to_owned(),
         summary: "All agents answered.".to_owned(),
         findings: Vec::new(),
+        ..ReviewOutcome::default()
     };
 
     fail_closed(&mut outcome, 2);

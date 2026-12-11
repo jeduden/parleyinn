@@ -6,7 +6,8 @@ summary: >-
   what it posts when one did not run (ENG-39), the specialist's report
   and how the review reads it (ENG-40), the generalist's weighing
   (ENG-41), its evaluation (ENG-32), the review again after every
-  landing (ENG-45) and its token-usage report (ENG-46). Part of §10.
+  landing (ENG-45), its token-usage report (ENG-46) and a later round's review of
+  what changed (ENG-47). Part of §10.
 ---
 # 10.5 The review
 
@@ -41,8 +42,15 @@ corpora, research notes and spikes, MUST have its specialist.
 The tool MUST tell each specialist to read only its own diff, or its part's, and
 a review context the review bundle writes for it, which names the review class,
 the touched ids, its dispatch row, the deterministic findings on its files and
-the change's ENG-29 record and quotes whole each touched requirement its files
-change or name, never the whole bundle.
+the change's ENG-29 record and names, by path, `offset` and `limit`, where to
+read each touched requirement its files change or name, never its text nor the
+whole bundle.
+Before it runs a generalist, the tool MUST write it a weighing pack,
+`review/packs/<its name>.md`, and tell it to read the pack whole, never the
+bundle: the review class and the touched ids, each of its specialists' reports
+whole, the hunk at each place those reports name, where to read each
+requirement they cite and the diff of the files its specialists were dispatched
+for.
 A deep review MUST consult each generalist's deep instance in its place, which
 runs, like every agent, on the effort, model and turn budget its own definition
 names and no other text states.
@@ -359,3 +367,40 @@ job summary.
 of the Claude Code OAuth token itself, given the staged credential, before the
 workflow's scrub step (ENG-28), quote and bound every string an agent chose that
 a note names, and end the job in a failure when it found a form of the token.
+
+## ENG-47
+
+- Pri: P0
+- Ver: T
+
+A review of a pull request that the previous review of it left with an open
+blocking finding MUST be an interdiff round, and every other review a full
+round, the tool that runs the review (ENG-28) deciding which from the previous
+review's kept record, whether the previous head is an ancestor of the reviewed
+head or equal to it, and the two diffs alone.
+Each review MUST keep, beside its tracked findings (ENG-37), the head it
+reviewed and, for each file the pull request changes, a diff digest of that
+file's diff against the pull request's own merge base with the default branch,
+over the lines the change adds and removes and its old and new mode lines, and
+not over its context, its hunk places or its index lines (a binary file's index
+line excepted), so that a merge of the default branch changes the diff digest of
+no file it did not alter.
+An interdiff round MUST dispatch only the files whose diff digest differs from
+the one the previous review kept, a file the pull request no longer changes and
+a file it newly changes among them, each to its specialists with the file's
+whole diff and the previous review's open findings on that file to check again
+(a file the pull request no longer changes has no diff, so its open findings go
+to the specialists the round runs, or, with none left, are carried forward
+marked carried and its path is said in the job summary as not dispatched),
+MUST carry forward as they stood, marked carried, the open findings on each file
+whose diff digest is unchanged, and MUST say in its job summary the mode it ran
+and each file it did not dispatch.
+A previous review whose head is not an ancestor of the reviewed head or equal to
+it, one that kept no diff digests, or one with no open blocking finding MUST
+make a full round, and a record that does not read MUST be named and counted,
+never taken for an empty one (I6).
+An interdiff round that leaves no open blocking finding MUST be followed, in the
+same review run, by a full round on that head; the review gate MUST never
+approve from an interdiff round, only from a full round of the exact head it
+approves, and MUST name an approval that rests on an interdiff round as
+malformed.

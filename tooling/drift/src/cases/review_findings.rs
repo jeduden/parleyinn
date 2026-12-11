@@ -625,14 +625,28 @@ pub(super) fn review_token_cases() -> Vec<Case> {
             "ENG-28",
             Injection::replace(
                 RUN_CLI,
-                "for dir in [crate::LOGS, crate::REPORTS] {",
-                "for dir in [crate::REPORTS] {",
+                "for dir in [crate::LOGS, crate::REPORTS, review_eval::pack::PACKS] {",
+                "for dir in [crate::REPORTS, review_eval::pack::PACKS] {",
             ),
             cargo_lib_test(
                 "engineering",
                 "review_leak::tests::the_checkout_s_review_run_leaves_a_leaked_token_in_nothing_it_writes_or_prints",
             ),
             "review-run left the token in review/logs/",
+        ),
+        case(
+            "a generalist's weighing pack written out unscrubbed of the token",
+            "ENG-28",
+            Injection::replace(
+                RUN_CLI,
+                "for dir in [crate::LOGS, crate::REPORTS, review_eval::pack::PACKS] {",
+                "for dir in [crate::LOGS, crate::REPORTS] {",
+            ),
+            cargo_lib_test(
+                "engineering",
+                "review_leak::tests::the_checkout_s_review_run_leaves_a_leaked_token_in_nothing_it_writes_or_prints",
+            ),
+            "review-run left the token in review/packs/",
         ),
         case(
             "an agent not refused the staged credential's directory by name",

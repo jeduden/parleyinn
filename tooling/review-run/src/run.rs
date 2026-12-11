@@ -26,6 +26,7 @@ use std::time::Duration;
 use review_eval::component::{self, Kind};
 use review_eval::host::Host;
 use review_eval::log::{RunLog, SUCCESS};
+use review_eval::pack;
 use review_eval::runner;
 use review_eval::world::World;
 use review_gate::report::assemble;
@@ -468,6 +469,17 @@ pub(crate) fn attempt(
         }
     };
     let world = world_of(workdir, plan, name);
+    if kind == Kind::Generalist {
+        let specialists: Vec<String> = (plan.dispatch.get(name).into_iter().flatten())
+            .cloned()
+            .collect();
+        if let Err(failure) = pack::write(workdir, name, &plan.class, &specialists) {
+            return (
+                AgentRun::of(unit.label(), kind, Some(failure), RunLog::default(), 0),
+                None,
+            );
+        }
+    }
     let log_path = workdir.join(LOGS).join(format!("{}.jsonl", unit.stem()));
     let diff = unit.part.as_ref().map(|part| part.diff.as_str());
     let mut command = runner::command_over(&component, &world, None, &log_path, deadline, diff);

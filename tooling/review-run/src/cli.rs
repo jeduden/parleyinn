@@ -48,6 +48,7 @@ use crate::breaker;
 use crate::controls::{ABORTED, Fraction, OVER_BUDGET, SystemClock};
 use crate::findings::{self, Tracked};
 use crate::gaps::{self, GAPS, Gap, NOT_REVIEWED};
+use crate::interdiff::{self, Mode};
 use crate::key::{self, Keys};
 use crate::leak;
 use crate::live;
@@ -56,6 +57,7 @@ use crate::plan::{self, report_file};
 use crate::previous;
 use crate::reading::{IGNORED, ReportLine};
 use crate::resume::{self, Resume};
+use crate::round;
 use crate::run::{self, AgentRun, Options};
 use crate::run_id::{self, RUN_ID};
 use crate::stall;
@@ -75,7 +77,8 @@ pub const EXIT_USAGE: u8 = 2;
 pub const USAGE: &str = "usage: review-run --workdir DIR [--parallel N] [--deadline SECONDS] \
 [--head-sha SHA] [--only GAPS --from DIR] [--max-cost-usd USD] [--spent-before USD] \
 [--breaker-fraction N/D] \
-[--answers DIR [--answers-read-only]] [--previous FINDINGS] [--max-resumes N] [--summary FILE] \
+[--answers DIR [--answers-read-only]] [--previous FINDINGS] \
+[--round ROUND --round-ancestor yes|no] [--max-resumes N] [--summary FILE] \
 [--credential DIR]\n\
        review-run answers drop KEY --answers DIR\n\
        review-run usage --workdir DIR --out DIR [--previous USAGE_JSON] [--previous-missing REASON] [--spent-before USD] [--credential DIR]";
@@ -96,6 +99,9 @@ pub struct Args {
     pub answers: Option<(String, bool)>,
     /// The previous review's kept findings, when given.
     pub previous: Option<String>,
+    /// The previous review's round record and whether its head is an
+    /// ancestor of this head, when given (ENG-47).
+    pub round: Option<round::Prior>,
     /// How many resumes in a row may end in the same gap before its
     /// agent is not run again.
     pub max_resumes: u32,
@@ -201,6 +207,16 @@ struct Prepared {
     /// The previous review's kept findings, when given.
     previous: Option<Vec<Tracked>>,
     max_resumes: u32,
+    /// What kind of round this is (ENG-47).
+    mode: Mode,
+    /// The digest of each file's diff, when the diff read.
+    now: Option<BTreeMap<String, String>>,
+    /// Whether a round record or the diff did not read.
+    unreadable: bool,
+    /// What an interdiff round wrote over, to put back for a full one.
+    restore: Vec<(PathBuf, String)>,
+    /// What the rounds of this run before this one charged.
+    earlier: f64,
 }
 
 /// Reads the review `args` name: its plan, the ids its reports may cite,
@@ -214,10 +230,11 @@ fn prepare(
     host: &dyn Host,
     args: &Args,
     progress: &(dyn Fn(&str) + Sync),
+    after: Option<bool>,
 ) -> Result<Prepared, String> {
     let workdir = Path::new(&args.workdir);
     let split = args.options.split;
-    let plan = plan::read(workdir)?;
+    let mut plan = plan::read(workdir)?;
     let previous = match &args.previous {
         Some(path) => {
             let text = fs::read_to_string(path).map_err(|e| format!("read {path}: {e}"))?;
@@ -225,6 +242,14 @@ fn prepare(
         }
         None => None,
     };
+    let (prior, prev) = (args.round.as_ref(), previous.as_deref());
+    let rounded = round::of(workdir, prior, &mut plan, prev, after, progress)?;
+    let round::Rounded {
+        mode,
+        now,
+        unreadable,
+        restore,
+    } = rounded;
     // Read before any agent runs: an SRS that does not read fails the
     // review before it costs anything.
     let known = review_eval::requirements::ids(workdir)?;
@@ -272,6 +297,11 @@ fn prepare(
         resume,
         previous,
         max_resumes: args.max_resumes,
+        mode,
+        now,
+        unreadable,
+        restore,
+        earlier: 0.0,
     })
 }
 
@@ -325,9 +355,51 @@ fn review(
     leaks: &AtomicUsize,
     progress: &(dyn Fn(&str) + Sync),
 ) -> Result<String, String> {
+    let p = prepare(host, args, progress, None)?;
+    let done = one_round(host, args, &p, scrubber, leaks, progress)?;
+    if !interdiff::follows_full(&p.mode, done.open_blocking) {
+        return Ok(done.outputs);
+    }
+    // An interdiff round approves nothing: a full round of this head
+    // follows in this run, charged what the interdiff round spent
+    // (ENG-47).
+    progress(
+        "the interdiff round left no open blocking finding, so a full round of this head follows",
+    );
+    round::put_back(&p.restore)?;
+    let mut next = args.clone();
+    next.options.spent_before += done.charged;
+    let mut full = prepare(host, &next, progress, Some(p.unreadable))?;
+    full.earlier = done.charged;
+
+    Ok(one_round(host, &next, &full, scrubber, leaks, progress)?.outputs)
+}
+
+/// What one round of a review came to.
+struct Done {
+    /// The step outputs to print.
+    outputs: String,
+    /// How many blocking findings the outcome holds, carried ones too.
+    open_blocking: usize,
+    /// What this run charged so far, the rounds before this one's too.
+    charged: f64,
+}
+
+/// Runs one round of the review `p` prepared and writes its files.
+///
+/// # Errors
+///
+/// Fails when the round could not run, or found the token.
+fn one_round(
+    host: &dyn Host,
+    args: &Args,
+    p: &Prepared,
+    scrubber: &Scrubber,
+    leaks: &AtomicUsize,
+    progress: &(dyn Fn(&str) + Sync),
+) -> Result<Done, String> {
     let workdir = Path::new(&args.workdir);
     let options = args.options;
-    let p = prepare(host, args, progress)?;
     let mut runs = run::review_on(&run::Review {
         host,
         clock: &SystemClock::default(),
@@ -350,7 +422,7 @@ fn review(
     let decision = decision(workdir, &p.plan, &runs, &p.known, options.breaker, progress);
     let summary = args.summary.as_deref().map(Path::new);
 
-    record(&written, &p, (&runs, decision), summary, progress)
+    record(&written, p, (&runs, decision), summary, progress)
 }
 
 /// Writes the review's files from `decision`, decided on `runs` of the
@@ -364,7 +436,7 @@ fn record(
     (runs, decision): (&[AgentRun], Decision),
     summary: Option<&Path>,
     progress: &(dyn Fn(&str) + Sync),
-) -> Result<String, String> {
+) -> Result<Done, String> {
     let held = held_back(&decision.not_reviewed);
     let Decision {
         mut outcome,
@@ -381,7 +453,7 @@ fn record(
     // First, so what the runs cost is kept however the rest goes.
     written.whole(
         crate::spend::SPEND,
-        &crate::spend::text(usage::charged(runs)),
+        &crate::spend::text(usage::charged(runs) + p.earlier),
     )?;
     let stalls = stall::tally(
         &not_reviewed,
@@ -389,6 +461,12 @@ fn record(
     );
     let stalled = stall::amend(&mut outcome, &stalls, p.max_resumes)
         + follow(written, p, &mut outcome, &weighings)?;
+    let open_blocking = outcome
+        .findings
+        .iter()
+        .filter(|f| f.severity == review_gate::BLOCKING)
+        .count();
+    let round_kept = keep_round(written, p, progress)?;
     written.json::<Vec<stall::Stall>>(stall::STALLS, &stalls)?;
     let reused = runs.iter().filter(|r| r.reused).count();
     let store_failed = runs.iter().filter(|r| r.store_failed).count();
@@ -401,6 +479,7 @@ fn record(
     written.json(RUN_ID, &p.id)?;
     if let Some(path) = summary {
         add_scrubbed_to_summary(path, runs, written, progress);
+        add_to_summary_scrubbed(path, &p.mode.summary(), written, progress);
     }
     // The outcome goes last, so a leak any file above held is in it.
     let leaked = written.leaks.load(Ordering::SeqCst);
@@ -411,7 +490,39 @@ fn record(
     if let Some(resume) = &p.resume {
         progress(&resumed_line(resume, runs));
     }
-    let (aside, off_form, no_form) = crate::reading::tally(&ignored);
+    tell(&ignored, &not_reviewed, progress);
+    let leaked = written.leaks.load(Ordering::SeqCst);
+    if leaked > 0 {
+        return Err(leak::reason(leaked));
+    }
+
+    let outputs = format!(
+        "verdict={}\nround={}\nround_unreadable={}\ndispatched={}\nconsulted={}\nfindings={}\ncost={:.4}\nreused={reused}\n\
+         store_failed={store_failed}\nstalled={stalled}\nover_budget={}\naborted={}\n\
+         ignored={}\n",
+        outcome.verdict,
+        p.mode.name(),
+        usize::from(p.unreadable || !round_kept),
+        p.plan.agents().len(),
+        consulted.len(),
+        outcome.findings.len(),
+        usage::total(&usage),
+        held.0,
+        held.1,
+        ignored.len(),
+    );
+
+    Ok(Done {
+        outputs,
+        open_blocking,
+        charged: usage::charged(runs) + p.earlier,
+    })
+}
+
+/// Tells `progress` what the review set aside and what it did not
+/// review whole, never left for a reader to take as clean.
+fn tell(ignored: &[ReportLine], not_reviewed: &[Gap], progress: &(dyn Fn(&str) + Sync)) {
+    let (aside, off_form, no_form) = crate::reading::tally(ignored);
     for (said, n) in [
         ("report lines set aside as no finding", aside),
         ("finding lines read off their form", off_form),
@@ -427,24 +538,41 @@ fn record(
         let names: Vec<String> = not_reviewed.iter().map(Gap::label).collect();
         progress(&format!("not reviewed: {}", names.join(", ")));
     }
-    let leaked = written.leaks.load(Ordering::SeqCst);
-    if leaked > 0 {
-        return Err(leak::reason(leaked));
-    }
+}
 
-    Ok(format!(
-        "verdict={}\ndispatched={}\nconsulted={}\nfindings={}\ncost={:.4}\nreused={reused}\n\
-         store_failed={store_failed}\nstalled={stalled}\nover_budget={}\naborted={}\n\
-         ignored={}\n",
-        outcome.verdict,
-        p.plan.agents().len(),
-        consulted.len(),
-        outcome.findings.len(),
-        usage::total(&usage),
-        held.0,
-        held.1,
-        ignored.len(),
-    ))
+/// Keeps the round this review read, `p`'s head and the digest of
+/// each file's diff, in [`interdiff::ROUND`] for the next review. When the
+/// head or the diff did not read it keeps a record with no digests
+/// (and a null head when none read), which makes the next review a full
+/// round, so the findings artifact always holds a record; tells `progress`
+/// and returns false (I6).
+///
+/// # Errors
+///
+/// Fails when the record cannot be written.
+fn keep_round(
+    written: &Written,
+    p: &Prepared,
+    progress: &(dyn Fn(&str) + Sync),
+) -> Result<bool, String> {
+    let (Some(head), Some(files)) = (&p.id.head, &p.now) else {
+        progress(
+            "the head or the diff did not read: the round record kept has no digests, so the next review is a full round",
+        );
+        let round = interdiff::Round {
+            head: p.id.head.clone().unwrap_or_else(|| "0".repeat(40)),
+            files: BTreeMap::new(),
+        };
+        written.json(interdiff::ROUND, &round)?;
+        return Ok(false);
+    };
+    let round = interdiff::Round {
+        head: head.clone(),
+        files: files.clone(),
+    };
+    written.json(interdiff::ROUND, &round)?;
+
+    Ok(true)
 }
 
 /// The review's decision from `runs` and the reports they wrote, less
@@ -470,7 +598,7 @@ fn scrub_agent_output(
     runs: &mut [AgentRun],
 ) -> Result<(), String> {
     let mut leaked = leak::scrub_runs(scrubber, runs);
-    for dir in [crate::LOGS, crate::REPORTS] {
+    for dir in [crate::LOGS, crate::REPORTS, review_eval::pack::PACKS] {
         leaked += scrubber.scrub_tree(&workdir.join(dir))?;
     }
     leaks.fetch_add(leaked, Ordering::SeqCst);
@@ -522,6 +650,19 @@ fn add_scrubbed_to_summary(
     let (table, n) = written.scrubber.scrub(&live::table(runs));
     written.leaks.fetch_add(n, Ordering::SeqCst);
     add_to_summary(path, &table, progress);
+}
+
+/// Adds the `line` to the job summary at `path`, scrubbed of the token
+/// like every file, its leaks counted into `written`'s.
+fn add_to_summary_scrubbed(
+    path: &Path,
+    line: &str,
+    written: &Written,
+    progress: &(dyn Fn(&str) + Sync),
+) {
+    let (line, n) = written.scrubber.scrub(line);
+    written.leaks.fetch_add(n, Ordering::SeqCst);
+    add_to_summary(path, &line, progress);
 }
 
 /// Adds `table` to the job summary at `path`; one that cannot be added
@@ -587,9 +728,17 @@ fn follow(
 ) -> Result<usize, String> {
     let found = findings::attributed(&outcome.findings, weighings, &p.plan);
     let run = p.id.head.as_deref().unwrap_or("unknown head");
-    let tracking = findings::track(&found, p.previous.as_deref(), run, &|path| {
+    let mut tracking = findings::track(&found, p.previous.as_deref(), run, &|path| {
         findings::cited(written.workdir, path)
     });
+    if let Some(i) = p.mode.interdiff() {
+        interdiff::carry(
+            &mut tracking,
+            outcome,
+            p.previous.as_deref().unwrap_or_default(),
+            i,
+        );
+    }
     let rulings = findings::rulings(&tracking);
     outcome.summary.push_str(&findings::summary(&tracking));
     if !rulings.is_empty() {
@@ -665,7 +814,7 @@ impl Written<'_> {
 }
 
 /// The flags that take a value.
-const FLAGS: [&str; 14] = [
+const FLAGS: [&str; 16] = [
     "workdir",
     "parallel",
     "deadline",
@@ -678,6 +827,8 @@ const FLAGS: [&str; 14] = [
     "summary",
     "answers",
     "previous",
+    "round",
+    "round-ancestor",
     "max-resumes",
     "credential",
 ];
@@ -691,6 +842,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
     let (mut head, mut only, mut from, mut summary, mut credential) =
         (None, None, None, None, None);
     let (mut answers, mut read_only, mut previous) = (None, false, None);
+    let (mut round, mut ancestor) = (None, None);
     let mut max_resumes = stall::MAX_RESUMES;
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
@@ -725,6 +877,8 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
             "breaker-fraction" => options.breaker = fraction(name, &value)?,
             "answers" => answers = Some(value),
             "previous" => previous = Some(value),
+            "round" => round = Some(value),
+            "round-ancestor" => ancestor = Some(yes_or_no(name, &value)?),
             "max-resumes" => max_resumes = positive(name, &value)?,
             "credential" => credential = Some(value),
             _ => summary = Some(value),
@@ -737,6 +891,11 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
         _ => return Err("--only and --from are given together".to_owned()),
     };
 
+    let round = match (round, ancestor) {
+        (Some(file), Some(ancestor)) => Some(round::Prior { file, ancestor }),
+        (None, None) => None,
+        _ => return Err("--round and --round-ancestor are given together".to_owned()),
+    };
     if read_only && answers.is_none() {
         return Err("--answers-read-only reads the store --answers names".to_owned());
     }
@@ -749,9 +908,19 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
         summary,
         answers: answers.map(|dir| (dir, read_only)),
         previous,
+        round,
         max_resumes,
         credential,
     })
+}
+
+/// `value`, flag `name`'s, as `yes` or `no`.
+fn yes_or_no(name: &str, value: &str) -> Result<bool, String> {
+    match value {
+        "yes" => Ok(true),
+        "no" => Ok(false),
+        _ => Err(format!("--{name} {value:?} is neither yes nor no")),
+    }
 }
 
 /// `value`, flag `name`'s, as a ratio above zero and at most one: `N/D`, or `N` alone for `N/1`.

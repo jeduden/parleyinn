@@ -1,0 +1,233 @@
+use super::*;
+
+use review_gate::Finding;
+use testkit::TempDir;
+
+fn mentions(problems: &[String], text: &str) -> bool {
+    problems.iter().any(|p| p.contains(text))
+}
+
+fn round(head: &str, files: usize) -> Round {
+    Round {
+        head: head.to_owned(),
+        files: (0..files)
+            .map(|i| (format!("f{i}"), "x".to_owned()))
+            .collect(),
+    }
+}
+
+#[test]
+fn a_first_review_is_a_full_round_keeping_its_head_and_four_digests() {
+    let ok = round(FIRST, 4);
+    fn first(out: &str, round: &Round) -> Vec<String> {
+        first_problems(&First { out, round })
+    }
+
+    assert!(first("round=full\n", &ok).is_empty());
+    assert_eq!(first("round=interdiff\n", &ok).len(), 1);
+    assert_eq!(first("round=full\n", &round(NEXT, 4)).len(), 1);
+    assert_eq!(first("round=full\n", &round(FIRST, 3)).len(), 1);
+}
+
+fn good_outcome() -> ReviewOutcome {
+    ReviewOutcome {
+        verdict: "request_changes".to_owned(),
+        summary: "s".to_owned(),
+        findings: vec![Finding {
+            path: KEPT.to_owned(),
+            line: 3,
+            severity: "blocking".to_owned(),
+            body: format!("{CARRIED} x"),
+        }],
+        interdiff: true,
+    }
+}
+
+fn ran(names: &[&str]) -> BTreeSet<String> {
+    names.iter().map(|n| (*n).to_owned()).collect()
+}
+
+#[test]
+fn an_interdiff_round_runs_the_changed_file_carries_the_rest_and_requests_changes() {
+    let out = "verdict=request_changes\nround=interdiff\n";
+    let good = ran(&["lang-rust", "review-code"]);
+    fn inter(
+        ran: &BTreeSet<String>,
+        out: &str,
+        outcome: &ReviewOutcome,
+        kept: Option<&str>,
+    ) -> Vec<String> {
+        inter_problems(&Inter {
+            ran,
+            out,
+            outcome,
+            kept,
+            summary: "\ninterdiff round: 1 file(s) dispatched, 3 not dispatched: \"docs/a.md\"",
+        })
+    }
+
+    assert!(inter(&good, out, &good_outcome(), Some(NEXT)).is_empty());
+    let all = ran(&["lang-rust", "review-code", "lang-markdown"]);
+    assert!(mentions(
+        &inter(&all, out, &good_outcome(), Some(NEXT)),
+        "an interdiff round ran"
+    ));
+    for bad in [
+        "verdict=approve\nround=interdiff\n",
+        "verdict=request_changes\nround=full\n",
+    ] {
+        assert!(mentions(
+            &inter(&good, bad, &good_outcome(), Some(NEXT)),
+            "does not request changes as one"
+        ));
+    }
+    let plain = ReviewOutcome {
+        interdiff: false,
+        ..good_outcome()
+    };
+    assert!(mentions(
+        &inter(&good, out, &plain, Some(NEXT)),
+        "does not say it is one and carry"
+    ));
+    let unmarked = ReviewOutcome {
+        findings: vec![],
+        ..good_outcome()
+    };
+    assert!(mentions(
+        &inter(&good, out, &unmarked, Some(NEXT)),
+        "does not say it is one and carry"
+    ));
+    assert!(mentions(
+        &inter(&good, out, &good_outcome(), None),
+        "keeps no round of its own head"
+    ));
+    let silent = inter_problems(&Inter {
+        ran: &good,
+        out,
+        outcome: &good_outcome(),
+        kept: Some(NEXT),
+        summary: "full round",
+    });
+    assert!(mentions(&silent, "in the job summary"), "{silent:?}");
+}
+
+#[test]
+fn a_full_round_that_follows_an_interdiff_round_runs_everything_and_reads_whole_diffs() {
+    fn follow(runs: usize, out: &str, interdiff: bool, restored: bool) -> Vec<String> {
+        followed_problems(&Followed {
+            runs,
+            out,
+            interdiff,
+            restored,
+        })
+    }
+    let out = "verdict=approve\nround=full\n";
+
+    assert!(follow(7, out, false, true).is_empty());
+    assert!(mentions(
+        &follow(2, out, false, true),
+        "is not followed by a full round"
+    ));
+    assert!(mentions(
+        &follow(7, "verdict=approve\nround=interdiff\n", false, true),
+        "is not followed"
+    ));
+    assert!(mentions(
+        &follow(7, "verdict=request_changes\nround=full\n", false, true),
+        "is not followed"
+    ));
+    assert!(mentions(
+        &follow(7, out, true, true),
+        "says it is an interdiff round"
+    ));
+    assert!(mentions(&follow(7, out, false, false), "narrowed"));
+}
+
+#[test]
+fn a_full_round_counts_its_unreadable_records() {
+    let out = "round=full\nround_unreadable=1\n";
+
+    assert!(full_problems("c", (ALL, out), "1").is_empty());
+    assert_eq!(full_problems("c", (ALL, out), "0").len(), 1);
+    assert_eq!(full_problems("c", (2, out), "1").len(), 1);
+    assert_eq!(
+        full_problems("c", (ALL, "round=interdiff\nround_unreadable=1\n"), "1").len(),
+        1
+    );
+    assert_eq!(full_problems("c", (ALL, "round=full\n"), "1").len(), 1);
+}
+
+#[test]
+fn a_directory_that_cannot_be_written_or_a_review_that_cannot_run_is_an_error() {
+    let dir = TempDir::new().unwrap();
+    std::fs::write(dir.path().join("file"), "x").unwrap();
+
+    assert!(
+        put(&dir.path().join("file/under"), "t")
+            .unwrap_err()
+            .starts_with("write ")
+    );
+    let bad = run(&ControlHost::default(), dir.path(), &["--bogus".to_owned()]).unwrap_err();
+    assert!(bad.starts_with("review-run exited 2"), "{bad}");
+}
+
+#[test]
+fn a_file_the_review_wrote_and_cannot_be_read_is_an_error_naming_it() {
+    let dir = TempDir::new().unwrap();
+    put(&dir.path().join("a.txt"), "text").unwrap();
+
+    assert_eq!(read(dir.path().join("a.txt")), Ok("text".to_owned()));
+    let err = read(dir.path().join("none.json")).unwrap_err();
+    assert!(err.starts_with("read "), "{err}");
+    assert!(err.contains("none.json: "), "{err}");
+}
+
+#[test]
+fn the_flags_say_the_previous_findings_the_round_and_whether_its_head_is_an_ancestor() {
+    let got = flags(Path::new("f.json"), Path::new("r.json"), false);
+
+    assert_eq!(got[2..4], ["--previous", "f.json"]);
+    assert_eq!(got[4..], ["--round", "r.json", "--round-ancestor", "no"]);
+    assert_eq!(flags(Path::new("f"), Path::new("r"), true)[7], "yes");
+}
+
+#[test]
+fn a_dropped_file_s_open_finding_must_be_carried_and_its_path_named_in_the_summary() {
+    fn dropped(out: &str, outcome: &ReviewOutcome, summary: &str) -> Vec<String> {
+        dropped_problems(&Dropped {
+            out,
+            outcome,
+            summary,
+        })
+    }
+    let out = "verdict=request_changes\nround=interdiff\n";
+    let said = "interdiff round: 0 file(s) dispatched, 4 not dispatched: \"tests/a.rs\"";
+    let outcome = ReviewOutcome {
+        interdiff: true,
+        findings: vec![review_gate::Finding {
+            path: DROPPED.to_owned(),
+            line: 3,
+            severity: review_gate::BLOCKING.to_owned(),
+            body: format!("{CARRIED} x"),
+        }],
+        ..ReviewOutcome::default()
+    };
+
+    assert!(dropped(out, &outcome, said).is_empty());
+    let lost = ReviewOutcome {
+        findings: vec![],
+        ..outcome.clone()
+    };
+    assert!(mentions(
+        &dropped(out, &lost, said),
+        "loses the open finding"
+    ));
+    assert!(mentions(
+        &dropped("verdict=approve\nround=interdiff\n", &outcome, said),
+        "loses the open finding"
+    ));
+    assert!(mentions(
+        &dropped(out, &outcome, "interdiff round"),
+        "in the job summary"
+    ));
+}

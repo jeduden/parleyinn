@@ -82,6 +82,57 @@ fn signed_lines<'a>(diff: &'a str, sign: char, file_header: &str) -> Vec<(String
     out
 }
 
+/// Each file's change in `diff`, by the new path of its header (or the
+/// header line itself when its paths do not read): the lines it adds
+/// and removes, a rename's `rename from` and `rename to` lines, a mode
+/// change's `old mode` and `new mode` lines and a binary file's `index`
+/// and `Binary files` or `GIT binary patch` lines, and nothing else. A
+/// file's hunk places, context lines, similarity and index hashes of a
+/// text file are left out, so the same change read against another merge
+/// base reads the same.
+#[must_use]
+pub fn file_changes(diff: &str) -> BTreeMap<String, String> {
+    let mut out: BTreeMap<String, String> = BTreeMap::new();
+    let mut key: Option<String> = None;
+    let mut index = String::new();
+    let mut in_hunk = false;
+    for line in diff.lines() {
+        if line.starts_with(HEADER) {
+            in_hunk = false;
+            let name = header(line).map_or_else(|| line.to_owned(), |(_, b)| b);
+            out.entry(name.clone()).or_default();
+            key = Some(name);
+            index.clear();
+        } else if let Some(k) = &key {
+            let text = out.entry(k.clone()).or_default();
+            if line.starts_with("index ") {
+                line.clone_into(&mut index);
+            } else if line.starts_with("Binary files ") || line == "GIT binary patch" {
+                let _ = writeln!(text, "{index}\n{line}");
+            } else if line.starts_with("@@") {
+                in_hunk = true;
+            } else if changed_line(line, in_hunk) {
+                let _ = writeln!(text, "{line}");
+            }
+        }
+    }
+
+    out
+}
+
+/// Whether `line` of a file's section is one `file_changes` keeps apart
+/// from a binary file's. Before the first hunk, a `+++ ` or `--- `
+/// line is the file's header; inside a hunk it is an added or removed
+/// line whose text starts `++ ` or `-- `.
+fn changed_line(line: &str, in_hunk: bool) -> bool {
+    line.starts_with("rename from ")
+        || line.starts_with("rename to ")
+        || line.starts_with("old mode ")
+        || line.starts_with("new mode ")
+        || ((line.starts_with('+') || line.starts_with('-'))
+            && (in_hunk || !(line.starts_with("+++ ") || line.starts_with("--- "))))
+}
+
 /// The old and new path a `diff --git` header names, or `None` when
 /// either side does not read.
 pub(crate) fn header(line: &str) -> Option<(String, String)> {
@@ -317,6 +368,53 @@ pub fn split(diff: &str, limit: usize) -> Vec<Part> {
     }
 
     parts
+}
+
+/// Each file's section of `diff`, by its path, the new side of its
+/// header or the header line itself when that does not read, in the
+/// diff's order; what precedes the first header is left out.
+#[must_use]
+pub fn sections(diff: &str) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    for line in diff.split_inclusive('\n') {
+        if line.starts_with(HEADER) {
+            let header_line = line.trim_end_matches('\n');
+            let path = header(header_line).map_or_else(|| header_line.to_owned(), |(_, b)| b);
+            out.push((path, String::new()));
+        }
+        if let Some((_, text)) = out.last_mut() {
+            text.push_str(line);
+        }
+    }
+
+    out
+}
+
+/// The hunk of file `path` in `diff` that holds line `line` of the pull
+/// request's file, its `@@` header and every line to the next: the hunk
+/// whose lines on the pull request's side span it. A hunk that only
+/// removes holds the line it was removed before. `None` for line 0, a
+/// line no hunk holds and a file the diff does not change.
+#[must_use]
+pub fn hunk_at(diff: &str, path: &str, line: usize) -> Option<String> {
+    let (_, section) = sections(diff).into_iter().find(|(p, _)| p == path)?;
+    let mut found: Option<String> = None;
+    for text in section.split_inclusive('\n') {
+        if let Some((_, start, count)) = hunk(text) {
+            if found.is_some() {
+                break;
+            }
+            let held = line >= start && line < start + count.max(1);
+            if held && line > 0 {
+                found = Some(String::new());
+            }
+        }
+        if let Some(hunk_text) = found.as_mut() {
+            hunk_text.push_str(text);
+        }
+    }
+
+    found
 }
 
 /// The width of the number [`numbered`] writes before a line.

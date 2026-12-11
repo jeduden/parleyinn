@@ -56,6 +56,10 @@ pub struct ReviewOutcome {
     pub summary: String,
     #[serde(deserialize_with = "null_as_default")]
     pub findings: Vec<Finding>,
+    /// Whether the outcome is that of an interdiff round (ENG-47), which
+    /// reviewed only the files whose diff changed and approves nothing.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub interdiff: bool,
 }
 
 /// One problem the agent found, at a path and line of the reviewed
@@ -240,7 +244,18 @@ fn validate(outcome: &ReviewOutcome) -> Result<(), Error> {
     if outcome.summary.trim().is_empty() {
         return Err(Error::Outcome("no summary".into()));
     }
+    if outcome.interdiff && outcome.verdict == APPROVE_VERDICT {
+        return Err(interdiff_approval());
+    }
     validate_findings(&outcome.findings).map_err(Error::Outcome)
+}
+
+/// The refusal of an approval that rests on an interdiff round (ENG-47).
+fn interdiff_approval() -> Error {
+    Error::Outcome(
+        "an approval rests on an interdiff round, which only a full round of the head may give"
+            .into(),
+    )
 }
 
 /// Decodes the deterministic checks' findings: a list of findings in
@@ -388,20 +403,14 @@ pub fn decide(input: &Input) -> Result<Option<Review>, Error> {
     if input.head != input.reviewed {
         return Ok(None);
     }
-    let left_out = input.dispatched.difference(&input.consulted).cloned();
-    let left_out = left_out::left_out(left_out, &input.outcome.findings);
-    if !left_out.is_empty() {
-        return Err(Error::Unconsulted(left_out));
-    }
-    if let Some((agent, problem)) = input
-        .specialists
-        .iter()
-        .find_map(|a| report_problem(input, a).map(|p| (a, p)))
-    {
-        return Err(Error::Report {
-            agent: agent.clone(),
-            problem,
-        });
+    // An interdiff round dispatched only the files whose diff changed, so
+    // it holds no agent to the whole dispatch: it can only request changes.
+    if input.outcome.interdiff {
+        if input.outcome.verdict == APPROVE_VERDICT {
+            return Err(interdiff_approval());
+        }
+    } else {
+        check_agents(input)?;
     }
     let runs = latest(&input.check_runs);
     if !runs.iter().any(|r| passed_ci(r)) {
@@ -425,6 +434,28 @@ pub fn decide(input: &Input) -> Result<Option<Review>, Error> {
             &input.reviewed,
         ),
     }))
+}
+
+/// Holds the review to its dispatch: every dispatched agent consulted
+/// and every specialist's report in its form.
+fn check_agents(input: &Input) -> Result<(), Error> {
+    let left_out = input.dispatched.difference(&input.consulted).cloned();
+    let left_out = left_out::left_out(left_out, &input.outcome.findings);
+    if !left_out.is_empty() {
+        return Err(Error::Unconsulted(left_out));
+    }
+    if let Some((agent, problem)) = input
+        .specialists
+        .iter()
+        .find_map(|a| report_problem(input, a).map(|p| (a, p)))
+    {
+        return Err(Error::Report {
+            agent: agent.clone(),
+            problem,
+        });
+    }
+
+    Ok(())
 }
 
 /// Keeps the newest run of each check, in the order the checks first

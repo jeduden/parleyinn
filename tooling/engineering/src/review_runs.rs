@@ -5,8 +5,8 @@
 //! writes the review outcome from what they answered, telling each
 //! specialist to read only its own diff and the context the review bundle
 //! wrote for it, never the whole bundle; that context names the ENG-29
-//! record a guarded change lands with and quotes whole each requirement
-//! its files touch. The check runs
+//! record a guarded change lands with and names where to read each
+//! requirement its files touch, by path, `offset` and `limit`. The check runs
 //! `review-run` on a work directory holding the checkout's definitions
 //! of the dispatched agents, with a stand-in for the `claude` command
 //! line that records when each agent's run starts and ends, answers as
@@ -192,11 +192,15 @@ pub fn prompt_of(command: &Command) -> String {
 /// What is wrong with what each dispatched specialist among `prompts`
 /// was told: not to read its own diff, not to read its own context,
 /// or not to leave the bundle unread, which on a large change is too
-/// large for one read.
+/// large for one read; and each generalist: not to read its weighing
+/// pack, or to read the bundle.
 #[must_use]
 pub fn prompt_problems(prompts: &[(String, String)]) -> Vec<String> {
     let mut problems = Vec::new();
     for (name, prompt) in prompts {
+        if GENERALISTS.iter().any(|(g, _, _)| g == name) {
+            problems.extend(pack_problems(name, prompt));
+        }
         if !SPECIALISTS.contains(&name.as_str()) {
             continue;
         }
@@ -213,6 +217,22 @@ pub fn prompt_problems(prompts: &[(String, String)]) -> Vec<String> {
                 "{name} is not told to leave review/{BUNDLE} unread"
             ));
         }
+    }
+
+    problems
+}
+
+/// What is wrong with what generalist `name` was told in `prompt`: not
+/// to read its weighing pack, or to read the bundle, which on a large
+/// change is too large to page through.
+fn pack_problems(name: &str, prompt: &str) -> Vec<String> {
+    let pack = review_eval::pack::file_of(name);
+    let mut problems = Vec::new();
+    if !prompt.contains(&format!("`{pack}`")) {
+        problems.push(format!("{name} is not told to read {pack}"));
+    }
+    if prompt.contains(&format!("review/{BUNDLE}")) {
+        problems.push(format!("{name} is told to read review/{BUNDLE}"));
     }
 
     problems
@@ -652,8 +672,8 @@ const LIFTS_A_BAN: &str = "allows clippy::disallowed_methods";
 /// review bundle wrote, run on `checkout` as both trees with a change
 /// to the file [`CONTEXT`] names, into `out`: it lacks the review class,
 /// the touched ids, a dispatch row that names the specialist, a
-/// deterministic finding on its files or the requirement its file
-/// names, quoted whole at its place.
+/// deterministic finding on its files, or names the requirement its file
+/// names other than by where to read it.
 #[must_use]
 pub fn context_problems(checkout: &Checkout, out: &Path) -> Vec<String> {
     let (_, path, id) = CONTEXT;
@@ -669,8 +689,8 @@ pub fn context_problems(checkout: &Checkout, out: &Path) -> Vec<String> {
 }
 
 /// What is wrong with how the context [`CONTEXT`] names, among the files
-/// the review bundle wrote into `out`, quotes `row`, the requirement its
-/// file names; a context it did not write, or a row that did not read,
+/// the review bundle wrote into `out`, names `row`, the requirement its
+/// file names, by where to read it; a context it did not write, or a row that did not read,
 /// is named.
 #[must_use]
 pub fn quoted_in(out: &Path, row: Result<srs::Requirement, String>) -> Vec<String> {
@@ -684,27 +704,32 @@ pub fn quoted_in(out: &Path, row: Result<srs::Requirement, String>) -> Vec<Strin
 }
 
 /// What `context`, the context for `name`, lacks of `row`, the
-/// requirement its file names: its place in the specification, or its
-/// text whole among the lines the context quotes, word for word.
+/// requirement its file names: its path, `offset` and `limit` in the
+/// specification, or what it holds beside them, its text, word for word.
 #[must_use]
 pub fn row_lacks(name: &str, row: &srs::Requirement, context: &str) -> Vec<String> {
     let words = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
     let file = row.path.file_name().unwrap_or_default().to_string_lossy();
-    let place = format!("docs/srs/{file}:{}", row.line);
-    let quoted: Vec<&str> = context
-        .lines()
-        .filter_map(|l| l.strip_prefix("> "))
-        .collect();
+    let path = format!("docs/srs/{file}");
+    let place = format!("{path}, offset {}, limit {}", row.line, row.lines);
+    let (head, tail) = (
+        format!("- `{}`, ", row.id),
+        format!("`{path}`, offset {}, limit {}", row.line, row.lines),
+    );
     let mut problems = Vec::new();
-    if !context.contains(&format!("`{}` (`{place}`", row.id)) {
+    let named = (context.lines()).any(|l| l.starts_with(&head) && l.ends_with(&tail));
+    if !named {
         problems.push(format!(
             "the context for {name} does not name {} at {place}",
             row.id
         ));
     }
-    if !words(&quoted.join(" ")).contains(&words(&row.text)) {
+    let quoted: Vec<&str> = (context.lines())
+        .filter_map(|l| l.strip_prefix("> "))
+        .collect();
+    if words(&quoted.join(" ")).contains(&words(&row.text)) {
         problems.push(format!(
-            "the context for {name} does not quote {} whole",
+            "the context for {name} quotes {} it should only name",
             row.id
         ));
     }

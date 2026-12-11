@@ -148,6 +148,10 @@ fn build_writes_the_review_directory_as_the_workflow_s_steps_do() {
     assert!(main.join("review/bundle.md").is_file());
     assert!(main.join("review/diffs/lang-rust.diff").is_file());
     assert!(main.join(REPORTS).is_dir());
+    assert!(
+        !main.join("review/packs").exists(),
+        "a specialist has no pack"
+    );
     assert_eq!(
         fs::read_to_string(main.join(PATTERNS)).unwrap(),
         "[{\"name\":\"include\"}]\n"
@@ -194,6 +198,14 @@ fn build_seeds_reports_and_consent_and_notes_a_missing_mdsmith() {
             .count(),
         2
     );
+    let pack = fs::read_to_string(world.main.join("review/packs/review-code.md")).unwrap();
+    assert!(pack.contains("Class: **"), "{pack}");
+    assert!(
+        pack.contains("### `lang-rust`, `review/reports/lang-rust.md`"),
+        "{pack}"
+    );
+    assert!(pack.contains("outcome: blocking — unwraps"), "{pack}");
+    assert!(pack.contains("crates/x/src/rogue.rs:1"), "{pack}");
     assert_eq!(world.notes.len(), 1);
     assert!(
         world.notes[0].starts_with("no mdsmith, so the pattern catalog is empty: "),
