@@ -25,6 +25,7 @@ fn decision(gaps: Vec<Gap>) -> Decision {
             verdict: APPROVE_VERDICT.to_owned(),
             summary: "6 of 8 dispatched agents answered.".to_owned(),
             findings: Vec::new(),
+            ..ReviewOutcome::default()
         },
         consulted: BTreeSet::new(),
         answers: BTreeMap::new(),

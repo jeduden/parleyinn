@@ -10,6 +10,7 @@ fn approve() -> ReviewOutcome {
         verdict: APPROVE_VERDICT.into(),
         summary: "Looks right.".into(),
         findings: vec![],
+        ..ReviewOutcome::default()
     }
 }
 
@@ -82,6 +83,7 @@ fn parse_outcome_reads_the_agents_output() {
                 BLOCKING,
                 "add one"
             )],
+            ..ReviewOutcome::default()
         }
     );
     assert!(
@@ -316,6 +318,7 @@ fn decide_requests_changes_otherwise() {
         verdict: REQUEST_CHANGES_VERDICT.into(),
         summary: "No scenario.".into(),
         findings: vec![],
+        ..ReviewOutcome::default()
     };
     let cases = [
         (
@@ -444,6 +447,7 @@ fn render_lists_blocking_findings_before_nits() {
             finding("b.rs", 0, NIT, "rename"),
             finding("a.rs", 7, BLOCKING, "unwrapped error"),
         ],
+        ..ReviewOutcome::default()
     };
 
     let body = render(&outcome, &[], &[], REQUEST_CHANGES, REVIEWED);
@@ -514,6 +518,7 @@ fn the_body_mentions_no_one() {
             BLOCKING,
             "@LANE-16 is retagged @P1 @I4",
         )],
+        ..ReviewOutcome::default()
     };
 
     let body = render(&outcome, &[], &[], REQUEST_CHANGES, REVIEWED);
@@ -819,6 +824,7 @@ fn an_outcome_written_out_reads_back_as_itself() {
         verdict: REQUEST_CHANGES_VERDICT.to_owned(),
         summary: "s".to_owned(),
         findings: vec![finding("a.rs", 3, BLOCKING, "b")],
+        ..ReviewOutcome::default()
     };
 
     let json = serde_json::to_string(&outcome).unwrap();
@@ -838,4 +844,68 @@ fn parse_answers_reads_a_map_of_name_to_text() {
             .starts_with("review: malformed agents' answers: ")
     );
     assert!(std::error::Error::source(&err).is_some());
+}
+
+fn interdiff_changes() -> ReviewOutcome {
+    ReviewOutcome {
+        verdict: REQUEST_CHANGES_VERDICT.into(),
+        summary: "carried".into(),
+        findings: vec![finding("a.rs", 3, BLOCKING, "carried: breaks I4")],
+        interdiff: true,
+    }
+}
+
+#[test]
+fn an_outcome_of_an_interdiff_round_reads_back_and_a_full_one_names_no_mode() {
+    let json = serde_json::to_string(&interdiff_changes()).unwrap();
+
+    assert!(json.contains("\"interdiff\":true"));
+    assert_eq!(parse_outcome(&json).unwrap(), interdiff_changes());
+    assert!(
+        !serde_json::to_string(&approve())
+            .unwrap()
+            .contains("interdiff")
+    );
+}
+
+#[test]
+fn an_approval_that_rests_on_an_interdiff_round_is_malformed() {
+    let json = r#"{"verdict":"approve","summary":"s","findings":[],"interdiff":true}"#;
+    let want = "review: malformed review outcome: an approval rests on an interdiff round";
+
+    assert!(
+        parse_outcome(json)
+            .unwrap_err()
+            .to_string()
+            .starts_with(want)
+    );
+    let mut approving = input(
+        ReviewOutcome {
+            interdiff: true,
+            ..approve()
+        },
+        green(),
+    );
+    approving.dispatched = set(&["review-code"]);
+
+    assert!(
+        decide(&approving)
+            .unwrap_err()
+            .to_string()
+            .starts_with(want)
+    );
+}
+
+#[test]
+fn an_interdiff_round_requests_changes_without_holding_the_review_to_the_dispatch() {
+    let mut round = input(interdiff_changes(), green());
+    round.dispatched = set(&["review-code", "lang-rust"]);
+    round.specialists = set(&["lang-rust"]);
+
+    let review = decide(&round).unwrap().unwrap();
+
+    assert_eq!(review.event, REQUEST_CHANGES);
+    let mut full = round.clone();
+    full.outcome.interdiff = false;
+    assert!(decide(&full).is_err());
 }
