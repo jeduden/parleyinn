@@ -51,6 +51,60 @@ fn the_checkout_s_review_reads_only_what_changed_after_its_first_round() {
     assert_eq!(interdiff_problems(&repo(), work.path()), Ok(Vec::new()));
 }
 
+const SCRUB: &str = "scripts/review-scrub.sh";
+const PREVIOUS: &str = "scripts/review-previous.sh";
+
+/// A checkout in `dir` whose review job runs its fetch and its scrub as
+/// scripts, each its own file copied from the repository, and keeps the
+/// agent definitions the rounds read.
+fn script_checkout(dir: &std::path::Path) -> Checkout {
+    let real = repo();
+    let put = |file: &str, text: &str| {
+        let path = dir.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    let checkout = "      - uses: actions/checkout@x\n";
+    let workflow = format!(
+        "jobs:\n  review:\n    steps:\n{checkout}      - name: Fetch\n        run: {PREVIOUS}\n\
+         {REVIEW_STEP}      - name: Scrub\n        run: {SCRUB}\n{UPLOAD_STEP}"
+    );
+    put(WORKFLOW, &workflow);
+    for file in [PREVIOUS, SCRUB] {
+        put(file, &real.read(file).unwrap());
+    }
+    for name in std::fs::read_dir(testkit::repo_root().join(".claude/agents")).unwrap() {
+        let name = name.unwrap().file_name().into_string().unwrap();
+        let file = format!(".claude/agents/{name}");
+        put(&file, &real.read(&file).unwrap());
+    }
+
+    Checkout::new(dir)
+}
+
+const REVIEW_STEP: &str = "      - name: Review\n        env:\n          ROUND_ARGS: \
+    ${{ steps.previous.outputs.round_args }}\n        run: cargo run -p review-run -- --workdir w \
+    $ROUND_ARGS # outputs.round_args\n";
+const UPLOAD_STEP: &str = "      - uses: actions/upload-artifact@x\n        with:\n          \
+    name: review-findings-pr-${{ steps.pull_head.outputs.number }}\n          path: |\n            \
+    review/round.json\n";
+
+#[test]
+fn the_needles_are_found_through_the_scripts_the_job_runs() {
+    let dir = TempDir::new().unwrap();
+    let work = TempDir::new().unwrap();
+    let checkout = script_checkout(dir.path());
+
+    assert_eq!(interdiff_problems(&checkout, work.path()), Ok(Vec::new()));
+
+    let scrub = std::fs::read_to_string(dir.path().join(SCRUB)).unwrap();
+    let cut = scrub.replacen(" --path review/round.json", "", 1);
+    assert_ne!(cut, scrub);
+    std::fs::write(dir.path().join(SCRUB), cut).unwrap();
+    let got = interdiff_problems(&checkout, work.path()).unwrap();
+    assert!(mentions(&got, "the round record is not scrubbed"), "{got:?}");
+}
+
 #[test]
 fn a_workflow_without_the_review_job_or_that_cannot_be_read_is_an_error() {
     let dir = TempDir::new().unwrap();

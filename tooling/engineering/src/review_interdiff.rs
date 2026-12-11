@@ -51,6 +51,7 @@ pub fn interdiff_problems(
     checkout: &Checkout,
     workdir: &std::path::Path,
 ) -> Result<Vec<String>, String> {
+    // The job text has each `run: scripts/<name>.sh` step's script inline.
     let flow = load(checkout, WORKFLOW)?;
     let Some(job) = flow.jobs.iter().find(|j| j.name == JOB) else {
         return Ok(vec![format!("{WORKFLOW} has no job {JOB}")]);
@@ -66,6 +67,12 @@ pub fn interdiff_problems(
 /// What is wrong with the review job's text `job`: the fetch of the
 /// previous round and its ancestry, the flags `review-run` is given, and
 /// the scrub and the upload of the round beside the findings.
+///
+/// The job's text is the workflow as `review_workflow::load` reads it:
+/// each `run: scripts/<name>.sh` step replaced by the script's text. So
+/// the needles may live in `scripts/review-previous.sh` (the fetch) and
+/// `scripts/review-scrub.sh` (the scrub), and a script that loses one
+/// fails this check as the workflow would.
 #[must_use]
 pub fn workflow_problems(job: &str) -> Vec<String> {
     let steps = steps(job);
