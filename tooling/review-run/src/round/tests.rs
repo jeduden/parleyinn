@@ -330,3 +330,57 @@ fn an_interdiff_round_carries_the_findings_on_a_dropped_file_it_cannot_dispatch(
     assert_eq!(i.carried, ["a.rs".to_owned(), "gone.rs".to_owned()].into());
     assert!(i.dispatch.is_empty());
 }
+
+#[test]
+fn a_specialist_with_open_findings_and_no_context_has_them_named_and_carried() {
+    let dir = TempDir::new().unwrap();
+    let plan = review(dir.path());
+    fs::remove_file(dir.path().join("review/context/lang-rust.md")).unwrap();
+    let said = Mutex::new(Vec::new());
+
+    let got = apply(
+        dir.path(),
+        &plan,
+        &changed(&["a.rs"]),
+        &[tracked("a.rs")],
+        &|l| said.lock().unwrap().push(l.to_owned()),
+    )
+    .unwrap();
+
+    assert_eq!(got.orphaned, ["a.rs".to_owned()].into());
+    let said = said.lock().unwrap();
+    assert!(said[0].contains("lang-rust.md is missing"), "{said:?}");
+}
+
+#[test]
+fn a_write_that_fails_part_way_puts_back_the_diffs_it_narrowed() {
+    let dir = TempDir::new().unwrap();
+    let plan = review(dir.path());
+    let before = fs::read_to_string(dir.path().join("review/diffs/lang-rust.diff")).unwrap();
+    // A context that does not read fails the round after its diff is narrowed.
+    fs::write(dir.path().join("review/context/lang-rust.md"), [0xff, 0xfe]).unwrap();
+
+    let err = apply(
+        dir.path(),
+        &plan,
+        &changed(&["a.rs"]),
+        &[tracked("a.rs")],
+        &|_| {},
+    )
+    .unwrap_err();
+
+    assert!(err.starts_with("read "), "{err}");
+    let after = fs::read_to_string(dir.path().join("review/diffs/lang-rust.diff")).unwrap();
+    assert_eq!(after, before);
+}
+
+#[test]
+fn a_write_that_fails_and_cannot_be_put_back_says_both() {
+    let dir = TempDir::new().unwrap();
+    let missing = dir.path().join("none/x");
+
+    let said = undo(&[(missing, "t".to_owned())], "read c: bad".to_owned());
+
+    assert!(said.starts_with("read c: bad; and the files could not be put back: write "));
+    assert_eq!(undo(&[], "e".to_owned()), "e");
+}

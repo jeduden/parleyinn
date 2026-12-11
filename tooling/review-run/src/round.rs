@@ -235,19 +235,18 @@ pub fn apply(
         BTreeSet::new()
     };
     let mut restore = Vec::new();
-    for (name, text) in &kept {
-        replace(&workdir.join(diff_file(name)), text, &mut restore)?;
-        let files: Vec<String> = sections(text).into_iter().map(|(p, _)| p).collect();
-        let own: Vec<&Tracked> = open
-            .iter()
-            .copied()
-            .filter(|t| files.contains(&t.fid.path))
-            .chain(dropped.iter().copied())
-            .collect();
-        let context = workdir.join(format!("{REVIEW}/{CONTEXTS}/{name}.md"));
-        if !own.is_empty() && context.is_file() {
-            append(&context, &recheck_note(&own), &mut restore)?;
-        }
+    let mut orphaned = orphaned;
+    let written = write_narrowed(
+        workdir,
+        &kept,
+        &open,
+        &dropped,
+        &mut restore,
+        &mut orphaned,
+        progress,
+    );
+    if let Err(e) = written {
+        return Err(undo(&restore, e));
     }
 
     Ok(Applied {
@@ -255,6 +254,55 @@ pub fn apply(
         restore,
         orphaned,
     })
+}
+
+/// `error`, once every file in `restore` is put back, so no narrowed file
+/// stays for a later full round to read; says so too when one cannot be.
+fn undo(restore: &[(PathBuf, String)], error: String) -> String {
+    match put_back(restore) {
+        Ok(()) => error,
+        Err(back) => format!("{error}; and the files could not be put back: {back}"),
+    }
+}
+
+/// Writes each kept diff and gives its specialist's context the open
+/// findings to check. A specialist with findings and no context to tell
+/// them in is named to `progress`, and its findings go to `orphaned` to be
+/// carried, so none goes unchecked and unnamed (I6).
+fn write_narrowed(
+    workdir: &Path,
+    kept: &BTreeMap<String, String>,
+    open: &[&Tracked],
+    dropped: &[&Tracked],
+    restore: &mut Vec<(PathBuf, String)>,
+    orphaned: &mut BTreeSet<String>,
+    progress: &(dyn Fn(&str) + Sync),
+) -> Result<(), String> {
+    for (name, text) in kept {
+        replace(&workdir.join(diff_file(name)), text, restore)?;
+        let files: Vec<String> = sections(text).into_iter().map(|(p, _)| p).collect();
+        let own: Vec<&Tracked> = open
+            .iter()
+            .copied()
+            .filter(|t| files.contains(&t.fid.path))
+            .chain(dropped.iter().copied())
+            .collect();
+        if own.is_empty() {
+            continue;
+        }
+        let context = workdir.join(format!("{REVIEW}/{CONTEXTS}/{name}.md"));
+        if context.is_file() {
+            append(&context, &recheck_note(&own), restore)?;
+        } else {
+            progress(&format!(
+                "{} is missing, so {name} is not told the open findings to check again: carried",
+                context.display()
+            ));
+            orphaned.extend(own.iter().map(|t| t.fid.path.clone()));
+        }
+    }
+
+    Ok(())
 }
 
 /// Writes `text` over the file at `path`, keeping what it held.
