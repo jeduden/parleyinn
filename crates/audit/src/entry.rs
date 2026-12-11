@@ -236,6 +236,9 @@ pub enum Counter {
     /// force, or a settings file could not be read or written (ADM-02,
     /// ADM-03, I6).
     InstallRefused,
+    /// An artifact stayed in place after `parinn uninstall`, on the
+    /// principal's say or because it could not be removed (ADM-02, I6).
+    UninstallLeft,
     /// A purge of a range was refused: the range holds an event a purge
     /// keeps, none that holds content, or lies in a run with a pending
     /// ingest marker (ADM-07, I6).
@@ -302,6 +305,7 @@ pub enum Counter {
 impl Counter {
     /// Its name.
     #[must_use]
+    #[allow(clippy::too_many_lines, reason = "a flat table of counter names")]
     pub fn as_str(self) -> &'static str {
         match self {
             Self::HookRejected => "hook_rejected",
@@ -366,6 +370,7 @@ impl Counter {
             Self::RecallRefused => "recall_refused",
             Self::PinCandidateRefused => "pin_candidate_refused",
             Self::InstallRefused => "install_refused",
+            Self::UninstallLeft => "uninstall_left",
             Self::PurgeRefused => "purge_refused",
             Self::PurgeUnfinished => "purge_unfinished",
             Self::TranscriptPrefixUnconfirmed => "transcript_prefix_unconfirmed",

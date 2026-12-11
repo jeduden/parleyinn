@@ -335,6 +335,7 @@ pub fn run(
         Some("hook") => hook_handlers::hook_command(args.next().as_deref(), ctx, stdout),
         Some("ingest") => ingest(args, ctx, stdout, stderr),
         Some("install") => install::install(args, ctx, stdout, stderr),
+        Some("uninstall") => install::uninstall(args, ctx, stdout, stderr),
         Some("licenses") => licenses::licenses(args, stdout, stderr),
         Some("mcp") => mcp(args, ctx, stdout, stderr),
         Some("pin") => pin::pin(args, ctx, stdout, stderr),

@@ -18,7 +18,7 @@ use crate::{Context, EXIT_FAILURE, EXIT_USAGE, written};
 const OP: &str = "install";
 
 /// Every hook the contract registers (ADM-01).
-const HOOKS: [Hook; 7] = [
+pub(super) const HOOKS: [Hook; 7] = [
     Hook::SessionStart,
     Hook::UserPromptSubmit,
     Hook::PermissionRequest,
@@ -32,12 +32,12 @@ const HOOKS: [Hook; 7] = [
 const MANAGED_PATH_DOC: &str = "docs/security/managed-install.md";
 
 /// The command a hook registers: no path, no argument but its name.
-fn hook_command(hook: Hook) -> String {
+pub(super) fn hook_command(hook: Hook) -> String {
     format!("parinn hook {}", hook.name())
 }
 
 /// A hook's registration entry. The tool hooks match `Bash` alone.
-fn hook_entry(hook: Hook) -> Value {
+pub(super) fn hook_entry(hook: Hook) -> Value {
     let command = json!([{"type": "command", "command": hook_command(hook)}]);
     match hook {
         Hook::PreToolUse | Hook::PostToolUse | Hook::PostToolUseFailure => {
@@ -48,7 +48,7 @@ fn hook_entry(hook: Hook) -> Value {
 }
 
 /// Whether `entry` already registers `command`.
-fn registers(entry: &Value, command: &str) -> bool {
+pub(super) fn registers(entry: &Value, command: &str) -> bool {
     entry["hooks"]
         .as_array()
         .is_some_and(|hooks| hooks.iter().any(|h| h["command"] == command))
@@ -173,11 +173,11 @@ fn diff(change: &Change) -> Option<String> {
 }
 
 /// An edit of one settings file.
-type Edit = fn(Value) -> Result<Value, String>;
+pub(super) type Edit = fn(Value) -> Result<Value, String>;
 
 /// One file the install changes: its path, the text it holds, what it
 /// holds as a value, and what it will hold.
-struct Change {
+pub(super) struct Change {
     path: PathBuf,
     raw: String,
     old: Value,
@@ -186,7 +186,7 @@ struct Change {
 
 /// The text `path` holds, empty where the file is absent, and that text
 /// as a JSON object.
-fn read(path: &Path) -> Result<(String, Value), String> {
+pub(super) fn read(path: &Path) -> Result<(String, Value), String> {
     let text = std::fs::read_to_string(path).or_else(|e| {
         if e.kind() == std::io::ErrorKind::NotFound {
             Ok(String::new())
@@ -206,9 +206,15 @@ fn read(path: &Path) -> Result<(String, Value), String> {
 
 /// The changes the install makes under `home`.
 fn changes(home: &Path) -> Result<Vec<Change>, String> {
+    changes_by(home, [with_hooks, with_server])
+}
+
+/// The changes `edits` make to the harness's hook and MCP settings
+/// files under `home`, each file by its own edit.
+pub(super) fn changes_by(home: &Path, edits: [Edit; 2]) -> Result<Vec<Change>, String> {
     let targets: [(PathBuf, Edit); 2] = [
-        (home.join(".claude").join("settings.json"), with_hooks),
-        (home.join(".claude.json"), with_server),
+        (home.join(".claude").join("settings.json"), edits[0]),
+        (home.join(".claude.json"), edits[1]),
     ];
     let mut out = Vec::new();
     for (path, apply) in targets {
@@ -226,7 +232,7 @@ fn changes(home: &Path) -> Result<Vec<Change>, String> {
 }
 
 /// Writes each change.
-fn apply(changes: &[Change]) -> Result<(), String> {
+pub(super) fn apply(changes: &[Change]) -> Result<(), String> {
     let mut written: Vec<String> = Vec::new();
     for c in changes.iter().filter(|c| c.old != c.new) {
         let parent = c.path.parent().map(std::fs::create_dir_all);
@@ -243,19 +249,36 @@ fn apply(changes: &[Change]) -> Result<(), String> {
     Ok(())
 }
 
+/// Writes each change, or audits and says the refusal, whose exit code
+/// it returns.
+pub(super) fn apply_refusing(
+    ctx: &Context,
+    operation: &'static str,
+    changes: &[Change],
+    stderr: &mut dyn Write,
+) -> Result<(), u8> {
+    apply(changes).map_err(|e| refused(ctx, operation, "settings unwritten", &e, stderr))
+}
+
 /// Audits and says a refusal; nothing was written.
-fn refused(ctx: &Context, detail: &'static str, shown: &str, stderr: &mut dyn Write) -> u8 {
+pub(super) fn refused(
+    ctx: &Context,
+    operation: &'static str,
+    detail: &'static str,
+    shown: &str,
+    stderr: &mut dyn Write,
+) -> u8 {
     let occurrence = Occurrence::Degraded {
         kind: Kind::Rejected,
         counter: Counter::InstallRefused,
-        operation: OP,
+        operation,
         detail,
     };
     let also = ctx
         .audit(&occurrence)
         .err()
         .map_or_else(String::new, |e| format!("; audit it: {e}"));
-    let _ = writeln!(stderr, "parinn {OP}: refused: {shown}{also}");
+    let _ = writeln!(stderr, "parinn {operation}: refused: {shown}{also}");
 
     EXIT_FAILURE
 }
@@ -296,14 +319,14 @@ pub(crate) fn install(
         let shown = format!(
             "the harness's managed settings are in force and never written; install through the managed install path, documented in {MANAGED_PATH_DOC}"
         );
-        return refused(ctx, "managed settings in force", &shown, stderr);
+        return refused(ctx, OP, "managed settings in force", &shown, stderr);
     }
     let Some(home) = ctx.home.as_deref().map(PathBuf::from) else {
-        return refused(ctx, "no home", "no home directory", stderr);
+        return refused(ctx, OP, "no home", "no home directory", stderr);
     };
     let planned = match changes(&home) {
         Ok(planned) => planned,
-        Err(e) => return refused(ctx, "settings unreadable", &e, stderr),
+        Err(e) => return refused(ctx, OP, "settings unreadable", &e, stderr),
     };
     let shown: String = planned
         .iter()
@@ -315,14 +338,17 @@ pub(crate) fn install(
     }
     if !yes {
         let _ = write!(stdout, "{shown}");
-        return refused(ctx, "declined", "declined; pass --yes to apply", stderr);
+        return refused(ctx, OP, "declined", "declined; pass --yes to apply", stderr);
     }
-    if let Err(e) = apply(&planned) {
-        return refused(ctx, "settings unwritten", &e, stderr);
+    if let Err(code) = apply_refusing(ctx, OP, &planned, stderr) {
+        return code;
     }
 
     written(writeln!(stdout, "{shown}installed"), stderr)
 }
+
+mod uninstall;
+pub(crate) use uninstall::uninstall;
 
 #[cfg(test)]
 mod tests;

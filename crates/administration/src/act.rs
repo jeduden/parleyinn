@@ -192,6 +192,11 @@ pub enum Act {
         priority: u64,
         text: String,
     },
+    /// Turn capture off on this node (ADM-02): `parinn uninstall` records
+    /// it before it removes the hook registrations. It stops this node
+    /// recording its own runs' events, so it is widening whatever verb
+    /// carries it (OWN-11).
+    CaptureOff,
 }
 
 impl Act {
@@ -209,6 +214,7 @@ impl Act {
             Self::Purge { .. } => "purge",
             Self::IngestPath { .. } => "ingest_path",
             Self::PinAdd { .. } => crate::pin::ADD,
+            Self::CaptureOff => "capture_off",
         }
     }
 
@@ -242,7 +248,7 @@ impl Act {
                 content.insert("risks".into(), json!(ids));
                 content.insert("forgeable".into(), json!(FORGEABLE));
             }
-            Self::RiskAcceptanceWithdraw => {}
+            Self::RiskAcceptanceWithdraw | Self::CaptureOff => {}
             Self::RepositoryBind { identity } => {
                 if let Value::Object(fields) = identity {
                     content.extend(fields.clone());
