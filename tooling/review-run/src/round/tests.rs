@@ -109,8 +109,25 @@ fn a_record_that_reads_with_an_open_blocking_finding_makes_an_interdiff_round() 
     assert_eq!(i.dispatch, ["a.rs".to_owned()].into());
     assert_eq!(i.carried, ["b.rs".to_owned()].into());
     assert!(!got.unreadable);
-    let none = choose(dir.path(), Some(&prior), None, &|_| {});
+    let none = choose(dir.path(), Some(&prior), Some(&[]), &|_| {});
     assert_eq!(none.mode, Mode::Full(Why::NoOpenBlocking));
+    assert!(!none.unreadable);
+}
+
+#[test]
+fn a_record_with_no_previous_findings_is_a_full_round_that_is_named_and_counted() {
+    let dir = TempDir::new().unwrap();
+    write(dir.path(), DIFF, &section("a.rs", "new"));
+    let prior = record(dir.path(), &section("a.rs", "old"));
+    let said = Mutex::new(Vec::new());
+
+    let got = choose(dir.path(), Some(&prior), None, &|l| {
+        said.lock().unwrap().push(l.to_owned());
+    });
+
+    assert_eq!(got.mode, Mode::Full(Why::Unreadable));
+    assert!(got.unreadable && got.now.is_some());
+    assert!(said.lock().unwrap()[0].contains("no previous findings"));
 }
 
 #[test]

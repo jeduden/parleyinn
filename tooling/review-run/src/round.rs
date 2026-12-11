@@ -78,15 +78,18 @@ pub fn choose(
             ));
             full(Why::Unreadable, true, Some(now))
         }
-        Ok(round) => Chosen {
-            mode: decide(
-                Some(&round),
-                findings.unwrap_or_default(),
-                prior.ancestor,
-                &now,
-            ),
-            unreadable: false,
-            now: Some(now),
+        Ok(round) => match findings {
+            None => {
+                progress(
+                    "a round record came with no previous findings, so this review is a full round",
+                );
+                full(Why::Unreadable, true, Some(now))
+            }
+            Some(findings) => Chosen {
+                mode: decide(Some(&round), findings, prior.ancestor, &now),
+                unreadable: false,
+                now: Some(now),
+            },
         },
     }
 }
