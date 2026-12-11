@@ -269,3 +269,48 @@ fn the_flags_of_a_previous_round_are_given_together_and_say_yes_or_no() {
         assert!(err.contains(want), "{err}");
     }
 }
+
+#[test]
+fn a_review_that_did_not_complete_its_agents_keeps_a_round_with_no_digests_and_says_so() {
+    let dir = workdir();
+    let host = FakeHost::new(fake::either);
+
+    let (code, out, err) = run_with(&host, dir.path(), &["--spent-before", "5"]);
+
+    assert_eq!(code, EXIT_OK, "{err}");
+    assert!(out.contains("\nround_unreadable=1\n"), "{out}");
+    assert!(err.contains("did not complete its agents"), "{err}");
+    let kept =
+        crate::round::read(&dir.path().join(crate::interdiff::ROUND).to_string_lossy()).unwrap();
+    assert_eq!(kept.head, HEAD);
+    assert!(kept.files.is_empty(), "{kept:?}");
+}
+
+#[test]
+fn the_next_review_after_one_cut_off_by_the_cap_is_a_full_round_not_an_interdiff_one() {
+    let first = workdir();
+    changed(first.path());
+    let host = FakeHost::new(fake::either);
+    run_with(&host, first.path(), &["--spent-before", "5"]);
+    let hold = TempDir::new().unwrap();
+    let kept = fs::read_to_string(first.path().join(crate::interdiff::ROUND)).unwrap();
+    fs::write(hold.path().join("round.json"), kept).unwrap();
+    let notices = fs::read_to_string(first.path().join(crate::findings::FINDINGS)).unwrap();
+    fs::write(hold.path().join("findings.json"), notices).unwrap();
+    let prior = (
+        format!("--previous={}", hold.path().join("findings.json").display()),
+        format!("--round={}", hold.path().join("round.json").display()),
+    );
+    let dir = workdir();
+    changed(dir.path());
+
+    let (host, out, err) = round_review(dir.path(), &prior, "yes", fake::either);
+
+    assert!(out.contains("\nround=full\n"), "{out}");
+    assert_eq!(host.agents().len(), 3, "{err}");
+    let summary = fs::read_to_string(dir.path().join("summary.md")).unwrap();
+    assert!(
+        summary.contains("full round: the previous review kept no digests"),
+        "{summary}"
+    );
+}
