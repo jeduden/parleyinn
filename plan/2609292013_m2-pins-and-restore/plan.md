@@ -80,7 +80,7 @@ footer: |
 | 2   | ✅     | [A pin candidate an agent proposes never restores](phase-2.md)                 |
 | 3   | ✅     | [A pin survives one compaction in the restore block](phase-3.md)               |
 | 4   | ✅     | [A configuration pin restores once accepted](phase-4.md)                       |
-| 5   | 🔲     | [Install shows its diff and never writes managed settings](phase-5.md)         |
+| 5   | ✅     | [Install shows its diff and never writes managed settings](phase-5.md)         |
 <?/catalog?>
 
 ## Acceptance Criteria

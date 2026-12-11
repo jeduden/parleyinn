@@ -65,6 +65,18 @@ fn managed_policy_is_the_documented_path_unless_a_development_build_overrides_it
 }
 
 #[test]
+fn the_harness_managed_settings_are_the_documented_path_unless_a_development_build_overrides_it() {
+    let documented = harness_managed(None);
+    assert!(documented.ends_with("managed-settings.json"));
+    assert!(documented.is_absolute());
+    assert_eq!(harness_managed(Some("".into())), documented);
+    assert_eq!(
+        harness_managed(Some("/tmp/m.json".into())),
+        PathBuf::from("/tmp/m.json")
+    );
+}
+
+#[test]
 fn every_failed_layer_and_ignored_key_has_its_occurrence() {
     let p = Process::new();
     p.configure("recal.max_k = 1\n");
@@ -197,6 +209,7 @@ pub(crate) fn ctx_of(p: &Process) -> Context<'static> {
         terminal: true,
         working_dir: Some(p.dir.path().to_path_buf()),
         managed_policy: p.dir.path().join("managed").join("managed_policy.toml"),
+        harness_managed: std::path::PathBuf::from("/nonexistent/managed-settings.json"),
         node_identity: None,
         os_user: OsUser::Known(u32::MAX),
         input,

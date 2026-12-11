@@ -1,7 +1,7 @@
 ---
 n: 5
 title: "Install shows its diff and never writes managed settings"
-status: "🔲"
+status: "✅"
 result: false
 ---
 # Phase 5: `parinn install` shows its diff and never writes managed settings

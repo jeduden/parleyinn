@@ -130,6 +130,7 @@ impl World {
             terminal: false,
             working_dir: Some(self.home().to_path_buf()),
             managed_policy: self.home().join("managed").join("managed_policy.toml"),
+            harness_managed: std::path::PathBuf::from("/nonexistent/managed-settings.json"),
             node_identity: None,
             os_user: OsUser::Known(u32::MAX),
             input: &input,
