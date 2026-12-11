@@ -399,6 +399,14 @@ A previous review whose head is not an ancestor of the reviewed head or equal to
 it, one that kept no diff digests, or one with no open blocking finding MUST
 make a full round, and a record that does not read MUST be named and counted,
 never taken for an empty one (I6).
+A review that did not complete its agents (one cut off by the cost cap, aborted,
+or with a dispatched agent that did not run or was not reviewed whole) MUST keep
+no diff digests, saying so and counting its round as not kept (I6), so that the
+next review is a full round and takes none of its did-not-run notices for an open
+finding.
+A review that would be an interdiff round dispatching no file, because no file's
+diff digest differs from the previous review's, MUST be a full round, named in
+the job summary and in a progress line.
 An interdiff round that leaves no open blocking finding MUST be followed, in the
 same review run, by a full round on that head; the review gate MUST never
 approve from an interdiff round, only from a full round of the exact head it

@@ -51,6 +51,7 @@ hint) stays open for a later phase; phase 3 builds the pin part only.
 | 2     | opus  | `@PIN-02` passes under cucumber                                             |
 | 3     | opus  | A named end-to-end test: a pin survives one compaction in the restore block |
 | 4     | opus  | `@PIN-01` passes with no row pending, a configuration pin included          |
+| 5     | opus  | `@ADM-03` passes under cucumber; `parinn install` shows its diff            |
 
 ## Phases
 
@@ -79,6 +80,7 @@ footer: |
 | 2   | ✅     | [A pin candidate an agent proposes never restores](phase-2.md)                 |
 | 3   | ✅     | [A pin survives one compaction in the restore block](phase-3.md)               |
 | 4   | ✅     | [A configuration pin restores once accepted](phase-4.md)                       |
+| 5   | 🔲     | [Install shows its diff and never writes managed settings](phase-5.md)         |
 <?/catalog?>
 
 ## Acceptance Criteria

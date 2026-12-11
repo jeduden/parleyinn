@@ -429,3 +429,49 @@ fn a_file_that_reads_but_cannot_be_written_is_an_error_naming_the_write() {
     assert!(err.starts_with("write /proc/self/status: "), "{err}");
     assert!(restore.is_empty());
 }
+
+#[test]
+fn a_record_whose_files_are_all_unchanged_makes_a_full_round_that_says_so() {
+    let dir = TempDir::new().unwrap();
+    write(dir.path(), DIFF, &section("a.rs", "same"));
+    let prior = record(dir.path(), &section("a.rs", "same"));
+    let said = Mutex::new(Vec::new());
+
+    let got = choose(dir.path(), Some(&prior), Some(&[tracked("a.rs")]), &|l| {
+        said.lock().unwrap().push(l.to_owned());
+    });
+
+    assert_eq!(got.mode, Mode::Full(Why::NothingDispatched));
+    assert!(!got.unreadable);
+    assert!(said.lock().unwrap()[0].contains("would dispatch no file"));
+}
+
+#[test]
+fn an_interdiff_round_left_with_no_specialist_and_nothing_to_carry_is_a_full_round() {
+    let dir = TempDir::new().unwrap();
+    let mut plan = review(dir.path());
+    let whole = plan.clone();
+    write(dir.path(), DIFF, &section("a.rs", "x"));
+    let prior = record(
+        dir.path(),
+        &format!("{}{}", section("a.rs", "x"), section("gone.rs", "y")),
+    );
+    let said = Mutex::new(Vec::new());
+
+    let got = of(
+        dir.path(),
+        Some(&prior),
+        &mut plan,
+        Some(&[tracked("a.rs")]),
+        None,
+        &|l| said.lock().unwrap().push(l.to_owned()),
+    )
+    .unwrap();
+
+    assert_eq!(got.mode, Mode::Full(Why::NothingDispatched));
+    assert_eq!(plan, whole, "the plan stays whole");
+    assert!(got.restore.is_empty());
+    assert!(said.lock().unwrap()[0].contains("would dispatch no file"));
+    let diff = fs::read_to_string(dir.path().join("review/diffs/lang-rust.diff")).unwrap();
+    assert!(diff.contains("b.rs"), "the diff stays whole");
+}

@@ -304,3 +304,17 @@ fn carrying_keeps_the_open_findings_of_the_files_not_dispatched_and_requests_cha
             .contains("This is an interdiff round: 1 file(s) dispatched")
     );
 }
+
+#[test]
+fn a_round_that_would_dispatch_no_file_is_a_full_round() {
+    let r = round(&[("a", "1"), ("b", "2")]);
+    let mode = decide(
+        Some(&r),
+        &[tracked("a", BLOCKING)],
+        true,
+        &map(&[("a", "1"), ("b", "2")]),
+    );
+
+    assert_eq!(mode, Mode::Full(Why::NothingDispatched));
+    assert!(mode.summary().contains("would dispatch no file"));
+}

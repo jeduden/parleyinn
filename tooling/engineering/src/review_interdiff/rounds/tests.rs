@@ -29,6 +29,19 @@ fn a_first_review_is_a_full_round_keeping_its_head_and_four_digests() {
     assert_eq!(first("round=full\n", &round(FIRST, 3)).len(), 1);
 }
 
+#[test]
+fn a_review_cut_off_by_the_cap_keeps_its_head_no_digest_and_counts_the_round() {
+    let out = "round=full\nround_unreadable=1\n";
+
+    assert!(capped_problems(out, &round(FIRST, 0)).is_empty());
+    assert_eq!(capped_problems(out, &round(FIRST, 4)).len(), 1);
+    assert_eq!(capped_problems(out, &round(NEXT, 0)).len(), 1);
+    assert_eq!(
+        capped_problems("round=full\nround_unreadable=0\n", &round(FIRST, 0)).len(),
+        1
+    );
+}
+
 fn good_outcome() -> ReviewOutcome {
     ReviewOutcome {
         verdict: "request_changes".to_owned(),
