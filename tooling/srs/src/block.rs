@@ -18,6 +18,8 @@ pub struct Block {
     pub text: String,
     /// The line its heading sits on.
     pub line: usize,
+    /// The lines from its heading to its last line that is not blank.
+    pub lines: usize,
 }
 
 /// Where a block's reading stands.
@@ -52,6 +54,7 @@ pub fn blocks(body: &str) -> Vec<Block> {
                 let block = Block {
                     id: text.to_owned(),
                     line: i + 1,
+                    lines: 1,
                     ..Block::default()
                 };
                 (block, Part::Head)
@@ -63,6 +66,9 @@ pub fn blocks(body: &str) -> Vec<Block> {
         }
         if let Some((block, part)) = open.as_mut() {
             *part = take(block, *part, line);
+            if !trimmed.is_empty() {
+                block.lines = i + 2 - block.line;
+            }
         }
     }
     out.extend(open.map(|(block, _)| block));

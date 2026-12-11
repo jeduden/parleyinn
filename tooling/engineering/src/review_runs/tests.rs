@@ -502,38 +502,54 @@ fn eng_28(text: &str) -> srs::Requirement {
         text: text.into(),
         path: "/r/docs/srs/10a.md".into(),
         line: 13,
+        lines: 3,
         ..srs::Requirement::default()
     }
 }
 
-/// A context that quotes [`eng_28`] of `One rule. Another; and more.`
-/// whole, at its place.
-const QUOTED: &str = "## Requirements your files touch\n\n`ENG-28` (`docs/srs/10a.md:13`), \
-                      Pri P0, Ver T, Traces none:\n\n> One rule.\n> Another;\n> and more.\n";
+/// A context that names [`eng_28`] by where to read it.
+const NAMED: &str = "## Requirements your files touch\n\n- `ENG-28`, Pri P0, Ver T, Traces none: \
+                     `docs/srs/10a.md`, offset 13, limit 3\n";
 
 #[test]
-fn a_context_quoting_the_requirement_its_file_names_whole_at_its_place_has_no_problem() {
+fn a_context_naming_the_requirement_its_file_names_by_its_place_has_no_problem() {
     let row = eng_28("One rule. Another; and more.");
 
-    assert!(row_lacks("lang-markdown", &row, QUOTED).is_empty());
+    assert!(row_lacks("lang-markdown", &row, NAMED).is_empty());
 }
 
 #[test]
-fn a_context_quoting_the_requirement_in_part_or_off_its_place_is_named() {
+fn a_context_naming_the_requirement_off_its_place_or_quoting_it_is_named() {
     let row = eng_28("One rule. Another; and more.");
 
     assert_eq!(
-        row_lacks("lang-markdown", &row, &QUOTED.replace("> and more.\n", "")),
-        ["the context for lang-markdown does not quote ENG-28 whole"]
+        row_lacks("lang-markdown", &row, &NAMED.replace("limit 3", "limit 2")),
+        [
+            "the context for lang-markdown does not name ENG-28 at docs/srs/10a.md, offset 13, limit 3"
+        ]
     );
     assert_eq!(
-        row_lacks("lang-markdown", &row, &QUOTED.replace(":13`", "`")),
-        ["the context for lang-markdown does not name ENG-28 at docs/srs/10a.md:13"]
+        row_lacks(
+            "lang-markdown",
+            &row,
+            &NAMED.replace("offset 13", "offset 12")
+        ),
+        [
+            "the context for lang-markdown does not name ENG-28 at docs/srs/10a.md, offset 13, limit 3"
+        ]
+    );
+    assert_eq!(
+        row_lacks(
+            "lang-markdown",
+            &row,
+            &format!("{NAMED}> One rule.\n> Another;\n> and more.\n")
+        ),
+        ["the context for lang-markdown quotes ENG-28 it should only name"]
     );
 }
 
 #[test]
-fn a_quote_the_context_check_cannot_read_is_named() {
+fn a_context_the_check_cannot_read_is_named() {
     let work = TempDir::new().unwrap();
 
     let problems = quoted_in(work.path(), Ok(eng_28("x")));

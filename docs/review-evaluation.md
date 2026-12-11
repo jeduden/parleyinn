@@ -105,12 +105,12 @@ may also name an expectation the reviewer met in other words.
   path naming no tree: one that ended in `main` sent agents one directory up
   for `pr-head/` and `review/`, outside what a run may read.
 - **The review context**, `review/context/<name>.md`, is what `review-bundle`
-  writes for a specialist: the review class, the touched ids, the requirements
-  its files touch, quoted whole, its dispatch row, the deterministic findings on
-  its files and the change's ENG-29 record. Neither it nor the bundle holds a
-  finding that turns on consent, the gate's check: a comment changes nothing an
-  agent reads. The prompt tells the specialist to read it and its own diff,
-  never the bundle.
+  writes for a specialist: the review class, the touched ids, each requirement
+  its files touch by id, path (under `pr-head/` if the change adds, changes or
+  moves it) and the Read tool's `offset` and `limit`, never its text, its
+  dispatch row, the deterministic findings on its files and the change's ENG-29
+  record, and no finding that turns on consent: a comment changes nothing an
+  agent reads. The prompt tells it to read it and its diff, never the bundle.
 - **The prompt** tells every agent that `pr-head/` holds the pull request's
   tree and that the tree around it is main's, which shows only what the change
   replaced. A path a diff or an agent's instructions name is relative to the

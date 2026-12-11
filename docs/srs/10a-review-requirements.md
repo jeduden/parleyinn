@@ -41,8 +41,9 @@ corpora, research notes and spikes, MUST have its specialist.
 The tool MUST tell each specialist to read only its own diff, or its part's, and
 a review context the review bundle writes for it, which names the review class,
 the touched ids, its dispatch row, the deterministic findings on its files and
-the change's ENG-29 record and quotes whole each touched requirement its files
-change or name, never the whole bundle.
+the change's ENG-29 record and names, by path, `offset` and `limit`, where to
+read each touched requirement its files change or name, never its text nor the
+whole bundle.
 Before it runs a generalist, the tool MUST write it a weighing pack,
 `review/packs/<its name>.md`, and tell it to read the pack whole, never the
 bundle: the review class and the touched ids, each of its specialists' reports

@@ -182,6 +182,7 @@ fn parse_reads_a_block() {
             text: "Link | parent.".into(),
             path: doc().into(),
             line: 11,
+            lines: 7,
         }
     );
     assert_eq!(got[2].text, "Index whole.");

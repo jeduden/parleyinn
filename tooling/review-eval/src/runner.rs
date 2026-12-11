@@ -27,8 +27,10 @@ pub const DISALLOWED: &str = "Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch,Ag
 /// outside the work directory and the pull request's tree (ENG-28).
 /// The staged credential's directory does not rest on this alone:
 /// [`crate::credential::confine`] refuses it by name in each agent's
-/// `--disallowedTools`.
-pub const SETTINGS: &str = r#"{"permissions":{"blockReadsOutsideWorkingDirectories":true}}"#;
+/// `--disallowedTools`. It also excludes every `CLAUDE.md` from the
+/// agent's context: the developer workflow in it is thousands of tokens
+/// no reviewer uses, and each agent's file states the rules it checks.
+pub const SETTINGS: &str = r#"{"permissions":{"blockReadsOutsideWorkingDirectories":true},"claudeMdExcludes":["**/CLAUDE.md"]}"#;
 
 /// The prompt cache every run writes, set in its environment: five
 /// minutes. On a Claude subscription the command line writes the hour's
@@ -222,6 +224,8 @@ pub fn command_over(
         "stream-json".into(),
         "--verbose".into(),
         "--no-session-persistence".into(),
+        // No skill listing: a reviewer never runs a skill.
+        "--disable-slash-commands".into(),
         "--setting-sources".into(),
         "project".into(),
         "--add-dir".into(),
