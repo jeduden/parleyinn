@@ -6,9 +6,31 @@ fn repo() -> Checkout {
     Checkout::new(&testkit::repo_root())
 }
 
+/// A review job's steps as the loader writes them, scripts inline: the
+/// text each need of `workflow_problems` reads, and nothing of the repo.
+const JOB_TEXT: &str = r#"      - name: Fetch the previous findings
+        run: |
+          review-run previous select --of findings
+          git merge-base --is-ancestor "$OLD" "$HEAD_SHA"
+          echo "round.json fetched"
+          echo "round_args=--round=r --round-ancestor=yes" >> "$GITHUB_OUTPUT"
+      - name: Review
+        env:
+          ROUND_ARGS: ${{ steps.previous.outputs.round_args }}
+        run: cargo run -p review-run -- --workdir w $ROUND_ARGS # outputs.round_args
+      - name: Scrub
+        run: cargo run -p review-eval -- scrub --path review/round.json
+      - name: Keep the tracked findings
+        uses: actions/upload-artifact@x
+        with:
+          name: review-findings-pr-${{ steps.pull_head.outputs.number }}
+          path: |
+            review/findings.json
+            review/round.json
+"#;
+
 fn job() -> String {
-    let flow = load(&repo(), WORKFLOW).unwrap();
-    flow.jobs.into_iter().find(|j| j.name == JOB).unwrap().text
+    JOB_TEXT.to_owned()
 }
 
 /// The review job with `from` replaced by `to`, which must be there.
@@ -75,6 +97,11 @@ fn a_review_run_not_given_the_round_or_a_round_left_unscrubbed_or_unkept_is_name
 
     let got = workflow_problems(&mutated("            review/round.json\n", ""));
     assert!(mentions(&got, "keeps no review/round.json"), "{got:?}");
+}
+
+#[test]
+fn the_job_fixture_is_clean() {
+    assert_eq!(workflow_problems(&job()), Vec::<String>::new());
 }
 
 #[test]
