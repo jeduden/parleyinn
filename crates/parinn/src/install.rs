@@ -203,12 +203,17 @@ fn changes(home: &Path) -> Result<Vec<Change>, String> {
 
 /// Writes each change.
 fn apply(changes: &[Change]) -> Result<(), String> {
+    let mut written: Vec<String> = Vec::new();
     for c in changes.iter().filter(|c| c.old != c.new) {
         let parent = c.path.parent().map(std::fs::create_dir_all);
         parent
             .unwrap_or(Ok(()))
             .and_then(|()| std::fs::write(&c.path, format!("{:#}\n", c.new)))
-            .map_err(|e| format!("{}: {e}", c.path.display()))?;
+            .map_err(|e| {
+                let kept = written.join(", ");
+                format!("{}: {e}; already written: {kept:?}", c.path.display())
+            })?;
+        written.push(c.path.display().to_string());
     }
 
     Ok(())

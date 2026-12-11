@@ -198,7 +198,10 @@ pub fn managed_policy(dev_override: Option<std::ffi::OsString>) -> PathBuf {
 #[cfg(target_os = "macos")]
 const HARNESS_MANAGED: &str = "/Library/Application Support/ClaudeCode/managed-settings.json";
 /// Where this OS's harness keeps its managed settings.
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "windows")]
+const HARNESS_MANAGED: &str = r"C:\Program Files\ClaudeCode\managed-settings.json";
+/// Where this OS's harness keeps its managed settings.
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 const HARNESS_MANAGED: &str = "/etc/claude-code/managed-settings.json";
 
 /// The harness's managed settings path a build reads: this OS's

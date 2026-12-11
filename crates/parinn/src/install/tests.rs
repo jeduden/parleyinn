@@ -268,6 +268,9 @@ fn a_settings_file_that_cannot_be_written_is_refused_unwritten() {
 
     assert_eq!(code, EXIT_FAILURE, "{err}");
     assert!(err.contains("refused"), "{err}");
+    assert!(err.contains("already written"), "{err}");
+    assert!(err.contains("settings.json"), "{err}");
+    assert!(settings(&p).exists(), "the first file was written");
 }
 
 #[test]
@@ -281,4 +284,44 @@ fn managed_settings_behind_a_path_that_cannot_be_checked_count_as_in_force() {
     assert_eq!(code, EXIT_FAILURE, "{err}");
     assert!(err.contains("managed settings are in force"), "{err}");
     assert!(!settings(&p).exists());
+}
+
+#[test]
+fn an_install_over_the_principal_s_own_hooks_appends_and_keeps_them() {
+    let p = Process::new();
+    std::fs::create_dir_all(p.dir.path().join(".claude")).unwrap();
+    let theirs =
+        json!({"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": "mine"}]}]}});
+    std::fs::write(settings(&p), format!("{theirs:#}")).unwrap();
+
+    let (code, out, err) = p.invoke(&["install", "--yes"], &DEV);
+
+    assert_eq!(code, EXIT_OK, "{err}");
+    assert!(
+        out.lines().all(|l| !l.starts_with("- ")),
+        "no line of theirs is removed: {out}"
+    );
+    let written: Value =
+        serde_json::from_str(&std::fs::read_to_string(settings(&p)).unwrap()).unwrap();
+    let entries = written["hooks"]["SessionStart"].as_array().unwrap();
+    assert_eq!(entries.len(), 2);
+    assert_eq!(entries[0]["hooks"][0]["command"], "mine");
+}
+
+#[test]
+fn a_refusal_is_audited_and_counted_under_its_own_counter() {
+    let p = Process::new();
+    p.invoke(&["install"], &DEV);
+
+    let counters: Vec<Option<String>> = audit::log::Log::new(p.parinn_home().join("audit"))
+        .entries()
+        .unwrap()
+        .into_iter()
+        .map(|e| e.counter)
+        .collect();
+
+    assert!(
+        counters.contains(&Some("install_refused".to_owned())),
+        "{counters:?}"
+    );
 }
