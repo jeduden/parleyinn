@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 use audit::entry::{Counter, Kind, Occurrence};
 use hook::Hook;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use crate::{Context, EXIT_FAILURE, EXIT_USAGE, written};
 
@@ -54,74 +54,126 @@ fn registers(entry: &Value, command: &str) -> bool {
         .is_some_and(|hooks| hooks.iter().any(|h| h["command"] == command))
 }
 
-/// `settings` with the hook registrations added, none twice.
-fn with_hooks(mut settings: Value) -> Value {
+/// `parent[key]` as the object it is, made empty where absent.
+fn object<'a>(parent: &'a mut Value, key: &str) -> Result<&'a mut Map<String, Value>, String> {
+    parent
+        .as_object_mut()
+        .map(|map| map.entry(key).or_insert_with(|| json!({})))
+        .and_then(Value::as_object_mut)
+        .ok_or_else(|| format!("{key} is not an object"))
+}
+
+/// `settings` with the hook registrations added, none twice; refused
+/// where `hooks` or one hook's entry is no object or no list.
+fn with_hooks(mut settings: Value) -> Result<Value, String> {
+    let hooks = object(&mut settings, "hooks")?;
     for hook in HOOKS {
-        let entries = &mut settings["hooks"][hook.name()];
-        if !entries.is_array() {
-            *entries = json!([]);
-        }
+        let entries = hooks
+            .entry(hook.name())
+            .or_insert_with(|| json!([]))
+            .as_array_mut()
+            .ok_or_else(|| format!("hooks.{} is not a list", hook.name()))?;
         let command = hook_command(hook);
-        if let Some(list) = entries.as_array_mut()
-            && !list.iter().any(|e| registers(e, &command))
-        {
-            list.push(hook_entry(hook));
+        if !entries.iter().any(|e| registers(e, &command)) {
+            entries.push(hook_entry(hook));
         }
     }
 
-    settings
+    Ok(settings)
 }
 
-/// `config` with the MCP server added, unless it names one already.
-fn with_server(mut config: Value) -> Value {
-    let server = &mut config["mcpServers"]["parinn"];
-    if server.is_null() {
-        *server = json!({"type": "stdio", "command": "parinn", "args": ["mcp"]});
+/// `config` with the MCP server added, unless it names one already;
+/// refused where `mcpServers` is no object.
+fn with_server(mut config: Value) -> Result<Value, String> {
+    object(&mut config, "mcpServers")?
+        .entry("parinn")
+        .or_insert_with(|| json!({"type": "stdio", "command": "parinn", "args": ["mcp"]}));
+
+    Ok(config)
+}
+
+/// The most cells the line diff compares before it shows a whole span
+/// as removed and added.
+const DIFF_CELLS: usize = 4_000_000;
+
+/// The line diff of `old` to `new`: removed lines marked `-`, added `+`,
+/// the unchanged ones left out.
+fn line_diff(old: &str, new: &str) -> Vec<String> {
+    let (old, new): (Vec<&str>, Vec<&str>) = (old.lines().collect(), new.lines().collect());
+    let head = old.iter().zip(&new).take_while(|(a, b)| a == b).count();
+    let tail = old[head..]
+        .iter()
+        .rev()
+        .zip(new[head..].iter().rev())
+        .take_while(|(a, b)| a == b)
+        .count();
+    let (old, new) = (&old[head..old.len() - tail], &new[head..new.len() - tail]);
+    let mut out = Vec::new();
+    // `common[i][j]`: the longest common run of old[i..] and new[j..].
+    let mut common = vec![vec![0_u32; new.len() + 1]; old.len() + 1];
+    if old.len().saturating_mul(new.len()) <= DIFF_CELLS {
+        for i in (0..old.len()).rev() {
+            for j in (0..new.len()).rev() {
+                common[i][j] = if old[i] == new[j] {
+                    common[i + 1][j + 1] + 1
+                } else {
+                    common[i + 1][j].max(common[i][j + 1])
+                };
+            }
+        }
+    }
+    let (mut i, mut j) = (0, 0);
+    while i < old.len() || j < new.len() {
+        if i < old.len() && j < new.len() && old[i] == new[j] && common[i][j] > 0 {
+            (i, j) = (i + 1, j + 1);
+        } else if i < old.len() && (j == new.len() || common[i + 1][j] >= common[i][j + 1]) {
+            out.push(format!("- {}", old[i]));
+            i += 1;
+        } else {
+            out.push(format!("+ {}", new[j]));
+            j += 1;
+        }
     }
 
-    config
+    out
 }
 
-/// The lines `new` adds to `old`, as a diff of `path`.
-fn diff(path: &Path, old: &Value, new: &Value) -> Option<String> {
-    let pretty = |v: &Value| format!("{v:#}");
-    let before = pretty(old);
-    let known: Vec<&str> = before.lines().collect();
-    let after = pretty(new);
-    let added: Vec<String> = after
-        .lines()
-        .filter(|line| !known.contains(line))
-        .map(|line| format!("+ {line}"))
-        .collect();
+/// The diff of `path` from the text it holds to the text it will hold.
+fn diff(path: &Path, old: &str, new: &str) -> Option<String> {
+    let lines = line_diff(old, new);
 
-    (!added.is_empty()).then(|| format!("--- {}\n{}\n", path.display(), added.join("\n")))
+    (!lines.is_empty()).then(|| format!("--- {}\n{}\n", path.display(), lines.join("\n")))
 }
 
 /// An edit of one settings file.
-type Edit = fn(Value) -> Value;
+type Edit = fn(Value) -> Result<Value, String>;
 
-/// One file the install changes: its path, what it holds, what it will.
+/// One file the install changes: its path, the text it holds, what it
+/// holds as a value, and what it will hold.
 struct Change {
     path: PathBuf,
+    raw: String,
     old: Value,
     new: Value,
 }
 
-/// Reads `path` as a JSON object, an empty one where the file is absent.
-fn read(path: &Path) -> Result<Value, String> {
+/// The text `path` holds, empty where the file is absent, and that text
+/// as a JSON object.
+fn read(path: &Path) -> Result<(String, Value), String> {
     let text = std::fs::read_to_string(path).or_else(|e| {
         if e.kind() == std::io::ErrorKind::NotFound {
-            Ok("{}".to_owned())
+            Ok(String::new())
         } else {
             Err(format!("{}: {e}", path.display()))
         }
     })?;
+    let parsed = if text.is_empty() { "{}" } else { &text };
     let value: Value =
-        serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+        serde_json::from_str(parsed).map_err(|e| format!("{}: {e}", path.display()))?;
 
     value
         .is_object()
-        .then_some(value)
+        .then_some((text, value))
         .ok_or_else(|| format!("{}: not a JSON object", path.display()))
 }
 
@@ -133,9 +185,14 @@ fn changes(home: &Path) -> Result<Vec<Change>, String> {
     ];
     let mut out = Vec::new();
     for (path, apply) in targets {
-        let old = read(&path)?;
-        let new = apply(old.clone());
-        out.push(Change { path, old, new });
+        let (raw, old) = read(&path)?;
+        let new = apply(old.clone()).map_err(|e| format!("{}: {e}", path.display()))?;
+        out.push(Change {
+            path,
+            raw,
+            old,
+            new,
+        });
     }
 
     Ok(out)
@@ -216,7 +273,8 @@ pub(crate) fn install(
     };
     let shown: String = planned
         .iter()
-        .filter_map(|c| diff(&c.path, &c.old, &c.new))
+        .filter(|c| c.old != c.new)
+        .filter_map(|c| diff(&c.path, &c.raw, &format!("{:#}", c.new)))
         .collect();
     if shown.is_empty() {
         return written(writeln!(stdout, "already installed"), stderr);

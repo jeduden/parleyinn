@@ -171,29 +171,90 @@ fn an_install_without_a_home_is_refused() {
 
 #[test]
 fn a_hook_already_registered_is_not_registered_twice() {
-    let once = with_hooks(json!({}));
+    let once = with_hooks(json!({})).unwrap();
 
-    assert_eq!(with_hooks(once.clone()), once);
-    assert_eq!(
-        with_hooks(json!({"hooks": {"SessionStart": 3}}))["hooks"]["SessionStart"][0]["hooks"][0]["command"],
-        "parinn hook SessionStart"
-    );
+    assert_eq!(with_hooks(once.clone()).unwrap(), once);
+}
+
+#[test]
+fn the_tool_hooks_match_bash_alone_and_the_others_match_every_call() {
+    let settings = with_hooks(json!({})).unwrap();
+
+    for hook in HOOKS {
+        let matcher = &settings["hooks"][hook.name()][0]["matcher"];
+        let tool = matches!(
+            hook,
+            Hook::PreToolUse | Hook::PostToolUse | Hook::PostToolUseFailure
+        );
+        assert_eq!(matcher == "Bash", tool, "{hook:?}");
+        assert_eq!(matcher.is_null(), !tool, "{hook:?}");
+    }
 }
 
 #[test]
 fn a_server_registered_already_is_left_as_it_is() {
     let theirs = json!({"mcpServers": {"parinn": {"command": "other"}}});
 
-    assert_eq!(with_server(theirs.clone()), theirs);
+    assert_eq!(with_server(theirs.clone()).unwrap(), theirs);
 }
 
 #[test]
-fn a_settings_directory_that_cannot_be_made_is_refused_unwritten() {
+fn a_hooks_value_that_is_no_object_or_list_is_refused_not_replaced_or_panicked_on() {
+    for bad in [
+        json!({"hooks": 3}),
+        json!({"hooks": []}),
+        json!({"hooks": {"SessionStart": 3}}),
+    ] {
+        assert!(with_hooks(bad).is_err());
+    }
+    for bad in [json!({"mcpServers": []}), json!({"mcpServers": 3})] {
+        assert!(with_server(bad).is_err());
+    }
+}
+
+#[test]
+fn an_install_over_a_malformed_value_is_refused_counted_and_leaves_the_file() {
     let p = Process::new();
-    std::os::unix::fs::symlink("/nonexistent/target", p.dir.path().join(".claude")).unwrap();
+    std::fs::write(config(&p), r#"{"mcpServers": []}"#).unwrap();
 
     let (code, _, err) = p.invoke(&["install", "--yes"], &DEV);
 
     assert_eq!(code, EXIT_FAILURE, "{err}");
-    assert!(err.contains("refused"), "{err}");
+    assert!(err.contains("mcpServers is not an object"), "{err}");
+    assert_eq!(
+        std::fs::read_to_string(config(&p)).unwrap(),
+        r#"{"mcpServers": []}"#
+    );
+}
+
+#[test]
+fn the_diff_shows_every_removed_and_added_line_and_none_it_left_unchanged() {
+    let lines = line_diff("a\nb\nc\nd", "a\nx\nc\nd\ne");
+
+    assert_eq!(lines, ["- b", "+ x", "+ e"]);
+    assert!(line_diff("a\nb", "a\nb").is_empty());
+    assert_eq!(line_diff("", "a"), ["+ a"]);
+    assert_eq!(line_diff("a", ""), ["- a"]);
+}
+
+#[test]
+fn a_span_too_large_to_compare_is_shown_whole_as_removed_and_added() {
+    let old: String = (0..2100).map(|i| format!("o{i}\n")).collect();
+    let new: String = (0..2100).map(|i| format!("n{i}\n")).collect();
+
+    let lines = line_diff(&old, &new);
+
+    assert_eq!(lines.len(), 4200);
+    assert!(lines[0].starts_with("- ") && lines[4199].starts_with("+ "));
+}
+
+#[test]
+fn a_reformatted_file_shows_what_the_rewrite_changes() {
+    let p = Process::new();
+    std::fs::write(config(&p), r#"{"b": 1,   "a": 2}"#).unwrap();
+
+    let (_, out, _) = p.invoke(&["install"], &DEV);
+
+    assert!(out.contains("- {\"b\": 1,   \"a\": 2}"), "{out}");
+    assert!(out.contains("+   \"a\": 2,"), "{out}");
 }
