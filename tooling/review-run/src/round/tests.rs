@@ -401,3 +401,19 @@ fn a_write_that_fails_and_cannot_be_put_back_says_both() {
     assert!(said.starts_with("read c: bad; and the files could not be put back: write "));
     assert_eq!(undo(&[], "e".to_owned()), "e");
 }
+
+#[test]
+fn a_round_following_an_interdiff_round_is_full_and_says_whether_a_record_did_not_read() {
+    let dir = TempDir::new().unwrap();
+    let mut plan = review(dir.path());
+    write(dir.path(), DIFF, &section("a.rs", "b"));
+
+    for unreadable in [false, true] {
+        let got = of(dir.path(), None, &mut plan, None, Some(unreadable), &|_| {}).unwrap();
+
+        assert_eq!(got.mode, Mode::Full(Why::AfterInterdiff));
+        assert_eq!(got.unreadable, unreadable);
+        assert_eq!(got.now.unwrap().keys().collect::<Vec<_>>(), ["a.rs"]);
+        assert!(got.restore.is_empty());
+    }
+}
