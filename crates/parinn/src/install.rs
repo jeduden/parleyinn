@@ -96,29 +96,37 @@ fn with_server(mut config: Value) -> Result<Value, String> {
 /// as removed and added.
 const DIFF_CELLS: usize = 4_000_000;
 
+/// Whether two lines are the same but for the comma that follows a
+/// value, which a later sibling adds or takes away.
+fn same(a: &str, b: &str) -> bool {
+    a.trim_end_matches(',') == b.trim_end_matches(',')
+}
+
 /// The line diff of `old` to `new`: removed lines marked `-`, added `+`,
 /// the unchanged ones left out.
 fn line_diff(old: &str, new: &str) -> Vec<String> {
     let (old, new): (Vec<&str>, Vec<&str>) = (old.lines().collect(), new.lines().collect());
-    let head = old.iter().zip(&new).take_while(|(a, b)| a == b).count();
+    let head = old.iter().zip(&new).take_while(|(a, b)| same(a, b)).count();
     let tail = old[head..]
         .iter()
         .rev()
         .zip(new[head..].iter().rev())
-        .take_while(|(a, b)| a == b)
+        .take_while(|(a, b)| same(a, b))
         .count();
     let (old, new) = (&old[head..old.len() - tail], &new[head..new.len() - tail]);
     let mut out = Vec::new();
 
     if old.len().saturating_mul(new.len()) > DIFF_CELLS {
-        out.extend(old.iter().map(|line| format!("- {line}")));
+        // No removed line is printed: a value of the file stays out of
+        // the output; its count says how much changed.
+        out.push(format!("- ({} lines)", old.len()));
         out.extend(new.iter().map(|line| format!("+ {line}")));
         return out;
     }
     let mut common = vec![vec![0_u32; new.len() + 1]; old.len() + 1];
     for i in (0..old.len()).rev() {
         for j in (0..new.len()).rev() {
-            common[i][j] = if old[i] == new[j] {
+            common[i][j] = if same(old[i], new[j]) {
                 common[i + 1][j + 1] + 1
             } else {
                 common[i + 1][j].max(common[i][j + 1])
@@ -127,7 +135,7 @@ fn line_diff(old: &str, new: &str) -> Vec<String> {
     }
     let (mut i, mut j) = (0, 0);
     while i < old.len() || j < new.len() {
-        if i < old.len() && j < new.len() && old[i] == new[j] && common[i][j] > 0 {
+        if i < old.len() && j < new.len() && same(old[i], new[j]) && common[i][j] > 0 {
             (i, j) = (i + 1, j + 1);
         } else if i < old.len() && (j == new.len() || common[i + 1][j] >= common[i][j + 1]) {
             out.push(format!("- {}", old[i]));
@@ -141,11 +149,27 @@ fn line_diff(old: &str, new: &str) -> Vec<String> {
     out
 }
 
-/// The diff of `path` from the text it holds to the text it will hold.
-fn diff(path: &Path, old: &str, new: &str) -> Option<String> {
-    let lines = line_diff(old, new);
+/// The diff of `change`: its value as written the way install writes it
+/// (sorted keys, two-space indentation) to the value it will hold, so
+/// only a real change shows and no unchanged value is printed. A file
+/// written another way is said to be rewritten.
+fn diff(change: &Change) -> Option<String> {
+    let (old, new) = (format!("{:#}", change.old), format!("{:#}", change.new));
+    let lines = line_diff(&old, &new);
+    let rewritten = !change.raw.is_empty() && change.raw.trim_end() != old;
+    let note = if rewritten {
+        "# rewritten with sorted keys and two-space indentation\n"
+    } else {
+        ""
+    };
 
-    (!lines.is_empty()).then(|| format!("--- {}\n{}\n", path.display(), lines.join("\n")))
+    (!lines.is_empty()).then(|| {
+        format!(
+            "--- {}\n{note}{}\n",
+            change.path.display(),
+            lines.join("\n")
+        )
+    })
 }
 
 /// An edit of one settings file.
@@ -284,7 +308,7 @@ pub(crate) fn install(
     let shown: String = planned
         .iter()
         .filter(|c| c.old != c.new)
-        .filter_map(|c| diff(&c.path, &c.raw, &format!("{:#}", c.new)))
+        .filter_map(diff)
         .collect();
     if shown.is_empty() {
         return written(writeln!(stdout, "already installed"), stderr);

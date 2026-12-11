@@ -244,19 +244,43 @@ fn a_span_too_large_to_compare_is_shown_whole_as_removed_and_added() {
 
     let lines = line_diff(&old, &new);
 
-    assert_eq!(lines.len(), 4200);
-    assert!(lines[0].starts_with("- ") && lines[4199].starts_with("+ "));
+    assert_eq!(lines.len(), 2101);
+    assert_eq!(lines[0], "- (2100 lines)");
+    assert!(lines[2100].starts_with("+ "));
+    assert!(
+        !lines.join("\n").contains("o17"),
+        "no removed value is printed"
+    );
 }
 
 #[test]
-fn a_reformatted_file_shows_what_the_rewrite_changes() {
+fn a_file_written_another_way_is_said_to_be_rewritten_and_shows_only_what_it_gains() {
     let p = Process::new();
-    std::fs::write(config(&p), r#"{"b": 1,   "a": 2}"#).unwrap();
+    std::fs::write(config(&p), r#"{"b": "keep-me-secret",   "a": 2}"#).unwrap();
 
     let (_, out, _) = p.invoke(&["install"], &DEV);
 
-    assert!(out.contains("- {\"b\": 1,   \"a\": 2}"), "{out}");
-    assert!(out.contains("+   \"a\": 2,"), "{out}");
+    assert!(out.contains("# rewritten with sorted keys"), "{out}");
+    assert!(out.contains("+     \"parinn\": {"), "{out}");
+    assert!(
+        !out.contains("keep-me-secret"),
+        "no unchanged value is printed: {out}"
+    );
+    assert!(
+        out.lines().all(|l| !l.starts_with("- ") || l == "- {}"),
+        "{out}"
+    );
+}
+
+#[test]
+fn a_file_written_the_way_install_writes_it_is_not_said_to_be_rewritten() {
+    let p = Process::new();
+    p.invoke(&["install", "--yes"], &DEV);
+    std::fs::write(config(&p), "{\n  \"a\": 2\n}\n").unwrap();
+
+    let (_, out, _) = p.invoke(&["install"], &DEV);
+
+    assert!(!out.contains("# rewritten"), "{out}");
 }
 
 #[test]
@@ -298,7 +322,7 @@ fn an_install_over_the_principal_s_own_hooks_appends_and_keeps_them() {
 
     assert_eq!(code, EXIT_OK, "{err}");
     assert!(
-        out.lines().all(|l| !l.starts_with("- ")),
+        out.lines().all(|l| !l.starts_with("- ") || l == "- {}"),
         "no line of theirs is removed: {out}"
     );
     let written: Value =
