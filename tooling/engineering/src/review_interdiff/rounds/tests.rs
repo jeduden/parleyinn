@@ -172,6 +172,17 @@ fn a_directory_that_cannot_be_written_or_a_review_that_cannot_run_is_an_error() 
 }
 
 #[test]
+fn a_file_the_review_wrote_and_cannot_be_read_is_an_error_naming_it() {
+    let dir = TempDir::new().unwrap();
+    put(&dir.path().join("a.txt"), "text").unwrap();
+
+    assert_eq!(read(dir.path().join("a.txt")), Ok("text".to_owned()));
+    let err = read(dir.path().join("none.json")).unwrap_err();
+    assert!(err.starts_with("read "), "{err}");
+    assert!(err.contains("none.json: "), "{err}");
+}
+
+#[test]
 fn the_flags_say_the_previous_findings_the_round_and_whether_its_head_is_an_ancestor() {
     let got = flags(Path::new("f.json"), Path::new("r.json"), false);
 

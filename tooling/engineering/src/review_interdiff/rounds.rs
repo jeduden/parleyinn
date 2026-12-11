@@ -47,6 +47,17 @@ fn put(path: &Path, text: &str) -> Result<(), String> {
         .map_err(|e| format!("write {}: {e}", path.display()))
 }
 
+/// The text of the file at `path`, which the review has written.
+///
+/// # Errors
+///
+/// Fails naming the file when it cannot be read: a round that wrote none
+/// is no round to judge, and is not taken for an empty one.
+fn read(path: impl AsRef<Path>) -> Result<String, String> {
+    let path = path.as_ref();
+    fs::read_to_string(path).map_err(|e| format!("read {}: {e}", path.display()))
+}
+
 /// The diff of `path` adding `body`.
 fn section(path: &str, body: &str) -> String {
     format!(
@@ -365,11 +376,11 @@ fn inter_round(checkout: &Checkout, dir: &Path, record: &Path) -> Result<Vec<Str
     let mut extra = flags(&found, record, true);
     extra.extend(["--summary".to_owned(), summary.display().to_string()]);
     let out = run(&host, dir, &extra)?;
-    let summary = fs::read_to_string(&summary).unwrap_or_default();
+    let summary = read(&summary)?;
     let ran = host.commands().iter().map(agent_of).collect();
-    let outcome = fs::read_to_string(dir.join(review_run::OUTCOME)).unwrap_or_default();
+    let outcome = read(dir.join(review_run::OUTCOME))?;
     let outcome = review_gate::parse_outcome(&outcome).map_err(|e| e.to_string())?;
-    let kept = fs::read_to_string(dir.join(ROUND)).unwrap_or_default();
+    let kept = read(dir.join(ROUND))?;
     let kept = Round::parse(&kept).map(|r| r.head);
 
     Ok(inter_problems(&Inter {
@@ -397,8 +408,8 @@ fn dropped_round(checkout: &Checkout, dir: &Path, record: &Path) -> Result<Vec<S
     let mut extra = flags(&found, record, true);
     extra.extend(["--summary".to_owned(), summary.display().to_string()]);
     let out = run(&ControlHost::default(), dir, &extra)?;
-    let summary = fs::read_to_string(&summary).unwrap_or_default();
-    let outcome = fs::read_to_string(dir.join(review_run::OUTCOME)).unwrap_or_default();
+    let summary = read(&summary)?;
+    let outcome = read(dir.join(review_run::OUTCOME))?;
     let outcome = review_gate::parse_outcome(&outcome).map_err(|e| e.to_string())?;
 
     Ok(dropped_problems(&Dropped {
@@ -415,8 +426,8 @@ fn followed_round(checkout: &Checkout, dir: &Path, record: &Path) -> Result<Vec<
     let found = previous(dir, &[CHANGED])?;
     let host = ControlHost::default();
     let out = run(&host, dir, &flags(&found, record, true))?;
-    let outcome = fs::read_to_string(dir.join(review_run::OUTCOME)).unwrap_or_default();
-    let diff = fs::read_to_string(dir.join("review/diffs/lang-rust.diff")).unwrap_or_default();
+    let outcome = read(dir.join(review_run::OUTCOME))?;
+    let diff = read(dir.join("review/diffs/lang-rust.diff"))?;
 
     Ok(followed_problems(&Followed {
         runs: host.commands().len(),
