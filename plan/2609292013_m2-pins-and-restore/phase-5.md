@@ -13,12 +13,14 @@ managed settings are detected and never written; with them in force the
 command exits 1, names the documented managed install path and leaves the
 file byte-identical. ADM-17: the hook and MCP commands install registers
 carry no secret, no record content and no path under the OS user's home,
-naming the core executable on `PATH`. Invariant I7 holds all three.
+naming the core executable through the plugin's root variable, else on
+`PATH`. Invariant I7 holds ADM-02 and ADM-03; I2 holds ADM-17.
 
 Later phases take the rest. ADM-02's uninstall half needs the terminal and
 the act that turns capture off. ADM-01 is the plugin bundle. ADM-10 is
-doctor and `--fix`. The personal room act at first start is ADM-03's first
-step and ADM-02's record.
+doctor and `--fix`. The personal room's create act at first
+start already holds from the node's genesis (`administration::node`); this
+phase binds `@ADM-03`'s first steps to it and adds none.
 
 BDD coverage decision: `@ADM-03` and the `parinn install --yes` row of
 `@ADM-17` drop `@pending` and bind in
