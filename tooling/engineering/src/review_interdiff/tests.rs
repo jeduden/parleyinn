@@ -102,7 +102,10 @@ fn the_needles_are_found_through_the_scripts_the_job_runs() {
     assert_ne!(cut, scrub);
     std::fs::write(dir.path().join(SCRUB), cut).unwrap();
     let got = interdiff_problems(&checkout, work.path()).unwrap();
-    assert!(mentions(&got, "the round record is not scrubbed"), "{got:?}");
+    assert!(
+        mentions(&got, "the round record is not scrubbed"),
+        "{got:?}"
+    );
 }
 
 #[test]

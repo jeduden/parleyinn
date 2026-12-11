@@ -561,7 +561,10 @@ fn a_token_in_the_path_of_a_carried_file_does_not_reach_the_job_summary() {
     super::super::add_to_summary_scrubbed(&summary, &mode.summary(), &written, &|_| {});
 
     let text = fs::read_to_string(&summary).unwrap();
-    assert!(text.contains("interdiff round: 1 file(s) dispatched"), "{text}");
+    assert!(
+        text.contains("interdiff round: 1 file(s) dispatched"),
+        "{text}"
+    );
     assert!(!text.contains(TOKEN), "{text}");
     assert_eq!(leaks.load(Ordering::SeqCst), 1);
 }

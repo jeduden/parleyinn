@@ -871,14 +871,9 @@ fn an_outcome_of_an_interdiff_round_reads_back_and_a_full_one_names_no_mode() {
 #[test]
 fn an_approval_that_rests_on_an_interdiff_round_is_malformed() {
     let json = r#"{"verdict":"approve","summary":"s","findings":[],"interdiff":true}"#;
-    let want = "review: malformed review outcome: an approval rests on an interdiff round";
+    let want = "review: malformed review outcome: an approval rests on an interdiff round, which only a full round of the head may give";
 
-    assert!(
-        parse_outcome(json)
-            .unwrap_err()
-            .to_string()
-            .starts_with(want)
-    );
+    assert_eq!(parse_outcome(json).unwrap_err().to_string(), want);
     let mut approving = input(
         ReviewOutcome {
             interdiff: true,
@@ -888,12 +883,7 @@ fn an_approval_that_rests_on_an_interdiff_round_is_malformed() {
     );
     approving.dispatched = set(&["review-code"]);
 
-    assert!(
-        decide(&approving)
-            .unwrap_err()
-            .to_string()
-            .starts_with(want)
-    );
+    assert_eq!(decide(&approving).unwrap_err().to_string(), want);
 }
 
 #[test]
