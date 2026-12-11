@@ -29,8 +29,8 @@ use crate::review_workflow::load;
 mod rounds;
 
 pub use rounds::{
-    First, Followed, Inter, first_problems, followed_problems, full_problems, inter_problems,
-    round_problems,
+    Dropped, First, Followed, Inter, dropped_problems, first_problems, followed_problems,
+    full_problems, inter_problems, round_problems,
 };
 
 /// The workflow the check reads.
@@ -195,7 +195,11 @@ pub fn decision_problems_with(rules: &Rules) -> Vec<String> {
         diff_of("a.rs", "one", there),
         diff_of("b.rs", "TWO", there)
     ));
-    if before["a.rs"] != merged["a.rs"] || before["b.rs"] == merged["b.rs"] {
+    let (a, b) = (
+        before.get("a.rs").zip(merged.get("a.rs")),
+        before.get("b.rs").zip(merged.get("b.rs")),
+    );
+    if a.is_none_or(|(x, y)| x != y) || b.is_none_or(|(x, y)| x == y) {
         problems.push("a fingerprint changes with a merge of main that altered no line of the file, or stays when a line changed".to_owned());
     }
     let round = Round {
@@ -261,7 +265,11 @@ fn files_problems(
         )),
     }
     let mut now = merged.clone();
-    now.insert("b.rs".to_owned(), round.files["b.rs"].clone());
+    let Some(same) = round.files.get("b.rs") else {
+        problems.push("the previous round kept no fingerprint of b.rs".to_owned());
+        return problems;
+    };
+    now.insert("b.rs".to_owned(), same.clone());
     match (rules.decide)(Some(round), open, true, &now) {
         Mode::Interdiff(i) if i.carried.contains("b.rs") && !i.dispatch.contains("b.rs") => {}
         other => problems.push(format!(

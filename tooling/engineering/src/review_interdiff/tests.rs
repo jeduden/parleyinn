@@ -234,3 +234,20 @@ fn a_fingerprint_that_follows_the_hunk_places_or_ignores_a_changed_line_is_named
         "{blind:?}"
     );
 }
+
+#[test]
+fn a_fingerprint_rule_that_reads_no_file_is_named_without_a_panic() {
+    let real =
+        |round: Option<&Round>, f: &[Tracked], a: bool, n: &Fingerprints| decide(round, f, a, n);
+    let none = |_: &str| Fingerprints::new();
+    let mut r = rules(&real, &follows_full, &may_approve);
+    r.fingerprints = &none;
+
+    let got = decision_problems_with(&r);
+
+    assert!(
+        mentions(&got, "a fingerprint changes with a merge"),
+        "{got:?}"
+    );
+    assert!(mentions(&got, "kept no fingerprint of b.rs"), "{got:?}");
+}
