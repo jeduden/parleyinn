@@ -146,7 +146,7 @@ pub struct First<'a> {
 }
 
 /// What is wrong with the first review of a pull request: a full round
-/// that keeps its head and a fingerprint of each of the 4 files it
+/// that keeps its head and a digest of each of the 4 files it
 /// changes.
 #[must_use]
 pub fn first_problems(first: &First) -> Vec<String> {
@@ -158,7 +158,7 @@ pub fn first_problems(first: &First) -> Vec<String> {
     }
 
     vec![format!(
-        "the first review is not a full round keeping its head and the fingerprint of each of 4 files: {}",
+        "the first review is not a full round keeping its head and the digest of each of 4 files: {}",
         first.out
     )]
 }

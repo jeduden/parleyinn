@@ -36,10 +36,10 @@ fn map(files: &[(&str, &str)]) -> BTreeMap<String, String> {
 }
 
 #[test]
-fn a_merge_of_main_leaves_a_file_s_fingerprint_unchanged() {
-    let before = fingerprints(&diff("new", "-1,2 +1,2", "111"));
-    let after = fingerprints(&diff("new", "-40,2 +44,2", "999"));
-    let edited = fingerprints(&diff("newer", "-1,2 +1,2", "111"));
+fn a_merge_of_main_leaves_a_file_s_digest_unchanged() {
+    let before = digests(&diff("new", "-1,2 +1,2", "111"));
+    let after = digests(&diff("new", "-40,2 +44,2", "999"));
+    let edited = digests(&diff("newer", "-1,2 +1,2", "111"));
 
     assert_eq!(before, after);
     assert_ne!(before, edited);
@@ -81,7 +81,7 @@ fn a_head_that_is_not_an_ancestor_is_a_full_round() {
 }
 
 #[test]
-fn a_previous_round_that_kept_no_fingerprints_is_a_full_round() {
+fn a_previous_round_that_kept_no_digests_is_a_full_round() {
     let r = round(&[]);
     let mode = decide(
         Some(&r),
@@ -90,8 +90,8 @@ fn a_previous_round_that_kept_no_fingerprints_is_a_full_round() {
         &map(&[("a", "1")]),
     );
 
-    assert_eq!(mode, Mode::Full(Why::NoFingerprints));
-    assert!(mode.summary().contains("kept no fingerprints"));
+    assert_eq!(mode, Mode::Full(Why::NoDigests));
+    assert!(mode.summary().contains("kept no digests"));
 }
 
 #[test]

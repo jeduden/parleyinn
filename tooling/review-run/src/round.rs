@@ -15,7 +15,7 @@ use review_bundle::diff::sections;
 
 use crate::findings::Tracked;
 use crate::interdiff::{
-    Interdiff, Mode, Narrowed, Round, Why, decide, fingerprints, narrow, recheck_note,
+    Interdiff, Mode, Narrowed, Round, Why, decide, digests, narrow, recheck_note,
     rechecked_findings,
 };
 use crate::plan::Plan;
@@ -44,7 +44,7 @@ pub struct Chosen {
     pub mode: Mode,
     /// Whether a record or the diff did not read: counted.
     pub unreadable: bool,
-    /// The fingerprint of each file's diff, when the diff read.
+    /// The digest of each file's diff, when the diff read.
     pub now: Option<BTreeMap<String, String>>,
 }
 
@@ -59,7 +59,7 @@ pub fn choose(
 ) -> Chosen {
     let path = workdir.join(DIFF);
     let now = match fs::read(&path) {
-        Ok(bytes) => fingerprints(&String::from_utf8_lossy(&bytes)),
+        Ok(bytes) => digests(&String::from_utf8_lossy(&bytes)),
         Err(e) => {
             progress(&format!(
                 "read {}: {e}; the round of this review is not kept, and it is a full round",
@@ -129,7 +129,7 @@ pub fn read(path: &str) -> Result<Round, String> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rounded {
     pub mode: Mode,
-    /// The fingerprint of each file's diff, when the diff read.
+    /// The digest of each file's diff, when the diff read.
     pub now: Option<BTreeMap<String, String>>,
     /// Whether a round record or the diff did not read: counted.
     pub unreadable: bool,

@@ -17,7 +17,7 @@ fn round(head: &str, files: usize) -> Round {
 }
 
 #[test]
-fn a_first_review_is_a_full_round_keeping_its_head_and_four_fingerprints() {
+fn a_first_review_is_a_full_round_keeping_its_head_and_four_digests() {
     let ok = round(FIRST, 4);
     fn first(out: &str, round: &Round) -> Vec<String> {
         first_problems(&First { out, round })

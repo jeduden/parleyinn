@@ -209,7 +209,7 @@ struct Prepared {
     max_resumes: u32,
     /// What kind of round this is (ENG-47).
     mode: Mode,
-    /// The fingerprint of each file's diff, when the diff read.
+    /// The digest of each file's diff, when the diff read.
     now: Option<BTreeMap<String, String>>,
     /// Whether a round record or the diff did not read.
     unreadable: bool,
@@ -540,9 +540,9 @@ fn tell(ignored: &[ReportLine], not_reviewed: &[Gap], progress: &(dyn Fn(&str) +
     }
 }
 
-/// Keeps the round this review read, `p`'s head and the fingerprint of
+/// Keeps the round this review read, `p`'s head and the digest of
 /// each file's diff, in [`interdiff::ROUND`] for the next review. When the
-/// head or the diff did not read it keeps a record with no fingerprints
+/// head or the diff did not read it keeps a record with no digests
 /// (and a null head when none read), which makes the next review a full
 /// round, so the findings artifact always holds a record; tells `progress`
 /// and returns false (I6).
@@ -557,7 +557,7 @@ fn keep_round(
 ) -> Result<bool, String> {
     let (Some(head), Some(files)) = (&p.id.head, &p.now) else {
         progress(
-            "the head or the diff did not read: the round record kept has no fingerprints, so the next review is a full round",
+            "the head or the diff did not read: the round record kept has no digests, so the next review is a full round",
         );
         let round = interdiff::Round {
             head: p.id.head.clone().unwrap_or_else(|| "0".repeat(40)),

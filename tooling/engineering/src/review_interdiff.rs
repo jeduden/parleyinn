@@ -1,6 +1,6 @@
 //! ENG-47: a later round of a pull request's review reads only the files
 //! whose diff changed. Each review keeps, beside its tracked findings,
-//! `review/round.json`, the head it reviewed and a fingerprint of each
+//! `review/round.json`, the head it reviewed and a digest of each
 //! file's diff; the review job fetches the previous review's from the
 //! same artifact as its findings with `scripts/review-previous.sh`, says
 //! by git whether its head is an ancestor of this head, and hands both to
@@ -20,7 +20,7 @@ use std::collections::BTreeSet;
 use review_gate::{APPROVE_VERDICT, Input, ReviewOutcome};
 use review_run::findings::Tracked;
 use review_run::findings::identity::Fid;
-use review_run::interdiff::{Mode, Round, Why, decide, fingerprints, follows_full, may_approve};
+use review_run::interdiff::{Mode, Round, Why, decide, digests, follows_full, may_approve};
 
 use crate::Checkout;
 use crate::review_previous::steps;
@@ -151,36 +151,36 @@ fn diff_of(path: &str, body: &str, (index, place): (&str, &str)) -> String {
     )
 }
 
-/// What decides a round: `fingerprints`, each file's fingerprint of a
+/// What decides a round: `digests`, each file's digest of a
 /// diff; `decide`, the choice of a mode from the
 /// previous round, its open findings, whether its head is an ancestor and
-/// this diff's fingerprints; `follows`, whether a full round follows a
+/// this diff's digests; `follows`, whether a full round follows a
 /// round that left so many blocking findings; `approves`, whether a round
 /// may be approved from.
 pub struct Rules<'a> {
-    pub fingerprints: &'a dyn Fn(&str) -> Fingerprints,
+    pub digests: &'a dyn Fn(&str) -> Digests,
     pub decide: Decide<'a>,
     pub follows: &'a dyn Fn(&Mode, usize) -> bool,
     pub approves: &'a dyn Fn(&Mode) -> bool,
 }
 
 /// The choice of a round's mode, as [`decide`] makes it.
-pub type Decide<'a> = &'a dyn Fn(Option<&Round>, &[Tracked], bool, &Fingerprints) -> Mode;
+pub type Decide<'a> = &'a dyn Fn(Option<&Round>, &[Tracked], bool, &Digests) -> Mode;
 
-/// Each file's fingerprint, by its path.
-pub type Fingerprints = std::collections::BTreeMap<String, String>;
+/// Each file's digest, by its path.
+pub type Digests = std::collections::BTreeMap<String, String>;
 
 /// What is wrong with how the round is decided: an interdiff round only
 /// for a previous review that left an open blocking finding, whose head
-/// is an ancestor and that kept fingerprints; each of its files
-/// dispatched or carried by whether its fingerprint over added and
+/// is an ancestor and that kept digests; each of its files
+/// dispatched or carried by whether its digest over added and
 /// removed lines changed, a merge of main that altered no file changing
 /// none; a full round otherwise; and a full round following an interdiff
 /// round that leaves nothing blocking.
 #[must_use]
 pub fn decision_problems() -> Vec<String> {
     decision_problems_with(&Rules {
-        fingerprints: &fingerprints,
+        digests: &digests,
         decide: &|round, findings, ancestor, now| decide(round, findings, ancestor, now),
         follows: &follows_full,
         approves: &may_approve,
@@ -192,12 +192,12 @@ pub fn decision_problems() -> Vec<String> {
 pub fn decision_problems_with(rules: &Rules) -> Vec<String> {
     let mut problems = Vec::new();
     let (here, there) = (("111", "-1,2 +1,2"), ("999", "-40,2 +44,2"));
-    let before = (rules.fingerprints)(&format!(
+    let before = (rules.digests)(&format!(
         "{}{}",
         diff_of("a.rs", "one", here),
         diff_of("b.rs", "two", here)
     ));
-    let merged = (rules.fingerprints)(&format!(
+    let merged = (rules.digests)(&format!(
         "{}{}",
         diff_of("a.rs", "one", there),
         diff_of("b.rs", "TWO", there)
@@ -207,7 +207,7 @@ pub fn decision_problems_with(rules: &Rules) -> Vec<String> {
         before.get("b.rs").zip(merged.get("b.rs")),
     );
     if a.is_none_or(|(x, y)| x != y) || b.is_none_or(|(x, y)| x == y) {
-        problems.push("a fingerprint changes with a merge of main that altered no line of the file, or stays when a line changed".to_owned());
+        problems.push("a digest changes with a merge of main that altered no line of the file, or stays when a line changed".to_owned());
     }
     let round = Round {
         head: "a".repeat(40),
@@ -254,12 +254,7 @@ pub fn decision_problems_with(rules: &Rules) -> Vec<String> {
 /// files, the one a merge of main left alone is carried with its open
 /// findings, the one that changed is dispatched, and a file the pull
 /// request no longer changes or newly changes is dispatched too.
-fn files_problems(
-    rules: &Rules,
-    round: &Round,
-    open: &[Tracked],
-    merged: &Fingerprints,
-) -> Vec<String> {
+fn files_problems(rules: &Rules, round: &Round, open: &[Tracked], merged: &Digests) -> Vec<String> {
     let mut problems = Vec::new();
     let mut now = merged.clone();
     now.insert("new.rs".to_owned(), "n".to_owned());
@@ -273,14 +268,14 @@ fn files_problems(
     }
     let mut now = merged.clone();
     let Some(same) = round.files.get("b.rs") else {
-        problems.push("the previous round kept no fingerprint of b.rs".to_owned());
+        problems.push("the previous round kept no digest of b.rs".to_owned());
         return problems;
     };
     now.insert("b.rs".to_owned(), same.clone());
     match (rules.decide)(Some(round), open, true, &now) {
         Mode::Interdiff(i) if i.carried.contains("b.rs") && !i.dispatch.contains("b.rs") => {}
         other => problems.push(format!(
-            "a file whose fingerprint is unchanged is not carried and left undispatched: {other:?}"
+            "a file whose digest is unchanged is not carried and left undispatched: {other:?}"
         )),
     }
 

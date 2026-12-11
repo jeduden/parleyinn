@@ -197,14 +197,14 @@ fn rules<'a>(
     approves: &'a dyn Fn(&Mode) -> bool,
 ) -> Rules<'a> {
     Rules {
-        fingerprints: &fingerprints,
+        digests: &digests,
         decide,
         follows,
         approves,
     }
 }
 
-fn changed_all(now: &Fingerprints) -> Mode {
+fn changed_all(now: &Digests) -> Mode {
     Mode::Interdiff(review_run::interdiff::Interdiff {
         dispatch: now.keys().cloned().collect(),
         carried: BTreeSet::new(),
@@ -213,9 +213,8 @@ fn changed_all(now: &Fingerprints) -> Mode {
 
 #[test]
 fn a_decision_that_is_always_full_or_always_interdiff_is_named() {
-    let full =
-        |_: Option<&Round>, _: &[Tracked], _: bool, _: &Fingerprints| Mode::Full(Why::NoPrevious);
-    let always = |_: Option<&Round>, _: &[Tracked], _: bool, now: &Fingerprints| changed_all(now);
+    let full = |_: Option<&Round>, _: &[Tracked], _: bool, _: &Digests| Mode::Full(Why::NoPrevious);
+    let always = |_: Option<&Round>, _: &[Tracked], _: bool, now: &Digests| changed_all(now);
 
     let got = decision_problems_with(&rules(&full, &follows_full, &may_approve));
     assert!(
@@ -244,8 +243,7 @@ fn a_decision_that_is_always_full_or_always_interdiff_is_named() {
 
 #[test]
 fn a_follow_rule_or_approval_rule_that_is_wrong_is_named() {
-    let real =
-        |round: Option<&Round>, f: &[Tracked], a: bool, n: &Fingerprints| decide(round, f, a, n);
+    let real = |round: Option<&Round>, f: &[Tracked], a: bool, n: &Digests| decide(round, f, a, n);
 
     let got = decision_problems_with(&rules(&real, &|_, _| false, &may_approve));
     assert!(mentions(&got, "is not followed by a full round"), "{got:?}");
@@ -279,16 +277,15 @@ fn a_gate_that_parses_or_decides_an_interdiff_approval_is_named() {
 }
 
 #[test]
-fn a_fingerprint_that_follows_the_hunk_places_or_ignores_a_changed_line_is_named() {
-    let real =
-        |round: Option<&Round>, f: &[Tracked], a: bool, n: &Fingerprints| decide(round, f, a, n);
-    let whole = |diff: &str| -> Fingerprints {
+fn a_digest_that_follows_the_hunk_places_or_ignores_a_changed_line_is_named() {
+    let real = |round: Option<&Round>, f: &[Tracked], a: bool, n: &Digests| decide(round, f, a, n);
+    let whole = |diff: &str| -> Digests {
         review_bundle::diff::file_changes(diff)
             .into_keys()
             .map(|p| (p, diff.to_owned()))
             .collect()
     };
-    let none = |_: &str| -> Fingerprints {
+    let none = |_: &str| -> Digests {
         [
             ("a.rs".to_owned(), "x".to_owned()),
             ("b.rs".to_owned(), "x".to_owned()),
@@ -297,41 +294,37 @@ fn a_fingerprint_that_follows_the_hunk_places_or_ignores_a_changed_line_is_named
     };
 
     let by_text = decision_problems_with(&Rules {
-        fingerprints: &whole,
+        digests: &whole,
         decide: &real,
         follows: &follows_full,
         approves: &may_approve,
     });
     let blind = decision_problems_with(&Rules {
-        fingerprints: &none,
+        digests: &none,
         decide: &real,
         follows: &follows_full,
         approves: &may_approve,
     });
 
     assert!(
-        mentions(&by_text, "a fingerprint changes with a merge of main"),
+        mentions(&by_text, "a digest changes with a merge of main"),
         "{by_text:?}"
     );
     assert!(
-        mentions(&blind, "a fingerprint changes with a merge of main"),
+        mentions(&blind, "a digest changes with a merge of main"),
         "{blind:?}"
     );
 }
 
 #[test]
-fn a_fingerprint_rule_that_reads_no_file_is_named_without_a_panic() {
-    let real =
-        |round: Option<&Round>, f: &[Tracked], a: bool, n: &Fingerprints| decide(round, f, a, n);
-    let none = |_: &str| Fingerprints::new();
+fn a_digest_rule_that_reads_no_file_is_named_without_a_panic() {
+    let real = |round: Option<&Round>, f: &[Tracked], a: bool, n: &Digests| decide(round, f, a, n);
+    let none = |_: &str| Digests::new();
     let mut r = rules(&real, &follows_full, &may_approve);
-    r.fingerprints = &none;
+    r.digests = &none;
 
     let got = decision_problems_with(&r);
 
-    assert!(
-        mentions(&got, "a fingerprint changes with a merge"),
-        "{got:?}"
-    );
-    assert!(mentions(&got, "kept no fingerprint of b.rs"), "{got:?}");
+    assert!(mentions(&got, "a digest changes with a merge"), "{got:?}");
+    assert!(mentions(&got, "kept no digest of b.rs"), "{got:?}");
 }

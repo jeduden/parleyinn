@@ -1,12 +1,12 @@
 //! A later round of a pull request's review reads what changed (ENG-47):
 //! the review keeps, beside its tracked findings, a [`Round`], the head
-//! it reviewed and a fingerprint of each file's diff, and the next
+//! it reviewed and a digest of each file's diff, and the next
 //! review compares its own diff with that record file by file. Files
-//! whose fingerprint is unchanged are not dispatched and their open
+//! whose digest is unchanged are not dispatched and their open
 //! findings are carried; the rest are. The choice between that
 //! interdiff round and a full one is [`decide`], a function of the
 //! record, the previous findings and the two diffs alone, no model and
-//! no clock. A fingerprint holds a file's added and removed lines and
+//! no clock. A digest holds a file's added and removed lines and
 //! not its context, hunk places or index lines (`review-bundle`'s
 //! `file_changes`), so a merge of main that does not alter a file
 //! leaves it unchanged.
@@ -30,13 +30,13 @@ use crate::run_id::sha256;
 /// Where, under the work directory, the review keeps its round.
 pub const ROUND: &str = "review/round.json";
 
-/// The head a review read and the fingerprint of each file's diff.
+/// The head a review read and the digest of each file's diff.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Round {
     /// The head commit reviewed.
     pub head: String,
-    /// Each changed file's fingerprint, by its path.
+    /// Each changed file's digest, by its path.
     pub files: BTreeMap<String, String>,
 }
 
@@ -47,7 +47,7 @@ impl Round {
     pub fn of(head: &str, diff: &str) -> Self {
         Self {
             head: head.to_owned(),
-            files: fingerprints(diff),
+            files: digests(diff),
         }
     }
 
@@ -61,9 +61,9 @@ impl Round {
     }
 }
 
-/// The fingerprint of each file's change in `diff`, by path.
+/// The digest of each file's change in `diff`, by path.
 #[must_use]
-pub fn fingerprints(diff: &str) -> BTreeMap<String, String> {
+pub fn digests(diff: &str) -> BTreeMap<String, String> {
     file_changes(diff)
         .into_iter()
         .map(|(path, change)| (path, sha256(change.as_bytes())))
@@ -77,9 +77,9 @@ pub enum Why {
     NoPrevious,
     /// The previous review left no open blocking finding.
     NoOpenBlocking,
-    /// The previous round kept no fingerprints, so no file is known
+    /// The previous round kept no digests, so no file is known
     /// to be unchanged.
-    NoFingerprints,
+    NoDigests,
     /// The previous head is not an ancestor of this head or equal to it.
     NotAncestor,
     /// The previous round's record did not read, or its head does not
@@ -97,7 +97,7 @@ impl Why {
         match self {
             Self::NoPrevious => "no previous review kept a round",
             Self::NoOpenBlocking => "the previous review left no open blocking finding",
-            Self::NoFingerprints => "the previous review kept no fingerprints",
+            Self::NoDigests => "the previous review kept no digests",
             Self::NotAncestor => "the previous head is not an ancestor of this head",
             Self::Unreadable => "the previous review's round record did not read",
             Self::AfterInterdiff => "the interdiff round left no open blocking finding",
@@ -108,10 +108,10 @@ impl Why {
 /// What a round dispatches.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Interdiff {
-    /// The files whose fingerprint differs from the previous review's,
+    /// The files whose digest differs from the previous review's,
     /// one it no longer changes or newly changes among them.
     pub dispatch: BTreeSet<String>,
-    /// The files whose fingerprint is unchanged, not dispatched.
+    /// The files whose digest is unchanged, not dispatched.
     pub carried: BTreeSet<String>,
 }
 
@@ -165,7 +165,7 @@ impl Mode {
     }
 }
 
-/// The mode of the review of a diff whose fingerprints are `now`, given
+/// The mode of the review of a diff whose digests are `now`, given
 /// the previous review's `round`, its `findings` and whether its head is
 /// an ancestor of this head or equal to it (`ancestor`).
 #[must_use]
@@ -182,7 +182,7 @@ pub fn decide(
         return Mode::Full(Why::NotAncestor);
     }
     if round.files.is_empty() {
-        return Mode::Full(Why::NoFingerprints);
+        return Mode::Full(Why::NoDigests);
     }
     if !findings.iter().any(|t| t.severity == BLOCKING) {
         return Mode::Full(Why::NoOpenBlocking);

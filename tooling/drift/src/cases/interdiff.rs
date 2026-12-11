@@ -1,7 +1,7 @@
 //! The drifts of the review's later rounds (ENG-47): the workflow no
 //! longer handing `review-run` the previous round or keeping its own,
 //! `review-run` deciding or following a round as it should not, the
-//! fingerprint of a file's diff following what it should not, and the
+//! digest of a file's diff following what it should not, and the
 //! review gate approving from an interdiff round.
 
 use super::case;
@@ -75,7 +75,7 @@ fn wiring_cases() -> Vec<Case> {
     ]
 }
 
-/// The drifts of the decision and of the fingerprint it reads.
+/// The drifts of the decision and of the digest it reads.
 fn decision_cases() -> Vec<Case> {
     vec![
         case(
@@ -101,7 +101,7 @@ fn decision_cases() -> Vec<Case> {
             "no open blocking finding is a interdiff round",
         ),
         case(
-            "a file whose fingerprint is unchanged dispatched again",
+            "a file whose digest is unchanged dispatched again",
             "ENG-47",
             Injection::replace(
                 INTERDIFF,
@@ -112,7 +112,7 @@ fn decision_cases() -> Vec<Case> {
             "an interdiff round dispatches",
         ),
         case(
-            "a file's fingerprint that follows its hunk places",
+            "a file's digest that follows its hunk places",
             "ENG-47",
             Injection::replace(
                 DIFF,
@@ -120,7 +120,7 @@ fn decision_cases() -> Vec<Case> {
                 "        } else if let Some(k) = &key {\n            let text = out.entry(k.clone()).or_default();\n            if line.starts_with(\"@@ \") {\n                let _ = writeln!(text, \"{line}\");\n            } else if line.starts_with(\"index \") {",
             ),
             check(),
-            "a fingerprint changes with a merge of main",
+            "a digest changes with a merge of main",
         ),
     ]
 }

@@ -43,7 +43,7 @@ fn record(dir: &Path, diff: &str) -> Prior {
 }
 
 #[test]
-fn a_review_with_no_previous_round_is_full_and_keeps_its_fingerprints() {
+fn a_review_with_no_previous_round_is_full_and_keeps_its_digests() {
     let dir = TempDir::new().unwrap();
     write(dir.path(), DIFF, &section("a.rs", "b"));
 

@@ -240,10 +240,7 @@ fn a_review_with_no_diff_or_no_head_keeps_an_empty_round_and_says_so() {
 
     assert_eq!(code, EXIT_OK, "{err}");
     assert!(out.contains("round_unreadable=1"), "{out}");
-    assert!(
-        err.contains("round record kept has no fingerprints"),
-        "{err}"
-    );
+    assert!(err.contains("round record kept has no digests"), "{err}");
     let kept = crate::round::read(
         &headless
             .path()
