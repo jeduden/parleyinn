@@ -123,7 +123,7 @@ fn an_interdiff_round_says_each_file_it_did_not_dispatch() {
     );
     assert_eq!(
         some.summary(),
-        "interdiff round: 1 file(s) dispatched, 1 not dispatched: a"
+        "interdiff round: 1 file(s) dispatched, 1 not dispatched: \"a\""
     );
 }
 
@@ -149,4 +149,144 @@ fn the_gate_may_approve_from_a_full_round_alone() {
 
     assert!(may_approve(&Mode::Full(Why::NotAncestor)));
     assert!(!may_approve(&inter));
+}
+
+fn changed(dispatch: &[&str]) -> Interdiff {
+    Interdiff {
+        dispatch: dispatch.iter().map(|p| (*p).to_owned()).collect(),
+        carried: BTreeSet::new(),
+    }
+}
+
+fn plan_of(dispatch: &str) -> Plan {
+    Plan {
+        class: "standard".to_owned(),
+        touched: 0,
+        dispatch: crate::plan::parse_dispatch(dispatch).unwrap(),
+    }
+}
+
+fn section(path: &str) -> String {
+    format!("diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n@@ -1 +1 @@\n-a\n+b\n")
+}
+
+#[test]
+fn a_carried_finding_is_listed_as_it_stood_marked_carried() {
+    let found = [tracked("a", BLOCKING), tracked("b", "nit")];
+
+    let got = carried_as_findings(&found, &changed(&["b"]).with_carried(&["a"]));
+
+    assert_eq!(got.len(), 1);
+    assert_eq!(
+        (got[0].path.as_str(), got[0].severity.as_str()),
+        ("a", BLOCKING)
+    );
+    assert_eq!(got[0].body, "carried: x");
+    assert_eq!(got[0].line, 1);
+}
+
+impl Interdiff {
+    fn with_carried(mut self, paths: &[&str]) -> Self {
+        self.carried = paths.iter().map(|p| (*p).to_owned()).collect();
+        self
+    }
+}
+
+#[test]
+fn the_recheck_note_lists_each_open_finding_and_is_empty_with_none() {
+    let t = tracked("a.rs", BLOCKING);
+
+    let note = recheck_note(&[&t]);
+
+    assert!(note.contains("previous review to check again"));
+    assert!(note.contains("- `a.rs:1` (blocking): x"));
+    assert_eq!(recheck_note(&[]), "");
+}
+
+#[test]
+fn narrowing_keeps_only_the_specialists_whose_diff_holds_a_dispatched_file() {
+    let plan =
+        plan_of(r#"{"review-code":["lang-rust","lang-toml"],"review-spec":["lang-markdown"]}"#);
+    let diffs: BTreeMap<String, String> = [
+        (
+            "lang-rust",
+            format!("{}{}", section("a.rs"), section("b.rs")),
+        ),
+        ("lang-toml", section("Cargo.toml")),
+        ("lang-markdown", section("x.md")),
+    ]
+    .into_iter()
+    .map(|(k, v)| (k.to_owned(), v))
+    .collect();
+
+    let got = narrow(&plan, &diffs, &changed(&["a.rs"]));
+
+    assert_eq!(got.plan.specialists(), ["lang-rust".to_owned()]);
+    assert_eq!(got.plan.generalists(), ["review-code".to_owned()]);
+    assert_eq!(got.diffs.len(), 1);
+    assert_eq!(got.diffs["lang-rust"], section("a.rs"));
+}
+
+#[test]
+fn a_specialist_with_no_diff_given_and_a_generalist_with_no_specialist_stay() {
+    let plan = plan_of(r#"{"review-code":["lang-rust"],"review-spec":[]}"#);
+
+    let got = narrow(&plan, &BTreeMap::new(), &changed(&["a.rs"]));
+
+    assert_eq!(got.plan, plan);
+    assert!(got.diffs.is_empty());
+}
+
+#[test]
+fn narrowing_to_no_file_leaves_no_agent_to_run() {
+    let plan = plan_of(r#"{"review-code":["lang-rust"]}"#);
+    let diffs = [("lang-rust".to_owned(), section("a.rs"))].into();
+
+    let got = narrow(&plan, &diffs, &changed(&["gone.rs"]));
+
+    assert!(got.plan.agents().is_empty());
+}
+
+#[test]
+fn the_names_of_a_mode_and_its_interdiff_say_what_it_is() {
+    let inter = Mode::Interdiff(changed(&["a"]));
+    let full = Mode::Full(Why::Unreadable);
+
+    assert_eq!((inter.name(), full.name()), ("interdiff", "full"));
+    assert!(inter.interdiff().is_some() && full.interdiff().is_none());
+    assert!(full.summary().contains("did not read"));
+    assert!(
+        Mode::Full(Why::AfterInterdiff)
+            .summary()
+            .contains("left no open blocking")
+    );
+}
+
+#[test]
+fn carrying_keeps_the_open_findings_of_the_files_not_dispatched_and_requests_changes() {
+    let previous = [tracked("a", BLOCKING), tracked("b", "nit")];
+    let i = changed(&["b"]).with_carried(&["a"]);
+    let mut tracking = Tracking {
+        kept: vec![],
+        resolved: previous.to_vec(),
+        previous: true,
+    };
+    let mut outcome = ReviewOutcome {
+        verdict: "approve".to_owned(),
+        summary: "ok.".to_owned(),
+        ..ReviewOutcome::default()
+    };
+
+    carry(&mut tracking, &mut outcome, &previous, &i);
+
+    assert_eq!(tracking.kept, vec![previous[0].clone()]);
+    assert_eq!(tracking.resolved, vec![previous[1].clone()]);
+    assert_eq!(outcome.verdict, "request_changes");
+    assert!(outcome.interdiff);
+    assert_eq!(outcome.findings[0].body, "carried: x");
+    assert!(
+        outcome
+            .summary
+            .contains("This is an interdiff round: 1 file(s) dispatched")
+    );
 }

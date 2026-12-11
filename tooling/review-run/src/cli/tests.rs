@@ -7,6 +7,7 @@ use super::*;
 use crate::fake::{self, FakeHost};
 
 mod findings;
+mod interdiff;
 mod leaks;
 mod stall;
 mod store;
@@ -27,6 +28,11 @@ fn workdir() -> TempDir {
     )
     .unwrap();
     fs::write(dir.path().join("class.txt"), "class=standard\ntouched=1\n").unwrap();
+    fs::write(
+        dir.path().join("pr.diff"),
+        "diff --git a/a.rs b/a.rs\n+++ b/a.rs\n+x\n",
+    )
+    .unwrap();
     for name in ["lang-rust", "test-engineer-unit", "review-code"] {
         fake::define(dir.path(), name, 20);
     }
@@ -53,7 +59,7 @@ fn a_review_writes_every_file_the_gate_reads() {
     assert_eq!(code, EXIT_OK, "{err}");
     assert_eq!(
         out,
-        "verdict=approve\ndispatched=3\nconsulted=3\nfindings=1\ncost=0.0300\nreused=0\n\
+        "verdict=approve\nround=full\nround_unreadable=0\ndispatched=3\nconsulted=3\nfindings=1\ncost=0.0300\nreused=0\n\
          store_failed=0\nstalled=0\nover_budget=0\naborted=0\nignored=0\n"
     );
     assert_eq!(err.lines().count(), 3, "{err}");
@@ -363,8 +369,14 @@ const MOVED: &str = "89abcdef0123456789abcdef0123456789abcdef";
 
 /// Runs the review in `dir` with `extra` after the work directory.
 fn run_with(host: &FakeHost, dir: &Path, extra: &[&str]) -> (u8, String, String) {
-    let mut line = vec!["--workdir", dir.to_str().unwrap()];
+    let mut line = vec!["--head-sha", HEAD];
     line.extend(extra);
+    run_headed(host, dir, &line)
+}
+
+/// [`run_with`] with no head given unless `line` gives one.
+fn run_headed(host: &FakeHost, dir: &Path, line: &[&str]) -> (u8, String, String) {
+    let line = [&["--workdir", dir.to_str().unwrap()], line].concat();
     let mut out = Vec::new();
     let mut err = Vec::new();
     let code = run(host, args(&line), &mut out, &mut err);
@@ -466,7 +478,7 @@ fn a_review_whose_head_is_not_given_reads_it_from_the_head_s_tree() {
     fs::write(dir.path().join("pr-head/.git/HEAD"), format!("{MOVED}\n")).unwrap();
     let host = FakeHost::new(fake::either);
 
-    let (code, _, err) = run_with(&host, dir.path(), &[]);
+    let (code, _, err) = run_headed(&host, dir.path(), &[]);
 
     assert_eq!(code, EXIT_OK, "{err}");
     assert_eq!(read(dir.path(), RUN_ID)["head"], MOVED);
@@ -683,6 +695,7 @@ fn the_work_directory_alone_takes_the_default_options() {
             summary: None,
             answers: None,
             previous: None,
+            round: None,
             max_resumes: crate::stall::MAX_RESUMES,
             credential: None,
         }
@@ -734,6 +747,7 @@ fn the_flags_read_inline_or_as_the_next_argument() {
             summary: Some("s.md".to_owned()),
             answers: Some(("store".to_owned(), true)),
             previous: Some("f.json".to_owned()),
+            round: None,
             max_resumes: 4,
             credential: Some("cred".to_owned()),
         }

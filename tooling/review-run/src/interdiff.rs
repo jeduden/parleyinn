@@ -16,12 +16,15 @@
 //! ([`follows_full`]), and the gate approves from a full round alone.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 
-use review_bundle::diff::file_changes;
-use review_gate::BLOCKING;
+use review_bundle::diff::{file_changes, only, sections};
+use review_bundle::dispatch::Dispatch;
+use review_gate::{BLOCKING, Finding, REQUEST_CHANGES_VERDICT, ReviewOutcome};
 use serde::{Deserialize, Serialize};
 
-use crate::findings::Tracked;
+use crate::findings::{Tracked, Tracking};
+use crate::plan::Plan;
 use crate::run_id::sha256;
 
 /// Where, under the work directory, the review keeps its round.
@@ -76,6 +79,12 @@ pub enum Why {
     NoOpenBlocking,
     /// The previous head is not an ancestor of this head or equal to it.
     NotAncestor,
+    /// The previous round's record did not read, or its head does not
+    /// name a commit: it is named and counted, never taken for none.
+    Unreadable,
+    /// An interdiff round of this review run left no open blocking
+    /// finding, so the run goes on to a full round of the head.
+    AfterInterdiff,
 }
 
 impl Why {
@@ -86,6 +95,8 @@ impl Why {
             Self::NoPrevious => "no previous review kept a round",
             Self::NoOpenBlocking => "the previous review left no open blocking finding",
             Self::NotAncestor => "the previous head is not an ancestor of this head",
+            Self::Unreadable => "the previous review's round record did not read",
+            Self::AfterInterdiff => "the interdiff round left no open blocking finding",
         }
     }
 }
@@ -108,14 +119,33 @@ pub enum Mode {
 }
 
 impl Mode {
+    /// The mode's name, as the step outputs say it.
+    #[must_use]
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::Full(_) => "full",
+            Self::Interdiff(_) => "interdiff",
+        }
+    }
+
+    /// The interdiff round's files, when this is one.
+    #[must_use]
+    pub fn interdiff(&self) -> Option<&Interdiff> {
+        match self {
+            Self::Interdiff(i) => Some(i),
+            Self::Full(_) => None,
+        }
+    }
+
     /// The line the job summary says: the mode and, for an interdiff
-    /// round, each file not dispatched.
+    /// round, each file not dispatched, each quoted as the text a
+    /// path is, so no name of a file reads as markup or as a line.
     #[must_use]
     pub fn summary(&self) -> String {
         match self {
             Self::Full(why) => format!("full round: {}", why.text()),
             Self::Interdiff(i) => {
-                let skipped: Vec<&str> = i.carried.iter().map(String::as_str).collect();
+                let skipped: Vec<String> = i.carried.iter().map(|p| format!("{p:?}")).collect();
                 format!(
                     "interdiff round: {} file(s) dispatched, {} not dispatched: {}",
                     i.dispatch.len(),
@@ -177,6 +207,122 @@ pub fn rechecked_findings<'a>(findings: &'a [Tracked], interdiff: &Interdiff) ->
         .iter()
         .filter(|t| interdiff.dispatch.contains(&t.fid.path))
         .collect()
+}
+
+/// The previous review's open findings on the files an interdiff round
+/// carries, as the findings the outcome lists them: each as it stood,
+/// marked [`CARRIED`].
+#[must_use]
+pub fn carried_as_findings(findings: &[Tracked], interdiff: &Interdiff) -> Vec<Finding> {
+    carried_findings(findings, interdiff)
+        .into_iter()
+        .map(|t| Finding {
+            path: t.fid.path.clone(),
+            line: t.line,
+            severity: t.severity.clone(),
+            body: format!("{CARRIED} {}", t.body),
+        })
+        .collect()
+}
+
+/// How the body of a carried finding starts.
+pub const CARRIED: &str = "carried:";
+
+/// What an interdiff round's specialists are told beside their diff: the
+/// previous review's open findings on its files, to check again; none
+/// when it has none.
+#[must_use]
+pub fn recheck_note(findings: &[&Tracked]) -> String {
+    if findings.is_empty() {
+        return String::new();
+    }
+    let mut note = "\n## Open findings of the previous review to check again\n\n\
+        Each is on a file of your diff. Say whether it still holds.\n\n"
+        .to_owned();
+    for t in findings {
+        let _ = writeln!(
+            note,
+            "- `{}:{}` ({}): {}",
+            t.fid.path, t.line, t.severity, t.body
+        );
+    }
+
+    note
+}
+
+/// The dispatch and the specialists' diffs of an interdiff round.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Narrowed {
+    /// The plan less every specialist with no dispatched file in its
+    /// diff, and every generalist left with none of its specialists.
+    pub plan: Plan,
+    /// Each specialist's diff narrowed to the dispatched files' sections,
+    /// by name; one with no diff given is not here.
+    pub diffs: BTreeMap<String, String>,
+}
+
+/// `plan` narrowed to `interdiff`: each specialist whose diff in `diffs`
+/// holds a dispatched file keeps those files' sections, whole, and the
+/// others are not run. A specialist with no diff given stays, so a diff
+/// that is missing is named by its run and never left out unseen (I6); a
+/// generalist stays when it has no specialist or one that stays.
+#[must_use]
+pub fn narrow(plan: &Plan, diffs: &BTreeMap<String, String>, interdiff: &Interdiff) -> Narrowed {
+    let mut narrowed: BTreeMap<String, String> = BTreeMap::new();
+    let mut gone: BTreeSet<String> = BTreeSet::new();
+    for name in plan.specialists() {
+        let Some(text) = diffs.get(&name) else {
+            continue;
+        };
+        let kept = only(text, &interdiff.dispatch);
+        if sections(&kept).is_empty() {
+            gone.insert(name);
+        } else {
+            narrowed.insert(name, kept);
+        }
+    }
+    let dispatch: Dispatch = plan
+        .dispatch
+        .iter()
+        .filter_map(|(generalist, specialists)| {
+            let stays: BTreeSet<String> = specialists
+                .iter()
+                .filter(|s| !gone.contains(*s))
+                .cloned()
+                .collect();
+            (specialists.is_empty() || !stays.is_empty()).then(|| (generalist.clone(), stays))
+        })
+        .collect();
+
+    Narrowed {
+        plan: Plan {
+            dispatch,
+            ..plan.clone()
+        },
+        diffs: narrowed,
+    }
+}
+
+/// Carries the previous review's open findings on the files an interdiff
+/// round did not dispatch, as they stood, into `tracking` and the
+/// outcome, each marked carried, and makes the outcome request changes:
+/// an interdiff round never approves (ENG-47).
+pub fn carry(
+    tracking: &mut Tracking,
+    outcome: &mut ReviewOutcome,
+    previous: &[Tracked],
+    interdiff: &Interdiff,
+) {
+    let carried = carried_findings(previous, interdiff);
+    tracking.resolved.retain(|t| !carried.contains(&t));
+    tracking.kept.extend(carried.into_iter().cloned());
+    outcome
+        .findings
+        .extend(carried_as_findings(previous, interdiff));
+    outcome.verdict = REQUEST_CHANGES_VERDICT.to_owned();
+    outcome.interdiff = true;
+    let said = Mode::Interdiff(interdiff.clone()).summary();
+    outcome.summary.push_str(&format!(" This is an {said}."));
 }
 
 /// Whether the review run goes on to a full round on this head: it ran
