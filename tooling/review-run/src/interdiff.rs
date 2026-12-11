@@ -244,7 +244,8 @@ pub fn recheck_note(findings: &[&Tracked]) -> String {
         return String::new();
     }
     let mut note = "\n## Open findings of the previous review to check again\n\n\
-        Each is on a file of your diff. Say whether it still holds.\n\n"
+        Each is on a file of your diff, or on a file the pull request no longer \
+        changes. Say whether it still holds.\n\n"
         .to_owned();
     for t in findings {
         let _ = writeln!(

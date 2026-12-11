@@ -179,3 +179,44 @@ fn the_flags_say_the_previous_findings_the_round_and_whether_its_head_is_an_ance
     assert_eq!(got[4..], ["--round", "r.json", "--round-ancestor", "no"]);
     assert_eq!(flags(Path::new("f"), Path::new("r"), true)[7], "yes");
 }
+
+#[test]
+fn a_dropped_file_s_open_finding_must_be_carried_and_its_path_named_in_the_summary() {
+    fn dropped(out: &str, outcome: &ReviewOutcome, summary: &str) -> Vec<String> {
+        dropped_problems(&Dropped {
+            out,
+            outcome,
+            summary,
+        })
+    }
+    let out = "verdict=request_changes\nround=interdiff\n";
+    let said = "interdiff round: 0 file(s) dispatched, 4 not dispatched: \"tests/a.rs\"";
+    let outcome = ReviewOutcome {
+        interdiff: true,
+        findings: vec![review_gate::Finding {
+            path: DROPPED.to_owned(),
+            line: 3,
+            severity: review_gate::BLOCKING.to_owned(),
+            body: format!("{CARRIED} x"),
+        }],
+        ..ReviewOutcome::default()
+    };
+
+    assert!(dropped(out, &outcome, said).is_empty());
+    let lost = ReviewOutcome {
+        findings: vec![],
+        ..outcome.clone()
+    };
+    assert!(mentions(
+        &dropped(out, &lost, said),
+        "loses the open finding"
+    ));
+    assert!(mentions(
+        &dropped("verdict=approve\nround=interdiff\n", &outcome, said),
+        "loses the open finding"
+    ));
+    assert!(mentions(
+        &dropped(out, &outcome, "interdiff round"),
+        "in the job summary"
+    ));
+}

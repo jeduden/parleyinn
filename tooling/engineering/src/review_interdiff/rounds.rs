@@ -31,6 +31,9 @@ const CHANGED: &str = "src/a.rs";
 /// The file the previous review held a blocking finding on that was not
 /// changed.
 const KEPT: &str = "docs/a.md";
+/// The file the pull request drops after the first review, with a blocking
+/// finding open on it.
+const DROPPED: &str = "tests/a.rs";
 /// How many agents the work directory dispatches, and how many an
 /// interdiff round of [`CHANGED`] runs.
 const ALL: usize = 5;
@@ -212,6 +215,46 @@ pub fn inter_problems(inter: &Inter) -> Vec<String> {
     problems
 }
 
+/// What an interdiff round of a file the pull request dropped did.
+pub struct Dropped<'a> {
+    /// What `review-run` printed.
+    pub out: &'a str,
+    /// The outcome it wrote.
+    pub outcome: &'a ReviewOutcome,
+    /// What it added to the job summary.
+    pub summary: &'a str,
+}
+
+/// What is wrong with an interdiff round of a file the pull request no
+/// longer changes, with a blocking finding open on it and no specialist
+/// left to check it: the finding is carried, marked carried, never lost,
+/// the round requests changes, and the job summary names the file as not
+/// dispatched.
+#[must_use]
+pub fn dropped_problems(dropped: &Dropped) -> Vec<String> {
+    let mut problems = Vec::new();
+    let carried = dropped
+        .outcome
+        .findings
+        .iter()
+        .any(|f| f.path == DROPPED && f.body.starts_with(CARRIED));
+    if output(dropped.out, "round") != Some("interdiff")
+        || !dropped.out.starts_with("verdict=request_changes\n")
+        || !dropped.outcome.interdiff
+        || !carried
+    {
+        problems.push(format!(
+            "an interdiff round loses the open finding on a file the pull request dropped instead of carrying it, marked carried: {}",
+            dropped.out
+        ));
+    }
+    if !dropped.summary.contains(&format!("{DROPPED:?}")) {
+        problems.push("an interdiff round does not say in the job summary that it did not dispatch a file the pull request dropped".to_owned());
+    }
+
+    problems
+}
+
 /// What a review that followed an interdiff round did.
 pub struct Followed<'a> {
     /// How many agents ran in all.
@@ -294,6 +337,7 @@ fn rounds(checkout: &Checkout, workdir: &Path) -> Result<Vec<String>, String> {
     put(&record, &kept)?;
     put(&bad, "{")?;
     problems.extend(inter_round(checkout, &workdir.join("inter"), &record)?);
+    problems.extend(dropped_round(checkout, &workdir.join("dropped"), &record)?);
     let followed = workdir.join("followed");
     problems.extend(followed_round(checkout, &followed, &record)?);
     for (case, round, ancestor, unread) in [
@@ -333,6 +377,33 @@ fn inter_round(checkout: &Checkout, dir: &Path, record: &Path) -> Result<Vec<Str
         out: &out,
         outcome: &outcome,
         kept: kept.as_deref().ok(),
+        summary: &summary,
+    }))
+}
+
+/// The interdiff round of a pull request that dropped a file the previous
+/// review held a blocking finding on.
+fn dropped_round(checkout: &Checkout, dir: &Path, record: &Path) -> Result<Vec<String>, String> {
+    lay(checkout, dir, "same")?;
+    let (gone, kept) = (
+        section(DROPPED, "same"),
+        fs::read_to_string(dir.join("pr.diff")),
+    );
+    let whole = kept.map_err(|e| format!("read the diff: {e}"))?;
+    put(&dir.join("pr.diff"), &whole.replace(&gone, ""))?;
+    put(&dir.join("review/diffs/test-engineer-unit.diff"), "")?;
+    let found = previous(dir, &[DROPPED])?;
+    let summary = dir.join("summary.md");
+    let mut extra = flags(&found, record, true);
+    extra.extend(["--summary".to_owned(), summary.display().to_string()]);
+    let out = run(&ControlHost::default(), dir, &extra)?;
+    let summary = fs::read_to_string(&summary).unwrap_or_default();
+    let outcome = fs::read_to_string(dir.join(review_run::OUTCOME)).unwrap_or_default();
+    let outcome = review_gate::parse_outcome(&outcome).map_err(|e| e.to_string())?;
+
+    Ok(dropped_problems(&Dropped {
+        out: &out,
+        outcome: &outcome,
         summary: &summary,
     }))
 }

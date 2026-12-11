@@ -151,6 +151,17 @@ fn run_cases() -> Vec<Case> {
             "carry the open finding",
         ),
         case(
+            "an open finding on a dropped file no specialist checks, lost instead of carried",
+            "ENG-47",
+            Injection::replace(
+                "tooling/review-run/src/round.rs",
+                "        for path in applied.orphaned {",
+                "        for path in applied.orphaned.into_iter().filter(|_| false) {",
+            ),
+            check(),
+            "loses the open finding on a file the pull request dropped",
+        ),
+        case(
             "a full round of a record that does not read taken for none, uncounted",
             "ENG-47",
             Injection::replace(

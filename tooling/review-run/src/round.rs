@@ -6,7 +6,7 @@
 //! files. A record or a diff that does not read is named, counted and
 //! makes a full round, never taken for an empty one (I6).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -159,15 +159,21 @@ pub fn of(
         None => choose(workdir, prior, previous, progress),
     };
     let mut restore = Vec::new();
-    if let Some(interdiff) = chosen.mode.interdiff() {
+    let mut mode = chosen.mode;
+    if let Mode::Interdiff(interdiff) = &mut mode {
         let open = previous.unwrap_or_default();
         let applied = apply(workdir, plan, interdiff, open, progress)?;
         *plan = applied.plan;
         restore = applied.restore;
+        // No specialist can check them: carried, and named in the summary.
+        for path in applied.orphaned {
+            interdiff.dispatch.remove(&path);
+            interdiff.carried.insert(path);
+        }
     }
 
     Ok(Rounded {
-        mode: chosen.mode,
+        mode,
         now: chosen.now,
         unreadable: chosen.unreadable,
         restore,
@@ -181,11 +187,17 @@ pub struct Applied {
     pub plan: Plan,
     /// Each file the round wrote, with the text it had before.
     pub restore: Vec<(PathBuf, String)>,
+    /// The files the pull request no longer changes that have open
+    /// findings and that no specialist of the round is left to check.
+    pub orphaned: BTreeSet<String>,
 }
 
 /// Narrows the review in `workdir` to `interdiff`: each specialist's diff
 /// to the dispatched files, its context given the previous review's open
-/// findings `previous` on those files to check again.
+/// findings `previous` on those files to check again. A dispatched file
+/// no specialist's diff holds is one the pull request no longer changes:
+/// its open findings go to every specialist left, or, with none left, are
+/// returned as `orphaned` for the round to carry.
 ///
 /// # Errors
 ///
@@ -210,6 +222,18 @@ pub fn apply(
     }
     let Narrowed { plan, diffs: kept } = narrow(plan, &diffs, interdiff);
     let open = rechecked_findings(previous, interdiff);
+    let present: BTreeSet<String> = diffs
+        .values()
+        .flat_map(|text| sections(text).into_iter().map(|(p, _)| p))
+        .collect();
+    let (dropped, open): (Vec<&Tracked>, Vec<&Tracked>) = open
+        .into_iter()
+        .partition(|t| !present.contains(&t.fid.path));
+    let orphaned = if kept.is_empty() {
+        dropped.iter().map(|t| t.fid.path.clone()).collect()
+    } else {
+        BTreeSet::new()
+    };
     let mut restore = Vec::new();
     for (name, text) in &kept {
         replace(&workdir.join(diff_file(name)), text, &mut restore)?;
@@ -218,6 +242,7 @@ pub fn apply(
             .iter()
             .copied()
             .filter(|t| files.contains(&t.fid.path))
+            .chain(dropped.iter().copied())
             .collect();
         let context = workdir.join(format!("{REVIEW}/{CONTEXTS}/{name}.md"));
         if !own.is_empty() && context.is_file() {
@@ -225,7 +250,11 @@ pub fn apply(
         }
     }
 
-    Ok(Applied { plan, restore })
+    Ok(Applied {
+        plan,
+        restore,
+        orphaned,
+    })
 }
 
 /// Writes `text` over the file at `path`, keeping what it held.

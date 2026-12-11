@@ -266,3 +266,67 @@ fn a_file_that_cannot_be_written_or_put_back_is_an_error() {
             .starts_with("write ")
     );
 }
+
+#[test]
+fn the_open_findings_on_a_file_the_pull_request_dropped_go_to_the_specialists_of_the_round() {
+    let dir = TempDir::new().unwrap();
+    let plan = review(dir.path());
+    let open = [tracked("gone.rs"), tracked("Cargo.toml")];
+
+    let got = apply(
+        dir.path(),
+        &plan,
+        &changed(&["a.rs", "gone.rs"]),
+        &open,
+        &|_| {},
+    )
+    .unwrap();
+
+    assert_eq!(got.plan.specialists(), ["lang-rust".to_owned()]);
+    assert!(got.orphaned.is_empty());
+    let context = fs::read_to_string(dir.path().join("review/context/lang-rust.md")).unwrap();
+    assert!(context.contains("`gone.rs:4` (blocking): breaks I4"));
+    assert!(context.contains("no longer changes"));
+    assert!(!context.contains("Cargo.toml"));
+}
+
+#[test]
+fn a_dropped_file_no_specialist_runs_for_has_its_open_findings_named_as_orphaned() {
+    let dir = TempDir::new().unwrap();
+    let plan = review(dir.path());
+    let open = [tracked("gone.rs"), tracked("other.rs")];
+
+    let got = apply(dir.path(), &plan, &changed(&["gone.rs"]), &open, &|_| {}).unwrap();
+
+    assert!(got.plan.specialists().is_empty());
+    assert_eq!(got.orphaned, ["gone.rs".to_owned()].into());
+    let context = fs::read_to_string(dir.path().join("review/context/lang-rust.md")).unwrap();
+    assert_eq!(context, "context\n");
+}
+
+#[test]
+fn an_interdiff_round_carries_the_findings_on_a_dropped_file_it_cannot_dispatch() {
+    let dir = TempDir::new().unwrap();
+    let mut plan = review(dir.path());
+    write(dir.path(), DIFF, &section("a.rs", "x"));
+    let prior = record(
+        dir.path(),
+        &format!("{}{}", section("a.rs", "x"), section("gone.rs", "y")),
+    );
+
+    let got = of(
+        dir.path(),
+        Some(&prior),
+        &mut plan,
+        Some(&[tracked("gone.rs")]),
+        None,
+        &|_| {},
+    )
+    .unwrap();
+
+    let Mode::Interdiff(i) = got.mode else {
+        panic!("a full round");
+    };
+    assert_eq!(i.carried, ["a.rs".to_owned(), "gone.rs".to_owned()].into());
+    assert!(i.dispatch.is_empty());
+}
