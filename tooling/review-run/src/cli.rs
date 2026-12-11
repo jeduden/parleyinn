@@ -541,9 +541,11 @@ fn tell(ignored: &[ReportLine], not_reviewed: &[Gap], progress: &(dyn Fn(&str) +
 }
 
 /// Keeps the round this review read, `p`'s head and the fingerprint of
-/// each file's diff, in [`interdiff::ROUND`] for the next review; tells
-/// `progress` and returns false, never keeps a partial one, when the head
-/// or the diff did not read (I6).
+/// each file's diff, in [`interdiff::ROUND`] for the next review. When the
+/// head or the diff did not read it keeps a record with no fingerprints
+/// (and a null head when none read), which makes the next review a full
+/// round, so the findings artifact always holds a record; tells `progress`
+/// and returns false (I6).
 ///
 /// # Errors
 ///
@@ -555,8 +557,13 @@ fn keep_round(
 ) -> Result<bool, String> {
     let (Some(head), Some(files)) = (&p.id.head, &p.now) else {
         progress(
-            "no round record is kept: the head or the diff did not read, so the next review is a full round",
+            "the head or the diff did not read: the round record kept has no fingerprints, so the next review is a full round",
         );
+        let round = interdiff::Round {
+            head: p.id.head.clone().unwrap_or_else(|| "0".repeat(40)),
+            files: BTreeMap::new(),
+        };
+        written.json(interdiff::ROUND, &round)?;
         return Ok(false);
     };
     let round = interdiff::Round {

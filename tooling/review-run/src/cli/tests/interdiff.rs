@@ -221,7 +221,7 @@ fn a_round_record_that_does_not_read_is_named_counted_and_makes_a_full_round() {
 }
 
 #[test]
-fn a_review_with_no_diff_or_no_head_keeps_no_round_and_says_so() {
+fn a_review_with_no_diff_or_no_head_keeps_an_empty_round_and_says_so() {
     let dir = workdir();
     fs::remove_file(dir.path().join("pr.diff")).unwrap();
     let host = FakeHost::new(fake::either);
@@ -230,7 +230,9 @@ fn a_review_with_no_diff_or_no_head_keeps_no_round_and_says_so() {
 
     assert_eq!(code, EXIT_OK, "{err}");
     assert!(out.contains("\nround=full\nround_unreadable=1\n"), "{out}");
-    assert!(!dir.path().join(crate::interdiff::ROUND).exists());
+    let kept =
+        crate::round::read(&dir.path().join(crate::interdiff::ROUND).to_string_lossy()).unwrap();
+    assert!(kept.files.is_empty(), "{kept:?}");
     assert!(err.contains("pr.diff"), "{err}");
     let headless = workdir();
 
@@ -238,7 +240,19 @@ fn a_review_with_no_diff_or_no_head_keeps_no_round_and_says_so() {
 
     assert_eq!(code, EXIT_OK, "{err}");
     assert!(out.contains("round_unreadable=1"), "{out}");
-    assert!(err.contains("no round record is kept"), "{err}");
+    assert!(
+        err.contains("round record kept has no fingerprints"),
+        "{err}"
+    );
+    let kept = crate::round::read(
+        &headless
+            .path()
+            .join(crate::interdiff::ROUND)
+            .to_string_lossy(),
+    )
+    .unwrap();
+    assert!(kept.files.is_empty(), "{kept:?}");
+    assert_eq!(kept.head, "0".repeat(40));
 }
 
 #[test]
