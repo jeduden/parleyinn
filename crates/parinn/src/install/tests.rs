@@ -349,3 +349,215 @@ fn a_refusal_is_audited_and_counted_under_its_own_counter() {
         "{counters:?}"
     );
 }
+
+fn counters(p: &Process) -> Vec<String> {
+    audit::log::Log::new(p.parinn_home().join("audit"))
+        .entries()
+        .unwrap()
+        .into_iter()
+        .filter_map(|e| e.counter)
+        .collect()
+}
+
+fn installed() -> Process {
+    let p = Process::new();
+    std::fs::create_dir_all(p.dir.path().join(".claude")).unwrap();
+    std::fs::write(settings(&p), "{\"theme\": \"dark\"}\n").unwrap();
+    p.invoke(&["install", "--yes"], &DEV);
+    p
+}
+
+#[test]
+fn an_uninstall_removes_the_registrations_and_keeps_the_principal_s_own_entries() {
+    let p = installed();
+
+    let (code, out, err) = p.invoke(&["uninstall"], &DEV);
+
+    assert_eq!(code, EXIT_OK, "{err}");
+    let left: Value =
+        serde_json::from_str(&std::fs::read_to_string(settings(&p)).unwrap()).unwrap();
+    assert_eq!(left, json!({"theme": "dark"}));
+    let server: Value =
+        serde_json::from_str(&std::fs::read_to_string(config(&p)).unwrap()).unwrap();
+    assert_eq!(server, json!({}));
+    assert!(out.contains("removed"), "{out}");
+    assert!(
+        out.contains("only parinn purge removes its content"),
+        "{out}"
+    );
+}
+
+#[test]
+fn an_uninstall_lists_each_artifact_offers_its_removal_and_audits_each_left() {
+    let p = installed();
+
+    let (_, out, _) = p.invoke(&["uninstall"], &DEV);
+
+    assert!(
+        out.contains("remove with: parinn uninstall --remove device-key"),
+        "{out}"
+    );
+    assert!(counters(&p).contains(&"uninstall_left".to_owned()));
+}
+
+#[test]
+fn an_uninstall_removes_what_is_named_except_what_is_kept() {
+    let p = installed();
+    let keys = p.parinn_home().join("keys");
+
+    let (code, out, err) = p.invoke(
+        &["uninstall", "--remove", "all", "--keep", "device-key"],
+        &DEV,
+    );
+
+    assert_eq!(code, EXIT_OK, "{err}");
+    assert!(keys.join("device.key").exists());
+    assert!(out.contains("artifact device-key: "), "{out}");
+    assert!(!out.contains("artifact device-key: removed"), "{out}");
+}
+
+#[test]
+fn an_uninstall_that_removes_an_artifact_by_name_removes_a_directory_and_says_so() {
+    let p = installed();
+    p.invoke(&["uninstall"], &DEV);
+    let logs = p.parinn_home().join("logs");
+    std::os::unix::fs::DirBuilderExt::mode(&mut std::fs::DirBuilder::new(), 0o700)
+        .create(&logs)
+        .unwrap();
+    std::fs::write(logs.join("a.log"), "x").unwrap();
+    std::fs::set_permissions(
+        logs.join("a.log"),
+        std::os::unix::fs::PermissionsExt::from_mode(0o600),
+    )
+    .unwrap();
+
+    let (code, out, err) = p.invoke(&["uninstall", "--remove", "logs"], &DEV);
+
+    assert_eq!(code, EXIT_OK, "{err}");
+    assert!(!logs.exists());
+    assert!(out.contains("artifact logs: removed"), "{out}");
+}
+
+#[test]
+fn an_uninstall_without_a_terminal_changes_nothing_and_points_to_the_plugin_removal() {
+    let mut p = installed();
+    p.terminal = false;
+    let before = std::fs::read(settings(&p)).unwrap();
+
+    let (code, _, err) = p.invoke(&["uninstall"], &DEV);
+
+    assert_eq!(code, EXIT_FAILURE, "{err}");
+    assert!(err.contains("plugin removal"), "{err}");
+    assert_eq!(std::fs::read(settings(&p)).unwrap(), before);
+}
+
+#[test]
+fn an_uninstall_the_gate_refuses_changes_nothing_and_points_to_the_plugin_removal() {
+    let p = installed();
+    p.manage("authenticator.required = true\n");
+    let before = std::fs::read(settings(&p)).unwrap();
+
+    let (code, _, err) = p.invoke(&["uninstall"], &DEV);
+
+    assert_ne!(code, EXIT_OK, "{err}");
+    assert!(err.contains("plugin removal"), "{err}");
+    assert_eq!(std::fs::read(settings(&p)).unwrap(), before);
+}
+
+#[test]
+fn an_uninstall_with_a_flag_it_does_not_know_is_a_usage_failure() {
+    let p = installed();
+
+    for args in [
+        &["uninstall", "--bogus"][..],
+        &["uninstall", "--scope", "project"],
+        &["uninstall", "--remove", "nothing"],
+        &["uninstall", "--keep"],
+    ] {
+        assert_eq!(p.invoke(args, &DEV).0, crate::EXIT_USAGE, "{args:?}");
+    }
+    assert_eq!(p.invoke(&["uninstall", "--scope", "user"], &DEV).0, EXIT_OK);
+}
+
+#[test]
+fn an_uninstall_over_unreadable_settings_is_refused_unchanged() {
+    let p = installed();
+    std::fs::write(settings(&p), "[1]").unwrap();
+
+    let (code, _, err) = p.invoke(&["uninstall"], &DEV);
+
+    assert_eq!(code, EXIT_FAILURE, "{err}");
+    assert_eq!(std::fs::read_to_string(settings(&p)).unwrap(), "[1]");
+}
+
+#[test]
+fn an_uninstall_without_a_home_is_refused() {
+    use crate::tests::{LENIENT, NOW, own_harness};
+    let p = Process::new();
+    let input = || std::sync::mpsc::channel().1;
+    let ctx = Context {
+        build: &DEV,
+        parinn_home: Some(p.parinn_home().into_os_string()),
+        home: None,
+        home_id: None,
+        hook_panics: false,
+        hook_hangs: false,
+        terminal: true,
+        working_dir: None,
+        managed_policy: PathBuf::from("/nonexistent/managed_policy.toml"),
+        harness_managed: PathBuf::from("/nonexistent/managed-settings.json"),
+        node_identity: None,
+        os_user: configuration::source::OsUser::Known(u32::MAX),
+        input: &input,
+        clock: &|| NOW,
+        attended: false,
+        hook_budget: Some(LENIENT),
+        ancestry: own_harness,
+        live_limit: None,
+        query_deadline: None,
+        user_git_config: None,
+    };
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+
+    let code = uninstall(std::iter::empty(), &ctx, &mut out, &mut err);
+
+    assert_eq!(code, EXIT_FAILURE);
+    assert!(String::from_utf8(err).unwrap().contains("no home"));
+}
+
+#[test]
+fn only_registrations_install_wrote_are_taken_out() {
+    let ours = hook_entry(HOOKS[0]);
+    let theirs = json!({"hooks": [{"type": "command", "command": "mine"}]});
+    let settings = json!({"hooks": {HOOKS[0].name(): [theirs.clone(), ours]}, "x": 1});
+
+    let without = uninstall::without_hooks(settings).unwrap();
+
+    assert_eq!(
+        without,
+        json!({"hooks": {HOOKS[0].name(): [theirs]}, "x": 1})
+    );
+    let other = json!({"mcpServers": {"parinn": {"command": "mine"}}});
+    assert_eq!(uninstall::without_server(other.clone()).unwrap(), other);
+}
+
+#[test]
+fn a_registration_that_is_no_object_is_left_as_it_is() {
+    let hooks = json!({"hooks": 3});
+    assert_eq!(uninstall::without_hooks(hooks.clone()).unwrap(), hooks);
+    let servers = json!({"mcpServers": []});
+    assert_eq!(uninstall::without_server(servers.clone()).unwrap(), servers);
+}
+
+#[test]
+fn an_uninstall_over_a_home_other_users_can_enter_is_refused_unchanged() {
+    let p = installed();
+    std::fs::create_dir_all(p.parinn_home()).unwrap();
+    let before = std::fs::read(settings(&p)).unwrap();
+
+    let (code, _, err) = p.invoke(&["uninstall"], &DEV);
+
+    assert_eq!(code, EXIT_FAILURE, "{err}");
+    assert!(err.contains("owner-only"), "{err}");
+    assert_eq!(std::fs::read(settings(&p)).unwrap(), before);
+}

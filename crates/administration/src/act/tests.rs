@@ -68,6 +68,12 @@ fn each_act_has_its_class_and_an_unnamed_one_is_widening() {
     assert_eq!(class_of("named_by_no_requirement"), Class::Widening);
     assert_eq!(Act::CounterAck { through: None }.class(), Class::Neutral);
     assert_eq!(Act::RiskAcceptanceWithdraw.class(), Class::Cut);
+    assert_eq!(Act::CaptureOff.class(), Class::Widening);
+    assert_eq!(Act::CaptureOff.name(), "capture_off");
+    assert_eq!(
+        Act::CaptureOff.content(),
+        json!({"act": "capture_off", "class": "widening", "principal_surface": "cli"})
+    );
 }
 
 #[test]
