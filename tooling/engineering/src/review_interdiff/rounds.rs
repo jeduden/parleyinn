@@ -321,6 +321,22 @@ pub fn full_problems(case: &str, (runs, out): (usize, &str), unread: &str) -> Ve
     )]
 }
 
+/// What is wrong with the first review of a pull request that its cost cap
+/// cut off before any agent ran, having printed `out` and kept `round`: it
+/// keeps its head and no digest, and counts the round as unreadable, so
+/// the next review is a full round and takes its notices for no finding.
+#[must_use]
+pub fn capped_problems(out: &str, round: &Round) -> Vec<String> {
+    if round.head == FIRST && round.files.is_empty() && output(out, "round_unreadable") == Some("1")
+    {
+        return Vec::new();
+    }
+
+    vec![format!(
+        "a review cut off by the cost cap keeps digests, or does not count its round as not kept: {out}"
+    )]
+}
+
 /// What is wrong with the rounds of a pull request reviewed twice, or why
 /// a review could not run.
 #[must_use]
@@ -347,6 +363,15 @@ fn rounds(checkout: &Checkout, workdir: &Path) -> Result<Vec<String>, String> {
     let (record, bad) = (hold.join("round.json"), hold.join("bad.json"));
     put(&record, &kept)?;
     put(&bad, "{")?;
+    let capped = workdir.join("capped");
+    lay(checkout, &capped, "same")?;
+    let mut cap = head.to_vec();
+    cap.extend(["--spent-before".to_owned(), "1000".to_owned()]);
+    let out = run(&ControlHost::default(), &capped, &cap)?;
+    let kept = read(capped.join(ROUND))?;
+    problems.extend(capped_problems(&out, &Round::parse(&kept)?));
+    let cut = hold.join("capped.json");
+    put(&cut, &kept)?;
     problems.extend(inter_round(checkout, &workdir.join("inter"), &record)?);
     problems.extend(dropped_round(checkout, &workdir.join("dropped"), &record)?);
     let followed = workdir.join("followed");
@@ -354,6 +379,7 @@ fn rounds(checkout: &Checkout, workdir: &Path) -> Result<Vec<String>, String> {
     for (case, round, ancestor, unread) in [
         ("a previous head that is no ancestor", &record, false, "0"),
         ("a round record that does not read", &bad, true, "1"),
+        ("a previous review cut off by the cost cap", &cut, true, "0"),
     ] {
         let dir = workdir.join(case.replace(' ', "-"));
         lay(checkout, &dir, "changed")?;

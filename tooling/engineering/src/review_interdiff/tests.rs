@@ -232,6 +232,7 @@ fn a_decision_that_is_always_full_or_always_interdiff_is_named() {
         "no previous round",
         "a head that is no ancestor",
         "no open blocking finding",
+        "a merge of main that changed no file",
     ] {
         assert!(
             mentions(&got, &format!("{case} is a interdiff round")),

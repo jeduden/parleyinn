@@ -29,8 +29,8 @@ use crate::review_workflow::load;
 mod rounds;
 
 pub use rounds::{
-    Dropped, First, Followed, Inter, dropped_problems, first_problems, followed_problems,
-    full_problems, inter_problems, round_problems,
+    Dropped, First, Followed, Inter, capped_problems, dropped_problems, first_problems,
+    followed_problems, full_problems, inter_problems, round_problems,
 };
 
 /// The workflow the check reads.
@@ -175,7 +175,8 @@ pub type Digests = std::collections::BTreeMap<String, String>;
 /// is an ancestor and that kept digests; each of its files
 /// dispatched or carried by whether its digest over added and
 /// removed lines changed, a merge of main that altered no file changing
-/// none; a full round otherwise; and a full round following an interdiff
+/// none and making a full round, which has nothing to dispatch; a full
+/// round otherwise; and a full round following an interdiff
 /// round that leaves nothing blocking.
 #[must_use]
 pub fn decision_problems() -> Vec<String> {
@@ -232,6 +233,11 @@ pub fn decision_problems_with(rules: &Rules) -> Vec<String> {
             "full",
         ),
         (
+            "a merge of main that changed no file",
+            decide(Some(&round), &open, true, &round.files),
+            "full",
+        ),
+        (
             "an open blocking finding and an ancestor",
             decide(Some(&round), &open, true, &merged),
             "interdiff",
@@ -272,6 +278,7 @@ fn files_problems(rules: &Rules, round: &Round, open: &[Tracked], merged: &Diges
         return problems;
     };
     now.insert("b.rs".to_owned(), same.clone());
+    now.insert("a.rs".to_owned(), "changed".to_owned());
     match (rules.decide)(Some(round), open, true, &now) {
         Mode::Interdiff(i) if i.carried.contains("b.rs") && !i.dispatch.contains("b.rs") => {}
         other => problems.push(format!(

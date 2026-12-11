@@ -369,7 +369,7 @@ fn usage_report_fails_open(w: &mut World) -> Result<(), String> {
 }
 
 #[then(
-    regex = r"^review-run decides an interdiff round only when the previous review of the pull request left an open blocking finding with its head an ancestor or equal and its file diff digests kept, dispatches only the files whose diff digest over added and removed lines changed, carries the open findings on the others as they stood, and says its mode in the job summary, and names and counts a round record that does not read, never taking it for an empty one$"
+    regex = r"^review-run decides an interdiff round only when the previous review of the pull request left an open blocking finding with its head an ancestor or equal and its file diff digests kept, dispatches only the files whose diff digest over added and removed lines changed, carries the open findings on the others as they stood, and says its mode in the job summary, and names and counts a round record that does not read, never taking it for an empty one, and makes a full round of a review that dispatches no file or whose previous review did not complete its agents$"
 )]
 fn review_decides_an_interdiff_round(w: &mut World) -> Result<(), String> {
     let work = testkit::TempDir::new().map_err(|e| format!("make a work directory: {e}"))?;

@@ -466,7 +466,7 @@ fn record(
         .iter()
         .filter(|f| f.severity == review_gate::BLOCKING)
         .count();
-    let round_kept = keep_round(written, p, progress)?;
+    let round_kept = keep_round(written, p, not_reviewed.is_empty(), progress)?;
     written.json::<Vec<stall::Stall>>(stall::STALLS, &stalls)?;
     let reused = runs.iter().filter(|r| r.reused).count();
     let store_failed = runs.iter().filter(|r| r.store_failed).count();
@@ -542,10 +542,13 @@ fn tell(ignored: &[ReportLine], not_reviewed: &[Gap], progress: &(dyn Fn(&str) +
 
 /// Keeps the round this review read, `p`'s head and the digest of
 /// each file's diff, in [`interdiff::ROUND`] for the next review. When the
-/// head or the diff did not read it keeps a record with no digests
-/// (and a null head when none read), which makes the next review a full
-/// round, so the findings artifact always holds a record; tells `progress`
-/// and returns false (I6).
+/// head or the diff did not read, or when the review did not `complete`
+/// (an agent it dispatched was cut off, did not run or was not reviewed
+/// whole, so its files were never read and its notices are no finding of
+/// a reviewer), it keeps a record with no digests (and a null head when
+/// none read), which makes the next review a full round, so the findings
+/// artifact always holds a record; tells `progress` and returns false
+/// (I6).
 ///
 /// # Errors
 ///
@@ -553,6 +556,7 @@ fn tell(ignored: &[ReportLine], not_reviewed: &[Gap], progress: &(dyn Fn(&str) +
 fn keep_round(
     written: &Written,
     p: &Prepared,
+    complete: bool,
     progress: &(dyn Fn(&str) + Sync),
 ) -> Result<bool, String> {
     let (Some(head), Some(files)) = (&p.id.head, &p.now) else {
@@ -566,13 +570,22 @@ fn keep_round(
         written.json(interdiff::ROUND, &round)?;
         return Ok(false);
     };
+    if !complete {
+        progress(
+            "the review did not complete its agents, so no file was fully read: the round record kept has no digests, and the next review is a full round",
+        );
+    }
     let round = interdiff::Round {
         head: head.clone(),
-        files: files.clone(),
+        files: if complete {
+            files.clone()
+        } else {
+            BTreeMap::new()
+        },
     };
     written.json(interdiff::ROUND, &round)?;
 
-    Ok(true)
+    Ok(complete)
 }
 
 /// The review's decision from `runs` and the reports they wrote, less
