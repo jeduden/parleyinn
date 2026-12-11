@@ -258,3 +258,14 @@ fn a_reformatted_file_shows_what_the_rewrite_changes() {
     assert!(out.contains("- {\"b\": 1,   \"a\": 2}"), "{out}");
     assert!(out.contains("+   \"a\": 2,"), "{out}");
 }
+
+#[test]
+fn a_settings_file_that_cannot_be_written_is_refused_unwritten() {
+    let p = Process::new();
+    std::os::unix::fs::symlink("/nonexistent/dir/target", config(&p)).unwrap();
+
+    let (code, _, err) = p.invoke(&["install", "--yes"], &DEV);
+
+    assert_eq!(code, EXIT_FAILURE, "{err}");
+    assert!(err.contains("refused"), "{err}");
+}
