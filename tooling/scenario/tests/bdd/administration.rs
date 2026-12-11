@@ -59,7 +59,7 @@ pub fn agent_runs(w: &mut World) -> Result<(), String> {
 
 /// An agent's run, as [`agent_runs`], keeping a refused ingest for a
 /// later step to judge.
-fn agent_runs_or_refused(w: &mut World) -> Result<(), String> {
+pub fn agent_runs_or_refused(w: &mut World) -> Result<(), String> {
     let path = testkit::repo_root().join(TRANSCRIPT);
     let text = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     let placed = testkit::place_transcript(&w.home, &path).map_err(|e| e.to_string())?;

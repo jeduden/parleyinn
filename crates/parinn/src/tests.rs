@@ -172,6 +172,11 @@ impl Process {
                     .unwrap_or_else(|| self.dir.path().to_path_buf()),
             ),
             managed_policy: self.dir.path().join("managed").join("managed_policy.toml"),
+            harness_managed: self
+                .dir
+                .path()
+                .join("harness")
+                .join("managed-settings.json"),
             node_identity: self.node_identity.clone(),
             os_user: self.os_user,
             input: &input,
@@ -371,6 +376,7 @@ fn a_failed_write_is_a_failure() {
             terminal: true,
             working_dir: None,
             managed_policy: std::path::PathBuf::from("/nonexistent/managed_policy.toml"),
+            harness_managed: std::path::PathBuf::from("/nonexistent/managed-settings.json"),
             node_identity: None,
             os_user: OsUser::Known(u32::MAX),
             input: &input,

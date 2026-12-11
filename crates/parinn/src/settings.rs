@@ -194,5 +194,25 @@ pub fn managed_policy(dev_override: Option<std::ffi::OsString>) -> PathBuf {
         )
 }
 
+/// Where this OS's harness keeps its managed settings.
+#[cfg(target_os = "macos")]
+const HARNESS_MANAGED: &str = "/Library/Application Support/ClaudeCode/managed-settings.json";
+/// Where this OS's harness keeps its managed settings.
+#[cfg(target_os = "windows")]
+const HARNESS_MANAGED: &str = r"C:\Program Files\ClaudeCode\managed-settings.json";
+/// Where this OS's harness keeps its managed settings.
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+const HARNESS_MANAGED: &str = "/etc/claude-code/managed-settings.json";
+
+/// The harness's managed settings path a build reads: this OS's
+/// documented one, or in a development build the one
+/// `PARINN_TEST_HARNESS_MANAGED` names (ADM-03).
+#[must_use]
+pub fn harness_managed(dev_override: Option<std::ffi::OsString>) -> PathBuf {
+    dev_override
+        .filter(|p| cfg!(debug_assertions) && !p.is_empty())
+        .map_or_else(|| PathBuf::from(HARNESS_MANAGED), PathBuf::from)
+}
+
 #[cfg(test)]
 pub(crate) mod tests;

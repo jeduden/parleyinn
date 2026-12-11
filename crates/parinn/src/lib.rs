@@ -87,6 +87,7 @@ const USAGE: &str = "usage: parinn <command> [flags]
 commands:
   configuration accept [--json]          accept the configuration (widening)
   counter ack [--json]                   acknowledge the counters (neutral)
+  install [--scope user] [--yes]         register the hooks and the MCP server, showing the diff first
   doctor [--json]                        fail while a counter rose since the last acknowledgement
   event search WORDS [--room ID] [--k N] find events by their text, as event_search does
   event expand RANGE [--room ID]         read an address range, as event_expand does; --cursor C continues one
@@ -139,6 +140,8 @@ pub struct Context<'a> {
     pub working_dir: Option<PathBuf>,
     /// Where managed policy is read from (ADM-04).
     pub managed_policy: PathBuf,
+    /// Where the harness's managed settings are read from (ADM-03).
+    pub harness_managed: PathBuf,
     /// Where the node identity is read from instead of this OS's source
     /// (REC-24): a development build's seam for the tests, never set in
     /// a release build.
@@ -331,6 +334,7 @@ pub fn run(
         Some("event") => event::event(args, ctx, stdout, stderr),
         Some("hook") => hook_handlers::hook_command(args.next().as_deref(), ctx, stdout),
         Some("ingest") => ingest(args, ctx, stdout, stderr),
+        Some("install") => install::install(args, ctx, stdout, stderr),
         Some("licenses") => licenses::licenses(args, stdout, stderr),
         Some("mcp") => mcp(args, ctx, stdout, stderr),
         Some("pin") => pin::pin(args, ctx, stdout, stderr),
@@ -816,6 +820,7 @@ mod index_gaps;
 mod ingest_command;
 mod ingest_path;
 mod ingest_report;
+mod install;
 mod licenses;
 mod pin;
 mod purge;
@@ -839,7 +844,7 @@ use status_command::*;
 use verify_command::*;
 
 pub use hook_handlers::budget_override;
-pub use settings::managed_policy;
+pub use settings::{harness_managed, managed_policy};
 
 #[cfg(test)]
 mod tests;
