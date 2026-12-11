@@ -417,3 +417,15 @@ fn a_round_following_an_interdiff_round_is_full_and_says_whether_a_record_did_no
         assert!(got.restore.is_empty());
     }
 }
+
+/// A file that reads and cannot be written, as root and others find it.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_file_that_reads_but_cannot_be_written_is_an_error_naming_the_write() {
+    let mut restore = Vec::new();
+
+    let err = replace(Path::new("/proc/self/status"), "t", &mut restore).unwrap_err();
+
+    assert!(err.starts_with("write /proc/self/status: "), "{err}");
+    assert!(restore.is_empty());
+}
