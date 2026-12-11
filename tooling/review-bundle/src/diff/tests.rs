@@ -569,3 +569,13 @@ fn file_changes_skip_the_file_headers_only_before_the_first_hunk_of_each_file() 
     assert_eq!(got["f"], "+++ x\n");
     assert_eq!(got["g"], "-y\n");
 }
+
+#[test]
+fn file_changes_ignore_lines_before_the_first_file_header() {
+    let lone = "+stray\ndiff --git a/a.rs b/a.rs\n--- a/a.rs\n+++ b/a.rs\n@@ -1 +1 @@\n-x\n+y\n";
+
+    let got = file_changes(lone);
+
+    assert_eq!(got.keys().collect::<Vec<_>>(), ["a.rs"]);
+    assert!(!got["a.rs"].contains("stray"));
+}
