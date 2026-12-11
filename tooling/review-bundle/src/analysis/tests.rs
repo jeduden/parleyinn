@@ -10,6 +10,7 @@ fn req(id: &str, text: &str) -> srs::Requirement {
         text: text.into(),
         path: "docs/srs/05.md".into(),
         line: 3,
+        lines: 3,
     }
 }
 

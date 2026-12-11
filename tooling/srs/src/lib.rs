@@ -31,7 +31,8 @@ pub const FAMILIES: [&str; 18] = [
 /// One requirement: a block under a heading that is its id.
 /// `priority` and `traces` are empty when it has no such field: the
 /// non-functional requirements and the assumptions carry neither, the
-/// engineering requirements no Traces. `line` is its heading's.
+/// engineering requirements no Traces. `line` is its heading's and
+/// `lines` the count of lines from there to its last that is not blank.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Requirement {
     pub id: String,
@@ -41,6 +42,7 @@ pub struct Requirement {
     pub text: String,
     pub path: PathBuf,
     pub line: usize,
+    pub lines: usize,
 }
 
 /// What reading the specification can fail with.
@@ -238,6 +240,7 @@ fn requirement_of_block(path: &Path, block: &Block) -> Result<Requirement, Error
         text: block.text.clone(),
         path: path.to_path_buf(),
         line: block.line,
+        lines: block.lines,
     })
 }
 
