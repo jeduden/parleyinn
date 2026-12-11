@@ -495,5 +495,5 @@ Feature: Engineering quality (ENG)
   @ENG-47 @P0
   Scenario: a later round reviews only the files whose diff changed since the last reviewed head, and only a full review of the exact head approves
     Given the repository checkout
-    Then review-run decides an interdiff round only when the previous review of the pull request left an open blocking finding with its head an ancestor or equal and its file fingerprints kept, dispatches only the files whose fingerprint over added and removed lines changed, carries the open findings on the others as they stood, and says its mode in the job summary
+    Then review-run decides an interdiff round only when the previous review of the pull request left an open blocking finding with its head an ancestor or equal and its file fingerprints kept, dispatches only the files whose fingerprint over added and removed lines changed, carries the open findings on the others as they stood, and says its mode in the job summary, and names and counts a round record that does not read, never taking it for an empty one
     And an interdiff round that leaves no open blocking finding is followed in the same run by a full round on that head, and the review gate approves from no interdiff round
