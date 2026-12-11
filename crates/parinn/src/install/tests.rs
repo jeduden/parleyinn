@@ -186,3 +186,14 @@ fn a_server_registered_already_is_left_as_it_is() {
 
     assert_eq!(with_server(theirs.clone()), theirs);
 }
+
+#[test]
+fn a_settings_directory_that_cannot_be_made_is_refused_unwritten() {
+    let p = Process::new();
+    std::os::unix::fs::symlink("/nonexistent/target", p.dir.path().join(".claude")).unwrap();
+
+    let (code, _, err) = p.invoke(&["install", "--yes"], &DEV);
+
+    assert_eq!(code, EXIT_FAILURE, "{err}");
+    assert!(err.contains("refused"), "{err}");
+}

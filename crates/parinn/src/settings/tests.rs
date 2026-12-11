@@ -65,6 +65,18 @@ fn managed_policy_is_the_documented_path_unless_a_development_build_overrides_it
 }
 
 #[test]
+fn the_harness_managed_settings_are_the_documented_path_unless_a_development_build_overrides_it() {
+    let documented = harness_managed(None);
+    assert!(documented.ends_with("managed-settings.json"));
+    assert!(documented.is_absolute());
+    assert_eq!(harness_managed(Some("".into())), documented);
+    assert_eq!(
+        harness_managed(Some("/tmp/m.json".into())),
+        PathBuf::from("/tmp/m.json")
+    );
+}
+
+#[test]
 fn every_failed_layer_and_ignored_key_has_its_occurrence() {
     let p = Process::new();
     p.configure("recal.max_k = 1\n");
