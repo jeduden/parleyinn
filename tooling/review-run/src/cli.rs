@@ -78,7 +78,7 @@ pub const USAGE: &str = "usage: review-run --workdir DIR [--parallel N] [--deadl
 [--head-sha SHA] [--only GAPS --from DIR] [--max-cost-usd USD] [--spent-before USD] \
 [--breaker-fraction N/D] \
 [--answers DIR [--answers-read-only]] [--previous FINDINGS] \
-[--previous-round ROUND --previous-ancestor yes|no] [--max-resumes N] [--summary FILE] \
+[--round ROUND --round-ancestor yes|no] [--max-resumes N] [--summary FILE] \
 [--credential DIR]\n\
        review-run answers drop KEY --answers DIR\n\
        review-run usage --workdir DIR --out DIR [--previous USAGE_JSON] [--previous-missing REASON] [--spent-before USD] [--credential DIR]";
@@ -820,8 +820,8 @@ const FLAGS: [&str; 16] = [
     "summary",
     "answers",
     "previous",
-    "previous-round",
-    "previous-ancestor",
+    "round",
+    "round-ancestor",
     "max-resumes",
     "credential",
 ];
@@ -870,8 +870,8 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
             "breaker-fraction" => options.breaker = fraction(name, &value)?,
             "answers" => answers = Some(value),
             "previous" => previous = Some(value),
-            "previous-round" => round = Some(value),
-            "previous-ancestor" => ancestor = Some(yes_or_no(name, &value)?),
+            "round" => round = Some(value),
+            "round-ancestor" => ancestor = Some(yes_or_no(name, &value)?),
             "max-resumes" => max_resumes = positive(name, &value)?,
             "credential" => credential = Some(value),
             _ => summary = Some(value),
@@ -887,7 +887,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
     let round = match (round, ancestor) {
         (Some(file), Some(ancestor)) => Some(round::Prior { file, ancestor }),
         (None, None) => None,
-        _ => return Err("--previous-round and --previous-ancestor are given together".to_owned()),
+        _ => return Err("--round and --round-ancestor are given together".to_owned()),
     };
     if read_only && answers.is_none() {
         return Err("--answers-read-only reads the store --answers names".to_owned());

@@ -70,7 +70,7 @@ fn previous(dir: &Path, on: &[&str]) -> (String, String) {
 
     (
         format!("--previous={}", findings.display()),
-        format!("--previous-round={}", round.display()),
+        format!("--round={}", round.display()),
     )
 }
 
@@ -81,7 +81,7 @@ fn round_review(
     script: fn(&review_eval::host::Command) -> Result<review_eval::host::Output, String>,
 ) -> (FakeHost, String, String) {
     let host = FakeHost::new(script);
-    let ancestor = format!("--previous-ancestor={ancestor}");
+    let ancestor = format!("--round-ancestor={ancestor}");
     let summary = format!("--summary={}", dir.join("summary.md").display());
     let (code, out, err) = run_with(
         &host,
@@ -211,7 +211,7 @@ fn a_round_record_that_does_not_read_is_named_counted_and_makes_a_full_round() {
     let mut prior = previous(hold.path(), &["src/b.rs"]);
     let bad = hold.path().join("bad.json");
     fs::write(&bad, "{").unwrap();
-    prior.1 = format!("--previous-round={}", bad.display());
+    prior.1 = format!("--round={}", bad.display());
 
     let (host, out, err) = round_review(dir.path(), &prior, "yes", fake::either);
 
@@ -246,10 +246,10 @@ fn the_flags_of_a_previous_round_are_given_together_and_say_yes_or_no() {
     let host = FakeHost::new(fake::either);
     let dir = workdir();
     for (extra, want) in [
-        (vec!["--previous-round=r.json"], "given together"),
-        (vec!["--previous-ancestor=yes"], "given together"),
+        (vec!["--round=r.json"], "given together"),
+        (vec!["--round-ancestor=yes"], "given together"),
         (
-            vec!["--previous-round=r.json", "--previous-ancestor=maybe"],
+            vec!["--round=r.json", "--round-ancestor=maybe"],
             "neither yes nor no",
         ),
     ] {
