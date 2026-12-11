@@ -101,6 +101,17 @@ fn decision_cases() -> Vec<Case> {
             "no open blocking finding is a interdiff round",
         ),
         case(
+            "an interdiff round that would dispatch no file",
+            "ENG-47",
+            Injection::replace(
+                INTERDIFF,
+                "    if dispatch.is_empty() {\n        return Mode::Full(Why::NothingDispatched);",
+                "    if dispatch.is_empty() && !dispatch.is_empty() {\n        return Mode::Full(Why::NothingDispatched);",
+            ),
+            check(),
+            "a merge of main that changed no file is a interdiff round",
+        ),
+        case(
             "a file whose digest is unchanged dispatched again",
             "ENG-47",
             Injection::replace(
@@ -171,6 +182,17 @@ fn run_cases() -> Vec<Case> {
             ),
             check(),
             "counting its unreadable records",
+        ),
+        case(
+            "a review cut off at the cap keeping the digests an interdiff round would trust",
+            "ENG-47",
+            Injection::replace(
+                CLI,
+                "        files: if complete {\n            files.clone()\n        } else {\n            BTreeMap::new()\n        },",
+                "        files: files.clone(),",
+            ),
+            check(),
+            "keeps digests, or does not count its round",
         ),
         case(
             "the review gate approving from an interdiff round",
