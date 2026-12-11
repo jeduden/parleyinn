@@ -238,6 +238,7 @@ fn a_finding_read_off_its_form_must_be_counted_in_the_review_s_summary() {
             verdict: review_gate::APPROVE_VERDICT.to_owned(),
             summary: summary.to_owned(),
             findings: Vec::new(),
+            ..review_gate::ReviewOutcome::default()
         }),
         gate: Ok(review_gate::APPROVE.to_owned()),
         ..Wrote::default()

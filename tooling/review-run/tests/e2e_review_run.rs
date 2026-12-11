@@ -366,13 +366,13 @@ fn the_gate_approves_what_the_run_wrote() {
     let dir = home.path().join("work");
     workdir(&dir);
 
-    let out = review_run(home.path(), &dir, "", "", &[]);
+    let out = review_run(home.path(), &dir, "", "", &["--head-sha", HEAD]);
 
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert_eq!(out.status.code(), Some(0), "{stderr}");
     assert_eq!(
         String::from_utf8_lossy(&out.stdout),
-        "verdict=approve\ndispatched=5\nconsulted=5\nfindings=1\ncost=0.1300\nreused=0\n\
+        "verdict=approve\nround=full\nround_unreadable=0\ndispatched=5\nconsulted=5\nfindings=1\ncost=0.1300\nreused=0\n\
          store_failed=0\nstalled=0\nover_budget=0\naborted=0\nignored=0\n"
     );
     assert_eq!(stderr.lines().count(), 5, "{stderr}");
@@ -581,7 +581,7 @@ fn a_specialist_whose_diff_is_past_the_limit_runs_in_parts_and_the_gate_reads_th
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert_eq!(out.status.code(), Some(0), "{stderr}");
     assert!(
-        String::from_utf8_lossy(&out.stdout).starts_with("verdict=approve\ndispatched=5\n"),
+        String::from_utf8_lossy(&out.stdout).starts_with("verdict=approve\nround=full\n"),
         "{stderr}"
     );
     for i in 1..=3 {

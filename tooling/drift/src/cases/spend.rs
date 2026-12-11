@@ -219,8 +219,8 @@ fn cap_cases() -> Vec<Case> {
             "ENG-37",
             Injection::replace(
                 "tooling/review-run/src/cli.rs",
-                "&crate::spend::text(usage::charged(runs)),",
-                "&crate::spend::text(usage::total(&usage) + usage::charged(runs)),",
+                "&crate::spend::text(usage::charged(runs) + p.earlier),",
+                "&crate::spend::text(usage::total(&usage) + usage::charged(runs) + p.earlier),",
             ),
             cap_check(),
             "review/spend.json says",

@@ -13,6 +13,7 @@ use crate::fake::{self, FakeHost, agent_of, prompt_of};
 use crate::plan::parse_dispatch;
 
 mod controls;
+mod generalist;
 mod read;
 mod resume;
 
@@ -239,66 +240,6 @@ fn a_report_that_cannot_be_written_fails_the_run_closed() {
     assert!(
         failure.starts_with("cannot start; its report could not be written: "),
         "{failure}"
-    );
-}
-
-#[test]
-fn a_generalist_s_run_writes_no_report() {
-    let dir = workdir();
-    let host = FakeHost::new(fake::either);
-
-    review_with(&host, dir.path(), &plan(DISPATCH));
-
-    let reports: Vec<String> = fs::read_dir(dir.path().join("review/reports"))
-        .unwrap()
-        .map(|e| e.unwrap().file_name().into_string().unwrap())
-        .collect();
-    assert!(
-        !reports.iter().any(|r| r.starts_with("review-")),
-        "{reports:?}"
-    );
-    assert_eq!(reports.len(), 3);
-}
-
-#[test]
-fn a_generalist_is_told_its_specialists_report_files_and_reads_only() {
-    let dir = workdir();
-    let host = FakeHost::new(fake::either);
-
-    review_with(&host, dir.path(), &plan(DISPATCH));
-
-    let calls = host.calls.lock().unwrap().clone();
-    let code = calls.iter().find(|c| agent_of(c) == "review-code").unwrap();
-    assert_eq!(arg_after(code, "--allowedTools"), TOOLS);
-    assert_eq!(arg_after(code, "--max-turns"), "40");
-    let prompt = prompt_of(code);
-    assert!(
-        prompt.contains(
-            "reports are `review/reports/lang-rust.md`, `review/reports/test-engineer-unit.md`."
-        ),
-        "{prompt}"
-    );
-    assert!(prompt.contains("The review class is standard"), "{prompt}");
-    assert!(prompt.contains("lists the 2 touched ids"), "{prompt}");
-}
-
-#[test]
-fn a_generalist_is_told_each_place_its_specialists_reported() {
-    let dir = workdir();
-    let host = FakeHost::new(fake::either);
-
-    review_with(&host, dir.path(), &plan(DISPATCH));
-
-    let calls = host.calls.lock().unwrap().clone();
-    let prompt = prompt_of(calls.iter().find(|c| agent_of(c) == "review-code").unwrap());
-    assert!(
-        prompt.contains("reported at these places: `src/a.rs:3`."),
-        "{prompt}"
-    );
-    let specialist = prompt_of(calls.iter().find(|c| agent_of(c) == "lang-rust").unwrap());
-    assert!(
-        !specialist.contains("reported at these places"),
-        "{specialist}"
     );
 }
 

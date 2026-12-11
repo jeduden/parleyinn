@@ -95,6 +95,7 @@ fn a_stuck_agent_is_a_blocking_finding_of_its_own() {
         verdict: "approve".to_owned(),
         summary: String::new(),
         findings: Vec::new(),
+        ..ReviewOutcome::default()
     };
     let stalls = runs(3, &[gap("lang-rust", None, "silent: a")]);
 

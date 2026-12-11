@@ -148,6 +148,7 @@ pub fn decide(
                 &closings,
             ),
             findings,
+            ..ReviewOutcome::default()
         },
         consulted,
         answers,

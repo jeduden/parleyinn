@@ -47,7 +47,8 @@ heading-level: "2"
    model excludes, outside where its hub allows it, breaks ENG-35.
 
 Your turns are few, and your diff takes most of them. Read your diff, then the
-requirements it touches or names, a read or a grep each. Before you open
+requirements it touches or names, each read where your context names its
+place, never searched for. Before you open
 anything else, send one message with a finding line for each problem they
 show; what is fine gets no line, never one that ends with `no finding`, `none`,
 `fine` or `sound`, and an id you are unsure of is checked in the SRS before you

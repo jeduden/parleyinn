@@ -149,8 +149,8 @@ pub(super) fn review_context_file_cases() -> Vec<Case> {
 }
 
 /// The mutations that leave out of a specialist's context the
-/// requirements its files touch, or part of one, so it searches the
-/// specification for rows a search shows only in part.
+/// requirements its files touch, or give one's place wrong, so it
+/// searches the specification for rows a search shows only in part.
 pub(super) fn review_quote_cases() -> Vec<Case> {
     const RENDER: &str = "tooling/review-bundle/src/render.rs";
     let check = || {
@@ -162,7 +162,7 @@ pub(super) fn review_quote_cases() -> Vec<Case> {
     let want = "a_review_run_on_the_checkout_s_definitions_has_no_problem";
     vec![
         case(
-            "a specialist's context quoting no requirement its files touch",
+            "a specialist's context naming no requirement its files touch",
             "ENG-28",
             Injection::replace(
                 RENDER,
@@ -173,9 +173,13 @@ pub(super) fn review_quote_cases() -> Vec<Case> {
             want,
         ),
         case(
-            "a specialist's context quoting a requirement its files touch in part",
+            "a specialist's context giving a requirement's place a line short",
             "ENG-28",
-            Injection::replace(RENDER, "    out.push(text[start..].trim());\n", ""),
+            Injection::replace(
+                RENDER,
+                "        r.line,\n        r.lines,\n",
+                "        r.line,\n        r.lines - 1,\n",
+            ),
             check(),
             want,
         ),

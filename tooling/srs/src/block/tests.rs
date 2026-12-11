@@ -21,6 +21,7 @@ fn blocks_reads_a_heading_its_fields_and_its_text() {
             ],
             text: "Ingest every event. Each one MUST read whole. A second paragraph.".into(),
             line: 5,
+            lines: 11,
         }]
     );
 }
@@ -109,4 +110,12 @@ fn a_fence_inside_a_block_is_part_of_its_text() {
 
     assert_eq!(got.len(), 1);
     assert_eq!(got[0].text, "Text. ``` ## REC-02 | A | ``` More.");
+}
+
+#[test]
+fn blocks_counts_the_lines_from_its_heading_to_its_last_text_line() {
+    let got = blocks("## REC-01\n\n- Pri: P0\n\nText.\n\n\n## REC-02\n\nMore.\n\n| a |\n|---|\n");
+
+    assert_eq!(got[0].lines, 5);
+    assert_eq!(got[1].lines, 3);
 }

@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
 use crate::case::Case;
-use crate::component::Component;
+use crate::component::{Component, Kind};
 use crate::diff;
 use crate::host::{Command, Host};
 
@@ -104,6 +104,10 @@ pub fn build(
         let rel = format!("{REPORTS}/{}.md", seed.agent);
         write(&main.join(&rel), &seed.content)?;
         seeded.push(rel);
+    }
+    if component.kind == Kind::Generalist {
+        let seeds: Vec<String> = case.seeds.iter().map(|s| s.agent.clone()).collect();
+        crate::pack::write(&main, &component.name, &class, &seeds)?;
     }
 
     Ok(World {

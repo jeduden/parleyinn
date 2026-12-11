@@ -30,18 +30,18 @@ records the design.
 
 - **Written cases** live under `tooling/review-eval/cases/<component>/`, one
   TOML file each. A case names the files it creates, the text it replaces, the
-  reports it seeds for a generalist, the stakeholder's consent when it grants
-  one, and what the report must say. A finding is matched by its path, or a tail
-  of it that ends no other file of the case, and the line, words, ids and source
-  the case names, and by its form, `linked` or `request`, for a specialist or a
-  persona, which weighs nothing, or its severity for a generalist; `none`
-  forbids one; `absent` forbids text; `nits` caps the nits a generalist keeps;
-  `main_unread` holds the run to the pull request's tree: a file it opens or
-  searches in main's fails the run, and a read or search the tool refused opened
-  none. Cases belong to the normal instance of a generalist; its deep instance
-  runs the same ones. An agent the bundle never dispatches answers in text and
-  is graded from it, as a generalist is; the dispatch rule below does not apply
-  to it.
+  reports it seeds for a generalist, which build its weighing pack, the
+  stakeholder's consent when it grants one, and what the report must say. A
+  finding is matched by its path, or a tail of it that ends no other file of the
+  case, and the line, words, ids and source the case names, and by its form,
+  `linked` or `request`, for a specialist or a persona, which weighs nothing, or
+  its severity for a generalist; `none` forbids one; `absent` forbids text;
+  `nits` caps the nits a generalist keeps; `main_unread` holds the run to the
+  pull request's tree: a file it opens or searches in main's fails the run, and
+  a read or search the tool refused opened none. Cases belong to the normal
+  instance of a generalist; its deep instance runs the same ones. An agent the
+  bundle never dispatches answers in text and is graded from it, as a generalist
+  is; the dispatch rule below does not apply to it.
 - **Derived cases** come from the tree for each SRS section and domain-model
   file: a requirement changed without its scenario, a cited id no section
   defines, whose finding cites the id the citation means, a sentence in terms
@@ -105,12 +105,12 @@ may also name an expectation the reviewer met in other words.
   path naming no tree: one that ended in `main` sent agents one directory up
   for `pr-head/` and `review/`, outside what a run may read.
 - **The review context**, `review/context/<name>.md`, is what `review-bundle`
-  writes for a specialist: the review class, the touched ids, the requirements
-  its files touch, quoted whole, its dispatch row, the deterministic findings on
-  its files and the change's ENG-29 record. Neither it nor the bundle holds a
-  finding that turns on consent, the gate's check: a comment changes nothing an
-  agent reads. The prompt tells the specialist to read it and its own diff,
-  never the bundle.
+  writes for a specialist: the review class, the touched ids, each requirement
+  its files touch by id, path (under `pr-head/` if the change adds, changes or
+  moves it) and the Read tool's `offset` and `limit`, never its text, its
+  dispatch row, the deterministic findings on its files and the change's ENG-29
+  record, and no finding that turns on consent: a comment changes nothing an
+  agent reads. The prompt tells it to read it and its diff, never the bundle.
 - **The prompt** tells every agent that `pr-head/` holds the pull request's
   tree and that the tree around it is main's, which shows only what the change
   replaced. A path a diff or an agent's instructions name is relative to the

@@ -126,24 +126,36 @@ fn each_kind_gets_its_prompt() {
         "{generalist}"
     );
     assert!(
-        generalist
-            .contains("The review class is standard; `review/bundle.md` lists the 1 touched ids."),
+        generalist.contains("The review class is standard and the change touches 1 ids."),
         "{generalist}"
     );
     assert!(
-        generalist.contains("reports are `review/reports/lang-rust.md`."),
+        generalist.contains(
+            "Your weighing pack, `review/packs/review-code.md`, holds the class and the touched \
+             ids, your specialists' reports, `review/reports/lang-rust.md`, whole, the hunk at \
+             each place they name, where to read each requirement they cite, and the diff of \
+             your specialists' files: read it whole."
+        ),
         "{generalist}"
     );
+    assert!(
+        generalist.contains(
+            "Open files of `pr-head/` or `review/pr.diff` only to confirm a place the pack \
+             does not show."
+        ),
+        "{generalist}"
+    );
+    assert!(!generalist.contains("review/bundle.md"), "{generalist}");
 
     let mut bare = world("light");
     bare.touched = 0;
     bare.seeded.clear();
     let generalist = prompt(&component(Kind::Generalist, "review-code"), &bare);
     assert!(
-        generalist.contains("lists the 0 touched ids."),
+        generalist.contains("the change touches 0 ids."),
         "{generalist}"
     );
-    assert!(generalist.contains("reports are none."), "{generalist}");
+    assert!(generalist.contains("reports, none, whole"), "{generalist}");
 }
 
 #[test]
@@ -492,7 +504,7 @@ fn every_agent_is_refused_reads_outside_its_trees_and_of_the_process_files() {
     // trees is the agent's to read (ENG-28).
     assert_eq!(
         SETTINGS,
-        r#"{"permissions":{"blockReadsOutsideWorkingDirectories":true}}"#
+        r#"{"permissions":{"blockReadsOutsideWorkingDirectories":true},"claudeMdExcludes":["**/CLAUDE.md"]}"#
     );
     for root in ["//proc/**", "//sys/**", "//dev/**"] {
         assert!(DISALLOWED.contains(&format!("Read({root})")), "{root}");
@@ -522,5 +534,23 @@ fn every_run_writes_the_five_minute_prompt_cache() {
         );
         let ttl = (CACHE_TTL.0.to_owned(), CACHE_TTL.1.to_owned());
         assert_eq!(c.env, vec![ttl], "{kind:?}");
+    }
+}
+
+#[test]
+fn every_agent_loads_no_skills_and_no_developer_memory() {
+    // A reviewer never uses the developer workflow of CLAUDE.md nor a
+    // skill: each costs tokens on every turn of every run.
+    for kind in [Kind::Specialist, Kind::Generalist, Kind::Consultant] {
+        let c = command(
+            &component(kind, "lang-rust"),
+            &world("standard"),
+            None,
+            &PathBuf::from("/l"),
+            Duration::from_secs(1),
+        );
+        let args = args_of(&c);
+        assert!(args.contains(&"--disable-slash-commands"), "{kind:?}");
+        assert!(SETTINGS.contains(r#""claudeMdExcludes":["**/CLAUDE.md"]"#));
     }
 }
