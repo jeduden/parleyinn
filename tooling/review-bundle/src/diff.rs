@@ -319,6 +319,53 @@ pub fn split(diff: &str, limit: usize) -> Vec<Part> {
     parts
 }
 
+/// Each file's section of `diff`, by its path, the new side of its
+/// header or the header line itself when that does not read, in the
+/// diff's order; what precedes the first header is left out.
+#[must_use]
+pub fn sections(diff: &str) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    for line in diff.split_inclusive('\n') {
+        if line.starts_with(HEADER) {
+            let header_line = line.trim_end_matches('\n');
+            let path = header(header_line).map_or_else(|| header_line.to_owned(), |(_, b)| b);
+            out.push((path, String::new()));
+        }
+        if let Some((_, text)) = out.last_mut() {
+            text.push_str(line);
+        }
+    }
+
+    out
+}
+
+/// The hunk of file `path` in `diff` that holds line `line` of the pull
+/// request's file, its `@@` header and every line to the next: the hunk
+/// whose lines on the pull request's side span it. A hunk that only
+/// removes holds the line it was removed before. `None` for line 0, a
+/// line no hunk holds and a file the diff does not change.
+#[must_use]
+pub fn hunk_at(diff: &str, path: &str, line: usize) -> Option<String> {
+    let (_, section) = sections(diff).into_iter().find(|(p, _)| p == path)?;
+    let mut found: Option<String> = None;
+    for text in section.split_inclusive('\n') {
+        if let Some((_, start, count)) = hunk(text) {
+            if found.is_some() {
+                break;
+            }
+            let held = line >= start && line < start + count.max(1);
+            if held && line > 0 {
+                found = Some(String::new());
+            }
+        }
+        if let Some(hunk_text) = found.as_mut() {
+            hunk_text.push_str(text);
+        }
+    }
+
+    found
+}
+
 /// The width of the number [`numbered`] writes before a line.
 const GUTTER: usize = 5;
 

@@ -82,10 +82,33 @@ fn a_specialist_told_to_read_the_bundle_or_not_its_own_files_is_named() {
 }
 
 #[test]
-fn a_generalist_s_prompt_is_not_held_to_the_specialist_s_reads() {
-    let prompts = vec![("review-code".to_owned(), "Read the bundle.".to_owned())];
+fn a_generalist_told_to_read_its_pack_has_no_problem() {
+    let prompts = vec![(
+        "review-code".to_owned(),
+        "Your weighing pack, `review/packs/review-code.md`, holds it all: read it whole."
+            .to_owned(),
+    )];
 
     assert!(prompt_problems(&prompts).is_empty());
+}
+
+#[test]
+fn a_generalist_not_told_its_pack_or_told_the_bundle_is_named() {
+    let prompts = vec![
+        ("review-code".to_owned(), "Read the bundle.".to_owned()),
+        (
+            "review-spec".to_owned(),
+            "Read `review/packs/review-spec.md`, then `review/bundle.md`.".to_owned(),
+        ),
+    ];
+
+    assert_eq!(
+        prompt_problems(&prompts),
+        [
+            "review-code is not told to read review/packs/review-code.md",
+            "review-spec is told to read review/bundle.md",
+        ]
+    );
 }
 
 #[test]

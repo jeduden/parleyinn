@@ -192,11 +192,15 @@ pub fn prompt_of(command: &Command) -> String {
 /// What is wrong with what each dispatched specialist among `prompts`
 /// was told: not to read its own diff, not to read its own context,
 /// or not to leave the bundle unread, which on a large change is too
-/// large for one read.
+/// large for one read; and each generalist: not to read its weighing
+/// pack, or to read the bundle.
 #[must_use]
 pub fn prompt_problems(prompts: &[(String, String)]) -> Vec<String> {
     let mut problems = Vec::new();
     for (name, prompt) in prompts {
+        if GENERALISTS.iter().any(|(g, _, _)| g == name) {
+            problems.extend(pack_problems(name, prompt));
+        }
         if !SPECIALISTS.contains(&name.as_str()) {
             continue;
         }
@@ -213,6 +217,22 @@ pub fn prompt_problems(prompts: &[(String, String)]) -> Vec<String> {
                 "{name} is not told to leave review/{BUNDLE} unread"
             ));
         }
+    }
+
+    problems
+}
+
+/// What is wrong with what generalist `name` was told in `prompt`: not
+/// to read its weighing pack, or to read the bundle, which on a large
+/// change is too large to page through.
+fn pack_problems(name: &str, prompt: &str) -> Vec<String> {
+    let pack = review_eval::pack::file_of(name);
+    let mut problems = Vec::new();
+    if !prompt.contains(&format!("`{pack}`")) {
+        problems.push(format!("{name} is not told to read {pack}"));
+    }
+    if prompt.contains(&format!("review/{BUNDLE}")) {
+        problems.push(format!("{name} is told to read review/{BUNDLE}"));
     }
 
     problems
