@@ -166,8 +166,8 @@ fn run_cases() -> Vec<Case> {
             "ENG-47",
             Injection::replace(
                 "tooling/review-run/src/round.rs",
-                "        for path in applied.orphaned {",
-                "        for path in applied.orphaned.into_iter().filter(|_| false) {",
+                "        for path in &applied.orphaned {",
+                "        for path in applied.orphaned.iter().filter(|_| false) {",
             ),
             check(),
             "loses the open finding on a file the pull request dropped",
