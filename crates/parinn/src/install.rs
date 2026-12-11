@@ -109,17 +109,20 @@ fn line_diff(old: &str, new: &str) -> Vec<String> {
         .count();
     let (old, new) = (&old[head..old.len() - tail], &new[head..new.len() - tail]);
     let mut out = Vec::new();
-    // `common[i][j]`: the longest common run of old[i..] and new[j..].
+
+    if old.len().saturating_mul(new.len()) > DIFF_CELLS {
+        out.extend(old.iter().map(|line| format!("- {line}")));
+        out.extend(new.iter().map(|line| format!("+ {line}")));
+        return out;
+    }
     let mut common = vec![vec![0_u32; new.len() + 1]; old.len() + 1];
-    if old.len().saturating_mul(new.len()) <= DIFF_CELLS {
-        for i in (0..old.len()).rev() {
-            for j in (0..new.len()).rev() {
-                common[i][j] = if old[i] == new[j] {
-                    common[i + 1][j + 1] + 1
-                } else {
-                    common[i + 1][j].max(common[i][j + 1])
-                };
-            }
+    for i in (0..old.len()).rev() {
+        for j in (0..new.len()).rev() {
+            common[i][j] = if old[i] == new[j] {
+                common[i + 1][j + 1] + 1
+            } else {
+                common[i + 1][j].max(common[i][j + 1])
+            };
         }
     }
     let (mut i, mut j) = (0, 0);
@@ -258,7 +261,9 @@ pub(crate) fn install(
             return EXIT_USAGE;
         }
     };
-    if ctx.harness_managed.exists() {
+    // A path that cannot be checked counts as present: managed settings
+    // may be in force behind it.
+    if ctx.harness_managed.try_exists().unwrap_or(true) {
         let shown = format!(
             "the harness's managed settings are in force and never written; install through the managed install path, documented in {MANAGED_PATH_DOC}"
         );

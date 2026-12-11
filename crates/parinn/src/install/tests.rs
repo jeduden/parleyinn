@@ -269,3 +269,16 @@ fn a_settings_file_that_cannot_be_written_is_refused_unwritten() {
     assert_eq!(code, EXIT_FAILURE, "{err}");
     assert!(err.contains("refused"), "{err}");
 }
+
+#[test]
+fn managed_settings_behind_a_path_that_cannot_be_checked_count_as_in_force() {
+    let p = Process::new();
+    // A file where a directory is wanted: the check fails, never "absent".
+    std::fs::write(p.dir.path().join("harness"), "a file").unwrap();
+
+    let (code, _, err) = p.invoke(&["install", "--yes"], &DEV);
+
+    assert_eq!(code, EXIT_FAILURE, "{err}");
+    assert!(err.contains("managed settings are in force"), "{err}");
+    assert!(!settings(&p).exists());
+}
