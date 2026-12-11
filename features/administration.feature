@@ -30,7 +30,7 @@ Feature: Administration and lifecycle (ADM)
     And the settings file is byte-identical to the one before install
     And an audit entry names the device key as left in place
 
-  @ADM-03 @P0 @I7 @pending
+  @ADM-03 @P0 @I7
   Scenario: the harness's managed settings are detected and never written, and the managed install path creates the personal room
     Given an isolated ParleyInn home
     And a file of the harness's managed settings that registers ParleyInn's hook handlers
@@ -291,8 +291,12 @@ Feature: Administration and lifecycle (ADM)
     And none of them spells a path under the OS user's home directory, the ParleyInn home's included
     And none of them carries a secret, a key, a token or any text from the record
 
+    @runs
     Examples:
-      | path                          |
+      | path                           |
       | running "parinn install --yes" |
-      | the Claude Code plugin        |
-      | the managed install path      |
+
+    Examples:
+      | path                     |
+      | the Claude Code plugin   |
+      | the managed install path |

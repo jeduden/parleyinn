@@ -232,6 +232,10 @@ pub enum Counter {
     /// A pin candidate an agent proposed was refused, or its event could
     /// not be appended to the record (PIN-02, PIN-03, I6).
     PinCandidateRefused,
+    /// An install was refused: the harness's managed settings are in
+    /// force, or a settings file could not be read or written (ADM-02,
+    /// ADM-03, I6).
+    InstallRefused,
     /// A purge of a range was refused: the range holds an event a purge
     /// keeps, none that holds content, or lies in a run with a pending
     /// ingest marker (ADM-07, I6).
@@ -361,6 +365,7 @@ impl Counter {
             Self::RecallNotRecorded => "recall_not_recorded",
             Self::RecallRefused => "recall_refused",
             Self::PinCandidateRefused => "pin_candidate_refused",
+            Self::InstallRefused => "install_refused",
             Self::PurgeRefused => "purge_refused",
             Self::PurgeUnfinished => "purge_unfinished",
             Self::TranscriptPrefixUnconfirmed => "transcript_prefix_unconfirmed",

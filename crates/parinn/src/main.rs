@@ -43,6 +43,13 @@ fn main() -> ExitCode {
                 .flatten(),
         ),
         // A development build's seam for the tests; a release build
+        // reads only the harness's documented managed settings path.
+        harness_managed: parinn::harness_managed(
+            cfg!(debug_assertions)
+                .then(|| std::env::var_os("PARINN_TEST_HARNESS_MANAGED"))
+                .flatten(),
+        ),
+        // A development build's seam for the tests; a release build
         // reads only this OS's node identity.
         node_identity: cfg!(debug_assertions)
             .then(|| std::env::var_os("PARINN_TEST_NODE_IDENTITY"))

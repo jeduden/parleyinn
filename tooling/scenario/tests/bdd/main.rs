@@ -14,6 +14,7 @@
 //! scenario by its requirement id.
 
 mod administration;
+mod administration_install;
 mod administration_status;
 mod administration_verify;
 mod assumptions;

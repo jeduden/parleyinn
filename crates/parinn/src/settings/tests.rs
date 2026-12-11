@@ -197,6 +197,7 @@ pub(crate) fn ctx_of(p: &Process) -> Context<'static> {
         terminal: true,
         working_dir: Some(p.dir.path().to_path_buf()),
         managed_policy: p.dir.path().join("managed").join("managed_policy.toml"),
+        harness_managed: std::path::PathBuf::from("/nonexistent/managed-settings.json"),
         node_identity: None,
         os_user: OsUser::Known(u32::MAX),
         input,
