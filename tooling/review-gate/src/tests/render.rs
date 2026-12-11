@@ -88,6 +88,7 @@ fn render_writes_each_section_under_its_heading_in_order() {
             finding("b.rs", 0, NIT, "rename"),
             finding("a.rs", 7, BLOCKING, "unwrapped error"),
         ],
+        ..ReviewOutcome::default()
     };
     let checked = [
         finding("c.rs", 0, NIT, "route deep"),

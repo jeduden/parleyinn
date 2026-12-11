@@ -13,7 +13,7 @@ cargo run --locked --quiet --offline -p review-eval -- scrub \
   --path review/logs --path review/reports --path review/answers.json --path review/usage.json \
   --path review/outcome.json --path review/consulted.json --path review/gaps.json \
   --path review/not-reviewed.md --path review/ignored.json --path review/run-id.json \
-  --path review/findings.json --path review/findings.md --path review/spend.json \
+  --path review/findings.json --path review/findings.md --path review/round.json --path review/spend.json \
   --path review/run.txt --path review/agent-runs.jsonl --path review/report.html \
   --path review/dispatch.json --path review/usage
 code=$?

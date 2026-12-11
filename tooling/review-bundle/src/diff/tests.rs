@@ -482,3 +482,121 @@ fn hunk_at_holds_the_place_of_a_hunk_that_only_removes() {
 
     assert!(hunk_at(&numbered(diff), "a.rs", 3).is_some());
 }
+
+const MOVED: &str = "\
+diff --git a/a.rs b/a.rs
+index 111..222 100644
+--- a/a.rs
++++ b/a.rs
+@@ -10,3 +10,3 @@ fn one() {
+ keep
+-old
++new
+ keep
+diff --git a/img.png b/img.png
+index 333..444 100644
+Binary files a/img.png and b/img.png differ
+diff --git a/old.md b/new.md
+similarity index 90%
+rename from old.md
+rename to new.md
+";
+
+#[test]
+fn file_changes_hold_the_changed_lines_and_not_places_context_or_hashes() {
+    let moved = MOVED
+        .replace("index 111..222", "index 999..222")
+        .replace(
+            "@@ -10,3 +10,3 @@ fn one() {",
+            "@@ -40,3 +44,3 @@ fn two() {",
+        )
+        .replace(" keep\n-old", " other\n-old")
+        .replace("similarity index 90%", "similarity index 95%");
+    let (a, b) = (file_changes(MOVED), file_changes(&moved));
+
+    assert_eq!(a["a.rs"], "-old\n+new\n");
+    assert_eq!(a["a.rs"], b["a.rs"]);
+    assert_eq!(a["new.md"], b["new.md"]);
+    assert_eq!(a["new.md"], "rename from old.md\nrename to new.md\n");
+}
+
+#[test]
+fn file_changes_of_a_binary_file_hold_its_index_line() {
+    let a = file_changes(MOVED);
+    let b = file_changes(&MOVED.replace("333..444", "333..555"));
+
+    assert_eq!(
+        a["img.png"],
+        "index 333..444 100644\nBinary files a/img.png and b/img.png differ\n"
+    );
+    assert_ne!(a["img.png"], b["img.png"]);
+}
+
+#[test]
+fn file_changes_key_a_header_that_does_not_read_by_its_own_line() {
+    let got = file_changes("diff --git x y\n+x\n");
+
+    assert_eq!(got["diff --git x y"], "+x\n");
+}
+
+#[test]
+fn file_changes_of_no_diff_are_none() {
+    assert!(file_changes("").is_empty());
+}
+
+#[test]
+fn file_changes_keep_an_added_or_removed_line_that_reads_as_a_file_header() {
+    let head = "diff --git a/f b/f\nindex 1..2 100644\n--- a/f\n+++ b/f\n@@ -1,2 +1,2 @@\n";
+    let plain = file_changes(&format!("{head}-a\n+b\n"));
+    let added = file_changes(&format!("{head}-a\n+++ b\n"));
+    let removed = file_changes(&format!("{head}--- a\n+b\n"));
+
+    assert_eq!(plain["f"], "-a\n+b\n");
+    assert_eq!(added["f"], "-a\n+++ b\n");
+    assert_eq!(removed["f"], "--- a\n+b\n");
+    let only = file_changes(&format!("{head} k\n+++ x\n"));
+    assert_eq!(only["f"], "+++ x\n");
+    assert_ne!(only["f"], file_changes(head)["f"]);
+}
+
+#[test]
+fn file_changes_skip_the_file_headers_only_before_the_first_hunk_of_each_file() {
+    let got = file_changes(
+        "diff --git a/f b/f\n--- a/f\n+++ b/f\n@@ -1 +1 @@\n+++ x\n\
+         diff --git a/g b/g\n--- a/g\n+++ b/g\n@@ -1 +1 @@\n-y\n",
+    );
+
+    assert_eq!(got["f"], "+++ x\n");
+    assert_eq!(got["g"], "-y\n");
+}
+
+#[test]
+fn file_changes_ignore_lines_before_the_first_file_header() {
+    let lone = "+stray\ndiff --git a/a.rs b/a.rs\n--- a/a.rs\n+++ b/a.rs\n@@ -1 +1 @@\n-x\n+y\n";
+
+    let got = file_changes(lone);
+
+    assert_eq!(got.keys().collect::<Vec<_>>(), ["a.rs"]);
+    assert!(!got["a.rs"].contains("stray"));
+}
+
+#[test]
+fn file_changes_of_a_git_binary_patch_hold_its_index_and_marker_lines() {
+    let patch =
+        "diff --git a/b.bin b/b.bin\nindex 1..2 100644\nGIT binary patch\nliteral 3\nKcmZQz\n\n";
+
+    let got = file_changes(patch);
+
+    assert_eq!(got["b.bin"], "index 1..2 100644\nGIT binary patch\n");
+}
+
+#[test]
+fn file_changes_of_a_mode_change_hold_its_mode_lines() {
+    let mode =
+        |new: &str| format!("diff --git a/run.sh b/run.sh\nold mode 100644\nnew mode {new}\n");
+
+    let (a, b) = (file_changes(&mode("100755")), file_changes(&mode("100644")));
+
+    assert_eq!(a["run.sh"], "old mode 100644\nnew mode 100755\n");
+    assert_ne!(a["run.sh"], b["run.sh"]);
+}

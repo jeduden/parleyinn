@@ -541,3 +541,30 @@ fn a_leak_found_after_a_failed_review_is_named_beside_its_failure() {
         Err(format!("no agent; {}", leak::reason(1)))
     );
 }
+
+#[test]
+fn a_token_in_the_path_of_a_carried_file_does_not_reach_the_job_summary() {
+    let dir = TempDir::new().unwrap();
+    let summary = dir.path().join("summary.md");
+    let leaks = AtomicUsize::new(0);
+    let scrubber = Scrubber::new(&[TOKEN]);
+    let written = Written {
+        workdir: dir.path(),
+        scrubber: &scrubber,
+        leaks: &leaks,
+    };
+    let mode = crate::interdiff::Mode::Interdiff(crate::interdiff::Interdiff {
+        dispatch: ["a.rs".to_owned()].into(),
+        carried: [format!("src/{TOKEN}.rs")].into(),
+    });
+
+    super::super::add_to_summary_scrubbed(&summary, &mode.summary(), &written, &|_| {});
+
+    let text = fs::read_to_string(&summary).unwrap();
+    assert!(
+        text.contains("interdiff round: 1 file(s) dispatched"),
+        "{text}"
+    );
+    assert!(!text.contains(TOKEN), "{text}");
+    assert_eq!(leaks.load(Ordering::SeqCst), 1);
+}

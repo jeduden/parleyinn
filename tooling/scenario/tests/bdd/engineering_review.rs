@@ -369,6 +369,26 @@ fn usage_report_fails_open(w: &mut World) -> Result<(), String> {
 }
 
 #[then(
+    regex = r"^review-run decides an interdiff round only when the previous review of the pull request left an open blocking finding with its head an ancestor or equal and its file diff digests kept, dispatches only the files whose diff digest over added and removed lines changed, carries the open findings on the others as they stood, and says its mode in the job summary, and names and counts a round record that does not read, never taking it for an empty one$"
+)]
+fn review_decides_an_interdiff_round(w: &mut World) -> Result<(), String> {
+    let work = testkit::TempDir::new().map_err(|e| format!("make a work directory: {e}"))?;
+    outcome(engineering::review_interdiff::interdiff_problems(
+        eng(w).checkout()?,
+        work.path(),
+    )?)
+}
+
+#[then(
+    regex = r"^an interdiff round that leaves no open blocking finding is followed in the same run by a full round on that head, and the review gate approves from no interdiff round$"
+)]
+fn interdiff_round_is_followed_by_a_full_one(_w: &mut World) -> Result<(), String> {
+    let mut problems = engineering::review_interdiff::decision_problems();
+    problems.extend(engineering::review_interdiff::gate_problems());
+    outcome(problems)
+}
+
+#[then(
     regex = r"^review-run runs no more an agent whose gap recurred the same way in two resumes in a row, and names it stalled in a blocking finding so a person acts$"
 )]
 fn review_run_stalls(w: &mut World) -> Result<(), String> {

@@ -8,14 +8,24 @@
 # a file that fails included: a review with no history counts every
 # finding new, and says so (I6).
 #
+# It fetches the previous review's round record from the same artifact
+# (ENG-47) and says, by git, whether the round's head is an ancestor of
+# this review's head or equal to it; `review-run` decides the round from
+# the two. A record the artifact lacks is said in the job's summary and
+# makes no round: a full round. One cut at the cap is handed on and
+# refused by `review-run` with a progress line, which makes a full round.
+#
 # Run by .github/workflows/review.yml, which hands it its values in
 # the environment; it takes the shell's default, no pipefail. Writes
-# `file` to the step's outputs, empty when no earlier findings qualify.
+# `file` to the step's outputs, empty when no earlier findings qualify,
+# and `round_args`, the flags that hand `review-run` the round record,
+# empty when there is none.
 set -e
 
 dir="$RUNNER_TEMP/previous"
 mkdir -p "$dir"
 file=""
+round_args=""
 
 note="No earlier review of this pull request was found, so every finding is new."
 skipped=0
@@ -41,6 +51,18 @@ else
         && cargo run --locked --quiet --offline -p review-run -- previous check "$dir/findings.json"; then
         file="$dir/findings.json"
         note="Earlier review: the findings of artifact $id."
+        # One byte past the cap `review-run` reads, so a record past it is refused.
+        unzip -p "$dir/findings.zip" round.json 2> /dev/null | head -c "$((0x100000 + 1))" > "$dir/round.json"
+        if [ -s "$dir/round.json" ]; then
+          ancestor=no
+          prev=$(jq -r '.head // empty' "$dir/round.json" 2> /dev/null || true)
+          if [ -n "$prev" ] && git -C pr-head merge-base --is-ancestor "$prev" "$HEAD_SHA" 2> /dev/null; then
+            ancestor=yes
+          fi
+          round_args="--round=$dir/round.json --round-ancestor=$ancestor"
+        else
+          note="$note It kept no round record, so this review is a full round."
+        fi
       else
         note="The findings of artifact $id did not read, so every finding is new."
       fi
@@ -55,4 +77,7 @@ fi
 
 echo "::notice::$note"
 echo "$note" >> "$GITHUB_STEP_SUMMARY"
-echo "file=$file" >> "$GITHUB_OUTPUT"
+{
+  echo "file=$file"
+  echo "round_args=$round_args"
+} >> "$GITHUB_OUTPUT"
