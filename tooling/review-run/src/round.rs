@@ -28,6 +28,9 @@ pub const DIFF: &str = "pr.diff";
 /// The most bytes a round record may hold.
 pub const MAX_BYTES: usize = 1 << 20;
 
+/// What a review says when an interdiff round would dispatch no file.
+const NOTHING_DISPATCHED: &str = "an interdiff round would dispatch no file, so nothing would be read again: this review is a full round";
+
 /// The previous review's round, as the command line names it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Prior {
@@ -85,11 +88,17 @@ pub fn choose(
                 );
                 full(Why::Unreadable, true, Some(now))
             }
-            Some(findings) => Chosen {
-                mode: decide(Some(&round), findings, prior.ancestor, &now),
-                unreadable: false,
-                now: Some(now),
-            },
+            Some(findings) => {
+                let mode = decide(Some(&round), findings, prior.ancestor, &now);
+                if mode == Mode::Full(Why::NothingDispatched) {
+                    progress(NOTHING_DISPATCHED);
+                }
+                Chosen {
+                    mode,
+                    unreadable: false,
+                    now: Some(now),
+                }
+            }
         },
     }
 }
@@ -163,16 +172,28 @@ pub fn of(
     };
     let mut restore = Vec::new();
     let mut mode = chosen.mode;
+    let mut nothing = false;
     if let Mode::Interdiff(interdiff) = &mut mode {
         let open = previous.unwrap_or_default();
         let applied = apply(workdir, plan, interdiff, open, progress)?;
-        *plan = applied.plan;
-        restore = applied.restore;
+        // A round no specialist is left to run, with no open finding to
+        // carry, rechecks nothing: it is a full round.
+        nothing = applied.plan.dispatch.is_empty() && applied.orphaned.is_empty();
         // No specialist can check them: carried, and named in the summary.
-        for path in applied.orphaned {
-            interdiff.dispatch.remove(&path);
-            interdiff.carried.insert(path);
+        for path in &applied.orphaned {
+            interdiff.dispatch.remove(path);
+            interdiff.carried.insert(path.clone());
         }
+        if nothing {
+            put_back(&applied.restore)?;
+        } else {
+            *plan = applied.plan;
+            restore = applied.restore;
+        }
+    }
+    if nothing {
+        progress(NOTHING_DISPATCHED);
+        mode = Mode::Full(Why::NothingDispatched);
     }
 
     Ok(Rounded {

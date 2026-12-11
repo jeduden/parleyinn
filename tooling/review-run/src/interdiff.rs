@@ -88,6 +88,9 @@ pub enum Why {
     /// An interdiff round of this review run left no open blocking
     /// finding, so the run goes on to a full round of the head.
     AfterInterdiff,
+    /// An interdiff round would dispatch no file, so nothing would be
+    /// read again: a full round reads the whole diff instead.
+    NothingDispatched,
 }
 
 impl Why {
@@ -101,6 +104,7 @@ impl Why {
             Self::NotAncestor => "the previous head is not an ancestor of this head",
             Self::Unreadable => "the previous review's round record did not read",
             Self::AfterInterdiff => "the interdiff round left no open blocking finding",
+            Self::NothingDispatched => "an interdiff round would dispatch no file",
         }
     }
 }
@@ -192,6 +196,9 @@ pub fn decide(
         .into_iter()
         .cloned()
         .partition(|p| now.get(p).is_some() && now.get(p) == round.files.get(p));
+    if dispatch.is_empty() {
+        return Mode::Full(Why::NothingDispatched);
+    }
 
     Mode::Interdiff(Interdiff { dispatch, carried })
 }
