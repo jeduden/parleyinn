@@ -379,13 +379,13 @@ round, the tool that runs the review (ENG-28) deciding which from the previous
 review's kept record, whether the previous head is an ancestor of the reviewed
 head or equal to it, and the two diffs alone.
 Each review MUST keep, beside its tracked findings (ENG-37), the head it
-reviewed and, for each file the pull request changes, a fingerprint of that
+reviewed and, for each file the pull request changes, a diff digest of that
 file's diff against the pull request's own merge base with the default branch,
 over the lines the change adds and removes and its old and new mode lines, and
 not over its context, its hunk places or its index lines (a binary file's index
-line excepted), so that a merge of the default branch changes the fingerprint of
+line excepted), so that a merge of the default branch changes the diff digest of
 no file it did not alter.
-An interdiff round MUST dispatch only the files whose fingerprint differs from
+An interdiff round MUST dispatch only the files whose diff digest differs from
 the one the previous review kept, a file the pull request no longer changes and
 a file it newly changes among them, each to its specialists with the file's
 whole diff and the previous review's open findings on that file to check again
@@ -393,10 +393,10 @@ whole diff and the previous review's open findings on that file to check again
 to the specialists the round runs, or, with none left, are carried forward
 marked carried and its path is said in the job summary as not dispatched),
 MUST carry forward as they stood, marked carried, the open findings on each file
-whose fingerprint is unchanged, and MUST say in its job summary the mode it ran
+whose diff digest is unchanged, and MUST say in its job summary the mode it ran
 and each file it did not dispatch.
 A previous review whose head is not an ancestor of the reviewed head or equal to
-it, one that kept no fingerprints, or one with no open blocking finding MUST
+it, one that kept no diff digests, or one with no open blocking finding MUST
 make a full round, and a record that does not read MUST be named and counted,
 never taken for an empty one (I6).
 An interdiff round that leaves no open blocking finding MUST be followed, in the

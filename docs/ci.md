@@ -60,7 +60,7 @@ and the `ci-review` skill measures them.
   read those before timing a review again.
 
 A later round of a pull request's review reads what changed (ENG-47).
-Each review keeps `review/round.json`, its head and a fingerprint of each
+Each review keeps `review/round.json`, its head and a diff digest of each
 file's diff, beside its findings. When the last review left an open
 blocking finding and its head is an ancestor, only the files whose diff
 changed since are dispatched, each to its specialists with the open
