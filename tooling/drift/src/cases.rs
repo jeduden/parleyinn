@@ -9,6 +9,7 @@ mod ci;
 mod ci_gates;
 mod context;
 mod file_sizes;
+mod interdiff;
 mod merged_head;
 mod previous;
 mod records;
@@ -181,6 +182,7 @@ fn late_cases() -> Vec<Case> {
     [
         eng_29_requirement_cases(),
         usage::review_usage_cases(),
+        interdiff::review_interdiff_cases(),
         review_logs::review_reading_cases(),
         context::review_consent_cases(),
         context::review_quote_cases(),

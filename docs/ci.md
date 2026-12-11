@@ -60,10 +60,16 @@ and the `ci-review` skill measures them.
   read those before timing a review again.
 
 A later round of a pull request's review reads what changed (ENG-47).
-When the last review left an open blocking finding, only the files whose
-diff changed since its head are dispatched. The findings on the rest are
-carried. A full round on the head still runs before the gate can approve.
-The decision lives in `review-run`; the workflow does not call it yet.
+Each review keeps `review/round.json`, its head and a fingerprint of each
+file's diff, beside its findings. When the last review left an open
+blocking finding and its head is an ancestor, only the files whose diff
+changed since are dispatched, each to its specialists with the open
+findings on it to check again; the findings on the rest are carried,
+marked `carried`, and the job summary names the mode and each file not
+dispatched. An interdiff round that leaves nothing blocking is followed by
+a full round of the head in the same run, and the gate approves from no
+interdiff round. The decision lives in `review-run`; `review-previous.sh`
+only fetches the record and asks git about the ancestry.
 
 ## Feedback time
 
