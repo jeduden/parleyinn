@@ -81,6 +81,20 @@ fn a_head_that_is_not_an_ancestor_is_a_full_round() {
 }
 
 #[test]
+fn a_previous_round_that_kept_no_fingerprints_is_a_full_round() {
+    let r = round(&[]);
+    let mode = decide(
+        Some(&r),
+        &[tracked("a", BLOCKING)],
+        true,
+        &map(&[("a", "1")]),
+    );
+
+    assert_eq!(mode, Mode::Full(Why::NoFingerprints));
+    assert!(mode.summary().contains("kept no fingerprints"));
+}
+
+#[test]
 fn no_open_blocking_finding_is_a_full_round() {
     let r = round(&[("a", "1")]);
     for open in [vec![], vec![tracked("a", "nit")]] {

@@ -77,6 +77,9 @@ pub enum Why {
     NoPrevious,
     /// The previous review left no open blocking finding.
     NoOpenBlocking,
+    /// The previous round kept no fingerprints, so no file is known
+    /// to be unchanged.
+    NoFingerprints,
     /// The previous head is not an ancestor of this head or equal to it.
     NotAncestor,
     /// The previous round's record did not read, or its head does not
@@ -94,6 +97,7 @@ impl Why {
         match self {
             Self::NoPrevious => "no previous review kept a round",
             Self::NoOpenBlocking => "the previous review left no open blocking finding",
+            Self::NoFingerprints => "the previous review kept no fingerprints",
             Self::NotAncestor => "the previous head is not an ancestor of this head",
             Self::Unreadable => "the previous review's round record did not read",
             Self::AfterInterdiff => "the interdiff round left no open blocking finding",
@@ -176,6 +180,9 @@ pub fn decide(
     };
     if !ancestor {
         return Mode::Full(Why::NotAncestor);
+    }
+    if round.files.is_empty() {
+        return Mode::Full(Why::NoFingerprints);
     }
     if !findings.iter().any(|t| t.severity == BLOCKING) {
         return Mode::Full(Why::NoOpenBlocking);

@@ -543,3 +543,29 @@ fn file_changes_key_a_header_that_does_not_read_by_its_own_line() {
 fn file_changes_of_no_diff_are_none() {
     assert!(file_changes("").is_empty());
 }
+
+#[test]
+fn file_changes_keep_an_added_or_removed_line_that_reads_as_a_file_header() {
+    let head = "diff --git a/f b/f\nindex 1..2 100644\n--- a/f\n+++ b/f\n@@ -1,2 +1,2 @@\n";
+    let plain = file_changes(&format!("{head}-a\n+b\n"));
+    let added = file_changes(&format!("{head}-a\n+++ b\n"));
+    let removed = file_changes(&format!("{head}--- a\n+b\n"));
+
+    assert_eq!(plain["f"], "-a\n+b\n");
+    assert_eq!(added["f"], "-a\n+++ b\n");
+    assert_eq!(removed["f"], "--- a\n+b\n");
+    let only = file_changes(&format!("{head} k\n+++ x\n"));
+    assert_eq!(only["f"], "+++ x\n");
+    assert_ne!(only["f"], file_changes(head)["f"]);
+}
+
+#[test]
+fn file_changes_skip_the_file_headers_only_before_the_first_hunk_of_each_file() {
+    let got = file_changes(
+        "diff --git a/f b/f\n--- a/f\n+++ b/f\n@@ -1 +1 @@\n+++ x\n\
+         diff --git a/g b/g\n--- a/g\n+++ b/g\n@@ -1 +1 @@\n-y\n",
+    );
+
+    assert_eq!(got["f"], "+++ x\n");
+    assert_eq!(got["g"], "-y\n");
+}

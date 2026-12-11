@@ -376,7 +376,8 @@ a note names, and end the job in a failure when it found a form of the token.
 A review of a pull request that the previous review of it left with an open
 blocking finding MUST be an interdiff round, and every other review a full
 round, the tool that runs the review (ENG-28) deciding which from the previous
-review's kept record and the two diffs alone.
+review's kept record, whether the previous head is an ancestor of the reviewed
+head or equal to it, and the two diffs alone.
 Each review MUST keep, beside its tracked findings (ENG-37), the head it
 reviewed and, for each file the pull request changes, a fingerprint of that
 file's diff against the pull request's own merge base with the default branch,

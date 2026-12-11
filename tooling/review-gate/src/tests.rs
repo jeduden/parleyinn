@@ -907,5 +907,8 @@ fn an_interdiff_round_requests_changes_without_holding_the_review_to_the_dispatc
     assert_eq!(review.event, REQUEST_CHANGES);
     let mut full = round.clone();
     full.outcome.interdiff = false;
-    assert!(decide(&full).is_err());
+    assert_eq!(
+        decide(&full).unwrap_err().to_string(),
+        "review: dispatched but not consulted: lang-rust, review-code"
+    );
 }
