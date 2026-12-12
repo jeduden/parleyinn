@@ -57,6 +57,13 @@ fn override_model_refuses_what_is_not_an_override_of_an_agent_in_the_tree() {
 
     let (code, _, _) = call(&["override-model", "--tree", &tree]);
     assert_eq!(code, EXIT_USAGE);
-    let (code, _, _) = call(&["override-model", "--override", "x=opus", "--tree", &tree, "--x"]);
+    let (code, _, _) = call(&[
+        "override-model",
+        "--override",
+        "x=opus",
+        "--tree",
+        &tree,
+        "--x",
+    ]);
     assert_eq!(code, EXIT_USAGE);
 }

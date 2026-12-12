@@ -44,6 +44,9 @@ fn a_wrong_command_line_prints_the_usage() {
         &["stability"],
         &["snapshots"],
         &["snapshots", "a", "b"],
+        &["snapshots", "a", "--only"],
+        &["snapshots", "a", "--only", "x", "--only", "y"],
+        &["snapshots", "a", "--tree", "x"],
     ] {
         let (code, _, err) = call(args);
         assert_eq!(code, EXIT_USAGE, "{args:?}");
@@ -160,6 +163,81 @@ fn states_prints_the_measurement_s_matrices_or_fails_naming_why() {
     let (code, _, err) = call(&["snapshots", "/nonexistent/snapshots.toml"]);
     assert_eq!(code, EXIT_FAILURE);
     assert!(err.contains("read /nonexistent/snapshots.toml: "), "{err}");
+}
+
+#[test]
+fn snapshots_keeps_the_one_named_and_validates_an_override_of_an_agent() {
+    let root = TempDir::new().unwrap();
+    let file = root.path().join("snapshots.toml");
+    let one = |name: &str| {
+        format!(
+            "[[snapshot]]\nname = \"{name}\"\npull = 9\n\
+             base = \"cbf144c6e74833535424c54cbfd04a23d90b47b0\"\n\
+             head = \"86ec49030e8e8fe2af2bc2fd9441a64167e12ab6\"\n"
+        )
+    };
+    fs::write(&file, format!("{}{}", one("pr-1"), one("pr-2"))).unwrap();
+    let file = file.display().to_string();
+    let agents = root.path().join(".claude/agents");
+    fs::create_dir_all(&agents).unwrap();
+    fs::write(agents.join("review-x.md"), "---\nmodel: opus\n---\n").unwrap();
+    let tree = root.path().display().to_string();
+
+    let (code, out, err) = call(&["snapshots", &file, "--only", "pr-2"]);
+    assert_eq!((code, err.as_str()), (EXIT_OK, ""));
+    assert!(
+        out.contains("\"name\":\"pr-2\"") && !out.contains("pr-1"),
+        "{out}"
+    );
+    assert!(out.ends_with("override=\noverride_suffix=\n"), "{out}");
+
+    let args = [
+        "snapshots",
+        &file,
+        "--override",
+        "review-x=sonnet",
+        "--tree",
+        &tree,
+    ];
+    let (code, out, err) = call(&args);
+    assert_eq!((code, err.as_str()), (EXIT_OK, ""));
+    assert!(
+        out.ends_with("override=review-x=sonnet\noverride_suffix=-review-x-sonnet\n"),
+        "{out}"
+    );
+
+    for (args, want) in [
+        (
+            vec!["snapshots", &file, "--only", "pr-3"],
+            "no snapshot named \"pr-3\"; the snapshots are pr-1, pr-2",
+        ),
+        (
+            vec![
+                "snapshots",
+                &file,
+                "--override",
+                "review-x=gpt",
+                "--tree",
+                &tree,
+            ],
+            "override model",
+        ),
+        (
+            vec![
+                "snapshots",
+                &file,
+                "--override",
+                "review-y=opus",
+                "--tree",
+                &tree,
+            ],
+            "no .claude/agents/review-y.md",
+        ),
+    ] {
+        let (code, _, err) = call(&args);
+        assert_eq!(code, EXIT_FAILURE, "{args:?}");
+        assert!(err.contains(want), "{err}");
+    }
 }
 
 #[test]

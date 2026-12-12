@@ -7,8 +7,13 @@
 //!   reviews in two or more work directories of one pull-request snapshot
 //!   and writes their stability to `FILE`, printing its headline,
 //!   `key=value` per line, for the workflow's step outputs;
-//! - `review-report snapshots FILE` reads the stability measurement's snapshots and
-//!   prints its job matrices, for the same ([`crate::snapshots`]).
+//! - `review-report snapshots FILE [--only NAME] [--override AGENT=MODEL
+//!   [--tree DIR]]` reads the stability measurement's snapshots, keeps the one
+//!   named when `--only` is given, and prints its job matrices, for the same
+//!   ([`crate::snapshots`]). An override, one agent on another model, is
+//!   validated against the agents of `--tree` (the current directory
+//!   by default) and printed as `override=` and `override_suffix=`, both
+//!   empty without one, for the artifacts' names (ENG-32).
 
 use std::fs;
 use std::io::Write;
@@ -25,7 +30,8 @@ pub const EXIT_USAGE: u8 = 2;
 
 /// How to call it.
 pub const USAGE: &str = "usage: review-report write --workdir DIR | \
-review-report stability --out FILE DIR DIR... | review-report snapshots FILE";
+review-report stability --out FILE DIR DIR... | \
+review-report snapshots FILE [--only NAME] [--override AGENT=MODEL [--tree DIR]]";
 
 /// Runs the command on `args` and returns its exit code.
 pub fn run(
@@ -37,7 +43,9 @@ pub fn run(
     let result = match args.split_first() {
         Some((command, rest)) if command == "write" => write(rest, stderr),
         Some((command, rest)) if command == "stability" => stable(rest, stdout, stderr),
-        Some((command, [file])) if command == "snapshots" => snapshots(file, stdout, stderr),
+        Some((command, [file, flags @ ..])) if command == "snapshots" => {
+            snapshots(file, flags, stdout, stderr)
+        }
         _ => Err(EXIT_USAGE),
     };
     match result {
@@ -110,14 +118,73 @@ fn stable(args: &[String], stdout: &mut dyn Write, stderr: &mut dyn Write) -> Re
     Ok(())
 }
 
-/// `snapshots FILE`.
-fn snapshots(file: &str, stdout: &mut dyn Write, stderr: &mut dyn Write) -> Result<(), u8> {
-    let snapshots = fs::read_to_string(file)
+/// What `snapshots` was asked beyond its file.
+#[derive(Default)]
+struct Chosen {
+    only: Option<String>,
+    over: Option<String>,
+    tree: Option<String>,
+}
+
+/// Reads the flags of `snapshots`, each given at most once.
+fn chosen(flags: &[String]) -> Result<Chosen, u8> {
+    let mut chosen = Chosen::default();
+    let mut rest = flags.iter();
+    while let Some(flag) = rest.next() {
+        let slot = match flag.as_str() {
+            "--only" => &mut chosen.only,
+            "--override" => &mut chosen.over,
+            "--tree" => &mut chosen.tree,
+            _ => return Err(EXIT_USAGE),
+        };
+        match (rest.next(), slot.is_none()) {
+            (Some(value), true) => *slot = Some(value.clone()),
+            _ => return Err(EXIT_USAGE),
+        }
+    }
+
+    Ok(chosen)
+}
+
+/// The snapshots of `file`, the one `--only` names, and the override
+/// `--override` names, validated against `--tree`'s agents, as the
+/// matrices and the override's lines.
+fn measured(file: &str, chosen: &Chosen) -> Result<String, String> {
+    let mut snapshots = fs::read_to_string(file)
         .map_err(|e| format!("read {file}: {e}"))
-        .and_then(|text| crate::snapshots::parse(&text));
-    match snapshots {
-        Ok(snapshots) => {
-            let _ = write!(stdout, "{}", crate::snapshots::matrices(&snapshots));
+        .and_then(|text| crate::snapshots::parse(&text))?;
+    if let Some(name) = &chosen.only {
+        snapshots = crate::snapshots::only(snapshots, name)?;
+    }
+    let (spec, suffix) = match &chosen.over {
+        Some(given) => {
+            let over = review_eval::override_model::parse(given)?;
+            over.file(Path::new(chosen.tree.as_deref().unwrap_or(".")))?;
+            (over.spec(), over.suffix())
+        }
+        None => (String::new(), String::new()),
+    };
+
+    Ok(format!(
+        "{}override={spec}\noverride_suffix={suffix}\n",
+        crate::snapshots::matrices(&snapshots)
+    ))
+}
+
+/// `snapshots FILE [--only NAME] [--override AGENT=MODEL [--tree DIR]]`.
+fn snapshots(
+    file: &str,
+    flags: &[String],
+    stdout: &mut dyn Write,
+    stderr: &mut dyn Write,
+) -> Result<(), u8> {
+    let chosen = chosen(flags)?;
+    if chosen.tree.is_some() && chosen.over.is_none() {
+        return Err(EXIT_USAGE);
+    }
+    match measured(file, &chosen) {
+        Ok(lines) => {
+            let _ = write!(stdout, "{lines}");
             Ok(())
         }
         Err(e) => {

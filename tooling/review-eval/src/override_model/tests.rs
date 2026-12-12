@@ -94,7 +94,10 @@ fn applying_rewrites_the_agent_s_file_in_the_tree() {
 #[test]
 fn applying_names_why_it_could_not() {
     let root = tree_with(AGENT);
-    let err = parse("review-y=opus").unwrap().apply(root.path()).unwrap_err();
+    let err = parse("review-y=opus")
+        .unwrap()
+        .apply(root.path())
+        .unwrap_err();
     assert!(err.contains("no .claude/agents/review-y.md"), "{err}");
 
     let bare = tree_with("---\nname: x\n---\n");
@@ -102,7 +105,11 @@ fn applying_names_why_it_could_not() {
     assert!(err.contains("names no model"), "{err}");
 
     let binary = tree_with("");
-    fs::write(binary.path().join(".claude/agents/review-x.md"), [0xff, 0xfe]).unwrap();
+    fs::write(
+        binary.path().join(".claude/agents/review-x.md"),
+        [0xff, 0xfe],
+    )
+    .unwrap();
     let err = over("opus").apply(binary.path()).unwrap_err();
     assert!(err.contains("read "), "{err}");
 
@@ -124,7 +131,10 @@ fn a_link_is_no_agent_file() {
     let dir = root.path().join(".claude/agents");
     std::os::unix::fs::symlink("/etc/hostname", dir.join("review-link.md")).unwrap();
 
-    let err = parse("review-link=opus").unwrap().apply(root.path()).unwrap_err();
+    let err = parse("review-link=opus")
+        .unwrap()
+        .apply(root.path())
+        .unwrap_err();
 
     assert!(err.contains("no .claude/agents/review-link.md"), "{err}");
 }

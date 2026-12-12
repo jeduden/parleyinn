@@ -30,8 +30,8 @@ use crate::plan::{self, Planned};
 use crate::score::{CaseRecord, RunRecord, Scorecard, SuiteRecord, decided};
 use crate::secret::{self, Scrubber};
 use crate::{
-    CASES, DEADLINE_SECONDS, check, compare, grade, override_model, published, report, requirements,
-    runner, world,
+    CASES, DEADLINE_SECONDS, check, compare, grade, override_model, published, report,
+    requirements, runner, world,
 };
 
 /// Every case passed, or the command had nothing to fail on.

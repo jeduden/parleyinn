@@ -74,3 +74,23 @@ fn the_matrices_run_each_state_once_and_each_sample_of_it() {
     assert_eq!(include[2]["name"], "pr-99");
     assert_eq!(include[2]["base"], BASE);
 }
+
+#[test]
+fn only_keeps_the_snapshot_named_or_names_those_there_are() {
+    let two = parse(&format!(
+        "{}{}",
+        snapshot("pr-99", BASE, HEAD),
+        snapshot("pr-94", HEAD, BASE)
+    ))
+    .unwrap();
+
+    let kept = only(two.clone(), "pr-94").unwrap();
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].name, "pr-94");
+
+    let err = only(two, "pr-1").unwrap_err();
+    assert_eq!(
+        err,
+        "no snapshot named \"pr-1\"; the snapshots are pr-99, pr-94"
+    );
+}

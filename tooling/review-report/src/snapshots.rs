@@ -5,7 +5,7 @@
 //! A name is lowercase letters, digits and dashes, as it names the
 //! measurement's artifacts; a commit is 40 lowercase hex digits.
 //!
-//! `review-report snapshots FILE` prints the measurement's two job matrices,
+//! `review-report snapshots FILE [--only NAME]` prints the measurement's two job matrices,
 //! `snapshots=` and `samples=`, for the workflow's step outputs.
 
 use serde::{Deserialize, Serialize};
@@ -80,6 +80,23 @@ pub fn parse(text: &str) -> Result<Vec<Snapshot>, String> {
     }
 
     Ok(file.snapshot)
+}
+
+/// The snapshot named `name` alone, so a dispatch can measure one.
+///
+/// # Errors
+///
+/// Fails when no snapshot has that name, listing the ones there are.
+pub fn only(snapshots: Vec<Snapshot>, name: &str) -> Result<Vec<Snapshot>, String> {
+    if snapshots.iter().any(|s| s.name == name) {
+        return Ok(snapshots.into_iter().filter(|s| s.name == name).collect());
+    }
+    let known: Vec<&str> = snapshots.iter().map(|s| s.name.as_str()).collect();
+
+    Err(format!(
+        "no snapshot named {name:?}; the snapshots are {}",
+        known.join(", ")
+    ))
 }
 
 /// One review the measurement runs: a snapshot and its sample, from one.
