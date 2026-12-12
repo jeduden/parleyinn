@@ -32,12 +32,15 @@ pub const DISALLOWED: &str = "Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch,Ag
 /// no reviewer uses, and each agent's file states the rules it checks.
 pub const SETTINGS: &str = r#"{"permissions":{"blockReadsOutsideWorkingDirectories":true},"claudeMdExcludes":["**/CLAUDE.md"]}"#;
 
-/// The prompt cache every run writes, set in its environment: five
-/// minutes. On a Claude subscription the command line writes the hour's
-/// cache unasked, at twice the input price against 1.25 times for five
-/// minutes, and a run is one session of minutes whose prefix no run an
-/// hour later starts from. The variable outranks every setting.
-pub const CACHE_TTL: (&str, &str) = ("CLAUDE_CODE_PROMPT_CACHE_TTL", "5m");
+/// The prompt cache every run writes, set in its environment: one hour.
+/// Each agent's prefix of 13 to 16 thousand tokens (system prompt, tools,
+/// instructions) is the same in every review of one pull request, and a
+/// pull request is reviewed several times within the hour (pull request 259:
+/// five reviews in about fifty minutes). The hour's cache costs twice the
+/// input price to write and a tenth to read, which beats writing the prefix
+/// again at 1.25 times for five minutes on each review; a pull request
+/// reviewed once pays somewhat more. The variable outranks every setting.
+pub const CACHE_TTL: (&str, &str) = ("CLAUDE_CODE_PROMPT_CACHE_TTL", "1h");
 
 /// The most, in US dollars, one specialist's run may spend, passed as
 /// `--max-budget-usd`: real specialist runs cost 0.01 to 0.22 each, so
