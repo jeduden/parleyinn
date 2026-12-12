@@ -619,7 +619,8 @@ fn rerun_round(
     let host = ControlHost::default();
     let out = run(&host, dir, &flags(&found, record, true, Some(carry)))?;
     let ran = host.commands().iter().map(agent_of).collect();
-    let pack = read(dir.join("review/packs/review-spec.md"))?;
+    // A generalist that did not run left no pack: named by what ran.
+    let pack = fs::read_to_string(dir.join("review/packs/review-spec.md")).unwrap_or_default();
 
     Ok(rerun_problems(&Rerun {
         ran: &ran,
