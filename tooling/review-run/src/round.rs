@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use review_bundle::cli::CONTEXTS;
 use review_bundle::diff::sections;
 
+use crate::carry::{self, Carrying};
 use crate::findings::Tracked;
 use crate::interdiff::{
     Interdiff, Mode, Narrowed, Round, Why, decide, digests, narrow, recheck_note,
@@ -39,6 +40,9 @@ pub struct Prior {
     /// Whether its head is an ancestor of this review's head or equal
     /// to it, as git says.
     pub ancestor: bool,
+    /// The file of the generalists' answers the same review kept, when
+    /// it kept one.
+    pub carry: Option<String>,
 }
 
 /// What a review's round is.
@@ -144,6 +148,9 @@ pub struct Rounded {
     pub unreadable: bool,
     /// What an interdiff round wrote over, to put back for a full one.
     pub restore: Vec<(PathBuf, String)>,
+    /// What the round does with each generalist's answer on the previous
+    /// head (ENG-47); the full dispatch alone for a full round.
+    pub carrying: Carrying,
 }
 
 /// The round of the review in `workdir`, `plan` narrowed to it when it is
@@ -173,6 +180,10 @@ pub fn of(
     let mut restore = Vec::new();
     let mut mode = chosen.mode;
     let mut nothing = false;
+    let mut carrying = Carrying {
+        full: plan.dispatch.clone(),
+        ..Carrying::default()
+    };
     if let Mode::Interdiff(interdiff) = &mut mode {
         let open = previous.unwrap_or_default();
         let applied = apply(workdir, plan, interdiff, open, progress)?;
@@ -189,7 +200,19 @@ pub fn of(
         } else {
             *plan = applied.plan;
             restore = applied.restore;
+            carrying = carried(
+                workdir,
+                prior,
+                plan,
+                (&carrying.full, interdiff),
+                open,
+                progress,
+            )?;
         }
+    }
+    if !matches!(mode, Mode::Interdiff(_)) || nothing {
+        // A full round hands no generalist an answer of an earlier head.
+        carry::clear(workdir)?;
     }
     if nothing {
         progress(NOTHING_DISPATCHED);
@@ -201,7 +224,46 @@ pub fn of(
         now: chosen.now,
         unreadable: chosen.unreadable,
         restore,
+        carrying,
     })
+}
+
+/// What the interdiff round `interdiff` does with each generalist of
+/// `full`, `plan` the round's narrowed plan, from the answers the
+/// previous review kept, if `prior` names a file of them: each
+/// generalist carried or run again with its answer, one with none usable
+/// named and counted; `plan` gets back each generalist that is to run.
+fn carried(
+    workdir: &Path,
+    prior: Option<&Prior>,
+    plan: &mut Plan,
+    (full, interdiff): (&crate::plan::Dispatch, &Interdiff),
+    open: &[Tracked],
+    progress: &(dyn Fn(&str) + Sync),
+) -> Result<Carrying, String> {
+    let kept = match prior.and_then(|p| p.carry.as_ref().map(|c| (p, c))) {
+        Some((prior, file)) => read(&prior.file)
+            .and_then(|round| carry::read(file, &round.head))
+            .map_err(|e| {
+                progress(&format!(
+                    "the previous review's generalists' answers do not read, so every generalist runs normally: {e}"
+                ));
+                "the previous review's answers do not read".to_owned()
+            }),
+        None => Err("the previous review kept no answers of its generalists".to_owned()),
+    };
+    let carrying = carry::decide(
+        kept.as_ref().map_err(String::as_str),
+        full,
+        &plan.dispatch,
+        interdiff,
+        open,
+    );
+    carry::restore(plan, &carrying);
+    carry::hand(workdir, &carrying, interdiff)?;
+    carry::lines(&carrying).iter().for_each(|l| progress(l));
+
+    Ok(carrying)
 }
 
 /// What an interdiff round changed on disk, to put back.

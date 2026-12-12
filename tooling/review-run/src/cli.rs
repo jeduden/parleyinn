@@ -45,6 +45,7 @@ use serde::Serialize;
 
 use crate::answers;
 use crate::breaker;
+use crate::carry;
 use crate::controls::{ABORTED, Fraction, OVER_BUDGET, SystemClock};
 use crate::findings::{self, Tracked};
 use crate::gaps::{self, GAPS, Gap, NOT_REVIEWED};
@@ -78,7 +79,7 @@ pub const USAGE: &str = "usage: review-run --workdir DIR [--parallel N] [--deadl
 [--head-sha SHA] [--only GAPS --from DIR] [--max-cost-usd USD] [--spent-before USD] \
 [--breaker-fraction N/D] \
 [--answers DIR [--answers-read-only]] [--previous FINDINGS] \
-[--round ROUND --round-ancestor yes|no] [--max-resumes N] [--summary FILE] \
+[--round ROUND --round-ancestor yes|no [--carry ANSWERS]] [--max-resumes N] [--summary FILE] \
 [--credential DIR]\n\
        review-run answers drop KEY --answers DIR\n\
        review-run usage --workdir DIR --out DIR [--previous USAGE_JSON] [--previous-missing REASON] [--spent-before USD] [--credential DIR]";
@@ -217,6 +218,8 @@ struct Prepared {
     restore: Vec<(PathBuf, String)>,
     /// What the rounds of this run before this one charged.
     earlier: f64,
+    /// What the round does with each generalist's previous answer.
+    carrying: carry::Carrying,
 }
 
 /// Reads the review `args` name: its plan, the ids its reports may cite,
@@ -249,6 +252,7 @@ fn prepare(
         now,
         unreadable,
         restore,
+        carrying,
     } = rounded;
     // Read before any agent runs: an SRS that does not read fails the
     // review before it costs anything.
@@ -302,6 +306,7 @@ fn prepare(
         unreadable,
         restore,
         earlier: 0.0,
+        carrying,
     })
 }
 
@@ -446,7 +451,7 @@ fn record(
         not_reviewed,
         ignored,
     } = decision;
-    if let Some(line) = from_store_line(runs) {
+    if let Some(line) = live::from_store_line(runs) {
         outcome.summary.push_str(&line);
     }
     let usage = usage::usage(runs, p.resume.as_ref().map(|r| r.from.as_str()));
@@ -467,6 +472,7 @@ fn record(
         .filter(|f| f.severity == review_gate::BLOCKING)
         .count();
     let round_kept = keep_round(written, p, not_reviewed.is_empty(), progress)?;
+    keep_carry(written, p, &answers, round_kept)?;
     written.json::<Vec<stall::Stall>>(stall::STALLS, &stalls)?;
     let reused = runs.iter().filter(|r| r.reused).count();
     let store_failed = runs.iter().filter(|r| r.store_failed).count();
@@ -478,8 +484,7 @@ fn record(
     written.text(NOT_REVIEWED, &gaps::markdown(&not_reviewed))?;
     written.json(RUN_ID, &p.id)?;
     if let Some(path) = summary {
-        add_scrubbed_to_summary(path, runs, written, progress);
-        add_to_summary_scrubbed(path, &p.mode.summary(), written, progress);
+        add_round_to_summary(path, (runs, p), written, progress);
     }
     // The outcome goes last, so a leak any file above held is in it.
     let leaked = written.leaks.load(Ordering::SeqCst);
@@ -488,7 +493,7 @@ fn record(
     }
     written.json(OUTCOME, &outcome)?;
     if let Some(resume) = &p.resume {
-        progress(&resumed_line(resume, runs));
+        progress(&live::resumed_line(resume, runs));
     }
     tell(&ignored, &not_reviewed, progress);
     let leaked = written.leaks.load(Ordering::SeqCst);
@@ -497,12 +502,14 @@ fn record(
     }
 
     let outputs = format!(
-        "verdict={}\nround={}\nround_unreadable={}\ndispatched={}\nconsulted={}\nfindings={}\ncost={:.4}\nreused={reused}\n\
+        "verdict={}\nround={}\nround_unreadable={}\ncarried={}\ncarry_fallback={}\ndispatched={}\nconsulted={}\nfindings={}\ncost={:.4}\nreused={reused}\n\
          store_failed={store_failed}\nstalled={stalled}\nover_budget={}\naborted={}\n\
          ignored={}\n",
         outcome.verdict,
         p.mode.name(),
         usize::from(p.unreadable || !round_kept),
+        p.carrying.carried.len(),
+        p.carrying.fallback.len(),
         p.plan.agents().len(),
         consulted.len(),
         outcome.findings.len(),
@@ -588,6 +595,25 @@ fn keep_round(
     Ok(complete)
 }
 
+/// Keeps each generalist's answer in [`carry::CARRY`] for the next review,
+/// none when the round was not `complete`.
+///
+/// # Errors
+///
+/// Fails when the record cannot be written.
+fn keep_carry(
+    written: &Written,
+    p: &Prepared,
+    answers: &BTreeMap<String, String>,
+    complete: bool,
+) -> Result<(), String> {
+    let head = p.id.head.clone().unwrap_or_else(|| "0".repeat(40));
+    written.json(
+        carry::CARRY,
+        &carry::keep(&head, &p.carrying, answers, complete),
+    )
+}
+
 /// The review's decision from `runs` and the reports they wrote, less
 /// what the breaker kept back.
 fn decision(
@@ -650,6 +676,22 @@ fn reports(
 fn held_back(gaps: &[Gap]) -> (usize, usize) {
     let count = |word: &str| gaps.iter().filter(|g| g.reason.starts_with(word)).count();
     (count(OVER_BUDGET), count(ABORTED))
+}
+
+/// Adds to the job summary at `path` the table of `runs`, the round's
+/// mode and what it did with each generalist's previous answer.
+fn add_round_to_summary(
+    path: &Path,
+    (runs, p): (&[AgentRun], &Prepared),
+    written: &Written,
+    progress: &(dyn Fn(&str) + Sync),
+) {
+    add_scrubbed_to_summary(path, runs, written, progress);
+    add_to_summary_scrubbed(path, &p.mode.summary(), written, progress);
+    let said = carry::summary(&p.carrying);
+    if !said.is_empty() {
+        add_to_summary_scrubbed(path, said.trim(), written, progress);
+    }
 }
 
 /// Adds the table of `runs` to the job summary at `path`, scrubbed of
@@ -739,6 +781,11 @@ fn follow(
     outcome: &mut review_gate::ReviewOutcome,
     weighings: &std::collections::BTreeMap<String, String>,
 ) -> Result<usize, String> {
+    if let Some(i) = p.mode.interdiff() {
+        let previous = p.previous.as_deref().unwrap_or_default();
+        interdiff::unkeep_carried(&mut outcome.findings, previous, i);
+    }
+    outcome.summary.push_str(&carry::summary(&p.carrying));
     let found = findings::attributed(&outcome.findings, weighings, &p.plan);
     let run = p.id.head.as_deref().unwrap_or("unknown head");
     let mut tracking = findings::track(&found, p.previous.as_deref(), run, &|path| {
@@ -762,34 +809,6 @@ fn follow(
     written.text(findings::FINDINGS_NOTES, &findings::markdown(&tracking))?;
 
     Ok(rulings.len())
-}
-
-/// The summary's sentence naming each agent whose answer the answer
-/// store held, in plan order; none when none was.
-fn from_store_line(runs: &[AgentRun]) -> Option<String> {
-    let mut names: Vec<&str> = runs
-        .iter()
-        .filter(|r| r.from_store)
-        .map(|r| r.name.as_str())
-        .collect();
-    names.sort_unstable();
-    (!names.is_empty()).then(|| format!(" Reused from the answer store: {}.", names.join(", ")))
-}
-
-/// The line on what a resumed review kept and ran again.
-fn resumed_line(resume: &Resume, runs: &[AgentRun]) -> String {
-    let reused = runs.iter().filter(|r| r.reused).count();
-    let again: Vec<&str> = runs
-        .iter()
-        .filter(|r| !r.reused)
-        .map(|r| r.name.as_str())
-        .collect();
-    format!(
-        "resumed from {}: reused {reused} agents, re-ran {} ({})",
-        resume.from,
-        again.len(),
-        again.join(", ")
-    )
 }
 
 /// Where the review writes its files, each scrubbed first, every form
@@ -827,7 +846,7 @@ impl Written<'_> {
 }
 
 /// The flags that take a value.
-const FLAGS: [&str; 16] = [
+const FLAGS: [&str; 17] = [
     "workdir",
     "parallel",
     "deadline",
@@ -842,6 +861,7 @@ const FLAGS: [&str; 16] = [
     "previous",
     "round",
     "round-ancestor",
+    "carry",
     "max-resumes",
     "credential",
 ];
@@ -855,7 +875,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
     let (mut head, mut only, mut from, mut summary, mut credential) =
         (None, None, None, None, None);
     let (mut answers, mut read_only, mut previous) = (None, false, None);
-    let (mut round, mut ancestor) = (None, None);
+    let (mut round, mut ancestor, mut carry) = (None, None, None);
     let mut max_resumes = stall::MAX_RESUMES;
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
@@ -892,6 +912,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
             "previous" => previous = Some(value),
             "round" => round = Some(value),
             "round-ancestor" => ancestor = Some(yes_or_no(name, &value)?),
+            "carry" => carry = Some(value),
             "max-resumes" => max_resumes = positive(name, &value)?,
             "credential" => credential = Some(value),
             _ => summary = Some(value),
@@ -905,8 +926,13 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
     };
 
     let round = match (round, ancestor) {
-        (Some(file), Some(ancestor)) => Some(round::Prior { file, ancestor }),
-        (None, None) => None,
+        (Some(file), Some(ancestor)) => Some(round::Prior {
+            file,
+            ancestor,
+            carry,
+        }),
+        (None, None) if carry.is_none() => None,
+        (None, None) => return Err("--carry goes with --round".to_owned()),
         _ => return Err("--round and --round-ancestor are given together".to_owned()),
     };
     if read_only && answers.is_none() {

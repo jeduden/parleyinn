@@ -271,6 +271,32 @@ fn a_generalist_s_key_reads_each_specialist_s_report() {
 }
 
 #[test]
+fn a_generalist_s_key_reads_the_answer_it_is_handed_on_the_previous_head() {
+    let dir = workdir();
+    let keys = keys(dir.path());
+    let file = dir
+        .path()
+        .join(review_eval::pack::previous_file("review-code"));
+    let bare = keys.generalist_in(dir.path(), "review-code");
+    assert!(bare.is_some());
+    assert_eq!(bare, keys.generalist("review-code", &|_| None));
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+
+    fs::write(&file, "a").unwrap();
+    let a = keys.generalist_in(dir.path(), "review-code");
+    fs::write(&file, "b").unwrap();
+    let b = keys.generalist_in(dir.path(), "review-code");
+    fs::remove_file(&file).unwrap();
+    fs::create_dir(&file).unwrap();
+    let unreadable = keys.generalist_in(dir.path(), "review-code");
+
+    assert_ne!(a, b);
+    assert_ne!(a, bare);
+    assert_ne!(unreadable, bare);
+    assert_ne!(unreadable, a);
+}
+
+#[test]
 fn the_claude_version_is_asked_once_with_a_deadline() {
     let host = FakeHost::new(|_| Err("not asked".to_owned()));
     let dir = TempDir::new().unwrap();

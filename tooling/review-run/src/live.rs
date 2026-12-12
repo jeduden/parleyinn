@@ -252,5 +252,33 @@ fn cell(text: &str) -> String {
     }
 }
 
+/// The summary's sentence naming each agent whose answer the answer
+/// store held, in plan order; none when none was.
+pub fn from_store_line(runs: &[AgentRun]) -> Option<String> {
+    let mut names: Vec<&str> = runs
+        .iter()
+        .filter(|r| r.from_store)
+        .map(|r| r.name.as_str())
+        .collect();
+    names.sort_unstable();
+    (!names.is_empty()).then(|| format!(" Reused from the answer store: {}.", names.join(", ")))
+}
+
+/// The line on what a resumed review kept and ran again.
+pub fn resumed_line(resume: &crate::resume::Resume, runs: &[AgentRun]) -> String {
+    let reused = runs.iter().filter(|r| r.reused).count();
+    let again: Vec<&str> = runs
+        .iter()
+        .filter(|r| !r.reused)
+        .map(|r| r.name.as_str())
+        .collect();
+    format!(
+        "resumed from {}: reused {reused} agents, re-ran {} ({})",
+        resume.from,
+        again.len(),
+        again.join(", ")
+    )
+}
+
 #[cfg(test)]
 mod tests;

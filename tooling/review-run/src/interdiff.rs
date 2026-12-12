@@ -23,6 +23,7 @@ use review_bundle::dispatch::Dispatch;
 use review_gate::{BLOCKING, Finding, REQUEST_CHANGES_VERDICT, ReviewOutcome};
 use serde::{Deserialize, Serialize};
 
+use crate::findings::identity::of_finding;
 use crate::findings::{Tracked, Tracking};
 use crate::plan::Plan;
 use crate::run_id::sha256;
@@ -230,13 +231,32 @@ pub fn rechecked_findings<'a>(findings: &'a [Tracked], interdiff: &Interdiff) ->
 pub fn carried_as_findings(findings: &[Tracked], interdiff: &Interdiff) -> Vec<Finding> {
     carried_findings(findings, interdiff)
         .into_iter()
-        .map(|t| Finding {
-            path: t.fid.path.clone(),
-            line: t.line,
-            severity: t.severity.clone(),
-            body: format!("{CARRIED} {}", t.body),
-        })
+        .map(as_finding)
         .collect()
+}
+
+/// `t`, a finding that stood, as the outcome lists it, marked [`CARRIED`].
+fn as_finding(t: &Tracked) -> Finding {
+    Finding {
+        path: t.fid.path.clone(),
+        line: t.line,
+        severity: t.severity.clone(),
+        body: format!("{CARRIED} {}", t.body),
+    }
+}
+
+/// Takes out of `findings`, the outcome's, each that a generalist kept
+/// again, at a file an interdiff round carries, as the previous review's
+/// open finding `previous` stood, same severity: the round carries that
+/// one as it stood, so it is listed and tracked once (ENG-47).
+pub fn unkeep_carried(findings: &mut Vec<Finding>, previous: &[Tracked], interdiff: &Interdiff) {
+    let carried = carried_findings(previous, interdiff);
+    findings.retain(|f| {
+        let fid = of_finding(f);
+        !carried
+            .iter()
+            .any(|t| t.fid == fid && t.severity == f.severity)
+    });
 }
 
 /// How the body of a carried finding starts.
@@ -328,12 +348,17 @@ pub fn carry(
     previous: &[Tracked],
     interdiff: &Interdiff,
 ) {
-    let carried = carried_findings(previous, interdiff);
+    // One a generalist kept again, as it stood, was taken out of the
+    // outcome already; one it kept at another severity stands as kept now.
+    let carried: Vec<&Tracked> = carried_findings(previous, interdiff)
+        .into_iter()
+        .filter(|t| !tracking.kept.iter().any(|k| k.fid == t.fid))
+        .collect();
     tracking.resolved.retain(|t| !carried.contains(&t));
-    tracking.kept.extend(carried.into_iter().cloned());
     outcome
         .findings
-        .extend(carried_as_findings(previous, interdiff));
+        .extend(carried.iter().map(|t| as_finding(t)));
+    tracking.kept.extend(carried.into_iter().cloned());
     outcome.verdict = REQUEST_CHANGES_VERDICT.to_owned();
     outcome.interdiff = true;
     let said = Mode::Interdiff(interdiff.clone()).summary();

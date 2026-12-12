@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
 
-use review_bundle::dispatch::Dispatch;
+pub use review_bundle::dispatch::Dispatch;
 use review_eval::component::{Kind, kind_of};
 
 use crate::{CLASS, REPORTS, REVIEW};

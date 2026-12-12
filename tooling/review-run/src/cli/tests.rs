@@ -6,6 +6,7 @@ use testkit::TempDir;
 use super::*;
 use crate::fake::{self, FakeHost};
 
+mod carry;
 mod findings;
 mod interdiff;
 mod leaks;
@@ -59,7 +60,7 @@ fn a_review_writes_every_file_the_gate_reads() {
     assert_eq!(code, EXIT_OK, "{err}");
     assert_eq!(
         out,
-        "verdict=approve\nround=full\nround_unreadable=0\ndispatched=3\nconsulted=3\nfindings=1\ncost=0.0300\nreused=0\n\
+        "verdict=approve\nround=full\nround_unreadable=0\ncarried=0\ncarry_fallback=0\ndispatched=3\nconsulted=3\nfindings=1\ncost=0.0300\nreused=0\n\
          store_failed=0\nstalled=0\nover_budget=0\naborted=0\nignored=0\n"
     );
     assert_eq!(err.lines().count(), 3, "{err}");

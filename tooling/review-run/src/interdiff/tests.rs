@@ -305,6 +305,54 @@ fn carrying_keeps_the_open_findings_of_the_files_not_dispatched_and_requests_cha
     );
 }
 
+fn kept_again(path: &str, severity: &str) -> Finding {
+    Finding {
+        path: path.to_owned(),
+        line: 9,
+        severity: severity.to_owned(),
+        body: "x".to_owned(),
+    }
+}
+
+#[test]
+fn a_finding_kept_again_as_it_stood_at_a_carried_file_is_taken_out_to_be_carried_once() {
+    let previous = [tracked("a", BLOCKING), tracked("b", BLOCKING)];
+    let i = changed(&["b"]).with_carried(&["a"]);
+    let mut found = vec![
+        kept_again("a", BLOCKING),
+        // At another severity, so it stands as kept now.
+        kept_again("a", "nit"),
+        kept_again("b", BLOCKING),
+    ];
+
+    unkeep_carried(&mut found, &previous, &i);
+
+    assert_eq!(
+        found,
+        vec![kept_again("a", "nit"), kept_again("b", BLOCKING)]
+    );
+}
+
+#[test]
+fn carrying_lists_a_finding_kept_again_at_another_severity_once() {
+    let previous = [tracked("a", BLOCKING)];
+    let i = changed(&["b"]).with_carried(&["a"]);
+    let mut kept = tracked("a", "nit");
+    kept.seen_count = 2;
+    let mut tracking = Tracking {
+        kept: vec![kept.clone()],
+        resolved: vec![],
+        previous: true,
+    };
+    let mut outcome = ReviewOutcome::default();
+
+    carry(&mut tracking, &mut outcome, &previous, &i);
+
+    assert_eq!(tracking.kept, vec![kept]);
+    assert!(outcome.findings.is_empty());
+    assert_eq!(outcome.verdict, "request_changes");
+}
+
 #[test]
 fn a_round_that_would_dispatch_no_file_is_a_full_round() {
     let r = round(&[("a", "1"), ("b", "2")]);

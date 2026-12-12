@@ -39,6 +39,7 @@ fn record(dir: &Path, diff: &str) -> Prior {
     Prior {
         file: dir.join("round.json").display().to_string(),
         ancestor: true,
+        carry: None,
     }
 }
 
@@ -77,6 +78,7 @@ fn a_round_record_that_does_not_read_is_named_and_counted_never_taken_for_none()
     let prior = Prior {
         file: dir.path().join("bad.json").display().to_string(),
         ancestor: true,
+        carry: None,
     };
 
     let got = choose(dir.path(), Some(&prior), Some(&[tracked("a.rs")]), &|l| {

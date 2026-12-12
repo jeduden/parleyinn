@@ -262,7 +262,19 @@ impl Keys {
     /// Generalist `name`'s key beside the reports in `workdir`.
     #[must_use]
     pub fn generalist_in(&self, workdir: &Path, name: &str) -> Option<String> {
-        self.generalist(name, &|s| fs::read(workdir.join(report_file(s))).ok())
+        let key = self.generalist(name, &|s| fs::read(workdir.join(report_file(s))).ok())?;
+        // An interdiff round hands a generalist its answer on the previous
+        // head (ENG-47), which its pack holds: its answer is reused only
+        // beside the same one.
+        let previous = match fs::read(workdir.join(review_eval::pack::previous_file(name))) {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Some(key),
+            Err(_) => b"unreadable".to_vec(),
+        };
+        let mut f = Fields::new();
+        f.add("generalist key", key.as_bytes());
+        f.add("previous answer", &previous);
+        Some(f.finish())
     }
 }
 
