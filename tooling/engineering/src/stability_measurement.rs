@@ -75,12 +75,27 @@ pub fn measurement_problems(text: &str) -> Vec<String> {
             "does not drop every permission by default",
         ),
         ("concurrency:", "lets two measurements run at once"),
+        (
+            "(--only \"$SNAPSHOT\")",
+            "does not narrow to the one snapshot a dispatch names through env",
+        ),
+        (
+            "(--override \"$AGENT_MODEL\")",
+            "does not validate an agent's model override through env",
+        ),
+        (
+            "review-eval\" override-model \\\n            --tree \"$RUNNER_TEMP/work\" --override \"$OVERRIDE\"",
+            "does not rewrite an override in the work directory's copy (main's tree)",
+        ),
         ("timeout-minutes: 120", "bounds no review's job"),
     ] {
         if !has(want) {
             problems.push(format!("{MEASUREMENT} {what}"));
         }
     }
+    problems.extend(inputs_outside_env(text).into_iter().map(|l| {
+        format!("{MEASUREMENT} reaches a step with a dispatch input outside its env: {l}")
+    }));
     if crate::review_workflow::uploaded_paths(text)
         .iter()
         .any(|p| p.contains("review/logs"))
@@ -91,6 +106,32 @@ pub fn measurement_problems(text: &str) -> Vec<String> {
     }
 
     problems
+}
+
+/// The lines of `text` that read a dispatch input other than as an env
+/// assignment, `NAME: ${{ inputs.x }}`: an input spliced into a script
+/// or a command is shell the dispatcher writes.
+fn inputs_outside_env(text: &str) -> Vec<String> {
+    text.lines()
+        .map(str::trim)
+        .filter(|l| !l.starts_with('#'))
+        .filter(|l| l.contains("inputs.") && l.contains("${{"))
+        .filter(|l| !is_env_assignment(l))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Whether `line` is `NAME: ${{ inputs.x }}` with an upper-case name.
+fn is_env_assignment(line: &str) -> bool {
+    let Some((name, value)) = line.split_once(": ") else {
+        return false;
+    };
+    let value = value.trim();
+    !name.is_empty()
+        && name.bytes().all(|b| b.is_ascii_uppercase() || b == b'_')
+        && value.starts_with("${{ inputs.")
+        && value.ends_with(" }}")
+        && value.matches("${{").count() == 1
 }
 
 /// The problems with the review workflow `text`: it keeps no run list or

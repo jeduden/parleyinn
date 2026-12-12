@@ -35,10 +35,10 @@ fn a_measurement_that_is_scheduled_or_misses_a_part_is_named() {
 
     let bare = "on:\n  push:\njobs:\n  j:\n    steps:\n      - uses: actions/upload-artifact@x\n        with:\n          path: work/review/logs\n";
     let problems = measurement_problems(bare);
-    assert_eq!(problems.len(), 9, "{problems:?}");
+    assert_eq!(problems.len(), 12, "{problems:?}");
     assert!(problems[0].ends_with("cannot be started on demand"));
     assert!(problems[1].ends_with("not the default branch's definition alone"));
-    assert!(problems[8].ends_with("every tool result its agents read"));
+    assert!(problems[11].ends_with("every tool result its agents read"));
 }
 
 #[test]
@@ -62,6 +62,55 @@ fn a_measurement_that_hands_its_agents_the_token_or_keeps_unscrubbed_is_named() 
 
     let unguarded = measurement.replace("github.event.repository.default_branch", "x");
     assert_eq!(measurement_problems(&unguarded).len(), 1);
+}
+
+#[test]
+fn a_dispatch_input_outside_an_env_or_a_lost_override_step_is_named() {
+    let measurement = checkout().read(MEASUREMENT).unwrap();
+    let spliced = measurement.replace(
+        "args+=(--only \"$SNAPSHOT\")",
+        "args+=(--only ${{ inputs.snapshot }})",
+    );
+    let problems = measurement_problems(&spliced);
+    assert!(
+        problems
+            .iter()
+            .any(|p| p.contains("a dispatch input outside its env: if [ -n \"$SNAPSHOT\" ]")),
+        "{problems:?}"
+    );
+    assert!(
+        problems
+            .iter()
+            .any(|p| p.contains("narrow to the one snapshot")),
+        "{problems:?}"
+    );
+
+    let moved = measurement.replace(
+        "--tree \"$RUNNER_TEMP/work\" --override",
+        "--tree \"$RUNNER_TEMP/work/pr-head\" --override",
+    );
+    assert_eq!(
+        measurement_problems(&moved),
+        vec![format!(
+            "{MEASUREMENT} does not rewrite an override in the work directory's copy (main's tree)"
+        )]
+    );
+}
+
+#[test]
+fn an_env_assignment_of_an_input_is_not_an_input_outside_an_env() {
+    let ok = "      SNAPSHOT: ${{ inputs.snapshot }}\n# ${{ inputs.x }} commented\n";
+    assert!(inputs_outside_env(ok).is_empty());
+    for bad in [
+        "run: echo ${{ inputs.x }}",
+        "snapshot: ${{ inputs.x }}",
+        "X: ${{ inputs.x }} ${{ inputs.y }}",
+        "X: echo ${{ inputs.x }}",
+        "no colon ${{ inputs.x }}",
+        ": ${{ inputs.x }}",
+    ] {
+        assert_eq!(inputs_outside_env(bad), vec![bad.to_owned()], "{bad}");
+    }
 }
 
 #[test]

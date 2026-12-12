@@ -142,6 +142,28 @@ pub(super) fn stability_workflow_cases() -> Vec<Case> {
             "review.yml: agent job review uploads in step \"Keep the specialists' reports\" before a scrub",
         ),
         case(
+            "a dispatch input spliced into the measurement's script",
+            "ENG-32",
+            Injection::replace(
+                ".github/workflows/stability.yml",
+                "args+=(--only \"$SNAPSHOT\")",
+                "args+=(--only ${{ inputs.snapshot }})",
+            ),
+            scenario("ENG-32"),
+            "reaches a step with a dispatch input outside its env",
+        ),
+        case(
+            "the model override rewritten in the pull request's tree",
+            "ENG-32",
+            Injection::replace(
+                ".github/workflows/stability.yml",
+                "--tree \"$RUNNER_TEMP/work\" --override",
+                "--tree \"$RUNNER_TEMP/work/pr-head\" --override",
+            ),
+            scenario("ENG-32"),
+            "does not rewrite an override in the work directory's copy (main's tree)",
+        ),
+        case(
             "the measurement run from any ref a dispatch picks",
             "ENG-32",
             Injection::replace(

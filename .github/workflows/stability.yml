@@ -19,8 +19,28 @@ name: Stability measurement
 # and every upload waits for a scrub of it (ENG-28). Nothing it has can
 # write. One measurement is nine
 # reviews, about $15 of model usage, so it runs on demand alone.
+#
+# Two optional inputs narrow it to compare one agent on two models:
+# `snapshot` keeps one snapshot, and `agent_model`, `<agent>=<model>`,
+# runs one agent of main's tree on another model (haiku, sonnet, opus
+# or a claude- model id). Both reach a step only through its env, and
+# review-report and review-eval validate them: the snapshot must be
+# listed, the agent a file of main's .claude/agents, the model of that
+# alphabet. Dispatch once per model; each run's artifacts carry the
+# override in their names.
 on:
   workflow_dispatch:
+    inputs:
+      snapshot:
+        description: "One snapshot's name from stability-snapshots.toml; empty measures every snapshot"
+        required: false
+        type: string
+        default: ""
+      agent_model:
+        description: "One agent on another model, <agent>=<model>, e.g. review-security-deep=sonnet; empty overrides none"
+        required: false
+        type: string
+        default: ""
   # The weekly measurement, off until the stakeholder turns it on:
   # schedule:
   #   - cron: "23 4 * * 1"
@@ -44,6 +64,8 @@ jobs:
     outputs:
       snapshots: ${{ steps.snapshots.outputs.snapshots }}
       samples: ${{ steps.snapshots.outputs.samples }}
+      override: ${{ steps.snapshots.outputs.override }}
+      override_suffix: ${{ steps.snapshots.outputs.override_suffix }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -53,11 +75,33 @@ jobs:
         with:
           tools: "rust"
           cache: false
+      # The dispatch's inputs are data: they reach this step through its
+      # env, and review-report refuses a snapshot or an override that is
+      # not what it says before any review starts.
       - name: Read the snapshots
         id: snapshots
+        env:
+          SNAPSHOT: ${{ inputs.snapshot }}
+          AGENT_MODEL: ${{ inputs.agent_model }}
         run: |
+          args=()
+          if [ -n "$SNAPSHOT" ]; then args+=(--only "$SNAPSHOT"); fi
+          if [ -n "$AGENT_MODEL" ]; then args+=(--override "$AGENT_MODEL"); fi
           cargo run --locked --quiet -p review-report -- \
-            snapshots tooling/review-eval/stability-snapshots.toml >> "$GITHUB_OUTPUT"
+            snapshots tooling/review-eval/stability-snapshots.toml "${args[@]}" >> "$GITHUB_OUTPUT"
+      - name: Say what is measured
+        env:
+          OVERRIDE: ${{ steps.snapshots.outputs.override }}
+        run: |
+          {
+            echo "### Stability measurement"
+            echo
+            if [ -n "$OVERRIDE" ]; then
+              printf 'Override: `%s` on every review below\n' "$OVERRIDE"
+            else
+              echo "No override: every agent on the model its file names."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
 
   # One fresh review of one snapshot: main's tree as the work directory,
   # the snapshot's head as the pull request's tree, its diff against its
@@ -117,6 +161,16 @@ jobs:
           mdsmith help patterns -f json > review/mdsmith-patterns.json
           "$GITHUB_WORKSPACE/target/debug/review-bundle" --base . --head pr-head \
             --diff pr.diff --consent stakeholder-comments.json --out review > class.txt
+      # The comparison's override, validated by the snapshots job, rewrites
+      # the model line of one agent's file in the work directory's copy,
+      # main's tree, never the pull request's.
+      - name: Apply the agent's model override
+        if: needs.snapshots.outputs.override != ''
+        env:
+          OVERRIDE: ${{ needs.snapshots.outputs.override }}
+        run: |
+          "$GITHUB_WORKSPACE/target/debug/review-eval" override-model \
+            --tree "$RUNNER_TEMP/work" --override "$OVERRIDE"
       # The Claude token reaches no agent's environment and no file its
       # tools can read (ENG-28). This step alone holds it, and writes it
       # into a credentials file only its owner reads, under the runner's
@@ -172,7 +226,7 @@ jobs:
         if: always() && steps.scrub.outputs.scrubbed == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: review_${{ matrix.name }}_${{ matrix.sample }}
+          name: review_${{ matrix.name }}_${{ matrix.sample }}${{ needs.snapshots.outputs.override_suffix }}
           path: |
             ${{ runner.temp }}/work/class.txt
             ${{ runner.temp }}/work/review/reports/
@@ -211,6 +265,8 @@ jobs:
           path: reviews
       - name: Measure the stability
         id: measure
+        env:
+          OVERRIDE: ${{ needs.snapshots.outputs.override }}
         run: |
           set -o pipefail
           cargo run --locked --quiet -p review-report -- stability --out stability.json \
@@ -218,6 +274,9 @@ jobs:
           {
             echo "### Stability of the review"
             echo
+            if [ -n "$OVERRIDE" ]; then
+              printf 'Override: `%s`\n\n' "$OVERRIDE"
+            fi
             cat measured.txt
           } >> "$GITHUB_STEP_SUMMARY"
           if grep -qx 'within_limits=false' measured.txt; then
@@ -227,6 +286,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: stability_${{ matrix.name }}
+          name: stability_${{ matrix.name }}${{ needs.snapshots.outputs.override_suffix }}
           path: stability.json
           if-no-files-found: error

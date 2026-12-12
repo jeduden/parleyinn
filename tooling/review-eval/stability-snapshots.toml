@@ -34,3 +34,11 @@ name = "pr-90-phase-16-docs"
 pull = 90
 base = "ae88d60f98efdc81dee8fc4b98e50c780d5bf3d0"
 head = "a19b372928fa2243bdf63878a7ae998cc9836f73"
+
+# A security-heavy change, for comparing the security generalist on two
+# models: parinn install writes harness settings (I7, I6, I2).
+[[snapshot]]
+name = "pr-259-install"
+pull = 259
+base = "c492101d15f815b45c2c2e91703547d4186df002"
+head = "6230e1f05f32ecd4c717156a061888ac3f1ee28e"
