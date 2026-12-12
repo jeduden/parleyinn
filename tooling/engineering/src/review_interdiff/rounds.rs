@@ -9,6 +9,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use review_gate::ReviewOutcome;
+use review_run::carry::{CARRY, Kept};
 use review_run::findings::Tracked;
 use review_run::interdiff::{CARRIED, ROUND, Round};
 
@@ -109,10 +110,11 @@ fn output<'a>(out: &'a str, key: &str) -> Option<&'a str> {
 }
 
 /// The flags that hand a review the previous one's findings `previous`
-/// and round `round`, whose head is an ancestor when `ancestor`.
-fn flags(previous: &Path, round: &Path, ancestor: bool) -> Vec<String> {
+/// and round `round`, whose head is an ancestor when `ancestor`, and its
+/// generalists' answers `carry`, when it kept some.
+fn flags(previous: &Path, round: &Path, ancestor: bool, carry: Option<&Path>) -> Vec<String> {
     let said = if ancestor { "yes" } else { "no" };
-    [
+    let mut flags: Vec<String> = [
         "--head-sha",
         NEXT,
         "--previous",
@@ -123,7 +125,12 @@ fn flags(previous: &Path, round: &Path, ancestor: bool) -> Vec<String> {
         said,
     ]
     .map(str::to_owned)
-    .into()
+    .into();
+    if let Some(carry) = carry {
+        flags.extend(["--carry".to_owned(), carry.display().to_string()]);
+    }
+
+    flags
 }
 
 /// Writes the previous review's findings, a blocking one on each of
@@ -143,22 +150,31 @@ pub struct First<'a> {
     pub out: &'a str,
     /// The round it kept.
     pub round: &'a Round,
+    /// The generalists' answers it kept.
+    pub kept: &'a Kept,
 }
 
 /// What is wrong with the first review of a pull request: a full round
 /// that keeps its head and a digest of each of the 4 files it
-/// changes.
+/// changes, and each of its 2 generalists' answers with the dispatch it
+/// weighed under.
 #[must_use]
 pub fn first_problems(first: &First) -> Vec<String> {
+    let answered = ["review-code", "review-spec"]
+        .iter()
+        .all(|g| first.kept.answers.get(*g).is_some_and(|a| a.head == FIRST));
     if output(first.out, "round") == Some("full")
         && first.round.head == FIRST
         && first.round.files.len() == 4
+        && first.kept.head == FIRST
+        && first.kept.dispatch.len() == 2
+        && answered
     {
         return Vec::new();
     }
 
     vec![format!(
-        "the first review is not a full round keeping its head and the digest of each of 4 files: {}",
+        "the first review is not a full round keeping its head, the digest of each of 4 files and the answer of each of 2 generalists: {}",
         first.out
     )]
 }
@@ -175,13 +191,22 @@ pub struct Inter<'a> {
     pub kept: Option<&'a str>,
     /// What it added to the job summary.
     pub summary: &'a str,
+    /// The agents whose answer it consulted.
+    pub consulted: &'a BTreeSet<String>,
+    /// The weighing pack of the generalist that ran.
+    pub pack: &'a str,
+    /// The generalists' answers it kept.
+    pub kept_answers: &'a Kept,
 }
 
 /// What is wrong with an interdiff round of one changed file with a
 /// blocking finding open on another: it runs only the changed file's
 /// specialist and its generalist, requests changes, says it is an
 /// interdiff round, carries the open finding marked carried and keeps
-/// the round of its own head.
+/// the round of its own head. The generalist none of whose specialists it
+/// dispatched is carried, named as carried from the first head and
+/// counted, never consulted and kept as it stood; the one that runs is
+/// handed its answer on the first head in its weighing pack.
 #[must_use]
 pub fn inter_problems(inter: &Inter) -> Vec<String> {
     let mut problems = Vec::new();
@@ -222,12 +247,134 @@ pub fn inter_problems(inter: &Inter) -> Vec<String> {
     if inter.kept != Some(NEXT) {
         problems.push("an interdiff round keeps no round of its own head".to_owned());
     }
+    problems.extend(carried_problems(inter));
 
     problems
 }
 
+/// What is wrong with how an interdiff round that was handed the first
+/// review's answers treated its generalists.
+fn carried_problems(inter: &Inter) -> Vec<String> {
+    let mut problems = Vec::new();
+    if output(inter.out, "carried") != Some("1") || output(inter.out, "carry_fallback") != Some("0")
+    {
+        problems.push(format!(
+            "an interdiff round does not count the generalist it carried, and none run for want of an answer: {}",
+            inter.out
+        ));
+    }
+    if !inter
+        .summary
+        .contains(&format!("review-spec (carried from {FIRST})"))
+    {
+        problems.push("an interdiff round does not say in the job summary which generalist it carried and from which head".to_owned());
+    }
+    if inter.consulted.contains("review-spec") {
+        problems.push(
+            "an interdiff round counts a carried generalist's answer among the agents it consulted"
+                .to_owned(),
+        );
+    }
+    if !inter
+        .pack
+        .contains(&format!("## Your answer on the previous head {FIRST}"))
+    {
+        problems.push("an interdiff round does not hand the generalist that runs its answer on the previous head in its weighing pack".to_owned());
+    }
+    let held = |g: &str, head: &str| {
+        inter
+            .kept_answers
+            .answers
+            .get(g)
+            .is_some_and(|a| a.head == head)
+    };
+    if !held("review-spec", FIRST) || !held("review-code", NEXT) {
+        problems.push("an interdiff round does not keep the carried answer of its own head and the new one of this head".to_owned());
+    }
+
+    problems
+}
+
+/// What an interdiff round did for a generalist with an open finding of
+/// its own at the changed file, though none of its specialists is
+/// dispatched.
+pub struct Rerun<'a> {
+    /// The agents it ran.
+    pub ran: &'a BTreeSet<String>,
+    /// What `review-run` printed.
+    pub out: &'a str,
+    /// The weighing pack of that generalist.
+    pub pack: &'a str,
+}
+
+/// What is wrong with that round: the generalist runs, with its answer on
+/// the first head in its pack, and none is carried or counted as run for
+/// want of an answer.
+#[must_use]
+pub fn rerun_problems(rerun: &Rerun) -> Vec<String> {
+    let want: BTreeSet<String> = ["lang-rust", "review-code", "review-spec"]
+        .map(String::from)
+        .into();
+    let mut problems = Vec::new();
+    if *rerun.ran != want
+        || output(rerun.out, "carried") != Some("0")
+        || output(rerun.out, "carry_fallback") != Some("0")
+    {
+        problems.push(format!(
+            "a generalist with an open finding of its own at a changed file is not run again, or is counted as carried or as run for want of an answer: {} ran, {}",
+            rerun.ran.len(),
+            rerun.out
+        ));
+    }
+    if !rerun
+        .pack
+        .contains(&format!("## Your answer on the previous head {FIRST}"))
+    {
+        problems.push("a generalist run again for its own open finding at a changed file is not handed its answer on the previous head".to_owned());
+    }
+
+    problems
+}
+
+/// What an interdiff round handed no generalists' answers did.
+pub struct Fallback<'a> {
+    /// The agents it ran.
+    pub ran: &'a BTreeSet<String>,
+    /// What `review-run` printed.
+    pub out: &'a str,
+    /// The outcome it wrote.
+    pub outcome: &'a ReviewOutcome,
+}
+
+/// What is wrong with an interdiff round of a previous review that kept
+/// no generalists' answers: each generalist runs normally, so
+/// the one that would have been carried runs too, the round counts each
+/// as run for want of an answer, and it still requests changes.
+#[must_use]
+pub fn fallback_problems(fallback: &Fallback) -> Vec<String> {
+    let want: BTreeSet<String> = ["lang-rust", "review-code", "review-spec"]
+        .map(String::from)
+        .into();
+    if *fallback.ran == want
+        && output(fallback.out, "carried") == Some("0")
+        && output(fallback.out, "carry_fallback") == Some("2")
+        && fallback.out.starts_with("verdict=request_changes\n")
+        && fallback.outcome.interdiff
+    {
+        return Vec::new();
+    }
+
+    vec![format!(
+        "an interdiff round with no answer of a generalist to carry does not run it normally, counted: {} ran, {}",
+        fallback.ran.len(),
+        fallback.out
+    )]
+}
+
 /// What an interdiff round of a file the pull request dropped did.
 pub struct Dropped<'a> {
+    /// The agents it ran.
+    pub ran: &'a BTreeSet<String>,
     /// What `review-run` printed.
     pub out: &'a str,
     /// The outcome it wrote.
@@ -240,7 +387,8 @@ pub struct Dropped<'a> {
 /// longer changes, with a blocking finding open on it and no specialist
 /// left to check it: the finding is carried, marked carried, never lost,
 /// the round requests changes, and the job summary names the file as not
-/// dispatched.
+/// dispatched. No specialist is left to check it, so it stands as it stood
+/// and each generalist is carried, not run.
 #[must_use]
 pub fn dropped_problems(dropped: &Dropped) -> Vec<String> {
     let mut problems = Vec::new();
@@ -257,6 +405,12 @@ pub fn dropped_problems(dropped: &Dropped) -> Vec<String> {
         problems.push(format!(
             "an interdiff round loses the open finding on a file the pull request dropped instead of carrying it, marked carried: {}",
             dropped.out
+        ));
+    }
+    if !dropped.ran.is_empty() || output(dropped.out, "carried") != Some("2") {
+        problems.push(format!(
+            "an interdiff round runs {:?} for a dropped file no specialist is left to check, and its open finding is carried as it stood: both generalists are carried, none run: {}",
+            dropped.ran, dropped.out
         ));
     }
     if !dropped.summary.contains(&format!("{DROPPED:?}")) {
@@ -355,13 +509,18 @@ fn rounds(checkout: &Checkout, workdir: &Path) -> Result<Vec<String>, String> {
     let out = run(&ControlHost::default(), &first, &head)?;
     let kept = fs::read_to_string(first.join(ROUND)).map_err(|e| format!("read the round: {e}"))?;
     let round = Round::parse(&kept)?;
+    let answers = read(first.join(CARRY))?;
+    let answered: Kept = serde_json::from_str(&answers).map_err(|e| format!("{CARRY}: {e}"))?;
     let mut problems = first_problems(&First {
         out: &out,
         round: &round,
+        kept: &answered,
     });
     let hold = workdir.join("hold");
     let (record, bad) = (hold.join("round.json"), hold.join("bad.json"));
     put(&record, &kept)?;
+    let carry = hold.join("generalists.json");
+    put(&carry, &answers)?;
     put(&bad, "{")?;
     let capped = workdir.join("capped");
     lay(checkout, &capped, "same")?;
@@ -372,10 +531,17 @@ fn rounds(checkout: &Checkout, workdir: &Path) -> Result<Vec<String>, String> {
     problems.extend(capped_problems(&out, &Round::parse(&kept)?));
     let cut = hold.join("capped.json");
     put(&cut, &kept)?;
-    problems.extend(inter_round(checkout, &workdir.join("inter"), &record)?);
-    problems.extend(dropped_round(checkout, &workdir.join("dropped"), &record)?);
+    let held = (record.as_path(), carry.as_path());
+    problems.extend(inter_round(checkout, &workdir.join("inter"), held)?);
+    problems.extend(unanswered_round(
+        checkout,
+        &workdir.join("unanswered"),
+        &record,
+    )?);
+    problems.extend(rerun_round(checkout, &workdir.join("rerun"), held)?);
+    problems.extend(dropped_round(checkout, &workdir.join("dropped"), held)?);
     let followed = workdir.join("followed");
-    problems.extend(followed_round(checkout, &followed, &record)?);
+    problems.extend(followed_round(checkout, &followed, held)?);
     for (case, round, ancestor, unread) in [
         ("a previous head that is no ancestor", &record, false, "0"),
         ("a round record that does not read", &bad, true, "1"),
@@ -385,7 +551,7 @@ fn rounds(checkout: &Checkout, workdir: &Path) -> Result<Vec<String>, String> {
         lay(checkout, &dir, "changed")?;
         let found = previous(&dir, &[KEPT])?;
         let host = ControlHost::default();
-        let out = run(&host, &dir, &flags(&found, round, ancestor))?;
+        let out = run(&host, &dir, &flags(&found, round, ancestor, None))?;
         problems.extend(full_problems(case, (host.commands().len(), &out), unread));
     }
 
@@ -394,12 +560,16 @@ fn rounds(checkout: &Checkout, workdir: &Path) -> Result<Vec<String>, String> {
 
 /// The interdiff round of a file changed since the first review, with the
 /// previous review's blocking finding open on another.
-fn inter_round(checkout: &Checkout, dir: &Path, record: &Path) -> Result<Vec<String>, String> {
+fn inter_round(
+    checkout: &Checkout,
+    dir: &Path,
+    (record, carry): (&Path, &Path),
+) -> Result<Vec<String>, String> {
     lay(checkout, dir, "changed")?;
     let found = previous(dir, &[KEPT])?;
     let host = ControlHost::default();
     let summary = dir.join("summary.md");
-    let mut extra = flags(&found, record, true);
+    let mut extra = flags(&found, record, true, Some(carry));
     extra.extend(["--summary".to_owned(), summary.display().to_string()]);
     let out = run(&host, dir, &extra)?;
     let summary = read(&summary)?;
@@ -408,6 +578,11 @@ fn inter_round(checkout: &Checkout, dir: &Path, record: &Path) -> Result<Vec<Str
     let outcome = review_gate::parse_outcome(&outcome).map_err(|e| e.to_string())?;
     let kept = read(dir.join(ROUND))?;
     let kept = Round::parse(&kept).map(|r| r.head);
+    let consulted = read(dir.join(review_run::CONSULTED))?;
+    let consulted = review_gate::parse_consulted(&consulted).map_err(|e| e.to_string())?;
+    let pack = read(dir.join("review/packs/review-code.md"))?;
+    let answers = read(dir.join(CARRY))?;
+    let answers: Kept = serde_json::from_str(&answers).map_err(|e| format!("{CARRY}: {e}"))?;
 
     Ok(inter_problems(&Inter {
         ran: &ran,
@@ -415,12 +590,69 @@ fn inter_round(checkout: &Checkout, dir: &Path, record: &Path) -> Result<Vec<Str
         outcome: &outcome,
         kept: kept.as_deref().ok(),
         summary: &summary,
+        consulted: &consulted,
+        pack: &pack,
+        kept_answers: &answers,
+    }))
+}
+
+/// The interdiff round of a file changed since the first review, with a
+/// blocking finding of the spec generalist open on it, though none of its
+/// specialists reads that file.
+fn rerun_round(
+    checkout: &Checkout,
+    dir: &Path,
+    (record, carry): (&Path, &Path),
+) -> Result<Vec<String>, String> {
+    lay(checkout, dir, "changed")?;
+    let found = previous(dir, &[KEPT])?;
+    let text = read(&found)?;
+    let mut open: Vec<Tracked> = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    open.push(Tracked {
+        agent: "review-spec".to_owned(),
+        ..blocking(CHANGED)
+    });
+    put(
+        &found,
+        &serde_json::to_string(&open).map_err(|e| e.to_string())?,
+    )?;
+    let host = ControlHost::default();
+    let out = run(&host, dir, &flags(&found, record, true, Some(carry)))?;
+    let ran = host.commands().iter().map(agent_of).collect();
+    let pack = read(dir.join("review/packs/review-spec.md"))?;
+
+    Ok(rerun_problems(&Rerun {
+        ran: &ran,
+        out: &out,
+        pack: &pack,
+    }))
+}
+
+/// The interdiff round of a file changed since the first review, handed
+/// no generalists' answers.
+fn unanswered_round(checkout: &Checkout, dir: &Path, record: &Path) -> Result<Vec<String>, String> {
+    lay(checkout, dir, "changed")?;
+    let found = previous(dir, &[KEPT])?;
+    let host = ControlHost::default();
+    let out = run(&host, dir, &flags(&found, record, true, None))?;
+    let ran = host.commands().iter().map(agent_of).collect();
+    let outcome = read(dir.join(review_run::OUTCOME))?;
+    let outcome = review_gate::parse_outcome(&outcome).map_err(|e| e.to_string())?;
+
+    Ok(fallback_problems(&Fallback {
+        ran: &ran,
+        out: &out,
+        outcome: &outcome,
     }))
 }
 
 /// The interdiff round of a pull request that dropped a file the previous
 /// review held a blocking finding on.
-fn dropped_round(checkout: &Checkout, dir: &Path, record: &Path) -> Result<Vec<String>, String> {
+fn dropped_round(
+    checkout: &Checkout,
+    dir: &Path,
+    (record, carry): (&Path, &Path),
+) -> Result<Vec<String>, String> {
     lay(checkout, dir, "same")?;
     let (gone, kept) = (
         section(DROPPED, "same"),
@@ -431,14 +663,17 @@ fn dropped_round(checkout: &Checkout, dir: &Path, record: &Path) -> Result<Vec<S
     put(&dir.join("review/diffs/test-engineer-unit.diff"), "")?;
     let found = previous(dir, &[DROPPED])?;
     let summary = dir.join("summary.md");
-    let mut extra = flags(&found, record, true);
+    let mut extra = flags(&found, record, true, Some(carry));
     extra.extend(["--summary".to_owned(), summary.display().to_string()]);
-    let out = run(&ControlHost::default(), dir, &extra)?;
+    let host = ControlHost::default();
+    let out = run(&host, dir, &extra)?;
+    let ran = host.commands().iter().map(agent_of).collect();
     let summary = read(&summary)?;
     let outcome = read(dir.join(review_run::OUTCOME))?;
     let outcome = review_gate::parse_outcome(&outcome).map_err(|e| e.to_string())?;
 
     Ok(dropped_problems(&Dropped {
+        ran: &ran,
         out: &out,
         outcome: &outcome,
         summary: &summary,
@@ -447,11 +682,15 @@ fn dropped_round(checkout: &Checkout, dir: &Path, record: &Path) -> Result<Vec<S
 
 /// The interdiff round whose blocking finding was on the changed file and
 /// is not found again, followed in the same run by a full round.
-fn followed_round(checkout: &Checkout, dir: &Path, record: &Path) -> Result<Vec<String>, String> {
+fn followed_round(
+    checkout: &Checkout,
+    dir: &Path,
+    (record, carry): (&Path, &Path),
+) -> Result<Vec<String>, String> {
     lay(checkout, dir, "changed")?;
     let found = previous(dir, &[CHANGED])?;
     let host = ControlHost::default();
-    let out = run(&host, dir, &flags(&found, record, true))?;
+    let out = run(&host, dir, &flags(&found, record, true, Some(carry)))?;
     let outcome = read(dir.join(review_run::OUTCOME))?;
     let diff = read(dir.join("review/diffs/lang-rust.diff"))?;
 

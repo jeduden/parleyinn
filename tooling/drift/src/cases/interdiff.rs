@@ -14,6 +14,7 @@ const FETCH: &str = "scripts/review-previous.sh";
 const INTERDIFF: &str = "tooling/review-run/src/interdiff.rs";
 const CLI: &str = "tooling/review-run/src/cli.rs";
 const GATE: &str = "tooling/review-gate/src/lib.rs";
+const CARRY: &str = "tooling/review-run/src/carry.rs";
 const DIFF: &str = "tooling/review-bundle/src/diff.rs";
 
 /// The engineering check of how a later round is decided, wired, run
@@ -27,7 +28,7 @@ fn check() -> Check {
 
 /// The drifts a later round exists to rule out (ENG-47, I6, I2).
 pub(super) fn review_interdiff_cases() -> Vec<Case> {
-    [wiring_cases(), decision_cases(), run_cases()].concat()
+    [wiring_cases(), decision_cases(), run_cases(), carry_cases()].concat()
 }
 
 /// The drifts of the workflow and its scripts.
@@ -71,6 +72,98 @@ fn wiring_cases() -> Vec<Case> {
             Injection::replace(WORKFLOW, "            review/round.json\n", ""),
             check(),
             "keeps no review/round.json",
+        ),
+    ]
+}
+
+/// The drifts of what the review does with each generalist's answer on
+/// the previous head: handing it on, carrying, handing it to a generalist
+/// that runs, and counting one with none to carry.
+fn carry_cases() -> Vec<Case> {
+    vec![
+        case(
+            "the generalists' answers never handed to review-run",
+            "ENG-47",
+            Injection::replace(
+                FETCH,
+                "round_args=\"$round_args --carry=$dir/generalists.json\"",
+                "round_args=\"$round_args\"",
+            ),
+            check(),
+            "hands review-run no generalists' answers",
+        ),
+        case(
+            "the generalists' answers left out of the scrub of the Claude token",
+            "ENG-47",
+            Injection::replace(
+                "scripts/review-scrub.sh",
+                " --path review/generalists.json",
+                "",
+            ),
+            check(),
+            "generalists' answers are not scrubbed",
+        ),
+        case(
+            "the generalists' answers not kept beside the tracked findings",
+            "ENG-47",
+            Injection::replace(WORKFLOW, "            review/generalists.json\n", ""),
+            check(),
+            "keeps no review/generalists.json",
+        ),
+        case(
+            "a generalist with an open finding of its own at a changed file carried instead of run",
+            "ENG-47",
+            Injection::replace(
+                CARRY,
+                ".any(|t| &t.agent == name && interdiff.dispatch.contains(&t.fid.path));",
+                ".any(|_| false);",
+            ),
+            check(),
+            "is not run again",
+        ),
+        case(
+            "a generalist with no answer to carry left out, unnamed and uncounted",
+            "ENG-47",
+            Injection::replace(
+                CARRY,
+                "(_, _, Err(why)) => out.fallback.push((name.clone(), why)),",
+                "(_, _, Err(_)) => {}",
+            ),
+            check(),
+            "does not run it normally, counted",
+        ),
+        case(
+            "a generalist that runs handed none of its answer on the previous head",
+            "ENG-47",
+            Injection::replace(
+                CARRY,
+                "    for (name, answer) in &carrying.handed {",
+                "    for (name, answer) in carrying.handed.iter().filter(|_| false) {",
+            ),
+            check(),
+            "weighing pack",
+        ),
+        case(
+            "a carried answer not kept for the review after",
+            "ENG-47",
+            Injection::replace(
+                CARRY,
+                "        kept.answers = carrying.carried.clone();",
+                "        kept.answers = BTreeMap::new();",
+            ),
+            check(),
+            "keep the carried answer",
+        ),
+        case(
+            "the job summary naming no generalist carried",
+            "ENG-47",
+            Injection::replace(
+                CLI,
+                "    if !said.is_empty() {\n        add_to_summary_scrubbed(path, said.trim()",
+                "    if said.is_empty() {\n        add_to_summary_scrubbed(path, said.trim()",
+            ),
+            check(),
+            "which generalist it carried",
         ),
     ]
 }

@@ -1,16 +1,22 @@
 //! ENG-47: a later round of a pull request's review reads only the files
 //! whose diff changed. Each review keeps, beside its tracked findings,
 //! `review/round.json`, the head it reviewed and a digest of each
-//! file's diff; the review job fetches the previous review's from the
+//! file's diff, and `review/generalists.json`, each generalist's answer
+//! and the dispatch it weighed under; the review job fetches the previous review's from the
 //! same artifact as its findings with `scripts/review-previous.sh`, says
 //! by git whether its head is an ancestor of this head, and hands both to
-//! `review-run` as `--round` and `--round-ancestor`. `review-run` decides
+//! `review-run` as `--round`, `--round-ancestor` and `--carry`. `review-run` decides
 //! the round from that record, the previous findings and the two diffs
 //! alone, dispatches only the changed files' specialists with the open
 //! findings on them to check again, carries the other open findings
 //! marked carried, says its mode in the job summary, and follows an
 //! interdiff round that leaves no open blocking finding with a full round
-//! of the head in the same run. The review gate never approves from an
+//! of the head in the same run. A generalist none of whose specialists is
+//! dispatched, with no open finding of its own at a changed file, does not
+//! run: its answer on the previous head stands, named as carried from that
+//! head and counted; one that runs is handed its answer in its weighing
+//! pack; one with no usable answer runs normally, named and counted. The
+//! review gate never approves from an
 //! interdiff round and names such an approval malformed. The checks read
 //! the workflow and its scripts, and run the decision, `review-run`
 //! with a stand-in for the `claude` command line, and the gate.
@@ -29,8 +35,9 @@ use crate::review_workflow::load;
 mod rounds;
 
 pub use rounds::{
-    Dropped, First, Followed, Inter, capped_problems, dropped_problems, first_problems,
-    followed_problems, full_problems, inter_problems, round_problems,
+    Dropped, Fallback, First, Followed, Inter, Rerun, capped_problems, dropped_problems,
+    fallback_problems, first_problems, followed_problems, full_problems, inter_problems,
+    rerun_problems, round_problems,
 };
 
 /// The workflow the check reads.
@@ -97,6 +104,14 @@ pub fn workflow_problems(job: &str) -> Vec<String> {
             "--round-ancestor",
             "says nothing to review-run of whether the previous head is an ancestor",
         ),
+        (
+            "generalists.json",
+            "fetches no generalists' answers from the previous review's artifact",
+        ),
+        (
+            "--carry",
+            "hands review-run no generalists' answers of the previous review",
+        ),
     ] {
         if fetch.is_none_or(|s| !s.contains(needle)) {
             problems.push(format!("the step that fetches the previous findings {why}"));
@@ -114,9 +129,21 @@ pub fn workflow_problems(job: &str) -> Vec<String> {
     {
         problems.push("the round record is not scrubbed of the Claude token".to_owned());
     }
+    if !steps
+        .iter()
+        .any(|s| s.contains("review-eval -- scrub") && s.contains("--path review/generalists.json"))
+    {
+        problems.push("the generalists' answers are not scrubbed of the Claude token".to_owned());
+    }
     let upload = steps
         .iter()
         .find(|s| s.contains("upload-artifact") && s.contains(UPLOAD_NAME));
+    if upload.is_none_or(|s| !s.contains("review/generalists.json")) {
+        problems.push(
+            "the step that uploads the tracked findings keeps no review/generalists.json beside them"
+                .to_owned(),
+        );
+    }
     if upload.is_none_or(|s| !s.contains("review/round.json")) {
         problems.push(
             "the step that uploads the tracked findings keeps no review/round.json beside them"

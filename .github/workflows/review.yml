@@ -254,9 +254,8 @@ jobs:
       - name: Summarize the review's run list
         if: always() && steps.pull_head.outputs.number != ''
         run: scripts/review-run-list-summary.sh
-      # The reports and the answers, for the post job's gate and the review's readers, and the
-      # verdict with what it was decided on, for a comment's review of the same head. A review that
-      # failed keeps what it wrote too, so its author can read why.
+      # The reports and answers, for the post job's gate and the review's readers, and the verdict
+      # with its grounds, for a comment's review of the same head; a failed review keeps its files.
       - name: Keep the specialists' reports
         if: always() && steps.scrub.outputs.scrubbed == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -275,7 +274,7 @@ jobs:
             review/gaps.json
             review/dispatch.json
           if-no-files-found: error
-      # This review's findings and round (ENG-47), per pull request, for its next review.
+      # This review's findings, round and generalists' answers (ENG-47), per pull request, for its next review.
       - name: Keep the tracked findings for the next review
         if: always() && steps.review.outcome == 'success' && steps.scrub.outputs.scrubbed == 'true' && steps.scrub.outcome == 'success'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -285,6 +284,7 @@ jobs:
             review/findings.json
             review/findings.md
             review/round.json
+            review/generalists.json
           retention-days: 90
           if-no-files-found: error
       # What this review spent, however it ended, per attempt, for the next to sum.

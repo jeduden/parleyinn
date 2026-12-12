@@ -13,13 +13,15 @@ const JOB_TEXT: &str = r#"      - name: Fetch the previous findings
           review-run previous select --of findings
           git merge-base --is-ancestor "$OLD" "$HEAD_SHA"
           echo "round.json fetched"
+          echo "generalists.json fetched"
+          echo "round_args=$round_args --carry=g"
           echo "round_args=--round=r --round-ancestor=yes" >> "$GITHUB_OUTPUT"
       - name: Review
         env:
           ROUND_ARGS: ${{ steps.previous.outputs.round_args }}
         run: cargo run -p review-run -- --workdir w $ROUND_ARGS # outputs.round_args
       - name: Scrub
-        run: cargo run -p review-eval -- scrub --path review/round.json
+        run: cargo run -p review-eval -- scrub --path review/round.json --path review/generalists.json
       - name: Keep the tracked findings
         uses: actions/upload-artifact@x
         with:
@@ -27,6 +29,7 @@ const JOB_TEXT: &str = r#"      - name: Fetch the previous findings
           path: |
             review/findings.json
             review/round.json
+            review/generalists.json
 "#;
 
 fn job() -> String {
@@ -87,7 +90,7 @@ const REVIEW_STEP: &str = "      - name: Review\n        env:\n          ROUND_A
     $ROUND_ARGS # outputs.round_args\n";
 const UPLOAD_STEP: &str = "      - uses: actions/upload-artifact@x\n        with:\n          \
     name: review-findings-pr-${{ steps.pull_head.outputs.number }}\n          path: |\n            \
-    review/round.json\n";
+    review/round.json\n            review/generalists.json\n";
 
 #[test]
 fn the_needles_are_found_through_the_scripts_the_job_runs() {
@@ -165,7 +168,7 @@ fn the_job_fixture_is_clean() {
 fn a_job_with_none_of_it_names_every_part() {
     let got = workflow_problems("      - run: x\n");
 
-    assert_eq!(got.len(), 7, "{got:?}");
+    assert_eq!(got.len(), 11, "{got:?}");
 }
 
 #[test]
