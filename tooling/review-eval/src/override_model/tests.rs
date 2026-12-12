@@ -112,17 +112,6 @@ fn applying_names_why_it_could_not() {
     .unwrap();
     let err = over("opus").apply(binary.path()).unwrap_err();
     assert!(err.contains("read "), "{err}");
-
-    let locked = tree_with(AGENT);
-    let file = locked.path().join(".claude/agents/review-x.md");
-    let mut perms = fs::metadata(&file).unwrap().permissions();
-    perms.set_readonly(true);
-    fs::set_permissions(&file, perms).unwrap();
-    // A read-only file refuses the write, but not to a user who may
-    // override it, so the check holds only where the refusal happened.
-    if let Err(err) = over("opus").apply(locked.path()) {
-        assert!(err.contains("write "), "{err}");
-    }
 }
 
 #[test]
@@ -137,4 +126,11 @@ fn a_link_is_no_agent_file() {
         .unwrap_err();
 
     assert!(err.contains("no .claude/agents/review-link.md"), "{err}");
+}
+
+#[test]
+fn a_file_that_cannot_be_written_names_why() {
+    let err = save(Path::new("/dev/full"), "x").unwrap_err();
+
+    assert!(err.starts_with("write /dev/full: "), "{err}");
 }

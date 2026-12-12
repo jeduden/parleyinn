@@ -117,8 +117,13 @@ impl Override {
         let shown = file.display();
         let text = fs::read_to_string(&file).map_err(|e| format!("read {shown}: {e}"))?;
         let rewritten = rewrite(&text, &self.model).map_err(|e| format!("{shown}: {e}"))?;
-        fs::write(&file, rewritten).map_err(|e| format!("write {shown}: {e}"))
+        save(&file, &rewritten)
     }
+}
+
+/// Writes `text` to `file`.
+fn save(file: &Path, text: &str) -> Result<(), String> {
+    fs::write(file, text).map_err(|e| format!("write {}: {e}", file.display()))
 }
 
 /// `text` with the `model:` line of its front matter naming `model`, every
