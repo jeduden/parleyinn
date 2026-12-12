@@ -363,3 +363,22 @@ fn the_carry_flag_goes_with_the_round() {
     assert_eq!(code, EXIT_USAGE, "{err}");
     assert!(err.contains("--carry goes with --round"), "{err}");
 }
+
+#[test]
+fn an_answer_the_round_cannot_hand_over_fails_the_review_naming_why() {
+    let dir = two();
+    let hold = TempDir::new().unwrap();
+    let prior = previous(hold.path(), Some("none — nothing to add —"));
+    // A file where the directory of the answers handed over belongs.
+    fs::write(dir.path().join("review/previous"), "not a directory").unwrap();
+    let host = FakeHost::new(fake::either);
+    let mut extra: Vec<&str> = prior.iter().map(String::as_str).collect();
+    extra.push("--breaker-fraction=1");
+
+    let (code, out, _) = run_with(&host, dir.path(), &extra);
+
+    assert_eq!(code, EXIT_FAILURE);
+    assert!(out.starts_with("failed="), "{out}");
+    assert!(out.contains("remove "), "{out}");
+    assert!(host.agents().is_empty());
+}

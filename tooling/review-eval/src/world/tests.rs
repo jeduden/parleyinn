@@ -767,3 +767,39 @@ fn a_write_names_its_path_when_it_fails() {
         "{err}"
     );
 }
+
+#[test]
+fn build_names_a_previous_answer_it_cannot_write() {
+    let repo = TempDir::new().unwrap();
+    repository(repo.path());
+    // A file where the answer's directory belongs.
+    fs::create_dir_all(repo.path().join("review")).unwrap();
+    fs::write(repo.path().join("review/previous"), "not a directory").unwrap();
+    let host = FakeHost::new(repo.path());
+    let component = load(repo.path(), "review-code").unwrap();
+    let mut case = unwrap_case();
+    case.component = "review-code".to_owned();
+    case.previous = Some(crate::pack::Previous {
+        head: "a".repeat(40),
+        changed: Vec::new(),
+        answer: "none — nothing to add — review-code".to_owned(),
+    });
+    let dir = TempDir::new().unwrap();
+
+    let failed = build(
+        &host,
+        repo.path(),
+        repo.path(),
+        &component,
+        &case,
+        dir.path(),
+        &Mutex::new(()),
+    );
+
+    let message = failed.unwrap_err();
+    assert!(message.starts_with("write "), "{message}");
+    assert!(
+        message.contains("review/previous/review-code.json"),
+        "{message}"
+    );
+}
