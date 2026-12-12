@@ -22,7 +22,7 @@ pub const CONSULTANT_TURNS: usize = 40;
 /// evaluation holds it to one fixed model.
 pub const CONSULTANT_MODEL: &str = "claude-sonnet-5-5";
 /// The directory of the agents, relative to the tree.
-const AGENTS: &str = ".claude/agents";
+pub const AGENTS: &str = ".claude/agents";
 /// The prefixes of the specialists the dispatch instantiates per SRS
 /// section and per domain-model file.
 const SECTION_PREFIX: &str = "srs-";

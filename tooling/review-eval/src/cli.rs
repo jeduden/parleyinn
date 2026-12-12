@@ -7,7 +7,9 @@
 //! `stage-credential` writes the Claude token it is handed into
 //! a credentials file no agent reads, and `scrub` replaces every form
 //! of that token in the files a job keeps, failing closed when it found
-//! one (ENG-28).
+//! one (ENG-28). `override-model` rewrites the model one agent runs on in
+//! a tree, for the stability measurement's comparison of one agent on two
+//! models (ENG-32).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -28,7 +30,8 @@ use crate::plan::{self, Planned};
 use crate::score::{CaseRecord, RunRecord, Scorecard, SuiteRecord, decided};
 use crate::secret::{self, Scrubber};
 use crate::{
-    CASES, DEADLINE_SECONDS, check, compare, grade, published, report, requirements, runner, world,
+    CASES, DEADLINE_SECONDS, check, compare, grade, override_model, published, report, requirements,
+    runner, world,
 };
 
 /// Every case passed, or the command had nothing to fail on.
@@ -51,6 +54,7 @@ pub const USAGE: &str = "usage: review-eval check [--checkout DIR] [--tree DIR] 
                        [--repetitions N] [--passes K] [--parallel P] [--deadline SECONDS]
        review-eval stage-credential --dir DIR
        review-eval scrub [--credential DIR] (--path PATH)...
+       review-eval override-model --tree DIR --override AGENT=MODEL
        review-eval compare --published FILE --scorecard FILE
        review-eval publish --scorecard FILE --into FILE";
 
@@ -121,6 +125,7 @@ pub fn run_with(
         "run" => run_command(host, &flags, token, stdout, stderr),
         "stage-credential" => stage_command(&flags, token, stdout),
         "scrub" => scrub_command(&flags, token, stdout),
+        "override-model" => override_command(&flags, stdout),
         "compare" => compare_command(&flags, stdout),
         "publish" => publish_command(&flags, stdout),
         other => Err(Usage(format!("no command {other}"))),
@@ -323,6 +328,18 @@ fn stage_command(
     let token = token.ok_or_else(|| Failed(format!("{TOKEN_VAR} is not set")))?;
     credential::stage(Path::new(&dir), token)?;
     let _ = writeln!(stdout, "staged the Claude token under {dir}");
+
+    Ok(EXIT_OK)
+}
+
+/// Rewrites the model of the agent `--override` names in `--tree`.
+fn override_command(flags: &Flags, stdout: &mut dyn Write) -> Result<u8, Problem> {
+    only(flags, &["tree", "override"])?;
+    let tree = required(flags, "tree")?;
+    let given = required(flags, "override")?;
+    let over = override_model::parse(&given)?;
+    over.apply(Path::new(&tree))?;
+    let _ = writeln!(stdout, "{} now runs on {}", over.agent, over.model);
 
     Ok(EXIT_OK)
 }

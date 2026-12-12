@@ -828,6 +828,7 @@ fn a_report_or_grade_that_cannot_be_written_is_noted_on_its_run() {
 mod consent;
 mod credential;
 mod ids;
+mod override_model;
 mod progress;
 mod publish;
 

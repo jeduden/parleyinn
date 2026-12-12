@@ -25,6 +25,7 @@ pub mod diff;
 pub mod grade;
 pub mod host;
 pub mod log;
+pub mod override_model;
 pub mod pack;
 pub mod plan;
 pub mod process;
