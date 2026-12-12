@@ -85,6 +85,14 @@ is short, because a finding found late costs a whole round.
   report and each agent whose answer key changed, so a slip costs one run.
   `review-run --answers DIR` also reuses every stored answer whose key is
   unchanged; no workflow gives it a store yet.
+  `--sessions DIR` is off unless given, and no workflow uses it yet. Each
+  generalist then keeps its harness session in `DIR`, and in a later
+  interdiff round resumes it, told only what the push changed, so its earlier
+  conversation is read from the hour's prompt cache and not paid for again.
+  It resumes only a session that ended at the previous review's head, in the
+  same work directory, not more than 50 minutes ago, ten short of the cache's
+  hour; any other run is fresh, and `usage.json` says for each generalist
+  whether it resumed and why not. Specialists never resume.
   A review that aborts on a mass failure of its specialists says so
   apart from any finding: fix the outage or prompt, then `--resume`.
 - The review reads the head merged into main, as landing it would leave
