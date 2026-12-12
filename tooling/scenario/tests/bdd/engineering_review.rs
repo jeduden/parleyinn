@@ -389,6 +389,17 @@ fn interdiff_round_is_followed_by_a_full_one(_w: &mut World) -> Result<(), Strin
 }
 
 #[then(
+    regex = r"^an interdiff round runs no generalist none of whose specialists it dispatches and with no open finding of its own at a dispatched file, carries its answer on the previous head named, counted and never consulted, gives a generalist it runs its answer to keep or weigh again, and runs normally, named and counted, one with no usable answer$"
+)]
+fn interdiff_round_carries_a_generalists_answer(w: &mut World) -> Result<(), String> {
+    let work = testkit::TempDir::new().map_err(|e| format!("make a work directory: {e}"))?;
+    outcome(engineering::review_interdiff::round_problems(
+        eng(w).checkout()?,
+        work.path(),
+    ))
+}
+
+#[then(
     regex = r"^review-run runs no more an agent whose gap recurred the same way in two resumes in a row, and names it stalled in a blocking finding so a person acts$"
 )]
 fn review_run_stalls(w: &mut World) -> Result<(), String> {
