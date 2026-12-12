@@ -28,7 +28,14 @@ fn check() -> Check {
 
 /// The drifts a later round exists to rule out (ENG-47, I6, I2).
 pub(super) fn review_interdiff_cases() -> Vec<Case> {
-    [wiring_cases(), decision_cases(), run_cases(), carry_cases()].concat()
+    [
+        wiring_cases(),
+        decision_cases(),
+        run_cases(),
+        carry_cases(),
+        answer_cases(),
+    ]
+    .concat()
 }
 
 /// The drifts of the workflow and its scripts.
@@ -110,6 +117,12 @@ fn carry_cases() -> Vec<Case> {
             check(),
             "keeps no review/generalists.json",
         ),
+    ]
+}
+
+/// The drifts of which generalist is carried, run again or run normally.
+fn answer_cases() -> Vec<Case> {
+    vec![
         case(
             "a generalist with an open finding of its own at a changed file carried instead of run",
             "ENG-47",

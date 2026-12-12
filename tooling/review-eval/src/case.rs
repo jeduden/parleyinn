@@ -226,6 +226,22 @@ fn one_or_many<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<String>, D:
     })
 }
 
+/// Refuses a previous answer `previous` that is a specialist's, or whose
+/// head is no commit id, in the case `at` of `component`.
+fn check_previous(at: &str, component: &str, previous: &Previous) -> Result<(), String> {
+    if kind_of(component) != Kind::Generalist {
+        return Err(format!("{at}: gives a previous answer to a specialist"));
+    }
+    let head = &previous.head;
+    if !matches!(head.len(), 40 | 64)
+        || !head.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    {
+        return Err(format!("{at}: previous head {head:?} is no commit id"));
+    }
+
+    Ok(())
+}
+
 impl Case {
     /// Reads the case `name` of `component` from `text`.
     ///
@@ -274,22 +290,9 @@ impl Case {
         if edits.is_empty() {
             return Err(format!("{at}: makes no edit"));
         }
-        if let Some(previous) = &file.previous {
-            if kind_of(component) != Kind::Generalist {
-                return Err(format!("{at}: gives a previous answer to a specialist"));
-            }
-            if !matches!(previous.head.len(), 40 | 64)
-                || !previous
-                    .head
-                    .bytes()
-                    .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
-            {
-                return Err(format!(
-                    "{at}: previous head {:?} is no commit id",
-                    previous.head
-                ));
-            }
-        }
+        file.previous
+            .as_ref()
+            .map_or(Ok(()), |p| check_previous(&at, component, p))?;
         let mut expect = file.expect;
         expect.outcome = outcomes(&expect.outcome).map_err(|e| format!("{at}: {e}"))?;
         if let Some(bad) = [

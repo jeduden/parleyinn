@@ -39,7 +39,6 @@ fn kept_of(head: &str, generalists: &[(&str, &str)]) -> Kept {
                     },
                 )
             })
-            .into_iter()
             .collect(),
     }
 }
