@@ -122,7 +122,7 @@ may also name an expectation the reviewer met in other words.
   evaluation's default for an agent that names none, or the one `--model`
   names. `review-run` starts each agent of a review through the same runner.
   Each run, a case's too, has its tier's cost cap, `--max-budget-usd`, and
-  writes the five-minute prompt cache, not the dearer hour's. It refuses a
+  writes the hour's cache, which one pull request's reviews reuse. It refuses a
   component whose front matter names a key outside name, description, tools,
   model, effort, maxTurns and generalist, or a tool its kind may not use, so a
   definition under test cannot start a process or widen its reach (I4).
