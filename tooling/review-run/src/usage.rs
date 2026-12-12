@@ -11,6 +11,7 @@
 use serde::Serialize;
 
 use crate::run::AgentRun;
+use crate::sessions::Note;
 
 /// One agent's usage.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -42,6 +43,10 @@ pub struct AgentUsage {
     /// not.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub answer_store: bool,
+    /// For a generalist of a review that keeps harness sessions,
+    /// whether it resumed its session and why; absent otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub session: Option<Note>,
 }
 
 /// Each run's usage, the most cached first, then by name; a run reused
@@ -67,6 +72,7 @@ pub fn usage(runs: &[AgentRun], resumed_from: Option<&str>) -> Vec<AgentUsage> {
                     .map(str::to_owned),
                 answer_key: run.answer_key.clone(),
                 answer_store: run.from_store,
+                session: run.session.clone(),
             };
             for m in run.log.usage.values() {
                 u.calls += m.calls;

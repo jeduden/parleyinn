@@ -60,6 +60,7 @@ fn told_to(
         keys: None,
         store: None,
         scrubber: None,
+        sessions: None,
         progress: &|l| lines.lock().unwrap().push(l.to_owned()),
     })
     .unwrap();
@@ -880,6 +881,7 @@ fn a_deep_review_of_twenty_nine_agents_runs_them_all_sixteen_specialists_at_most
         keys: None,
         store: None,
         scrubber: None,
+        sessions: None,
         progress: &|_| {},
     })
     .unwrap();

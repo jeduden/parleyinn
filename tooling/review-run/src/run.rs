@@ -138,6 +138,9 @@ pub struct AgentRun {
     /// run's reported cost, or its tier's cap for a run that was charged
     /// and reported none ([`crate::retry::billed`]).
     pub charged: f64,
+    /// For a generalist of a review that keeps harness sessions, whether
+    /// it resumed its session and why; none otherwise.
+    pub session: Option<crate::sessions::Note>,
 }
 
 impl AgentRun {
@@ -168,6 +171,7 @@ impl AgentRun {
             answer_key: None,
             store_failed: false,
             charged: 0.0,
+            session: None,
         }
     }
 
@@ -210,6 +214,9 @@ pub struct Review<'a> {
     /// The scrubber of the Claude token; an answer it finds the token
     /// in is never stored (ENG-28). None without a token to scrub.
     pub scrubber: Option<&'a review_eval::secret::Scrubber>,
+    /// The kept harness sessions a generalist may resume; none when the
+    /// review keeps none.
+    pub sessions: Option<&'a crate::sessions::Sessions>,
     pub progress: &'a (dyn Fn(&str) + Sync),
 }
 
@@ -239,6 +246,7 @@ pub fn review(
         keys: None,
         store: None,
         scrubber: None,
+        sessions: None,
         progress,
     })
 }
@@ -439,6 +447,7 @@ pub(crate) fn attempt(
     unit: &Unit,
     (deadline, known, cap): (Duration, &BTreeSet<String>, f64),
     note: Option<&str>,
+    session: Option<&Resumes>,
 ) -> (AgentRun, Option<String>) {
     let (name, kind) = (unit.name.as_str(), unit.kind);
     let component = match component::load(workdir, name) {
@@ -484,6 +493,9 @@ pub(crate) fn attempt(
     let diff = unit.part.as_ref().map(|part| part.diff.as_str());
     let mut command = runner::command_over(&component, &world, None, &log_path, deadline, diff);
     runner::cap(&mut command, cap);
+    if let Some(session) = session {
+        keep_session(&mut command.args, session, &pack::file_of(name));
+    }
     match &unit.part {
         Some(part) => told(&mut command.args, &part.note),
         None if kind == Kind::Specialist => {
@@ -519,6 +531,27 @@ pub(crate) fn attempt(
     }
 
     (run, report)
+}
+
+/// What a generalist's run does with the harness session it is kept in.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Resumes<'a> {
+    /// The session to resume; none for a fresh one that is kept.
+    pub(crate) id: Option<&'a str>,
+}
+
+/// Makes `args`, a generalist's command line, keep its session: the
+/// harness persists it, and a resumed run goes on from session `id`
+/// told only that a push followed, every other flag as before.
+fn keep_session(args: &mut Vec<String>, session: &Resumes, pack: &str) {
+    args.retain(|a| a != "--no-session-persistence");
+    if let Some(id) = session.id {
+        args.extend(["--resume".to_owned(), id.to_owned()]);
+        let at = args.iter().position(|a| a == "-p").map(|at| at + 1);
+        if let Some(prompt) = at.and_then(|at| args.get_mut(at)) {
+            *prompt = crate::sessions::resumed_prompt(pack);
+        }
+    }
 }
 
 /// Why the run `log` reads did not run, its log holding no model call,

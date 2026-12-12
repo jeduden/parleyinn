@@ -60,6 +60,7 @@ use crate::resume::{self, Resume};
 use crate::round;
 use crate::run::{self, AgentRun, Options};
 use crate::run_id::{self, RUN_ID};
+use crate::sessions::{self, Sessions};
 use crate::stall;
 use crate::store::Store;
 use crate::usage::{self, AgentUsage};
@@ -79,7 +80,7 @@ pub const USAGE: &str = "usage: review-run --workdir DIR [--parallel N] [--deadl
 [--breaker-fraction N/D] \
 [--answers DIR [--answers-read-only]] [--previous FINDINGS] \
 [--round ROUND --round-ancestor yes|no] [--max-resumes N] [--summary FILE] \
-[--credential DIR]\n\
+[--credential DIR] [--sessions DIR]\n\
        review-run answers drop KEY --answers DIR\n\
        review-run usage --workdir DIR --out DIR [--previous USAGE_JSON] [--previous-missing REASON] [--spent-before USD] [--credential DIR]";
 
@@ -107,6 +108,9 @@ pub struct Args {
     pub max_resumes: u32,
     /// The directory the Claude token was staged in, when given.
     pub credential: Option<String>,
+    /// The directory a generalist's harness session is kept in between
+    /// reviews, when given; off without it.
+    pub sessions: Option<String>,
 }
 
 /// Runs the command on `args` and returns its exit code. It is `main`
@@ -217,6 +221,8 @@ struct Prepared {
     restore: Vec<(PathBuf, String)>,
     /// What the rounds of this run before this one charged.
     earlier: f64,
+    /// The kept harness sessions a generalist may resume, when given.
+    sessions: Option<Sessions>,
 }
 
 /// Reads the review `args` name: its plan, the ids its reports may cite,
@@ -288,6 +294,8 @@ fn prepare(
         None => None,
     };
 
+    let sessions = kept_sessions(args, id.head.clone(), &mode);
+
     Ok(Prepared {
         plan,
         known,
@@ -302,6 +310,31 @@ fn prepare(
         unreadable,
         restore,
         earlier: 0.0,
+        sessions,
+    })
+}
+
+/// The kept harness sessions `args` name, for a review of `head` in
+/// round `mode`: the previous review's head is its round record's.
+fn kept_sessions(args: &Args, head: Option<String>, mode: &Mode) -> Option<Sessions> {
+    let dir = args.sessions.as_ref()?;
+    let credential =
+        (args.credential.as_deref()).and_then(|dir| credential::locate(Path::new(dir)).ok());
+    let previous_head = (args.round.as_ref())
+        .and_then(|prior| round::read(&prior.file).ok())
+        .map(|round| round.head);
+
+    Some(Sessions {
+        dir: dir.into(),
+        config: sessions::config_of(
+            credential.as_deref(),
+            std::env::var(credential::CONFIG_VAR).ok().as_deref(),
+            std::env::var("HOME").ok().as_deref(),
+        ),
+        head,
+        previous_head,
+        interdiff: matches!(mode, Mode::Interdiff(_)),
+        now: Box::new(sessions::unix_now),
     })
 }
 
@@ -411,6 +444,7 @@ fn one_round(
         keys: p.keys.as_ref(),
         store: p.store.as_ref(),
         scrubber: Some(scrubber),
+        sessions: p.sessions.as_ref(),
         progress,
     })?;
     scrub_agent_output(workdir, scrubber, leaks, &mut runs)?;
@@ -827,7 +861,7 @@ impl Written<'_> {
 }
 
 /// The flags that take a value.
-const FLAGS: [&str; 16] = [
+const FLAGS: [&str; 17] = [
     "workdir",
     "parallel",
     "deadline",
@@ -844,6 +878,7 @@ const FLAGS: [&str; 16] = [
     "round-ancestor",
     "max-resumes",
     "credential",
+    "sessions",
 ];
 
 /// Reads `--name value` and `--name=value` pairs: the work directory,
@@ -855,7 +890,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
     let (mut head, mut only, mut from, mut summary, mut credential) =
         (None, None, None, None, None);
     let (mut answers, mut read_only, mut previous) = (None, false, None);
-    let (mut round, mut ancestor) = (None, None);
+    let (mut round, mut ancestor, mut sessions) = (None, None, None);
     let mut max_resumes = stall::MAX_RESUMES;
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
@@ -894,6 +929,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
             "round-ancestor" => ancestor = Some(yes_or_no(name, &value)?),
             "max-resumes" => max_resumes = positive(name, &value)?,
             "credential" => credential = Some(value),
+            "sessions" => sessions = Some(value),
             _ => summary = Some(value),
         }
     }
@@ -924,6 +960,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
         round,
         max_resumes,
         credential,
+        sessions,
     })
 }
 

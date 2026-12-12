@@ -16,6 +16,7 @@ mod controls;
 mod generalist;
 mod read;
 mod resume;
+mod sessions;
 
 fn plan(dispatch: &str) -> Plan {
     Plan {

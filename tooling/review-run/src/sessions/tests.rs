@@ -160,7 +160,10 @@ fn a_run_s_session_is_kept_with_its_head_and_end() {
 
     s.keep("review-code", &log("sid-9", "/w/x")).unwrap();
 
-    assert_eq!(fs::read_to_string(s.transcript("review-code")).unwrap(), "line\n");
+    assert_eq!(
+        fs::read_to_string(s.transcript("review-code")).unwrap(),
+        "line\n"
+    );
     let record: Record =
         serde_json::from_str(&fs::read_to_string(s.record_file("review-code")).unwrap()).unwrap();
     assert_eq!(
@@ -224,7 +227,8 @@ fn a_kept_transcript_is_put_back_where_the_harness_reads_it() {
     let s = sessions(&dir, true, 1);
     kept(&s, PREV, 1);
 
-    s.restore("review-code", "abc-1", Path::new("/w/x.y")).unwrap();
+    s.restore("review-code", "abc-1", Path::new("/w/x.y"))
+        .unwrap();
 
     let to = s.config.join("projects/-w-x-y/abc-1.jsonl");
     assert_eq!(fs::read_to_string(to).unwrap(), "{}\n");
@@ -235,7 +239,9 @@ fn a_transcript_that_cannot_be_put_back_says_so() {
     let dir = TempDir::new().unwrap();
     let s = sessions(&dir, true, 1);
 
-    let e = s.restore("review-code", "abc-1", Path::new("/w")).unwrap_err();
+    let e = s
+        .restore("review-code", "abc-1", Path::new("/w"))
+        .unwrap_err();
 
     assert!(e.starts_with("restore "), "{e}");
 }
@@ -260,4 +266,21 @@ fn the_clock_is_read_each_time() {
 
     NOW.store(5 + MAX_AGE_SECONDS + 1, Ordering::SeqCst);
     assert_eq!(why(&s), OLD);
+}
+
+#[test]
+fn the_config_directory_is_the_credential_s_then_the_variable_s_then_home_s() {
+    let c = Some(Path::new("/cred"));
+    assert_eq!(config_of(c, Some("/v"), Some("/h")), Path::new("/cred"));
+    assert_eq!(config_of(None, Some("/v"), Some("/h")), Path::new("/v"));
+    assert_eq!(
+        config_of(None, Some(""), Some("/h")),
+        Path::new("/h/.claude")
+    );
+    assert_eq!(config_of(None, None, Some("/h")), Path::new("/h/.claude"));
+}
+
+#[test]
+fn the_machine_clock_is_past_2024() {
+    assert!(unix_now() > 1_700_000_000);
 }

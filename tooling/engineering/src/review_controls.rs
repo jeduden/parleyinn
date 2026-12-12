@@ -459,6 +459,7 @@ pub fn retry_problems(checkout: &Checkout, workdir: &Path) -> Vec<String> {
             keys: None,
             store: None,
             scrubber: None,
+            sessions: None,
             progress: &|line| {
                 lines
                     .lock()

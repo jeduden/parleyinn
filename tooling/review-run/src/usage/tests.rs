@@ -36,6 +36,7 @@ fn each_agent_s_usage_sums_its_models_the_most_cached_first() {
             reused: false,
             answer_key: None,
             answer_store: false,
+            session: None,
             resumed_from: None,
         }
     );
@@ -97,4 +98,19 @@ fn a_reused_agent_costs_nothing_and_names_the_run_it_came_from() {
     let json = serde_json::to_value(by("lang-rust")).unwrap();
     assert_eq!(json["reused"], true);
     assert_eq!(json["resumed_from"], "target/review-local/review");
+}
+
+#[test]
+fn a_generalist_s_session_note_is_reported_when_it_has_one() {
+    let mut resumed = run("review-code", RunLog::default());
+    resumed.session = Some(crate::sessions::Note {
+        resumed: true,
+        why: "kept".to_owned(),
+    });
+
+    let u = usage(&[resumed], None);
+
+    let json = serde_json::to_value(&u[0]).unwrap();
+    assert_eq!(json["session"]["resumed"], true);
+    assert_eq!(json["session"]["why"], "kept");
 }

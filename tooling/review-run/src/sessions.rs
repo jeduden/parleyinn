@@ -158,9 +158,12 @@ impl Sessions {
             return Err(format!("{agent:?} is no name to keep a session under"));
         }
         let head = self.head.clone().ok_or("the head is unknown")?;
-        let from = self
-            .find(id, &log.cwd)
-            .ok_or_else(|| format!("no transcript of session {id} under {}", self.config.display()))?;
+        let from = self.find(id, &log.cwd).ok_or_else(|| {
+            format!(
+                "no transcript of session {id} under {}",
+                self.config.display()
+            )
+        })?;
         let record = Record {
             session_id: id.clone(),
             head_sha: head,
@@ -192,6 +195,25 @@ impl Sessions {
             .map(|e| e.path().join(&name))
             .find(|p| p.is_file())
     }
+}
+
+/// The configuration directory the agents write transcripts under: the
+/// staged credential's, else the one `var` (`CLAUDE_CONFIG_DIR`) names,
+/// else `.claude` under `home`.
+#[must_use]
+pub fn config_of(credential: Option<&Path>, var: Option<&str>, home: Option<&str>) -> PathBuf {
+    credential
+        .map(Path::to_path_buf)
+        .or_else(|| var.filter(|v| !v.is_empty()).map(PathBuf::from))
+        .unwrap_or_else(|| Path::new(home.unwrap_or_default()).join(".claude"))
+}
+
+/// The machine's time in Unix seconds.
+#[must_use]
+pub fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
 }
 
 /// The name the harness gives a work directory under `projects/`: every

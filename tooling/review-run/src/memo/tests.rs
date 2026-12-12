@@ -96,6 +96,7 @@ fn reviewed(
         keys: Some(&keys),
         store: Some(store),
         scrubber: None,
+        sessions: None,
         progress: &|l| lines.lock().unwrap().push(l.to_owned()),
     })
     .unwrap();
@@ -465,6 +466,7 @@ fn an_answer_whose_log_is_gone_is_told_and_counted() {
         keys: None,
         store: None,
         scrubber: None,
+        sessions: None,
         progress: &progress,
     };
     let unit = crate::run::Unit::whole("review-code".to_owned());
@@ -538,6 +540,7 @@ fn an_answer_that_held_the_token_is_never_stored_and_is_counted() {
         keys: None,
         store: None,
         scrubber: Some(&scrubber),
+        sessions: None,
         progress: &progress,
     };
     let unit = crate::run::Unit::whole("review-code".to_owned());

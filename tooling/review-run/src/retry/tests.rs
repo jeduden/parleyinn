@@ -503,6 +503,7 @@ fn a_run_that_panics_releases_its_reservation_so_a_waiting_run_starts() {
         keys: None,
         store: None,
         scrubber: None,
+        sessions: None,
         progress: &|_| {},
     };
     let most = review_eval::runner::SPECIALIST_BUDGET_USD;

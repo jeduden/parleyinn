@@ -698,6 +698,7 @@ fn the_work_directory_alone_takes_the_default_options() {
             round: None,
             max_resumes: crate::stall::MAX_RESUMES,
             credential: None,
+            sessions: None,
         }
     );
 }
@@ -729,6 +730,8 @@ fn the_flags_read_inline_or_as_the_next_argument() {
             "--max-resumes=4",
             "--credential",
             "cred",
+            "--sessions",
+            "kept",
         ]))
         .unwrap(),
         Args {
@@ -750,6 +753,7 @@ fn the_flags_read_inline_or_as_the_next_argument() {
             round: None,
             max_resumes: 4,
             credential: Some("cred".to_owned()),
+            sessions: Some("kept".to_owned()),
         }
     );
 }
@@ -894,4 +898,93 @@ fn the_usage_command_runs_without_starting_an_agent() {
     assert_eq!(code, 0, "{}", String::from_utf8_lossy(&err));
     assert!(out_dir.join("usage.json").is_file());
     assert!(host.agents().is_empty());
+}
+
+#[test]
+fn a_review_given_a_sessions_directory_says_for_each_generalist_whether_it_resumed() {
+    let dir = workdir();
+    let kept = TempDir::new().unwrap();
+    let host = FakeHost::new(fake::either);
+
+    let (code, _, err) = run_with(
+        &host,
+        dir.path(),
+        &[
+            "--breaker-fraction=1",
+            "--sessions",
+            kept.path().to_str().unwrap(),
+        ],
+    );
+
+    assert_eq!(code, EXIT_OK, "{err}");
+    let usage = read(dir.path(), "review/usage.json");
+    let entry = |name: &str| {
+        usage
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|u| u["agent"] == name)
+            .unwrap()
+            .clone()
+    };
+    let session = &entry("review-code")["session"];
+    assert_eq!(session["resumed"], false);
+    assert_eq!(
+        session["why"],
+        "this round is a full round; the session was not kept: its log names no session"
+    );
+    assert!(entry("lang-rust").get("session").is_none());
+    let calls = host.calls.lock().unwrap();
+    let code = calls
+        .iter()
+        .find(|c| fake::agent_of(c) == "review-code")
+        .unwrap();
+    assert!(!code.args.contains(&"--no-session-persistence".to_owned()));
+}
+
+#[test]
+fn a_review_without_a_sessions_directory_records_no_session() {
+    let dir = workdir();
+    let host = FakeHost::new(fake::either);
+
+    let (code, _, err) = run_in(&host, dir.path());
+
+    assert_eq!(code, EXIT_OK, "{err}");
+    let usage = read(dir.path(), "review/usage.json");
+    assert!(
+        usage
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|u| u.get("session").is_none())
+    );
+}
+
+#[test]
+fn kept_sessions_know_the_round_the_head_and_the_previous_head() {
+    let dir = TempDir::new().unwrap();
+    let record = dir.path().join("round.json");
+    fs::write(&record, format!(r#"{{"head":"{HEAD}","files":{{}}}}"#)).unwrap();
+    let mut a = parse(args(&["--workdir", "w"])).unwrap();
+    assert!(kept_sessions(&a, None, &Mode::Full(crate::interdiff::Why::NoPrevious)).is_none());
+
+    a.sessions = Some("kept".to_owned());
+    a.round = Some(round::Prior {
+        file: record.to_str().unwrap().to_owned(),
+        ancestor: true,
+    });
+    a.credential = Some(dir.path().to_str().unwrap().to_owned());
+    let none = crate::interdiff::Interdiff {
+        dispatch: Default::default(),
+        carried: Default::default(),
+    };
+    let s = kept_sessions(&a, Some("h".to_owned()), &Mode::Interdiff(none)).unwrap();
+
+    assert!(s.interdiff);
+    assert_eq!(s.previous_head.as_deref(), Some(HEAD));
+    assert_eq!(s.head.as_deref(), Some("h"));
+    assert_eq!(s.dir, Path::new("kept"));
+    assert_eq!(s.config, std::fs::canonicalize(dir.path()).unwrap());
+    let full = kept_sessions(&a, None, &Mode::Full(crate::interdiff::Why::NoPrevious)).unwrap();
+    assert!(!full.interdiff);
 }

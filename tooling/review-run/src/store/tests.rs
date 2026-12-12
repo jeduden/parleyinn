@@ -30,6 +30,7 @@ fn usage() -> AgentUsage {
         resumed_from: None,
         answer_key: Some(KEY.to_owned()),
         answer_store: false,
+        session: None,
     }
 }
 

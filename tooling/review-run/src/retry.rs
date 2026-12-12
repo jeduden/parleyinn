@@ -18,7 +18,10 @@ use crate::backoff::{self, Class, MAX_ATTEMPTS};
 use crate::controls::{Controls, Need, Reservation};
 use crate::live::Running;
 use crate::parts::add_usage;
-use crate::run::{AgentRun, Review, Unit, attempt, describe, keep_log, keep_spend, not_started};
+use crate::run::{
+    AgentRun, Resumes, Review, Unit, attempt, describe, keep_log, keep_spend, not_started,
+};
+use crate::sessions::Note;
 
 /// Why an overloaded run gets no wait and so no further run.
 const SPENT: &str = "the API was overloaded and its backoff deadline is spent";
@@ -240,17 +243,84 @@ fn ran(
             since: r.clock.now(),
         },
     );
+    let chosen = session_of(r, unit);
+    let session = chosen.as_ref().map(|(resume, _)| Resumes {
+        id: resume.as_deref(),
+    });
     let mut done = attempt(
         (r.host, r.workdir, r.plan),
         unit,
         (r.options.deadline, r.known, held.held()),
         note,
+        session.as_ref(),
     );
+    if let Some((_, note)) = chosen {
+        done.0.session = Some(kept_session(r, unit, &done.0, note));
+    }
     c.live.end(&label);
     done.0.charged = billed(&done.0.log, held.held());
     held.charge(done.0.charged, &|spent| keep_spend(r, spent));
 
     done
+}
+
+/// Whether `unit`, a generalist's whole run, resumes its kept session,
+/// and the note saying why; none when the review keeps no sessions or
+/// `unit` is no generalist. A session whose transcript cannot be put
+/// back is not resumed, and the note says so, told to progress.
+fn session_of(r: &Review, unit: &Unit) -> Option<(Option<String>, Note)> {
+    let sessions = r.sessions.filter(|_| unit.kind == Kind::Generalist)?;
+    let choice = sessions.choose(&unit.name);
+    let line = |note: &Note| {
+        let how = if note.resumed {
+            "resumes"
+        } else {
+            "starts fresh"
+        };
+        (r.progress)(&format!(
+            "{} ({}): {how} its harness session: {}",
+            unit.label(),
+            unit.kind.word(),
+            note.why
+        ));
+    };
+    let Some(id) = choice.resume else {
+        line(&choice.note);
+        return Some((None, choice.note));
+    };
+    match sessions.restore(&unit.name, &id, r.workdir) {
+        Ok(()) => {
+            line(&choice.note);
+            Some((Some(id), choice.note))
+        }
+        Err(e) => {
+            let note = Note {
+                resumed: false,
+                why: format!("its previous session could not be put back: {e}"),
+            };
+            line(&note);
+            Some((None, note))
+        }
+    }
+}
+
+/// Keeps the session `run` ran as, when it ran, and returns `note`,
+/// with why it was not kept added when it could not be; told to
+/// progress.
+fn kept_session(r: &Review, unit: &Unit, run: &AgentRun, mut note: Note) -> Note {
+    let Some(sessions) = r.sessions.filter(|_| run.answered()) else {
+        return note;
+    };
+    if let Err(e) = sessions.keep(&unit.name, &run.log) {
+        (r.progress)(&format!(
+            "{} ({}): its harness session was not kept: {e}",
+            unit.label(),
+            unit.kind.word()
+        ));
+        note.why = format!("{}; the session was not kept: {e}", note.why);
+    }
+
+    note
 }
 
 /// What running `unit` again would do after `run` did not run or was
