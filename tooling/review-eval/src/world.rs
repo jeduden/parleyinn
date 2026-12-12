@@ -106,6 +106,9 @@ pub fn build(
         seeded.push(rel);
     }
     if component.kind == Kind::Generalist {
+        if let Some(previous) = &case.previous {
+            write_previous(&main, &component.name, previous)?;
+        }
         let seeds: Vec<String> = case.seeds.iter().map(|s| s.agent.clone()).collect();
         crate::pack::write(&main, &component.name, &class, &seeds)?;
     }
@@ -117,6 +120,18 @@ pub fn build(
         seeded,
         notes,
     })
+}
+
+/// Writes the answer `previous`, `generalist`'s on the previous head, where
+/// an interdiff round hands it over (ENG-47), under `main`.
+fn write_previous(
+    main: &Path,
+    generalist: &str,
+    previous: &crate::pack::Previous,
+) -> Result<(), String> {
+    let text = serde_json::to_string(previous).map_err(|e| format!("encode the answer: {e}"))?;
+
+    write(&main.join(crate::pack::previous_file(generalist)), &text)
 }
 
 /// Removes the worktrees a world at `dir` holds and prunes the

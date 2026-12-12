@@ -388,6 +388,7 @@ fn a_case_whose_edits_do_not_apply_does_not_dispatch() {
             file: "crates/x/src/none.rs".to_owned(),
         }],
         seeds: Vec::new(),
+        previous: None,
         expect: Expect {
             finding: vec![Expected::default()],
             ..Expect::default()

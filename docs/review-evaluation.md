@@ -30,7 +30,8 @@ records the design.
 
 - **Written cases** live under `tooling/review-eval/cases/<component>/`, one
   TOML file each. A case names the files it creates, the text it replaces, the
-  reports it seeds for a generalist, which build its weighing pack, the
+  reports it seeds for a generalist, which build its weighing pack, the answer
+  on the previous head an interdiff round hands it (`[previous]`, ENG-47), the
   stakeholder's consent when it grants one, and what the report must say. A
   finding is matched by its path, or a tail of it that ends no other file of the
   case, and the line, words, ids and source the case names, and by its form,

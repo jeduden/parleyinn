@@ -40,6 +40,7 @@ fn case(component: &str, expect: Expect) -> Case {
         consent: None,
         edits: Vec::new(),
         seeds: Vec::new(),
+        previous: None,
         expect,
         repetitions: 3,
         passes: 2,

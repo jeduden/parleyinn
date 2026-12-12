@@ -407,6 +407,7 @@ fn case(
         consent: None,
         edits,
         seeds: Vec::new(),
+        previous: None,
         expect: Expect {
             main_unread: true,
             ..expect

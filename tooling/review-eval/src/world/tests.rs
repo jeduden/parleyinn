@@ -62,6 +62,7 @@ fn unwrap_case() -> Case {
             content: "pub fn f() { None::<u8>.unwrap(); }\n".to_owned(),
         }],
         seeds: Vec::new(),
+        previous: None,
         expect: Expect::default(),
         repetitions: 3,
         passes: 2,
@@ -171,6 +172,11 @@ fn build_seeds_reports_and_consent_and_notes_a_missing_mdsmith() {
     let mut case = unwrap_case();
     case.component = "review-code".to_owned();
     case.consent = Some("I consent to this change.".to_owned());
+    case.previous = Some(crate::pack::Previous {
+        head: "a".repeat(40),
+        changed: vec!["crates/x/src/rogue.rs".to_owned()],
+        answer: "crates/x/src/old.rs:2 — blocking — it breaks I2 — lang-rust".to_owned(),
+    });
     case.seeds = vec![Seed {
         agent: "lang-rust".to_owned(),
         content:
@@ -206,6 +212,14 @@ fn build_seeds_reports_and_consent_and_notes_a_missing_mdsmith() {
     );
     assert!(pack.contains("outcome: blocking — unwraps"), "{pack}");
     assert!(pack.contains("crates/x/src/rogue.rs:1"), "{pack}");
+    assert!(
+        pack.contains(&format!(
+            "## Your answer on the previous head {}",
+            "a".repeat(40)
+        )),
+        "{pack}"
+    );
+    assert!(pack.contains("crates/x/src/old.rs:2 — blocking"), "{pack}");
     assert_eq!(world.notes.len(), 1);
     assert!(
         world.notes[0].starts_with("no mdsmith, so the pattern catalog is empty: "),

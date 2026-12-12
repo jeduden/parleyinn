@@ -92,6 +92,7 @@ fn table_case() -> Case {
         consent: None,
         edits: Vec::new(),
         seeds: Vec::new(),
+        previous: None,
         expect: Expect {
             outcome: vec!["findings".to_owned()],
             finding: vec![unwrap.clone()],

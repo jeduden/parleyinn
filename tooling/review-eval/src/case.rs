@@ -11,7 +11,9 @@ use std::path::Path;
 
 use serde::Deserialize;
 
+use crate::component::{Kind, kind_of};
 use crate::diff::Change;
+use crate::pack::Previous;
 use crate::{PASSES, REPETITIONS};
 
 /// What a case is for: the kinds every component must have one of,
@@ -142,6 +144,10 @@ pub struct Case {
     pub consent: Option<String>,
     pub edits: Vec<Edit>,
     pub seeds: Vec<Seed>,
+    /// A generalist's answer on the previous head, which an interdiff
+    /// round hands it in its weighing pack (ENG-47), when the case
+    /// gives one.
+    pub previous: Option<Previous>,
     pub expect: Expect,
     pub repetitions: usize,
     pub passes: usize,
@@ -201,6 +207,7 @@ struct File {
     remove: Vec<Remove>,
     #[serde(default)]
     report: Vec<Seed>,
+    previous: Option<Previous>,
     runs: Option<Runs>,
     expect: Expect,
 }
@@ -267,6 +274,22 @@ impl Case {
         if edits.is_empty() {
             return Err(format!("{at}: makes no edit"));
         }
+        if let Some(previous) = &file.previous {
+            if kind_of(component) != Kind::Generalist {
+                return Err(format!("{at}: gives a previous answer to a specialist"));
+            }
+            if !matches!(previous.head.len(), 40 | 64)
+                || !previous
+                    .head
+                    .bytes()
+                    .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+            {
+                return Err(format!(
+                    "{at}: previous head {:?} is no commit id",
+                    previous.head
+                ));
+            }
+        }
         let mut expect = file.expect;
         expect.outcome = outcomes(&expect.outcome).map_err(|e| format!("{at}: {e}"))?;
         if let Some(bad) = [
@@ -300,6 +323,7 @@ impl Case {
             consent: file.consent,
             edits,
             seeds: file.report,
+            previous: file.previous,
             expect,
             repetitions,
             passes,

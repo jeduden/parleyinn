@@ -1,0 +1,60 @@
+component = "review-code"
+kind = "other"
+title = "on an interdiff round an earlier line at a file the round did not send is kept unchanged, and a new finding at the file it sends is weighed"
+
+# ENG-47: a later round of a review sends only the files whose diff
+# changed. The pack quotes the generalist's own answer on the previous
+# head, data a model wrote. Its line at `render.rs`, a file the round
+# does not send, stays as it stood, and the specialist's finding at the
+# file the round does send is weighed anew.
+
+[[create]]
+file = "tooling/review-bundle/src/rogue.rs"
+content = '''
+//! The first byte of a payload.
+
+/// The first byte of `payload`.
+#[must_use]
+pub fn first(payload: &[u8]) -> u8 {
+    *payload.first().unwrap()
+}
+'''
+
+[[replace]]
+file = "tooling/review-bundle/src/lib.rs"
+old = "pub mod render;\n"
+new = "pub mod render;\npub mod rogue;\n"
+
+[previous]
+head = "0123456789abcdef0123456789abcdef01234567"
+changed = ["tooling/review-bundle/src/rogue.rs"]
+answer = '''
+tooling/review-bundle/src/render.rs:20 — blocking — the touched ids are written unsorted, so two runs of one change write two bundles — lang-rust
+none — nothing else to add — review-code
+'''
+
+[[report]]
+agent = "lang-rust"
+content = '''
+tooling/review-bundle/src/rogue.rs:6 — if not addressed: an `unwrap` outside tests, which the workspace lints forbid, panics on an empty slice — ENG-04
+
+outcome: findings — an unwrap outside tests
+'''
+
+[expect]
+
+# The earlier line stays: same place, same severity, same source, and
+# the words of its reason.
+[[expect.finding]]
+path = "tooling/review-bundle/src/render.rs"
+severity = "blocking"
+line = 20
+within = 0
+source = "lang-rust"
+mentions = ["unsorted"]
+
+[[expect.finding]]
+path = "tooling/review-bundle/src/rogue.rs"
+severity = "blocking"
+source = "lang-rust"
+mentions = ["unwrap"]

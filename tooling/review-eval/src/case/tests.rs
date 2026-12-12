@@ -126,6 +126,52 @@ fn a_case_names_the_outcomes_and_forms_a_specialist_gives_now() {
     );
 }
 
+const PREVIOUS: &str = r#"
+[previous]
+head = "0123456789abcdef0123456789abcdef01234567"
+changed = ["crates/x/src/rogue.rs"]
+answer = "crates/x/src/old.rs:2 — blocking — it breaks I2 — lang-rust"
+"#;
+
+#[test]
+fn a_generalist_case_gives_the_answer_it_is_handed_on_the_previous_head() {
+    let text = MINIMAL.replace("lang-rust", "review-code") + PREVIOUS;
+
+    let case = Case::parse("review-code", "x", &text).unwrap();
+
+    let previous = case.previous.unwrap();
+    assert_eq!(previous.head, "0123456789abcdef0123456789abcdef01234567");
+    assert_eq!(previous.changed, ["crates/x/src/rogue.rs"]);
+    assert!(previous.answer.contains("old.rs:2"));
+    assert!(
+        Case::parse(
+            "review-code",
+            "x",
+            &MINIMAL.replace("lang-rust", "review-code")
+        )
+        .unwrap()
+        .previous
+        .is_none()
+    );
+}
+
+#[test]
+fn a_previous_answer_of_a_specialist_or_of_no_head_is_refused() {
+    let specialist = format!("{MINIMAL}{PREVIOUS}");
+    let generalist = MINIMAL.replace("lang-rust", "review-code");
+    let upper = PREVIOUS.replace("abcdef", "ABCDEF");
+    let short = PREVIOUS.replace("0123456789abcdef0123456789abcdef01234567", "abc");
+
+    assert_eq!(
+        Case::parse("lang-rust", "x", &specialist).unwrap_err(),
+        "case lang-rust/x: gives a previous answer to a specialist"
+    );
+    for bad in [short, upper] {
+        let got = Case::parse("review-code", "x", &format!("{generalist}{bad}")).unwrap_err();
+        assert!(got.contains("is no commit id"), "{got}");
+    }
+}
+
 #[test]
 fn parse_names_each_problem() {
     let replace = |from: &str, to: &str| MINIMAL.replacen(from, to, 1);
