@@ -47,6 +47,7 @@ pub mod retry;
 pub mod round;
 pub mod run;
 pub mod run_id;
+pub mod sessions;
 pub mod spend;
 pub mod stall;
 pub mod store;

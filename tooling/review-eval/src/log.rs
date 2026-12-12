@@ -93,6 +93,9 @@ pub struct RunLog {
     /// The work directory the run started in, as its first line names
     /// it; empty when the log names none.
     pub cwd: String,
+    /// The harness session the run ran as, as its first system line
+    /// names it; empty when the log names none.
+    pub session_id: String,
     /// Every `Grep` or `Glob` call of the main thread that named a
     /// path, in order. A search that names none covers the whole work
     /// directory and is not listed.
@@ -175,9 +178,7 @@ pub fn parse(text: &str) -> RunLog {
             Some("assistant") => reading.assistant(&value),
             Some("user") => reading.user(&value),
             Some("result") => reading.result(&value),
-            Some("system") if reading.log.cwd.is_empty() => {
-                reading.log.cwd = value["cwd"].as_str().unwrap_or_default().to_owned();
-            }
+            Some("system") => reading.system(&value),
             _ => {}
         }
     }
@@ -185,6 +186,17 @@ pub fn parse(text: &str) -> RunLog {
 }
 
 impl Reading {
+    /// The first system line names the work directory the run started
+    /// in, and the first that names one the harness session it ran as.
+    fn system(&mut self, value: &Value) {
+        if self.log.cwd.is_empty() {
+            self.log.cwd = value["cwd"].as_str().unwrap_or_default().to_owned();
+        }
+        if self.log.session_id.is_empty() {
+            self.log.session_id = value["session_id"].as_str().unwrap_or_default().to_owned();
+        }
+    }
+
     /// One model call: its usage once, the main thread's text, and the
     /// tools it used.
     fn assistant(&mut self, value: &Value) {

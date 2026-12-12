@@ -397,3 +397,18 @@ fn a_call_without_a_message_id_still_gives_its_text_and_counts_no_usage() {
     assert_eq!(log.texts, ["reading"]);
     assert!(log.usage.is_empty());
 }
+
+#[test]
+fn a_log_reads_the_harness_session_its_first_system_line_names() {
+    let text = concat!(
+        r#"{"type":"system","subtype":"init","cwd":"/w","session_id":"s-1"}"#,
+        "\n",
+        r#"{"type":"system","subtype":"other","cwd":"/x","session_id":"s-2"}"#,
+        "\n"
+    );
+    let log = parse(text);
+
+    assert_eq!(log.session_id, "s-1");
+    assert_eq!(log.cwd, "/w");
+    assert_eq!(parse(LOG).session_id, "");
+}

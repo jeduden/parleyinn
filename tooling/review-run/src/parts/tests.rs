@@ -143,6 +143,7 @@ fn part_run(failure: Option<&str>, answer: &str, cost: f64) -> AgentRun {
             writes: Vec::new(),
             reads: Vec::new(),
             cwd: String::new(),
+            session_id: String::new(),
             searches: Vec::new(),
         },
         charged: cost,
