@@ -11,6 +11,7 @@ const HEAD: &str = "2222222222222222222222222222222222222222";
 fn sessions(dir: &TempDir, interdiff: bool, now: u64) -> Sessions {
     Sessions {
         dir: dir.path().join("kept"),
+        workdir: "/w/x".into(),
         config: dir.path().join("config"),
         head: Some(HEAD.to_owned()),
         previous_head: Some(PREV.to_owned()),
@@ -25,6 +26,7 @@ fn kept(s: &Sessions, head: &str, ended_at: u64) {
     let record = Record {
         session_id: "abc-1".to_owned(),
         head_sha: head.to_owned(),
+        workdir: "/w/x".to_owned(),
         ended_at,
     };
     fs::write(
@@ -87,7 +89,7 @@ fn a_record_that_does_not_read_is_fresh_and_says_so() {
 
     fs::write(
         s.record_file("review-code"),
-        r#"{"session_id":"../up","head_sha":"x","ended_at":1}"#,
+        r#"{"session_id":"../up","head_sha":"x","workdir":"/w/x","ended_at":1}"#,
     )
     .unwrap();
     assert_eq!(why(&s), UNREADABLE);
@@ -103,6 +105,16 @@ fn a_session_at_another_head_is_fresh() {
     kept(&s, PREV, 1_000);
     s.previous_head = None;
     assert_eq!(why(&s), MISMATCH);
+}
+
+#[test]
+fn a_session_that_ran_in_another_work_directory_is_fresh() {
+    let dir = TempDir::new().unwrap();
+    let mut s = sessions(&dir, true, 1_000);
+    kept(&s, PREV, 1_000);
+    s.workdir = "/w/y".into();
+
+    assert_eq!(why(&s), ELSEWHERE);
 }
 
 #[test]
@@ -171,6 +183,7 @@ fn a_run_s_session_is_kept_with_its_head_and_end() {
         Record {
             session_id: "sid-9".to_owned(),
             head_sha: HEAD.to_owned(),
+            workdir: "/w/x".to_owned(),
             ended_at: 4_242
         }
     );
@@ -224,11 +237,11 @@ fn a_session_that_cannot_be_kept_says_why() {
 #[test]
 fn a_kept_transcript_is_put_back_where_the_harness_reads_it() {
     let dir = TempDir::new().unwrap();
-    let s = sessions(&dir, true, 1);
+    let mut s = sessions(&dir, true, 1);
     kept(&s, PREV, 1);
+    s.workdir = "/w/x.y".into();
 
-    s.restore("review-code", "abc-1", Path::new("/w/x.y"))
-        .unwrap();
+    s.restore("review-code", "abc-1").unwrap();
 
     let to = s.config.join("projects/-w-x-y/abc-1.jsonl");
     assert_eq!(fs::read_to_string(to).unwrap(), "{}\n");
@@ -239,9 +252,7 @@ fn a_transcript_that_cannot_be_put_back_says_so() {
     let dir = TempDir::new().unwrap();
     let s = sessions(&dir, true, 1);
 
-    let e = s
-        .restore("review-code", "abc-1", Path::new("/w"))
-        .unwrap_err();
+    let e = s.restore("review-code", "abc-1").unwrap_err();
 
     assert!(e.starts_with("restore "), "{e}");
 }

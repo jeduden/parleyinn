@@ -288,7 +288,7 @@ fn session_of(r: &Review, unit: &Unit) -> Option<(Option<String>, Note)> {
         line(&choice.note);
         return Some((None, choice.note));
     };
-    match sessions.restore(&unit.name, &id, r.workdir) {
+    match sessions.restore(&unit.name, &id) {
         Ok(()) => {
             line(&choice.note);
             Some((Some(id), choice.note))

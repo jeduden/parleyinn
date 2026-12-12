@@ -326,6 +326,7 @@ fn kept_sessions(args: &Args, head: Option<String>, mode: &Mode) -> Option<Sessi
 
     Some(Sessions {
         dir: dir.into(),
+        workdir: fs::canonicalize(&args.workdir).unwrap_or_else(|_| PathBuf::from(&args.workdir)),
         config: sessions::config_of(
             credential.as_deref(),
             std::env::var(credential::CONFIG_VAR).ok().as_deref(),

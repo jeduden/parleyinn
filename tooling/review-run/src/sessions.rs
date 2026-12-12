@@ -26,6 +26,9 @@ pub const MAX_AGE_SECONDS: u64 = 3000;
 pub struct Record {
     pub session_id: String,
     pub head_sha: String,
+    /// The work directory the session ran in: a transcript names the
+    /// paths it read there, so it resumes in the same one alone.
+    pub workdir: String,
     /// When the run ended, in Unix seconds.
     pub ended_at: u64,
 }
@@ -49,6 +52,8 @@ pub struct Choice {
 pub struct Sessions {
     /// The directory the transcripts and records are kept in.
     pub dir: PathBuf,
+    /// The work directory the agents run in, as the harness names it.
+    pub workdir: PathBuf,
     /// The configuration directory the agents write transcripts under.
     pub config: PathBuf,
     /// The head this review reviews, when known.
@@ -66,6 +71,7 @@ const FULL: &str = "this round is a full round";
 const NONE: &str = "no previous session of this agent";
 const UNREADABLE: &str = "its previous session's record does not read";
 const MISMATCH: &str = "its previous session did not end at the previous review's head";
+const ELSEWHERE: &str = "its previous session ran in another work directory";
 const OLD: &str = "its previous session ended more than 50 minutes ago";
 
 impl Sessions {
@@ -120,6 +126,9 @@ impl Sessions {
         if self.previous_head.as_deref() != Some(record.head_sha.as_str()) {
             return Err(MISMATCH.to_owned());
         }
+        if record.workdir != self.workdir.to_string_lossy() {
+            return Err(ELSEWHERE.to_owned());
+        }
         if (self.now)().saturating_sub(record.ended_at) > MAX_AGE_SECONDS {
             return Err(OLD.to_owned());
         }
@@ -128,13 +137,13 @@ impl Sessions {
     }
 
     /// Puts `agent`'s kept transcript where the harness reads session
-    /// `id` of a run in `cwd`.
+    /// `id` of a run in the work directory.
     ///
     /// # Errors
     ///
     /// Fails when the transcript cannot be copied.
-    pub fn restore(&self, agent: &str, id: &str, cwd: &Path) -> Result<(), String> {
-        let to = self.place(cwd).join(format!("{id}.jsonl"));
+    pub fn restore(&self, agent: &str, id: &str) -> Result<(), String> {
+        let to = self.place(&self.workdir).join(format!("{id}.jsonl"));
         let from = self.transcript(agent);
         to.parent()
             .map_or(Ok(()), fs::create_dir_all)
@@ -167,6 +176,7 @@ impl Sessions {
         let record = Record {
             session_id: id.clone(),
             head_sha: head,
+            workdir: self.workdir.to_string_lossy().into_owned(),
             ended_at: (self.now)(),
         };
         let text = serde_json::to_string(&record).map_err(|e| e.to_string())?;

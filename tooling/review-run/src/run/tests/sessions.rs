@@ -26,6 +26,7 @@ fn world() -> World {
 fn sessions(w: &World, interdiff: bool, now: u64) -> Sessions {
     Sessions {
         dir: w.kept.clone(),
+        workdir: w.dir.path().to_path_buf(),
         config: w.config.clone(),
         head: Some(HEAD.to_owned()),
         previous_head: Some(PREV.to_owned()),
@@ -148,6 +149,7 @@ fn a_fresh_generalist_keeps_its_session_and_a_specialist_none() {
         Record {
             session_id: ID.to_owned(),
             head_sha: HEAD.to_owned(),
+            workdir: w.dir.path().to_string_lossy().into_owned(),
             ended_at: 777
         }
     );
@@ -160,6 +162,7 @@ fn earlier(w: &World, head: &str, ended_at: u64) {
     let record = Record {
         session_id: "old-7".to_owned(),
         head_sha: head.to_owned(),
+        workdir: w.dir.path().to_string_lossy().into_owned(),
         ended_at,
     };
     fs::write(
