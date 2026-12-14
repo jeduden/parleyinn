@@ -71,6 +71,9 @@ there can tell the agent's acts from its own (R3, R5, R8).
    counts its own terminal as the agent's and accepts no enrollment from
    it. Whether the home lies inside the sandbox is decided the same way:
    it is inside unless a verified state names it outside.
+   Before PRV-10 ships, a node inside cannot know the principal's device
+   key. So a signer's public key is pinned when the sandbox is created,
+   in a place the agent cannot write. The data-flow page names this.
 5. **Widening acts from outside.** That node refuses a widening
    principal act made at its own terminal, which the agent can type
    (R7). A widening act reaches it only as an event signed by a device
@@ -126,6 +129,9 @@ ParleyInn runs in any sandbox, and says what it costs.
 | Adapter outside      | One adapter per technology            | A host command that reads a sandbox's policy digest and signs; an adapter that starts programs is a launcher (ENG-16) | Measured per technology; effort grows with each one      | A new signer class, so ENG-29          |
 | Owner's device       | Any sandbox, including ephemeral ones | One widening act per policy digest, made on the device                                                                | Not measured: only as good as the owner's claim          | A principal act, already trusted by I2 |
 | Node or agent inside | Any                                   | Nothing                                                                                                               | Proves nothing (R3)                                      | Rejected                               |
+
+The data flow and a threat review of each option are in
+[the data-flow page](../security/sandbox-state-flow.md).
 
 The recommendation is the owner's device as the baseline, with a launcher
 or an adapter adding measured evidence where one exists. A state records
