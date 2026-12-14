@@ -27,7 +27,8 @@ summary: >-
 ## 12.2 Milestones
 
 Existing milestone ids stay stable; M7 to M9 follow M6. Execution order
-puts experience before sync: M1, M2, M3, M7, M4, M5, M8, M9. The
+puts experience before sync: M1, M2, the sandbox slice, M3, M7, M4, M5, M8, M9.
+The
 ENG-29 review gates M7 and M8. v1.0 ships the milestones before M8 (§11.2),
 as ruled on OQ-30; M8's rows belong to the release that includes peers.
 What the room view ships stays open there, so M7's priorities stay
@@ -38,10 +39,11 @@ SEC-12 in M1, PIN-10 in M2, and ADM-06's backup restore in M3. M1 therefore
 delivers the minimal part of OWN-11 and OWN-12: the three principal-act
 classes (cut, neutral, widening), and widening acts made only through
 the CLI at a terminal, with OWN-22's precondition applied (the run's
-sandbox state and a risk acceptance made there). Only the launcher (M7)
-records a sandbox state, so under M1 to M5 alone every run counts as
-unsandboxed, as OWN-22 says, and each widening act waits for the risk
-acceptance the node's principal records at the controlling terminal. The
+sandbox state and a risk acceptance made there). Only a sandbox signer records
+a sandbox state: the launcher (M7, optional), a sandbox adapter or the
+principal's device (the sandbox slice, below). So before the sandbox slice every
+run counts as unsandboxed, as OWN-22 says, and each widening act waits for the
+risk acceptance the node's principal records at the controlling terminal. The
 other principal surfaces (OWN-02) and presence proofs stay in M7, which
 completes OWN-11 and OWN-12.
 
@@ -63,6 +65,8 @@ output and exit 0 puts nothing where the model reads it, that
 `PostToolUseFailure` fires for a failed call, and that each of these hooks'
 harness timeouts is its own (ASM-02, ASM-10). NFR-01's target for these hooks
 is benchmarked with REC-27, ahead of the rest of NFR-01 in M7.
+Plan 2609292012 (M1) closed without these rows. Plan 2611280904's phases 10
+and 11 carry them, and M1 below counts as done only once they close.
 On the stakeholder's choice of 1 December 2026, REC-28 and REC-29 join it, so a
 planned check run again once the agent's other work is done binds; their
 scenarios, and REC-27's rows they bind, leave `@pending` only once recordings
@@ -74,8 +78,9 @@ back ASM-23 to ASM-25, the `SessionEnd` hook's empty answer among them
 - Scope: REC P0 but REC-02 in part (its restore-block step waits for M2), PRV P0
   but PRV-09, with PRV-01, PRV-02, PRV-04..06, PRV-08 and PRV-15 in part
   (PRV-09's refusal of a backup restore's events waits for M3 and its refusal of
-  a peer's for M8; for the others, the rows that need a signed sandbox state, a
-  room or the launcher wait for M7, and PRV-02's rows that need another node's
+  a peer's for M8; for the others, the rows that need a signed sandbox state wait
+  for the sandbox slice, those that need a room or the launcher for M7, and
+  PRV-02's rows that need another node's
   key for M8), RCL P0, MEM-01, SEC-01..08, SEC-10 in part (keys kept on the
   node; the backup, at-rest key and launch clauses wait for M3, M5 and M7),
   SEC-08 in part (its `parinn purge --run` row waits for ADM-07's run scope in
@@ -152,6 +157,27 @@ back ASM-23 to ASM-25, the `SessionEnd` hook's empty answer among them
   had a seat in during the run, its personal room included, word for word,
   naming by id each pin left out, with their count
 
+### The sandbox slice — a node beside its agent in any sandbox
+
+- Plans: 2612141057 (the node beside its agent in a sandbox, and how its record
+  leaves) and 2610031222 (the sandbox contract and probe), between M2 and M3.
+  The slice carries no milestone number; ids stay stable.
+- Scope: ADR-2612141100's ruling on OQ-40 once accepted: the sandbox signer and
+  the verified sandbox state (OWN-22), the signed-state rows M1 left (PRV-01,
+  PRV-02, PRV-04..06, PRV-08 and PRV-15 in part), a node whose home lies
+  inside the sandbox leaving R3, R5 and R8 open and accepting a widening act
+  only from a device key outside (OWN-22), and the conformance probe over at
+  least two sandbox technologies. ParleyInn runs and records in any sandbox
+  with none of it, and the launcher (M7) stays optional.
+- Open: how the record leaves a sandbox. Plan 2612141057 names SEC-26's export,
+  REC-23's import (P2, M9's), the foreign-room model (M7's) and PEER-10's
+  refusal of a forking chain (M8's) as pulled forward, each only on the
+  stakeholder's ruling and its own ENG-29 decision record; until then they stay
+  where this section puts them.
+- Exit criteria: the probe reports each of R1 to R8 as blocked or open in two
+  technologies, reproducibly; an unsandboxed run is still recorded; every
+  surface shows each run's sandbox state
+
 ### M3 — Landmarks and lifecycle
 
 - Scope: LMK P0, ADM-06..08, SEC-14; 2.0 adds ADM-02 changed, ADM-05 changed,
@@ -213,7 +239,7 @@ back ASM-23 to ASM-25, the `SessionEnd` hook's empty answer among them
   components past a prototype, the rest of SEC-19 (B1 to B3 reach, and a feature
   that reaches off the machine through a tool the principal runs outside
   ParleyInn), the rest of PRV-01, PRV-04..06, PRV-08 and PRV-15, and PRV-02's
-  rows that need a signed sandbox state, a room or the launcher, PEER-10 in part
+  rows that need a room or the launcher, PEER-10 in part
   (the `equivocated` mark and `parinn fork choose`, once the seals of REC-18
   make a copy's events attributable); S9, S10, S11
 - Exit criteria: With all but loopback denied, two harnesses' runs on separate

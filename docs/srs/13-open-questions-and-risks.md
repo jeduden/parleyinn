@@ -263,8 +263,8 @@ summary: >-
   qualify, R3); and how processes of the OS user that no run of this node
   records, such as another home's agents, a harness without ParleyInn or a
   script, count toward R3 and R8.
-  - Resolution path: Stakeholder; security review, before M7; the bridge
-    component's part by M9
+  - Resolution path: Stakeholder; security review, before the sandbox slice and
+    M7; the bridge component's part by M9
 - **OQ-41**: An act on a room by a principal with no member seat there (an
   owner's handover offer or successor naming, a successor's acceptance, an
   expire act) goes to its personal room naming the room (LANE-01).
@@ -522,7 +522,7 @@ summary: >-
   harness's environment reaches every tool the model runs and the model printed
   it through the Bash tool.
   Handing a key over only where a sandbox keeps it from the model's tools waits
-  for the launcher and OWN-22's sandbox.
+  for OWN-22's signed sandbox state.
   - Resolution path: Closed
 - **OQ-56**: Should PIN-03 bound a pin by its estimated model tokens as well as
   by its characters?

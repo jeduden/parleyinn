@@ -1,0 +1,105 @@
+---
+id: ADR-2612141100
+title: "A sandbox state is signed outside the sandbox; the launcher is one optional signer"
+status: proposed
+summary: >-
+  ParleyInn runs, records and reviews in any sandbox beside its agent,
+  with no launcher. A sandbox state is optional evidence, signed outside
+  the sandbox. The launcher is one signer of many. A node inside the
+  sandbox signs none and leaves R3, R5 and R8 open. A widening act
+  reaches it only if the principal's device key signed it outside. This
+  answers OQ-40's sandbox part and waits for a human security reviewer
+  (ENG-29).
+---
+# ADR-2612141100: a sandbox state is signed outside the sandbox
+
+Proposed on 14 December 2026, on the stakeholder's intent of 13
+December 2026. ParleyInn runs beside the agent inside any sandbox and
+runs the reviews there. The launcher (M7) is an optional label of a
+sandboxed run, not a prerequisite. Widening acts come from outside the
+sandbox, from the principal's own device.
+
+It is not accepted. It touches how I2's trusted sources read: the
+`harness_meta` events "its launcher recorded". So ENG-29 asks for a named
+human security reviewer's approval first. This record does not change
+the invariant's wording.
+
+## Context
+
+An audit of the SRS, the plans and the decision records on 13 December
+2026 found that OWN-22, §12.2, the reference architecture, the boundary
+register, OQ-55 and ADR-2610112209 make the launcher the only recorder
+of a sandbox state, so every run counts as unsandboxed until M7. That
+reads as if running in a sandbox waited for M7. It does not: the core
+opens no socket and starts no program (I4), and needs only a home its OS
+user owns and `parinn` on the path, so record, recall, pins, restore and
+the review run in any sandbox today. Only one thing waits: which risks a
+run's sandbox blocks, which widening acts and the trusted sources rest
+on (OWN-22, PRV-08).
+
+The audit also found that the sandbox plan (2610031222) was in no
+milestone, lacked R8 (§6.1), and let "an adapter outside the sandbox"
+vouch, which OWN-22 did not.
+
+When ParleyInn runs inside the sandbox its home, keys and hook handlers
+belong to the agent's own OS user in that sandbox. Nothing it records
+there can tell the agent's acts from its own (R3, R5, R8).
+
+## Decision
+
+1. **Any sandbox, no label.** Every requirement of the core holds in a
+   sandbox with no sandbox state recorded. A run with none counts as
+   unsandboxed and is still recorded (OWN-22, I9).
+2. **A sandbox signer.** A sandbox state is a `harness_meta` event that
+   names the residual risks the sandbox blocks and carries a signature of
+   a sandbox signer: a key no process the state covers can read. A
+   sandbox signer is the launcher where it runs, a sandbox adapter that
+   runs outside the sandbox, or the principal's device, each enrolled
+   by a widening principal act made outside the sandbox. The node
+   verifies a state and never signs one. The launcher is optional.
+3. **A home inside the sandbox.** A node whose home lies inside the
+   sandbox the state describes leaves R3, R5 and R8 open for its own
+   runs, whatever state is recorded, since the agent reaches that home.
+   So it trusts no `user` event, no hook observation and no
+   `harness_meta` but a verified sandbox state, and finds no pin
+   candidates (PRV-08, PIN-05), as the default already does.
+4. **Widening acts from outside.** That node refuses a widening
+   principal act made at its own terminal, which the agent can type
+   (R7). A widening act reaches it only as an event signed by a device
+   key its principal certified, made outside the sandbox and brought in
+   by import or sync, and counts only once PRV-10 ships (M7). Before
+   that, the node accepts no widening act. Cut and neutral acts stay as
+   OWN-11 has them.
+5. **The record leaves.** What the node recorded reaches the principal's
+   home only as an import of a bundle, a foreign room whose events stay
+   untrusted unless this principal's stamp or grant covers them (I8,
+   REC-23). That is the way I1 survives a sandbox that disappears.
+6. **Placement.** The sandbox plan 2610031222 becomes the sandbox slice,
+   after M2 and before M3 (§12.2). It carries items 2 to 4 and the
+   conformance probe; the launcher stays in M7.
+
+## Alternatives
+
+- Keep the launcher the only signer. Rejected: a sandbox with no
+  launcher would never count as one, and the stakeholder wants the
+  launcher optional.
+- Let the in-sandbox node sign its own state. Rejected: the agent reads
+  every key there (R3), so the state would prove nothing.
+- Trust a widening act typed in the sandbox when a state says the
+  sandbox blocks R7. Rejected: R7 is the agent at the terminal by
+  design; only a device outside it separates the two.
+
+## Consequences
+
+- OQ-40's sandbox part has an answer to approve; its component-key part
+  keeps the recommended option, only the core holds keys.
+- Rows needing a signed sandbox state no longer wait for the launcher;
+  they wait for the sandbox slice and a sandbox signer.
+- An in-sandbox node stays in the fail-closed state until the slice
+  ships: pins restore, `user` events stay untrusted.
+- The invariants need no wording change if the reviewer reads "the
+  `harness_meta` events its launcher recorded" as the launcher's, and a
+  verified sandbox state as the same class; if not, I2 changes and that
+  is a new major version. That is the point for the stakeholder's call.
+- ADR-2610112209's line that a signed sandbox state "needs the launcher
+  (M7) and OQ-40" is superseded by this record once accepted.
