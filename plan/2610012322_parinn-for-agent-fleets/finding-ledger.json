@@ -1483,7 +1483,7 @@
     },
     {
       "id": "DM-CL",
-      "title": "No sandbox state is recorded before a sandbox signer ships (S-3)",
+      "title": "No sandbox state is recorded before the launcher ships (S-3)",
       "status": "fixed",
       "texts": [
         {
@@ -1492,7 +1492,7 @@
         },
         {
           "file": "docs/srs/12-delivery-plan.md",
-          "quote": "Only a sandbox signer records"
+          "quote": "Only the launcher (M7)"
         }
       ]
     },

@@ -101,10 +101,9 @@ Invariants touched:
 4. Detection: ParleyInn records each session's sandbox, its policy digest
    and the contract properties that hold, as `harness_meta`, and shows
    unsandboxed sessions on every surface. Settle who may vouch for a
-   sandbox, so an agent cannot claim one it does not run in: a sandbox
-   signer outside the sandbox (OWN-22), which is the launcher where it
-   runs, an adapter or the principal's device, never the agent and never
-   the node inside the sandbox
+   sandbox, so an agent cannot claim one it does not run in: a
+   component outside the sandbox (OWN-22; ADR-2612141100 proposes who),
+   never the agent and never the node inside the sandbox
 5. Risk acceptance (OWN-22): the install and Setup flow that names
    each open risk, asks again when the set grows, and lets managed
    policy forbid it

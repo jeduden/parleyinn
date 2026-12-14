@@ -426,20 +426,13 @@ abandoned.
 - Ver: T
 - Traces: I2, I6, I9
 
-A run MAY carry a sandbox state recorded as `harness_meta` from outside the
-sandbox, where the agent cannot write it, signed by a sandbox signer (the
-launcher where it runs, a sandbox adapter outside the sandbox, or the
-principal's device; open: OQ-40), naming which residual risks of §6.1 its
-sandbox blocks; a run with no recorded sandbox state MUST count as unsandboxed,
-and ParleyInn MUST still record it, in any sandbox and with no launcher.
+Every run MUST carry a sandbox state recorded as `harness_meta` from outside the
+sandbox, where the agent cannot write it (the launcher; open: OQ-40), naming
+which residual risks of §6.1 its sandbox blocks; a run with no recorded sandbox
+state MUST count as unsandboxed, and ParleyInn MUST still record it.
 A residual risk MUST count as blocked for a run only by a recorded sandbox state
-that blocks it and that its sandbox signer signed with a key no agent can read
-(open: OQ-40); otherwise the run leaves it open.
-A node signs no sandbox state, and a node whose home lies inside the sandbox
-MUST leave R3, R5 and R8 open for its own runs whatever state is recorded; it
-MUST accept a widening principal act only as an event signed by a device key its
-principal certified outside that sandbox (counted once PRV-10 ships), never
-from its own terminal.
+that blocks it and that the component which measured it signed with a key no
+agent can read (open: OQ-40); otherwise the run leaves it open.
 While any run on the node leaves a residual risk open, widening principal acts
 MUST be refused unless the node's principal has accepted those open risks in a
 recorded principal act that names each one, made at the controlling terminal

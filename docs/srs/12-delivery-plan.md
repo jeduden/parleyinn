@@ -39,11 +39,11 @@ SEC-12 in M1, PIN-10 in M2, and ADM-06's backup restore in M3. M1 therefore
 delivers the minimal part of OWN-11 and OWN-12: the three principal-act
 classes (cut, neutral, widening), and widening acts made only through
 the CLI at a terminal, with OWN-22's precondition applied (the run's
-sandbox state and a risk acceptance made there). Only a sandbox signer records
-a sandbox state: the launcher (M7, optional), a sandbox adapter or the
-principal's device (the sandbox slice, below). So before the sandbox slice every
-run counts as unsandboxed, as OWN-22 says, and each widening act waits for the
-risk acceptance the node's principal records at the controlling terminal. The
+sandbox state and a risk acceptance made there). Only the launcher (M7)
+records a sandbox state until ADR-2612141100's proposal, which the sandbox slice
+(below) carries, is accepted. So under M1 to M5 alone every run counts as
+unsandboxed, as OWN-22 says, and each widening act waits for the risk
+acceptance the node's principal records at the controlling terminal. The
 other principal surfaces (OWN-02) and presence proofs stay in M7, which
 completes OWN-11 and OWN-12.
 
@@ -162,13 +162,12 @@ back ASM-23 to ASM-25, the `SessionEnd` hook's empty answer among them
 - Plans: 2612141057 (the node beside its agent in a sandbox, and how its record
   leaves) and 2610031222 (the sandbox contract and probe), between M2 and M3.
   The slice carries no milestone number; ids stay stable.
-- Scope: ADR-2612141100's ruling on OQ-40 once accepted: the sandbox signer and
-  the verified sandbox state (OWN-22), the signed-state rows M1 left (PRV-01,
-  PRV-02, PRV-04..06, PRV-08 and PRV-15 in part), a node whose home lies
-  inside the sandbox leaving R3, R5 and R8 open and accepting a widening act
-  only from a device key outside (OWN-22), and the conformance probe over at
+- Scope: OQ-40's sandbox part, as ADR-2612141100 proposes it, once a named
+  human security reviewer accepts it (ENG-29): the signing and verification of
+  a sandbox state (OWN-22), the signed-state rows M1 left (PRV-01, PRV-02,
+  PRV-04..06, PRV-08 and PRV-15 in part), and the conformance probe over at
   least two sandbox technologies. ParleyInn runs and records in any sandbox
-  with none of it, and the launcher (M7) stays optional.
+  with none of it; the ADR proposes the launcher (M7) stay optional.
 - Open: how the record leaves a sandbox. Plan 2612141057 names SEC-26's export,
   REC-23's import (P2, M9's), the foreign-room model (M7's) and PEER-10's
   refusal of a forking chain (M8's) as pulled forward, each only on the

@@ -62,9 +62,8 @@ and §6.3, each inside one network boundary (I4).
   with its principal surface (VIEW-03); off until turned on: the principal's
   accepted configuration turns it on (ADM-04).
 - **Launcher (B1)**: `parinn launch`: through each harness adapter's run part,
-  starts, hosts and controls runs, pauses them at the harness prompt and MAY sign
-  a sandbox state as a sandbox signer (OWN-22; optional, no run needs it);
-  carries into the harness input only text the core
+  starts, hosts and controls runs, pauses them at the harness prompt and records
+  sandbox state (OWN-22); carries into the harness input only text the core
   built and recorded, read from the record, recording each carried text's
   commitment as its turn trigger (LANE-14), and its loopback connection to the
   room-view component carries no text for the model; any listener it opens is on

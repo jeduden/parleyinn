@@ -63,20 +63,37 @@ there can tell the agent's acts from its own (R3, R5, R8).
    So it trusts no `user` event, no hook observation and no
    `harness_meta` but a verified sandbox state, and finds no pin
    candidates (PRV-08, PIN-05), as the default already does.
-4. **Widening acts from outside.** That node refuses a widening
+4. **Enrolling a signer.** A signer is enrolled only by an event a device
+   key its principal certified signed outside the sandbox, brought in by
+   import or sync, never by a terminal act on the node: the agent can type
+   there (R7), so a terminal could enroll a key the agent holds. A node
+   that holds no such event cannot tell where an act was made, so it
+   counts its own terminal as the agent's and accepts no enrollment from
+   it. Whether the home lies inside the sandbox is decided the same way:
+   it is inside unless a verified state names it outside.
+5. **Widening acts from outside.** That node refuses a widening
    principal act made at its own terminal, which the agent can type
    (R7). A widening act reaches it only as an event signed by a device
    key its principal certified, made outside the sandbox and brought in
    by import or sync, and counts only once PRV-10 ships (M7). Before
    that, the node accepts no widening act. Cut and neutral acts stay as
    OWN-11 has them.
-5. **The record leaves.** What the node recorded reaches the principal's
+6. **The record leaves.** What the node recorded reaches the principal's
    home only as an import of a bundle, a foreign room whose events stay
    untrusted unless this principal's stamp or grant covers them (I8,
    REC-23). That is the way I1 survives a sandbox that disappears.
-6. **Placement.** The sandbox plan 2610031222 becomes the sandbox slice,
-   after M2 and before M3 (§12.2). It carries items 2 to 4 and the
+7. **Placement.** The sandbox plan 2610031222 becomes the sandbox slice,
+   after M2 and before M3 (§12.2). It carries items 2 to 5 and the
    conformance probe; the launcher stays in M7.
+
+## Landing
+
+The SRS, the domain model and the scenarios change only once this record
+is accepted by a named human security reviewer (ENG-29). They then take
+"sandbox signer" into the model first (`trust-and-flow.md` says "its
+measuring component", `record.md` trusts the launcher's `harness_meta`),
+reword OWN-22, §4 and OQ-55, and add the scenario steps. Until then the
+SRS keeps its present text and OQ-40 stays open.
 
 ## Alternatives
 
