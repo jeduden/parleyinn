@@ -17,7 +17,8 @@ sit.
   sandbox's filesystem. A whole-harness sandbox: the harness and its
   hooks run inside, so the record writer's place is open. Candidate
   coverage: R2, R3, R5, R6 through file and process policy; R1 and R4
-  when the owner's terminal and display stay outside.
+  when the owner's terminal and display stay outside; R8 when the
+  transcript path is read-only to the agent.
 - **Deno Claw Patrol** (MIT, May 2026): an egress firewall between an
   agent and the systems it reaches. It parses traffic at the wire level
   (SQL verbs, Kubernetes verbs, HTTP method and path), evaluates each

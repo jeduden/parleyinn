@@ -21,8 +21,8 @@ This plan is part of the sandbox slice of SRS §12.2: after M2 and before M3,
 with no milestone number. Plan 2612141057 is the slice's other part: the node
 beside its agent, and how its record leaves. ParleyInn runs, records and
 reviews in any sandbox without either; this plan adds the sandbox state's
-verification and the probe. ADR-2612141100 rules on who signs a state; the
-launcher (M7) stays optional.
+verification and the probe. ADR-2612141100 proposes who signs a state, pending
+acceptance; it proposes the launcher (M7) stay optional.
 
 ## Goal
 
@@ -152,7 +152,7 @@ footer: |
 ## Acceptance Criteria
 
 - [ ] A capability contract names one testable property per residual
-  risk R1–R7, and where the record writer sits in each sandbox shape
+  risk R1–R8, and where the record writer sits in each sandbox shape
 - [ ] The conformance probe reports, for each supported technology,
   which residual risks it blocks, reproducibly
 - [ ] Every session records its sandbox state, and every surface shows

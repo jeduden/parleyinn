@@ -86,6 +86,25 @@ there can tell the agent's acts from its own (R3, R5, R8).
    after M2 and before M3 (§12.2). It carries items 2 to 5 and the
    conformance probe; the launcher stays in M7.
 
+## Who vouches: options and impact
+
+Item 2 names three signers. This table sets each against the intent that
+ParleyInn runs in any sandbox, and says what it costs.
+
+| Signer               | Sandboxes covered                     | What it needs                                                                                                         | Evidence and risk                                        | I2 reading                             |
+| -------------------- | ------------------------------------- | --------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- | -------------------------------------- |
+| Launcher only        | Only those the launcher starts        | M7's launcher, a B1 component with its own threat review                                                              | Measured, but no cloud or CI sandbox someone else starts | None                                   |
+| Adapter outside      | One adapter per technology            | A host command that reads a sandbox's policy digest and signs; an adapter that starts programs is a launcher (ENG-16) | Measured per technology; effort grows with each one      | A new signer class, so ENG-29          |
+| Owner's device       | Any sandbox, including ephemeral ones | One widening act per policy digest, made on the device                                                                | Not measured: only as good as the owner's claim          | A principal act, already trusted by I2 |
+| Node or agent inside | Any                                   | Nothing                                                                                                               | Proves nothing (R3)                                      | Rejected                               |
+
+The recommendation is the owner's device as the baseline, with a launcher
+or an adapter adding measured evidence where one exists. A state records
+which signer vouched, so a surface shows how strong the claim is. The
+baseline covers every sandbox with no adapter written. The probe of plan
+2610031222 gives the owner the evidence for the claim. The launcher
+stays optional.
+
 ## Landing
 
 The SRS, the domain model and the scenarios change only once this record
