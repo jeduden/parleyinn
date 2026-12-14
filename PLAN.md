@@ -89,4 +89,5 @@ empty: |
 | 2611211544 | ✅     | opus   | [Each SRS requirement under its own heading, in short lines](plan/2611211544_srs-requirement-blocks/plan.md)                         |
 | 2611261842 | ✅     | opus   | [The review reads a pull request as landing it would leave main](plan/2611261842_review-merged-head.md)                              |
 | 2611280904 | 🔳     | opus   | [Checks and review on the editing node, verified on GitHub](plan/2611280904_review-receipts/plan.md)                                 |
+| 2612141057 | 🔲     | opus   | [Sandbox slice: ParleyInn beside the agent in its own sandbox](plan/2612141057_sandbox-buddy-slice/plan.md)                          |
 <?/catalog?>
