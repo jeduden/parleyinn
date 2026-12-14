@@ -7,7 +7,7 @@ summary: >-
   runs in, a review run there, and the record carried out to the
   principal's home.
 model: opus
-depends-on: [2609292013, 2610031222]
+depends-on: [2609292012]
 ---
 # Sandbox slice: ParleyInn beside the agent in its own sandbox
 
@@ -40,6 +40,14 @@ and its ENG-29 ADR:
   to its in-sandbox writer and untrusted (I8).
 - PEER-10's fork refusal, now M8, only as far as an imported writer log
   that forks must be refused.
+
+## Order
+
+The slice runs now, ahead of M2's remaining phases. It needs only what
+has merged: M1's record and recall, and M2's pins, restore and
+`parinn install`. M2's plugin bundle, doctor and PIN-04 follow it, then
+M3, then M7. Plan 2610031222's survey runs beside the slice and does
+not gate it.
 
 ## Tasks
 
