@@ -11,15 +11,15 @@ summary: >-
   technologies, and makes ParleyInn detect, record and prefer sandboxed
   agents without depending on any one technology.
 model: opus
-depends-on: [2610012322, 2609292013]
+depends-on: [2610012322]
 ---
 # Sandboxed agents: the boundary ParleyInn's owner acts rest on
 
 ## Placement
 
-This plan is part of the sandbox slice of SRS §12.2: after M2 and before M3,
-with no milestone number. Plan 2612141057 is the slice's other part: the node
-beside its agent, and how its record leaves. ParleyInn runs, records and
+This plan is part of the sandbox slice of SRS §12.2: after M1 and ahead of
+M2's remaining phases, with no milestone number. Plan 2612141057 is the
+slice's other part: the node beside its agent, and how its record leaves. ParleyInn runs, records and
 reviews in any sandbox without either; this plan adds the sandbox state's
 verification and the probe. ADR-2612141100 proposes who signs a state, pending
 acceptance; it proposes the launcher (M7) stay optional.

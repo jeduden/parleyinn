@@ -27,9 +27,8 @@ summary: >-
 ## 12.2 Milestones
 
 Existing milestone ids stay stable; M7 to M9 follow M6. Execution order
-puts experience before sync: M1, M2, the sandbox slice, M3, M7, M4, M5, M8, M9.
-The
-ENG-29 review gates M7 and M8. v1.0 ships the milestones before M8 (§11.2),
+puts experience before sync: M1, the sandbox slice, M2, M3, M7, M4, M5, M8, M9.
+The ENG-29 review gates M7 and M8. v1.0 ships the milestones before M8 (§11.2),
 as ruled on OQ-30; M8's rows belong to the release that includes peers.
 What the room view ships stays open there, so M7's priorities stay
 provisional.
@@ -160,8 +159,13 @@ back ASM-23 to ASM-25, the `SessionEnd` hook's empty answer among them
 ### The sandbox slice — a node beside its agent in any sandbox
 
 - Plans: 2612141057 (the node beside its agent in a sandbox, and how its record
-  leaves) and 2610031222 (the sandbox contract and probe), between M2 and M3.
-  The slice carries no milestone number; ids stay stable.
+  leaves) and 2610031222 (the sandbox contract and probe), after M1 and ahead
+  of M2's remaining phases (the plugin bundle, ADM-10's doctor and PIN-04),
+  which do not gate it; M2 continues beside it. The slice carries no milestone
+  number; ids stay stable.
+- First step: a review in a sandbox, recorded in the sandbox's home. It needs
+  none of the pulled-forward requirements below. Binding its results to their
+  tree waits for plan 2611280904's phases 10 and 11, which also close M1.
 - Scope: OQ-40's sandbox part, as ADR-2612141100 proposes it, once a named
   human security reviewer accepts it (ENG-29): the signing and verification of
   a sandbox state (OWN-22), the signed-state rows M1 left (PRV-01, PRV-02,

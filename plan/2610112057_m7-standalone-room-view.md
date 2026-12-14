@@ -20,7 +20,7 @@ fact or asynchronously, from the room view or the CLI alone.
 ## Context
 
 Milestone M7 of [SRS §12.2](../docs/srs/12-delivery-plan.md). It runs
-after M3 and before M4 (execution order M1, M2, the sandbox slice, M3, M7, M4,
+after M3 and before M4 (execution order M1, the sandbox slice, M2, M3, M7, M4,
 M5, M8, M9). Its priorities are provisional until OQ-30 settles the v1 scope,
 and the ENG-29 review gates it. Spikes S9, S10 and S11 come first.
 
