@@ -86,6 +86,35 @@ there can tell the agent's acts from its own (R3, R5, R8).
    after M1 and ahead of M2's remaining phases (§12.2). It carries items 2
    to 5 and the conformance probe; the launcher stays in M7.
 
+## How a sandbox state is used
+
+A sandbox state is the label OWN-22 describes. It is a `harness_meta`
+event. It names which residual risks of §6.1, R1 to R8, the run's sandbox
+blocks. The SRS uses it in four ways.
+
+1. **It decides which risks count as blocked.** A risk counts as blocked
+   only if a recorded state names it and its signer used a key no agent
+   can read. With no state, or one that does not verify, the run is
+   unsandboxed and leaves every risk open. The run is still recorded.
+2. **It decides whether widening acts are allowed.** While any run on
+   the node leaves a risk open, a widening act is refused. The principal
+   can accept the open risks in a recorded risk acceptance, made at the
+   controlling terminal. A verified state shrinks the open set. Managed
+   policy can forbid risk acceptance, so that only sandboxed runs allow
+   widening acts.
+3. **It decides what the node trusts.** A `user` event, a hook
+   observation and a pin candidate count as trusted only while no run on
+   the node leaves R3 or R8 open (PRV-08, PIN-05). Until OQ-40 closes,
+   that is never.
+4. **It is shown.** Every surface shows each run's state, or that it has
+   none, beside each risk acceptance the run relies on. The acceptance is
+   asked for again when the set of open risks grows.
+
+A node whose home is inside the sandbox can never close R3, R5 or R8
+with a state, since the agent reaches its home. For that node a state
+matters mostly for R1, R2, R4 and R7, the risks to the principal's own
+surfaces.
+
 ## Who vouches: options and impact
 
 Item 2 names three signers. This table sets each against the intent that
