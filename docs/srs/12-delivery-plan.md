@@ -158,6 +158,11 @@ back ASM-23 to ASM-25, the `SessionEnd` hook's empty answer among them
 
 ### The sandbox slice — a node beside its agent in any sandbox
 
+Proposed: the slice's place in the order is the stakeholder's planning ruling of
+14 December 2026, in force now. Its security-bearing scope below waits for
+ADR-2612141100's acceptance (ENG-29), and until then the requirements keep
+their text.
+
 - Plans: 2612141057 (the node beside its agent in a sandbox, and how its record
   leaves) and 2610031222 (the sandbox contract and probe), after M1 and ahead
   of M2's remaining phases (the plugin bundle, ADM-10's doctor and PIN-04),

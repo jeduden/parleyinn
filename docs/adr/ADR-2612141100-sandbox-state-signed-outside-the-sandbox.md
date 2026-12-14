@@ -83,8 +83,8 @@ there can tell the agent's acts from its own (R3, R5, R8).
    untrusted unless this principal's stamp or grant covers them (I8,
    REC-23). That is the way I1 survives a sandbox that disappears.
 7. **Placement.** The sandbox plan 2610031222 becomes the sandbox slice,
-   after M2 and before M3 (§12.2). It carries items 2 to 5 and the
-   conformance probe; the launcher stays in M7.
+   after M1 and ahead of M2's remaining phases (§12.2). It carries items 2
+   to 5 and the conformance probe; the launcher stays in M7.
 
 ## Who vouches: options and impact
 
@@ -112,7 +112,8 @@ is accepted by a named human security reviewer (ENG-29). They then take
 "sandbox signer" into the model first (`trust-and-flow.md` says "its
 measuring component", `record.md` trusts the launcher's `harness_meta`),
 reword OWN-22, §4 and OQ-55, and add the scenario steps. Until then the
-SRS keeps its present text and OQ-40 stays open.
+requirements keep their present text and OQ-40 stays open. The slice's
+place in §12.2's order is planning, not a requirement, and is in force.
 
 ## Alternatives
 
