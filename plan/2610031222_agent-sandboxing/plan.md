@@ -19,9 +19,9 @@ depends-on: [2610012322]
 
 This plan is part of the sandbox slice of SRS §12.2: after M1 and ahead of
 M2's remaining phases, with no milestone number. Plan 2612141057 is the
-slice's other part: the node beside its agent, and how its record leaves. ParleyInn runs, records and
-reviews in any sandbox without either; this plan adds the sandbox state's
-verification and the probe. ADR-2612141100 proposes who signs a state, pending
+slice's other part: the node beside its agent, and how its record leaves.
+ParleyInn runs, records and reviews in any sandbox without either; this plan
+adds the sandbox state's verification and the probe. ADR-2612141100 proposes who signs a state, pending
 acceptance; it proposes the launcher (M7) stay optional.
 
 ## Goal
