@@ -82,7 +82,8 @@ flow from one room into another that a principal authorizes once.
    or relays bundles (B2, B3). A carrier that needs a socket obeys I4's
    boundaries and ENG-29's prototype rule.
 9. **A review room inside the sandbox.** It works, with less security.
-   A node inside leaves R3, R5 and R8 open for its own runs (ADR-2612141100).
+   A node inside leaves the residual risks R3, R5 and R8 of the threat
+   model (§6.1) open for its own runs, since its home belongs to the agent.
    The reviewer's own node keeps a replica, so I1 holds there, but the
    agent can rewrite its own copy.
 10. **Blindness is structural.** The review room's home holds only fed
