@@ -212,13 +212,13 @@ Open only the [SRS](docs/srs/index.md) section a task touches.
 
 ## Review
 
-Agents review each other's pull requests, and GitHub merges them (ENG-21). Open
-yours ready, never as a draft, and enable auto-merge. Ask the stakeholder for
-nothing, unless it changes a path [CODEOWNERS](.github/CODEOWNERS) names (the
-agent instructions, `tooling/review-*`, CI with its manifests, tool pins, bans
-and acceptances, and `.mdsmith.yml`) or lengthens the size list (ENG-34): then
-ask once, naming those paths. A change ENG-29 guards lands with its ADR. On
-GitHub, write each `@`-word in backticks: a bare `@I2` mentions that user (#22).
+Agents review PRs; GitHub merges them (ENG-21). Open yours ready, auto-merge on.
+Ask the stakeholder only for a change to a path [CODEOWNERS](.github/CODEOWNERS)
+names (the agent instructions, `tooling/review-*`, CI with its manifests, tool
+pins, bans and acceptances, and `.mdsmith.yml`) or to the size list (ENG-34):
+ask once, naming those paths. An ENG-29 ADR lands in its PR: ask once if the
+stakeholder approves as its named security reviewer; then mark it accepted. On
+GitHub, `@`-words go in backticks: a bare `@I2` pings that user (#22).
 
 ## Requirements and Scenarios
 

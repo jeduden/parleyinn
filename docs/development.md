@@ -186,25 +186,25 @@ check. [ADR-2609301941](adr/ADR-2609301941-agent-review.md) records why,
 two (ENG-32).
 
 Main's protection is committed as a ruleset,
-[main.json](../.github/rulesets/main.json), in GitHub's export format
-(ENG-21). It allows no direct push and no bypass, and requires signed
-commits, `CI`, the reviewer app's `review-gate` check (pinned to its app
-id), one approval from a reviewer other than the author, and a code owner's
-approval where [CODEOWNERS](../.github/CODEOWNERS) names one. The ENG-21
-gate tests read it, and CODEOWNERS: it names the stakeholder as code owner
-of what guides the review, and of nothing else: the agent instructions, the
-`tooling/review-*` crates, CI with what it builds from, and `.mdsmith.yml`
-([ADR-2611151030](adr/ADR-2611151030-stakeholder-paths.md)). Two tag
-rulesets sit beside it. `releases-semver` keeps each `v*.*.*` tag fixed on a
-signed commit that passed `CI`. `no-other-tags-allowed` refuses every other
-tag. The stakeholder applies the rulesets on GitHub. The nightly
-`protection` job runs `protection-check` on each file under
-`.github/rulesets`. It fails when the live ruleset of that name is missing
-or weaker. The workflow's token cannot see a ruleset's bypass actors. A code
-change, the gates and the security-sensitive crates included, lands on one
-approval from a reviewer other than its author, which an agent may give; the
-review class below keeps those deep. A change to an invariant or a requirement
-ENG-29 names still needs a named human security reviewer's ADR (ENG-29).
+[main.json](../.github/rulesets/main.json), in GitHub's export format (ENG-21).
+It allows no direct push and no bypass, and requires signed commits, `CI`, the
+reviewer app's `review-gate` check (pinned to its app id), one approval from a
+reviewer other than the author, and a code owner's approval where
+[CODEOWNERS](../.github/CODEOWNERS) names one. The ENG-21 gate tests read it,
+and CODEOWNERS: it names the stakeholder as code owner of what guides the
+review, and of nothing else: the agent instructions, the `tooling/review-*`
+crates, CI with what it builds from, and `.mdsmith.yml`
+([ADR-2611151030](adr/ADR-2611151030-stakeholder-paths.md)). Two tag rulesets
+sit beside it. `releases-semver` keeps each `v*.*.*` tag fixed on a signed
+commit that passed `CI`. `no-other-tags-allowed` refuses every other tag. The
+stakeholder applies the rulesets on GitHub. The nightly `protection` job runs
+`protection-check` on each file under `.github/rulesets`. It fails when the live
+ruleset of that name is missing or weaker. The workflow's token cannot see a
+ruleset's bypass actors. A code change, the gates and the security-sensitive
+crates included, lands on one approval from a reviewer other than its author,
+which an agent may give; the review class below keeps those deep. A change to an
+invariant or a requirement ENG-29 names still needs a named human security
+reviewer's ADR (ENG-29), asked in its PR.
 
 [release.yml](../.github/workflows/release.yml) runs from the Actions
 "Run workflow" button on `main`, with a version like `v0.1.0`. A pushed
