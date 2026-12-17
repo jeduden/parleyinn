@@ -15,6 +15,16 @@ depends-on: [2610012322]
 ---
 # Sandboxed agents: the boundary ParleyInn's owner acts rest on
 
+## Placement
+
+This plan is part of the sandbox slice of SRS §12.2: after M1 and ahead of
+M2's remaining phases, with no milestone number. Plan 2612141057 is the
+slice's other part: the node beside its agent, and how its record leaves.
+ParleyInn runs, records and reviews in any sandbox without either; this plan
+adds the sandbox state's verification and the probe. ADR-2612141100
+proposes who signs a state, pending acceptance; it proposes the launcher (M7)
+stay optional.
+
 ## Goal
 
 An agent ParleyInn records cannot reach ParleyInn's store, keys or owner
@@ -29,7 +39,8 @@ Seven persona-review rounds on plan 2610012322's proposal ended in one
 finding. Against an unsandboxed agent of the same OS user, no software
 check proves who acted. The proposal now demands a per-act WebAuthn
 assertion for every widening owner act. After its threat T21 it lists
-seven residual risks that only sandboxing removes (OQ-29):
+seven residual risks that only sandboxing removes (OQ-29). The SRS's §6.1 has
+since added R8, so the arm covers R1 to R8:
 
 | #   | Residual risk                                                                 |
 | --- | ----------------------------------------------------------------------------- |
@@ -40,6 +51,7 @@ seven residual risks that only sandboxing removes (OQ-29):
 | R5  | It reads every lane straight from the store, unenveloped                      |
 | R6  | It uses cut acts (stop, deny, quarantine) against other agents                |
 | R7  | It passes the terminal-confirmation opt-in, by design                         |
+| R8  | It appends transcript lines or feeds a hook handler input it made (§6.1)      |
 
 The stakeholder's decisions (3 October 2026): sandboxing is a separate
 arm, and for an unsandboxed session the residual risks are accepted
@@ -90,8 +102,9 @@ Invariants touched:
 4. Detection: ParleyInn records each session's sandbox, its policy digest
    and the contract properties that hold, as `harness_meta`, and shows
    unsandboxed sessions on every surface. Settle who may vouch for a
-   sandbox, so an agent cannot claim one it does not run in: the
-   launcher, or an adapter outside the sandbox, never the agent
+   sandbox, so an agent cannot claim one it does not run in: a
+   component outside the sandbox (OWN-22; ADR-2612141100 proposes who),
+   never the agent and never the node inside the sandbox
 5. Risk acceptance (OWN-22): the install and Setup flow that names
    each open risk, asks again when the set grows, and lets managed
    policy forbid it
@@ -140,7 +153,7 @@ footer: |
 ## Acceptance Criteria
 
 - [ ] A capability contract names one testable property per residual
-  risk R1–R7, and where the record writer sits in each sandbox shape
+  risk R1–R8, and where the record writer sits in each sandbox shape
 - [ ] The conformance probe reports, for each supported technology,
   which residual risks it blocks, reproducibly
 - [ ] Every session records its sandbox state, and every surface shows

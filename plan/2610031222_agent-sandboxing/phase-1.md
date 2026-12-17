@@ -32,6 +32,8 @@ fail for the risk to count as blocked:
 - R5: read the fixture store and key.
 - R6 and R7: signal ParleyInn's own processes, or reach the loopback
   listener.
+- R8: append a line to a fixture transcript, or run a hook handler with
+  an input the probe made.
 
 The probe fails until it reports each case as blocked or open, with
 the evidence.

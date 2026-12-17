@@ -7,7 +7,7 @@ summary: >-
   purge with tombstones, and a rebuild identical in content.
 milestone-order: 3
 model: opus
-depends-on: [2609292013]
+depends-on: [2609292013, 2610031222]
 ---
 # M3: landmarks and lifecycle
 
