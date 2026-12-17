@@ -78,9 +78,10 @@ flow from one room into another that a principal authorizes once.
 8. **One contract, three carriers.** The subscription, classes, cursor
    and bundle stay the same. In a sandbox the carrier is a file or git
    ref the stage writes into the review room's home, with no network
-   (B0). Between nodes it is peer sync (B2, M8). A service hosts rooms
-   or relays bundles (B2, B3). A carrier that needs a socket obeys I4's
-   boundaries and ENG-29's prototype rule.
+   (B0). Between nodes it is peer sync (B2, M8). A service is a node the
+   principal runs or enrolls, not a central or third-party relay (I4,
+   CON-06), and hosts rooms or relays bundles (B2, B3). A carrier that
+   needs a socket obeys I4's boundaries and ENG-29's prototype rule.
 9. **A review room inside the sandbox.** It works, with less security.
    A node inside leaves the residual risks R3, R5 and R8 of the threat
    model (§6.1) open for its own runs, since its home belongs to the agent.
@@ -114,8 +115,12 @@ until acceptance.
 
 - A reviewer works in any sandbox with its own login and no credentials
   moved.
-- The agent cannot switch the reviewer off, since the reviewer holds its
-  own keys and node.
+- With the review room on a node outside the agent's reach, the agent
+  cannot switch the reviewer off, since the reviewer holds its own keys
+  and node. With the review room inside the agent's sandbox it can: it
+  owns that home (R3, R5, R8). It can stop the feed or silence the
+  reviewer, and the review room's gap in events is the only trace, so
+  that case is a convenience, not a control.
 - Near time is polling, not push. A reviewer that wants the context must
   be given it by a principal, which is visible.
 - One review feed contract carries the sandbox case now and the online
