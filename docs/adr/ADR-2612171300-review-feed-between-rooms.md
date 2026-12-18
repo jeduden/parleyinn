@@ -1,13 +1,13 @@
 ---
 id: ADR-2612171300
 title: "A review feed carries named event classes from a work room to a review room"
-status: proposed
+status: accepted
 summary: >-
   A reviewer is blind by structure: it holds a seat only in a review
   room, and a principal-authorized review feed copies only named event
   classes into it. A deterministic stage decides what crosses, an agent
   may only narrow that set, and one contract runs over a file, a peer
-  link and a service. Findings stay untrusted. This waits for a human
+  link and a service. Findings stay untrusted. Accepted by its named
   security reviewer (ENG-29).
 ---
 # ADR-2612171300: a review feed between rooms
@@ -15,9 +15,11 @@ summary: >-
 Proposed on 17 December 2026, on the stakeholder's intent of 15 and 17
 December 2026: a reviewer runs beside the agent, sees the agent's work
 as it is written and reports near time, and does not see the agent's
-context. It is not accepted. It adds a bridge between two rooms and
-rests on I2, I4 and I8, so ENG-29 asks for a named human security
-reviewer's approval first. It changes no invariant's wording.
+context. It adds a bridge between two rooms and rests on I2, I4 and I8,
+so ENG-29 asks for a named human security reviewer's approval.
+Accepted on 18 December 2026 with the approval of Jan-Eric (GitHub
+`jeduden`), the named security reviewer. It changes no invariant's
+wording.
 
 ## Context
 
@@ -52,7 +54,10 @@ flow from one room into another that a principal authorizes once.
    first classes are file changes and tool output of run seats. User
    prompts, model replies and reasoning are not classes. Secret
    redaction (SEC-08) runs before anything leaves, and an unresolved
-   hit withholds the event and counts it (I6).
+   hit withholds the event and counts it (I6). That departs from SEC-26's
+   fail closed, on purpose: a standing feed that stops blinds the
+   reviewer. The principal's review of withheld classes stands in for
+   the per-export review step, as a recorded act the first feed needs.
 4. **A bundle, as SEC-26 defines.** The stage writes a signed bundle of
    ranges. A withheld event keeps its chained header, so the receiver
    verifies the chain across it. The review room imports the bundle as
