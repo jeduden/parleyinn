@@ -156,7 +156,7 @@ key, so no principal act can yet stand behind a measurement.
    its record comes home. So are a state that does not verify, a state
    superseded by a higher serial, two states with one serial (a
    conflict, see "Order"), a drift the launcher or an adapter reports,
-   and a marker range that ends unrenewed. The node inside counts its
+   and a mark range that ends unrenewed. The node inside counts its
    own runs with no enforced state the same way, on its own surfaces.
    The agent can delete a file inside; it cannot hide an absence
    outside. An instance that no component outside recorded and whose
@@ -190,10 +190,10 @@ in force and the signer key. A *unit measurement* is the probe's matrix
 of R1 to R8 for one unit (R6 is audited, not prevented, so never
 blocked), taken once in a throwaway instance, never
 beside live work, recorded and signed by the core outside, and
-endorsed (item 2). An owner's claim is a unit-level artifact too, with
-no matrix. A *sandbox state* is one per instance and marker range: it
+endorsed (item 2). A sandbox claim is a unit-level artifact too, with
+no matrix. A *sandbox state* is one per instance and mark range: it
 cites one unit measurement or claim by digest and adds the instance
-id, the signer, a marker range and a serial. That instances of equal
+id, the signer, a mark range and a serial. That instances of equal
 units share one measurement is a hypothesis phase 1 tests: host
 settings, mounts and flags can sit outside any digest.
 
@@ -207,42 +207,42 @@ OpenShell's network policy is described to, then changes unseen.
 **Order.** Which state counts is a function of the set of states a
 node holds, never of the order they arrived in (I10). For an event,
 the state that counts is the one with the highest serial among the
-instance's states whose marker range covers the event. A lower serial
+instance's states whose mark range covers the event. A lower serial
 is superseded whenever it arrived, as TUF rejects a rollback, and two
 different states with one serial are a conflict: both are counted and
 neither counts.
 
-**Time markers.** The marker source is the enforcing node's own core.
-Each renewal it runs records a signed, numbered time-marker event in
+**Time marks.** The mark source is the enforcing node's own core.
+Each renewal it runs records a signed, numbered time-mark event in
 its own log, whether or not a state follows. A renewal runs when the
 principal's own scheduler, outside the sandbox, invokes the core's
 command line; ParleyInn starts no program for it (I4). A state issued
-at marker k covers an event of that log only when, in the log's causal
-order, marker k precedes the event and marker k + 1 follows it. An
-event with no later marker is not yet covered. So when markers stop,
-coverage stops, and no range outlives its markers; the price is that
-an event's coverage settles only at the next marker. Deriving coverage
+at mark k covers an event of that log only when, in the log's causal
+order, mark k precedes the event and mark k + 1 follows it. An
+event with no later mark is not yet covered. So when marks stop,
+coverage stops, and no range outlives its marks; the price is that
+an event's coverage settles only at the next mark. Deriving coverage
 reads no clock (I10). The scheduler reads the clock of the OS user
 outside, which the agent cannot set.
 
-**Still open.** Five points stay open. The marker cadence is the
+**Still open.** Five points stay open. The mark cadence is the
 range's length. An effective policy may not be readable at all for
 some technologies; Landlock has no read-back. Task 2 settles whether
 any whole-harness technology allows the writer-outside shape. Phase 1
 tests whether equal units enforce equally. The I2 reading is under
 Consequences. A later phase, once a state format exists, measures the
-shortest marker cadence I9's budgets allow.
+shortest mark cadence I9's budgets allow.
 
 ## Who vouches: options and impact
 
 Item 2 names three sources a core outside signs for. The launcher
 covers only the sandboxes it starts. An adapter, one per technology,
-reads configuration, not enforcement. The owner's claim covers any
+reads configuration, not enforcement. The sandbox claim covers any
 sandbox, ephemeral ones too, with no measurement and no drift check.
 A node or agent inside proves nothing (R2, R3) and is rejected. The
 data-flow page has each option's flow and threat review.
 
-The recommendation is the owner's claim as the baseline, with a
+The recommendation is the sandbox claim as the baseline, with a
 launcher or an adapter adding measured evidence where one exists. A
 state records its source and signer, so a surface shows how strong the
 claim is. The probe gives the owner the evidence for the claim; it runs
@@ -251,14 +251,12 @@ proof. The launcher stays optional.
 
 ## Landing
 
-The SRS, the domain model and the scenarios change in a later pull
-request, now that this record is accepted by a named human security
-reviewer (ENG-29). It takes "sandbox signer", "unit measurement",
-"sandbox instance" and "time marker" into the model first
-(`trust-and-flow.md` says "its measuring component", `record.md` trusts
-the launcher's `harness_meta`), rewords OWN-22, §4 and OQ-55, and adds
-the scenario steps. Until it lands the requirements keep their text and
-OQ-40 stays open. The slice's place in §12.2's order is planning, in force.
+The SRS, the domain model and the scenarios carry this record from 20
+December 2026: "sandbox signer", "unit measurement", "sandbox claim",
+"probe", "sandbox setup" and "sandbox instance" are in the model, a time
+marker is a time mark there, OWN-22, PRV-08, OQ-40 and OQ-55 are reworded,
+and OWN-22's scenario is updated, still `@pending`. OQ-40's second question
+stays open. The slice's place in §12.2's order is planning, in force.
 
 ## Alternatives
 
@@ -285,8 +283,8 @@ OQ-40 stays open. The slice's place in §12.2's order is planning, in force.
   work, and equal setups would repeat the same measurement.
 - Judge expiry by the node's clock. Rejected: derived artifacts read no
   clock (I10), and the agent can skew a clock of its own OS user.
-- A window open until a later marker says it ended. Rejected: with no
-  new marker it never ends; coverage needs a marker after the event.
+- A window open until a later mark says it ended. Rejected: with no
+  new mark it never ends; coverage needs a mark after the event.
 - Reject a state whose serial is not above the last one that arrived.
   Rejected: the result would depend on arrival order (I10).
 

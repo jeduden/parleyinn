@@ -40,7 +40,7 @@ untrusted import.
 
 A sandbox state is a `harness_meta` event. It holds the risks claimed
 blocked, the digest of the unit measurement or claim it cites, the
-instance id, the signer, a marker range and a serial. The `homes
+instance id, the signer, a mark range and a serial. The `homes
 outside` list, the node ids whose homes the subject cannot write, comes
 from the endorsed measurement or claim.
 
@@ -69,12 +69,12 @@ from the endorsed measurement or claim.
    record stays untrusted (I8).
 5. **Counted, never silent.** A missing, withdrawn, unverifiable,
    superseded or conflicting state, a reported drift, an unrenewed
-   marker range, and a run in an imported record that no enforced state
+   mark range, and a run in an imported record that no enforced state
    covers are each counted and shown (I6).
 6. **Order and time.** For an event, the state with the highest serial
-   among those whose marker range covers it counts, whatever order they
-   arrived in (I10). A state issued at marker k covers an event only
-   when marker k precedes it and marker k + 1 follows it. Markers are
+   among those whose mark range covers it counts, whatever order they
+   arrived in (I10). A state issued at mark k covers an event only
+   when mark k precedes it and mark k + 1 follows it. marks are
    signed events the enforcing core records at each renewal, in the role
    RFC 9334's epoch IDs play for freshness.
 
@@ -102,7 +102,7 @@ four ways.
    R3 and R8 blocked, that is never.
 4. **It is shown.** Every surface shows each run's state, its source
    and signer, whether its measurement or claim is endorsed, and the
-   marker it is "as of", or that the run has none, beside each risk
+   mark it is "as of", or that the run has none, beside each risk
    acceptance the run relies on. The acceptance is asked for again when
    the set of open risks grows.
 
@@ -117,7 +117,7 @@ format and a signer exist.
 | Unit measurement   | Once per unit, before any agent | The probe, in a throwaway instance       | Unmeasured   |
 | Endorsement        | Once per measurement or claim   | The principal, on a certified device key | Unmeasured   |
 | State at run start | Each run                        | Launcher (A), adapter (B), nobody (C)    | Unmeasured   |
-| Renewal            | Each marker, while the run runs | Launcher (A), adapter (B), nobody (C)    | Unmeasured   |
+| Renewal            | Each mark, while the run runs   | Launcher (A), adapter (B), nobody (C)    | Unmeasured   |
 | Re-measure         | A unit tuple changes            | The probe, in a new throwaway instance   | As the first |
 
 **Where they run, and who reads.** The probe runs before any agent
@@ -143,8 +143,8 @@ read + sign + verify) + N × (digest read + sign + verify). A digest
 read happens only under options A and B. With a stable setup U stays
 small while R grows, if the hypothesis holds.
 
-**A long-lived sandbox.** A state covers one marker range, and the core
-renews it at each marker. Under options A and B the launcher or adapter
+**A long-lived sandbox.** A state covers one mark range, and the core
+renews it at each mark. Under options A and B the launcher or adapter
 reads the digest again at each renewal; a mismatch is a counted drift
 event, shown on every surface, and the state is not renewed. Under
 option C nothing reads, so nothing detects drift. A runtime can change
@@ -214,9 +214,9 @@ key compromise. T24 is launcher command execution.
 
 | Option | Spoofing and tampering                                                                    | Replay and drift                                                                | New attack surface                                 |
 | ------ | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- | -------------------------------------------------- |
-| A      | A compromised launcher misreads a digest. T24 applies. The measurement needs endorsement. | Bound to instance, marker range and serial. Drift seen at renewal only.         | A B1 component that starts programs.               |
-| B      | A forged or wrong adapter digest is shown only. Configuration is not enforcement.         | Configuration can differ from runtime. Instance, marker range and serial bound. | A non-core component per technology, each trusted. |
-| C      | A stolen device key endorses any claim (T22). The owner's claim may be wrong.             | The claim is per unit and reusable; only the state binds an instance. No drift. | None new before PRV-10; a principal act after.     |
+| A      | A compromised launcher misreads a digest. T24 applies. The measurement needs endorsement. | Bound to instance, mark range and serial. Drift seen at renewal only.           | A B1 component that starts programs.               |
+| B      | A forged or wrong adapter digest is shown only. Configuration is not enforcement.         | Configuration can differ from runtime. Instance, mark range and serial bound.   | A non-core component per technology, each trusted. |
+| C      | A stolen device key endorses any claim (T22). The sandbox claim may be wrong.             | The claim is per unit and reusable; only the state binds an instance. No drift. | None new before PRV-10; a principal act after.     |
 | D      | The agent signs and consumes its own state. T21.                                          | None, since the agent chooses.                                                  | None.                                              |
 | E      | The agent types the act (R7).                                                             | None.                                                                           | None.                                              |
 
@@ -237,7 +237,7 @@ key compromise. T24 is launcher command execution.
 - **Option C is weakest in evidence and lowest in cost.** Nothing
   measures or reads the sandbox, so nothing finds drift.
 - **Options D and E fail and stay rejected.**
-- **Still open:** the marker cadence, whether each runtime's effective
+- **Still open:** the mark cadence, whether each runtime's effective
   policy can be read back at all, whether any whole-harness technology
   lets the writer sit outside, whether equal units enforce equally, and
   the I2 reading in the record's Consequences.
