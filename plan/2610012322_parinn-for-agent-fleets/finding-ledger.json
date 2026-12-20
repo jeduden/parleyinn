@@ -1483,16 +1483,16 @@
     },
     {
       "id": "DM-CL",
-      "title": "No sandbox state is recorded before the launcher ships (S-3)",
+      "title": "No sandbox state is recorded before the sandbox slice ships (S-3)",
       "status": "fixed",
       "texts": [
         {
           "file": "docs/domain-model/trust-and-flow.md",
-          "quote": "write; a run with none recorded counts as unsandboxed (OWN-22)."
+          "quote": "A run with none counts as unsandboxed"
         },
         {
           "file": "docs/srs/12-delivery-plan.md",
-          "quote": "Only the launcher (M7)"
+          "quote": "No sandbox state is recorded"
         }
       ]
     },
