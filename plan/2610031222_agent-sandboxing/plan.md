@@ -3,13 +3,15 @@ id: 2610031222
 title: "Sandboxed agents: the boundary ParleyInn's owner acts rest on"
 status: "🔲"
 summary: >-
-  Seven residual risks remain while an agent runs unsandboxed as the
-  user's own OS user: it can type into the harness, replace ParleyInn,
-  delete the record, read the store and pass any software-only check.
+  Eight residual risks (R1 to R8, §6.1) remain while an agent runs
+  unsandboxed as the user's own OS user: it can type into the harness,
+  replace ParleyInn, rewrite the record, read the store, forge its
+  inputs and pass any software-only check.
   Only a sandbox around the agent removes them. This arm defines what
   ParleyInn needs from a sandbox, proves it against several sandbox
-  technologies, and makes ParleyInn detect, record and prefer sandboxed
-  agents without depending on any one technology.
+  technologies, and makes ParleyInn record and show the sandbox state a
+  component outside the sandbox supplies, and prefer sandboxed agents,
+  without depending on any one technology.
 model: opus
 depends-on: [2610012322]
 ---
@@ -21,9 +23,10 @@ This plan is part of the sandbox slice of SRS §12.2: after M1 and ahead of
 M2's remaining phases, with no milestone number. Plan 2612141057 is the
 slice's other part: the node beside its agent, and how its record leaves.
 ParleyInn runs, records and reviews in any sandbox without either; this plan
-adds the sandbox state's verification and the probe. ADR-2612141100
-proposes who signs a state, pending acceptance; it proposes the launcher (M7)
-stay optional.
+adds the probe, the unit measurement, and the recording and showing of a
+sandbox state; a state loosens nothing before PRV-10. ADR-2612141100
+proposes who signs a state and how often a sandbox is measured, pending
+acceptance; it proposes the launcher (M7) stay optional.
 
 ## Goal
 
@@ -42,16 +45,16 @@ assertion for every widening owner act. After its threat T21 it lists
 seven residual risks that only sandboxing removes (OQ-29). The SRS's §6.1 has
 since added R8, so the arm covers R1 to R8:
 
-| #   | Residual risk                                                                 |
-| --- | ----------------------------------------------------------------------------- |
-| R1  | The agent types into the harness's own prompt to approve itself               |
-| R2  | It edits the harness's settings or hooks, or replaces ParleyInn's executables |
-| R3  | It deletes or rolls back `PARINN_HOME`                                        |
-| R4  | It shows a harmless screen while a widening digest waits for a touch          |
-| R5  | It reads every lane straight from the store, unenveloped                      |
-| R6  | It uses cut acts (stop, deny, quarantine) against other agents                |
-| R7  | It passes the terminal-confirmation opt-in, by design                         |
-| R8  | It appends transcript lines or feeds a hook handler input it made (§6.1)      |
+| #   | Residual risk (§6.1)                                                                                        |
+| --- | ----------------------------------------------------------------------------------------------------------- |
+| R1  | The agent types into the harness's own prompt to approve itself                                             |
+| R2  | It edits the harness's settings or hooks, or replaces ParleyInn's executables                               |
+| R3  | It writes to, deletes or rolls back `PARINN_HOME`, or signs events with the node's device key or a seat key |
+| R4  | It shows a harmless screen while a widening act waits for confirmation                                      |
+| R5  | It reads every room from the store or its own room-view component, unenveloped                              |
+| R6  | It uses cut acts (stop, deny, a quarantine removing nothing from a restore block); audited, not prevented   |
+| R7  | It confirms widening acts, or takes its principal's device seat's room acts, at a terminal, by design       |
+| R8  | It appends transcript lines or feeds a hook handler input it made                                           |
 
 The stakeholder's decisions (3 October 2026): sandboxing is a separate
 arm, and for an unsandboxed session the residual risks are accepted
@@ -99,17 +102,21 @@ Invariants touched:
 3. Proving slice: a conformance probe that attempts each residual
    attack from inside a sandbox and reports which are blocked, run
    against at least two technologies
-4. Detection: ParleyInn records each session's sandbox, its policy digest
-   and the contract properties that hold, as `harness_meta`, and shows
-   unsandboxed sessions on every surface. Settle who may vouch for a
-   sandbox, so an agent cannot claim one it does not run in: a
-   component outside the sandbox (OWN-22; ADR-2612141100 proposes who),
-   never the agent and never the node inside the sandbox
+4. Sandbox state: a node outside the sandbox records the state a
+   launcher, an adapter or the owner supplies for each run it records,
+   as `harness_meta`, and every surface shows a run with none as
+   unsandboxed. A node inside cannot detect its sandbox and behaves as
+   an unsandboxed node. Settle who may vouch for a sandbox, so an agent
+   cannot claim one it does not run in: a component outside the sandbox
+   (OWN-22; ADR-2612141100 proposes who), never the agent and never the
+   node inside the sandbox. This task's phase builds the state format
+   and signer, and measures a state's sign and verify time and the
+   shortest marker cadence I9's budgets allow
 5. Risk acceptance (OWN-22): the install and Setup flow that names
    each open risk, asks again when the set grows, and lets managed
    policy forbid it
 6. The SRS change: requirements and `@pending` scenarios for the
-   contract, detection and labelling; T21 scoped by sandbox state;
+   contract, sandbox state and labelling; T21 scoped by sandbox state;
    OWN-22 carried into the SRS
 7. Adapters for the supported set: `parinn install` shows, as a diff,
    the sandbox policy that denies ParleyInn's paths, sockets and the
@@ -120,9 +127,9 @@ Invariants touched:
 
 ## Execution
 
-| Phase | Model | Gate                                                                                                                                                                          |
-| ----- | ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1     | opus  | The probe, run inside at least two sandbox technologies with `HOME` and `PARINN_HOME` isolated, reports each residual risk as blocked or open, and the matrix is reproducible |
+| Phase | Model | Gate                                                                                                                                                         |
+| ----- | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1     | opus  | In two whole-harness technologies, with fixtures staged outside, the runner reports each risk blocked or open, reproducibly, with phase 1's timings measured |
 
 ## Phases
 
@@ -156,8 +163,9 @@ footer: |
   risk R1–R8, and where the record writer sits in each sandbox shape
 - [ ] The conformance probe reports, for each supported technology,
   which residual risks it blocks, reproducibly
-- [ ] Every session records its sandbox state, and every surface shows
-  an unsandboxed session as such
+- [ ] A node outside the sandbox records the sandbox state supplied for
+  each run it records; a run with none counts as unsandboxed, and every
+  surface shows it as such
 - [ ] ParleyInn records an unsandboxed agent rather than refusing it (I9)
 - [ ] Build-time evidence still shows that no code the core can
   execute opens a socket or starts a program beyond its own kernel
