@@ -441,23 +441,22 @@ count as blocked for a run only on the node whose core signed the state, for
 runs that node records, and only once PRV-10 ships; before it the state MUST be
 shown as provisioned, unendorsed and block nothing. R6 MUST never count as
 blocked. A state MUST cover a run only between two of its renewal marks, one
-written at each renewal, so that no clock is read; of states covering one event,
-the highest serial counts, whatever order they arrived in, and two states with
-one serial are a conflict that neither wins. A node inside a sandbox instance
-cannot tell it is inside and MUST behave as an unsandboxed node. A missing,
-unverifiable, superseded or conflicting state, a change of sandbox setup a
-launcher or adapter reports and the span between renewal marks that ends
-unrenewed MUST be counted and shown.
-While any run on the node leaves a residual risk open, widening principal acts
-MUST be refused unless the node's principal has accepted those open risks in a
-recorded principal act that names each one, made at the controlling terminal
-through `parinn install`, Setup in the TUI or `parinn risk-acceptance record`.
-The risk acceptance MUST be shown on every surface beside each run that relies
-on it, MUST be asked again when the set of open risks grows, and MAY be
-withdrawn as a cut act.
-Managed policy MAY forbid risk acceptance, so that only sandboxed runs permit
-widening acts.
-An unsandboxed agent can forge the risk acceptance itself; the risk acceptance
+written at each renewal, so that no clock is read; the covering state MUST be
+found by a lookup no worse than O(n log n) in the store. Of states covering one
+event, the highest serial counts, whatever order they arrived in, and two states
+with one serial are a conflict that neither wins. A node inside a sandbox
+instance cannot tell it is inside and MUST behave as an unsandboxed node. A
+missing, unverifiable, superseded or conflicting state, a change of sandbox
+setup a launcher or adapter reports and the span between renewal marks that ends
+unrenewed MUST be counted and shown. While any run on the node leaves a residual
+risk open, widening principal acts MUST be refused unless the node's principal
+has accepted those open risks in a recorded principal act that names each one,
+made at the controlling terminal through `parinn install`, Setup in the TUI or
+`parinn risk-acceptance record`. The risk acceptance MUST be shown on every
+surface beside each run that relies on it, MUST be asked again when the set of
+open risks grows, and MAY be withdrawn as a cut act. Managed policy MAY forbid
+risk acceptance, so that only sandboxed runs permit widening acts. An
+unsandboxed agent can forge the risk acceptance itself; the risk acceptance
 names that risk too.
 
 ### OWN-23
