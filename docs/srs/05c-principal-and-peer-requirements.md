@@ -446,9 +446,9 @@ states covering one event, the highest serial counts, whatever order they
 arrived in, and two states with one serial are a conflict that neither wins.
 A node inside a sandbox instance cannot tell it is inside and MUST behave as an
 unsandboxed node.
-A missing, unverifiable or superseded state, a change of sandbox setup a
-launcher or adapter reports and a mark range that ends unrenewed MUST be
-counted and shown.
+A missing, unverifiable, superseded or conflicting state, a change of sandbox
+setup a launcher or adapter reports and a mark range that ends unrenewed MUST
+be counted and shown.
 While any run on the node leaves a residual risk open, widening principal acts
 MUST be refused unless the node's principal has accepted those open risks in a
 recorded principal act that names each one, made at the controlling terminal
