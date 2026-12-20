@@ -443,8 +443,9 @@ before it the state MUST be shown as provisioned, unendorsed and block nothing.
 R6 MUST never count as blocked. A state MUST cover a run only between two of
 its renewal marks, one written at each renewal, so that no clock is read; of
 states covering one event, the highest serial counts, whatever order they
-arrived in, and two states with one serial are a conflict that neither wins. A node inside a sandbox instance
-cannot tell it is inside and MUST behave as an unsandboxed node.
+arrived in, and two states with one serial are a conflict that neither wins.
+A node inside a sandbox instance cannot tell it is inside and MUST behave as an
+unsandboxed node.
 A missing, unverifiable or superseded state, a change of sandbox setup a
 launcher or adapter reports and a mark range that ends unrenewed MUST be
 counted and shown.
