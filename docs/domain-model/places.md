@@ -37,12 +37,12 @@ summary: >-
   over B2; the node it pairs with holds its device seat's writer (OWN-17; open:
   OQ-39).
 - **Sandbox**: A confinement around a run that blocks some residual risks
-  (OWN-22). OWN-22's "the sandbox" is the setup in force for a run. A **sandbox
-  setup** is its policy, image, runtime, kernel, mounts, flags, versions,
-  managed policy and signer key; a **sandbox instance** is one running copy of a
-  setup, named by an id its creator (the launcher or the principal's core
-  outside) mints outside it, to which a run is attributed only by a record made
-  outside.
+  (OWN-22). OWN-22's "the sandbox" is the setup in force; its "sandbox
+  instance" is the copy a run runs in. A **sandbox setup** is its policy, image,
+  runtime, kernel, mounts, flags, versions, managed policy and signer key; a
+  **sandbox instance** is one running copy of a setup, named by an id its
+  creator (the launcher, or the principal at the controlling terminal) mints
+  outside it, to which a run is attributed only by a record made outside.
 - **Room**: Where an intent is worked on: at most one intent, a **conversation**
   (its ordered posts and the forge discussion items shown with them),
   seats, pins, issue links, and branches in any repositories, each named by a

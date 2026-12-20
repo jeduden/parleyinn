@@ -253,8 +253,9 @@ summary: >-
   and the core seals them later, passing only acts signed when recorded; each
   component gets its own key certified by the device key, which needs I2 and I8
   reworded; or the components load the node's keys (advised against).
-  ADR-2612141100 answers its sandbox part: only the core of a node outside the
-  sandbox signs a sandbox state; the launcher and adapters hand it input.
+  ADR-2612141100 (accepted) answers its sandbox part: only the core of a node
+  outside the sandbox signs a sandbox state; the launcher and adapters hand it
+  input.
   Still open under it: a signer key no other process of that OS user can read
   (R3 and R8 stay open on a platform without one; the core's keys do not
   qualify for a node inside), and how processes that no run of this node

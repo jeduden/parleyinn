@@ -131,7 +131,7 @@ agent
   sandbox signs one (OWN-22, I10).
 - **Renewal mark**: A numbered event the sandbox signer signs at each renewal. A
   sandbox state covers a run only between two of them, so no clock is read
-  (OWN-22, I10). It is not a time mark (REC-15), which is unsigned.
+  (OWN-22, I10). It is not a time mark (REC-15).
 - **Unit measurement**: The **probe**'s result for one **sandbox setup**: which
   of R1 to R8, but R6, it blocks, tied to the setup's policy digest and
   versions. It counts once a certified device key endorses it (OWN-22).
