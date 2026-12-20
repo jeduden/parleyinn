@@ -4,7 +4,7 @@ summary: >-
   who vouches (ADR-2612141100): who measures, who reads a digest, who
   signs and when, who enforces it, how it is used, how often a sandbox
   is measured and what that costs, and a threat review of each option.
-  A proposal for the named human security reviewer, not a decision.
+  The ADR is accepted by its named security reviewer (ENG-29).
 ---
 # Sandbox state: data flow and threat review per option
 

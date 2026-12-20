@@ -25,8 +25,8 @@ slice's other part: the node beside its agent, and how its record leaves.
 ParleyInn runs, records and reviews in any sandbox without either; this plan
 adds the probe, the unit measurement, and the recording and showing of a
 sandbox state; a state loosens nothing before PRV-10. ADR-2612141100
-proposes who signs a state and how often a sandbox is measured, pending
-acceptance; it proposes the launcher (M7) stay optional.
+accepts who signs a state and how often a sandbox is measured, and keeps
+the launcher (M7) optional.
 
 ## Goal
 
@@ -108,7 +108,7 @@ Invariants touched:
    unsandboxed. A node inside cannot detect its sandbox and behaves as
    an unsandboxed node. Settle who may vouch for a sandbox, so an agent
    cannot claim one it does not run in: a component outside the sandbox
-   (OWN-22; ADR-2612141100 proposes who), never the agent and never the
+   (OWN-22; ADR-2612141100 says who), never the agent and never the
    node inside the sandbox. This task's phase builds the state format
    and signer, and measures a state's sign and verify time and the
    shortest marker cadence I9's budgets allow

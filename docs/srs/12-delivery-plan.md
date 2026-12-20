@@ -39,8 +39,8 @@ delivers the minimal part of OWN-11 and OWN-12: the three principal-act
 classes (cut, neutral, widening), and widening acts made only through
 the CLI at a terminal, with OWN-22's precondition applied (the run's
 sandbox state and a risk acceptance made there). Only the launcher (M7)
-records a sandbox state until ADR-2612141100's proposal, which the sandbox slice
-(below) carries, is accepted. So under M1 to M5 alone every run counts as
+records a sandbox state until the sandbox slice (below) ships what
+ADR-2612141100 accepts. So under M1 to M5 alone every run counts as
 unsandboxed, as OWN-22 says, and each widening act waits for the risk
 acceptance the node's principal records at the controlling terminal. The
 other principal surfaces (OWN-02) and presence proofs stay in M7, which
@@ -158,10 +158,11 @@ back ASM-23 to ASM-25, the `SessionEnd` hook's empty answer among them
 
 ### The sandbox slice — a node beside its agent in any sandbox
 
-Proposed: the slice's place in the order is the stakeholder's planning ruling of
-14 December 2026, in force now. Its security-bearing scope below waits for
-ADR-2612141100's acceptance (ENG-29), and until then the requirements keep
-their text.
+The slice's place in the order is the stakeholder's planning ruling of
+14 December 2026, in force now. ADR-2612141100 is accepted (ENG-29). Its
+security-bearing scope below waits for the SRS, model and scenario change
+that follows, and for PRV-10 before a state loosens anything; until then the
+requirements keep their text.
 
 - Plans: 2612141057 (the node beside its agent in a sandbox, and how its record
   leaves) and 2610031222 (the sandbox contract and probe), after M1 and ahead
@@ -171,12 +172,12 @@ their text.
 - First step: a review in a sandbox, recorded in the sandbox's home. It needs
   none of the pulled-forward requirements below. Binding its results to their
   tree waits for plan 2611280904's phases 10 and 11, which also close M1.
-- Scope: OQ-40's sandbox part, as ADR-2612141100 proposes it, once a named
-  human security reviewer accepts it (ENG-29): the signing and verification of
-  a sandbox state (OWN-22), the signed-state rows M1 left (PRV-01, PRV-02,
-  PRV-04..06, PRV-08 and PRV-15 in part), and the conformance probe over at
-  least two sandbox technologies. ParleyInn runs and records in any sandbox
-  with none of it; the ADR proposes the launcher (M7) stay optional.
+- Scope: OQ-40's sandbox part, as ADR-2612141100 accepts it (ENG-29): the
+  signing and verification of a sandbox state (OWN-22), the signed-state rows M1
+  left (PRV-01, PRV-02, PRV-04..06, PRV-08 and PRV-15 in part), and the
+  conformance probe over at least two sandbox technologies. ParleyInn runs and
+  records in any sandbox with none of it; the ADR keeps the launcher (M7)
+  optional.
 - Open: how the record leaves a sandbox. Plan 2612141057 names SEC-26's export,
   REC-23's import (P2, M9's), the foreign-room model (M7's) and PEER-10's
   refusal of a forking chain (M8's) as pulled forward, each only on the
