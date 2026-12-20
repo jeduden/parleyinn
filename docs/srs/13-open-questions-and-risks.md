@@ -263,8 +263,8 @@ summary: >-
   qualify, R3); and how processes of the OS user that no run of this node
   records, such as another home's agents, a harness without ParleyInn or a
   script, count toward R3 and R8.
-  - Resolution path: Stakeholder; security review, before M7; the bridge
-    component's part by M9
+  - Resolution path: Stakeholder; security review, before the sandbox slice,
+    M7; the bridge component's part by M9
 - **OQ-41**: An act on a room by a principal with no member seat there (an
   owner's handover offer or successor naming, a successor's acceptance, an
   expire act) goes to its personal room naming the room (LANE-01).

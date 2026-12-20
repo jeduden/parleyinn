@@ -20,8 +20,8 @@ fact or asynchronously, from the room view or the CLI alone.
 ## Context
 
 Milestone M7 of [SRS §12.2](../docs/srs/12-delivery-plan.md). It runs
-after M3 and before M4 (execution order M1, M2, M3, M7, M4, M5, M8,
-M9). Its priorities are provisional until OQ-30 settles the v1 scope,
+after M3 and before M4 (execution order M1, the sandbox slice, M2, M3, M7, M4,
+M5, M8, M9). Its priorities are provisional until OQ-30 settles the v1 scope,
 and the ENG-29 review gates it. Spikes S9, S10 and S11 come first.
 
 Scope, by requirement family:
@@ -43,8 +43,9 @@ Scope, by requirement family:
   rest of SEC-19 (B1 to B3 reach, and a feature that reaches off the
   machine through a tool the principal runs outside ParleyInn),
   ENG-15's NFR-01 benchmark, and the rest of PRV-01, PRV-02, PRV-04,
-  PRV-05, PRV-06, PRV-08 and PRV-15 (rows needing a signed sandbox
-  state, a room or the launcher), which M1 left
+  PRV-05, PRV-06, PRV-08 and PRV-15 (rows needing a room or the
+  launcher; the sandbox slice takes those needing a signed sandbox state),
+  which M1 left
 
 ## Tasks
 

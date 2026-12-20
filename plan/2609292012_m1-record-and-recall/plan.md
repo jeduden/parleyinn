@@ -52,38 +52,38 @@ how the components ship.
 
 These land in part, as §12.2 bounds them or as their scenarios reach past M1:
 
-| Row                             | M1's part                                                               | The rest                                                                |
-| ------------------------------- | ----------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| REC-19                          | ingest seats, holding a run's events, closing segments, verify's report | sealing, M7                                                             |
-| REC-02                          | runs, parent links, resumes, forks, clears and agent ids                | restore blocks reach an agent's rooms, joins, M2 and M7                 |
-| LANE-16                         | the owner's device seat, a run seat's contributor role                  | other roles, M7                                                         |
-| LANE-23                         | how a seat id derives                                                   | joins, M2 and M7                                                        |
-| LANE-31                         | the rule for two branch links naming one branch                         | room state, M7                                                          |
-| SEC-01                          | the core's row: no socket, no program start, one component per process  | the B1 components, M7                                                   |
-| SEC-27                          | the new seat and writer a key minted in place starts                    | rotation, M7                                                            |
-| OWN-11, OWN-12                  | the act classes; widening acts only through the CLI at a terminal       | other surfaces, M7                                                      |
-| OWN-22                          | the precondition: every run counts as unsandboxed                       | sandbox state, M7                                                       |
-| PRV-12                          | the genesis key event log, its recovery key kept on the node            | rotation, recovery, confirms, M7 (ADR-2611211400); M3, M8, PRV-10       |
-| PRV-13                          | origin from the record and the key set                                  | arrival, M3, M8, M9                                                     |
-| REC-22, REC-24                  | REC-22: its act, in the unit tests; REC-24: chain head, origin `peer`   | freshness, VIEW-04, M7; a confirm under PRV-12, M7                      |
-| ENG-09                          | the soak at 10,000 events in every PR, the Miri job                     | the 1,000,000-event run is nightly's evidence                           |
-| ENG-08                          | every property but the restore delimiters'                              | restore delimiters, M2                                                  |
-| ENG-10                          | the envelope's golden files                                             | the restore block's, M2                                                 |
-| ENG-17                          | the contract replay, drift and residual-identifier checks               | the nightly run through restore, M2                                     |
-| ADM-05                          | versions, and the refusal of a newer one                                | migration and its backup, M3                                            |
-| ADM-07                          | `parinn purge --range`                                                  | other scopes, SEC-31, seals, M3                                         |
-| SEC-10                          | keys kept per ruling 2; no key in the store, a log or output            | backup M3, at-rest key M5, launch M7                                    |
-| LANE-01                         | routing to personal-room and device seats; branch links                 | joins, M2 and M7                                                        |
-| ADM-13                          | the core writes to no git repository                                    | install M2; commit hook, launcher M7                                    |
-| SEC-17, SEC-19                  | the threat model and the register's check, as tripwires                 | review and release gate, M5; B1 to B3 reach, M7                         |
-| ENG-22                          | statements found by phrase, each citing a test that exists              | every statement, a passing test, M5                                     |
-| SEC-12                          | quarantine by selector: seven of its eight rows                         | the flag row, PRV-07, M5                                                |
-| SEC-08                          | redaction in `parinn ingest` and the hook handlers                      | `parinn purge --run`, M3                                                |
-| ADM-09                          | verify's rows but the landmark row                                      | the landmark row, M3                                                    |
-| ENG-06                          | kills of ingest, purge and rebuild                                      | kills of migration, M3                                                  |
-| ENG-15                          | the suite and gate for NFR-02 to NFR-04 and NFR-05's floor              | NFR-01, M7; NFR-05's target, M5                                         |
-| ENG-23, ENG-29                  | semantic versions, a changelog, the ADR gate                            | migration tests, M5; B1 to B3 past a prototype, M7                      |
-| PRV-01, -02, -04, -05, -06, -08 | rows a transcript, hook input or the key set prove                      | a signed sandbox state, rooms, the launcher, M7; another node's key, M8 |
+| Row                             | M1's part                                                               | The rest                                                          |
+| ------------------------------- | ----------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| REC-19                          | ingest seats, holding a run's events, closing segments, verify's report | sealing, M7                                                       |
+| REC-02                          | runs, parent links, resumes, forks, clears and agent ids                | restore blocks reach an agent's rooms, joins, M2 and M7           |
+| LANE-16                         | the owner's device seat, a run seat's contributor role                  | other roles, M7                                                   |
+| LANE-23                         | how a seat id derives                                                   | joins, M2 and M7                                                  |
+| LANE-31                         | the rule for two branch links naming one branch                         | room state, M7                                                    |
+| SEC-01                          | the core's row: no socket, no program start, one component per process  | the B1 components, M7                                             |
+| SEC-27                          | the new seat and writer a key minted in place starts                    | rotation, M7                                                      |
+| OWN-11, OWN-12                  | the act classes; widening acts only through the CLI at a terminal       | other surfaces, M7                                                |
+| OWN-22                          | the precondition: every run counts as unsandboxed                       | sandbox state, the sandbox slice                                  |
+| PRV-12                          | the genesis key event log, its recovery key kept on the node            | rotation, recovery, confirms, M7 (ADR-2611211400); M3, M8, PRV-10 |
+| PRV-13                          | origin from the record and the key set                                  | arrival, M3, M8, M9                                               |
+| REC-22, REC-24                  | REC-22: its act, in the unit tests; REC-24: chain head, origin `peer`   | freshness, VIEW-04, M7; a confirm under PRV-12, M7                |
+| ENG-09                          | the soak at 10,000 events in every PR, the Miri job                     | the 1,000,000-event run is nightly's evidence                     |
+| ENG-08                          | every property but the restore delimiters'                              | restore delimiters, M2                                            |
+| ENG-10                          | the envelope's golden files                                             | the restore block's, M2                                           |
+| ENG-17                          | the contract replay, drift and residual-identifier checks               | the nightly run through restore, M2                               |
+| ADM-05                          | versions, and the refusal of a newer one                                | migration and its backup, M3                                      |
+| ADM-07                          | `parinn purge --range`                                                  | other scopes, SEC-31, seals, M3                                   |
+| SEC-10                          | keys kept per ruling 2; no key in the store, a log or output            | backup M3, at-rest key M5, launch M7                              |
+| LANE-01                         | routing to personal-room and device seats; branch links                 | joins, M2 and M7                                                  |
+| ADM-13                          | the core writes to no git repository                                    | install M2; commit hook, launcher M7                              |
+| SEC-17, SEC-19                  | the threat model and the register's check, as tripwires                 | review and release gate, M5; B1 to B3 reach, M7                   |
+| ENG-22                          | statements found by phrase, each citing a test that exists              | every statement, a passing test, M5                               |
+| SEC-12                          | quarantine by selector: seven of its eight rows                         | the flag row, PRV-07, M5                                          |
+| SEC-08                          | redaction in `parinn ingest` and the hook handlers                      | `parinn purge --run`, M3                                          |
+| ADM-09                          | verify's rows but the landmark row                                      | the landmark row, M3                                              |
+| ENG-06                          | kills of ingest, purge and rebuild                                      | kills of migration, M3                                            |
+| ENG-15                          | the suite and gate for NFR-02 to NFR-04 and NFR-05's floor              | NFR-01, M7; NFR-05's target, M5                                   |
+| ENG-23, ENG-29                  | semantic versions, a changelog, the ADR gate                            | migration tests, M5; B1 to B3 past a prototype, M7                |
+| PRV-01, -02, -04, -05, -06, -08 | rows a transcript, hook input or the key set prove                      | sandbox state, sandbox slice; rooms, launcher, M7; peer key, M8   |
 
 LANE-02 is partial. M1 records repository identity and local worktree binds.
 M7 completes its branch-link, room-state and rebinding steps.
@@ -280,9 +280,9 @@ footer: |
 ## Acceptance Criteria
 
 - [x] Every scenario of a row M1 lands in full passes, off `@pending`
-- [x] Every M1 part is proven. Remainders: REC-02 → M2; ADM-07, ADM-09
-  and SEC-31 → M3; SEC-12, NFR-04/05, SEC-05's transcript rows and
-  PRV-14 → M5; REC-22/24 and LANE-02 → M7; PRV-09's peer rows → M8
+- [x] Every M1 part is proven. Remainders: REC-02 → M2; ADM-07/09, SEC-31 → M3;
+  SEC-12, NFR-04/05, SEC-05's transcript rows, PRV-14 → M5; REC-22/24, LANE-02
+  → M7; PRV-09's peer rows → M8; REC-27..29, ENG-42/44 → plan 2611280904
 - [x] CI `eval` recalls 216/216 within ten hits at one to three
   compactions (§11.1)
 - [x] `parinn verify` proves completeness (ADM-09's rows, in CI), and
