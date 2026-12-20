@@ -1,7 +1,7 @@
 ---
 id: ADR-2612141100
 title: "A sandbox state is signed outside the sandbox; the launcher is one optional source"
-status: proposed
+status: accepted
 summary: >-
   ParleyInn runs, records and reviews in any sandbox beside its agent,
   with no launcher. A sandbox state is optional evidence that the core
@@ -10,8 +10,8 @@ summary: >-
   that only for runs that node records, on a unit measurement or claim
   a certified device key endorsed. A node inside cannot tell it is
   inside and behaves as an unsandboxed node. This answers OQ-40's
-  sandbox part, sets how often a sandbox is measured, and waits for a
-  human security reviewer (ENG-29).
+  sandbox part and sets how often a sandbox is measured. Accepted by its
+  named security reviewer (ENG-29), with I2's wording unchanged.
 ---
 # ADR-2612141100: a sandbox state is signed outside the sandbox
 
@@ -21,11 +21,11 @@ ParleyInn runs beside the agent inside any sandbox and runs the reviews
 there. The launcher (M7) is one optional source of a sandbox state, not
 a prerequisite.
 
-It is not accepted. It touches how I2's trusted sources read: the
-`harness_meta` events "its launcher recorded". So ENG-29 asks for a named
-human security reviewer's approval first. This record does not change
-the invariant's wording; whether I2 should change is an open decision
-under Consequences.
+It touches how I2's trusted sources read: the `harness_meta` events "its
+launcher recorded". So ENG-29 asks for a named human security
+reviewer's approval. Accepted on 20 December 2026 with the approval of
+Jan-Eric (GitHub `jeduden`), the named security reviewer, for the record
+as written. I2's wording is unchanged; amending it stays open below.
 
 ## Context
 
@@ -250,14 +250,14 @@ proof. The launcher stays optional.
 
 ## Landing
 
-The SRS, the domain model and the scenarios change only once this record
-is accepted by a named human security reviewer (ENG-29). They then take
-"sandbox signer", "unit measurement", "sandbox instance" and "time
-marker" into the model first (`trust-and-flow.md` says "its measuring
-component", `record.md` trusts the launcher's `harness_meta`), reword
-OWN-22, §4 and OQ-55, and add the scenario steps. Until then the
-requirements keep their present text and OQ-40 stays open. The slice's
-place in §12.2's order is planning, not a requirement, and is in force.
+The SRS, the domain model and the scenarios change in a later pull
+request, now that this record is accepted by a named human security
+reviewer (ENG-29). It takes "sandbox signer", "unit measurement",
+"sandbox instance" and "time marker" into the model first
+(`trust-and-flow.md` says "its measuring component", `record.md` trusts
+the launcher's `harness_meta`), rewords OWN-22, §4 and OQ-55, and adds
+the scenario steps. Until it lands the requirements keep their text and
+OQ-40 stays open. The slice's place in §12.2's order is planning, in force.
 
 ## Alternatives
 
@@ -311,4 +311,4 @@ place in §12.2's order is planning, not a requirement, and is in force.
   trusted source is an open decision for the reviewer; an amendment is a
   design change and a new major version.
 - ADR-2610112209's line that a signed sandbox state "needs the launcher
-  (M7) and OQ-40" is superseded by this record once accepted.
+  (M7) and OQ-40" is superseded by this record.

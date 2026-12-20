@@ -8,8 +8,8 @@ summary: >-
 ---
 # Sandbox state: data flow and threat review per option
 
-This page supports ADR-2612141100. It is a proposal. A named human
-security reviewer decides (ENG-29). It uses the residual risks R1 to R8
+This page supports ADR-2612141100, accepted by its named security
+reviewer (ENG-29). It uses the residual risks R1 to R8
 of [§6.1](../srs/06a-threat-model.md) and the keys of SEC-10 and PRV-11.
 The record's items are cited as "item N".
 
