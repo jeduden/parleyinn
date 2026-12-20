@@ -115,11 +115,11 @@ key, so no principal act can yet stand behind a measurement.
    That is the unsandboxed residual, not a refusal. What the node inside
    accepted reaches the principal's home only as an untrusted import
    (item 10), and widens nothing there.
-6. **Before PRV-10: pinned, unendorsed.** Before PRV-10 ships, the
+6. **Before PRV-10: provisioned, unendorsed.** Before PRV-10 ships, the
    signer's public key is a provisioning fact, not a principal act: it
    is pinned when the enforcing node is set up, at a path the sandbox's
    subject cannot write. A state verified against it is shown as
-   "pinned, unendorsed". It counts no risk as blocked and unlocks
+   "provisioned, unendorsed". It counts no risk as blocked and unlocks
    nothing I2 or OWN-22 gates. Once PRV-10 ships, a unit measurement or
    claim counts as endorsed when an event signed by a device key its
    principal certified, made outside the sandbox and recorded on the
@@ -212,7 +212,7 @@ is superseded whenever it arrived, as TUF rejects a rollback, and two
 different states with one serial are a conflict: both are counted and
 neither counts.
 
-**Time marks.** The mark source is the enforcing node's own core.
+**Renewal marks.** The mark source is the enforcing node's own core.
 Each renewal it runs records a signed, numbered time-mark event in
 its own log, whether or not a state follows. A renewal runs when the
 principal's own scheduler, outside the sandbox, invokes the core's
@@ -253,10 +253,10 @@ proof. The launcher stays optional.
 
 The SRS, the domain model and the scenarios carry this record from 20 December
 2026: "sandbox signer", "unit measurement", "sandbox claim", "probe", "sandbox
-setup" and "sandbox instance" are in the model, a time marker is a time mark
-there, OWN-22, PRV-08, PRV-15, OQ-40 and OQ-55 are reworded under ENG-29, and
-OWN-22's scenario is updated, still `@pending`. OQ-40's second question stays
-open. The slice's place in §12.2's order is planning, in force.
+setup", "sandbox instance" and "renewal mark" are in the model, OWN-22,
+PRV-08, PRV-15, OQ-40 and OQ-55 are reworded under ENG-29, and OWN-22's
+scenario is updated, still `@pending`. OQ-40's second question stays open.
+The slice's place in §12.2's order is planning, in force.
 
 ## Alternatives
 

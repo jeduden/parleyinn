@@ -350,7 +350,8 @@ recorded, none of its lines MAY be classified `user`.
 A transcript line classified `harness_meta` MUST be untrusted, its sanitized
 structural fields staying usable (PRV-06); only the `harness_meta` the launcher
 records is trusted (PRV-02), and while any run on the node leaves R3 open, none
-counts as the launcher's, a state loosening that only as OWN-22 says.
+counts as the launcher's; when OWN-22 lets a state lift that, only the
+`harness_meta` the launcher records counts (PRV-02).
 Every `attachment` line MUST be untrusted, whatever its attachment type or
 `renderedRole`: `file` for a file's text it carries, `mcp:<server>` for an MCP
 server's, else `harness_text`.

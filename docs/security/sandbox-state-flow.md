@@ -53,7 +53,7 @@ from the endorsed measurement or claim.
    only on a unit measurement or claim that an event signed by a device
    key the principal certified endorses by digest (PRV-10), and on a
    binding recorded as item 8 says. Before PRV-10 a state shows as
-   "pinned, unendorsed" and unlocks nothing.
+   "provisioned, unendorsed" and unlocks nothing.
 3. **Binding.** The node outside attributes a run, or in the
    writer-inside shape the instance alone, to an instance only from a
    record made outside: the launcher's `harness_meta`, or the

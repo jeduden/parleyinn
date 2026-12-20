@@ -428,19 +428,24 @@ abandoned.
 
 A run MAY carry a sandbox state: a `harness_meta` event the core of a node
 outside the sandbox records and signs with its sandbox signer key, which no
-process the state covers can read. It MUST name the sandbox instance and which
-residual risks of §6.1 the sandbox blocks, over a unit measurement or an
-sandbox claim that a certified device key endorsed (PRV-10). The
-launcher and an adapter only hand that core input. A run with no such state
-MUST count as unsandboxed, be counted and still be recorded.
+process of the OS user but that core can read; on a platform with no such key,
+R3 and R8 MUST stay open until OQ-40's open part closes. It MUST name the
+sandbox instance and which residual risks of §6.1 the sandbox blocks, over a
+unit measurement or a sandbox claim that a certified device key endorsed
+(PRV-10). A state is shown beside a run and MUST NOT be trusted as the
+launcher's `harness_meta` is (PRV-02). The launcher and an adapter only hand
+that core input. A run with no such state MUST count as unsandboxed, be counted
+and still be recorded.
 A residual risk MUST count as blocked for a run only on the node whose core
 signed the state, for runs that node records, and only once PRV-10 ships;
-before it the state MUST be shown as pinned, unendorsed and block nothing.
+before it the state MUST be shown as provisioned, unendorsed and block nothing.
 R6 MUST never count as blocked. A state MUST cover a run only between two of
-its time marks, so that no clock is read; of states covering one event, the
-highest serial counts, whatever order they arrived in. A node inside a sandbox
+its renewal marks, so that no clock is read; of states covering one event, the
+highest serial counts, whatever order they arrived in, and two states with one
+serial are a conflict that neither wins. A node inside a sandbox instance
 cannot tell it is inside and MUST behave as an unsandboxed node.
-A missing, unverifiable or superseded state MUST be counted and shown.
+A missing, unverifiable or superseded state, a drift a launcher or adapter
+reports and a mark range that ends unrenewed MUST be counted and shown.
 While any run on the node leaves a residual risk open, widening principal acts
 MUST be refused unless the node's principal has accepted those open risks in a
 recorded principal act that names each one, made at the controlling terminal

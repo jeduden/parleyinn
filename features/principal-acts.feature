@@ -284,9 +284,11 @@ Feature: Principal acts (OWN)
     When "alice" writes a widening principal act
     Then the run counts as unsandboxed and is still recorded
     And a run whose recorded sandbox state names R1 as blocked, but which the core of a node outside did not sign with a signer key no covered process can read, over an endorsed measurement, leaves R1 open
-    And a run before PRV-10 ships shows its state as pinned, unendorsed, with no risk counted as blocked
-    And R6 never counts as blocked, and a node inside a sandbox behaves as an unsandboxed node
-    And a missing, unverifiable or superseded state is counted and shown
+    And a run before PRV-10 ships shows its state as provisioned, unendorsed, with no risk counted as blocked
+    And R6 never counts as blocked, and a node inside a sandbox instance behaves as an unsandboxed node
+    And of two states covering one event, the one with the higher serial counts, whatever order they arrived in, and two states with one serial are a conflict that neither wins
+    And a state covers a run only between two of its renewal marks, and a mark range that ends unrenewed is counted and shown
+    And a missing, unverifiable or superseded state, and a drift a launcher or adapter reports, are counted and shown
     And the act is refused unless a recorded risk acceptance names each open risk, including that the agent can forge it
     And a risk acceptance is shown on every surface beside each run relying on it
     And the risk acceptance is asked again when the set of open risks grows

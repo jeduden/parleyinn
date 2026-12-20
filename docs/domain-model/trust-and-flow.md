@@ -122,8 +122,8 @@ agent
   records it and signs it as the sandbox signer; the launcher and an adapter
   only hand that core input. A run with none counts as unsandboxed, and a state
   loosens anything only on the node that signed it, for runs that node records,
-  and nothing before PRV-10, when it shows as pinned, unendorsed. It is shown
-  beside a run, never trusted as the launcher's `harness_meta` is (OWN-22,
+  and nothing before PRV-10, when it shows as provisioned, unendorsed. It is
+  shown beside a run, never trusted as the launcher's `harness_meta` is (OWN-22,
   PRV-08).
 - **Sandbox signer**: The key of the core of a node outside a sandbox, which no
   process the state covers can read. It signs sandbox states and numbered,
