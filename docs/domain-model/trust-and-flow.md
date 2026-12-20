@@ -118,13 +118,14 @@ agent
 - **Residual risk**: One of the risks §6.1 lists for an unconfined run.
 - **Sandbox state**: A `harness_meta` event of its own kind, recorded by the
   core of a node outside the sandbox and signed as the **sandbox signer**. It
-  names a sandbox instance and which residual risks its sandbox blocks, over a
-  unit measurement or a sandbox claim a certified device key endorsed; the
-  launcher and an adapter only hand that core input. A run with none counts as
-  unsandboxed. A state counts a risk as blocked only on the node that signed it,
-  for runs that node records, and nothing before PRV-10, when it shows as
-  provisioned, unendorsed. It is shown beside a run, never trusted as the
-  launcher's `harness_meta` is (OWN-22, PRV-08).
+  names a sandbox instance, a **serial** (its rank among states covering one
+  event) and which residual risks its sandbox blocks, over a unit measurement or
+  a sandbox claim a certified device key endorsed; the launcher and an adapter
+  only hand that core input. A run with none counts as unsandboxed. A state
+  counts a risk as blocked only on the node that signed it, for runs that node
+  records, and nothing before PRV-10, when it shows as provisioned, unendorsed.
+  It is shown beside a run, never trusted as the launcher's `harness_meta` is
+  (OWN-22, PRV-08).
 - **Sandbox signer**: The key of the core of a node outside a sandbox, which no
   process of the OS user but that core can read; where the platform gives none,
   no risk counts as blocked and R3 and R8 stay open until OQ-40's open part
