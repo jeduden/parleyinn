@@ -251,12 +251,12 @@ proof. The launcher stays optional.
 
 ## Landing
 
-The SRS, the domain model and the scenarios carry this record from 20 December
-2026: "sandbox signer", "unit measurement", "sandbox claim", "probe", "sandbox
-setup", "sandbox instance" and "renewal mark" are in the model, OWN-22,
-PRV-08, PRV-15, OQ-40 and OQ-55 are reworded under ENG-29, and OWN-22's
-scenario is updated, still `@pending`. OQ-40's second question stays open.
-The slice's place in §12.2's order is planning, in force.
+This record landed on 20 December 2026 in the model (`trust-and-flow.md`,
+`places.md`: sandbox signer, unit measurement, sandbox claim, probe, sandbox
+setup, sandbox instance and renewal mark), in OWN-22, PRV-08 and PRV-15, in
+OQ-40 and OQ-55 (`13-open-questions-and-risks.md`) and in OWN-22's scenario,
+still `@pending`, under ENG-29. OQ-40's second question stays open. The
+slice's place in §12.2's order is planning, in force.
 
 ## Alternatives
 

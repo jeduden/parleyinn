@@ -260,7 +260,7 @@ summary: >-
   (OWN-22, PRV-08): a signer key no other process of that OS user can read (the
   core's keys do not qualify for a node inside), and how processes that no run
   of this node records, such as another home's agents or a script, count toward
-  R3 and R8 (OQ-51).
+  R3 and R8.
   - Resolution path: Stakeholder; security review, before the sandbox slice,
     M7; the bridge component's part by M9
 - **OQ-41**: An act on a room by a principal with no member seat there (an

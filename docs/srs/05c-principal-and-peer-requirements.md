@@ -441,9 +441,9 @@ A residual risk MUST count as blocked for a run only on the node whose core
 signed the state, for runs that node records, and only once PRV-10 ships;
 before it the state MUST be shown as provisioned, unendorsed and block nothing.
 R6 MUST never count as blocked. A state MUST cover a run only between two of
-its renewal marks, so that no clock is read; of states covering one event, the
-highest serial counts, whatever order they arrived in, and two states with one
-serial are a conflict that neither wins. A node inside a sandbox instance
+its renewal marks, one written at each renewal, so that no clock is read; of
+states covering one event, the highest serial counts, whatever order they
+arrived in, and two states with one serial are a conflict that neither wins. A node inside a sandbox instance
 cannot tell it is inside and MUST behave as an unsandboxed node.
 A missing, unverifiable or superseded state, a change of sandbox setup a
 launcher or adapter reports and a mark range that ends unrenewed MUST be
