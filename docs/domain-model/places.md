@@ -38,11 +38,11 @@ summary: >-
   OQ-39).
 - **Sandbox**: A confinement around a run that blocks some residual risks
   (OWN-22). OWN-22's "the sandbox" is the setup in force for a run. A **sandbox
-  setup** is its policy, image, runtime, kernel, mounts, flags, versions and
-  managed policy; a **sandbox instance** is one running copy of a setup, named
-  by an id its creator (the launcher or the principal's core outside) mints
-  outside it, to which a run is attributed
-  only by a record made outside.
+  setup** is its policy, image, runtime, kernel, mounts, flags, versions,
+  managed policy and signer key; a **sandbox instance** is one running copy of a
+  setup, named by an id its creator (the launcher or the principal's core
+  outside) mints outside it, to which a run is attributed only by a record made
+  outside.
 - **Room**: Where an intent is worked on: at most one intent, a **conversation**
   (its ordered posts and the forge discussion items shown with them),
   seats, pins, issue links, and branches in any repositories, each named by a

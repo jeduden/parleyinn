@@ -116,23 +116,25 @@ agent
   request does while it is on: keep going, pause or stop (OWN-07). Only that
   principal act sets it, never a settings key.
 - **Residual risk**: One of the risks §6.1 lists for an unconfined run.
-- **Sandbox state**: A `harness_meta` event naming a sandbox instance and which
-  residual risks its sandbox blocks, over a unit measurement or a sandbox claim
-  a certified device key endorsed. The core of a node outside the sandbox
-  records it and signs it as the sandbox signer; the launcher and an adapter
-  only hand that core input. A run with none counts as unsandboxed, and a state
-  loosens anything only on the node that signed it, for runs that node records,
-  and nothing before PRV-10, when it shows as provisioned, unendorsed. It is
-  shown beside a run, never trusted as the launcher's `harness_meta` is (OWN-22,
-  PRV-08).
+- **Sandbox state**: A `harness_meta` event of its own kind, recorded by the
+  core of a node outside the sandbox and signed as the **sandbox signer**. It
+  names a sandbox instance and which residual risks its sandbox blocks, over a
+  unit measurement or a sandbox claim a certified device key endorsed; the
+  launcher and an adapter only hand that core input. A run with none counts as
+  unsandboxed. A state loosens anything only on the node that signed it, for
+  runs that node records, and nothing before PRV-10, when it shows as
+  provisioned, unendorsed. It is shown beside a run, never trusted as the
+  launcher's `harness_meta` is (OWN-22, PRV-08).
 - **Sandbox signer**: The key of the core of a node outside a sandbox, which no
-  process the state covers can read. It signs sandbox states and numbered,
-  signed marks of its own at each renewal (like the **time marks** of
-  record.md), and a state covers a run only between two of them; no node inside
-  a sandbox signs one (OWN-22, I10).
+  process of the OS user but that core can read; on a platform with none, R3 and
+  R8 stay open. It signs sandbox states and renewal marks; no node inside a
+  sandbox signs one (OWN-22, I10).
+- **Renewal mark**: A numbered event the sandbox signer signs at each renewal. A
+  sandbox state covers a run only between two of them, so no clock is read
+  (OWN-22, I10). It is not a time mark (REC-15), which is unsigned.
 - **Unit measurement**: The **probe**'s result for one **sandbox setup**: which
-  of R1 to R8 it blocks, tied to the setup's policy digest and versions. It
-  counts once a certified device key endorses it (OWN-22).
+  of R1 to R8, but R6, it blocks, tied to the setup's policy digest and
+  versions. It counts once a certified device key endorses it (OWN-22).
 - **Sandbox claim**: A principal's statement of which risks one sandbox setup
   blocks, with no measurement. It counts once a certified device key endorses
   it (OWN-22).
