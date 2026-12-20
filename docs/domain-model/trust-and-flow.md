@@ -126,9 +126,9 @@ agent
   provisioned, unendorsed. It is shown beside a run, never trusted as the
   launcher's `harness_meta` is (OWN-22, PRV-08).
 - **Sandbox signer**: The key of the core of a node outside a sandbox, which no
-  process of the OS user but that core can read; on a platform with none, R3 and
-  R8 stay open. It signs sandbox states and renewal marks; no node inside a
-  sandbox signs one (OWN-22, I10).
+  process the state covers can read. Other processes of that OS user may, so R3
+  and R8 stay open until OQ-40's open part closes. It signs sandbox states and
+  renewal marks; no node inside a sandbox signs one (OWN-22, I10).
 - **Renewal mark**: A numbered event the sandbox signer signs at each renewal. A
   sandbox state covers a run only between two of them, so no clock is read
   (OWN-22, I10). It is not a time mark (REC-15).

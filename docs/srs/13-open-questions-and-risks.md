@@ -256,11 +256,11 @@ summary: >-
   ADR-2612141100 (accepted) answers its sandbox part: only the core of a node
   outside the sandbox signs a sandbox state; the launcher and adapters hand it
   input.
-  Still open under it: a signer key no other process of that OS user can read
-  (R3 and R8 stay open on a platform without one; the core's keys do not
-  qualify for a node inside), and how processes that no run of this node
-  records, such as another home's agents or a script, count toward R3 and R8
-  (PRV-08, OQ-51).
+  Still open under it, and until it closes R3 and R8 stay open for every run
+  (OWN-22, PRV-08): a signer key no other process of that OS user can read (the
+  core's keys do not qualify for a node inside), and how processes that no run
+  of this node records, such as another home's agents or a script, count toward
+  R3 and R8 (OQ-51).
   - Resolution path: Stakeholder; security review, before the sandbox slice,
     M7; the bridge component's part by M9
 - **OQ-41**: An act on a room by a principal with no member seat there (an

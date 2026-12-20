@@ -428,8 +428,9 @@ abandoned.
 
 A run MAY carry a sandbox state: a `harness_meta` event the core of a node
 outside the sandbox records and signs with its sandbox signer key, which no
-process of the OS user but that core can read; on a platform with no such key,
-R3 and R8 MUST stay open until OQ-40's open part closes. It MUST name the
+process the state covers can read. Other processes of that OS user outside may
+read it, so R3 and R8 MUST stay open for every run until OQ-40's open part
+closes. It MUST name the
 sandbox instance and which residual risks of §6.1 the sandbox blocks, over a
 unit measurement or a sandbox claim that a certified device key endorsed
 (PRV-10). A state is shown beside a run and MUST NOT be trusted as the
