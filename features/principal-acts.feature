@@ -283,14 +283,14 @@ Feature: Principal acts (OWN)
     And a run with no recorded sandbox state
     When "alice" writes a widening principal act
     Then the run counts as unsandboxed and is still recorded
-    And a run whose recorded sandbox state names R1 as blocked, but which the core of a node outside the sandbox did not sign with a signer key no covered process can read, over an endorsed measurement, leaves R1 open
+    And a run whose recorded sandbox state names R1 as blocked, but which the core of a node outside the sandbox did not sign with a signer key no process of the OS user but that core can read, over an endorsed measurement, leaves R1 open
     And a run before PRV-10 ships shows its state as provisioned, unendorsed, with no risk counted as blocked
     And a state is shown beside its run and is never trusted as the launcher's harness_meta is
     And R3 and R8 stay open for every run until OQ-40's open part closes
     And a risk counts as blocked only on the node whose core signed the state, for runs that node records, so another node's signed state opens no widening act
     And R6 never counts as blocked, and a node inside a sandbox instance behaves as an unsandboxed node
     And of two states covering one event, the one with the higher serial counts, whatever order they arrived in, and two states with one serial are a conflict that neither wins
-    And a state covers a run only between two of its renewal marks, and a mark range that ends unrenewed is counted and shown
+    And a state covers a run only between two of its renewal marks, and the span between renewal marks that ends unrenewed is counted and shown
     And a missing, unverifiable, superseded or conflicting state, and a change of sandbox setup a launcher or adapter reports, are counted and shown
     And the act is refused unless a recorded risk acceptance names each open risk, including that the agent can forge it
     And a risk acceptance is shown on every surface beside each run relying on it

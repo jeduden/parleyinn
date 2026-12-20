@@ -1483,7 +1483,7 @@
     },
     {
       "id": "DM-CL",
-      "title": "No sandbox state is recorded before the sandbox slice ships (S-3)",
+      "title": "No sandbox state is recorded before the launcher ships (S-3)",
       "status": "fixed",
       "texts": [
         {

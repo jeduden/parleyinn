@@ -146,22 +146,20 @@ key, so no principal act can yet stand behind a measurement.
    signer key and the home outside stay readable by other processes of
    that OS user outside; a binding such a process forges is OQ-40's
    second question, and every surface says that it is open.
-9. **Every missing, rejected or superseded state is counted.** Each is
-   a counted event, logged and shown on every surface (I6). An instance
-   the enforcing node recorded with no current endorsed state, or whose
-   state is gone or withdrawn, is a `sandbox state missing` event, and
-   its runs count as unsandboxed. A run in an imported record that no
-   state the importing node enforces covers is counted on import, so a
-   cloud or CI sandbox no component outside recorded is counted once
-   its record comes home. So are a state that does not verify, a state
-   superseded by a higher serial, two states with one serial (a
-   conflict, see "Order"), a drift the launcher or an adapter reports,
-   and a mark range that ends unrenewed. The node inside counts its
-   own runs with no enforced state the same way, on its own surfaces.
-   The agent can delete a file inside; it cannot hide an absence
-   outside. An instance that no component outside recorded and whose
-   record never comes home leaves no count outside: that is the
-   unsandboxed residual, counted only inside.
+9. **Every missing, rejected or superseded state is counted.** Each is a counted
+   event, logged and shown on every surface (I6). An instance the enforcing node
+   recorded with no current endorsed state, or whose state is gone or withdrawn,
+   is a `sandbox state missing` event, and its runs count as unsandboxed. A run
+   in an imported record that no state the importing node enforces covers is
+   counted on import, so a cloud or CI sandbox no component outside recorded is
+   counted once its record comes home. So are a state that does not verify, a
+   state superseded by a higher serial, two states with one serial (a conflict,
+   see "Order"), a drift the launcher or an adapter reports, and the span
+   between renewal marks that ends unrenewed. The node inside counts its own
+   runs with no enforced state the same way, on its own surfaces. The agent can
+   delete a file inside; it cannot hide an absence outside. An instance that no
+   component outside recorded and whose record never comes home leaves no count
+   outside: that is the unsandboxed residual, counted only inside.
 10. **The record leaves.** What the node inside recorded reaches the
     principal's home only as an import of a bundle, a foreign room whose
     events stay untrusted unless this principal's stamp or grant covers
@@ -213,7 +211,7 @@ different states with one serial are a conflict: both are counted and
 neither counts.
 
 **Renewal marks.** The mark source is the enforcing node's own core.
-Each renewal it runs records a signed, numbered time-mark event in
+Each renewal it runs records a signed, numbered renewal-mark event in
 its own log, whether or not a state follows. A renewal runs when the
 principal's own scheduler, outside the sandbox, invokes the core's
 command line; ParleyInn starts no program for it (I4). A state issued
