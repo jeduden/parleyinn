@@ -153,8 +153,9 @@ every later line carrying that `prompt_id` MUST be untrusted, counted and
 audited as a conflict.
 Which risks a run leaves open is OWN-22's: every run leaves R3 and R8 open until
 OQ-40's open part closes; after that, a run leaves them open unless a state its
-node's own core signed and enforces blocks them. Processes of the OS user that
-no run of this node records count as leaving them open until it closes.
+node's own core signed and enforces blocks them, as the scenarios' premise
+states. Processes of the OS user that no run of this node records count as
+leaving them open until it closes.
 The condition holds for a `user` event when, in causal order between its prompt
 commitment and its match, no run on the node that leaves R3 or R8 open was
 active, a run with no recorded end counting as active (I10).
