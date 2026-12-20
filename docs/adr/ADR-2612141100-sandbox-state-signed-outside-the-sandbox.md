@@ -187,7 +187,8 @@ part, once a state format exists. This record settles four points.
 technology and version, image, runtime, kernel, the mounts and runtime
 flags the technology exposes, the probe's version, the managed policy
 in force and the signer key. A *unit measurement* is the probe's matrix
-of R1 to R8 for one unit, taken once in a throwaway instance, never
+of R1 to R8 for one unit (R6 is audited, not prevented, so never
+blocked), taken once in a throwaway instance, never
 beside live work, recorded and signed by the core outside, and
 endorsed (item 2). An owner's claim is a unit-level artifact too, with
 no matrix. A *sandbox state* is one per instance and marker range: it
