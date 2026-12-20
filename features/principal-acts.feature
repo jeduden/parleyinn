@@ -277,13 +277,13 @@ Feature: Principal acts (OWN)
     And a ready mark "bob" records makes the room show Ready for review too, while one "carol" records does not
     And only a principal act of "alice" marking it abandoned makes the room show Abandoned
 
-  @OWN-22 @P1 @I2 @I6 @I9 @pending
+  @OWN-22 @P1 @I2 @I6 @I9 @I10 @pending
   Scenario: an open residual risk refuses widening acts unless the principal accepted it
     Given an isolated ParleyInn home
     And a run with no recorded sandbox state
     When "alice" writes a widening principal act
     Then the run counts as unsandboxed and is still recorded
-    And a run whose recorded sandbox state names R1 as blocked, but which the core of a node outside did not sign over an endorsed measurement, leaves R1 open
+    And a run whose recorded sandbox state names R1 as blocked, but which the core of a node outside did not sign with a signer key no covered process can read, over an endorsed measurement, leaves R1 open
     And a run before PRV-10 ships shows its state as pinned, unendorsed, with no risk counted as blocked
     And R6 never counts as blocked, and a node inside a sandbox behaves as an unsandboxed node
     And a missing, unverifiable or superseded state is counted and shown

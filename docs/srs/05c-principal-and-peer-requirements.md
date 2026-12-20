@@ -424,7 +424,7 @@ abandoned.
 
 - Pri: P1
 - Ver: T
-- Traces: I2, I6, I9
+- Traces: I2, I6, I9, I10
 
 A run MAY carry a sandbox state: a `harness_meta` event the core of a node
 outside the sandbox records and signs with its sandbox signer key, which no

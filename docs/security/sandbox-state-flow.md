@@ -74,7 +74,7 @@ from the endorsed measurement or claim.
 6. **Order and time.** For an event, the state with the highest serial
    among those whose mark range covers it counts, whatever order they
    arrived in (I10). A state issued at mark k covers an event only
-   when mark k precedes it and mark k + 1 follows it. marks are
+   when mark k precedes it and mark k + 1 follows it. Marks are
    signed events the enforcing core records at each renewal, in the role
    RFC 9334's epoch IDs play for freshness.
 

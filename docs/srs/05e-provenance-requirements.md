@@ -151,9 +151,10 @@ commitment, whatever its `promptSource`, and counts as matched only when it
 marks the prompt as typed (`typed`, never `sdk`) and its redacted text matches;
 every later line carrying that `prompt_id` MUST be untrusted, counted and
 audited as a conflict.
-Which risks a run leaves open is OWN-22's: a run leaves R3 and R8 open unless a
-state its node enforces blocks them, and processes of the OS user that no run
-of this node records count as leaving them open until OQ-40's open part closes.
+Which risks a run leaves open is OWN-22's: a run leaves R3 and R8 open unless,
+once PRV-10 ships, a state its node enforces blocks them, and processes of the
+OS user that no run of this node records count as leaving them open until
+OQ-40's open part closes.
 The condition holds for a `user` event when, in causal order between its prompt
 commitment and its match, no run on the node that leaves R3 or R8 open was
 active, a run with no recorded end counting as active (I10).
@@ -348,8 +349,8 @@ Until a structural observation of a harness session's process ancestry is
 recorded, none of its lines MAY be classified `user`.
 A transcript line classified `harness_meta` MUST be untrusted, its sanitized
 structural fields staying usable (PRV-06); only the `harness_meta` the launcher
-records is trusted (PRV-02), and while any run on the node leaves R3 open, only
-a `harness_meta` a sandbox state under OWN-22 covers counts as the launcher's.
+records is trusted (PRV-02), and while any run on the node leaves R3 open, none
+counts as the launcher's, a state loosening that only as OWN-22 says.
 Every `attachment` line MUST be untrusted, whatever its attachment type or
 `renderedRole`: `file` for a file's text it carries, `mcp:<server>` for an MCP
 server's, else `harness_text`.

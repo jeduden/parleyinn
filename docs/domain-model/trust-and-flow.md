@@ -121,12 +121,15 @@ agent
   a certified device key endorsed. The core of a node outside the sandbox
   records it and signs it as the sandbox signer; the launcher and an adapter
   only hand that core input. A run with none counts as unsandboxed, and a state
-  loosens anything only on the node that signed it, for runs that node records
-  (OWN-22, PRV-08).
+  loosens anything only on the node that signed it, for runs that node records,
+  and nothing before PRV-10, when it shows as pinned, unendorsed. It is shown
+  beside a run, never trusted as the launcher's `harness_meta` is (OWN-22,
+  PRV-08).
 - **Sandbox signer**: The key of the core of a node outside a sandbox, which no
-  process the state covers can read. It signs sandbox states and numbered **time
-  marks** (record.md) at each renewal, and a state covers a run only between two
-  of them; no node inside a sandbox signs one (OWN-22, I10).
+  process the state covers can read. It signs sandbox states and numbered,
+  signed marks of its own at each renewal (like the **time marks** of
+  record.md), and a state covers a run only between two of them; no node inside
+  a sandbox signs one (OWN-22, I10).
 - **Unit measurement**: The **probe**'s result for one **sandbox setup**: which
   of R1 to R8 it blocks, tied to the setup's policy digest and versions. It
   counts once a certified device key endorses it (OWN-22).
@@ -135,7 +138,7 @@ agent
   it (OWN-22).
 - **Probe**: A test program that tries each residual risk as the agent would,
   once per sandbox setup, in a throwaway sandbox instance, never beside live
-  work. Its output is evidence, not proof (OWN-22).
+  work. Its output is evidence, not proof (ADR-2612141100).
 - **Risk acceptance**: The principal's act accepting the residual risks a run
   leaves open (OWN-22).
 - **Hand-off, hand-back**: An agent passes control to its principal as a held
