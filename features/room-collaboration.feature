@@ -408,10 +408,10 @@ Feature: Room collaboration (LANE)
     Then only file changes and tool output cross, each by its address, one with an absolute path and a user name crossing under the publish-only rule set, the redacted one crossing redacted, each rewrite counted
     And the event with the unresolved secret hit is withheld, counted, audited and shown
     And the recall result is withheld, counted, audited and shown
-    And each feed stage run is audited, and a node holding only the review room is counted as holding it for PEER-11's erasure and quarantine requests
+    And each feed stage run is audited, and a purge or quarantine of fed content is written as a notice into the next feed bundle and shown as unapplied until the review room's principal applies it
     And a replay from the same logs, feed subscription and feed position yields the same bytes under a fixed clock and a fixed random source, neither of which is read
     And the bundle is signed as SEC-26 defines with a manifest listing the included and the withheld ranges, the withheld and the redacted event each keep their chained header and the review room verifies the chain across it
-    And the review room imports the events untrusted
+    And the review room imports the events as a foreign room's events, untrusted, from the feed bundle file
     And the feed writes no event of the review room into a writer of the work room, whatever its seats post
 
   @LANE-39 @P2 @I2 @I4 @I6 @pending
@@ -422,7 +422,7 @@ Feature: Room collaboration (LANE)
     Then the feed stage forwards the allowed proposals, drops the outside one and the one in a class the subscription does not name, and counts each drop
     And the allowed event left out is counted and shown
     And the feeder seat adds no class, edits no event and holds no key of the feed stage's
-    And its posts cross only as a feed class the subscription names, under the SEC-08 check, and arrive untrusted
+    And its posts cross under no feed class, each refused post counted, audited and shown
     And the core calls no model and starts no program for it
 
   @LANE-40 @P1 @I2 @I8 @pending
