@@ -151,10 +151,10 @@ commitment, whatever its `promptSource`, and counts as matched only when it
 marks the prompt as typed (`typed`, never `sdk`) and its redacted text matches;
 every later line carrying that `prompt_id` MUST be untrusted, counted and
 audited as a conflict.
-OWN-22 decides which risks a run leaves open; the rows below restate it. Every
-run leaves R3 and R8 open until OQ-40's open part closes; after that, a run
-leaves them open unless a state its node's own core signed and enforces blocks
-them. Processes of the OS user no run of this node records leave them open.
+OWN-22 alone decides which risks a run leaves open; this section adds no
+condition to it. Until OQ-40's open part closes every run leaves R3 and R8 open.
+After that a run leaves them open unless a state that a certified device key
+endorsed, its node's own core signed and enforces blocks them (OWN-22, PRV-10).
 The condition holds for a `user` event when, in causal order between its prompt
 commitment and its match, no run on the node that leaves R3 or R8 open was
 active, a run with no recorded end counting as active (I10).
