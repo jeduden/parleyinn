@@ -47,7 +47,8 @@ summary: >-
   grant covers one a run seat wrote (LANE-40).
 - **Feeder seat**: An optional run seat of the work room whose signed room acts
   and posts only narrow what a review feed forwards; the feed classes are its
-  ceiling, and its posts reach the review room untrusted (LANE-39).
+  ceiling, and its posts cross only as a feed class the subscription names, work
+  room events carried into the review room untrusted (LANE-39).
 - **Seat id**: A seat's id, derived from the room id and the seat's first key.
   Nobody chooses it.
 - **Seat key**: A seat's one current key. It signs the seat's room acts and

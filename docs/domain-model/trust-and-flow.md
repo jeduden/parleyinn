@@ -4,10 +4,9 @@ order: "09"
 summary: >-
   Trust and how content reaches an agent: trust levels and sources,
   provenance class families, recall, endorsement, trust grants, delegation,
-  rule levels, away policies, fixed templates, review feeds, sandbox state
-  and risk acceptance, quotas and spend, counters, canary and stats, run status and room
-  status, the Needs you queue and focus set, overlap, forks, presence hints and
-  petnames.
+  rule levels, away policies, fixed templates, review feeds, sandbox state,
+  risk acceptance, quotas, counters, canary and stats, run and room status, the
+  Needs you queue and focus set, overlap, forks, presence hints and petnames.
 ---
 # Trust and flow
 
@@ -79,12 +78,13 @@ agent
   pins a leave, kick or bar keeps there (Foreign room). OWN-29 says which
   service accounts it may name and when a recorded one covers nothing (Service
   account).
-- **Review feed**: A work room principal's standing widening act copying named
-  **feed classes** into a review room under a **feed rule set** version, which
-  the review room's principal accepts unless it is the same principal; either
-  one's cut act ends it (LANE-37). The act is the **feed subscription**. A
-  **feed stage**, a pure function of the work room's writer logs, the
-  subscription and a **feed cursor** (how far it has forwarded), decides what
+- **Review feed**: The one-way copying of named **feed classes** from a work
+  room into a review room that a work room principal's widening act, the **feed
+  subscription**, sets up under a **feed rule set** version. The review room's
+  principal accepts it unless it is the same principal, and either one's cut act
+  ends it (LANE-37). A **feed stage**, a pure function of the work room's writer
+  logs, the subscription and a **feed position** (how far it has forwarded, not
+  a recall cursor), decides what
   crosses and writes a signed **feed bundle**; the feed runs one way and writes
   to no agent (LANE-38). One contract serves a bundle in a file, over peer sync
   or through a node the principal runs (LANE-41).

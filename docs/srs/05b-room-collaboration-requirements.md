@@ -536,17 +536,19 @@ Each refused, unaccepted or ended feed MUST be counted, audited and shown.
 - Traces: I1, I2, I6, I8, I10
 
 What crosses a review feed MUST be a pure function of the work room's writer
-logs, its feed subscription and its feed cursor, reading no clock and no
-randomness.
-The first feed classes MUST be the file changes and tool output of run seats;
-user prompts, model replies and reasoning MUST NOT be feed classes.
+logs, its feed subscription and its feed position, reading no clock and no
+randomness. The first feed classes MUST be the file changes and tool output of
+run seats; user prompts, model replies and reasoning MUST NOT be feed classes.
 The feed stage MUST forward each event by its address, rewriting it only as
 secret redaction (SEC-08) does, which MUST run before anything leaves: an event
 it redacts MUST cross redacted and counted, and an event with an unresolved hit
-MUST be withheld, counted, audited and shown.
-The feed stage MUST write a signed bundle of ranges as SEC-26 defines, a
-withheld event keeping its chained header; the review room MUST import it
-untrusted, as REC-23 does a foreign event, and the feed MUST run one way only.
+MUST be withheld, counted, audited and shown. The feed stage MUST sign a
+manifest of included and withheld ranges and a bundle as SEC-26 does, keeping
+the chained header of each withheld event, and MUST audit each run; SEC-26's
+per-export review step is the feed subscription, which MUST show the principal
+the withheld classes before it is recorded, and a feed needs no publish-only
+rule set and does not fail closed; the review room MUST import it untrusted, as
+REC-23 does a foreign event, and the feed MUST run one way only.
 
 ### LANE-39
 
@@ -563,6 +565,8 @@ proposals left out.
 A feeder seat MUST add no class, edit no event and hold no key of the feed
 stage's, its posts MUST reach the review room as untrusted, and the core
 MUST NOT call a model or start a program for it.
+A feeder seat's posts MUST cross only as a feed class the subscription names,
+under the same SEC-08 check as any other event.
 
 ### LANE-40
 
@@ -578,8 +582,7 @@ it; an opt-in notice (INJ-10) MAY tell it that new events arrived.
 A review seat's post MUST be untrusted for the work room's agents and reach one
 only by its recall, enveloped, or by an endorsement (OWN-08); a trust grant MUST
 cover it only as OWN-29 says, never when a run seat wrote it.
-A reviewer's principal MAY record a review feed of its own the other way; it is
-the same act and lands as untrusted events (LANE-37).
+The feed itself runs one way (LANE-38).
 
 ### LANE-41
 
@@ -587,13 +590,12 @@ the same act and lands as untrusted events (LANE-37).
 - Ver: T
 - Traces: I2, I4, I6, I8
 
-One feed contract, its feed subscription, feed classes, feed cursor and bundle,
-MUST serve every way a bundle travels.
-Within a sandbox the feed stage MUST write the bundle to a file in the review room's
-home, with no network (B0); between nodes it MUST travel by peer sync (B2); a
-node the principal runs or enrolls MAY host rooms or relay bundles, and no
-central or third-party relay MAY (I4).
-A review room on a node inside the agent's sandbox leaves R3, R5 and R8 open for
-its own runs, so that node MUST NOT trust a `user` event (PRV-08), and that MUST
-be shown beside the feed, with each gap in the review room's events counted and
-shown.
+One feed contract, its feed subscription, feed classes, feed position and
+bundle, MUST serve every way a bundle travels. Within a sandbox the feed stage
+MUST write the bundle to a file in the review room's home, with no network (B0);
+between nodes it MUST travel by peer sync (B2); a node the principal runs or
+enrolls MAY host rooms or relay bundles, and no central or third-party relay MAY
+(I4). A review room on a node inside the agent's sandbox leaves R3, R5 and R8
+open for its own runs, so that node MUST NOT trust a `user` event (R3 or R8
+alone suffices, PRV-08), and that MUST be shown beside the feed, with each gap
+in the review room's events counted and shown.
