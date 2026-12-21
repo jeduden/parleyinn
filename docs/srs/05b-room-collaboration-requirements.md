@@ -538,14 +538,16 @@ Each refused, unaccepted or ended feed MUST be counted, audited and shown.
 What crosses a review feed MUST be a pure function of the work room's writer
 logs, its feed subscription and its feed position, reading no clock and no
 randomness. The first feed classes MUST be the file changes and tool output of
-run seats; user prompts, model replies and reasoning MUST NOT be feed classes.
+run seats; user prompts, model replies, reasoning and recall results (RCL-07,
+RCL-11) MUST NOT be feed classes, and a recall result in tool output MUST be
+withheld, counted, audited and shown.
 The feed stage MUST forward each event by its address, rewriting it only as
 secret redaction (SEC-08) and SEC-26's publish-only rule set do, each rewrite
 counted, and both MUST run before anything leaves: an event
 it redacts MUST cross redacted and counted, and an event with an unresolved hit
 MUST be withheld, counted, audited and shown. The feed stage MUST sign a
 manifest of included and withheld ranges and a bundle as SEC-26 does, keeping
-the chained header of each withheld event, and MUST audit each run; SEC-26's
+the chained header of each withheld or redacted event, and MUST audit each run; SEC-26's
 per-export review step is the feed subscription, which MUST show the principal
 the withheld classes before it is recorded.
 A feed is not an export, yet SEC-26's publish-only rule set MUST always apply
@@ -598,11 +600,12 @@ post (LANE-29) that no trust grant covers, whichever seat wrote it.
 One feed contract, its feed subscription, feed classes, feed position and
 bundle, MUST serve every way a bundle travels. Within a sandbox the feed stage
 MUST write the bundle to a file the review room's home imports from, with no
-network (B0), which works only when both homes belong to the OS user running
-the feed stage (I8);
-between nodes it MUST travel by peer sync (B2); a node the principal runs or
-enrolls MAY host rooms or relay bundles, and no central or third-party relay MAY
-(I4). A review room on a node inside the agent's sandbox leaves R3, R5 and R8
-open for its own runs, so that node MUST NOT trust a `user` event (R3 or R8
-alone suffices, PRV-08), and that MUST be shown beside the feed, with each gap
-in the review room's events counted and shown.
+network (B0), which works only when both homes belong to the OS user running the
+feed stage (I8); between nodes it MUST travel by peer sync (B2) as a segment of
+the review room, which PEER-02 serves to its seats, never as one of the work
+room; a node the principal runs or enrolls MAY host rooms or relay bundles, and
+no central or third-party relay MAY (I4). A review room on a node inside the
+agent's sandbox leaves R3, R5 and R8 open for its own runs, so that node MUST
+NOT trust a `user` event (R3 or R8 alone suffices, PRV-08), and that MUST be
+shown beside the feed, with each gap in the review room's events counted and
+shown.
