@@ -38,7 +38,8 @@ or of the node a paired phone pairs with.
 An event's room MUST be its writer's seat's room, and its run, when it has one,
 MUST be named with it.
 A run's history MUST span its seats' writers, tied together by the run; a room
-MUST contain only the events routed to its seats.
+MUST contain only the events routed to its seats, but for the events a review
+feed copies into a review room (LANE-38).
 
 ### LANE-02
 

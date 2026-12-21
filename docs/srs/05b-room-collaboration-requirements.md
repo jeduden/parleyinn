@@ -546,9 +546,14 @@ MUST be withheld, counted, audited and shown. The feed stage MUST sign a
 manifest of included and withheld ranges and a bundle as SEC-26 does, keeping
 the chained header of each withheld event, and MUST audit each run; SEC-26's
 per-export review step is the feed subscription, which MUST show the principal
-the withheld classes before it is recorded, and a feed needs no publish-only
-rule set and does not fail closed; the review room MUST import it untrusted, as
-REC-23 does a foreign event, and the feed MUST run one way only.
+the withheld classes before it is recorded.
+A feed is not an export: SEC-26's publish-only rule set and fail-closed step do
+not apply, and the subscription MUST show that before it is recorded.
+The review room MUST import the events untrusted, as REC-23 does a foreign
+event, and a node holding only the review room MUST count as holding it for
+PEER-11's erasure and quarantine requests.
+The feed MUST run one way only, and a review seat's post that reaches the work
+room's agents MUST be a cross-room post (LANE-29), never a feed.
 
 ### LANE-39
 
@@ -582,7 +587,6 @@ it; an opt-in notice (INJ-10) MAY tell it that new events arrived.
 A review seat's post MUST be untrusted for the work room's agents and reach one
 only by its recall, enveloped, or by an endorsement (OWN-08); a trust grant MUST
 cover it only as OWN-29 says, never when a run seat wrote it.
-The feed itself runs one way (LANE-38).
 
 ### LANE-41
 

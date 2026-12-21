@@ -381,12 +381,12 @@ Feature: Room collaboration (LANE)
     And a work room of "alice", a review room of "bob", and a reviewer's review seat of "bob" in the review room only
     When no review feed is recorded
     Then nothing crosses to the review room
-    When "alice" records a review feed naming the review room, its feed classes and its feed rule set's version
+    When "alice" is shown the classes the feed would withhold and that a feed is not an export, and records a review feed naming the review room, its feed classes and its feed rule set's version
     Then both rooms show the feed, and it still carries nothing, counted and shown as unaccepted
     When "bob" records an acceptance of the feed
     Then the feed carries its classes
     When "alice" records a second review feed for another review room under its own feed subscription and feed rule set
-    Then each review room receives only what its own subscription names
+    Then the second feed carries nothing until "bob" records an acceptance of it, and then each review room receives only what its own subscription names
     When "bob" records a cut act of the first feed
     Then nothing more crosses to the first review room, and the second still receives what it names
     When "alice" records a cut act of the second feed
@@ -432,10 +432,11 @@ Feature: Room collaboration (LANE)
     Given an isolated ParleyInn home
     And an accepted review feed
     When the feed stage writes the bundle to a file in the review room's home inside a sandbox
-    Then no network is used (B0)
+    Then no network is used (B0), and each stage run is audited
     When the bundle travels between two nodes by peer sync (B2)
     Then the feed subscription, feed classes, feed position and feed bundle are the same as for the file
-    And an attempt to relay it through a central or third-party relay is refused, and a node the principal runs or enrolls may relay it
+    When the bundle is sent through a central or third-party relay
+    Then the attempt is refused, and a node the principal runs or enrolls may relay it
     And a review room on a node inside the agent's sandbox is shown with R3, R5 and R8 open for its own runs, and no `user` event on that node is trusted
     When a range of the review room's events is dropped
     Then the gap is counted and shown

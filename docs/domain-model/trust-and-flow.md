@@ -79,15 +79,16 @@ agent
   service accounts it may name and when a recorded one covers nothing (Service
   account).
 - **Review feed**: The one-way copying of named **feed classes** from a work
-  room into a review room that a work room principal's widening act, the **feed
-  subscription**, sets up under a **feed rule set** version. The review room's
-  principal accepts it unless it is the same principal, and either one's cut act
-  ends it (LANE-37). A **feed stage**, a pure function of the work room's writer
-  logs, the subscription and a **feed position** (how far it has forwarded, not
-  a recall cursor), decides what
-  crosses and writes a signed **feed bundle**; the feed runs one way and writes
-  to no agent (LANE-38). One contract serves a bundle in a file, over peer sync
-  or through a node the principal runs (LANE-41).
+  room into a review room, which carries nothing until the review room's
+  principal accepts it, unless that is the work room's own principal. A work
+  room principal's widening act, the **feed subscription**, records it under a
+  **feed rule set** version; either principal's cut act ends it, and it writes
+  to no agent (LANE-37). A **feed stage**, a pure function of the work room's
+  writer logs, the subscription and a **feed position** (how far it has
+  forwarded, not a recall cursor), decides what crosses and writes a signed
+  **feed bundle**, a bundle (record.md) written on each stage run, not a
+  reviewed export (LANE-38). One contract serves a bundle in a file, over peer
+  sync or through a node the principal runs (LANE-41).
 - **Feed class**: A named kind of event a review feed may carry. The first are
   the file changes and tool output of run seats; user prompts, model replies
   and reasoning are none (LANE-38). The **feed rule set** is the versioned list
