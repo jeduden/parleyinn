@@ -80,14 +80,18 @@ agent
   service accounts it may name and when a recorded one covers nothing (Service
   account).
 - **Review feed**: A work room principal's standing widening act copying named
-  **feed classes** into a review room, under a **rule set** version, its
-  revocation a cut act (LANE-37). A **feed stage**, a pure function of the work
-  room's writer logs, the subscription and a **cursor**, decides what crosses
-  and writes a signed bundle; the feed runs one way and writes to no agent
-  (LANE-38). One contract serves a file, a peer link and a service (LANE-41).
+  **feed classes** into a review room under a **feed rule set** version, which
+  the review room's principal accepts unless it is the same principal; either
+  one's cut act ends it (LANE-37). The act is the **feed subscription**. A
+  **feed stage**, a pure function of the work room's writer logs, the
+  subscription and a **feed cursor** (how far it has forwarded), decides what
+  crosses and writes a signed bundle; the feed runs one way and writes to no
+  agent (LANE-38). One contract serves a bundle in a file, over peer sync or
+  through a node the principal runs (LANE-41).
 - **Feed class**: A named kind of event a review feed may carry. The first are
   the file changes and tool output of run seats; user prompts, model replies
-  and reasoning are none (LANE-38).
+  and reasoning are none (LANE-38). The **feed rule set** is the versioned list
+  of classes a subscription names, not the redaction rule set (SEC-08).
 - **Delegation**: One agent handing another a delegated task: its subagent, or,
   under a delegation grant, another agent of the same principal, an agent on
   another of its nodes, or another principal's agent (OWN-23 to OWN-26). How
