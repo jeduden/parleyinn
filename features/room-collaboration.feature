@@ -383,10 +383,12 @@ Feature: Room collaboration (LANE)
     Then each is refused, counted and shown
     When no review feed is recorded
     Then nothing crosses to the review room
-    When "alice" is shown the classes the feed would withhold and that a feed is not an export, and records a review feed naming the review room, its feed classes and its feed rule set's version
+    When "alice" is shown the classes the feed would withhold, and records a review feed naming the review room, its feed classes and its feed rule set's version
     Then both rooms show the feed, and it still carries nothing, counted and shown as unaccepted
     When "bob" records an acceptance of the feed
     Then the feed carries its classes
+    When "alice" records a review feed into a review room of her own, with no acceptance
+    Then that feed carries its classes at once, since the principal is the same
     When "alice" records a second review feed for another review room under its own feed subscription and feed rule set
     Then the second feed carries nothing
     When "bob" records an acceptance of the second feed
@@ -403,7 +405,7 @@ Feature: Room collaboration (LANE)
     Given an isolated ParleyInn home
     And an accepted review feed whose feed classes are the file changes and tool output of run seats
     When the work room holds user prompts, model replies, reasoning, file changes and tool output, one tool output with a redacted secret and one with an unresolved secret hit
-    Then only file changes and tool output cross, each verbatim by address, the redacted one crossing redacted and counted
+    Then only file changes and tool output cross, each by its address, one with an absolute path and a user name crossing under the publish-only rule set, the redacted one crossing redacted, each rewrite counted
     And the event with the unresolved secret hit is withheld, counted, audited and shown
     And each feed stage run is audited, and a node holding only the review room is counted as holding it for PEER-11's erasure and quarantine requests
     And a replay from the same logs, feed subscription and feed position yields the same bytes under a fixed clock and a fixed random source, neither of which is read
