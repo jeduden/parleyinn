@@ -45,8 +45,10 @@ flow from one room into another that a principal authorizes once.
 2. **A review feed is a principal act.** The work room's principal
    records a standing subscription: the review room, the event classes,
    the rule set's version. It is a widening principal act, recorded,
-   shown in both rooms and revocable as a cut act. A feed nobody
-   recorded carries nothing.
+   shown in both rooms and revocable as a cut act by either principal.
+   A feed carries nothing until the review room's principal has
+   recorded an acceptance of it, unless that principal is the work
+   room's own (LANE-37).
 3. **A deterministic stage decides.** What crosses is a pure function of
    the work room's logs, the subscription and a cursor. It reads no
    clock and no randomness (I10), so a replay yields the same bytes. It
@@ -72,9 +74,10 @@ flow from one room into another that a principal authorizes once.
 6. **Findings do not flow back by themselves.** The reviewer posts in
    the review room. Those posts are untrusted for the work room's
    agents. They reach one only by its recall, enveloped; on a
-   principal's endorsement (OWN-08); or under a trust grant that covers
-   the reviewer's key, in the fixed template (OWN-29). The feed writes
-   to no agent and opens no I2 path. A reverse feed would be a separate
+   principal's endorsement (OWN-08). No trust grant covers a review
+   seat's post, whichever seat wrote it (LANE-40), so OWN-29's fixed
+   template never carries one. The feed writes to no agent and opens
+   no I2 path. A reverse feed would be a separate
    principal act and still land as untrusted posts (LANE-29).
 7. **Pull, not push.** The reviewer reaches the feed's events through
    its own recall, enveloped, and polls it. An opt-in notice (INJ-10)
