@@ -287,7 +287,8 @@ OWN-22 and PRV-08 carry it. A state loosens nothing before PRV-10.
 
 ### M9 — Review, publishing, bridges
 
-- Scope: LANE-08, LANE-34, LANE-36, LANE-11, LANE-15, VIEW-13, VIEW-19, REC-23,
+- Scope: LANE-08, LANE-34, LANE-36, LANE-37, LANE-38, LANE-39, LANE-40,
+  LANE-41, LANE-11, LANE-15, VIEW-13, VIEW-19, REC-23,
   the rest of SEC-26, SEC-28 (REC-23's import also applies PEER-10's refusal)
 - Exit criteria: Each item lands through its own proposal and ADR; forge
   approvals and pull-request state show as `asserted` beside the room's branch

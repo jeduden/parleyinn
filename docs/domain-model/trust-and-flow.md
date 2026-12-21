@@ -79,6 +79,15 @@ agent
   pins a leave, kick or bar keeps there (Foreign room). OWN-29 says which
   service accounts it may name and when a recorded one covers nothing (Service
   account).
+- **Review feed**: A work room principal's standing widening act copying named
+  **feed classes** into a review room, under a **rule set** version, its
+  revocation a cut act (LANE-37). A **feed stage**, a pure function of the work
+  room's writer logs, the subscription and a **cursor**, decides what crosses
+  and writes a signed bundle; the feed runs one way and writes to no agent
+  (LANE-38). One contract serves a file, a peer link and a service (LANE-41).
+- **Feed class**: A named kind of event a review feed may carry. The first are
+  the file changes and tool output of run seats; user prompts, model replies
+  and reasoning are none (LANE-38).
 - **Delegation**: One agent handing another a delegated task: its subagent, or,
   under a delegation grant, another agent of the same principal, an agent on
   another of its nodes, or another principal's agent (OWN-23 to OWN-26). How

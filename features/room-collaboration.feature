@@ -374,3 +374,56 @@ Feature: Room collaboration (LANE)
     And the person takes a widening forge reply act for a third post and the forge's answer never arrives
     Then the room shows the second send as failed and the third as ambiguous, each counted, audited and shown with its time
     And the bridge sends the third post again only on a new forge reply act, never by a silent retry
+
+  @LANE-37 @P1 @I2 @I6 @I8 @pending
+  Scenario: a review feed is a recorded widening act and carries nothing unrecorded
+    Given an isolated ParleyInn home
+    And a work room of "alice", a review room, and a reviewer's review seat in the review room only
+    When no review feed is recorded
+    Then nothing crosses to the review room
+    When "alice" records a review feed naming the review room, its feed classes and its rule set's version
+    Then both rooms show the feed, and a cut act by "alice" revokes it
+    And a second review room can be fed under its own subscription and rule set
+    And the feed writes to no agent and opens no path to a model
+    And each refused or revoked feed is counted, audited and shown
+
+  @LANE-38 @P1 @I1 @I2 @I6 @I8 @I10 @pending
+  Scenario: what crosses a review feed is a pure function and arrives untrusted
+    Given an isolated ParleyInn home
+    And a recorded review feed whose classes are the file changes and tool output of run seats
+    When the work room holds user prompts, model replies, reasoning, file changes and tool output with a secret in one tool output
+    Then only file changes and tool output cross, each verbatim by address, and the event with the unresolved secret hit is withheld, counted, audited and shown
+    And a replay from the same logs, subscription and cursor yields the same bytes, with no clock or randomness read
+    And the bundle is signed as SEC-26 defines, the withheld event keeps its chained header and the review room verifies the chain across it
+    And the review room imports the events as a foreign room's, untrusted, and nothing flows back
+
+  @LANE-39 @P2 @I2 @I4 @I6 @pending
+  Scenario: a feeder seat may only narrow what crosses
+    Given an isolated ParleyInn home
+    And a recorded review feed and a feeder seat on the work side
+    When the feeder seat proposes events inside the allowed classes and one outside them, with notes
+    Then the stage forwards the allowed proposals, drops the outside one and counts the drop
+    And the feeder seat adds no class, edits no event and holds no key of the stage's
+    And its notes reach the review room as untrusted annotations
+    And the core calls no model and starts no program for it
+
+  @LANE-40 @P1 @I2 @I8 @pending
+  Scenario: the review room holds only fed events and its findings reach the agent only as untrusted posts
+    Given an isolated ParleyInn home
+    And a work room with an agent's reasoning and conversation, a recorded review feed and a review seat
+    When the review seat recalls from its room
+    Then no recall returns the work room's reasoning or conversation
+    And the reviewer reaches the fed events through its own recall, enveloped, and an opt-in notice may tell it that new events arrived
+    When the review seat posts a finding
+    Then the post is untrusted for the work room's agents and reaches one only by its recall, enveloped, by an endorsement, or under a trust grant that covers the reviewer's key
+    And a reverse feed is a separate recorded act and lands as untrusted posts
+
+  @LANE-41 @P2 @I4 @I6 @pending
+  Scenario: one review feed contract serves every carrier and shows a review room inside the sandbox as a convenience
+    Given an isolated ParleyInn home
+    And a recorded review feed
+    When the carrier is a file or git ref written into the review room's home inside a sandbox
+    Then no network is used (B0) and the subscription, classes, cursor and bundle are those of every other carrier
+    And a service carrier is a node the principal runs or enrolls, never a central or third-party relay
+    And a review room on a node inside the agent's sandbox is shown with R3, R5 and R8 open for its own runs
+    And each gap in the review room's events is counted and shown
