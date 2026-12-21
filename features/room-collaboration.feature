@@ -384,8 +384,11 @@ Feature: Room collaboration (LANE)
     When "alice" records a review feed naming the review room, its feed classes and its feed rule set's version
     Then both rooms show the feed, and it still carries nothing, counted and shown as unaccepted
     When "bob" records an acceptance of the feed
-    Then the feed carries its classes, and a cut act by either principal ends it
-    And a second review room can be fed under its own feed subscription and feed rule set
+    Then the feed carries its classes
+    When "alice" records a second review feed for another review room under its own feed subscription and feed rule set
+    Then each review room receives only what its own subscription names
+    When "bob" records a cut act of the first feed
+    Then nothing more crosses to the first review room, and the second still receives what it names
     And the feed writes to no agent and opens no path to a model
     And each refused, unaccepted or ended feed is counted, audited and shown
 
@@ -398,7 +401,8 @@ Feature: Room collaboration (LANE)
     And the event with the unresolved secret hit is withheld, counted, audited and shown
     And a replay from the same logs, feed subscription and feed cursor yields the same bytes, with no clock or randomness read
     And the bundle is signed as SEC-26 defines, the withheld event keeps its chained header and the review room verifies the chain across it
-    And the review room imports the events untrusted and nothing flows back
+    And the review room imports the events untrusted
+    And the feed writes no event of the review room into a writer of the work room, whatever its seats post
 
   @LANE-39 @P2 @I2 @I4 @I6 @pending
   Scenario: a feeder seat may only narrow what crosses, and the narrowing is shown
@@ -416,20 +420,20 @@ Feature: Room collaboration (LANE)
     Given an isolated ParleyInn home
     And a work room with an agent's reasoning and conversation, an accepted review feed, a run seat and a device seat in the review room, and a trust grant of the work room's principal covering the device seat's key
     When a review seat recalls from its room
-    Then no recall returns the work room's reasoning or conversation
+    Then no recall returns the work room's reasoning or conversation, and the review room's home holds no event of the work room's but the fed ones
     And the reviewer reaches the fed events through its own recall, enveloped, and an opt-in notice may tell it that new events arrived
     When the run seat posts a finding
     Then the post is untrusted for the work room's agents and reaches one only by its recall, enveloped, or by an endorsement, and the trust grant never covers it
-    And a reverse feed is a separate recorded act and lands as untrusted posts
+    And a feed the reviewer's principal records the other way is the same act and lands as untrusted events
 
   @LANE-41 @P2 @I2 @I4 @I6 @I8 @pending
   Scenario: one feed contract serves every way a bundle travels and shows a review room inside the sandbox as a convenience
     Given an isolated ParleyInn home
     And an accepted review feed
-    When the stage writes the bundle to a file in the review room's home inside a sandbox
+    When the feed stage writes the bundle to a file in the review room's home inside a sandbox
     Then no network is used (B0)
     When the bundle travels between two nodes by peer sync (B2)
-    Then the feed subscription, feed classes, feed cursor and bundle are the same as for the file
+    Then the feed subscription, feed classes, feed cursor and feed bundle are the same as for the file
     And a central or third-party relay is refused, and a node the principal runs or enrolls may relay it
     And a review room on a node inside the agent's sandbox is shown with R3, R5 and R8 open for its own runs, and no `user` event on that node is trusted
     And each gap in the review room's events is counted and shown

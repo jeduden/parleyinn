@@ -4,8 +4,8 @@ order: "09"
 summary: >-
   Trust and how content reaches an agent: trust levels and sources,
   provenance class families, recall, endorsement, trust grants, delegation,
-  rule levels, away policies, fixed templates, sandbox state and risk
-  acceptance, quotas and spend, counters, canary and stats, run status and room
+  rule levels, away policies, fixed templates, review feeds, sandbox state
+  and risk acceptance, quotas and spend, counters, canary and stats, run status and room
   status, the Needs you queue and focus set, overlap, forks, presence hints and
   petnames.
 ---
@@ -85,9 +85,9 @@ agent
   one's cut act ends it (LANE-37). The act is the **feed subscription**. A
   **feed stage**, a pure function of the work room's writer logs, the
   subscription and a **feed cursor** (how far it has forwarded), decides what
-  crosses and writes a signed bundle; the feed runs one way and writes to no
-  agent (LANE-38). One contract serves a bundle in a file, over peer sync or
-  through a node the principal runs (LANE-41).
+  crosses and writes a signed **feed bundle**; the feed runs one way and writes
+  to no agent (LANE-38). One contract serves a bundle in a file, over peer sync
+  or through a node the principal runs (LANE-41).
 - **Feed class**: A named kind of event a review feed may carry. The first are
   the file changes and tool output of run seats; user prompts, model replies
   and reasoning are none (LANE-38). The **feed rule set** is the versioned list
