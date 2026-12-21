@@ -277,13 +277,22 @@ Feature: Principal acts (OWN)
     And a ready mark "bob" records makes the room show Ready for review too, while one "carol" records does not
     And only a principal act of "alice" marking it abandoned makes the room show Abandoned
 
-  @OWN-22 @P1 @I2 @I6 @I9 @pending
+  @OWN-22 @P1 @I2 @I6 @I9 @I10 @pending
   Scenario: an open residual risk refuses widening acts unless the principal accepted it
     Given an isolated ParleyInn home
     And a run with no recorded sandbox state
     When "alice" writes a widening principal act
     Then the run counts as unsandboxed and is still recorded
-    And a run whose recorded sandbox state names R1 as blocked, but which no measuring component signed with a key no agent can read, leaves R1 open
+    And a run whose recorded sandbox state names R1 as blocked, but which the core of a node outside the sandbox did not sign with a signer key no process of the OS user but that core can read, over an endorsed measurement, leaves R1 open
+    And a run before PRV-10 ships shows its state as provisioned, unendorsed, with no risk counted as blocked
+    And a state is shown beside its run and is never trusted as the launcher's harness_meta is
+    And on a platform with no signer key only the core can read, no risk counts as blocked, whatever state was signed
+    And every run leaves R3 and R8 open until OQ-40's open part closes, and a state counts them as blocked only after it
+    And a risk counts as blocked only on the node whose core signed the state, for runs that node records, so another node's signed state opens no widening act
+    And R6 never counts as blocked, and a node inside a sandbox instance behaves as an unsandboxed node
+    And of two states covering one event, the one with the higher serial counts, whatever order they arrived in, and two states with one serial are a conflict that neither wins
+    And a state covers a run only between two of its renewal marks, and the span between renewal marks that ends unrenewed is counted and shown
+    And a missing, unverifiable, superseded or conflicting state, and a change of sandbox setup a launcher or adapter reports, are counted and shown
     And the act is refused unless a recorded risk acceptance names each open risk, including that the agent can forge it
     And a risk acceptance is shown on every surface beside each run relying on it
     And the risk acceptance is asked again when the set of open risks grows

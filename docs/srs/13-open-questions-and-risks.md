@@ -253,16 +253,14 @@ summary: >-
   and the core seals them later, passing only acts signed when recorded; each
   component gets its own key certified by the device key, which needs I2 and I8
   reworded; or the components load the node's keys (advised against).
-  Until it closes with a key no agent can read that signs each sandbox state,
-  every run leaves R3 and R8 open, so no `user` event is trusted (PRV-08,
-  OQ-51).
-  Its answer MUST also settle, before that gate opens: a signing key no process
-  of the OS user but the measuring component can read, such as a platform key
-  store entry limited to its signed executable or a hardware key, with every run
-  leaving R3 and R8 open on a platform without one (the core's keys do not
-  qualify, R3); and how processes of the OS user that no run of this node
-  records, such as another home's agents, a harness without ParleyInn or a
-  script, count toward R3 and R8.
+  ADR-2612141100 (accepted) answers its sandbox part: only the core of a node
+  outside the sandbox signs a sandbox state; the launcher and adapters hand it
+  input.
+  Still open under it, and until it closes R3 and R8 stay open for every run
+  (OWN-22, PRV-08): a signer key no other process of that OS user can read (the
+  core's keys do not qualify for a node inside), and how processes that no run
+  of this node records, such as another home's agents or a script, count toward
+  R3 and R8.
   - Resolution path: Stakeholder; security review, before the sandbox slice,
     M7; the bridge component's part by M9
 - **OQ-41**: An act on a room by a principal with no member seat there (an
@@ -522,7 +520,7 @@ summary: >-
   harness's environment reaches every tool the model runs and the model printed
   it through the Bash tool.
   Handing a key over only where a sandbox keeps it from the model's tools waits
-  for the launcher and OWN-22's sandbox.
+  for a sandbox state under OWN-22.
   - Resolution path: Closed
 - **OQ-56**: Should PIN-03 bound a pin by its estimated model tokens as well as
   by its characters?

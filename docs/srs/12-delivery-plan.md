@@ -38,13 +38,12 @@ SEC-12 in M1, PIN-10 in M2, and ADM-06's backup restore in M3. M1 therefore
 delivers the minimal part of OWN-11 and OWN-12: the three principal-act
 classes (cut, neutral, widening), and widening acts made only through
 the CLI at a terminal, with OWN-22's precondition applied (the run's
-sandbox state and a risk acceptance made there). Only the launcher (M7)
-records a sandbox state until the sandbox slice (below) ships what
-ADR-2612141100 accepts. So under M1 to M5 alone every run counts as
-unsandboxed, as OWN-22 says, and each widening act waits for the risk
-acceptance the node's principal records at the controlling terminal. The
-other principal surfaces (OWN-02) and presence proofs stay in M7, which
-completes OWN-11 and OWN-12.
+sandbox state and a risk acceptance made there). No sandbox state is recorded
+until the sandbox slice (below) ships what ADR-2612141100 accepts. So under M1
+to M5 alone every run counts as unsandboxed, as OWN-22 says, and each widening
+act waits for the risk acceptance the node's principal records at the
+controlling terminal. The other principal surfaces (OWN-02) and presence proofs
+stay in M7, which completes OWN-11 and OWN-12.
 
 LANE-02 in M1's scope lands in part: M1 reads and records the repository
 identity and binds each local worktree without deriving an identity from its
@@ -159,10 +158,8 @@ back ASM-23 to ASM-25, the `SessionEnd` hook's empty answer among them
 ### The sandbox slice — a node beside its agent in any sandbox
 
 The slice's place in the order is the stakeholder's planning ruling of
-14 December 2026, in force now. ADR-2612141100 is accepted (ENG-29). Its
-security-bearing scope below waits for the SRS, model and scenario change
-that follows, and for PRV-10 before a state loosens anything; until then the
-requirements keep their text.
+14 December 2026, in force now. ADR-2612141100 is accepted (ENG-29) and
+OWN-22 and PRV-08 carry it. A state loosens nothing before PRV-10.
 
 - Plans: 2612141057 (the node beside its agent in a sandbox, and how its record
   leaves) and 2610031222 (the sandbox contract and probe), after M1 and ahead

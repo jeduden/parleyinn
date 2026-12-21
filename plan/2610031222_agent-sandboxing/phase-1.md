@@ -70,7 +70,7 @@ Measure, never estimate (ADR-2612141100, "Timing and lifecycle"):
   equally.
 
 No state format exists yet. A state's sign and verify time and the
-shortest marker cadence wait for task 4's phase.
+shortest mark cadence wait for task 4's phase.
 
 Gate: the matrix of technologies by residual risks, with these figures,
 is committed beside this plan. Its runner scripts reproduce it from

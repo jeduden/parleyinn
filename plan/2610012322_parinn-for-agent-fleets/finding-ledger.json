@@ -1488,11 +1488,11 @@
       "texts": [
         {
           "file": "docs/domain-model/trust-and-flow.md",
-          "quote": "write; a run with none recorded counts as unsandboxed (OWN-22)."
+          "quote": "A run with none counts as unsandboxed"
         },
         {
           "file": "docs/srs/12-delivery-plan.md",
-          "quote": "Only the launcher (M7)"
+          "quote": "No sandbox state is recorded"
         }
       ]
     },

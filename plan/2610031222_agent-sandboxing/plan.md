@@ -111,7 +111,7 @@ Invariants touched:
    (OWN-22; ADR-2612141100 says who), never the agent and never the
    node inside the sandbox. This task's phase builds the state format
    and signer, and measures a state's sign and verify time and the
-   shortest marker cadence I9's budgets allow
+   shortest mark cadence I9's budgets allow
 5. Risk acceptance (OWN-22): the install and Setup flow that names
    each open risk, asks again when the set grows, and lets managed
    policy forbid it
