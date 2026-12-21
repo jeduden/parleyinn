@@ -143,9 +143,10 @@ key, so no principal act can yet stand behind a measurement.
    one. A node key is no binding either: the agent holds it. A unit
    measurement or claim names a digest, not an instance, so it is
    reusable by design and binds no run; only the state binds one. The
-   signer key and the home outside stay readable by other processes of
-   that OS user outside; a binding such a process forges is OQ-40's
-   second question, and every surface says that it is open.
+   signer key is readable by no process of that OS user but the signing
+   core; where the platform gives none, no risk counts as blocked. The
+   home outside stays readable by that user's other processes; a binding
+   one forges is OQ-40's second question, open on every surface.
 9. **Every missing, rejected or superseded state is counted.** Each is a counted
    event, logged and shown on every surface (I6). An instance the enforcing node
    recorded with no current endorsed state, or whose state is gone or withdrawn,
@@ -255,10 +256,9 @@ instance and renewal mark (`trust-and-flow.md`, `places.md`). OWN-22, PRV-08
 and PRV-15 carry it, under ENG-29. So do OQ-40 and OQ-55
 (`13-open-questions-and-risks.md`) and OWN-22's scenario, still `@pending`.
 OQ-40's signer-key part and second question stay open. The slice's place in
-§12.2's order is planning, in force.
-
-Amended on 20 December 2026. Terms were renamed: pinned to provisioned,
-owner's claim to sandbox claim, marker to renewal mark. No decision changed.
+§12.2's order is planning, in force. Amended on 20 December 2026: terms
+renamed (pinned to provisioned, owner's claim to sandbox claim, marker to
+renewal mark); no decision changed.
 
 ## Alternatives
 
