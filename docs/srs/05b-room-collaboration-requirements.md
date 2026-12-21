@@ -543,23 +543,28 @@ run seats; user prompts, model replies, reasoning and recall results (RCL-07,
 RCL-11) MUST NOT be feed classes, and a recall result in tool output MUST be
 withheld, counted, audited and shown.
 The feed stage MUST forward each event by its address, rewriting it only as
-secret redaction (SEC-08) and SEC-26's publish-only rule set do, each rewrite
+secret redaction (SEC-08) and SEC-26's publish-only redaction do, each rewrite
 counted, and both MUST run before anything leaves: an event
 it redacts MUST cross redacted and counted, and an event with an unresolved hit
 MUST be withheld, counted, audited and shown. The feed stage MUST sign a
-manifest of included and withheld ranges and a bundle as SEC-26 does, keeping
+manifest of included and withheld ranges and a feed bundle as SEC-26 does, keeping
 the chained header of each withheld or redacted event, and MUST audit each run; SEC-26's
 per-export review step is the feed subscription, which MUST show the principal
 the withheld classes before it is recorded.
-A feed is not an export, yet SEC-26's publish-only rule set MUST always apply
+A feed is not an export, yet SEC-26's publish-only redaction MUST always apply
 to it.
-The review room MUST receive a feed bundle only as LANE-41's file, and import
-its events as a foreign room's events under REC-23 and I8, untrusted. PEER-11
+The review room MUST receive a feed bundle only as LANE-41's file. Import MUST
+verify the signature of the work room principal's device key and the seals and
+chains across every withheld or redacted event, apply the importing
+principal's SEC-08 rules before storing, and record both verifications; the
+events MUST be kept as the work room's, untrusted, whosever that room is (I8).
+PEER-11
 does not reach a node the work room's principal never enrolled, so a purge
-(ADM-07) or quarantine (I5) of fed content MUST write a feed erasure or
-quarantine notice into the next feed bundle; the review room's principal MUST
-apply it as PEER-11's requests are applied, and until then it MUST be shown as
-unapplied, each notice counted and audited (I5, I6).
+(ADM-07) or quarantine (I5) of fed content MUST write an erasure request or a
+quarantine request into the next feed bundle, and a feed that has ended MUST
+still write feed bundles that carry such requests and no event. The review
+room's principal MUST apply it as PEER-11's requests are applied, and until
+then it MUST be shown as unapplied, each request counted and audited (I5, I6).
 The feed MUST run one way only, and a review seat's post that reaches the work
 room's agents MUST be a cross-room post (LANE-29), never a feed.
 
@@ -576,7 +581,7 @@ The feed stage MUST re-check each proposal, drop what lies outside the ceiling
 and count each drop (I6), and MUST count and show each allowed event the
 proposals left out.
 A feeder seat MUST add no class, edit no event and hold no key of the feed
-stage's, its posts MUST reach the review room as untrusted, and the core
+stage's, each such attempt refused, counted and shown, and the core
 MUST NOT call a model or start a program for it.
 A feeder seat's posts are model text and MUST NOT cross a feed under any feed
 class, each refused post counted, audited and shown (I2, I6, I8).
@@ -604,7 +609,7 @@ post (LANE-29) that no trust grant covers, whichever seat wrote it.
 
 One feed contract, its feed subscription, feed classes, feed position and
 bundle, MUST serve every way a feed bundle travels. Within a sandbox the feed stage
-MUST write the feed bundle to a file the review room's home imports from, with no
+MUST write the feed bundle to a file in the review room's home, with no
 network (B0), which works only when both homes belong to the OS user running the
 feed stage (I8); the stage MUST remove that file once the review room's home has
 imported it, so a purge cannot leave fed content behind in it (SEC-31). No

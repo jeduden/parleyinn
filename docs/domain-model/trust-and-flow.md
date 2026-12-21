@@ -87,8 +87,8 @@ agent
   as a pure function of the work room's writer logs, the subscription and a
   **feed position** (how far it has forwarded, not a recall cursor), and writes
   a signed **feed bundle** on each run: unlike a reviewed export (record.md) it
-  is imported as untrusted events (LANE-38). One contract serves a bundle in a
-  file, over peer sync or through a node the principal runs or enrolls
+  is imported as untrusted events (LANE-38). An event a review feed copied into
+  a review room is a **fed event**. A feed bundle travels only as a file
   (LANE-41).
 - **Feed class**: A named kind of event a review feed may carry. The first are
   the file changes and tool output of run seats; user prompts, model replies and

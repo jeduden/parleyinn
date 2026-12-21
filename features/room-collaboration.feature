@@ -394,9 +394,9 @@ Feature: Room collaboration (LANE)
     When "bob" records an acceptance of the second feed
     Then each review room receives only what its own subscription names
     When "bob" records a cut act of the first feed
-    Then nothing more crosses to the first review room, and the second still receives what it names
+    Then no further event crosses to the first review room, and the second still receives what it names
     When "alice" records a cut act of the second feed
-    Then nothing more crosses to the second review room either
+    Then no further event crosses to the second review room either
     And the feed writes to no agent and opens no path to a model
     And each refused, unaccepted or ended feed is counted, audited and shown
 
@@ -405,23 +405,25 @@ Feature: Room collaboration (LANE)
     Given an isolated ParleyInn home
     And an accepted review feed whose feed classes are the file changes and tool output of run seats
     When the work room holds user prompts, model replies, reasoning, a recall result recorded as tool output, file changes and tool output, one tool output with a redacted secret and one with an unresolved secret hit
-    Then only file changes and tool output cross, each by its address, one with an absolute path and a user name crossing under the publish-only rule set, the redacted one crossing redacted, each rewrite counted
+    Then only file changes and tool output cross, each by its address, one with an absolute path and a user name crossing with both redacted under SEC-26's publish-only redaction, the redacted one crossing redacted, each rewrite counted
     And the event with the unresolved secret hit is withheld, counted, audited and shown
     And the recall result is withheld, counted, audited and shown
-    And each feed stage run is audited, and a purge or quarantine of fed content is written as a notice into the next feed bundle and shown as unapplied until the review room's principal applies it
+    And each feed stage run is audited
     And a replay from the same logs, feed subscription and feed position yields the same bytes under a fixed clock and a fixed random source, neither of which is read
     And the bundle is signed as SEC-26 defines with a manifest listing the included and the withheld ranges, the withheld and the redacted event each keep their chained header and the review room verifies the chain across it
     And the review room imports the events as a foreign room's events, untrusted, from the feed bundle file
     And the feed writes no event of the review room into a writer of the work room, whatever its seats post
+    When the work room's principal purges one fed event and quarantines another, and then ends the feed
+    Then a feed bundle carries the erasure request and the quarantine request and no event, and each is counted, audited and shown as unapplied until the review room's principal applies it
 
   @LANE-39 @P2 @I2 @I4 @I6 @pending
   Scenario: a feeder seat may only narrow what crosses, and the narrowing is shown
     Given an isolated ParleyInn home
     And an accepted review feed and a feeder seat of the work room
-    When the feeder seat proposes events inside the allowed classes and one outside them and one in a class the subscription does not name, tries to add a class and to edit an event, and leaves one allowed event out
+    When the feeder seat proposes events inside the allowed classes and one outside them and one in a class the subscription does not name, tries to add a class and to edit an event, posts, and leaves one allowed event out
     Then the feed stage forwards the allowed proposals, drops the outside one and the one in a class the subscription does not name, and counts each drop
     And the allowed event left out is counted and shown
-    And the feeder seat adds no class, edits no event and holds no key of the feed stage's
+    And the feeder seat adds no class, edits no event and holds no key of the feed stage's, each attempt refused, counted and shown
     And its posts cross under no feed class, each refused post counted, audited and shown
     And the core calls no model and starts no program for it
 
@@ -443,12 +445,11 @@ Feature: Room collaboration (LANE)
     And an accepted review feed
     When the feed stage writes the bundle to a file in the review room's home inside a sandbox
     Then no network is used (B0), and each stage run is audited
+    And the stage removes the file once the review room's home has imported it
     When the review room's home belongs to another OS user than the one running the feed stage
     Then the bundle is not imported, and the refusal is counted and shown
-    When the bundle travels between two nodes by peer sync (B2), as a segment of the review room served only to its seats, never as one of the work room
-    Then the feed subscription, feed classes, feed position and feed bundle are the same as for the file
-    When the bundle is sent through a central or third-party relay
-    Then the attempt is refused, and a node the principal runs or enrolls may relay it
+    When the feed bundle is offered to peer sync (B2) as a peer segment, or to a central or third-party relay
+    Then each attempt is refused, counted and shown
     And a review room on a node inside the agent's sandbox is shown beside the feed with R3, R5 and R8 open for its own runs, and no `user` event on that node is trusted
     When a range of the review room's events is dropped
     Then the gap is counted and shown

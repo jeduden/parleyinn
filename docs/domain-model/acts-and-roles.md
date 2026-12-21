@@ -29,18 +29,17 @@ exactly one kind (LANE-31).
   - **Cut:** deny, interrupt, pause or stop a run, cancel a delegation, end a
     permission grant, reject a foreign room, decline a join request, tighten a
     rule level, revoke a role assignment, revoke a CI key, stop publishing a
-    room, quarantine content without removing anything from a restore block,
-    withdraw a risk acceptance, revoke a trust grant, end a delegation grant or
-    an acceptance grant, revoke a forge import grant, turn an away policy
-    off, withdraw a named successor,
-    revoke an appointment, unstamp a pin version, turn notices off, reject an
-    inception no confirm or `recovered` rotation has counted, a node identity
-    change event or a void key event (PRV-12, PRV-16), decline a handover,
-    withdraw as successor, dismiss a directed post, revoke an access token, a
-    seat key or a service account's certificate unless that removes a pin from
-    a restore block or stops principal acts arriving (SEC-27, PEER-06), turn
-    capture on, and turn off a B1 to B3 component or a bridge, refusing no act
-    (Component).
+    room, end a review feed, quarantine content without removing anything from
+    a restore block, withdraw a risk acceptance, revoke a trust grant, end a
+    delegation grant or an acceptance grant, revoke a forge import grant, turn
+    an away policy off, withdraw a named successor, revoke an appointment,
+    unstamp a pin version, turn notices off, reject an inception no confirm or
+    `recovered` rotation has counted, a node identity change event or a void
+    key event (PRV-12, PRV-16), decline a handover, withdraw as successor,
+    dismiss a directed post, revoke an access token, a seat key or a service
+    account's certificate unless that removes a pin from a restore block or
+    stops principal acts arriving (SEC-27, PEER-06), turn capture on, and turn
+    off a B1 to B3 component or a bridge, refusing no act (Component).
   - **Neutral:** mark a room ready, its **ready mark**, or abandoned, its
     **abandoned mark** (OWN-21), acknowledge an overlap, record a `met`, `not
     met` or `needs changes` verdict, unpin a verdict, open the forensic view,
