@@ -1,0 +1,82 @@
+---
+id: 2612210710
+title: "Move agent instructions into skills the review loads"
+status: "🔲"
+summary: >-
+  Agents name the skills they minimally employ, and the shared
+  procedures and checklists move from the agent files and docs/agents
+  into those skills. The review and its evaluation first learn to load
+  the skills an agent names, since they load none today.
+model: opus
+depends-on: []
+---
+# Move agent instructions into skills the review loads
+
+## Goal
+
+An agent's file holds who it is and the skills it must employ; the
+procedures and checklists it shares with others live in skills. The
+review, its evaluation and the local review load those skills beside the
+agent, so the cases that prove a reviewer still prove what runs.
+
+## Context
+
+Survey of 14 skills against 75 agents. The nine plan skills use no
+agent. `persona-review`, `test-review`, `test-shape`, `ci-review` and
+`reviewer-shape` fan out to agents. The `srs-*`, `domain-model*`,
+`lang-*`, `performance` and `review-*` agents have no skill.
+
+Today 74 agents share text through mdsmith includes of
+`docs/agents/*.md` (516 lines); the other lines are per-agent content.
+
+Blocker. The review's world is a worktree of main with the component
+file copied in from the evaluated tree and the pull request's added
+files copied beside it; instruction files, `.claude/` among them, move
+out of `pr-head/` as text. The agents hold only Read, Grep and Glob.
+A skill a pull request changes never loads beside its agent, and an
+agent that names a skill would run without it.
+
+Reuse. `review_eval::added::copy` already places a pull request's added
+files in the world, and `review-bundle` already reads the agents'
+front matter.
+
+Requirements. ENG-28 and ENG-32 gain the sentence that a skill an agent
+names loads with it, taken from the evaluated tree. The change lands
+with its ENG-29 record if the gate asks for one, and a stakeholder
+approves each path CODEOWNERS names.
+
+## Tasks
+
+1. RED: a world test in `tooling/review-eval` holds an agent that names
+   a skill and expects the skill in the world, from the evaluated tree;
+   a skill the agent does not name stays out. Both fail as it is.
+2. The agent front matter gains a `skills:` list; the loader refuses a
+   name with no skill, counting it (I6).
+3. `review-eval`'s world and `review-run` copy each named skill from the
+   evaluated tree beside the agent; the cases that cover a skill's
+   change plan the components that name it.
+4. Pilot: the nine persona agents and the four test-engineer agents name
+   skills holding what `docs/agents/persona-review.md` and their shared
+   checks hold today; the persona and test-engineer cases pass on the
+   reviewer's model.
+5. Add the missing skills (domain-model review, SRS section review,
+   language checks) and have their agents name them; then the
+   remaining agents.
+
+## Execution
+
+| Phase | Tier   | Gate                                                  |
+| ----- | ------ | ----------------------------------------------------- |
+| 1     | opus   | the world test and ENG-32's scenario for the load     |
+| 2     | sonnet | the evaluation of the persona and test-engineer cases |
+| 3     | sonnet | the evaluation of every moved component's cases       |
+
+## Acceptance Criteria
+
+- [ ] An agent that names a skill runs with it in the review, the
+      evaluation and the local review.
+- [ ] A skill a pull request changes plans the cases of every agent that
+      names it.
+- [ ] The persona and test-engineer agents name their skills, and their
+      cases pass.
+- [ ] No agent's text is lost: what moved is in a skill.
