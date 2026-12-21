@@ -44,11 +44,11 @@ summary: >-
 - **Review seat**: Not a third seat kind: a run seat or a device seat of a
   reviewer's principal in a review room only, never in the work room it reads
   (LANE-37). Its posts stay untrusted for the work room's agents, and no trust
-  grant covers one a run seat wrote (LANE-40).
+  grant covers one, whichever seat wrote it (LANE-40).
 - **Feeder seat**: An optional run seat of the work room whose signed room acts
   and posts only narrow what a review feed forwards; the feed classes are its
   ceiling, and its posts cross only as a feed class the subscription names, then
-  a fed event the review room holds untrusted (LANE-38, LANE-39).
+  an event the review room holds untrusted (LANE-38, LANE-39).
 - **Seat id**: A seat's id, derived from the room id and the seat's first key.
   Nobody chooses it.
 - **Seat key**: A seat's one current key. It signs the seat's room acts and

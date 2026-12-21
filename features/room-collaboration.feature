@@ -379,6 +379,8 @@ Feature: Room collaboration (LANE)
   Scenario: a review feed is a recorded widening act, accepted by the review room's principal, and carries nothing unrecorded
     Given an isolated ParleyInn home
     And a work room of "alice", a review room of "bob", and a reviewer's review seat of "bob" in the review room only
+    When a review seat is added in the work room, or one of another principal than the reviewer's
+    Then each is refused, counted and shown
     When no review feed is recorded
     Then nothing crosses to the review room
     When "alice" is shown the classes the feed would withhold and that a feed is not an export, and records a review feed naming the review room, its feed classes and its feed rule set's version
@@ -405,7 +407,7 @@ Feature: Room collaboration (LANE)
     And the event with the unresolved secret hit is withheld, counted, audited and shown
     And each feed stage run is audited, and a node holding only the review room is counted as holding it for PEER-11's erasure and quarantine requests
     And a replay from the same logs, feed subscription and feed position yields the same bytes under a fixed clock and a fixed random source, neither of which is read
-    And the bundle is signed as SEC-26 defines, the withheld event keeps its chained header and the review room verifies the chain across it
+    And the bundle is signed as SEC-26 defines with a manifest listing the included and the withheld ranges, the withheld event keeps its chained header and the review room verifies the chain across it
     And the review room imports the events untrusted
     And the feed writes no event of the review room into a writer of the work room, whatever its seats post
 
@@ -438,6 +440,8 @@ Feature: Room collaboration (LANE)
     And an accepted review feed
     When the feed stage writes the bundle to a file in the review room's home inside a sandbox
     Then no network is used (B0), and each stage run is audited
+    When the review room's home belongs to another OS user than the one running the feed stage
+    Then the bundle is not imported, and the refusal is counted and shown
     When the bundle travels between two nodes by peer sync (B2)
     Then the feed subscription, feed classes, feed position and feed bundle are the same as for the file
     When the bundle is sent through a central or third-party relay

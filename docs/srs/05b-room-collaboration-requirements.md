@@ -547,9 +547,9 @@ manifest of included and withheld ranges and a bundle as SEC-26 does, keeping
 the chained header of each withheld event, and MUST audit each run; SEC-26's
 per-export review step is the feed subscription, which MUST show the principal
 the withheld classes before it is recorded.
-A feed is not an export: SEC-26's publish-only rule set applies only if the
-subscription turns it on, and the subscription MUST show before it is recorded
-whether it does.
+A feed is not an export, yet it MUST apply SEC-26's publish-only rule set unless
+the subscription turns it off, which the subscription MUST show before it is
+recorded.
 The review room MUST import the events untrusted, as REC-23 does a foreign
 event, and a node holding only the review room MUST count as holding it for
 PEER-11's erasure and quarantine requests.

@@ -31,10 +31,10 @@ summary: >-
 - **Trust mark**: The sign beside an item saying where it came from and whether
   it is trusted, from §9.7.6's closed set (VIEW-07).
 - **Taint**: The trust level a derived artifact, or an output built from events
-  (a recall result, kernel output, an exported bundle, rendering or trusted-only
-  export), inherits: untrusted when any event it derives from is untrusted or
-  it holds a cut or neutral act's free text (OWN-11), except for its sanitized
-  structural fields.
+  (a recall result, kernel output, an exported or feed bundle, rendering or
+  trusted-only export), inherits: untrusted when any event it derives from is
+  untrusted or it holds a cut or neutral act's free text (OWN-11), except for
+  its sanitized structural fields.
 - **Recall taint**: A run's mark after it recalls untrusted content, which
   tightens the rule levels of the action classes SEC-13 configures as
   sensitive (OWN-10). It passes from run to run, whatever agent each belongs
@@ -81,18 +81,19 @@ agent
 - **Review feed**: The one-way copying of named **feed classes** from a work
   room into a review room, which carries nothing until the review room's
   principal accepts it, unless that is the work room's own principal. A work
-  room principal's widening act, the **feed subscription**, records it under a
-  **feed rule set** version; either principal's cut act ends it, and it writes
-  to no agent (LANE-37). A **feed stage**, a pure function of the work room's
-  writer logs, the subscription and a **feed position** (how far it has
-  forwarded, not a recall cursor), decides what crosses and writes a signed
-  **feed bundle**, signed like a bundle (record.md) and written on each stage
-  run, but no reviewed export (LANE-38). One contract serves a bundle in a file,
-  over peer sync or through a node the principal runs or enrolls (LANE-41).
+  room principal's widening act, the **feed subscription** (the feed's record),
+  names it under a **feed rule set** version; either principal's cut act ends
+  it, and it writes to no agent (LANE-37). A **feed stage** decides what crosses
+  as a pure function of the work room's writer logs, the subscription and a
+  **feed position** (how far it has forwarded, not a recall cursor), and writes
+  a signed **feed bundle** on each run: unlike a reviewed export (record.md) it
+  is imported as untrusted events (LANE-38). One contract serves a bundle in a
+  file, over peer sync or through a node the principal runs or enrolls
+  (LANE-41).
 - **Feed class**: A named kind of event a review feed may carry. The first are
-  the file changes and tool output of run seats; user prompts, model replies
-  and reasoning are none (LANE-38). The **feed rule set** is the versioned list
-  of classes a subscription names, not the redaction rule set (SEC-08).
+  the file changes and tool output of run seats; user prompts, model replies and
+  reasoning are none (LANE-38). Its versioned list of classes is the feed rule
+  set, not the redaction rule set (SEC-08).
 - **Delegation**: One agent handing another a delegated task: its subagent, or,
   under a delegation grant, another agent of the same principal, an agent on
   another of its nodes, or another principal's agent (OWN-23 to OWN-26). How
