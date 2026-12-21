@@ -386,7 +386,9 @@ Feature: Room collaboration (LANE)
     When "bob" records an acceptance of the feed
     Then the feed carries its classes
     When "alice" records a second review feed for another review room under its own feed subscription and feed rule set
-    Then the second feed carries nothing until "bob" records an acceptance of it, and then each review room receives only what its own subscription names
+    Then the second feed carries nothing
+    When "bob" records an acceptance of the second feed
+    Then each review room receives only what its own subscription names
     When "bob" records a cut act of the first feed
     Then nothing more crosses to the first review room, and the second still receives what it names
     When "alice" records a cut act of the second feed
@@ -401,6 +403,7 @@ Feature: Room collaboration (LANE)
     When the work room holds user prompts, model replies, reasoning, file changes and tool output, one tool output with a redacted secret and one with an unresolved secret hit
     Then only file changes and tool output cross, each verbatim by address, the redacted one crossing redacted and counted
     And the event with the unresolved secret hit is withheld, counted, audited and shown
+    And each feed stage run is audited, and a node holding only the review room is counted as holding it for PEER-11's erasure and quarantine requests
     And a replay from the same logs, feed subscription and feed position yields the same bytes under a fixed clock and a fixed random source, neither of which is read
     And the bundle is signed as SEC-26 defines, the withheld event keeps its chained header and the review room verifies the chain across it
     And the review room imports the events untrusted
@@ -411,7 +414,7 @@ Feature: Room collaboration (LANE)
     Given an isolated ParleyInn home
     And an accepted review feed and a feeder seat of the work room
     When the feeder seat proposes events inside the allowed classes and one outside them and one in a class the subscription does not name, tries to add a class and to edit an event, and leaves one allowed event out
-    Then the feed stage forwards the allowed proposals, drops the outside one and counts the drop
+    Then the feed stage forwards the allowed proposals, drops the outside one and the one in a class the subscription does not name, and counts each drop
     And the allowed event left out is counted and shown
     And the feeder seat adds no class, edits no event and holds no key of the feed stage's
     And its posts cross only as a feed class the subscription names, under the SEC-08 check, and arrive untrusted
@@ -425,7 +428,9 @@ Feature: Room collaboration (LANE)
     Then no recall returns the work room's reasoning or conversation, and the review room's home holds no event of the work room's but the fed ones
     And the reviewer reaches the fed events through its own recall, enveloped, and an opt-in notice may tell it that new events arrived
     When the run seat posts a finding
-    Then the post is untrusted for the work room's agents and reaches one only by its recall, enveloped, or by an endorsement, and the trust grant never covers it
+    Then the post is untrusted for the work room's agents and reaches one only by its recall, enveloped, or by an endorsement, as a cross-room post the trust grant never covers
+    When the device seat posts a finding
+    Then that post is a cross-room post too, untrusted for the work room's agents, and the trust grant never covers it
 
   @LANE-41 @P2 @I2 @I4 @I6 @I8 @pending
   Scenario: one feed contract serves every way a bundle travels and shows a review room inside the sandbox as a convenience
@@ -437,6 +442,6 @@ Feature: Room collaboration (LANE)
     Then the feed subscription, feed classes, feed position and feed bundle are the same as for the file
     When the bundle is sent through a central or third-party relay
     Then the attempt is refused, and a node the principal runs or enrolls may relay it
-    And a review room on a node inside the agent's sandbox is shown with R3, R5 and R8 open for its own runs, and no `user` event on that node is trusted
+    And a review room on a node inside the agent's sandbox is shown beside the feed with R3, R5 and R8 open for its own runs, and no `user` event on that node is trusted
     When a range of the review room's events is dropped
     Then the gap is counted and shown

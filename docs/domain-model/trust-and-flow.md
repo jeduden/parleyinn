@@ -86,9 +86,9 @@ agent
   to no agent (LANE-37). A **feed stage**, a pure function of the work room's
   writer logs, the subscription and a **feed position** (how far it has
   forwarded, not a recall cursor), decides what crosses and writes a signed
-  **feed bundle**, a bundle (record.md) written on each stage run, not a
-  reviewed export (LANE-38). One contract serves a bundle in a file, over peer
-  sync or through a node the principal runs (LANE-41).
+  **feed bundle**, signed like a bundle (record.md) and written on each stage
+  run, but no reviewed export (LANE-38). One contract serves a bundle in a file,
+  over peer sync or through a node the principal runs or enrolls (LANE-41).
 - **Feed class**: A named kind of event a review feed may carry. The first are
   the file changes and tool output of run seats; user prompts, model replies
   and reasoning are none (LANE-38). The **feed rule set** is the versioned list

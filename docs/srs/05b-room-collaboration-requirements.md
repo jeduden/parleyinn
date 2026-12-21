@@ -547,8 +547,9 @@ manifest of included and withheld ranges and a bundle as SEC-26 does, keeping
 the chained header of each withheld event, and MUST audit each run; SEC-26's
 per-export review step is the feed subscription, which MUST show the principal
 the withheld classes before it is recorded.
-A feed is not an export: SEC-26's publish-only rule set and fail-closed step do
-not apply, and the subscription MUST show that before it is recorded.
+A feed is not an export: SEC-26's publish-only rule set applies only if the
+subscription turns it on, and the subscription MUST show before it is recorded
+whether it does.
 The review room MUST import the events untrusted, as REC-23 does a foreign
 event, and a node holding only the review room MUST count as holding it for
 PEER-11's erasure and quarantine requests.
@@ -570,8 +571,8 @@ proposals left out.
 A feeder seat MUST add no class, edit no event and hold no key of the feed
 stage's, its posts MUST reach the review room as untrusted, and the core
 MUST NOT call a model or start a program for it.
-A feeder seat's posts MUST cross only as a feed class the subscription names,
-under the same SEC-08 check as any other event.
+A feeder seat's posts MAY cross only as a feed class the subscription names,
+under the same SEC-08 check, and then the review room holds them as fed events.
 
 ### LANE-40
 
@@ -585,8 +586,8 @@ conversation.
 A reviewer MUST reach the fed events by its own recall, enveloped, and MAY poll
 it; an opt-in notice (INJ-10) MAY tell it that new events arrived.
 A review seat's post MUST be untrusted for the work room's agents and reach one
-only by its recall, enveloped, or by an endorsement (OWN-08); a trust grant MUST
-cover it only as OWN-29 says, never when a run seat wrote it.
+only by its recall, enveloped, or by an endorsement (OWN-08), as a cross-room
+post (LANE-29) that no trust grant covers, whichever seat wrote it.
 
 ### LANE-41
 
@@ -596,7 +597,9 @@ cover it only as OWN-29 says, never when a run seat wrote it.
 
 One feed contract, its feed subscription, feed classes, feed position and
 bundle, MUST serve every way a bundle travels. Within a sandbox the feed stage
-MUST write the bundle to a file in the review room's home, with no network (B0);
+MUST write the bundle to a file the review room's home imports from, with no
+network (B0), which works only when both homes belong to the OS user running
+the feed stage (I8);
 between nodes it MUST travel by peer sync (B2); a node the principal runs or
 enrolls MAY host rooms or relay bundles, and no central or third-party relay MAY
 (I4). A review room on a node inside the agent's sandbox leaves R3, R5 and R8
