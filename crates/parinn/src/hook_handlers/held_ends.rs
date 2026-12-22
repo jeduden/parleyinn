@@ -121,12 +121,15 @@ pub(super) fn take_with(
     remove: &dyn Fn(&Path) -> io::Result<()>,
 ) {
     let failed = |detail, e: &dyn Display| failed(audit, detail, e);
-    let listing = match fs::read_dir(home.root().join(DIR)) {
+    // An entry that cannot be listed fails the listing, never drops out.
+    let listed = fs::read_dir(home.root().join(DIR))
+        .and_then(|listing| listing.collect::<io::Result<Vec<_>>>());
+    let listing = match listed {
         Ok(listing) => listing,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return,
         Err(e) => return failed("held end observations could not be listed:", &e),
     };
-    for entry in listing.flatten() {
+    for entry in listing {
         let name = entry.file_name().to_string_lossy().into_owned();
         if name.starts_with('.') {
             continue;
