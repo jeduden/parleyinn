@@ -16,6 +16,10 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
   `algorithm_refused` by `parinn verify` and at a node's start. Result
   receipts and the key list are unchanged. A store from an earlier build
   is not read: regenerate it.
+- A harness session's end observation is no longer lost when another
+  process keeps the store locked past the `SessionEnd` hook budget: it
+  is held beside the store with no hook order, so it orders nothing, and
+  is counted and audited under `hook_order_not_taken`.
 - A `SessionStart` with source `startup`, `resume`, `clear` or `fork`
   now returns a restore block of the qualifying pins, with the recall
   hint once the node's personal

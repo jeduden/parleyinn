@@ -44,6 +44,7 @@ use store::{Observation, PromptCommitment, Store, WorktreeDigest, WorktreeMatch}
 
 use crate::{Context, EXIT_OK, settings};
 
+mod held_ends;
 mod tool_call;
 
 /// How long a `SessionStart` hook observation's session binding waits
@@ -416,6 +417,13 @@ impl<'j> Recording<'j> {
         let redact = counting(&redactor, &limited);
         self.audit_drift(decoded, &redactor);
         if let Some(store) = opened.as_mut() {
+            held_ends::take(self.home, store, &|o| self.audit(o));
+            // A `SessionEnd` handler waits for no other process here: its
+            // wait is left for holding its end observation.
+            if self.job.hook == Hook::SessionEnd {
+                // Unset, the handler is stopped at its hook budget.
+                let _ = store.wait_at_most(Duration::ZERO);
+            }
             count_untaken(store, self.job.now, &|o| self.audit(o));
         }
         let roots = settings.texts("transcript.roots");
@@ -618,36 +626,6 @@ impl<'j> Recording<'j> {
         store
             .hold_observation(&observation, None)
             .map_err(|e| Unheld::caused("worktree match could not be held:", &e, redact))
-            .map(|(_, unordered)| self.unordered(unordered, redact))
-    }
-
-    /// Holds the end observation of the harness session `input` names
-    /// (REC-28): its harness session alone, never the hook input's
-    /// `reason`, `cwd` or transcript path, placed, as a worktree match
-    /// is, by the transcript its session binding names; with no binding,
-    /// unplaced. A store that fails is audited with its cause, through
-    /// `redact` (ENG-04).
-    fn hold_end(
-        &self,
-        store: Option<Store>,
-        input: &HookInput,
-        roots: &[String],
-        redact: &dyn Fn(&str) -> String,
-    ) -> Result<(), Unheld> {
-        let session = input
-            .session_id
-            .as_deref()
-            .ok_or("end observation not held: its hook input names no harness session")?;
-        let mut store = store.ok_or("store could not be opened")?;
-        let binding = store
-            .taken_session_start(session)
-            .map_err(|e| Unheld::caused("taken session binding could not be read:", &e, redact))?;
-        let offset = binding
-            .as_ref()
-            .and_then(|h| self.offset(Path::new(&h.observation.transcript_path), roots));
-        store
-            .hold_observation(&self.pathless(session, offset, None), None)
-            .map_err(|e| Unheld::caused("end observation could not be held:", &e, redact))
             .map(|(_, unordered)| self.unordered(unordered, redact))
     }
 
@@ -865,6 +843,12 @@ fn source_name(source: &str) -> String {
     } else {
         "other".to_owned()
     }
+}
+
+/// Takes into `store` each end observation a hook handler held beside
+/// it (REC-28).
+pub(crate) fn take_held_ends(home: &Home, store: &mut Store, audit: &dyn Fn(&Occurrence)) {
+    held_ends::take(home, store, audit);
 }
 
 /// Counts, once each, every `SessionStart` hook observation in `store`
