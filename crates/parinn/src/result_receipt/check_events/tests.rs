@@ -869,3 +869,42 @@ fn a_tool_call_or_tool_result_line_that_is_no_json_is_counted_as_unread() {
         "the harness_text or unparsed line is counted where it was stored"
     );
 }
+
+#[test]
+fn a_replaced_key_s_runs_are_told_from_the_device_key_s_own() {
+    let mut p = Process::new();
+    let id = p.dir.path().join("machine-id");
+    std::fs::write(&id, "first").unwrap();
+    p.node_identity = Some(id.clone());
+    let lines: String = testkit::transcript::pair(1, "ok")
+        .unwrap()
+        .iter()
+        .map(|l| format!("{l}\n"))
+        .collect();
+    let path = p.transcript(&lines);
+    let (code, _, err) = p.invoke(&["ingest", "--path", &path], &DEV);
+    assert_eq!(code, crate::EXIT_OK, "{err}");
+    let store = Store::open_read_only(&p.parinn_home().join("store.db")).unwrap();
+    let before = store.ingested_runs().unwrap()[0].writer;
+    drop(store);
+    std::fs::write(&id, "second").unwrap();
+    let (code, _, err) = p.invoke(&["counter", "ack"], &DEV);
+    assert_eq!(code, crate::EXIT_OK, "{err}");
+    let key = p.with_context(&DEV, |ctx| {
+        let home = ctx.home().unwrap();
+        key::signing::DeviceKey::fetch(home.key_store().as_ref(), &key::key_store::Entry::device())
+            .unwrap()
+            .public()
+    });
+    let store = Store::open_read_only(&p.parinn_home().join("store.db")).unwrap();
+
+    let writers = run_writers(&store, &key).unwrap();
+
+    assert_eq!(
+        writers,
+        RunWriters {
+            own: Vec::new(),
+            replaced_key: vec![before]
+        }
+    );
+}

@@ -91,4 +91,13 @@ fn after_a_node_identity_change_a_replaced_key_s_runs_answer_no_check() {
     assert_eq!(code, EXIT_OK, "{err}");
     let results = json(&after)["body"]["results"].clone();
     assert_eq!(results, serde_json::json!([]), "{err}");
+    let why = "its run was recorded under a replaced device key, so it answers no check";
+    for name in ["fmt", "lint"] {
+        let line = format!("parinn result-receipt make: no result {name}: {why}; ");
+        assert!(err.contains(&line), "{err}");
+    }
+    assert_eq!(
+        counted(&w.p, "result_receipt_record_unread"),
+        [format!("{why} fmt"), format!("{why} lint")]
+    );
 }

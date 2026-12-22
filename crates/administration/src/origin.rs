@@ -162,21 +162,19 @@ impl DeviceKeys {
         let fingerprint = node_key.fingerprint();
         let seats = device_seats(store)?;
         let mut found = Self::default();
-        let mut next = Some(fingerprint);
-        let mut seen = BTreeSet::new();
-        while let Some(key) = next.take().filter(|key| seen.insert(*key)) {
-            let Some(seat) = seats.iter().find(|s| s.key == key) else {
-                break;
-            };
+        let seat_of = |key| seats.iter().find(|s| s.key == key);
+        let chain =
+            std::iter::successors(seat_of(fingerprint), |seat| seat.replaces.and_then(seat_of));
+        // Each step takes one seat, so a chain that loops ends too.
+        for seat in chain.take(seats.len()) {
             let records = certificate_records(&store.log(seat.writer)?);
-            if key == fingerprint {
+            if seat.key == fingerprint {
                 found.current.device = Some(seat.writer);
-                found.current.records.insert(key, records);
+                found.current.records.insert(seat.key, records);
             } else {
                 found.replaced_devices.push(seat.writer);
-                found.replaced.records.insert(key, records);
+                found.replaced.records.insert(seat.key, records);
             }
-            next = seat.replaces;
         }
 
         Ok(found)

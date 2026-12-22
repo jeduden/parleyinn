@@ -503,14 +503,20 @@ fn checks_tree(w: &mut World, tree: String) -> Result<(), String> {
 /// The writers whose log holds a tool call of `id`.
 fn writers_of(w: &World, id: &str) -> Result<Vec<String>, String> {
     let store = crate::live::store(w)?;
-    let quoted = format!("{id}\\\"");
     let mut found = Vec::new();
     for writer in store.writers().map_err(err)? {
         let calls = store.log(writer).map_err(err)?.into_iter().any(|e| {
-            e.content.is_some_and(|c| {
-                let text = c.to_string();
-                text.contains("tool_use") && text.contains(&quoted)
-            })
+            let line = e
+                .content
+                .as_ref()
+                .and_then(|c| c["text"].as_str())
+                .and_then(|t| serde_json::from_str::<Value>(t).ok());
+            line.and_then(|l| l["message"]["content"].as_array().cloned())
+                .is_some_and(|blocks| {
+                    blocks
+                        .iter()
+                        .any(|b| b["type"] == "tool_use" && b["id"] == id)
+                })
         });
         if calls {
             found.push(writer.to_string());

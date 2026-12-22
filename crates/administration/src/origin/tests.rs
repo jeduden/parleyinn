@@ -288,3 +288,30 @@ fn a_device_seat_is_told_from_a_run_seat_by_its_certificate() {
     ));
     assert!(!is_device_seat(&run));
 }
+
+#[test]
+fn a_forged_device_seat_is_no_device_key_s() {
+    let dir = TempDir::new().unwrap();
+    let home = home(&dir);
+    let mut store = Store::open(&home.store()).unwrap();
+    let node = Node::open(&home, &mut store, &mut OsEntropy).unwrap();
+    let mut certificate = store
+        .seat(node.device_writer())
+        .unwrap()
+        .unwrap()
+        .certificate;
+    certificate["room"] = serde_json::json!(RoomId::derive(&[9; 32], &[9; 16]).to_string());
+    let forged = SeatCertificate::from_value(&certificate).unwrap();
+    assert!(forged.check().is_err(), "its signature no longer holds");
+    rusqlite::Connection::open(home.store())
+        .unwrap()
+        .execute(
+            "UPDATE seats SET certificate = ?1 WHERE writer = ?2",
+            [certificate.to_string(), node.device_writer().to_string()],
+        )
+        .unwrap();
+
+    let keys = DeviceKeys::load(&store, &node.device().public()).unwrap();
+
+    assert_eq!(keys.device_writer(), None);
+}

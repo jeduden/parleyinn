@@ -275,7 +275,7 @@ fn make_receipt(
         Err(e @ StoreError::Newer { .. }) => return Err(Failure::Store(e)),
         Err(e) => unopened(ctx, stderr, &e),
     };
-    report_left_out(ctx, &found);
+    report_left_out(ctx, stderr, &found);
     let found = found.checks;
     let signed = make::make(
         &key,
@@ -323,9 +323,30 @@ fn unopened(ctx: &Context, stderr: &mut dyn Write, e: &StoreError) -> Found {
 }
 
 /// Audits and counts each result `found` left out as bound to another
-/// commit's tree, by its check, and each part of the record it could
-/// not read (I6). An audit that fails is logged (I9).
-fn report_left_out(ctx: &Context, found: &Found) {
+/// commit's tree, by its check, each check left with no result because
+/// only a run of a replaced device key ran it, which is also named on
+/// `stderr`, and each part of the record it could not read (I6). An
+/// audit that fails is logged (I9).
+fn report_left_out(ctx: &Context, stderr: &mut dyn Write, found: &Found) {
+    const REPLACED: &str =
+        "its run was recorded under a replaced device key, so it answers no check";
+    for check in &found.replaced_key {
+        let _ = writeln!(
+            stderr,
+            "parinn result-receipt make: no result {check}: {REPLACED}; \
+             parinn result-receipt plan gives its command"
+        );
+        crate::logged(
+            "audit a result receipt's result of a replaced key's run",
+            ctx.audit(&Occurrence::Keyed {
+                kind: Kind::Dropped,
+                counter: Counter::ResultReceiptRecordUnread,
+                operation: make::OP,
+                detail: REPLACED,
+                key: check,
+            }),
+        );
+    }
     for check in &found.other_tree {
         crate::logged(
             "audit a result receipt's result on another tree",
@@ -417,7 +438,12 @@ fn found(
         unread: read.recorded.unread.clone(),
         ..Found::default()
     };
-    for (check, all) in list.checks.iter().zip(read.candidates) {
+    for ((check, all), replaced) in list
+        .checks
+        .iter()
+        .zip(read.candidates)
+        .zip(read.replaced_key)
+    {
         let (elsewhere, here): (Vec<_>, Vec<_>) = all
             .into_iter()
             .partition(|events| binding.elsewhere(events, on.commit, on.tree));
@@ -430,8 +456,12 @@ fn found(
                 .map_or_else(|| binding.tree(&events, on.commit, on.tree), Err),
             events,
         });
-        if let Some(chosen) = make::choose(on_tree, on.tree) {
-            found.checks.insert(check.name.clone(), chosen);
+        match make::choose(on_tree, on.tree) {
+            Some(chosen) => {
+                found.checks.insert(check.name.clone(), chosen);
+            }
+            None if replaced => found.replaced_key.push(check.name.clone()),
+            None => {}
         }
     }
 
@@ -446,6 +476,8 @@ struct Found {
     /// Each check whose result the record binds to another commit's
     /// tree, left out of the receipt.
     other_tree: Vec<String>,
+    /// Each check with no result that a run of a replaced device key ran.
+    replaced_key: Vec<String>,
     /// Why each part of the record that does not read was left out.
     unread: Vec<&'static str>,
 }
@@ -454,6 +486,8 @@ struct Found {
 struct RecordRead {
     /// The candidates of each planned command, in the list's order.
     candidates: Vec<Vec<CheckEvents>>,
+    /// Whether a run of a replaced device key ran each, in the same order.
+    replaced_key: Vec<bool>,
     /// What binds them.
     recorded: Recorded,
     /// Whether a hook observation waits outside the record.
@@ -475,6 +509,7 @@ fn read_record(
 ) -> Result<RecordRead, StoreError> {
     store.snapshot(|store| {
         let mut candidates = vec![Vec::new(); commands.len()];
+        let mut replaced = vec![false; commands.len()];
         let mut calls = BTreeMap::new();
         let mut lines = links::Lines::default();
         let writers = check_events::run_writers(store, node_key)?;
@@ -484,9 +519,11 @@ fn read_record(
         let replaced_key = writers.replaced_key.into_iter().map(|w| (w, false));
         for (writer, answers) in own.chain(replaced_key) {
             let found = check_events::writer_calls(store, writer, commands, &bookkeeping)?;
-            if answers {
-                for (all, events) in candidates.iter_mut().zip(found.candidates) {
-                    all.extend(events);
+            for (i, events) in found.candidates.into_iter().enumerate() {
+                if answers {
+                    candidates[i].extend(events);
+                } else {
+                    replaced[i] |= !events.is_empty();
                 }
             }
             calls.insert(writer, found.calls);
@@ -509,6 +546,7 @@ fn read_record(
 
         Ok(RecordRead {
             candidates,
+            replaced_key: replaced,
             recorded,
             pending,
         })
