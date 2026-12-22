@@ -515,11 +515,10 @@ from the signed object, and no setting, managed policy included, MAY let an
 Ed25519-only object be accepted.
 A rejected object MUST take no effect, and each rejection MUST be counted and
 audited (I6).
-A sealed range another node or a paired phone made MUST be
-covered through its head by a long-term seal (REC-30), or it is rejected the same way.
+A sealed range another node or a paired phone made MUST be covered through its
+head by a long-term seal (REC-30), or it is rejected the same way.
 A line of the default branch's list of result-receipt keys (ENG-42) MUST carry
-both public keys, each naming its algorithm, and
-`parinn result-receipt check`
-(ENG-44) MUST refuse a receipt, token certificate or line that is Ed25519-only,
+both public keys, each naming its algorithm, and `parinn result-receipt
+check` (ENG-44) MUST refuse a receipt, token certificate or line that is Ed25519-only,
 counting and naming it.
 This requirement MUST pass a recorded I2 security review before it ships.
