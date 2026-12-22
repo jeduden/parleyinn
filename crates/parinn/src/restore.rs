@@ -18,12 +18,13 @@ use key::signing::DeviceKey;
 use record::id::{Address, Seq};
 use restore_block::{TrustedText, block, pin_lines, pins_block};
 use std::fmt;
+use std::io::Write;
 use std::panic::{self, AssertUnwindSafe};
 use store::{Store, StoreError};
 
 use administration::AdminError;
 
-use crate::{Context, settings};
+use crate::settings;
 
 /// Where a restore block is returned.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -185,19 +186,42 @@ fn on_prompt(sources: &Sources) -> bool {
     setting == Some(&configuration::Value::Bool(true))
 }
 
-/// Whether `out`, what `hook` answers, may be written: a restore block on
-/// a prompt only once the audit log holds its injection (INJ-04). An
-/// entry it cannot take keeps the block back.
-pub(crate) fn deliverable(ctx: &Context, hook: Hook, out: &str) -> bool {
-    if hook != Hook::UserPromptSubmit || out.is_empty() {
-        return true;
-    }
+/// Writes `out`, what `hook` answers, to `stdout`. A restore block on a
+/// prompt is written only once `audit` has taken its injection (INJ-04).
+/// A block held back, or one `stdout` does not take, is counted (I6).
+pub(crate) fn emit(
+    hook: Hook,
+    out: &str,
+    stdout: &mut dyn Write,
+    audit: &dyn Fn(&Occurrence) -> bool,
+) {
+    // A panic in the audit is an entry not taken (ENG-04).
+    let taken = |occurrence: &Occurrence| {
+        panic::catch_unwind(AssertUnwindSafe(|| audit(occurrence))).unwrap_or(false)
+    };
+    let lost = |kind, detail: &'static str| {
+        tracing::warn!("{detail}");
+        let _ = taken(&Occurrence::Degraded {
+            kind,
+            counter: Counter::RestoreFailed,
+            operation: hook.operation(),
+            detail,
+        });
+    };
     let injected = Occurrence::Injected {
         operation: hook.operation(),
         detail: "UserPromptSubmit injection",
     };
-
-    panic::catch_unwind(AssertUnwindSafe(|| ctx.audit(&injected).is_ok())).unwrap_or(false)
+    if hook == Hook::UserPromptSubmit && !out.is_empty() && !taken(&injected) {
+        lost(
+            Kind::Dropped,
+            "restore block held back: its injection was not audited",
+        );
+        return;
+    }
+    if stdout.write_all(out.as_bytes()).is_err() {
+        lost(Kind::Failed, "restore block could not be written");
+    }
 }
 
 /// The answer of the hook at `at` in `home`, empty when there is no

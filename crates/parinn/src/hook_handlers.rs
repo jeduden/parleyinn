@@ -126,9 +126,7 @@ fn run(name: Option<&str>, ctx: &Context, stdout: &mut dyn Write) {
     });
     match answered {
         Ok(Some(out)) => {
-            if crate::restore::deliverable(ctx, hook, &out) {
-                let _ = stdout.write_all(out.as_bytes());
-            }
+            crate::restore::emit(hook, &out, stdout, &|o| ctx.audit(o).is_ok());
         }
         Ok(None) => return budget_exceeded(ctx, hook, marker),
         Err(failure) => audit_failure(ctx, hook.operation(), failure),

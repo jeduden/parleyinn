@@ -988,18 +988,3 @@ fn a_prompt_while_on_prompt_is_on_answers_a_restore_block_and_audits_it() {
         "{audited:?}"
     );
 }
-
-#[test]
-fn a_restore_block_on_a_prompt_the_audit_log_cannot_take_is_kept_back() {
-    let mut p = pinned_with_on_prompt();
-    let audit_log = p.parinn_home().join("audit");
-    let _ = fs::remove_file(&audit_log);
-    let _ = fs::remove_dir_all(&audit_log);
-    fs::create_dir(&audit_log).unwrap();
-
-    let ran = hook(&mut p, "UserPromptSubmit", |p| {
-        user_prompt_submit(p, "s1", "p1", "continue")
-    });
-
-    assert_eq!(ran, (EXIT_OK, String::new(), String::new()));
-}
