@@ -52,7 +52,11 @@ fn the_header_holds_exactly_its_field_set_with_heads_ordered_by_writer() {
         FIELD_SET,
         "address{writer,seq},kind,provenance,prev_hash,heads[{writer,seq,head}],commitment"
     );
-    assert_eq!(ENCODING, "rfc8785+sha256/2");
+}
+
+#[test]
+fn the_encoding_name_records_both_hashes() {
+    assert_eq!(ENCODING, "rfc8785+sha256+hmac-sha384/2");
 }
 
 #[test]
