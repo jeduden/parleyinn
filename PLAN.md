@@ -30,6 +30,7 @@ empty: |
 | 2610292344 | opus   | [Deterministic review orchestration: code routes the review](plan/2610292344_deterministic-review/plan.md)                           |
 | 2611020828 | opus   | [Review convergence: rulings settle, contests are checkable, a fresh reader paraphrases](plan/2611020828_review-convergence/plan.md) |
 | 2611280904 | opus   | [Checks and review on the editing node, verified on GitHub](plan/2611280904_review-receipts/plan.md)                                 |
+| 2612210710 | opus   | [Move agent instructions into skills the review loads](plan/2612210710_review-agents-load-skills.md)                                 |
 <?/catalog?>
 
 ## All plans
@@ -90,5 +91,5 @@ empty: |
 | 2611261842 | ✅     | opus   | [The review reads a pull request as landing it would leave main](plan/2611261842_review-merged-head.md)                              |
 | 2611280904 | 🔳     | opus   | [Checks and review on the editing node, verified on GitHub](plan/2611280904_review-receipts/plan.md)                                 |
 | 2612141057 | 🔲     | opus   | [Sandbox slice: ParleyInn beside the agent in its own sandbox](plan/2612141057_sandbox-buddy-slice/plan.md)                          |
-| 2612210710 | 🔲     | opus   | [Move agent instructions into skills the review loads](plan/2612210710_review-agents-load-skills.md)                                 |
+| 2612210710 | 🔳     | opus   | [Move agent instructions into skills the review loads](plan/2612210710_review-agents-load-skills.md)                                 |
 <?/catalog?>
