@@ -456,7 +456,8 @@ summary: >-
   (RCL-04, RCL-07, SEC-13); (i) which of OPS-01's named counters are failure
   counters (ADM-11, OPS-03), REC-13's cut counter being none; (j) the range of
   pin priority and the value recorded when the author gives none, for a
-  confirmed pin candidate too (PIN-03, PIN-05); (l) how a configuration names
+  confirmed pin candidate too (PIN-03, PIN-05); (k) none, as PIN-08 now
+  says; (l) how a configuration names
   each pin it declares, and what its acceptance compares them with to record
   each add, edit and unpin (ADM-04, ADM-06); (m) what a restore-building hook
   handler returns when its hook budget ends before its restore block is

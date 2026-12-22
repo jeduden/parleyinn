@@ -5,7 +5,7 @@
 
 use administration::pin::{self, Pin};
 use envelope::tokens::estimate;
-use record::id::{Address, RoomId, WriterId};
+use record::id::{Address, RoomId};
 
 /// The block's opening delimiter (INJ-08).
 const OPEN: &str = "<parinn-restore v=\"1\">";
@@ -136,8 +136,6 @@ fn omitted_line(pin: &Pin, address: Address) -> TrustedText {
 pub struct PinBudget {
     /// The run's personal room, whose pins go first.
     pub personal_room: RoomId,
-    /// The writer whose acts added the pins: the device seat's.
-    pub writer: WriterId,
     /// `pin_budget.max_model_tokens`.
     pub max_model_tokens: u64,
 }
@@ -173,6 +171,7 @@ pub fn pin_lines(pins: &[Pin], budget: &PinBudget) -> PinLines {
             p.room != personal,
             p.pin_type != "intent",
             p.priority,
+            p.writer,
             p.seq,
         )
     });
@@ -190,7 +189,7 @@ pub fn pin_lines(pins: &[Pin], budget: &PinBudget) -> PinLines {
                 lines.push(line);
             }
             None => {
-                let address = Address::new(budget.writer, pin.seq);
+                let address = Address::new(pin.writer, pin.seq);
                 omitted.push(omitted_line(pin, address));
             }
         }

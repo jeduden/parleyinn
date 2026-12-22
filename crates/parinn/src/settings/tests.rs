@@ -13,6 +13,7 @@ use crate::{EXIT_FAILURE, EXIT_OK, EXIT_USAGE};
 
 fn accept(settings: serde_json::Value) -> Recorded {
     Recorded {
+        writer: record::id::WriterId::derive(&[0; 32]),
         seq: Seq::FIRST,
         name: "configuration_accept".to_owned(),
         class: Class::Widening,

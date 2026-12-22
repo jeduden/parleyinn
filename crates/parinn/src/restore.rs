@@ -198,7 +198,6 @@ pub(crate) fn build(
     let acts = act::acts(store, node).map_err(RestoreError::Acts)?;
     let budget = PinBudget {
         personal_room: node.personal_room(),
-        writer: node.device_writer(),
         max_model_tokens: pin_budget(sources, &acts),
     };
     let pins = pin_lines(&pin::pins(&acts), &budget);

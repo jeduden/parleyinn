@@ -6,6 +6,7 @@ use crate::act::{Class, Recorded};
 
 fn recorded(seq: u64, name: &str, content: serde_json::Value) -> Recorded {
     Recorded {
+        writer: record::id::WriterId::derive(&[0; 32]),
         seq: Seq::new(seq).unwrap(),
         name: name.to_owned(),
         class: Class::Widening,

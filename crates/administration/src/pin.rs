@@ -5,7 +5,7 @@
 //! which of them qualify, are a function of those acts (I10).
 
 use record::event::EventKind;
-use record::id::{Address, Seq};
+use record::id::{Address, Seq, WriterId};
 use serde_json::Value;
 use store::Store;
 
@@ -121,6 +121,8 @@ pub fn candidates(store: &Store, node: &Node) -> Result<Vec<Candidate>, AdminErr
 /// pin type, its pin priority and its text, verbatim.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pin {
+    /// The writer of the act that added it: with `seq`, its id.
+    pub writer: WriterId,
     pub seq: Seq,
     pub room: String,
     pub pin_type: String,
@@ -194,6 +196,7 @@ fn read(act: &Recorded) -> Option<Pin> {
     let field = |name: &str| act.content.get(name).and_then(Value::as_str);
 
     Some(Pin {
+        writer: act.writer,
         seq: act.seq,
         room: field("room")?.to_owned(),
         pin_type: field("pin_type")?.to_owned(),

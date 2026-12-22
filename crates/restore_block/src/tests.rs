@@ -7,6 +7,7 @@ use super::*;
 
 fn pin(pin_type: &str, text: &str) -> Pin {
     Pin {
+        writer: writer(),
         seq: Seq::new(1).unwrap(),
         room: personal().to_string(),
         pin_type: pin_type.to_owned(),
@@ -47,7 +48,6 @@ fn writer() -> WriterId {
 fn budget(max_model_tokens: u64) -> PinBudget {
     PinBudget {
         personal_room: personal(),
-        writer: writer(),
         max_model_tokens,
     }
 }
@@ -229,4 +229,50 @@ fn pins_that_fit_have_no_omission_lines_and_a_refused_pin_takes_no_budget() {
     assert_eq!(built.omitted_count, 0);
     assert!(built.omitted.is_empty());
     assert_eq!(texts(&built.lines), ["- [constraint] ok"]);
+}
+
+#[test]
+fn pins_of_two_writers_go_by_writer_then_seq_and_each_is_named_under_its_own() {
+    let (first, second) = {
+        let mut writers = [writer(), WriterId::derive(&[4; 32])];
+        writers.sort();
+        (writers[0], writers[1])
+    };
+    let from = |writer: WriterId, text: &str| Pin {
+        writer,
+        ..placed(1, personal(), "constraint", 1, text)
+    };
+    // The same pins in either order of arrival (I10).
+    let pins = [from(second, "later"), from(first, "earlier")];
+
+    assert_eq!(
+        texts(&lines(&pins).lines),
+        ["- [constraint] earlier", "- [constraint] later"]
+    );
+    assert_eq!(
+        texts(&pin_lines(&pins, &budget(0)).omitted)[1..],
+        [
+            format!("- {first}:1 in room {}", personal()),
+            format!("- {second}:1 in room {}", personal()),
+        ]
+    );
+}
+
+#[test]
+fn a_block_with_held_and_omitted_pins_has_the_heading_then_the_omissions_then_the_hint() {
+    let pins = [
+        placed(1, personal(), "constraint", 1, "held"),
+        placed(2, personal(), "constraint", 2, "not held"),
+    ];
+    let built = pin_lines(&pins, &budget(estimate("held")));
+
+    assert_eq!(
+        block(&built.lines, &built.omitted).as_str(),
+        format!(
+            "{OPEN}\n{PINS_HEADING}\n- [constraint] held\n\
+Pins omitted over the pin budget, by id and room id: 1\n- {}:2 in room {}\n{RECALL_HINT}\n{CLOSE}",
+            writer(),
+            personal()
+        )
+    );
 }

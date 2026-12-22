@@ -10,6 +10,7 @@ use super::*;
 fn the_answer_is_the_harness_s_session_start_output_carrying_the_block() {
     let room = record::id::RoomId::derive(&[1; 32], &[0; 16]);
     let pin = administration::pin::Pin {
+        writer: record::id::WriterId::derive(&[0; 32]),
         seq: record::id::Seq::new(1).unwrap(),
         room: room.to_string(),
         pin_type: "constraint".to_owned(),
@@ -18,7 +19,6 @@ fn the_answer_is_the_harness_s_session_start_output_carrying_the_block() {
     };
     let budget = PinBudget {
         personal_room: room,
-        writer: record::id::WriterId::derive(&[2; 32]),
         max_model_tokens: 1_000,
     };
     let block = block(&pin_lines(&[pin], &budget).lines, &[]);
@@ -347,6 +347,7 @@ fn a_prompt_with_no_block_is_neither_audited_nor_counted() {
 #[test]
 fn a_block_holds_the_hint_only_with_history_and_is_none_with_neither() {
     let pin = administration::pin::Pin {
+        writer: record::id::WriterId::derive(&[0; 32]),
         seq: record::id::Seq::new(1).unwrap(),
         room: "r".to_owned(),
         pin_type: "constraint".to_owned(),
@@ -355,7 +356,6 @@ fn a_block_holds_the_hint_only_with_history_and_is_none_with_neither() {
     };
     let budget = PinBudget {
         personal_room: RoomId::derive(&[0; 32], &[0; 16]),
-        writer: record::id::WriterId::derive(&[0; 32]),
         max_model_tokens: 1_000,
     };
     let pins = pin_lines(std::slice::from_ref(&pin), &budget);
@@ -417,4 +417,18 @@ fn each_hook_and_source_has_its_restore_point_or_none() {
     assert_eq!(at_of(Hook::UserPromptSubmit, None, true), Some(At::Prompt));
     assert_eq!(at_of(Hook::UserPromptSubmit, None, false), None);
     assert_eq!(at_of(Hook::SessionEnd, Some("startup"), true), None);
+}
+
+#[test]
+fn omitted_pins_are_counted_as_dropped() {
+    assert_eq!(
+        Note::Omitted(2).occurrence("hook SessionStart"),
+        Occurrence::Counted {
+            kind: Kind::Dropped,
+            counter: Counter::RestorePinOmitted,
+            operation: "hook SessionStart",
+            count: 2,
+            detail: "pins omitted over the pin budget",
+        }
+    );
 }

@@ -290,6 +290,8 @@ impl Act {
 /// A principal act as the record holds it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Recorded {
+    /// The writer that holds it: with `seq`, its address.
+    pub writer: WriterId,
     pub seq: Seq,
     pub name: String,
     pub class: Class,
@@ -311,6 +313,7 @@ pub fn acts(store: &Store, node: &Node) -> Result<Vec<Recorded>, AdminError> {
             let content = s.content?;
             let name = content.get("act")?.as_str()?.to_owned();
             Some(Recorded {
+                writer: s.link.header.address.writer,
                 seq: s.link.header.address.seq,
                 class: class_of(&name),
                 name,
