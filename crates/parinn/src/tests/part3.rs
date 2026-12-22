@@ -830,6 +830,23 @@ fn status_shows_the_settings_and_audits_the_ignored_repository_keys() {
     );
 }
 
+/// An ignored key whose audit entry the log refuses is said (I6).
+#[test]
+fn status_says_which_ignored_key_it_cannot_audit() {
+    let p = Process::new();
+    p.configure("recall.max_k = 10\n");
+    p.repository("[restore_block]\non_prompt = true\n");
+    // A file takes the audit log's place.
+    let audit_dir = p.parinn_home().join("audit");
+    std::fs::write(&audit_dir, "").unwrap();
+    set_mode(&audit_dir, 0o600);
+
+    let (_, _, err) = p.invoke(&["status", "--json"], &DEV);
+
+    assert!(err.starts_with("parinn status: "), "{err}");
+    assert!(err.lines().count() > 1, "{err}");
+}
+
 /// The transcript path ingest logs is redacted with the harness account
 /// identifiers the transcript taught it (SEC-08).
 #[test]
