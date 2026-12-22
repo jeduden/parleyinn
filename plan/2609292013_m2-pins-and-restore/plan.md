@@ -1,7 +1,7 @@
 ---
 id: 2609292013
 title: "M2: pins and restore"
-status: "🔲"
+status: "🔳"
 summary: >-
   Verbatim pins and the deterministic, TrustedText-only restore
   block after compaction, plus plugin install.
@@ -45,14 +45,15 @@ and follow it in order. Phase 4 takes the last row of PIN-01. INJ-01's
 full block (the statement of other pins, the landmark index, the recall
 hint) stays open for a later phase; phase 3 builds the pin part only.
 
-| Phase | Model | Gate                                                                        |
-| ----- | ----- | --------------------------------------------------------------------------- |
-| 1     | opus  | `@PIN-01` passes under cucumber, stamp and capability rows included         |
-| 2     | opus  | `@PIN-02` passes under cucumber                                             |
-| 3     | opus  | A named end-to-end test: a pin survives one compaction in the restore block |
-| 4     | opus  | `@PIN-01` passes with no row pending, a configuration pin included          |
-| 5     | opus  | `@ADM-03` passes under cucumber; `parinn install` shows its diff            |
-| 6     | opus  | `parinn uninstall` records capture off first; its unit tests pass           |
+| Phase | Model  | Gate                                                                        |
+| ----- | ------ | --------------------------------------------------------------------------- |
+| 1     | opus   | `@PIN-01` passes under cucumber, stamp and capability rows included         |
+| 2     | opus   | `@PIN-02` passes under cucumber                                             |
+| 3     | opus   | A named end-to-end test: a pin survives one compaction in the restore block |
+| 4     | opus   | `@PIN-01` passes with no row pending, a configuration pin included          |
+| 5     | opus   | `@ADM-03` passes under cucumber; `parinn install` shows its diff            |
+| 6     | opus   | `parinn uninstall` records capture off first; its unit tests pass           |
+| 7     | sonnet | `@PIN-04` passes under cucumber                                             |
 
 ## Phases
 
@@ -83,6 +84,7 @@ footer: |
 | 4   | ✅     | [A configuration pin restores once accepted](phase-4.md)                       |
 | 5   | ✅     | [Install shows its diff and never writes managed settings](phase-5.md)         |
 | 6   | 🔳     | [Uninstall turns capture off first and offers every artifact](phase-6.md)      |
+| 7   | ✅     | [An edit adds a pin version and keeps every earlier one](phase-7.md)           |
 <?/catalog?>
 
 ## Acceptance Criteria

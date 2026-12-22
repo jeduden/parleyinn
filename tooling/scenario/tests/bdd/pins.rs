@@ -7,24 +7,40 @@
 
 use std::fs;
 
-use cucumber::{then, when};
+use cucumber::{given, then, when};
 use serde_json::{Value, json};
 
 use crate::World;
 use crate::record::{home, last_run, run_core, run_core_at_terminal};
 use crate::record_search::{call_tool, last_reply};
 
-/// The qualifying pins this scenario's home records.
-fn qualifying(w: &World) -> Result<usize, String> {
+/// The store, node and principal acts of this scenario's home.
+fn recorded_acts(
+    w: &World,
+) -> Result<
+    (
+        store::Store,
+        administration::node::Node,
+        Vec<administration::act::Recorded>,
+    ),
+    String,
+> {
     let home = home(w)?;
     let store = store::Store::open(&home.store()).map_err(|e| e.to_string())?;
     let node = administration::node::Node::find(&home, &store).map_err(|e| e.to_string())?;
     let acts = administration::act::acts(&store, &node).map_err(|e| e.to_string())?;
 
-    Ok(administration::pin::pins(&acts)
-        .iter()
-        .filter(|p| p.qualifies())
-        .count())
+    Ok((store, node, acts))
+}
+
+/// The pins this scenario's home records.
+fn pins(w: &World) -> Result<Vec<administration::pin::Pin>, String> {
+    recorded_acts(w).map(|(_, _, acts)| administration::pin::pins(&acts))
+}
+
+/// The qualifying pins this scenario's home records.
+fn qualifying(w: &World) -> Result<usize, String> {
+    Ok(pins(w)?.iter().filter(|p| p.qualifies()).count())
 }
 
 #[when(regex = r#"^the person runs "parinn pin add" with the text "([^"]*)"$"#)]
@@ -200,4 +216,144 @@ fn pin_list_shows_the_candidate(w: &mut World) -> Result<(), String> {
         return Ok(());
     }
     Err(format!("parinn pin list exited {}: {shown}", out.status))
+}
+
+/// The pin `@PIN-04` edits: the address its creating event has, which
+/// the scenario calls A1·10, and the text it was added with.
+#[derive(Default)]
+struct Edited {
+    address: String,
+    first: String,
+}
+
+/// Runs `parinn` with `args` at a terminal and fails unless it exits 0.
+fn succeeds(w: &mut World, args: &[&str]) -> Result<String, String> {
+    run_core_at_terminal(w, args)?;
+    let out = last_run(w)?;
+    if out.status.success() {
+        return Ok(String::from_utf8_lossy(&out.stdout).into_owned());
+    }
+    Err(format!(
+        "parinn {args:?} exited {}: {}",
+        out.status,
+        String::from_utf8_lossy(&out.stderr).trim()
+    ))
+}
+
+#[given(regex = r#"^a qualifying pin "([^"]*)" created at address A1·10$"#)]
+fn a_qualifying_pin(w: &mut World, text: String) -> Result<(), String> {
+    let shown = succeeds(w, &["pin", "add", &text])?;
+    let address = shown
+        .trim()
+        .strip_prefix("pinned at ")
+        .ok_or_else(|| format!("no address in {shown:?}"))?
+        .to_owned();
+    let edited = w.section::<Edited>();
+    edited.address = address;
+    edited.first = text;
+    qualifying_pin_count(w, 1)
+}
+
+#[when(regex = r#"^the person runs "parinn pin edit" to change the pin to "([^"]*)"$"#)]
+fn person_edits_the_pin(w: &mut World, text: String) -> Result<(), String> {
+    let address = w.section::<Edited>().address.clone();
+    succeeds(w, &["pin", "edit", &address, &text]).map(drop)
+}
+
+/// The versions of the one pin, in order.
+fn versions(w: &World) -> Result<Vec<String>, String> {
+    match pins(w)?.as_slice() {
+        [pin] => Ok(pin.versions().map(str::to_owned).collect()),
+        other => Err(format!("{} pins, wanting one", other.len())),
+    }
+}
+
+#[then(regex = r"^the record gains an edit event adding version 2 of the pin created at A1·10$")]
+fn an_edit_event_adds_version_two(w: &mut World) -> Result<(), String> {
+    let address = w.section::<Edited>().address.clone();
+    let (_, _, acts) = recorded_acts(w)?;
+    let edits: Vec<_> = acts.iter().filter(|a| a.name == "pin_edit").collect();
+    let [edit] = edits.as_slice() else {
+        return Err(format!("{} edit events, wanting one", edits.len()));
+    };
+    let count = versions(w)?.len();
+    if edit.content["pin"] != address.as_str() || count != 2 {
+        return Err(format!("{} leaves {count} versions", edit.content));
+    }
+
+    Ok(())
+}
+
+#[then(regex = r"^the event at A1·10 and its pin text are unchanged$")]
+fn the_creating_event_is_unchanged(w: &mut World) -> Result<(), String> {
+    let Edited { address, first } = std::mem::take(w.section::<Edited>());
+    let (address_read, _) = ::record::id::Address::parse(&address).map_err(|e| e.to_string())?;
+    let (_, _, acts) = recorded_acts(w)?;
+    let at = acts.iter().find(|a| a.seq == address_read.seq);
+    let unchanged = at.is_some_and(|a| a.name == "pin_add" && a.content["text"] == first.as_str());
+    let edited = w.section::<Edited>();
+    edited.address = address;
+    edited.first = first;
+    if unchanged {
+        succeeds(w, &["verify"]).map(drop)
+    } else {
+        Err("the creating event changed".to_owned())
+    }
+}
+
+#[then(
+    regex = r"^version 2's author is the seat that ran the edit, version 1 keeps its own author, and the pin's author stays version 1's$"
+)]
+fn versions_keep_their_authors(w: &mut World) -> Result<(), String> {
+    let address = w.section::<Edited>().address.clone();
+    let (first, _) = ::record::id::Address::parse(&address).map_err(|e| e.to_string())?;
+    let (store, node, acts) = recorded_acts(w)?;
+    // Both versions' events are in the writer of the one seat that ran
+    // the two acts, this node's device seat.
+    let log = store.log(node.device_writer()).map_err(|e| e.to_string())?;
+    let edit = acts
+        .iter()
+        .find(|a| a.name == "pin_edit")
+        .ok_or("no edit")?;
+    let authored = |seq| log.iter().any(|s| s.link.header.address.seq == seq);
+    if first.writer != node.device_writer() || !authored(first.seq) || !authored(edit.seq) {
+        return Err("a version's event is not the device seat's".to_owned());
+    }
+    match administration::pin::pins(&acts).as_slice() {
+        [pin] if pin.seq == first.seq => Ok(()),
+        other => Err(format!("the pin is no longer version 1's: {other:?}")),
+    }
+}
+
+#[then(
+    regex = r"^version 2 keeps the pin's type and priority, and changing either takes an unpin and a new pin$"
+)]
+fn version_two_keeps_type_and_priority(w: &mut World) -> Result<(), String> {
+    let address = w.section::<Edited>().address.clone();
+    for flag in [["--type", "preference"], ["--priority", "3"]] {
+        run_core_at_terminal(w, &["pin", "edit", &address, flag[0], flag[1], "other"])?;
+        let status = last_run(w)?.status;
+        if status.code() != Some(2) {
+            return Err(format!("pin edit {flag:?} exited {status}"));
+        }
+    }
+    match pins(w)?.as_slice() {
+        [pin] if pin.pin_type == "constraint" && pin.priority == 1 => Ok(()),
+        other => Err(format!("type or priority changed: {other:?}")),
+    }
+}
+
+#[then(
+    regex = r#"^version 1 stays readable, and "parinn rebuild" reproduces the one qualifying pin at version 2, "([^"]*)"$"#
+)]
+fn rebuild_reproduces_version_two(w: &mut World, second: String) -> Result<(), String> {
+    succeeds(w, &["rebuild"])?;
+    let first = w.section::<Edited>().first.clone();
+    let shown = succeeds(w, &["pin", "list", "--json"])?;
+    let listed: Value = serde_json::from_str(&shown).map_err(|e| e.to_string())?;
+    let pin = &listed["pins"][0];
+    if pin["versions"] != json!([first, second]) || pin["text"] != second.as_str() {
+        return Err(format!("pin list shows {pin}"));
+    }
+    qualifying_pin_count(w, 1)
 }
