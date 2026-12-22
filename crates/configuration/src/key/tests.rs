@@ -122,7 +122,7 @@ fn fixed_keys_have_defaults_as_section_9_6_lists() {
     assert_eq!(default("transcript.roots"), texts(&["~/.claude/projects"]));
     assert_eq!(default("home.id"), None);
     assert!(fixed().any(|k| k.name() == "risk_acceptance.forbidden"));
-    assert_eq!(fixed().count(), 18);
+    assert_eq!(fixed().count(), 19);
 }
 
 #[test]
@@ -220,4 +220,15 @@ fn spec_gathers_what_a_key_takes() {
     assert_eq!(s.default, None);
     assert_eq!(s.repository, Repository::Never);
     assert_eq!(s.acceptance, Acceptance::Never);
+}
+
+/// Where the structured log goes: the log file unless set, and no
+/// repository's to set (OPS-05).
+#[test]
+fn the_structured_log_target_is_the_log_file_and_no_repositorys_to_set() {
+    let target = key("structured_log.target").unwrap();
+    assert_eq!(target.default_value(), Some(Value::Text("file".into())));
+    assert_eq!(target.spec().kind, Kind::Choice(&["file", "stderr"]));
+    assert_eq!(target.spec().repository, Repository::Never);
+    assert_eq!(target.spec().acceptance, Acceptance::Never);
 }

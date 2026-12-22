@@ -399,6 +399,7 @@ PRV-10 ships, for that principal's own agents only (I2).
 | `node.deployment_mode`                                                                       | `automation`             | No                                   |
 | `transcript.roots`                                                                           | `["~/.claude/projects"]` | No                                   |
 | `home.id`                                                                                    | unset                    | No                                   |
+| `structured_log.target` (`file` or `stderr`; a hook handler logs to the file, OPS-05)        | `file`                   | No                                   |
 | `payload.threshold_bytes`                                                                    | 8192                     | Yes                                  |
 | `restore_block.landmarks_on_start`                                                           | `false`                  | Yes, only to `false`                 |
 | `restore_block.on_prompt`                                                                    | `false`                  | Only to `false`                      |

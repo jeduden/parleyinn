@@ -1,0 +1,65 @@
+use std::ffi::OsString;
+
+use super::{command_log, set_to_stderr};
+use crate::LogSettings;
+use crate::tests::{NOW, Process, logged_lines, set_mode};
+use administration::home::Home;
+
+/// A process whose home exists, and the settings layers its commands
+/// read.
+fn homed() -> (Process, Home, LogSettings) {
+    let p = Process::new();
+    p.configure("recall.max_k = 10\n");
+    let ctx = crate::settings::tests::ctx_of(&p);
+    let settings = LogSettings {
+        managed: ctx.managed_policy.clone(),
+        os_user: ctx.os_user,
+    };
+    let home = Home::locate(Some(p.parinn_home().as_os_str()), None).unwrap();
+    (p, home, settings)
+}
+
+/// Logs one event through the log `command` gets in `p`'s home.
+fn log_as(p: &Process, settings: LogSettings, command: &str) {
+    let log = command_log(
+        Some(command),
+        None,
+        Some(OsString::from(p.dir.path())),
+        None,
+        settings,
+        || NOW,
+    );
+    tracing::dispatcher::with_default(&tracing::Dispatch::new(log), || {
+        tracing::info!("logged");
+    });
+}
+
+#[test]
+fn the_setting_names_stderr_and_managed_policy_overrides_the_configuration() {
+    let (p, home, settings) = homed();
+    assert!(!set_to_stderr(&home, &settings));
+    p.configure("structured_log.target = 'stderr'\n");
+    assert!(set_to_stderr(&home, &settings));
+    p.manage("structured_log.target = 'file'\n");
+    assert!(!set_to_stderr(&home, &settings));
+}
+
+#[test]
+fn a_repository_configuration_never_moves_the_log() {
+    let (p, home, settings) = homed();
+    p.repository("structured_log.target = 'stderr'\n");
+    assert!(!set_to_stderr(&home, &settings));
+}
+
+#[test]
+fn a_hook_handler_logs_to_the_log_file_whatever_the_setting() {
+    let (p, _, settings) = homed();
+    p.configure("structured_log.target = 'stderr'\n");
+    set_mode(&p.parinn_home(), 0o700);
+
+    log_as(&p, settings.clone(), "status");
+    assert!(logged_lines(&p).is_empty(), "the command logs to stderr");
+
+    log_as(&p, settings, "hook");
+    assert_eq!(logged_lines(&p).len(), 1);
+}

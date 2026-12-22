@@ -199,6 +199,15 @@ const FIXED: &[(&str, Spec)] = &[
         ),
     ),
     (
+        "structured_log.target",
+        spec(
+            Kind::Choice(&["file", "stderr"]),
+            Some(Default::Text("file")),
+            Repository::Never,
+            Acceptance::Never,
+        ),
+    ),
+    (
         "payload.threshold_bytes",
         spec(
             Kind::Integer {
