@@ -4,7 +4,7 @@
 use std::env;
 
 use cucumber::{then, when};
-use engineering::{decisions, dependencies, outcome};
+use engineering::{decisions, dependencies, outcome, review_agents};
 
 use crate::World;
 use crate::engineering::eng;
@@ -106,4 +106,16 @@ fn adr_ids_unique(w: &mut World) -> Result<(), String> {
 #[then(regex = r"^every superseded ADR names an ADR that exists as its successor$")]
 fn superseded_names_successor(w: &mut World) -> Result<(), String> {
     outcome(decisions::superseded_names_successor(&eng(w).adrs))
+}
+
+#[then(regex = r#"^every ADR id cited under "([^"]+)" has a record$"#)]
+fn cited_adrs_have_records(w: &mut World, dir: String) -> Result<(), String> {
+    let e = eng(w);
+    let checkout = e.checkout()?.clone();
+    let mut problems = Vec::new();
+    for file in review_agents::markdown_files(&checkout, &dir)? {
+        let body = checkout.read(&file)?;
+        problems.extend(decisions::cited_adrs_have_records(&file, &body, &e.adrs));
+    }
+    outcome(problems)
 }

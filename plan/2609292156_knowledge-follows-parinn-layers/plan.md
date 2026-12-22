@@ -142,11 +142,13 @@ footer: |
 |     | ↳      | ENG-26 added and @ENG-26 off @pending; @ENG-18 now reads ADRs both ways. The test stack is ADR-2609292234, and DEPENDENCIES.md is a catalog over dependency ADRs. |
 | 2   | ✅     | [Drift injection: prove every check catches its drift](phase-2.md)                                                                                                |
 |     | ↳      | ENG-27 added and off @pending. 14 registered drifts, 13 caught and one known gap; the drift CI job fails when a check lets one through.                           |
+| 3   | ✅     | [The §4.5 decisions as ADR files](phase-3.md)                                                                                                                     |
+|     | ↳      | ADR-01 to ADR-10 are one file each, §4.5 is a catalog over them, and @ENG-26 now fails when the SRS cites an ADR that has no file.                                |
 <?/catalog?>
 
 ## Acceptance Criteria
 
-- [ ] Every decision lives in one ADR file; DEPENDENCIES.md and SRS
+- [x] Every decision lives in one ADR file; DEPENDENCIES.md and SRS
   §4.5 are catalogs over them
 - [ ] Scenarios @ENG-18 and @ENG-26 pass, and each later requirement
   this plan adds has a passing scenario

@@ -108,5 +108,33 @@ pub fn superseded_names_successor(adrs: &[Adr]) -> Vec<String> {
     problems
 }
 
+/// Checks every ADR id that `body`, the text of `file`, cites is the id
+/// of a record, so no citation points at a decision nobody can read.
+#[must_use]
+pub fn cited_adrs_have_records(file: &str, body: &str, adrs: &[Adr]) -> Vec<String> {
+    let ids: BTreeSet<&str> = adrs.iter().map(|a| a.id.as_str()).collect();
+    body.lines()
+        .enumerate()
+        .flat_map(|(n, line)| cited_ids(line).map(move |id| (n + 1, id)))
+        .filter(|(_, id)| !ids.contains(id))
+        .map(|(n, id)| format!("{file}:{n}: cites {id}, which no ADR record has"))
+        .collect()
+}
+
+/// The ADR ids `line` cites: `ADR-` and digits, standing as a word of
+/// its own.
+fn cited_ids(line: &str) -> impl Iterator<Item = &str> {
+    const PREFIX: &str = "ADR-";
+    let in_word = |c: char| c.is_alphanumeric() || c == '_';
+
+    line.match_indices(PREFIX).filter_map(move |(start, _)| {
+        let rest = &line[start + PREFIX.len()..];
+        let after = rest.trim_start_matches(|c: char| c.is_ascii_digit());
+        let digits = rest.len() - after.len();
+        let alone = !line[..start].ends_with(in_word) && !after.starts_with(in_word);
+        (digits > 0 && alone).then(|| &line[start..start + PREFIX.len() + digits])
+    })
+}
+
 #[cfg(test)]
 mod tests;

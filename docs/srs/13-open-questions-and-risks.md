@@ -197,8 +197,8 @@ summary: >-
   them as a path and I4 to gain an inbound webhook endpoint beyond loopback.
   Which design, if any, should carry them?
   The use cases are logged as [UC-004](../use-cases/UC-004.md) and
-  [UC-005](../use-cases/UC-005.md); an earlier draft, ADR-2610050717 in the
-  closed [jeduden/parleyinn#21](https://github.com/jeduden/parleyinn/pull/21),
+  [UC-005](../use-cases/UC-005.md); an earlier draft ADR in the closed
+  [jeduden/parleyinn#21](https://github.com/jeduden/parleyinn/pull/21)
   is history.
   - Resolution path: Stakeholder; security review under ENG-29
 - **OQ-34**: Should a moderator be able to take one post, branch link, range

@@ -96,3 +96,33 @@ fn supersession_names_another_record_and_marks_the_old_one() {
         ]
     );
 }
+
+#[test]
+fn a_cited_id_with_no_record_is_named_by_file_line_and_id() {
+    let adrs = [dep_adr("ADR-01", adr::ACCEPTED, "x", vec![])];
+    let body = "See ADR-01.\nThen (ADR-99), [ADR-7](../adr/ADR-8-x.md).\n";
+
+    assert_eq!(
+        cited_adrs_have_records("docs/srs/a.md", body, &adrs),
+        [
+            "docs/srs/a.md:2: cites ADR-99, which no ADR record has",
+            "docs/srs/a.md:2: cites ADR-7, which no ADR record has",
+            "docs/srs/a.md:2: cites ADR-8, which no ADR record has",
+        ]
+    );
+}
+
+#[test]
+fn a_range_cites_only_its_first_id() {
+    assert_eq!(
+        cited_adrs_have_records("a.md", "ADR-01..10", &[]),
+        ["a.md:1: cites ADR-01, which no ADR record has"]
+    );
+}
+
+#[test]
+fn placeholders_and_longer_words_cite_nothing() {
+    let body = "ADR-<digits> ADR- XADR-1 _ADR-2 ADR-3a ADR-4_ ADRs adr-5";
+
+    assert!(cited_adrs_have_records("a.md", body, &[]).is_empty());
+}

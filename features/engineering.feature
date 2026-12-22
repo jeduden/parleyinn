@@ -291,6 +291,7 @@ Feature: Engineering quality (ENG)
     And every ADR's status is proposed, accepted or superseded
     And no two ADRs share an id
     And every superseded ADR names an ADR that exists as its successor
+    And every ADR id cited under "docs/srs" has a record
 
   @ENG-27 @P0
   Scenario: every check that keeps the records in step is proven by an injected drift

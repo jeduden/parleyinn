@@ -100,22 +100,18 @@ pub(super) fn decision_cases() -> Vec<Case> {
             scenario("ENG-26"),
             r#"ADR-2610101913 names successor ADR-2610142221 but its status is "accepted", not superseded"#,
         ),
-        // Phase 3 of plan 2609292156 moves ADR-01 to ADR-10 into files
-        // and makes this drift fail ENG-26.
-        Case {
-            known_gap: true,
-            ..case(
-                "the SRS citing an ADR with no file",
-                "ENG-26",
-                Injection::replace(
-                    "docs/srs/01-introduction.md",
-                    "## 1.1 Purpose\n",
-                    "## 1.1 Purpose\n\nSee ADR-99.\n",
-                ),
-                scenario("ENG-26"),
-                "ADR-99",
-            )
-        },
+        // A citation of a decision that has no record.
+        case(
+            "the SRS citing an ADR with no file",
+            "ENG-26",
+            Injection::replace(
+                "docs/srs/01-introduction.md",
+                "## 1.1 Purpose\n",
+                "## 1.1 Purpose\n\nSee ADR-99.\n",
+            ),
+            scenario("ENG-26"),
+            "cites ADR-99, which no ADR record has",
+        ),
     ]
 }
 
