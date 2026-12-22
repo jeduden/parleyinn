@@ -8,7 +8,7 @@ use administration::node::Node;
 use administration::pin;
 use audit::entry::{Counter, Kind, Occurrence};
 use audit::log::Log;
-use restore_block::{TrustedText, block};
+use restore_block::{TrustedText, block, pin_lines};
 use std::fmt;
 use store::{Store, StoreError};
 
@@ -69,24 +69,25 @@ impl std::error::Error for RestoreError {
     }
 }
 
-/// What a restore block's build left behind besides the block: the
-/// pins left out, and why no block was built.
+/// What a restore block's build gives: the hook answer carrying the
+/// block, and how many pins it left out.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Built {
-    pub answer: Option<String>,
+    pub answer: String,
     pub refused: usize,
 }
 
 /// The answer for a `SessionStart` after a compaction: a restore block
-/// of the node's qualifying pins, none without any. A record that does
-/// not read is an error naming what failed.
+/// of the node's qualifying pins and the recall hint, the hint alone
+/// without any pin. A record that does not read is an error naming what
+/// failed.
 pub(crate) fn after_compaction(store: &Store, node: &Node) -> Result<Built, RestoreError> {
     let acts = act::acts(store, node).map_err(RestoreError::Acts)?;
-    let built = block(&pin::pins(&acts));
+    let pins = pin_lines(&pin::pins(&acts));
 
     Ok(Built {
-        answer: built.text.map(|b| answer(&b)),
-        refused: built.refused,
+        answer: answer(&block(&pins.lines)),
+        refused: pins.refused,
     })
 }
 
@@ -124,7 +125,7 @@ fn report(
                     "pin text no longer passes the pin bounds",
                 );
             }
-            built.answer.unwrap_or_default()
+            built.answer
         }
         Err(error) => {
             tracing::warn!(error = %error, "build the restore block");

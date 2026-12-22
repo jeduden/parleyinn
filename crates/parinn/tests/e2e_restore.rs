@@ -20,6 +20,7 @@ use testkit::TempDir;
 use testkit::boundary::{Component, Confinement};
 
 const CORE: &str = env!("CARGO_BIN_EXE_parinn");
+const HINT: &str = "The event_search recall tool reaches the full history.";
 const PIN: &str = "Never push to main; open a pull request instead.";
 
 fn core() -> Confinement {
@@ -29,10 +30,16 @@ fn core() -> Confinement {
 /// Adds `text` as a constraint pin, as the person does at a terminal.
 #[track_caller]
 fn add_pin(home: &Path, text: &str) {
+    add(home, "constraint", text);
+}
+
+/// Adds `text` as a pin of `pin_type`.
+#[track_caller]
+fn add(home: &Path, pin_type: &str, text: &str) {
     let out = core()
         .run_at_terminal(
             Path::new(CORE),
-            &["pin", "add", "--type", "constraint", text],
+            &["pin", "add", "--type", pin_type, text],
             home,
             &[],
         )
@@ -89,8 +96,25 @@ fn a_pin_survives_one_compaction_in_the_restore_block_word_for_word() {
     let block = context(&session_start(home.path(), "compact"));
 
     assert!(block.starts_with("<parinn-restore v=\"1\">\n"), "{block}");
-    assert!(block.ends_with("\n</parinn-restore>"), "{block}");
+    assert!(
+        block.ends_with(&format!("\n{HINT}\n</parinn-restore>")),
+        "{block}"
+    );
     assert!(block.contains(&format!("- [constraint] {PIN}")), "{block}");
+}
+
+#[test]
+fn a_compaction_with_no_restoring_pin_returns_the_recall_hint_alone() {
+    let home = TempDir::new().unwrap();
+
+    // A fact pin restores nothing; adding it makes the node.
+    add(home.path(), "fact", PIN);
+    let block = context(&session_start(home.path(), "compact"));
+
+    assert_eq!(
+        block,
+        format!("<parinn-restore v=\"1\">\n{HINT}\n</parinn-restore>")
+    );
 }
 
 #[test]

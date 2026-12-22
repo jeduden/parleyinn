@@ -32,7 +32,7 @@ Feature: Restore and injection (INJ)
       | clear   |
       | fork    |
 
-  @INJ-03 @P0 @I2 @pending
+  @INJ-03 @P0 @I2
   Scenario: the restore builder accepts only TrustedText
     Given the `restore_block` crate's code
     When a crate outside the `restore_block` crate tries to construct a TrustedText value
@@ -79,7 +79,7 @@ Feature: Restore and injection (INJ)
       | a foreground tool call with no tool result yet                                                                    | the subagent's tool result                                                | no run on the node has a recorded sandbox state                                    | is still ambiguous, until the harness session ends, and returns only the pins that qualify for both runs                 |
       | a background tool call whose tool result came at launch                                                           | the background-end line naming the subagent                               | every run's sandbox state on the node blocks R3 and R8, but no component signed it | is still ambiguous, until the harness session ends, and returns only the pins that qualify for both runs                 |
 
-  @INJ-06 @P0 @I10 @pending
+  @INJ-06 @P0 @I10
   Scenario: an identical record yields a byte-identical restore block
     Given an isolated ParleyInn home
     And an agent run with a Claude Code transcript "compacted-run"
@@ -108,7 +108,7 @@ Feature: Restore and injection (INJ)
     And the hostile path appears as "<field:HASH8>"
     And the restore block contains no untrusted bytes
 
-  @INJ-09 @P0 @I2 @pending
+  @INJ-09 @P0 @I2
   Scenario: compaction summaries never reach a restore block
     Given an isolated ParleyInn home
     And an agent run with a Claude Code transcript "compacted-run"

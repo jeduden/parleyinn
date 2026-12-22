@@ -9,6 +9,9 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
 
 ## Unreleased
 
+- The restore block after a compaction ends with the recall hint, a
+  fixed line naming the `event_search` tool (INJ-01), and is returned
+  even when no pin restores. INJ-03, INJ-06 and INJ-09 are met.
 - `parinn status --json` shows each setting in force under `settings`,
   a list as its number of entries and any other text than a listed
   choice only as set, and `parinn status` audits and counts each key it
