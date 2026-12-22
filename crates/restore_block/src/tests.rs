@@ -5,7 +5,9 @@ use super::*;
 
 fn pin(pin_type: &str, text: &str) -> Pin {
     Pin {
+        earlier: Vec::new(),
         seq: Seq::new(1).unwrap(),
+        current: Seq::new(1).unwrap(),
         room: "r".to_owned(),
         pin_type: pin_type.to_owned(),
         priority: 1,
