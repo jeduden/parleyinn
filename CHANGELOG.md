@@ -17,6 +17,10 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
   with their count, also when it omits every pin. The audit log states
   the count and the `restore_pin_omitted` counter counts each such block.
   PIN-08's scenario stays `@pending` until room joins ship.
+- A harness session's end observation is no longer lost when another
+  process keeps the store locked past the `SessionEnd` hook budget: it
+  is held beside the store with no hook order, so it orders nothing, and
+  is counted and audited under `hook_order_not_taken`.
 - A `SessionStart` with source `startup`, `resume`, `clear` or `fork`
   now returns a restore block of the qualifying pins, with the recall
   hint once the node's personal
