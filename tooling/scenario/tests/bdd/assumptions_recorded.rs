@@ -1,8 +1,9 @@
-//! The steps of ASM-23 and ASM-24 (SRS §2.3), contract tests
+//! The steps of ASM-23, ASM-24 and ASM-25 (SRS §2.3), contract tests
 //! (ENG-17) on what the recordings under `testdata/claude-code/` show of
-//! a harness session's start and end hooks and its `Agent` tool results.
+//! a harness session's start and end hooks, its `Agent` tool results and
+//! its background-end lines.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use cucumber::{given, then, when};
@@ -32,6 +33,8 @@ struct Recorded {
     flows: BTreeMap<String, BTreeMap<String, Vec<Value>>>,
     /// Per version: ASM-24's harness session.
     sessions: BTreeMap<String, SubagentSession>,
+    /// Per version: the `-w-bg` transcripts' lines.
+    background: BTreeMap<String, Vec<Value>>,
 }
 
 fn recorded(w: &mut World) -> &mut Recorded {
@@ -741,5 +744,184 @@ fn continued_subagent(w: &mut World) -> Result<(), String> {
             || format!("no one background-end line opens with {opening:?}: {ends:?}"),
         ));
         Ok(problems)
+    })
+}
+
+// ASM-25.
+
+#[given(regex = r#"^the recorded transcripts "([^"]+)" of Claude Code "([^"]+)"$"#)]
+fn background_transcripts(w: &mut World, dir: String, version: String) -> Result<(), String> {
+    open_versions(w, &version)?;
+    keep_recording(w, &dir, |v| {
+        v.dir.join("transcripts/projects").join(&dir).is_dir()
+    })?;
+    for v in &mut asm(w).versions {
+        v.transcripts = recording::files(&v.dir.join("transcripts/projects").join(&dir), ".jsonl")?;
+    }
+    Ok(())
+}
+
+#[when(regex = r"^their lines are read$")]
+fn background_lines(w: &mut World) -> Result<(), String> {
+    let mut lines = BTreeMap::new();
+    for v in &mut asm(w).versions {
+        v.read_transcripts()?;
+        lines.insert(v.name(), v.lines.clone());
+    }
+    recorded(w).background = lines;
+    Ok(())
+}
+
+/// The string content of a `user` or `queue-operation` line.
+fn content(line: &Value) -> &str {
+    line.get("content")
+        .or_else(|| at(line, "message.content"))
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+}
+
+/// The `user` lines whose text opens as a background-end line's content
+/// does: found by their content alone, so that their marks are checked.
+fn notifications(lines: &[Value]) -> Vec<&Value> {
+    lines
+        .iter()
+        .filter(|l| l["type"] == "user" && content(l).starts_with("<task-notification>"))
+        .collect()
+}
+
+/// The text of the field `tag` opening `rest`, and what follows its line.
+fn field<'a>(rest: &'a str, tag: &str) -> Option<(&'a str, &'a str)> {
+    let rest = rest.strip_prefix(&format!("<{tag}>"))?;
+    let (value, after) = rest.split_once(&format!("</{tag}>\n"))?;
+    (!value.is_empty()).then_some((value, after))
+}
+
+fn each_background(w: &mut World, check: impl Fn(&[Value]) -> Vec<String>) -> Result<(), String> {
+    let background = &recorded(w).background;
+    let mut problems = none_unless(!background.is_empty(), || "no transcript read".into());
+    for (version, lines) in background {
+        problems.extend(check(lines).into_iter().map(|p| format!("{version}: {p}")));
+    }
+    outcome(problems)
+}
+
+#[then(
+    regex = r#"^each background-end line carries "promptSource" "system" and "origin\.kind" "task-notification", and its content opens with "<task-id>" and "<tool-use-id>" before the model-written summary$"#
+)]
+fn background_end_shape(w: &mut World) -> Result<(), String> {
+    each_background(w, |lines| {
+        let ends = notifications(lines);
+        let mut problems = none_unless(!ends.is_empty(), || "no background-end line".into());
+        for l in lines
+            .iter()
+            .filter(|l| l["origin"]["kind"] == "task-notification")
+        {
+            problems.extend(none_unless(ends.contains(&l), || {
+                format!("a task-notification line opens otherwise: {l}")
+            }));
+        }
+        for l in ends {
+            let marked =
+                l["promptSource"] == "system" && l["origin"]["kind"] == "task-notification";
+            let opened = content(l)
+                .strip_prefix("<task-notification>\n")
+                .and_then(|r| field(r, "task-id"))
+                .and_then(|(_, r)| field(r, "tool-use-id"))
+                .is_some_and(|(_, after)| {
+                    after.contains("<summary>") || after.contains("<result>")
+                });
+            if !marked || !opened {
+                problems.push(format!(
+                    "a background-end line is marked or opens otherwise: {l}"
+                ));
+            }
+        }
+        problems
+    })
+}
+
+#[then(regex = r#"^no typed or SDK prompt line carries an "origin" field$"#)]
+fn prompts_without_origin(w: &mut World) -> Result<(), String> {
+    each_background(w, |lines| {
+        let prompts: Vec<&Value> = lines
+            .iter()
+            .filter(|l| l["promptSource"] == "typed" || l["promptSource"] == "sdk")
+            .collect();
+        let mut problems = none_unless(!prompts.is_empty(), || "no prompt line".into());
+        problems.extend(
+            prompts
+                .iter()
+                .filter(|l| l.get("origin").is_some())
+                .map(|l| format!("a prompt line carries origin: {l}")),
+        );
+        problems
+    })
+}
+
+#[then(
+    regex = r#"^a "queue-operation" "enqueue" line carries a typed prompt in the same shape as a background-end line's content, so it cannot tell them apart$"#
+)]
+fn enqueue_shapes_alike(w: &mut World) -> Result<(), String> {
+    each_background(w, |lines| {
+        let shape = |l: &Value| -> BTreeSet<String> {
+            l.as_object()
+                .into_iter()
+                .flatten()
+                .map(|(k, _)| k.clone())
+                .collect()
+        };
+        let enqueued: Vec<&Value> = lines
+            .iter()
+            .filter(|l| l["type"] == "queue-operation" && l["operation"] == "enqueue")
+            .collect();
+        let prompts: BTreeSet<&str> = lines
+            .iter()
+            .filter(|l| l["promptSource"] == "typed" || l["promptSource"] == "sdk")
+            .map(content)
+            .collect();
+        let ends: BTreeSet<&str> = notifications(lines).into_iter().map(content).collect();
+        let prompt = enqueued.iter().find(|l| prompts.contains(content(l)));
+        let end = enqueued.iter().find(|l| ends.contains(content(l)));
+        match (prompt, end) {
+            (Some(p), Some(e)) => none_unless(shape(p) == shape(e), || {
+                format!(
+                    "the enqueue lines differ in shape: {:?}, {:?}",
+                    shape(p),
+                    shape(e)
+                )
+            }),
+            _ => vec![format!(
+                "no enqueue of both a prompt and a background end: {}, {}",
+                prompt.is_some(),
+                end.is_some()
+            )],
+        }
+    })
+}
+
+#[then(
+    regex = r#"^the recordings hold a background-end line only for a background "Agent" call, none yet for a background "Bash" call$"#
+)]
+fn only_agent_calls_end(w: &mut World) -> Result<(), String> {
+    each_background(w, |lines| {
+        let calls = tool_uses(lines);
+        let ends = notifications(lines);
+        let mut problems = none_unless(!ends.is_empty(), || "no background-end line".into());
+        for l in ends {
+            let id = match Ending::of(l) {
+                Some(Ending::Ended(id)) => id,
+                other => {
+                    problems.push(format!("ingest reads no end of the line: {other:?}"));
+                    continue;
+                }
+            };
+            let call = calls.get(&id);
+            let agent = call
+                .is_some_and(|c| c["name"] == "Agent" && c["input"]["run_in_background"] == true);
+            if !agent {
+                problems.push(format!("a background-end line ends {call:?}"));
+            }
+        }
+        problems
     })
 }
