@@ -193,3 +193,23 @@ fn the_pin_budget_is_the_setting_in_force() {
     .unwrap();
     assert_eq!(pin_budget(&sources, &[]), 1_000);
 }
+
+#[test]
+fn a_refused_pin_is_counted_as_rejected() {
+    assert_eq!(
+        Note::Refused.occurrence("hook SessionStart"),
+        Occurrence::Degraded {
+            kind: Kind::Rejected,
+            counter: Counter::RestorePinRefused,
+            operation: "hook SessionStart",
+            detail: "pin text no longer passes the pin bounds",
+        }
+    );
+}
+
+#[test]
+fn a_setting_that_is_no_count_gives_no_tokens() {
+    assert_eq!(tokens(Some(&configuration::Value::Integer(7))), 7);
+    assert_eq!(tokens(Some(&configuration::Value::Bool(true))), 0);
+    assert_eq!(tokens(None), 0);
+}

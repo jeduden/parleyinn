@@ -166,11 +166,17 @@ impl Note {
 /// would omit every pin, by name.
 fn pin_budget(sources: &Sources, acts: &[Recorded]) -> u64 {
     let in_force = settings::in_force_from(sources, acts);
-    match in_force
-        .resolved
-        .settings
-        .get("pin_budget.max_model_tokens")
-    {
+    tokens(
+        in_force
+            .resolved
+            .settings
+            .get("pin_budget.max_model_tokens"),
+    )
+}
+
+/// The model tokens `value` counts: none for a value that is no count.
+fn tokens(value: Option<&configuration::Value>) -> u64 {
+    match value {
         Some(configuration::Value::Integer(n)) => u64::try_from(*n).unwrap_or_default(),
         _ => 0,
     }
