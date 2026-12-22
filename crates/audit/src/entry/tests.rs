@@ -157,6 +157,8 @@ fn each_counter_of_the_mcp_server_has_its_name() {
         (Counter::RetentionPurged, "retention_purged"),
         (Counter::RetentionFailed, "retention_failed"),
         (Counter::VerifyTimedOut, "verify_timed_out"),
+        (Counter::DigestRefused, "digest_refused"),
+        (Counter::StoreFormatRefused, "store_format_refused"),
         (
             Counter::SearchIndexWriterUnindexed,
             "search_index_writer_unindexed",
@@ -453,4 +455,17 @@ fn a_purge_entry_never_holds_text_no_range_or_policy_could_spell() {
         e.detail,
         "purge of a key no settings key spells (purged) by principal act a key no settings key spells"
     );
+}
+
+#[test]
+fn an_injection_entry_feeds_no_counter() {
+    let injected = Occurrence::Injected {
+        operation: "hook UserPromptSubmit",
+        detail: "UserPromptSubmit injection",
+    };
+    let e = Entry::next(&injected, 4, 5, Digest::ZERO).unwrap();
+    assert_eq!(e.kind, INJECTION);
+    assert_eq!(e.counter, None);
+    assert_eq!(e.operation, "hook UserPromptSubmit");
+    assert_eq!(Entry::parse(&e.line().unwrap()), Ok(e));
 }

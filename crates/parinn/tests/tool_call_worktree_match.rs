@@ -139,6 +139,7 @@ impl World {
             clock: &|| NOW,
             attended: false,
             hook_budget: Some(Duration::from_secs(20)),
+            write_margin: None,
             ancestry: own_harness,
             live_limit: None,
             query_deadline: None,

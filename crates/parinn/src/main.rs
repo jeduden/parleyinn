@@ -69,12 +69,10 @@ fn main() -> ExitCode {
             .then(|| std::env::var("PARINN_TEST_INGEST_LIMIT").ok())
             .flatten()
             .and_then(|n| n.parse().ok()),
-        hook_budget: parinn::budget_override(
-            cfg!(debug_assertions)
-                .then(|| std::env::var("PARINN_TEST_HOOK_BUDGET_MS").ok())
-                .flatten()
-                .as_deref(),
-        ),
+        hook_budget: seam_duration("PARINN_TEST_HOOK_BUDGET_MS"),
+        // For the `@REC-27` row whose read runs out of budget, so a
+        // loaded machine still holds its worktree match.
+        write_margin: seam_duration("PARINN_TEST_HOOK_WRITE_MARGIN_MS"),
         // A development build's seam for the `@SEC-04` scenario, which
         // needs a search past its deadline; a release build keeps 2 s.
         query_deadline: cfg!(debug_assertions)
@@ -198,4 +196,15 @@ fn stdin_lines() -> Receiver<io::Result<String>> {
     });
 
     rx
+}
+
+/// The duration a development build's seam `name` sets, in
+/// milliseconds; none in a release build.
+fn seam_duration(name: &str) -> Option<std::time::Duration> {
+    parinn::budget_override(
+        cfg!(debug_assertions)
+            .then(|| std::env::var(name).ok())
+            .flatten()
+            .as_deref(),
+    )
 }
