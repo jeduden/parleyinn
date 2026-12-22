@@ -58,16 +58,18 @@ them and REC-29's links; a continued subagent fails closed
 
 Progress, 22 December: REC-27 and ASM-23 to ASM-25 are off `@pending`.
 REC-28 and REC-29 stay `@pending`, as the review refused running them in
-part. Their steps are at commit 9560f5d. Five rows need work first:
+part. Their steps are at commit 9560f5d. Four rows need work first:
 
 - A lock held past the hook budget loses the end observation: the store
   takes it and its hook order in one transaction (REC-28).
-- Ingest of the `-w-bg` recording counts three redactions where the row
-  counts nothing (REC-28).
 - After a device key replacement `make` reads no run (REC-29).
 - Two rows block on the check's own run, so name no other (REC-29). A
   third needs a continued check's report to name the run beside it
   (commit 6226d40).
+
+A fifth, the `-w-bg` recording's row, was wrong: ingest removes and counts
+the harness account identifiers it holds (SEC-08, I6). The row now says so;
+its step at 9560f5d needs a binding for that wording.
 
 ENG-42 and ENG-44 name phase 11's token key, and ENG-44 phase 5's
 review outcome, so both stay `@pending`.
