@@ -9,6 +9,7 @@ use std::fmt::Display;
 use std::fs;
 use std::io::{self, Write};
 use std::path::Path;
+use std::time::Duration;
 
 use administration::home::Home;
 use audit::entry::{Counter, Kind, Occurrence};
@@ -104,7 +105,9 @@ pub(super) fn leave(home: &Home, end: &Observation) -> io::Result<()> {
 }
 
 /// Takes each held end observation in `home` into `store`, removing its
-/// file once held; one the store cannot take yet stays. A file that does
+/// file once held. It never waits for another process's write lock, as a
+/// hook handler has its hook budget (NFR-02): at the first one it finds it
+/// stops, and the rest wait for a later opener. A file that does
 /// not read is set aside under a name no taker reads. Each failure but a
 /// locked store's, which only waits, is counted and audited with its
 /// cause through `audit` (I6). Two openers that take one at once hold it
@@ -129,6 +132,8 @@ pub(super) fn take_with(
         Err(e) if e.kind() == io::ErrorKind::NotFound => return,
         Err(e) => return failed("held end observations could not be listed:", &e),
     };
+    // Unset, a locked store is waited for, up to its usual wait.
+    let _ = store.wait_at_most(Duration::ZERO);
     for entry in listing {
         let name = entry.file_name().to_string_lossy().into_owned();
         if name.starts_with('.') {
@@ -142,16 +147,19 @@ pub(super) fn take_with(
                         failed("held end observation taken but not removed:", &e);
                     }
                 }
-                Err(e) if e.is_busy() => {}
+                Err(e) if e.is_busy() => break,
                 Err(e) => failed("held end observation could not be held:", &e),
             },
             Err(e) => {
-                // One left in place is read, and counted, again.
-                let _ = fs::rename(&path, path.with_file_name(format!(".unread-{name}")));
                 failed("a held end observation does not read:", &e);
+                // One left in place is read, and counted, again.
+                if let Err(e) = fs::rename(&path, path.with_file_name(format!(".unread-{name}"))) {
+                    failed("held end observation could not be set aside:", &e);
+                }
             }
         }
     }
+    let _ = store.wait_as_usual();
 }
 
 /// Audits `detail`, caused by `e`, through `audit`. The cause holds no

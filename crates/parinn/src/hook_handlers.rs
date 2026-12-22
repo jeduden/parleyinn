@@ -418,13 +418,13 @@ impl<'j> Recording<'j> {
         let redact = counting(&redactor, &limited);
         self.audit_drift(decoded, &redactor);
         if let Some(store) = opened.as_mut() {
+            held_ends::take(self.home, store, &|o| self.audit(o));
             // A `SessionEnd` handler waits for no other process here: its
             // wait is left for holding its end observation.
             if self.job.hook == Hook::SessionEnd {
                 // Unset, the handler is stopped at its hook budget.
                 let _ = store.wait_at_most(Duration::ZERO);
             }
-            held_ends::take(self.home, store, &|o| self.audit(o));
             count_untaken(store, self.job.now, &|o| self.audit(o));
         }
         let roots = settings.texts("transcript.roots");
