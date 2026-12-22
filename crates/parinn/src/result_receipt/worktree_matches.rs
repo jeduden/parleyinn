@@ -32,7 +32,7 @@
 
 use std::collections::BTreeMap;
 
-use administration::origin::KeySet;
+use administration::origin::CaptureKeys;
 use audit::entry::{Counter, Kind, Occurrence};
 use key::signing::PublicKey;
 use record::event::{EventKind, Provenance};
@@ -153,6 +153,17 @@ impl Unbound {
         }
     }
 
+    /// Whether it names a run that leaves a check whose call `writer`
+    /// holds unbound beside what that writer's own log shows: another
+    /// run, or any run still running a call in the background.
+    fn names_a_run_beside(&self, writer: WriterId) -> bool {
+        match self {
+            Self::AnotherRun { run } => *run != writer,
+            Self::StillRunning { .. } => true,
+            _ => false,
+        }
+    }
+
     /// Its audit entry for the check named `check`, counted under
     /// `result_receipt_unbound` (I6).
     pub(crate) fn occurrence<'a>(&self, check: &'a str) -> Occurrence<'a> {
@@ -168,10 +179,10 @@ impl Unbound {
 
 impl Recorded {
     /// The worktree matches, start and end observations and completion
-    /// events `store` holds beside `runs`, the tool calls of each of this
-    /// node's own runs, and `lines`, what their lines say of each run:
-    /// those of the device seat of `node_key`, while it is this node's
-    /// own, and those of each run's own seat.
+    /// events `store` holds beside `runs`, the tool calls of each run
+    /// this node recorded, and `lines`, what their lines say of each run:
+    /// those of the device seat of `node_key` and of each device key it
+    /// replaced, and those of each run's own seat.
     ///
     /// # Errors
     ///
@@ -182,11 +193,15 @@ impl Recorded {
         runs: BTreeMap<WriterId, Vec<CallInterval>>,
         lines: Lines,
     ) -> Result<Self, StoreError> {
-        let device = KeySet::load(store, node_key)?.device_writer();
+        let keys = CaptureKeys::load(store, node_key)?;
+        let devices = keys
+            .device_writer()
+            .into_iter()
+            .chain(keys.replaced_device_writers().iter().copied());
         let mut seen = Seen::default();
         let agents = lines.agents();
-        for seat in device.iter().chain(runs.keys()) {
-            seat_events(store, *seat, &agents, &mut seen)?;
+        for seat in devices.chain(runs.keys().copied()) {
+            seat_events(store, seat, &agents, &mut seen)?;
         }
         let mut observed = seen.observed;
         let mut unread = lines.unread.clone();
@@ -294,17 +309,29 @@ impl Binding<'_> {
             .filter(|before| on(Side::After) == Some(*before))
             .ok_or(Unbound::NoMatch)?;
         let in_log = self.in_log.get(&writer).ok_or(Unbound::RunNotRead)?;
+        let others = self.others(writer, ran);
         if let Some(call) = in_log.beside(ran) {
-            return Err(Unbound::BesideInItsRun { call });
-        }
-        if let Some(run) = self.recorded.named.get(&writer) {
-            return self.apart(run, writer, ran).map(|()| bound);
-        }
-        if let Some(run) = self.calling.iter().find(|run| **run != writer) {
-            return Err(Unbound::AnotherRun { run: *run });
+            // A run that blocks it too is named, as is its own run while
+            // a call it ran in the background still runs (REC-29).
+            return Err(match others {
+                Err(why) if why.names_a_run_beside(writer) => why,
+                _ => Unbound::BesideInItsRun { call },
+            });
         }
 
-        Ok(bound)
+        others.map(|()| bound)
+    }
+
+    /// Whether every run's tool calls but the check's own are shown apart
+    /// from the check `ran`, whose call `writer` holds.
+    fn others(&self, writer: WriterId, ran: &CallInterval) -> Result<(), Unbound> {
+        if let Some(run) = self.recorded.named.get(&writer) {
+            return self.apart(run, writer, ran);
+        }
+        self.calling
+            .iter()
+            .find(|run| **run != writer)
+            .map_or(Ok(()), |run| Err(Unbound::AnotherRun { run: *run }))
     }
 
     /// Whether REC-29 shows every other run's tool call apart from the

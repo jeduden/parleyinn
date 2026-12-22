@@ -570,7 +570,11 @@ fn staged_entries() -> [Entry; 3] {
 /// Whether `first` and `second`, a device seat's first two events, hold
 /// the inception of `key`: its `minted` first, as the genesis log's, or
 /// a node identity change event naming it, then its `minted`.
-fn holds_inception(first: Option<&Stored>, second: Option<&Stored>, key: &PublicKey) -> bool {
+pub(crate) fn holds_inception(
+    first: Option<&Stored>,
+    second: Option<&Stored>,
+    key: &PublicKey,
+) -> bool {
     if begins_genesis(first, key) {
         return true;
     }

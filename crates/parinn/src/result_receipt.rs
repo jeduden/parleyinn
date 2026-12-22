@@ -472,13 +472,17 @@ fn read_record(
         let mut candidates = vec![Vec::new(); commands.len()];
         let mut calls = BTreeMap::new();
         let mut lines = links::Lines::default();
-        let writers = check_events::own_run_writers(store, node_key)?;
+        let writers = check_events::run_writers(store, node_key)?;
         between();
         let bookkeeping = ingest::Bookkeeping::supported();
-        for writer in writers {
+        let own = writers.own.into_iter().map(|w| (w, true));
+        let before_change = writers.before_change.into_iter().map(|w| (w, false));
+        for (writer, answers) in own.chain(before_change) {
             let found = check_events::writer_calls(store, writer, commands, &bookkeeping)?;
-            for (all, events) in candidates.iter_mut().zip(found.candidates) {
-                all.extend(events);
+            if answers {
+                for (all, events) in candidates.iter_mut().zip(found.candidates) {
+                    all.extend(events);
+                }
             }
             calls.insert(writer, found.calls);
             if let Some(run) = found.run {

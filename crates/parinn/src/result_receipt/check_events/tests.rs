@@ -555,7 +555,7 @@ fn only_the_writers_of_this_node_s_own_ingested_runs_are_read() {
     });
     let store = Store::open_read_only(&p.parinn_home().join("store.db")).unwrap();
 
-    let writers = own_run_writers(&store, &key).unwrap();
+    let writers = run_writers(&store, &key).unwrap().own;
 
     let runs: Vec<WriterId> = store
         .ingested_runs()
@@ -597,9 +597,9 @@ fn only_the_writers_of_this_node_s_own_ingested_runs_are_read() {
     );
     let peer = key::signing::DeviceKey::from_seed(&"09".repeat(32)).unwrap();
     assert_eq!(
-        own_run_writers(&store, &peer.public()).unwrap(),
-        [],
-        "under another node's key the same writers read peer"
+        run_writers(&store, &peer.public()).unwrap(),
+        RunWriters::default(),
+        "another node's key certified none of these writers"
     );
     drop(store);
     rusqlite::Connection::open(p.parinn_home().join("store.db"))

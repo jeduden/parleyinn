@@ -57,17 +57,17 @@ them and REC-29's links; a continued subagent fails closed
 (ADR-2612050835). Hooks installed, v0.2.0 locked.
 
 Progress, 22 December: REC-27 and ASM-23 to ASM-25 are off `@pending`.
-REC-28 and REC-29 stay `@pending`, as the review refused running them in
-part. Their steps are at commit 9560f5d. Five rows need work first:
+REC-28 and REC-29 stayed `@pending`, as the review refused running them
+in part. Their steps are at commit 9560f5d. REC-28 rows that need work:
 
 - A lock held past the hook budget loses the end observation: the store
   takes it and its hook order in one transaction (REC-28).
 - Ingest of the `-w-bg` recording counts three redactions where the row
   counts nothing (REC-28).
-- After a device key replacement `make` reads no run (REC-29).
-- Two rows block on the check's own run, so name no other (REC-29). A
-  third needs a continued check's report to name the run beside it
-  (commit 6226d40).
+
+REC-29 is off `@pending`: after a node identity change `make` reads the
+runs the new and replaced device keys certified, and names each run that
+blocks a check. REC-28 stays `@pending`.
 
 ENG-42 and ENG-44 name phase 11's token key, and ENG-44 phase 5's
 review outcome, so both stay `@pending`.

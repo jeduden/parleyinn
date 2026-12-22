@@ -32,7 +32,7 @@ Feature: Record: what orders another run against a planned check (REC)
       | ingest reads a typed prompt line whose text opens with "<task-notification>"                          | no completion event                                                                                                        | the line keeps the class PRV-08 gives it                                                                           | nothing is counted                            |
       | ingest reads a background-end line whose opening fields do not read                                   | no completion event                                                                                                        | the line is kept whole, redacted, as untrusted "harness_text"                                                      | it is counted and audited as format drift     |
 
-  @REC-29 @P1 @I2 @I6 @I10 @pending
+  @REC-29 @P1 @I2 @I6 @I10
   Scenario Outline: another run's tool call counts as between a planned check's worktree matches unless the record's structure orders it, never its transcript timestamps
     Given an isolated ParleyInn home
     And a run on a git worktree whose planned check's "Bash" tool call has one worktree match "matches" before and one after, for the commit and its tree

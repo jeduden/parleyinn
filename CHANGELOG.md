@@ -9,6 +9,12 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
 
 ## Unreleased
 
+- After a node identity change, `parinn result-receipt make` reads the
+  runs recorded under the new device key again, though their origin
+  still reads `peer`, and counts the calls recorded under a replaced key
+  against a check; it never takes a result from them. An `unbound`
+  result now names each other run that blocks it, also beside a call of
+  the check's own run.
 - A harness session's end observation is no longer lost when another
   process keeps the store locked past the `SessionEnd` hook budget: it
   is held beside the store with no hook order, so it orders nothing, and

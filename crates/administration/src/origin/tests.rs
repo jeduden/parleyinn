@@ -149,6 +149,61 @@ fn after_a_node_identity_change_no_writer_reads_witnessed_or_ingested() {
 }
 
 #[test]
+fn the_capture_keys_reach_each_replaced_key_while_origin_reads_peer() {
+    let dir = TempDir::new().unwrap();
+    let home = home(&dir);
+    let mut store = Store::open(&home.store()).unwrap();
+    let mut seats = Vec::new();
+    let mut nodes = Vec::new();
+    for machine in ["first", "second", "third"] {
+        fs::write(dir.path().join("machine-id"), format!("{machine}\n")).unwrap();
+        let node = Node::open(&home, &mut store, &mut OsEntropy).unwrap();
+        let ingest = node
+            .certify_ingest_seat(&home, &mut store, &mut OsEntropy)
+            .unwrap();
+        seats.push(ingest);
+        nodes.push(node);
+    }
+    let [first, second, third] = [&nodes[0], &nodes[1], &nodes[2]];
+
+    let keys = CaptureKeys::load(&store, &third.device().public()).unwrap();
+
+    assert_eq!(keys.device_writer(), Some(third.device_writer()));
+    assert_eq!(
+        keys.replaced_device_writers(),
+        [second.device_writer(), first.device_writer()]
+    );
+    assert!(keys.certified(&seats[2]) && !keys.certified_before(&seats[2]));
+    for seat in &seats[..2] {
+        assert!(!keys.certified(seat) && keys.certified_before(seat));
+    }
+    assert!(
+        derive(&store, &third.device().public())
+            .unwrap()
+            .values()
+            .all(|o| *o == Origin::Peer)
+    );
+}
+
+#[test]
+fn another_nodes_key_captured_nothing_here() {
+    let dir = TempDir::new().unwrap();
+    let home = home(&dir);
+    let mut store = Store::open(&home.store()).unwrap();
+    let node = Node::open(&home, &mut store, &mut OsEntropy).unwrap();
+    let ingest = node
+        .certify_ingest_seat(&home, &mut store, &mut OsEntropy)
+        .unwrap();
+    let other = key::signing::DeviceKey::mint(&mut OsEntropy).unwrap();
+
+    let keys = CaptureKeys::load(&store, &other.public()).unwrap();
+
+    assert_eq!(keys.device_writer(), None);
+    assert!(keys.replaced_device_writers().is_empty());
+    assert!(!keys.certified(&ingest) && !keys.certified_before(&ingest));
+}
+
+#[test]
 fn the_origins_names_are_fixed() {
     assert_eq!(
         [
