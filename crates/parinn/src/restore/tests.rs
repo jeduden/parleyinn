@@ -34,6 +34,9 @@ fn a_record_that_does_not_read_gives_no_block_and_is_audited_and_counted() {
     let home = Home::locate(Some(dir.path().join(".parinn").as_os_str()), None).unwrap();
     home.create().unwrap();
 
+    // A store that holds no node.
+    drop(Store::open(&home.store()).unwrap());
+
     assert_eq!(of(&home, At::Compaction, 7), "");
 
     let entries = Log::new(home.audit()).entries().unwrap();
@@ -120,6 +123,14 @@ fn a_restore_that_fails_on_a_prompt_is_audited_under_the_prompt_s_hook() {
     let dir = testkit::TempDir::new().unwrap();
     let home = Home::locate(Some(dir.path().join(".parinn").as_os_str()), None).unwrap();
     home.create().unwrap();
+    // A node, whose store no longer opens.
+    Node::open(
+        &home,
+        &mut Store::open(&home.store()).unwrap(),
+        &mut key::random::OsEntropy,
+    )
+    .unwrap();
+    std::fs::remove_file(home.store()).unwrap();
     crate::tests::owner_only_dirs(&home.store());
 
     assert_eq!(of(&home, At::Prompt, 7), "");

@@ -397,14 +397,10 @@ fn a_store_that_cannot_open_is_counted_and_the_hook_answers_empty() {
     assert_eq!(ran, (EXIT_OK, String::new(), String::new()));
     assert_eq!(
         entries(&p),
-        [
-            (
-                Some("hook_failed".into()),
-                "store could not be opened".into()
-            ),
-            // The start's restore block is not built either (INJ-02).
-            (Some("restore_failed".into()), "store not read".into()),
-        ]
+        [(
+            Some("hook_failed".into()),
+            "store could not be opened".into()
+        )]
     );
 }
 

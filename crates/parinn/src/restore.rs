@@ -12,6 +12,9 @@ use audit::entry::{Counter, Kind, Occurrence};
 use audit::log::Log;
 use configuration::Sources;
 use hook::Hook;
+use key::KeyError;
+use key::key_store::Entry;
+use key::signing::DeviceKey;
 use record::id::{Address, Seq};
 use restore_block::{TrustedText, block, pin_lines, pins_block};
 use std::fmt;
@@ -245,18 +248,20 @@ fn report(
     }
 }
 
-/// The store and node of `home`, as a hook leaves the store: not
-/// checkpointed on close. None at a start or on a prompt in a home where
-/// no node has started: it holds no pin and no history.
+/// The store and node of `home`, the store read-only, as a restore only
+/// reads. None at a start or on a prompt in a home that holds no device
+/// key, as no node has started there: it has no pin and no history, and
+/// the store is not opened, which leaves the hook its budget (NFR-02).
 fn open(home: &Home, at: At) -> Result<Option<(Store, Node)>, RestoreError> {
-    let store = Store::open(&home.store())
-        .and_then(Store::without_checkpoint_on_close)
-        .map_err(RestoreError::Store)?;
-    match Node::find(home, &store) {
-        Ok(node) => Ok(Some((store, node))),
-        Err(_) if at != At::Compaction && store.seats().is_ok_and(|s| s.is_empty()) => Ok(None),
-        Err(error) => Err(RestoreError::Node(error)),
+    let keys = home.key_store();
+    let key = DeviceKey::fetch(keys.as_ref(), &Entry::device());
+    if at != At::Compaction && matches!(key, Err(KeyError::Missing { .. })) {
+        return Ok(None);
     }
+    let store = Store::open_read_only(&home.store()).map_err(RestoreError::Store)?;
+    let node = Node::find(home, &store).map_err(RestoreError::Node)?;
+
+    Ok(Some((store, node)))
 }
 
 #[cfg(test)]
