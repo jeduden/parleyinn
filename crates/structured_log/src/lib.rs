@@ -1,11 +1,12 @@
 //! ParleyInn's structured logs (ENG-05, OPS-05): a `tracing` subscriber
 //! that writes each event as one JSON object per line, every field
 //! value redacted first by the redactor its caller compiles, so no
-//! secret a log field carries reaches the log file. It writes only to
-//! the home's log file, `logs/parinn.jsonl`, which a hook handler logs
-//! to and nowhere else; ParleyInn ships no log anywhere (OPS-05).
+//! secret a log field carries reaches the log. It writes where its
+//! caller says: the home's log file, `logs/parinn.jsonl`, which a hook
+//! handler logs to and nowhere else, or stderr; ParleyInn ships no log
+//! anywhere (OPS-05).
 //!
-//! The log file opens at the first event, through a closure the caller
+//! The log opens at the first event, through a closure the caller
 //! hands in, so a home that does not exist yet, or that the caller
 //! refuses, gets no log. A line that cannot be written is counted, for
 //! the caller to audit (I6).
@@ -92,10 +93,16 @@ impl StructuredLog {
         event.record(&mut fields);
         self.limited.fetch_add(fields.limited, Ordering::Relaxed);
         let meta = event.metadata();
+        // The message is the line's own member, not one of its fields.
+        let msg = fields
+            .map
+            .remove("message")
+            .unwrap_or_else(|| Value::String(String::new()));
 
         let line = json!({
             "time": (self.clock)(),
             "level": level(*meta.level()),
+            "msg": msg,
             "target": meta.target(),
             "fields": fields.map,
         });
