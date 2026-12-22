@@ -434,14 +434,19 @@ fn store_failed(
     stderr: &mut dyn Write,
 ) -> u8 {
     let code = failed(command, e, stderr);
-    match e {
-        store::StoreError::Format { .. } => refused_format(ctx, command),
-        store::StoreError::Digest { .. } => refused_digest(ctx, command),
-        store::StoreError::Newer { .. } => {}
-        _ => return code,
+    if matches!(e, store::StoreError::Format { .. }) {
+        refused_format(ctx, command);
     }
-
-    EXIT_INTEGRITY
+    if matches!(e, store::StoreError::Digest { .. }) {
+        refused_digest(ctx, command);
+    }
+    let refused = matches!(
+        e,
+        store::StoreError::Format { .. }
+            | store::StoreError::Digest { .. }
+            | store::StoreError::Newer { .. }
+    );
+    if refused { EXIT_INTEGRITY } else { code }
 }
 
 /// Audits and counts `command` refusing a store of another format.

@@ -271,6 +271,12 @@ fn a_chain_digest_of_an_unknown_hash_is_refused_counted_and_audited() {
     assert_eq!(out.status.code(), Some(3), "{stderr}");
     assert!(stderr.contains("a digest of an unknown hash"), "{stderr}");
     assert_eq!(counted(home.path(), "digest_refused"), 1);
+
+    let rebuilt = parinn(home.path(), &["rebuild"]);
+
+    let stderr = String::from_utf8_lossy(&rebuilt.stderr);
+    assert_eq!(rebuilt.status.code(), Some(3), "{stderr}");
+    assert_eq!(counted(home.path(), "digest_refused"), 2);
 }
 
 #[test]
@@ -288,4 +294,30 @@ fn a_store_of_an_older_encoding_is_refused_counted_and_audited() {
     assert_eq!(out.status.code(), Some(3), "{stderr}");
     assert!(stderr.contains("regenerate it"), "{stderr}");
     assert_eq!(counted(home.path(), "store_format_refused"), 1);
+
+    let again = parinn(
+        home.path(),
+        &["ingest", "--path", placed(home.path()).to_str().unwrap()],
+    );
+
+    let stderr = String::from_utf8_lossy(&again.stderr);
+    assert_ne!(again.status.code(), Some(0), "{stderr}");
+    assert!(stderr.contains("regenerate it"), "{stderr}");
+    assert_eq!(counted(home.path(), "store_format_refused"), 2);
+}
+
+#[test]
+fn a_store_of_a_newer_schema_exits_3() {
+    let (home, _) = ingested_home();
+    change(
+        home.path(),
+        "UPDATE meta SET value = ?1 WHERE key = 'schema_version'",
+        ["99"],
+    );
+
+    let out = parinn(home.path(), &["verify"]);
+
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(3), "{stderr}");
+    assert!(stderr.contains("newer than this parinn"), "{stderr}");
 }

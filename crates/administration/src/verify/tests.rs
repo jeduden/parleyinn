@@ -843,4 +843,21 @@ fn forged_change_of(
     (device, at)
 }
 
+#[test]
+fn a_refused_digest_says_where_it_lies_when_it_is_known() {
+    let digest = |address: Option<&str>| VerifyError::Digest {
+        address: address.map(str::to_owned),
+        reason: "a digest of an unknown hash".to_owned(),
+    };
+
+    assert_eq!(
+        digest(Some("a:1")).to_string(),
+        "a:1 holds a digest of an unknown hash"
+    );
+    assert_eq!(
+        digest(None).to_string(),
+        "the store holds a digest of an unknown hash"
+    );
+}
+
 mod later;

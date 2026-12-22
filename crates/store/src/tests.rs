@@ -473,6 +473,15 @@ fn errors_explain_themselves() {
     let io = StoreError::Io(std::io::Error::other("x"));
     assert_eq!(io.to_string(), "the store file: x");
     assert!(std::error::Error::source(&io).is_some());
+    let digest = StoreError::Digest {
+        address: None,
+        error: Box::new(record::digest::RecordDigestError::UnknownHash),
+    };
+    assert_eq!(
+        digest.to_string(),
+        "the store holds a digest of an unknown hash"
+    );
+    assert!(std::error::Error::source(&digest).is_some());
 }
 
 #[test]
