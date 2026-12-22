@@ -72,7 +72,10 @@ fn another_version_of_a_pinned_package_is_installed_over() {
     let (out, ran) = apt_install("installed 1:18.1.3-1", 0);
 
     assert!(out.status.success(), "{out:?}");
-    assert!(ran.contains(&format!("--no-install-recommends {PIN}")), "{ran}");
+    assert!(
+        ran.contains(&format!("--no-install-recommends {PIN}")),
+        "{ran}"
+    );
 }
 
 #[test]
@@ -80,6 +83,9 @@ fn an_update_that_fails_still_tries_the_install_with_the_lists_at_hand() {
     let (out, ran) = apt_install("not-installed ", 100);
 
     assert!(out.status.success(), "{out:?}");
-    assert!(ran.contains(&format!("--no-install-recommends {PIN}")), "{ran}");
+    assert!(
+        ran.contains(&format!("--no-install-recommends {PIN}")),
+        "{ran}"
+    );
     assert!(String::from_utf8_lossy(&out.stdout).contains("::warning::apt-get update failed"));
 }
