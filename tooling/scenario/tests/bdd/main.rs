@@ -75,6 +75,7 @@ mod record_search;
 mod record_servers;
 mod record_store;
 mod record_transcript;
+mod restore;
 mod security;
 mod security_boundary;
 mod security_envelope;

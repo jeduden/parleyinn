@@ -32,7 +32,7 @@ Feature: Restore and injection (INJ)
       | clear   |
       | fork    |
 
-  @INJ-03 @P0 @I2 @pending
+  @INJ-03 @P0 @I2
   Scenario: the restore builder accepts only TrustedText
     Given the `restore_block` crate's code
     When a crate outside the `restore_block` crate tries to construct a TrustedText value

@@ -17,6 +17,39 @@ const RECALL_HINT: &str = "The event_search recall tool reaches the full history
 const LINE_BREAK: &str = "\n";
 
 /// Text that may reach a restore block. Nothing changes it once built.
+///
+/// Another crate takes and passes it:
+///
+/// ```
+/// use restore_block::{TrustedText, block, pin_lines};
+///
+/// let built: TrustedText = block(&pin_lines(&[]).lines);
+/// assert!(!built.as_str().is_empty());
+/// ```
+///
+/// It builds none of its own (INJ-03): the constructor is private,
+///
+/// ```compile_fail,E0624
+/// use restore_block::TrustedText;
+///
+/// let built: TrustedText = TrustedText::fixed("recalled");
+/// ```
+///
+/// so is the field,
+///
+/// ```compile_fail,E0423
+/// use restore_block::TrustedText;
+///
+/// let built: TrustedText = TrustedText(String::from("recalled"));
+/// ```
+///
+/// and no conversion makes one:
+///
+/// ```compile_fail,E0277
+/// use restore_block::TrustedText;
+///
+/// let built: TrustedText = TrustedText::from(String::from("recalled"));
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TrustedText(String);
 
