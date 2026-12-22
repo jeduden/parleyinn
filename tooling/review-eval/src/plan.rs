@@ -14,7 +14,6 @@ use serde::{Deserialize, Serialize};
 use crate::CASES;
 use crate::component::{self, file_of, suite_of};
 
-
 /// One component to run, and why.
 ///
 /// Main's cases judge a component main already has, so a change cannot
