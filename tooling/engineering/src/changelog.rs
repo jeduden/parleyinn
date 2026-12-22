@@ -4,7 +4,8 @@
 //! changelog.
 
 use std::fs;
-use std::io;
+use std::io::{self, Write};
+use std::path::Path;
 
 use crate::Checkout;
 use crate::privacy::list_item;
@@ -150,6 +151,74 @@ pub fn problems(c: &Checkout) -> Vec<String> {
     out.extend(entries(c).1);
 
     out
+}
+
+/// Writes the unreleased entries into [`CHANGELOG`] as the section of
+/// `version`, released on `date`, and removes their files.
+///
+/// # Errors
+///
+/// Fails, changing nothing, when [`problems`] finds any, when there is
+/// no entry or `version` has its section already; and when a file cannot
+/// be written or removed.
+pub fn join(c: &Checkout, version: &str, date: &str) -> Result<(), String> {
+    let found = problems(c);
+    if !found.is_empty() {
+        return Err(found.join("\n"));
+    }
+    let (entries, _) = entries(c);
+    if entries.is_empty() {
+        return Err(format!("{DIR} holds no entry to release"));
+    }
+    let changelog = c.read_raw(CHANGELOG)?;
+    let heading = format!("## {version}, ");
+    if changelog.lines().any(|l| l.starts_with(&heading)) {
+        return Err(format!("{CHANGELOG} already has a section for {version}"));
+    }
+    let bullets: String = entries.iter().map(|(_, text)| text.as_str()).collect();
+    let joined = with_section(&changelog, &format!("{heading}{date}\n\n{bullets}"));
+    fs::write(c.root.join(CHANGELOG), joined).map_err(|e| format!("write {CHANGELOG}: {e}"))?;
+    for (path, _) in &entries {
+        fs::remove_file(c.root.join(path)).map_err(|e| format!("remove {path}: {e}"))?;
+    }
+
+    Ok(())
+}
+
+/// `changelog` with `section` below its unreleased section, which it
+/// holds.
+fn with_section(changelog: &str, section: &str) -> String {
+    let released = changelog
+        .find(UNRELEASED)
+        .and_then(|from| changelog[from..].find("\n## ").map(|at| from + at + 1));
+    match released {
+        Some(at) => {
+            let (above, below) = changelog.split_at(at);
+            format!("{above}{section}\n{below}")
+        }
+        None => format!("{}\n\n{section}", changelog.trim_end()),
+    }
+}
+
+/// The `changelog-join` command: joins the entries of the checkout at
+/// `root` for the version and date of `args`, and returns its exit code.
+pub fn run(root: &Path, args: &[String], err: &mut dyn Write) -> u8 {
+    let (code, message) = match args {
+        [version, date] if version.starts_with('v') && !date.trim().is_empty() => {
+            match join(&Checkout::new(root), version, date) {
+                Ok(()) => return 0,
+                Err(e) => (1, format!("changelog-join: {e}")),
+            }
+        }
+        _ => (
+            2,
+            "usage: changelog-join vX.Y.Z \"D Month YYYY\", run at the repository root".to_owned(),
+        ),
+    };
+    // A terminal that cannot be written to leaves the exit code.
+    let _ = writeln!(err, "{message}");
+
+    code
 }
 
 #[cfg(test)]

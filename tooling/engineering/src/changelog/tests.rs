@@ -128,3 +128,119 @@ fn an_entry_that_cannot_be_read_is_a_problem() {
     assert_eq!(got.len(), 1, "{got:?}");
     assert!(got[0].starts_with(&format!("read {NAMED}: ")), "{}", got[0]);
 }
+
+fn text(c: &Checkout) -> String {
+    c.read_raw(CHANGELOG).unwrap()
+}
+
+#[test]
+fn a_release_joins_the_entries_newest_first_and_removes_their_files() {
+    let older = "---\nsummary: x\n---\n\n# Older\n\n- Older.\n\n";
+    let (dir, c) = checkout(&[
+        (CHANGELOG, EMPTY),
+        (NAMED, older),
+        ("docs/changelog/2602010000-b.md", ENTRY),
+    ]);
+
+    assert_eq!(join(&c, "v0.2.0", "2 June 2026"), Ok(()));
+
+    assert_eq!(
+        text(&c),
+        "# Changelog\n\n## Unreleased\n\nEntries are in files.\n\n\
+         ## v0.2.0, 2 June 2026\n\n\
+         - A thing\n  goes on.\n\n  And on.\n- Another.\n- Older.\n\n\
+         ## v0.1.0, 1 May 2026\n\n- old\n"
+    );
+    assert_eq!(fs::read_dir(dir.path().join(DIR)).unwrap().count(), 0);
+    assert_eq!(problems(&c), Vec::<String>::new());
+}
+
+#[test]
+fn the_first_release_is_written_at_the_end() {
+    let first = "# Changelog\n\n## Unreleased\n\nEntries are in files.\n";
+    let (_dir, c) = checkout(&[(CHANGELOG, first), (NAMED, "- A.\n")]);
+
+    assert_eq!(join(&c, "v0.1.0", "1 May 2026"), Ok(()));
+
+    assert_eq!(
+        text(&c),
+        format!("{first}\n## v0.1.0, 1 May 2026\n\n- A.\n")
+    );
+}
+
+#[test]
+fn a_join_that_cannot_be_whole_changes_nothing() {
+    let bad = "- A.\n\nProse.\n";
+    for (files, version, want) in [
+        (vec![(CHANGELOG, EMPTY)], "v0.2.0", "holds no entry"),
+        (
+            vec![(CHANGELOG, EMPTY), (NAMED, ENTRY)],
+            "v0.1.0",
+            "already has a section for v0.1.0",
+        ),
+        (
+            vec![(CHANGELOG, EMPTY), (NAMED, bad)],
+            "v0.2.0",
+            "is no `- ` bullet",
+        ),
+    ] {
+        let (dir, c) = checkout(&files);
+
+        let got = join(&c, version, "2 June 2026").unwrap_err();
+
+        assert!(got.contains(want), "{got}");
+        assert_eq!(text(&c), EMPTY);
+        assert_eq!(dir.path().join(NAMED).exists(), files.len() > 1);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_changelog_that_cannot_be_written_keeps_the_entries() {
+    let (dir, c) = checkout(&[(CHANGELOG, EMPTY), (NAMED, ENTRY)]);
+    let changelog = dir.path().join(CHANGELOG);
+    let mut read_only = fs::metadata(&changelog).unwrap().permissions();
+    read_only.set_readonly(true);
+    fs::set_permissions(&changelog, read_only).unwrap();
+    // Root writes a read-only file, so there is nothing to refuse.
+    if fs::OpenOptions::new().write(true).open(&changelog).is_ok() {
+        return;
+    }
+
+    let got = join(&c, "v0.2.0", "2 June 2026").unwrap_err();
+
+    assert!(got.starts_with("write CHANGELOG.md: "), "{got}");
+    assert!(dir.path().join(NAMED).exists());
+}
+
+fn ran(c: &Checkout, args: &[&str]) -> (u8, String) {
+    let args: Vec<String> = args.iter().map(|a| (*a).to_owned()).collect();
+    let mut err = Vec::new();
+    let code = run(&c.root, &args, &mut err);
+
+    (code, String::from_utf8(err).unwrap())
+}
+
+#[test]
+fn the_command_joins_with_a_version_and_a_date() {
+    let (_dir, c) = checkout(&[(CHANGELOG, EMPTY), (NAMED, ENTRY)]);
+
+    assert_eq!(ran(&c, &["v0.2.0", "2 June 2026"]), (0, String::new()));
+
+    assert!(text(&c).contains("## v0.2.0, 2 June 2026"));
+}
+
+#[test]
+fn the_command_says_how_it_is_called_and_why_it_failed() {
+    let (_dir, c) = checkout(&[(CHANGELOG, EMPTY)]);
+
+    for args in [&["v0.2.0"][..], &["0.2.0", "2 June 2026"], &["v0.2.0", " "]] {
+        let (code, err) = ran(&c, args);
+
+        assert_eq!(code, 2, "{args:?}");
+        assert!(err.starts_with("usage: changelog-join vX.Y.Z"), "{err}");
+    }
+    let (code, err) = ran(&c, &["v0.2.0", "2 June 2026"]);
+    assert_eq!(code, 1);
+    assert!(err.starts_with("changelog-join: "), "{err}");
+}
