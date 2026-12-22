@@ -845,3 +845,65 @@ fn forged_change_of(
 }
 
 mod later;
+
+#[test]
+fn an_untagged_key_or_a_stripped_signature_list_in_a_certificate_is_refused() {
+    let f = fixture();
+    let untagged = f.ingest.certificate["seat_key"]
+        .as_str()
+        .unwrap()
+        .replace("ed25519:", "");
+    for (field, bad) in [("seat_key", json!(untagged)), ("signatures", json!([]))] {
+        let mut cert = f.ingest.certificate.clone();
+        cert[field] = bad;
+        f.sql(&format!(
+            "UPDATE seats SET certificate = '{cert}' WHERE writer = '{}'",
+            f.ingest.writer
+        ));
+
+        let err = verify(&f.store, &f.node.device().public()).unwrap_err();
+
+        assert_eq!((err.class(), err.check()), ("seat", "hash chain"), "{err}");
+        assert_eq!(err.address(), None);
+        assert!(matches!(err, VerifyError::Algorithm { .. }), "{err}");
+        assert!(
+            err.to_string().starts_with(&format!(
+                "writer {}: its seat certificate is refused: ",
+                f.ingest.writer
+            )),
+            "{err}"
+        );
+    }
+}
+
+#[test]
+fn a_key_event_with_an_untagged_signature_is_refused_naming_its_address() {
+    let mut f = fixture();
+    let device = f.node.device_writer();
+    let recovery = key::signing::PublicKey::from_bytes([7; 32]);
+    let event = KeyEvent::minted(f.node.device(), &recovery).unwrap();
+    let mut content = event.to_value();
+    content["signatures"] = json!([event.signatures[0].to_hex()]);
+    f.store
+        .append(
+            device,
+            &[NewEvent {
+                kind: EventKind::KeyEvent,
+                provenance: Provenance::Structural,
+                content,
+                commitment_key: CommitmentKey::from_bytes([1; 32]),
+                transcript_timestamp: None,
+            }],
+        )
+        .unwrap();
+
+    let err = verify(&f.store, &f.node.device().public()).unwrap_err();
+
+    assert_eq!(err.class(), "key_event");
+    let at = err.address().unwrap().to_owned();
+    assert!(
+        err.to_string()
+            .starts_with(&format!("the key event at {at} is refused: signatures: ")),
+        "{err}"
+    );
+}

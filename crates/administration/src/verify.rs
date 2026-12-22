@@ -108,6 +108,16 @@ pub enum VerifyError {
     Tombstone { address: String, reason: String },
     /// The key event at this address does not check.
     KeyEvent { address: String, reason: String },
+    /// A seat certificate or key event was refused for the signature
+    /// algorithm it names, or for one it lacks (ADR-2612061900).
+    Algorithm {
+        /// The class of what was refused: `seat` or `key_event`.
+        class: &'static str,
+        /// The key event's address, or the writer whose certificate it
+        /// is.
+        at: String,
+        source: key::KeyError,
+    },
     /// The certificate record at this address names no seat the store
     /// holds.
     Record { address: String },
@@ -153,6 +163,7 @@ impl VerifyError {
             Self::Content { .. } => "content",
             Self::Tombstone { .. } => "tombstone",
             Self::KeyEvent { .. } => "key_event",
+            Self::Algorithm { class, .. } => class,
             Self::Record { .. } => "certificate_record",
             Self::Provenance { .. } => "provenance",
             Self::Seat { .. } => "seat",
@@ -177,6 +188,7 @@ impl VerifyError {
             Self::Broken { .. }
             | Self::Tombstone { .. }
             | Self::KeyEvent { .. }
+            | Self::Algorithm { .. }
             | Self::Record { .. }
             | Self::Provenance { .. }
             | Self::Seat { .. }
@@ -204,6 +216,7 @@ impl VerifyError {
             | Self::Record { address }
             | Self::Provenance { address, .. }
             | Self::Payload { address, .. } => Some(address),
+            Self::Algorithm { class, at, .. } => (*class == "key_event").then_some(at.as_str()),
             Self::Seat { .. }
             | Self::Genesis(_)
             | Self::Derived { .. }
@@ -238,6 +251,14 @@ impl fmt::Display for VerifyError {
             }
             Self::KeyEvent { address, reason } => {
                 write!(f, "the key event at {address} does not check: {reason}")
+            }
+            Self::Algorithm {
+                class: "key_event",
+                at,
+                source,
+            } => write!(f, "the key event at {at} is refused: {source}"),
+            Self::Algorithm { at, source, .. } => {
+                write!(f, "writer {at}: its seat certificate is refused: {source}")
             }
             Self::Record { address } => write!(
                 f,
@@ -409,6 +430,7 @@ pub fn verify(store: &Store, node_key: &PublicKey) -> Result<Report, VerifyError
         .collect();
     chain::check_heads(&record).map_err(broken)?;
     let certs = certificates(&writers, &seats)?;
+    key_event_algorithms(&certs, &held, &full)?;
     let inceptions = inceptions(&certs, &held, &full)?;
     genesis(node_key, &certs, &held, &inceptions)?;
     let recorded = certificate_records(&held, &certs, &inceptions, &full)?;
@@ -665,6 +687,45 @@ fn opens(stored: &Stored) -> bool {
     }
 }
 
+/// Checks the signature algorithms of every key event before anything
+/// reads them as inceptions, so that a refused one is named for what it
+/// is rather than as a missing inception: each parses, and a device
+/// seat's `minted` of the key that certified it holds that key's
+/// signature list.
+fn key_event_algorithms(
+    certs: &BTreeMap<WriterId, SeatCertificate>,
+    held: &BTreeMap<WriterId, Vec<Stored>>,
+    full: &dyn Fn(Address) -> String,
+) -> Result<(), VerifyError> {
+    for (writer, log) in held {
+        let device_key = certs
+            .get(writer)
+            .filter(|c| c.seat_kind == SeatKind::Device)
+            .map(|c| c.certifying_key);
+        let events = log
+            .iter()
+            .filter(|s| s.link.header.kind == EventKind::KeyEvent);
+        for stored in events {
+            let content = stored.content.as_ref().unwrap_or(&Value::Null);
+            let checked = KeyEvent::from_value(content).and_then(|e| match device_key {
+                Some(key) if e.key == key.fingerprint() => e.check_minted(&key),
+                _ => Ok(()),
+            });
+            if let Err(source) = checked
+                && source.is_algorithm_refusal()
+            {
+                return Err(VerifyError::Algorithm {
+                    class: "key_event",
+                    at: full(stored.link.header.address),
+                    source,
+                });
+            }
+        }
+    }
+
+    Ok(())
+}
+
 /// Every writer's seat certificate, each checked and naming its own
 /// seat.
 fn certificates(
@@ -682,7 +743,17 @@ fn certificates(
             .ok_or_else(|| seat_error("no seat certificate names it".to_owned()))?;
         let cert = SeatCertificate::from_value(&seat.certificate)
             .and_then(|c| c.check().map(|()| c))
-            .map_err(|e| seat_error(format!("its seat certificate: {e}")))?;
+            .map_err(|e| {
+                if e.is_algorithm_refusal() {
+                    VerifyError::Algorithm {
+                        class: "seat",
+                        at: writer.to_string(),
+                        source: e,
+                    }
+                } else {
+                    seat_error(format!("its seat certificate: {e}"))
+                }
+            })?;
         if cert.writer_id() != *writer || cert.seat_id() != seat.seat || cert.room != seat.room {
             return Err(seat_error(
                 "its seat certificate names another seat".to_owned(),

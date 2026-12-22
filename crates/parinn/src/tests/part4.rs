@@ -933,3 +933,43 @@ fn limited_log_fields_are_audited_one_entry_each() {
     );
     assert_eq!(entries[before].detail, crate::SCAN_LIMITED_DETAIL);
 }
+
+#[test]
+fn verify_refuses_and_counts_an_untagged_certificate() {
+    let p = Process::new();
+    p.invoke(&["ingest", "--path", &p.transcript("a\n")], &DEV);
+    store_sql(
+        &p,
+        "UPDATE seats SET certificate = replace(certificate, 'ed25519:', '')",
+    );
+
+    let (code, _, err) = p.invoke(&["verify"], &DEV);
+
+    assert_eq!(code, EXIT_INTEGRITY, "{err}");
+    assert!(err.contains("regenerate the store"), "{err}");
+    assert!(audit_text(&p).contains("algorithm_refused"));
+}
+
+#[test]
+fn an_untagged_device_key_is_refused_and_counted_by_verify_and_ingest() {
+    for command in ["verify", "ingest"] {
+        let p = Process::new();
+        let transcript = p.transcript("a\n");
+        p.invoke(&["ingest", "--path", &transcript], &DEV);
+        let key = p.parinn_home().join("keys/device.key");
+        let tagged = std::fs::read_to_string(&key).unwrap();
+        std::fs::write(&key, tagged.replace("ed25519:", "")).unwrap();
+        assert!(!audit_text(&p).contains("algorithm_refused"));
+        let args: &[&str] = if command == "verify" {
+            &["verify"]
+        } else {
+            &["ingest", "--path", &transcript]
+        };
+
+        let (code, _, err) = p.invoke(args, &DEV);
+
+        assert_eq!(code, EXIT_FAILURE, "{command}: {err}");
+        assert!(err.contains("regenerate the store"), "{command}: {err}");
+        assert!(audit_text(&p).contains("algorithm_refused"), "{command}");
+    }
+}

@@ -47,10 +47,10 @@ pub struct SeatCertificate {
     pub ingest_seat: bool,
     /// The device key that certified the seat key.
     pub certifying_key: PublicKey,
-    /// The certifying_key's signature over the body.
-    pub signature: Signature,
+    /// The certifying_key's signature list over the body.
+    pub signatures: Vec<Signature>,
     /// The seat key's signature over the body and the certifying_key's
-    /// signature.
+    /// signature list.
     pub countersignature: Signature,
 }
 
@@ -72,8 +72,8 @@ impl SeatCertificate {
         let (seat_key, certifying_key) = (seat.public(), device.public());
         let body = body(room, seat_key, seat_kind, ingest_seat, certifying_key);
         let kind = SignatureKind::SeatCertificate;
-        let signature = device.sign(kind, &body)?;
-        let countersignature = seat.sign(kind, &countersigned(&body, &signature))?;
+        let signatures = vec![device.sign(kind, &body)?];
+        let countersignature = seat.sign(kind, &countersigned(&body, &signatures))?;
 
         Ok(Self {
             room,
@@ -81,7 +81,7 @@ impl SeatCertificate {
             seat_kind,
             ingest_seat,
             certifying_key,
-            signature,
+            signatures,
             countersignature,
         })
     }
@@ -100,12 +100,12 @@ impl SeatCertificate {
             self.certifying_key,
         );
         let kind = SignatureKind::SeatCertificate;
-        verify(&self.certifying_key, kind, &body, &self.signature)?;
+        verify(&self.certifying_key, kind, &body, &self.signatures)?;
         verify(
             &self.seat_key,
             kind,
-            &countersigned(&body, &self.signature),
-            &self.countersignature,
+            &countersigned(&body, &self.signatures),
+            std::slice::from_ref(&self.countersignature),
         )
     }
 
@@ -130,7 +130,7 @@ impl SeatCertificate {
             "seat_kind": self.seat_kind.as_str(),
             "ingest_seat": self.ingest_seat,
             "certifying_key": self.certifying_key.to_string(),
-            "signature": self.signature.to_string(),
+            "signatures": self.signatures.iter().map(ToString::to_string).collect::<Vec<_>>(),
             "countersignature": self.countersignature.to_string(),
         })
     }
@@ -146,8 +146,10 @@ impl SeatCertificate {
                 .as_str()
                 .ok_or_else(|| KeyError::Malformed(format!("seat certificate: no {field}")))
         };
-        let named = |field: &str, e: KeyError| {
-            KeyError::Malformed(format!("seat certificate {field}: {e}"))
+        let named = |field: &'static str, e: KeyError| {
+            e.in_field(field, |e| {
+                KeyError::Malformed(format!("seat certificate {field}: {e}"))
+            })
         };
         let room = RoomId::parse(text("room")?)
             .map_err(|e| KeyError::Malformed(format!("seat certificate room: {e}")))?;
@@ -160,14 +162,21 @@ impl SeatCertificate {
 
         Ok(Self {
             room,
-            seat_key: PublicKey::from_hex(text("seat_key")?).map_err(|e| named("seat_key", e))?,
+            seat_key: PublicKey::parse(text("seat_key")?).map_err(|e| named("seat_key", e))?,
             seat_kind,
             ingest_seat,
-            certifying_key: PublicKey::from_hex(text("certifying_key")?)
+            certifying_key: PublicKey::parse(text("certifying_key")?)
                 .map_err(|e| named("certifying_key", e))?,
-            signature: Signature::from_hex(text("signature")?)
-                .map_err(|e| named("signature", e))?,
-            countersignature: Signature::from_hex(text("countersignature")?)
+            signatures: value["signatures"]
+                .as_array()
+                .ok_or_else(|| KeyError::Malformed("seat certificate: no signatures".to_owned()))?
+                .iter()
+                .map(|v| {
+                    let text = v.as_str().unwrap_or_default();
+                    Signature::parse(text).map_err(|e| named("signatures", e))
+                })
+                .collect::<Result<_, _>>()?,
+            countersignature: Signature::parse(text("countersignature")?)
                 .map_err(|e| named("countersignature", e))?,
         })
     }
@@ -201,10 +210,15 @@ fn body(
 }
 
 /// What the seat key countersigns: the body and the certifying_key's
-/// signature.
-fn countersigned(body: &Value, signature: &Signature) -> Value {
+/// signature list.
+fn countersigned(body: &Value, signatures: &[Signature]) -> Value {
     let mut out = body.clone();
-    out["signature"] = json!(signature.to_string());
+    out["signatures"] = json!(
+        signatures
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+    );
 
     out
 }

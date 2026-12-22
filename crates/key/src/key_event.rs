@@ -99,7 +99,7 @@ impl KeyEvent {
     }
 
     /// Checks that it is a `minted` of `key`: an inception that follows
-    /// and replaces nothing, signed once, by `key`.
+    /// and replaces nothing, whose signature list is `key`'s.
     ///
     /// # Errors
     ///
@@ -113,11 +113,7 @@ impl KeyEvent {
         if self.key != key.fingerprint() {
             return malformed("it names another key");
         }
-        let [signature] = self.signatures.as_slice() else {
-            return malformed("want one signature");
-        };
-
-        verify(key, SignatureKind::KeyEvent, &self.body(), signature)
+        verify(key, SignatureKind::KeyEvent, &self.body(), &self.signatures)
     }
 
     /// What its signatures sign: everything but them.
@@ -179,9 +175,8 @@ impl KeyEvent {
             signatures: list("signatures")?
                 .iter()
                 .map(|v| {
-                    v.as_str()
-                        .and_then(|t| Signature::from_hex(t).ok())
-                        .ok_or_else(|| malformed("signatures"))
+                    Signature::parse(v.as_str().unwrap_or_default())
+                        .map_err(|e| e.in_field("signatures", |_| malformed("signatures")))
                 })
                 .collect::<Result<_, _>>()?,
         })
