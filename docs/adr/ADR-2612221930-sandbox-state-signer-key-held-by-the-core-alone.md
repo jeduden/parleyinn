@@ -123,7 +123,7 @@ key, so no principal act can yet stand behind a measurement.
    (item 10), and widens nothing there.
 6. **Before PRV-10: provisioned, unendorsed.** Before PRV-10 ships, the
    signer's public key is a provisioning fact, not a principal act: it
-   is pinned when the enforcing node is set up, at a path the sandbox's
+   is provisioned when the enforcing node is set up, at a path the sandbox's
    subject cannot write. A state verified against it is shown as
    "provisioned, unendorsed". It counts no risk as blocked and unlocks
    nothing I2 or OWN-22 gates. Once PRV-10 ships, a unit measurement or
@@ -276,7 +276,7 @@ stay open.
 - Trust a widening act typed in the sandbox when a state says the
   sandbox blocks R7. Rejected: R7 is the agent at the terminal by
   design; only a device outside it separates the two.
-- Let a signer pinned before PRV-10 count as endorsed. Rejected: no
+- Let a signer provisioned before PRV-10 count as endorsed. Rejected: no
   principal act stands behind it, so it would loosen what I2 gates on
   whoever set up the sandbox.
 - Probe at every run start. Rejected: its cases are attacks beside live
