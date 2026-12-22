@@ -1,35 +1,33 @@
 ---
 n: 8
-title: "An edit adds a pin version and keeps every earlier one"
+title: "The builder takes trusted text, and the block ends with the recall hint"
 status: "✅"
 result: false
 ---
-# Phase 8: pin versions and the unpin
+# Phase 8: the builder takes trusted text, with the recall hint
 
-Requirements. PIN-04: a pin version is immutable, an edit adds one and
-keeps every earlier one and the pin's type and priority, and changing
-its type, priority or room is an unpin then a new pin.
+Requirements. INJ-03: the restore builder accepts only `TrustedText`,
+which only the `restore_block` crate builds. INJ-06: an identical record
+yields a byte-identical restore block. INJ-09: content with provenance
+`harness_text`, a compaction summary included, never appears in a restore
+block. Of INJ-01, the recall hint alone. Invariants I2, I3 and I10 hold
+them.
 
-BDD coverage decision: `@PIN-04` drops `@pending`, its steps bound in
-`tooling/scenario/tests/bdd/pins.rs`. No `@S<n>` scenario applies.
+Design. `pin_lines` makes the qualifying pins' lines and counts those it
+refuses. `block` takes `TrustedText` alone and ends with the recall hint,
+one fixed line naming the `event_search` tool. The pins heading stands
+only above pin lines, so a compaction restart with no restoring pin still
+returns a block. Other `SessionStart` sources stay as they were.
 
-Design. `parinn pin edit PIN TEXT` and `parinn pin unpin PIN` name a
-pin by the address of its creating event and record the widening acts
-`pin_edit` and `pin_unpin` in the device seat's writer, or the neutral
-`verdict_unpin` for a verdict pin (OWN-11). The new text
-passes every check an added pin's text passes. Pins are folded from the
-three pin acts (I10), so the restore block holds the current version of
-each pin not unpinned.
+BDD coverage decision: `@INJ-03`, `@INJ-06` and `@INJ-09` drop `@pending`
+and bind in `tooling/scenario/tests/bdd/restore.rs`. `@INJ-01` stays
+`@pending`: PIN-10's statement and the landmark index are not built.
+`@INJ-08` stays `@pending`: it needs a structural field in the block.
 
-Not in this phase. A configuration pin edited or removed in the
-configuration still adds no version and unpins nothing: its slot is not
-yet recorded on its pin act. The room acts PIN-01 names for a pin of a
-type that does not restore wait for room acts, as `parinn pin add`
-does.
+RED. The unit tests of `restore_block` name `pin_lines`; each bound
+scenario fails as unbound, and `@INJ-03` finds no `compile_fail` doctest.
 
-RED. `@PIN-04` fails: there is no `pin edit`.
+GREEN. The builder, the doctests and the steps.
 
-GREEN. The two acts, the fold and the two CLI words.
-
-Gate. `@PIN-04` passes under cucumber; fmt, clippy and
-`mdsmith check .` pass.
+Gate. `@INJ-03`, `@INJ-06` and `@INJ-09` pass under cucumber; fmt, clippy
+and `mdsmith check .` pass.
