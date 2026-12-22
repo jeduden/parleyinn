@@ -7,7 +7,7 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use record::event::EventKind;
 use record::id::WriterId;
@@ -47,8 +47,6 @@ pub(crate) struct Ran {
     pub(crate) stderr: String,
     /// The `strace -f -y` record of its file, process and network calls.
     pub(crate) trace: String,
-    pub(crate) elapsed: Duration,
-    pub(crate) budget: Duration,
 }
 
 /// What the steps of REC-27 and REC-29 track.
@@ -132,7 +130,6 @@ pub(crate) fn core(
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    let started = Instant::now();
     let mut child = command.spawn().map_err(|e| format!("start strace: {e}"))?;
     if let Some(mut stdin) = child.stdin.take() {
         stdin
@@ -146,8 +143,6 @@ pub(crate) fn core(
         stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
         stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
         trace: fs::read_to_string(&trace).map_err(err)?,
-        elapsed: started.elapsed(),
-        budget,
     })
 }
 

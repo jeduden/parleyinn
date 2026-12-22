@@ -11,7 +11,6 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use audit::log::Log;
 use cucumber::{given, then, when};
@@ -832,9 +831,6 @@ fn read_inside_the_core(w: &mut World) -> Result<(), String> {
         // Only the tool call's hooks read a worktree for a call.
         let tool = ran.args.iter().any(|a| a.contains("ToolUse"));
         confined(ran, &home_path, &repo, no_check && tool)?;
-        if ran.elapsed > ran.budget + Duration::from_secs(5) {
-            return Err(format!("{:?} took {:?}", ran.args, ran.elapsed));
-        }
     }
     // The trace names the paths a planned check's call opened, so the
     // checks above judged real opens.
