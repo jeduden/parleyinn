@@ -211,3 +211,14 @@ fn an_unpin_act_takes_off_only_a_pin_of_its_own_kind() {
     assert_eq!(pins(&[add(1, "constraint"), wrong_verdict]).len(), 1);
     assert_eq!(pins(&[add(1, "verdict"), unpin_of(2, 1)]).len(), 1);
 }
+
+#[test]
+fn a_version_of_an_unpinned_pin_was_once_pinned_with_its_type_and_priority() {
+    let acts = [add(1, "fact"), edit_of(2, 1, "two"), unpin_of(3, 1)];
+
+    assert!(ever_pinned(&acts, "Never push to main", "fact", 1));
+    assert!(ever_pinned(&acts, "two", "fact", 1));
+    assert!(!ever_pinned(&acts, "three", "fact", 1));
+    assert!(!ever_pinned(&acts, "two", "intent", 1));
+    assert!(!ever_pinned(&acts, "two", "fact", 2));
+}
