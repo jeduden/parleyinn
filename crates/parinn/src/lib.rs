@@ -88,6 +88,7 @@ commands:
   configuration accept [--json]          accept the configuration (widening)
   counter ack [--json]                   acknowledge the counters (neutral)
   install [--scope user] [--yes]         register the hooks and the MCP server, showing the diff first
+  uninstall [--scope user] [--remove NAME|all] [--keep NAME]  remove what install added (widening)
   doctor [--json]                        fail while a counter rose since the last acknowledgement
   event search WORDS [--room ID] [--k N] find events by their text, as event_search does
   event expand RANGE [--room ID]         read an address range, as event_expand does; --cursor C continues one
