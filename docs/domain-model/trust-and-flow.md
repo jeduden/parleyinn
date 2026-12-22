@@ -169,7 +169,7 @@ version
   (ADM-07).
 - **Structured log**: A line for each operation ParleyInn's components perform,
   one JSON object a line in `logs/parinn.jsonl` or, where the
-  `structured_log.target` settings key says so, on stderr, a hook handler's
+  `structured_log.destination` settings key says so, on stderr, a hook handler's
   only in the file, every field redacted first (ENG-05, OPS-05). It is
   neither the audit log nor a writer log: it holds no counter and no hash
   chain, and nothing derived is built from it.

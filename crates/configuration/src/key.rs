@@ -199,7 +199,7 @@ const FIXED: &[(&str, Spec)] = &[
         ),
     ),
     (
-        "structured_log.target",
+        "structured_log.destination",
         spec(
             Kind::Choice(&["file", "stderr"]),
             Some(Default::Text("file")),

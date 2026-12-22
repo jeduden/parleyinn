@@ -1,8 +1,9 @@
 //! The steps of SRS §5.10, observability (OPS). `@OPS-02`, `@OPS-03`
 //! and `@OPS-05` are bound: the audit log's chain across a rotation,
 //! `parinn doctor` failing while a counter rose since the counters were
-//! last acknowledged, and where the structured log's lines go. A hook a step runs is the built core's `parinn
-//! hook`, confined, with the hook input on its stdin.
+//! last acknowledged, and where the structured log's lines go. A hook a
+//! step runs is the built core's `parinn hook`, confined, with the hook
+//! input on its stdin.
 
 use std::fs;
 use std::io::Write as _;
@@ -254,7 +255,7 @@ fn ingests_a_secret(w: &mut World) -> Result<(), String> {
 
 /// Where `logging is configured to` sends the structured log.
 #[derive(Debug, Default)]
-struct LogTarget {
+struct LogDestination {
     stderr: bool,
 }
 
@@ -268,7 +269,7 @@ fn logging_configured(w: &mut World, target: String) -> Result<(), String> {
     use std::os::unix::fs::OpenOptionsExt;
 
     let stderr = target == "stderr";
-    w.section::<LogTarget>().stderr = stderr;
+    w.section::<LogDestination>().stderr = stderr;
     let home = first_start(w)?;
     let setting = if stderr { "stderr" } else { "file" };
     fs::OpenOptions::new()
@@ -276,7 +277,7 @@ fn logging_configured(w: &mut World, target: String) -> Result<(), String> {
         .create_new(true)
         .mode(0o600)
         .open(home.root().join("config.toml"))
-        .and_then(|mut f| writeln!(f, "structured_log.target = \"{setting}\""))
+        .and_then(|mut f| writeln!(f, "structured_log.destination = \"{setting}\""))
         .map_err(|e| e.to_string())?;
     // A transcript for `parinn ingest --all` to log.
     let transcript = session_path(w, "ops-log")?;
@@ -298,7 +299,7 @@ fn log_object(line: &str) -> Result<Value, String> {
     regex = r#"^every line written to (?:the file "logs/parinn\.jsonl"|stderr) is a JSON object with "time", "level" and "msg"$"#
 )]
 fn every_line_is_an_object(w: &mut World) -> Result<(), String> {
-    let stderr = w.section::<LogTarget>().stderr;
+    let stderr = w.section::<LogDestination>().stderr;
     let file = log_file(w)?;
     let out = last_run(w)?;
     if !out.status.success() {

@@ -243,7 +243,7 @@ impl Default for LogSettings {
 /// principal's configuration and managed policy name (SEC-08), compiled
 /// at the first event, so a run that logs nothing starts no slower.
 /// It never writes to stderr, as a hook handler's log must not; every
-/// other command's is [`command_log`]'s.
+/// other command's is [`command_structured_log`]'s.
 /// While the principal's configuration fails, its patterns are unknown,
 /// so no line is written; each is counted as dropped.
 #[must_use]
@@ -267,7 +267,7 @@ fn log_where(
     clock: fn() -> u64,
     may_use_stderr: bool,
 ) -> structured_log::StructuredLog {
-    let target_settings = settings.clone();
+    let destination_settings = settings.clone();
     let (compile_home, compile_os_home) = (parinn_home.clone(), home.clone());
     // With no home there are no settings layers to read and nowhere to
     // write: the rule set alone, and the log opens nothing.
@@ -290,7 +290,7 @@ fn log_where(
         if home.check_home_id(home_id.as_deref()).is_err() {
             return Ok(None);
         }
-        if may_use_stderr && log_target::set_to_stderr(&home, &target_settings) {
+        if may_use_stderr && log_destination::set_to_stderr(&home, &destination_settings) {
             return Ok(Some(Box::new(io::stderr())));
         }
         let file = structured_log::open_log_file(&home.root().join("logs"))?;
@@ -916,8 +916,8 @@ mod ingest_path;
 mod ingest_report;
 mod install;
 mod licenses;
-mod log_target;
-pub use log_target::command_log;
+mod log_destination;
+pub use log_destination::command_structured_log;
 mod pin;
 mod purge;
 mod quarantine;

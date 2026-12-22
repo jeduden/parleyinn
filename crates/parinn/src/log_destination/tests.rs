@@ -1,6 +1,6 @@
 use std::ffi::OsString;
 
-use super::{carried, command_log, set_to_stderr};
+use super::{carried, command_structured_log, set_to_stderr};
 use crate::LogSettings;
 use crate::tests::{DEV, NOW, Process, logged_lines, set_mode};
 use administration::home::Home;
@@ -21,7 +21,7 @@ fn homed() -> (Process, Home, LogSettings) {
 
 /// Logs one event through the log `command` gets in `p`'s home.
 fn log_as(p: &Process, settings: LogSettings, command: &str) {
-    let log = command_log(
+    let log = command_structured_log(
         Some(command),
         None,
         Some(OsString::from(p.dir.path())),
@@ -38,23 +38,23 @@ fn log_as(p: &Process, settings: LogSettings, command: &str) {
 fn the_setting_names_stderr_and_managed_policy_overrides_the_configuration() {
     let (p, home, settings) = homed();
     assert!(!set_to_stderr(&home, &settings));
-    p.configure("structured_log.target = 'stderr'\n");
+    p.configure("structured_log.destination = 'stderr'\n");
     assert!(set_to_stderr(&home, &settings));
-    p.manage("structured_log.target = 'file'\n");
+    p.manage("structured_log.destination = 'file'\n");
     assert!(!set_to_stderr(&home, &settings));
 }
 
 #[test]
 fn a_repository_configuration_never_moves_the_log() {
     let (p, home, settings) = homed();
-    p.repository("structured_log.target = 'stderr'\n");
+    p.repository("structured_log.destination = 'stderr'\n");
     assert!(!set_to_stderr(&home, &settings));
 }
 
 #[test]
 fn a_hook_handler_logs_to_the_log_file_whatever_the_setting() {
     let (p, _, settings) = homed();
-    p.configure("structured_log.target = 'stderr'\n");
+    p.configure("structured_log.destination = 'stderr'\n");
     set_mode(&p.parinn_home(), 0o700);
 
     log_as(&p, settings.clone(), "status");

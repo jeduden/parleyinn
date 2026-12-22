@@ -11,10 +11,11 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
 
 - Each structured log line has `time`, `level` and `msg` at its top
   level; the message is no longer `fields.message`. The new settings key
-  `structured_log.target` (`file`, the default, or `stderr`) sends a
-  command's log to stderr, except a hook handler's, which goes only to
-  `logs/parinn.jsonl` and now records the handler's failures to read a
-  transcript. No repository configuration can set it. OPS-05 is met.
+  `structured_log.destination` (`file`, the default, or `stderr`) sends
+  a command's structured log to stderr, except a hook handler's, which
+  goes only to `logs/parinn.jsonl` and now logs the handler's failures
+  to read a transcript. No repository configuration can set it. OPS-05
+  is met.
 - A harness session's start and end observations are no longer lost when
   another process keeps the store locked past the hook budget: each is
   held beside the store with no hook order, so it orders nothing, and is

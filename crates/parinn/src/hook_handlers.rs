@@ -248,7 +248,7 @@ impl Job {
     fn within(self) -> Result<Option<String>, Failure> {
         let deadline = self.deadline;
         let (tx, rx) = mpsc::channel();
-        std::thread::spawn(crate::log_target::carried(move || {
+        std::thread::spawn(crate::log_destination::carried(move || {
             let _ = tx.send(hook::guarded(|| self.run()));
         }));
         match rx.recv_timeout(deadline.saturating_duration_since(now_instant())) {
