@@ -269,7 +269,7 @@ Feature: Assumptions register (ASM)
     And a recorded call run in the background either ends before its harness session's "SessionEnd" or is named as outliving it
     And no line the model reads after a "SessionEnd" hook that wrote nothing and exited 0 carries anything of that hook
 
-  @ASM-24 @pending
+  @ASM-24
   Scenario: an "Agent" tool result names its subagent, and a foreground subagent lies between that call and its result (S1, S3)
     Given the recorded harness session "subagent" of Claude Code "supported" with its transcripts
     When its hook inputs and transcript lines are read
