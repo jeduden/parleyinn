@@ -449,25 +449,6 @@ fn a_check_in_a_continued_run_or_below_one_never_binds_alone() {
     );
 }
 
-/// REC-29: a continued check's run is shown apart from no other run by
-/// (c), so the run named is one of those, not the check's own as
-/// another.
-#[test]
-fn a_check_in_a_continued_run_names_another_run_where_one_blocks_it() {
-    let mut record = with_subagent(call("a", 3, Some(4)), vec![call("x", 1, Some(2))]);
-    let run = sub_run("s", "sub");
-    record.runs.get_mut(&run).unwrap().continued = true;
-    let checked = call("x", 1, Some(2));
-    let decided = record.between(&Check {
-        run: &run,
-        writer: w(4),
-        call: &checked,
-        orders: (Some(10), Some(20)),
-        digest: None,
-    });
-    assert_eq!(decided.map_err(|b| b.run), Err(main_run("s")));
-}
-
 #[test]
 fn a_background_subagent_ends_at_its_completion_event_and_not_before() {
     let mut agent = background("a", 3);

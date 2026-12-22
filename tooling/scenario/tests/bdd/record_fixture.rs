@@ -6,7 +6,8 @@
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Output, Stdio};
+use std::sync::mpsc;
 use std::time::Duration;
 
 use record::event::EventKind;
@@ -130,13 +131,16 @@ pub(crate) fn core(
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    // A process group of its own, so a hung start is killed whole.
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut command, 0);
     let mut child = command.spawn().map_err(|e| format!("start strace: {e}"))?;
     if let Some(mut stdin) = child.stdin.take() {
         stdin
             .write_all(input.unwrap_or_default().as_bytes())
             .map_err(err)?;
     }
-    let out = child.wait_with_output().map_err(err)?;
+    let out = output_within(child, DEADLINE)?;
     Ok(Ran {
         args: args.iter().map(|a| (*a).to_owned()).collect(),
         code: out.status.code(),
@@ -144,6 +148,25 @@ pub(crate) fn core(
         stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
         trace: fs::read_to_string(&trace).map_err(err)?,
     })
+}
+
+/// How long one core start may run before it counts as hung (ENG-03).
+const DEADLINE: Duration = Duration::from_secs(120);
+
+/// The output of `child`, which leads a process group, killed with all
+/// it started when `deadline` passes.
+fn output_within(child: Child, deadline: Duration) -> Result<Output, String> {
+    let group = format!("-{}", child.id());
+    let (send, receive) = mpsc::channel();
+    std::thread::spawn(move || send.send(child.wait_with_output()));
+    if let Ok(out) = receive.recv_timeout(deadline) {
+        return out.map_err(err);
+    }
+    let _ = Command::new("kill").args(["-KILL", "--", &group]).status();
+    Err(format!(
+        "the core did not finish within {} s",
+        deadline.as_secs()
+    ))
 }
 
 /// Runs the hook handler `hook` on `input` and keeps what it did.
