@@ -208,3 +208,26 @@ fn doctor_escapes_the_name_of_a_home_it_finds_none_at_and_of_a_loose_file() {
     );
     assert!(!err.contains("a\nb"), "{err}");
 }
+
+#[test]
+fn doctor_on_a_loose_home_also_says_why_the_installed_commands_fail() {
+    let (p, _) = installed_process();
+    assert_eq!(p.invoke(&["counter", "ack"], &DEV).0, EXIT_OK);
+    let store = p.parinn_home().join("store.db");
+    std::fs::set_permissions(&store, std::fs::Permissions::from_mode(0o644)).unwrap();
+    register(
+        &p,
+        ".claude/settings.json",
+        &hook("/nowhere/parinn hook SessionStart"),
+    );
+
+    let (code, _, err) = p.invoke(&["doctor"], &DEV);
+
+    assert_eq!(code, EXIT_FAILURE);
+    assert!(
+        err.starts_with(
+            "parinn doctor: 1 installed commands do not resolve to the installed executable\n"
+        ),
+        "{err}"
+    );
+}
