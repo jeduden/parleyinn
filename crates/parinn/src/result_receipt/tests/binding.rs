@@ -216,6 +216,17 @@ fn while_an_observation_held_beside_the_store_waits_every_result_is_unbound() {
 }
 
 #[test]
+fn while_the_observations_held_beside_the_store_cannot_be_listed_every_result_is_unbound() {
+    let w = World::bound(TREE);
+    let taken = w.p.parinn_home().join("held-observations");
+    fs::write(&taken, "").unwrap();
+    #[cfg(unix)]
+    fs::set_permissions(&taken, std::os::unix::fs::PermissionsExt::from_mode(0o600)).unwrap();
+
+    assert_every_result_unbound_for(&w, &worktree_matches::Unbound::ObservationPending);
+}
+
+#[test]
 fn a_transcript_make_cannot_ingest_leaves_every_result_unbound() {
     let w = World::bound(TREE);
     let projects = w.p.dir.path().join(".claude").join("projects").join("p");

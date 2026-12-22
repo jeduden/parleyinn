@@ -6,6 +6,7 @@
 //! store it waits outside the record, as a pending one does (ENG-42).
 
 use std::error::Error;
+use std::fmt::Display;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -17,7 +18,7 @@ use key::random::{OsEntropy, draw};
 use serde_json::{Value, json};
 use store::{Observation, Store, WorktreeDigest};
 
-use super::{Recording, Unheld, now_instant};
+use super::{Recording, Unheld, now_instant, redactor_for};
 
 /// The directory of the observations held beside the store, in the home.
 const DIR: &str = "held-observations";
@@ -117,60 +118,110 @@ fn leave(home: &Home, o: &Observation) -> io::Result<()> {
     fs::rename(&staged, dir.join(name))
 }
 
-/// The files of `home` each holding an observation whole.
-fn files(home: &Home) -> impl Iterator<Item = PathBuf> {
-    fs::read_dir(home.root().join(DIR))
-        .into_iter()
-        .flatten()
+/// The files of `home` each holding an observation whole: none while
+/// no directory of them has been made.
+fn files(home: &Home) -> io::Result<Vec<PathBuf>> {
+    let listing = match fs::read_dir(home.root().join(DIR)) {
+        Ok(listing) => listing,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(e),
+    };
+    Ok(listing
         .flatten()
         .filter(|entry| !entry.file_name().to_string_lossy().starts_with('.'))
         .map(|entry| entry.path())
+        .collect())
 }
 
-/// Whether an observation held beside `home`'s store waits to be taken
-/// into it.
+/// Whether an observation held beside `home`'s store may wait to be
+/// taken into it: one does, or they cannot be listed.
 pub(super) fn waiting(home: &Home) -> bool {
-    files(home).next().is_some()
+    files(home).map_or(true, |files| !files.is_empty())
 }
 
 /// Takes each observation held beside `home`'s store into `store`,
 /// removing its file once held; one the store cannot take yet stays. A
-/// file that does not read is removed, counted and audited through
-/// `audit` (I6). Two openers that take one at once hold it twice, and
-/// neither copy orders anything.
+/// file that does not read is set aside under a name no taker reads. Each
+/// failure but a locked store's, which only waits, is counted and audited
+/// with its cause through `audit` (I6). Two openers that take one at once
+/// hold it twice, and neither copy orders anything.
 pub(super) fn take(home: &Home, store: &mut Store, audit: &dyn Fn(&Occurrence)) {
-    for path in files(home) {
+    take_with(home, store, audit, &|path| fs::remove_file(path));
+}
+
+/// [`take`], removing each held file with `remove`.
+pub(super) fn take_with(
+    home: &Home,
+    store: &mut Store,
+    audit: &dyn Fn(&Occurrence),
+    remove: &dyn Fn(&Path) -> io::Result<()>,
+) {
+    let failed = |detail, e: &dyn Display| failed(audit, detail, e);
+    let files = match files(home) {
+        Ok(files) => files,
+        Err(e) => {
+            return failed(
+                "observations held beside the store could not be listed:",
+                &e,
+            );
+        }
+    };
+    for path in files {
         match read(&path) {
-            Some(observation) => {
-                if store.hold_unordered(&observation).is_ok() {
-                    let _ = fs::remove_file(&path);
+            Ok(observation) => match store.hold_unordered(&observation) {
+                Ok(_) => {
+                    if let Err(e) = remove(&path) {
+                        failed(
+                            "observation held beside the store taken but not removed:",
+                            &e,
+                        );
+                    }
                 }
-            }
-            None => {
-                if fs::remove_file(&path).is_ok() {
-                    audit(&Occurrence::Degraded {
-                        kind: Kind::Failed,
-                        counter: Counter::HookFailed,
-                        operation: "hook",
-                        detail: "an observation held beside the store does not read",
-                    });
-                }
+                Err(e) if e.is_busy() => {}
+                Err(e) => failed("observation held beside the store could not be taken:", &e),
+            },
+            Err(e) => {
+                // One left in place is read, and counted, again.
+                let name = path.file_name().unwrap_or_default().to_string_lossy();
+                let _ = fs::rename(&path, path.with_file_name(format!(".unread-{name}")));
+                failed("an observation held beside the store does not read:", &e);
             }
         }
     }
 }
 
-/// The start or end observation the file at `path` holds, if it reads.
-fn read(path: &Path) -> Option<Observation> {
-    let held: Value = serde_json::from_str(&fs::read_to_string(path).ok()?).ok()?;
+/// Audits `detail`, caused by `e`, through `audit`. The cause holds no
+/// hook input, so the rules ParleyInn ships redact it (ENG-05).
+fn failed(audit: &dyn Fn(&Occurrence), detail: &'static str, e: &dyn Display) {
+    let redactor = redactor_for(&[], None);
+    let redact = |text: &str| {
+        redactor
+            .as_ref()
+            .map_or_else(String::new, |r| r.redact_text(text).text)
+    };
+    let why = Unheld::caused(detail, e, &redact);
+    audit(&Occurrence::Keyed {
+        kind: Kind::Failed,
+        counter: Counter::HookFailed,
+        operation: "hook",
+        detail: why.detail,
+        key: why.cause.as_deref().unwrap_or_default(),
+    });
+}
+
+/// The start or end observation the file at `path` holds.
+fn read(path: &Path) -> io::Result<Observation> {
+    let held: Value = serde_json::from_str(&fs::read_to_string(path)?)?;
+    let missing = |field| io::Error::new(io::ErrorKind::InvalidData, field);
     let text = |key: &str| held[key].as_str().map(str::to_owned);
     let hook = [hook::Hook::SessionStart, hook::Hook::SessionEnd]
         .into_iter()
-        .find(|h| held["hook"] == h.name())?;
+        .find(|h| held["hook"] == h.name())
+        .ok_or_else(|| missing("no hook"))?;
 
-    Some(Observation {
+    Ok(Observation {
         hook: hook.name().to_owned(),
-        harness_session: text("harness_session")?,
+        harness_session: text("harness_session").ok_or_else(|| missing("no harness_session"))?,
         transcript_path: text("transcript_path").unwrap_or_default(),
         cwd: text("cwd").unwrap_or_default(),
         offset: held["offset"].as_u64(),
@@ -181,7 +232,7 @@ fn read(path: &Path) -> Option<Observation> {
             .as_u64()
             .zip(held["nested"].as_bool()),
         harness: held["harness"].as_u64().and_then(|h| h.try_into().ok()),
-        at: held["at"].as_u64()?,
+        at: held["at"].as_u64().ok_or_else(|| missing("no at"))?,
         worktree_match: None,
         hook_order: None,
         worktree_digest: text("worktree_digest")
