@@ -1,10 +1,10 @@
 //! The steps of SRS §6, security (SEC). `@SEC-02` and `@SEC-03` are
 //! bound: the core refuses a home, or a file in it, that another OS user
 //! can reach or owns, and a home bound to another home id, before it
-//! opens any store file. `@SEC-05`'s first two rows are bound: a hook
-//! input past 1 MiB or nested past depth 64 is refused and audited. Its
-//! third, a long line streamed to the payload store, is raised: SEC-08
-//! redacts each JSON string whole and PRV-08 parses the line whole.
+//! opens any store file. `@SEC-05` is bound: a hook input past 1 MiB or
+//! nested past depth 64 is refused and audited, and a transcript line
+//! longer than the payload threshold is recorded whole, its content in
+//! the payload store. The 64 MiB window bound is `ingest`'s unit tests'.
 //!
 //! A path goes to another OS user directly when the scenarios run as
 //! root, else through `sudo -n`, as CI's runner allows; each is given
@@ -19,9 +19,11 @@ use std::time::SystemTime;
 
 use cucumber::{given, then, when};
 use record::digest::Digest;
+use serde_json::json;
 
 use crate::World;
 use crate::record::{first_start, home, last_run, run_core, set_env};
+use crate::record_transcript::{recorded_call, transcript_events};
 
 /// What the security steps track.
 #[derive(Debug, Default)]
@@ -33,6 +35,8 @@ pub struct SecuritySteps {
     /// the problem its error must name.
     refused: Option<(PathBuf, String)>,
     given: Given,
+    /// The transcript a step wrote with a long line.
+    long: Option<PathBuf>,
 }
 
 type Snapshot = BTreeMap<PathBuf, (Vec<u8>, Option<SystemTime>)>;
@@ -251,19 +255,69 @@ fn hook_input_of(bytes: usize) -> Vec<u8> {
     input
 }
 
+/// The text the long transcript line's tool result holds: past the
+/// payload threshold of 8 KiB.
+fn long_output() -> String {
+    "a-long-line ".repeat(4096)
+}
+
+/// Writes a session transcript whose second line, a Bash tool result,
+/// is longer than the payload threshold; returns the hook input naming
+/// it.
+fn long_line_input(w: &mut World, hook: &str) -> Result<Vec<u8>, String> {
+    let (call, mut result) = recorded_call("Bash")?;
+    result["message"]["content"][0]["content"] = json!(long_output());
+    let dir = w.home.join(".claude").join("projects").join("-w-long");
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let path = dir.join("long.jsonl");
+    fs::write(&path, format!("{call}\n{result}\n")).map_err(|e| e.to_string())?;
+    let input = json!({
+        "hook_event_name": hook,
+        "session_id": "long",
+        "transcript_path": path.display().to_string(),
+        "prompt": "go on",
+    });
+    sec(w).long = Some(path);
+    Ok(input.to_string().into_bytes())
+}
+
 /// `@SEC-05`: the hook runs with an oversized or deeply nested hook
-/// input. The third row, a transcript line streamed to the payload
-/// store without holding it whole, is raised (plan 2609292012, phase 6).
+/// input, or one naming a transcript with a long line.
 #[when(
-    regex = r#"^the hook "([A-Za-z]+)" runs with (stdin of 1 MiB plus one byte|a JSON object nested 65 levels deep)$"#
+    regex = r#"^the hook "([A-Za-z]+)" runs with (stdin of 1 MiB plus one byte|a JSON object nested 65 levels deep|a transcript holding a line longer than the payload threshold)$"#
 )]
 fn hook_runs_with(w: &mut World, hook: String, input: String) -> Result<(), String> {
     let input = if input.starts_with("stdin") {
         hook_input_of((1 << 20) + 1)
-    } else {
+    } else if input.starts_with("a JSON") {
         format!("{}1{}", "{\"a\":".repeat(65), "}".repeat(65)).into_bytes()
+    } else {
+        long_line_input(w, &hook)?
     };
     run_core(w, &["hook", &hook], Some(&input))
+}
+
+#[then(regex = r#"^"parinn ingest" records the line whole, its content in the payload store$"#)]
+fn long_line_recorded_whole(w: &mut World) -> Result<(), String> {
+    let path = sec(w)
+        .long
+        .clone()
+        .ok_or("no step wrote a long line")?
+        .display()
+        .to_string();
+    run_core(w, &["ingest", "--path", &path], None)?;
+    let whole = long_output();
+    let held = transcript_events(w)?.into_iter().any(|(_, e)| {
+        e.payload.is_some()
+            && e.content
+                .as_ref()
+                .and_then(|c| c["text"].as_str())
+                .is_some_and(|t| t.contains(&whole))
+    });
+    if held {
+        return Ok(());
+    }
+    Err("no event holds the whole line through the payload store".to_owned())
 }
 
 #[then(regex = r"^the hook handler exits 0 with no injection$")]

@@ -37,7 +37,7 @@
 //! lines ([`read::WINDOW_BYTES`]) and records a window before it reads
 //! the next, and what a later pass reads must be what the first read. A
 //! line longer than a window is read whole and recorded (I1); such a
-//! line is not yet streamed to the payload store (SEC-05).
+//! line is held whole while it is redacted and classified (SEC-05).
 
 pub mod completion;
 pub mod live;

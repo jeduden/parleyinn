@@ -9,7 +9,7 @@ summary: >-
 | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | **Product**                 | ParleyInn — lossless, security-first context layer for long-running Claude agents                                             |
 | **Document**                | Software Requirements Specification (SRS)                                                                                     |
-| **Version**                 | 3.0-draft                                                                                                                     |
+| **Version**                 | 3.1-draft                                                                                                                     |
 | **Status**                  | Draft; the invariants (§1.3) are approved in [ADR-2610112004](../adr/ADR-2610112004-derived-artifacts-by-content.md) (ENG-29) |
 | **Date**                    | 2026-10-11                                                                                                                    |
 | **Implementation language** | Rust; TypeScript for the UI page ([ADR-2610050528](../adr/ADR-2610050528-language-rust-typescript.md))                        |
@@ -452,6 +452,9 @@ summary: >-
 - **3.0-draft**, 2026-10-11: I10 compares by content
   ([ADR-2610112004](../adr/ADR-2610112004-derived-artifacts-by-content.md)); new
   PRV-13
+- **3.1-draft**, 2026-12-22: SEC-05: a transcript is read at most 64 MiB of
+  whole lines at a time, and a long line may be kept whole in memory while it is
+  redacted and classified, on the stakeholder's ruling
 
 ## How to read this document
 

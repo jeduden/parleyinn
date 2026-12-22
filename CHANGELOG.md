@@ -9,10 +9,10 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
 
 ## Unreleased
 
-- `parinn ingest` and live capture read a transcript in windows of
-  64 MiB of whole lines instead of holding it whole, so a large transcript
-  takes far less memory. A longer line is still read whole. A transcript
-  rewritten while it is read is read again (SEC-05 stays open).
+- `parinn ingest` and live capture read a transcript at most 64 MiB of whole
+  lines at a time instead of holding it whole, so a large transcript takes far
+  less memory. A longer line is still read whole. A transcript rewritten while
+  it is read is read again (SEC-05).
 - A harness session's start and end observations are no longer lost when
   another process keeps the store locked past the hook budget: each is
   held beside the store with no hook order, so it orders nothing, and is
