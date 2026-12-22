@@ -27,12 +27,16 @@ pub struct Window {
 /// A reader's bytes cut into [`Window`]s at line ends: each holds as many
 /// whole lines as fit in `limit` bytes, and at least one, so a limit of 0
 /// gives a line at a time. A last line without its newline is one too.
+/// They end where the reader first did: bytes a source gains after that
+/// are a later ingest's, so two reads of the same bytes cut them alike.
 pub struct Windows<R> {
     reader: R,
     limit: usize,
     offset: u64,
     /// The line read that did not fit the window before it.
     next: Vec<u8>,
+    /// Whether the reader found its end.
+    ended: bool,
 }
 
 impl<R: BufRead> Windows<R> {
@@ -43,18 +47,30 @@ impl<R: BufRead> Windows<R> {
             limit,
             offset,
             next: Vec::new(),
+            ended: false,
         }
+    }
+
+    /// Reads the next line onto `line`; nothing once the reader has ended.
+    fn line(&mut self, line: &mut Vec<u8>) -> io::Result<()> {
+        if !self.ended {
+            let read = self.reader.read_until(b'\n', line)?;
+            self.ended = read == 0 || !line.ends_with(b"\n");
+        }
+
+        Ok(())
     }
 
     /// The next window; none at the end.
     fn window(&mut self) -> io::Result<Option<Window>> {
         let mut bytes = std::mem::take(&mut self.next);
         if bytes.is_empty() {
-            self.reader.read_until(b'\n', &mut bytes)?;
+            self.line(&mut bytes)?;
         }
         while !bytes.is_empty() && bytes.len() < self.limit {
             let mut line = Vec::new();
-            if self.reader.read_until(b'\n', &mut line)? == 0 {
+            self.line(&mut line)?;
+            if line.is_empty() {
                 break;
             }
             if bytes.len() + line.len() > self.limit {

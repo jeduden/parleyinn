@@ -241,3 +241,33 @@ fn a_transcript_s_prefix_hashes_as_its_bytes_do() {
     assert_eq!(prefix_digest(&path, 7, &[]).unwrap(), None);
     assert!(prefix_digest(&dir.path().join("none"), 0, &[]).is_err());
 }
+
+/// A source that grows after a read found its end: each chunk is one
+/// read, an empty one an end found.
+struct Growing(Vec<&'static [u8]>);
+
+impl Read for Growing {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if self.0.is_empty() {
+            return Ok(0);
+        }
+        let chunk = self.0.remove(0);
+        buf[..chunk.len()].copy_from_slice(chunk);
+        Ok(chunk.len())
+    }
+}
+
+#[test]
+fn the_windows_end_where_the_source_first_ended() {
+    let source = Growing(vec![b"a\n", b"b", b"", b"c\n", b"d\n"]);
+
+    let got: Vec<Window> = Windows::new(BufReader::new(source), 0, 2)
+        .collect::<io::Result<_>>()
+        .unwrap();
+
+    let bytes: Vec<&[u8]> = got.iter().map(|w| &w.bytes[..]).collect();
+    assert_eq!(bytes, [b"a\n".as_slice(), b"b"]);
+
+    let source = Growing(vec![b"a\n", b"", b"c\n"]);
+    assert_eq!(Windows::new(BufReader::new(source), 0, 9).count(), 1);
+}
