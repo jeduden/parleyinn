@@ -1,10 +1,10 @@
 ---
-n: 8
+n: 9
 title: "A restore block on a fresh start and on a prompt"
 status: "✅"
 result: false
 ---
-# Phase 8: a restore block on a fresh start and on a prompt
+# Phase 9: a restore block on a fresh start and on a prompt
 
 Requirements. INJ-02: a `SessionStart` with source `startup`, `resume`,
 `clear` or `fork` returns the qualifying pins and, once a room of the run
