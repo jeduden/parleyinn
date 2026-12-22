@@ -162,6 +162,10 @@ pub struct Context<'a> {
     /// A hook budget in place of each hook's own: a development build's
     /// seam for the tests, never set in a release build.
     pub hook_budget: Option<Duration>,
+    /// How long before the hook budget ends a worktree read stops, in
+    /// place of the default: a development build's seam for the tests,
+    /// never set in a release build.
+    pub write_margin: Option<Duration>,
     /// Reads a hook handler's process ancestry (PRV-15), and the MCP
     /// server's own harness process (REC-13): this process's own, or
     /// what a test stands in for it.

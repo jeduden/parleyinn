@@ -217,6 +217,7 @@ pub(crate) fn ctx_of(p: &Process) -> Context<'static> {
         clock: &|| 0,
         attended: false,
         hook_budget: None,
+        write_margin: None,
         ancestry: || None,
         live_limit: None,
         query_deadline: None,

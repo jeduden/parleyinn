@@ -62,6 +62,9 @@ pub(crate) struct State {
     pub(crate) unbound_session: bool,
     /// The hook budget of each tool call hook, when a row sets one.
     pub(crate) budget_ms: Option<u64>,
+    /// How long before that budget ends a worktree read stops, when a
+    /// row sets one: the time left to hold the match.
+    pub(crate) write_margin_ms: Option<u64>,
     pub(crate) hooks: Vec<Ran>,
     pub(crate) make: Option<Ran>,
     /// Transcript line numbers used.
@@ -93,7 +96,8 @@ pub(crate) fn real_home(w: &World) -> Result<PathBuf, String> {
 }
 
 /// Starts the core with `args` under `strace`, in the scenario's home,
-/// `input` on its stdin; `budget_ms` sets the hook budget.
+/// `input` on its stdin; `budget_ms` sets the hook budget, and with it
+/// the row's write margin.
 pub(crate) fn core(
     w: &mut World,
     args: &[&str],
@@ -127,6 +131,9 @@ pub(crate) fn core(
     }
     let budget = Duration::from_millis(budget_ms.unwrap_or(20_000));
     command.env(crate::record::HOOK_BUDGET, budget.as_millis().to_string());
+    if let Some(margin) = budget_ms.and(state(w).write_margin_ms) {
+        command.env("PARINN_TEST_HOOK_WRITE_MARGIN_MS", margin.to_string());
+    }
     command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

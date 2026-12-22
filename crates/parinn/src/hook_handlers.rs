@@ -122,6 +122,7 @@ fn run(name: Option<&str>, ctx: &Context, stdout: &mut dyn Write) {
             panics: ctx.hook_panics,
             hangs: ctx.hook_hangs,
             deadline,
+            write_margin: ctx.write_margin.unwrap_or(WRITE_MARGIN),
         };
         job.within()
     });
@@ -237,6 +238,8 @@ struct Job {
     hangs: bool,
     /// When the hook budget ends.
     deadline: Instant,
+    /// How long before the deadline a read of a worktree stops.
+    write_margin: Duration,
 }
 
 impl Job {
@@ -564,7 +567,7 @@ impl<'j> Recording<'j> {
     /// Whether the part of the hook budget left for reading has passed:
     /// what is left once a read ends is the store's (NFR-02).
     fn reading_deadline(&self) -> impl Fn() -> bool + use<> {
-        let until = self.job.deadline.checked_sub(WRITE_MARGIN);
+        let until = self.job.deadline.checked_sub(self.job.write_margin);
         move || until.is_none_or(|until| now_instant() >= until)
     }
 
@@ -967,7 +970,8 @@ fn left_behind(path: &Path, now: u64) -> bool {
     }
 }
 
-/// The hook budget the development build's seam sets, in milliseconds.
+/// The duration a development build's seam sets, in milliseconds: a
+/// hook budget, or a write margin.
 #[must_use]
 pub fn budget_override(millis: Option<&str>) -> Option<Duration> {
     millis
