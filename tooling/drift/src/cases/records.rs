@@ -407,6 +407,13 @@ fn outline_cases() -> Vec<Case> {
 pub(super) fn gate_cases() -> Vec<Case> {
     vec![
         case(
+            "Markdown naming a requirement that does not exist",
+            "every_id_named_in_markdown_resolves",
+            Injection::create("docs/dangling.md", "Closes REC-99.\n"),
+            cargo_test("engineering", "ids", "every_id_named_in_markdown_resolves"),
+            "docs/dangling.md:1: REC-99 does not resolve",
+        ),
+        case(
             "a requirement left without its scenario",
             "specification_and_features_agree",
             Injection::replace(

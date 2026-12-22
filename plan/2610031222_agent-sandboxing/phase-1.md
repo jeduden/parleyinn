@@ -1,7 +1,7 @@
 ---
 n: 1
 title: "A conformance probe for the residual risks"
-status: "🔲"
+status: "🔳"
 result: false
 ---
 # Phase 1: a conformance probe for the residual risks
@@ -76,3 +76,6 @@ Gate: the matrix of technologies by residual risks, with these figures,
 is committed beside this plan. Its runner scripts reproduce it from
 fixtures staged outside the instance. It covers at least two
 whole-harness technologies.
+
+[Results](results.md) so far; Claude Code's Bash sandboxing is still to
+probe.
