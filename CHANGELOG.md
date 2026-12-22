@@ -9,6 +9,9 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
 
 ## Unreleased
 
+- `parinn landmark list` lists each run's spans by address range: what
+  started each and whether it is closed. The MCP server records a run
+  end where a subagent reports and where a harness session ends.
 - A harness session's start and end observations are no longer lost when
   another process keeps the store locked past the hook budget: each is
   held beside the store with no hook order, so it orders nothing, and is

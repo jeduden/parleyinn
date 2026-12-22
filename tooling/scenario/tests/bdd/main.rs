@@ -47,6 +47,7 @@ mod engineering_workflows;
 mod erasure;
 mod erasure_prefix;
 mod erasure_selectors;
+mod landmarks;
 mod lane;
 mod live;
 mod memory_boundary;

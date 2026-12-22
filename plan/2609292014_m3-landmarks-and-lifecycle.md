@@ -1,7 +1,7 @@
 ---
 id: 2609292014
 title: "M3: landmarks and lifecycle"
-status: "🔲"
+status: "🔳"
 summary: >-
   Structural landmarks with tiered roll-up, backup and restore,
   purge with tombstones, and a rebuild identical in content.
@@ -20,7 +20,7 @@ phases:
     status: "🔲"
   - n: 4
     title: "Spans"
-    status: "🔲"
+    status: "🔳"
   - n: 5
     title: "Sanitized landmarks"
     status: "🔲"
@@ -152,6 +152,11 @@ are phase 11's.
 
 Split each run into spans and record the run's end. `parinn landmark
 list`. LMK-01.
+
+Landed: spans, run ends and the list. `@LMK-01` stays `@pending`: its
+join step needs M2's `parinn run join`. Its other steps are bound, and
+`e2e_landmark` guards them until then. Whether a call still ran when a
+background-end line was written is read from the lines' timestamps.
 
 ## Phase 5: Sanitized landmarks
 
