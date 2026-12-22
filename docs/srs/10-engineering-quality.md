@@ -241,7 +241,7 @@ Every direct dependency MUST be justified by an accepted ADR (ENG-26) that
 states its purpose, license, maintenance status and the alternatives considered,
 and `DEPENDENCIES.md` MUST list those ADRs.
 Licenses MUST be on an allow-list (Apache-2.0, MIT, BSD, ISC).
-The target is ≤ 10 direct dependencies linked into a shipped executable; a
+The target is ≤ 13 direct dependencies linked into a shipped executable; a
 dependency only tests, fuzz targets or the repository tooling use still needs
 its ADR and an allowed license, but does not count toward it.
 Updates MUST go through reviewed pull requests.

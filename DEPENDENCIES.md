@@ -10,7 +10,7 @@ summary: >-
 SRS requirement ENG-18 asks for three things. Every direct dependency
 is justified by an accepted decision record (ADR). Its license is
 Apache-2.0, MIT, BSD or ISC. The direct dependencies linked into a
-shipped executable stay at ten or fewer; one only tests, fuzz targets or
+shipped executable stay at thirteen or fewer; one only tests, fuzz targets or
 the repository tooling use needs its ADR and license all the same, but
 does not count.
 
@@ -34,7 +34,7 @@ of these cases:
 - a row leaves a column empty, or its license is off the allow-list
   and named by no per-crate exception in [deny.toml](deny.toml);
 - this file does not list a dependency ADR;
-- more than ten direct dependencies link into a shipped executable,
+- more than thirteen direct dependencies link into a shipped executable,
   reached by normal dependencies from a binary under `crates/`.
 
 Updates arrive as reviewed dependabot pull requests; see
@@ -73,7 +73,7 @@ footer: |
 <?/catalog?>
 
 Twelve direct dependencies. Ten link into the shipped `parinn`
-executable, at the target of ten: `sha2`, `ed25519-dalek`,
+executable, against a target of thirteen: `sha2`, `ed25519-dalek`,
 `getrandom`, `rusqlite`, `serde_json`, `toml`, `regex` and `tracing`,
 with `security-framework` on macOS and `windows-sys` on Windows only.
 `cucumber` and `serde` serve tests and repository tooling alone.

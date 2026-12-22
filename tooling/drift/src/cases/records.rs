@@ -49,7 +49,7 @@ pub(super) fn dependency_cases() -> Vec<Case> {
             "ENG-18",
             Injection::replace(
                 "docs/srs/10-engineering-quality.md",
-                "The target is ≤ 10 direct",
+                "The target is ≤ 13 direct",
                 "The target is ≤ 2 direct",
             ),
             scenario("ENG-18"),
