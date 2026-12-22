@@ -127,8 +127,8 @@ fn placed(seq: u64, room: RoomId, pin_type: &str, priority: u64, text: &str) -> 
     }
 }
 
-fn texts(lines: &[TrustedText]) -> Vec<&str> {
-    lines.iter().map(TrustedText::as_str).collect()
+fn texts(lines: &[TrustedText]) -> Vec<String> {
+    lines.iter().map(ToString::to_string).collect()
 }
 
 #[test]

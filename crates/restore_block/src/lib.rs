@@ -84,22 +84,6 @@ impl TrustedText {
         })
     }
 
-    /// The line naming `pin`, at `address`, as omitted: its id and its
-    /// room id. A room that is no room id is never repeated (I2).
-    #[must_use]
-    fn omitted(pin: &Pin, address: Address) -> Self {
-        let mut parts = vec![Self::fixed("- "), Self::field(Field::Pin(address))];
-        match RoomId::parse(&pin.room) {
-            Ok(room) => {
-                parts.push(Self::fixed(" in room "));
-                parts.push(Self::field(Field::Room(room)));
-            }
-            Err(_) => parts.push(Self::fixed(" in a room with no valid room id")),
-        }
-
-        Self::join(&parts, &Self::fixed(""))
-    }
-
     /// Trusted text already built, one after another with `between`.
     #[must_use]
     fn join(parts: &[Self], between: &Self) -> Self {
@@ -127,6 +111,24 @@ enum Field {
     Count(usize),
     Pin(Address),
     Room(RoomId),
+}
+
+/// The line naming `pin`, at `address`, as omitted: its id and its room
+/// id. A room that is no room id is never repeated (I2).
+fn omitted_line(pin: &Pin, address: Address) -> TrustedText {
+    let mut parts = vec![
+        TrustedText::fixed("- "),
+        TrustedText::field(Field::Pin(address)),
+    ];
+    match RoomId::parse(&pin.room) {
+        Ok(room) => {
+            parts.push(TrustedText::fixed(" in room "));
+            parts.push(TrustedText::field(Field::Room(room)));
+        }
+        Err(_) => parts.push(TrustedText::fixed(" in a room with no valid room id")),
+    }
+
+    TrustedText::join(&parts, &TrustedText::fixed(""))
 }
 
 /// The pin budget of a restore (PIN-08), and what places each pin in it.
@@ -189,7 +191,7 @@ pub fn pin_lines(pins: &[Pin], budget: &PinBudget) -> PinLines {
             }
             None => {
                 let address = Address::new(budget.writer, pin.seq);
-                omitted.push(TrustedText::omitted(pin, address));
+                omitted.push(omitted_line(pin, address));
             }
         }
     }
