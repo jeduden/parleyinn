@@ -26,7 +26,12 @@ const CLOSED: [&str; 7] = [
 pub fn check(envelope: &Envelope, contents: &[&str]) {
     let text = envelope.render();
     let parsed: Value = serde_json::from_str(&text).expect("the rendering parses");
-    assert_eq!(parsed, envelope.to_value());
+    // The value goes through the same reader as the rendering:
+    // serde_json's default reader can read a score one unit off in its
+    // last place, so only two readings of it compare exactly.
+    let value: Value =
+        serde_json::from_str(&envelope.to_value().to_string()).expect("the value parses");
+    assert_eq!(parsed, value);
     let mut names: Vec<&str> = parsed
         .as_object()
         .expect("an object")
