@@ -9,6 +9,12 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
 
 ## Unreleased
 
+- Each structured log line has `time`, `level` and `msg` at its top
+  level; the message is no longer `fields.message`. The new settings key
+  `structured_log.target` (`file`, the default, or `stderr`) sends a
+  command's log to stderr, except a hook handler's, which goes only to
+  `logs/parinn.jsonl` and now records the handler's failures to read a
+  transcript. No repository configuration can set it. OPS-05 is met.
 - The digest a purge's tombstone holds over its events' commitments,
   and the search index's canonical digest, are SHA-384 (REC-31).
   `parinn verify` refuses a tombstone digest of another hash. The store

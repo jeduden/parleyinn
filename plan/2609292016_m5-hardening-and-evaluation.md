@@ -1,7 +1,7 @@
 ---
 id: 2609292016
 title: "M5: hardening and evaluation"
-status: "🔲"
+status: "🔳"
 summary: >-
   The remaining P1 requirements, the full §11 evaluation, an
   external security review and a two-week pilot.
@@ -35,6 +35,7 @@ ENG-25, the §11 evaluation, the external review and the pilot.
    stakeholder accepted CodeQL's cleartext-storage alert on
    jeduden/parleyinn#48 until this task closes it
 5. Canary, structured logs, trusted-only export: OPS-04, OPS-05, ADM-12
+   (OPS-05 done)
 6. Mutation testing and the maintainer runbook: ENG-13, ENG-25
 7. Run the §11.1 evaluation and publish it, with ENG-15's NFR-05
    benchmark against its target on the reference hardware

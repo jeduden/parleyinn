@@ -2,7 +2,7 @@ use std::ffi::OsString;
 
 use super::{command_log, set_to_stderr};
 use crate::LogSettings;
-use crate::tests::{NOW, Process, logged_lines, set_mode};
+use crate::tests::{DEV, NOW, Process, logged_lines, set_mode};
 use administration::home::Home;
 
 /// A process whose home exists, and the settings layers its commands
@@ -62,4 +62,30 @@ fn a_hook_handler_logs_to_the_log_file_whatever_the_setting() {
 
     log_as(&p, settings, "hook");
     assert_eq!(logged_lines(&p).len(), 1);
+}
+
+/// The handler's work runs on a thread of its own, where its failure
+/// still reaches the log.
+#[test]
+fn a_hook_handlers_failure_is_logged_from_its_job_thread() {
+    let mut p = Process::new();
+    let file = p.dir.path().join("file");
+    std::fs::write(&file, "").unwrap();
+    let input = crate::hook_handlers::tests::session_start(&p, "s1", "startup");
+    let mut input: serde_json::Value = serde_json::from_str(&input).unwrap();
+    input["transcript_path"] = serde_json::json!(file.join("below.jsonl"));
+    p.lines = vec![input.to_string()];
+
+    crate::tests::log_with(&p, None, || {
+        assert_eq!(p.invoke(&["hook", "SessionStart"], &DEV).0, 0);
+    });
+
+    let logged = logged_lines(&p);
+    assert_eq!(logged.len(), 1, "{logged:?}");
+    assert_eq!(logged[0]["msg"], "hook failed");
+    assert_eq!(logged[0]["fields"]["operation"], "hook SessionStart");
+    assert_eq!(
+        logged[0]["fields"]["detail"],
+        "transcript path could not be read"
+    );
 }
