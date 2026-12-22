@@ -433,8 +433,7 @@ pub(crate) fn failed(command: &str, e: &dyn std::fmt::Display, stderr: &mut dyn 
 /// Reports a store that failed to open or read: one of a newer schema
 /// version or another format (ADM-05), or holding a digest of a hash it
 /// does not record (REC-31), is an integrity failure, refused and named,
-/// exiting 3; any other a failure. The latter two are audited and
-/// counted (I6).
+/// exiting 3, audited and counted (I6); any other a failure.
 fn store_failed(
     ctx: &Context,
     command: &'static str,
@@ -442,7 +441,10 @@ fn store_failed(
     stderr: &mut dyn Write,
 ) -> u8 {
     let code = failed(command, e, stderr);
-    if matches!(e, store::StoreError::Format { .. }) {
+    if matches!(
+        e,
+        store::StoreError::Format { .. } | store::StoreError::Newer { .. }
+    ) {
         refused_format(ctx, command);
     }
     if matches!(e, store::StoreError::Digest { .. }) {
@@ -457,13 +459,14 @@ fn store_failed(
     if refused { EXIT_INTEGRITY } else { code }
 }
 
-/// Audits and counts `command` refusing a store of another format.
+/// Audits and counts `command` refusing a store of another format or a
+/// newer schema version.
 pub(crate) fn refused_format(ctx: &Context, command: &'static str) {
     let _ = ctx.audit(&Occurrence::Degraded {
         kind: Kind::Rejected,
         counter: Counter::StoreFormatRefused,
         operation: command,
-        detail: "the store's format is not the one this parinn writes",
+        detail: "the store's schema version or format is not one this parinn opens",
     });
 }
 

@@ -336,7 +336,7 @@ fn a_stored_row_that_does_not_parse_is_corrupt_and_names_its_event() {
             StoreError::Corrupt {
                 address: Some(a),
                 what,
-            } => {
+            } if !column.ends_with("hash") => {
                 assert_eq!(*a, at, "{column}");
                 assert!(what.contains(column), "{column}: {what}");
                 assert!(
@@ -389,7 +389,7 @@ fn a_cited_head_that_does_not_parse_is_corrupt_naming_its_column() {
             StoreError::Corrupt {
                 address: Some(a),
                 what: w,
-            } => *a == at && w == what,
+            } => *a == at && w == what && column != "other_hash",
             _ => false,
         };
         assert!(refused, "{column}: {err}");

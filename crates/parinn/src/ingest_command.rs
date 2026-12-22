@@ -349,7 +349,10 @@ pub(crate) fn start_node(
 ) -> Result<Store, String> {
     home.create().map_err(|e| e.to_string())?;
     let mut store = Store::open(&home.store()).map_err(|e| {
-        if matches!(e, store::StoreError::Format { .. }) {
+        if matches!(
+            e,
+            store::StoreError::Format { .. } | store::StoreError::Newer { .. }
+        ) {
             refused_format(ctx, "ingest");
         }
         e.to_string()

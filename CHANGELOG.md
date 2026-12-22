@@ -12,7 +12,7 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
 - Each writer's hash chain is SHA-384 and names its hash (REC-31,
   REC-10). `parinn verify` refuses a digest of another hash, and a
   store of an older encoding is refused; both exit 3 and are counted and
-  audited. Upgrade note: no store is migrated before 1.0.0, so move
+  audited, as is a store of a newer schema version (ADM-05). Upgrade note: no store is migrated before 1.0.0, so move
   `~/.parinn` (or `$PARINN_HOME`) aside and ingest again.
 - `parinn pin list`, `parinn event search` and `parinn event expand`
   whose output is not a terminal no longer refuse: they are recall tools

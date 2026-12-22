@@ -320,4 +320,5 @@ fn a_store_of_a_newer_schema_exits_3() {
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert_eq!(out.status.code(), Some(3), "{stderr}");
     assert!(stderr.contains("newer than this parinn"), "{stderr}");
+    assert_eq!(counted(home.path(), "store_format_refused"), 1);
 }
