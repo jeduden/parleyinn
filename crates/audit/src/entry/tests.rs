@@ -237,7 +237,7 @@ const IGNORED: Occurrence = Occurrence::Keyed {
     kind: Kind::Rejected,
     counter: Counter::RepositoryConfigurationKeyIgnored,
     operation: "ingest",
-    detail: "rejected repository setting",
+    detail: "repository configuration attempted to loosen",
     key: "node.deployment_mode",
 };
 
@@ -250,7 +250,10 @@ fn a_keyed_entry_names_its_key_after_the_detail() {
         Some("repository_configuration_key_ignored")
     );
     assert_eq!(e.operation, "ingest");
-    assert_eq!(e.detail, "rejected repository setting node.deployment_mode");
+    assert_eq!(
+        e.detail,
+        "repository configuration attempted to loosen node.deployment_mode"
+    );
 }
 
 #[test]
@@ -259,7 +262,7 @@ fn a_keyed_entry_never_holds_a_key_no_settings_key_spells() {
         kind: Kind::Rejected,
         counter: Counter::RepositoryConfigurationKeyIgnored,
         operation: "ingest",
-        detail: "rejected repository setting",
+        detail: "repository configuration attempted to loosen",
         key,
     };
     let long = "a".repeat(161);
@@ -268,7 +271,7 @@ fn a_keyed_entry_never_holds_a_key_no_settings_key_spells() {
         let e = Entry::next(&occurrence, 1, 5, Digest::ZERO).unwrap();
         assert_eq!(
             e.detail,
-            "rejected repository setting a key no settings key spells"
+            "repository configuration attempted to loosen a key no settings key spells"
         );
     }
     let plain = keyed("trust_policy.mcp:git-hub*");

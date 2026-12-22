@@ -280,9 +280,9 @@ fn the_usage_lists_every_dispatched_command() {
     let commands: Vec<&str> = include_str!("lib.rs")
         .lines()
         .filter_map(|l| l.trim().strip_prefix("Some(\"")?.split_once("\") =>"))
-        .map(|(name, _)| name)
-        // The arm for help and its flags holds more than one name.
-        .filter(|name| !name.contains('"'))
+        // An arm may hold aliases; a flag such as -h needs no line.
+        .flat_map(|(names, _)| names.split("\" | \""))
+        .filter(|name| !name.starts_with('-'))
         .collect();
 
     assert!(commands.contains(&"version"), "{commands:?}");
