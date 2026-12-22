@@ -154,7 +154,7 @@ footer: |
 
 | #   | Status | Phase                                                    |
 | --- | ------ | -------------------------------------------------------- |
-| 1   | 🔲     | [A conformance probe for the residual risks](phase-1.md) |
+| 1   | 🔳     | [A conformance probe for the residual risks](phase-1.md) |
 <?/catalog?>
 
 ## Acceptance Criteria
