@@ -1,6 +1,6 @@
 use std::ffi::OsString;
 
-use super::{command_log, set_to_stderr};
+use super::{carried, command_log, set_to_stderr};
 use crate::LogSettings;
 use crate::tests::{DEV, NOW, Process, logged_lines, set_mode};
 use administration::home::Home;
@@ -88,4 +88,21 @@ fn a_hook_handlers_failure_is_logged_from_its_job_thread() {
         logged[0]["fields"]["detail"],
         "transcript path could not be read"
     );
+}
+
+#[test]
+fn carried_work_logs_where_the_thread_that_handed_it_on_does() {
+    let (p, ..) = homed();
+    crate::tests::log_with(&p, None, || {
+        let (done, wait) = std::sync::mpsc::channel();
+        let work = carried(move || {
+            tracing::info!("from a thread");
+            done.send(()).unwrap();
+        });
+        std::thread::spawn(work);
+        wait.recv_timeout(std::time::Duration::from_secs(10))
+            .unwrap();
+    });
+
+    assert_eq!(logged_lines(&p)[0]["msg"], "from a thread");
 }

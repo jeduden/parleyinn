@@ -25,6 +25,12 @@ pub fn command_log(
     crate::log_where(parinn_home, home, home_id, settings, clock, may_use_stderr)
 }
 
+/// `work` as another thread runs it, logging where this one does.
+pub(crate) fn carried<T>(work: impl FnOnce() -> T) -> impl FnOnce() -> T {
+    let log = tracing::dispatcher::get_default(Clone::clone);
+    move || tracing::dispatcher::with_default(&log, work)
+}
+
 /// Whether `structured_log.target` of `home` says stderr: managed policy
 /// over the principal's configuration, a repository's never. The key
 /// awaits no acceptance, so what the layers say is in force.
