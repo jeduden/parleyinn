@@ -142,7 +142,7 @@ agent
   it (OWN-22).
 - **Probe**: A test program that tries each residual risk as the agent would,
   once per sandbox setup, in a throwaway sandbox instance, never beside live
-  work. Its output is evidence, not proof (ADR-2612141100).
+  work. Its output is evidence, not proof (ADR-2612221930).
 - **Risk acceptance**: The principal's act accepting the residual risks a run
   leaves open (OWN-22).
 - **Hand-off, hand-back**: An agent passes control to its principal as a held

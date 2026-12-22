@@ -39,7 +39,7 @@ delivers the minimal part of OWN-11 and OWN-12: the three principal-act
 classes (cut, neutral, widening), and widening acts made only through
 the CLI at a terminal, with OWN-22's precondition applied (the run's
 sandbox state and a risk acceptance made there). No sandbox state is recorded
-until the sandbox slice (below) ships what ADR-2612141100 accepts. So under M1
+until the sandbox slice (below) ships what ADR-2612221930 accepts. So under M1
 to M5 alone every run counts as unsandboxed, as OWN-22 says, and each widening
 act waits for the risk acceptance the node's principal records at the
 controlling terminal. The other principal surfaces (OWN-02) and presence proofs
@@ -158,7 +158,7 @@ back ASM-23 to ASM-25, the `SessionEnd` hook's empty answer among them
 ### The sandbox slice — a node beside its agent in any sandbox
 
 The slice's place in the order is the stakeholder's planning ruling of
-14 December 2026, in force now. ADR-2612141100 is accepted (ENG-29) and
+14 December 2026, in force now. ADR-2612221930 is proposed (ENG-29) and
 OWN-22 and PRV-08 carry it. A state loosens nothing before PRV-10.
 
 - Plans: 2612141057 (the node beside its agent in a sandbox, and how its record
@@ -169,7 +169,7 @@ OWN-22 and PRV-08 carry it. A state loosens nothing before PRV-10.
 - First step: a review in a sandbox, recorded in the sandbox's home. It needs
   none of the pulled-forward requirements below. Binding its results to their
   tree waits for plan 2611280904's phases 10 and 11, which also close M1.
-- Scope: OQ-40's sandbox part, as ADR-2612141100 accepts it (ENG-29): the
+- Scope: OQ-40's sandbox part, as ADR-2612221930 accepts it (ENG-29): the
   signing and verification of a sandbox state (OWN-22), the signed-state rows M1
   left (PRV-01, PRV-02, PRV-04..06, PRV-08 and PRV-15 in part), and the
   conformance probe over at least two sandbox technologies. ParleyInn runs and
