@@ -12,12 +12,12 @@ use serde_json::json;
 use store::{NewEvent, StoredSeat};
 use testkit::TempDir;
 
-struct Fixture {
-    _dir: TempDir,
-    home: Home,
-    store: Store,
-    node: Node,
-    ingest: StoredSeat,
+pub(super) struct Fixture {
+    pub(super) _dir: TempDir,
+    pub(super) home: Home,
+    pub(super) store: Store,
+    pub(super) node: Node,
+    pub(super) ingest: StoredSeat,
 }
 
 fn new_event(n: u8) -> NewEvent {
@@ -31,7 +31,7 @@ fn new_event(n: u8) -> NewEvent {
 }
 
 /// A node with one ingest seat holding three events.
-fn fixture() -> Fixture {
+pub(super) fn fixture() -> Fixture {
     let dir = TempDir::new().unwrap();
     std::fs::write(dir.path().join("machine-id"), "first").unwrap();
     let home = Home::locate(Some(dir.path().join(".parinn").as_os_str()), None)
@@ -56,7 +56,7 @@ fn fixture() -> Fixture {
 }
 
 impl Fixture {
-    fn sql(&self, statement: &str) {
+    pub(super) fn sql(&self, statement: &str) {
         let conn = rusqlite::Connection::open(self.home.store()).unwrap();
         conn.execute_batch(statement).unwrap();
     }

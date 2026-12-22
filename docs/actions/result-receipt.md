@@ -15,8 +15,9 @@ It downloads `parinn-linux-amd64` of the release `version` names. It
 refuses the executable unless its SHA-256 is `sha256` and its build
 provenance was signed by this repository's release build on `main`.
 Then it runs `parinn result-receipt check` with no network, no agent
-and no model credential. It posts nothing: the workflow that uses it
-decides what to post.
+and no model credential (tests: `@SEC-15`,
+`the_action_gives_parinn_no_job_variable`). It posts nothing:
+the workflow that uses it decides what to post.
 
 Take every input from the default branch, never from the pull
 request's tree, except the receipt itself and the head's commit and

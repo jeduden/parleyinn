@@ -87,7 +87,7 @@ network call, and stops the program at those calls alone. Any recorded
 call fails the test, naming the core and the test that started it.
 Before the first start, a `bash` subshell opens a socket under the
 trace; unless the trace records it failed, every start fails. The gate
-test `the_core_s_tests_start_it_confined` refuses a test that starts
+(test: `the_core_s_tests_start_it_confined`) refuses a test that starts
 the core any other way; a step needing a terminal gets one
 from `script`, outside the trace. It needs Linux, `unshare` and `script` from
 util-linux with unprivileged user namespaces, `bash`, and `strace` 5.3 or
