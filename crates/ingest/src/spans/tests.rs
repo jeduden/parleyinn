@@ -1,0 +1,204 @@
+use super::*;
+use crate::run_end::Cause;
+
+pub(crate) fn writer(n: u8) -> WriterId {
+    WriterId::derive(&[n; 32])
+}
+
+pub(crate) fn run(agent: Option<&str>) -> RunKey {
+    RunKey {
+        agent_id: agent.map(str::to_owned),
+        harness_session: "s".to_owned(),
+    }
+}
+
+fn at(n: u8, seq: u64) -> Address {
+    Address::new(writer(n), Seq::new(seq).unwrap())
+}
+
+fn line(number: u64) -> Facts {
+    Facts {
+        line: Some(number),
+        run: Some(run(None)),
+        ..Facts::default()
+    }
+}
+
+fn typed(number: u64) -> Facts {
+    Facts {
+        turn: Some(Turn::User),
+        ..line(number)
+    }
+}
+
+pub(crate) fn log(n: u8, facts: Vec<Facts>) -> Log {
+    Log {
+        writer: writer(n),
+        events: facts
+            .into_iter()
+            .zip(1..)
+            .map(|(f, seq)| (Seq::new(seq).unwrap(), f))
+            .collect(),
+    }
+}
+
+fn shape(spans: &[Span]) -> Vec<(u64, u64, &'static str, bool)> {
+    spans
+        .iter()
+        .map(|s| (s.from.get(), s.to.get(), s.start.as_str(), s.closed))
+        .collect()
+}
+
+#[test]
+fn a_span_starts_at_each_turn_and_compaction_and_the_last_stays_open() {
+    let tool = Facts {
+        turn: Some(Turn::Tool),
+        ..line(3)
+    };
+    let compaction = Facts {
+        compaction: true,
+        ..line(4)
+    };
+    let observed = Facts {
+        session_observed: Some(true),
+        ..Facts::default()
+    };
+    let logs = [log(
+        1,
+        vec![observed, typed(1), line(2), tool, compaction, line(5)],
+    )];
+
+    let spans = derive(&logs, &[]);
+
+    assert_eq!(
+        shape(&spans),
+        [
+            (1, 3, "user_turn", true),
+            (4, 4, "tool_turn", true),
+            (5, 6, "compaction", false),
+        ]
+    );
+}
+
+#[test]
+fn a_subagent_start_and_each_report_start_a_span() {
+    let call = Facts {
+        subagent_calls: vec!["c".to_owned()],
+        ..line(2)
+    };
+    let report = Facts {
+        answer: Some(Answer::Report {
+            agent: "a".to_owned(),
+        }),
+        ..line(3)
+    };
+    let message = Facts {
+        message_calls: vec!["m".to_owned()],
+        ..line(4)
+    };
+    let resumed = Facts {
+        answer: Some(Answer::Started {
+            call: "m".to_owned(),
+            agent: "a".to_owned(),
+            continued: true,
+        }),
+        ..line(5)
+    };
+    let logs = [log(
+        1,
+        vec![line(1), call, report, message, resumed, line(6)],
+    )];
+    let background = RunEnd {
+        last: at(2, 1),
+        cause: Cause::BackgroundEnd,
+        report: Some(at(1, 6)),
+    };
+
+    let spans = derive(&logs, &[background]);
+
+    assert_eq!(
+        shape(&spans),
+        [
+            (1, 1, "run_start", true),
+            (2, 2, "subagent_start", true),
+            (3, 3, "subagent_end", true),
+            (4, 5, "subagent_start", true),
+            (6, 6, "subagent_end", false),
+        ]
+    );
+}
+
+#[test]
+fn a_run_end_closes_the_last_span_and_what_follows_is_a_new_one() {
+    let logs = [log(1, vec![typed(1), line(2), line(3)])];
+    let end = |seq| RunEnd {
+        last: at(1, seq),
+        cause: Cause::SessionEnd,
+        report: None,
+    };
+
+    assert_eq!(
+        shape(&derive(&logs, &[end(3)])),
+        [(1, 3, "user_turn", true)]
+    );
+    assert_eq!(
+        shape(&derive(&logs, &[end(2)])),
+        [(1, 2, "user_turn", true), (3, 3, "after_run_end", false)]
+    );
+}
+
+#[test]
+fn a_new_generation_starts_a_span() {
+    let logs = [log(1, vec![line(1), line(2), line(2), line(3)])];
+
+    let spans = derive(&logs, &[]);
+
+    assert_eq!(
+        shape(&spans),
+        [
+            (1, 2, "run_start", true),
+            (3, 4, "transcript_generation", false)
+        ]
+    );
+}
+
+#[test]
+fn no_span_holds_two_writers_or_two_runs_and_only_a_run_s_latest_is_open() {
+    let other = Facts {
+        run: Some(run(Some("a"))),
+        ..line(1)
+    };
+    let logs = [
+        log(2, vec![line(3), line(4)]),
+        log(1, vec![line(1), line(2)]),
+        log(3, vec![other.clone()]),
+        log(4, vec![Facts::default()]),
+    ];
+
+    let spans = derive(&logs, &[]);
+
+    let got: Vec<_> = spans
+        .iter()
+        .map(|s| (s.run.name(), s.writer, s.closed))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("s".to_owned(), writer(1), true),
+            ("s".to_owned(), writer(2), false),
+            ("s/a".to_owned(), writer(3), false),
+        ]
+    );
+    // One writer whose lines move to another run starts that run's span.
+    let moved = [log(1, vec![line(1), other])];
+    assert_eq!(derive(&moved, &[]).len(), 2);
+}
+
+#[test]
+fn the_order_the_logs_arrive_in_changes_nothing() {
+    let mut logs = vec![log(1, vec![typed(1), line(2)]), log(2, vec![typed(3)])];
+    let spans = derive(&logs, &[]);
+    logs.reverse();
+
+    assert_eq!(derive(&logs, &[]), spans);
+}

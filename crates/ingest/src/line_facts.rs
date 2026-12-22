@@ -1,0 +1,206 @@
+//! What a recorded event says of its run's spans and end (LMK-01): the
+//! structural marks of its transcript line, or of its hook observation.
+//! It reads the line's structural fields alone, never to carry its text
+//! anywhere. Nothing here reads a file, a clock or randomness.
+
+use record::event::EventKind;
+use serde_json::{Map, Value};
+
+use crate::completion::Ending;
+use crate::run::RunKey;
+
+/// The tools whose calls start a subagent's run (REC-02).
+const SUBAGENT_TOOLS: [&str; 2] = ["Agent", "Task"];
+
+/// The tool whose calls continue a subagent's run.
+const MESSAGE_TOOL: &str = "SendMessage";
+
+/// The input that starts a turn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Turn {
+    /// Text typed at the harness's own input.
+    User,
+    /// Input a run's tool call supplied (PRV-15).
+    Tool,
+}
+
+/// What a tool result says of the call it answers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Answer {
+    /// The report of a subagent run in the foreground, by its agent id.
+    Report { agent: String },
+    /// A subagent's run started in the background, or continued.
+    Started {
+        call: String,
+        agent: String,
+        continued: bool,
+    },
+    /// Another call run in the background.
+    Background { call: String },
+}
+
+/// What one event says.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Facts {
+    /// The line number of a transcript line's event.
+    pub line: Option<u64>,
+    /// The run a transcript line names.
+    pub run: Option<RunKey>,
+    /// The line's timestamp.
+    pub at: Option<String>,
+    pub turn: Option<Turn>,
+    pub compaction: bool,
+    /// The tool-use ids of the calls that start a subagent.
+    pub subagent_calls: Vec<String>,
+    /// The tool-use ids of the calls that may continue one.
+    pub message_calls: Vec<String>,
+    pub answer: Option<Answer>,
+    /// The call a background-end line ends.
+    pub ended_call: Option<String>,
+    /// A start (`true`) or end observation of a harness session.
+    pub session_observed: Option<bool>,
+}
+
+impl Facts {
+    /// What the event of `kind` holding `content` says; nothing when a
+    /// purge erased its content or its line is no JSON object.
+    #[must_use]
+    pub fn of(kind: EventKind, content: Option<&Value>) -> Self {
+        let Some(content) = content else {
+            return Self::default();
+        };
+        match kind {
+            EventKind::HookObservation => Self {
+                session_observed: match content["hook"].as_str() {
+                    Some("SessionStart") => Some(true),
+                    Some("SessionEnd") => Some(false),
+                    _ => None,
+                },
+                ..Self::default()
+            },
+            EventKind::TranscriptLine => Self::line(content),
+            EventKind::UnparsedLine | EventKind::RepeatReference => Self {
+                line: content["line"].as_u64(),
+                ..Self::default()
+            },
+            _ => Self::default(),
+        }
+    }
+
+    fn line(content: &Value) -> Self {
+        let mut facts = Self {
+            line: content["line"].as_u64(),
+            ..Self::default()
+        };
+        let parsed = content["text"]
+            .as_str()
+            .and_then(|t| serde_json::from_str::<Value>(t).ok());
+        let Some(Value::Object(line)) = parsed else {
+            return facts;
+        };
+        let text = |key: &str| line.get(key).and_then(Value::as_str);
+        facts.run = text("sessionId")
+            .filter(|s| !s.is_empty())
+            .map(|session| RunKey {
+                agent_id: text("agentId").filter(|s| !s.is_empty()).map(str::to_owned),
+                harness_session: session.to_owned(),
+            });
+        facts.at = text("timestamp").map(str::to_owned);
+        let blocks = blocks(&line);
+        match text("type") {
+            Some("system") => facts.compaction = text("subtype") == Some("compact_boundary"),
+            Some("assistant") => facts.calls(blocks),
+            Some("user") => {
+                facts.turn = turn(&line, blocks);
+                facts.answer = answer(&line, blocks);
+                facts.ended_call = match Ending::of(&Value::Object(line)) {
+                    Some(Ending::Ended(call)) => Some(call),
+                    _ => None,
+                };
+            }
+            _ => {}
+        }
+
+        facts
+    }
+
+    fn calls(&mut self, blocks: &[Value]) {
+        for block in blocks.iter().filter(|b| b["type"] == "tool_use") {
+            let (Some(id), Some(name)) = (block["id"].as_str(), block["name"].as_str()) else {
+                continue;
+            };
+            if SUBAGENT_TOOLS.contains(&name) {
+                self.subagent_calls.push(id.to_owned());
+            } else if name == MESSAGE_TOOL {
+                self.message_calls.push(id.to_owned());
+            }
+        }
+    }
+}
+
+/// The content blocks of `line`'s message.
+fn blocks(line: &Map<String, Value>) -> &[Value] {
+    line.get("message")
+        .and_then(|m| m["content"].as_array())
+        .map_or(&[], Vec::as_slice)
+}
+
+/// The turn a `user` line starts: typed input, or a message a tool call
+/// sent a subagent.
+fn turn(line: &Map<String, Value>, blocks: &[Value]) -> Option<Turn> {
+    if line
+        .get("origin")
+        .is_some_and(|o| o["kind"] == "coordinator")
+    {
+        return Some(Turn::Tool);
+    }
+    if blocks.iter().any(|b| b["type"] == "tool_result") {
+        return None;
+    }
+    let content = line.get("message").map(|m| &m["content"]);
+    let texts: Vec<&str> = match content.and_then(Value::as_str) {
+        Some(text) => vec![text],
+        None => blocks.iter().filter_map(|b| b["text"].as_str()).collect(),
+    };
+
+    provenance::marked_typed(line, &texts).then_some(Turn::User)
+}
+
+/// What a `user` line holding one tool result says of its call.
+fn answer(line: &Map<String, Value>, blocks: &[Value]) -> Option<Answer> {
+    let [block] = blocks else {
+        return None;
+    };
+    let call = block["tool_use_id"].as_str()?.to_owned();
+    let result = line.get("toolUseResult")?;
+    let id = |key: &str| {
+        result[key]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+    };
+    if let Some(agent) = id("resumedAgentId").or_else(|| id("revivedAgentId")) {
+        return Some(Answer::Started {
+            call,
+            agent,
+            continued: true,
+        });
+    }
+    if let Some(agent) = id("agentId") {
+        let background = result["isAsync"] == true || result["status"] == "async_launched";
+        return Some(if background {
+            Answer::Started {
+                call,
+                agent,
+                continued: false,
+            }
+        } else {
+            Answer::Report { agent }
+        });
+    }
+
+    id("backgroundTaskId").map(|_| Answer::Background { call })
+}
+
+#[cfg(test)]
+mod tests;

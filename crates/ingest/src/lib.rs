@@ -34,6 +34,7 @@
 //! them is redacted too.
 
 pub mod completion;
+pub mod line_facts;
 pub mod live;
 pub mod observed;
 pub mod prompt;
@@ -41,6 +42,8 @@ pub mod read;
 mod reading;
 pub mod repeat;
 pub mod run;
+pub mod run_end;
+pub mod spans;
 
 /// The harness's bookkeeping lines, as the transcript parser tells them
 /// apart: what reads a run's tool calls from the record skips them.

@@ -1,0 +1,139 @@
+use serde_json::{Value, json};
+
+use super::*;
+
+fn of(line: &Value) -> Facts {
+    Facts::of(
+        EventKind::TranscriptLine,
+        Some(&json!({"line": 7, "text": line.to_string()})),
+    )
+}
+
+fn typed(text: &str) -> Value {
+    json!({"type": "user", "sessionId": "s", "promptSource": "sdk",
+        "timestamp": "2026-01-01T00:00:00.000Z",
+        "message": {"role": "user", "content": text}})
+}
+
+fn result(result: &Value) -> Value {
+    json!({"type": "user", "sessionId": "s", "toolUseResult": result,
+        "message": {"content": [{"type": "tool_result", "tool_use_id": "c1"}]}})
+}
+
+#[test]
+fn a_typed_line_names_its_run_and_starts_a_user_turn() {
+    let facts = of(&typed("hi"));
+
+    assert_eq!((facts.line, facts.turn), (Some(7), Some(Turn::User)));
+    assert_eq!(facts.run.unwrap().name(), "s");
+    assert_eq!(facts.at.as_deref(), Some("2026-01-01T00:00:00.000Z"));
+}
+
+#[test]
+fn a_meta_line_command_output_and_a_tool_result_start_no_turn() {
+    let mut meta = typed("hi");
+    meta["isMeta"] = json!(true);
+    let output = typed("<local-command-stdout>ok</local-command-stdout>");
+
+    for line in [meta, output, result(&json!({}))] {
+        assert_eq!(of(&line).turn, None, "{line}");
+    }
+    let blocks = json!({"type": "user", "promptSource": "typed",
+        "message": {"content": [{"type": "text", "text": "hi"}]}});
+    assert_eq!(of(&blocks).turn, Some(Turn::User));
+}
+
+#[test]
+fn a_coordinator_message_is_a_tool_supplied_turn() {
+    let line = json!({"type": "user", "isMeta": true, "agentId": "a", "sessionId": "s",
+        "origin": {"kind": "coordinator"}, "message": {"content": "also echo two"}});
+
+    let facts = of(&line);
+
+    assert_eq!(facts.turn, Some(Turn::Tool));
+    assert_eq!(facts.run.unwrap().name(), "s/a");
+}
+
+#[test]
+fn a_compact_boundary_line_is_a_compaction() {
+    assert!(of(&json!({"type": "system", "subtype": "compact_boundary"})).compaction);
+    assert!(!of(&json!({"type": "system", "subtype": "turn_duration"})).compaction);
+}
+
+#[test]
+fn an_assistant_line_names_its_subagent_and_message_calls() {
+    let line = json!({"type": "assistant", "message": {"content": [
+        {"type": "tool_use", "id": "a", "name": "Agent"},
+        {"type": "tool_use", "id": "b", "name": "SendMessage"},
+        {"type": "tool_use", "id": "c", "name": "Bash"},
+        {"type": "tool_use", "name": "Agent"},
+    ]}});
+
+    let facts = of(&line);
+
+    assert_eq!(facts.subagent_calls, ["a"]);
+    assert_eq!(facts.message_calls, ["b"]);
+}
+
+#[test]
+fn a_tool_result_says_whether_it_reports_starts_or_runs_on() {
+    let started = |continued| {
+        Some(Answer::Started {
+            call: "c1".to_owned(),
+            agent: "a".to_owned(),
+            continued,
+        })
+    };
+
+    for (said, want) in [
+        (
+            json!({"status": "completed", "agentId": "a"}),
+            Some(Answer::Report {
+                agent: "a".to_owned(),
+            }),
+        ),
+        (
+            json!({"status": "async_launched", "agentId": "a"}),
+            started(false),
+        ),
+        (json!({"isAsync": true, "agentId": "a"}), started(false)),
+        (json!({"resumedAgentId": "a"}), started(true)),
+        (
+            json!({"backgroundTaskId": "t"}),
+            Some(Answer::Background {
+                call: "c1".to_owned(),
+            }),
+        ),
+        (json!({"stdout": ""}), None),
+    ] {
+        assert_eq!(of(&result(&said)).answer, want, "{said}");
+    }
+}
+
+#[test]
+fn a_background_end_line_names_the_call_it_ends() {
+    let line = json!({"type": "user", "promptSource": "system",
+        "origin": {"kind": "task-notification"}, "message": {"content":
+        "<task-notification>\n<task-id>t</task-id>\n<tool-use-id>c1</tool-use-id>\n"}});
+
+    let facts = of(&line);
+
+    assert_eq!(facts.ended_call.as_deref(), Some("c1"));
+    assert_eq!(facts.turn, None);
+}
+
+#[test]
+fn a_session_observation_says_start_or_end_and_other_events_say_nothing() {
+    let observed = |hook: &str| {
+        Facts::of(EventKind::HookObservation, Some(&json!({"hook": hook}))).session_observed
+    };
+
+    assert_eq!(observed("SessionStart"), Some(true));
+    assert_eq!(observed("SessionEnd"), Some(false));
+    assert_eq!(observed("PreToolUse"), None);
+    assert_eq!(Facts::of(EventKind::TranscriptLine, None), Facts::default());
+    let repeat = Facts::of(EventKind::RepeatReference, Some(&json!({"line": 3})));
+    assert_eq!(repeat.line, Some(3));
+    let recall = Facts::of(EventKind::Recall, Some(&json!({"line": 3})));
+    assert_eq!(recall, Facts::default());
+}

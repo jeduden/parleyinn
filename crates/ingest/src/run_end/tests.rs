@@ -1,0 +1,219 @@
+use serde_json::json;
+
+use super::*;
+use crate::line_facts::Answer;
+use crate::spans::tests::{log, run, writer};
+
+fn at(n: u8, seq: u64) -> Address {
+    Address::new(writer(n), Seq::new(seq).unwrap())
+}
+
+fn line(agent: Option<&str>, number: u64) -> Facts {
+    Facts {
+        line: Some(number),
+        run: Some(run(agent)),
+        at: Some(format!("2026-01-01T00:00:{number:02}Z")),
+        ..Facts::default()
+    }
+}
+
+fn answer(number: u64, answer: Answer) -> Facts {
+    Facts {
+        answer: Some(answer),
+        ..line(None, number)
+    }
+}
+
+fn started(number: u64, call: &str, continued: bool) -> Facts {
+    answer(
+        number,
+        Answer::Started {
+            call: call.to_owned(),
+            agent: "a".to_owned(),
+            continued,
+        },
+    )
+}
+
+/// The background-end line, at `number`, of the call `call` in the run
+/// of `agent`.
+fn ends(agent: Option<&str>, number: u64, call: &str) -> Facts {
+    Facts {
+        ended_call: Some(call.to_owned()),
+        ..line(agent, number)
+    }
+}
+
+fn observed(start: bool) -> Facts {
+    Facts {
+        session_observed: Some(start),
+        ..Facts::default()
+    }
+}
+
+fn end(last: Address, cause: Cause, report: Option<Address>) -> RunEnd {
+    RunEnd {
+        last,
+        cause,
+        report,
+    }
+}
+
+#[test]
+fn a_run_end_reads_back_what_it_records() {
+    for cause in [
+        Cause::SubagentResult,
+        Cause::BackgroundEnd,
+        Cause::SessionEnd,
+    ] {
+        for report in [None, Some(at(2, 4))] {
+            let recorded = end(at(1, 3), cause, report);
+            assert_eq!(RunEnd::parse(&recorded.content()), Some(recorded));
+        }
+    }
+    for unread in [
+        json!({}),
+        json!({"last": "x", "cause": "background_end"}),
+        json!({"last": at(1, 1).to_string(), "cause": "x"}),
+        json!({"last": at(1, 1).to_string()}),
+    ] {
+        assert_eq!(RunEnd::parse(&unread), None, "{unread}");
+    }
+}
+
+#[test]
+fn a_foreground_subagent_s_run_ends_at_its_report_once() {
+    let report = answer(
+        2,
+        Answer::Report {
+            agent: "a".to_owned(),
+        },
+    );
+    let logs = [
+        log(1, vec![line(None, 1), report]),
+        log(2, vec![line(Some("a"), 1), line(Some("a"), 2)]),
+    ];
+
+    let due = due(&logs, &[]);
+
+    let want = end(at(2, 2), Cause::SubagentResult, Some(at(1, 2)));
+    assert_eq!(due, [want]);
+    assert_eq!(super::due(&logs, &due), []);
+}
+
+#[test]
+fn an_interim_background_end_line_ends_nothing() {
+    // The subagent runs a call in the background when its parent's first
+    // background-end line comes; its second comes after that call's.
+    let child = vec![
+        line(Some("a"), 1),
+        Facts {
+            answer: Some(Answer::Background {
+                call: "bash".to_owned(),
+            }),
+            ..line(Some("a"), 3)
+        },
+        ends(Some("a"), 6, "bash"),
+    ];
+    let interim = [
+        log(1, vec![started(2, "c", false), ends(None, 4, "c")]),
+        log(2, child.clone()),
+    ];
+    let last = [
+        log(
+            1,
+            vec![
+                started(2, "c", false),
+                ends(None, 4, "c"),
+                ends(None, 8, "c"),
+            ],
+        ),
+        log(2, child),
+    ];
+
+    assert_eq!(due(&interim, &[]), []);
+    assert_eq!(
+        due(&last, &[]),
+        [end(at(2, 3), Cause::BackgroundEnd, Some(at(1, 3)))]
+    );
+}
+
+#[test]
+fn a_call_still_run_by_a_run_below_keeps_the_run_open() {
+    let grandchild = Facts {
+        answer: Some(Answer::Started {
+            call: "g".to_owned(),
+            agent: "b".to_owned(),
+            continued: false,
+        }),
+        ..line(Some("a"), 3)
+    };
+    let logs = [
+        log(1, vec![started(1, "c", false), ends(None, 5, "c")]),
+        log(2, vec![line(Some("a"), 2), grandchild]),
+        log(
+            3,
+            vec![Facts {
+                answer: Some(Answer::Background {
+                    call: "bash".to_owned(),
+                }),
+                ..line(Some("b"), 4)
+            }],
+        ),
+    ];
+
+    assert_eq!(due(&logs, &[]), []);
+}
+
+#[test]
+fn a_continued_run_ends_at_the_line_that_ends_its_continuation() {
+    let report = answer(
+        2,
+        Answer::Report {
+            agent: "a".to_owned(),
+        },
+    );
+    let continued = started(3, "m", true);
+    let child = vec![line(Some("a"), 1), line(Some("a"), 4)];
+    let running = [
+        log(1, vec![report.clone(), continued.clone()]),
+        log(2, child.clone()),
+    ];
+    let done = [
+        log(1, vec![report, continued, ends(None, 5, "m")]),
+        log(2, child),
+    ];
+
+    assert_eq!(due(&running, &[]), []);
+    assert_eq!(
+        due(&done, &[]),
+        [end(at(2, 2), Cause::BackgroundEnd, Some(at(1, 3)))]
+    );
+}
+
+#[test]
+fn a_harness_session_s_end_ends_each_of_its_runs_still_open() {
+    let logs = [
+        log(1, vec![line(None, 1), observed(false)]),
+        log(2, vec![line(Some("a"), 1)]),
+    ];
+
+    assert_eq!(
+        due(&logs, &[]),
+        [
+            end(at(1, 2), Cause::SessionEnd, None),
+            end(at(2, 1), Cause::SessionEnd, None),
+        ]
+    );
+}
+
+#[test]
+fn a_resumed_session_is_not_ended() {
+    let logs = [
+        log(1, vec![line(None, 1), observed(false)]),
+        log(2, vec![observed(true), line(None, 2)]),
+        log(3, vec![observed(false)]),
+    ];
+
+    assert_eq!(due(&logs, &[]), []);
+}
