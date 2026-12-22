@@ -4,21 +4,23 @@
 //! command line is no run, so a call serves the scope `room`: the
 //! personal room, or the room `--room` names.
 //!
-//! The output is text for a terminal: each item's closed fields on a
+//! At a terminal the output is text for it: each item's closed fields on a
 //! header line, then its content, every line of it indented so that no
-//! content line can pass for a header, and every character a terminal would act on, such as an
-//! escape sequence, a carriage return or a direction override, is shown
-//! as a placeholder naming its code point, never written raw (SEC-06).
-//! The verbs write no recall event: which writer records the recall of
-//! a command line is open (OQ-50 (h)).
+//! content line can pass for a header, and every character a terminal would
+//! act on, such as an escape sequence, a carriage return or a direction
+//! override, is shown as a placeholder naming its code point, never written
+//! raw (SEC-06). There the verbs write no recall event.
+//!
+//! Where the output is not a terminal the verb is a recall tool (OWN-12):
+//! it writes the envelope as the MCP tool does, and the recall is recorded
+//! (RCL-04, RCL-07).
 
 use std::io::Write;
 
 use administration::node::Node;
-use audit::entry::{Counter, Kind, Occurrence};
 use serde_json::{Value, json};
 
-use crate::{Context, EXIT_FAILURE, EXIT_USAGE, failed, start_node, written};
+use crate::{Context, EXIT_FAILURE, EXIT_USAGE, failed, recall, start_node, written};
 
 /// What a command line asked for.
 struct Asked {
@@ -77,23 +79,14 @@ pub(crate) fn event(
             return EXIT_USAGE;
         }
     };
-    if !ctx.terminal {
-        return refuse_off_a_terminal(ctx, stderr);
-    }
     let home = match ctx.home() {
         Ok(home) => home,
         Err(e) => return failed("event", &e, stderr),
     };
     let served = start_node(ctx, &home, stderr).and_then(|store| {
         let node = Node::find(&home, &store).map_err(|e| e.to_string())?;
-        let server = mcp::Server::new(
-            store,
-            ctx.build.version,
-            node.device().public(),
-            node.personal_room(),
-        );
 
-        Ok(server.with_labeller(node.device_writer()))
+        Ok(recall::verb_server(ctx, &home, store, &node, stderr))
     });
     let mut server = match served {
         Ok(server) => server,
@@ -106,38 +99,20 @@ pub(crate) fn event(
         .and_then(|r| serde_json::from_str::<Value>(&r).ok())
         .map(|r| r["result"].clone())
         .unwrap_or(Value::Null);
+    if !ctx.terminal {
+        recall::audit_notes(ctx, &server.take_notes());
+    }
     let text = reply["content"][0]["text"].as_str().unwrap_or_default();
     if reply["isError"] != false {
         let _ = writeln!(stderr, "parinn event: {}", safe(text));
         return EXIT_FAILURE;
     }
+    if !ctx.terminal {
+        return written(writeln!(stdout, "{text}"), stderr);
+    }
     let envelope: Value = serde_json::from_str(text).unwrap_or(Value::Null);
 
     written(stdout.write_all(render(&envelope).as_bytes()), stderr)
-}
-
-/// Why a call off a terminal is counted.
-const REFUSED_OFF_A_TERMINAL: &str = "a recall verb was refused: its output is not a terminal, so it could not carry recalled content";
-
-/// Refuses a call whose output is no terminal: what it would write is
-/// recalled content outside the envelope, which an agent running the
-/// verb through its shell would get (RCL-04). Counts and audits it (I6).
-fn refuse_off_a_terminal(ctx: &Context, stderr: &mut dyn Write) -> u8 {
-    let occurrence = Occurrence::Degraded {
-        kind: Kind::Rejected,
-        counter: Counter::RecallRefused,
-        operation: "event",
-        detail: REFUSED_OFF_A_TERMINAL,
-    };
-    if let Err(e) = ctx.audit(&occurrence) {
-        let _ = writeln!(stderr, "parinn event: audit the refusal: {e}");
-    }
-
-    failed(
-        "event",
-        &"refused: recalled content is written to a terminal only",
-        stderr,
-    )
 }
 
 /// What starts each line of an item's content, so that no content line

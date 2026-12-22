@@ -37,7 +37,7 @@ plan's first acceptance criterion stays open until then.
   terminal (OWN-12).
 - Not yet as OWN-12 says: `pin list`, `event search` and `event expand`
   refuse without a terminal, where OWN-12 has a read-only verb there act
-  as a recall tool. Its scenario is still `@pending`.
+  as a recall tool. Its scenario is still `@pending`. Fixed since, in PR 298.
 - `parinn ingest --path` refuses a transcript outside the transcript
   roots when it has no terminal (SEC-18).
 - On a fresh home, the first `SessionStart` hook and the MCP server each
