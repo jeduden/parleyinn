@@ -259,7 +259,7 @@ Feature: Assumptions register (ASM)
       | Agent SDK worker | 0        | sdk-ts     | unset        |
       | forged-env       | 0        | sdk-cli    | set to "1"   |
 
-  @ASM-23 @pending
+  @ASM-23
   Scenario: a harness session's start and end hooks bracket its tool calls, but a call run in the background (S1, S13)
     Given the recorded hook flows of Claude Code "supported"
     When the hook inputs of each harness session are read in the order they fired
