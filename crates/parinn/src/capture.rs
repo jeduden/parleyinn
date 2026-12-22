@@ -586,19 +586,21 @@ impl Running {
         if read <= from {
             return;
         }
-        let bytes = match ingest::read::transcript(path) {
-            Ok(bytes) => bytes,
-            Err(e) => {
-                self.audit_unscanned(path, &e);
-                return;
-            }
-        };
-        let range = bytes
-            .get(as_index(from)..as_index(read))
-            .unwrap_or_default();
+        if let Err(e) = self.scan(path, from, read) {
+            self.audit_unscanned(path, &e);
+            return;
+        }
+        self.unscanned.remove(path);
+        self.transcripts.insert(path.to_path_buf(), read);
+    }
+
+    /// Reads the lines of the transcript at `path` between the bytes
+    /// `from` and `to`, a line at a time.
+    fn scan(&mut self, path: &Path, from: u64, to: u64) -> io::Result<()> {
         let defaults = Defaults::of(path);
-        for line in String::from_utf8_lossy(range).lines() {
-            let parsed: Value = serde_json::from_str(line).unwrap_or(Value::Null);
+        for line in ingest::read::windows(path, from, to, 0)? {
+            let parsed: Value =
+                serde_json::from_str(&String::from_utf8_lossy(&line?.bytes)).unwrap_or(Value::Null);
             if let Some(cwd) = parsed["cwd"].as_str() {
                 self.resolve(Path::new(cwd));
             }
@@ -607,8 +609,8 @@ impl Running {
                 self.capture.shared.read(id, run.clone());
             }
         }
-        self.unscanned.remove(path);
-        self.transcripts.insert(path.to_path_buf(), read);
+
+        Ok(())
     }
 
     /// Audits, once until it reads again, a transcript whose tool-use ids
@@ -679,11 +681,8 @@ fn remainders<'p>(home: &Home, paths: impl Iterator<Item = &'p PathBuf>) -> Vec<
                 .flatten()
                 .map_or(0, |s| s.position.offset);
             // One that cannot be read may hold more than was ingested.
-            match ingest::read::transcript(path) {
-                Ok(bytes) => {
-                    let complete = bytes.iter().rposition(|c| *c == b'\n').map_or(0, |i| i + 1);
-                    read < complete as u64
-                }
+            match ingest::read::complete_end(path, None) {
+                Ok(complete) => read < complete,
                 Err(e) => e.kind() != io::ErrorKind::NotFound,
             }
         })
@@ -708,10 +707,6 @@ fn tool_use_ids(line: &Value) -> Vec<String> {
         .filter(|block| block["type"] == "tool_use")
         .filter_map(|block| block["id"].as_str().map(str::to_owned))
         .collect()
-}
-
-fn as_index(offset: u64) -> usize {
-    usize::try_from(offset).unwrap_or(usize::MAX)
 }
 
 /// Now, for the segments' 30 s close.
