@@ -17,7 +17,6 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
   tombstone for each range, and `--json` gives `ranges` and
   `tombstones`. Pin candidates can be purged. SEC-08 and SEC-14 are met;
   ADM-07 in part (room and author come later).
-
 - Every stored public key, signature and key seed names its signature
   algorithm, as `ed25519:<hex>`, and a seat certificate and a key event
   hold a signature list (ADR-2612061900). A key or signature that names
