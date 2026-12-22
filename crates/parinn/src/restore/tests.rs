@@ -11,6 +11,7 @@ fn the_answer_is_the_harness_s_session_start_output_carrying_the_block() {
     let pin = administration::pin::Pin {
         earlier: Vec::new(),
         seq: record::id::Seq::new(1).unwrap(),
+        current: record::id::Seq::new(1).unwrap(),
         room: "r".to_owned(),
         pin_type: "constraint".to_owned(),
         priority: 1,

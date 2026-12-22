@@ -131,6 +131,9 @@ pub fn candidates(store: &Store, node: &Node) -> Result<Vec<Candidate>, AdminErr
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pin {
     pub seq: Seq,
+    /// The seq of the act that holds its current version's text: `seq`
+    /// until an edit.
+    pub current: Seq,
     pub room: String,
     pub pin_type: String,
     pub priority: u64,
@@ -249,6 +252,7 @@ fn edit(pins: &mut [Pin], act: &Recorded) {
     if let (Some(pin), Some(text)) = (pins.iter_mut().find(|p| p.seq == seq), text) {
         let earlier = std::mem::replace(&mut pin.text, text.to_owned());
         pin.earlier.push(earlier);
+        pin.current = act.seq;
     }
 }
 
@@ -265,6 +269,7 @@ fn read(act: &Recorded) -> Option<Pin> {
 
     Some(Pin {
         seq: act.seq,
+        current: act.seq,
         room: field("room")?.to_owned(),
         pin_type: field("pin_type")?.to_owned(),
         priority: act.content.get("priority")?.as_u64()?,
