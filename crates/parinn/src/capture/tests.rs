@@ -595,6 +595,12 @@ fn a_run_seat_s_open_segment_closes_every_30_s_while_live_ingest_appends() {
     running.poll();
 
     assert!(!open());
+    // Closed, the two merge into one, outside every hook budget (REC-25).
+    let segments = Store::open(&f.home.store())
+        .unwrap()
+        .segments(writer)
+        .unwrap();
+    assert_eq!(segments.len(), 1, "{segments:?}");
 }
 
 #[test]
