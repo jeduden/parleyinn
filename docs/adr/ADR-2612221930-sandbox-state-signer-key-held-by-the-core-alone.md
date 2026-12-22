@@ -1,15 +1,15 @@
 ---
 id: ADR-2612221930
 title: "A sandbox state is signed outside the sandbox, with a key only the signing core reads"
-status: proposed
+status: accepted
 summary: >-
   Supersedes ADR-2612141100. A sandbox state stays optional evidence
   that the core of a node outside the sandbox records and signs, and the
   launcher stays one optional source. Its signer key is readable by no
   process of the OS user but that core, and on a platform with no such
   key no risk counts as blocked. Every run leaves R3 and R8 open until
-  OQ-40's open part closes, forgery of a binding included. Awaits its
-  named security reviewer (ENG-29), with I2's wording unchanged.
+  OQ-40's open part closes, forgery of a binding included. Accepted by
+  its named security reviewer (ENG-29), with I2's wording unchanged.
 ---
 # ADR-2612221930: a sandbox state is signed with a key only the core reads
 
@@ -29,8 +29,9 @@ the accepted record's, with its later term renames.
 
 It touches how I2's trusted sources read: the `harness_meta` events "its
 launcher recorded". So ENG-29 asks for a named human security
-reviewer's approval, which this record does not have yet. I2's wording
-is unchanged; amending it stays open below.
+reviewer's approval. Accepted on 22 December 2026 with the approval of
+Jan-Eric (GitHub `jeduden`), the named security reviewer. I2's wording is
+unchanged; amending it stays open below.
 
 ## Context
 
@@ -253,10 +254,9 @@ flow and threat review.
 
 ## Landing
 
-The model, OWN-22, PRV-08, PRV-15, OQ-40, OQ-55 and OWN-22's scenario,
-still `@pending`, already carry this decision. So this record changes no
-requirement and no scenario. OQ-40's signer-key part and second question
-stay open.
+The model, OWN-22, PRV-08, PRV-15, OQ-40, OQ-55 and OWN-22's `@pending`
+scenario already carry this decision, so this record changes none of them.
+OQ-40's signer-key part and second question stay open.
 
 ## Alternatives
 

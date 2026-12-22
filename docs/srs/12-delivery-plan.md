@@ -158,7 +158,7 @@ back ASM-23 to ASM-25, the `SessionEnd` hook's empty answer among them
 ### The sandbox slice — a node beside its agent in any sandbox
 
 The slice's place in the order is the stakeholder's planning ruling of
-14 December 2026, in force now. ADR-2612221930 is proposed (ENG-29) and
+14 December 2026, in force now. ADR-2612221930 is accepted (ENG-29) and
 OWN-22 and PRV-08 carry it. A state loosens nothing before PRV-10.
 
 - Plans: 2612141057 (the node beside its agent in a sandbox, and how its record

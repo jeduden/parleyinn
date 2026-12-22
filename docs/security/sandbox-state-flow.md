@@ -4,11 +4,11 @@ summary: >-
   who vouches (ADR-2612221930): who measures, who reads a digest, who
   signs and when, who enforces it, how it is used, how often a sandbox
   is measured and what that costs, and a threat review of each option.
-  The ADR awaits its named security reviewer (ENG-29).
+  The ADR is accepted by its named security reviewer (ENG-29).
 ---
 # Sandbox state: data flow and threat review per option
 
-This page supports ADR-2612221930, which awaits its named security
+This page supports ADR-2612221930, accepted by its named security
 reviewer (ENG-29). It uses the residual risks R1 to R8
 of [§6.1](../srs/06a-threat-model.md) and the keys of SEC-10 and PRV-11.
 The record's items are cited as "item N".
