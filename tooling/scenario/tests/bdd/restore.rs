@@ -2,6 +2,7 @@
 //! restore builder accepts only trusted text, proven by the
 //! `restore_block` crate's `compile_fail` doctests and its source;
 //! `@INJ-06`, an identical record gives a byte-identical restore block;
+//! `@INJ-04`, a restore block on a prompt only while turned on, audited;
 //! and `@INJ-09`, a compaction summary the run's MCP server ingested
 //! never reaches one. The hook handler of the built core returns each
 //! block, and it is held to the exact fixed bytes ParleyInn ships and
@@ -16,9 +17,10 @@ use serde_json::{Value, json};
 use testkit::transcript::recorded;
 
 use crate::World;
+use crate::administration::configure;
 use crate::live::{lines_read, store, wait_until};
 use crate::record::{last_run, run_core, run_core_at_terminal, run_core_with};
-use crate::record_hooks::{session_path, session_start};
+use crate::record_hooks::{prompt_submit, session_path, session_start};
 use crate::record_live::{live, serve};
 
 /// The harness session the hook runs for, when no step names a transcript.
@@ -162,11 +164,18 @@ fn built_from_trusted_sources(w: &mut World) -> Result<(), String> {
 
 #[then(regex = r"^the restore builder signature accepts no type but TrustedText$")]
 fn builder_takes_trusted_text(w: &mut World) -> Result<(), String> {
+    // A builder is a public function that returns a TrustedText: the
+    // block, with the recall hint and without.
     let builders: Vec<String> = public_functions(&steps(w).code)
         .into_iter()
-        .filter(|f| f.starts_with("block"))
+        .filter(|f| f.ends_with("-> TrustedText"))
         .collect();
-    if builders == ["block(pin_lines: &[TrustedText]) -> TrustedText"] {
+    if builders
+        == [
+            "block(pin_lines: &[TrustedText]) -> TrustedText",
+            "pins_block(pin_lines: &[TrustedText]) -> TrustedText",
+        ]
+    {
         return Ok(());
     }
     Err(format!("the restore builder is {builders:?}"))
@@ -331,4 +340,70 @@ fn no_untrusted_bytes(w: &mut World) -> Result<(), String> {
         [block] if *block == wanted => Ok(()),
         other => Err(format!("the restore blocks are {other:?}, not {wanted:?}")),
     }
+}
+
+/// The harness session INJ-04 prompts.
+const PRIOR: &str = "prior-history";
+
+/// What the `UserPromptSubmit` hook answers a prompt of `text`.
+fn prompted(w: &mut World, text: &str) -> Result<String, String> {
+    let input = prompt_submit(w, PRIOR, "prompt-1", text)?.to_string();
+    run_core_with(
+        w,
+        &["hook", "UserPromptSubmit"],
+        Some(input.as_bytes()),
+        &[("PARINN_TEST_HOOK_BUDGET_MS", "20000")],
+    )?;
+    let out = last_run(w)?;
+    if !out.status.success() {
+        return Err(format!("the hook exited {}", out.status));
+    }
+
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+#[when(regex = r#"^the hook "UserPromptSubmit" runs with prompt "([^"]+)"$"#)]
+fn prompt_runs(w: &mut World, text: String) -> Result<(), String> {
+    let output = prompted(w, &text)?;
+    steps(w).blocks.push(output);
+    Ok(())
+}
+
+#[then(regex = r"^the hook output carries no additionalContext$")]
+fn no_context(w: &mut World) -> Result<(), String> {
+    match steps(w).blocks.as_slice() {
+        [output] if output.is_empty() => Ok(()),
+        other => Err(format!("the hook answered {other:?}")),
+    }
+}
+
+/// The run's prior history is ingested and a pin added, so the block
+/// holds a pin and the recall hint; the block is held to those bytes.
+#[then(
+    regex = r#"^with "restore_block.on_prompt" set to true the hook output carries a restore block built only from TrustedText$"#
+)]
+fn on_prompt_block(w: &mut World) -> Result<(), String> {
+    run_core_at_terminal(w, &["pin", "add", "--type", "constraint", PINS[0]])?;
+    if !last_run(w)?.status.success() {
+        return Err(format!("parinn pin add printed {:?}", last_run(w)?));
+    }
+    let path = crate::security_redaction::transcript(w, PRIOR)?;
+    let mut line = recorded("a person's prompt", |l| {
+        l["type"] == "user" && l["message"]["content"].is_string()
+    })?;
+    line["sessionId"] = json!(PRIOR);
+    crate::security_redaction::append(w, PRIOR, &line)?;
+    let path = path.to_str().ok_or("the transcript path is not UTF-8")?;
+    run_core(w, &["ingest", "--path", path], None)?;
+    succeeded(w, "parinn ingest")?;
+    configure(w, "[restore_block]\non_prompt = true\n")?;
+
+    let answer: Value = serde_json::from_str(&prompted(w, "continue")?)
+        .map_err(|e| format!("the hook answered no JSON: {e}"))?;
+    let block = &answer["hookSpecificOutput"]["additionalContext"];
+    let wanted = expected(&PINS[..1]);
+    if block.as_str() != Some(wanted.as_str()) {
+        return Err(format!("the hook answered {answer}, not {wanted:?}"));
+    }
+    Ok(())
 }
