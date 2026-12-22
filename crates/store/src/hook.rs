@@ -676,7 +676,7 @@ impl Store {
                 harness_session: harness_session.to_owned(),
                 prompt_id: prompt_id.to_owned(),
                 key: CommitmentKey::from_hex(&key).map_err(|e| corrupt(e.to_string()))?,
-                commitment: Commitment::from_hex(&commitment)
+                commitment: Commitment::from_text(&commitment)
                     .map_err(|e| corrupt(e.to_string()))?,
                 used,
             })

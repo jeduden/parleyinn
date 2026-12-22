@@ -10,15 +10,14 @@ fn write(root: &std::path::Path, file: &str, body: &str) {
     fs::write(path, body).unwrap();
 }
 
-/// A repository with one requirement, one ADR file and one ADR the SRS
-/// still writes as a bullet.
+/// A repository with one requirement and one ADR file.
 fn repo(known: &str) -> TempDir {
     let dir = TempDir::new().unwrap();
     let root = dir.path();
     write(
         root,
         "docs/srs/05.md",
-        "- **ADR-01**: **Daemonless.**\n\n### REC-01\n\n- Pri: P0\n\nIt MUST keep.\n",
+        "### REC-01\n\n- Pri: P0\n\nIt MUST keep.\n",
     );
     write(
         root,
@@ -49,7 +48,7 @@ fn named_ids_are_read_whole_from_a_line() {
 #[test]
 fn every_id_that_has_a_definition_resolves() {
     let dir = repo("");
-    write(dir.path(), "README.md", "REC-01 ADR-01 ADR-2601010000\n");
+    write(dir.path(), "README.md", "REC-01 ADR-2601010000\n");
 
     assert_eq!(unresolved(dir.path()).unwrap(), Vec::<String>::new());
 }

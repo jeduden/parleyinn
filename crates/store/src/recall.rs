@@ -148,7 +148,7 @@ pub(crate) fn range_events(
             seq: crate::seq_of(seq).ok_or_else(|| corrupt("seq"))?,
             kind: EventKind::parse(&kind).ok_or_else(|| corrupt("kind"))?,
             provenance: Provenance::parse(&provenance).ok_or_else(|| corrupt("provenance"))?,
-            commitment: Commitment::from_hex(&commitment).map_err(|_| corrupt("commitment"))?,
+            commitment: Commitment::from_text(&commitment).map_err(|_| corrupt("commitment"))?,
             erased,
         })
     })
