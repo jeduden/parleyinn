@@ -248,9 +248,9 @@ impl Job {
     fn within(self) -> Result<Option<String>, Failure> {
         let deadline = self.deadline;
         let (tx, rx) = mpsc::channel();
-        std::thread::spawn(move || {
+        std::thread::spawn(crate::log_destination::carried(move || {
             let _ = tx.send(hook::guarded(|| self.run()));
-        });
+        }));
         match rx.recv_timeout(deadline.saturating_duration_since(now_instant())) {
             Ok(answer) => answer.map(Some),
             Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => Ok(None),
@@ -329,12 +329,15 @@ impl<'j> Recording<'j> {
     }
 
     fn failed(&self, detail: &'static str) {
+        let operation = self.job.hook.operation();
         self.audit(&Occurrence::Degraded {
             kind: Kind::Failed,
             counter: Counter::HookFailed,
-            operation: self.job.hook.operation(),
+            operation,
             detail,
         });
+        // After the audit entry, which must not wait on the log.
+        tracing::warn!(operation, detail, "hook failed");
     }
 
     /// Records what `decoded` observed: its format drift audited, every
