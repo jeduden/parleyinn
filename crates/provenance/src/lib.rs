@@ -55,6 +55,23 @@ const NOT_TYPED: [&str; 5] = [
 /// line.
 const COMMAND_OUTPUT: [&str; 2] = ["<local-command-stdout>", "<local-command-stderr>"];
 
+/// Whether a `user` line of `texts` carries the marks of text typed at
+/// the harness's input, whatever its harness session: it starts a user
+/// turn (LMK-01). Only [`Classifier`] says whether it is `user`.
+#[must_use]
+pub fn marked_typed(line: &Line, texts: &[&str]) -> bool {
+    let source = matches!(text(line, "promptSource"), "typed" | "sdk");
+    let flagged = NOT_TYPED
+        .iter()
+        .any(|k| line.get(*k) == Some(&Value::Bool(true)));
+    let delegated = line.contains_key("agentId");
+    let output = texts
+        .iter()
+        .any(|t| COMMAND_OUTPUT.iter().any(|m| t.contains(m)));
+
+    source && !flagged && !delegated && !output
+}
+
 /// The longest tool or server name a header carries.
 const NAME_LIMIT: usize = 64;
 
@@ -160,16 +177,8 @@ impl<'a> Classifier<'a> {
     /// input in a session whose ancestry is observed and not nested;
     /// else `harness_text`.
     fn typed(&self, line: &Line, texts: &[&str]) -> Provenance {
-        let source = matches!(text(line, "promptSource"), "typed" | "sdk");
-        let flagged = NOT_TYPED
-            .iter()
-            .any(|k| line.get(*k) == Some(&Value::Bool(true)));
-        let delegated = line.contains_key("agentId");
-        let output = texts
-            .iter()
-            .any(|t| COMMAND_OUTPUT.iter().any(|m| t.contains(m)));
         let session = self.session.ancestry_observed && !self.session.nested;
-        if source && !flagged && !delegated && !output && session {
+        if marked_typed(line, texts) && session {
             Provenance::User
         } else {
             Provenance::HarnessText

@@ -330,3 +330,20 @@ fn an_unparsed_or_drifted_line_is_classified_by_no_field() {
     let mut classifier = Classifier::new(&shapes, OBSERVED, &redactor);
     assert_eq!(classifier.line("{not json"), Classified::Unparsed(None));
 }
+
+#[test]
+fn a_typed_line_is_marked_typed_whatever_its_session() {
+    let typed = json!({"type": "user", "promptSource": "sdk"});
+    let line = typed.as_object().unwrap();
+
+    assert!(crate::marked_typed(line, &["hi"]));
+    assert!(!crate::marked_typed(
+        line,
+        &["<local-command-stdout>x</local-command-stdout>"]
+    ));
+    for flag in ["isMeta", "isCompactSummary", "isSidechain"] {
+        let mut flagged = line.clone();
+        flagged.insert(flag.to_owned(), json!(true));
+        assert!(!crate::marked_typed(&flagged, &["hi"]), "{flag}");
+    }
+}
