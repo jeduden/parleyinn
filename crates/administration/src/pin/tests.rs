@@ -211,3 +211,27 @@ fn an_unpin_act_takes_off_only_a_pin_of_its_own_kind() {
     assert_eq!(pins(&[add(1, "constraint"), wrong_verdict]).len(), 1);
     assert_eq!(pins(&[add(1, "verdict"), unpin_of(2, 1)]).len(), 1);
 }
+
+#[test]
+fn a_version_of_an_unpinned_pin_keeps_its_type_and_priority() {
+    let acts = [add(1, "fact"), edit_of(2, 1, "two"), unpin_of(3, 1)];
+
+    assert!(last_pinned_as(&acts, "Never push to main", "fact", 1));
+    assert!(last_pinned_as(&acts, "two", "fact", 1));
+    assert!(!last_pinned_as(&acts, "three", "fact", 1));
+    assert!(!last_pinned_as(&acts, "two", "intent", 1));
+    assert!(!last_pinned_as(&acts, "two", "fact", 2));
+}
+
+#[test]
+fn the_most_recently_added_pin_with_a_text_decides_its_type_and_priority() {
+    let acts = [
+        add(1, "fact"),
+        unpin_of(2, 1),
+        add(3, "intent"),
+        unpin_of(4, 3),
+    ];
+
+    assert!(last_pinned_as(&acts, "Never push to main", "intent", 1));
+    assert!(!last_pinned_as(&acts, "Never push to main", "fact", 1));
+}
