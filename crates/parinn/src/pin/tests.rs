@@ -4,6 +4,7 @@ use record::id::Seq;
 use super::*;
 use crate::tests::{DEV, Process};
 use crate::{EXIT_FAILURE, EXIT_OK, EXIT_USAGE};
+use administration::home::Home;
 
 fn args(list: &[&str]) -> impl Iterator<Item = String> {
     list.iter()
@@ -167,15 +168,46 @@ fn the_verb_wants_add_or_list_and_a_readable_command_line() {
 }
 
 #[test]
-fn adding_a_pin_and_listing_pins_need_a_terminal() {
+fn adding_a_pin_needs_a_terminal() {
     let mut p = Process::new();
     p.terminal = false;
 
-    for args in [&["pin", "add", "t"][..], &["pin", "list"]] {
-        let (code, _, err) = p.invoke(args, &DEV);
-        assert_eq!(code, EXIT_FAILURE, "{args:?}");
-        assert!(err.contains("refused"), "{err}");
+    let (code, _, err) = p.invoke(&["pin", "add", "t"], &DEV);
+
+    assert_eq!(code, EXIT_FAILURE);
+    assert!(err.contains("refused"), "{err}");
+}
+
+#[test]
+fn off_a_terminal_listing_pins_is_an_enveloped_recall_that_is_recorded() {
+    let mut p = Process::new();
+    assert_eq!(p.invoke(&["pin", "add", "never force push"], &DEV).0, 0);
+    p.terminal = false;
+
+    for args in [&["pin", "list"][..], &["pin", "list", "--json"]] {
+        let (code, out, err) = p.invoke(args, &DEV);
+
+        assert_eq!((code, err.as_str()), (0, ""), "{args:?}");
+        let envelope: serde_json::Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(envelope["parinn_envelope"], 1);
+        let items = envelope["items"].as_array().unwrap();
+        assert_eq!(items.len(), 1, "{out}");
+        let content = items[0]["content"].as_str().unwrap();
+        assert!(content.contains("never force push"), "{content}");
     }
+    let home = Home::locate(Some(p.parinn_home().as_os_str()), None).unwrap();
+    let store = store::Store::open(&home.store()).unwrap();
+    let node = administration::node::Node::find(&home, &store).unwrap();
+    let recalls: Vec<_> = store
+        .log(node.device_writer())
+        .unwrap()
+        .into_iter()
+        .filter(|s| s.link.header.kind == record::event::EventKind::Recall)
+        .filter_map(|s| s.content)
+        .collect();
+    assert_eq!(recalls.len(), 2);
+    assert_eq!(recalls[0]["tool"], "pin_list");
+    assert_eq!(recalls[0]["returned"].as_array().unwrap().len(), 1);
 }
 
 #[test]

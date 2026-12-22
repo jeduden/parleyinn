@@ -1,8 +1,9 @@
 //! `parinn pin add|list` (§9.5): a pin is text a principal adds in a
 //! widening act at a terminal (PIN-01, OWN-12), recorded as an
 //! `operator` event in this node's device seat. No other verb, tool or
-//! file makes a pin (I2). `pin list` runs only at a terminal until pin
-//! lists ride the recall envelope (OWN-12).
+//! file makes a pin (I2). `pin list` whose output is not a terminal is a
+//! recall tool: it writes the events holding the pins and pin candidates
+//! inside the envelope and records the recall (OWN-12, RCL-07).
 
 use std::io::Write;
 
@@ -15,7 +16,7 @@ use serde_json::json;
 
 use crate::act::{Taking, at_terminal};
 use crate::event::inline;
-use crate::{Context, EXIT_FAILURE, EXIT_USAGE, failed, json_flag, written};
+use crate::{Context, EXIT_FAILURE, EXIT_USAGE, failed, json_flag, recall, written};
 
 /// The pin type and priority a pin takes when the person names none.
 const DEFAULT_TYPE: &str = "constraint";
@@ -289,11 +290,6 @@ fn list(
     let Some(as_json) = json_flag(OP, args, stderr) else {
         return EXIT_USAGE;
     };
-    // A read-only verb whose output is no terminal is a recall tool
-    // (OWN-12); until pin lists ride the envelope, none is served there.
-    if let Err(code) = at_terminal(ctx, OP, stderr) {
-        return code;
-    }
     let taking = match Taking::open(ctx) {
         Ok(t) => t,
         Err(e) => return failed(OP, &e, stderr),
@@ -303,10 +299,41 @@ fn list(
     let candidates = pin::candidates(&taking.store, &taking.node);
     let both = acts.and_then(|p| candidates.map(|c| (p, c)));
 
-    both.map_err(read).map_or_else(
-        |code| code,
-        |(p, c)| written(write_listing(&p, &c, as_json, stdout), stderr),
-    )
+    let (pins, candidates) = match both.map_err(read) {
+        Ok(found) => found,
+        Err(code) => return code,
+    };
+    if ctx.terminal {
+        return written(write_listing(&pins, &candidates, as_json, stdout), stderr);
+    }
+    recall_listing(ctx, taking, &pins, &candidates, stdout, stderr)
+}
+
+/// Writes the events that hold `pins` and `candidates` inside the
+/// envelope, the form `--json` or not, and records the recall (OWN-12).
+fn recall_listing(
+    ctx: &Context,
+    taking: Taking,
+    pins: &[Pin],
+    candidates: &[Candidate],
+    stdout: &mut dyn Write,
+    stderr: &mut dyn Write,
+) -> u8 {
+    const OP: &str = "pin list";
+    let writer = taking.node.device_writer();
+    let addresses: Vec<Address> = pins
+        .iter()
+        .map(|p| Address::new(writer, p.seq))
+        .chain(candidates.iter().map(|c| c.address))
+        .collect();
+    let mut server = recall::verb_server(ctx, &taking.home, taking.store, &taking.node, stderr);
+    let envelope = server.recall_pins(&addresses);
+    recall::audit_notes(ctx, &server.take_notes());
+
+    match envelope {
+        Ok(envelope) => written(writeln!(stdout, "{envelope}"), stderr),
+        Err(e) => failed(OP, &e, stderr),
+    }
 }
 
 /// Audits and counts a refused pin act as `detail` says, and exits `code`.

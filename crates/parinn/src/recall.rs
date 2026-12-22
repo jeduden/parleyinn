@@ -1,4 +1,5 @@
-//! What `parinn mcp` leaves of a recall beyond the envelope (RCL-03,
+//! What `parinn mcp`, and a CLI verb whose output is not a terminal,
+//! leave of a recall beyond the envelope (RCL-03,
 //! RCL-04, RCL-05, RCL-07, SEC-08, I6): the writer that appends each
 //! recall event with its arguments redacted, and the audit entries for a
 //! call cut at its cap, one whose scope extends past its run, one
@@ -6,8 +7,11 @@
 
 use std::io::Write;
 
+use administration::home::Home;
+use administration::node::Node;
 use audit::entry::{Counter, Kind, Occurrence};
 use redaction::Redactor;
+use store::Store;
 
 use crate::{Context, settings};
 
@@ -43,6 +47,33 @@ pub(crate) fn recall_writer(
             })
         }),
     }
+}
+
+/// The server a CLI verb reads through. Where its output is not a
+/// terminal, the verb is a recall tool (OWN-12): the device seat's
+/// writer records each recall, as for the MCP server's (RCL-07). Which
+/// run that taints is open (OQ-50 (h)); no recall taint is maintained.
+/// At a terminal it is the principal's own reading and records none.
+pub(crate) fn verb_server(
+    ctx: &Context,
+    home: &Home,
+    store: Store,
+    node: &Node,
+    stderr: &mut dyn Write,
+) -> mcp::Server {
+    let server = mcp::Server::new(
+        store,
+        ctx.build.version,
+        node.device().public(),
+        node.personal_room(),
+    );
+    if ctx.terminal {
+        return server.with_labeller(node.device_writer());
+    }
+    let in_force = crate::audit_settings(ctx, home, stderr);
+    let redactor = redactor(ctx, &in_force, stderr);
+
+    server.with_recall_writer(recall_writer(node.device_writer(), redactor))
 }
 
 /// Audits what the recall tools came to (RCL-03, RCL-05, RCL-07, SEC-08,

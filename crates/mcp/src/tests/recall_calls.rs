@@ -555,3 +555,39 @@ fn a_server_without_a_recorder_writes_nothing() {
             .contains(&Note::NotRecorded("event_get"))
     );
 }
+
+#[test]
+fn pins_recalled_by_address_share_one_envelope_and_one_recall_event() {
+    let f = fixture_of(&lines(3, 5));
+    let w = f.ingested.writer;
+    let mut server = recording(&f);
+    let at = |n| Address::new(w, Seq::new(n).unwrap());
+
+    let envelope = server.recall_pins(&[at(1), at(3)]).unwrap();
+
+    let envelope: Value = serde_json::from_str(&envelope).unwrap();
+    assert_eq!(envelope["items"].as_array().unwrap().len(), 2);
+    let recorded = recalls(&f);
+    assert_eq!(recorded.len(), 1);
+    assert_eq!(recorded[0]["tool"], "pin_list");
+    assert_eq!(recorded[0]["returned"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        server.take_notes(),
+        [Note::Extended {
+            tool: "pin_list",
+            scope: "room"
+        }]
+    );
+}
+
+#[test]
+fn recalling_a_pin_of_a_writer_with_no_seat_is_refused_and_records_nothing() {
+    let f = fixture_of(&lines(1, 5));
+    let mut server = recording(&f);
+    let unknown = Address::new(WriterId::derive(&[7; 32]), Seq::new(1).unwrap());
+
+    let refused = server.recall_pins(&[unknown]);
+
+    assert_eq!(refused.unwrap_err(), "the event's writer has no seat");
+    assert!(recalls(&f).is_empty());
+}

@@ -90,6 +90,62 @@ impl Server {
         self.read(arguments, run, "event_expand", asked)
     }
 
+    /// The events at `addresses`, the pins and pin candidates of the
+    /// personal room, merged in one envelope and recorded as one recall
+    /// (RCL-07): what `parinn pin list` writes where its output is not a
+    /// terminal (OWN-12).
+    ///
+    /// # Errors
+    ///
+    /// Fails with fixed text when the record cannot be read or an
+    /// address lies outside the personal room.
+    pub fn recall_pins(&mut self, addresses: &[Address]) -> Result<String, String> {
+        const TOOL: &str = "pin_list";
+        let arguments = serde_json::json!({"scope": "room"});
+        let call = Call {
+            store: &self.store,
+            personal_room: self.personal_room,
+            run: None,
+        };
+        let scope = scope::resolve(&call, &arguments, None, self.no_run(TOOL))
+            .map_err(|r| self.refusal(TOOL, r))?;
+        self.note_extended(TOOL, &scope);
+        let mut envelope = Envelope::default();
+        for address in addresses {
+            let seat = self
+                .store
+                .seat(address.writer)
+                .map_err(|_| UNREADABLE)?
+                .ok_or(NO_SEAT)?;
+            if !scope.covers(address.writer, seat.room) {
+                return Err(OTHER_ROOM.to_owned());
+            }
+            let asked = Asked {
+                writer: Writer::Id(address.writer),
+                from: address.seq,
+                to: address.seq,
+                offset: 0,
+                named: None,
+            };
+            let (read, _) = self.read_events(&scope, &seat, &asked, TOOL)?;
+            envelope.items.extend(read.items);
+            envelope.tombstones.extend(read.tombstones);
+            envelope.quarantine_markers.extend(read.quarantine_markers);
+            if read.truncated && !envelope.truncated {
+                envelope.truncated = true;
+                envelope.next_cursor = read.next_cursor;
+                self.notes.borrow_mut().push(Note::Truncated(TOOL));
+            }
+        }
+        let served = Served {
+            envelope,
+            scope: Some(scope.name),
+        };
+        self.record(TOOL, &arguments, None, &served);
+
+        Ok(served.envelope.render())
+    }
+
     /// The position a cursor continues, which a range or an address the
     /// call also names must agree with in its writer.
     fn continuing(
