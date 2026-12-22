@@ -97,7 +97,13 @@ fn audit_log(home: &Path) -> String {
         .entries()
         .unwrap()
         .iter()
-        .map(|e| format!("{} {:?}\n", e.detail, e.counter))
+        .map(|e| {
+            format!(
+                "{} {}\n",
+                e.detail,
+                e.counter.as_deref().unwrap_or_default()
+            )
+        })
         .collect()
 }
 
@@ -208,6 +214,11 @@ fn a_fresh_start_with_nothing_to_restore_returns_nothing_and_counts_nothing() {
     let out = session_start(home.path(), "startup");
     assert!(out.stdout.is_empty(), "{:?}", out.stdout);
     assert!(!audit_log(home.path()).contains("restore_failed"));
+
+    // The control: a compaction in a home with no node does count one.
+    let home = TempDir::new().unwrap();
+    session_start(home.path(), "compact");
+    assert!(audit_log(home.path()).contains("restore_failed"));
 }
 
 /// Runs the `UserPromptSubmit` hook.
@@ -323,7 +334,7 @@ fn pins_over_the_budget_are_omitted_whole_named_by_id_counted_and_audited() {
     );
     let audited = audit_log(home.path());
     assert!(
-        audited.contains("1 pins omitted over the pin budget Some(\"restore_pin_omitted\")"),
+        audited.contains("1 pins omitted over the pin budget restore_pin_omitted"),
         "{audited}"
     );
 

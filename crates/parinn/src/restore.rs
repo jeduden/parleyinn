@@ -15,12 +15,12 @@ use hook::Hook;
 use key::KeyError;
 use key::key_store::Entry;
 use key::signing::DeviceKey;
-use record::id::{Address, Seq};
-use restore_block::{PinBudget, TrustedText, block, pin_lines, pins_block};
+use record::id::{Address, RoomId, Seq};
+use restore_block::{PinBudget, PinLines, TrustedText, block, pin_lines, pins_block};
 use std::fmt;
 use std::io::Write;
 use std::panic::{self, AssertUnwindSafe};
-use store::{Store, StoreError};
+use store::{Store, StoreError, StoredSeat};
 
 use administration::AdminError;
 
@@ -203,17 +203,29 @@ pub(crate) fn build(
     };
     let pins = pin_lines(&pin::pins(&acts), &budget);
     let hint = at == At::Compaction || has_history(store, node).map_err(RestoreError::Store)?;
-    let block = match (hint, pins.lines.is_empty() && pins.omitted.is_empty()) {
-        (true, _) => Some(block(&pins.lines, &pins.omitted)),
-        (false, false) => Some(pins_block(&pins.lines, &pins.omitted)),
-        (false, true) => None,
-    };
 
     Ok(Built {
-        answer: block.map_or_else(String::new, |b| answer(at, &b)),
+        answer: block_of(&pins, hint).map_or_else(String::new, |b| answer(at, &b)),
         refused: pins.refused,
         omitted: pins.omitted_count,
     })
+}
+
+/// The block of `pins`, with the recall hint when `hint`; none with
+/// neither a pin, held or omitted, nor the hint.
+fn block_of(pins: &PinLines, hint: bool) -> Option<TrustedText> {
+    let none = pins.lines.is_empty() && pins.omitted.is_empty();
+    match (hint, none) {
+        (true, _) => Some(block(&pins.lines, &pins.omitted)),
+        (false, false) => Some(pins_block(&pins.lines, &pins.omitted)),
+        (false, true) => None,
+    }
+}
+
+/// Whether an event of `seat` is history of the personal room `room`: a
+/// run seat's in it.
+fn counts_as_history(seat: &StoredSeat, room: RoomId) -> bool {
+    seat.room == room && !is_device_seat(seat)
 }
 
 /// Whether the personal room holds an event of a run seat: something an
@@ -221,8 +233,7 @@ pub(crate) fn build(
 /// the only room a run has a seat in until room joins ship (INJ-02).
 fn has_history(store: &Store, node: &Node) -> Result<bool, StoreError> {
     for seat in store.seats()? {
-        if seat.room == node.personal_room()
-            && !is_device_seat(&seat)
+        if counts_as_history(&seat, node.personal_room())
             && store
                 .event(Address::new(seat.writer, Seq::FIRST))?
                 .is_some()
@@ -243,14 +254,20 @@ pub(crate) fn returned(
     source: Option<&str>,
     now: u64,
 ) -> String {
-    let at = match (hook, source) {
-        (Hook::SessionStart, Some("compact")) => At::Compaction,
-        (Hook::SessionStart, Some("startup" | "resume" | "clear" | "fork")) => At::Start,
-        (Hook::UserPromptSubmit, _) if on_prompt(sources) => At::Prompt,
-        _ => return String::new(),
-    };
+    let on_prompt = hook == Hook::UserPromptSubmit && on_prompt(sources);
 
-    of(home, sources, at, now)
+    at_of(hook, source, on_prompt).map_or_else(String::new, |at| of(home, sources, at, now))
+}
+
+/// Where `hook` returns a restore block, for a `SessionStart` that began
+/// as `source` and with the block on a prompt turned on or not.
+fn at_of(hook: Hook, source: Option<&str>, on_prompt: bool) -> Option<At> {
+    match (hook, source) {
+        (Hook::SessionStart, Some("compact")) => Some(At::Compaction),
+        (Hook::SessionStart, Some("startup" | "resume" | "clear" | "fork")) => Some(At::Start),
+        (Hook::UserPromptSubmit, _) if on_prompt => Some(At::Prompt),
+        _ => None,
+    }
 }
 
 /// Whether the settings turn on the restore block on a prompt (INJ-04).
@@ -264,7 +281,8 @@ fn on_prompt(sources: &Sources) -> bool {
 
 /// Writes `out`, what `hook` answers, to `stdout`. A restore block on a
 /// prompt is written only once `audit` has taken its injection (INJ-04).
-/// A block held back, or one `stdout` does not take, is counted (I6).
+/// A block held back, or one `stdout` does not take, is logged, and
+/// counted when the audit log takes the entry (I6).
 pub(crate) fn emit(
     hook: Hook,
     out: &str,
