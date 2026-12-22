@@ -1,8 +1,8 @@
 ---
 title: "8. Data and storage"
 summary: >-
-  Normative home layout, logical schema, canonical encoding (RFC 8785
-  + the hash of REC-31), the conservative model-token estimator, and the lifecycle
+  Normative home layout, logical schema, canonical encodings
+  (MessagePack for the record, RFC 8785 for the audit chain), the conservative model-token estimator, and the lifecycle
   grid naming what each M1–M5 lifecycle event does to each derived
   artifact.
 ---
@@ -75,11 +75,20 @@ Purge replaces event content with nothing and keeps the row's address, `hash`,
 
 ## 8.3 Canonical encoding
 
-The hash chain (REC-10) and the audit chain (OPS-02) MUST use the JSON
-Canonicalization Scheme (RFC 8785) over a documented field set, the hash chain
-with the hash REC-31 names and the audit chain with SHA-256 **(N)**. The field
-set and encoding version are recorded in `meta` so that future changes remain
-verifiable.
+The hash chain (REC-10) MUST use the canonical MessagePack encoding (REC-32) of a
+documented field set, with the hash REC-31 names; commitments (REC-17), the
+record's signed bytes and canonical digests use the same encoding **(N)**. In it
+a typed value is a positional array of its fields, a byte field is `bin`, every
+integer and length takes its shortest form and map keys are unique and sorted.
+It holds no float and no integer outside ±(2^53 - 1), and no byte follows the
+value **(N)**.
+
+The audit chain (OPS-02) MUST use the JSON Canonicalization Scheme (RFC 8785)
+over a documented field set, with SHA-256 **(N)**. Result receipts (ENG-42),
+harness input and MCP stay JSON.
+
+Each field set and encoding version is recorded in `meta`, so that a later
+change stays verifiable **(N)**.
 
 The [canonical digest](../domain-model/record.md) of a derived artifact
 (ADM-08) MUST be a digest (REC-31) over the canonical encoding of its content:
