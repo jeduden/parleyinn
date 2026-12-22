@@ -1,35 +1,36 @@
 ---
 n: 9
-title: "An edit adds a pin version and keeps every earlier one"
+title: "Doctor shows each change before it makes a home owner-only"
 status: "✅"
 result: false
 ---
-# Phase 9: pin versions and the unpin
+# Phase 9: `parinn doctor --fix` shows each change before applying it
 
-Requirements. PIN-04: a pin version is immutable, an edit adds one and
-keeps every earlier one and the pin's type and priority, and changing
-its type, priority or room is an unpin then a new pin.
+Requirements. ADM-10. `parinn doctor` changes no mode. `parinn doctor
+--fix` shows each change before it applies it. Invariant I7 holds it.
 
-BDD coverage decision: `@PIN-04` drops `@pending`, its steps bound in
-`tooling/scenario/tests/bdd/pins.rs`. No `@S<n>` scenario applies.
+Design. The one thing `--fix` mends is a home other OS users can reach
+(SEC-02). It walks the home as the check every command makes does, and
+lists each `chmod` before it makes any. A symbolic link inside the home,
+another OS user's path or another home id refuses the whole run. A home
+that holds no `store.db` is left as it is, so a `PARINN_HOME` naming an
+unrelated directory gets no recursive `chmod`. Each line is written and
+flushed before its change. A directory's change comes before those of
+what it holds. Plain `doctor` names the same changes and exits 1. With
+`--json` the changes `--fix` makes go to stderr.
 
-Design. `parinn pin edit PIN TEXT` and `parinn pin unpin PIN` name a
-pin by the address of its creating event and record the widening acts
-`pin_edit` and `pin_unpin` in the device seat's writer, or the neutral
-`verdict_unpin` for a verdict pin (OWN-11). The new text
-passes every check an added pin's text passes. Pins are folded from the
-three pin acts (I10), so the restore block holds the current version of
-each pin not unpinned.
+Not here. ADM-17's `doctor` half, reporting the executable each installed
+command resolves to, is a later phase, now that the plugin bundle (phase 7)
+has landed.
 
-Not in this phase. A configuration pin edited or removed in the
-configuration still adds no version and unpins nothing: its slot is not
-yet recorded on its pin act. The room acts PIN-01 names for a pin of a
-type that does not restore wait for room acts, as `parinn pin add`
-does.
+BDD coverage decision: `@ADM-10` drops `@pending`. It shows the change
+line and both modes; the core's unit tests prove the line comes first.
 
-RED. `@PIN-04` fails: there is no `pin edit`.
+RED. Unit tests fail: `--fix` is an unknown flag, and a loose home is
+only refused.
 
-GREEN. The two acts, the fold and the two CLI words.
+GREEN. The mode changes of a loose home, `--fix`, and the scenario's
+steps.
 
-Gate. `@PIN-04` passes under cucumber; fmt, clippy and
-`mdsmith check .` pass.
+Gate. `@ADM-10` passes under cucumber; fmt, clippy and `mdsmith check .`
+pass.

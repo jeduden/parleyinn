@@ -89,7 +89,7 @@ commands:
   counter ack [--json]                   acknowledge the counters (neutral)
   install [--scope user] [--yes]         register the hooks and the MCP server, showing the diff first
   uninstall [--scope user] [--remove NAME|all] [--keep NAME]  remove what install added (widening)
-  doctor [--json]                        fail while a counter rose since the last acknowledgement
+  doctor [--fix] [--json]                fail while a counter rose or the home lets other OS users in
   event search WORDS [--room ID] [--k N] find events by their text, as event_search does
   event expand RANGE [--room ID]         read an address range, as event_expand does; --cursor C continues one
   hook <hook>                            run the hook handler on the hook input on stdin
@@ -188,14 +188,22 @@ impl Context<'_> {
     /// everything in it owner-only (SEC-02), and its home id the one the
     /// environment supplies (SEC-03).
     fn home(&self) -> Result<Home, administration::AdminError> {
-        let mut home = Home::locate(self.parinn_home.as_deref(), self.home.as_deref())?;
-        if let Some(path) = &self.node_identity {
-            home = home.with_identity(IdentitySource::Files(vec![path.clone()]));
-        }
+        let home = self.located_home()?;
         home.check()?;
         home.check_home_id(self.home_id.as_deref())?;
 
         Ok(home)
+    }
+
+    /// The home, not yet checked: only `doctor` reads it so, to say
+    /// what a loose one needs (ADM-10).
+    fn located_home(&self) -> Result<Home, administration::AdminError> {
+        let home = Home::locate(self.parinn_home.as_deref(), self.home.as_deref())?;
+
+        Ok(match &self.node_identity {
+            Some(path) => home.with_identity(IdentitySource::Files(vec![path.clone()])),
+            None => home,
+        })
     }
 
     /// Appends `occurrence` to the checked home's audit log, making the
