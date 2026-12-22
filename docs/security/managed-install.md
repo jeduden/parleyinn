@@ -19,7 +19,8 @@ registrations `parinn install` would show:
 
 The commands name `parinn` on `PATH`, so the runner image must put the
 core executable there. They carry no path, secret or record content
-(ADM-17).
+(ADM-17). Each names `parinn` and a hook, or `mcp`. A test holds this (test:
+`the_registered_commands_spell_no_path_and_no_argument_but_a_name`).
 
 ParleyInn's first start through those hook handlers creates the node's
 personal room as its device seat's first act (ADM-02).
