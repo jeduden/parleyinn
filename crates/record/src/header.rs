@@ -23,7 +23,7 @@ pub const FIELD_SET: &str =
 
 /// The encoding and its version, recorded in `meta` beside the field
 /// set (§8.3).
-pub const ENCODING: &str = "rfc8785+sha256/1";
+pub const ENCODING: &str = "rfc8785+sha256/2";
 
 /// Another writer's chain head as an event cites it: the address of
 /// that writer's event and the event's hash.

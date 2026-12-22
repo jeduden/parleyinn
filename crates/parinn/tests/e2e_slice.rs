@@ -195,7 +195,7 @@ fn a_changed_header_byte_fails_verify_naming_the_event_s_address() {
         .unwrap();
     let flipped = format!(
         "{}{}",
-        &commitment[..63],
+        &commitment[..commitment.len() - 1],
         if commitment.ends_with('0') { '1' } else { '0' }
     );
     store
