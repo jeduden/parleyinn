@@ -112,8 +112,14 @@ fn launch_as(w: &World, plugin: &Path, system: &str, machine: &str) -> Result<Ou
         .map_err(|e| format!("start the launcher: {e}"))
 }
 
+/// [`build`] for another section's steps: the trace reads a step
+/// definition only from a private function.
+pub(crate) fn build_bundle(w: &mut World) -> Result<(), String> {
+    build(w)
+}
+
 #[when(regex = r"^the Claude Code plugin bundle is built$")]
-pub(crate) fn build(w: &mut World) -> Result<(), String> {
+fn build(w: &mut World) -> Result<(), String> {
     let dist = w.home.join("dist");
     fs::create_dir_all(&dist).map_err(|e| e.to_string())?;
     for (artifact, _) in PLATFORMS {

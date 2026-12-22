@@ -188,7 +188,7 @@ fn write_json(path: &Path, value: &Value) -> Result<(), String> {
 /// lists one in its `installed_plugins.json`.
 #[when(regex = r"^ParleyInn is installed by the Claude Code plugin$")]
 fn installed_by_plugin(w: &mut World) -> Result<(), String> {
-    crate::administration_plugin::build(w)?;
+    crate::administration_plugin::build_bundle(w)?;
     let root = crate::administration_plugin::plugin(w)?;
     write_json(
         &w.home.join(".claude/plugins/installed_plugins.json"),
