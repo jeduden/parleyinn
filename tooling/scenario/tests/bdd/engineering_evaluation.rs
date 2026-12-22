@@ -45,7 +45,7 @@ fn every_case_applies_and_dispatches(w: &mut World) -> Result<(), String> {
 }
 
 #[then(
-    regex = r"^a component that names a skill runs with that skill's text from the evaluated tree, a change to it plans the component's cases, and one naming a missing skill is refused$"
+    regex = r"^a component that names a skill runs with that skill's text from the evaluated tree, and a change to it plans every component that names it$"
 )]
 fn a_named_skill_loads_with_its_component(_: &mut World) -> Result<(), String> {
     let dir = testkit::TempDir::new().map_err(|e| e.to_string())?;

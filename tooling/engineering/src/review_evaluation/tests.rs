@@ -556,3 +556,10 @@ fn a_named_skill_check_names_a_tree_it_cannot_write() {
 
     assert!(err.starts_with("write "), "{err}");
 }
+
+#[test]
+fn unheld_names_each_check_that_does_not_hold() {
+    let held = [(true, "a"), (false, "b"), (false, "c")];
+
+    assert_eq!(unheld(&held), ["b", "c"]);
+}

@@ -434,3 +434,19 @@ fn load_refuses_an_agent_that_names_a_missing_skill() {
          .claude/skills/gone/SKILL.md is there"
     );
 }
+
+#[test]
+fn a_skill_that_asks_for_one_finding_per_line_holds_the_agent_to_it() {
+    let dir = tree();
+    let agent = dir.path().join(".claude/agents/review-code.md");
+    let named = fs::read_to_string(&agent)
+        .unwrap()
+        .replace("maxTurns: 40\n", "maxTurns: 40\nskills: review\n");
+    fs::write(agent, named).unwrap();
+    let skill = dir.path().join(".claude/skills/review/SKILL.md");
+    assert!(!load(dir.path(), "review-code").unwrap().strict_lines);
+
+    fs::write(skill, "findings, each on one line.\n").unwrap();
+
+    assert!(load(dir.path(), "review-code").unwrap().strict_lines);
+}

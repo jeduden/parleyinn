@@ -813,3 +813,19 @@ fn place_skill_names_what_it_cannot_replace_or_read() {
     let err = place_skill(tree.path(), main.path(), "b").unwrap_err();
     assert!(err.starts_with("read .claude/skills/b: "), "{err}");
 }
+
+#[cfg(unix)]
+#[test]
+fn place_skill_names_a_file_it_cannot_copy() {
+    let (tree, main) = (TempDir::new().unwrap(), TempDir::new().unwrap());
+    fs::create_dir_all(tree.path().join(".claude/skills/a")).unwrap();
+    fs::write(tree.path().join(".claude/skills/a/SKILL.md"), "s\n").unwrap();
+    std::os::unix::fs::symlink("/nonexistent/x", main.path().join(".claude")).unwrap();
+
+    let err = place_skill(tree.path(), main.path(), "a").unwrap_err();
+
+    assert!(
+        err.starts_with("copy .claude/skills/a/SKILL.md to "),
+        "{err}"
+    );
+}

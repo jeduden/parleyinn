@@ -24,6 +24,8 @@ use crate::{Checkout, list};
 
 /// The component's name the decision table grades.
 const COMPONENT: &str = "lang-rust";
+/// Another agent naming the same skill as [`COMPONENT`].
+const SECOND: &str = "lang-shell";
 /// The paths the table's case expects a finding at, and forbids one at.
 const WANTED: &str = "crates/x/src/a.rs";
 const FORBIDDEN: &str = "crates/x/src/b.rs";
@@ -527,6 +529,7 @@ pub fn named_skill_loads(dir: &Path) -> Result<Vec<String>, String> {
     for (tree, named_text) in [(&base, "NAMED before"), (&head, "NAMED after")] {
         for (rel, text) in [
             (component::file_of(COMPONENT), agent("named")),
+            (component::file_of(SECOND), agent("named")),
             (
                 ".claude/skills/named/SKILL.md".to_owned(),
                 named_text.to_owned(),
@@ -560,9 +563,10 @@ pub fn named_skill_loads(dir: &Path) -> Result<Vec<String>, String> {
         .args
         .join("\n");
     let told = args.contains("NAMED after") && !args.contains("UNNAMED");
-    let planned = plan::between(&base, &head)?
+    let plan = plan::between(&base, &head)?;
+    let planned = [COMPONENT, SECOND]
         .iter()
-        .any(|p| p.component == COMPONENT);
+        .all(|name| plan.iter().any(|p| p.component == *name));
     let path = head.join(component::file_of(COMPONENT));
     fs::write(&path, agent("gone")).map_err(|e| format!("write {}: {e}", path.display()))?;
     let refused = component::load(&head, COMPONENT).is_err();
@@ -571,15 +575,22 @@ pub fn named_skill_loads(dir: &Path) -> Result<Vec<String>, String> {
             told,
             "the run is not told the text of the named skill alone",
         ),
-        (planned, "a changed named skill plans no cases"),
+        (
+            planned,
+            "a changed skill does not plan every component naming it",
+        ),
         (refused, "a component naming a missing skill loads"),
     ];
 
-    Ok(held
-        .into_iter()
+    Ok(unheld(&held))
+}
+
+/// The problem of each check in `held` that does not hold.
+fn unheld(held: &[(bool, &str)]) -> Vec<String> {
+    held.iter()
         .filter(|(holds, _)| !holds)
-        .map(|(_, problem)| problem.to_owned())
-        .collect())
+        .map(|(_, problem)| (*problem).to_owned())
+        .collect()
 }
 
 /// The line a pull request adds to a shared section's text, as every
