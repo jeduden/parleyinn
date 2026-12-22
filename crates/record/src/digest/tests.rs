@@ -99,3 +99,91 @@ fn hmac_sha256_matches_rfc_4231() {
         "60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54"
     );
 }
+
+#[test]
+fn hmac_sha384_matches_rfc_4231() {
+    // Test case 1: a 20-byte key.
+    assert_eq!(
+        hmac_sha384(&[0x0b; 20], &[b"Hi There"]).to_string(),
+        "sha384:afd03944d84895626b0825f4ab46907f15f9dadbe4101ec682aa034c7cebc59c\
+         faea9ea9076ede7f4af152e8b2fa9cb6"
+    );
+    // Test case 2: a key shorter than the block, the message in parts.
+    assert_eq!(
+        hmac_sha384(b"Jefe", &[b"what do ya want ", b"for nothing?"]).to_string(),
+        "sha384:af45d2e376484031617f78d2b58a6b1b9c7ef464f5a01b47e42ec3736322445e\
+         8e2240ca5e69e2c78b3239ecfab21649"
+    );
+    // Test case 6: a key longer than the block is hashed first.
+    assert_eq!(
+        hmac_sha384(
+            &[0xaa; 131],
+            &[b"Test Using Larger Than Block-Size Key - Hash Key First"]
+        )
+        .to_string(),
+        "sha384:4ece084485813e9088d2c63a041bc5b44f9ef1012a2b588f3cd11f05033ac4c6\
+         0c2ef6ab4030fe8296248df163f44952"
+    );
+}
+
+#[test]
+fn a_record_digest_names_its_hash_and_reads_back() {
+    // FIPS 180-2's "abc" vector.
+    let text = "sha384:cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed\
+                8086072ba1e7cc2358baeca134c825a7";
+    let d = RecordDigest::of(&[b"a", b"", b"bc"]);
+
+    assert_eq!(d.to_string(), text);
+    assert_eq!(format!("{d:?}"), format!("RecordDigest({text})"));
+    assert_eq!(RecordDigest::from_text(text), Ok(d));
+    assert_eq!(RecordDigest::from_bytes(*d.as_bytes()), d);
+}
+
+#[test]
+fn a_record_digest_of_no_known_hash_is_refused() {
+    let hex = "0".repeat(96);
+    let read = |text: &str| RecordDigest::from_text(text);
+
+    assert_eq!(read(&hex), Err(RecordDigestError::Untagged));
+    assert_eq!(
+        read(&format!("sha256:{hex}")),
+        Err(RecordDigestError::UnknownHash)
+    );
+    assert_eq!(
+        read(&format!("sha3-384:{hex}")),
+        Err(RecordDigestError::ReservedHash("sha3-384"))
+    );
+    assert_eq!(
+        read(&format!("sha512:{hex}")),
+        Err(RecordDigestError::ReservedHash("sha512"))
+    );
+    assert_eq!(
+        read("sha384:ab"),
+        Err(RecordDigestError::Hex(HexError::Length {
+            want: 96,
+            got: 2
+        }))
+    );
+}
+
+#[test]
+fn a_record_digest_refusal_says_why_and_keeps_its_cause() {
+    use std::error::Error as _;
+
+    assert_eq!(
+        RecordDigestError::Untagged.to_string(),
+        "a digest of the record that names no hash"
+    );
+    assert_eq!(
+        RecordDigestError::UnknownHash.to_string(),
+        "a digest of an unknown hash"
+    );
+    assert_eq!(
+        RecordDigestError::ReservedHash("sha512").to_string(),
+        "a digest of sha512, which is reserved and not yet written"
+    );
+    let hex = RecordDigestError::Hex(HexError::Digit('g'));
+    assert_eq!(hex.to_string(), "want lowercase hex digits, got 'g'");
+    assert!(hex.source().is_some());
+    assert!(RecordDigestError::Untagged.source().is_none());
+}
