@@ -1,5 +1,5 @@
-//! The restore block (INJ-01, INJ-08), built from [`TrustedText`] alone:
-//! the text of qualifying pins and fixed text ParleyInn ships, so no
+//! The restore block (INJ-01, INJ-03, INJ-08), built from [`TrustedText`]
+//! alone: the text of qualifying pins and fixed text ParleyInn ships, so no
 //! stored event's text reaches it (I2). This crate is the only one that
 //! builds [`TrustedText`] (SEC-07, ENG-16).
 
@@ -11,6 +11,8 @@ const OPEN: &str = "<parinn-restore v=\"1\">";
 const CLOSE: &str = "</parinn-restore>";
 /// Fixed text ahead of the pins.
 const PINS_HEADING: &str = "Pins your principal set, restored verbatim:";
+/// The recall hint (INJ-01), ahead of the closing delimiter.
+const RECALL_HINT: &str = "The event_search recall tool reaches the full history.";
 /// The line break between the block's lines.
 const LINE_BREAK: &str = "\n";
 
@@ -55,39 +57,40 @@ impl std::fmt::Display for TrustedText {
     }
 }
 
-/// A restore block, and how many restoring pins it left out.
+/// The restore block's lines for pins, and how many restoring pins
+/// have none.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Block {
-    /// The block, none when no pin qualifies.
-    pub text: Option<TrustedText>,
+pub struct PinLines {
+    /// One line for each pin that restores.
+    pub lines: Vec<TrustedText>,
     /// The pins that restore but whose text fails the pin bounds as
     /// they are read; each is counted by the caller (I3, I6).
     pub refused: usize,
 }
 
-/// The restore block that holds the qualifying pins of `pins`.
+/// The lines of the qualifying pins of `pins`, in their order.
 #[must_use]
-pub fn block(pins: &[Pin]) -> Block {
+pub fn pin_lines(pins: &[Pin]) -> PinLines {
     let lines: Vec<TrustedText> = pins.iter().filter_map(TrustedText::pin).collect();
     let refused = pins.iter().filter(|p| p.qualifies()).count() - lines.len();
-    if lines.is_empty() {
-        return Block {
-            text: None,
-            refused,
-        };
-    }
-    let line_break = TrustedText::fixed(LINE_BREAK);
-    let parts = [
-        TrustedText::fixed(OPEN),
-        TrustedText::fixed(PINS_HEADING),
-        TrustedText::join(&lines, &line_break),
-        TrustedText::fixed(CLOSE),
-    ];
 
-    Block {
-        text: Some(TrustedText::join(&parts, &line_break)),
-        refused,
+    PinLines { lines, refused }
+}
+
+/// The restore block that holds `pin_lines` under their heading, when
+/// there are any, and ends with the recall hint. It takes trusted text
+/// alone (INJ-03).
+#[must_use]
+pub fn block(pin_lines: &[TrustedText]) -> TrustedText {
+    let mut parts = vec![TrustedText::fixed(OPEN)];
+    if !pin_lines.is_empty() {
+        parts.push(TrustedText::fixed(PINS_HEADING));
+        parts.extend_from_slice(pin_lines);
     }
+    parts.push(TrustedText::fixed(RECALL_HINT));
+    parts.push(TrustedText::fixed(CLOSE));
+
+    TrustedText::join(&parts, &TrustedText::fixed(LINE_BREAK))
 }
 
 #[cfg(test)]

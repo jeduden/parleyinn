@@ -15,7 +15,7 @@ fn the_answer_is_the_harness_s_session_start_output_carrying_the_block() {
         priority: 1,
         text: "b".to_owned(),
     };
-    let block = block(&[pin]).text.unwrap();
+    let block = block(&pin_lines(&[pin]).lines);
     let answer: Value = serde_json::from_str(&answer(&block)).unwrap();
 
     assert_eq!(
@@ -55,7 +55,7 @@ fn noted(built: Result<Built, RestoreError>) -> (String, Vec<(Counter, Kind, &'s
 #[test]
 fn each_pin_left_out_is_noted_and_the_answer_is_kept() {
     let built = Built {
-        answer: Some("a".to_owned()),
+        answer: "a".to_owned(),
         refused: 2,
     };
     let (answer, seen) = noted(Ok(built));
@@ -69,13 +69,13 @@ fn each_pin_left_out_is_noted_and_the_answer_is_kept() {
 }
 
 #[test]
-fn no_block_and_nothing_refused_notes_nothing_and_a_failure_is_noted_once() {
-    let none = Built {
-        answer: None,
+fn a_block_with_nothing_refused_notes_nothing_and_a_failure_is_noted_once() {
+    let clean = Built {
+        answer: "a".to_owned(),
         refused: 0,
     };
 
-    assert_eq!(noted(Ok(none)), (String::new(), Vec::new()));
+    assert_eq!(noted(Ok(clean)), ("a".to_owned(), Vec::new()));
     assert_eq!(
         noted(Err(RestoreError::Store(StoreError::Permissions {
             mode: 0o644
