@@ -12,6 +12,13 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
 - `parinn landmark list` lists each run's spans by address range: what
   started each and whether it is closed. The MCP server records a run
   end where a subagent reports and where a harness session ends.
+- Every stored public key, signature and key seed names its signature
+  algorithm, as `ed25519:<hex>`, and a seat certificate and a key event
+  hold a signature list (ADR-2612061900). A key or signature that names
+  none, or one that is not implemented, is refused, and counted as
+  `algorithm_refused` by `parinn verify` and at a node's start. Result
+  receipts and the key list are unchanged. A store from an earlier build
+  is not read: regenerate it.
 - A harness session's start and end observations are no longer lost when
   another process keeps the store locked past the hook budget: each is
   held beside the store with no hook order, so it orders nothing, and is
@@ -152,7 +159,8 @@ The first release.
 
 - `parinn result-receipt plan|make|check`, a first cut (ENG-42,
   ENG-44): `make` signs a result receipt of a commit's check results
-  with the node's device key, and `check` checks one with no network.
+  with the node's device key, and `check` checks one with no network
+  (test: `plan_make_and_check_run_end_to_end`).
   Every result is a `claim` so far, so every check is a gap. The GitHub
   action `actions/result-receipt` runs `check` from a locked release
   (ENG-43); docs/actions/result-receipt.md is its interface.
