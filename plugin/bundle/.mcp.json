@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "parinn": {
+      "command": "${CLAUDE_PLUGIN_ROOT}/core/parinn",
+      "args": [
+        "mcp"
+      ]
+    }
+  }
+}

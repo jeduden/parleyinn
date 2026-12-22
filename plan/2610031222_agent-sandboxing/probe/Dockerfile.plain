@@ -1,0 +1,4 @@
+# The plain-container unit. Build: docker build -t probe-plain -f Dockerfile.plain .
+FROM mirror.gcr.io/library/ubuntu@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
+RUN apt-get update -q && apt-get install -y -q python3 tmux && useradd -m -u 2001 agent
+USER agent

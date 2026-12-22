@@ -14,6 +14,10 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
   (OWN-12). Each writes the envelope and records the recall in the device
   seat's writer. `parinn pin add` and every other principal act still
   need a terminal. OWN-12's scenario stays `@pending`.
+- `plugin/build.sh` builds the Claude Code plugin from a release build's
+  executables: it registers the seven hooks, each with its timeout, and
+  the MCP server, and starts the executable of the platform it runs on
+  (ADM-01). No release publishes it yet.
 - A transcript path in a directory under `~/.claude/projects` the
   harness has not made yet now resolves within its transcript root
   (SEC-18): Claude Code 2.1.337 fires `SessionStart` before it writes
