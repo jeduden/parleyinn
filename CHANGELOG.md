@@ -13,6 +13,12 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
   process keeps the store locked past the `SessionEnd` hook budget: it
   is held beside the store with no hook order, so it orders nothing, and
   is counted and audited under `hook_order_not_taken`.
+- Each writer's hash chain is SHA-384 and names its hash (REC-31,
+  REC-10). `parinn verify` refuses a digest of another hash, and a
+  store of an older encoding is refused; both exit 3 and are counted and
+  audited, as is a store of a newer schema version (ADM-05). Upgrade
+  note: no store is migrated before 1.0.0, so move `~/.parinn` (or
+  `$PARINN_HOME`) aside and ingest again.
 - `parinn pin list`, `parinn event search` and `parinn event expand`
   whose output is not a terminal no longer refuse: they are recall tools
   (OWN-12). Each writes the envelope and records the recall in the device

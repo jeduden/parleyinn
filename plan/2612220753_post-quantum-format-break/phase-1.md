@@ -1,7 +1,7 @@
 ---
 n: 1
 title: "The commitment is SHA-384 and names its hash"
-status: "🔲"
+status: "✅"
 result: false
 ---
 # Phase 1: the commitment is SHA-384 and names its hash
