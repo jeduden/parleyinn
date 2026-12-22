@@ -203,3 +203,11 @@ fn a_verdict_unpin_takes_its_pin_off() {
 
     assert!(pins(&[add(1, "verdict"), gone]).is_empty());
 }
+
+#[test]
+fn an_unpin_act_takes_off_only_a_pin_of_its_own_kind() {
+    let wrong_verdict = recorded(2, UNPIN_VERDICT, json!({"pin": address(1)}));
+
+    assert_eq!(pins(&[add(1, "constraint"), wrong_verdict]).len(), 1);
+    assert_eq!(pins(&[add(1, "verdict"), unpin_of(2, 1)]).len(), 1);
+}

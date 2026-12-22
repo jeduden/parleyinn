@@ -275,7 +275,11 @@ fn edit(
     };
     let taken = at_terminal(ctx, OP, stderr)
         .and_then(|()| held(ctx, OP, address, stderr))
-        .and_then(|(mut taking, _)| {
+        .and_then(|(mut taking, pin_type)| {
+            if pin_type == "verdict" {
+                let why = "a verdict is not edited";
+                return Err(rejected(ctx, OP, why, EXIT_FAILURE, stderr));
+            }
             check_pin_text(&taking, ctx, OP, &text, stderr)?;
             taking.take(ctx, OP, &Act::PinEdit { pin: address, text }, stderr)
         });

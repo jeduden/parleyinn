@@ -208,7 +208,8 @@ pub fn declared(settings: &serde_json::Value) -> Vec<Declared> {
 /// The pins the acts `acts`, in seq order, add and do not unpin, each at
 /// the version its last edit made. An act that does not read as a pin,
 /// an edit or an unpin is none, and so is one naming a pin that is not
-/// there.
+/// there; an unpin act names only a pin of its own kind, `verdict_unpin`
+/// a verdict and `pin_unpin` any other (OWN-11).
 #[must_use]
 pub fn pins(acts: &[Recorded]) -> Vec<Pin> {
     let mut pins: Vec<Pin> = Vec::new();
@@ -216,10 +217,8 @@ pub fn pins(acts: &[Recorded]) -> Vec<Pin> {
         match act.name.as_str() {
             ADD => pins.extend(read(act)),
             EDIT => edit(&mut pins, act),
-            UNPIN | UNPIN_VERDICT => {
-                let seq = named(act).map(|a| a.seq);
-                pins.retain(|p| Some(p.seq) != seq);
-            }
+            UNPIN => unpin(&mut pins, act, false),
+            UNPIN_VERDICT => unpin(&mut pins, act, true),
             _ => {}
         }
     }
@@ -232,6 +231,13 @@ fn named(act: &Recorded) -> Option<Address> {
     let text = act.content.get("pin")?.as_str()?;
 
     Address::parse(text).ok().map(|(address, _)| address)
+}
+
+/// Takes off the pin `act` names, if it is a verdict exactly when
+/// `verdict` is.
+fn unpin(pins: &mut Vec<Pin>, act: &Recorded, verdict: bool) {
+    let seq = named(act).map(|a| a.seq);
+    pins.retain(|p| Some(p.seq) != seq || (p.pin_type == "verdict") != verdict);
 }
 
 /// Adds the version `act` holds to the pin it names.

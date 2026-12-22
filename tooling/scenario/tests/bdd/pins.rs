@@ -330,7 +330,12 @@ fn versions_keep_their_authors(w: &mut World) -> Result<(), String> {
 )]
 fn version_two_keeps_type_and_priority(w: &mut World) -> Result<(), String> {
     let address = w.section::<Edited>().address.clone();
-    for flag in [["--type", "preference"], ["--priority", "3"]] {
+    let flags = [
+        ["--type", "preference"],
+        ["--priority", "3"],
+        ["--room", "x"],
+    ];
+    for flag in flags {
         run_core_at_terminal(w, &["pin", "edit", &address, flag[0], flag[1], "other"])?;
         let status = last_run(w)?.status;
         if status.code() != Some(2) {

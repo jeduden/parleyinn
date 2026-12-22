@@ -519,3 +519,17 @@ fn unpinning_a_verdict_records_a_neutral_act() {
     );
     assert_eq!(last.content["class"], "neutral");
 }
+
+#[test]
+fn a_verdict_is_not_edited() {
+    let p = Process::new();
+    let (code, out, err) = p.invoke(&["pin", "add", "--type", "verdict", "met"], &DEV);
+    assert_eq!(code, EXIT_OK, "{out}{err}");
+    let before = listed(&p);
+    let at = before[0]["address"].as_str().unwrap().to_owned();
+    let (code, out, err) = p.invoke(&["pin", "edit", &at, "not met"], &DEV);
+
+    assert_eq!((code, out.as_str()), (EXIT_FAILURE, ""), "{err}");
+    assert!(err.contains("a verdict is not edited"), "{err}");
+    assert_eq!(listed(&p), before);
+}
