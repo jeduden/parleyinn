@@ -193,6 +193,10 @@ line with a unit test unless a test of another layer takes it.
 Builds go to `target/ci-local` with `CARGO_PROFILE_DEV_DEBUG=0` and
 `CARGO_INCREMENTAL=0`: debug information and the incremental cache are
 most of a checkout's build size, and a sandbox's disk is what runs out.
+Each run makes its own temporary directory under `TMPDIR`, or `/tmp`,
+outside the checkout, and removes it when it ends. Once `release-core`
+has built them there, later gates are pointed at the release core and
+`calibrate` through `PARINN_RELEASE_CORE` and `PARINN_CALIBRATE`.
 A build step is refused, and reported skipped, below
 `PARINN_CI_MIN_FREE_GB` of free space. A heavy gate needs 8 GB, a fast one
 half that.
