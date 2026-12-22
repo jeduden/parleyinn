@@ -70,7 +70,7 @@ row: "- [{title}]({filename}) — {summary}"
   and REC-19 route each (open: OQ-41).
 - A run's history spans its seats' writers, tied together by the run; a room
   contains only the events routed to its seats and shows others by address
-  (LANE-01; fed events, LANE-40).
+  (LANE-01; feed copies, LANE-40).
 - A purge destroys content, never an act's effect: its tombstone keeps the
   fields ADM-07 names, so every derived artifact derives as before but for the
   purged content (ADM-07, REC-17; open: OQ-44).

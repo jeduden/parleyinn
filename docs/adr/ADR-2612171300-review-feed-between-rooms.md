@@ -1,7 +1,8 @@
 ---
 id: ADR-2612171300
 title: "A review feed carries named event classes from a work room to a review room"
-status: accepted
+status: superseded
+superseded-by: ADR-2612220750
 summary: >-
   A reviewer is blind by structure: it holds a seat only in a review
   room, and a principal-authorized review feed copies only named event

@@ -48,54 +48,51 @@ exactly one kind (LANE-31).
     Q3 or Q4 item other than a directed post, unpin a pin its own agent's run
     seat wrote, and add a room to or remove it from the focus set.
   - **Widening:** allow, answer a hand-off (a hand-back), reply, forge reply,
-    forge import grant,
-    steer, confirm
-    a steer for a later turn (OWN-13), send a correction, retry from a worktree
-    checkpoint, set or revise an intent, resume, record a delegation grant or an
-    acceptance grant, add, edit or unpin a pin of a type that restores written
-    from a device seat a device key certified (before PRV-10 ships, this node's
-    own device seat), confirm a pin candidate, change a room's visibility,
-    invite a principal key, issue an invite link, choose a fork, turn on the
-    peer or publish component, issue a phone-scoped room-view secret, accept a
-    handover or succession, ask for a device seat's join to a room its principal
-    has no member seat in, ask for or accept a join, endorse, loosen a rule
-    level, turn on or change an away policy other than turning it off,
-    quarantine removing a pin, pin version or landmark from a restore block,
-    release a quarantine, purge or apply an erasure request, export, ingest a
-    regular transcript file outside the transcript roots through `parinn ingest
-    --path` at a terminal, bind a repository identity by hand or rebind it,
-    accept open residual risks
-    (OWN-22), certify a service account's principal key, assign a role, set a
-    room's admission, appoint a moderator or the facilitator, stamp a pin
-    version, name a successor, offer a handover, record a trust grant, allow
-    notices for a room or opt in to them, enable a bridge, set a room setting,
-    publish, apply a purge request, change a retention policy, accept
-    configuration (ADM-04), enroll a CI key, rotate a device key, write a
-    recovery key, confirm an inception, choose which key event of a duplicity
-    to keep, retire a writer, turn capture off or pause it, enroll or revoke a
-    device, peer or authenticator, mint or rotate an access token, start a
-    witness check
-    (OWN-18), and a backup restore. Revoking a device or a peer stays widening
-    although it undoes an enrollment, since it can drop pins and stop principal
-    acts arriving.
-  Applying a quarantine request takes the class of the quarantine it applies
-  (PEER-11). Every principal act a requirement names is classed here, and
-  OWN-11 follows and classes the rest.
-- **Forge reply**: A widening principal act of a person, taken after a
-  principal surface shows the exact post their own device seat wrote, the
-  target forge review or issue item, and the forge account that will send it.
-  It authorizes the forge bridge to send that post's text to the review thread
-  or as a comment on the linked issue, using the person's own forge credential
-  on the enabled host (LANE-08, LANE-36, SEC-28). The act is not a forge
-  approval or landing request; the post alone authorizes no send.
-- **Expire act**: Once PRV-10 ships, an act a node records, signed with its
-  device key, ending only an expiry its original act set. It ends a bar, a mute
-  or a handover offer (LANE-25), an access token (PEER-05), or a delegation
-  grant or an acceptance grant (OWN-23, OWN-26).
-- **Role**: A named set of room capabilities: viewer, contributor or moderator.
-  The owner gives a seat its role by a **role assignment**, which an invite, an
-  invite link or a handover also records (LANE-10, LANE-11); a seat with none
-  has the role LANE-16 gives it.
+    forge import grant, record or accept a review feed, steer, confirm a steer
+    for a later turn (OWN-13), send a correction, retry from a worktree
+    checkpoint, set or revise an intent, resume, record a delegation grant or
+    an acceptance grant, add, edit or unpin a pin of a type that restores
+    written from a device seat a device key certified (before PRV-10 ships,
+    this node's own device seat), confirm a pin candidate, change a room's
+    visibility, invite a principal key, issue an invite link, choose a fork,
+    turn on the peer or publish component, issue a phone-scoped room-view
+    secret, accept a handover or succession, ask for a device seat's join to a
+    room its principal has no member seat in, ask for or accept a join,
+    endorse, loosen a rule level, turn on or change an away policy other than
+    turning it off, quarantine removing a pin, pin version or landmark from a
+    restore block, release a quarantine, purge or apply an erasure request,
+    export, ingest a regular transcript file outside the transcript roots
+    through `parinn ingest --path` at a terminal, bind a repository identity by
+    hand or rebind it, accept open residual risks (OWN-22), certify a service
+    account's principal key, assign a role, set a room's admission, appoint a
+    moderator or the facilitator, stamp a pin version, name a successor, offer
+    a handover, record a trust grant, allow notices for a room or opt in to
+    them, enable a bridge, set a room setting, publish, apply a purge request,
+    change a retention policy, accept configuration (ADM-04), enroll a CI key,
+    rotate a device key, write a recovery key, confirm an inception, choose
+    which key event of a duplicity to keep, retire a writer, turn capture off
+    or pause it, enroll or revoke a device, peer or authenticator, mint or
+    rotate an access token, start a witness check (OWN-18), and a backup
+    restore. Revoking a device or a peer stays widening although it undoes an
+    enrollment, since it can drop pins and stop principal acts arriving.
+    Applying a quarantine request takes the class of the quarantine it applies
+    (PEER-11). Every principal act a requirement names is classed here, and
+    OWN-11 follows and classes the rest. - **Forge reply**: A widening
+    principal act of a person, taken after a principal surface shows the exact
+    post their own device seat wrote, the target forge review or issue item,
+    and the forge account that will send it. It authorizes the forge bridge to
+    send that post's text to the review thread or as a comment on the linked
+    issue, using the person's own forge credential on the enabled host
+    (LANE-08, LANE-36, SEC-28). The act is not a forge approval or landing
+    request; the post alone authorizes no send. - **Expire act**: Once PRV-10
+    ships, an act a node records, signed with its device key, ending only an
+    expiry its original act set. It ends a bar, a mute or a handover offer
+    (LANE-25), an access token (PEER-05), or a delegation grant or an
+    acceptance grant (OWN-23, OWN-26). - **Role**: A named set of room
+    capabilities: viewer, contributor or moderator. The owner gives a seat its
+    role by a **role assignment**, which an invite, an invite link or a
+    handover also records (LANE-10, LANE-11); a seat with none has the role
+    LANE-16 gives it.
   - **Viewer:** read, a role request and a summary request.
   - **Contributor:** read and a summary request; post, link and present; pin,
     edit and unpin its own pins, its **pin capability**, a device seat's own

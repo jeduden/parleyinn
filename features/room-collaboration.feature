@@ -400,7 +400,7 @@ Feature: Room collaboration (LANE)
     And the feed writes to no agent and opens no path to a model
     And each refused, unaccepted or ended feed is counted, audited and shown
 
-  @LANE-38 @P1 @I1 @I2 @I6 @I8 @I10 @pending
+  @LANE-38 @P1 @I1 @I2 @I5 @I6 @I8 @I10 @pending
   Scenario: what crosses a review feed is a pure function and arrives untrusted
     Given an isolated ParleyInn home
     And an accepted review feed whose feed classes are the file changes and tool output of run seats
@@ -413,8 +413,9 @@ Feature: Room collaboration (LANE)
     And the bundle is signed as SEC-26 defines with a manifest listing the included and the withheld ranges, the withheld and the redacted event each keep their chained header and the review room verifies the chain across it
     And the review room imports the events as a foreign room's events, untrusted, from the feed bundle file
     And the feed writes no event of the review room into a writer of the work room, whatever its seats post
-    When the work room's principal purges one fed event and quarantines another, and then ends the feed
-    Then a feed bundle carries the erasure request and the quarantine request and no event, and each is counted, audited and shown as unapplied until the review room's principal applies it
+    When the work room's principal purges one fed event and quarantines another, with one review room of the same principal and one of another, and then ends the feed
+    Then the same principal's review room home loses the purged content and quarantines the other at once, each counted and audited
+    And a feed bundle to the other review room carries the erasure request and the quarantine request and no event, and each is counted, audited and shown as unapplied until that room's principal applies it
 
   @LANE-39 @P2 @I2 @I4 @I6 @pending
   Scenario: a feeder seat may only narrow what crosses, and the narrowing is shown
@@ -438,6 +439,8 @@ Feature: Room collaboration (LANE)
     Then the post is untrusted for the work room's agents and reaches one only by its recall, enveloped, or by an endorsement, as a cross-room post the trust grant never covers
     When the device seat posts a finding
     Then that post is a cross-room post too, untrusted for the work room's agents, and the trust grant never covers it
+    When a work room agent's context is restored after a compaction
+    Then neither post is in the restore block, and each reaches that agent only when it recalls it
 
   @LANE-41 @P2 @I2 @I4 @I6 @I8 @pending
   Scenario: one feed contract serves every way a bundle travels and shows a review room inside the sandbox as a convenience
@@ -445,11 +448,14 @@ Feature: Room collaboration (LANE)
     And an accepted review feed
     When the feed stage writes the bundle to a file in the review room's home inside a sandbox
     Then no network is used (B0), and each stage run is audited
-    And the stage removes the file once the review room's home has imported it
+    And the file stays until the review room's home has imported it, and the stage then removes it
+    When the removal of an imported file fails
+    Then the failure is counted, audited and shown
     When the review room's home belongs to another OS user than the one running the feed stage
-    Then the bundle is not imported, and the refusal is counted and shown
+    Then the bundle is not imported, and the refusal is counted, audited and shown
     When the feed bundle is offered to peer sync (B2) as a peer segment, or to a central or third-party relay
     Then each attempt is refused, counted and shown
-    And a review room on a node inside the agent's sandbox is shown beside the feed with R3, R5 and R8 open for its own runs, and no `user` event on that node is trusted
+    When a review room on a node inside the agent's sandbox records a `user` event
+    Then it is shown beside the feed with R3, R5 and R8 open for its own runs, and that `user` event is not trusted
     When a range of the review room's events is dropped
     Then the gap is counted and shown
