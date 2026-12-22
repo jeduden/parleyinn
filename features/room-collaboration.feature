@@ -393,7 +393,7 @@ Feature: Room collaboration (LANE)
     Then the second feed carries nothing
     When "bob" records an acceptance of the second feed
     Then each review room receives only what its own subscription names
-    When "bob" records a cut act of the first feed
+    When "bob" records a cut act of the first feed while open residual risks stand unaccepted
     Then no further event crosses to the first review room, and the second still receives what it names
     When "alice" records a cut act of the second feed
     Then no further event crosses to the second review room either
@@ -460,7 +460,9 @@ Feature: Room collaboration (LANE)
     When a fed event is purged while the file that carries it awaits import
     Then its content is removed from that file at once
     When the removal of an imported file fails
-    Then the failure is counted, audited and shown
+    Then the failure is counted, audited and shown, and the stage retries the removal until it succeeds
+    When a fed event is purged while a file whose removal failed still holds it
+    Then its content is removed from that file at once
     When the review room's home belongs to another OS user than the one running the feed stage
     Then the bundle is not imported, and the refusal is counted, audited and shown
     When the feed bundle is offered to peer sync (B2) as a peer segment, or to a central or third-party relay
