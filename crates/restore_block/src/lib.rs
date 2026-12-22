@@ -115,12 +115,25 @@ pub fn pin_lines(pins: &[Pin]) -> PinLines {
 /// alone (INJ-03).
 #[must_use]
 pub fn block(pin_lines: &[TrustedText]) -> TrustedText {
+    delimited(pin_lines, &[TrustedText::fixed(RECALL_HINT)])
+}
+
+/// [`block`] without the recall hint: what a run whose rooms hold no
+/// history gets (INJ-02).
+#[must_use]
+pub fn pins_block(pin_lines: &[TrustedText]) -> TrustedText {
+    delimited(pin_lines, &[])
+}
+
+/// The block's delimiters around the pin lines, under their heading,
+/// and `tail`.
+fn delimited(pin_lines: &[TrustedText], tail: &[TrustedText]) -> TrustedText {
     let mut parts = vec![TrustedText::fixed(OPEN)];
     if !pin_lines.is_empty() {
         parts.push(TrustedText::fixed(PINS_HEADING));
         parts.extend_from_slice(pin_lines);
     }
-    parts.push(TrustedText::fixed(RECALL_HINT));
+    parts.extend_from_slice(tail);
     parts.push(TrustedText::fixed(CLOSE));
 
     TrustedText::join(&parts, &TrustedText::fixed(LINE_BREAK))
