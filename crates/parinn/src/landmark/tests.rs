@@ -3,6 +3,7 @@ use ingest::spans::Start;
 use record::id::{Seq, WriterId};
 
 use super::*;
+use crate::tests::{DEV, Process};
 
 fn span(closed: bool) -> Span {
     Span {
@@ -36,4 +37,34 @@ fn each_span_is_shown_with_its_range_start_and_state() {
     assert_eq!(json["spans"][0]["from"], format!("{writer}:1"));
     assert_eq!(json["spans"][0]["to"], format!("{writer}:3"));
     assert_eq!(json["spans"][0]["closed"], true);
+}
+
+#[test]
+fn a_wrong_command_line_is_a_usage_error_and_no_store_a_failure() {
+    for (args, want) in [
+        (&["landmark"][..], crate::EXIT_USAGE),
+        (&["landmark", "show"][..], crate::EXIT_USAGE),
+        (&["landmark", "list", "--all"][..], crate::EXIT_USAGE),
+        (&["landmark", "list"][..], crate::EXIT_FAILURE),
+    ] {
+        let (code, out, err) = Process::new().invoke(args, &DEV);
+
+        assert_eq!((code, out.as_str()), (want, ""), "{args:?}: {err}");
+        assert!(err.starts_with("parinn landmark"), "{args:?}: {err}");
+    }
+}
+
+#[test]
+fn an_ingested_transcript_s_spans_are_listed() {
+    let process = Process::new();
+    let path = process.transcript(
+        "{\"type\":\"user\",\"sessionId\":\"t\",\"promptSource\":\"sdk\",\"message\":{\"content\":\"hi\"}}\n",
+    );
+    let (code, _, err) = process.invoke(&["ingest", "--path", &path], &DEV);
+    assert_eq!(code, crate::EXIT_OK, "{err}");
+
+    let (code, out, err) = process.invoke(&["landmark", "list"], &DEV);
+
+    assert_eq!(code, crate::EXIT_OK, "{err}");
+    assert!(out.ends_with("user_turn open\n"), "{out}");
 }

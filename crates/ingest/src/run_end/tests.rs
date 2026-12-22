@@ -1,4 +1,9 @@
+use std::collections::BTreeSet;
+
+use administration::home::Home;
+use key::random::OsEntropy;
 use serde_json::json;
+use store::Store;
 
 use super::*;
 use crate::line_facts::Answer;
@@ -216,4 +221,51 @@ fn a_resumed_session_is_not_ended() {
     ];
 
     assert_eq!(due(&logs, &[]), []);
+}
+
+#[test]
+fn the_tracker_records_each_run_end_once_for_the_sessions_asked_for() {
+    let dir = testkit::TempDir::new().unwrap();
+    let home = Home::locate(Some(dir.path().join(".parinn").as_os_str()), None).unwrap();
+    let projects = dir.path().join("s");
+    std::fs::create_dir_all(projects.join("subagents")).unwrap();
+    let report = json!({"type": "user", "sessionId": "s",
+        "toolUseResult": {"status": "completed", "agentId": "a"},
+        "message": {"content": [{"type": "tool_result", "tool_use_id": "c"}]}});
+    let child = json!({"type": "assistant", "sessionId": "s", "agentId": "a",
+        "message": {"content": []}});
+    let main = dir.path().join("s.jsonl");
+    let sub = projects.join("subagents/agent-a.jsonl");
+    std::fs::write(&main, format!("{report}\n")).unwrap();
+    std::fs::write(&sub, format!("{child}\n")).unwrap();
+    let redactor = redaction::Redactor::new(&[]).unwrap().0;
+    for path in [&main, &sub] {
+        crate::ingest_path(&home, path, &redactor, &mut OsEntropy).unwrap();
+    }
+    let mut store = Store::open(&home.store()).unwrap();
+    let device = administration::node::Node::find(&home, &store)
+        .unwrap()
+        .device_writer();
+    let sessions = |name: &str| BTreeSet::from([name.to_owned()]);
+
+    let other = Tracker::default()
+        .record(&mut store, device, &sessions("other"), &mut OsEntropy)
+        .unwrap();
+    let mut tracker = Tracker::default();
+    let first = tracker
+        .record(&mut store, device, &sessions("s"), &mut OsEntropy)
+        .unwrap();
+    let again = tracker
+        .record(&mut store, device, &sessions("s"), &mut OsEntropy)
+        .unwrap();
+    let restarted = Tracker::default()
+        .record(&mut store, device, &sessions("s"), &mut OsEntropy)
+        .unwrap();
+
+    assert_eq!((other, first, again, restarted), (0, 1, 0, 0));
+    let ends = recorded(&store).unwrap();
+    assert_eq!(ends[0].cause, Cause::SubagentResult);
+    let logs = logs(&store).unwrap();
+    assert_eq!(logs.len(), 2);
+    assert!(crate::spans::derive(&logs, &ends).iter().any(|s| s.closed));
 }
