@@ -513,7 +513,7 @@ fn the_record_s_worktree_matches_are_read_from_this_node_s_device_seat() {
         BTreeMap::new(),
         "another node's device seat"
     );
-    let device = CaptureKeys::load(&store, &key)
+    let device = DeviceKeys::load(&store, &key)
         .unwrap()
         .device_writer()
         .unwrap();

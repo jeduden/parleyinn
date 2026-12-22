@@ -127,7 +127,7 @@ impl KeySet {
     }
 }
 
-/// The seats this node's own capture wrote, told by the key that
+/// The seats this node recorded or ingested, told by the key that
 /// certified each: the node's device key, and each device key a node
 /// identity change replaced on the way to it (REC-24). It says nothing
 /// of origin or trust, which [`KeySet`] alone derives: after a node
@@ -135,7 +135,7 @@ impl KeySet {
 /// yet this node recorded them, and what it recorded before the change
 /// still tells what ran (ENG-42, REC-29).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct CaptureKeys {
+pub struct DeviceKeys {
     current: KeySet,
     replaced: KeySet,
     /// The writers of the device seats of the replaced keys.
@@ -150,8 +150,8 @@ struct DeviceSeat {
     replaces: Option<Digest>,
 }
 
-impl CaptureKeys {
-    /// The capture keys `store` holds for the node whose device key is
+impl DeviceKeys {
+    /// The device keys `store` holds for the node whose device key is
     /// `node_key`. A replaced key is one the chain of node identity
     /// change events leads to from that key's device seat.
     ///
@@ -190,7 +190,7 @@ impl CaptureKeys {
 
     /// The writers of the device seats of the replaced keys.
     #[must_use]
-    pub fn replaced_device_writers(&self) -> &[WriterId] {
+    pub fn replaced_key_device_writers(&self) -> &[WriterId] {
         &self.replaced_devices
     }
 
@@ -204,7 +204,7 @@ impl CaptureKeys {
     /// Whether a replaced key certified `seat`, and its device seat
     /// holds the certificate record.
     #[must_use]
-    pub fn certified_before(&self, seat: &StoredSeat) -> bool {
+    pub fn certified_by_replaced_key(&self, seat: &StoredSeat) -> bool {
         self.replaced.origin_of(seat) != Origin::Peer
     }
 }

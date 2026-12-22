@@ -149,7 +149,7 @@ fn after_a_node_identity_change_no_writer_reads_witnessed_or_ingested() {
 }
 
 #[test]
-fn the_capture_keys_reach_each_replaced_key_while_origin_reads_peer() {
+fn the_device_keys_reach_each_replaced_key_while_origin_reads_peer() {
     let dir = TempDir::new().unwrap();
     let home = home(&dir);
     let mut store = Store::open(&home.store()).unwrap();
@@ -166,16 +166,16 @@ fn the_capture_keys_reach_each_replaced_key_while_origin_reads_peer() {
     }
     let [first, second, third] = [&nodes[0], &nodes[1], &nodes[2]];
 
-    let keys = CaptureKeys::load(&store, &third.device().public()).unwrap();
+    let keys = DeviceKeys::load(&store, &third.device().public()).unwrap();
 
     assert_eq!(keys.device_writer(), Some(third.device_writer()));
     assert_eq!(
-        keys.replaced_device_writers(),
+        keys.replaced_key_device_writers(),
         [second.device_writer(), first.device_writer()]
     );
-    assert!(keys.certified(&seats[2]) && !keys.certified_before(&seats[2]));
+    assert!(keys.certified(&seats[2]) && !keys.certified_by_replaced_key(&seats[2]));
     for seat in &seats[..2] {
-        assert!(!keys.certified(seat) && keys.certified_before(seat));
+        assert!(!keys.certified(seat) && keys.certified_by_replaced_key(seat));
     }
     assert!(
         derive(&store, &third.device().public())
@@ -196,11 +196,11 @@ fn another_nodes_key_captured_nothing_here() {
         .unwrap();
     let other = key::signing::DeviceKey::mint(&mut OsEntropy).unwrap();
 
-    let keys = CaptureKeys::load(&store, &other.public()).unwrap();
+    let keys = DeviceKeys::load(&store, &other.public()).unwrap();
 
     assert_eq!(keys.device_writer(), None);
-    assert!(keys.replaced_device_writers().is_empty());
-    assert!(!keys.certified(&ingest) && !keys.certified_before(&ingest));
+    assert!(keys.replaced_key_device_writers().is_empty());
+    assert!(!keys.certified(&ingest) && !keys.certified_by_replaced_key(&ingest));
 }
 
 #[test]

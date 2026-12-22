@@ -32,7 +32,7 @@
 
 use std::collections::BTreeMap;
 
-use administration::origin::CaptureKeys;
+use administration::origin::DeviceKeys;
 use audit::entry::{Counter, Kind, Occurrence};
 use key::signing::PublicKey;
 use record::event::{EventKind, Provenance};
@@ -193,11 +193,11 @@ impl Recorded {
         runs: BTreeMap<WriterId, Vec<CallInterval>>,
         lines: Lines,
     ) -> Result<Self, StoreError> {
-        let keys = CaptureKeys::load(store, node_key)?;
+        let keys = DeviceKeys::load(store, node_key)?;
         let devices = keys
             .device_writer()
             .into_iter()
-            .chain(keys.replaced_device_writers().iter().copied());
+            .chain(keys.replaced_key_device_writers().iter().copied());
         let mut seen = Seen::default();
         let agents = lines.agents();
         for seat in devices.chain(runs.keys().copied()) {

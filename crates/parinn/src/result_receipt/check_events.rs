@@ -27,7 +27,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use administration::origin::{CaptureKeys, is_device_seat};
+use administration::origin::{DeviceKeys, is_device_seat};
 use ingest::Bookkeeping;
 use key::signing::PublicKey;
 use record::event::{EventKind, Provenance};
@@ -145,7 +145,7 @@ pub(crate) struct Line<'a> {
     pub(crate) text: &'a str,
 }
 
-/// The writers of the runs this node's own capture wrote, each list in
+/// The writers of the runs this node recorded or ingested, each list in
 /// writer-id order, so what is read of them never depends on the order
 /// their logs arrived in (I10).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -154,10 +154,10 @@ pub(crate) struct RunWriters {
     pub(crate) own: Vec<WriterId>,
     /// Those of a device key a node identity change replaced: their
     /// calls can only block a check, never answer one (REC-29).
-    pub(crate) before_change: Vec<WriterId>,
+    pub(crate) replaced_key: Vec<WriterId>,
 }
 
-/// The writers of each run seat and ingest seat this node's own capture
+/// The writers of each run seat and ingest seat this node
 /// keys certified for the node whose device key is `node_key`, as live
 /// ingest and `parinn ingest` append them (PRV-13, REC-19, REC-24);
 /// never a device seat's, a peer's or a bundle's. After a node identity
@@ -168,7 +168,7 @@ pub(crate) struct RunWriters {
 ///
 /// Fails when the store cannot be read.
 pub(crate) fn run_writers(store: &Store, node_key: &PublicKey) -> Result<RunWriters, StoreError> {
-    let keys = CaptureKeys::load(store, node_key)?;
+    let keys = DeviceKeys::load(store, node_key)?;
     let mut found = RunWriters::default();
     for seat in store.seats()? {
         if is_device_seat(&seat) {
@@ -176,12 +176,12 @@ pub(crate) fn run_writers(store: &Store, node_key: &PublicKey) -> Result<RunWrit
         }
         if keys.certified(&seat) {
             found.own.push(seat.writer);
-        } else if keys.certified_before(&seat) {
-            found.before_change.push(seat.writer);
+        } else if keys.certified_by_replaced_key(&seat) {
+            found.replaced_key.push(seat.writer);
         }
     }
     found.own.sort_unstable();
-    found.before_change.sort_unstable();
+    found.replaced_key.sort_unstable();
 
     Ok(found)
 }

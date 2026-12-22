@@ -476,8 +476,8 @@ fn read_record(
         between();
         let bookkeeping = ingest::Bookkeeping::supported();
         let own = writers.own.into_iter().map(|w| (w, true));
-        let before_change = writers.before_change.into_iter().map(|w| (w, false));
-        for (writer, answers) in own.chain(before_change) {
+        let replaced_key = writers.replaced_key.into_iter().map(|w| (w, false));
+        for (writer, answers) in own.chain(replaced_key) {
             let found = check_events::writer_calls(store, writer, commands, &bookkeeping)?;
             if answers {
                 for (all, events) in candidates.iter_mut().zip(found.candidates) {
