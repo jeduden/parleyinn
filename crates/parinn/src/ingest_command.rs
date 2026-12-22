@@ -353,7 +353,7 @@ pub(crate) fn start_node(
             e,
             store::StoreError::Format { .. } | store::StoreError::Newer { .. }
         ) {
-            refused_format(ctx, "ingest");
+            refused_format(ctx, "ingest", stderr);
         }
         e.to_string()
     })?;

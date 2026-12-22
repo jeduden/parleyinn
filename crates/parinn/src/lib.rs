@@ -445,10 +445,10 @@ fn store_failed(
         e,
         store::StoreError::Format { .. } | store::StoreError::Newer { .. }
     ) {
-        refused_format(ctx, command);
+        refused_format(ctx, command, stderr);
     }
     if matches!(e, store::StoreError::Digest { .. }) {
-        refused_digest(ctx, command);
+        refused_digest(ctx, command, stderr);
     }
     let refused = matches!(
         e,
@@ -461,24 +461,46 @@ fn store_failed(
 
 /// Audits and counts `command` refusing a store of another format or a
 /// newer schema version.
-pub(crate) fn refused_format(ctx: &Context, command: &'static str) {
-    let _ = ctx.audit(&Occurrence::Degraded {
-        kind: Kind::Rejected,
-        counter: Counter::StoreFormatRefused,
-        operation: command,
-        detail: "the store's schema version or format is not one this parinn opens",
-    });
+pub(crate) fn refused_format(ctx: &Context, command: &'static str, stderr: &mut dyn Write) {
+    refused(
+        ctx,
+        command,
+        Counter::StoreFormatRefused,
+        "the store's schema version or format is not one this parinn opens",
+        stderr,
+    );
 }
 
 /// Audits and counts `command` refusing a chain digest of a hash the
 /// store does not record.
-pub(crate) fn refused_digest(ctx: &Context, command: &'static str) {
-    let _ = ctx.audit(&Occurrence::Degraded {
+pub(crate) fn refused_digest(ctx: &Context, command: &'static str, stderr: &mut dyn Write) {
+    refused(
+        ctx,
+        command,
+        Counter::DigestRefused,
+        "a stored chain digest is of a hash the store does not record",
+        stderr,
+    );
+}
+
+/// Audits and counts a refusal, saying so on `stderr` when the audit
+/// log cannot take it (I6).
+fn refused(
+    ctx: &Context,
+    command: &'static str,
+    counter: Counter,
+    detail: &'static str,
+    stderr: &mut dyn Write,
+) {
+    let occurrence = Occurrence::Degraded {
         kind: Kind::Rejected,
-        counter: Counter::DigestRefused,
+        counter,
         operation: command,
-        detail: "a stored chain digest is of a hash the store does not record",
-    });
+        detail,
+    };
+    if let Err(e) = ctx.audit(&occurrence) {
+        let _ = writeln!(stderr, "parinn {command}: audit the refusal: {e}");
+    }
 }
 
 /// `parinn mcp`: serves the MCP tools over the process's input and

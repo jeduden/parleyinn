@@ -41,7 +41,7 @@ use record::canonical;
 use record::chain::Link;
 pub use record::commitment::CommitmentKey;
 use record::commitment::{Commitment, commit_encoded};
-use record::digest::{Digest, RecordDigest, RecordDigestError};
+use record::digest::{RecordDigest, RecordDigestError};
 use record::event::{EventKind, Provenance};
 pub use record::fork::Fork;
 pub use record::header::{ENCODING, EventHeader, FIELD_SET, SeenHead};

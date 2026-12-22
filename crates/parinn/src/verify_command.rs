@@ -99,7 +99,7 @@ fn broken_record(
     stderr: &mut dyn Write,
 ) -> (u8, String) {
     if matches!(broken, VerifyError::Digest { .. }) {
-        refused_digest(ctx, "verify");
+        refused_digest(ctx, "verify", stderr);
     }
 
     broken_json(
