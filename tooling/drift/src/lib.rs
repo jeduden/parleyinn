@@ -7,6 +7,7 @@
 //! and never links into a shipped executable.
 
 mod cases;
+mod plan;
 mod select;
 mod shards;
 mod since;
@@ -17,6 +18,7 @@ use std::io;
 use std::path::Path;
 
 pub use cases::cases;
+pub use plan::run_plan;
 pub use select::{SelectError, affected};
 pub use shards::{SHARDS, shard, shard_count};
 pub use since::select_since;
