@@ -14,7 +14,8 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
   held beside the store with no hook order, so it orders nothing, and is
   counted and audited under `hook_order_not_taken`. While one waits to be
   taken into the store, `parinn result-receipt make` signs every result
-  `unbound`.
+  `unbound`. A hook handler takes them in for at most half of what is
+  left of its hook budget; the rest wait for a later opener.
 - The digest a purge's tombstone holds over its events' commitments,
   and the search index's canonical digest, are SHA-384 (REC-31).
   `parinn verify` refuses a tombstone digest of another hash. The store
