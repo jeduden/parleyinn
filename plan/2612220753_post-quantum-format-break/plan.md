@@ -1,7 +1,7 @@
 ---
 id: 2612220753
 title: "The post-quantum format break"
-status: "🔲"
+status: "🔳"
 summary: >-
   One format break before 1.0.0: every record digest moves to SHA-384,
   keys and signatures name their algorithm, and recovery keys, device
@@ -116,17 +116,18 @@ footer: |
 
 ?>
 
-| #   | Status | Phase                                                                  |
-| --- | ------ | ---------------------------------------------------------------------- |
-| 1   | 🔲     | [The commitment is SHA-384 and names its hash](phase-1.md)             |
-| 2   | 🔲     | [The hash chain is SHA-384 and an unknown hash is refused](phase-2.md) |
-| 3   | 🔲     | [Canonical digests are SHA-384](phase-3.md)                            |
-| 4   | 🔲     | [Every key and signature names its algorithm](phase-4.md)              |
-| 5   | 🔲     | [ML-DSA-87 is linked into the core](phase-5.md)                        |
-| 6   | 🔳     | [The hybrid requirements are in the SRS](phase-6.md)                   |
-| 7   | 🔲     | [The recovery key is a composite](phase-7.md)                          |
-| 8   | 🔲     | [Device keys, certificates and key events are hybrid](phase-8.md)      |
-| 9   | 🔲     | [Result receipts are hybrid](phase-9.md)                               |
+| #   | Status | Phase                                                                                                                                                                                                                                      |
+| --- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1   | 🔲     | [The commitment is SHA-384 and names its hash](phase-1.md)                                                                                                                                                                                 |
+| 2   | 🔲     | [The hash chain is SHA-384 and an unknown hash is refused](phase-2.md)                                                                                                                                                                     |
+| 3   | 🔲     | [Canonical digests are SHA-384](phase-3.md)                                                                                                                                                                                                |
+| 4   | ✅     | [Every key and signature names its algorithm](phase-4.md)                                                                                                                                                                                  |
+|     | ↳      | Public keys, signatures and key seeds read `ed25519:<hex>`, and a seat certificate and a key event hold a signature list. A refused one is counted as `algorithm_refused`. Result receipts and the key list keep their form until phase 9. |
+| 5   | 🔲     | [ML-DSA-87 is linked into the core](phase-5.md)                                                                                                                                                                                            |
+| 6   | 🔳     | [The hybrid requirements are in the SRS](phase-6.md)                                                                                                                                                                                       |
+| 7   | 🔲     | [The recovery key is a composite](phase-7.md)                                                                                                                                                                                              |
+| 8   | 🔲     | [Device keys, certificates and key events are hybrid](phase-8.md)                                                                                                                                                                          |
+| 9   | 🔲     | [Result receipts are hybrid](phase-9.md)                                                                                                                                                                                                   |
 <?/catalog?>
 
 ## Acceptance Criteria
