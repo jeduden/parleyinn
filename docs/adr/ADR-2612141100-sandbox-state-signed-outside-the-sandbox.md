@@ -130,8 +130,8 @@ key, so no principal act can yet stand behind a measurement.
    risk acceptance count only from its own controlling terminal (OWN-11,
    OWN-22) or, once PRV-10 ships, as an event signed by a device key the
    principal certified. Cut and neutral acts stay as OWN-11 has them.
-8. **A binding is made outside; forgery is open (OQ-40).** A state names the
-   sandbox instance it covers by an id minted outside it. The enforcing node
+8. **The binding is a record made outside.** A state names the sandbox
+   instance it covers by an id minted outside it. The enforcing node
    attributes a run, or in the writer-inside shape the instance alone,
    to an instance only from a record made outside: the launcher's
    `harness_meta` when the launcher created the instance; otherwise an
@@ -256,9 +256,9 @@ instance and renewal mark (`trust-and-flow.md`, `places.md`). OWN-22, PRV-08
 and PRV-15 carry it, under ENG-29. So do OQ-40 and OQ-55
 (`13-open-questions-and-risks.md`) and OWN-22's scenario, still `@pending`.
 OQ-40's signer-key part and second question stay open. The slice's place in
-§12.2's order is planning, in force. Amended 20 December 2026: terms renamed
-(pinned to provisioned, owner's claim to sandbox claim, marker to renewal
-mark). 21 December, tighter than accepted: only the core reads the signer key.
+§12.2's order is planning, in force. Amended on 20 December 2026: terms
+renamed (pinned to provisioned, owner's claim to sandbox claim, marker to
+renewal mark); no decision changed.
 
 ## Alternatives
 
