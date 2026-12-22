@@ -45,6 +45,7 @@ Feature: Short-term and long-term seals, and the digest they and the record rest
     And decoding each stored encoding and encoding the result gives the same bytes
     And that event's content holds both numbers digit for digit
     And the audit chain's entries stay RFC 8785 JSON
+    And an append whose value has no MessagePack encoding is refused, and an audit entry and the failure count record the refusal
     When one stored header is rewritten as a second spelling of the same value, with a longer integer form
     And the person runs "parinn verify"
     Then the command exits 3, refuses those bytes, and an audit entry and the failure count record the refusal

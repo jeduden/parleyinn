@@ -77,17 +77,19 @@ Purge replaces event content with nothing and keeps the row's address, `hash`,
 
 The hash chain (REC-10) MUST use the canonical MessagePack encoding (REC-32) of a
 documented field set, with the hash REC-31 names; commitments (REC-17), the
-record's signed bytes and canonical digests use the same encoding **(N)**. In it
+record's signed bytes and the canonical digest of each derived artifact use the
+same encoding **(N)**. In it
 a typed value is a positional array of its fields, a byte field is `bin`, every
 integer and length takes its shortest form and map keys are unique and sorted.
 It holds no float and no integer outside ±(2^53 - 1), and no byte follows the
-value **(N)**. A transcript line enters the record as its text, unchanged but for
-redaction, so a float or a large integer in tool input is kept digit for digit,
-never as a number of the typed value **(N)**.
+value **(N)**. Text ParleyInn did not write, such as a transcript line or a
+hook's or an MCP call's value, enters the record as a string, unchanged but for
+redaction, so a float or a large integer in it is kept digit for digit, never as
+a number of the typed value **(N)**.
 
 The audit chain (OPS-02) MUST use the JSON Canonicalization Scheme (RFC 8785)
-over a documented field set, with SHA-256 **(N)**. Result receipts, which ENG-42
-signs over RFC 8785 JSON, harness input and MCP stay JSON.
+over a documented field set, with SHA-256 **(N)**. Result receipts, which the
+code writes as RFC 8785 JSON today, harness input and MCP stay JSON.
 
 Each field set and encoding version is recorded in `meta`, so that a later
 change stays verifiable **(N)**.
