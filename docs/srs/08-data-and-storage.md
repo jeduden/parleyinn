@@ -81,11 +81,13 @@ record's signed bytes and canonical digests use the same encoding **(N)**. In it
 a typed value is a positional array of its fields, a byte field is `bin`, every
 integer and length takes its shortest form and map keys are unique and sorted.
 It holds no float and no integer outside ±(2^53 - 1), and no byte follows the
-value **(N)**.
+value **(N)**. A transcript line enters the record as its text, unchanged but for
+redaction, so a float or a large integer in tool input is kept digit for digit,
+never as a number of the typed value **(N)**.
 
 The audit chain (OPS-02) MUST use the JSON Canonicalization Scheme (RFC 8785)
-over a documented field set, with SHA-256 **(N)**. Result receipts (ENG-42),
-harness input and MCP stay JSON.
+over a documented field set, with SHA-256 **(N)**. Result receipts, which ENG-42
+signs over RFC 8785 JSON, harness input and MCP stay JSON.
 
 Each field set and encoding version is recorded in `meta`, so that a later
 change stays verifiable **(N)**.

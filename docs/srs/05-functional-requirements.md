@@ -642,13 +642,15 @@ the command exiting 3.
 
 - Pri: P0
 - Ver: T
-- Traces: I1, I6, I10
+- Traces: I1, I6, I8, I10
 
-The hash chain, commitments, signed bytes and canonical digests of the record
-MUST use one canonical encoding: the MessagePack encoding of the typed value, as
-§8.3 fixes it.
+The hash chain, commitments and signed bytes of the record, and the canonical
+digest of every derived artifact, MUST use one canonical encoding: the
+MessagePack encoding of the typed value, as §8.3 fixes it.
+The audit chain (OPS-02) and result receipts (ENG-42) are not under this rule
+and stay RFC 8785 JSON.
 Every digest and signature of the record MUST be taken over an encoding of the
 decoded value, never over bytes as received.
 Decoding MUST be lossless and strict: decoding a value's encoding gives that
-value, and a decoder MUST refuse bytes that are not that encoding, counting and
-auditing each refusal (I6).
+value, and a decoder MUST refuse bytes that are not that encoding, as an encoder
+MUST refuse a value that has none, counting and auditing each refusal (I6).

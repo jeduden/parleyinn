@@ -35,14 +35,15 @@ Feature: Short-term and long-term seals, and the digest they and the record rest
     And the person runs "parinn verify"
     Then the command exits 3, refuses that digest, and an audit entry and the failure count record the refusal
 
-  @REC-32 @P0 @I1 @I6 @I10 @pending
+  @REC-32 @P0 @I1 @I6 @I8 @I10 @pending
   Scenario: the record is hashed and signed over strict MessagePack, and a second spelling is refused and counted
     Given an isolated ParleyInn home
-    And a record of 40 events, one of them with a free-form object as tool input, and a canonical digest of a derived artifact
+    And a record of 40 events, one ingested from a transcript line whose tool input holds the float 0.1 and the integer 9007199254740993, and a canonical digest of a derived artifact
     When the person runs "parinn verify"
     Then the command exits 0
     And the hash chain, the commitments, the signed bytes and the canonical digest are each taken over the MessagePack encoding of the typed value
     And decoding each stored encoding and encoding the result gives the same bytes
+    And that event's content holds both numbers digit for digit
     And the audit chain's entries stay RFC 8785 JSON
     When one stored header is rewritten as a second spelling of the same value, with a longer integer form
     And the person runs "parinn verify"
