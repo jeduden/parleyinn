@@ -51,9 +51,10 @@ const FILES: [&str; 4] = [
 ];
 /// The file of [`FILES`] a checkout must hold (ENG-24).
 const REQUIRED: &str = "SECURITY.md";
-const DIRECTORIES: [&str; 5] = [
+const DIRECTORIES: [&str; 6] = [
     "docs",
     "docs/actions",
+    "docs/changelog",
     "docs/security",
     "docs/testing",
     "docs/agents",
