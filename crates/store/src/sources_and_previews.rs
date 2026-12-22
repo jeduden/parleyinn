@@ -160,7 +160,7 @@ impl Store {
     /// # Errors
     ///
     /// Fails when SQLite does, or when the writer holds a segment of a
-    /// newer format version.
+    /// unsupported format version.
     pub fn close_segment(&mut self, writer: WriterId) -> Result<(), StoreError> {
         refuse_unsupported(&self.conn, writer)?;
 

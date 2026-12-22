@@ -63,7 +63,8 @@ fn counts(ctx: &Context, stderr: &mut dyn Write) -> Result<(usize, usize, u64), 
     let mut store = Store::open(&home.store())?;
     crate::purge::finish(ctx, &mut store);
     // Refused again, audited, and left out of what is derived; a rebuild
-    // appends no refusal event (REC-21, I10).
+    // appends no
+    // segment refusal event (REC-21, I10).
     for segment in segments::refuse(ctx, &store, "rebuild", stderr)? {
         let _ = writeln!(stderr, "parinn rebuild: left out {segment}");
     }

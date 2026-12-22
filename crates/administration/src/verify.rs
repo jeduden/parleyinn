@@ -132,7 +132,7 @@ pub enum VerifyError {
     /// the ranking a new one has (ADM-09, I10).
     Index { reason: &'static str },
     /// A segment is of a format version this parinn does not support: it is
-    /// refused and left as it is (ADM-05).
+    /// refused and left as it is (REC-21).
     UnsupportedSegment(Segment, usize),
     /// A writer's segments do not tile its log.
     Segments { writer: WriterId, reason: String },

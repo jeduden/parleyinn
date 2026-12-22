@@ -498,7 +498,7 @@ impl Store {
     ///
     /// Fails when SQLite does, when a new event's content has no canonical
     /// encoding, when a payload cannot be written, when the writer runs
-    /// out of seqs, or when it holds a segment of a newer format version.
+    /// out of seqs, or when it holds a segment of an unsupported version.
     /// The transaction the failure falls in is rolled back; those before
     /// it stay.
     pub fn append(
@@ -599,7 +599,7 @@ impl Store {
     ///
     /// # Errors
     ///
-    /// Fails when SQLite does, a held writer holds a segment of a unsupported
+    /// Fails when SQLite does, a held writer holds a segment of an unsupported
     /// format version, or a held row does not parse.
     pub fn refuse_forks(&mut self, offered: &[Link]) -> Result<Vec<Fork>, StoreError> {
         let mut writers: Vec<WriterId> = offered.iter().map(|l| l.header.address.writer).collect();

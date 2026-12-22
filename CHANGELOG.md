@@ -12,19 +12,22 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
 - A segment of a format version this `parinn` does not support is
   refused and never rewritten (REC-21): `parinn verify` checks the
   supported segments, exits 3, and audits and counts each refusal under
-  `segment_refused`. The first refusal of a writer is recorded as a
-  segment refusal event in the node's device seat. `parinn rebuild`
+  `segment_refused`. The first refusal of a writer for
+  a reason is recorded as a segment refusal event in the node's device
+  seat. `parinn rebuild`
   leaves the refused segment out. `parinn status --json` lists refused
   segments under `segments.unsupported`, which replaces
   `segments.newer`.
+- A harness session's start and end observations are no longer lost when
+  another process keeps the store locked past the hook budget: each is
+  held beside the store with no hook order, so it orders nothing, and is
+  counted and audited under `hook_order_not_taken`. While one waits to be
+  taken into the store, `parinn result-receipt make` signs every result
+  `unbound`.
 - The digest a purge's tombstone holds over its events' commitments,
   and the search index's canonical digest, are SHA-384 (REC-31).
   `parinn verify` refuses a tombstone digest of another hash. The store
   encoding changes again, so upgrade as below.
-- A harness session's end observation is no longer lost when another
-  process keeps the store locked past the `SessionEnd` hook budget: it
-  is held beside the store with no hook order, so it orders nothing, and
-  is counted and audited under `hook_order_not_taken`.
 - A `SessionStart` with source `startup`, `resume`, `clear` or `fork`
   now returns a restore block of the qualifying pins, with the recall
   hint once the node's personal

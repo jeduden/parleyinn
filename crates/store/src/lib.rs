@@ -165,8 +165,8 @@ pub enum StoreError {
     Encoding(canonical::Error),
     /// A writer has used every seq.
     Full(WriterId),
-    /// A segment is of a newer format version than this parinn's: it is
-    /// refused and left as it is (ADM-05).
+    /// A segment is of a format version this parinn does not support: it
+    /// is refused and left as it is (REC-21).
     UnsupportedSegment(Segment),
     /// The payload of the event at `address` cannot be written or read.
     Payload {
