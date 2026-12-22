@@ -26,22 +26,9 @@ pub(crate) fn verify_command(
         Ok(refused) => refused,
         Err(e) => return store_failed(ctx, "verify", &e, stderr),
     };
-    // A refused segment fails the check below, which reads no source.
-    let incomplete = if refused.is_empty() {
-        match sources::verified(ctx, &home, &store) {
-            Ok(found) => found,
-            Err(e) => return failed("verify", &e, stderr),
-        }
-    } else {
-        match Node::find(&home, &store) {
-            Ok(node) => {
-                segments::record_refusals(&mut store, &node, &refused, "verify", stderr);
-            }
-            Err(e) => {
-                let _ = writeln!(stderr, "parinn verify: record the refusal: {e}");
-            }
-        }
-        sources::Completeness::default()
+    let incomplete = match completeness(ctx, &home, &mut store, &refused, stderr) {
+        Ok(found) => found,
+        Err(code) => return code,
     };
     let read = store
         .refused_forks()
@@ -105,6 +92,41 @@ pub(crate) fn verify_command(
     match written(writeln!(stdout, "{line}"), stderr) {
         EXIT_OK => code,
         other => other,
+    }
+}
+
+/// How far the transcript sources are short of their ends, or the exit
+/// code of the failure it reported. With a segment `refused`, its
+/// refusal is recorded and no source is read, as the record's check then
+/// fails (REC-21).
+fn completeness(
+    ctx: &Context,
+    home: &Home,
+    store: &mut Store,
+    refused: &[store::Segment],
+    stderr: &mut dyn Write,
+) -> Result<sources::Completeness, u8> {
+    if refused.is_empty() {
+        return sources::verified(ctx, home, store).map_err(|e| failed("verify", &e, stderr));
+    }
+    record_refused(home, store, refused, stderr);
+
+    Ok(sources::Completeness::default())
+}
+
+/// Records the refusal of `refused` in the node's device seat, naming
+/// on `stderr` why it could not (REC-21).
+fn record_refused(
+    home: &Home,
+    store: &mut Store,
+    refused: &[store::Segment],
+    stderr: &mut dyn Write,
+) {
+    match Node::find(home, store) {
+        Ok(node) => segments::record_refusals(store, &node, refused, "verify", stderr),
+        Err(e) => {
+            let _ = writeln!(stderr, "parinn verify: record the refusal: {e}");
+        }
     }
 }
 
