@@ -287,7 +287,7 @@ fn recorded(reason: &str) -> Recorded {
         count: 1,
         reason: reason.to_owned(),
         policy: None,
-        commitments: record::digest::Digest::ZERO,
+        commitments: record::digest::RecordDigest::ZERO,
     }
 }
 

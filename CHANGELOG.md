@@ -15,6 +15,10 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
   replaced key against a check; it never takes a result from them. An
   `unbound` result now names each other run that blocks it, also beside
   a call of the check's own run.
+- The digest a purge's tombstone holds over its events' commitments,
+  and the search index's canonical digest, are SHA-384 (REC-31).
+  `parinn verify` refuses a tombstone digest of another hash. The store
+  encoding changes again, so upgrade as below.
 - A harness session's end observation is no longer lost when another
   process keeps the store locked past the `SessionEnd` hook budget: it
   is held beside the store with no hook order, so it orders nothing, and
