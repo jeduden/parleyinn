@@ -55,3 +55,7 @@ by UTF-16 code units and refuses numbers that are not safe integers.
   turns on, and the proc-macro crates; they run at build time only.
 - Three direct dependencies here; the workspace's direct set is seven
   with this phase's four, against ENG-18's target of ten.
+- [ADR-2612221240](ADR-2612221240-messagepack-record-encoding.md) supersedes
+  in part this record's canonical encoding: the record's moves from RFC 8785 to
+  MessagePack. RFC 8785 is what the code writes until plan 2612220757 switches
+  it, and stays for the audit chain and result receipts.
