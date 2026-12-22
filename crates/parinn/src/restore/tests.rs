@@ -12,6 +12,8 @@ fn the_answer_is_the_harness_s_session_start_output_carrying_the_block() {
     let room = record::id::RoomId::derive(&[1; 32], &[0; 16]);
     let pin = administration::pin::Pin {
         writer: record::id::WriterId::derive(&[0; 32]),
+        earlier: Vec::new(),
+        current: record::id::Seq::new(1).unwrap(),
         seq: record::id::Seq::new(1).unwrap(),
         room: room.to_string(),
         pin_type: "constraint".to_owned(),
@@ -350,6 +352,8 @@ fn a_prompt_with_no_block_is_neither_audited_nor_counted() {
 fn a_block_holds_the_hint_only_with_history_and_is_none_with_neither() {
     let pin = administration::pin::Pin {
         writer: record::id::WriterId::derive(&[0; 32]),
+        earlier: Vec::new(),
+        current: record::id::Seq::new(1).unwrap(),
         seq: record::id::Seq::new(1).unwrap(),
         room: "r".to_owned(),
         pin_type: "constraint".to_owned(),
@@ -459,4 +463,29 @@ fn a_build_counts_the_pins_the_budget_in_force_omits() {
 
     // The default budget of 1,000 model tokens holds one of the two.
     assert_eq!((built.omitted, built.refused), (1, 0));
+}
+
+#[test]
+fn a_restore_block_carries_a_pin_s_current_version_and_no_unpinned_pin() {
+    let p = crate::tests::Process::new();
+    let dev = crate::tests::DEV;
+    let add = |text: &str| {
+        let (_, out, _) = p.invoke(&["pin", "add", text], &dev);
+        out.trim().strip_prefix("pinned at ").unwrap().to_owned()
+    };
+    let (edited, gone) = (add("first words"), add("unpinned words"));
+    p.invoke(&["pin", "edit", &edited, "second words"], &dev);
+    p.invoke(&["pin", "unpin", &gone], &dev);
+    let home = Home::locate(Some(p.parinn_home().as_os_str()), None).unwrap();
+    let (store, node) = open(&home, At::Compaction).unwrap().unwrap();
+
+    let sources = sources(p.parinn_home().as_path());
+
+    let block = build(&store, &node, &sources, At::Compaction)
+        .unwrap()
+        .answer;
+
+    assert!(block.contains("- [constraint] second words"), "{block}");
+    assert!(!block.contains("first words"), "{block}");
+    assert!(!block.contains("unpinned words"), "{block}");
 }

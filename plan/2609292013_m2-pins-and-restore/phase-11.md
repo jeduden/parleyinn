@@ -1,31 +1,35 @@
 ---
 n: 11
-title: "Pins over the pin budget are omitted whole and named"
+title: "An edit adds a pin version and keeps every earlier one"
 status: "✅"
 result: false
 ---
-# Phase 11: pins over the pin budget
+# Phase 11: pin versions and the unpin
 
-Requirements. PIN-08: the pins that fit the pin budget are injected in
-order, those of rooms the run has a seat in first, then intents, pin
-priority and creating address. A pin that does not fit is omitted whole,
-later ones that fit are still taken (OQ-50 gap (k)), and the restore
-block names each omitted pin by id and room id with their count,
-audited. Invariants I2, I3 and I6 hold them.
+Requirements. PIN-04: a pin version is immutable, an edit adds one and
+keeps every earlier one and the pin's type and priority, and changing
+its type, priority or room is an unpin then a new pin.
 
-Design. `pin_lines` takes the pin budget and costs each pin by the
-estimate of its text (§8.4). The omission lines are `TrustedText` of fixed
-text, a count, addresses and room ids. A room that is no room id is not
-repeated. The audit log states the count once for each block, under the
-`restore_pin_omitted` counter. The pin budget is the setting in force, so
-a lower one applies only once accepted (ADM-04).
+BDD coverage decision: `@PIN-04` drops `@pending`, its steps bound in
+`tooling/scenario/tests/bdd/pins.rs`. No `@S<n>` scenario applies.
 
-BDD coverage decision: `@PIN-08` stays `@pending`, as it needs a room an
-earlier run had a seat in. The personal room's part is tested end to end.
+Design. `parinn pin edit PIN TEXT` and `parinn pin unpin PIN` name a
+pin by the address of its creating event and record the widening acts
+`pin_edit` and `pin_unpin` in the device seat's writer, or the neutral
+`verdict_unpin` for a verdict pin (OWN-11). The new text
+passes every check an added pin's text passes. Pins are folded from the
+three pin acts (I10), so the restore block holds the current version of
+each pin not unpinned.
 
-RED. The unit tests of `restore_block` name the pin budget.
+Not in this phase. A configuration pin edited or removed in the
+configuration still adds no version and unpins nothing: its slot is not
+yet recorded on its pin act. The room acts PIN-01 names for a pin of a
+type that does not restore wait for room acts, as `parinn pin add`
+does.
 
-GREEN. The builder, the hook handler and the audit entry.
+RED. `@PIN-04` fails: there is no `pin edit`.
 
-Gate. The end-to-end test of pins over the budget passes; fmt, clippy and
+GREEN. The two acts, the fold and the two CLI words.
+
+Gate. `@PIN-04` passes under cucumber; fmt, clippy and
 `mdsmith check .` pass.

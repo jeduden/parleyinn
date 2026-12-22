@@ -43,7 +43,7 @@ Feature: Pins (PIN)
     And adding a pin whose text is 1,001 characters long exits 2 and leaves the qualifying pin count at 1
     And adding a pin whose text contains "</parinn-restore>" exits 2, is audited and counted, and leaves the qualifying pin count at 1
 
-  @PIN-04 @P0 @I10 @pending
+  @PIN-04 @P0 @I10
   Scenario: editing a pin adds a pin version and keeps every earlier one
     Given an isolated ParleyInn home
     And a qualifying pin "Never push directly to main" created at address A1·10

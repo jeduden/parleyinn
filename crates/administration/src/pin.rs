@@ -1,5 +1,6 @@
-//! Pins (PIN-01, PIN-03, PIN-06): verbatim text a principal's act adds
-//! to a room. A pin is read from the `pin_add` acts of this node's
+//! Pins (PIN-01, PIN-03, PIN-04, PIN-06): verbatim text a principal's
+//! act adds to a room. A pin is read from the `pin_add`, `pin_edit`,
+//! `pin_unpin` and `verdict_unpin` acts of this node's
 //! device seat alone, so nothing a harness skill, an agent or a
 //! repository's configuration writes is ever one (I2). The pins, and
 //! which of them qualify, are a function of those acts (I10).
@@ -15,6 +16,13 @@ use crate::node::Node;
 
 /// The act's name in the record.
 pub const ADD: &str = "pin_add";
+/// The name of the act that adds a pin version.
+pub const EDIT: &str = "pin_edit";
+/// The name of the act that unpins a pin.
+pub const UNPIN: &str = "pin_unpin";
+/// The name of the act that unpins a verdict, neutral where unpinning
+/// another pin is widening (OWN-11).
+pub const UNPIN_VERDICT: &str = "verdict_unpin";
 
 /// Every pin type (PIN-03).
 pub const TYPES: [&str; 8] = [
@@ -118,19 +126,39 @@ pub fn candidates(store: &Store, node: &Node) -> Result<Vec<Candidate>, AdminErr
 }
 
 /// A pin as the record holds it: the act that added it, its room, its
-/// pin type, its pin priority and its text, verbatim.
+/// pin type, its pin priority, the text of its current version and of
+/// every earlier one, each verbatim.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pin {
     /// The writer of the act that added it: with `seq`, its id.
     pub writer: WriterId,
     pub seq: Seq,
+    /// The seq of the act that holds its current version's text: `seq`
+    /// until an edit.
+    pub current: Seq,
     pub room: String,
     pub pin_type: String,
     pub priority: u64,
     pub text: String,
+    /// The texts of the versions before the current one, version 1
+    /// first; no act changes one (PIN-04).
+    pub earlier: Vec<String>,
 }
 
 impl Pin {
+    /// The text of each of its versions, version 1 first.
+    pub fn versions(&self) -> impl Iterator<Item = &str> {
+        let earlier = self.earlier.iter().map(String::as_str);
+
+        earlier.chain(std::iter::once(self.text.as_str()))
+    }
+
+    /// The number of its current version.
+    #[must_use]
+    pub fn version(&self) -> usize {
+        self.earlier.len() + 1
+    }
+
     /// Whether it qualifies: a pin of a type that restores. The act
     /// that added it is its own trust (PIN-01).
     #[must_use]
@@ -182,14 +210,60 @@ pub fn declared(settings: &serde_json::Value) -> Vec<Declared> {
         .collect()
 }
 
-/// The pins the acts `acts` add, in seq order. An act that does not
-/// read as a pin is none.
+/// The pins the acts `acts`, in seq order, add and do not unpin, each at
+/// the version its last edit made. An act that does not read as a pin,
+/// an edit or an unpin is none, and so is one naming a pin that is not
+/// there; an unpin act names only a pin of its own kind, `verdict_unpin`
+/// a verdict and `pin_unpin` any other (OWN-11).
 #[must_use]
 pub fn pins(acts: &[Recorded]) -> Vec<Pin> {
-    acts.iter()
-        .filter(|a| a.name == ADD)
-        .filter_map(read)
-        .collect()
+    let mut pins: Vec<Pin> = Vec::new();
+    for act in acts {
+        match act.name.as_str() {
+            ADD => pins.extend(read(act)),
+            EDIT => edit(&mut pins, act),
+            UNPIN => unpin(&mut pins, act, false),
+            UNPIN_VERDICT => unpin(&mut pins, act, true),
+            _ => {}
+        }
+    }
+
+    pins
+}
+
+/// The address of the pin an edit or unpin names.
+fn named(act: &Recorded) -> Option<Address> {
+    let text = act.content.get("pin")?.as_str()?;
+
+    Address::parse(text).ok().map(|(address, _)| address)
+}
+
+/// Takes off the pin `act` names, if it is a verdict exactly when
+/// `verdict` is.
+fn unpin(pins: &mut Vec<Pin>, act: &Recorded, verdict: bool) {
+    let seq = named(act).map(|a| a.seq);
+    pins.retain(|p| Some(p.seq) != seq || (p.pin_type == "verdict") != verdict);
+}
+
+/// Adds the version `act` holds to the pin it names.
+fn edit(pins: &mut [Pin], act: &Recorded) {
+    let Some(seq) = named(act).map(|a| a.seq) else {
+        return;
+    };
+    let text = act.content.get("text").and_then(Value::as_str);
+    if let (Some(pin), Some(text)) = (pins.iter_mut().find(|p| p.seq == seq), text) {
+        let earlier = std::mem::replace(&mut pin.text, text.to_owned());
+        pin.earlier.push(earlier);
+        pin.current = act.seq;
+    }
+}
+
+/// The pin of `pins` that `address` names, in `writer`, the writer the
+/// pins' acts are in.
+#[must_use]
+pub fn find(pins: &[Pin], writer: WriterId, address: Address) -> Option<&Pin> {
+    pins.iter()
+        .find(|p| address.writer == writer && p.seq == address.seq)
 }
 
 fn read(act: &Recorded) -> Option<Pin> {
@@ -198,10 +272,12 @@ fn read(act: &Recorded) -> Option<Pin> {
     Some(Pin {
         writer: act.writer,
         seq: act.seq,
+        current: act.seq,
         room: field("room")?.to_owned(),
         pin_type: field("pin_type")?.to_owned(),
         priority: act.content.get("priority")?.as_u64()?,
         text: field("text")?.to_owned(),
+        earlier: Vec::new(),
     })
 }
 

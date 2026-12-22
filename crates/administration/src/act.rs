@@ -63,7 +63,7 @@ impl Class {
 #[must_use]
 pub fn class_of(name: &str) -> Class {
     match name {
-        "counter_ack" => Class::Neutral,
+        "counter_ack" | crate::pin::UNPIN_VERDICT => Class::Neutral,
         "risk_acceptance_withdraw" | quarantine::ADD => Class::Cut,
         _ => Class::Widening,
     }
@@ -192,6 +192,16 @@ pub enum Act {
         priority: u64,
         text: String,
     },
+    /// Add a version to the pin whose creating event is at `pin`: `text`,
+    /// verbatim (PIN-04). Widening, as adding the pin was.
+    PinEdit { pin: Address, text: String },
+    /// Unpin the pin whose creating event is at `pin` (PIN-01), a pin of
+    /// any type but `verdict`. Widening: it is the principal's own pin
+    /// from its own device seat (OWN-12).
+    PinUnpin { pin: Address },
+    /// Unpin the verdict pin whose creating event is at `pin`. Neutral
+    /// (OWN-11, OWN-12).
+    VerdictUnpin { pin: Address },
     /// Turn capture off on this node (ADM-02): `parinn uninstall` records
     /// it before it removes the hook registrations. It stops this node
     /// recording its own runs' events, so it is widening whatever verb
@@ -214,6 +224,9 @@ impl Act {
             Self::Purge { .. } => "purge",
             Self::IngestPath { .. } => "ingest_path",
             Self::PinAdd { .. } => crate::pin::ADD,
+            Self::PinEdit { .. } => crate::pin::EDIT,
+            Self::PinUnpin { .. } => crate::pin::UNPIN,
+            Self::VerdictUnpin { .. } => crate::pin::UNPIN_VERDICT,
             Self::CaptureOff => "capture_off",
         }
     }
@@ -280,6 +293,13 @@ impl Act {
                 content.insert("pin_type".into(), json!(pin_type));
                 content.insert("priority".into(), json!(priority));
                 content.insert("text".into(), json!(text));
+            }
+            Self::PinEdit { pin, text } => {
+                content.insert("pin".into(), json!(pin.to_string()));
+                content.insert("text".into(), json!(text));
+            }
+            Self::PinUnpin { pin } | Self::VerdictUnpin { pin } => {
+                content.insert("pin".into(), json!(pin.to_string()));
             }
         }
 

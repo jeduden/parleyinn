@@ -8,7 +8,9 @@ use super::*;
 fn pin(pin_type: &str, text: &str) -> Pin {
     Pin {
         writer: writer(),
+        earlier: Vec::new(),
         seq: Seq::new(1).unwrap(),
+        current: Seq::new(1).unwrap(),
         room: personal().to_string(),
         pin_type: pin_type.to_owned(),
         priority: 1,
