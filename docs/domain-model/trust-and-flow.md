@@ -92,9 +92,9 @@ agent
   (LANE-41).
 - **Feed class**: A named kind of event a review feed may carry. The first are
   the file changes and tool output of run seats, without any recall result
-  inside it; user prompts, model replies and reasoning are none (LANE-38). Its
-  versioned list of classes is the feed rule set, not the redaction rule set
-  (SEC-08).
+  inside it; user prompts, model replies, reasoning and recall results (RCL-07,
+  RCL-11) are none (LANE-38). Its versioned list of classes is the feed rule
+  set, not the redaction rule set (SEC-08).
 - **Delegation**: One agent handing another a delegated task: its subagent, or,
   under a delegation grant, another agent of the same principal, an agent on
   another of its nodes, or another principal's agent (OWN-23 to OWN-26). How

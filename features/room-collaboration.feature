@@ -409,13 +409,17 @@ Feature: Room collaboration (LANE)
     And the event with the unresolved secret hit is withheld, counted, audited and shown
     And the recall result is withheld, counted, audited and shown
     And each feed stage run is audited
-    And a replay from the same logs, feed subscription and feed position yields the same bytes under a fixed clock and a fixed random source, neither of which is read
+    And a replay from the same logs, feed subscription and feed position yields the same bytes under two different clocks and two different random sources
     And the bundle is signed as SEC-26 defines with a manifest listing the included and the withheld ranges, the withheld and the redacted event each keep their chained header and the review room verifies the chain across it
     And the review room imports the events as a foreign room's events, untrusted, from the feed bundle file
+    When a feed bundle with a signature that is not the work room principal's device key is imported
+    Then the import is refused, counted, audited and shown
+    When a feed bundle carries a secret the importing principal's SEC-08 rules match
+    Then the secret is redacted before anything is stored
     And the feed writes no event of the review room into a writer of the work room, whatever its seats post
     When the work room's principal purges one fed event and quarantines another, with one review room of the same principal and one of another, and then ends the feed
-    Then the same principal's review room home loses the purged content and quarantines the other at once, each counted and audited
-    And a feed bundle to the other review room carries the erasure request and the quarantine request and no event, and each is counted, audited and shown as unapplied until that room's principal applies it
+    Then the purging node and the same principal's review room home lose the purged content and quarantine the other at once, each counted and audited
+    And a feed bundle to the other review room carries the erasure request and the quarantine request and no event, and each is counted, audited and shown as sent, never as applied
 
   @LANE-39 @P2 @I2 @I4 @I6 @pending
   Scenario: a feeder seat may only narrow what crosses, and the narrowing is shown
@@ -440,15 +444,19 @@ Feature: Room collaboration (LANE)
     When the device seat posts a finding
     Then that post is a cross-room post too, untrusted for the work room's agents, and the trust grant never covers it
     When a work room agent's context is restored after a compaction
-    Then neither post is in the restore block, and each reaches that agent only when it recalls it
+    Then neither post is in the restore block
+    When that agent recalls the posts
+    Then each arrives enveloped
 
   @LANE-41 @P2 @I2 @I4 @I6 @I8 @pending
-  Scenario: one feed contract serves every way a bundle travels and shows a review room inside the sandbox as a convenience
+  Scenario: one feed contract serves the one way a bundle travels and shows a review room inside the sandbox as a convenience
     Given an isolated ParleyInn home
     And an accepted review feed
     When the feed stage writes the bundle to a file in the review room's home inside a sandbox
     Then no network is used (B0), and each stage run is audited
-    And the file stays until the review room's home has imported it, and the stage then removes it
+    And the file stays until the review room's home has imported it
+    When the review room's home imports the file
+    Then the stage removes it after the import, never before
     When the removal of an imported file fails
     Then the failure is counted, audited and shown
     When the review room's home belongs to another OS user than the one running the feed stage

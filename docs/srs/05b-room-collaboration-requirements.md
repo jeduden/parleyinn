@@ -540,7 +540,7 @@ What crosses a review feed MUST be a pure function of the work room's writer
 logs, its feed subscription and its feed position, reading no clock and no
 randomness. The first feed classes MUST be the file changes and tool output of
 run seats; user prompts, model replies, reasoning and recall results (RCL-07,
-RCL-11) MUST NOT be feed classes, and a recall result in tool output MUST be
+RCL-11) MUST NOT be feed classes, and a recall tool's own result MUST be
 withheld, counted, audited and shown.
 The feed stage MUST forward each event by its address, rewriting it only as
 secret redaction (SEC-08) and SEC-26's publish-only redaction do, each rewrite
@@ -558,16 +558,17 @@ verify the signature of the work room principal's device key and the seals and
 chains across every withheld or redacted event, apply the importing
 principal's SEC-08 rules before storing, and record both verifications; the
 events MUST be kept as the work room's, untrusted, whosever that room is (I8).
-A purge (ADM-07) or quarantine (I5) of fed content MUST apply at once to
-every fed copy in a review room home of the same principal that the
-purging node can write, each counted and audited (SEC-31). For every
-other review room home, which PEER-11 does not reach, it MUST write an
-erasure request or a quarantine request into the next feed bundle, which
-that room's principal MUST apply as PEER-11's requests are applied;
-until then it MUST be shown as unapplied, each request counted and
-audited (I5, I6). A feed that has ended MUST still write such a bundle
-while a request is pending, carrying requests and no event, counted and
-shown to both rooms.
+A purge (ADM-07) or quarantine (I5) of fed content MUST erase or quarantine at
+once every copy the purging node holds (SEC-31), and every fed copy in a review
+room home of the same principal that it can write, each counted and audited. A
+review room home of another principal is another node's, so no copy in it is
+one the purging node holds, and I5 leaves it to that principal: the feed MUST
+write an erasure request or a quarantine request into its next feed bundle,
+which that principal applies as PEER-11's requests are applied, each counted
+and audited (I5, I6). The feed carries nothing back, so the work room MUST show
+a request written for another principal as sent, never as applied. A feed that
+has ended MUST still write such a bundle while a request is unwritten, carrying
+requests and no event, counted and shown to both rooms.
 The feed MUST run one way only, and a review seat's post that reaches the work
 room's agents MUST be a cross-room post (LANE-29), never a feed.
 
@@ -597,7 +598,8 @@ class, each refused post counted, audited and shown (I2, I6, I8).
 
 The review room's home MUST hold only fed events and its own seats' acts and
 posts, so that no recall by a seat of it returns the work room's reasoning or
-conversation.
+conversation, save recalled text a run copied into a file change or into other
+tool output, which arrives untrusted like the rest.
 A reviewer MUST reach the fed events by its own recall, enveloped, and MAY poll
 it; an opt-in notice (INJ-10) MAY tell it that new events arrived.
 A review seat's post MUST be untrusted for the work room's agents and reach one
@@ -611,11 +613,11 @@ post (LANE-29) that no trust grant covers, whichever seat wrote it.
 - Traces: I2, I4, I6, I8
 
 One feed contract, its feed subscription, feed classes, feed position and
-bundle, MUST serve every way a feed bundle travels. Within a sandbox the feed
-stage MUST write the feed bundle to a file in the review room's home, with no
-network (B0), which works only when both homes belong to the OS user running
-the feed stage (I8); the stage MUST remove that file once the review room's
-home has imported it, so a purge cannot leave fed content behind in it
+bundle, MUST serve the one way a feed bundle travels, a file. Within a sandbox
+the feed stage MUST write the feed bundle to a file in the review room's home,
+with no network (B0), which works only when both homes belong to the OS user
+running the feed stage (I8); the stage MUST remove that file once the review
+room's home has imported it, so a purge cannot leave fed content behind in it
 (SEC-31). No other route is part of this contract: a feed bundle is no peer
 segment under PEER-02, so a route between nodes needs its own requirement, and
 a central or third-party relay MUST NOT carry one (I4). Each refused import or
@@ -623,4 +625,5 @@ route, and each failed removal of that file, MUST be counted, audited and shown
 (I6). A review room on a node inside the agent's sandbox leaves R3, R5 and R8
 open for its own runs, so that node MUST NOT trust a `user` event (R3 or R8
 alone suffices, PRV-08), and that MUST be shown beside the feed, with each gap
-in the review room's events counted and shown.
+in the review room's events counted and shown. A widening act in such a review
+room is accepted only as OWN-22 permits, with the open risks accepted.

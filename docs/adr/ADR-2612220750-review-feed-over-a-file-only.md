@@ -58,7 +58,8 @@ below.
    carry no feed bundle. Each needs its own requirement and record.
 9. **A review room inside the sandbox** works with less security: R3, R5
    and R8 stay open for its own runs, since its home belongs to the
-   agent.
+   agent. Widening acts there need OWN-22's risk acceptance, and each
+   gap in its events is shown (LANE-41).
 10. **Blindness is structural.** The review room's home holds only what
     the feed copied and its own seats' acts and posts.
 
