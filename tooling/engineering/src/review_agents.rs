@@ -152,7 +152,7 @@ fn turns(name: &str, has: &str) -> Option<String> {
 ///
 /// Fails, naming `dir`, when the directory or one of its entries cannot
 /// be read, and naming the entry when its name is not UTF-8.
-pub fn markdown_files(checkout: &Checkout, dir: &str) -> Result<Vec<String>, String> {
+fn markdown_files(checkout: &Checkout, dir: &str) -> Result<Vec<String>, String> {
     // One read of the directory and all its entries, so an error in
     // either is the same named problem.
     let entries = fs::read_dir(checkout.root.join(dir))

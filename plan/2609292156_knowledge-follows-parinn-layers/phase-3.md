@@ -11,11 +11,11 @@ Move ADR-01 to ADR-10 out of SRS §4.5, one file each under
 them. ADR-07 links the SQLite driver's dependency ADR instead of
 repeating its Module row, which `@ENG-18` would count twice.
 
-RED. `@ENG-26` gains a step: every ADR id cited under `docs/srs` has a
-record. It fails while §4.5 holds the decisions itself.
+RED. The id gate (phase 6) stops counting a §4.5 bullet as a
+definition, so an id cited with no record fails it.
 
 GREEN. Write the ten records, replace §4.5's list with a
 `<?catalog?>`, and turn the drift case "the SRS citing an ADR with no
-file" from a known gap into a caught one.
+file" from a known gap into one the id gate catches.
 
-Gate: `mdsmith check .` and `@ENG-26` pass.
+Gate: `mdsmith check .`, `@ENG-26` and the id gate pass.

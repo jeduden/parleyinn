@@ -20,6 +20,7 @@ pub mod decisions;
 pub mod dependencies;
 pub mod file_sizes;
 pub mod fuzzing;
+pub mod ids;
 pub mod isolation_guard;
 pub mod license_texts;
 pub mod privacy;
@@ -61,6 +62,7 @@ pub mod test_shards;
 pub mod third_party;
 pub mod threat_model;
 pub mod toolchain;
+pub mod trace;
 pub mod trusted_text;
 pub mod workflows;
 

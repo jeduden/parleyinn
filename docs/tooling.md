@@ -161,3 +161,23 @@ both caches, as do the review jobs that handle credentials. Linux
 end-to-end tests need the host's `unshare`, `script`,
 and `strace`; release builds use the toolchain and system dependency
 pins in [build.yml](../.github/workflows/build.yml).
+
+## Ids and tracing
+
+Every requirement id and ADR id that the Markdown names has a
+definition: the `every_id_named_in_markdown_resolves` gate, in the
+`engineering` crate's `ids` target, names the file and line of each one
+that does not. `plan/` and `research/` hold history and proposals, and
+are not read. An id named on purpose with no definition, such as a
+retired requirement, stands with its reason in
+[unresolved-ids.txt](../tooling/engineering/unresolved-ids.txt), and
+leaves it once it resolves or nothing names it.
+
+To read one requirement's links, run this at the repository root:
+
+```sh
+mise exec -- cargo run -q -p engineering --bin trace -- REC-03
+```
+
+It prints the requirement's text and fields, its scenario with the step
+definition each step binds, and the ADRs and plans that name it.
