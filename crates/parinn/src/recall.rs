@@ -51,8 +51,10 @@ pub(crate) fn recall_writer(
 
 /// The server a CLI verb reads through. Where its output is not a
 /// terminal, the verb is a recall tool (OWN-12): the device seat's
-/// writer records each recall, as for the MCP server's (RCL-07). Which
-/// run that taints is open (OQ-50 (h)); no recall taint is maintained.
+/// writer records each recall, as for the MCP server's (RCL-07). SEC-13
+/// sets recall taint only where it is maintained, and ParleyInn
+/// maintains none yet; which run such a recall would taint is open
+/// (OQ-50 (h)).
 /// At a terminal it is the principal's own reading and records none.
 pub(crate) fn verb_server(
     ctx: &Context,

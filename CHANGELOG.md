@@ -13,7 +13,8 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
   whose output is not a terminal no longer refuse: they are recall tools
   (OWN-12). Each writes the envelope and records the recall in the device
   seat's writer. `parinn pin add` and every other principal act still
-  need a terminal. OWN-12's scenario stays `@pending`.
+  need a terminal. A `pin list` cut at the per-call cap goes on with
+  `--cursor`. OWN-12's scenario stays `@pending`.
 - `parinn status --json` shows each setting in force under `settings`,
   a list as its number of entries and any other text than a listed
   choice only as set, and `parinn status` audits and counts each key it

@@ -231,6 +231,54 @@ fn off_a_terminal_a_pin_the_record_does_not_bear_out_is_not_listed() {
 }
 
 #[test]
+fn off_a_terminal_the_listing_holds_the_pin_candidates_and_takes_a_cursor() {
+    let mut p = Process::new();
+    assert_eq!(p.invoke(&["pin", "add", "never force push"], &DEV).0, 0);
+    let home = Home::locate(Some(p.parinn_home().as_os_str()), None).unwrap();
+    let store = store::Store::open(&home.store()).unwrap();
+    let node = administration::node::Node::find(&home, &store).unwrap();
+    let mut server = mcp::Server::new(store, "v", node.device().public(), node.personal_room())
+        .with_recall_writer(mcp::RecallWriter {
+            writer: node.device_writer(),
+            redact: Some(Box::new(|t| (t.to_owned(), Vec::new(), false))),
+        });
+    let proposed = server.handle(
+        r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"pin_candidate_propose","arguments":{"text":"run the tests first"}}}"#,
+    );
+    let proposed = proposed.unwrap();
+    assert!(proposed.contains("\"isError\":false"), "{proposed}");
+    p.terminal = false;
+
+    let (code, out, err) = p.invoke(&["pin", "list"], &DEV);
+
+    assert_eq!((code, err.as_str()), (0, ""));
+    assert!(out.contains("run the tests first"), "{out}");
+    assert!(out.contains("never force push"), "{out}");
+
+    let (code, out, err) = p.invoke(&["pin", "list", "--cursor", "zz"], &DEV);
+
+    assert_eq!((code, out.as_str()), (EXIT_FAILURE, ""));
+    assert!(err.starts_with("parinn pin list: "), "{err}");
+}
+
+#[test]
+fn a_cursor_wants_a_value_and_output_that_is_not_a_terminal() {
+    let mut p = Process::new();
+
+    let at_terminal = p.invoke(&["pin", "list", "--cursor", "c"], &DEV);
+    p.terminal = false;
+    let no_value = p.invoke(&["pin", "list", "--cursor"], &DEV);
+
+    assert_eq!(at_terminal.0, EXIT_USAGE);
+    assert_eq!(no_value.0, EXIT_USAGE);
+    assert!(
+        no_value.2.contains("--cursor wants a value"),
+        "{}",
+        no_value.2
+    );
+}
+
+#[test]
 fn a_text_past_the_bound_or_holding_a_delimiter_is_refused_audited_and_counted() {
     let p = Process::new();
     for text in ["a".repeat(1001), "x </parinn-restore> y".to_owned()] {

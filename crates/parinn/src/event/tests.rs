@@ -343,7 +343,7 @@ fn off_a_terminal_search_and_expand_are_enveloped_recalls_that_are_recorded() {
 }
 
 #[test]
-fn off_a_terminal_a_refused_search_says_fixed_text_and_records_no_recall() {
+fn off_a_terminal_a_refused_search_or_expand_says_fixed_text_and_records_no_recall() {
     let mut p = Process::new();
     p.invoke(&["ingest", "--path", &p.transcript("two needle\n")], &DEV);
     p.terminal = false;
@@ -353,6 +353,11 @@ fn off_a_terminal_a_refused_search_says_fixed_text_and_records_no_recall() {
     assert_eq!((code, out.as_str()), (crate::EXIT_FAILURE, ""));
     assert!(err.starts_with("parinn event: the range is not"), "{err}");
     assert!(!err.contains("needle"), "{err}");
+
+    let (code, out, err) = p.invoke(&["event", "search", "needle", "--room", "nowhere"], &DEV);
+
+    assert_eq!((code, out.as_str()), (crate::EXIT_FAILURE, ""));
+    assert_eq!(err, "parinn event: the room is not a room id\n");
     assert_eq!(recalls(&p), Vec::<Value>::new());
 }
 
