@@ -66,6 +66,7 @@ impl Fixture {
             refused: BTreeSet::new(),
             unscanned: BTreeSet::new(),
             waiting: BTreeSet::new(),
+            ends: Default::default(),
             marker: None,
             closed: now_instant(),
             close_every: SEGMENT_EVERY,

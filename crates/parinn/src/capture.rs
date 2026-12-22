@@ -37,6 +37,7 @@ use audit::entry::{Counter, Kind, Occurrence};
 use audit::log::Log;
 use ingest::live::{RunSeats, ingest_live};
 use ingest::run::{Defaults, RunKey};
+use ingest::run_end::Tracker;
 use ingest::{IngestError, Ingested};
 use key::random::{OsEntropy, draw};
 use redaction::Redactor;
@@ -131,10 +132,7 @@ impl mcp::tool_call::Runs for Finder {
 /// finding give it: its harness session, and the harness's agent id for
 /// a subagent's run.
 pub(crate) fn run_name(key: &RunKey) -> String {
-    match &key.agent_id {
-        Some(agent) => format!("{}/{agent}", key.harness_session),
-        None => key.harness_session.clone(),
-    }
+    key.name()
 }
 
 /// One bound harness session: its main run's transcript, resolved.
@@ -187,6 +185,8 @@ pub(crate) struct Running {
     /// The rewritten transcripts left waiting for `parinn ingest`, each
     /// audited once until it is ingested again (REC-07).
     waiting: BTreeSet<PathBuf>,
+    /// What it has read of the record to record run ends (LMK-01).
+    ends: Tracker,
     marker: Option<StartMarker>,
     /// When its run seats' open segments last closed, and how often
     /// they close while it appends (REC-19).
@@ -207,6 +207,7 @@ impl Capture {
             refused: BTreeSet::new(),
             unscanned: BTreeSet::new(),
             waiting: BTreeSet::new(),
+            ends: Tracker::default(),
             marker: None,
             closed: now_instant(),
             close_every: SEGMENT_EVERY,
@@ -395,6 +396,7 @@ impl Running {
             served: served_elsewhere(&self.capture.home, &transcripts),
             ..self.capture.inputs.clone()
         };
+        let mut gained = false;
         for path in transcripts {
             let read = ingest_live(
                 &self.capture.home,
@@ -409,15 +411,53 @@ impl Running {
                 self.waiting.remove(&path);
             }
             match read {
-                Ok(Some(ingested)) => self.audit_ingested(&ingested),
+                Ok(Some(ingested)) => {
+                    gained = true;
+                    self.audit_ingested(&ingested);
+                }
                 Ok(None) => {}
                 Err(e) => self.failed(&path, &e),
             }
             self.read_line_fields(&path);
         }
+        // After every transcript: a subagent's is read after its
+        // parent's line that reports it.
+        if gained {
+            self.record_run_ends();
+        }
         if self.closed.elapsed() >= self.close_every {
             self.close_segments();
             self.closed = now_instant();
+        }
+    }
+
+    /// Records each run end the bound harness sessions' runs call for
+    /// (LMK-01). A failure is audited, and the next read that gains
+    /// anything tries again.
+    fn record_run_ends(&mut self) {
+        let sessions: BTreeSet<String> = self
+            .sessions
+            .iter()
+            .map(|b| Defaults::of(&b.main).own().harness_session)
+            .collect();
+        let home = &self.capture.home;
+        let recorded = Store::open(&home.store())
+            .map_err(|e| e.to_string())
+            .and_then(|mut store| {
+                let node =
+                    administration::node::Node::find(home, &store).map_err(|e| e.to_string())?;
+                self.ends
+                    .record(&mut store, node.device_writer(), &sessions, &mut OsEntropy)
+                    .map_err(|e| e.to_string())
+            });
+        if let Err(e) = recorded {
+            tracing::warn!(error = e.as_str(), "record run ends");
+            self.audit(&Occurrence::Degraded {
+                kind: Kind::Failed,
+                counter: Counter::LiveIngestFailed,
+                operation: "mcp",
+                detail: "a run end could not be recorded; the next read tries again",
+            });
         }
     }
 
@@ -630,7 +670,11 @@ impl Running {
 
     /// Audits each transcript left short of its end, closes the run
     /// seats' open segments, and clears the start marker.
-    fn stop(self) {
+    fn stop(mut self) {
+        // What the harness wrote, and its end observation, before it
+        // closed the input: the sessions' runs end with them (LMK-01).
+        self.bind();
+        self.poll();
         let home = &self.capture.home;
         for name in remainders(home, self.transcripts.keys()) {
             self.audit(&remainder(&name, "mcp"));

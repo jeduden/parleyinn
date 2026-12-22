@@ -2,7 +2,7 @@
 //! handlers, the MCP server and the CLI so far.
 //!
 //! It runs `version`, `ingest`, `mcp`, `verify`, `hook`,
-//! `status`, `doctor`, `purge`, `quarantine`, the first cut of
+//! `status`, `doctor`, `purge`, `quarantine`, `landmark list`, the first cut of
 //! `result-receipt`, and the principal acts
 //! `counter ack`, `configuration accept` and `risk-acceptance`. Every other
 //! command in the SRS's §9.5 is a pending scenario under features/, and
@@ -94,6 +94,7 @@ commands:
   event expand RANGE [--room ID]         read an address range, as event_expand does; --cursor C continues one
   hook <hook>                            run the hook handler on the hook input on stdin
   ingest --all | --path P [--json]       record every transcript under the roots, or the one at P
+  landmark list [--json]                 list each run's spans by address range
   licenses                               print the third-party license texts built in
   mcp                                    serve the MCP tools over stdio
   pin add [--room ID] [--type T] [--priority N] TEXT  add a pin (widening)
@@ -351,6 +352,7 @@ pub fn run(
         Some("ingest") => ingest(args, ctx, stdout, stderr),
         Some("install") => install::install(args, ctx, stdout, stderr),
         Some("uninstall") => install::uninstall(args, ctx, stdout, stderr),
+        Some("landmark") => landmark::landmark(args, ctx, stdout, stderr),
         Some("licenses") => licenses::licenses(args, stdout, stderr),
         Some("mcp") => mcp(args, ctx, stdout, stderr),
         Some("pin") => pin::pin(args, ctx, stdout, stderr),
@@ -898,6 +900,7 @@ mod ingest_command;
 mod ingest_path;
 mod ingest_report;
 mod install;
+mod landmark;
 mod licenses;
 mod pin;
 mod purge;
