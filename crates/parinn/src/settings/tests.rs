@@ -103,7 +103,7 @@ fn every_failed_layer_and_ignored_key_has_its_occurrence() {
     assert_eq!(details(&p, "managed_policy_invalid").len(), 1);
     assert_eq!(
         details(&p, "repository_configuration_key_ignored"),
-        ["rejected repository setting node.deployment_mode"]
+        ["repository configuration attempted to loosen node.deployment_mode"]
     );
     assert_eq!(
         details(&p, "trust_policy_key_ignored"),

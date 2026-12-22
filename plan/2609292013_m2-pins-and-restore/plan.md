@@ -44,6 +44,7 @@ Phase 1 fixes the test approach. Phases 2 and 3 are declared up front
 and follow it in order. Phase 4 takes the last row of PIN-01. INJ-01's
 full block (the statement of other pins, the landmark index, the recall
 hint) stays open for a later phase; phase 3 builds the pin part only.
+Task 3 (SEC-11) landed outside the phases and closes `@SEC-11`.
 
 | Phase | Model | Gate                                                                        |
 | ----- | ----- | --------------------------------------------------------------------------- |
