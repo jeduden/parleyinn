@@ -323,3 +323,23 @@ fn an_end_observation_that_cannot_be_held_beside_a_locked_store_is_counted() {
         "{audited:?}"
     );
 }
+
+#[test]
+fn parinn_status_counts_a_held_end_observation_that_does_not_read() {
+    let mut p = Process::new();
+    hook(&mut p, "SessionStart", |p| {
+        session_start(p, "s1", "startup")
+    });
+    let path = held_end(&p, "{");
+
+    p.invoke(&["status"], &DEV);
+
+    assert!(!path.exists());
+    assert!(
+        entries(&p)
+            .iter()
+            .any(|(_, d)| d == "an observation held beside the store does not read"),
+        "{:?}",
+        entries(&p)
+    );
+}
