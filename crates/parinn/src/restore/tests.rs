@@ -9,6 +9,7 @@ use super::*;
 #[test]
 fn the_answer_is_the_harness_s_session_start_output_carrying_the_block() {
     let pin = administration::pin::Pin {
+        earlier: Vec::new(),
         seq: record::id::Seq::new(1).unwrap(),
         room: "r".to_owned(),
         pin_type: "constraint".to_owned(),
@@ -100,4 +101,25 @@ fn each_failure_keeps_its_cause_and_has_fixed_words_of_its_own() {
         assert!(error.source().is_some());
         assert!(error.to_string().starts_with(error.detail()));
     }
+}
+
+#[test]
+fn a_restore_block_carries_a_pin_s_current_version_and_no_unpinned_pin() {
+    let p = crate::tests::Process::new();
+    let dev = crate::tests::DEV;
+    let add = |text: &str| {
+        let (_, out, _) = p.invoke(&["pin", "add", text], &dev);
+        out.trim().strip_prefix("pinned at ").unwrap().to_owned()
+    };
+    let (edited, gone) = (add("first words"), add("unpinned words"));
+    p.invoke(&["pin", "edit", &edited, "second words"], &dev);
+    p.invoke(&["pin", "unpin", &gone], &dev);
+    let home = Home::locate(Some(p.parinn_home().as_os_str()), None).unwrap();
+    let (store, node) = open(&home).unwrap();
+
+    let block = after_compaction(&store, &node).unwrap().answer.unwrap();
+
+    assert!(block.contains("- [constraint] second words"), "{block}");
+    assert!(!block.contains("first words"), "{block}");
+    assert!(!block.contains("unpinned words"), "{block}");
 }

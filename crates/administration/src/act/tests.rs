@@ -570,3 +570,24 @@ fn a_recorded_pin_candidate_reads_back_untrusted_beside_no_pin() {
     assert_eq!(found[0].pin_type, "constraint");
     assert!(crate::pin::pins(&acts(&s.store, &s.node).unwrap()).is_empty());
 }
+
+#[test]
+fn a_pin_edit_and_an_unpin_are_widening_acts_naming_the_pin_s_address() {
+    let writer = record::id::WriterId::derive(&[1; 32]);
+    let pin = Address::new(writer, Seq::new(3).unwrap());
+    let edit = Act::PinEdit {
+        pin,
+        text: "Never push".to_owned(),
+    };
+    let unpin = Act::PinUnpin { pin };
+
+    assert_eq!((edit.name(), edit.class()), ("pin_edit", Class::Widening));
+    assert_eq!(
+        (unpin.name(), unpin.class()),
+        ("pin_unpin", Class::Widening)
+    );
+    assert_eq!(edit.content()["pin"], pin.to_string());
+    assert_eq!(edit.content()["text"], "Never push");
+    assert_eq!(unpin.content()["pin"], pin.to_string());
+    assert!(unpin.content().get("text").is_none());
+}
