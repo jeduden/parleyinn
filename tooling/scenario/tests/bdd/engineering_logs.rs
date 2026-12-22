@@ -60,7 +60,7 @@ fn log_line_is_json(w: &mut World) -> Result<(), String> {
     let value: Value = serde_json::from_str(line).map_err(|e| format!("{line}: {e}"))?;
     let traced = value["target"] == "parinn"
         && value["level"] == "info"
-        && value["fields"]["message"] == "ingested"
+        && value["msg"] == "ingested"
         && value["fields"]["transcript"].is_string();
     if traced {
         return Ok(());

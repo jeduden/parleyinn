@@ -9,10 +9,14 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
 
 ## Unreleased
 
-- `parinn landmark list` lists each run's spans by address range: what
-  started each and whether it is closed. The MCP server records a run
-  end where a subagent reports, where the background-end line that ends a
-  subagent's run arrives and where a harness session ends.
+- `parinn landmark list` lists each run's spans; runs now record their end.
+- Each structured log line has `time`, `level` and `msg` at its top
+  level; the message is no longer `fields.message`. The new settings key
+  `structured_log.destination` (`file`, the default, or `stderr`) sends
+  a command's structured log to stderr, except a hook handler's, which
+  goes only to `logs/parinn.jsonl` and now logs the handler's failures
+  to read a transcript. No repository configuration can set it. OPS-05
+  is met.
 - Every stored public key, signature and key seed names its signature
   algorithm, as `ed25519:<hex>`, and a seat certificate and a key event
   hold a signature list (ADR-2612061900). A key or signature that names
@@ -98,6 +102,11 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
   current version.
   `parinn pin list` shows each pin's address and version, and `--json`
   replaces `seq` with `address`, `version` and `versions`.
+- `parinn configuration accept` no longer adds a configuration pin's
+  declared text again after `parinn pin edit` or `parinn pin unpin`, as
+  long as the last acceptance declared that text under the same slot and
+  the last pin added with it has the declared pin type and pin priority
+  (PIN-01).
 
 ## v0.2.0, 5 December 2026
 
