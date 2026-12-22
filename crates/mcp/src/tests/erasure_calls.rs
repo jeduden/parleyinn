@@ -259,7 +259,7 @@ fn many_tombstones_stop_a_call_at_the_cap_and_its_cursor_goes_on() {
                 count: 1,
                 reason: "purged".to_owned(),
                 policy: None,
-                commitments: record::digest::Digest::ZERO,
+                commitments: record::digest::RecordDigest::ZERO,
             }
             .to_value(),
             commitment_key: record::commitment::CommitmentKey::from_bytes([n; 32]),
@@ -346,7 +346,7 @@ fn a_page_of_tombstones_alone_stops_at_the_cap_and_goes_on() {
                 count: 1,
                 reason: "purged".to_owned(),
                 policy: None,
-                commitments: record::digest::Digest::ZERO,
+                commitments: record::digest::RecordDigest::ZERO,
             }
             .to_value(),
             commitment_key: record::commitment::CommitmentKey::from_bytes([n; 32]),

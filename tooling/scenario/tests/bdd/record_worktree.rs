@@ -89,7 +89,10 @@ fn worktree_content(w: &mut World, row: &str) -> Result<(), String> {
         "the worktree is too large to read before the hook budget's deadline" => {
             too_large(w, &repo)?;
             let steps = state(w);
-            steps.budget_ms = Some(1_000);
+            // The read stops 1 s in, and the rest of the budget is the
+            // store's, however slow a loaded machine writes (NFR-02).
+            steps.budget_ms = Some(6_000);
+            steps.write_margin_ms = Some(5_000);
             steps.why = Some("worktree match unknown: the hook budget passed");
             steps.ids_required = true;
             Ok(())

@@ -16,6 +16,10 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
   `algorithm_refused` by `parinn verify` and at a node's start. Result
   receipts and the key list are unchanged. A store from an earlier build
   is not read: regenerate it.
+- The digest a purge's tombstone holds over its events' commitments,
+  and the search index's canonical digest, are SHA-384 (REC-31).
+  `parinn verify` refuses a tombstone digest of another hash. The store
+  encoding changes again, so upgrade as below.
 - A harness session's end observation is no longer lost when another
   process keeps the store locked past the `SessionEnd` hook budget: it
   is held beside the store with no hook order, so it orders nothing, and

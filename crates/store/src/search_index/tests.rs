@@ -1,6 +1,7 @@
 use super::*;
 use crate::{NewEvent, SeatId, Store, StoredSeat};
 use record::commitment::CommitmentKey;
+use record::digest::Digest;
 use record::event::{EventKind, Provenance};
 use search::Request;
 use serde_json::json;
@@ -977,4 +978,13 @@ fn an_append_of_no_events_claims_no_slot_and_evicts_no_writer() {
     assert_eq!(store.search_index_digest().unwrap(), kept);
     assert!(current(&store, &[(large, 1), (small, 0)]));
     assert_eq!(seqs(&find(&store, "shared")), [1]);
+}
+
+#[test]
+fn the_canonical_digest_is_a_digest_of_the_record_that_names_its_hash() {
+    let dir = TempDir::new().unwrap();
+
+    let digest = with(&dir, &texts(&["same"])).search_index_digest().unwrap();
+
+    assert!(digest.to_string().starts_with("sha384:"), "{digest}");
 }
