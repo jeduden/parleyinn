@@ -272,6 +272,7 @@ pub enum Counter {
     /// header field set or encoding this parinn does not write (ADM-05,
     /// I6).
     StoreFormatRefused,
+    SegmentRefused,
     /// `parinn result-receipt check` refused a result receipt, once per
     /// reason (ENG-44, I6).
     ResultReceiptRefused,
@@ -388,6 +389,7 @@ impl Counter {
             Self::VerifyTimedOut => "verify_timed_out",
             Self::DigestRefused => "digest_refused",
             Self::StoreFormatRefused => "store_format_refused",
+            Self::SegmentRefused => "segment_refused",
             Self::ResultReceiptRefused => "result_receipt_refused",
             Self::ResultReceiptGap => "result_receipt_gap",
             Self::ResultReceiptNotReused => "result_receipt_not_reused",

@@ -8,7 +8,7 @@ use administration::node::Node;
 use administration::{origin, repository};
 use store::{Store, StoreError};
 
-use crate::{Context, failed, json_flag, store_failed, written};
+use crate::{Context, failed, json_flag, segments, store_failed, written};
 
 /// `parinn rebuild [--json]`.
 pub(crate) fn rebuild(
@@ -20,7 +20,7 @@ pub(crate) fn rebuild(
     let Some(as_json) = json_flag("rebuild", args, stderr) else {
         return crate::EXIT_USAGE;
     };
-    let (origins, worktrees, indexed) = match counts(ctx) {
+    let (origins, worktrees, indexed) = match counts(ctx, stderr) {
         Ok(counts) => counts,
         Err(Failure::Store(e)) => return store_failed(ctx, "rebuild", &e, stderr),
         Err(Failure::Plain(e)) => return failed("rebuild", &e, stderr),
@@ -51,7 +51,7 @@ impl From<StoreError> for Failure {
 
 /// Derives everything again in `ctx`'s home; how many writers' origins,
 /// how many worktrees and how many events it read.
-fn counts(ctx: &Context) -> Result<(usize, usize, u64), Failure> {
+fn counts(ctx: &Context, stderr: &mut dyn Write) -> Result<(usize, usize, u64), Failure> {
     let plain = |e: &dyn std::fmt::Display| Failure::Plain(e.to_string());
     let home = ctx.home().map_err(|e| plain(&e))?;
     if !home.store().exists() {
@@ -62,6 +62,11 @@ fn counts(ctx: &Context) -> Result<(usize, usize, u64), Failure> {
     }
     let mut store = Store::open(&home.store())?;
     crate::purge::finish(ctx, &mut store);
+    // Refused again, audited, and left out of what is derived; a rebuild
+    // appends no refusal event (REC-21, I10).
+    for segment in segments::refuse(ctx, &store, "rebuild", stderr)? {
+        let _ = writeln!(stderr, "parinn rebuild: left out {segment}");
+    }
     let node = Node::find(&home, &store).map_err(|e| plain(&e))?;
 
     derive_again(&mut store, &node)

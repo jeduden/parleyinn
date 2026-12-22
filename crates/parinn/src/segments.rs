@@ -1,11 +1,113 @@
 //! What `parinn status` and `parinn verify` say of the store's segments
 //! (REC-19, ADM-05): each writer chain that ended without a closed
-//! segment, and each segment refused as newer than this parinn's format
-//! version.
+//! segment, and each segment refused as of a format
+//! version this parinn does not support; and the refusal of such a
+//! segment, audited each time and recorded once per writer (REC-21).
+
+use std::io::Write;
 
 use administration::home::Home;
+use administration::node::Node;
+use audit::entry::{Counter, Kind, Occurrence};
+use key::random::{Entropy, OsEntropy, draw};
+use record::commitment::CommitmentKey;
+use record::event::{EventKind, Provenance};
 use serde_json::{Value, json};
-use store::{Segment, Store, StoreError};
+use store::{NewEvent, Segment, Store, StoreError};
+
+use crate::Context;
+
+/// The typed reason a segment refusal event carries for a segment of an
+/// unsupported format version (REC-21).
+pub(crate) const UNSUPPORTED_VERSION: &str = "unsupported format version";
+
+/// Refuses each segment of `store` whose format version this parinn
+/// does not support, for `operation`: each is audited and counted (I6),
+/// naming its format version, and named on `stderr`. No segment is
+/// rewritten. Returns the refused segments.
+///
+/// # Errors
+///
+/// Fails when the store cannot be read.
+pub(crate) fn refuse(
+    ctx: &Context,
+    store: &Store,
+    operation: &'static str,
+    stderr: &mut dyn Write,
+) -> Result<Vec<Segment>, StoreError> {
+    let refused = store.unsupported_segments()?;
+    for s in &refused {
+        let key = format!(
+            "{}:{}-{}:format-{}",
+            s.writer, s.first, s.last, s.format_version
+        );
+        let occurrence = Occurrence::Keyed {
+            kind: Kind::Rejected,
+            counter: Counter::SegmentRefused,
+            operation,
+            detail: "refused a segment of an unsupported format version",
+            key: &key,
+        };
+        if let Err(e) = ctx.audit(&occurrence) {
+            let _ = writeln!(stderr, "parinn {operation}: audit the refusal: {e}");
+        }
+    }
+
+    Ok(refused)
+}
+
+/// Records in `node`'s device seat a segment refusal event for each
+/// writer of `refused` that has none for this reason yet, carrying the
+/// writer id, the refused seq range, the segment's digest and the typed
+/// reason alone. A refusal that cannot be recorded, as when the device
+/// seat's own segment is refused, is named on `stderr`; its audit entry
+/// stands (I6).
+pub(crate) fn record_refusals(
+    store: &mut Store,
+    node: &Node,
+    refused: &[Segment],
+    operation: &'static str,
+    stderr: &mut dyn Write,
+) {
+    for segment in refused {
+        if let Err(e) = record_refusal(store, node, segment, &mut OsEntropy) {
+            let _ = writeln!(
+                stderr,
+                "parinn {operation}: record the refusal of {segment}: {e}"
+            );
+        }
+    }
+}
+
+/// Appends the segment refusal event of `segment` unless its writer has
+/// one for this reason.
+fn record_refusal(
+    store: &mut Store,
+    node: &Node,
+    segment: &Segment,
+    entropy: &mut dyn Entropy,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let writer = segment.writer.to_string();
+    let content = json!({
+        "writer": writer,
+        "first": segment.first.get(),
+        "last": segment.last.get(),
+        "digest": store.segment_digest(segment)?.to_string(),
+        "reason": UNSUPPORTED_VERSION,
+    });
+    let event = NewEvent {
+        kind: EventKind::SegmentRefusal,
+        provenance: Provenance::Structural,
+        content,
+        commitment_key: CommitmentKey::from_bytes(draw(entropy)?),
+        transcript_timestamp: None,
+    };
+    store.append_once(node.device_writer(), event, &|held| {
+        held["writer"] == writer.as_str() && held["reason"] == UNSUPPORTED_VERSION
+    })?;
+
+    Ok(())
+}
 
 /// The segments `parinn status` reports.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -14,8 +116,8 @@ pub(crate) struct SegmentsStatus {
     pub(crate) schema_version: u32,
     /// Each writer's open segment.
     pub(crate) open: Vec<Segment>,
-    /// Each segment of a newer format version, refused.
-    pub(crate) newer: Vec<Segment>,
+    /// Each segment of an unsupported format version, refused.
+    pub(crate) unsupported: Vec<Segment>,
 }
 
 /// The segments of the store in `home`, read without changing it; none
@@ -38,15 +140,15 @@ pub(crate) fn read(home: &Home) -> Result<Option<SegmentsStatus>, StoreError> {
     Ok(Some(SegmentsStatus {
         schema_version: store.schema_version()?,
         open: store.open_segments()?,
-        newer: store.newer_segments()?,
+        unsupported: store.unsupported_segments()?,
     }))
 }
 
 impl SegmentsStatus {
     /// The segments as `parinn status --json` shows them.
     pub(crate) fn json(&self) -> Value {
-        let newer: Vec<Value> = self
-            .newer
+        let unsupported: Vec<Value> = self
+            .unsupported
             .iter()
             .map(|s| {
                 let mut v = range_json(s);
@@ -55,11 +157,11 @@ impl SegmentsStatus {
             })
             .collect();
 
-        json!({"open": open_json(&self.open), "newer": newer})
+        json!({"open": open_json(&self.open), "unsupported": unsupported})
     }
 
     /// The lines `parinn status` shows: none while every segment closed
-    /// and none is newer.
+    /// and none is unsupported.
     pub(crate) fn lines(&self) -> Vec<String> {
         let mut lines = Vec::new();
         if !self.open.is_empty() {
@@ -69,9 +171,9 @@ impl SegmentsStatus {
             ));
         }
         lines.extend(
-            self.newer
+            self.unsupported
                 .iter()
-                .map(|s| format!("refused: {}", StoreError::NewerSegment(s.clone()))),
+                .map(|s| format!("refused: {}", StoreError::UnsupportedSegment(s.clone()))),
         );
 
         lines

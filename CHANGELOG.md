@@ -9,6 +9,14 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
 
 ## Unreleased
 
+- A segment of a format version this `parinn` does not support is
+  refused and never rewritten (REC-21): `parinn verify` checks the
+  supported segments, exits 3, and audits and counts each refusal under
+  `segment_refused`. The first refusal of a writer is recorded as a
+  segment refusal event in the node's device seat. `parinn rebuild`
+  leaves the refused segment out. `parinn status --json` lists refused
+  segments under `segments.unsupported`, which replaces
+  `segments.newer`.
 - The digest a purge's tombstone holds over its events' commitments,
   and the search index's canonical digest, are SHA-384 (REC-31).
   `parinn verify` refuses a tombstone digest of another hash. The store

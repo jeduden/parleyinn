@@ -323,7 +323,7 @@ Feature: Record (REC)
       | the principal hands control back to the agent |
       | the branch head is rewritten by a rebase      |
 
-  @REC-21 @P1 @I6 @I10 @pending
+  @REC-21 @P1 @I6 @I10
   Scenario: a segment of an unsupported format version is refused, audited, recorded once and left untouched
     Given an isolated ParleyInn home
     And a writer log containing a segment of a format version this node supports and a segment of format version 99

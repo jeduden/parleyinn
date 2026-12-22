@@ -351,7 +351,7 @@ pub(crate) fn status(
         Ok(c) => c,
         Err(code) => return code,
     };
-    let refused = segments.as_ref().is_some_and(|s| !s.newer.is_empty());
+    let refused = segments.as_ref().is_some_and(|s| !s.unsupported.is_empty());
     let mut status = status_of(&home, counted, &in_force);
     status.schema_version = segments.as_ref().map(|s| s.schema_version);
     status.segments = segments;

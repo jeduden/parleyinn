@@ -47,7 +47,7 @@ impl Store {
                     return Err(StoreError::Cancelled);
                 }
                 let chunk =
-                    self.rows_limited(writer, "AND seq > ?2", after, search_index::CHUNK)?;
+                    self.supported_rows(writer, "AND seq > ?2", after, search_index::CHUNK)?;
                 let Some(last) = chunk.last() else { break };
                 after = sql(last.link.header.address.seq);
                 let open = match indexing.as_mut() {
@@ -524,6 +524,48 @@ impl Store {
         self.append_closing(writer, new_events, false)
     }
 
+    /// Appends `new` to `writer`'s log unless an event of its kind there
+    /// already holds content `same` takes, in one transaction, so two
+    /// processes never append it twice. Returns its address when it did.
+    ///
+    /// # Errors
+    ///
+    /// As [`append`](Self::append).
+    pub fn append_once(
+        &mut self,
+        writer: WriterId,
+        new: NewEvent,
+        same: &dyn Fn(&Value) -> bool,
+    ) -> Result<Option<Address>, StoreError> {
+        let to = Out {
+            payloads: &self.payloads,
+            threshold: self.threshold,
+        };
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let found = {
+            let mut statement = tx.prepare(
+                "SELECT content FROM events
+                 WHERE writer = ?1 AND kind = ?2 AND content IS NOT NULL",
+            )?;
+            let mut rows = statement.query(params![writer.to_string(), new.kind.as_str()])?;
+            let mut found = false;
+            while let Some(row) = rows.next()? {
+                let content: String = row.get(0)?;
+                found |= serde_json::from_str(&content).is_ok_and(|c| same(&c));
+            }
+            found
+        };
+        if found {
+            return Ok(None);
+        }
+        let added = to.append_chunk(&tx, writer, &[new], true)?;
+        tx.commit()?;
+
+        Ok(added.first().copied())
+    }
+
     fn append_closing(
         &mut self,
         writer: WriterId,
@@ -557,7 +599,7 @@ impl Store {
     ///
     /// # Errors
     ///
-    /// Fails when SQLite does, a held writer holds a segment of a newer
+    /// Fails when SQLite does, a held writer holds a segment of a unsupported
     /// format version, or a held row does not parse.
     pub fn refuse_forks(&mut self, offered: &[Link]) -> Result<Vec<Fork>, StoreError> {
         let mut writers: Vec<WriterId> = offered.iter().map(|l| l.header.address.writer).collect();

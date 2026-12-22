@@ -44,7 +44,7 @@ use record::digest::{Digest, RecordDigest, unhex};
 use record::event::{EventKind, Provenance};
 use record::id::{Address, RoomId, SeatId, WriterId};
 use serde_json::Value;
-use store::{Segment, Store, StoreError, Stored, StoredSeat};
+use store::{SEGMENT_VERSION, Segment, Store, StoreError, Stored, StoredSeat};
 
 use crate::AdminError;
 use crate::node::{Node, begins_genesis};
@@ -131,9 +131,9 @@ pub enum VerifyError {
     /// The search index differs from what the record derives, or from
     /// the ranking a new one has (ADM-09, I10).
     Index { reason: &'static str },
-    /// A segment is of a newer format version than this parinn's: it is
+    /// A segment is of a format version this parinn does not support: it is
     /// refused and left as it is (ADM-05).
-    NewerSegment(Segment),
+    UnsupportedSegment(Segment, usize),
     /// A writer's segments do not tile its log.
     Segments { writer: WriterId, reason: String },
     /// The payload of the event at this address cannot be read.
@@ -168,7 +168,7 @@ impl VerifyError {
             | Self::DerivedWorktree { .. }
             | Self::Unshipped { .. }
             | Self::Index { .. } => "derived_artifact_consistency",
-            Self::NewerSegment(_) => "newer_segment",
+            Self::UnsupportedSegment(..) => "unsupported_segment",
             Self::Segments { .. } => "segment",
             Self::Payload { .. } => "payload",
             Self::Corrupt(_) => "corrupt",
@@ -189,7 +189,7 @@ impl VerifyError {
             | Self::Seat { .. }
             | Self::Genesis(_)
             | Self::Segments { .. }
-            | Self::NewerSegment(_)
+            | Self::UnsupportedSegment(..)
             | Self::Digest { .. } => "hash chain",
             Self::Content { .. } | Self::Payload { .. } => "payload integrity",
             Self::Derived { .. }
@@ -219,7 +219,7 @@ impl VerifyError {
             | Self::DerivedWorktree { .. }
             | Self::Unshipped { .. }
             | Self::Index { .. }
-            | Self::NewerSegment(_)
+            | Self::UnsupportedSegment(..)
             | Self::Segments { .. }
             | Self::Corrupt(_)
             | Self::Store(_) => None,
@@ -262,7 +262,12 @@ impl fmt::Display for VerifyError {
             Self::Seat { writer, reason } | Self::Segments { writer, reason } => {
                 write!(f, "writer {writer}: {reason}")
             }
-            Self::NewerSegment(s) => write!(f, "{}", StoreError::NewerSegment(s.clone())),
+            Self::UnsupportedSegment(s, read) => write!(
+                f,
+                "{}; the chains of the {read} events in supported segments hold, and no \
+                 check across writers ran",
+                StoreError::UnsupportedSegment(s.clone())
+            ),
             Self::Payload { address, reason } => {
                 write!(f, "the payload of {address} cannot be read: {reason}")
             }
@@ -386,7 +391,7 @@ pub fn verify(store: &Store, node_key: &PublicKey) -> Result<Report, VerifyError
         let writers = s.writers()?;
         let logs: Logs = writers
             .iter()
-            .map(|w| (*w, s.log(*w), s.segments(*w)))
+            .map(|w| (*w, s.supported_log(*w), s.segments(*w)))
             .collect();
         Ok((seats, writers, logs))
     })?;
@@ -402,14 +407,27 @@ pub fn verify(store: &Store, node_key: &PublicKey) -> Result<Report, VerifyError
     };
     let mut held = BTreeMap::new();
     let mut open_segments = Vec::new();
+    let mut refused = None;
     for (writer, log, segments) in logs {
         let log = log.map_err(|e| unread(e, &full))?;
-        let segments = segments?;
+        let mut segments = segments?;
+        let supported = segments
+            .iter()
+            .take_while(|s| s.format_version == SEGMENT_VERSION)
+            .count();
+        refused = refused.or_else(|| segments.get(supported).cloned());
+        segments.truncate(supported);
         tile(writer, &segments, log.len() as u64)?;
         open_segments.extend(segments.last().filter(|s| !s.closed).cloned());
         let links: Vec<Link> = log.iter().map(|s| s.link.clone()).collect();
         chain::check_writer(writer, &links).map_err(broken)?;
         held.insert(writer, log);
+    }
+    // A refused segment's events are not read, so what another writer
+    // names in it cannot be checked (REC-21).
+    if let Some(segment) = refused {
+        let read = held.values().map(Vec::len).sum();
+        return Err(VerifyError::UnsupportedSegment(segment, read));
     }
     let purged = tombstones(&held, &full)?;
     for log in held.values() {
@@ -600,7 +618,7 @@ fn unread(e: StoreError, full: &dyn Fn(Address) -> String) -> VerifyError {
             address: address.map(full),
             reason: error.to_string(),
         },
-        StoreError::NewerSegment(s) => VerifyError::NewerSegment(s),
+        StoreError::UnsupportedSegment(s) => VerifyError::UnsupportedSegment(s, 0),
         StoreError::Payload { address, source } => VerifyError::Payload {
             address: full(address),
             reason: source.to_string(),

@@ -75,5 +75,5 @@ fn a_segment_grows_while_open_and_contiguous_and_opens_anew_otherwise() {
         .map(|s| (s.first.get(), s.last.get(), s.closed))
         .collect();
     assert_eq!(ranges, [(1, 4, true), (5, 5, true), (9, 9, true)]);
-    assert_eq!(newer(&conn, writer()).unwrap(), None);
+    assert_eq!(unsupported(&conn, writer()).unwrap(), None);
 }

@@ -5,7 +5,8 @@ use super::*;
 /// `parinn verify [--json]`: checks the record against this node's
 /// device key, exiting 3 at the first failure, which it names. No log
 /// is signed yet, so a record that passes is `unsigned` (§9.7.5). It
-/// changes nothing it checks: a purge a kill cut short is reported,
+/// changes nothing it checks, though it records the first refusal of a
+/// writer's segment (REC-21): a purge a kill cut short is reported,
 /// with the search index its residue leaves unchecked, for the next
 /// purge, ingest or rebuild to finish (ADM-09, ENG-06).
 pub(crate) fn verify_command(
@@ -17,10 +18,17 @@ pub(crate) fn verify_command(
     let Some(as_json) = json_flag("verify", args, stderr) else {
         return EXIT_USAGE;
     };
-    let (home, store) = match verified_store(ctx, stderr) {
+    let (home, mut store) = match verified_store(ctx, stderr) {
         Ok(opened) => opened,
         Err(code) => return code,
     };
+    let refused = match segments::refuse(ctx, &store, "verify", stderr) {
+        Ok(refused) => refused,
+        Err(e) => return store_failed(ctx, "verify", &e, stderr),
+    };
+    if !refused.is_empty() {
+        return segments_refused(ctx, &home, &mut store, &refused, as_json, stdout, stderr);
+    }
     let incomplete = match sources::verified(ctx, &home, &store) {
         Ok(found) => found,
         Err(e) => return failed("verify", &e, stderr),
@@ -80,6 +88,39 @@ pub(crate) fn verify_command(
         Err(Err(e)) => return failed("verify", &e, stderr),
         Err(Ok(broken)) => broken_record(ctx, as_json, &broken, stderr),
     };
+    if line.is_empty() {
+        return code;
+    }
+
+    match written(writeln!(stdout, "{line}"), stderr) {
+        EXIT_OK => code,
+        other => other,
+    }
+}
+
+/// Records the refusal of `refused`, then checks the segments this
+/// parinn supports and reports what it found, exiting 3 (REC-21).
+fn segments_refused(
+    ctx: &Context,
+    home: &Home,
+    store: &mut Store,
+    refused: &[store::Segment],
+    as_json: bool,
+    stdout: &mut dyn Write,
+    stderr: &mut dyn Write,
+) -> u8 {
+    match Node::find(home, store) {
+        Ok(node) => segments::record_refusals(store, &node, refused, "verify", stderr),
+        Err(e) => {
+            let _ = writeln!(stderr, "parinn verify: record the refusal: {e}");
+        }
+    }
+    let broken = match verify_record(home, store) {
+        Ok(Err(broken)) => broken,
+        Ok(Ok(_)) => return failed("verify", &"a refused segment was not found again", stderr),
+        Err(e) => return failed("verify", &e, stderr),
+    };
+    let (code, line) = broken_record(ctx, as_json, &broken, stderr);
     if line.is_empty() {
         return code;
     }
