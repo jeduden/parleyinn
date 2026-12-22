@@ -124,8 +124,7 @@ pub fn unresolved(root: &Path) -> Result<Vec<String>, Error> {
     Ok(problems)
 }
 
-/// The ids that have a definition: each requirement, each ADR file, and
-/// each decision the SRS still writes as a `**ADR-NN**:` bullet.
+/// The ids that have a definition: each requirement and each ADR file.
 fn defined(root: &Path) -> Result<BTreeSet<String>, Error> {
     let srs_dir = root.join("docs/srs");
     let mut out: BTreeSet<String> = srs::load(&srs_dir)
@@ -135,12 +134,6 @@ fn defined(root: &Path) -> Result<BTreeSet<String>, Error> {
         .collect();
     let adrs = adr::load(&root.join("docs/adr")).map_err(Error::Adr)?;
     out.extend(adrs.into_iter().map(|a| a.id));
-    for path in markdown_under(&srs_dir)? {
-        out.extend(read(&path)?.lines().filter_map(|line| {
-            let (id, _) = line.strip_prefix("- **")?.split_once("**:")?;
-            id.starts_with("ADR-").then(|| id.to_owned())
-        }));
-    }
 
     Ok(out)
 }

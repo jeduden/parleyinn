@@ -180,6 +180,8 @@ pub(crate) struct Status {
     counters: Vec<(String, u64, u64)>,
     deployment_mode: String,
     awaiting_acceptance: Vec<String>,
+    /// Each setting in force, as [`settings::shown`] shows it.
+    settings: Value,
     /// Why managed policy is refused, when it is.
     managed_policy: Option<String>,
     /// The key store the home's keys are kept in (SEC-10).
@@ -211,6 +213,7 @@ impl Status {
             "counters": counters,
             "deployment_mode": self.deployment_mode,
             "awaiting_acceptance": self.awaiting_acceptance,
+            "settings": self.settings,
             "managed_policy": {"refused": self.managed_policy},
             "keys": {
                 "store": self.keys.as_str(),
@@ -303,7 +306,8 @@ pub(crate) fn binding_line(taken: u64, untaken: u64) -> String {
 
 /// `parinn status [--json]`: the home, the store, the audit log, the
 /// non-zero counters and the settings in force (ADM-11, which phase 15
-/// completes). It exits 2 while the configuration or the repository
+/// completes). Each key it ignores in a settings layer is audited
+/// and counted (ADM-04, SEC-11). It exits 2 while the configuration or the repository
 /// configuration fails validation (ADM-04).
 pub(crate) fn status(
     args: impl Iterator<Item = String>,
@@ -331,6 +335,9 @@ pub(crate) fn status(
     let in_force = settings::in_force(ctx, &home, &acts);
     if in_force.loaded.principal_layer_failed() {
         return invalid_layers("status", &in_force.loaded, stderr);
+    }
+    for e in settings::audit_ignored(ctx, "status", &in_force) {
+        let _ = writeln!(stderr, "parinn status: {e}");
     }
     // Each start marker left behind and each session binding left
     // untaken is counted before the counters are read (NFR-02, REC-19).
@@ -390,6 +397,7 @@ pub(crate) fn status_of(
             .iter()
             .map(|k| k.name().to_owned())
             .collect(),
+        settings: settings::shown(&in_force.resolved.settings),
         managed_policy: in_force
             .loaded
             .failures

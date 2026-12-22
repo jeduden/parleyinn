@@ -106,7 +106,7 @@ Feature: Provenance and trust (PRV)
     @runs
     Examples:
       | configuration                                                                                                                                           | mark                      | trust     | audit                                                                                 |
-      | the person's configuration sets no deployment mode, and the repository's ".parinn.toml" sets "node.deployment_mode" to "interactive"                    | with the attended mark    | untrusted | an audit entry records "rejected repository setting node.deployment_mode"             |
+      | the person's configuration sets no deployment mode, and the repository's ".parinn.toml" sets "node.deployment_mode" to "interactive"                    | with the attended mark    | untrusted | an audit entry records "repository configuration attempted to loosen node.deployment_mode"             |
       | the person's configuration sets "node.deployment_mode" to "interactive"                                                                                 | without the attended mark | untrusted | the counter "harness_session_not_attended" increases by 1 and an audit entry names it |
       | the person's configuration sets "node.deployment_mode" to "interactive", and the MCP server's environment has "CLAUDE_CODE_SESSION_ATTENDED" set to "1" | without the attended mark | untrusted | the counter "harness_session_not_attended" increases by 1 and an audit entry names it |
 

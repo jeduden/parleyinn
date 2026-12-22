@@ -140,7 +140,7 @@ Feature: Security (SEC)
     Then each key lives only in that server's memory, and no file, log, event, backup, environment variable, hook input or output carries either
     And nothing is handed to that server at launch
 
-  @SEC-11 @P0 @I2 @I7 @pending
+  @SEC-11 @P0 @I2 @I7
   Scenario Outline: repository configuration may only tighten security settings
     Given an isolated ParleyInn home
     And a repository ".parinn.toml" setting "<key>" to "<value>"

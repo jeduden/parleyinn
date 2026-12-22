@@ -1,12 +1,24 @@
-//! SHA-256, the chain's hash (§8.3), and HMAC-SHA-256 over it, the
-//! commitment's (REC-17).
+//! The hashes. [`RecordDigest`] is a digest of the record (REC-31),
+//! SHA-384, whose text names its hash; the commitment is HMAC-SHA-384
+//! over it (REC-17). [`Digest`] is SHA-256, the hash of the chain
+//! (§8.3) and of everything else not yet a record digest.
 
 use std::fmt;
 
-use sha2::{Digest as _, Sha256};
+use sha2::{Digest as _, Sha256, Sha384};
 
 /// HMAC's block size for SHA-256, in bytes.
 const BLOCK: usize = 64;
+
+/// HMAC's block size for SHA-384, in bytes.
+const BLOCK_384: usize = 128;
+
+/// The name of the hash every record digest is made with.
+const SHA_384: &str = "sha384";
+
+/// The names the registry reserves (REC-31): no digest is written or
+/// read under them yet.
+const RESERVED: [&str; 2] = ["sha3-384", "sha512"];
 
 /// A SHA-256 digest.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -65,6 +77,108 @@ impl fmt::Display for Digest {
 impl fmt::Debug for Digest {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "Digest({self})")
+    }
+}
+
+/// A digest of the record: SHA-384, written `sha384:` and 96
+/// lowercase hex digits.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct RecordDigest([u8; 48]);
+
+impl RecordDigest {
+    /// SHA-384 over `parts`, one after the other.
+    #[must_use]
+    pub fn of(parts: &[&[u8]]) -> Self {
+        let mut hasher = Sha384::new();
+        for part in parts {
+            hasher.update(part);
+        }
+
+        Self(hasher.finalize().into())
+    }
+
+    /// The digest these bytes are.
+    #[must_use]
+    pub fn from_bytes(bytes: [u8; 48]) -> Self {
+        Self(bytes)
+    }
+
+    /// Its bytes.
+    #[must_use]
+    pub fn as_bytes(&self) -> &[u8; 48] {
+        &self.0
+    }
+
+    /// The digest `text` spells: its hash's name, a colon and its hex
+    /// digits.
+    ///
+    /// # Errors
+    ///
+    /// Fails on text that names no hash, or a hash other than SHA-384,
+    /// or whose digits are not that hash's.
+    pub fn from_text(text: &str) -> Result<Self, RecordDigestError> {
+        let (name, digits) = text.split_once(':').ok_or(RecordDigestError::Untagged)?;
+        if name != SHA_384 {
+            return Err(RESERVED
+                .into_iter()
+                .find(|reserved| *reserved == name)
+                .map_or(
+                    RecordDigestError::UnknownHash,
+                    RecordDigestError::ReservedHash,
+                ));
+        }
+
+        unhex(digits).map(Self).map_err(RecordDigestError::Hex)
+    }
+}
+
+impl fmt::Display for RecordDigest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{SHA_384}:{}", hex(&self.0))
+    }
+}
+
+impl fmt::Debug for RecordDigest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "RecordDigest({self})")
+    }
+}
+
+/// Why text spells no record digest.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RecordDigestError {
+    /// It names no hash.
+    Untagged,
+    /// It names a hash the registry does not hold.
+    UnknownHash,
+    /// It names a hash the registry reserves.
+    ReservedHash(&'static str),
+    /// Its digits are not its hash's.
+    Hex(HexError),
+}
+
+impl fmt::Display for RecordDigestError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Untagged => f.write_str("a digest of the record that names no hash"),
+            Self::UnknownHash => f.write_str("a digest of an unknown hash"),
+            Self::ReservedHash(name) => {
+                write!(
+                    f,
+                    "a digest of {name}, which is reserved and not yet written"
+                )
+            }
+            Self::Hex(e) => e.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for RecordDigestError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Hex(e) => Some(e),
+            _ => None,
+        }
     }
 }
 
@@ -147,6 +261,24 @@ pub fn hmac_sha256(key: &[u8], message: &[&[u8]]) -> Digest {
     let inner = Digest::of(&inner);
 
     Digest::of(&[&outer_pad, inner.as_bytes()])
+}
+
+/// HMAC-SHA-384 (RFC 2104) of `message`, given in parts, under `key`.
+#[must_use]
+pub fn hmac_sha384(key: &[u8], message: &[&[u8]]) -> RecordDigest {
+    let mut block = [0u8; BLOCK_384];
+    if key.len() > BLOCK_384 {
+        block[..48].copy_from_slice(RecordDigest::of(&[key]).as_bytes());
+    } else {
+        block[..key.len()].copy_from_slice(key);
+    }
+    let pad = |byte: u8| block.map(|k| k ^ byte);
+    let (inner_pad, outer_pad) = (pad(0x36), pad(0x5c));
+    let mut inner: Vec<&[u8]> = vec![&inner_pad];
+    inner.extend_from_slice(message);
+    let inner = RecordDigest::of(&inner);
+
+    RecordDigest::of(&[&outer_pad, inner.as_bytes()])
 }
 
 /// SHA-256 over bytes fed a piece at a time, readable after each: the

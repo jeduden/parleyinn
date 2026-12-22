@@ -14,7 +14,7 @@
 use std::collections::BTreeMap;
 
 use provenance::structural_field::{DEFAULT_LIMIT, sanitize};
-use record::digest::Digest;
+use record::commitment::Commitment;
 use record::id::{Address, RoomId};
 
 /// A branch: its repository's identity, its remote URL, if it has one,
@@ -75,7 +75,7 @@ pub struct BranchLink {
     /// The act's address.
     pub act: Address,
     /// The commitment of the act's event.
-    pub commitment: Digest,
+    pub commitment: Commitment,
     /// The act it supersedes, if any.
     pub supersedes: Option<Address>,
     /// Whether its room is not one of this node's principal's rooms.
