@@ -87,5 +87,8 @@ fn verify_says_when_it_cannot_audit_an_algorithm_refusal() {
     let said = err
         .lines()
         .find_map(|l| l.strip_prefix("parinn verify: audit the refusal: "));
-    assert!(said.is_some_and(|cause| cause.contains("audit")), "{err}");
+    assert!(
+        said.is_some_and(|cause| cause.contains("File exists")),
+        "{err}"
+    );
 }

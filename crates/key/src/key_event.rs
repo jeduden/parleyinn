@@ -175,7 +175,8 @@ impl KeyEvent {
             signatures: list("signatures")?
                 .iter()
                 .map(|v| {
-                    Signature::parse(v.as_str().unwrap_or_default())
+                    let text = v.as_str().ok_or_else(|| malformed("signatures"))?;
+                    Signature::parse(text)
                         .map_err(|e| e.in_field("signatures", |_| malformed("signatures")))
                 })
                 .collect::<Result<_, _>>()?,

@@ -172,7 +172,11 @@ impl SeatCertificate {
                 .ok_or_else(|| KeyError::Malformed("seat certificate: no signatures".to_owned()))?
                 .iter()
                 .map(|v| {
-                    let text = v.as_str().unwrap_or_default();
+                    let text = v.as_str().ok_or_else(|| {
+                        KeyError::Malformed(
+                            "seat certificate: signatures holds a non-string".to_owned(),
+                        )
+                    })?;
                     Signature::parse(text).map_err(|e| named("signatures", e))
                 })
                 .collect::<Result<_, _>>()?,

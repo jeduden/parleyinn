@@ -137,3 +137,19 @@ fn a_certificate_without_a_signature_list_is_malformed() {
 
     assert_eq!(err.to_string(), "malformed seat certificate: no signatures");
 }
+
+#[test]
+fn a_certificate_with_a_signature_that_is_no_string_is_malformed() {
+    let (device, seat, room) = keys();
+    let cert = SeatCertificate::issue(&device, &seat, room, SeatKind::Run, true).unwrap();
+    let mut v = cert.to_value();
+    v["signatures"] = serde_json::json!([1]);
+
+    let err = SeatCertificate::from_value(&v).unwrap_err();
+
+    assert!(!err.is_algorithm_refusal(), "{err}");
+    assert_eq!(
+        err.to_string(),
+        "malformed seat certificate: signatures holds a non-string"
+    );
+}

@@ -210,3 +210,15 @@ fn a_key_event_with_an_untagged_signature_is_refused() {
     assert!(err.is_algorithm_refusal(), "{err}");
     assert!(err.to_string().starts_with("signatures"), "{err}");
 }
+
+#[test]
+fn a_key_event_with_a_signature_that_is_no_string_is_malformed() {
+    let (_, _, event) = minted();
+    let mut v = event.to_value();
+    v["signatures"] = serde_json::json!([1]);
+
+    let err = KeyEvent::from_value(&v).unwrap_err();
+
+    assert!(!err.is_algorithm_refusal(), "{err}");
+    assert_eq!(err.to_string(), "malformed key event: bad signatures");
+}
