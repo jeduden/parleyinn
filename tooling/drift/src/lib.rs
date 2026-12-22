@@ -19,7 +19,7 @@ use std::path::Path;
 
 pub use cases::cases;
 pub use plan::run_plan;
-pub use select::{SelectError, affected};
+pub use select::{SelectError, Tree, affected, entry_matches};
 pub use shards::{SHARDS, shard, shard_count};
 pub use since::select_since;
 

@@ -35,17 +35,17 @@ and the `ci-review` skill measures them.
   crates of the package list at their position, and a gate test fails
   when a crate is in no list or in two.
 - A push to main and a manual run inject every drift case. A pull
-  request injects the cases its change can affect (ENG-27): those that
-  inject a changed file; those whose check is built from a changed
-  crate, the scenarios' core among them; a scenario's when a changed
-  features file holds its tag, or every scenario's when one is deleted
-  or renamed; and a tool's when its configuration or script changed. A
-  change under `tooling/drift/`, `.cargo/` or `.github/actions/`, or to
-  a workspace manifest, lock or tool pin, `clippy.toml`, the gate list
-  or `ci.yml`, selects every case. A check also reads records no rule
-  follows, so only the push to main proves those. The `drift-plan` job
-  selects and sizes the matrix: the full run's 24 shards in proportion
-  to the selected cases' weight, at least one.
+  request injects the cases its change can affect (ENG-27). Each case
+  has a list of the paths its check reads, kept as data in
+  [reads.rs](../tooling/drift/src/select/reads.rs) with the crates the
+  check is built from, and a case runs when a changed path is in its
+  list. A change under `tooling/drift/`, `.cargo/` or `.github/actions/`,
+  or to a workspace manifest, lock or tool pin, `clippy.toml`, the gate
+  list or `ci.yml`, selects every case, and so does a changed path no
+  list holds. A check of a kind the tables do not know runs always. A
+  list can still miss a file, which only the push to main then proves.
+  The `drift-plan` job selects and sizes the matrix: the full run's 24
+  shards in proportion to the selected cases' weight, at least one.
 - The drift cases divide by the build target their check builds, so a
   shard compiles few targets. A case weighs the seconds it takes on
   CI's runners: its check's run on the unedited copy and on the case.

@@ -4,7 +4,7 @@ use std::process::Command;
 use testkit::TempDir;
 
 use super::*;
-use crate::{Injection, mdsmith};
+use crate::{Injection, setup_tools};
 
 fn git(root: &Path, args: &[&str]) {
     let status = Command::new("git")
@@ -49,7 +49,7 @@ fn cases() -> Vec<Case> {
             name: file,
             guards: "ENG-27",
             injection: Injection::replace(file, "a", "b"),
-            check: mdsmith(),
+            check: setup_tools(),
             want: "w",
             known_gap: false,
         })
