@@ -56,6 +56,7 @@ landed outside the phases and closes `@SEC-11`.
 | 6     | opus  | `parinn uninstall` records capture off first; its unit tests pass           |
 | 7     | opus  | `@ADM-01` passes under cucumber                                             |
 | 8     | opus  | `@INJ-03`, `@INJ-06` and `@INJ-09` pass under cucumber                      |
+| 9     | opus  | `@ADM-10` passes under cucumber                                             |
 
 ## Phases
 
@@ -88,6 +89,7 @@ footer: |
 | 6   | ✅     | [Uninstall turns capture off first and offers every artifact](phase-6.md)             |
 | 7   | ✅     | [The plugin registers the hooks and the MCP server](phase-7.md)                       |
 | 8   | ✅     | [The builder takes trusted text, and the block ends with the recall hint](phase-8.md) |
+| 9   | ✅     | [Doctor shows each change before it makes a home owner-only](phase-9.md)              |
 <?/catalog?>
 
 ## Acceptance Criteria

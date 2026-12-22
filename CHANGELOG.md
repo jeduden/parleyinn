@@ -16,6 +16,12 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
   `algorithm_refused` by `parinn verify` and at a node's start. Result
   receipts and the key list are unchanged. A store from an earlier build
   is not read: regenerate it.
+- `parinn doctor --fix` makes a home other OS users can reach
+  owner-only, showing each `chmod` before it applies it (ADM-10). It
+  changes nothing in a directory that holds no `store.db`, in a home it
+  refuses for a symbolic link, another OS user's path or another home
+  id, or when it cannot show the change. Plain `parinn doctor` changes no
+  mode, and on a loose home now names each change `--fix` would make.
 - The restore block after a compaction ends with the recall hint, a
   fixed line naming the `event_search` tool (INJ-01), and is returned
   even when no pin restores. INJ-03, INJ-06 and INJ-09 are met.
@@ -38,6 +44,9 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
   missing part that climbs (`..`) is still refused, and the MCP server
   resolves each transcript again before each read, so a missing part
   made later as a link out of the roots is refused at its next read.
+  The same holds while `~/.claude/projects` itself is not made yet, as
+  in a fresh `HOME`: the first `SessionStart` hook and MCP server no
+  longer count the refusal, so `parinn doctor` does not fail on it.
 - This repository installs the receipt hooks: `.claude/settings.json`
   runs `parinn hook` for `SessionStart`, `PreToolUse`, `PostToolUse`,
   `PostToolUseFailure` (matched to `Bash`) and `SessionEnd`, and
