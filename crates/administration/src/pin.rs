@@ -1,6 +1,6 @@
 //! Pins (PIN-01, PIN-03, PIN-04, PIN-06): verbatim text a principal's
-//! act adds to a room. A pin is read from the `pin_add`, `pin_edit` and
-//! `pin_unpin` acts of this node's
+//! act adds to a room. A pin is read from the `pin_add`, `pin_edit`,
+//! `pin_unpin` and `verdict_unpin` acts of this node's
 //! device seat alone, so nothing a harness skill, an agent or a
 //! repository's configuration writes is ever one (I2). The pins, and
 //! which of them qualify, are a function of those acts (I10).
@@ -20,6 +20,9 @@ pub const ADD: &str = "pin_add";
 pub const EDIT: &str = "pin_edit";
 /// The name of the act that unpins a pin.
 pub const UNPIN: &str = "pin_unpin";
+/// The name of the act that unpins a verdict, neutral where unpinning
+/// another pin is widening (OWN-11).
+pub const UNPIN_VERDICT: &str = "verdict_unpin";
 
 /// Every pin type (PIN-03).
 pub const TYPES: [&str; 8] = [
@@ -213,7 +216,7 @@ pub fn pins(acts: &[Recorded]) -> Vec<Pin> {
         match act.name.as_str() {
             ADD => pins.extend(read(act)),
             EDIT => edit(&mut pins, act),
-            UNPIN => {
+            UNPIN | UNPIN_VERDICT => {
                 let seq = named(act).map(|a| a.seq);
                 pins.retain(|p| Some(p.seq) != seq);
             }

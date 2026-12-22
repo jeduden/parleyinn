@@ -362,7 +362,7 @@ fn a_declared_pin_held_already_with_another_type_says_its_change_waits() {
 
     assert_eq!(code, EXIT_OK, "{err}");
     assert!(
-        err.contains("a pin held already keeps its type and priority until pin versions"),
+        err.contains("a pin keeps its pin type and pin priority; unpin it to replace it"),
         "{err}"
     );
 }
@@ -496,4 +496,26 @@ fn an_edit_or_unpin_needs_a_terminal_and_takes_no_flag() {
         assert_eq!(code, EXIT_FAILURE, "{args:?}");
         assert!(err.contains("refused"), "{err}");
     }
+}
+
+#[test]
+fn unpinning_a_verdict_records_a_neutral_act() {
+    let p = Process::new();
+    let (code, out, err) = p.invoke(&["pin", "add", "--type", "verdict", "met"], &DEV);
+    assert_eq!(code, EXIT_OK, "{err}");
+    let at = out.trim().strip_prefix("pinned at ").unwrap().to_owned();
+
+    let (code, _, err) = p.invoke(&["pin", "unpin", &at], &DEV);
+
+    assert_eq!(code, EXIT_OK, "{err}");
+    assert_eq!(listed(&p), serde_json::json!([]));
+    let home = administration::home::Home::locate(Some(p.parinn_home().as_os_str()), None).unwrap();
+    let store = store::Store::open(&home.store()).unwrap();
+    let node = administration::node::Node::find(&home, &store).unwrap();
+    let last = act::acts(&store, &node).unwrap().pop().unwrap();
+    assert_eq!(
+        (last.name.as_str(), last.class.as_str()),
+        ("verdict_unpin", "neutral")
+    );
+    assert_eq!(last.content["class"], "neutral");
 }

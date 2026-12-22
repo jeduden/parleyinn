@@ -15,7 +15,8 @@ BDD coverage decision: `@PIN-04` drops `@pending`, its steps bound in
 
 Design. `parinn pin edit PIN TEXT` and `parinn pin unpin PIN` name a
 pin by the address of its creating event and record the widening acts
-`pin_edit` and `pin_unpin` in the device seat's writer. The new text
+`pin_edit` and `pin_unpin` in the device seat's writer, or the neutral
+`verdict_unpin` for a verdict pin (OWN-11). The new text
 passes every check an added pin's text passes. Pins are folded from the
 three pin acts (I10), so the restore block holds the current version of
 each pin not unpinned.

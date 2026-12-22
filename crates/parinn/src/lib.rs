@@ -97,7 +97,7 @@ commands:
   mcp                                    serve the MCP tools over stdio
   pin add [--room ID] [--type T] [--priority N] TEXT  add a pin (widening)
   pin edit PIN TEXT                      add a version to a pin (widening)
-  pin unpin PIN                          unpin a pin (widening)
+  pin unpin PIN                          unpin a pin (widening; a verdict: neutral)
   pin list [--json]                      list the pins
   purge --range RANGE [--reason TEXT]    erase the content of an address range (widening)
   quarantine add SELECTOR [--reason T]   hold events out of recall (cut)

@@ -232,20 +232,21 @@ fn parse_change(
     Ok((address, text))
 }
 
-/// The home opened for an act on the pin at `address`, which must be
-/// pinned here: a pin of no such address, or unpinned, is refused,
-/// audited and counted.
+/// The home opened for an act on the pin at `address`, and that pin's
+/// type. The pin must be pinned here: a pin of no such address, or
+/// unpinned, is refused, audited and counted.
 fn held(
     ctx: &Context,
     operation: &'static str,
     address: Address,
     stderr: &mut dyn Write,
-) -> Result<Taking, u8> {
+) -> Result<(Taking, String), u8> {
     let taking = Taking::open(ctx).map_err(|e| failed(operation, &e, stderr))?;
     let pins = act::acts(&taking.store, &taking.node)
         .map_err(|e| failed(operation, &e, stderr))
         .map(|acts| pin::pins(&acts))?;
-    if pin::find(&pins, taking.node.device_writer(), address).is_none() {
+    let found = pin::find(&pins, taking.node.device_writer(), address).map(|p| p.pin_type.clone());
+    let Some(pin_type) = found else {
         return Err(rejected(
             ctx,
             operation,
@@ -253,9 +254,9 @@ fn held(
             EXIT_FAILURE,
             stderr,
         ));
-    }
+    };
 
-    Ok(taking)
+    Ok((taking, pin_type))
 }
 
 fn edit(
@@ -274,7 +275,7 @@ fn edit(
     };
     let taken = at_terminal(ctx, OP, stderr)
         .and_then(|()| held(ctx, OP, address, stderr))
-        .and_then(|mut taking| {
+        .and_then(|(mut taking, _)| {
             check_pin_text(&taking, ctx, OP, &text, stderr)?;
             taking.take(ctx, OP, &Act::PinEdit { pin: address, text }, stderr)
         });
@@ -301,7 +302,14 @@ fn unpin(
     };
     let taken = at_terminal(ctx, OP, stderr)
         .and_then(|()| held(ctx, OP, address, stderr))
-        .and_then(|mut taking| taking.take(ctx, OP, &Act::PinUnpin { pin: address }, stderr));
+        .and_then(|(mut taking, pin_type)| {
+            let act = if pin_type == "verdict" {
+                Act::VerdictUnpin { pin: address }
+            } else {
+                Act::PinUnpin { pin: address }
+            };
+            taking.take(ctx, OP, &act, stderr)
+        });
 
     match taken {
         Ok(_) => written(writeln!(stdout, "unpinned {address}"), stderr),
@@ -359,8 +367,8 @@ pub(crate) fn vet_declared(
 /// Adds each pin the recorded `settings` declare whose text no pin of
 /// the personal room holds yet, in slot order, as `place` adds one, and
 /// returns how many it added. A pin held already with another pin type
-/// or pin priority is said so: its change waits for pin versions
-/// (PIN-01, ADM-04, PIN-04).
+/// or pin priority is said so: a pin keeps both, and only an unpin then a
+/// new pin changes them (PIN-01, ADM-04, PIN-04).
 pub(crate) fn place_declared(
     taking: &mut Taking,
     ctx: &Context,
@@ -376,11 +384,12 @@ pub(crate) fn place_declared(
     for (_, add) in declared_adds(settings) {
         match held.iter().find(|p| p.text == add.text) {
             Some(p) if p.pin_type != add.pin_type || p.priority != add.priority => {
-                // Audited and counted: the change waits for pin versions.
+                // Audited and counted: only an unpin then a new pin changes
+                // either (PIN-04).
                 rejected(
                     ctx,
                     operation,
-                    "a pin held already keeps its type and priority until pin versions",
+                    "a pin keeps its pin type and pin priority; unpin it to replace it",
                     crate::EXIT_OK,
                     stderr,
                 );

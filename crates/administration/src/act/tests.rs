@@ -590,4 +590,12 @@ fn a_pin_edit_and_an_unpin_are_widening_acts_naming_the_pin_s_address() {
     assert_eq!(edit.content()["text"], "Never push");
     assert_eq!(unpin.content()["pin"], pin.to_string());
     assert!(unpin.content().get("text").is_none());
+    let verdict = Act::VerdictUnpin { pin };
+    assert_eq!(
+        (verdict.name(), verdict.class()),
+        ("verdict_unpin", Class::Neutral)
+    );
+    assert_eq!(class_of("verdict_unpin"), Class::Neutral);
+    assert_eq!(verdict.content()["class"], "neutral");
+    assert_eq!(verdict.content()["pin"], pin.to_string());
 }

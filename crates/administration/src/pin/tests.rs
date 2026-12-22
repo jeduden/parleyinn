@@ -196,3 +196,10 @@ fn a_pin_is_found_by_its_address_in_the_writer_of_its_acts() {
     assert_eq!(find(&found, writer, at(other, 3)), None);
     assert_eq!(find(&found, writer, at(writer, 4)), None);
 }
+
+#[test]
+fn a_verdict_unpin_takes_its_pin_off() {
+    let gone = recorded(2, UNPIN_VERDICT, json!({"pin": address(1)}));
+
+    assert!(pins(&[add(1, "verdict"), gone]).is_empty());
+}
