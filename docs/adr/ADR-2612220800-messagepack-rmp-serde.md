@@ -15,7 +15,7 @@ summary: >-
 ## Context
 
 On 4 December 2026 the stakeholder chose MessagePack for the record's
-canonical encoding before 1.0.0, subject to this record: the typed
+canonical encoding before 1.0.0, subject to this ADR: the typed
 event model's bytes are what is stored, hashed and, from M8, sent to
 peers. If it is refused, RFC 8785 JSON stays. Plan 2612220757 carries
 it out; its first phase links the codec into the core.
@@ -69,8 +69,8 @@ Probes of rmp-serde 1.3 for the post-quantum design, run on 4 December
   trust boundary to write and fuzz, when the library's encoder is
   already deterministic for typed values.
 - **RFC 8785 JSON, as today.** No new dependency and a published
-  standard, but bytes travel as hex, so records are a third larger and
-  a post-quantum signature twice its size. The fallback if this record
+  standard, but bytes travel as hex, so encoded events are a third larger and
+  a post-quantum signature twice its size. The fallback if this ADR
   is refused.
 - **`prost` (protobuf).** As small, and faster to decode, but protobuf
   has no canonical form: it accepted six second spellings in the probes,
