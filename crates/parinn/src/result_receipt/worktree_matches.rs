@@ -153,15 +153,12 @@ impl Unbound {
         }
     }
 
-    /// Whether it names a run that leaves a check whose call `writer`
-    /// holds unbound beside what that writer's own log shows: another
-    /// run, or any run still running a call in the background.
+    /// Of why [`Binding::others`] says other runs block a check whose
+    /// call `writer` holds: whether it says more than that writer's own
+    /// log does, naming another run, or a run still running a call in the
+    /// background.
     fn names_a_run_beside(&self, writer: WriterId) -> bool {
-        match self {
-            Self::AnotherRun { run } => *run != writer,
-            Self::StillRunning { .. } => true,
-            _ => false,
-        }
+        !matches!(self, Self::AnotherRun { run } if *run == writer)
     }
 
     /// Its audit entry for the check named `check`, counted under

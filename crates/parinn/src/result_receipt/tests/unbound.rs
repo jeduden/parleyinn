@@ -72,3 +72,23 @@ fn a_tool_call_of_another_run_leaves_every_result_unbound_and_names_that_run() {
         ]
     );
 }
+
+#[test]
+fn after_a_node_identity_change_a_replaced_key_s_runs_answer_no_check() {
+    let mut w = World::new();
+    let (code, before, err) = w.make(&[]);
+    assert_eq!(code, EXIT_OK, "{err}");
+    assert_eq!(
+        json(&before)["body"]["results"].as_array().map(Vec::len),
+        Some(2)
+    );
+    let id = w.p.dir.path().join("machine-id");
+    std::fs::write(&id, "moved").unwrap();
+    w.p.node_identity = Some(id);
+
+    let (code, after, err) = w.make(&[]);
+
+    assert_eq!(code, EXIT_OK, "{err}");
+    let results = json(&after)["body"]["results"].clone();
+    assert_eq!(results, serde_json::json!([]), "{err}");
+}

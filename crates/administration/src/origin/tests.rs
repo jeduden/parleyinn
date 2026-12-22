@@ -196,7 +196,24 @@ fn another_nodes_key_captured_nothing_here() {
         .unwrap();
     let other = key::signing::DeviceKey::mint(&mut OsEntropy).unwrap();
 
+    let seat = SeatKey::mint(&mut OsEntropy).unwrap();
+    let cert = SeatCertificate::issue(&other, &seat, node.personal_room(), SeatKind::Device, false)
+        .unwrap();
+    store
+        .add_seat(&StoredSeat {
+            writer: cert.writer_id(),
+            seat: cert.seat_id(),
+            room: cert.room,
+            certificate: cert.to_value(),
+        })
+        .unwrap();
+
     let keys = DeviceKeys::load(&store, &other.public()).unwrap();
+    assert_eq!(
+        keys.device_writer(),
+        None,
+        "a device seat whose log holds no inception is no device key's"
+    );
 
     assert_eq!(keys.device_writer(), None);
     assert!(keys.replaced_key_device_writers().is_empty());
