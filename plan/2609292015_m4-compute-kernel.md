@@ -3,7 +3,7 @@ id: 2609292015
 title: "M4: the hermetic compute kernel"
 status: "🔲"
 summary: >-
-  A per-run SQL kernel in a resource-limited worker with
+  A per-run SQL kernel in a resource-limited kernel worker with
   read-only, quarantine-aware access to the record.
 milestone-order: 5
 model: opus
@@ -143,8 +143,8 @@ of events it read. CMP-03.
 ## Phase 5: Capped and tainted output
 
 Only the last row-returning statement's rows return, cut at the cap with
-a truncation marker saying that kernel variables persist. The envelope is tainted by
-every event the namespace read. CMP-06.
+a truncation marker saying that kernel variables persist. The envelope is
+tainted by every event the namespace read. CMP-06.
 
 ## Phase 6: Quarantine, scope and reset
 
