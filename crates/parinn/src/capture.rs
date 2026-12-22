@@ -435,7 +435,7 @@ impl Running {
     /// (LMK-01). A failure is audited, and the next read that gains
     /// anything tries again.
     fn record_run_ends(&mut self) {
-        let sessions: BTreeSet<String> = self
+        let harness_sessions: BTreeSet<String> = self
             .sessions
             .iter()
             .map(|b| Defaults::of(&b.main).own().harness_session)
@@ -447,7 +447,12 @@ impl Running {
                 let node =
                     administration::node::Node::find(home, &store).map_err(|e| e.to_string())?;
                 self.ends
-                    .record(&mut store, node.device_writer(), &sessions, &mut OsEntropy)
+                    .record(
+                        &mut store,
+                        node.device_writer(),
+                        &harness_sessions,
+                        &mut OsEntropy,
+                    )
                     .map_err(|e| e.to_string())
             });
         if let Err(e) = recorded {
@@ -672,7 +677,7 @@ impl Running {
     /// seats' open segments, and clears the start marker.
     fn stop(mut self) {
         // What the harness wrote, and its end observation, before it
-        // closed the input: the sessions' runs end with them (LMK-01).
+        // closed the input: the harness sessions' runs end with them (LMK-01).
         self.bind();
         self.poll();
         let home = &self.capture.home;

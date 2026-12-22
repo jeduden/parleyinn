@@ -19,7 +19,7 @@ use store::Store;
 use testkit::boundary::{Component, Confinement};
 use testkit::harness::{Harness, wait_until};
 
-const SESSION: &str = "turns-compaction-subagent";
+const HARNESS_SESSION: &str = "turns-compaction-subagent";
 
 fn core() -> &'static Path {
     Path::new(env!("CARGO_BIN_EXE_parinn"))
@@ -28,7 +28,7 @@ fn core() -> &'static Path {
 fn fixture(name: &str) -> String {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../testdata/spans")
-        .join(SESSION)
+        .join(HARNESS_SESSION)
         .join(name);
     fs::read_to_string(path).unwrap()
 }
@@ -61,16 +61,16 @@ fn lines_read(home: &Path, transcript: &Path) -> u64 {
         .map_or(0, |s| s.position.lines)
 }
 
-/// Serves the fixture session in `home` and ends it; the main
+/// Serves the fixture harness session in `home` and ends it; the main
 /// transcript's path.
 fn served_and_ended(home: &Path) -> PathBuf {
     let projects = home.join(".claude/projects/-w-app");
-    let subagents = projects.join(SESSION).join("subagents");
+    let subagents = projects.join(HARNESS_SESSION).join("subagents");
     fs::create_dir_all(&subagents).unwrap();
-    let main = projects.join(format!("{SESSION}.jsonl"));
+    let main = projects.join(format!("{HARNESS_SESSION}.jsonl"));
     fs::write(&main, "").unwrap();
     let hook = |event: &str, extra: (&str, &str)| {
-        let mut input = json!({"session_id": SESSION, "transcript_path": main,
+        let mut input = json!({"session_id": HARNESS_SESSION, "transcript_path": main,
             "cwd": "/w/app", "hook_event_name": event});
         input[extra.0] = json!(extra.1);
         input
@@ -140,9 +140,9 @@ fn spans(home: &Path) -> Vec<(String, u64, u64, String, bool)> {
 
 fn store_sources(home: &Path) -> Vec<String> {
     let projects = fs::canonicalize(home.join(".claude/projects/-w-app")).unwrap();
-    let subagents = projects.join(SESSION).join("subagents");
+    let subagents = projects.join(HARNESS_SESSION).join("subagents");
     [
-        projects.join(format!("{SESSION}.jsonl")),
+        projects.join(format!("{HARNESS_SESSION}.jsonl")),
         subagents.join("agent-afg.jsonl"),
         subagents.join("agent-abg.jsonl"),
     ]
@@ -169,16 +169,17 @@ fn causes(home: &Path) -> Vec<String> {
 }
 
 #[test]
-fn a_served_session_is_split_into_spans_and_each_run_s_end_closes_its_last() {
+fn a_served_harness_session_is_split_into_spans_and_each_run_s_end_closes_its_last() {
     let home = testkit::TempDir::new().unwrap();
     served_and_ended(home.path());
 
     let got = spans(home.path());
 
-    let main = |from, to, start: &str| (SESSION.to_owned(), from, to, start.to_owned(), true);
+    let main =
+        |from, to, start: &str| (HARNESS_SESSION.to_owned(), from, to, start.to_owned(), true);
     let sub = |agent: &str, to| {
-        let run = format!("{SESSION}/{agent}");
-        (run, 1, to, "run_start".to_owned(), true)
+        let run = format!("{HARNESS_SESSION}/{agent}");
+        (run, 1, to, "writer_start".to_owned(), true)
     };
     assert_eq!(
         got,

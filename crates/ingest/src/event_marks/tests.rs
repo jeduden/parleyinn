@@ -2,8 +2,8 @@ use serde_json::{Value, json};
 
 use super::*;
 
-fn of(line: &Value) -> Facts {
-    Facts::of(
+fn of(line: &Value) -> Marks {
+    Marks::of(
         EventKind::TranscriptLine,
         Some(&json!({"line": 7, "text": line.to_string()})),
     )
@@ -22,11 +22,11 @@ fn result(result: &Value) -> Value {
 
 #[test]
 fn a_typed_line_names_its_run_and_starts_a_user_turn() {
-    let facts = of(&typed("hi"));
+    let marks = of(&typed("hi"));
 
-    assert_eq!((facts.line, facts.turn), (Some(7), Some(Turn::User)));
-    assert_eq!(facts.run.unwrap().name(), "s");
-    assert_eq!(facts.at.as_deref(), Some("2026-01-01T00:00:00.000Z"));
+    assert_eq!((marks.line, marks.turn), (Some(7), Some(Turn::User)));
+    assert_eq!(marks.run.unwrap().name(), "s");
+    assert_eq!(marks.at.as_deref(), Some("2026-01-01T00:00:00.000Z"));
 }
 
 #[test]
@@ -48,10 +48,10 @@ fn a_coordinator_message_is_a_tool_supplied_turn() {
     let line = json!({"type": "user", "isMeta": true, "agentId": "a", "sessionId": "s",
         "origin": {"kind": "coordinator"}, "message": {"content": "also echo two"}});
 
-    let facts = of(&line);
+    let marks = of(&line);
 
-    assert_eq!(facts.turn, Some(Turn::Tool));
-    assert_eq!(facts.run.unwrap().name(), "s/a");
+    assert_eq!(marks.turn, Some(Turn::Tool));
+    assert_eq!(marks.run.unwrap().name(), "s/a");
 }
 
 #[test]
@@ -69,10 +69,10 @@ fn an_assistant_line_names_its_subagent_and_message_calls() {
         {"type": "tool_use", "name": "Agent"},
     ]}});
 
-    let facts = of(&line);
+    let marks = of(&line);
 
-    assert_eq!(facts.subagent_calls, ["a"]);
-    assert_eq!(facts.message_calls, ["b"]);
+    assert_eq!(marks.subagent_calls, ["a"]);
+    assert_eq!(marks.message_calls, ["b"]);
 }
 
 #[test]
@@ -116,40 +116,40 @@ fn a_background_end_line_names_the_call_it_ends() {
         "origin": {"kind": "task-notification"}, "message": {"content":
         "<task-notification>\n<task-id>t</task-id>\n<tool-use-id>c1</tool-use-id>\n"}});
 
-    let facts = of(&line);
+    let marks = of(&line);
 
-    assert_eq!(facts.ended_call.as_deref(), Some("c1"));
-    assert_eq!(facts.turn, None);
+    assert_eq!(marks.ended_call.as_deref(), Some("c1"));
+    assert_eq!(marks.turn, None);
 }
 
 #[test]
 fn a_session_observation_says_start_or_end_and_other_events_say_nothing() {
     let observed = |hook: &str| {
-        Facts::of(EventKind::HookObservation, Some(&json!({"hook": hook}))).session_observed
+        Marks::of(EventKind::HookObservation, Some(&json!({"hook": hook}))).harness_session_observed
     };
 
     assert_eq!(observed("SessionStart"), Some(true));
     assert_eq!(observed("SessionEnd"), Some(false));
     assert_eq!(observed("PreToolUse"), None);
-    assert_eq!(Facts::of(EventKind::TranscriptLine, None), Facts::default());
-    let repeat = Facts::of(EventKind::RepeatReference, Some(&json!({"line": 3})));
+    assert_eq!(Marks::of(EventKind::TranscriptLine, None), Marks::default());
+    let repeat = Marks::of(EventKind::RepeatReference, Some(&json!({"line": 3})));
     assert_eq!(repeat.line, Some(3));
-    let recall = Facts::of(EventKind::Recall, Some(&json!({"line": 3})));
-    assert_eq!(recall, Facts::default());
+    let recall = Marks::of(EventKind::Recall, Some(&json!({"line": 3})));
+    assert_eq!(recall, Marks::default());
 }
 
 #[test]
 fn a_line_that_is_no_object_keeps_only_its_number() {
-    let facts = Facts::of(
+    let marks = Marks::of(
         EventKind::TranscriptLine,
         Some(&json!({"line": 4, "text": "[1]"})),
     );
 
     assert_eq!(
-        facts,
-        Facts {
+        marks,
+        Marks {
             line: Some(4),
-            ..Facts::default()
+            ..Marks::default()
         }
     );
 }

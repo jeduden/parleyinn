@@ -41,7 +41,7 @@ pub enum Answer {
 
 /// What one event says.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Facts {
+pub struct Marks {
     /// The line number of a transcript line's event.
     pub line: Option<u64>,
     /// The run a transcript line names.
@@ -58,10 +58,10 @@ pub struct Facts {
     /// The call a background-end line ends.
     pub ended_call: Option<String>,
     /// A start (`true`) or end observation of a harness session.
-    pub session_observed: Option<bool>,
+    pub harness_session_observed: Option<bool>,
 }
 
-impl Facts {
+impl Marks {
     /// What the event of `kind` holding `content` says; nothing when a
     /// purge erased its content or its line is no JSON object.
     #[must_use]
@@ -71,7 +71,7 @@ impl Facts {
         };
         match kind {
             EventKind::HookObservation => Self {
-                session_observed: match content["hook"].as_str() {
+                harness_session_observed: match content["hook"].as_str() {
                     Some("SessionStart") => Some(true),
                     Some("SessionEnd") => Some(false),
                     _ => None,
@@ -88,7 +88,7 @@ impl Facts {
     }
 
     fn line(content: &Value) -> Self {
-        let mut facts = Self {
+        let mut marks = Self {
             line: content["line"].as_u64(),
             ..Self::default()
         };
@@ -96,24 +96,24 @@ impl Facts {
             .as_str()
             .and_then(|t| serde_json::from_str::<Value>(t).ok());
         let Some(Value::Object(line)) = parsed else {
-            return facts;
+            return marks;
         };
         let text = |key: &str| line.get(key).and_then(Value::as_str);
-        facts.run = text("sessionId")
+        marks.run = text("sessionId")
             .filter(|s| !s.is_empty())
-            .map(|session| RunKey {
+            .map(|harness_session| RunKey {
                 agent_id: text("agentId").filter(|s| !s.is_empty()).map(str::to_owned),
-                harness_session: session.to_owned(),
+                harness_session: harness_session.to_owned(),
             });
-        facts.at = text("timestamp").map(str::to_owned);
+        marks.at = text("timestamp").map(str::to_owned);
         let blocks = blocks(&line);
         match text("type") {
-            Some("system") => facts.compaction = text("subtype") == Some("compact_boundary"),
-            Some("assistant") => facts.calls(blocks),
+            Some("system") => marks.compaction = text("subtype") == Some("compact_boundary"),
+            Some("assistant") => marks.calls(blocks),
             Some("user") => {
-                facts.turn = turn(&line, blocks);
-                facts.answer = answer(&line, blocks);
-                facts.ended_call = match Ending::of(&Value::Object(line)) {
+                marks.turn = turn(&line, blocks);
+                marks.answer = answer(&line, blocks);
+                marks.ended_call = match Ending::of(&Value::Object(line)) {
                     Some(Ending::Ended(call)) => Some(call),
                     _ => None,
                 };
@@ -121,7 +121,7 @@ impl Facts {
             _ => {}
         }
 
-        facts
+        marks
     }
 
     fn calls(&mut self, blocks: &[Value]) {

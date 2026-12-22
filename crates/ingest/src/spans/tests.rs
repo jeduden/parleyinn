@@ -16,25 +16,25 @@ fn at(n: u8, seq: u64) -> Address {
     Address::new(writer(n), Seq::new(seq).unwrap())
 }
 
-fn line(number: u64) -> Facts {
-    Facts {
+fn line(number: u64) -> Marks {
+    Marks {
         line: Some(number),
         run: Some(run(None)),
-        ..Facts::default()
+        ..Marks::default()
     }
 }
 
-fn typed(number: u64) -> Facts {
-    Facts {
+fn typed(number: u64) -> Marks {
+    Marks {
         turn: Some(Turn::User),
         ..line(number)
     }
 }
 
-pub(crate) fn log(n: u8, facts: Vec<Facts>) -> Log {
+pub(crate) fn log(n: u8, marks: Vec<Marks>) -> Log {
     Log {
         writer: writer(n),
-        events: facts
+        events: marks
             .into_iter()
             .zip(1..)
             .map(|(f, seq)| (Seq::new(seq).unwrap(), f))
@@ -51,17 +51,17 @@ fn shape(spans: &[Span]) -> Vec<(u64, u64, &'static str, bool)> {
 
 #[test]
 fn a_span_starts_at_each_turn_and_compaction_and_the_last_stays_open() {
-    let tool = Facts {
+    let tool = Marks {
         turn: Some(Turn::Tool),
         ..line(3)
     };
-    let compaction = Facts {
+    let compaction = Marks {
         compaction: true,
         ..line(4)
     };
-    let observed = Facts {
-        session_observed: Some(true),
-        ..Facts::default()
+    let observed = Marks {
+        harness_session_observed: Some(true),
+        ..Marks::default()
     };
     let logs = [log(
         1,
@@ -82,21 +82,21 @@ fn a_span_starts_at_each_turn_and_compaction_and_the_last_stays_open() {
 
 #[test]
 fn a_subagent_start_and_each_report_start_a_span() {
-    let call = Facts {
+    let call = Marks {
         subagent_calls: vec!["c".to_owned()],
         ..line(2)
     };
-    let report = Facts {
+    let report = Marks {
         answer: Some(Answer::Report {
             agent: "a".to_owned(),
         }),
         ..line(3)
     };
-    let message = Facts {
+    let message = Marks {
         message_calls: vec!["m".to_owned()],
         ..line(4)
     };
-    let resumed = Facts {
+    let resumed = Marks {
         answer: Some(Answer::Started {
             call: "m".to_owned(),
             agent: "a".to_owned(),
@@ -111,7 +111,7 @@ fn a_subagent_start_and_each_report_start_a_span() {
     let background = RunEnd {
         last: at(2, 1),
         cause: Cause::BackgroundEnd,
-        report: Some(at(1, 6)),
+        ended_by: Some(at(1, 6)),
     };
 
     let spans = derive(&logs, &[background]);
@@ -119,7 +119,7 @@ fn a_subagent_start_and_each_report_start_a_span() {
     assert_eq!(
         shape(&spans),
         [
-            (1, 1, "run_start", true),
+            (1, 1, "writer_start", true),
             (2, 2, "subagent_start", true),
             (3, 3, "subagent_end", true),
             (4, 5, "subagent_start", true),
@@ -133,8 +133,8 @@ fn a_run_end_closes_the_last_span_and_what_follows_is_a_new_one() {
     let logs = [log(1, vec![typed(1), line(2), line(3)])];
     let end = |seq| RunEnd {
         last: at(1, seq),
-        cause: Cause::SessionEnd,
-        report: None,
+        cause: Cause::HarnessSessionEnd,
+        ended_by: None,
     };
 
     assert_eq!(
@@ -156,7 +156,7 @@ fn a_new_generation_starts_a_span() {
     assert_eq!(
         shape(&spans),
         [
-            (1, 2, "run_start", true),
+            (1, 2, "writer_start", true),
             (3, 4, "transcript_generation", false)
         ]
     );
@@ -164,7 +164,7 @@ fn a_new_generation_starts_a_span() {
 
 #[test]
 fn no_span_holds_two_writers_or_two_runs_and_only_a_run_s_latest_is_open() {
-    let other = Facts {
+    let other = Marks {
         run: Some(run(Some("a"))),
         ..line(1)
     };
@@ -172,7 +172,7 @@ fn no_span_holds_two_writers_or_two_runs_and_only_a_run_s_latest_is_open() {
         log(2, vec![line(3), line(4)]),
         log(1, vec![line(1), line(2)]),
         log(3, vec![other.clone()]),
-        log(4, vec![Facts::default()]),
+        log(4, vec![Marks::default()]),
     ];
 
     let spans = derive(&logs, &[]);

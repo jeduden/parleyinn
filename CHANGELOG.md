@@ -11,7 +11,8 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
 
 - `parinn landmark list` lists each run's spans by address range: what
   started each and whether it is closed. The MCP server records a run
-  end where a subagent reports and where a harness session ends.
+  end where a subagent reports, where the background-end line that ends a
+  subagent's run arrives and where a harness session ends.
 - Every stored public key, signature and key seed names its signature
   algorithm, as `ed25519:<hex>`, and a seat certificate and a key event
   hold a signature list (ADR-2612061900). A key or signature that names

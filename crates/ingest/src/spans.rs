@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use record::id::{Address, Seq, WriterId};
 
-use crate::line_facts::{Answer, Facts, Turn};
+use crate::event_marks::{Answer, Marks, Turn};
 use crate::run::RunKey;
 use crate::run_end::RunEnd;
 
@@ -17,14 +17,14 @@ use crate::run_end::RunEnd;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Log {
     pub writer: WriterId,
-    pub events: Vec<(Seq, Facts)>,
+    pub events: Vec<(Seq, Marks)>,
 }
 
 /// Why a span starts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Start {
     /// The first of its run's events in its writer.
-    Run,
+    Writer,
     UserTurn,
     ToolTurn,
     Compaction,
@@ -40,7 +40,7 @@ impl Start {
     #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
-            Self::Run => "run_start",
+            Self::Writer => "writer_start",
             Self::UserTurn => "user_turn",
             Self::ToolTurn => "tool_turn",
             Self::Compaction => "compaction",
@@ -76,8 +76,8 @@ struct Open {
 struct Across {
     /// The calls that continued a subagent.
     continuing: BTreeSet<String>,
-    /// The lines a run end names as a subagent's report.
-    reports: BTreeSet<Address>,
+    /// The lines a run end names as having ended a subagent's run.
+    ended_by: BTreeSet<Address>,
     /// The events a run end names as a run's last.
     lasts: BTreeSet<Address>,
 }
@@ -87,7 +87,7 @@ impl Across {
         let continuing = logs
             .iter()
             .flat_map(|log| &log.events)
-            .filter_map(|(_, facts)| match &facts.answer {
+            .filter_map(|(_, marks)| match &marks.answer {
                 Some(Answer::Started {
                     call,
                     continued: true,
@@ -99,25 +99,25 @@ impl Across {
 
         Self {
             continuing,
-            reports: ends.iter().filter_map(|e| e.report).collect(),
+            ended_by: ends.iter().filter_map(|e| e.ended_by).collect(),
             lasts: ends.iter().map(|e| e.last).collect(),
         }
     }
 
-    /// Why the event at `address` saying `facts` starts a span, if it
+    /// Why the event at `address` saying `marks` starts a span, if it
     /// does.
-    fn starts(&self, address: Address, facts: &Facts) -> Option<Start> {
-        let continues = facts
+    fn starts(&self, address: Address, marks: &Marks) -> Option<Start> {
+        let continues = marks
             .message_calls
             .iter()
             .any(|c| self.continuing.contains(c));
-        match facts.turn {
+        match marks.turn {
             Some(Turn::User) => Some(Start::UserTurn),
             Some(Turn::Tool) => Some(Start::ToolTurn),
-            None if facts.compaction => Some(Start::Compaction),
-            None if continues || !facts.subagent_calls.is_empty() => Some(Start::SubagentStart),
-            None if matches!(facts.answer, Some(Answer::Report { .. }))
-                || self.reports.contains(&address) =>
+            None if marks.compaction => Some(Start::Compaction),
+            None if continues || !marks.subagent_calls.is_empty() => Some(Start::SubagentStart),
+            None if matches!(marks.answer, Some(Answer::Report { .. }))
+                || self.ended_by.contains(&address) =>
             {
                 Some(Start::SubagentEnd)
             }
@@ -134,28 +134,28 @@ impl Across {
         let mut done = Vec::new();
         let mut open: Option<Open> = None;
         let (mut line, mut ended) = (None, false);
-        for (seq, facts) in &log.events {
+        for (seq, marks) in &log.events {
             let address = Address::new(log.writer, *seq);
-            let moved = facts.run.as_ref().is_some_and(|r| *r != run);
-            if let Some(named) = &facts.run {
+            let moved = marks.run.as_ref().is_some_and(|r| *r != run);
+            if let Some(named) = &marks.run {
                 run = named.clone();
             }
-            let again = facts.line.zip(line).is_some_and(|(now, last)| now <= last);
+            let again = marks.line.zip(line).is_some_and(|(now, last)| now <= last);
             let start = if moved {
-                Some(Start::Run)
+                Some(Start::Writer)
             } else if ended {
                 Some(Start::AfterRunEnd)
             } else if again {
                 Some(Start::Generation)
             } else {
-                self.starts(address, facts)
+                self.starts(address, marks)
             };
-            line = facts.line.or(line);
+            line = marks.line.or(line);
             ended = self.lasts.contains(&address);
             // A span with no line yet takes the start of its first.
             let split = match (&mut open, start) {
                 (None, _) => true,
-                (Some(o), Some(start)) if o.lined || moved => start != Start::Run || moved,
+                (Some(o), Some(start)) if o.lined || moved => start != Start::Writer || moved,
                 (Some(o), Some(start)) => {
                     o.span.start = start;
                     false
@@ -171,16 +171,16 @@ impl Across {
                     writer: log.writer,
                     from: *seq,
                     to: *seq,
-                    start: start.unwrap_or(Start::Run),
+                    start: start.unwrap_or(Start::Writer),
                     closed: false,
                 },
                 first_line: 0,
                 lined: false,
             });
             o.span.to = *seq;
-            o.lined |= facts.line.is_some();
+            o.lined |= marks.line.is_some();
             if o.first_line == 0 {
-                o.first_line = facts.line.unwrap_or(0);
+                o.first_line = marks.line.unwrap_or(0);
             }
         }
         done.extend(open.map(|o| (o.first_line, o.span)));

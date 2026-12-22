@@ -6,30 +6,30 @@ use serde_json::json;
 use store::Store;
 
 use super::*;
-use crate::line_facts::Answer;
+use crate::event_marks::Answer;
 use crate::spans::tests::{log, run, writer};
 
 fn at(n: u8, seq: u64) -> Address {
     Address::new(writer(n), Seq::new(seq).unwrap())
 }
 
-fn line(agent: Option<&str>, number: u64) -> Facts {
-    Facts {
+fn line(agent: Option<&str>, number: u64) -> Marks {
+    Marks {
         line: Some(number),
         run: Some(run(agent)),
         at: Some(format!("2026-01-01T00:00:{number:02}Z")),
-        ..Facts::default()
+        ..Marks::default()
     }
 }
 
-fn answer(number: u64, answer: Answer) -> Facts {
-    Facts {
+fn answer(number: u64, answer: Answer) -> Marks {
+    Marks {
         answer: Some(answer),
         ..line(None, number)
     }
 }
 
-fn started(number: u64, call: &str, continued: bool) -> Facts {
+fn started(number: u64, call: &str, continued: bool) -> Marks {
     answer(
         number,
         Answer::Started {
@@ -42,25 +42,25 @@ fn started(number: u64, call: &str, continued: bool) -> Facts {
 
 /// The background-end line, at `number`, of the call `call` in the run
 /// of `agent`.
-fn ends(agent: Option<&str>, number: u64, call: &str) -> Facts {
-    Facts {
+fn ends(agent: Option<&str>, number: u64, call: &str) -> Marks {
+    Marks {
         ended_call: Some(call.to_owned()),
         ..line(agent, number)
     }
 }
 
-fn observed(start: bool) -> Facts {
-    Facts {
-        session_observed: Some(start),
-        ..Facts::default()
+fn observed(start: bool) -> Marks {
+    Marks {
+        harness_session_observed: Some(start),
+        ..Marks::default()
     }
 }
 
-fn end(last: Address, cause: Cause, report: Option<Address>) -> RunEnd {
+fn end(last: Address, cause: Cause, ended_by: Option<Address>) -> RunEnd {
     RunEnd {
         last,
         cause,
-        report,
+        ended_by,
     }
 }
 
@@ -69,10 +69,10 @@ fn a_run_end_reads_back_what_it_records() {
     for cause in [
         Cause::SubagentResult,
         Cause::BackgroundEnd,
-        Cause::SessionEnd,
+        Cause::HarnessSessionEnd,
     ] {
-        for report in [None, Some(at(2, 4))] {
-            let recorded = end(at(1, 3), cause, report);
+        for ended_by in [None, Some(at(2, 4))] {
+            let recorded = end(at(1, 3), cause, ended_by);
             assert_eq!(RunEnd::parse(&recorded.content()), Some(recorded));
         }
     }
@@ -112,7 +112,7 @@ fn an_interim_background_end_line_ends_nothing() {
     // background-end line comes; its second comes after that call's.
     let child = vec![
         line(Some("a"), 1),
-        Facts {
+        Marks {
             answer: Some(Answer::Background {
                 call: "bash".to_owned(),
             }),
@@ -145,7 +145,7 @@ fn an_interim_background_end_line_ends_nothing() {
 
 #[test]
 fn a_call_still_run_by_a_run_below_keeps_the_run_open() {
-    let grandchild = Facts {
+    let grandchild = Marks {
         answer: Some(Answer::Started {
             call: "g".to_owned(),
             agent: "b".to_owned(),
@@ -158,7 +158,7 @@ fn a_call_still_run_by_a_run_below_keeps_the_run_open() {
         log(2, vec![line(Some("a"), 2), grandchild]),
         log(
             3,
-            vec![Facts {
+            vec![Marks {
                 answer: Some(Answer::Background {
                     call: "bash".to_owned(),
                 }),
@@ -206,14 +206,14 @@ fn a_harness_session_s_end_ends_each_of_its_runs_still_open() {
     assert_eq!(
         due(&logs, &[]),
         [
-            end(at(1, 2), Cause::SessionEnd, None),
-            end(at(2, 1), Cause::SessionEnd, None),
+            end(at(1, 2), Cause::HarnessSessionEnd, None),
+            end(at(2, 1), Cause::HarnessSessionEnd, None),
         ]
     );
 }
 
 #[test]
-fn a_resumed_session_is_not_ended() {
+fn a_resumed_harness_session_is_not_ended() {
     let logs = [
         log(1, vec![line(None, 1), observed(false)]),
         log(2, vec![observed(true), line(None, 2)]),
@@ -224,7 +224,7 @@ fn a_resumed_session_is_not_ended() {
 }
 
 #[test]
-fn the_tracker_records_each_run_end_once_for_the_sessions_asked_for() {
+fn the_tracker_records_each_run_end_once_for_the_harness_sessions_asked_for() {
     let dir = testkit::TempDir::new().unwrap();
     let home = Home::locate(Some(dir.path().join(".parinn").as_os_str()), None).unwrap();
     let projects = dir.path().join("s");
@@ -246,20 +246,25 @@ fn the_tracker_records_each_run_end_once_for_the_sessions_asked_for() {
     let device = administration::node::Node::find(&home, &store)
         .unwrap()
         .device_writer();
-    let sessions = |name: &str| BTreeSet::from([name.to_owned()]);
+    let harness_sessions = |name: &str| BTreeSet::from([name.to_owned()]);
 
     let other = Tracker::default()
-        .record(&mut store, device, &sessions("other"), &mut OsEntropy)
+        .record(
+            &mut store,
+            device,
+            &harness_sessions("other"),
+            &mut OsEntropy,
+        )
         .unwrap();
     let mut tracker = Tracker::default();
     let first = tracker
-        .record(&mut store, device, &sessions("s"), &mut OsEntropy)
+        .record(&mut store, device, &harness_sessions("s"), &mut OsEntropy)
         .unwrap();
     let again = tracker
-        .record(&mut store, device, &sessions("s"), &mut OsEntropy)
+        .record(&mut store, device, &harness_sessions("s"), &mut OsEntropy)
         .unwrap();
     let restarted = Tracker::default()
-        .record(&mut store, device, &sessions("s"), &mut OsEntropy)
+        .record(&mut store, device, &harness_sessions("s"), &mut OsEntropy)
         .unwrap();
 
     assert_eq!((other, first, again, restarted), (0, 1, 0, 0));
@@ -272,7 +277,7 @@ fn the_tracker_records_each_run_end_once_for_the_sessions_asked_for() {
 
 #[test]
 fn a_run_that_reports_itself_is_looked_at_once() {
-    let own = Facts {
+    let own = Marks {
         answer: Some(Answer::Started {
             call: "c".to_owned(),
             agent: "a".to_owned(),

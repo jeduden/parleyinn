@@ -112,7 +112,8 @@ It changes only harness configuration, under I7.
   it reports, never a `queue-operation` line, which can carry typed text
   (REC-28).
 - **Turn**: One exchange between the harness and the model, from an input to the
-  model reply that ends it. A **turn end** is that reply: one that stops for no
+  model reply that ends it. A **tool turn** is a turn whose input a run's tool
+  call supplied (PRV-15). A **turn end** is that reply: one that stops for no
   tool call and no harness pause. A **subagent end** is a subagent's
   `subagent_result` event (REC-19) or, for one run in the background, the
   completion event of the background-end line naming it while neither it nor a

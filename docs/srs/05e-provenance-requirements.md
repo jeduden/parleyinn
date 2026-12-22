@@ -22,10 +22,10 @@ closed set: `user`, `assistant`, `tool_call`, `tool_result:<tool>`, `web`,
 `operator`, `post`, `summary`, `structural`, `unparsed`.
 Hook observations, seat-key rotations (SEC-27), key events and certificate
 records (PRV-12, PRV-16), tombstones, canary events (OPS-04), backup events
-(ADM-06), arrival events (PRV-13), node identity change events (REC-24),
-refused-segment events (REC-21), completion events (REC-28) and time marks
-(REC-15) MUST carry `structural`, posts `post`, room summaries `summary`, and
-every other room act its seat's pin class.
+(ADM-06), run ends (LMK-01), arrival events (PRV-13), node identity change
+events (REC-24), refused-segment events (REC-21), completion events (REC-28) and
+time marks (REC-15) MUST carry `structural`, posts `post`, room summaries
+`summary`, and every other room act its seat's pin class.
 
 ### PRV-02
 

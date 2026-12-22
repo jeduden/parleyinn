@@ -1,7 +1,8 @@
 //! `parinn landmark list [--json]` (LMK-01): the spans of the runs this
 //! node records, each an address range with what started it and whether
 //! it is closed, derived from the record on every call. It shows
-//! structural fields alone, never a line's text.
+//! structural fields alone, never a line's text; landmarks join it with
+//! LMK-02.
 
 use std::io::Write;
 

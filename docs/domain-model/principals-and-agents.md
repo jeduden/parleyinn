@@ -72,10 +72,12 @@ summary: >-
   recall taint (SEC-13), sandbox state (OWN-22), seat keys (SEC-10), kernel
   namespace (CMP-02) and spans (LMK-01). As a noun, "run" has no other meaning.
 - **Run end**: The structural event the MCP server records in the device seat
-  naming the address at which a run's last span closes, and why: a subagent's
-  report, the background-end line that ends it, or the end of its harness
-  session (LMK-01). A span whose run has no run end and no later span is
-  **open**.
+  naming the address at which a run's last span so far closes (a continued run
+  has later spans), and why: a subagent's report, the background-end line that
+  ends it, or the end of its harness session (LMK-01). For a subagent's run it
+  also names the address of the line that ended it: its report, or the
+  background-end line at which the subagent ends. A span is open while its run
+  has no later span and no run end names its last event; otherwise it is closed.
 - **Subagent**: An agent the harness started for another agent. It has its own
   run, tied to its parent's run by a parent link, with its own seats and
   writers, among them a seat in each room its parent's run seat is a member of

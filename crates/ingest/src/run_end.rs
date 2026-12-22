@@ -3,7 +3,7 @@
 //! closes, and why. A subagent's run ends at its report, or at the
 //! background-end line naming it while neither it nor a run below it
 //! runs a call in the background (REC-29), so an interim one ends
-//! nothing; every run of a harness session ends with the session.
+//! nothing; every run of a harness session ends with that harness session.
 //!
 //! Whether a call still ran when a background-end line was written is
 //! read from the two lines' timestamps, so it does not depend on which
@@ -20,7 +20,7 @@ use serde_json::{Value, json};
 use store::{NewEvent, Store, StoreError};
 
 use crate::IngestError;
-use crate::line_facts::{Answer, Facts};
+use crate::event_marks::{Answer, Marks};
 use crate::run::RunKey;
 use crate::spans::Log;
 
@@ -32,7 +32,7 @@ pub enum Cause {
     /// The background-end line naming it did.
     BackgroundEnd,
     /// Its harness session ended.
-    SessionEnd,
+    HarnessSessionEnd,
 }
 
 impl Cause {
@@ -42,14 +42,18 @@ impl Cause {
         match self {
             Self::SubagentResult => "subagent_result",
             Self::BackgroundEnd => "background_end",
-            Self::SessionEnd => "harness_session_end",
+            Self::HarnessSessionEnd => "harness_session_end",
         }
     }
 
     fn parse(name: &str) -> Option<Self> {
-        [Self::SubagentResult, Self::BackgroundEnd, Self::SessionEnd]
-            .into_iter()
-            .find(|c| c.as_str() == name)
+        [
+            Self::SubagentResult,
+            Self::BackgroundEnd,
+            Self::HarnessSessionEnd,
+        ]
+        .into_iter()
+        .find(|c| c.as_str() == name)
     }
 }
 
@@ -59,8 +63,8 @@ pub struct RunEnd {
     /// The run's last event.
     pub last: Address,
     pub cause: Cause,
-    /// The line of its parent that reports it.
-    pub report: Option<Address>,
+    /// The line of its parent that ended it.
+    pub ended_by: Option<Address>,
 }
 
 impl RunEnd {
@@ -68,8 +72,8 @@ impl RunEnd {
     #[must_use]
     pub fn content(&self) -> Value {
         let mut content = json!({"last": self.last.to_string(), "cause": self.cause.as_str()});
-        if let Some(report) = self.report {
-            content["report"] = json!(report.to_string());
+        if let Some(ended_by) = self.ended_by {
+            content["ended_by"] = json!(ended_by.to_string());
         }
         content
     }
@@ -87,7 +91,7 @@ impl RunEnd {
         Some(Self {
             last: address("last")?,
             cause: Cause::parse(content["cause"].as_str()?)?,
-            report: address("report"),
+            ended_by: address("ended_by"),
         })
     }
 }
@@ -96,12 +100,12 @@ impl RunEnd {
 /// it.
 struct Mention<'l> {
     address: Address,
-    facts: &'l Facts,
+    marks: &'l Marks,
 }
 
 impl<'l> Mention<'l> {
     fn order(&self) -> (Option<&'l str>, Option<u64>, Address) {
-        (self.facts.at.as_deref(), self.facts.line, self.address)
+        (self.marks.at.as_deref(), self.marks.line, self.address)
     }
 }
 
@@ -110,17 +114,17 @@ impl<'l> Mention<'l> {
 struct Runs<'l> {
     /// Each run's last event: that of its writer holding its latest
     /// line.
-    heads: BTreeMap<RunKey, (u64, Address)>,
-    /// The harness sessions whose main run's latest session observation
+    lasts: BTreeMap<RunKey, (u64, Address)>,
+    /// The harness harness_sessions whose main run's latest session observation
     /// is an end observation.
-    ended_sessions: BTreeSet<String>,
+    ended_harness_sessions: BTreeSet<String>,
     /// The run each call that started or continued a subagent names.
     called: BTreeMap<&'l str, RunKey>,
     /// Each run's calls run in the background, with when each was
     /// answered.
     background: BTreeMap<RunKey, Vec<(&'l str, Option<&'l str>)>>,
     /// Each run's subagent runs.
-    children: BTreeMap<RunKey, BTreeSet<RunKey>>,
+    subagent_runs: BTreeMap<RunKey, BTreeSet<RunKey>>,
     /// Each background-end line, by the call it ends.
     completions: BTreeMap<&'l str, Vec<Mention<'l>>>,
     /// Each foreground report of a subagent's run.
@@ -141,79 +145,82 @@ impl<'l> Runs<'l> {
 
     fn writer(&mut self, log: &'l Log) {
         let named = log.events.iter().find_map(|(_, f)| f.run.clone());
-        let (Some(mut run), Some((last, _))) = (named, log.events.last()) else {
+        let (Some(mut run), Some((seq, _))) = (named, log.events.last()) else {
             return;
         };
-        let head = Address::new(log.writer, *last);
+        let last = Address::new(log.writer, *seq);
         let (mut latest, mut observed) = (0, None);
-        for (seq, facts) in &log.events {
-            if let Some(named) = &facts.run {
+        for (seq, marks) in &log.events {
+            if let Some(named) = &marks.run {
                 run = named.clone();
             }
-            latest = latest.max(facts.line.unwrap_or(0));
-            observed = facts.session_observed.or(observed);
-            self.event(&run, Address::new(log.writer, *seq), facts);
+            latest = latest.max(marks.line.unwrap_or(0));
+            observed = marks.harness_session_observed.or(observed);
+            self.event(&run, Address::new(log.writer, *seq), marks);
         }
         let newer = self
-            .heads
+            .lasts
             .get(&run)
-            .is_none_or(|(line, at)| (*line, *at) < (latest, head));
+            .is_none_or(|(line, at)| (*line, *at) < (latest, last));
         if !newer {
             return;
         }
-        self.heads.insert(run.clone(), (latest, head));
+        self.lasts.insert(run.clone(), (latest, last));
         if run.agent_id.is_none() {
             if observed == Some(false) {
-                self.ended_sessions.insert(run.harness_session);
+                self.ended_harness_sessions.insert(run.harness_session);
             } else {
-                self.ended_sessions.remove(&run.harness_session);
+                self.ended_harness_sessions.remove(&run.harness_session);
             }
         }
     }
 
-    fn event(&mut self, run: &RunKey, address: Address, facts: &'l Facts) {
-        let mention = Mention { address, facts };
-        if let Some(call) = &facts.ended_call {
+    fn event(&mut self, run: &RunKey, address: Address, marks: &'l Marks) {
+        let mention = Mention { address, marks };
+        if let Some(call) = &marks.ended_call {
             self.completions.entry(call).or_default().push(mention);
         }
-        let child = |agent: &str| RunKey {
+        let subagent = |agent: &str| RunKey {
             agent_id: Some(agent.to_owned()),
             harness_session: run.harness_session.clone(),
         };
-        let mention = Mention { address, facts };
-        match &facts.answer {
+        let mention = Mention { address, marks };
+        match &marks.answer {
             Some(Answer::Report { agent }) => {
-                let child = child(agent);
-                self.children
+                let subagent = subagent(agent);
+                self.subagent_runs
                     .entry(run.clone())
                     .or_default()
-                    .insert(child.clone());
-                self.reports.entry(child).or_default().push(mention);
+                    .insert(subagent.clone());
+                self.reports.entry(subagent).or_default().push(mention);
             }
             Some(Answer::Started {
                 call,
                 agent,
                 continued,
             }) => {
-                let child = child(agent);
-                self.children
+                let subagent = subagent(agent);
+                self.subagent_runs
                     .entry(run.clone())
                     .or_default()
-                    .insert(child.clone());
-                self.called.insert(call, child.clone());
+                    .insert(subagent.clone());
+                self.called.insert(call, subagent.clone());
                 self.background
                     .entry(run.clone())
                     .or_default()
-                    .push((call, facts.at.as_deref()));
+                    .push((call, marks.at.as_deref()));
                 if *continued {
-                    self.continuations.entry(child).or_default().push(mention);
+                    self.continuations
+                        .entry(subagent)
+                        .or_default()
+                        .push(mention);
                 }
             }
             Some(Answer::Background { call }) => self
                 .background
                 .entry(run.clone())
                 .or_default()
-                .push((call, facts.at.as_deref())),
+                .push((call, marks.at.as_deref())),
             None => {}
         }
     }
@@ -236,20 +243,20 @@ impl<'l> Runs<'l> {
                         .get(call)
                         .into_iter()
                         .flatten()
-                        .any(|end| end.facts.at.as_deref() <= at)
+                        .any(|end| end.marks.at.as_deref() <= at)
             });
 
         open || self
-            .children
+            .subagent_runs
             .get(run)
             .into_iter()
             .flatten()
-            .any(|child| self.running(child, at, seen))
+            .any(|subagent| self.running(subagent, at, seen))
     }
 
     /// The line that ends the subagent's run `run`, the latest one that
     /// ends it and that no continuation follows, and why.
-    fn report(&self, run: &RunKey) -> Option<(Address, Cause)> {
+    fn ended_by(&self, run: &RunKey) -> Option<(Address, Cause)> {
         let continued = self
             .continuations
             .get(run)
@@ -266,9 +273,9 @@ impl<'l> Runs<'l> {
         let background = self
             .called
             .iter()
-            .filter(|(_, child)| *child == run)
+            .filter(|(_, subagent)| *subagent == run)
             .flat_map(|(call, _)| self.completions.get(call).into_iter().flatten())
-            .filter(|m| !self.running(run, m.facts.at.as_deref(), &mut BTreeSet::new()))
+            .filter(|m| !self.running(run, m.marks.at.as_deref(), &mut BTreeSet::new()))
             .map(|m| (m.order(), Cause::BackgroundEnd));
 
         foreground
@@ -283,27 +290,27 @@ impl<'l> Runs<'l> {
 #[must_use]
 pub fn due(logs: &[Log], recorded: &[RunEnd]) -> Vec<RunEnd> {
     let runs = Runs::of(logs);
-    let mut lasts: BTreeSet<Address> = recorded.iter().map(|e| e.last).collect();
-    let reported: BTreeSet<Address> = recorded.iter().filter_map(|e| e.report).collect();
+    let mut closed: BTreeSet<Address> = recorded.iter().map(|e| e.last).collect();
+    let used: BTreeSet<Address> = recorded.iter().filter_map(|e| e.ended_by).collect();
     let mut due = Vec::new();
-    for (run, (_, head)) in &runs.heads {
-        let report = run
+    for (run, (_, last)) in &runs.lasts {
+        let ending = run
             .agent_id
             .is_some()
-            .then(|| runs.report(run))
+            .then(|| runs.ended_by(run))
             .flatten()
-            .filter(|(at, _)| !reported.contains(at));
-        let ended = runs.ended_sessions.contains(&run.harness_session);
-        let (cause, report) = match report {
+            .filter(|(at, _)| !used.contains(at));
+        let ended = runs.ended_harness_sessions.contains(&run.harness_session);
+        let (cause, ended_by) = match ending {
             Some((at, cause)) => (cause, Some(at)),
-            None if ended => (Cause::SessionEnd, None),
+            None if ended => (Cause::HarnessSessionEnd, None),
             None => continue,
         };
-        if lasts.insert(*head) {
+        if closed.insert(*last) {
             due.push(RunEnd {
-                last: *head,
+                last: *last,
                 cause,
-                report,
+                ended_by,
             });
         }
     }
@@ -344,8 +351,8 @@ pub fn logs(store: &Store) -> Result<Vec<Log>, StoreError> {
 
 /// One writer's log as far as it was read.
 #[derive(Debug, Default)]
-struct Cursor {
-    events: Vec<(Seq, Facts)>,
+struct ReadLog {
+    events: Vec<(Seq, Marks)>,
     /// Its lines name a harness session not asked for.
     skipped: bool,
 }
@@ -354,36 +361,36 @@ struct Cursor {
 /// each event is read once.
 #[derive(Debug, Default)]
 pub struct Tracker {
-    writers: BTreeMap<WriterId, Cursor>,
+    writers: BTreeMap<WriterId, ReadLog>,
     recorded: Option<Vec<RunEnd>>,
 }
 
 impl Tracker {
     /// Reads what each run's writer gained: all of them, or those whose
-    /// lines name a harness session of `sessions`.
+    /// lines name a harness session of `harness_sessions`.
     fn read(
         &mut self,
         store: &Store,
-        sessions: Option<&BTreeSet<String>>,
+        harness_sessions: Option<&BTreeSet<String>>,
     ) -> Result<(), StoreError> {
         for seat in store.seats()?.iter().filter(|s| !is_device_seat(s)) {
-            let cursor = self.writers.entry(seat.writer).or_default();
-            while let Some(next) = cursor
+            let read_log = self.writers.entry(seat.writer).or_default();
+            while let Some(next) = read_log
                 .events
                 .last()
                 .map_or(Some(Seq::FIRST), |(s, _)| s.next())
-                .filter(|_| !cursor.skipped)
+                .filter(|_| !read_log.skipped)
             {
                 let Some(event) = store.event(Address::new(seat.writer, next))? else {
                     break;
                 };
-                let facts = Facts::of(event.link.header.kind, event.content.as_ref());
-                cursor.skipped = facts
+                let marks = Marks::of(event.link.header.kind, event.content.as_ref());
+                read_log.skipped = marks
                     .run
                     .as_ref()
-                    .zip(sessions)
+                    .zip(harness_sessions)
                     .is_some_and(|(run, wanted)| !wanted.contains(&run.harness_session));
-                cursor.events.push((next, facts));
+                read_log.events.push((next, marks));
             }
         }
 
@@ -402,7 +409,7 @@ impl Tracker {
     }
 
     /// Records in `device`, the device seat's writer, each run end the
-    /// runs of the harness sessions `sessions` call for and the record
+    /// runs of the harness harness_sessions `harness_sessions` call for and the record
     /// holds none of; how many it recorded.
     ///
     /// # Errors
@@ -412,10 +419,10 @@ impl Tracker {
         &mut self,
         store: &mut Store,
         device: WriterId,
-        sessions: &BTreeSet<String>,
+        harness_sessions: &BTreeSet<String>,
         entropy: &mut dyn Entropy,
     ) -> Result<usize, IngestError> {
-        self.read(store, Some(sessions))?;
+        self.read(store, Some(harness_sessions))?;
         let held = match self.recorded.take() {
             Some(held) => held,
             None => recorded(store)?,

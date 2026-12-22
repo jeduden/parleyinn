@@ -34,7 +34,7 @@
 //! them is redacted too.
 
 pub mod completion;
-pub mod line_facts;
+pub mod event_marks;
 pub mod live;
 pub mod observed;
 pub mod prompt;
