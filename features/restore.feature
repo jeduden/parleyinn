@@ -41,7 +41,7 @@ Feature: Restore and injection (INJ)
     And TrustedText is built only from qualifying pins, sanitized structural fields and fixed text ParleyInn ships
     And the restore builder signature accepts no type but TrustedText
 
-  @INJ-04 @P0 @I2 @pending
+  @INJ-04 @P0 @I2
   Scenario: a restore block on a prompt is off by default and audited when on
     Given an isolated ParleyInn home
     And an agent run with a Claude Code transcript "prior-history"

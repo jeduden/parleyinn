@@ -15,6 +15,13 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
   counted and audited under `hook_order_not_taken`. While one waits to be
   taken into the store, `parinn result-receipt make` signs every result
   `unbound`.
+- A `SessionStart` with source `startup`, `resume`, `clear` or `fork`
+  now returns a restore block of the qualifying pins, with the recall
+  hint once the node's personal
+  room has history (INJ-02; the landmark index is not built yet).
+- With `restore_block.on_prompt` on, off by default, a prompt returns the
+  same block, and the audit log records each injection; an audit log
+  that cannot take the entry keeps the block back. INJ-04 is met.
 - Each writer's hash chain is SHA-384 and names its hash (REC-31,
   REC-10). `parinn verify` refuses a digest of another hash, and a
   store of an older encoding is refused; both exit 3 and are counted and
