@@ -371,8 +371,11 @@ pub(crate) fn vet_declared(
 }
 
 /// Adds each pin the recorded `settings` declare whose text no pin of
-/// the personal room holds yet, in slot order, as `place` adds one, and
-/// returns how many it added. A pin held already with another pin type
+/// the personal room holds, in slot order, as `place` adds one, and
+/// returns how many it added. It does not add again a pin the person
+/// unpinned or edited: one that `before`, the settings of the acceptance
+/// before this one, declared under the same slot with that text, and that
+/// was once pinned with the declared pin type and pin priority. A pin held already with another pin type
 /// or pin priority is said so: a pin keeps both, and only an unpin then a
 /// new pin changes them (PIN-01, ADM-04, PIN-04).
 pub(crate) fn place_declared(
@@ -380,14 +383,16 @@ pub(crate) fn place_declared(
     ctx: &Context,
     operation: &'static str,
     settings: &serde_json::Value,
+    before: &serde_json::Value,
     stderr: &mut dyn Write,
 ) -> Result<usize, u8> {
-    let held = act::acts(&taking.store, &taking.node)
-        .map_err(|e| failed(operation, &e, stderr))
-        .map(|acts| pin::pins(&acts))?;
+    let acts = act::acts(&taking.store, &taking.node).map_err(|e| failed(operation, &e, stderr))?;
+    let held = pin::pins(&acts);
+    let before = declared_adds(before);
     let mut added = 0;
     let mut placed: Vec<String> = Vec::new();
-    for (_, add) in declared_adds(settings) {
+    for (slot, add) in declared_adds(settings) {
+        let declared_before = before.iter().any(|(s, b)| *s == slot && b.text == add.text);
         match held.iter().find(|p| p.text == add.text) {
             Some(p) if p.pin_type != add.pin_type || p.priority != add.priority => {
                 // Audited and counted: only an unpin then a new pin changes
@@ -402,6 +407,8 @@ pub(crate) fn place_declared(
             }
             Some(_) => {}
             None if placed.contains(&add.text) => {}
+            None if declared_before
+                && pin::ever_pinned(&acts, &add.text, &add.pin_type, add.priority) => {}
             None => {
                 placed.push(add.text.clone());
                 place(taking, ctx, operation, add, stderr)?;

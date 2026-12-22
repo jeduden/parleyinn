@@ -87,6 +87,10 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
   current version.
   `parinn pin list` shows each pin's address and version, and `--json`
   replaces `seq` with `address`, `version` and `versions`.
+- `parinn configuration accept` no longer adds a configuration pin's
+  declared text again after `parinn pin edit` or `parinn pin unpin`, as
+  long as the last acceptance declared that text under the same slot
+  (PIN-01).
 
 ## v0.2.0, 5 December 2026
 
