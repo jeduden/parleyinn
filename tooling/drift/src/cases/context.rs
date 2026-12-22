@@ -218,7 +218,7 @@ pub(super) fn review_consent_cases() -> Vec<Case> {
             Injection::replace(
                 "tooling/review-bundle/src/analysis.rs",
                 "        eng_29_record: guard.record,\n",
-                "        eng_29_record: guard.record.filter(|_| !consents.is_empty()),\n",
+                "        eng_29_record: guard.record.filter(|_| consent != &Consent::default()),\n",
             ),
             check(),
             want,

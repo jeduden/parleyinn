@@ -94,7 +94,8 @@ pub fn build(
     write(&main.join(DIFF), &diff::all(&changes))?;
     fs::create_dir_all(main.join(REPORTS)).map_err(|e| format!("{REPORTS}: {e}"))?;
     write(&main.join(PATTERNS), &patterns(host, &main, &mut notes))?;
-    write(&main.join(CONSENT), &consent(case.consent.as_deref()))?;
+    let consented = case.consent.as_ref().map(|_| diff::all(&changes));
+    write(&main.join(CONSENT), &consent(consented.as_deref()))?;
     // The workflow builds the bundle from the whole tree, then moves its
     // instruction files out, so a specialist's diff is built alike.
     let (class, touched) = bundle(&main, &pr_head)?;
@@ -204,13 +205,14 @@ fn patterns(host: &dyn Host, main: &Path, notes: &mut Vec<String>) -> String {
     }
 }
 
-/// The stakeholder's comments: one consenting comment, or none.
-fn consent(body: Option<&str>) -> String {
-    match body {
-        Some(body) => serde_json::json!([{
+/// The stakeholder's comments: one `/consent` to every file of the diff
+/// `consented`, or none.
+fn consent(consented: Option<&str>) -> String {
+    match consented {
+        Some(diff) => serde_json::json!([{
             "author": "stakeholder",
             "at": "2026-01-01T00:00:00Z",
-            "body": body,
+            "files": review_bundle::consent::digests(diff),
         }])
         .to_string(),
         None => "[]".to_owned(),

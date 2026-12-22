@@ -244,6 +244,7 @@ Feature: Engineering quality (ENG)
     And every pull request needs an approval from a reviewer other than its author
     And every pull request needs the "review-gate" check, taken from the reviewer app alone
     And the review workflow's review job and its evaluation's job check the head out with its history and have git merge it into main before the review bundle, the evaluation plan or the cases read it, as the local review does, none reads the head alone, and review-run is told the head, not git's merge of it
+    And a stakeholder's consent is only a code owner's pull-request comment that says "/consent", posted through no app and never edited, and it consents to the diffs the reviewer app's review before it listed on its last line, which no agent's text can be, and to no others
     And git's merge of the head reads only the branch's own change of a branch that merged main and another pull request apart, once main merged that one, of a branch behind main and of a head that holds main, which it leaves as it is, and refuses a head that does not merge with main, naming the file that conflicts
     And CODEOWNERS names the stakeholder on what guides the review: the agent instructions, the review's code, cases and scorecard, CI and the merge rules, the manifests and tool pins CI builds and checks with, the bans and acceptances CI holds the code to, and the linter configuration
     And CODEOWNERS names no code owner on any other path
@@ -342,6 +343,7 @@ Feature: Engineering quality (ENG)
     Given the repository checkout
     When a change to an invariant, to a requirement ENG-29 names or to ENG-29 itself is proposed
     Then it lands only with an accepted ADR that records a named human security reviewer's approval
+    And it lands only with the stakeholder's "/consent" to the diff of each file that holds the change
     And until that ADR is accepted, every B1, B2 or B3 component is built only as a prototype
     And evidence from the release build proves no release artifact or tagged release contains prototype code
 
@@ -398,7 +400,7 @@ Feature: Engineering quality (ENG)
     When the size check reads a tree with a listed file grown, a listed file shrunk but still past its limit, a file past its limit that is not listed, a listed file that fits and a listed file that is gone
     Then it names the grown file, the shrunk file, the unlisted file, the file that fits and the file that is gone
     And it names no file held at its listed size or within its limit
-    And the review bundle blocks a change that adds a file to the size list or raises a file's listed lines until a stakeholder comment names the size list, and blocks no change that only lowers them
+    And the review bundle blocks a change that adds a file to the size list or raises a file's listed lines until the stakeholder consents to the size list's diff, and blocks no change that only lowers them
 
   @ENG-35 @P0 @pending
   Scenario: a breach of the domain model's terms or of its rules for names is reported as a finding linked to ENG-35

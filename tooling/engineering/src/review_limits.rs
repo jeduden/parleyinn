@@ -14,6 +14,7 @@ use std::fs;
 use std::path::Path;
 
 use review_bundle::cli;
+use review_bundle::consent::Consent;
 use review_bundle::limits::{LIMITS, RUST_LINES};
 use review_bundle::size_list::SIZE_LIST;
 use review_bundle::{BLOCKING, Snapshot, analyse};
@@ -269,30 +270,27 @@ pub fn no_nit(built: &Built) -> Vec<String> {
         .collect()
 }
 
-/// A stakeholder comment that names the size list.
-const NAMES_THE_SIZE_LIST: &str = "consenting: tooling/engineering/oversize.txt";
-
 /// The changes to the size list the bundle is held to: the changed
-/// lines, whether a stakeholder comment names the size list, whether
+/// lines, whether a stakeholder /consent covers the size list, whether
 /// the bundle must block, and what the change is.
 const SIZE_LIST_CHANGES: [(&str, bool, bool, &str); 4] = [
     (
         "-crates/a/src/lib.rs 1100\n+crates/a/src/lib.rs 1101\n",
         false,
         true,
-        "a raised file with no stakeholder comment",
+        "a raised file with no stakeholder /consent",
     ),
     (
         "+crates/b/src/lib.rs 1001\n",
         false,
         true,
-        "an added file with no stakeholder comment",
+        "an added file with no stakeholder /consent",
     ),
     (
         "-crates/a/src/lib.rs 1100\n+crates/a/src/lib.rs 1101\n",
         true,
         false,
-        "a raised file with a stakeholder comment that names the size list",
+        "a raised file with a stakeholder /consent to the size list",
     ),
     (
         "-crates/a/src/lib.rs 1100\n+crates/a/src/lib.rs 1099\n",
@@ -304,23 +302,24 @@ const SIZE_LIST_CHANGES: [(&str, bool, bool, &str); 4] = [
 
 /// Whether the review bundle's deterministic findings block at the size
 /// list, citing ENG-34, for a change of the size list by `lines`, with
-/// a stakeholder comment that names the size list when `named`.
-fn blocks_at_the_size_list(lines: &str, named: bool) -> bool {
+/// a stakeholder's `/consent` to its diff when `consented`.
+fn blocks_at_the_size_list(lines: &str, consented: bool) -> bool {
     let diff = format!("diff --git a/{SIZE_LIST} b/{SIZE_LIST}\n{lines}");
-    let consents: Vec<String> = named
-        .then(|| NAMES_THE_SIZE_LIST.to_owned())
-        .into_iter()
-        .collect();
+    let consent = if consented {
+        Consent::to(&diff)
+    } else {
+        Consent::default()
+    };
     let tree = Snapshot::default();
 
-    analyse(&tree, &tree, &diff, &consents)
+    analyse(&tree, &tree, &diff, &consent)
         .findings
         .iter()
         .any(|f| f.path == SIZE_LIST && f.severity == BLOCKING && f.body.contains("(ENG-34)"))
 }
 
 /// The problems when `blocks` does not block exactly the changes that
-/// lengthen the size list with no stakeholder comment naming it.
+/// lengthen the size list with no stakeholder /consent to it.
 fn size_list_problems(blocks: impl Fn(&str, bool) -> bool) -> Vec<String> {
     SIZE_LIST_CHANGES
         .iter()

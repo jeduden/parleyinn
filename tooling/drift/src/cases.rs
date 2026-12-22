@@ -199,6 +199,7 @@ fn late_cases() -> Vec<Case> {
         review_ids_grading_cases(),
         world::review_world_cases(),
         merged_head::review_merged_head_cases(),
+        vec![merged_head::review_app_consent_case()],
         review_plan_model_cases(),
         review_logs::review_listed_cases(),
         assembly::cases(),

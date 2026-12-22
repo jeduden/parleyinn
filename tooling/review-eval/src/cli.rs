@@ -44,7 +44,7 @@ pub const EXIT_LEAKED: u8 = 3;
 
 /// How to call it.
 pub const USAGE: &str = "usage: review-eval check [--checkout DIR] [--tree DIR] [--cases DIR]
-       review-eval plan --base DIR --head DIR [--consent FILE] [--out FILE]
+       review-eval plan --base DIR --head DIR [--consent FILE --diff FILE] [--out FILE]
        review-eval run --out DIR (--component NAME)... | --all | --plan FILE
                        [--checkout DIR] [--tree DIR] [--cases DIR] [--base-cases DIR]
                        [--model MODEL] [--credential DIR]
@@ -258,17 +258,22 @@ fn check_command(flags: &Flags, stdout: &mut dyn Write) -> Result<u8, Problem> {
 }
 
 fn plan_command(flags: &Flags, stdout: &mut dyn Write) -> Result<u8, Problem> {
-    only(flags, &["base", "head", "out", "consent"])?;
+    only(flags, &["base", "head", "out", "consent", "diff"])?;
     let base = required(flags, "base")?;
     let head = required(flags, "head")?;
     let mut planned = plan::between(Path::new(&base), Path::new(&head))?;
     // The stakeholder's comments, as the review collects them: a case
-    // file one of them names judges as the pull request has it (ENG-21).
+    // file whose diff they cover judges as the pull request has it
+    // (ENG-21).
     if let Some(file) = one(flags, "consent")? {
-        let unread = |e: String| format!("read {file}: {e}");
-        let json = fs::read_to_string(&file).map_err(|e| unread(e.to_string()))?;
-        let consents = review_bundle::cli::consents(&json).map_err(unread)?;
-        planned = plan::consented(Path::new(&base), Path::new(&head), planned, &consents)?;
+        let unread = |file: &str, e: String| format!("read {file}: {e}");
+        let json = fs::read_to_string(&file).map_err(|e| unread(&file, e.to_string()))?;
+        let consent = review_bundle::consent::read(&json).map_err(|e| unread(&file, e))?;
+        let diff = required(flags, "diff")?;
+        let bytes = fs::read(&diff).map_err(|e| unread(&diff, e.to_string()))?;
+        let digests = review_bundle::consent::digests(&String::from_utf8_lossy(&bytes));
+        let (base, head) = (Path::new(&base), Path::new(&head));
+        planned = plan::consented(base, head, planned, &consent, &digests)?;
     }
     if let Some(out) = one(flags, "out")? {
         let text = serde_json::to_string_pretty(&planned).map_err(|e| e.to_string())?;
@@ -471,7 +476,7 @@ fn read_plan(file: &str) -> Result<Vec<Planned>, Problem> {
 }
 
 /// Main's cases, when `--base-cases` names them, with the case files
-/// the plan of `--plan` says a stakeholder comment consents to: those
+/// the plan of `--plan` says a stakeholder's `/consent` covers: those
 /// judge as the pull request has them (ENG-21).
 fn base_cases(flags: &Flags) -> Result<Option<check::Base>, Problem> {
     let Some(cases) = one(flags, "base-cases")? else {

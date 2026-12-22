@@ -1,12 +1,13 @@
 //! Compares main's tree with the pull request's: which requirements and
 //! scenarios changed, which the diff names, the review class, and the
 //! findings a machine can decide alone. It reads nothing but its inputs:
-//! the stakeholder's consenting comments arrive as the command line read
-//! them.
+//! what the stakeholder consented to arrives as the command line read
+//! it.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
+use crate::consent::{self, Consent};
 use crate::{BLOCKING, Finding, NIT, Snapshot, diff, dispatch, owners, size_list};
 
 /// The invariants file ENG-29 guards.
@@ -147,6 +148,10 @@ pub struct Analysis {
     /// and no agent is shown one: a comment changes them, and what an
     /// agent reads does not turn on a comment (ENG-37).
     pub on_consent: Vec<Finding>,
+    /// The digest of the diff of each file the change needs consent
+    /// for, whatever the comments say: what the posted review carries,
+    /// so a `/consent` after it names these diffs.
+    pub consentable: BTreeMap<String, String>,
     /// The agents the review runs (ENG-28).
     pub dispatch: dispatch::Dispatch,
     /// Each specialist with the changed files it reads.
@@ -154,13 +159,13 @@ pub struct Analysis {
 }
 
 /// Compares `base`, main's tree, with `head`, the pull request's, whose
-/// diff against main is `diff`. `consents` are the bodies of the
-/// stakeholder's comments on the pull request that consent: each to the
-/// owned paths it names (ENG-21) and to a lengthened size list when it
-/// names the size list (ENG-34), and any one of them to an ENG-29
-/// change.
+/// diff against main is `diff`. `consent` is what the stakeholder's
+/// `/consent` comments on the pull request cover: the diff of an owned
+/// path (ENG-21), of a file an ENG-29 change edits and of a lengthened
+/// size list (ENG-34).
 #[must_use]
-pub fn analyse(base: &Snapshot, head: &Snapshot, diff: &str, consents: &[String]) -> Analysis {
+pub fn analyse(base: &Snapshot, head: &Snapshot, diff: &str, consent: &Consent) -> Analysis {
+    let now = consent::digests(diff);
     let diff::Paths { paths, unparsed } = diff::changed_paths(diff);
     let patterns = owners::patterns(&base.codeowners);
     let owned: Vec<String> = paths
@@ -179,18 +184,21 @@ pub fn analyse(base: &Snapshot, head: &Snapshot, diff: &str, consents: &[String]
         .filter(|id| known.contains(id.as_str()))
         .collect();
     let mut findings = ratchet(base, head);
-    let guard = eng_29(base, head, &paths, &requirements, !consents.is_empty());
+    let covered = |p: &str| consent.covers(p, &now);
+    let guard = eng_29(base, head, &paths, &requirements, &covered);
     findings.extend(guard.unrecorded);
-    let unconsented: Vec<&String> = owned
+    let unconsented: Vec<&String> = owned.iter().filter(|p| !covered(p)).collect();
+    let lengthens = !size_list::lengthened(diff).is_empty();
+    let consentable: BTreeMap<String, String> = owned
         .iter()
-        .filter(|p| !consents.iter().any(|c| owners::names(&patterns, c, p)))
+        .chain(guard.files.iter())
+        .map(String::as_str)
+        .chain(lengthens.then_some(size_list::SIZE_LIST))
+        .filter_map(|p| now.get(p).map(|d| (p.to_owned(), d.clone())))
         .collect();
-    let names_the_size_list = consents
-        .iter()
-        .any(|c| owners::names(&patterns, c, size_list::SIZE_LIST));
     let on_consent: Vec<Finding> = (guard.unconsented.into_iter())
         .chain(stakeholder_paths(&owned, &unconsented))
-        .chain(size_list::finding(diff, names_the_size_list))
+        .chain(size_list::finding(diff, covered(size_list::SIZE_LIST)))
         .collect();
     findings.extend(on_consent.iter().cloned());
     findings.extend(unparsed.iter().map(|h| nit(h, UNPARSED)));
@@ -246,19 +254,20 @@ pub fn analyse(base: &Snapshot, head: &Snapshot, diff: &str, consents: &[String]
         findings,
         eng_29_record: guard.record,
         on_consent,
+        consentable,
         dispatch,
         scopes,
     }
 }
 
-/// How many unconsented paths the ENG-21 finding lists before it counts
-/// the rest.
-const LISTED: usize = 10;
+/// What a finding that waits on consent ends with: what to comment.
+pub const HOW_TO_CONSENT: &str =
+    "a pull-request comment of /consent alone consents to the diffs listed here";
 
 /// ENG-21: a change to a path CODEOWNERS assigns needs the stakeholder's
-/// consent, by a comment that names it. Blocks at the first of the
-/// `unconsented` paths, listing them; when every `owned` path is
-/// consented, a nit that names the paths.
+/// consent to its diff. Blocks at the first of the `unconsented` paths,
+/// listing every one, since `/consent` covers what is listed; when every
+/// `owned` path is consented, a nit that names the paths.
 fn stakeholder_paths(owned: &[String], unconsented: &[&String]) -> Option<Finding> {
     let first = owned.first()?;
     let Some(blocked) = unconsented.first() else {
@@ -268,27 +277,19 @@ fn stakeholder_paths(owned: &[String], unconsented: &[&String]) -> Option<Findin
             severity: NIT,
             body: format!(
                 "this change touches paths CODEOWNERS assigns ({}) (ENG-21), and a \
-                 stakeholder comment names each of them, consenting to it",
+                 stakeholder's /consent covers the diff of each of them",
                 owned.join(", ")
             ),
         });
     };
-    let listed: Vec<&str> = unconsented
-        .iter()
-        .take(LISTED)
-        .map(|p| p.as_str())
-        .collect();
-    let more = match unconsented.len().saturating_sub(LISTED) {
-        0 => String::new(),
-        n => format!(" and {n} more"),
-    };
+    let listed: Vec<&str> = unconsented.iter().map(|p| p.as_str()).collect();
     Some(Finding {
         path: (*blocked).clone(),
         line: 0,
         severity: BLOCKING,
         body: format!(
-            "this change touches paths CODEOWNERS assigns (ENG-21) that no stakeholder \
-             comment names, so none consents to them: {}{more}",
+            "this change touches paths CODEOWNERS assigns (ENG-21) whose diffs no \
+             stakeholder /consent covers: {}; {HOW_TO_CONSENT}",
             listed.join(", ")
         ),
     })
@@ -516,15 +517,15 @@ fn ratchet(base: &Snapshot, head: &Snapshot) -> Vec<Finding> {
 /// I2 review, or to ENG-29 itself, which holds that list, lands only
 /// with an accepted decision record, changed
 /// in the same pull request, that names ENG-29 and what it covers, and
-/// with the stakeholder's consent: `consent`, a consenting comment on
-/// the pull request, whatever paths it names. Returns a finding for
+/// with the stakeholder's consent to the diff of each file the change
+/// guards, which `covered` says of a path. Returns a finding for
 /// each that is missing, and the record when the change has one.
 fn eng_29(
     base: &Snapshot,
     head: &Snapshot,
     paths: &[String],
     requirements: &BTreeMap<String, Change>,
-    consent: bool,
+    covered: &dyn Fn(&str) -> bool,
 ) -> Guard {
     let marked = marked_for_i2_review(base);
     let changed: Vec<&String> = requirements
@@ -562,6 +563,21 @@ fn eng_29(
             .and_then(|id| requirement_path(head, id).or_else(|| requirement_path(base, id)))
             .unwrap_or_default()
     };
+    let ids = changed
+        .iter()
+        .map(|id| id.as_str())
+        .chain(own.then_some(ENG_29));
+    let mut files: BTreeSet<String> = ids
+        .flat_map(|id| [requirement_path(base, id), requirement_path(head, id)])
+        .flatten()
+        .chain(invariant.then(|| INVARIANTS.to_owned()))
+        .filter(|f| paths.contains(f))
+        .collect();
+    // A guarded change the trees hold in no file the diff names: the
+    // consent is then for every file the diff changes.
+    if files.is_empty() {
+        files.extend(paths.iter().cloned());
+    }
     let finding = |missing: &str| Finding {
         path: path.clone(),
         line: 0,
@@ -577,26 +593,40 @@ fn eng_29(
             and_list(&names)
         ))
     });
-    let unconsented = (!consent).then(|| finding("no stakeholder comment consents to it"));
+    let waiting: Vec<&str> = files
+        .iter()
+        .map(String::as_str)
+        .filter(|f| !covered(f))
+        .collect();
+    // With no file to consent to, nothing is covered: it blocks.
+    let unconsented = (files.is_empty() || !waiting.is_empty()).then(|| {
+        finding(&format!(
+            "no stakeholder /consent covers the diff of {}; {HOW_TO_CONSENT}",
+            and_list(&waiting)
+        ))
+    });
 
     Guard {
         unrecorded,
         unconsented,
         record,
+        files,
     }
 }
 
 /// What ENG-29 finds of a change it guards, one finding a cause: the
 /// record is the change's to bring, the consent the stakeholder's to
-/// give in a comment.
+/// give with `/consent`.
 #[derive(Debug, Default)]
 struct Guard {
     /// The change lands with no record.
     unrecorded: Option<Finding>,
-    /// No stakeholder comment consents to it.
+    /// No stakeholder `/consent` covers it.
     unconsented: Option<Finding>,
     /// The record it lands with.
     record: Option<Record>,
+    /// The changed files whose diffs the consent is for.
+    files: BTreeSet<String>,
 }
 
 /// `items` as "a, b and c".

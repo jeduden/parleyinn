@@ -1,10 +1,11 @@
 //! ENG-34: the size list only shrinks. A change that adds a file to the
 //! size list, or raises a file's listed lines, is a blocking finding
-//! until a stakeholder comment names the size list; a change that only
+//! until the stakeholder consents to the size list's diff; a change that only
 //! lowers or removes lines raises none, so it waits for no one.
 
 use std::collections::BTreeMap;
 
+use crate::analysis::HOW_TO_CONSENT;
 use crate::{BLOCKING, Finding, NIT, diff};
 
 /// The size list, relative to the root: one file a line,
@@ -50,8 +51,8 @@ pub fn lengthened(diff: &str) -> Vec<String> {
 }
 
 /// ENG-34: the finding for `diff` when it lengthens the size list:
-/// blocking until `consent`, a stakeholder comment that names the size
-/// list, then a nit that names the files.
+/// blocking until `consent`, the stakeholder's `/consent` to the size
+/// list's diff, then a nit that names the files.
 #[must_use]
 pub fn finding(diff: &str, consent: bool) -> Option<Finding> {
     let files = lengthened(diff);
@@ -59,9 +60,12 @@ pub fn finding(diff: &str, consent: bool) -> Option<Finding> {
         return None;
     }
     let (severity, comment) = if consent {
-        (NIT, "a stakeholder comment names")
+        (NIT, "a stakeholder's /consent covers".to_owned())
     } else {
-        (BLOCKING, "no stakeholder comment names")
+        (
+            BLOCKING,
+            format!("{HOW_TO_CONSENT}; no stakeholder /consent covers"),
+        )
     };
 
     Some(Finding {
@@ -70,7 +74,7 @@ pub fn finding(diff: &str, consent: bool) -> Option<Finding> {
         severity,
         body: format!(
             "this change lengthens the size list (ENG-34): it adds or raises {}, and \
-             {comment} {SIZE_LIST}, consenting to it",
+             {comment} the diff of {SIZE_LIST}",
             files.join(", ")
         ),
     })

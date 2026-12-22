@@ -257,14 +257,14 @@ fn a_bundle_that_blocks_no_change_or_every_change_of_the_size_list_is_named() {
     assert_eq!(
         size_list_problems(|_, _| false),
         [
-            "the review bundle does not block at the size list for a raised file with no stakeholder comment",
-            "the review bundle does not block at the size list for an added file with no stakeholder comment",
+            "the review bundle does not block at the size list for a raised file with no stakeholder /consent",
+            "the review bundle does not block at the size list for an added file with no stakeholder /consent",
         ]
     );
     assert_eq!(
         size_list_problems(|_, _| true),
         [
-            "the review bundle blocks at the size list for a raised file with a stakeholder comment that names the size list",
+            "the review bundle blocks at the size list for a raised file with a stakeholder /consent to the size list",
             "the review bundle blocks at the size list for a lowered file",
         ]
     );

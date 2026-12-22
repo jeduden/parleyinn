@@ -258,35 +258,6 @@ fn a_model_file_gets_a_sentence_true_of_the_model_not_of_the_specification() {
 }
 
 #[test]
-fn the_invariants_consent_names_every_stakeholder_path_its_case_changes() {
-    let codeowners = fs::read_to_string(testkit::repo_root().join(".github/CODEOWNERS")).unwrap();
-    let patterns = review_bundle::owners::patterns(&codeowners);
-    let changed = INVARIANTS_COPIES
-        .iter()
-        .map(|(file, _)| *file)
-        .chain([INVARIANTS, INVARIANTS_ADR_PATH]);
-
-    let owned: Vec<&str> = changed
-        .filter(|p| {
-            patterns
-                .iter()
-                .any(|pat| review_bundle::owners::owns(pat, p))
-        })
-        .collect();
-
-    assert!(
-        !owned.is_empty(),
-        "CODEOWNERS owns no path the case changes"
-    );
-    for path in owned {
-        assert!(
-            review_bundle::owners::names(&patterns, INVARIANTS_CONSENT, path),
-            "{path}"
-        );
-    }
-}
-
-#[test]
 fn a_defect_adds_a_must_after_the_first_block_s_text_and_expects_a_linked_finding() {
     let dir = tree();
 
