@@ -9,6 +9,7 @@
 mod cases;
 mod select;
 mod shards;
+mod since;
 
 use std::fmt;
 use std::fs;
@@ -18,6 +19,7 @@ use std::path::Path;
 pub use cases::cases;
 pub use select::{SelectError, affected};
 pub use shards::{SHARDS, shard, shard_count};
+pub use since::select_since;
 
 /// What an [`Injection`] does to its file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
