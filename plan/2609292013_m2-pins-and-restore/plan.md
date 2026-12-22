@@ -53,8 +53,9 @@ statement of other pins and the landmark index stay open.
 | 4     | opus  | `@PIN-01` passes with no row pending, a configuration pin included          |
 | 5     | opus  | `@ADM-03` passes under cucumber; `parinn install` shows its diff            |
 | 6     | opus  | `parinn uninstall` records capture off first; its unit tests pass           |
-| 7     | opus  | `@INJ-03`, `@INJ-06` and `@INJ-09` pass under cucumber                      |
-| 8     | opus  | `@INJ-04` passes under cucumber                                             |
+| 7     | opus  | `@ADM-01` passes under cucumber                                             |
+| 8     | opus  | `@INJ-03`, `@INJ-06` and `@INJ-09` pass under cucumber                      |
+| 9     | opus  | `@INJ-04` passes under cucumber                                             |
 
 ## Phases
 
@@ -85,8 +86,9 @@ footer: |
 | 4   | ✅     | [A configuration pin restores once accepted](phase-4.md)                              |
 | 5   | ✅     | [Install shows its diff and never writes managed settings](phase-5.md)                |
 | 6   | ✅     | [Uninstall turns capture off first and offers every artifact](phase-6.md)             |
-| 7   | ✅     | [The builder takes trusted text, and the block ends with the recall hint](phase-7.md) |
-| 8   | ✅     | [A restore block on a fresh start and on a prompt](phase-8.md)                        |
+| 7   | ✅     | [The plugin registers the hooks and the MCP server](phase-7.md)                       |
+| 8   | ✅     | [The builder takes trusted text, and the block ends with the recall hint](phase-8.md) |
+| 9   | ✅     | [A restore block on a fresh start and on a prompt](phase-9.md)                        |
 <?/catalog?>
 
 ## Acceptance Criteria

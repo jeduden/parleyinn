@@ -19,6 +19,10 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
 - The restore block after a compaction ends with the recall hint, a
   fixed line naming the `event_search` tool (INJ-01), and is returned
   even when no pin restores. INJ-03, INJ-06 and INJ-09 are met.
+- `plugin/build.sh` builds the Claude Code plugin from a release build's
+  executables: it registers the seven hooks, each with its timeout, and
+  the MCP server, and starts the executable of the platform it runs on
+  (ADM-01). No release publishes it yet.
 - A transcript path in a directory under `~/.claude/projects` the
   harness has not made yet now resolves within its transcript root
   (SEC-18): Claude Code 2.1.337 fires `SessionStart` before it writes
