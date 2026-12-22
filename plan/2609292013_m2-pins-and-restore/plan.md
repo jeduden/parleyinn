@@ -56,8 +56,9 @@ landed outside the phases and closes `@SEC-11`.
 | 6     | opus  | `parinn uninstall` records capture off first; its unit tests pass            |
 | 7     | opus  | `@ADM-01` passes under cucumber                                              |
 | 8     | opus  | `@INJ-03`, `@INJ-06` and `@INJ-09` pass under cucumber                       |
-| 9     | opus  | `@INJ-04` passes under cucumber                                              |
-| 10    | opus  | A named end-to-end test: pins over the budget are omitted, named and counted |
+| 9     | opus  | `@ADM-10` passes under cucumber                                              |
+| 10    | opus  | `@INJ-04` passes under cucumber                                              |
+| 11    | opus  | A named end-to-end test: pins over the budget are omitted, named and counted |
 
 ## Phases
 
@@ -90,8 +91,9 @@ footer: |
 | 6   | ✅     | [Uninstall turns capture off first and offers every artifact](phase-6.md)             |
 | 7   | ✅     | [The plugin registers the hooks and the MCP server](phase-7.md)                       |
 | 8   | ✅     | [The builder takes trusted text, and the block ends with the recall hint](phase-8.md) |
-| 9   | ✅     | [A restore block on a fresh start and on a prompt](phase-9.md)                        |
-| 10  | ✅     | [Pins over the pin budget are omitted whole and named](phase-10.md)                   |
+| 9   | ✅     | [Doctor shows each change before it makes a home owner-only](phase-9.md)              |
+| 10  | ✅     | [A restore block on a fresh start and on a prompt](phase-10.md)                       |
+| 11  | ✅     | [Pins over the pin budget are omitted whole and named](phase-11.md)                   |
 <?/catalog?>
 
 ## Acceptance Criteria

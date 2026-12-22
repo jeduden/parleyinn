@@ -147,8 +147,9 @@ pub enum Counter {
     HookBudgetExceeded,
     /// A hook handler failed to record its hook observation (I6).
     HookFailed,
-    /// A `SessionStart` after a compaction answered no restore block
-    /// because the record could not be read (I6, INJ-01).
+    /// A hook answered no restore block it should have: the record
+    /// could not be read, the injection could not be audited, or the
+    /// answer could not be written (I6, INJ-01, INJ-02, INJ-04).
     RestoreFailed,
     /// A pin that restores was left out of a restore block because its
     /// text no longer passes the pin bounds (I3, I6).

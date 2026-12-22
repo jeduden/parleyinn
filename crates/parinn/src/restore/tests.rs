@@ -213,3 +213,114 @@ fn a_setting_that_is_no_count_gives_no_tokens() {
     assert_eq!(tokens(Some(&configuration::Value::Bool(true))), 0);
     assert_eq!(tokens(None), 0);
 }
+
+/// What `emit` wrote and what it asked the audit log to take, the log
+/// answering as `takes` does.
+fn emitted(
+    hook: Hook,
+    stdout: &mut dyn std::io::Write,
+    takes: impl Fn(&Occurrence) -> bool,
+) -> Vec<(Option<Counter>, &'static str)> {
+    let asked = std::cell::RefCell::new(Vec::new());
+    emit(hook, "block", stdout, &|occurrence| {
+        asked.borrow_mut().push(match *occurrence {
+            Occurrence::Degraded {
+                counter, detail, ..
+            } => (Some(counter), detail),
+            Occurrence::Injected { detail, .. } => (None, detail),
+            _ => (None, "another entry"),
+        });
+        takes(occurrence)
+    });
+
+    asked.into_inner()
+}
+
+const INJECTION: (Option<Counter>, &str) = (None, "UserPromptSubmit injection");
+const HELD_BACK: (Option<Counter>, &str) = (
+    Some(Counter::RestoreFailed),
+    "restore block held back: its injection was not audited",
+);
+
+#[test]
+fn a_prompt_s_block_is_written_once_its_injection_is_audited() {
+    let mut out = Vec::new();
+
+    let asked = emitted(Hook::UserPromptSubmit, &mut out, |_| true);
+
+    assert_eq!(out, b"block");
+    assert_eq!(asked, [INJECTION]);
+}
+
+#[test]
+fn a_session_start_s_block_is_written_with_nothing_audited() {
+    let mut out = Vec::new();
+
+    let asked = emitted(Hook::SessionStart, &mut out, |_| true);
+
+    assert_eq!(out, b"block");
+    assert_eq!(asked, []);
+}
+
+#[test]
+fn a_block_held_back_is_counted_whether_the_audit_refuses_or_panics() {
+    let refused = |o: &Occurrence| !matches!(o, Occurrence::Injected { .. });
+    let panics = |o: &Occurrence| match o {
+        Occurrence::Injected { .. } => panic!("audit"),
+        _ => true,
+    };
+
+    let mut out = Vec::new();
+    let asked = emitted(Hook::UserPromptSubmit, &mut out, refused);
+    assert_eq!(
+        (out.as_slice(), asked),
+        (&b""[..], vec![INJECTION, HELD_BACK])
+    );
+
+    let asked = emitted(Hook::UserPromptSubmit, &mut out, panics);
+    assert_eq!(
+        (out.as_slice(), asked),
+        (&b""[..], vec![INJECTION, HELD_BACK])
+    );
+}
+
+#[test]
+fn a_block_that_cannot_be_written_is_counted() {
+    // A slice with no room takes no byte.
+    let mut full: &mut [u8] = &mut [];
+
+    let asked = emitted(Hook::UserPromptSubmit, &mut full, |_| true);
+
+    assert_eq!(
+        asked,
+        [
+            INJECTION,
+            (
+                Some(Counter::RestoreFailed),
+                "restore block could not be written"
+            )
+        ]
+    );
+}
+
+#[test]
+fn a_node_with_nothing_to_restore_gets_the_hint_after_a_compaction_and_no_block_at_a_start() {
+    let dir = testkit::TempDir::new().unwrap();
+    let home = Home::locate(Some(dir.path().join(".parinn").as_os_str()), None).unwrap();
+    home.create().unwrap();
+    let mut store = Store::open(&home.store()).unwrap();
+    let node = Node::open(&home, &mut store, &mut key::random::OsEntropy).unwrap();
+
+    assert_eq!(
+        build(&store, &node, &sources(dir.path()), At::Start)
+            .unwrap()
+            .answer,
+        ""
+    );
+    assert_eq!(
+        build(&store, &node, &sources(dir.path()), At::Compaction)
+            .unwrap()
+            .answer,
+        answer(At::Compaction, &block(&[], &[]))
+    );
+}

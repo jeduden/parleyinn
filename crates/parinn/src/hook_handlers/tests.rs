@@ -308,6 +308,20 @@ fn a_transcript_in_a_project_directory_not_made_yet_holds_offset_zero_unaudited(
 }
 
 #[test]
+fn a_transcript_under_a_root_not_made_yet_holds_offset_zero_unaudited() {
+    // A fresh HOME has no `.claude/projects` when the first
+    // `SessionStart` fires (SEC-18).
+    let mut p = Process::new();
+    let input = session_start(&p, "s1", "startup");
+    fs::remove_dir_all(p.dir.path().join(".claude")).unwrap();
+
+    hook(&mut p, "SessionStart", |_| input);
+
+    assert_eq!(entries(&p), []);
+    assert_eq!(held(&p)[0].observation.offset, Some(0));
+}
+
+#[test]
 fn a_transcript_path_below_a_file_cannot_be_read_and_is_counted_as_a_failure() {
     let mut p = Process::new();
     let file = transcript_path(&p, "s1");
@@ -973,19 +987,4 @@ fn a_prompt_while_on_prompt_is_on_answers_a_restore_block_and_audits_it() {
         audited.contains(&(None, "UserPromptSubmit injection".into())),
         "{audited:?}"
     );
-}
-
-#[test]
-fn a_restore_block_on_a_prompt_the_audit_log_cannot_take_is_kept_back() {
-    let mut p = pinned_with_on_prompt();
-    let audit_log = p.parinn_home().join("audit");
-    let _ = fs::remove_file(&audit_log);
-    let _ = fs::remove_dir_all(&audit_log);
-    fs::create_dir(&audit_log).unwrap();
-
-    let ran = hook(&mut p, "UserPromptSubmit", |p| {
-        user_prompt_submit(p, "s1", "p1", "continue")
-    });
-
-    assert_eq!(ran, (EXIT_OK, String::new(), String::new()));
 }
