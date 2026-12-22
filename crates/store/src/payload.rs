@@ -15,7 +15,8 @@ use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use record::commitment::{CommitmentKey, hmac_sha256};
+use record::commitment::CommitmentKey;
+use record::digest::hmac_sha256;
 use serde_json::Value;
 
 /// The label every payload name's message is.

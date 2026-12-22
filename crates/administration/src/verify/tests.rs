@@ -98,7 +98,7 @@ fn a_changed_header_byte_is_named_by_its_full_address() {
     let stored = f.store.event(f.at(2)).unwrap().unwrap();
     let mut flipped = stored.link.header.commitment.to_string();
     let last = if flipped.ends_with('0') { "1" } else { "0" };
-    flipped.replace_range(63.., last);
+    flipped.replace_range(flipped.len() - 1.., last);
     f.sql(&format!(
         "UPDATE events SET commitment = '{flipped}' WHERE seq = 2 AND writer = '{}'",
         f.ingest.writer
