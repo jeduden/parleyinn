@@ -92,10 +92,16 @@ impl StructuredLog {
         event.record(&mut fields);
         self.limited.fetch_add(fields.limited, Ordering::Relaxed);
         let meta = event.metadata();
+        // The message is the line's own member, not one of its fields.
+        let msg = fields
+            .map
+            .remove("message")
+            .unwrap_or_else(|| Value::String(String::new()));
 
         let line = json!({
             "time": (self.clock)(),
             "level": level(*meta.level()),
+            "msg": msg,
             "target": meta.target(),
             "fields": fields.map,
         });

@@ -454,7 +454,7 @@ fn an_audit_that_fails_is_logged_and_changes_no_exit_status() {
         .filter(|l| l["fields"]["what"] == "audit a result receipt's gap")
         .collect();
     assert_eq!(warned.len(), 3, "each gap's failed audit is logged");
-    assert_eq!(warned[0]["fields"]["message"], "failed");
+    assert_eq!(warned[0]["msg"], "failed");
     assert_eq!(warned[0]["level"], "warn");
 }
 
