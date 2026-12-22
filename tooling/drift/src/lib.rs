@@ -17,7 +17,7 @@ use std::path::Path;
 
 pub use cases::cases;
 pub use select::{SelectError, affected};
-pub use shards::shard;
+pub use shards::{SHARDS, shard, shard_count};
 
 /// What an [`Injection`] does to its file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
