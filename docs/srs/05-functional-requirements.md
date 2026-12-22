@@ -646,9 +646,8 @@ the command exiting 3.
 
 The hash chain, commitments and signed bytes of the record, and the canonical
 digest of every derived artifact, MUST use one canonical encoding: the
-MessagePack encoding of the typed value, as §8.3 fixes it.
-The audit chain (OPS-02) and result receipts (ENG-42) are not under this rule
-and stay RFC 8785 JSON.
+MessagePack encoding of the structured value, as §8.3 fixes it.
+The audit chain (OPS-02) and result receipts (ENG-42) are not under this rule.
 Every digest and signature of the record MUST be taken over an encoding of the
 decoded value, never over bytes as received.
 Decoding MUST be lossless and strict: decoding a value's encoding gives that

@@ -41,9 +41,10 @@ Feature: Short-term and long-term seals, and the digest they and the record rest
     And a record of 40 events, one ingested from a transcript line whose tool input holds the float 0.1 and the integer 9007199254740993, and a canonical digest of a derived artifact
     When the person runs "parinn verify"
     Then the command exits 0
-    And the hash chain, the commitments, the signed bytes and the canonical digest are each taken over the MessagePack encoding of the typed value
+    And the hash chain, the commitments, the signed bytes and the canonical digest are each taken over the MessagePack encoding of the structured value
     And decoding each stored encoding and encoding the result gives the same bytes
     And that event's content holds both numbers digit for digit
+    And a hook observation and an MCP call value holding the same two numbers keep them digit for digit too
     And the audit chain's entries stay RFC 8785 JSON
     And an append whose value has no MessagePack encoding is refused, and an audit entry and the failure count record the refusal
     When one stored header is rewritten as a second spelling of the same value, with a longer integer form
