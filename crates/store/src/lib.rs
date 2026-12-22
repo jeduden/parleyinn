@@ -21,6 +21,7 @@
 pub mod hook;
 mod index_and_seats;
 mod integrity;
+mod merge;
 mod origin;
 pub mod payload;
 mod purge;
