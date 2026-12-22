@@ -192,6 +192,17 @@ fn an_end_observation_is_kept_with_no_hook_order_while_the_store_stays_locked() 
         ),
         "{audited:?}"
     );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+
+        let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        let dir = p.parinn_home().join("held-observations");
+        assert_eq!(mode(&dir), 0o700);
+        for entry in fs::read_dir(&dir).unwrap() {
+            assert_eq!(mode(&entry.unwrap().path()), 0o600);
+        }
+    }
     other.execute_batch("ROLLBACK").unwrap();
     assert_eq!(held(&p).len(), 1, "not in the store while it was locked");
 
@@ -395,7 +406,8 @@ fn a_held_end_observation_taken_but_not_removed_is_counted() {
     assert_eq!(held(&p).len(), 2);
     assert_eq!(audited.len(), 1, "{audited:?}");
     assert!(
-        audited[0].contains("observation held beside the store taken but not removed:"),
+        audited[0].contains("observation held beside the store taken but not removed:")
+            && audited[0].contains("kept"),
         "{audited:?}"
     );
 }

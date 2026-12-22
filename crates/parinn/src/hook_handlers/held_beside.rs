@@ -121,13 +121,16 @@ fn leave(home: &Home, o: &Observation) -> io::Result<()> {
 /// The files of `home` each holding an observation whole: none while
 /// no directory of them has been made.
 fn files(home: &Home) -> io::Result<Vec<PathBuf>> {
-    let listing = match fs::read_dir(home.root().join(DIR)) {
+    // An entry that cannot be listed fails the listing, never drops out.
+    let listed = fs::read_dir(home.root().join(DIR))
+        .and_then(|listing| listing.collect::<io::Result<Vec<_>>>());
+    let listing = match listed {
         Ok(listing) => listing,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(e) => return Err(e),
     };
     Ok(listing
-        .flatten()
+        .into_iter()
         .filter(|entry| !entry.file_name().to_string_lossy().starts_with('.'))
         .map(|entry| entry.path())
         .collect())
