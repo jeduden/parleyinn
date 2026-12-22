@@ -2211,13 +2211,11 @@
     {
       "id": "DM-EK",
       "title": "PIN-08 gives the order but not the fill rule for a pin that does not fit",
-      "status": "deferred",
-      "oq": "OQ-50",
-      "milestone": "M1",
+      "status": "fixed",
       "texts": [
         {
-          "file": "docs/srs/13-open-questions-and-risks.md",
-          "quote": "(k) whether PIN-08 stops at the first ordered pin that does not fit the pin budget left, or skips it and takes later ones that fit"
+          "file": "docs/srs/05f-pins-recall-and-restore-requirements.md",
+          "quote": "MUST omit whole each pin that does not fit what is left of the pin budget and still take each later one that fits"
         }
       ]
     },

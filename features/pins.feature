@@ -97,6 +97,10 @@ Feature: Pins (PIN)
     And each included pin's text is complete and verbatim
     And the restore block names each of the 2 omitted pins by id and states that 2 pins were omitted
     And an audit entry records "2 pins omitted over the pin budget"
+    When the principal adds, in the run's personal room, a constraint pin of 1,200 estimated model tokens with a lower pin priority number than any other pin
+    And the hook "SessionStart" runs with source "compact"
+    Then the restore block omits that pin whole and still includes the 4 later personal-room pins that fit
+    And the restore block names each of the 3 omitted pins by id and states that 3 pins were omitted
 
   @PIN-09 @P1 @pending
   Scenario: doctor warns about a pin that repeats CLAUDE.md text

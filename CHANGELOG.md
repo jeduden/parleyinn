@@ -9,6 +9,14 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
 
 ## Unreleased
 
+- A restore block holds its pins to the pin budget
+  (`pin_budget.max_model_tokens`, default 1,000 estimated model tokens):
+  the personal room's pins first, then intents, pin priority and creating
+  address. A pin that does not fit is omitted whole, later smaller ones
+  are still taken, and the block names each omitted pin by id and room id
+  with their count, also when it omits every pin. The audit log states
+  the count and the `restore_pin_omitted` counter counts each such block.
+  PIN-08's scenario stays `@pending` until room joins ship.
 - A `SessionStart` with source `startup`, `resume`, `clear` or `fork`
   now returns a restore block of the qualifying pins, with the recall
   hint once the node's personal
