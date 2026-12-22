@@ -452,3 +452,33 @@ Feature: Provenance and trust (PRV)
     When two "minted anew" inceptions wait, and the person runs "parinn device-key rotate" to record a "recovered"
     Then it is refused until the person names one "minted anew" by digest, after ParleyInn shows the seat that recorded each, whether the replaced key is in the key store, each certificate record after its chain head and each pin that would start restoring, with its text escaped
     And a recorded I2 security review of this requirement exists before it ships
+
+  @PRV-19 @P0 @I2 @I6 @I8 @I10 @pending
+  Scenario Outline: keys are composites, signatures are hybrid, and a node rejects an Ed25519-only object, counted and audited, whatever a setting says
+    Given an isolated ParleyInn home with no authenticator
+    And every setting and managed-policy entry ParleyInn reads is at its most permissive
+    When ParleyInn starts for the first time
+    Then the device key is a composite of an Ed25519 key and an ML-DSA-87 key, and its key id and fingerprint cover both
+    And its seat certificates and key events carry both signatures over the same bytes, naming the algorithm set
+    When an "<object>" signed with Ed25519 alone reaches the node
+    Then the node rejects it, it takes no effect, and an audit entry and the failure count record the rejection
+    When the same object arrives naming only Ed25519 as its algorithm set, while its signing key declared Ed25519 and ML-DSA-87
+    Then it is rejected the same way
+    When the same object arrives signed by a key that declared Ed25519 alone
+    Then it is rejected the same way
+    When the same object arrives with a hybrid signature by a key that declared Ed25519 and ML-DSA-87
+    Then it is accepted
+    And a short-term seal, one Ed25519 signature over this node's own writer, is accepted and reads "short-term sealed"
+    And a seat key's Ed25519 countersignature of a seat certificate is accepted only beside both signatures of that certificate
+    And a sealed range another node or a paired phone made whose head only a short-term seal covers is rejected, counted and audited
+    And "parinn result-receipt check" refuses a receipt or a key-list line that is Ed25519-only, counted and named
+    And a recorded I2 security review of this requirement exists before it ships
+
+    Examples:
+      | object           |
+      | key event        |
+      | seat certificate |
+      | principal act    |
+      | room act         |
+      | long-term seal   |
+      | result receipt   |

@@ -68,3 +68,10 @@ way. Use the `release.yml` identity and
 `--predicate-type https://spdx.dev/Document/v2.3`.
 The result receipt action's archive, `result-receipt-action.tar.gz`,
 verifies like a binary, with the `release-build.yml` identity.
+
+## Post-quantum signatures
+
+Release signing is classical: Sigstore keyless signatures, build
+provenance and the SBOM attestation. ParleyInn adds no post-quantum
+signature of its own to a release, and will use Sigstore's once its
+public services ship it.
