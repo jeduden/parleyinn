@@ -15,6 +15,10 @@ if [ -e "$out" ]; then
 fi
 
 cp -R "${0%/*}/bundle" "$out"
+mkdir -p "$out/core"
+# The command every registration names; its source keeps the .sh that
+# says which review specialist reads it.
+cp "${0%/*}/launcher.sh" "$out/core/parinn"
 
 # carry ARTIFACT PATH: one platform's executable, at PATH in the plugin.
 carry() {

@@ -17,7 +17,8 @@ BDD coverage decision: `@ADM-01` drops `@pending` and binds in
 `@pending` until its plugin steps are bound. No `@S<n>` scenario applies.
 
 Design. `plugin/bundle` holds the manifest, the hook registrations with
-the timeouts of §9.1, the MCP registration and a launcher. `plugin/build.sh`
+the timeouts of §9.1 and the MCP registration; `plugin/launcher.sh`
+is the launcher. `plugin/build.sh`
 copies it and adds each release target's executable. A plugin has no
 per-platform variable, so every registration names `core/parinn`: a shell
 script that replaces itself with the executable `uname` calls for, while
