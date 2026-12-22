@@ -1,0 +1,8 @@
+# Ids the Markdown names that have no definition, each with why. The
+# `every_id_named_in_markdown_resolves` test reads this list, and fails
+# on an entry that resolves or is named nowhere.
+ENG-19 retired (docs/srs/index.md, 2.35-draft)
+LANE-07 retired, its id left unused
+PEER-08 retired, its id left unused
+PIN-07 retired (docs/srs/index.md)
+ADR-2610050717 a draft in a closed pull request, cited as history by OQ-33
