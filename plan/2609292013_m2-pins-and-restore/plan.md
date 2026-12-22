@@ -83,7 +83,7 @@ footer: |
 | 3   | ✅     | [A pin survives one compaction in the restore block](phase-3.md)               |
 | 4   | ✅     | [A configuration pin restores once accepted](phase-4.md)                       |
 | 5   | ✅     | [Install shows its diff and never writes managed settings](phase-5.md)         |
-| 6   | 🔳     | [Uninstall turns capture off first and offers every artifact](phase-6.md)      |
+| 6   | ✅     | [Uninstall turns capture off first and offers every artifact](phase-6.md)      |
 | 7   | ✅     | [An edit adds a pin version and keeps every earlier one](phase-7.md)           |
 <?/catalog?>
 
