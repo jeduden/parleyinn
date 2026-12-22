@@ -15,7 +15,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use ::record::commitment::commit;
-use ::record::digest::Digest;
+use ::record::digest::{Digest, RecordDigest};
 use ::record::id::WriterId;
 use cucumber::{given, then};
 use key::KeyError;
@@ -390,7 +390,11 @@ impl Entropy for Seeded {
 
 /// The writer id and chain head an ingest of `transcript` gives in a
 /// fresh home under `dir`, its random source seeded with `seed`.
-fn seeded_ingest(dir: &Path, transcript: &Path, seed: u64) -> Result<(WriterId, Digest), String> {
+fn seeded_ingest(
+    dir: &Path,
+    transcript: &Path,
+    seed: u64,
+) -> Result<(WriterId, RecordDigest), String> {
     let home = administration::home::Home::locate(Some(dir.join(".parinn").as_os_str()), None)
         .map_err(|e| e.to_string())?;
     let redactor = redaction::Redactor::new(&[]).map_err(|e| e.to_string())?.0;

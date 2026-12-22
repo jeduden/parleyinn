@@ -14,7 +14,7 @@ fn seq(n: u64) -> Seq {
 /// Appends one event to `log`, citing `heads`, chained to the log's
 /// last event.
 fn append(log: &mut Vec<Link>, w: WriterId, heads: Vec<SeenHead>) {
-    let prev_hash = log.last().map_or(Digest::ZERO, |l| l.hash);
+    let prev_hash = log.last().map_or(RecordDigest::ZERO, |l| l.hash);
     let header = EventHeader {
         address: Address::new(w, seq(log.len() as u64 + 1)),
         kind: EventKind::UnparsedLine,
@@ -95,7 +95,7 @@ fn a_gap_a_foreign_event_or_a_broken_link_is_named() {
     );
 
     let mut relinked = base.clone();
-    relinked[2].header.prev_hash = Digest::ZERO;
+    relinked[2].header.prev_hash = RecordDigest::ZERO;
     relinked[2].hash = relinked[2].header.hash();
     assert_eq!(
         check_writer(a, &relinked),
@@ -108,7 +108,7 @@ fn a_cited_head_must_name_an_event_of_another_writer_by_its_hash() {
     let (a, b) = (writer(1), writer(2));
 
     let mut wrong = two_writers(2);
-    wrong.get_mut(&b).unwrap()[0].header.heads[0].head = Digest::ZERO;
+    wrong.get_mut(&b).unwrap()[0].header.heads[0].head = RecordDigest::ZERO;
     let cited = Address::new(a, seq(1));
     assert_eq!(
         check_heads(&wrong),
