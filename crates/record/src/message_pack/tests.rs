@@ -302,6 +302,7 @@ fn a_value_serde_cannot_write_keeps_its_cause() {
 
 #[test]
 fn every_error_says_why_in_lowercase() {
+    assert!(Error::Trailing.source().is_none());
     let utf8 = refused("a1ff");
     let decoding = decode::<u8>(&unhex("c0")).unwrap_err();
     for error in [
