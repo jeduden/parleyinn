@@ -4,6 +4,7 @@
 use super::part2::SESSION_START;
 use super::part4::{fork_detection_json, identity_json, identity_lines};
 use super::*;
+use configuration::Settings;
 use std::io;
 
 #[test]
@@ -359,6 +360,7 @@ fn status_shows_the_home_the_store_the_audit_log_and_the_counters() {
             "counters": {"hook_rejected": {"total": 1, "since_ack": 1}},
             "deployment_mode": "automation",
             "awaiting_acceptance": [],
+            "settings": default_settings(),
             "managed_policy": {"refused": null},
             "keys": {
                 "store": "file",
@@ -387,6 +389,7 @@ fn status_of_a_home_not_made_yet_shows_no_store() {
             "counters": {},
             "deployment_mode": "automation",
             "awaiting_acceptance": [],
+            "settings": default_settings(),
             "managed_policy": {"refused": null},
             "keys": {
                 "store": "file",
@@ -780,6 +783,68 @@ fn the_structured_log_ignores_a_repository_configuration() {
     let log = log_with(&p, None, || tracing::info!(key = "x", "logged"));
     assert_eq!(log.dropped(), 0);
     assert_eq!(logged_lines(&p).len(), 2);
+}
+
+/// The settings `parinn status --json` shows with no settings layer.
+fn default_settings() -> Value {
+    let shown: serde_json::Map<String, Value> = Settings::defaults()
+        .iter()
+        .map(|(k, v)| {
+            let value = match v {
+                configuration::Value::Texts(items) => serde_json::json!({"entries": items.len()}),
+                _ => v.to_json(),
+            };
+            (k.name().to_owned(), value)
+        })
+        .collect();
+
+    Value::Object(shown)
+}
+
+/// `parinn status` shows the settings in force, a list or a free text as
+/// its size only, and audits and counts each repository configuration
+/// key it ignores (ADM-04, SEC-11).
+#[test]
+fn status_shows_the_settings_and_audits_the_ignored_repository_keys() {
+    let p = Process::new();
+    p.configure("[redaction]\nextra_patterns = [\"ACME-\\\\d+\"]\n[home]\nid = \"h1\"\n");
+    p.repository("[restore_block]\non_prompt = true\n[recall]\nmax_k = 7\n");
+
+    let (code, out, err) = p.invoke(&["status", "--json"], &DEV);
+
+    assert_eq!(code, 0, "{err}");
+    let status: Value = serde_json::from_str(out.trim_end()).unwrap();
+    let settings = &status["settings"];
+    assert_eq!(settings["restore_block.on_prompt"], false);
+    assert_eq!(settings["recall.max_k"], 7);
+    assert_eq!(settings["node.deployment_mode"], "automation");
+    assert_eq!(
+        settings["redaction.extra_patterns"],
+        serde_json::json!({"entries": 1})
+    );
+    assert_eq!(settings["home.id"], serde_json::json!({"set": true}));
+    assert!(!out.contains("ACME"), "{out}");
+    assert_eq!(
+        status["counters"]["repository_configuration_key_ignored"]["total"],
+        1
+    );
+}
+
+/// An ignored key whose audit entry the log refuses is said (I6).
+#[test]
+fn status_says_which_ignored_key_it_cannot_audit() {
+    let p = Process::new();
+    p.configure("recall.max_k = 10\n");
+    p.repository("[restore_block]\non_prompt = true\n");
+    // A file takes the audit log's place.
+    let audit_dir = p.parinn_home().join("audit");
+    std::fs::write(&audit_dir, "").unwrap();
+    set_mode(&audit_dir, 0o600);
+
+    let (_, _, err) = p.invoke(&["status", "--json"], &DEV);
+
+    assert!(err.starts_with("parinn status: "), "{err}");
+    assert!(err.lines().count() > 1, "{err}");
 }
 
 /// The transcript path ingest logs is redacted with the harness account
