@@ -5,6 +5,7 @@
 //! events, so every result is a function of its inputs (I10).
 //!
 //! - [`canonical`]: RFC 8785, the JSON Canonicalization Scheme.
+//! - [`message_pack`]: strict MessagePack, one spelling per value.
 //! - [`digest`]: SHA-256 and HMAC-SHA-256 over it.
 //! - [`id`]: writer, room and seat ids, `seq` and the address.
 //! - [`event`]: the event kinds and the provenance classes (PRV-01).
@@ -23,4 +24,5 @@ pub mod event;
 pub mod fork;
 pub mod header;
 pub mod id;
+pub mod message_pack;
 pub mod range;
