@@ -27,6 +27,8 @@ getrandom = "0.4.3"
 # The macOS Keychain, no TLS features (ADR-2610171300).
 security-framework = { version = "3.7.0", default-features = false }
 rusqlite = { version = "0.41.1", default-features = false, features = ["bundled"] }
+# MessagePack through serde, the record's strict codec (ADR-2612220800).
+rmp-serde = "1.3.1"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.151"
 sha2 = "0.11.1"

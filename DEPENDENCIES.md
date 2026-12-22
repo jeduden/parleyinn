@@ -70,13 +70,14 @@ footer: |
 | [ADR-2610171300](docs/adr/ADR-2610171300-key-stores.md)               | accepted   | The core keeps each key in an entry named per home: on macOS in the Keychain through security-framework, on Windows in a file DPAPI protects through windows-sys in the platform crate (once the dpapi shim), the one crate with unsafe code, which Miri checks; on Linux in a 0600 file, and parinn status says so. The stakeholder's ruling 2 of 14 October 2026.                                             |
 | [ADR-2612061441](docs/adr/ADR-2612061441-hash-sha2-sha-384.md)        | accepted   | The record hashes through the sha2 crate's SHA-384 (REC-31): each writer's hash chain, seals and canonical digests. The commitment is HMAC-SHA-384 under the event's commitment key, written in the record crate over the same hash. The audit chain, ids and fingerprints derived from keys and the digests PRV-13 names keep SHA-256 until an ADR under ENG-29 moves them.                                    |
 | [ADR-2612081000](docs/adr/ADR-2612081000-ml-dsa-87-through-ml-dsa.md) | proposed   | The ML-DSA-87 half of every hybrid key and signature (FIPS 204) comes from RustCrypto's ml-dsa crate, pure Rust, beside ed25519-dalek, behind the signature trait, with randomness drawn through the getrandom trait and no signing in a rebuild path. The crate has never been independently audited, so a hybrid signature needs both halves, and Ed25519 stays the backstop. libcrux-ml-dsa is the fallback. |
+| [ADR-2612220800](docs/adr/ADR-2612220800-messagepack-rmp-serde.md)    | accepted   | The record's MessagePack encoding comes from rmp-serde over serde. The record crate accepts only the bytes it would write itself: it decodes, encodes again and compares, after refusing floats, extension types, unsorted or repeated map keys and numbers past the safe integers. No stored format uses it yet.                                                                                               |
 <?/catalog?>
 
-Twelve direct dependencies. Ten link into the shipped `parinn`
+Thirteen direct dependencies. Twelve link into the shipped `parinn`
 executable, against a target of thirteen: `sha2`, `ed25519-dalek`,
-`getrandom`, `rusqlite`, `serde_json`, `toml`, `regex` and `tracing`,
-with `security-framework` on macOS and `windows-sys` on Windows only.
-`cucumber` and `serde` serve tests and repository tooling alone.
+`getrandom`, `rusqlite`, `rmp-serde`, `serde`, `serde_json`, `toml`,
+`regex` and `tracing`, with `security-framework` on macOS and
+`windows-sys` on Windows only. `cucumber` serves tests alone.
 `libfuzzer-sys` serves the fuzz targets alone, in `fuzz/`, a cargo
 workspace of its own that the check above reads too, so it counts
 toward no limit. Its NCSA license is admitted for that one crate by an
