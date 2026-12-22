@@ -1,7 +1,7 @@
 //! ENG-22: every privacy or data-flow statement in the documentation
-//! cites the test that proves it. A statement is a line of prose or of a
-//! table that says something leaves the machine, or that nothing does:
-//! it holds one of [`PHRASES`]. It cites a test after `test:` or
+//! cites the test that proves it. A statement is a paragraph, list item
+//! or table row that says what is sent, kept or reachable, or that
+//! nothing is: it holds one of [`PHRASES`]. It cites a test after `test:` or
 //! `tests:`, in backticks: the name of a test function that exists and
 //! is not ignored, or the `@ID` of a scenario that is not pending. A
 //! test in the workspace passes when CI is green, which the CI gates
@@ -12,9 +12,10 @@ use std::path::Path;
 
 use crate::Checkout;
 
-/// The phrases that make a line a privacy or data-flow statement, in
-/// lower case.
-pub const PHRASES: [&str; 8] = [
+/// The phrases that make a block a privacy or data-flow statement, in
+/// lower case. A claim worded without one is not found here: it is the
+/// review's to catch, and its wording joins this list.
+pub const PHRASES: [&str; 20] = [
     "telemetry",
     "opens no socket",
     "no outbound",
@@ -23,12 +24,40 @@ pub const PHRASES: [&str; 8] = [
     "never leaves",
     "sends no",
     "leaves the machine",
+    "on your machines",
+    "central service",
+    "keys stay",
+    "carry no",
+    "no model credential",
+    "oauth token",
+    "claude token",
+    "stages the token",
+    "network use",
+    "network denied",
+    "denies the network",
+    "network call",
 ];
 
 /// The documentation the statements are read in: these files and the
-/// Markdown files directly in these directories.
-const FILES: [&str; 1] = ["SECURITY.md"];
-const DIRECTORIES: [&str; 4] = ["docs", "docs/security", "docs/testing", "docs/agents"];
+/// Markdown files directly in these directories. The specification, the
+/// domain model and the decision records say what is required or was
+/// decided, not what ships, so they are not read, nor is a block they
+/// generate.
+const FILES: [&str; 4] = [
+    "README.md",
+    "SECURITY.md",
+    "CHANGELOG.md",
+    "DEPENDENCIES.md",
+];
+/// The file of [`FILES`] a checkout must hold (ENG-24).
+const REQUIRED: &str = "SECURITY.md";
+const DIRECTORIES: [&str; 5] = [
+    "docs",
+    "docs/actions",
+    "docs/security",
+    "docs/testing",
+    "docs/agents",
+];
 
 /// One statement and the tests it cites.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -70,15 +99,51 @@ pub fn cites(block: &str) -> Vec<String> {
     out
 }
 
+/// Whether `line` starts a list item.
+fn list_item(line: &str) -> bool {
+    let line = line.trim_start();
+    let numbered = line.trim_start_matches(|c: char| c.is_ascii_digit());
+
+    line.starts_with("- ")
+        || line.starts_with("* ")
+        || (numbered.len() < line.len() && numbered.starts_with(". "))
+}
+
+/// Where a generated block's text may come from and not be read here:
+/// the specification and the plans, which say what is required or
+/// proposed.
+const UNREAD_SOURCES: [&str; 3] = ["docs/srs/", "../srs/", "\"plan/"];
+
+/// The lines of `body` with those of a block generated from
+/// [`UNREAD_SOURCES`] blanked.
+fn written_here(body: &str) -> Vec<&str> {
+    let mut generated = false;
+    let mut unread = false;
+    body.lines()
+        .map(|line| {
+            if line.starts_with("<?include") || line.starts_with("<?catalog") {
+                generated = true;
+            } else if line.starts_with("<?/") {
+                generated = false;
+                unread = false;
+            } else if generated {
+                unread |= UNREAD_SOURCES.iter().any(|s| line.contains(s));
+            }
+            if unread { "" } else { line }
+        })
+        .collect()
+}
+
 /// The statements of `body`, a file named `file`, code fences left out.
-/// A table row is a block of its own; elsewhere a block runs to the next
-/// blank line, so a citation may sit on a later line of the paragraph.
+/// A table row and a list item are each a block of their own; elsewhere a
+/// block runs to the next blank line, so a citation may sit on a later
+/// line of the paragraph or item.
 #[must_use]
 pub fn statements(file: &str, body: &str) -> Vec<Statement> {
     let mut fenced = false;
     let mut blocks: Vec<(usize, String)> = Vec::new();
     let mut open = false;
-    for (i, line) in body.lines().enumerate() {
+    for (i, line) in written_here(body).into_iter().enumerate() {
         if line.trim_start().starts_with("```") {
             fenced = !fenced;
             open = false;
@@ -90,7 +155,7 @@ pub fn statements(file: &str, body: &str) -> Vec<Statement> {
         let table = line.trim_start().starts_with('|');
         if line.trim().is_empty() {
             open = false;
-        } else if open && !table {
+        } else if open && !table && !list_item(line) {
             if let Some((_, text)) = blocks.last_mut() {
                 text.push('\n');
                 text.push_str(line);
@@ -177,7 +242,11 @@ pub fn resolves(tests: &[(String, bool)], scenarios: &[(String, bool)], cite: &s
 
 /// The Markdown files the statements are read in.
 fn documentation(c: &Checkout) -> Vec<String> {
-    let mut found: Vec<String> = FILES.iter().map(|f| (*f).to_owned()).collect();
+    let mut found: Vec<String> = FILES
+        .iter()
+        .filter(|f| **f == REQUIRED || c.root.join(f).is_file())
+        .map(|f| (*f).to_owned())
+        .collect();
     for dir in DIRECTORIES {
         let Ok(entries) = fs::read_dir(c.root.join(dir)) else {
             continue;

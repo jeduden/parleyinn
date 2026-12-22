@@ -488,7 +488,7 @@ fn the_record_s_worktree_matches_are_read_from_this_node_s_device_seat() {
             calls.clone()
         )
     );
-    let peer = key::signing::DeviceKey::from_seed(&"09".repeat(32)).unwrap();
+    let peer = key::signing::DeviceKey::from_seed(&format!("ed25519:{}", "09".repeat(32))).unwrap();
     let elsewhere = Recorded::read(&store, &peer.public(), calls, Lines::default()).unwrap();
     assert_eq!(
         elsewhere.matches,
