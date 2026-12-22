@@ -1,7 +1,7 @@
 ---
 id: 2612220753
 title: "The post-quantum format break"
-status: "🔲"
+status: "🔳"
 summary: >-
   One format break before 1.0.0: every record digest moves to SHA-384,
   keys and signatures name their algorithm, and recovery keys, device
@@ -38,8 +38,8 @@ Not landed:
 - No requirement on main makes a device key, a seat certificate, a key
   event or a result receipt hybrid. Phase 6, pull request #286, writes
   PRV-19 for that.
-- No ML-DSA code is linked. Its crate ADR, ADR-2612081000, is still
-  proposed. Phase 5 links the crate and accepts it.
+- Phase 5 linked `ml-dsa` and accepted its ADR, ADR-2612081000.
+  Nothing in the core calls it yet.
 
 Reused: the `sha2` crate already in the core, the key and record crates,
 the golden home's `regenerate` test, and the store's refusal of an
@@ -116,17 +116,18 @@ footer: |
 
 ?>
 
-| #   | Status | Phase                                                                  |
-| --- | ------ | ---------------------------------------------------------------------- |
-| 1   | 🔲     | [The commitment is SHA-384 and names its hash](phase-1.md)             |
-| 2   | 🔲     | [The hash chain is SHA-384 and an unknown hash is refused](phase-2.md) |
-| 3   | 🔲     | [Canonical digests are SHA-384](phase-3.md)                            |
-| 4   | 🔲     | [Every key and signature names its algorithm](phase-4.md)              |
-| 5   | 🔲     | [ML-DSA-87 is linked into the core](phase-5.md)                        |
-| 6   | 🔳     | [The hybrid requirements are in the SRS](phase-6.md)                   |
-| 7   | 🔲     | [The recovery key is a composite](phase-7.md)                          |
-| 8   | 🔲     | [Device keys, certificates and key events are hybrid](phase-8.md)      |
-| 9   | 🔲     | [Result receipts are hybrid](phase-9.md)                               |
+| #   | Status | Phase                                                                                                                                                                                                                                   |
+| --- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | 🔲     | [The commitment is SHA-384 and names its hash](phase-1.md)                                                                                                                                                                              |
+| 2   | 🔲     | [The hash chain is SHA-384 and an unknown hash is refused](phase-2.md)                                                                                                                                                                  |
+| 3   | 🔲     | [Canonical digests are SHA-384](phase-3.md)                                                                                                                                                                                             |
+| 4   | 🔲     | [Every key and signature names its algorithm](phase-4.md)                                                                                                                                                                               |
+| 5   | ✅     | [ML-DSA-87 is linked into the core](phase-5.md)                                                                                                                                                                                         |
+|     | ↳      | ml-dsa 0.1.3 is linked into the key crate and ADR-2612081000 is accepted. Unit tests hold it to NIST's ACVP vectors. A debug build needs more than 1 MiB of stack to sign, so its first caller in the core needs a thread sized for it. |
+| 6   | 🔳     | [The hybrid requirements are in the SRS](phase-6.md)                                                                                                                                                                                    |
+| 7   | 🔲     | [The recovery key is a composite](phase-7.md)                                                                                                                                                                                           |
+| 8   | 🔲     | [Device keys, certificates and key events are hybrid](phase-8.md)                                                                                                                                                                       |
+| 9   | 🔲     | [Result receipts are hybrid](phase-9.md)                                                                                                                                                                                                |
 <?/catalog?>
 
 ## Acceptance Criteria
