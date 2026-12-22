@@ -1,13 +1,35 @@
 //! The steps of SRS §5.6, restore and injection (INJ): `@INJ-03`, the
 //! restore builder accepts only trusted text, proven by the
-//! `restore_block` crate's `compile_fail` doctests and its source.
+//! `restore_block` crate's `compile_fail` doctests and its source;
+//! `@INJ-06`, an identical record gives a byte-identical restore block;
+//! and `@INJ-09`, a compaction summary the run's MCP server ingested
+//! never reaches one. The hook handler of the built core returns each
+//! block, and it is held to the exact fixed bytes ParleyInn ships and
+//! the text of the person's own pins.
 
 use std::process::Command;
 
+use ::record::event::Provenance;
 use cucumber::{given, then, when};
 use engineering::trusted_text::{blank, constructions};
+use serde_json::{Value, json};
+use testkit::transcript::recorded;
 
 use crate::World;
+use crate::live::{lines_read, store, wait_until};
+use crate::record::{last_run, run_core, run_core_at_terminal, run_core_with};
+use crate::record_hooks::{session_path, session_start};
+use crate::record_live::{live, serve};
+
+/// The harness session the hook runs for, when no step names a transcript.
+const RUN: &str = "compacted-run";
+/// The recall hint, the block's one line when no pin restores.
+const HINT: &str = "The event_search recall tool reaches the full history.";
+/// The pins INJ-06's record holds, in the order the person added them.
+const PINS: [&str; 2] = [
+    "Never push directly to main; open a pull request.",
+    "Use the staging database.",
+];
 
 /// The `restore_block` crate's one source file.
 const SOURCE: &str = "crates/restore_block/src/lib.rs";
@@ -19,6 +41,8 @@ pub struct RestoreSteps {
     code: String,
     /// What running the crate's doctests printed, once they passed.
     doctests: String,
+    /// The restore blocks the hook returned, in order.
+    blocks: Vec<String>,
 }
 
 fn steps(w: &mut World) -> &mut RestoreSteps {
@@ -146,4 +170,165 @@ fn builder_takes_trusted_text(w: &mut World) -> Result<(), String> {
         return Ok(());
     }
     Err(format!("the restore builder is {builders:?}"))
+}
+
+/// The restore block of the pin lines `pins`, byte for byte.
+fn expected(pins: &[&str]) -> String {
+    let mut lines = vec!["<parinn-restore v=\"1\">".to_owned()];
+    if !pins.is_empty() {
+        lines.push("Pins your principal set, restored verbatim:".to_owned());
+        lines.extend(pins.iter().map(|p| format!("- [constraint] {p}")));
+    }
+    lines.push(HINT.to_owned());
+    lines.push("</parinn-restore>".to_owned());
+
+    lines.join("\n")
+}
+
+/// The restore block the `SessionStart` hook returns for a session of
+/// the run that began as `source`.
+fn restore_block_of(w: &mut World, source: &str) -> Result<String, String> {
+    let input = session_start(w, RUN, source)?.to_string();
+    run_core_with(
+        w,
+        &["hook", "SessionStart"],
+        Some(input.as_bytes()),
+        &[("PARINN_TEST_HOOK_BUDGET_MS", "20000")],
+    )?;
+    let out = last_run(w)?;
+    if !out.status.success() {
+        return Err(format!("the hook exited {}", out.status));
+    }
+    let answer: Value = serde_json::from_slice(&out.stdout)
+        .map_err(|e| format!("the hook answered no JSON: {e}"))?;
+
+    answer["hookSpecificOutput"]["additionalContext"]
+        .as_str()
+        .map(str::to_owned)
+        .ok_or_else(|| format!("the hook answered no additionalContext: {answer}"))
+}
+
+#[when(regex = r#"^the hook "SessionStart" runs with source "compact"$"#)]
+fn compaction_restart(w: &mut World) -> Result<(), String> {
+    let block = restore_block_of(w, "compact")?;
+    steps(w).blocks.push(block);
+    Ok(())
+}
+
+/// The person pins first, so the block holds pins whose order a rebuild
+/// could change and not the fixed text alone.
+#[when(
+    regex = r#"^the hook "SessionStart" runs with source "compact" twice, once before and once after the person runs "parinn rebuild"$"#
+)]
+fn twice_around_a_rebuild(w: &mut World) -> Result<(), String> {
+    for pin in PINS {
+        let args = ["pin", "add", "--type", "constraint", pin];
+        run_core_at_terminal(w, &args)?;
+        succeeded(w, "parinn pin add")?;
+    }
+    compaction_restart(w)?;
+    run_core(w, &["rebuild"], None)?;
+    succeeded(w, "parinn rebuild")?;
+    compaction_restart(w)
+}
+
+/// Whether the last command the scenario ran exited 0.
+fn succeeded(w: &mut World, command: &str) -> Result<(), String> {
+    let out = last_run(w)?;
+    if out.status.success() {
+        return Ok(());
+    }
+
+    Err(format!(
+        "{command} exited {}: {}",
+        out.status,
+        String::from_utf8_lossy(&out.stderr)
+    ))
+}
+
+#[then(regex = r"^both restore blocks are byte-identical$")]
+fn byte_identical(w: &mut World) -> Result<(), String> {
+    match steps(w).blocks.as_slice() {
+        [before, after] if before == after => Ok(()),
+        other => Err(format!("the restore blocks differ: {other:?}")),
+    }
+}
+
+/// Every byte is one the test knows: fixed text and the pins' own text,
+/// which leaves no room for a timestamp, a path or an identifier.
+#[then(regex = r"^neither contains a timestamp, an absolute path or a random identifier$")]
+fn only_known_bytes(w: &mut World) -> Result<(), String> {
+    let wanted = expected(&PINS);
+    match steps(w).blocks.as_slice() {
+        [before, after] if *before == wanted && *after == wanted => Ok(()),
+        other => Err(format!("the restore blocks are {other:?}, not {wanted:?}")),
+    }
+}
+
+/// The provenance of each event that holds `summary`.
+fn summaries(w: &World, summary: &str) -> Result<Vec<Provenance>, String> {
+    let store = store(w)?;
+    let mut held = Vec::new();
+    for writer in store.writers().map_err(|e| e.to_string())? {
+        for event in store.log(writer).map_err(|e| e.to_string())? {
+            let holds = event
+                .content
+                .is_some_and(|c| c.to_string().contains(summary));
+            if holds {
+                held.push(event.link.header.provenance);
+            }
+        }
+    }
+
+    Ok(held)
+}
+
+/// The run's MCP server ingests the recorded compaction summary, its
+/// text replaced by `summary`, and the record holds it as harness text.
+#[given(
+    regex = r#"^the harness wrote the compaction summary "([^"]+)" to "([^"]+)", and the run's MCP server ingested it$"#
+)]
+fn summary_ingested(w: &mut World, summary: String, name: String) -> Result<(), String> {
+    let path = crate::security_redaction::transcript(w, &name)?;
+    if path != session_path(w, &name)? {
+        return Err(format!("{name} is not the session's transcript"));
+    }
+    live(w).transcripts.insert(name.clone(), path.clone());
+    serve(w, &name, "startup", &[])?;
+    let mut line = recorded("a compaction summary", |l| l["isCompactSummary"] == true)?;
+    line["sessionId"] = json!(name);
+    line["message"]["content"] = json!(summary);
+    crate::security_redaction::append(w, &name, &line)?;
+    wait_until("the MCP server to ingest the summary", || {
+        Ok(lines_read(w, &path)? >= 1)
+    })?;
+    live(w)
+        .harness
+        .take()
+        .ok_or("no MCP server is running")?
+        .stop()?;
+    match summaries(w, &summary)?.as_slice() {
+        [Provenance::HarnessText] => Ok(()),
+        other => Err(format!(
+            "the record holds the summary as {other:?}, not once as harness_text"
+        )),
+    }
+}
+
+#[then(regex = r#"^the restore block does not contain "([^"]+)"$"#)]
+fn does_not_contain(w: &mut World, text: String) -> Result<(), String> {
+    match steps(w).blocks.as_slice() {
+        [block] if !block.contains(&text) => Ok(()),
+        other => Err(format!("the restore blocks {other:?} hold {text:?}")),
+    }
+}
+
+/// With no pin, the block is the fixed bytes alone.
+#[then(regex = r"^the restore block contains no untrusted bytes$")]
+fn no_untrusted_bytes(w: &mut World) -> Result<(), String> {
+    let wanted = expected(&[]);
+    match steps(w).blocks.as_slice() {
+        [block] if *block == wanted => Ok(()),
+        other => Err(format!("the restore blocks are {other:?}, not {wanted:?}")),
+    }
 }
