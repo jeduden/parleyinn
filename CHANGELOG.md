@@ -224,8 +224,9 @@ The first release.
   gate's command inline (ENG-27), and `scripts/ci-local.sh` reads the same
   list and runs its fast gates here (`--full` adds the heavy ones),
   coverage floors and drift cases included, before a push.
-- A stakeholder comment consents only to the stakeholder paths it names,
-  by path, owning pattern or directory (ENG-21).
+- The stakeholder consents with a pull-request comment that says only
+  `/consent`, posted through no app and never edited. It covers the
+  diffs the review listed before it, and no others (ENG-21).
 - Every reviewer component of the layered review, and every other agent
   under `.claude/agents`, is held to evaluation cases, run on the model
   its front matter names by the review of a pull request that changes

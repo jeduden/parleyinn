@@ -56,8 +56,8 @@ named human security reviewer's approval.
   hunks; then one more `/consent` is asked for.
 - A consent can answer a review that lists a newer head than the one
   the stakeholder read, when the review lands while they are reading.
-- An agent holding a token no app issued, such as a personal access
-  token, posts comments GitHub does not mark. This decision does not
-  tell those apart.
+- An agent holding a GitHub token no app issued, such as a GitHub
+  personal access token, posts comments GitHub does not mark. This
+  decision does not tell those apart.
 - Consents written as prose on open pull requests stop counting
   (ENG-23: before 1.0.0, no migration).
