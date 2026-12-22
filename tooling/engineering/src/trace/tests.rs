@@ -114,3 +114,41 @@ fn a_read_failure_keeps_its_cause() {
 
     assert!(std::error::Error::source(&err).is_some(), "{err}");
 }
+
+#[test]
+fn a_pending_scenario_counts_the_rows_that_run() {
+    let dir = repo();
+    write(
+        dir.path(),
+        "features/record.feature",
+        "Feature: Record\n\n  @REC-03 @pending\n  Scenario Outline: Events\n    \
+         Given <n> events\n\n    @runs\n    Examples:\n      | n |\n      | 1 |\n",
+    );
+
+    let got = trace(dir.path(), "REC-03").unwrap();
+
+    assert!(
+        got.contains("Scenario (pending, 1 Examples rows run): "),
+        "{got}"
+    );
+}
+
+#[test]
+fn every_failure_says_what_and_keeps_its_cause() {
+    let broken = |file: &str, body: &str| {
+        let dir = repo();
+        write(dir.path(), file, body);
+        trace(dir.path(), "REC-03").unwrap_err()
+    };
+    for (err, says) in [
+        (broken("features/bad.feature", "nonsense"), "bad.feature"),
+        (broken("docs/adr/bad.md", "no front matter\n"), "bad.md"),
+    ] {
+        assert!(err.to_string().contains(says), "{err}");
+        assert!(std::error::Error::source(&err).is_some(), "{err}");
+    }
+    let dir = TempDir::new().unwrap();
+    let spec = trace(dir.path(), "REC-03").unwrap_err();
+    assert!(spec.to_string().contains("docs/srs"), "{spec}");
+    assert!(std::error::Error::source(&Error::Unknown("REC-99".to_owned())).is_none());
+}

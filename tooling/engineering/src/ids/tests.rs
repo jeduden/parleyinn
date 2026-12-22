@@ -100,3 +100,34 @@ fn a_repository_without_a_specification_is_an_error() {
 
     assert!(std::error::Error::source(&err).is_some(), "{err}");
 }
+
+#[test]
+fn a_repository_without_the_list_has_no_entries() {
+    let dir = repo("");
+    fs::remove_file(dir.path().join(KNOWN)).unwrap();
+
+    assert_eq!(unresolved(dir.path()).unwrap(), Vec::<String>::new());
+}
+
+/// Each failure says what it could not read and keeps its cause.
+#[test]
+fn every_failure_says_what_and_keeps_its_cause() {
+    let dir = repo("");
+    fs::write(dir.path().join("docs/bad.md"), [0xff]).unwrap();
+    let unreadable = unresolved(dir.path()).unwrap_err();
+    let unlisted = markdown_under(&dir.path().join("absent")).unwrap_err();
+    let dir = repo("");
+    write(dir.path(), "docs/adr/bad.md", "no front matter\n");
+    let record = unresolved(dir.path()).unwrap_err();
+    let spec = unresolved(TempDir::new().unwrap().path()).unwrap_err();
+
+    for (err, says) in [
+        (unreadable, "bad.md: "),
+        (unlisted, "absent: "),
+        (record, "no front matter"),
+        (spec, "docs/srs"),
+    ] {
+        assert!(err.to_string().contains(says), "{err}");
+        assert!(std::error::Error::source(&err).is_some(), "{err}");
+    }
+}
