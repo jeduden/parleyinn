@@ -899,6 +899,7 @@ mod ingest_path;
 mod ingest_report;
 mod install;
 mod licenses;
+mod merge;
 mod pin;
 mod purge;
 mod quarantine;
