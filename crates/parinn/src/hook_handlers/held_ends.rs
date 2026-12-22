@@ -11,12 +11,70 @@ use std::path::{Path, PathBuf};
 
 use administration::home::Home;
 use audit::entry::{Counter, Kind, Occurrence};
+use hook::input::HookInput;
 use key::random::{OsEntropy, draw};
 use serde_json::{Value, json};
 use store::{Observation, Store};
 
+use super::{Recording, Unheld, now_instant};
+
 /// The directory of held end observations, in the home.
 const DIR: &str = "held-ends";
+
+impl Recording<'_> {
+    /// Holds the end observation of the harness session `input` names
+    /// (REC-28): its harness session alone, never the hook input's
+    /// `reason`, `cwd` or transcript path, placed, as a worktree match
+    /// is, by the transcript its session binding names; with no binding,
+    /// unplaced. When another process keeps the store locked past the
+    /// hook budget, the end observation is held beside it with no hook
+    /// order, for a later opener to take. A store that fails is audited
+    /// with its cause, through `redact` (ENG-04).
+    pub(super) fn hold_end(
+        &self,
+        store: Option<Store>,
+        input: &HookInput,
+        roots: &[String],
+        redact: &dyn Fn(&str) -> String,
+    ) -> Result<(), Unheld> {
+        let session = input
+            .session_id
+            .as_deref()
+            .ok_or("end observation not held: its hook input names no harness session")?;
+        let mut store = store.ok_or("store could not be opened")?;
+        let binding = store
+            .taken_session_start(session)
+            .map_err(|e| Unheld::caused("taken session binding could not be read:", &e, redact))?;
+        let offset = binding
+            .as_ref()
+            .and_then(|h| self.offset(Path::new(&h.observation.transcript_path), roots));
+        let observation = self.pathless(session, offset, None);
+        // Half the time left is the wait, the rest holding it beside the
+        // store takes.
+        let wait = self.job.deadline.saturating_duration_since(now_instant()) / 2;
+        let held = store
+            .wait_at_most(wait)
+            .and_then(|()| store.hold_observation(&observation, None));
+        match held {
+            Ok((_, unordered)) => {
+                self.unordered(unordered, redact);
+                Ok(())
+            }
+            Err(e) if e.is_busy() => {
+                leave(self.home, &observation).map_err(|left| {
+                    Unheld::caused("end observation could not be held:", &left, redact)
+                })?;
+                self.unordered(Some(e), redact);
+                Ok(())
+            }
+            Err(e) => Err(Unheld::caused(
+                "end observation could not be held:",
+                &e,
+                redact,
+            )),
+        }
+    }
+}
 
 /// Writes `end` to a file of its own, whole before any reader sees it.
 pub(super) fn leave(home: &Home, end: &Observation) -> io::Result<()> {

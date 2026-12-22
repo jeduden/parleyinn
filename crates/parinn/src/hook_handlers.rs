@@ -630,59 +630,6 @@ impl<'j> Recording<'j> {
             .map(|(_, unordered)| self.unordered(unordered, redact))
     }
 
-    /// Holds the end observation of the harness session `input` names
-    /// (REC-28): its harness session alone, never the hook input's
-    /// `reason`, `cwd` or transcript path, placed, as a worktree match
-    /// is, by the transcript its session binding names; with no binding,
-    /// unplaced. When another process keeps the store locked past the
-    /// hook budget, the end observation is held beside it with no hook
-    /// order, for a later opener to take. A store that fails is audited
-    /// with its cause, through `redact` (ENG-04).
-    fn hold_end(
-        &self,
-        store: Option<Store>,
-        input: &HookInput,
-        roots: &[String],
-        redact: &dyn Fn(&str) -> String,
-    ) -> Result<(), Unheld> {
-        let session = input
-            .session_id
-            .as_deref()
-            .ok_or("end observation not held: its hook input names no harness session")?;
-        let mut store = store.ok_or("store could not be opened")?;
-        let binding = store
-            .taken_session_start(session)
-            .map_err(|e| Unheld::caused("taken session binding could not be read:", &e, redact))?;
-        let offset = binding
-            .as_ref()
-            .and_then(|h| self.offset(Path::new(&h.observation.transcript_path), roots));
-        let observation = self.pathless(session, offset, None);
-        // Half the time left is the wait, the rest holding it beside the
-        // store takes.
-        let wait = self.job.deadline.saturating_duration_since(now_instant()) / 2;
-        let held = store
-            .wait_at_most(wait)
-            .and_then(|()| store.hold_observation(&observation, None));
-        match held {
-            Ok((_, unordered)) => {
-                self.unordered(unordered, redact);
-                Ok(())
-            }
-            Err(e) if e.is_busy() => {
-                held_ends::leave(self.home, &observation).map_err(|left| {
-                    Unheld::caused("end observation could not be held:", &left, redact)
-                })?;
-                self.unordered(Some(e), redact);
-                Ok(())
-            }
-            Err(e) => Err(Unheld::caused(
-                "end observation could not be held:",
-                &e,
-                redact,
-            )),
-        }
-    }
-
     /// Counts and audits, with its cause through `redact`, why a held
     /// observation keeps no hook order (REC-28, I6, ENG-04).
     fn unordered(&self, unordered: Option<store::StoreError>, redact: &dyn Fn(&str) -> String) {
