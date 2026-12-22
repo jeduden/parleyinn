@@ -5,7 +5,8 @@
 //! events, so every result is a function of its inputs (I10).
 //!
 //! - [`canonical`]: RFC 8785, the JSON Canonicalization Scheme.
-//! - [`digest`]: SHA-256 and HMAC-SHA-256 over it.
+//! - [`digest`]: the record digest (REC-31), SHA-256, and HMAC over
+//!   each.
 //! - [`id`]: writer, room and seat ids, `seq` and the address.
 //! - [`event`]: the event kinds and the provenance classes (PRV-01).
 //! - [`commitment`]: the commitment to an event's content (REC-17).

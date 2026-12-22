@@ -576,7 +576,7 @@ impl Store {
             provenance: Provenance::parse(&row.provenance).ok_or_else(|| corrupt("provenance"))?,
             prev_hash: digest(&row.prev_hash, "prev_hash")?,
             heads: self.heads(address)?,
-            commitment: Commitment::from_hex(&row.commitment)
+            commitment: Commitment::from_text(&row.commitment)
                 .map_err(|e| corrupt(&format!("commitment: {e}")))?,
         };
         let payload = payload_reference(&mut row).map_err(corrupt)?;

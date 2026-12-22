@@ -14,12 +14,12 @@ fn every_case_has_a_unique_name_a_guard_and_a_message() {
 }
 
 #[test]
-fn only_the_srs_citing_a_missing_adr_is_a_known_gap() {
+fn no_case_is_a_known_gap() {
     let gaps: Vec<&str> = cases()
         .iter()
         .filter(|c| c.known_gap)
         .map(|c| c.name)
         .collect();
 
-    assert_eq!(gaps, ["the SRS citing an ADR with no file"]);
+    assert!(gaps.is_empty(), "{gaps:?}");
 }

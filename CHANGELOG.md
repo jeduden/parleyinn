@@ -14,6 +14,12 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
   (OWN-12). Each writes the envelope and records the recall in the device
   seat's writer. `parinn pin add` and every other principal act still
   need a terminal. OWN-12's scenario stays `@pending`.
+- `parinn status --json` shows each setting in force under `settings`,
+  a list as its number of entries and any other text than a listed
+  choice only as set, and `parinn status` audits and counts each key it
+  ignores in a settings layer (ADM-04, SEC-11). The audit entry for an
+  ignored repository configuration key now reads
+  `repository configuration attempted to loosen <key>`.
 - `plugin/build.sh` builds the Claude Code plugin from a release build's
   executables: it registers the seven hooks, each with its timeout, and
   the MCP server, and starts the executable of the platform it runs on
