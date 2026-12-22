@@ -256,9 +256,9 @@ instance and renewal mark (`trust-and-flow.md`, `places.md`). OWN-22, PRV-08
 and PRV-15 carry it, under ENG-29. So do OQ-40 and OQ-55
 (`13-open-questions-and-risks.md`) and OWN-22's scenario, still `@pending`.
 OQ-40's signer-key part and second question stay open. The slice's place in
-§12.2's order is planning, in force. Amended on 20 December 2026: terms
-renamed (pinned to provisioned, owner's claim to sandbox claim, marker to
-renewal mark); tightened: only the signing core may read the signer key.
+§12.2's order is planning, in force. Amended 20 December 2026: terms renamed
+(pinned to provisioned, owner's claim to sandbox claim, marker to renewal
+mark). 21 December, tighter than accepted: only the core reads the signer key.
 
 ## Alternatives
 
