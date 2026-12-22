@@ -265,6 +265,13 @@ pub enum Counter {
     /// the index was left unchecked, neither passed nor failed (ADM-09,
     /// ENG-03, I6).
     VerifyTimedOut,
+    /// A command refused a stored chain digest whose hash it does not
+    /// know or that the store does not record (REC-31, I6).
+    DigestRefused,
+    /// A command refused a store of a newer schema version, or of a
+    /// header field set or encoding this parinn does not write (ADM-05,
+    /// I6).
+    StoreFormatRefused,
     /// `parinn result-receipt check` refused a result receipt, once per
     /// reason (ENG-44, I6).
     ResultReceiptRefused,
@@ -379,6 +386,8 @@ impl Counter {
             Self::RetentionPurged => "retention_purged",
             Self::RetentionFailed => "retention_failed",
             Self::VerifyTimedOut => "verify_timed_out",
+            Self::DigestRefused => "digest_refused",
+            Self::StoreFormatRefused => "store_format_refused",
             Self::ResultReceiptRefused => "result_receipt_refused",
             Self::ResultReceiptGap => "result_receipt_gap",
             Self::ResultReceiptNotReused => "result_receipt_not_reused",

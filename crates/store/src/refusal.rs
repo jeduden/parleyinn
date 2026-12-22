@@ -6,7 +6,7 @@
 //! (I1). The table is made when the first refusal is recorded; a store
 //! without it holds none.
 
-use record::digest::Digest;
+use record::digest::RecordDigest;
 use record::fork::Fork;
 use record::id::{Seq, WriterId};
 use rusqlite::{Connection, params};
@@ -43,8 +43,8 @@ pub(crate) fn record(conn: &Connection, forks: &[Fork]) -> rusqlite::Result<Vec<
                 fork.writer.to_string(),
                 fork.first.get() as i64,
                 fork.last.get() as i64,
-                fork.held.to_hex(),
-                fork.offered.to_hex()
+                fork.held.to_string(),
+                fork.offered.to_string()
             ],
         )?;
         if added > 0 {
@@ -83,8 +83,12 @@ fn parse((writer, first, last, held, offered): Row) -> Result<Fork, StoreError> 
             .and_then(Seq::new)
             .ok_or_else(|| corrupt(format!("fork {what} {n}")))
     };
-    let digest =
-        |text: &str| Digest::from_hex(text).map_err(|_| corrupt(format!("fork digest {text:?}")));
+    let digest = |text: &str| {
+        RecordDigest::from_text(text).map_err(|error| StoreError::Digest {
+            address: None,
+            error: Box::new(error),
+        })
+    };
 
     Ok(Fork {
         writer: WriterId::parse(&writer).map_err(|_| corrupt(format!("fork writer {writer:?}")))?,
