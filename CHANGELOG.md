@@ -79,6 +79,14 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
   agent makes a receipt and re-runs a check `make` names unbound
   (REC-29). REC-27 to REC-29 and ASM-23 to ASM-25 keep their scenarios
   `@pending` until they are written.
+- `parinn pin edit PIN TEXT` adds a version to a pin and keeps every
+  earlier one, and `parinn pin unpin PIN` unpins it; `PIN` is the
+  address `parinn pin add` prints (PIN-04). Both are widening principal
+  acts at a terminal, except that unpinning a `verdict` pin is a neutral
+  one; a `verdict` pin is not edited. A restore block holds each pin's
+  current version.
+  `parinn pin list` shows each pin's address and version, and `--json`
+  replaces `seq` with `address`, `version` and `versions`.
 
 ## v0.2.0, 5 December 2026
 
