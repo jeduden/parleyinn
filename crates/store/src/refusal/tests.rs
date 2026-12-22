@@ -9,8 +9,8 @@ fn fork(first: u64, last: u64, offered: u8) -> Fork {
         writer: writer(),
         first: Seq::new(first).unwrap(),
         last: Seq::new(last).unwrap(),
-        held: Digest::of(&[b"held"]),
-        offered: Digest::of(&[&[offered]]),
+        held: RecordDigest::of(&[b"held"]),
+        offered: RecordDigest::of(&[&[offered]]),
     }
 }
 
@@ -48,7 +48,7 @@ fn a_refusal_row_that_does_not_parse_names_what() {
         )
         .unwrap();
     };
-    let digest = Digest::of(&[b"x"]).to_hex();
+    let digest = RecordDigest::of(&[b"x"]).to_string();
     let corrupt = |e: StoreError| match e {
         StoreError::Corrupt {
             address: None,
@@ -62,7 +62,11 @@ fn a_refusal_row_that_does_not_parse_names_what() {
     put(&writer().to_string(), 0, &digest);
     assert_eq!(corrupt(all(&conn).unwrap_err()), "fork first seq 0");
     put(&writer().to_string(), 1, "nope");
-    assert_eq!(corrupt(all(&conn).unwrap_err()), "fork digest \"nope\"");
+    assert!(matches!(
+        all(&conn),
+        Err(StoreError::Digest { address: None, error })
+            if *error == record::digest::RecordDigestError::Untagged
+    ));
     put(&writer().to_string(), 1, &digest);
     conn.execute("UPDATE fork_refusals SET last_seq = -1", [])
         .unwrap();

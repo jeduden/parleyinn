@@ -169,7 +169,7 @@ fn refuse_a_disagreeing_copy(p: &Process) -> (String, crate::forks::Refused) {
         .map(|s| s.link)
         .collect();
     for link in copy.iter_mut().skip(1) {
-        link.hash = record::digest::Digest::of(&[b"another history"]);
+        link.hash = record::digest::RecordDigest::of(&[b"another history"]);
     }
     drop(store);
     let audit = |o: &audit::entry::Occurrence| ctx_audit(p, o);
@@ -215,8 +215,8 @@ fn verify_exits_3_reporting_a_refused_fork_by_writer_range_and_digests() {
             "writer": writer,
             "first": 2,
             "last": fork.last.get(),
-            "held": fork.held.to_hex(),
-            "offered": fork.offered.to_hex(),
+            "held": fork.held.to_string(),
+            "offered": fork.offered.to_string(),
         }])
     );
 }

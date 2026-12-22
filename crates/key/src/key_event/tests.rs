@@ -153,7 +153,7 @@ fn change() -> NodeIdentityChange {
         key: Digest::of(&[b"new"]),
         chain_head: SeenHead::new(
             Address::new(writer, Seq::new(3).unwrap()),
-            Digest::of(&[b"head"]),
+            record::digest::RecordDigest::of(&[b"head"]),
         ),
     }
 }

@@ -191,7 +191,7 @@ fn append_numbers_each_writer_from_1_and_chains_its_events() {
     let log = store.log(writer(1)).unwrap();
     let links: Vec<Link> = log.iter().map(|s| s.link.clone()).collect();
     assert_eq!(record::chain::check_writer(writer(1), &links), Ok(()));
-    assert_eq!(log[0].link.header.prev_hash, Digest::ZERO);
+    assert_eq!(log[0].link.header.prev_hash, RecordDigest::ZERO);
     assert_eq!(log[1].link.header.prev_hash, log[0].link.hash);
 }
 
@@ -339,14 +339,26 @@ fn a_stored_row_that_does_not_parse_is_corrupt_and_names_its_event() {
             } => {
                 assert_eq!(*a, at, "{column}");
                 assert!(what.contains(column), "{column}: {what}");
+                assert!(
+                    err.to_string()
+                        .starts_with(&format!("the stored event {at} is corrupt: ")),
+                    "{err}"
+                );
+            }
+            // A chain digest names its hash (REC-31).
+            StoreError::Digest {
+                address: Some(a), ..
+            } if column.ends_with("hash") => {
+                assert_eq!(*a, at, "{column}");
+                assert_eq!(
+                    err.to_string(),
+                    format!(
+                        "the stored event {at} holds a digest of the record that names no hash"
+                    )
+                );
             }
             other => panic!("{column}: {other}"),
         }
-        assert!(
-            err.to_string()
-                .starts_with(&format!("the stored event {at} is corrupt: ")),
-            "{err}"
-        );
         assert!(store.event(at).is_err(), "{column}");
     }
 }
@@ -370,10 +382,17 @@ fn a_cited_head_that_does_not_parse_is_corrupt_naming_its_column() {
         let err = store.log(writer(2)).unwrap_err();
 
         let at = Address::new(writer(2), Seq::FIRST);
-        assert!(
-            matches!(&err, StoreError::Corrupt { address: Some(a), what: w } if *a == at && w == what),
-            "{column}: {err}"
-        );
+        let refused = match &err {
+            StoreError::Digest {
+                address: Some(a), ..
+            } => *a == at && column == "other_hash",
+            StoreError::Corrupt {
+                address: Some(a),
+                what: w,
+            } => *a == at && w == what,
+            _ => false,
+        };
+        assert!(refused, "{column}: {err}");
     }
 }
 
@@ -488,7 +507,7 @@ fn an_append_after_a_corrupt_newest_hash_is_refused() {
 
     let at = Address::new(writer(1), Seq::new(2).unwrap());
     assert!(
-        matches!(err, StoreError::Corrupt { address: Some(a), .. } if a == at),
+        matches!(err, StoreError::Digest { address: Some(a), .. } if a == at),
         "{err}"
     );
 }
@@ -507,7 +526,7 @@ fn an_append_that_would_cite_a_corrupt_head_is_refused() {
 
     let at = Address::new(writer(1), Seq::FIRST);
     assert!(
-        matches!(err, StoreError::Corrupt { address: Some(a), .. } if a == at),
+        matches!(err, StoreError::Digest { address: Some(a), .. } if a == at),
         "{err}"
     );
 }
@@ -576,7 +595,9 @@ fn a_store_whose_header_field_set_or_encoding_differs_is_refused() {
         );
         assert_eq!(
             err.to_string(),
-            format!("the store records {key} \"other\", which this parinn does not write")
+            format!(
+                "the store records {key} \"other\", which this parinn does not write: no store is migrated before 1.0.0, so move the parinn home aside and regenerate it"
+            )
         );
     }
 }

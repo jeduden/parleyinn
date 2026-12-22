@@ -422,16 +422,47 @@ pub(crate) fn failed(command: &str, e: &dyn std::fmt::Display, stderr: &mut dyn 
     EXIT_FAILURE
 }
 
-/// Reports a store that failed to open: one of a newer schema version is
-/// an integrity failure, refused and named, exiting 3 (ADM-05); any other
-/// a failure.
-fn store_failed(command: &str, e: &store::StoreError, stderr: &mut dyn Write) -> u8 {
+/// Reports a store that failed to open or read: one of a newer schema
+/// version or another format (ADM-05), or holding a digest of a hash it
+/// does not record (REC-31), is an integrity failure, refused and named,
+/// exiting 3; any other a failure. The latter two are audited and
+/// counted (I6).
+fn store_failed(
+    ctx: &Context,
+    command: &'static str,
+    e: &store::StoreError,
+    stderr: &mut dyn Write,
+) -> u8 {
     let code = failed(command, e, stderr);
-    if matches!(e, store::StoreError::Newer { .. }) {
-        EXIT_INTEGRITY
-    } else {
-        code
+    match e {
+        store::StoreError::Format { .. } => refused_format(ctx, command),
+        store::StoreError::Digest { .. } => refused_digest(ctx, command),
+        store::StoreError::Newer { .. } => {}
+        _ => return code,
     }
+
+    EXIT_INTEGRITY
+}
+
+/// Audits and counts `command` refusing a store of another format.
+pub(crate) fn refused_format(ctx: &Context, command: &'static str) {
+    let _ = ctx.audit(&Occurrence::Degraded {
+        kind: Kind::Rejected,
+        counter: Counter::StoreFormatRefused,
+        operation: command,
+        detail: "the store's format is not the one this parinn writes",
+    });
+}
+
+/// Audits and counts `command` refusing a chain digest of a hash the
+/// store does not record.
+pub(crate) fn refused_digest(ctx: &Context, command: &'static str) {
+    let _ = ctx.audit(&Occurrence::Degraded {
+        kind: Kind::Rejected,
+        counter: Counter::DigestRefused,
+        operation: command,
+        detail: "a stored chain digest is of a hash the store does not record",
+    });
 }
 
 /// `parinn mcp`: serves the MCP tools over the process's input and

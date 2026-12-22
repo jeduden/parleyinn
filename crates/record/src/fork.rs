@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use crate::chain::Link;
-use crate::digest::Digest;
+use crate::digest::RecordDigest;
 use crate::id::{Address, Seq, WriterId};
 
 /// One writer's conflict: from `first` to `last`, the offered history
@@ -18,8 +18,8 @@ pub struct Fork {
     pub writer: WriterId,
     pub first: Seq,
     pub last: Seq,
-    pub held: Digest,
-    pub offered: Digest,
+    pub held: RecordDigest,
+    pub offered: RecordDigest,
 }
 
 impl fmt::Display for Fork {
@@ -43,7 +43,8 @@ impl fmt::Display for Fork {
 /// node does not hold yet is no conflict.
 #[must_use]
 pub fn find(held: &[Link], offered: &[Link]) -> Vec<Fork> {
-    let held: BTreeMap<Address, Digest> = held.iter().map(|l| (l.header.address, l.hash)).collect();
+    let held: BTreeMap<Address, RecordDigest> =
+        held.iter().map(|l| (l.header.address, l.hash)).collect();
     let mut forks: BTreeMap<WriterId, Fork> = BTreeMap::new();
     for link in offered {
         let address = link.header.address;

@@ -30,7 +30,7 @@ pub(crate) fn verify_command(
         .and_then(|forks| Ok((forks, unfinished_purges(ctx, &store)?)));
     let (forks, unfinished) = match read {
         Ok(read) => read,
-        Err(e) => return failed("verify", &e, stderr),
+        Err(e) => return store_failed(ctx, "verify", &e, stderr),
     };
     let mut shape = Shape::Checked;
     let verified = match verify_record(&home, &store) {
@@ -78,14 +78,7 @@ pub(crate) fn verify_command(
             broken_json(as_json, "audit", "hash chain", None, &e.to_string(), stderr)
         }
         Err(Err(e)) => return failed("verify", &e, stderr),
-        Err(Ok(broken)) => broken_json(
-            as_json,
-            broken.class(),
-            broken.check(),
-            broken.address(),
-            &broken.to_string(),
-            stderr,
-        ),
+        Err(Ok(broken)) => broken_record(ctx, as_json, &broken, stderr),
     };
     if line.is_empty() {
         return code;
@@ -97,6 +90,28 @@ pub(crate) fn verify_command(
     }
 }
 
+/// Reports the record breaking at `broken`, a refused digest audited
+/// and counted (REC-31, I6).
+fn broken_record(
+    ctx: &Context,
+    as_json: bool,
+    broken: &VerifyError,
+    stderr: &mut dyn Write,
+) -> (u8, String) {
+    if matches!(broken, VerifyError::Digest { .. }) {
+        refused_digest(ctx, "verify");
+    }
+
+    broken_json(
+        as_json,
+        broken.class(),
+        broken.check(),
+        broken.address(),
+        &broken.to_string(),
+        stderr,
+    )
+}
+
 /// The home and the store `parinn verify` checks, or the exit code of
 /// the failure it reported on `stderr`.
 pub(crate) fn verified_store(ctx: &Context, stderr: &mut dyn Write) -> Result<(Home, Store), u8> {
@@ -105,7 +120,7 @@ pub(crate) fn verified_store(ctx: &Context, stderr: &mut dyn Write) -> Result<(H
         let missing = format!("no store at {}", home.store().display());
         return Err(failed("verify", &missing, stderr));
     }
-    let store = Store::open(&home.store()).map_err(|e| store_failed("verify", &e, stderr))?;
+    let store = Store::open(&home.store()).map_err(|e| store_failed(ctx, "verify", &e, stderr))?;
 
     Ok((home, store))
 }

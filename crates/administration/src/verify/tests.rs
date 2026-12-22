@@ -6,7 +6,6 @@ use key::key_event::NodeIdentityChange;
 use key::random::OsEntropy;
 use key::signing::{DeviceKey, RecoveryKey, SeatKey};
 use record::commitment::CommitmentKey;
-use record::digest::Digest;
 use record::event::{EventKind, Provenance};
 use record::id::Seq;
 use serde_json::json;
@@ -213,7 +212,7 @@ fn a_cited_head_naming_no_event_is_named_even_when_the_chain_is_rehashed() {
     // event; point it at the first, and rehash the ingest seat's chain
     // after it so only the cited head is wrong.
     f.sql("UPDATE event_heads SET other_seq = 1");
-    let mut prev = Digest::ZERO;
+    let mut prev = record::digest::RecordDigest::ZERO;
     for stored in f.store.log(f.ingest.writer).unwrap() {
         let mut header = stored.link.header.clone();
         header.prev_hash = prev;
@@ -517,7 +516,7 @@ fn a_create_room_act_whose_room_does_not_derive_is_named() {
 
 /// Rewrites `writer`'s chain over the headers the store now holds.
 fn rehash(f: &Fixture, writer: WriterId) {
-    let mut prev = Digest::ZERO;
+    let mut prev = record::digest::RecordDigest::ZERO;
     for stored in f.store.log(writer).unwrap() {
         let mut header = stored.link.header.clone();
         header.prev_hash = prev;
