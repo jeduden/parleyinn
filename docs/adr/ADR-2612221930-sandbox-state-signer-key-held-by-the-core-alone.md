@@ -70,8 +70,8 @@ key, so no principal act can yet stand behind a measurement.
    sandbox state is a `harness_meta` event that names the residual
    risks the sandbox blocks. The core of a node outside the sandbox
    records it in its own log and signs it with its sandbox signer key,
-   which no process the state covers can read. The launcher, an adapter
-   and the owner hold no signer key and never write a home. Each only
+   which no process of the OS user but that core can read. The launcher,
+   an adapter and the owner hold no signer key and never write a home. Each only
    hands that core input: the launcher and an adapter a probe's matrix
    or a policy digest, the owner a claim. Since the core authenticates
    no process, a state loosens only on what is trusted already, never
