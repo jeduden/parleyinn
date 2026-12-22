@@ -1,32 +1,21 @@
 ---
 n: 6
 title: "The hybrid requirements are in the SRS"
-status: "🔲"
+status: "🔳"
 result: false
 ---
 # Phase 6: the hybrid requirements are in the SRS
 
-Requirements. PRV-11, PRV-12, ENG-42 and ENG-44 changed, each scenario
-with them. No code.
+Requirements. PRV-19, new, and REC-30 changed. Pull request #286 carries
+this phase. It waits for the named security reviewer's approval under
+ENG-29, on ADR-2612220800. No thread of its own starts for it.
 
-BDD coverage decision: new steps stay `@pending`. A changed scenario
-that passes today, `@PRV-11`, keeps its passing steps bound.
+PRV-19 says it all, so PRV-11, PRV-12, ENG-42 and ENG-44 keep their
+text and `@PRV-11` stays bound. Two points bind later phases:
 
-Write, from the rulings of 6 and 8 December 2026:
+- A seat key that signs anything but a short-term seal or its own
+  countersignature is a composite. That includes room acts.
+- A composite seat key's seat certificate covers both public keys
+  (REC-30).
 
-- A device key is a composite of Ed25519 and ML-DSA-87. Its seat
-  certificates and key events carry both signatures.
-- A node refuses one that lacks either, counted and audited. There is
-  no policy that accepts classical ones.
-- A result receipt and its key-list line are hybrid too.
-- A seat key stays Ed25519 for short-term seals. Its countersignature
-  proves possession only; trust rests on the device key's two
-  signatures. Its long-term key arrives with seals (REC-30).
-- SECURITY.md says release signing is classical until Sigstore ships
-  post-quantum signatures.
-
-This changes PRV-11 and PRV-12, so ENG-29 asks for an ADR with a named
-human security reviewer. Ask the stakeholder once. Consult the domain
-model agent.
-
-Gate. The scenario gate and `mdsmith check .` pass.
+The phase closes when #286 merges.

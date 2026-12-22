@@ -6,7 +6,8 @@ result: false
 ---
 # Phase 9: result receipts are hybrid
 
-Requirements. ENG-42 and ENG-44 as phase 6 wrote them.
+Requirements. PRV-19's clauses on result receipts and the key list, on
+ENG-42 and ENG-44. `@PRV-19` stays `@pending`.
 
 BDD coverage decision: the result receipt scenarios keep passing with
 hybrid keys.

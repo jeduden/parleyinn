@@ -35,9 +35,9 @@ Already landed:
 
 Not landed:
 
-- No requirement makes a device key, a seat certificate, a key event or
-  a result receipt hybrid, or refuses an Ed25519-only one. Phase 6
-  writes them.
+- No requirement on main makes a device key, a seat certificate, a key
+  event or a result receipt hybrid. Phase 6, pull request #286, writes
+  PRV-19 for that.
 - No ML-DSA code is linked. Its crate ADR, ADR-2612081000, is still
   proposed. Phase 5 links the crate and accepts it.
 
@@ -78,7 +78,8 @@ dual reader, which the no-compatibility rule rules out.
 
 ## Execution
 
-Phases 1, 4, 5 and 6 can start now, side by side. Each other phase
+Phases 1, 4 and 5 can start now, side by side. Phase 6 is in pull
+request #286. Each other phase
 starts once the phases it needs have merged. "MP 5" is phase 5 of plan
 2612220757.
 
@@ -89,7 +90,7 @@ starts once the phases it needs have merged. "MP 5" is phase 5 of plan
 | 3     | opus  | 2          | `parinn verify` passes on SHA-384 canonical digests only        |
 | 4     | opus  | none       | An untagged key or signature is refused; `@PRV-11` passes       |
 | 5     | opus  | none       | The reach test, `cargo deny` and the ENG-18 scenario pass       |
-| 6     | opus  | none       | The scenario gate passes; the ENG-29 approval is recorded       |
+| 6     | opus  | none       | Pull request #286 merges, with its ENG-29 approval              |
 | 7     | opus  | 1, 4, 5    | The genesis step of `@PRV-12` holds on the composite commitment |
 | 8     | opus  | 6, 7, MP 5 | An Ed25519-only certificate is refused, counted and audited     |
 | 9     | opus  | 4, 5, 6    | `result-receipt check` refuses an Ed25519-only receipt          |
@@ -122,7 +123,7 @@ footer: |
 | 3   | 🔲     | [Canonical digests are SHA-384](phase-3.md)                            |
 | 4   | 🔲     | [Every key and signature names its algorithm](phase-4.md)              |
 | 5   | 🔲     | [ML-DSA-87 is linked into the core](phase-5.md)                        |
-| 6   | 🔲     | [The hybrid requirements are in the SRS](phase-6.md)                   |
+| 6   | 🔳     | [The hybrid requirements are in the SRS](phase-6.md)                   |
 | 7   | 🔲     | [The recovery key is a composite](phase-7.md)                          |
 | 8   | 🔲     | [Device keys, certificates and key events are hybrid](phase-8.md)      |
 | 9   | 🔲     | [Result receipts are hybrid](phase-9.md)                               |

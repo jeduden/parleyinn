@@ -6,7 +6,13 @@ result: false
 ---
 # Phase 8: device keys, certificates and key events are hybrid
 
-Requirements. PRV-11 and PRV-12 as phase 6 wrote them.
+Requirements. PRV-19 for device keys, seat certificates and key events,
+on PRV-11 and PRV-12. `@PRV-19` stays `@pending`: room acts and
+long-term seals do not exist yet.
+
+Seat keys stay Ed25519 here, since none signs a room act or a long-term
+seal yet. The phase that ships either mints the composite seat key and
+puts both public keys in its certificate.
 
 Start after phase 5 of plan 2612220757, so certificates and key events
 are signed over their MessagePack bytes.
