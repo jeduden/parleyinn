@@ -1,14 +1,14 @@
 ---
 summary: >-
   How a sandbox state moves between processes under each option for
-  who vouches (ADR-2612141100): who measures, who reads a digest, who
+  who vouches (ADR-2612221930): who measures, who reads a digest, who
   signs and when, who enforces it, how it is used, how often a sandbox
   is measured and what that costs, and a threat review of each option.
   The ADR is accepted by its named security reviewer (ENG-29).
 ---
 # Sandbox state: data flow and threat review per option
 
-This page supports ADR-2612141100, accepted by its named security
+This page supports ADR-2612221930, accepted by its named security
 reviewer (ENG-29). It uses the residual risks R1 to R8
 of [§6.1](../srs/06a-threat-model.md) and the keys of SEC-10 and PRV-11.
 The record's items are cited as "item N".
@@ -98,8 +98,8 @@ four ways.
 3. **It decides what the node trusts.** A `user` event and a hook
    observation count as trusted, and pin candidates are found, only
    while no run on the node leaves R3 or R8 open (PRV-08, PIN-05).
-   Until the record is accepted and a state endorsed after PRV-10 names
-   R3 and R8 blocked, that is never.
+   Until OQ-40's open part closes, and after that until a state endorsed
+   after PRV-10 names R3 and R8 blocked, that is never.
 4. **It is shown.** Every surface shows each run's state, its source
    and signer, whether its measurement or claim is endorsed, and the
    mark it is "as of", or that the run has none, beside each risk
@@ -224,9 +224,9 @@ key compromise. T24 is launcher command execution.
 
 - **Endorsement is the weak point of A, B and C.** Before PRV-10 no
   principal act stands behind a measurement, so nothing loosens.
-- **Same-user processes outside stay open.** The signer key and the
-  home outside are readable by other processes of that OS user; a
-  binding they forge is OQ-40's second question.
+- **Same-user processes outside stay open.** Only the signing core
+  reads the signer key, but other processes of that OS user read the
+  home outside; a binding they forge is OQ-40's second question.
 - **A node inside enforces nothing and cannot know it is inside.** It
   behaves as an unsandboxed node; that residual reaches the principal's
   home only as an untrusted import.

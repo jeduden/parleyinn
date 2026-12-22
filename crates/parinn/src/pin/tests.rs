@@ -660,3 +660,100 @@ fn off_a_terminal_an_edited_pin_lists_its_current_version_and_no_unpinned_pin() 
     assert!(!out.contains("first words"), "{out}");
     assert!(!out.contains("unpinned words"), "{out}");
 }
+
+const ONE_DECLARED: &str = "[configuration_pin.a]\ntext = \"Run the tests\"\n";
+
+/// Accepts `p`'s configuration and returns what it said.
+fn accepted(p: &Process) -> String {
+    let (code, out, err) = p.invoke(&["configuration", "accept"], &DEV);
+    assert_eq!(code, EXIT_OK, "{err}");
+
+    out
+}
+
+#[test]
+fn an_unpinned_configuration_pin_stays_unpinned_at_the_next_acceptance() {
+    let p = Process::new();
+    p.configure(ONE_DECLARED);
+    accepted(&p);
+    let at = listed(&p)[0]["address"].as_str().unwrap().to_owned();
+    assert_eq!(p.invoke(&["pin", "unpin", &at], &DEV).0, EXIT_OK);
+
+    let out = accepted(&p);
+
+    assert!(!out.contains("pinned"), "{out}");
+    assert_eq!(listed(&p), serde_json::json!([]));
+}
+
+#[test]
+fn an_edited_configuration_pin_gets_no_duplicate_at_the_next_acceptance() {
+    let p = Process::new();
+    p.configure(ONE_DECLARED);
+    accepted(&p);
+    let at = listed(&p)[0]["address"].as_str().unwrap().to_owned();
+    let (code, _, err) = p.invoke(&["pin", "edit", &at, "Run every test"], &DEV);
+    assert_eq!(code, EXIT_OK, "{err}");
+
+    let out = accepted(&p);
+
+    assert!(!out.contains("pinned"), "{out}");
+    let shown = listed(&p);
+    assert_eq!(shown.as_array().unwrap().len(), 1, "{shown}");
+    assert_eq!(shown[0]["text"], "Run every test");
+}
+
+#[test]
+fn a_replaced_configuration_pin_takes_its_declared_type_and_priority() {
+    for changed in ["type = \"intent\"\n", "priority = 2\n"] {
+        let p = Process::new();
+        p.configure(ONE_DECLARED);
+        accepted(&p);
+        p.configure(&format!("{ONE_DECLARED}{changed}"));
+        accepted(&p);
+        let at = listed(&p)[0]["address"].as_str().unwrap().to_owned();
+        assert_eq!(p.invoke(&["pin", "unpin", &at], &DEV).0, EXIT_OK);
+
+        let out = accepted(&p);
+
+        assert!(out.ends_with("; pinned 1\n"), "{changed}: {out}");
+    }
+}
+
+#[test]
+fn a_pin_once_unpinned_is_added_when_an_acceptance_newly_declares_it() {
+    let p = Process::new();
+    let at = added(&p, "Run the tests");
+    assert_eq!(p.invoke(&["pin", "unpin", &at], &DEV).0, EXIT_OK);
+    p.configure(ONE_DECLARED);
+    assert!(accepted(&p).ends_with("; pinned 1\n"));
+    let at = listed(&p)[0]["address"].as_str().unwrap().to_owned();
+    assert_eq!(p.invoke(&["pin", "unpin", &at], &DEV).0, EXIT_OK);
+    // Under another slot, the last acceptance did not declare it.
+    p.configure("[configuration_pin.b]\ntext = \"Run the tests\"\n");
+
+    assert!(accepted(&p).ends_with("; pinned 1\n"));
+}
+
+#[test]
+fn a_configuration_pin_changed_back_takes_the_earlier_priority_after_an_unpin() {
+    let p = Process::new();
+    let changed = format!("{ONE_DECLARED}priority = 2\n");
+    let unpin = || {
+        let at = listed(&p)[0]["address"].as_str().unwrap().to_owned();
+        assert_eq!(p.invoke(&["pin", "unpin", &at], &DEV).0, EXIT_OK);
+    };
+    p.configure(ONE_DECLARED);
+    accepted(&p);
+    p.configure(&changed);
+    accepted(&p);
+    unpin();
+    accepted(&p);
+    p.configure(ONE_DECLARED);
+    accepted(&p);
+    unpin();
+
+    let out = accepted(&p);
+
+    assert!(out.ends_with("; pinned 1\n"), "{out}");
+    assert_eq!(listed(&p)[0]["priority"], 1);
+}

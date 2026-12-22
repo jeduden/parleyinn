@@ -59,7 +59,7 @@ boundary: its file tools, hooks and local MCP servers run outside it,
 and a command can be retried unsandboxed. There each case runs through
 Bash, the file tools and a retry; a case blocked only in Bash is open.
 
-Measure, never estimate (ADR-2612141100, "Timing and lifecycle"):
+Measure, never estimate (ADR-2612221930, "Timing and lifecycle"):
 
 - the probe's wall time per risk case and technology;
 - the throwaway instance's start overhead;
