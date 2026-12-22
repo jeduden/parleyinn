@@ -246,6 +246,21 @@ pub(super) fn privacy_cases() -> Vec<Case> {
             gate(PRIVACY),
             "cites the_core_executable_links_only_crates_its_reach_allows, which is no test that exists and runs",
         ),
+        case(
+            "the result receipt action passing its job's variables to parinn",
+            PRIVACY,
+            Injection::replace(
+                "actions/result-receipt/action.yml",
+                "env -i PATH",
+                "env PATH",
+            ),
+            cargo_test(
+                "engineering",
+                "boundary",
+                "the_action_gives_parinn_no_job_variable",
+            ),
+            "PATH=/usr/bin:/bin",
+        ),
     ]
 }
 
