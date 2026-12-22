@@ -10,6 +10,7 @@ use std::fmt::Display;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use administration::home::Home;
 use audit::entry::{Counter, Kind, Occurrence};
@@ -143,11 +144,13 @@ pub(super) fn waiting(home: &Home) -> bool {
 }
 
 /// Takes each observation held beside `home`'s store into `store`,
-/// removing its file once held; one the store cannot take yet stays. A
-/// file that does not read is set aside under a name no taker reads. Each
-/// failure but a locked store's, which only waits, is counted and audited
-/// with its cause through `audit` (I6). Two openers that take one at once
-/// hold it twice, and neither copy orders anything.
+/// removing its file once held. It never waits for another process's write
+/// lock, as a hook handler has its hook budget (NFR-02): at the first one
+/// it finds it stops, and the rest wait for a later opener. A file that
+/// does not read is set aside under a name no taker reads. Each failure
+/// but a locked store's, which only waits, is counted and audited with its
+/// cause through `audit` (I6). Two openers that take one at once hold it
+/// twice, and neither copy orders anything.
 pub(super) fn take(home: &Home, store: &mut Store, audit: &dyn Fn(&Occurrence)) {
     take_with(home, store, audit, &|path| fs::remove_file(path));
 }
@@ -169,6 +172,8 @@ pub(super) fn take_with(
             );
         }
     };
+    // Unset, a locked store is waited for, up to its usual wait.
+    let _ = store.wait_at_most(Duration::ZERO);
     for path in files {
         match read(&path) {
             Ok(observation) => match store.hold_unordered(&observation) {
@@ -180,17 +185,23 @@ pub(super) fn take_with(
                         );
                     }
                 }
-                Err(e) if e.is_busy() => {}
+                Err(e) if e.is_busy() => break,
                 Err(e) => failed("observation held beside the store could not be taken:", &e),
             },
             Err(e) => {
+                failed("an observation held beside the store does not read:", &e);
                 // One left in place is read, and counted, again.
                 let name = path.file_name().unwrap_or_default().to_string_lossy();
-                let _ = fs::rename(&path, path.with_file_name(format!(".unread-{name}")));
-                failed("an observation held beside the store does not read:", &e);
+                if let Err(e) = fs::rename(&path, path.with_file_name(format!(".unread-{name}"))) {
+                    failed(
+                        "observation held beside the store could not be set aside:",
+                        &e,
+                    );
+                }
             }
         }
     }
+    let _ = store.wait_as_usual();
 }
 
 /// Audits `detail`, caused by `e`, through `audit`. The cause holds no

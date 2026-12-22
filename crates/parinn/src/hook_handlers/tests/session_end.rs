@@ -413,6 +413,10 @@ fn a_held_end_observation_taken_but_not_removed_is_counted() {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "how long the take waits is what this test proves (NFR-02)"
+)]
 fn a_held_end_observation_behind_a_locked_store_waits_uncounted() {
     let mut p = Process::new();
     hook(&mut p, "SessionStart", |p| {
@@ -422,15 +426,56 @@ fn a_held_end_observation_behind_a_locked_store_waits_uncounted() {
         &p,
         r#"{"hook":"SessionEnd","harness_session":"s1","offset":null,"at":7}"#,
     );
+    held_end_named(
+        &p,
+        "8899aabbccddeeff",
+        r#"{"hook":"SessionEnd","harness_session":"s1","offset":null,"at":8}"#,
+    );
+    // A store left at its usual wait, as a hook handler taking held observations has.
     let mut store = store(&p);
-    store.wait_at_most(Duration::ZERO).unwrap();
     let other = rusqlite::Connection::open(p.parinn_home().join("store.db")).unwrap();
     other.execute_batch("BEGIN IMMEDIATE").unwrap();
 
+    let started = std::time::Instant::now();
     let audited = taken(&p, &mut store, &|p| fs::remove_file(p));
 
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "it waited for the lock: {:?}",
+        started.elapsed()
+    );
     assert_eq!(audited, Vec::<String>::new());
     assert!(path.exists());
+    // The store waits as usual again once the take is over.
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(100));
+        other.execute_batch("ROLLBACK").unwrap();
+    });
+    assert_eq!(taken(&p, &mut store, &|p| fs::remove_file(p)).len(), 0);
+    store
+        .hold_unordered(&held(&p)[0].observation)
+        .expect("the usual wait outlasts the lock");
+}
+
+#[test]
+fn an_unreadable_held_end_observation_that_cannot_be_set_aside_is_counted() {
+    let mut p = Process::new();
+    hook(&mut p, "SessionStart", |p| {
+        session_start(p, "s1", "startup")
+    });
+    let path = held_end(&p, "{");
+    // A directory that is not empty sits where the file would be set aside.
+    crate::tests::owner_only_dirs(&path.with_file_name(".unread-0011223344556677").join("x"));
+
+    let audited = taken(&p, &mut store(&p), &|p| fs::remove_file(p));
+
+    assert!(path.exists());
+    assert!(
+        audited
+            .iter()
+            .any(|a| a.contains("observation held beside the store could not be set aside:")),
+        "{audited:?}"
+    );
 }
 
 #[test]

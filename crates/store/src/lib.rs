@@ -436,6 +436,16 @@ impl Store {
         Ok(self.conn.busy_timeout(wait)?)
     }
 
+    /// Waits for another process's write lock as long as a store does
+    /// when it opens, undoing [`wait_at_most`](Self::wait_at_most).
+    ///
+    /// # Errors
+    ///
+    /// Fails when SQLite does.
+    pub fn wait_as_usual(&self) -> Result<(), StoreError> {
+        self.wait_at_most(BUSY)
+    }
+
     /// This store, its content above `threshold` bytes of canonical
     /// encoding going to the payload store (`payload.threshold_bytes`).
     #[must_use]
