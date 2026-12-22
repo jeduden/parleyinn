@@ -101,7 +101,7 @@ pub fn cites(block: &str) -> Vec<String> {
 }
 
 /// Whether `line` starts a list item.
-fn list_item(line: &str) -> bool {
+pub(crate) fn list_item(line: &str) -> bool {
     let line = line.trim_start();
     let numbered = line.trim_start_matches(|c: char| c.is_ascii_digit());
 
