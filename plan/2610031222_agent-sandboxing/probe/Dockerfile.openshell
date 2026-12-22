@@ -1,0 +1,6 @@
+# The OpenShell unit: the community base image plus tmux for the stand-in harness.
+# Build: docker build -t probe-openshell:v1 -f Dockerfile.openshell .
+FROM ghcr.io/nvidia/openshell-community/sandboxes/base@sha256:aeef1c63f00e2913ea002ccb3aaf925f338b5c5d70e63576f0d95c16a138044e
+USER root
+RUN apt-get update -q && apt-get install -y -q tmux
+USER sandbox

@@ -1,7 +1,7 @@
 ---
 id: 2612141057
 title: "Sandbox slice: ParleyInn beside the agent in its own sandbox"
-status: "🔲"
+status: "🔳"
 summary: >-
   ParleyInn installed and recording inside whichever sandbox an agent
   runs in, a review run there, and the record carried out to the
@@ -88,9 +88,10 @@ footer: |
 
 ?>
 
-| #   | Status | Phase                                                 |
-| --- | ------ | ----------------------------------------------------- |
-| 1   | 🔲     | [A run in a sandbox records and restores](phase-1.md) |
+| #   | Status | Phase                                                                                                                                                                                                                                                                                  |
+| --- | ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | ✅     | [A run in a sandbox records and restores](phase-1.md)                                                                                                                                                                                                                                  |
+|     | ↳      | In a cloud container the built parinn records in an owner-only home and the restore block after compaction carries the pin. The harness had no Claude login, so the compaction was a hook input fed by hand. A fresh home also counts two false path_outside_allowed_roots rejections. |
 <?/catalog?>
 
 ## Acceptance Criteria
