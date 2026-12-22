@@ -78,3 +78,13 @@ fn a_restoring_pin_that_fails_the_bounds_is_counted_not_dropped_silently() {
     );
     assert_eq!(pin_lines(&[pin("fact", "t")]).refused, 0);
 }
+
+#[test]
+fn the_block_without_history_holds_the_pins_and_no_recall_hint() {
+    let lines = pin_lines(&[pin("constraint", "Stay.")]).lines;
+
+    assert_eq!(
+        pins_block(&lines).as_str(),
+        format!("{OPEN}\n{PINS_HEADING}\n- [constraint] Stay.\n{CLOSE}")
+    );
+}
