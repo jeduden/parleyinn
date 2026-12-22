@@ -40,7 +40,7 @@ use key::key_event::{KeyEvent, NodeIdentityChange};
 use key::signing::PublicKey;
 use record::chain::{self, ChainError, Link};
 use record::commitment::commit;
-use record::digest::{Digest, unhex};
+use record::digest::{Digest, RecordDigest, unhex};
 use record::event::{EventKind, Provenance};
 use record::id::{Address, RoomId, SeatId, WriterId};
 use serde_json::Value;
@@ -138,7 +138,7 @@ pub enum VerifyError {
     Segments { writer: WriterId, reason: String },
     /// The payload of the event at this address cannot be read.
     Payload { address: String, reason: String },
-    /// A stored chain digest names a hash the store does not record, or
+    /// A stored digest of the record names a hash the store does not record, or
     /// none (REC-31); at this event, when one holds it.
     Digest {
         address: Option<String>,
@@ -484,6 +484,15 @@ fn tombstones(
             address: at.clone(),
             reason: reason.to_owned(),
         };
+        // A digest of another hash is refused as one (REC-31), ahead of
+        // what the tombstone says.
+        let named = stored.content.as_ref().and_then(|c| c.get("commitments"));
+        if let Some(Err(error)) = named.and_then(Value::as_str).map(RecordDigest::from_text) {
+            return Err(VerifyError::Digest {
+                address: Some(at),
+                reason: error.to_string(),
+            });
+        }
         let tombstone = stored
             .content
             .as_ref()
