@@ -1,7 +1,7 @@
 ---
 id: 2609292013
 title: "M2: pins and restore"
-status: "🔲"
+status: "🔳"
 summary: >-
   Verbatim pins and the deterministic, TrustedText-only restore
   block after compaction, plus plugin install.
@@ -84,7 +84,7 @@ footer: |
 | 3   | ✅     | [A pin survives one compaction in the restore block](phase-3.md)                      |
 | 4   | ✅     | [A configuration pin restores once accepted](phase-4.md)                              |
 | 5   | ✅     | [Install shows its diff and never writes managed settings](phase-5.md)                |
-| 6   | 🔳     | [Uninstall turns capture off first and offers every artifact](phase-6.md)             |
+| 6   | ✅     | [Uninstall turns capture off first and offers every artifact](phase-6.md)             |
 | 7   | ✅     | [The builder takes trusted text, and the block ends with the recall hint](phase-7.md) |
 | 8   | ✅     | [A restore block on a fresh start and on a prompt](phase-8.md)                        |
 <?/catalog?>
