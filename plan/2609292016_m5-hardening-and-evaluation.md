@@ -51,6 +51,13 @@ ENG-25, the §11 evaluation, the external review and the pilot.
     ruling after the review gate's blockers: I1 against an oversize line,
     quadratic cost, capture poll latency. Requirements:
 
+  Done so far: ingest and live capture read a source in windows of whole
+  lines (64 MiB) and record each before they read the next, so the source
+  held no longer grows with the transcript. A line longer than a window is
+  read whole and recorded. Every scenario here is still `@pending`.
+
+  Still open:
+
   - no event lost (I1): store an oversize line, for example streamed to the
       payload store, with the whole line redacted before storage
   - recall latency (NFR-03, I9) never waits on a transcript poll
@@ -58,6 +65,8 @@ ENG-25, the §11 evaluation, the external review and the pilot.
       hasher, classifier and identifier state in the store (today it re-hashes
       the consumed prefix, replays the classifier from byte 0 and re-learns
       identifiers on each call), against NFR-01 and NFR-05
+  - what still grows with the source or a line: the purge reader and the
+    hashes an ingest holds per run and per window
 
 11. PRV-14 stays `@pending` (user's ruling, M1): close its ambiguous-run
     race in code, so a call that arrives before the server read both runs'

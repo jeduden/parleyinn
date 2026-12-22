@@ -9,6 +9,10 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
 
 ## Unreleased
 
+- `parinn ingest` and live capture read a transcript in windows of
+  64 MiB of whole lines instead of holding it whole, so a large transcript
+  takes far less memory. A longer line is still read whole. A transcript
+  rewritten while it is read is read again (SEC-05 stays open).
 - The digest a purge's tombstone holds over its events' commitments,
   and the search index's canonical digest, are SHA-384 (REC-31).
   `parinn verify` refuses a tombstone digest of another hash. The store
