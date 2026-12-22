@@ -16,6 +16,7 @@
 //! ingest, resume and `parinn verify` zero the same spans, so the hash
 //! confirms no guess at the purged bytes and the source still resumes.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use record::digest::{Digest, Running};
@@ -158,7 +159,7 @@ pub fn unconfirmable() -> Digest {
 /// hash as ingest, resume and `parinn verify` compute it (SEC-31).
 pub struct Zeroed<'a> {
     running: Running,
-    spans: &'a [Span],
+    spans: Cow<'a, [Span]>,
     at: u64,
 }
 
@@ -168,16 +169,24 @@ impl<'a> Zeroed<'a> {
     pub fn new(spans: &'a [Span]) -> Self {
         Self {
             running: Running::default(),
-            spans,
+            spans: Cow::Borrowed(spans),
             at: 0,
         }
+    }
+
+    /// Takes the bytes of `span` as zeros too: a purged line found after
+    /// the hash began, whose bytes it has not yet taken.
+    pub fn zero(&mut self, span: Span) {
+        let spans = self.spans.to_mut();
+        let at = spans.partition_point(|s| s.offset <= span.offset);
+        spans.insert(at, span);
     }
 
     /// Takes the next `bytes` of the transcript.
     pub fn update(&mut self, bytes: &[u8]) {
         let end = self.at + bytes.len() as u64;
         let mut from = 0;
-        for span in self.spans {
+        for span in self.spans.iter() {
             let (start, stop) = (
                 span.offset.max(self.at),
                 (span.offset + span.length).min(end),

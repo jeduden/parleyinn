@@ -925,3 +925,16 @@ fn a_source_holds_a_purged_line_without_uuid_in_any_of_its_generations_only() {
     );
     assert!(!store.purged_without_uuid("/t/never.jsonl").unwrap());
 }
+
+#[test]
+fn a_span_zeroed_after_the_hash_began_is_taken_as_zeros() {
+    let span = |offset| Span { offset, length: 1 };
+    let given = [span(1)];
+    let mut hash = Zeroed::new(&given);
+    hash.update(b"ab");
+    hash.zero(span(4));
+    hash.zero(span(2));
+    hash.update(b"cdef");
+
+    assert_eq!(hash.digest(), Digest::of(&[b"a\0\0d\0f"]));
+}
