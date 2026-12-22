@@ -1,0 +1,9 @@
+{
+  "name": "parinn",
+  "description": "Keeps an append-only record of agent runs, restores pins after compaction and recalls history on demand",
+  "author": {
+    "name": "jeduden"
+  },
+  "repository": "https://github.com/jeduden/parleyinn",
+  "license": "MIT"
+}
