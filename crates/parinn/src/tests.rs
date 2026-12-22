@@ -943,6 +943,7 @@ fn ingest_all_with_no_transcript_ingests_nothing() {
 mod part2;
 mod part3;
 mod part4;
+mod part5;
 
 pub(crate) use part2::{audited, junk_store, owner_only_dirs};
 pub(crate) use part3::{log_with, logged_lines, recorded};
