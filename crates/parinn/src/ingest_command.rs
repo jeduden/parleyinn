@@ -70,7 +70,7 @@ pub(crate) fn ingest(
     match start_node(ctx, &home, stderr) {
         Ok(mut store) => {
             purge::finish(ctx, &mut store);
-            count_untaken_bindings(ctx, &mut store);
+            count_untaken_bindings(ctx, &home, &mut store);
         }
         Err(e) => return failed("ingest", &e, stderr),
     }
@@ -153,9 +153,13 @@ pub(crate) fn ingest_all(
     (reports, failures)
 }
 
-/// Counts, once each, every session binding no MCP server took within
-/// 30 s of its `SessionStart` hook observation (REC-19, I6).
-pub(crate) fn count_untaken_bindings(ctx: &Context, store: &mut Store) {
+/// Takes each observation held beside `store` (REC-28), then counts,
+/// once each, every session binding no MCP server took within 30 s of
+/// its `SessionStart` hook observation (REC-19, I6).
+pub(crate) fn count_untaken_bindings(ctx: &Context, home: &Home, store: &mut Store) {
+    hook_handlers::take_held_beside(home, store, &|o| {
+        let _ = ctx.audit(o);
+    });
     hook_handlers::count_untaken(store, (ctx.clock)(), &|o| {
         let _ = ctx.audit(o);
     });
@@ -348,7 +352,15 @@ pub(crate) fn start_node(
     stderr: &mut dyn Write,
 ) -> Result<Store, String> {
     home.create().map_err(|e| e.to_string())?;
-    let mut store = Store::open(&home.store()).map_err(|e| e.to_string())?;
+    let mut store = Store::open(&home.store()).map_err(|e| {
+        if matches!(
+            e,
+            store::StoreError::Format { .. } | store::StoreError::Newer { .. }
+        ) {
+            refused_format(ctx, "ingest", stderr);
+        }
+        e.to_string()
+    })?;
     open_node(ctx, home, &mut store, stderr)?;
 
     Ok(store)

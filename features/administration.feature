@@ -5,7 +5,7 @@ Feature: Administration and lifecycle (ADM)
   declared but not yet written: its steps are bound when the plan that
   implements the requirement lands.
 
-  @ADM-01 @P0 @I7 @pending
+  @ADM-01 @P0 @I7
   Scenario: the plugin registers the hooks and the MCP server with the core executable
     Given an isolated ParleyInn home
     When the Claude Code plugin bundle is built
@@ -189,7 +189,7 @@ Feature: Administration and lifecycle (ADM)
       | state                                                                                                                                                     | exit | outcome                                                                                                                                                                                                              |
       | a landmark row has been altered                                                                                                                           | 3    | the output names the failed check "derived artifact consistency"                                                                                                                                                     |
 
-  @ADM-10 @P0 @I7 @pending
+  @ADM-10 @P0 @I7
   Scenario: doctor is read-only and doctor --fix shows each change first
     Given an isolated ParleyInn home
     And a ParleyInn home whose store file has mode 0644

@@ -166,6 +166,10 @@ fn fixture(w: &mut World, shown: &str) -> Result<PathBuf, String> {
         write_transcript(&path)?;
     } else if note == "in a directory made later" {
         paths(w).later = Some(Later::Directory);
+    } else if note == "before the transcript root is made" {
+        let root = parent.parent().ok_or("no transcript root")?;
+        fs::remove_dir_all(root).map_err(|e| e.to_string())?;
+        paths(w).later = Some(Later::Directory);
     } else if let Some(target) = note.strip_prefix("its directory made later as a symlink to ") {
         paths(w).later = Some(Later::Link(expand(w, target)));
     }

@@ -500,9 +500,10 @@ fn hold_fields(
     tx: &Connection,
     id: i64,
     o: &Observation,
+    ordered: bool,
 ) -> Result<Option<StoreError>, StoreError> {
-    let ordered =
-        matches!(o.hook.as_str(), "SessionStart" | "SessionEnd") || o.worktree_match.is_some();
+    let ordered = ordered
+        && (matches!(o.hook.as_str(), "SessionStart" | "SessionEnd") || o.worktree_match.is_some());
     let (order, unordered) = match ordered.then(|| next_order(tx)) {
         Some(Ok(order)) => (Some(order), None),
         Some(Err(e)) => (None, Some(e)),
@@ -543,6 +544,26 @@ impl Store {
         &mut self,
         observation: &Observation,
         commitment: Option<&PromptCommitment>,
+    ) -> Result<(i64, Option<StoreError>), StoreError> {
+        self.hold_at(observation, commitment, true)
+    }
+
+    /// Holds `observation` with no hook order: one that could not take
+    /// its own while its hook ran, as the store stayed locked past the
+    /// hook budget, is held later and orders nothing (REC-28).
+    ///
+    /// # Errors
+    ///
+    /// Fails when SQLite does; nothing is held then.
+    pub fn hold_unordered(&mut self, observation: &Observation) -> Result<i64, StoreError> {
+        self.hold_at(observation, None, false).map(|(id, _)| id)
+    }
+
+    fn hold_at(
+        &mut self,
+        observation: &Observation,
+        commitment: Option<&PromptCommitment>,
+        ordered: bool,
     ) -> Result<(i64, Option<StoreError>), StoreError> {
         let o = observation;
         let tx = self
@@ -598,7 +619,7 @@ impl Store {
                 ],
             )?;
         }
-        let unordered = hold_fields(&tx, id, o)?;
+        let unordered = hold_fields(&tx, id, o, ordered)?;
         tx.commit()?;
 
         Ok((id, unordered))
@@ -676,7 +697,7 @@ impl Store {
                 harness_session: harness_session.to_owned(),
                 prompt_id: prompt_id.to_owned(),
                 key: CommitmentKey::from_hex(&key).map_err(|e| corrupt(e.to_string()))?,
-                commitment: Commitment::from_hex(&commitment)
+                commitment: Commitment::from_text(&commitment)
                     .map_err(|e| corrupt(e.to_string()))?,
                 used,
             })

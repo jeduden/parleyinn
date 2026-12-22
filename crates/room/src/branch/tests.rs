@@ -1,3 +1,4 @@
+use record::digest::RecordDigest;
 use record::id::{Seq, WriterId};
 
 use super::*;
@@ -14,6 +15,11 @@ pub(crate) fn branch(name: &str) -> BranchIdentity {
     BranchIdentity::new("repo-1", Some("https://example.test/r.git"), name)
 }
 
+/// The commitment every byte of which is `byte`.
+fn commitment(byte: u8) -> Commitment {
+    Commitment::from_digest(RecordDigest::from_bytes([byte; 48]))
+}
+
 /// A link to `main` from room `room_n`, act (writer `w`, seq `seq`),
 /// with the commitment whose first byte is `commit`.
 pub(crate) fn link(room_n: u8, w: u8, seq: u64, commit: u8) -> BranchLink {
@@ -21,7 +27,7 @@ pub(crate) fn link(room_n: u8, w: u8, seq: u64, commit: u8) -> BranchLink {
         branch: branch("main"),
         room: room(room_n),
         act: Address::new(writer(w), Seq::new(seq).unwrap()),
-        commitment: Digest::from_bytes([commit; 32]),
+        commitment: commitment(commit),
         supersedes: None,
         foreign: false,
     }
@@ -159,7 +165,7 @@ fn a_duplicate_act_counts_once() {
 fn one_address_with_two_contents_resolves_by_the_lower_one_whatever_the_order() {
     let a = link(1, 1, 1, 5);
     let mut b = a.clone();
-    b.commitment = Digest::from_bytes([4; 32]);
+    b.commitment = commitment(4);
     let forward = [a.clone(), b.clone()];
     let backward = [b.clone(), a];
     assert_eq!(standing_link(&forward, &chain).standing, Some(&forward[1]));

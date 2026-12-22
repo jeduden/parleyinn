@@ -219,12 +219,12 @@ State a section tracks lives in its own struct, reached through
 A step starts the core through `run_core` in `record.rs`, confined, with
 the variables earlier steps set through `set_env`. Some exist only for
 tests, and a release build never reads them. A development build's hook
-handler panics when `PARINN_TEST_FAULT` is `hook-panic`, so the `@ENG-04`
-scenario can prove the hook's entry point catches it, and hangs when it
-is `hook-hang`, so `@NFR-02` can kill it. `PARINN_TEST_CLOCK` stands the
-clock still at a time it names. `PARINN_TEST_HOOK_BUDGET_MS` sets every
-hook's budget; `run_core` sets it lenient unless a step sets a hook's
-own, so a loaded machine fails no scenario on a budget it does not test.
+handler panics when `PARINN_TEST_FAULT` is `hook-panic` (`@ENG-04`) and
+hangs when it is `hook-hang` (`@NFR-02` kills it). `PARINN_TEST_CLOCK`
+stands the clock still. `PARINN_TEST_HOOK_BUDGET_MS` sets every hook's
+budget; `run_core` sets it lenient unless a step sets a hook's own, so a
+loaded machine fails no scenario on a budget it does not test.
+`PARINN_TEST_HOOK_WRITE_MARGIN_MS` stops a worktree read that long early.
 
 A benchmark, and a step that holds the core to a time budget, run a
 release build. A development build is an order of magnitude slower and

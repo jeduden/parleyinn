@@ -6,7 +6,6 @@ use key::key_event::NodeIdentityChange;
 use key::random::OsEntropy;
 use key::signing::{DeviceKey, RecoveryKey, SeatKey};
 use record::commitment::CommitmentKey;
-use record::digest::Digest;
 use record::event::{EventKind, Provenance};
 use record::id::Seq;
 use serde_json::json;
@@ -98,7 +97,7 @@ fn a_changed_header_byte_is_named_by_its_full_address() {
     let stored = f.store.event(f.at(2)).unwrap().unwrap();
     let mut flipped = stored.link.header.commitment.to_string();
     let last = if flipped.ends_with('0') { "1" } else { "0" };
-    flipped.replace_range(63.., last);
+    flipped.replace_range(flipped.len() - 1.., last);
     f.sql(&format!(
         "UPDATE events SET commitment = '{flipped}' WHERE seq = 2 AND writer = '{}'",
         f.ingest.writer
@@ -213,7 +212,7 @@ fn a_cited_head_naming_no_event_is_named_even_when_the_chain_is_rehashed() {
     // event; point it at the first, and rehash the ingest seat's chain
     // after it so only the cited head is wrong.
     f.sql("UPDATE event_heads SET other_seq = 1");
-    let mut prev = Digest::ZERO;
+    let mut prev = record::digest::RecordDigest::ZERO;
     for stored in f.store.log(f.ingest.writer).unwrap() {
         let mut header = stored.link.header.clone();
         header.prev_hash = prev;
@@ -517,7 +516,7 @@ fn a_create_room_act_whose_room_does_not_derive_is_named() {
 
 /// Rewrites `writer`'s chain over the headers the store now holds.
 fn rehash(f: &Fixture, writer: WriterId) {
-    let mut prev = Digest::ZERO;
+    let mut prev = record::digest::RecordDigest::ZERO;
     for stored in f.store.log(writer).unwrap() {
         let mut header = stored.link.header.clone();
         header.prev_hash = prev;
@@ -842,6 +841,23 @@ fn forged_change_of(
         .add_seat_and_append(&record, record.writer, &events)
         .unwrap()[0];
     (device, at)
+}
+
+#[test]
+fn a_refused_digest_says_where_it_lies_when_it_is_known() {
+    let digest = |address: Option<&str>| VerifyError::Digest {
+        address: address.map(str::to_owned),
+        reason: "a digest of an unknown hash".to_owned(),
+    };
+
+    assert_eq!(
+        digest(Some("a:1")).to_string(),
+        "a:1 holds a digest of an unknown hash"
+    );
+    assert_eq!(
+        digest(None).to_string(),
+        "the store holds a digest of an unknown hash"
+    );
 }
 
 mod later;

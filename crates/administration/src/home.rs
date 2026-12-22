@@ -123,6 +123,62 @@ impl Home {
     /// As [`check`](Self::check).
     #[cfg(unix)]
     pub fn check_as(&self, running: u32) -> Result<(), AdminError> {
+        self.walk(&mut |path, meta| owner_only(path, meta, running))
+    }
+
+    /// The mode change each directory and file of the home with group
+    /// or other bits needs, a directory's before what it holds, none
+    /// made yet (ADM-10). Windows' ACLs are not read yet.
+    ///
+    /// # Errors
+    ///
+    /// Fails, as [`check`](Self::check) does, on a symbolic link inside
+    /// the home, on a path of another OS user and when the home cannot
+    /// be listed.
+    pub fn loose_modes(&self) -> Result<Vec<ModeChange>, AdminError> {
+        #[cfg(unix)]
+        return self.loose_modes_as(running_uid()?);
+        #[cfg(not(unix))]
+        Ok(Vec::new())
+    }
+
+    /// [`loose_modes`](Self::loose_modes) for the OS user `running`.
+    ///
+    /// # Errors
+    ///
+    /// As [`loose_modes`](Self::loose_modes).
+    #[cfg(unix)]
+    pub fn loose_modes_as(&self, running: u32) -> Result<Vec<ModeChange>, AdminError> {
+        use std::os::unix::fs::MetadataExt;
+
+        let mut changes = Vec::new();
+        self.walk(&mut |path, meta| match owner_only(path, meta, running) {
+            Err(AdminError::LoosePermissions { path, .. }) => {
+                let mode = meta.mode() & 0o700;
+                changes.push(ModeChange { path, mode });
+                Ok(())
+            }
+            checked => checked,
+        })?;
+
+        Ok(changes)
+    }
+
+    /// Whether the home holds the store file.
+    #[must_use]
+    pub fn holds_store(&self) -> bool {
+        fs::symlink_metadata(self.store()).is_ok_and(|m| m.is_file())
+    }
+
+    /// Visits the home, then every directory and file in it, a
+    /// directory before what it holds; none when it does not exist. It
+    /// stops at the first symbolic link inside the home and at the
+    /// first path `visit` refuses.
+    #[cfg(unix)]
+    fn walk(
+        &self,
+        visit: &mut dyn FnMut(&Path, &fs::Metadata) -> Result<(), AdminError>,
+    ) -> Result<(), AdminError> {
         let meta = match fs::metadata(&self.root) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
             meta => meta.map_err(|source| AdminError::Io {
@@ -130,7 +186,7 @@ impl Home {
                 source,
             })?,
         };
-        owner_only(&self.root, &meta, running)?;
+        visit(&self.root, &meta)?;
         let mut pending = vec![self.root.clone()];
         while let Some(dir) = pending.pop() {
             let io = |source| AdminError::Io {
@@ -157,7 +213,7 @@ impl Home {
                 if meta.file_type().is_symlink() {
                     return Err(AdminError::SymbolicLink { path });
                 }
-                owner_only(&path, &meta, running)?;
+                visit(&path, &meta)?;
                 if meta.is_dir() {
                     pending.push(path);
                 }
@@ -215,6 +271,54 @@ impl Home {
         builder
             .create(&keys)
             .map_err(|source| AdminError::Io { path: keys, source })
+    }
+}
+
+/// One mode change that makes a path of the home owner-only, shown as
+/// the command that would make it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModeChange {
+    path: PathBuf,
+    mode: u32,
+}
+
+impl ModeChange {
+    /// Sets the path's mode, never following a symbolic link put there
+    /// since it was listed; a path since removed needs no change. A
+    /// parent applied first keeps other OS users from putting one there
+    /// afterwards. Nothing is set on Windows, which lists no change.
+    ///
+    /// # Errors
+    ///
+    /// Fails on a symbolic link and when the mode cannot be set.
+    pub fn apply(&self) -> Result<(), AdminError> {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+
+            let io = |source| AdminError::Io {
+                path: self.path.clone(),
+                source,
+            };
+            let Some(meta) = present(fs::symlink_metadata(&self.path)).map_err(io)? else {
+                return Ok(());
+            };
+            if meta.file_type().is_symlink() {
+                return Err(AdminError::SymbolicLink {
+                    path: self.path.clone(),
+                });
+            }
+            let mode = fs::Permissions::from_mode(self.mode);
+            present(fs::set_permissions(&self.path, mode)).map_err(io)?;
+        }
+
+        Ok(())
+    }
+}
+
+impl std::fmt::Display for ModeChange {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "chmod {:04o} {}", self.mode, self.path.display())
     }
 }
 
