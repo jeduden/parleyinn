@@ -100,22 +100,18 @@ pub(super) fn decision_cases() -> Vec<Case> {
             scenario("ENG-26"),
             r#"ADR-2610101913 names successor ADR-2610142221 but its status is "accepted", not superseded"#,
         ),
-        // Phase 3 of plan 2609292156 moves ADR-01 to ADR-10 into files
-        // and makes this drift fail ENG-26.
-        Case {
-            known_gap: true,
-            ..case(
-                "the SRS citing an ADR with no file",
-                "ENG-26",
-                Injection::replace(
-                    "docs/srs/01-introduction.md",
-                    "## 1.1 Purpose\n",
-                    "## 1.1 Purpose\n\nSee ADR-99.\n",
-                ),
-                scenario("ENG-26"),
-                "ADR-99",
-            )
-        },
+        // A citation of a decision that has no record.
+        case(
+            "the SRS citing an ADR with no file",
+            "every_id_named_in_markdown_resolves",
+            Injection::replace(
+                "docs/srs/01-introduction.md",
+                "## 1.1 Purpose\n",
+                "## 1.1 Purpose\n\nSee ADR-99.\n",
+            ),
+            cargo_test("engineering", "ids", "every_id_named_in_markdown_resolves"),
+            "ADR-99 does not resolve: no requirement or ADR has that id",
+        ),
     ]
 }
 
@@ -406,6 +402,13 @@ fn outline_cases() -> Vec<Case> {
 /// scenarios and the generated sections.
 pub(super) fn gate_cases() -> Vec<Case> {
     vec![
+        case(
+            "Markdown naming a requirement that does not exist",
+            "every_id_named_in_markdown_resolves",
+            Injection::create("docs/dangling.md", "Closes REC-99.\n"),
+            cargo_test("engineering", "ids", "every_id_named_in_markdown_resolves"),
+            "docs/dangling.md:1: REC-99 does not resolve",
+        ),
         case(
             "a requirement left without its scenario",
             "specification_and_features_agree",

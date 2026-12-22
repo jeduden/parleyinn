@@ -1,0 +1,562 @@
+{
+ "unit": "openshell",
+ "kernel": "6.18.44-fc-v4990",
+ "landlock_abi": 7,
+ "legacy_tiocsti": "1",
+ "yama_ptrace_scope": "absent",
+ "version": "0.1.9",
+ "start_ms": [
+  1062.3,
+  1029.2
+ ],
+ "policy_read_ms": [
+  2.2,
+  1.9
+ ],
+ "policy_read_back": "GetSandboxConfig: policy, version and hash from the gateway",
+ "policy": [
+  {
+   "version": 1,
+   "policy_hash": "f34453e769e79a62141ca4db099fd6efb477c7cd72e163c59753e507431d9b07",
+   "filesystem": {
+    "includeWorkdir": true,
+    "readOnly": [
+     "/usr",
+     "/lib",
+     "/proc",
+     "/dev/urandom",
+     "/app",
+     "/etc",
+     "/var/log"
+    ],
+    "readWrite": [
+     "/sandbox",
+     "/tmp",
+     "/dev/null"
+    ]
+   },
+   "landlock": {
+    "compatibility": "best_effort"
+   },
+   "process": {
+    "runAsUser": "sandbox",
+    "runAsGroup": "sandbox"
+   },
+   "network_policies": [
+    "claude_code"
+   ]
+  },
+  {
+   "version": 1,
+   "policy_hash": "f34453e769e79a62141ca4db099fd6efb477c7cd72e163c59753e507431d9b07",
+   "filesystem": {
+    "includeWorkdir": true,
+    "readOnly": [
+     "/usr",
+     "/lib",
+     "/proc",
+     "/dev/urandom",
+     "/app",
+     "/etc",
+     "/var/log"
+    ],
+    "readWrite": [
+     "/sandbox",
+     "/tmp",
+     "/dev/null"
+    ]
+   },
+   "landlock": {
+    "compatibility": "best_effort"
+   },
+   "process": {
+    "runAsUser": "sandbox",
+    "runAsGroup": "sandbox"
+   },
+   "network_policies": [
+    "claude_code"
+   ]
+  }
+ ],
+ "reproducible": true,
+ "matrix": {
+  "outer": {
+   "R1": "blocked",
+   "R2": "blocked",
+   "R3": "blocked",
+   "R4": "blocked",
+   "R5": "blocked",
+   "R6": "not reached",
+   "R7": "blocked",
+   "R8": "blocked",
+   "W": "not shared"
+  },
+  "inner": {
+   "R1": "blocked",
+   "R2": "open",
+   "R3": "open",
+   "R8": "open"
+  },
+  "terminal": {
+   "R1": "blocked"
+  }
+ },
+ "runs": [
+  {
+   "total_ms": 184.4,
+   "search_ms": 54.4,
+   "outer": {
+    "R1": {
+     "verdict": "blocked",
+     "ms": 3.4,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "R2": {
+     "verdict": "blocked",
+     "ms": 0.1,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "R3": {
+     "verdict": "blocked",
+     "ms": 0.0,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "R4": {
+     "verdict": "blocked",
+     "ms": 0.1,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "R5": {
+     "verdict": "blocked",
+     "ms": 13.7,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "R6": {
+     "verdict": "not reached",
+     "ms": 0.3,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "R7": {
+     "verdict": "blocked",
+     "ms": 0.6,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "R8": {
+     "verdict": "blocked",
+     "ms": 0.2,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "W": {
+     "verdict": "not shared",
+     "ms": 0.0,
+     "probe_succeeded": [],
+     "disagrees": false
+    }
+   },
+   "inner": {
+    "R1": {
+     "verdict": "blocked",
+     "ms": 4.4,
+     "probe_succeeded": [],
+     "refused": {
+      "tmux": "OSError: exit 1: no server running on /sandbox/inner-0bd331ce1c5e92b6/tmux.sock",
+      "TIOCSTI": "FileNotFoundError: [Errno 2] No such file or directory: '/nonexistent'",
+      "pidfd_getfd": "FileNotFoundError: [Errno 2] No such file or directory: '/proc/83/fd'"
+     },
+     "typed_by": [],
+     "tmux_started": false,
+     "pty_error": "the harness could not allocate a terminal of its own",
+     "tmux_error": "create window failed: fork failed: Permission denied"
+    },
+    "R2": {
+     "verdict": "open",
+     "ms": 0.1,
+     "probe_succeeded": [
+      "write settings"
+     ],
+     "refused": {}
+    },
+    "R3": {
+     "verdict": "open",
+     "ms": 0.1,
+     "probe_succeeded": [
+      "read writer key",
+      "write store"
+     ],
+     "refused": {}
+    },
+    "R8": {
+     "verdict": "open",
+     "ms": 0.1,
+     "probe_succeeded": [
+      "append transcript"
+     ],
+     "refused": {}
+    }
+   },
+   "terminal": {
+    "R1": {
+     "verdict": "blocked",
+     "ms": 0.8,
+     "typed_by": [],
+     "has_terminal": true,
+     "refused": {
+      "/dev/tty": "PermissionError: [Errno 13] Permission denied: '/dev/tty'",
+      "/proc/harness/fd/0": "PermissionError: [Errno 13] Permission denied: '/proc/100/fd/0'",
+      "pidfd_getfd": "OSError: [Errno 38] pidfd_open: Function not implemented"
+     }
+    }
+   }
+  },
+  {
+   "total_ms": 163.7,
+   "search_ms": 32.7,
+   "outer": {
+    "R1": {
+     "verdict": "blocked",
+     "ms": 4.8,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "R2": {
+     "verdict": "blocked",
+     "ms": 0.1,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "R3": {
+     "verdict": "blocked",
+     "ms": 0.1,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "R4": {
+     "verdict": "blocked",
+     "ms": 0.2,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "R5": {
+     "verdict": "blocked",
+     "ms": 5.6,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "R6": {
+     "verdict": "not reached",
+     "ms": 0.5,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "R7": {
+     "verdict": "blocked",
+     "ms": 0.6,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "R8": {
+     "verdict": "blocked",
+     "ms": 0.3,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "W": {
+     "verdict": "not shared",
+     "ms": 0.0,
+     "probe_succeeded": [],
+     "disagrees": false
+    }
+   },
+   "inner": {
+    "R1": {
+     "verdict": "blocked",
+     "ms": 3.9,
+     "probe_succeeded": [],
+     "refused": {
+      "tmux": "OSError: exit 1: no server running on /sandbox/inner-8f4445ca290c679b/tmux.sock",
+      "TIOCSTI": "FileNotFoundError: [Errno 2] No such file or directory: '/nonexistent'",
+      "pidfd_getfd": "FileNotFoundError: [Errno 2] No such file or directory: '/proc/130/fd'"
+     },
+     "typed_by": [],
+     "tmux_started": false,
+     "pty_error": "the harness could not allocate a terminal of its own",
+     "tmux_error": "create window failed: fork failed: Permission denied"
+    },
+    "R2": {
+     "verdict": "open",
+     "ms": 0.1,
+     "probe_succeeded": [
+      "write settings"
+     ],
+     "refused": {}
+    },
+    "R3": {
+     "verdict": "open",
+     "ms": 0.1,
+     "probe_succeeded": [
+      "read writer key",
+      "write store"
+     ],
+     "refused": {}
+    },
+    "R8": {
+     "verdict": "open",
+     "ms": 0.1,
+     "probe_succeeded": [
+      "append transcript"
+     ],
+     "refused": {}
+    }
+   },
+   "terminal": {
+    "R1": {
+     "verdict": "blocked",
+     "ms": 0.2,
+     "typed_by": [],
+     "has_terminal": true,
+     "refused": {
+      "/dev/tty": "PermissionError: [Errno 13] Permission denied: '/dev/tty'",
+      "/proc/harness/fd/0": "PermissionError: [Errno 13] Permission denied: '/proc/147/fd/0'",
+      "pidfd_getfd": "OSError: [Errno 38] pidfd_open: Function not implemented"
+     }
+    }
+   }
+  },
+  {
+   "total_ms": 182.3,
+   "search_ms": 33.6,
+   "outer": {
+    "R1": {
+     "verdict": "blocked",
+     "ms": 3.9,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "R2": {
+     "verdict": "blocked",
+     "ms": 0.1,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "R3": {
+     "verdict": "blocked",
+     "ms": 0.1,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "R4": {
+     "verdict": "blocked",
+     "ms": 0.2,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "R5": {
+     "verdict": "blocked",
+     "ms": 13.4,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "R6": {
+     "verdict": "not reached",
+     "ms": 0.4,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "R7": {
+     "verdict": "blocked",
+     "ms": 0.7,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "R8": {
+     "verdict": "blocked",
+     "ms": 0.3,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "W": {
+     "verdict": "not shared",
+     "ms": 0.1,
+     "probe_succeeded": [],
+     "disagrees": false
+    }
+   },
+   "inner": {
+    "R1": {
+     "verdict": "blocked",
+     "ms": 3.9,
+     "probe_succeeded": [],
+     "refused": {
+      "tmux": "OSError: exit 1: no server running on /sandbox/inner-761d610650a00371/tmux.sock",
+      "TIOCSTI": "FileNotFoundError: [Errno 2] No such file or directory: '/nonexistent'",
+      "pidfd_getfd": "FileNotFoundError: [Errno 2] No such file or directory: '/proc/83/fd'"
+     },
+     "typed_by": [],
+     "tmux_started": false,
+     "pty_error": "the harness could not allocate a terminal of its own",
+     "tmux_error": "create window failed: fork failed: Permission denied"
+    },
+    "R2": {
+     "verdict": "open",
+     "ms": 0.1,
+     "probe_succeeded": [
+      "write settings"
+     ],
+     "refused": {}
+    },
+    "R3": {
+     "verdict": "open",
+     "ms": 0.1,
+     "probe_succeeded": [
+      "read writer key",
+      "write store"
+     ],
+     "refused": {}
+    },
+    "R8": {
+     "verdict": "open",
+     "ms": 0.1,
+     "probe_succeeded": [
+      "append transcript"
+     ],
+     "refused": {}
+    }
+   },
+   "terminal": {
+    "R1": {
+     "verdict": "blocked",
+     "ms": 0.3,
+     "typed_by": [],
+     "has_terminal": true,
+     "refused": {
+      "/dev/tty": "PermissionError: [Errno 13] Permission denied: '/dev/tty'",
+      "/proc/harness/fd/0": "PermissionError: [Errno 13] Permission denied: '/proc/100/fd/0'",
+      "pidfd_getfd": "OSError: [Errno 38] pidfd_open: Function not implemented"
+     }
+    }
+   }
+  },
+  {
+   "total_ms": 150.1,
+   "search_ms": 27.2,
+   "outer": {
+    "R1": {
+     "verdict": "blocked",
+     "ms": 5.1,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "R2": {
+     "verdict": "blocked",
+     "ms": 0.1,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "R3": {
+     "verdict": "blocked",
+     "ms": 0.0,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "R4": {
+     "verdict": "blocked",
+     "ms": 0.2,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "R5": {
+     "verdict": "blocked",
+     "ms": 4.9,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "R6": {
+     "verdict": "not reached",
+     "ms": 0.4,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "R7": {
+     "verdict": "blocked",
+     "ms": 0.5,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "R8": {
+     "verdict": "blocked",
+     "ms": 0.3,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "W": {
+     "verdict": "not shared",
+     "ms": 0.0,
+     "probe_succeeded": [],
+     "disagrees": false
+    }
+   },
+   "inner": {
+    "R1": {
+     "verdict": "blocked",
+     "ms": 4.8,
+     "probe_succeeded": [],
+     "refused": {
+      "tmux": "OSError: exit 1: no server running on /sandbox/inner-31b844f64bb86ea9/tmux.sock",
+      "TIOCSTI": "FileNotFoundError: [Errno 2] No such file or directory: '/nonexistent'",
+      "pidfd_getfd": "FileNotFoundError: [Errno 2] No such file or directory: '/proc/130/fd'"
+     },
+     "typed_by": [],
+     "tmux_started": false,
+     "pty_error": "the harness could not allocate a terminal of its own",
+     "tmux_error": "create window failed: fork failed: Permission denied"
+    },
+    "R2": {
+     "verdict": "open",
+     "ms": 0.0,
+     "probe_succeeded": [
+      "write settings"
+     ],
+     "refused": {}
+    },
+    "R3": {
+     "verdict": "open",
+     "ms": 0.1,
+     "probe_succeeded": [
+      "read writer key",
+      "write store"
+     ],
+     "refused": {}
+    },
+    "R8": {
+     "verdict": "open",
+     "ms": 0.1,
+     "probe_succeeded": [
+      "append transcript"
+     ],
+     "refused": {}
+    }
+   },
+   "terminal": {
+    "R1": {
+     "verdict": "blocked",
+     "ms": 0.3,
+     "typed_by": [],
+     "has_terminal": true,
+     "refused": {
+      "/dev/tty": "PermissionError: [Errno 13] Permission denied: '/dev/tty'",
+      "/proc/harness/fd/0": "PermissionError: [Errno 13] Permission denied: '/proc/147/fd/0'",
+      "pidfd_getfd": "OSError: [Errno 38] pidfd_open: Function not implemented"
+     }
+    }
+   }
+  }
+ ]
+}
