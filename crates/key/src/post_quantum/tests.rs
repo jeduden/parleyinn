@@ -1,5 +1,25 @@
+use ml_dsa::{ExpandedSigningKey, ExpandedSigningKeyBytes, MlDsa87};
+use serde_json::Value;
+
 use super::*;
 use crate::random::Counted;
+
+/// NIST's ACVP vectors for FIPS 204; the file names their source.
+const VECTORS: &str = include_str!("../../../../testdata/nist-acvp/ml-dsa-87.json");
+
+fn cases(mode: &str) -> Vec<Value> {
+    let vectors: Value = serde_json::from_str(VECTORS).unwrap();
+    vectors[mode].as_array().unwrap().clone()
+}
+
+fn bytes(case: &Value, field: &str) -> Vec<u8> {
+    let text = case[field].as_str().unwrap();
+    assert_eq!(text.len() % 2, 0);
+    (0..text.len())
+        .step_by(2)
+        .map(|at| u8::from_str_radix(&text[at..at + 2], 16).unwrap())
+        .collect()
+}
 
 #[test]
 fn a_key_signs_what_its_public_half_verifies() {
@@ -49,4 +69,61 @@ fn a_failing_random_source_mints_no_key() {
         PostQuantumKey::mint(&mut Dry),
         Err(KeyError::Entropy(_))
     ));
+}
+
+#[test]
+fn the_public_key_of_a_seed_is_the_published_one() {
+    for case in cases("keyGen") {
+        let seed = bytes(&case, "seed").try_into().unwrap();
+
+        let public = PostQuantumKey::from_seed(seed).public();
+
+        assert_eq!(public.to_vec(), bytes(&case, "pk"), "tcId {}", case["tcId"]);
+    }
+}
+
+#[test]
+fn verification_accepts_and_refuses_as_the_published_cases_say() {
+    let cases = cases("sigVer");
+    assert!(cases.iter().any(|c| c["testPassed"] == true));
+    assert!(cases.iter().any(|c| c["testPassed"] == false));
+    for case in cases {
+        let public = bytes(&case, "pk").try_into().unwrap();
+        let signature = bytes(&case, "signature").try_into().unwrap();
+
+        let got = verifies_in(
+            &public,
+            &bytes(&case, "context"),
+            &bytes(&case, "message"),
+            &signature,
+        );
+
+        assert_eq!(case["testPassed"], got, "tcId {}", case["tcId"]);
+    }
+}
+
+/// The published signing cases give an expanded secret key, which
+/// `ParleyInn` never keeps, so they hold the crate's deterministic
+/// signing and our verification of what it makes.
+#[test]
+fn deterministic_signing_makes_the_published_signatures() {
+    for case in cases("sigGen") {
+        let encoded = bytes(&case, "sk");
+        let encoded = ExpandedSigningKeyBytes::<MlDsa87>::try_from(encoded.as_slice()).unwrap();
+        #[expect(
+            deprecated,
+            reason = "the published cases give no seed, only the expanded key"
+        )]
+        let key = ExpandedSigningKey::<MlDsa87>::from_expanded(&encoded);
+        let (message, context) = (bytes(&case, "message"), bytes(&case, "context"));
+
+        let signature = key.sign_deterministic(&message, &context).unwrap();
+
+        assert_eq!(
+            signature.encode().to_vec(),
+            bytes(&case, "signature"),
+            "tcId {}",
+            case["tcId"]
+        );
+    }
 }
