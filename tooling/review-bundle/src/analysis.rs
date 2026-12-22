@@ -188,14 +188,7 @@ pub fn analyse(base: &Snapshot, head: &Snapshot, diff: &str, consent: &Consent) 
     let guard = eng_29(base, head, &paths, &requirements, &covered);
     findings.extend(guard.unrecorded);
     let unconsented: Vec<&String> = owned.iter().filter(|p| !covered(p)).collect();
-    let lengthens = !size_list::lengthened(diff).is_empty();
-    let consentable: BTreeMap<String, String> = owned
-        .iter()
-        .chain(guard.files.iter())
-        .map(String::as_str)
-        .chain(lengthens.then_some(size_list::SIZE_LIST))
-        .filter_map(|p| now.get(p).map(|d| (p.to_owned(), d.clone())))
-        .collect();
+    let consentable = consentable(&owned, &guard.files, diff, &now);
     let on_consent: Vec<Finding> = (guard.unconsented.into_iter())
         .chain(stakeholder_paths(&owned, &unconsented))
         .chain(size_list::finding(diff, covered(size_list::SIZE_LIST)))
@@ -293,6 +286,49 @@ fn stakeholder_paths(owned: &[String], unconsented: &[&String]) -> Option<Findin
             listed.join(", ")
         ),
     })
+}
+
+/// The digest of each diff that needs consent, whatever the comments
+/// say: of the `owned` paths, the files of a `guarded` ENG-29 change and
+/// a lengthened size list, each as `now` holds it.
+fn consentable(
+    owned: &[String],
+    guarded: &BTreeSet<String>,
+    diff: &str,
+    now: &BTreeMap<String, String>,
+) -> BTreeMap<String, String> {
+    let lengthens = !size_list::lengthened(diff).is_empty();
+
+    owned
+        .iter()
+        .chain(guarded)
+        .map(String::as_str)
+        .chain(lengthens.then_some(size_list::SIZE_LIST))
+        .filter_map(|p| now.get(p).map(|d| (p.to_owned(), d.clone())))
+        .collect()
+}
+
+/// The files of `paths` that hold the change ENG-29 guards: those
+/// either tree of `trees` holds one of the requirements `ids` in, and
+/// the invariants' file for a changed `invariant`. A guarded change the
+/// trees hold in no file the diff names is in every file it changes.
+fn guarded_files<'a>(
+    trees: [&Snapshot; 2],
+    ids: impl Iterator<Item = &'a str>,
+    invariant: bool,
+    paths: &[String],
+) -> BTreeSet<String> {
+    let files: BTreeSet<String> = ids
+        .flat_map(|id| trees.map(|tree| requirement_path(tree, id)))
+        .flatten()
+        .chain(invariant.then(|| INVARIANTS.to_owned()))
+        .filter(|f| paths.contains(f))
+        .collect();
+    if files.is_empty() {
+        return paths.iter().cloned().collect();
+    }
+
+    files
 }
 
 /// What an unparsed diff header weighs.
@@ -563,21 +599,9 @@ fn eng_29(
             .and_then(|id| requirement_path(head, id).or_else(|| requirement_path(base, id)))
             .unwrap_or_default()
     };
-    let ids = changed
-        .iter()
-        .map(|id| id.as_str())
-        .chain(own.then_some(ENG_29));
-    let mut files: BTreeSet<String> = ids
-        .flat_map(|id| [requirement_path(base, id), requirement_path(head, id)])
-        .flatten()
-        .chain(invariant.then(|| INVARIANTS.to_owned()))
-        .filter(|f| paths.contains(f))
-        .collect();
-    // A guarded change the trees hold in no file the diff names: the
-    // consent is then for every file the diff changes.
-    if files.is_empty() {
-        files.extend(paths.iter().cloned());
-    }
+    let ids = changed.iter().map(|id| id.as_str());
+    let ids = ids.chain(own.then_some(ENG_29));
+    let files = guarded_files([base, head], ids, invariant, paths);
     let finding = |missing: &str| Finding {
         path: path.clone(),
         line: 0,

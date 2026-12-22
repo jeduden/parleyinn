@@ -14,8 +14,7 @@ name: Review
 # branch can rewrite its own reviewer. The pull request's tree is
 # checked out beside main's as data; nothing from it runs. A comment
 # brings a review because consent is a comment: a CODEOWNERS owner's
-# comment on a pull request whose CI passed reviews it again, and one
-# that says /consent covers the diffs the review listed before it.
+# comment, /consent among them, on a pull request whose CI passed reviews it again.
 on: # zizmor: ignore[dangerous-triggers] main's definition runs by design; the pull request's tree is only read
   workflow_run:
     workflows: [CI]
@@ -86,9 +85,8 @@ jobs:
       # The pull request and the head to review. After CI, the head CI ran on. After a comment, the
       # pull request's head, once its CI passed there and if it was committed before the comment
       # (the time-of-check guard a comment trigger needs; the post job checks the head again), and
-      # only for a CODEOWNERS owner's comment in main, not one an app posted through the owner's
-      # account or one that ends with the Claude Code attribution line. The comment is read from the
-      # event file, never spliced into the script.
+      # only for a CODEOWNERS owner's comment in main, not one an app or agent posted as the owner.
+      # The comment is read from the event file, never spliced into the script.
       - name: Find the pull request, unless it is a draft
         id: pull_head
         env:
@@ -107,9 +105,8 @@ jobs:
       - name: Merge the head into main, as landing it would leave main
         if: steps.pull_head.outputs.number != ''
         run: scripts/review-merge-head.sh
-      # A change to a CODEOWNERS path needs the stakeholder's consent (ENG-21): a comment that says
-      # /consent, written by an owner in main's CODEOWNERS, posted through no app and never edited,
-      # which covers the diffs the reviewer app's review before it listed.
+      # A change to a CODEOWNERS path needs the stakeholder's /consent (ENG-21); the script says
+      # which comments count.
       - name: Collect the stakeholder's comments
         if: steps.pull_head.outputs.number != ''
         env:
@@ -423,8 +420,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # The release rust-toolchain.toml names, so the gate builds as CI
-      # tested it.
+      # The release rust-toolchain.toml names, so the gate builds as CI tested it.
       - name: Install pinned Rust with mise
         uses: ./.github/actions/setup-mise
         with:
@@ -453,15 +449,13 @@ jobs:
           PULL: ${{ needs.review.outputs.pull }}
           HEAD_SHA: ${{ needs.review.outputs.head_sha }}
         run: scripts/review-read-head.sh
-      # The specialists' reports and the agents' answers, as reports/ and
-      # answers.json, for the gate to check against each other.
+      # The specialists' reports and the agents' answers, for the gate to check.
       - name: Take the specialists' reports
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: review-reports
           path: .
-      # The reviewer evaluation's findings, one per failed case, which
-      # the gate weighs as deterministic findings (ENG-32).
+      # The evaluation's findings, one per failed case, the gate's deterministic ones (ENG-32).
       - name: Take the reviewer evaluation
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:

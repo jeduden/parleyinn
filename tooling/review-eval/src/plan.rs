@@ -14,7 +14,6 @@ use serde::{Deserialize, Serialize};
 use crate::CASES;
 use crate::component::{self, file_of, suite_of};
 
-/// Where a tree names the stakeholder's paths.
 
 /// One component to run, and why.
 ///

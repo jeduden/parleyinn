@@ -342,8 +342,7 @@ Feature: Engineering quality (ENG)
   Scenario: a change ENG-29 guards lands only with an ADR recording a named security reviewer's approval
     Given the repository checkout
     When a change to an invariant, to a requirement ENG-29 names or to ENG-29 itself is proposed
-    Then it lands only with an accepted ADR that records a named human security reviewer's approval
-    And it lands only with the stakeholder's "/consent" to the diff of each file that holds the change
+    Then it lands only with an accepted ADR that records a named human security reviewer's approval and the stakeholder's "/consent" to its diff
     And until that ADR is accepted, every B1, B2 or B3 component is built only as a prototype
     And evidence from the release build proves no release artifact or tagged release contains prototype code
 
