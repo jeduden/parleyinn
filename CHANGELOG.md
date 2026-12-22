@@ -9,6 +9,13 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
 
 ## Unreleased
 
+- `parinn doctor` reports the executable each installed hook and MCP
+  server command resolves to, from the user settings, the managed
+  settings and managed MCP file and an installed ParleyInn plugin, and
+  exits 1 when one is not the executable `doctor` runs as, or a file
+  that registers them cannot be read (ADM-17). `--json` lists them under
+  `commands`. Every file name `doctor` prints shows a character a
+  terminal would act on as its code point.
 - A harness session's start and end observations are no longer lost when
   another process keeps the store locked past the hook budget: each is
   held beside the store with no hook order, so it orders nothing, and is
