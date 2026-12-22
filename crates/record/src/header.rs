@@ -22,8 +22,9 @@ pub const FIELD_SET: &str =
     "address{writer,seq},kind,provenance,prev_hash,heads[{writer,seq,head}],commitment";
 
 /// The encoding and its version, recorded in `meta` beside the field
-/// set (§8.3).
-pub const ENCODING: &str = "rfc8785+sha256/1";
+/// set (§8.3): the header is RFC 8785, the chain's event hashes are
+/// SHA-256, and the commitment inside each header is HMAC-SHA-384.
+pub const ENCODING: &str = "rfc8785+sha256+hmac-sha384/2";
 
 /// Another writer's chain head as an event cites it: the address of
 /// that writer's event and the event's hash.

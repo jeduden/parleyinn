@@ -6,6 +6,8 @@
 //! and a retention policy has the node purge what its window has passed,
 //! leaving a tombstone that names the policy, audited and counted.
 //!
+//! It carries SEC-11 too: a repository configuration only tightens.
+//!
 //! The retention row ages events by the node's clock, which a
 //! development build lets a step set (`PARINN_TEST_CLOCK`): the old
 //! notes are ingested at one time, a time mark follows them, and the
@@ -283,4 +285,70 @@ fn node_purged_it(w: &mut World) -> Result<(), String> {
     }
 
     Ok(())
+}
+
+/// SEC-11: a repository configuration at the top of the clone every
+/// command starts in, setting one key.
+#[given(regex = r#"^a repository "\.parinn\.toml" setting "([^"]+)" to "([^"]+)"$"#)]
+fn repository_setting(w: &mut World, key: String, value: String) -> Result<(), String> {
+    let git = w.home.join(".git");
+    fs::create_dir_all(&git).map_err(|e| format!("{}: {e}", git.display()))?;
+    // A boolean, number or array is written as it stands, a word quoted.
+    let literal =
+        value == "true" || value == "false" || value == "[]" || value.parse::<i64>().is_ok();
+    let value = if literal { value } else { format!("{value:?}") };
+    let path = w.home.join(".parinn.toml");
+    fs::write(&path, format!("{key} = {value}\n")).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// The value `parinn status --json` showed for `key` in its last run.
+fn shown_setting(w: &mut World, key: &str) -> Result<Value, String> {
+    let out = last_run(w)?;
+    let status: Value = serde_json::from_slice(&out.stdout).map_err(|e| {
+        format!(
+            "parinn status --json printed no JSON: {e}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        )
+    })?;
+
+    status["settings"]
+        .get(key)
+        .cloned()
+        .ok_or_else(|| format!("status shows no setting {key}: {}", status["settings"]))
+}
+
+#[then(
+    regex = r#"^the effective value of "([^"]+)" is unchanged by the repository configuration$"#
+)]
+fn unchanged_by_the_repository(w: &mut World, key: String) -> Result<(), String> {
+    let with = shown_setting(w, &key)?;
+    let path = w.home.join(".parinn.toml");
+    fs::remove_file(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    run_core(w, &["status", "--json"], None)?;
+    let without = shown_setting(w, &key)?;
+    if with == without {
+        return Ok(());
+    }
+    Err(format!(
+        "the repository configuration changed {key} from {without} to {with}"
+    ))
+}
+
+#[then(
+    regex = r#"^an audit entry records "(repository configuration attempted to loosen [^"]+)", and a counter counts it$"#
+)]
+fn loosening_is_audited_and_counted(w: &mut World, what: String) -> Result<(), String> {
+    let entries = Log::new(home(w)?.audit())
+        .entries()
+        .map_err(|e| e.to_string())?;
+    let counted = entries.iter().any(|e| {
+        e.detail == what && e.counter.as_deref() == Some("repository_configuration_key_ignored")
+    });
+    if counted {
+        return Ok(());
+    }
+    Err(format!(
+        "no counted audit entry records {what:?} among {} entries",
+        entries.len()
+    ))
 }
