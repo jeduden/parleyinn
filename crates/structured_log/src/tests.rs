@@ -71,9 +71,9 @@ fn an_event_is_one_json_line_with_its_fields_redacted() {
         json!({
             "time": 7,
             "level": "info",
+            "msg": "ingested",
             "target": "structured_log::tests",
             "fields": {
-                "message": "ingested",
                 "transcript": "/p/[REDACTED:aws_access_key].jsonl",
                 "events": 3,
                 "delta": -1,
@@ -84,6 +84,7 @@ fn an_event_is_one_json_line_with_its_fields_redacted() {
         })
     );
     assert_eq!(lines[1]["level"], "warn");
+    assert_eq!(lines[1]["msg"], "in a span");
 }
 
 #[test]
@@ -181,4 +182,15 @@ fn a_field_that_reaches_the_scan_limit_is_marked_and_counted() {
     assert_eq!(log.limited(), 1);
     let lines = lines(&shared);
     assert_eq!(lines[0]["fields"]["shown"], redaction::SCAN_LIMIT_MARKER);
+}
+
+#[test]
+fn an_event_without_a_message_has_an_empty_msg() {
+    let shared = Shared::default();
+    let out = shared.clone();
+    let log = log_to(Box::new(move || Ok(Some(Box::new(out.clone())))));
+
+    tracing::subscriber::with_default(log, || tracing::info!(n = 1u64));
+
+    assert_eq!(lines(&shared)[0]["msg"], "");
 }
