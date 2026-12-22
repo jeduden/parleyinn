@@ -94,7 +94,7 @@ const REACHABLE: [&str; 82] = [
     "smallvec",
     "fallible-iterator",
     "fallible-streaming-iterator",
-    // JSON (ADR-2610142221): parsing and writing text in memory.
+    // JSON (ADR-2612221800): parsing and writing text in memory.
     "serde_json",
     "serde_core",
     "itoa",
@@ -133,7 +133,7 @@ const REACHABLE: [&str; 82] = [
     "rmp-serde",
     "num-traits",
     // serde with its derive, the record codec's traits
-    // (ADR-2610142221), and the proc-macro crates every derive needs;
+    // (ADR-2612221800), and the proc-macro crates every derive needs;
     // they run only at build time.
     "serde",
     "serde_derive",

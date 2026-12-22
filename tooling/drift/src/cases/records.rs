@@ -82,9 +82,9 @@ pub(super) fn decision_cases() -> Vec<Case> {
         case(
             "two ADRs sharing an id",
             "ENG-26",
-            Injection::copy(TEST_STACK, "docs/adr/ADR-2610142221-copy.md"),
+            Injection::copy(TEST_STACK, "docs/adr/ADR-2612221800-copy.md"),
             scenario("ENG-26"),
-            "id ADR-2610142221 already used by",
+            "id ADR-2612221800 already used by",
         ),
         case(
             "an ADR superseded without a successor",
@@ -474,7 +474,7 @@ pub(super) fn parse_cases() -> Vec<Case> {
         case(
             "a decision record whose front matter no longer reads",
             "decision_records_parse",
-            Injection::replace(TEST_STACK, "id: ADR-2610142221", "id ADR-2610142221"),
+            Injection::replace(TEST_STACK, "id: ADR-2612221800", "id ADR-2612221800"),
             cargo_test("adr", "records", "decision_records_parse"),
             "malformed front matter",
         ),

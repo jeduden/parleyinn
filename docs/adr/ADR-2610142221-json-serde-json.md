@@ -1,7 +1,8 @@
 ---
 id: ADR-2610142221
 title: "The test stack and the core's JSON: cucumber, serde and serde_json"
-status: accepted
+status: superseded
+superseded-by: ADR-2612221800
 scope: dependencies
 summary: >-
   The scenarios run through cucumber-rs and the tooling decodes JSON
@@ -28,12 +29,10 @@ values. This record supersedes ADR-2610101913.
 | Module       | Purpose                                                                                                                                             | License           | Maintenance                                        |
 | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- | -------------------------------------------------- |
 | `cucumber`   | Runs the Gherkin scenarios under features/, and parses them for the scenario gate through its `gherkin` re-export; tests only                       | MIT OR Apache-2.0 | Active; cucumber-rs organisation, regular releases |
-| `serde`      | Derives the strict decoding of the review outcome, the check runs and the finding ledger; in the core, the traits of the record's MessagePack codec | MIT OR Apache-2.0 | Active; the de-facto Rust serialisation framework  |
+| `serde`      | Derives the strict decoding of the review outcome, the check runs and the finding ledger; tooling only                                              | MIT OR Apache-2.0 | Active; the de-facto Rust serialisation framework  |
 | `serde_json` | Reads and writes JSON: in the core, the MCP server's messages, event content, the envelope, certificates and key events; in the tooling, its inputs | MIT OR Apache-2.0 | Active; maintained beside serde                    |
 
-`serde_json` in the core is `serde_json::Value` alone. `serde` links
-into the core too, for the record crate's MessagePack codec
-([ADR-2612220800](ADR-2612220800-messagepack-rmp-serde.md)). The canonical
+The core uses `serde_json::Value` alone, with no derive. The canonical
 encoding (RFC 8785) is the `record` crate's own writer over a
 `Value`, since serde_json's output is not canonical: it sorts members
 by UTF-16 code units and refuses numbers that are not safe integers.
@@ -46,8 +45,8 @@ by UTF-16 code units and refuses numbers that are not safe integers.
   it).
 - **`simd-json` or `sonic-rs`.** Faster, with `unsafe` the core would
   link for speed it does not need.
-- **serde's derive in the core for JSON.** It brings the proc-macro
-  crates into the core's build for types `Value` serves as well.
+- **serde's derive in the core.** It brings the proc-macro crates into
+  the core's build for types `Value` serves as well.
 
 ## Consequences
 

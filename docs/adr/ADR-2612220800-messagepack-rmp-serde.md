@@ -86,7 +86,7 @@ Probes of rmp-serde 1.3 for the post-quantum design, run on 4 December
 ## Consequences
 
 - The core links `rmp-serde`, `rmp` and `num-traits`, all computation,
-  with `serde`, which ADR-2610142221 justifies. The reach test lists
+  with `serde`, which ADR-2612221800 justifies. The reach test lists
   them. `rmp` holds `unsafe` only in its build without the standard
   library, which the core does not use.
 - With `serde`, the direct set linked into `parinn` is twelve, against

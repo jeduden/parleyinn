@@ -43,7 +43,7 @@ use crate::{
 };
 
 /// The dependency decision the ENG-18 and ENG-26 cases drift.
-const TEST_STACK: &str = "docs/adr/ADR-2610142221-json-serde-json.md";
+const TEST_STACK: &str = "docs/adr/ADR-2612221800-json-and-serde-in-the-core.md";
 
 /// The decision the fuzz workspace's dependency rests on.
 const FUZZING: &str = "docs/adr/ADR-2610171200-fuzzing-libfuzzer-sys.md";

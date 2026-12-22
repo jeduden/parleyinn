@@ -25,7 +25,7 @@ same bytes. The decoder refuses each of these:
 
 GREEN. Write an ADR for `rmp-serde` (`rmp` comes with it and is no direct
 dependency), with the probe results in
-the project files (`pq-migration/encoding-probes/`) quoted in it as its
+the project files, outside the repository, quoted in it as its
 evidence.
 Add the codec to the record crate. It decodes, re-encodes and compares,
 and accepts only identical bytes. Typed structs are positional arrays.

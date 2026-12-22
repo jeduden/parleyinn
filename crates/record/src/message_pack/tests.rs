@@ -150,7 +150,7 @@ fn an_optional_field_left_out_of_a_map_is_not_canonical() {
         a: Option<u8>,
     }
 
-    let error = decode::<Optional>(&unhex("90")).unwrap_err();
+    let error = decode::<Optional>(&unhex("80")).unwrap_err();
 
     assert!(matches!(error, Error::NotCanonical), "{error:?}");
 }
