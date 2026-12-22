@@ -907,3 +907,24 @@ fn a_key_event_with_an_untagged_signature_is_refused_naming_its_address() {
         "{err}"
     );
 }
+
+#[test]
+fn a_key_event_of_another_key_than_the_seats_device_key_is_not_held_to_it() {
+    let mut f = fixture();
+    let other = key::signing::DeviceKey::mint(&mut OsEntropy).unwrap();
+    let event = KeyEvent::minted(&other, &other.public()).unwrap();
+    f.store
+        .append(
+            f.node.device_writer(),
+            &[NewEvent {
+                kind: EventKind::KeyEvent,
+                provenance: Provenance::Structural,
+                content: event.to_value(),
+                commitment_key: CommitmentKey::from_bytes([1; 32]),
+                transcript_timestamp: None,
+            }],
+        )
+        .unwrap();
+
+    assert!(verify(&f.store, &f.node.device().public()).is_ok());
+}

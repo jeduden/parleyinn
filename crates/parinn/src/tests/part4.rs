@@ -973,3 +973,25 @@ fn an_untagged_device_key_is_refused_and_counted_by_verify_and_ingest() {
         assert!(audit_text(&p).contains("algorithm_refused"), "{command}");
     }
 }
+
+#[test]
+fn verify_says_when_it_cannot_audit_an_algorithm_refusal() {
+    let p = Process::new();
+    p.invoke(&["ingest", "--path", &p.transcript("a\n")], &DEV);
+    store_sql(
+        &p,
+        "UPDATE seats SET certificate = replace(certificate, 'ed25519:', '')",
+    );
+    let audit_dir = p.parinn_home().join("audit");
+    std::fs::remove_dir_all(&audit_dir).unwrap();
+    std::fs::write(&audit_dir, "").unwrap();
+    set_mode(&audit_dir, 0o600);
+
+    let (code, _, err) = p.invoke(&["verify"], &DEV);
+
+    assert_ne!(code, EXIT_OK);
+    assert!(
+        err.contains("parinn verify: audit the refusal: "),
+        "{code}: {err}"
+    );
+}
