@@ -18,7 +18,8 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
   held beside the store with no hook order, so it orders nothing, and is
   counted and audited under `hook_order_not_taken`. While one waits to be
   taken into the store, `parinn result-receipt make` signs every result
-  `unbound`.
+  `unbound`. A hook handler takes them in for at most half of what is
+  left of its hook budget; the rest wait for a later opener.
 - The digest a purge's tombstone holds over its events' commitments,
   and the search index's canonical digest, are SHA-384 (REC-31).
   `parinn verify` refuses a tombstone digest of another hash. The store
@@ -82,6 +83,14 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
   agent makes a receipt and re-runs a check `make` names unbound
   (REC-29). REC-27 to REC-29 and ASM-23 to ASM-25 keep their scenarios
   `@pending` until they are written.
+- `parinn pin edit PIN TEXT` adds a version to a pin and keeps every
+  earlier one, and `parinn pin unpin PIN` unpins it; `PIN` is the
+  address `parinn pin add` prints (PIN-04). Both are widening principal
+  acts at a terminal, except that unpinning a `verdict` pin is a neutral
+  one; a `verdict` pin is not edited. A restore block holds each pin's
+  current version.
+  `parinn pin list` shows each pin's address and version, and `--json`
+  replaces `seq` with `address`, `version` and `versions`.
 
 ## v0.2.0, 5 December 2026
 
