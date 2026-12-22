@@ -15,6 +15,9 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
   refuses for a symbolic link, another OS user's path or another home
   id, or when it cannot show the change. Plain `parinn doctor` changes no
   mode, and on a loose home now names each change `--fix` would make.
+- The restore block after a compaction ends with the recall hint, a
+  fixed line naming the `event_search` tool (INJ-01), and is returned
+  even when no pin restores. INJ-03, INJ-06 and INJ-09 are met.
 - `parinn status --json` shows each setting in force under `settings`,
   a list as its number of entries and any other text than a listed
   choice only as set, and `parinn status` audits and counts each key it

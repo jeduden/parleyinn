@@ -1,36 +1,33 @@
 ---
 n: 8
-title: "Doctor shows each change before it makes a home owner-only"
+title: "The builder takes trusted text, and the block ends with the recall hint"
 status: "✅"
 result: false
 ---
-# Phase 8: `parinn doctor --fix` shows each change before applying it
+# Phase 8: the builder takes trusted text, with the recall hint
 
-Requirements. ADM-10. `parinn doctor` changes no mode. `parinn doctor
---fix` shows each change before it applies it. Invariant I7 holds it.
+Requirements. INJ-03: the restore builder accepts only `TrustedText`,
+which only the `restore_block` crate builds. INJ-06: an identical record
+yields a byte-identical restore block. INJ-09: content with provenance
+`harness_text`, a compaction summary included, never appears in a restore
+block. Of INJ-01, the recall hint alone. Invariants I2, I3 and I10 hold
+them.
 
-Design. The one thing `--fix` mends is a home other OS users can reach
-(SEC-02). It walks the home as the check every command makes does, and
-lists each `chmod` before it makes any. A symbolic link inside the home,
-another OS user's path or another home id refuses the whole run. A home
-that holds no `store.db` is left as it is, so a `PARINN_HOME` naming an
-unrelated directory gets no recursive `chmod`. Each line is written and
-flushed before its change. A directory's change comes before those of
-what it holds. Plain `doctor` names the same changes and exits 1. With
-`--json` the changes `--fix` makes go to stderr.
+Design. `pin_lines` makes the qualifying pins' lines and counts those it
+refuses. `block` takes `TrustedText` alone and ends with the recall hint,
+one fixed line naming the `event_search` tool. The pins heading stands
+only above pin lines, so a compaction restart with no restoring pin still
+returns a block. Other `SessionStart` sources stay as they were.
 
-Not here. ADM-17's `doctor` half, reporting the executable each installed
-command resolves to, is a later phase, now that the plugin bundle (phase 7)
-has landed.
+BDD coverage decision: `@INJ-03`, `@INJ-06` and `@INJ-09` drop `@pending`
+and bind in `tooling/scenario/tests/bdd/restore.rs`. `@INJ-01` stays
+`@pending`: PIN-10's statement and the landmark index are not built.
+`@INJ-08` stays `@pending`: it needs a structural field in the block.
 
-BDD coverage decision: `@ADM-10` drops `@pending`. It shows the change
-line and both modes; the core's unit tests prove the line comes first.
+RED. The unit tests of `restore_block` name `pin_lines`; each bound
+scenario fails as unbound, and `@INJ-03` finds no `compile_fail` doctest.
 
-RED. Unit tests fail: `--fix` is an unknown flag, and a loose home is
-only refused.
+GREEN. The builder, the doctests and the steps.
 
-GREEN. The mode changes of a loose home, `--fix`, and the scenario's
-steps.
-
-Gate. `@ADM-10` passes under cucumber; fmt, clippy and `mdsmith check .`
-pass.
+Gate. `@INJ-03`, `@INJ-06` and `@INJ-09` pass under cucumber; fmt, clippy
+and `mdsmith check .` pass.
