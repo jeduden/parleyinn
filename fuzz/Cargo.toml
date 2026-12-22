@@ -23,6 +23,7 @@ configuration = { path = "../crates/configuration" }
 envelope = { path = "../crates/envelope" }
 hook = { path = "../crates/hook" }
 provenance = { path = "../crates/provenance" }
+record = { path = "../crates/record" }
 redaction = { path = "../crates/redaction" }
 repository = { path = "../crates/repository" }
 search = { path = "../crates/search" }
@@ -84,6 +85,13 @@ bench = false
 [[bin]]
 name = "git_reader"
 path = "fuzz_targets/git_reader.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "message_pack_decoder"
+path = "fuzz_targets/message_pack_decoder.rs"
 test = false
 doc = false
 bench = false
