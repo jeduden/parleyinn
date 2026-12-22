@@ -433,7 +433,7 @@ Feature: Record (REC)
       | the harness appends a "user" line typed at the input, matching a prompt, with a key no recorded shape has        | the line is stored whole as an untrusted "harness_text" event, never "user"                                              | format_drift |
       | the hook "SessionStart" runs with a hook input that lacks "source"                                               | the hook handler gives the empty answer and exits 0                                                                      | format_drift |
 
-  @REC-27 @P1 @I1 @I2 @I4 @I6 @I9 @pending
+  @REC-27 @P1 @I1 @I2 @I4 @I6 @I9
   Scenario Outline: each Bash tool call of a planned check records a worktree match before and after it, and its result is bound to the tree only when both match
     Given an isolated ParleyInn home
     And a run on a git worktree checked out at a commit, whose ".gitignore" ignores "target/"
@@ -483,7 +483,6 @@ Feature: Record (REC)
       | the worktree matches the commit                                                                                  | a "Bash" tool call that runs no planned check                                                                                                                                  | no worktree match                                | no worktree match                                | none, as it is no planned check's |
       | the worktree matches the commit                                                                                  | a "Bash" tool call whose command differs from the planned one only in its entry digest                                                                                         | no worktree match                                | no worktree match                                | none, as it is no planned check's |
 
-    @pending
     Examples: bound once the record's structure orders the other run (REC-29)
       | worktree                        | call                                                                                                                                                                                                         | before                       | after                        | tree                       |
       | the worktree matches the commit | the "Bash" tool call of a planned check in the foreground, after a subagent run the run started in the foreground ended, its parent link naming the run's "Agent" tool call answered before the check's call | one worktree match "matches" | one worktree match "matches" | bound to the commit's tree |

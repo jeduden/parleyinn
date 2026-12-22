@@ -1,6 +1,7 @@
 use record::commitment::commit;
 use record::event::{EventKind, Provenance};
 use serde_json::json;
+use std::time::Duration;
 use testkit::TempDir;
 
 use super::*;
@@ -785,4 +786,35 @@ fn an_observation_whose_hook_order_cannot_be_taken_is_held_with_none() {
         .map(|h| h.observation.hook_order)
         .collect();
     assert_eq!(orders, [Some(1), None, Some(2)]);
+}
+
+#[test]
+fn an_observation_held_unordered_takes_no_hook_order() {
+    let dir = TempDir::new().unwrap();
+    let mut store = open(&dir);
+
+    store
+        .hold_unordered(&observed("SessionEnd", "s1", 1))
+        .unwrap();
+
+    assert_eq!(
+        store.hook_observations().unwrap()[0].observation.hook_order,
+        None
+    );
+}
+
+#[test]
+fn a_write_past_its_wait_on_another_processs_lock_fails_as_busy() {
+    let dir = TempDir::new().unwrap();
+    let mut store = open(&dir);
+    let other = Connection::open(dir.path().join("store.db")).unwrap();
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+    store.wait_at_most(Duration::ZERO).unwrap();
+
+    let failed = store
+        .hold_observation(&observed("SessionEnd", "s1", 1), None)
+        .unwrap_err();
+
+    assert!(failed.is_busy(), "{failed}");
+    assert!(!StoreError::Full(WriterId::derive(&[1; 32])).is_busy());
 }

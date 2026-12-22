@@ -1,6 +1,7 @@
 //! The store's search index, seats, writers, meta and closing appends.
 
 use super::*;
+use record::digest::RecordDigest;
 
 impl Store {
     /// Derives the search index again from the record alone, in one
@@ -185,7 +186,7 @@ impl Store {
     /// # Errors
     ///
     /// Fails when SQLite does or the store has no search index.
-    pub fn search_index_digest(&self) -> Result<Digest, StoreError> {
+    pub fn search_index_digest(&self) -> Result<RecordDigest, StoreError> {
         if !search_index::exists(&self.conn)? {
             return Err(StoreError::NoIndex);
         }

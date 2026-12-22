@@ -30,7 +30,7 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
 use std::time::Duration;
 
-use record::digest::Digest;
+use record::digest::RecordDigest;
 use record::id::{Address, RoomId, Seq, WriterId};
 use rusqlite::types::Value as Sql;
 use rusqlite::{Connection, ErrorCode, OptionalExtension, params, params_from_iter};
@@ -667,9 +667,10 @@ pub(crate) fn run(
 
 /// The canonical digest of the index's content (§8.3): its settings,
 /// its schema, the slot each writer holds and every posting (term,
-/// event, position), in key order, folded into one SHA-256. A row id
+/// event, position), in key order, folded into one record digest
+/// (REC-31). A row id
 /// derives from an address, so no storage layout reaches it.
-pub(crate) fn digest(conn: &Connection) -> Result<Digest, StoreError> {
+pub(crate) fn digest(conn: &Connection) -> Result<RecordDigest, StoreError> {
     digest_outside(conn, &[])
 }
 
@@ -680,9 +681,9 @@ pub(crate) fn digest(conn: &Connection) -> Result<Digest, StoreError> {
 pub(crate) fn digest_outside(
     conn: &Connection,
     ranges: &[(WriterId, Seq, Seq)],
-) -> Result<Digest, StoreError> {
+) -> Result<RecordDigest, StoreError> {
     let left_out = rows_of(conn, ranges)?;
-    let mut state = Fold(Digest::of(&[b"parinn search index digest v1"]));
+    let mut state = Fold(RecordDigest::of(&[b"parinn search index digest v2"]));
     for (key, _) in settings() {
         let value: String = conn.query_row(
             "SELECT value FROM idx.search_settings WHERE key = ?1",
@@ -755,13 +756,13 @@ fn rows_of(conn: &Connection, ranges: &[(WriterId, Seq, Seq)]) -> Result<Vec<Row
 }
 
 /// A digest folded over the parts of each row in turn.
-struct Fold(Digest);
+struct Fold(RecordDigest);
 
 impl Fold {
     fn add(&mut self, parts: &[&[u8]]) {
         let mut all: Vec<&[u8]> = vec![self.0.as_bytes().as_slice()];
         all.extend(parts);
-        let next = Digest::of(&all);
+        let next = RecordDigest::of(&all);
         self.0 = next;
     }
 }

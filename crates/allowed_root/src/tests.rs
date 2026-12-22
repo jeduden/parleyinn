@@ -138,13 +138,64 @@ fn the_worktree_and_its_git_directory_are_for_reading_only() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn a_root_that_does_not_resolve_allows_nothing() {
     let l = Layout::new();
-    let roots = AllowedRoots::default().with(&l.at("nowhere"), Access::ReadWrite);
-    assert_eq!(roots, AllowedRoots::default());
+    link(&l.at("later-outside"), &l.at("dangling"));
+    fs::write(l.at("file"), "").unwrap();
+    for root in [
+        l.at("dangling"),
+        l.at("dangling/projects"),
+        l.at("file/projects"),
+        l.at("nowhere/../.ssh"),
+        PathBuf::from("no-such-relative"),
+    ] {
+        let roots = AllowedRoots::default().with(&root, Access::ReadWrite);
+        assert_eq!(roots, AllowedRoots::default(), "{}", root.display());
+    }
     let none = AllowedRoots::default().with_worktree(&l.at(".ssh"));
     assert_eq!(none, AllowedRoots::default());
+}
+
+#[test]
+fn a_root_not_made_yet_allows_the_paths_below_it_and_no_other() {
+    // A fresh HOME holds no `.claude/projects` when the harness's first
+    // session starts (SEC-18).
+    let l = Layout::new();
+    let roots = AllowedRoots::default().with(&l.at("new/.claude/projects"), Access::Read);
+    let found = roots
+        .resolve(&l.at("new/.claude/projects/p/t.jsonl"), Access::Read)
+        .unwrap();
+    assert_eq!(
+        found.path(),
+        fs::canonicalize(l.dir.path())
+            .unwrap()
+            .join("new/.claude/projects/p/t.jsonl")
+    );
+    for path in [
+        "new/.claude/other.jsonl",
+        "new/.claude/projects/../other.jsonl",
+        ".ssh/id_ed25519",
+    ] {
+        assert!(roots.resolve(&l.at(path), Access::Read).is_err(), "{path}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_root_made_later_as_a_link_elsewhere_refuses_what_it_leads_to() {
+    let l = Layout::new();
+    let roots = AllowedRoots::default().with(&l.at("later"), Access::Read);
+    link(&l.at(".ssh"), &l.at("later"));
+
+    for path in ["later/id_ed25519", "later/missing.jsonl"] {
+        assert_eq!(
+            roots.resolve(&l.at(path), Access::Read),
+            Err(PathOutsideAllowedRoots),
+            "{path}"
+        );
+    }
 }
 
 #[test]
