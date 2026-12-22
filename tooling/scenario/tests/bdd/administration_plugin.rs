@@ -16,7 +16,7 @@ use crate::World;
 use crate::record::{last_run, run_program_with};
 
 /// The hook contract (§9.1): each hook, its matcher and its timeout.
-const HOOK_CONTRACT: [(&str, Option<&str>, u64); 7] = [
+pub(crate) const HOOK_CONTRACT: [(&str, Option<&str>, u64); 7] = [
     ("SessionStart", None, 5),
     ("UserPromptSubmit", None, 5),
     ("PermissionRequest", None, 30),
@@ -56,7 +56,7 @@ pub struct PluginSteps {
     plugin: Option<PathBuf>,
 }
 
-fn plugin(w: &mut World) -> Result<PathBuf, String> {
+pub(crate) fn plugin(w: &mut World) -> Result<PathBuf, String> {
     w.section::<PluginSteps>()
         .plugin
         .clone()
@@ -64,7 +64,7 @@ fn plugin(w: &mut World) -> Result<PathBuf, String> {
 }
 
 /// The release target this runner is.
-fn host() -> String {
+pub(crate) fn host() -> String {
     let os = match std::env::consts::OS {
         "macos" => "darwin",
         os => os,
@@ -113,7 +113,7 @@ fn launch_as(w: &World, plugin: &Path, system: &str, machine: &str) -> Result<Ou
 }
 
 #[when(regex = r"^the Claude Code plugin bundle is built$")]
-fn build(w: &mut World) -> Result<(), String> {
+pub(crate) fn build(w: &mut World) -> Result<(), String> {
     let dist = w.home.join("dist");
     fs::create_dir_all(&dist).map_err(|e| e.to_string())?;
     for (artifact, _) in PLATFORMS {
