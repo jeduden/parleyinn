@@ -7,6 +7,7 @@
 //! and never links into a shipped executable.
 
 mod cases;
+mod select;
 mod shards;
 
 use std::fmt;
@@ -15,6 +16,7 @@ use std::io;
 use std::path::Path;
 
 pub use cases::cases;
+pub use select::{SelectError, affected};
 pub use shards::shard;
 
 /// What an [`Injection`] does to its file.
