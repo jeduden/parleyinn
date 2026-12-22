@@ -302,6 +302,7 @@ impl std::error::Error for VerifyError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Corrupt(e) | Self::Store(e) => Some(e),
+            Self::Algorithm { source, .. } => Some(source),
             _ => None,
         }
     }

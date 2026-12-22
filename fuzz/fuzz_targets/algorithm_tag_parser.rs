@@ -1,4 +1,4 @@
-//! ENG-07, PRV-11: the parsers of a stored public key and signature on
+//! ENG-07, PRV-12: the parsers of a stored public key and signature on
 //! hostile text. Neither may panic, and what either accepts must be
 //! tagged and print as it was read, so no second spelling of a key or a
 //! signature exists.

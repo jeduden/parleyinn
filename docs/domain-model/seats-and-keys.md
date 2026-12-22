@@ -43,7 +43,7 @@ summary: >-
   (LANE-35).
 - **Seat id**: A seat's id, derived from the room id and the seat's first key.
   Nobody chooses it.
-- **Algorithm set**: The **signature algorithms** a key or a composite of
+- **Algorithm set**: The signature algorithms a key or a composite of
   keys signs with, each named `ed25519` or `ml-dsa-87`; `slh-dsa-128s` is a
   reserved name that nothing implements. Every public key, signature and seal
   names its signature algorithm, and the signed bytes name the algorithm set,

@@ -22,5 +22,7 @@ Gate: `@PRV-11`, `@SEC-22` and the golden home tests pass.
   the set; a result receipt still signs under `v1`.
 - `PublicKey::to_hex` and `Signature::to_hex` are the bare forms that
   result receipts and the key list keep until phase 9.
-- `parinn verify` and a node's start count `algorithm_refused`. Hook
-  handlers and the MCP server report the error and count nothing.
+- `parinn verify`, and every command that starts the node, `parinn
+  ingest` and `parinn mcp` among them, count `algorithm_refused`. The
+  restore hook counts such a refusal as `restore_failed`.
+- PRV-11's text does not name the algorithm set yet; phase 6 writes it.

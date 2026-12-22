@@ -853,7 +853,19 @@ fn an_untagged_key_or_a_stripped_signature_list_in_a_certificate_is_refused() {
         .as_str()
         .unwrap()
         .replace("ed25519:", "");
-    for (field, bad) in [("seat_key", json!(untagged)), ("signatures", json!([]))] {
+    for (field, bad, cause) in [
+        (
+            "seat_key",
+            json!(untagged),
+            "seat_key: untagged public key: it names no signature algorithm, as an older format \
+             does not; regenerate the store",
+        ),
+        (
+            "signatures",
+            json!([]),
+            "a seat_certificate signature list lacks ed25519",
+        ),
+    ] {
         let mut cert = f.ingest.certificate.clone();
         cert[field] = bad;
         f.sql(&format!(
@@ -866,13 +878,15 @@ fn an_untagged_key_or_a_stripped_signature_list_in_a_certificate_is_refused() {
         assert_eq!((err.class(), err.check()), ("seat", "hash chain"), "{err}");
         assert_eq!(err.address(), None);
         assert!(matches!(err, VerifyError::Algorithm { .. }), "{err}");
-        assert!(
-            err.to_string().starts_with(&format!(
-                "writer {}: its seat certificate is refused: ",
+        assert_eq!(
+            err.to_string(),
+            format!(
+                "writer {}: its seat certificate is refused: {cause}",
                 f.ingest.writer
-            )),
-            "{err}"
+            )
         );
+        let kept = std::error::Error::source(&err).unwrap();
+        assert_eq!(kept.to_string(), cause);
     }
 }
 

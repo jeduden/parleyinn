@@ -124,3 +124,16 @@ fn a_certificate_with_an_untagged_or_missing_signature_is_refused() {
         Err(KeyError::MissingSignature { .. })
     ));
 }
+
+#[test]
+fn a_certificate_without_a_signature_list_is_malformed() {
+    let (device, seat, room) = keys();
+    let mut v = SeatCertificate::issue(&device, &seat, room, SeatKind::Run, true)
+        .unwrap()
+        .to_value();
+    v.as_object_mut().unwrap().remove("signatures");
+
+    let err = SeatCertificate::from_value(&v).unwrap_err();
+
+    assert_eq!(err.to_string(), "malformed seat certificate: no signatures");
+}

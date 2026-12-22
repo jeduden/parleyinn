@@ -150,6 +150,12 @@ fn an_untagged_key_signature_or_seed_is_refused() {
 
 #[test]
 fn text_that_is_no_hex_is_malformed() {
+    // A two-byte character where the signature is split into halves.
+    let split = format!("{}é{}", "0".repeat(63), "0".repeat(63));
+    assert!(matches!(
+        Signature::from_hex(&split),
+        Err(KeyError::Malformed(_))
+    ));
     assert!(matches!(
         PublicKey::from_hex("zz"),
         Err(KeyError::Malformed(_))
@@ -178,7 +184,10 @@ fn a_signature_list_holds_exactly_the_keys_algorithm_set() {
             ..
         })
     ));
-    assert!(matches!(check(&[sig, sig]), Err(KeyError::Malformed(_))));
+    assert_eq!(
+        check(&[sig, sig]).unwrap_err().to_string(),
+        "malformed signature list: more signatures than its key's set names"
+    );
 }
 
 #[test]
@@ -243,7 +252,10 @@ fn errors_explain_themselves() {
         field.to_string(),
         "signatures: a key_event signature list lacks ed25519"
     );
-    assert!(std::error::Error::source(&field).is_some());
+    assert_eq!(
+        std::error::Error::source(&field).unwrap().to_string(),
+        "a key_event signature list lacks ed25519"
+    );
     let enc = record::canonical::Error::Number("0.5".into());
     assert_eq!(KeyError::Encoding(enc.clone()).to_string(), enc.to_string());
     assert!(std::error::Error::source(&KeyError::Encoding(enc)).is_some());
