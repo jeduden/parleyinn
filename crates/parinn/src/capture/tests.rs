@@ -400,6 +400,33 @@ fn a_path_named_by_a_transcript_line_is_checked_but_never_becomes_a_root() {
 }
 
 #[test]
+fn a_transcript_under_a_root_not_made_yet_is_bound_and_read_once_written() {
+    let f = Fixture::new();
+    let root = f.dir.path().join(".claude").join("projects");
+    let path = root.join("p").join(format!("{SESSION}.jsonl"));
+    f.bind(SESSION, &path, HARNESS);
+    let mut running = f.running(Some(HARNESS), None);
+    running.capture.roots = AllowedRoots::default().with(&root, Access::Read);
+
+    running.bind();
+    running.poll();
+    assert!(f.counted().is_empty(), "{:?}", f.counted());
+
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, line(1, None)).unwrap();
+    running.poll();
+
+    assert!(f.counted().is_empty(), "{:?}", f.counted());
+    assert!(
+        Store::open(&f.home.store())
+            .unwrap()
+            .source(&std::fs::canonicalize(&path).unwrap().to_string_lossy())
+            .unwrap()
+            .is_some()
+    );
+}
+
+#[test]
 fn a_transcript_not_written_yet_waits_and_one_that_fails_is_audited() {
     let f = Fixture::new();
     f.bind(SESSION, &f.main(), HARNESS);

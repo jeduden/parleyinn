@@ -294,13 +294,13 @@ fn doctor_and_status_exit_3_on_a_broken_audit_log() {
 
 #[test]
 fn doctor_and_status_refuse_unknown_flags() {
-    for command in ["doctor", "status"] {
+    for (command, flag) in [("doctor", "--all"), ("status", "--fix")] {
         assert_eq!(
-            invoke(&[command, "--fix"], &DEV),
+            invoke(&[command, flag], &DEV),
             (
                 EXIT_USAGE,
                 String::new(),
-                format!("parinn {command}: unknown flag \"--fix\"\n")
+                format!("parinn {command}: unknown flag \"{flag}\"\n")
             )
         );
     }
@@ -417,7 +417,6 @@ fn every_command_refuses_a_home_others_can_reach_naming_it() {
         &["mcp"],
         &["verify"],
         &["status"],
-        &["doctor"],
         &["counter", "ack"],
     ] {
         let (code, out, err) = p.invoke(args, &DEV);

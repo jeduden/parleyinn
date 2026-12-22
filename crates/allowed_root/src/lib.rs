@@ -48,18 +48,23 @@ impl AllowedPath {
     }
 }
 
-/// The allowed roots, each resolved when it is added.
+/// The allowed roots, each resolved when it is added, one not made yet
+/// through its nearest existing ancestor.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AllowedRoots {
     roots: Vec<(PathBuf, Access)>,
 }
 
 impl AllowedRoots {
-    /// These roots and `root`, allowing `access`; a root that does not
-    /// resolve allows nothing, so it is left out.
+    /// These roots and `root`, allowing `access`. A root whose last
+    /// parts do not exist yet, as `~/.claude/projects` before the
+    /// harness's first session, is resolved as a path is, so it allows
+    /// what is later made there, but nothing a link put there leads
+    /// out to. A root that does not resolve allows nothing, so it is
+    /// left out.
     #[must_use]
     pub fn with(mut self, root: &Path, access: Access) -> Self {
-        if let Ok(resolved) = fs::canonicalize(root) {
+        if let Some(resolved) = resolved(root) {
             self.roots.push((resolved, access));
         }
         self
