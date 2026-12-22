@@ -1,17 +1,21 @@
 ---
 id: ADR-2612222200
 title: "Consent is the one word /consent, bound to the diffs the review listed"
-status: proposed
+status: accepted
 summary: >-
   The stakeholder's consent (ENG-21, ENG-29, ENG-34) is a pull-request
   comment that says only /consent, posted through no app and never
   edited. It covers the diffs the reviewer app's review before it
   listed, each by a digest, so a merge of main keeps it and an edit
   voids it. Naming paths in prose, and any non-blank comment consenting
-  to an ENG-29 change, are gone. Awaits its named security reviewer
-  (ENG-29).
+  to an ENG-29 change, are gone. Accepted by its named security
+  reviewer (ENG-29).
 ---
 # ADR-2612222200: consent is one word, bound to a diff
+
+Proposed and accepted on 22 December 2026 with the approval of Jan-Eric
+(GitHub `jeduden`), the named security reviewer. It changes no
+invariant's wording.
 
 ## Context
 
