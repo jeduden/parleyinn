@@ -9,28 +9,21 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
 
 ## Unreleased
 
-- `parinn purge` takes `--run`, `--writer`, `--before TIME` and
-  `--provenance CLASS` as well as `--range`, one scope at a time. A
-  scope other than a range leaves the events of kinds a purge keeps,
-  and names and counts them; `--before` dates an event by its transcript
-  timestamp and says how many it could not date. A purge now records a
-  tombstone for each range, and `--json` gives `ranges` and
-  `tombstones`. Pin candidates can be purged. SEC-08 and SEC-14 are met;
-  ADM-07 in part (room and author come later).
-- Each structured log line has `time`, `level` and `msg` at its top
-  level; the message is no longer `fields.message`. The new settings key
-  `structured_log.destination` (`file`, the default, or `stderr`) sends
-  a command's structured log to stderr, except a hook handler's, which
-  goes only to `logs/parinn.jsonl` and now logs the handler's failures
-  to read a transcript. No repository configuration can set it. OPS-05
-  is met.
-- Every stored public key, signature and key seed names its signature
-  algorithm, as `ed25519:<hex>`, and a seat certificate and a key event
-  hold a signature list (ADR-2612061900). A key or signature that names
-  none, or one that is not implemented, is refused, and counted as
-  `algorithm_refused` by `parinn verify` and at a node's start. Result
-  receipts and the key list are unchanged. A store from an earlier build
-  is not read: regenerate it.
+- `parinn purge` also takes `--run`, `--writer`, `--before` or
+  `--provenance` (SEC-08, SEC-14; ADM-07 in part). `--json` now gives
+  `ranges` and `tombstones`; pin candidates can be purged.
+- Each structured log line has `time`, `level` and `msg` at its top level; the
+  message is no longer `fields.message`. The new settings key
+  `structured_log.destination` (`file`, the default, or `stderr`) sends a
+  command's structured log to stderr, except a hook handler's, which goes only
+  to `logs/parinn.jsonl` and now logs the handler's failures to read a
+  transcript. No repository configuration can set it. OPS-05 is met.
+- Every stored public key, signature and key seed names its signature algorithm,
+  as `ed25519:<hex>`, and a seat certificate and a key event hold a signature
+  list (ADR-2612061900). A key or signature that names none, or one that is not
+  implemented, is refused, and counted as `algorithm_refused` by `parinn verify`
+  and at a node's start. Result receipts and the key list are unchanged. A store
+  from an earlier build is not read: regenerate it.
 - A harness session's start and end observations are no longer lost when
   another process keeps the store locked past the hook budget: each is
   held beside the store with no hook order, so it orders nothing, and is
