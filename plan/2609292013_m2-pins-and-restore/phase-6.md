@@ -1,7 +1,7 @@
 ---
 n: 6
 title: "Uninstall turns capture off first and offers every artifact"
-status: "🔳"
+status: "✅"
 result: false
 ---
 # Phase 6: `parinn uninstall` turns capture off first and offers every artifact
