@@ -92,3 +92,11 @@ fn a_git_failure_is_an_error_not_an_empty_change() {
     }
     assert!(!tmp.path().join("x").exists());
 }
+
+#[test]
+fn a_git_that_cannot_start_is_an_error_that_keeps_its_cause() {
+    let err = changed("no-such-git", Path::new("."), "HEAD").unwrap_err();
+
+    assert!(err.to_string().starts_with("drift: git diff: "), "{err}");
+    assert!(std::error::Error::source(&err).is_some());
+}

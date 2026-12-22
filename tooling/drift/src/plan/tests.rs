@@ -47,7 +47,10 @@ fn a_selection_that_fails_exits_1_and_prints_no_shards() {
 
     assert_eq!(code, 1);
     assert!(out.is_empty());
-    assert!(log.starts_with("drift: git diff no-such-revision HEAD"), "{log}");
+    assert!(
+        log.starts_with("drift: git diff no-such-revision HEAD"),
+        "{log}"
+    );
 }
 
 #[test]

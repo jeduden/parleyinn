@@ -22,15 +22,16 @@ pub fn select_since(
 ) -> Result<Vec<Case>, SelectError> {
     match since.filter(|s| !s.is_empty()) {
         None => Ok(cases),
-        Some(base) => affected(root, cases, &changed(root, base)?),
+        Some(base) => affected(root, cases, &changed("git", root, base)?),
     }
 }
 
 /// The paths that differ between `base` and `HEAD` in the checkout at
-/// `root`, a rename as both of its names.
-fn changed(root: &Path, base: &str) -> Result<Vec<String>, SelectError> {
+/// `root`, a rename as both of its names, as the `git` program names
+/// them.
+fn changed(git: &str, root: &Path, base: &str) -> Result<Vec<String>, SelectError> {
     let failed = |why: String| SelectError::Unresolved(format!("git diff {base} HEAD: {why}"));
-    let out = Command::new("git")
+    let out = Command::new(git)
         .arg("-C")
         .arg(root)
         .args(["diff", "--name-only", "--no-renames", "-z"])

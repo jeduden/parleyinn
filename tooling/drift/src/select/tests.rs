@@ -232,6 +232,20 @@ fn an_unreadable_file_is_an_error_that_keeps_its_cause() {
 }
 
 #[test]
+fn a_missing_manifest_or_member_directory_is_an_error() {
+    let fails = |root: &Path| affected(root, Vec::new(), &[]).unwrap_err().to_string();
+    let tmp = TempDir::new().unwrap();
+
+    assert!(fails(tmp.path()).contains("Cargo.toml"));
+    write(
+        tmp.path(),
+        "Cargo.toml",
+        "[workspace]\nmembers = [\"gone/*\"]\n",
+    );
+    assert!(fails(tmp.path()).starts_with("drift: gone: "));
+}
+
+#[test]
 fn every_registered_case_resolves_against_the_checkout() {
     let root = testkit::repo_root();
 
