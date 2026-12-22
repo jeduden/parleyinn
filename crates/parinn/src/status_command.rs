@@ -345,7 +345,7 @@ pub(crate) fn status(
         hook_handlers::count_unfinished(&home, (ctx.clock)(), None);
     }
     if let Some(store) = store.as_mut() {
-        count_untaken_bindings(ctx, store);
+        count_untaken_bindings(ctx, &home, store);
     }
     let counted = match home_counts("status", &home, &acts, stderr) {
         Ok(c) => c,
