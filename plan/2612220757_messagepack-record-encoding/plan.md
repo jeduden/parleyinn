@@ -28,8 +28,9 @@ says:
 - Decoding is strict: decode, re-encode and compare.
 - `rmp-serde` needs an ADR first. If it is refused, JSON stays.
 
-Before 1.0.0 nothing is migrated. Plan 2612220753, the post-quantum
-format break, leaves this change out.
+Before 1.0.0 nothing is migrated. [Plan 2612220753, the post-quantum
+format break](../2612220753_post-quantum-format-break/plan.md), leaves
+this change out.
 
 What the plan reuses:
 

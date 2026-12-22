@@ -24,7 +24,8 @@ same bytes. The decoder refuses each of these:
 - input over the size or depth limit
 
 GREEN. Write an ADR for `rmp` and `rmp-serde`, with the probe results in
-the project files (`pq-migration/encoding-probes/`) as its evidence.
+the project files (`pq-migration/encoding-probes/`) quoted in it as its
+evidence.
 Add the codec to the record crate. It decodes, re-encodes and compares,
 and accepts only identical bytes. Typed structs are positional arrays.
 Byte fields are `bin`. No hashed type holds a `HashMap`, and
