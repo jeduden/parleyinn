@@ -73,7 +73,7 @@ footer: |
 <?/catalog?>
 
 Thirteen direct dependencies. Eleven link into the shipped `parinn`
-executable, one past the target of ten: `sha2`, `ed25519-dalek`,
+executable: `sha2`, `ed25519-dalek`,
 `ml-dsa`, `getrandom`, `rusqlite`, `serde_json`, `toml`, `regex` and
 `tracing`, with `security-framework` on macOS and `windows-sys` on
 Windows only.
