@@ -101,7 +101,11 @@ summary: >-
   records its **recorder**, the part that recorded it: the hook handlers, CLI,
   TUI, MCP server, launcher, room-view component or bridge component.
 - **Span**: A contiguous range of one run's events in one writer, bounded as
-  LMK-01 says.
+  LMK-01 says. A **run end** is the structural event the MCP server records in
+  the device seat naming the address at which a run's last span closes, and
+  why: a subagent's report, the background-end line that ends it, or the end of
+  its harness session. A span whose run has no run end and no later span is
+  **open**.
 - **Landmark**: A structural headline over one span, bound to its address range
   (LMK-02). A **natural-language headline** is one LMK-06 may add to a span
   whose every event is trusted; it is no structural field and never reaches a
