@@ -247,3 +247,34 @@ fn records_every_event(w: &mut World) -> Result<(), String> {
         state.lines, state.recorded
     ))
 }
+
+/// The store file of the scenario's home.
+fn store_file(w: &World) -> Result<std::path::PathBuf, String> {
+    Ok(home(w)?.store())
+}
+
+#[given(regex = r"^a ParleyInn home whose store file has mode ([0-7]{4})$")]
+fn home_with_store_mode(w: &mut World, mode: String) -> Result<(), String> {
+    let mode = u32::from_str_radix(&mode, 8).map_err(|e| e.to_string())?;
+    let path = crate::record::first_start(w)?.store();
+    fs::set_permissions(&path, fs::Permissions::from_mode(mode)).map_err(|e| e.to_string())
+}
+
+#[then(regex = r"^the store file (?:still )?has mode ([0-7]{4})$")]
+fn store_has_mode(w: &mut World, mode: String) -> Result<(), String> {
+    let path = store_file(w)?;
+    let meta = fs::metadata(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let found = format!("{:04o}", meta.permissions().mode() & 0o7777);
+    if found == mode {
+        return Ok(());
+    }
+    Err(format!("{} has mode {found}, not {mode}", path.display()))
+}
+
+/// The change shown on stdout. That it is shown before it is made is
+/// the core's unit tests': they read the mode as each line is written.
+#[then(regex = r#"^the change "([^"]+)" is shown before it is applied$"#)]
+fn change_shown(w: &mut World, change: String) -> Result<(), String> {
+    let line = format!("{change} {}", store_file(w)?.display());
+    shows_lines(&succeeded(w)?, &[line])
+}
