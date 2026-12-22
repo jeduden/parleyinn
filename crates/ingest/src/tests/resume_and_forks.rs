@@ -725,3 +725,30 @@ fn a_drift_description_that_reaches_the_scan_limit_is_counted() {
         ingested.drifts
     );
 }
+
+#[test]
+fn a_changed_source_is_said_by_its_path() {
+    let err = IngestError::Changed {
+        path: "/t/run.jsonl".into(),
+    };
+
+    assert_eq!(
+        err.to_string(),
+        "the transcript /t/run.jsonl changed while it was read"
+    );
+}
+
+#[test]
+fn a_new_generation_longer_than_its_equal_predecessor_appends_only_the_rest() {
+    let dir = TempDir::new().unwrap();
+    let home = home(&dir);
+    let line = |session: &str, n: u64| format!("{{\"sessionId\":\"{session}\",\"n\":{n}}}\n");
+    let path = transcript(&dir, &format!("{}{}", line("a", 1), line("a", 2)));
+    ingest_path(&home, &path, &redactor(), &mut OsEntropy).unwrap();
+    let forked = [1, 2, 3].map(|n| line("b", n)).concat();
+    std::fs::write(&path, forked).unwrap();
+
+    let again = ingest_path(&home, &path, &redactor(), &mut OsEntropy).unwrap();
+
+    assert_eq!((again.generation, again.events), (2, 1));
+}

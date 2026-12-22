@@ -605,3 +605,12 @@ fn a_rewritten_transcript_whose_purged_lines_keep_their_uuid_is_ingested_live() 
     assert!(rewritten.new_generation);
     assert_eq!((rewritten.refused, rewritten.events), (1, 1));
 }
+
+#[test]
+fn a_source_gone_before_its_prefix_is_hashed_fails_as_a_read() {
+    let dir = TempDir::new().unwrap();
+
+    let err = gained(&home(&dir), &dir.path().join("gone.jsonl"), 0).unwrap_err();
+
+    assert!(matches!(err, IngestError::Read { .. }), "{err}");
+}

@@ -67,3 +67,16 @@ fn a_window_that_is_not_utf8_fails_the_survey() {
         Err(IngestError::NotUtf8(_))
     ));
 }
+
+#[test]
+fn a_window_a_later_pass_cannot_read_fails_as_a_read() {
+    let dir = TempDir::new().unwrap();
+    let survey = surveyed(&dir, "a\n", 2);
+    let broken = std::io::Error::other("broken disk");
+
+    let err = survey
+        .again(Some(Err(broken)), &Digest::of(&[b"a\n"]))
+        .unwrap_err();
+
+    assert!(matches!(err, IngestError::Read { .. }), "{err}");
+}

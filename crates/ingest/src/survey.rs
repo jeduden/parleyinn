@@ -6,6 +6,7 @@
 //! line is recorded that the first pass did not see.
 
 use std::collections::BTreeMap;
+use std::io;
 use std::path::{Path, PathBuf};
 
 use record::digest::Digest;
@@ -97,19 +98,27 @@ impl Survey {
 
         Ok(std::iter::from_fn(move || {
             let digest = digests.next()?;
-            let window = match read.next().transpose() {
-                Ok(window) => window,
-                Err(source) => return Some(Err(failed(source))),
-            };
-            Some(
-                match window.filter(|w| Digest::of(&[&w.bytes]) == *digest) {
-                    Some(window) => self.text(window),
-                    None => Err(IngestError::Changed {
-                        path: self.path.clone(),
-                    }),
-                },
-            )
+            Some(self.again(read.next(), digest))
         }))
+    }
+
+    /// The text of the window a later pass `read`, refused unless it is
+    /// the one of `digest`.
+    fn again(
+        &self,
+        read: Option<io::Result<Window>>,
+        digest: &Digest,
+    ) -> Result<(u64, String), IngestError> {
+        let window = read.transpose().map_err(|source| IngestError::Read {
+            path: self.path.clone(),
+            source,
+        })?;
+        match window.filter(|w| Digest::of(&[&w.bytes]) == *digest) {
+            Some(window) => self.text(window),
+            None => Err(IngestError::Changed {
+                path: self.path.clone(),
+            }),
+        }
     }
 
     /// The transcript's path.
