@@ -43,11 +43,11 @@ fn a_change_that_affects_no_case_still_takes_one_shard() {
 fn a_selection_that_fails_exits_1_and_prints_no_shards() {
     let tmp = TempDir::new().unwrap();
 
-    let (code, out, log) = plan(tmp.path(), Some("HEAD^1"));
+    let (code, out, log) = plan(tmp.path(), Some("no-such-revision"));
 
     assert_eq!(code, 1);
     assert!(out.is_empty());
-    assert!(log.starts_with("drift: git diff HEAD^1 HEAD"), "{log}");
+    assert!(log.starts_with("drift: git diff no-such-revision HEAD"), "{log}");
 }
 
 #[test]
