@@ -114,3 +114,18 @@ fn a_start_in_a_home_with_no_node_returns_nothing_and_notes_nothing() {
 
     assert!(Log::new(home.audit()).entries().unwrap().is_empty());
 }
+
+#[test]
+fn a_restore_that_fails_on_a_prompt_is_audited_under_the_prompt_s_hook() {
+    let dir = testkit::TempDir::new().unwrap();
+    let home = Home::locate(Some(dir.path().join(".parinn").as_os_str()), None).unwrap();
+    home.create().unwrap();
+    crate::tests::owner_only_dirs(&home.store());
+
+    assert_eq!(of(&home, At::Prompt, 7), "");
+
+    let entries = Log::new(home.audit()).entries().unwrap();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].operation, "hook UserPromptSubmit");
+    assert_eq!(entries[0].detail, "store not read");
+}
