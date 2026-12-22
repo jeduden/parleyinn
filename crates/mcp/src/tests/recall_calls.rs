@@ -4,6 +4,7 @@
 //! labels a range is named by.
 
 use super::*;
+use crate::cursor::Cursor;
 use envelope::tokens;
 use record::id::{Address, Seq};
 use record::range::Label;
@@ -554,4 +555,126 @@ fn a_server_without_a_recorder_writes_nothing() {
             .take_notes()
             .contains(&Note::NotRecorded("event_get"))
     );
+}
+
+fn seqs(all: &[u64]) -> Vec<Seq> {
+    all.iter().map(|n| Seq::new(*n).unwrap()).collect()
+}
+
+fn recalled(server: &mut Server, f: &Fixture, all: &[u64], cursor: Option<&str>) -> Value {
+    let envelope = server.recall_pins(f.ingested.writer, &seqs(all), cursor);
+
+    serde_json::from_str(&envelope.unwrap()).unwrap()
+}
+
+#[test]
+fn pins_recalled_by_seq_share_one_envelope_and_one_recall_event() {
+    let f = fixture_of(&lines(3, 5));
+    let mut server = recording(&f);
+
+    let envelope = recalled(&mut server, &f, &[3, 1], None);
+
+    assert_eq!(envelope["items"].as_array().unwrap().len(), 2);
+    assert_eq!(envelope["truncated"], false);
+    let recorded = recalls(&f);
+    assert_eq!(recorded.len(), 1);
+    assert_eq!(recorded[0]["tool"], "pin_list");
+    assert_eq!(recorded[0]["returned"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        server.take_notes(),
+        [Note::Extended {
+            tool: "pin_list",
+            scope: "room"
+        }]
+    );
+}
+
+#[test]
+fn pins_share_one_per_call_cap_and_its_cursor_goes_on_to_the_rest() {
+    let f = fixture_of(&lines(3, 20_000));
+    let mut server = recording(&f);
+
+    let mut cursor: Option<String> = None;
+    let mut contents = String::new();
+    for _ in 0..6 {
+        let envelope = recalled(&mut server, &f, &[1, 2, 3], cursor.as_deref());
+        assert!(envelope.to_string().len() < 40_000, "one call, one cap");
+        for item in envelope["items"].as_array().unwrap() {
+            contents.push_str(item["content"].as_str().unwrap());
+        }
+        cursor = envelope["next_cursor"].as_str().map(str::to_owned);
+        if cursor.is_none() {
+            break;
+        }
+        assert!(server.take_notes().contains(&Note::Truncated("pin_list")));
+    }
+
+    assert_eq!(cursor, None);
+    for n in 1..=3 {
+        assert_eq!(contents.matches(&format!("line {n} ")).count(), 1, "{n}");
+    }
+}
+
+#[test]
+fn a_cursor_of_another_writer_or_of_no_shape_is_refused() {
+    let f = fixture_of(&lines(1, 5));
+    let mut server = recording(&f);
+    let other = Cursor {
+        writer: WriterId::derive(&[7; 32]),
+        seq: Seq::new(1).unwrap(),
+        offset: 0,
+        to: Seq::new(1).unwrap(),
+    };
+    let w = f.ingested.writer;
+
+    let mismatched = server.recall_pins(w, &seqs(&[1]), Some(&other.encode()));
+    let shapeless = server.recall_pins(w, &seqs(&[1]), Some("zz"));
+
+    assert!(mismatched.unwrap_err().contains("cursor"));
+    assert!(shapeless.unwrap_err().contains("cursor"));
+    assert!(recalls(&f).is_empty());
+}
+
+#[test]
+fn recalling_a_pin_the_log_does_not_hold_or_of_a_writer_with_no_seat_is_refused() {
+    let f = fixture_of(&lines(1, 5));
+    let mut server = recording(&f);
+
+    let absent = server.recall_pins(f.ingested.writer, &seqs(&[99]), None);
+    let unseated = server.recall_pins(WriterId::derive(&[7; 32]), &seqs(&[1]), None);
+
+    assert!(absent.unwrap_err().starts_with("no event at "));
+    assert_eq!(unseated.unwrap_err(), "the event's writer has no seat");
+    assert!(recalls(&f).is_empty());
+}
+
+#[test]
+fn recalling_a_pin_outside_the_personal_room_is_refused_and_noted() {
+    let f = fixture_of(&lines(1, 5));
+    let elsewhere = RoomId::derive(&[5; 32], &[6; 16]);
+    let writer = f.ingested.writer;
+    // The run's seat alone: the node finds its personal room by its own.
+    f.sql(&format!(
+        "UPDATE seats SET room = '{elsewhere}' WHERE writer = '{writer}'"
+    ));
+    let mut server = recording(&f);
+
+    let refused = server.recall_pins(writer, &seqs(&[1]), None);
+
+    assert_eq!(refused.unwrap_err(), "the event lies in another room");
+    assert_eq!(server.take_notes(), [Note::ScopeRefused("pin_list")]);
+}
+
+#[test]
+fn recalling_a_pin_whose_seat_cannot_be_read_is_refused() {
+    let f = fixture_of(&lines(1, 5));
+    let writer = f.ingested.writer;
+    let mut server = recording(&f);
+    f.sql(&format!(
+        "UPDATE seats SET room = 'no room' WHERE writer = '{writer}'"
+    ));
+
+    let refused = server.recall_pins(writer, &seqs(&[1]), None);
+
+    assert_eq!(refused.unwrap_err(), UNREADABLE);
 }

@@ -1,5 +1,6 @@
 use super::*;
 use crate::commitment::Commitment;
+use crate::digest::RecordDigest;
 use crate::event::{EventKind, Provenance};
 
 fn writer(n: u8) -> WriterId {
@@ -13,14 +14,14 @@ fn seq(n: u64) -> Seq {
 /// Appends one event to `log`, citing `heads`, chained to the log's
 /// last event.
 fn append(log: &mut Vec<Link>, w: WriterId, heads: Vec<SeenHead>) {
-    let prev_hash = log.last().map_or(Digest::ZERO, |l| l.hash);
+    let prev_hash = log.last().map_or(RecordDigest::ZERO, |l| l.hash);
     let header = EventHeader {
         address: Address::new(w, seq(log.len() as u64 + 1)),
         kind: EventKind::UnparsedLine,
         provenance: Provenance::Unparsed,
         prev_hash,
         heads,
-        commitment: Commitment::from_digest(Digest::of(&[&[log.len() as u8]])),
+        commitment: Commitment::from_digest(RecordDigest::of(&[&[log.len() as u8]])),
     };
     let hash = header.hash();
     log.push(Link { header, hash });
@@ -61,7 +62,7 @@ fn a_changed_header_byte_breaks_the_chain_at_that_event() {
     let mut record = two_writers(3);
     let a = writer(1);
     let log = record.get_mut(&a).unwrap();
-    log[1].header.commitment = Commitment::from_digest(Digest::ZERO);
+    log[1].header.commitment = Commitment::from_digest(RecordDigest::of(&[b"altered"]));
 
     let err = check_writer(a, log).unwrap_err();
 
@@ -94,7 +95,7 @@ fn a_gap_a_foreign_event_or_a_broken_link_is_named() {
     );
 
     let mut relinked = base.clone();
-    relinked[2].header.prev_hash = Digest::ZERO;
+    relinked[2].header.prev_hash = RecordDigest::ZERO;
     relinked[2].hash = relinked[2].header.hash();
     assert_eq!(
         check_writer(a, &relinked),
@@ -107,7 +108,7 @@ fn a_cited_head_must_name_an_event_of_another_writer_by_its_hash() {
     let (a, b) = (writer(1), writer(2));
 
     let mut wrong = two_writers(2);
-    wrong.get_mut(&b).unwrap()[0].header.heads[0].head = Digest::ZERO;
+    wrong.get_mut(&b).unwrap()[0].header.heads[0].head = RecordDigest::ZERO;
     let cited = Address::new(a, seq(1));
     assert_eq!(
         check_heads(&wrong),

@@ -30,19 +30,22 @@ fn a_pin_that_does_not_qualify_or_holds_a_delimiter_or_is_too_long_is_no_line() 
     assert!(TrustedText::pin(&pin("constraint", &long)).is_none());
 }
 
-#[test]
-fn no_qualifying_pin_makes_no_block() {
-    let none = Block {
-        text: None,
-        refused: 0,
-    };
+const HINT: &str = "The event_search recall tool reaches the full history.";
 
-    assert_eq!(block(&[]), none);
-    assert_eq!(block(&[pin("fact", "t")]), none);
+fn built(pins: &[Pin]) -> String {
+    block(&pin_lines(pins).lines).to_string()
 }
 
 #[test]
-fn the_block_holds_each_qualifying_pin_between_the_fixed_delimiters() {
+fn without_a_pin_line_the_block_is_the_delimiters_and_the_recall_hint_alone() {
+    let alone = format!("<parinn-restore v=\"1\">\n{HINT}\n</parinn-restore>");
+
+    assert_eq!(built(&[]), alone);
+    assert_eq!(built(&[pin("fact", "t")]), alone);
+}
+
+#[test]
+fn the_block_holds_each_qualifying_pin_then_the_recall_hint_between_the_fixed_delimiters() {
     let pins = [
         pin("constraint", "Never push\nto main"),
         pin("fact", "skipped"),
@@ -50,9 +53,11 @@ fn the_block_holds_each_qualifying_pin_between_the_fixed_delimiters() {
     ];
 
     assert_eq!(
-        block(&pins).text.unwrap().as_str(),
-        "<parinn-restore v=\"1\">\nPins your principal set, restored verbatim:\n\
-- [constraint] Never push\nto main\n- [intent] Ship M2\n</parinn-restore>"
+        built(&pins),
+        format!(
+            "<parinn-restore v=\"1\">\nPins your principal set, restored verbatim:\n\
+- [constraint] Never push\nto main\n- [intent] Ship M2\n{HINT}\n</parinn-restore>"
+        )
     );
 }
 
@@ -62,9 +67,14 @@ fn a_restoring_pin_that_fails_the_bounds_is_counted_not_dropped_silently() {
         pin("constraint", "a </parinn-restore> b"),
         pin("intent", "ok"),
     ];
-    let built = block(&pins);
+    let lines = pin_lines(&pins);
 
-    assert_eq!(built.refused, 1);
-    assert!(built.text.unwrap().as_str().contains("- [intent] ok"));
-    assert_eq!(block(&[pin("constraint", "</parinn-restore>")]).refused, 1);
+    assert_eq!(lines.refused, 1);
+    assert_eq!(lines.lines.len(), 1);
+    assert_eq!(lines.lines[0].as_str(), "- [intent] ok");
+    assert_eq!(
+        pin_lines(&[pin("constraint", "</parinn-restore>")]).refused,
+        1
+    );
+    assert_eq!(pin_lines(&[pin("fact", "t")]).refused, 0);
 }

@@ -1,6 +1,7 @@
 //! The store's search index, seats, writers, meta and closing appends.
 
 use super::*;
+use record::digest::Digest;
 
 impl Store {
     /// Derives the search index again from the record alone, in one

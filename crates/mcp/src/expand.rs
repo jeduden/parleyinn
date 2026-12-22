@@ -90,6 +90,105 @@ impl Server {
         self.read(arguments, run, "event_expand", asked)
     }
 
+    /// The events at `seqs` of `writer`, the pins and pin candidates of
+    /// the personal room, in one envelope under one per-call cap
+    /// (RCL-03), recorded as one recall (RCL-07): what `parinn pin list`
+    /// writes where its output is not a terminal (OWN-12). `cursor`
+    /// goes on from where an earlier call stopped.
+    ///
+    /// # Errors
+    ///
+    /// Fails with fixed text when the record cannot be read, the cursor
+    /// is not one of this writer's, or the writer's seat lies outside
+    /// the personal room.
+    pub fn recall_pins(
+        &mut self,
+        writer: WriterId,
+        seqs: &[Seq],
+        cursor: Option<&str>,
+    ) -> Result<String, String> {
+        const TOOL: &str = "pin_list";
+        let from = cursor.map(Cursor::decode).transpose()?;
+        if from.is_some_and(|from| from.writer != writer) {
+            return Err(CURSOR_MISMATCH.to_owned());
+        }
+        let mut arguments = serde_json::json!({"scope": "room"});
+        if let Some(cursor) = cursor {
+            arguments["cursor"] = serde_json::json!(cursor);
+        }
+        let call = Call {
+            store: &self.store,
+            personal_room: self.personal_room,
+            run: None,
+        };
+        let scope = scope::resolve(&call, &arguments, None, self.no_run(TOOL))
+            .map_err(|r| self.refusal(TOOL, r))?;
+        let seat = self
+            .store
+            .seat(writer)
+            .map_err(|_| UNREADABLE)?
+            .ok_or(NO_SEAT)?;
+        if !scope.covers(writer, seat.room) {
+            self.notes.borrow_mut().push(Note::ScopeRefused(TOOL));
+            return Err(OTHER_ROOM.to_owned());
+        }
+        self.note_extended(TOOL, &scope);
+        let envelope = self.read_listed(&scope, &seat, seqs, from)?;
+        if envelope.truncated {
+            self.notes.borrow_mut().push(Note::Truncated(TOOL));
+        }
+        let served = Served {
+            envelope,
+            scope: Some(scope.name),
+        };
+        self.record(TOOL, &arguments, None, &served);
+
+        Ok(served.envelope.render())
+    }
+
+    /// The events at `seqs` of `seat`'s writer in seq order, from where
+    /// `from` stopped, until the call's cap.
+    fn read_listed(
+        &self,
+        scope: &scope::Scope,
+        seat: &StoredSeat,
+        seqs: &[Seq],
+        from: Option<Cursor>,
+    ) -> Result<Envelope, String> {
+        let label = self.labels()?.get(&seat.writer).copied();
+        let mut reading = Reading::new(self, scope, seat, label)?;
+        let mut listed = seqs.to_vec();
+        listed.sort_unstable();
+        listed.retain(|seq| from.is_none_or(|from| *seq >= from.seq));
+        let to = listed.last().copied();
+        let mut next = None;
+        for seq in listed {
+            let offset = from
+                .filter(|from| from.seq == seq)
+                .map_or(0, |from| from.offset);
+            let address = Address::new(seat.writer, seq);
+            let stored = self
+                .store
+                .event(address)
+                .map_err(unreadable)?
+                .ok_or_else(|| format!("no event at {address}"))?;
+            let stopped = match reading.step(self, &stored, offset)? {
+                Step::Went => continue,
+                Step::Cut(chars) => offset + chars,
+                Step::Stopped => offset,
+            };
+            next = to.map(|to| Cursor {
+                writer: seat.writer,
+                seq,
+                offset: stopped,
+                to,
+            });
+            break;
+        }
+
+        Ok(reading.envelope(next))
+    }
+
     /// The position a cursor continues, which a range or an address the
     /// call also names must agree with in its writer.
     fn continuing(
@@ -223,19 +322,9 @@ impl Server {
             seq = after;
         }
 
-        let (tombstones, quarantine_markers) = reading.marks.finish();
+        let cut = next.is_some();
 
-        Ok((
-            Envelope {
-                items: reading.items,
-                tombstones,
-                quarantine_markers,
-                truncated: next.is_some(),
-                next_cursor: next.map(|c| c.encode()),
-                structural: None,
-            },
-            next.is_some(),
-        ))
+        Ok((reading.envelope(next), cut))
     }
 
     /// Ends a read at `address`, where the log holds no event: an error
@@ -306,6 +395,20 @@ impl<'a> Reading<'a> {
             items: Vec::new(),
             marks: Marks::new(seat, label),
         })
+    }
+
+    /// What was gathered, as an envelope that goes on at `next`.
+    fn envelope(self, next: Option<Cursor>) -> Envelope {
+        let (tombstones, quarantine_markers) = self.marks.finish();
+
+        Envelope {
+            items: self.items,
+            tombstones,
+            quarantine_markers,
+            truncated: next.is_some(),
+            next_cursor: next.map(|c| c.encode()),
+            structural: None,
+        }
     }
 
     /// Whether nothing was gathered yet.
