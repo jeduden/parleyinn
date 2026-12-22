@@ -76,6 +76,7 @@ fn each_counter_of_ingest_and_repeats_has_its_name() {
         (Counter::NodeIdentityChanged, "node_identity_changed"),
         (Counter::DeviceKeyMissing, "device_key_missing"),
         (Counter::KeyStoreUnavailable, "key_store_unavailable"),
+        (Counter::AlgorithmRefused, "algorithm_refused"),
         (
             Counter::NewTranscriptGeneration,
             "new_transcript_generation",

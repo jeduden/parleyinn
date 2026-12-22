@@ -399,6 +399,9 @@ pub(crate) fn open_node(
                 detail: "key store locked or unreadable",
             })
         }
+        Err(administration::AdminError::Key(e)) if e.is_algorithm_refusal() => {
+            Some(algorithm_refused("start"))
+        }
         Err(_) => None,
     };
     if let Some(occurrence) = occurrence

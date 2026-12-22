@@ -110,6 +110,10 @@ pub enum Counter {
     DeviceKeyMissing,
     /// The key store is locked or cannot be read (PRV-17).
     KeyStoreUnavailable,
+    /// A stored key or signature was refused: it names no signature
+    /// algorithm, or one not registered or not implemented, or its
+    /// signature list lacks one (ADR-2612061900, I6).
+    AlgorithmRefused,
     /// A transcript source shrank or its consumed prefix changed, and a
     /// new transcript generation started (REC-07).
     NewTranscriptGeneration,
@@ -341,6 +345,7 @@ impl Counter {
             Self::NodeIdentityChanged => "node_identity_changed",
             Self::DeviceKeyMissing => "device_key_missing",
             Self::KeyStoreUnavailable => "key_store_unavailable",
+            Self::AlgorithmRefused => "algorithm_refused",
             Self::NewTranscriptGeneration => "new_transcript_generation",
             Self::RepeatConflicts => "repeat_conflicts",
             Self::RepeatOwnerChosen => "repeat_owner_chosen",
