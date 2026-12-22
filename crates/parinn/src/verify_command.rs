@@ -33,7 +33,7 @@ pub(crate) fn verify_command(
         Err(e) => return store_failed(ctx, "verify", &e, stderr),
     };
     let mut shape = Shape::Checked;
-    let verified = match verify_record(&home, &store) {
+    let verified = match verify_audited(ctx, &home, &store, stderr) {
         Ok(verified) => verified.and_then(|(r, staged)| {
             shape = checked_shape(ctx, &store)?;
             Ok((r, staged))
@@ -87,6 +87,38 @@ pub(crate) fn verify_command(
     match written(writeln!(stdout, "{line}"), stderr) {
         EXIT_OK => code,
         other => other,
+    }
+}
+
+/// [`verify_record`], auditing and counting a key or signature it
+/// refused (I6).
+fn verify_audited(
+    ctx: &Context,
+    home: &Home,
+    store: &Store,
+    stderr: &mut dyn Write,
+) -> Result<Result<(Report, bool), VerifyError>, administration::AdminError> {
+    let verified = verify_record(home, store);
+    let refused = match &verified {
+        Ok(Err(VerifyError::Algorithm { .. })) => true,
+        Err(administration::AdminError::Key(e)) => e.is_algorithm_refusal(),
+        _ => false,
+    };
+    if refused && let Err(e) = ctx.audit(&algorithm_refused("verify")) {
+        let _ = writeln!(stderr, "parinn verify: audit the refusal: {e}");
+    }
+
+    verified
+}
+
+/// The audit occurrence of a key or signature `operation` refused for
+/// the signature algorithm it names, or for one it lacks.
+pub(crate) fn algorithm_refused(operation: &'static str) -> Occurrence<'static> {
+    Occurrence::Degraded {
+        kind: Kind::Rejected,
+        counter: Counter::AlgorithmRefused,
+        operation,
+        detail: "a key or signature was refused for its signature algorithm",
     }
 }
 

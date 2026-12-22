@@ -15,19 +15,19 @@ agents' own tests are in [review-evaluation.md](review-evaluation.md).
 
 ## The test pyramid
 
-- **Unit tests** prove every function and module directly. They live
-  in the `tests.rs` beside the module they test, use fakes for I/O,
-  and run in milliseconds. They are most of the tests.
-- **Integration tests** guard behaviour at a crate's public API: the
-  gates against the real repository, and each real process or file
-  boundary. They live in a crate's `tests/`.
-- **End-to-end tests** guard requirements through the entry points:
-  the `bdd` scenario runner, and every `tests/e2e*` target, which runs
-  a built executable as a process. Each start of the core runs it
-  confined to its boundary, all network denied, and a socket it opens
-  fails the test, naming the core and the test (ENG-12's core row; see
-  [development.md](development.md#static-analysis)). ENG-17's live
-  test joins this test layer when it lands.
+- **Unit tests** prove every function and module directly. They live in the
+  `tests.rs` beside the module they test, use fakes for I/O, and run in
+  milliseconds. They are most of the tests.
+- **Integration tests** guard behaviour at a crate's public API: the gates
+  against the real repository, and each real process or file boundary. They live
+  in a crate's `tests/`.
+- **End-to-end tests** guard requirements through the entry points: the `bdd`
+  scenario runner, and every `tests/e2e*` target, which runs a built executable
+  as a process. Each start of the core runs it confined to its boundary, all
+  network denied, and a socket it opens fails the test, naming the core and the
+  test (ENG-12's core row; test: `@SEC-15`;
+  [development.md](development.md#static-analysis)). ENG-17's live test joins
+  this test layer when it lands.
 
 ## Coverage and shape
 
