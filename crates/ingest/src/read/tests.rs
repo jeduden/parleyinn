@@ -152,3 +152,92 @@ fn a_regular_file_opens_and_anything_else_is_refused() {
         );
     }
 }
+
+fn cut(text: &str, limit: usize) -> Vec<(u64, String)> {
+    Windows::new(text.as_bytes(), 0, limit)
+        .map(|w| {
+            let w = w.unwrap();
+            (w.offset, String::from_utf8(w.bytes).unwrap())
+        })
+        .collect()
+}
+
+fn owned(windows: &[(u64, &str)]) -> Vec<(u64, String)> {
+    windows.iter().map(|(o, t)| (*o, (*t).to_owned())).collect()
+}
+
+#[test]
+fn a_window_holds_the_whole_lines_that_fit_its_limit() {
+    assert_eq!(
+        cut("ab\ncd\nef\ng", 6),
+        owned(&[(0, "ab\ncd\n"), (6, "ef\ng")])
+    );
+    assert_eq!(cut("ab\ncd\n", 0), owned(&[(0, "ab\n"), (3, "cd\n")]));
+    assert!(cut("", 6).is_empty());
+}
+
+#[test]
+fn a_line_longer_than_the_window_is_a_window_of_its_own() {
+    assert_eq!(
+        cut("a\nbcdefgh\ni\n", 4),
+        owned(&[(0, "a\n"), (2, "bcdefgh\n"), (10, "i\n")])
+    );
+}
+
+#[test]
+fn a_window_s_lines_are_numbered_from_where_it_starts() {
+    let got = lines_at("ab\n", 10);
+
+    assert_eq!((got[0].offset, got[0].end), (10, 13));
+}
+
+#[test]
+fn a_range_of_a_transcript_is_read_in_windows() {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("t");
+    std::fs::write(&path, "ab\ncd\nef\n").unwrap();
+
+    let got: Vec<Window> = windows(&path, 3, 6, 100)
+        .unwrap()
+        .collect::<io::Result<_>>()
+        .unwrap();
+
+    assert_eq!(
+        got,
+        [Window {
+            offset: 3,
+            bytes: b"cd\n".to_vec()
+        }]
+    );
+    assert!(windows(&dir.path().join("none"), 0, 1, 1).is_err());
+}
+
+#[test]
+fn complete_lines_end_at_the_last_line_break_or_the_limit() {
+    let bytes: &[u8] = b"{\"a\":1}\n{\"b\":2}\n{\"c\":";
+    let end =
+        |bytes: &[u8], limit| complete_end_of(BufReader::with_capacity(3, bytes), limit).unwrap();
+
+    assert_eq!(end(bytes, None), 16);
+    assert_eq!(end(bytes, Some(1)), 8);
+    assert_eq!(end(bytes, Some(5)), 16);
+    assert_eq!(end(bytes, Some(0)), 0);
+    assert_eq!(end(b"{\"c\":", None), 0);
+}
+
+#[test]
+fn a_transcript_s_prefix_hashes_as_its_bytes_do() {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("t");
+    std::fs::write(&path, "abcdef").unwrap();
+    let spans = [Span {
+        offset: 1,
+        length: 2,
+    }];
+
+    let got = prefix_digest(&path, 4, &spans).unwrap();
+
+    assert_eq!(got, store::source::prefix_digest(b"abcdef", 4, &spans));
+    assert_eq!(prefix_digest(&path, 7, &[]).unwrap(), None);
+    assert!(prefix_digest(&dir.path().join("none"), 0, &[]).is_err());
+}

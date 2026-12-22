@@ -1,11 +1,161 @@
 //! Reading a transcript source: the file at a resolved path, opened
 //! without blocking on a FIFO and refused unless it is the regular file
 //! the path resolved to (SEC-18), then split into the lines ingest may
-//! consume, each with the byte offsets it spans (REC-03).
+//! consume, each with the byte offsets it spans (REC-03). Ingest reads it
+//! in [`Windows`] of whole lines, so it holds at most [`WINDOW_BYTES`] of
+//! a source at a time, or the one line that is longer (I1).
 
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Read};
+use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Take};
 use std::path::Path;
+
+use record::digest::Digest;
+use store::source::{Span, Zeroed};
+
+/// The most bytes of a source ingest holds at a time, but for one line
+/// longer than this, which is read whole and recorded (I1).
+pub const WINDOW_BYTES: usize = 64 << 20;
+
+/// Some consecutive whole lines of a source.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Window {
+    /// The byte offset it starts at.
+    pub offset: u64,
+    pub bytes: Vec<u8>,
+}
+
+/// A reader's bytes cut into [`Window`]s at line ends: each holds as many
+/// whole lines as fit in `limit` bytes, and at least one, so a limit of 0
+/// gives a line at a time. A last line without its newline is one too.
+pub struct Windows<R> {
+    reader: R,
+    limit: usize,
+    offset: u64,
+    /// The line read that did not fit the window before it.
+    next: Vec<u8>,
+}
+
+impl<R: BufRead> Windows<R> {
+    /// The windows of `reader`, whose first byte is at `offset`.
+    pub fn new(reader: R, offset: u64, limit: usize) -> Self {
+        Self {
+            reader,
+            limit,
+            offset,
+            next: Vec::new(),
+        }
+    }
+
+    /// The next window; none at the end.
+    fn window(&mut self) -> io::Result<Option<Window>> {
+        let mut bytes = std::mem::take(&mut self.next);
+        if bytes.is_empty() {
+            self.reader.read_until(b'\n', &mut bytes)?;
+        }
+        while !bytes.is_empty() && bytes.len() < self.limit {
+            let mut line = Vec::new();
+            if self.reader.read_until(b'\n', &mut line)? == 0 {
+                break;
+            }
+            if bytes.len() + line.len() > self.limit {
+                self.next = line;
+                break;
+            }
+            bytes.append(&mut line);
+        }
+        if bytes.is_empty() {
+            return Ok(None);
+        }
+        let offset = self.offset;
+        self.offset += bytes.len() as u64;
+
+        Ok(Some(Window { offset, bytes }))
+    }
+}
+
+impl<R: BufRead> Iterator for Windows<R> {
+    type Item = io::Result<Window>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        self.window().transpose()
+    }
+}
+
+/// The windows of the transcript at `path`, opened as [`regular_file`]
+/// opens it, from the byte `from` up to the byte `to`.
+///
+/// # Errors
+///
+/// Fails when the file cannot be opened or sought.
+pub fn windows(
+    path: &Path,
+    from: u64,
+    to: u64,
+    limit: usize,
+) -> io::Result<Windows<BufReader<Take<File>>>> {
+    let mut file = regular_file(path)?;
+    file.seek(SeekFrom::Start(from))?;
+
+    Ok(Windows::new(
+        BufReader::new(file.take(to.saturating_sub(from))),
+        from,
+        limit,
+    ))
+}
+
+/// How many bytes of the transcript at `path` its complete lines take: up
+/// to the last line break, and no further than the end of line `limit`
+/// when given.
+///
+/// # Errors
+///
+/// Fails when the file cannot be opened or read.
+pub fn complete_end(path: &Path, limit: Option<usize>) -> io::Result<u64> {
+    complete_end_of(BufReader::new(regular_file(path)?), limit)
+}
+
+/// [`complete_end`] of `reader`'s bytes.
+fn complete_end_of(mut reader: impl BufRead, limit: Option<usize>) -> io::Result<u64> {
+    let (mut read, mut end, mut lines) = (0u64, 0u64, 0usize);
+    loop {
+        let chunk = reader.fill_buf()?;
+        if chunk.is_empty() {
+            return Ok(end);
+        }
+        for (i, _) in chunk.iter().enumerate().filter(|(_, b)| **b == b'\n') {
+            if limit.is_some_and(|n| lines >= n) {
+                return Ok(end);
+            }
+            lines += 1;
+            end = read + i as u64 + 1;
+        }
+        let taken = chunk.len();
+        read += taken as u64;
+        reader.consume(taken);
+    }
+}
+
+/// The consumed-prefix hash of the first `offset` bytes of the transcript
+/// at `path`, `spans` zeroed (SEC-31, REC-07); none when it holds fewer.
+///
+/// # Errors
+///
+/// Fails when the file cannot be opened or read.
+pub fn prefix_digest(path: &Path, offset: u64, spans: &[Span]) -> io::Result<Option<Digest>> {
+    let mut reader = BufReader::new(regular_file(path)?.take(offset));
+    let mut hash = Zeroed::new(spans);
+    let mut read = 0u64;
+    loop {
+        let chunk = reader.fill_buf()?;
+        if chunk.is_empty() {
+            return Ok((read == offset).then(|| hash.digest()));
+        }
+        hash.update(chunk);
+        let taken = chunk.len();
+        read += taken as u64;
+        reader.consume(taken);
+    }
+}
 
 /// One line ingest may consume: its text without the newline, and the
 /// bytes it spans with the newline.
@@ -123,6 +273,12 @@ fn same_file(looked: &fs::Metadata, opened: &fs::Metadata) -> io::Result<()> {
 /// JSON, as the harness may still be writing it.
 #[must_use]
 pub fn lines(text: &str) -> Vec<Line<'_>> {
+    lines_at(text, 0)
+}
+
+/// [`lines`] of `text`, a window whose first byte is at `base`.
+#[must_use]
+pub fn lines_at(text: &str, base: u64) -> Vec<Line<'_>> {
     let mut out = Vec::new();
     let mut offset = 0;
     for piece in text.split_inclusive('\n') {
@@ -136,8 +292,8 @@ pub fn lines(text: &str) -> Vec<Line<'_>> {
         match consumable {
             Some(text) => out.push(Line {
                 text,
-                offset: offset as u64,
-                end: end as u64,
+                offset: base + offset as u64,
+                end: base + end as u64,
             }),
             None => break,
         }
