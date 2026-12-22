@@ -56,7 +56,7 @@ fn the_header_holds_exactly_its_field_set_with_heads_ordered_by_writer() {
 
 #[test]
 fn the_encoding_name_records_both_hashes() {
-    assert_eq!(ENCODING, "rfc8785+sha384+hmac-sha384/3");
+    assert_eq!(ENCODING, "rfc8785+sha384+hmac-sha384/4");
 }
 
 #[test]
