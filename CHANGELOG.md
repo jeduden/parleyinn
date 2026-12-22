@@ -17,6 +17,10 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
   with their count, also when it omits every pin. The audit log states
   the count and the `restore_pin_omitted` counter counts each such block.
   PIN-08's scenario stays `@pending` until room joins ship.
+- The digest a purge's tombstone holds over its events' commitments,
+  and the search index's canonical digest, are SHA-384 (REC-31).
+  `parinn verify` refuses a tombstone digest of another hash. The store
+  encoding changes again, so upgrade as below.
 - A harness session's end observation is no longer lost when another
   process keeps the store locked past the `SessionEnd` hook budget: it
   is held beside the store with no hook order, so it orders nothing, and

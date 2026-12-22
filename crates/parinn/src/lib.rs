@@ -475,14 +475,14 @@ pub(crate) fn refused_format(ctx: &Context, command: &'static str, stderr: &mut 
     );
 }
 
-/// Audits and counts `command` refusing a chain digest of a hash the
+/// Audits and counts `command` refusing a record digest of a hash the
 /// store does not record.
 pub(crate) fn refused_digest(ctx: &Context, command: &'static str, stderr: &mut dyn Write) {
     refused(
         ctx,
         command,
         Counter::DigestRefused,
-        "a stored chain digest is of a hash the store does not record",
+        "a stored digest of the record is of a hash the store does not record",
         stderr,
     );
 }
