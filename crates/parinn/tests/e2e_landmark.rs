@@ -1,7 +1,7 @@
 //! `parinn landmark list` end to end (LMK-01): a harness session served
 //! by its MCP server, its transcripts holding user turns, a compaction,
 //! a subagent run in the foreground and one in the background with an
-//! interim background-end line. It guards what `@LMK-01` proves while
+//! interim background-end line. It guards what `@LMK-01` asks while
 //! that scenario waits for `parinn run join`.
 
 #![allow(
