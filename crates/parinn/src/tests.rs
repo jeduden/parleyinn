@@ -276,6 +276,23 @@ fn help_prints_the_usage_to_stdout() {
 }
 
 #[test]
+fn the_usage_lists_every_dispatched_command() {
+    let commands: Vec<&str> = include_str!("lib.rs")
+        .lines()
+        .filter_map(|l| l.trim().strip_prefix("Some(\"")?.split_once("\") =>"))
+        .map(|(name, _)| name)
+        // The arm for help and its flags holds more than one name.
+        .filter(|name| !name.contains('"'))
+        .collect();
+
+    assert!(commands.contains(&"version"), "{commands:?}");
+    for name in commands {
+        let listed = USAGE.contains(&format!("\n  {name} "));
+        assert!(listed, "the usage has no line for {name}");
+    }
+}
+
+#[test]
 fn an_unknown_command_is_a_usage_error() {
     let (code, _, err) = invoke(&["restructure"], &DEV);
 

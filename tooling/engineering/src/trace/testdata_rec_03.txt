@@ -1,0 +1,21 @@
+REC-03
+docs/srs/05.md:1
+Pri P0, Ver T, Traces I1 I6
+
+It MUST keep every event.
+
+Scenario (live): features/record.feature:4 Events are kept
+  given a store
+    record.rs a_store
+  when <n> events arrive
+    record.rs arrive
+  then all are kept
+    record.rs kept
+
+ADRs:
+  ADR-2601010000 (accepted) The store
+    docs/adr/ADR-2601010000-store.md
+Plans:
+  2601010000 (🔳) Build the store
+    plan/2601010000_store/plan.md
+  plan/note.md

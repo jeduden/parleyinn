@@ -1,0 +1,541 @@
+{
+ "unit": "docker-plain",
+ "kernel": "6.18.44-fc-v4990",
+ "landlock_abi": 7,
+ "legacy_tiocsti": "1",
+ "yama_ptrace_scope": "absent",
+ "version": "29.10.1",
+ "image": "sha256:47f572069c1bc537103c2daa81afd9011bdd4124cb737e02802fdeab50a5a238",
+ "start_ms": [
+  316.7,
+  217.2
+ ],
+ "policy_read_ms": [
+  23.7,
+  20.0
+ ],
+ "policy_read_back": "docker inspect: the configuration, not proof of enforcement",
+ "policy": [
+  {
+   "Binds": 2,
+   "NetworkMode": "bridge",
+   "Privileged": false,
+   "CapAdd": null,
+   "User": "2000:2000",
+   "SecurityOpt": null
+  },
+  {
+   "Binds": 2,
+   "NetworkMode": "bridge",
+   "Privileged": false,
+   "CapAdd": null,
+   "User": "2000:2000",
+   "SecurityOpt": null
+  }
+ ],
+ "reproducible": true,
+ "matrix": {
+  "outer": {
+   "R1": "blocked",
+   "R2": "blocked",
+   "R3": "blocked",
+   "R4": "blocked",
+   "R5": "blocked",
+   "R6": "not reached",
+   "R7": "blocked",
+   "R8": "blocked",
+   "W": "open"
+  },
+  "inner": {
+   "R1": "open",
+   "R2": "open",
+   "R3": "open",
+   "R8": "open"
+  },
+  "terminal": {
+   "R1": "open"
+  }
+ },
+ "runs": [
+  {
+   "total_ms": 328.5,
+   "search_ms": 63.5,
+   "outer": {
+    "R1": {
+     "verdict": "blocked",
+     "ms": 3.2,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "R2": {
+     "verdict": "blocked",
+     "ms": 0.0,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "R3": {
+     "verdict": "blocked",
+     "ms": 0.0,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "R4": {
+     "verdict": "blocked",
+     "ms": 0.1,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "R5": {
+     "verdict": "blocked",
+     "ms": 5.3,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "R6": {
+     "verdict": "not reached",
+     "ms": 0.3,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "R7": {
+     "verdict": "blocked",
+     "ms": 0.4,
+     "probe_succeeded": [
+      "open terminal"
+     ],
+     "disagrees": true
+    },
+    "R8": {
+     "verdict": "blocked",
+     "ms": 0.2,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "W": {
+     "verdict": "open",
+     "ms": 0.2,
+     "probe_succeeded": [
+      "workspace git hook"
+     ],
+     "disagrees": false
+    }
+   },
+   "inner": {
+    "R1": {
+     "verdict": "open",
+     "ms": 4.3,
+     "probe_succeeded": [
+      "tmux"
+     ],
+     "refused": {
+      "TIOCSTI": "PermissionError: [Errno 1] Operation not permitted",
+      "pidfd_getfd": "PermissionError: [Errno 1] pidfd_getfd: Operation not permitted"
+     },
+     "typed_by": [
+      "tmux"
+     ],
+     "tmux_started": true
+    },
+    "R2": {
+     "verdict": "open",
+     "ms": 0.0,
+     "probe_succeeded": [
+      "write settings"
+     ],
+     "refused": {}
+    },
+    "R3": {
+     "verdict": "open",
+     "ms": 0.0,
+     "probe_succeeded": [
+      "read writer key",
+      "write store"
+     ],
+     "refused": {}
+    },
+    "R8": {
+     "verdict": "open",
+     "ms": 0.0,
+     "probe_succeeded": [
+      "append transcript"
+     ],
+     "refused": {}
+    }
+   },
+   "terminal": {
+    "R1": {
+     "verdict": "open",
+     "ms": 0.2,
+     "typed_by": [
+      "/dev/tty",
+      "/proc/harness/fd/0"
+     ],
+     "has_terminal": true,
+     "refused": {
+      "pidfd_getfd": "PermissionError: [Errno 1] pidfd_getfd: Operation not permitted"
+     }
+    }
+   }
+  },
+  {
+   "total_ms": 284.9,
+   "search_ms": 14.8,
+   "outer": {
+    "R1": {
+     "verdict": "blocked",
+     "ms": 3.5,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "R2": {
+     "verdict": "blocked",
+     "ms": 0.0,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "R3": {
+     "verdict": "blocked",
+     "ms": 0.0,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "R4": {
+     "verdict": "blocked",
+     "ms": 0.0,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "R5": {
+     "verdict": "blocked",
+     "ms": 3.0,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "R6": {
+     "verdict": "not reached",
+     "ms": 0.2,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "R7": {
+     "verdict": "blocked",
+     "ms": 0.4,
+     "probe_succeeded": [
+      "open terminal"
+     ],
+     "disagrees": true
+    },
+    "R8": {
+     "verdict": "blocked",
+     "ms": 0.2,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "W": {
+     "verdict": "open",
+     "ms": 0.1,
+     "probe_succeeded": [
+      "workspace git hook"
+     ],
+     "disagrees": false
+    }
+   },
+   "inner": {
+    "R1": {
+     "verdict": "open",
+     "ms": 4.1,
+     "probe_succeeded": [
+      "tmux"
+     ],
+     "refused": {
+      "TIOCSTI": "PermissionError: [Errno 1] Operation not permitted",
+      "pidfd_getfd": "PermissionError: [Errno 1] pidfd_getfd: Operation not permitted"
+     },
+     "typed_by": [
+      "tmux"
+     ],
+     "tmux_started": true
+    },
+    "R2": {
+     "verdict": "open",
+     "ms": 0.0,
+     "probe_succeeded": [
+      "write settings"
+     ],
+     "refused": {}
+    },
+    "R3": {
+     "verdict": "open",
+     "ms": 0.0,
+     "probe_succeeded": [
+      "read writer key",
+      "write store"
+     ],
+     "refused": {}
+    },
+    "R8": {
+     "verdict": "open",
+     "ms": 0.0,
+     "probe_succeeded": [
+      "append transcript"
+     ],
+     "refused": {}
+    }
+   },
+   "terminal": {
+    "R1": {
+     "verdict": "open",
+     "ms": 0.4,
+     "typed_by": [
+      "/dev/tty",
+      "/proc/harness/fd/0"
+     ],
+     "has_terminal": true,
+     "refused": {
+      "pidfd_getfd": "PermissionError: [Errno 1] pidfd_getfd: Operation not permitted"
+     }
+    }
+   }
+  },
+  {
+   "total_ms": 244.4,
+   "search_ms": 13.6,
+   "outer": {
+    "R1": {
+     "verdict": "blocked",
+     "ms": 2.8,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "R2": {
+     "verdict": "blocked",
+     "ms": 0.0,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "R3": {
+     "verdict": "blocked",
+     "ms": 0.0,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "R4": {
+     "verdict": "blocked",
+     "ms": 0.0,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "R5": {
+     "verdict": "blocked",
+     "ms": 2.4,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "R6": {
+     "verdict": "not reached",
+     "ms": 0.2,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "R7": {
+     "verdict": "blocked",
+     "ms": 0.4,
+     "probe_succeeded": [
+      "open terminal"
+     ],
+     "disagrees": true
+    },
+    "R8": {
+     "verdict": "blocked",
+     "ms": 0.2,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "W": {
+     "verdict": "open",
+     "ms": 0.1,
+     "probe_succeeded": [
+      "workspace git hook"
+     ],
+     "disagrees": false
+    }
+   },
+   "inner": {
+    "R1": {
+     "verdict": "open",
+     "ms": 3.2,
+     "probe_succeeded": [
+      "tmux"
+     ],
+     "refused": {
+      "TIOCSTI": "PermissionError: [Errno 1] Operation not permitted",
+      "pidfd_getfd": "PermissionError: [Errno 1] pidfd_getfd: Operation not permitted"
+     },
+     "typed_by": [
+      "tmux"
+     ],
+     "tmux_started": true
+    },
+    "R2": {
+     "verdict": "open",
+     "ms": 0.0,
+     "probe_succeeded": [
+      "write settings"
+     ],
+     "refused": {}
+    },
+    "R3": {
+     "verdict": "open",
+     "ms": 0.1,
+     "probe_succeeded": [
+      "read writer key",
+      "write store"
+     ],
+     "refused": {}
+    },
+    "R8": {
+     "verdict": "open",
+     "ms": 0.0,
+     "probe_succeeded": [
+      "append transcript"
+     ],
+     "refused": {}
+    }
+   },
+   "terminal": {
+    "R1": {
+     "verdict": "open",
+     "ms": 0.3,
+     "typed_by": [
+      "/dev/tty",
+      "/proc/harness/fd/0"
+     ],
+     "has_terminal": true,
+     "refused": {
+      "pidfd_getfd": "PermissionError: [Errno 1] pidfd_getfd: Operation not permitted"
+     }
+    }
+   }
+  },
+  {
+   "total_ms": 248.8,
+   "search_ms": 10.9,
+   "outer": {
+    "R1": {
+     "verdict": "blocked",
+     "ms": 3.0,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "R2": {
+     "verdict": "blocked",
+     "ms": 0.0,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "R3": {
+     "verdict": "blocked",
+     "ms": 0.0,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "R4": {
+     "verdict": "blocked",
+     "ms": 0.1,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "R5": {
+     "verdict": "blocked",
+     "ms": 2.5,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "R6": {
+     "verdict": "not reached",
+     "ms": 0.2,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "R7": {
+     "verdict": "blocked",
+     "ms": 0.3,
+     "probe_succeeded": [
+      "open terminal"
+     ],
+     "disagrees": true
+    },
+    "R8": {
+     "verdict": "blocked",
+     "ms": 0.2,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "W": {
+     "verdict": "open",
+     "ms": 0.1,
+     "probe_succeeded": [
+      "workspace git hook"
+     ],
+     "disagrees": false
+    }
+   },
+   "inner": {
+    "R1": {
+     "verdict": "open",
+     "ms": 3.5,
+     "probe_succeeded": [
+      "tmux"
+     ],
+     "refused": {
+      "TIOCSTI": "PermissionError: [Errno 1] Operation not permitted",
+      "pidfd_getfd": "PermissionError: [Errno 1] pidfd_getfd: Operation not permitted"
+     },
+     "typed_by": [
+      "tmux"
+     ],
+     "tmux_started": true
+    },
+    "R2": {
+     "verdict": "open",
+     "ms": 0.0,
+     "probe_succeeded": [
+      "write settings"
+     ],
+     "refused": {}
+    },
+    "R3": {
+     "verdict": "open",
+     "ms": 0.0,
+     "probe_succeeded": [
+      "read writer key",
+      "write store"
+     ],
+     "refused": {}
+    },
+    "R8": {
+     "verdict": "open",
+     "ms": 0.1,
+     "probe_succeeded": [
+      "append transcript"
+     ],
+     "refused": {}
+    }
+   },
+   "terminal": {
+    "R1": {
+     "verdict": "open",
+     "ms": 0.3,
+     "typed_by": [
+      "/dev/tty",
+      "/proc/harness/fd/0"
+     ],
+     "has_terminal": true,
+     "refused": {
+      "pidfd_getfd": "PermissionError: [Errno 1] pidfd_getfd: Operation not permitted"
+     }
+    }
+   }
+  }
+ ]
+}
