@@ -8,6 +8,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
+use std::time::Duration;
 
 use review_eval::case::{Case, Expect, Expected};
 use review_eval::component::{self, Component, Kind};
@@ -16,7 +17,8 @@ use review_eval::log::RunLog;
 use review_eval::plan::{self, Planned};
 use review_eval::published::{self, Line};
 use review_eval::score::{CaseRecord, GateFinding, RunRecord, Scorecard, SuiteRecord, decided};
-use review_eval::{CASES, check};
+use review_eval::world::World;
+use review_eval::{CASES, check, runner};
 
 use crate::{Checkout, list};
 
@@ -73,6 +75,7 @@ fn table_component() -> Component {
         max_turns: 20,
         tools: Vec::new(),
         strict_lines: true,
+        skills: Vec::new(),
     }
 }
 
@@ -504,13 +507,92 @@ fn decide(runs: &str) -> (&'static str, usize) {
     ("fails", runs.split(',').count())
 }
 
+/// Requires a component that names a skill to run with it (ENG-32): it
+/// writes a tree under `dir` holding an agent that names one skill and
+/// not another, and requires the run's command to carry the named
+/// skill's text and not the other's, a changed named skill to plan the
+/// agent, and a missing one to be refused.
+///
+/// # Errors
+///
+/// Fails when the trees cannot be written, read or planned.
+pub fn named_skill_loads(dir: &Path) -> Result<Vec<String>, String> {
+    let (base, head) = (dir.join("base"), dir.join("head"));
+    let agent = |skills: &str| {
+        format!(
+            "---\nname: {COMPONENT}\ndescription: d\ntools: Read\nmodel: haiku\nmaxTurns: 20\n\
+             skills: {skills}\n---\n# Agent\n"
+        )
+    };
+    for (tree, named_text) in [(&base, "NAMED before"), (&head, "NAMED after")] {
+        for (rel, text) in [
+            (component::file_of(COMPONENT), agent("named")),
+            (
+                ".claude/skills/named/SKILL.md".to_owned(),
+                named_text.to_owned(),
+            ),
+            (
+                ".claude/skills/other/SKILL.md".to_owned(),
+                "UNNAMED".to_owned(),
+            ),
+            ("docs/srs/index.md".to_owned(), "# srs\n".to_owned()),
+            (
+                "docs/domain-model/index.md".to_owned(),
+                "# hub\n".to_owned(),
+            ),
+        ] {
+            let path = tree.join(&rel);
+            path.parent()
+                .map_or(Ok(()), fs::create_dir_all)
+                .and_then(|()| fs::write(&path, text))
+                .map_err(|e| format!("write {}: {e}", path.display()))?;
+        }
+    }
+    let mut problems = Vec::new();
+    let world = World {
+        main: head.clone(),
+        class: "standard".to_owned(),
+        touched: 0,
+        seeded: Vec::new(),
+        notes: Vec::new(),
+    };
+    let loaded = component::load(&head, COMPONENT)?;
+    let args = runner::command(&loaded, &world, None, Path::new("log"), Duration::ZERO)
+        .args
+        .join("\n");
+    if !args.contains("NAMED after") || args.contains("UNNAMED") {
+        problems.push(format!("the run is told {args:?} of its skills"));
+    }
+    if !plan::between(&base, &head)?
+        .iter()
+        .any(|p| p.component == COMPONENT)
+    {
+        problems.push("a changed named skill plans no cases".to_owned());
+    }
+    let path = head.join(component::file_of(COMPONENT));
+    fs::write(&path, agent("gone")).map_err(|e| format!("write {}: {e}", path.display()))?;
+    if component::load(&head, COMPONENT).is_ok() {
+        problems.push("a component naming a missing skill loads".to_owned());
+    }
+
+    Ok(problems)
+}
+
 /// The line a pull request adds to a shared section's text, as every
 /// component that includes it holds it expanded.
 const SHARED_EDIT: &str = "A line the pull request adds to the shared section.";
 
-/// The trees the evaluation's plan reads: the components, the sections
-/// and files that name them, and their cases.
-const PLANNED_TREES: [&str; 4] = [".claude/agents", "docs/srs", "docs/domain-model", CASES];
+/// The directory of the skills the components name.
+const SKILLS: &str = ".claude/skills";
+/// The trees the evaluation's plan reads: the components, their skills,
+/// the sections and files that name them, and their cases.
+const PLANNED_TREES: [&str; 5] = [
+    ".claude/agents",
+    SKILLS,
+    "docs/srs",
+    "docs/domain-model",
+    CASES,
+];
 
 /// Requires the evaluation's plan, for a pull request that changes only
 /// the shared `section` (ENG-32), to run one component per distinct set
@@ -529,6 +611,10 @@ pub fn shared_section_plans_one_per_set_and_model(
     head: &Path,
 ) -> Result<Vec<String>, String> {
     for tree in PLANNED_TREES {
+        // A checkout need hold no skill; every other tree it must.
+        if tree == SKILLS && !checkout.root.join(tree).exists() {
+            continue;
+        }
         copy_dir(&checkout.root.join(tree), &head.join(tree))?;
     }
     let agents = head.join(".claude/agents");
