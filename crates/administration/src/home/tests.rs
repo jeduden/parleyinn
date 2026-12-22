@@ -339,3 +339,103 @@ fn a_home_id_binding_that_is_not_one_is_refused() {
     let err = home.check_home_id(None).unwrap_err();
     assert!(matches!(err, AdminError::Io { .. }), "{err:?}");
 }
+
+#[cfg(unix)]
+fn mode_of(path: &Path) -> u32 {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(path).unwrap().permissions().mode() & 0o7777
+}
+
+#[cfg(unix)]
+#[test]
+fn loose_modes_names_each_change_parents_first_and_makes_none() {
+    let dir = TempDir::new().unwrap();
+    let home = made_home(&dir);
+    set_mode(home.root(), 0o755);
+    set_mode(&home.store(), 0o644);
+    set_mode(&home.keys(), 0o710);
+
+    let changes = home.loose_modes().unwrap();
+
+    let shown: Vec<String> = changes.iter().map(ToString::to_string).collect();
+    assert_eq!(
+        shown,
+        [
+            format!("chmod 0700 {}", home.root().display()),
+            format!("chmod 0700 {}", home.keys().display()),
+            format!("chmod 0600 {}", home.store().display()),
+        ]
+    );
+    assert_eq!(mode_of(&home.store()), 0o644);
+}
+
+#[cfg(unix)]
+#[test]
+fn applying_the_loose_modes_leaves_a_home_that_passes() {
+    let dir = TempDir::new().unwrap();
+    let home = made_home(&dir);
+    set_mode(home.root(), 0o755);
+    set_mode(&home.store(), 0o4644);
+
+    for change in home.loose_modes().unwrap() {
+        change.apply().unwrap();
+    }
+
+    assert_eq!(mode_of(&home.store()), 0o600);
+    home.check().unwrap();
+}
+
+#[test]
+fn a_home_that_does_not_exist_yet_has_no_loose_mode() {
+    let dir = TempDir::new().unwrap();
+    let home = Home::locate(Some(dir.path().join("none").as_os_str()), None).unwrap();
+
+    assert_eq!(home.loose_modes().unwrap(), []);
+}
+
+#[cfg(unix)]
+#[test]
+fn loose_modes_refuses_a_symbolic_link_and_another_os_users_path() {
+    let dir = TempDir::new().unwrap();
+    let home = made_home(&dir);
+    set_mode(&home.store(), 0o644);
+    let mine = running_uid().unwrap();
+    let err = home.loose_modes_as(mine + 1).unwrap_err();
+    assert!(matches!(err, AdminError::OtherOsUser { .. }), "{err:?}");
+
+    std::os::unix::fs::symlink(home.store(), home.root().join("link")).unwrap();
+    let err = home.loose_modes().unwrap_err();
+    assert!(matches!(err, AdminError::SymbolicLink { .. }), "{err:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_change_never_follows_a_link_put_in_its_place_and_skips_what_is_gone() {
+    let dir = TempDir::new().unwrap();
+    let outside = dir.path().join("outside");
+    owner_only_file(&outside);
+    set_mode(&outside, 0o644);
+    let link = dir.path().join("link");
+    std::os::unix::fs::symlink(&outside, &link).unwrap();
+    let change = |path: PathBuf| ModeChange { path, mode: 0o600 };
+
+    let err = change(link).apply().unwrap_err();
+
+    assert!(matches!(err, AdminError::SymbolicLink { .. }), "{err:?}");
+    assert_eq!(mode_of(&outside), 0o644);
+    change(dir.path().join("gone")).apply().unwrap();
+    let below_a_file = change(outside.join("x")).apply().unwrap_err();
+    assert!(matches!(below_a_file, AdminError::Io { .. }));
+}
+
+#[test]
+fn a_home_holds_a_store_only_as_a_file_named_store_db() {
+    let dir = TempDir::new().unwrap();
+    let home = made_home(&dir);
+    assert!(home.holds_store());
+
+    std::fs::remove_file(home.store()).unwrap();
+    assert!(!home.holds_store());
+    std::fs::create_dir(home.store()).unwrap();
+    assert!(!home.holds_store());
+}

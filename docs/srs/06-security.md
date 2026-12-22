@@ -312,6 +312,9 @@ through its nearest existing ancestor, and lies within a root only when that
 ancestor does and no missing part climbs (`..`); a path read again later MUST be
 resolved again before each read, so a missing part made since as a symlink out
 of every root is rejected and audited.
+A configured transcript root whose last parts do not exist yet, such as
+`~/.claude/projects` before the harness's first session, MUST resolve the same
+way, and a path lies within it when the path, so resolved, does.
 Apart from received paths, REC-27's read MAY open git's own fixed configuration
 files read-only, and only at their fixed places: `/etc/gitconfig`,
 `~/.gitconfig`, the `config`, `attributes` and `ignore` files of the XDG git
