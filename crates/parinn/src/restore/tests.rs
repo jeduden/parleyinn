@@ -16,7 +16,7 @@ fn the_answer_is_the_harness_s_session_start_output_carrying_the_block() {
         text: "b".to_owned(),
     };
     let block = block(&pin_lines(&[pin]).lines);
-    let answer: Value = serde_json::from_str(&answer(&block)).unwrap();
+    let answer: Value = serde_json::from_str(&answer(At::Compaction, &block)).unwrap();
 
     assert_eq!(
         answer["hookSpecificOutput"]["hookEventName"],
@@ -34,7 +34,7 @@ fn a_record_that_does_not_read_gives_no_block_and_is_audited_and_counted() {
     let home = Home::locate(Some(dir.path().join(".parinn").as_os_str()), None).unwrap();
     home.create().unwrap();
 
-    assert_eq!(of(&home, 7), "");
+    assert_eq!(of(&home, At::Compaction, 7), "");
 
     let entries = Log::new(home.audit()).entries().unwrap();
     assert_eq!(entries.len(), 1);
@@ -100,4 +100,17 @@ fn each_failure_keeps_its_cause_and_has_fixed_words_of_its_own() {
         assert!(error.source().is_some());
         assert!(error.to_string().starts_with(error.detail()));
     }
+}
+
+#[test]
+fn a_start_in_a_home_with_no_node_returns_nothing_and_notes_nothing() {
+    let dir = testkit::TempDir::new().unwrap();
+    let home = Home::locate(Some(dir.path().join(".parinn").as_os_str()), None).unwrap();
+    home.create().unwrap();
+
+    for at in [At::Start, At::Prompt] {
+        assert_eq!(of(&home, at, 7), "");
+    }
+
+    assert!(Log::new(home.audit()).entries().unwrap().is_empty());
 }

@@ -397,10 +397,14 @@ fn a_store_that_cannot_open_is_counted_and_the_hook_answers_empty() {
     assert_eq!(ran, (EXIT_OK, String::new(), String::new()));
     assert_eq!(
         entries(&p),
-        [(
-            Some("hook_failed".into()),
-            "store could not be opened".into()
-        )]
+        [
+            (
+                Some("hook_failed".into()),
+                "store could not be opened".into()
+            ),
+            // The start's restore block is not built either (INJ-02).
+            (Some("restore_failed".into()), "store not read".into()),
+        ]
     );
 }
 
@@ -947,4 +951,45 @@ fn only_a_session_start_reads_its_worktree_for_a_digest() {
             .any(|(counter, _)| counter.as_deref() == Some("worktree_digest_not_kept"));
         assert_eq!(read, name == "SessionStart", "{name}: {:?}", entries(&p));
     }
+}
+
+/// A node with one constraint pin, restore on a prompt turned on.
+fn pinned_with_on_prompt() -> Process {
+    let p = Process::new();
+    let (added, _, err) = p.invoke(&["pin", "add", "--type", "constraint", "Stay."], &DEV);
+    assert_eq!(added, EXIT_OK, "{err}");
+    p.configure("[restore_block]\non_prompt = true\n");
+    p
+}
+
+#[test]
+fn a_prompt_while_on_prompt_is_on_answers_a_restore_block_and_audits_it() {
+    let mut p = pinned_with_on_prompt();
+
+    let (code, out, _) = hook(&mut p, "UserPromptSubmit", |p| {
+        user_prompt_submit(p, "s1", "p1", "continue")
+    });
+
+    assert_eq!(code, EXIT_OK);
+    assert!(out.contains("- [constraint] Stay."), "{out}");
+    let audited = entries(&p);
+    assert!(
+        audited.contains(&(None, "UserPromptSubmit injection".into())),
+        "{audited:?}"
+    );
+}
+
+#[test]
+fn a_restore_block_on_a_prompt_the_audit_log_cannot_take_is_kept_back() {
+    let mut p = pinned_with_on_prompt();
+    let audit_log = p.parinn_home().join("audit");
+    let _ = fs::remove_file(&audit_log);
+    let _ = fs::remove_dir_all(&audit_log);
+    fs::create_dir(&audit_log).unwrap();
+
+    let ran = hook(&mut p, "UserPromptSubmit", |p| {
+        user_prompt_submit(p, "s1", "p1", "continue")
+    });
+
+    assert_eq!(ran, (EXIT_OK, String::new(), String::new()));
 }

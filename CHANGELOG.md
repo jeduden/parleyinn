@@ -9,6 +9,13 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
 
 ## Unreleased
 
+- A `SessionStart` with source `startup`, `resume`, `clear` or `fork`
+  now returns a restore block of the qualifying pins, with the recall
+  hint once the node's personal
+  room has history (INJ-02; the landmark index is not built yet).
+- With `restore_block.on_prompt` on, off by default, a prompt returns the
+  same block, and the audit log records each injection; an audit log
+  that cannot take the entry keeps the block back. INJ-04 is met.
 - The restore block after a compaction ends with the recall hint, a
   fixed line naming the `event_search` tool (INJ-01), and is returned
   even when no pin restores. INJ-03, INJ-06 and INJ-09 are met.

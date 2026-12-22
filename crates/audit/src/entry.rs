@@ -425,6 +425,12 @@ pub enum Occurrence<'a> {
         operation: &'static str,
         detail: &'static str,
     },
+    /// A restore block was injected on a path that is off until turned
+    /// on (INJ-04); it feeds no counter, as nothing degraded.
+    Injected {
+        operation: &'static str,
+        detail: &'static str,
+    },
     /// A purge erased the content of the range `scope`, for `reason`,
     /// `by` the principal act or retention policy `behind` it; a
     /// retention policy's purge feeds `counter` (ADM-07, SEC-22). The
@@ -444,6 +450,9 @@ pub const PRINCIPAL_ACT: &str = "principal_act";
 /// The kind of an entry noting a recall whose scope extends past the
 /// calling run.
 pub const RECALL_EXTENDED: &str = "recall_extended";
+
+/// The kind of an entry noting an injected restore block.
+pub const INJECTION: &str = "injection";
 
 /// The kind of an entry noting a purge.
 pub const PURGE: &str = "purge";
@@ -521,6 +530,9 @@ impl Entry {
             }
             Occurrence::RecallExtended { operation, detail } => {
                 (RECALL_EXTENDED, None, operation, detail.to_owned())
+            }
+            Occurrence::Injected { operation, detail } => {
+                (INJECTION, None, operation, detail.to_owned())
             }
             Occurrence::Purged {
                 scope,

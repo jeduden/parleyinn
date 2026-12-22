@@ -1,25 +1,63 @@
-//! The restore block a `SessionStart` hook returns after a compaction
-//! (INJ-01, INJ-08). Built by the `restore_block` crate from trusted
+//! The restore block a hook returns: a `SessionStart` after a
+//! compaction (INJ-01), at a run's start or harness resume (INJ-02), and
+//! a prompt while `restore_block.on_prompt` is on (INJ-04). Built by the `restore_block` crate from trusted
 //! text alone: nothing a stored event says reaches it (I2).
 
 use administration::act;
 use administration::home::Home;
 use administration::node::Node;
+use administration::origin::is_device_seat;
 use administration::pin;
 use audit::entry::{Counter, Kind, Occurrence};
 use audit::log::Log;
-use restore_block::{TrustedText, block, pin_lines};
+use configuration::Sources;
+use hook::Hook;
+use record::id::{Address, Seq};
+use restore_block::{TrustedText, block, pin_lines, pins_block};
 use std::fmt;
+use std::panic::{self, AssertUnwindSafe};
 use store::{Store, StoreError};
 
 use administration::AdminError;
 
-/// The hook answer for a restore block: the harness's `SessionStart`
-/// output carrying it as additional context.
-pub(crate) fn answer(block: &TrustedText) -> String {
+use crate::{Context, settings};
+
+/// Where a restore block is returned.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum At {
+    /// A `SessionStart` after a compaction (INJ-01).
+    Compaction,
+    /// A `SessionStart` that starts or resumes a run (INJ-02).
+    Start,
+    /// A `UserPromptSubmit`, while `restore_block.on_prompt` is on
+    /// (INJ-04).
+    Prompt,
+}
+
+impl At {
+    /// The harness's name of the hook.
+    fn event(self) -> &'static str {
+        match self {
+            Self::Compaction | Self::Start => "SessionStart",
+            Self::Prompt => "UserPromptSubmit",
+        }
+    }
+
+    /// The operation its failures are audited under.
+    fn operation(self) -> &'static str {
+        match self {
+            Self::Compaction | Self::Start => "hook SessionStart",
+            Self::Prompt => "hook UserPromptSubmit",
+        }
+    }
+}
+
+/// The hook answer for a restore block: the harness's output carrying it
+/// as additional context.
+pub(crate) fn answer(at: At, block: &TrustedText) -> String {
     serde_json::json!({
         "hookSpecificOutput": {
-            "hookEventName": "SessionStart",
+            "hookEventName": at.event(),
             "additionalContext": block.as_str(),
         }
     })
@@ -77,36 +115,108 @@ pub(crate) struct Built {
     pub refused: usize,
 }
 
-/// The answer for a `SessionStart` after a compaction: a restore block
-/// of the node's qualifying pins and the recall hint, the hint alone
-/// without any pin. A record that does not read is an error naming what
-/// failed.
-pub(crate) fn after_compaction(store: &Store, node: &Node) -> Result<Built, RestoreError> {
+/// The answer at `at`: a restore block of the node's qualifying pins and
+/// the recall hint. After a compaction the hint stands even without any
+/// pin (INJ-01); at a start or on a prompt only once the personal room
+/// has history, and with neither there is no block (INJ-02). A record
+/// that does not read is an error naming what failed.
+pub(crate) fn build(store: &Store, node: &Node, at: At) -> Result<Built, RestoreError> {
     let acts = act::acts(store, node).map_err(RestoreError::Acts)?;
     let pins = pin_lines(&pin::pins(&acts));
+    let hint = at == At::Compaction || has_history(store, node).map_err(RestoreError::Store)?;
+    let block = match (hint, pins.lines.is_empty()) {
+        (true, _) => Some(block(&pins.lines)),
+        (false, false) => Some(pins_block(&pins.lines)),
+        (false, true) => None,
+    };
 
     Ok(Built {
-        answer: answer(&block(&pins.lines)),
+        answer: block.map_or_else(String::new, |b| answer(at, &b)),
         refused: pins.refused,
     })
 }
 
-/// The answer of a `SessionStart` after a compaction in `home`, empty
-/// when there is no block. The hook fails open (I9), and each failure
-/// and each pin left out is audited and counted (I6).
-pub(crate) fn of(home: &Home, now: u64) -> String {
+/// Whether the personal room holds an event of a run seat: something an
+/// agent run saw or produced, for recall to reach. The personal room is
+/// the only room a run has a seat in until room joins ship (INJ-02).
+fn has_history(store: &Store, node: &Node) -> Result<bool, StoreError> {
+    for seat in store.seats()? {
+        if seat.room == node.personal_room()
+            && !is_device_seat(&seat)
+            && store
+                .event(Address::new(seat.writer, Seq::FIRST))?
+                .is_some()
+        {
+            return Ok(true);
+        }
+    }
+
+    Ok(false)
+}
+
+/// The restore block `hook` returns, for a `SessionStart` that began as
+/// `source`, empty when it returns none.
+pub(crate) fn returned(
+    home: &Home,
+    sources: &Sources,
+    hook: Hook,
+    source: Option<&str>,
+    now: u64,
+) -> String {
+    let at = match (hook, source) {
+        (Hook::SessionStart, Some("compact")) => At::Compaction,
+        (Hook::SessionStart, Some("startup" | "resume" | "clear" | "fork")) => At::Start,
+        (Hook::UserPromptSubmit, _) if on_prompt(sources) => At::Prompt,
+        _ => return String::new(),
+    };
+
+    of(home, at, now)
+}
+
+/// Whether the settings turn on the restore block on a prompt (INJ-04).
+/// No principal act changes this key, so none is read.
+fn on_prompt(sources: &Sources) -> bool {
+    let in_force = settings::in_force_from(sources, &[]);
+    let setting = in_force.resolved.settings.get("restore_block.on_prompt");
+
+    setting == Some(&configuration::Value::Bool(true))
+}
+
+/// Whether `out`, what `hook` answers, may be written: a restore block on
+/// a prompt only once the audit log holds its injection (INJ-04). An
+/// entry it cannot take keeps the block back.
+pub(crate) fn deliverable(ctx: &Context, hook: Hook, out: &str) -> bool {
+    if hook != Hook::UserPromptSubmit || out.is_empty() {
+        return true;
+    }
+    let injected = Occurrence::Injected {
+        operation: hook.operation(),
+        detail: "UserPromptSubmit injection",
+    };
+
+    panic::catch_unwind(AssertUnwindSafe(|| ctx.audit(&injected).is_ok())).unwrap_or(false)
+}
+
+/// The answer of the hook at `at` in `home`, empty when there is no
+/// block. The hook fails open (I9), and each failure and each pin left
+/// out is audited and counted (I6).
+pub(crate) fn of(home: &Home, at: At, now: u64) -> String {
     let log = Log::new(home.audit());
     let note = |counter, kind, detail| {
         let occurrence = Occurrence::Degraded {
             kind,
             counter,
-            operation: "hook SessionStart",
+            operation: at.operation(),
             detail,
         };
         let audited = log.append(&occurrence, now);
         let _ = audited.map_err(|e| tracing::warn!(error = %e, "audit a restore refusal"));
     };
-    let built = open(home).and_then(|(store, node)| after_compaction(&store, &node));
+    let built = match open(home, at) {
+        Ok(Some((store, node))) => build(&store, &node, at),
+        Ok(None) => return String::new(),
+        Err(error) => Err(error),
+    };
 
     report(built, &note)
 }
@@ -136,14 +246,17 @@ fn report(
 }
 
 /// The store and node of `home`, as a hook leaves the store: not
-/// checkpointed on close.
-fn open(home: &Home) -> Result<(Store, Node), RestoreError> {
+/// checkpointed on close. None at a start or on a prompt in a home where
+/// no node has started: it holds no pin and no history.
+fn open(home: &Home, at: At) -> Result<Option<(Store, Node)>, RestoreError> {
     let store = Store::open(&home.store())
         .and_then(Store::without_checkpoint_on_close)
         .map_err(RestoreError::Store)?;
-    let node = Node::find(home, &store).map_err(RestoreError::Node)?;
-
-    Ok((store, node))
+    match Node::find(home, &store) {
+        Ok(node) => Ok(Some((store, node))),
+        Err(_) if at != At::Compaction && store.seats().is_ok_and(|s| s.is_empty()) => Ok(None),
+        Err(error) => Err(RestoreError::Node(error)),
+    }
 }
 
 #[cfg(test)]

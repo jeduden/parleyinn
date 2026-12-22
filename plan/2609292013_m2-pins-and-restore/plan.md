@@ -54,6 +54,7 @@ statement of other pins and the landmark index stay open.
 | 5     | opus  | `@ADM-03` passes under cucumber; `parinn install` shows its diff            |
 | 6     | opus  | `parinn uninstall` records capture off first; its unit tests pass           |
 | 7     | opus  | `@INJ-03`, `@INJ-06` and `@INJ-09` pass under cucumber                      |
+| 8     | opus  | `@INJ-04` passes under cucumber                                             |
 
 ## Phases
 
@@ -85,6 +86,7 @@ footer: |
 | 5   | ✅     | [Install shows its diff and never writes managed settings](phase-5.md)                |
 | 6   | 🔳     | [Uninstall turns capture off first and offers every artifact](phase-6.md)             |
 | 7   | ✅     | [The builder takes trusted text, and the block ends with the recall hint](phase-7.md) |
+| 8   | ✅     | [A restore block on a fresh start and on a prompt](phase-8.md)                        |
 <?/catalog?>
 
 ## Acceptance Criteria
