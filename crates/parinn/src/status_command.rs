@@ -326,7 +326,7 @@ pub(crate) fn status(
     // opened for writing (ADM-05).
     let segments = match segments::read(&home) {
         Ok(s) => s,
-        Err(e) => return store_failed("status", &e, stderr),
+        Err(e) => return store_failed(ctx, "status", &e, stderr),
     };
     let (mut store, acts) = match settings::opened_acts(&home) {
         Ok(opened) => opened,
@@ -345,7 +345,7 @@ pub(crate) fn status(
         hook_handlers::count_unfinished(&home, (ctx.clock)(), None);
     }
     if let Some(store) = store.as_mut() {
-        count_untaken_bindings(ctx, store);
+        count_untaken_bindings(ctx, &home, store);
     }
     let counted = match home_counts("status", &home, &acts, stderr) {
         Ok(c) => c,
@@ -361,7 +361,7 @@ pub(crate) fn status(
         .filter(|(taken, untaken)| taken + untaken > 0);
     status.sources = match sources::read(&home) {
         Ok(s) => s,
-        Err(e) => return store_failed("status", &e, stderr),
+        Err(e) => return store_failed(ctx, "status", &e, stderr),
     };
     let text = if as_json {
         status.json()

@@ -21,7 +21,10 @@ fn a_node_identity_change_whose_chain_head_names_no_event_is_named() {
     let (device, at) = forged_change(&mut f, |d| NodeIdentityChange {
         replaces: old,
         key: d.public().fingerprint(),
-        chain_head: SeenHead::new(Address::new(writer, Seq::new(9).unwrap()), Digest::ZERO),
+        chain_head: SeenHead::new(
+            Address::new(writer, Seq::new(9).unwrap()),
+            record::digest::RecordDigest::ZERO,
+        ),
     });
 
     let err = verify(&f.store, &device.public()).unwrap_err();
@@ -550,7 +553,7 @@ fn a_tombstone_that_names_other_commitments_or_holds_no_range_is_named() {
     purge(&mut f, 1, 2);
     let honest = tombstone_of(&f);
     let wrong = crate::purge::Tombstone {
-        commitments: Digest::of(&[b"other"]),
+        commitments: record::digest::RecordDigest::of(&[b"other"]),
         ..honest
     };
     f.store
@@ -581,6 +584,42 @@ fn a_tombstone_that_names_other_commitments_or_holds_no_range_is_named() {
             .ends_with("it holds no range, count and digest"),
         "{err}"
     );
+}
+
+#[test]
+fn a_tombstone_whose_digest_is_of_no_known_hash_is_refused_where_it_lies() {
+    for (commitments, why) in [
+        ("0".repeat(64), "a digest of the record that names no hash"),
+        (
+            format!("sha256:{}", "0".repeat(64)),
+            "a digest of an unknown hash",
+        ),
+    ] {
+        let mut f = fixture();
+        purge(&mut f, 1, 2);
+        let mut content = tombstone_of(&f).to_value();
+        content["commitments"] = json!(commitments);
+        let honest = tombstone_of(&f);
+        let at = f
+            .store
+            .append(
+                f.node.device_writer(),
+                &[NewEvent {
+                    content,
+                    ..tombstone_event(&honest)
+                }],
+            )
+            .unwrap()[0];
+
+        let err = verify(&f.store, &f.node.device().public()).unwrap_err();
+
+        let full = at.full(&f.node.personal_room());
+        assert_eq!(err.to_string(), format!("{full} holds {why}"));
+        assert_eq!(
+            (err.class(), err.address()),
+            ("digest", Some(full.as_str()))
+        );
+    }
 }
 
 #[test]

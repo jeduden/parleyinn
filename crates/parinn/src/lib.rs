@@ -164,6 +164,10 @@ pub struct Context<'a> {
     /// A hook budget in place of each hook's own: a development build's
     /// seam for the tests, never set in a release build.
     pub hook_budget: Option<Duration>,
+    /// How long before the hook budget ends a worktree read stops, in
+    /// place of the default: a development build's seam for the tests,
+    /// never set in a release build.
+    pub write_margin: Option<Duration>,
     /// Reads a hook handler's process ancestry (PRV-15), and the MCP
     /// server's own harness process (REC-13): this process's own, or
     /// what a test stands in for it.
@@ -432,15 +436,76 @@ pub(crate) fn failed(command: &str, e: &dyn std::fmt::Display, stderr: &mut dyn 
     EXIT_FAILURE
 }
 
-/// Reports a store that failed to open: one of a newer schema version is
-/// an integrity failure, refused and named, exiting 3 (ADM-05); any other
-/// a failure.
-fn store_failed(command: &str, e: &store::StoreError, stderr: &mut dyn Write) -> u8 {
+/// Reports a store that failed to open or read: one of a newer schema
+/// version or another format (ADM-05), or holding a digest of a hash it
+/// does not record (REC-31), is an integrity failure, refused and named,
+/// exiting 3, audited and counted (I6); any other a failure.
+fn store_failed(
+    ctx: &Context,
+    command: &'static str,
+    e: &store::StoreError,
+    stderr: &mut dyn Write,
+) -> u8 {
     let code = failed(command, e, stderr);
-    if matches!(e, store::StoreError::Newer { .. }) {
-        EXIT_INTEGRITY
-    } else {
-        code
+    if matches!(
+        e,
+        store::StoreError::Format { .. } | store::StoreError::Newer { .. }
+    ) {
+        refused_format(ctx, command, stderr);
+    }
+    if matches!(e, store::StoreError::Digest { .. }) {
+        refused_digest(ctx, command, stderr);
+    }
+    let refused = matches!(
+        e,
+        store::StoreError::Format { .. }
+            | store::StoreError::Digest { .. }
+            | store::StoreError::Newer { .. }
+    );
+    if refused { EXIT_INTEGRITY } else { code }
+}
+
+/// Audits and counts `command` refusing a store of another format or a
+/// newer schema version.
+pub(crate) fn refused_format(ctx: &Context, command: &'static str, stderr: &mut dyn Write) {
+    refused(
+        ctx,
+        command,
+        Counter::StoreFormatRefused,
+        "the store's schema version or format is not one this parinn opens",
+        stderr,
+    );
+}
+
+/// Audits and counts `command` refusing a record digest of a hash the
+/// store does not record.
+pub(crate) fn refused_digest(ctx: &Context, command: &'static str, stderr: &mut dyn Write) {
+    refused(
+        ctx,
+        command,
+        Counter::DigestRefused,
+        "a stored digest of the record is of a hash the store does not record",
+        stderr,
+    );
+}
+
+/// Audits and counts a refusal, saying so on `stderr` when the audit
+/// log cannot take it (I6).
+fn refused(
+    ctx: &Context,
+    command: &'static str,
+    counter: Counter,
+    detail: &'static str,
+    stderr: &mut dyn Write,
+) {
+    let occurrence = Occurrence::Degraded {
+        kind: Kind::Rejected,
+        counter,
+        operation: command,
+        detail,
+    };
+    if let Err(e) = ctx.audit(&occurrence) {
+        let _ = writeln!(stderr, "parinn {command}: audit the refusal: {e}");
     }
 }
 

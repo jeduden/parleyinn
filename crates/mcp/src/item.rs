@@ -7,7 +7,7 @@
 use administration::origin::{KeySet, is_device_seat};
 use envelope::{Continuation, IntegrityStatus, Item, Run, TrustLevel};
 use record::commitment::commit;
-use record::digest::Digest;
+use record::digest::RecordDigest;
 use record::id::{Address, Seq, WriterId};
 use serde_json::Value;
 use store::{Hit, Stored, StoredSeat};
@@ -169,7 +169,7 @@ impl Server {
                 .store
                 .event(Address::new(header.address.writer, seq))?
                 .map(|p| p.link.hash),
-            None => Some(Digest::ZERO),
+            None => Some(RecordDigest::ZERO),
         };
 
         Ok(opens && header.hash() == stored.link.hash && prev == Some(header.prev_hash))

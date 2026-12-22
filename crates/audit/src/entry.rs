@@ -147,8 +147,9 @@ pub enum Counter {
     HookBudgetExceeded,
     /// A hook handler failed to record its hook observation (I6).
     HookFailed,
-    /// A `SessionStart` after a compaction answered no restore block
-    /// because the record could not be read (I6, INJ-01).
+    /// A hook answered no restore block it should have: the record
+    /// could not be read, the injection could not be audited, or the
+    /// answer could not be written (I6, INJ-01, INJ-02, INJ-04).
     RestoreFailed,
     /// A pin that restores was left out of a restore block because its
     /// text no longer passes the pin bounds (I3, I6).
@@ -264,6 +265,13 @@ pub enum Counter {
     /// the index was left unchecked, neither passed nor failed (ADM-09,
     /// ENG-03, I6).
     VerifyTimedOut,
+    /// A command refused a stored chain digest whose hash it does not
+    /// know or that the store does not record (REC-31, I6).
+    DigestRefused,
+    /// A command refused a store of a newer schema version, or of a
+    /// header field set or encoding this parinn does not write (ADM-05,
+    /// I6).
+    StoreFormatRefused,
     /// `parinn result-receipt check` refused a result receipt, once per
     /// reason (ENG-44, I6).
     ResultReceiptRefused,
@@ -378,6 +386,8 @@ impl Counter {
             Self::RetentionPurged => "retention_purged",
             Self::RetentionFailed => "retention_failed",
             Self::VerifyTimedOut => "verify_timed_out",
+            Self::DigestRefused => "digest_refused",
+            Self::StoreFormatRefused => "store_format_refused",
             Self::ResultReceiptRefused => "result_receipt_refused",
             Self::ResultReceiptGap => "result_receipt_gap",
             Self::ResultReceiptNotReused => "result_receipt_not_reused",
@@ -425,6 +435,12 @@ pub enum Occurrence<'a> {
         operation: &'static str,
         detail: &'static str,
     },
+    /// A restore block was injected on a path that is off until turned
+    /// on (INJ-04); it feeds no counter, as nothing degraded.
+    Injected {
+        operation: &'static str,
+        detail: &'static str,
+    },
     /// A purge erased the content of the range `scope`, for `reason`,
     /// `by` the principal act or retention policy `behind` it; a
     /// retention policy's purge feeds `counter` (ADM-07, SEC-22). The
@@ -444,6 +460,9 @@ pub const PRINCIPAL_ACT: &str = "principal_act";
 /// The kind of an entry noting a recall whose scope extends past the
 /// calling run.
 pub const RECALL_EXTENDED: &str = "recall_extended";
+
+/// The kind of an entry noting an injected restore block.
+pub const INJECTION: &str = "injection";
 
 /// The kind of an entry noting a purge.
 pub const PURGE: &str = "purge";
@@ -521,6 +540,9 @@ impl Entry {
             }
             Occurrence::RecallExtended { operation, detail } => {
                 (RECALL_EXTENDED, None, operation, detail.to_owned())
+            }
+            Occurrence::Injected { operation, detail } => {
+                (INJECTION, None, operation, detail.to_owned())
             }
             Occurrence::Purged {
                 scope,

@@ -57,7 +57,8 @@ landed outside the phases and closes `@SEC-11`.
 | 7     | opus   | `@ADM-01` passes under cucumber                                             |
 | 8     | opus   | `@INJ-03`, `@INJ-06` and `@INJ-09` pass under cucumber                      |
 | 9     | opus   | `@ADM-10` passes under cucumber                                             |
-| 10    | sonnet | `@PIN-04` passes under cucumber                                             |
+| 10    | opus   | `@INJ-04` passes under cucumber                                             |
+| 11    | sonnet | `@PIN-04` passes under cucumber                                             |
 
 ## Phases
 
@@ -91,7 +92,8 @@ footer: |
 | 7   | ✅     | [The plugin registers the hooks and the MCP server](phase-7.md)                       |
 | 8   | ✅     | [The builder takes trusted text, and the block ends with the recall hint](phase-8.md) |
 | 9   | ✅     | [Doctor shows each change before it makes a home owner-only](phase-9.md)              |
-| 10  | ✅     | [An edit adds a pin version and keeps every earlier one](phase-10.md)                 |
+| 10  | ✅     | [A restore block on a fresh start and on a prompt](phase-10.md)                       |
+| 11  | ✅     | [An edit adds a pin version and keeps every earlier one](phase-11.md)                 |
 <?/catalog?>
 
 ## Acceptance Criteria

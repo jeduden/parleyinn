@@ -1,35 +1,31 @@
 ---
 n: 10
-title: "An edit adds a pin version and keeps every earlier one"
+title: "A restore block on a fresh start and on a prompt"
 status: "✅"
 result: false
 ---
-# Phase 10: pin versions and the unpin
+# Phase 10: a restore block on a fresh start and on a prompt
 
-Requirements. PIN-04: a pin version is immutable, an edit adds one and
-keeps every earlier one and the pin's type and priority, and changing
-its type, priority or room is an unpin then a new pin.
+Requirements. INJ-02: a `SessionStart` with source `startup`, `resume`,
+`clear` or `fork` returns the qualifying pins and, once a room of the run
+has history, the recall hint. INJ-04: a prompt returns what INJ-02 returns,
+only while `restore_block.on_prompt` is on, built from `TrustedText` and
+audited. Invariants I2 and I3 hold them.
 
-BDD coverage decision: `@PIN-04` drops `@pending`, its steps bound in
-`tooling/scenario/tests/bdd/pins.rs`. No `@S<n>` scenario applies.
+Design. `pins_block` is the block without the recall hint. A room has
+history once a run seat holds an event in it. Only the personal room is
+checked. A run has no other seat until room joins ship, and that plan
+widens the check. With neither pin nor history there is no block. A home
+with no node is quiet. A prompt's block is audited before it is written.
+If the audit log cannot take the entry, the block is kept back.
 
-Design. `parinn pin edit PIN TEXT` and `parinn pin unpin PIN` name a
-pin by the address of its creating event and record the widening acts
-`pin_edit` and `pin_unpin` in the device seat's writer, or the neutral
-`verdict_unpin` for a verdict pin (OWN-11). The new text
-passes every check an added pin's text passes. Pins are folded from the
-three pin acts (I10), so the restore block holds the current version of
-each pin not unpinned.
+BDD coverage decision: `@INJ-04` drops `@pending`. `@INJ-02` stays
+`@pending`, as the landmark index is not built. Its default is tested end
+to end.
 
-Not in this phase. A configuration pin edited or removed in the
-configuration still adds no version and unpins nothing: its slot is not
-yet recorded on its pin act. The room acts PIN-01 names for a pin of a
-type that does not restore wait for room acts, as `parinn pin add`
-does.
+RED. The end-to-end tests of a fresh start and of a prompt get no answer.
 
-RED. `@PIN-04` fails: there is no `pin edit`.
+GREEN. The builder, the hook handler, the audit entry and the steps.
 
-GREEN. The two acts, the fold and the two CLI words.
-
-Gate. `@PIN-04` passes under cucumber; fmt, clippy and
-`mdsmith check .` pass.
+Gate. `@INJ-04` passes under cucumber; fmt, clippy and `mdsmith check .`
+pass.
