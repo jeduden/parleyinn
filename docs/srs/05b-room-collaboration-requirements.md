@@ -613,17 +613,18 @@ post (LANE-29) that no trust grant covers, whichever seat wrote it.
 - Traces: I2, I4, I6, I8
 
 One feed contract, its feed subscription, feed classes, feed position and
-bundle, MUST serve the one way a feed bundle travels, a file. Within a sandbox
-the feed stage MUST write the feed bundle to a file in the review room's home,
-with no network (B0), which works only when both homes belong to the OS user
-running the feed stage (I8); the stage MUST remove that file once the review
-room's home has imported it, so a purge cannot leave fed content behind in it
-(SEC-31). No other route is part of this contract: a feed bundle is no peer
-segment under PEER-02, so a route between nodes needs its own requirement, and
-a central or third-party relay MUST NOT carry one (I4). Each refused import or
-route, and each failed removal of that file, MUST be counted, audited and shown
-(I6). A review room on a node inside the agent's sandbox leaves R3, R5 and R8
-open for its own runs, so that node MUST NOT trust a `user` event (R3 or R8
-alone suffices, PRV-08), and that MUST be shown beside the feed, with each gap
-in the review room's events counted and shown. A widening act in such a review
-room is accepted only as OWN-22 permits, with the open risks accepted.
+bundle, MUST serve the one way a feed bundle travels, a file. The feed stage
+MUST write the feed bundle to a file in the review room's home, inside a
+sandbox or not, with no network (B0), which works only when both homes belong
+to the OS user running the feed stage (I8); the stage MUST remove that file
+once the review room's home has imported it, and a purge of fed content MUST at
+once remove it from any such file not yet imported (SEC-31). No other route is
+part of this contract: a feed bundle is no peer segment under PEER-02, so a
+route between nodes needs its own requirement, and a central or third-party
+relay MUST NOT carry one (I4). Each refused import or route, and each failed
+removal of that file, MUST be counted, audited and shown (I6). A review room on
+a node inside the agent's sandbox leaves R3, R5 and R8 open for its own runs,
+so that node MUST NOT trust a `user` event (R3 or R8 alone suffices, PRV-08),
+and that MUST be shown beside the feed, with each gap in the review room's
+events counted and shown. A widening act in such a review room is accepted only
+as OWN-22 permits, with the open risks accepted.

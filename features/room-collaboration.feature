@@ -389,7 +389,7 @@ Feature: Room collaboration (LANE)
     Then the feed carries its classes
     When "alice" records a review feed into a review room of her own, with no acceptance
     Then that feed carries its classes at once, since the principal is the same
-    When "alice" records a second review feed for another review room under its own feed subscription and feed rule set
+    When "alice" records a second review feed for another review room of "bob"'s under its own feed subscription and feed rule set
     Then the second feed carries nothing
     When "bob" records an acceptance of the second feed
     Then each review room receives only what its own subscription names
@@ -465,5 +465,7 @@ Feature: Room collaboration (LANE)
     Then each attempt is refused, counted and shown
     When a review room on a node inside the agent's sandbox records a `user` event
     Then it is shown beside the feed with R3, R5 and R8 open for its own runs, and that `user` event is not trusted
+    When a widening act is recorded in that review room with the open risks not accepted
+    Then it is refused, counted and shown, as OWN-22 requires
     When a range of the review room's events is dropped
     Then the gap is counted and shown

@@ -80,19 +80,19 @@ agent
   account).
 - **Review feed**: The one-way copying of named **feed classes** from a work
   room into a review room, which carries nothing until the review room's
-  principal accepts it, unless that is the work room's own principal. A work
-  room principal's widening act, the **feed subscription** (the feed's record),
-  names it under a **feed rule set** version; either principal's cut act ends
-  it, and it writes to no agent (LANE-37). A **feed stage** decides what crosses
-  as a pure function of the work room's writer logs, the subscription and a
-  **feed position** (how far it has forwarded, not a recall cursor), and writes
-  a signed **feed bundle** on each run: unlike a reviewed export (record.md) it
-  is imported as untrusted events (LANE-38). An event a review feed copied into
-  a review room is a **fed event**. A feed bundle travels only as a file
-  (LANE-41).
+  principal records the review feed's acceptance, unless that is the work
+  room's own principal. A work room principal's widening act, the **feed
+  subscription** (the feed's record), names it under a **feed rule set**
+  version; either principal's cut act ends it, and it writes to no agent
+  (LANE-37). A **feed stage** decides what crosses as a pure function of the
+  work room's writer logs, the subscription and a **feed position** (how far it
+  has forwarded, not a recall cursor), and writes a signed **feed bundle** on
+  each run: its events are imported untrusted (LANE-38). An event a review feed
+  copied into a review room is a **fed event**. A feed bundle travels only as a
+  file (LANE-41).
 - **Feed class**: A named kind of event a review feed may carry. The first are
-  the file changes and tool output of run seats, without any recall result
-  inside it; user prompts, model replies, reasoning and recall results (RCL-07,
+  the file changes and tool output of run seats, without any recall tool
+  result; user prompts, model replies, reasoning and recall results (RCL-07,
   RCL-11) are none (LANE-38). Its versioned list of classes is the feed rule
   set, not the redaction rule set (SEC-08).
 - **Delegation**: One agent handing another a delegated task: its subagent, or,

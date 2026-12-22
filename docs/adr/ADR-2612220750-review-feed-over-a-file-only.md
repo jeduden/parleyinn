@@ -61,7 +61,9 @@ below.
    agent. Widening acts there need OWN-22's risk acceptance, and each
    gap in its events is shown (LANE-41).
 10. **Blindness is structural.** The review room's home holds only what
-    the feed copied and its own seats' acts and posts.
+    the feed copied and its own seats' acts and posts. This bounds what
+    ParleyInn's recall returns, not what a process of the same OS user
+    can read by path.
 
 ## Alternatives
 
