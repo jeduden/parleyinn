@@ -12,12 +12,12 @@ use serde_json::json;
 use store::{NewEvent, StoredSeat};
 use testkit::TempDir;
 
-struct Fixture {
-    _dir: TempDir,
-    home: Home,
-    store: Store,
-    node: Node,
-    ingest: StoredSeat,
+pub(super) struct Fixture {
+    pub(super) _dir: TempDir,
+    pub(super) home: Home,
+    pub(super) store: Store,
+    pub(super) node: Node,
+    pub(super) ingest: StoredSeat,
 }
 
 fn new_event(n: u8) -> NewEvent {
@@ -31,7 +31,7 @@ fn new_event(n: u8) -> NewEvent {
 }
 
 /// A node with one ingest seat holding three events.
-fn fixture() -> Fixture {
+pub(super) fn fixture() -> Fixture {
     let dir = TempDir::new().unwrap();
     std::fs::write(dir.path().join("machine-id"), "first").unwrap();
     let home = Home::locate(Some(dir.path().join(".parinn").as_os_str()), None)
@@ -56,7 +56,7 @@ fn fixture() -> Fixture {
 }
 
 impl Fixture {
-    fn sql(&self, statement: &str) {
+    pub(super) fn sql(&self, statement: &str) {
         let conn = rusqlite::Connection::open(self.home.store()).unwrap();
         conn.execute_batch(statement).unwrap();
     }
@@ -861,100 +861,3 @@ fn a_refused_digest_says_where_it_lies_when_it_is_known() {
 }
 
 mod later;
-
-#[test]
-fn an_untagged_key_or_a_stripped_signature_list_in_a_certificate_is_refused() {
-    let f = fixture();
-    let untagged = f.ingest.certificate["seat_key"]
-        .as_str()
-        .unwrap()
-        .replace("ed25519:", "");
-    for (field, bad, cause) in [
-        (
-            "seat_key",
-            json!(untagged),
-            "seat_key: untagged public key: it names no signature algorithm, as an older format \
-             does not; regenerate the store",
-        ),
-        (
-            "signatures",
-            json!([]),
-            "a seat_certificate signature list lacks ed25519",
-        ),
-    ] {
-        let mut cert = f.ingest.certificate.clone();
-        cert[field] = bad;
-        f.sql(&format!(
-            "UPDATE seats SET certificate = '{cert}' WHERE writer = '{}'",
-            f.ingest.writer
-        ));
-
-        let err = verify(&f.store, &f.node.device().public()).unwrap_err();
-
-        assert_eq!((err.class(), err.check()), ("seat", "hash chain"), "{err}");
-        assert_eq!(err.address(), None);
-        assert!(matches!(err, VerifyError::Algorithm { .. }), "{err}");
-        assert_eq!(
-            err.to_string(),
-            format!(
-                "writer {}: its seat certificate is refused: {cause}",
-                f.ingest.writer
-            )
-        );
-        let kept = std::error::Error::source(&err).unwrap();
-        assert_eq!(kept.to_string(), cause);
-    }
-}
-
-#[test]
-fn a_key_event_with_an_untagged_signature_is_refused_naming_its_address() {
-    let mut f = fixture();
-    let device = f.node.device_writer();
-    let recovery = key::signing::PublicKey::from_bytes([7; 32]);
-    let event = KeyEvent::minted(f.node.device(), &recovery).unwrap();
-    let mut content = event.to_value();
-    content["signatures"] = json!([event.signatures[0].to_hex()]);
-    f.store
-        .append(
-            device,
-            &[NewEvent {
-                kind: EventKind::KeyEvent,
-                provenance: Provenance::Structural,
-                content,
-                commitment_key: CommitmentKey::from_bytes([1; 32]),
-                transcript_timestamp: None,
-            }],
-        )
-        .unwrap();
-
-    let err = verify(&f.store, &f.node.device().public()).unwrap_err();
-
-    assert_eq!(err.class(), "key_event");
-    let at = err.address().unwrap().to_owned();
-    assert!(
-        err.to_string()
-            .starts_with(&format!("the key event at {at} is refused: signatures: ")),
-        "{err}"
-    );
-}
-
-#[test]
-fn a_key_event_of_another_key_than_the_seats_device_key_is_not_held_to_it() {
-    let mut f = fixture();
-    let other = key::signing::DeviceKey::mint(&mut OsEntropy).unwrap();
-    let event = KeyEvent::minted(&other, &other.public()).unwrap();
-    f.store
-        .append(
-            f.node.device_writer(),
-            &[NewEvent {
-                kind: EventKind::KeyEvent,
-                provenance: Provenance::Structural,
-                content: event.to_value(),
-                commitment_key: CommitmentKey::from_bytes([1; 32]),
-                transcript_timestamp: None,
-            }],
-        )
-        .unwrap();
-
-    assert!(verify(&f.store, &f.node.device().public()).is_ok());
-}
