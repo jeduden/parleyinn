@@ -541,6 +541,24 @@ fn an_append_that_would_cite_a_corrupt_head_is_refused() {
 }
 
 #[test]
+fn an_append_that_would_cite_a_head_with_no_address_is_refused() {
+    let dir = TempDir::new().unwrap();
+    let mut store = open(&dir);
+    store.append(writer(1), &new_events(1)).unwrap();
+    store
+        .conn
+        .execute("UPDATE events SET writer = 'x'", [])
+        .unwrap();
+
+    let err = store.append(writer(2), &new_events(1)).unwrap_err();
+
+    assert!(
+        matches!(&err, StoreError::Corrupt { address: None, what } if what == "the head it would cite"),
+        "{err}"
+    );
+}
+
+#[test]
 fn a_store_shows_its_path_and_a_sqlite_error_its_cause() {
     let dir = TempDir::new().unwrap();
     let store = open(&dir);
