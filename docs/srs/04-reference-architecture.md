@@ -178,75 +178,24 @@ the
 
 ## 4.5 Design decisions
 
-- **ADR-01**: **Daemonless core.** Hook handlers and MCP servers, one per
-  harness session, open the store directly.
-  The room-view component and the launcher, which the principal's accepted
-  configuration turns on (ADM-04), and the peer, publish and bridge components
-  are optional and off until turned on, each started by the person, a service
-  manager or an ephemeral node's entrypoint and running only while the act
-  turning it on stands, never on a hook or recall path, and their failure never
-  touches an agent run (I9).
-  - Alternatives considered: Long-running daemon on loopback (lcm)
-  - Rationale: Removes the port, daemon-credential, stale-daemon, and
-    wedged-daemon failure classes observed in lcm; zero idle footprint; simpler
-    isolation (I8, I9).
-- **ADR-02**: **Event sourcing.** Every derived artifact, including the effect
-  of every act, is rebuilt from the writer logs a node holds.
-  - Alternatives considered: Mutable tables
-  - Rationale: Makes verification, rollback, and forensic replay possible (I5,
-    I10).
-- **ADR-03**: **Pull-only recall.** Automatic injection accepts only the
-  `TrustedText` type, which can be constructed only from qualifying pins,
-  sanitized structural fields and fixed text ParleyInn ships.
-  - Alternatives considered: Per-prompt memory hints (lcm, claude-mem)
-  - Rationale: Poisoning evidence (§3, item 3). Enforced by the type system, not
-    convention (I2).
-- **ADR-04**: **Hermetic SQL kernel by default**: SQLite, compiled into the core
-  (ADR-07), on a read-only connection to the store; external Python kernel as
-  optional P2.
-  - Alternatives considered: Starlark (the prior default), Lua, Python/Jupyter
-    kernel as default
-  - Rationale: Aggregating the record is what SQL is for, the store is SQLite
-    already, and the kernel adds no dependency. SQLite's authorizer, progress
-    handler and heap limit give the allow-list, the read-only connection, the
-    step budget and the memory limit (CMP-03 to CMP-05); no Python runtime
-    (CON-03). Spike S5 (stakeholder decision, 13 October 2026): in each of Lua
-    and SQL, all 90 of Claude's solutions to S5's 30 aggregation tasks passed,
-    written without running them, and its SQL was half the size of its Lua.
-    Risk: step-by-step logic reads less plainly in SQL; S5's stateful tasks all
-    passed.
-- **ADR-05**: **BM25 over SQLite FTS5; no embeddings in v1.**
-  - Alternatives considered: Vector search, hybrid
-  - Rationale: Deterministic, no model calls at ingest, no extra data leaving
-    the machine; Scroll did well with BM25.
-- **ADR-06**: **Distribution as a Claude Code plugin** (hooks + MCP
-  registration) plus the core executable (CON-02). `parinn install` edits
-  settings only as a fallback.
-  - Alternatives considered: Tool rewrites `settings.json` (lcm)
-  - Rationale: Uses the harness's own extension mechanism; no
-    harness-configuration change in the default path (I7). Depends on ASM-07.
-- **ADR-07**: **SQLite compiled into the core**: through `rusqlite` with SQLite
-  and FTS5 bundled (chosen in
-  [ADR-2610050528](../adr/ADR-2610050528-language-rust-typescript.md); a
-  dependency ADR records the driver); spike S2's FTS5 measurements carry over.
-  - Alternatives considered: Pure-Go drivers (withdrawn with the Go core)
-  - Rationale: CON-02: bundled SQLite links into the core executable. In S2 both
-    pure-Go drivers passed the FTS5, cancellation and WAL checks with 50
-    concurrent connections and were 10–31% apart at 10M events (ncruces slower);
-    modernc links `os/exec` and `net` (SEC-01) and has no encrypting VFS
-    (OQ-04).
-- **ADR-08**: **Harness adapter interface** for transcript parsing and hook I/O
-  in the core, and for run control in the launcher.
-  - Alternatives considered: Claude Code specifics throughout
-  - Rationale: Contains format churn; enables future harnesses (§1.4).
-- **ADR-09**: **Redact before storage.** The record is lossless with respect to
-  post-redaction content.
-  - Alternatives considered: Store raw, redact on read
-  - Rationale: A secret that is never written cannot leak from backups, indexes,
-    or recall. Trade-off recorded as OQ-05.
-- **ADR-10**: **Deterministic structural landmarks** in v1.
-  - Alternatives considered: LLM-written headlines
-  - Rationale: Headlines from untrusted free text would reopen the injection
-    path; determinism supports I10. Natural-language headlines for trusted spans
-    (LMK-06, P2) come only from a deterministic template over trusted fields,
-    calling no model (CMP-09).
+Each decision has its own file under [docs/adr](../adr/), with its
+alternatives and rationale (ENG-26). `mdsmith fix` generates the list
+below.
+
+<?catalog
+glob: "../adr/ADR-[0-9][0-9]-*.md"
+sort: path
+header: ""
+row: "- [{id}]({filename}): {summary}"
+?>
+- [ADR-01](../adr/ADR-01-daemonless-core.md): Daemonless core: hook handlers and MCP servers, one per harness session, open the store directly, and every other component is optional and off until turned on.
+- [ADR-02](../adr/ADR-02-event-sourcing.md): Event sourcing: every derived artifact, including the effect of every act, is rebuilt from the writer logs a node holds.
+- [ADR-03](../adr/ADR-03-pull-only-recall.md): Pull-only recall: automatic injection accepts only the `TrustedText` type, built from qualifying pins, sanitized structural fields and fixed text ParleyInn ships.
+- [ADR-04](../adr/ADR-04-hermetic-sql-kernel.md): Hermetic SQL kernel by default: SQLite, compiled into the core, on a read-only connection to the store; an external Python kernel as optional P2.
+- [ADR-05](../adr/ADR-05-bm25-over-fts5.md): BM25 over SQLite FTS5; no embeddings in v1.
+- [ADR-06](../adr/ADR-06-claude-code-plugin.md): Distribution as a Claude Code plugin (hooks and MCP registration) plus the core executable; `parinn install` edits settings only as a fallback.
+- [ADR-07](../adr/ADR-07-sqlite-compiled-into-the-core.md): SQLite compiled into the core, through `rusqlite` with SQLite and FTS5 bundled.
+- [ADR-08](../adr/ADR-08-harness-adapter-interface.md): Harness adapter interface for transcript parsing and hook I/O in the core, and for run control in the launcher.
+- [ADR-09](../adr/ADR-09-redact-before-storage.md): Redact before storage: the record is lossless with respect to post-redaction content.
+- [ADR-10](../adr/ADR-10-deterministic-structural-landmarks.md): Deterministic structural landmarks in v1, not LLM-written headlines.
+<?/catalog?>
