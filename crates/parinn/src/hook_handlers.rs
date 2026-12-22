@@ -44,6 +44,7 @@ use store::{Observation, PromptCommitment, Store, WorktreeDigest, WorktreeMatch}
 
 use crate::{Context, EXIT_OK, settings};
 
+mod held_beside;
 mod tool_call;
 
 /// How long a `SessionStart` hook observation's session binding waits
@@ -121,12 +122,13 @@ fn run(name: Option<&str>, ctx: &Context, stdout: &mut dyn Write) {
             panics: ctx.hook_panics,
             hangs: ctx.hook_hangs,
             deadline,
+            write_margin: ctx.write_margin.unwrap_or(WRITE_MARGIN),
         };
         job.within()
     });
     match answered {
         Ok(Some(out)) => {
-            let _ = stdout.write_all(out.as_bytes());
+            crate::restore::emit(hook, &out, stdout, &|o| ctx.audit(o).is_ok());
         }
         Ok(None) => return budget_exceeded(ctx, hook, marker),
         Err(failure) => audit_failure(ctx, hook.operation(), failure),
@@ -236,6 +238,8 @@ struct Job {
     hangs: bool,
     /// When the hook budget ends.
     deadline: Instant,
+    /// How long before the deadline a read of a worktree stops.
+    write_margin: Duration,
 }
 
 impl Job {
@@ -254,7 +258,7 @@ impl Job {
     }
 
     /// Decodes the hook input and records what it observed; its answer
-    /// is empty, as no handler injects yet. A tool call's handler
+    /// is a restore block, or empty. A tool call's handler
     /// returns at once for a call that is no planned check's, reading no
     /// worktree and recording nothing (REC-27).
     fn run(self) -> Result<String, Failure> {
@@ -278,14 +282,13 @@ impl Job {
             Recording::new(&self, home, sources).record(&decoded, call.as_ref());
         }
 
-        let compacted =
-            self.hook == Hook::SessionStart && decoded.input.source.as_deref() == Some("compact");
-
+        let source = decoded.input.source.as_deref();
         Ok(self
             .home
             .as_ref()
-            .filter(|_| compacted)
-            .map_or_else(String::new, |(home, _)| crate::restore::of(home, self.now)))
+            .map_or_else(String::new, |(home, sources)| {
+                crate::restore::returned(home, sources, self.hook, source, self.now)
+            }))
     }
 }
 
@@ -417,6 +420,13 @@ impl<'j> Recording<'j> {
         let redact = counting(&redactor, &limited);
         self.audit_drift(decoded, &redactor);
         if let Some(store) = opened.as_mut() {
+            held_beside::take(self.home, store, &|o| self.audit(o));
+            // A `SessionStart` or `SessionEnd` handler waits for no other
+            // process here: its wait is left for holding its observation.
+            if matches!(self.job.hook, Hook::SessionStart | Hook::SessionEnd) {
+                // Unset, the handler is stopped at its hook budget.
+                let _ = store.wait_at_most(Duration::ZERO);
+            }
             count_untaken(store, self.job.now, &|o| self.audit(o));
         }
         let roots = settings.texts("transcript.roots");
@@ -455,10 +465,18 @@ impl<'j> Recording<'j> {
         self.audit_limited(audited);
         let usable = !in_force.loaded.principal_layer_failed();
         let commitment = self.commitment(input, &redactor, usable);
+        let unheld = |e: &dyn std::fmt::Display| {
+            Unheld::caused("hook observation could not be held:", e, &redact)
+        };
         let held = match opened {
+            // A start observation is never lost to a lock: REC-29 would
+            // take its harness session as not running (REC-28).
+            Some(store) if self.job.hook == Hook::SessionStart => self
+                .hold_or_leave(store, &observation, &redact)
+                .map_err(|e| unheld(&e)),
             Some(mut store) if !holds_nothing => store
                 .hold_observation(&observation, commitment.as_ref())
-                .map_err(|e| Unheld::caused("hook observation could not be held:", &e, &redact))
+                .map_err(|e| unheld(&e))
                 .map(|(_, unordered)| self.unordered(unordered, &redact)),
             _ => Ok(()),
         };
@@ -557,7 +575,7 @@ impl<'j> Recording<'j> {
     /// Whether the part of the hook budget left for reading has passed:
     /// what is left once a read ends is the store's (NFR-02).
     fn reading_deadline(&self) -> impl Fn() -> bool + use<> {
-        let until = self.job.deadline.checked_sub(WRITE_MARGIN);
+        let until = self.job.deadline.checked_sub(self.job.write_margin);
         move || until.is_none_or(|until| now_instant() >= until)
     }
 
@@ -619,36 +637,6 @@ impl<'j> Recording<'j> {
         store
             .hold_observation(&observation, None)
             .map_err(|e| Unheld::caused("worktree match could not be held:", &e, redact))
-            .map(|(_, unordered)| self.unordered(unordered, redact))
-    }
-
-    /// Holds the end observation of the harness session `input` names
-    /// (REC-28): its harness session alone, never the hook input's
-    /// `reason`, `cwd` or transcript path, placed, as a worktree match
-    /// is, by the transcript its session binding names; with no binding,
-    /// unplaced. A store that fails is audited with its cause, through
-    /// `redact` (ENG-04).
-    fn hold_end(
-        &self,
-        store: Option<Store>,
-        input: &HookInput,
-        roots: &[String],
-        redact: &dyn Fn(&str) -> String,
-    ) -> Result<(), Unheld> {
-        let session = input
-            .session_id
-            .as_deref()
-            .ok_or("end observation not held: its hook input names no harness session")?;
-        let mut store = store.ok_or("store could not be opened")?;
-        let binding = store
-            .taken_session_start(session)
-            .map_err(|e| Unheld::caused("taken session binding could not be read:", &e, redact))?;
-        let offset = binding
-            .as_ref()
-            .and_then(|h| self.offset(Path::new(&h.observation.transcript_path), roots));
-        store
-            .hold_observation(&self.pathless(session, offset, None), None)
-            .map_err(|e| Unheld::caused("end observation could not be held:", &e, redact))
             .map(|(_, unordered)| self.unordered(unordered, redact))
     }
 
@@ -868,6 +856,17 @@ fn source_name(source: &str) -> String {
     }
 }
 
+/// Takes into `store` each start or end observation a hook handler held
+/// beside it (REC-28).
+pub(crate) fn take_held_beside(home: &Home, store: &mut Store, audit: &dyn Fn(&Occurrence)) {
+    held_beside::take(home, store, audit);
+}
+
+/// Whether such an observation waits to be taken (ENG-42).
+pub(crate) fn held_beside_waiting(home: &Home) -> bool {
+    held_beside::waiting(home)
+}
+
 /// Counts, once each, every `SessionStart` hook observation in `store`
 /// whose session binding no MCP server took within 30 s of `now`,
 /// auditing each through `audit` (REC-19, I6).
@@ -984,7 +983,8 @@ fn left_behind(path: &Path, now: u64) -> bool {
     }
 }
 
-/// The hook budget the development build's seam sets, in milliseconds.
+/// The duration a development build's seam sets, in milliseconds: a
+/// hook budget, or a write margin.
 #[must_use]
 pub fn budget_override(millis: Option<&str>) -> Option<Duration> {
     millis

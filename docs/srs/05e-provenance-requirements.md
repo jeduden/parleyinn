@@ -491,7 +491,9 @@ This requirement MUST pass a recorded I2 security review before it ships.
 A device key, principal key or token key, and every other key that makes a
 signature of a format ParleyInn defines that a node verifies, a confirmation key
 and a sandbox signer key among them, MUST be a composite of an Ed25519 key and
-an ML-DSA-87 key, and its key id and fingerprint MUST cover both.
+an ML-DSA-87 key, and its key id and fingerprint MUST cover both; a seat key
+that signs only the two exceptions below need not be one, and a composite seat
+key's post-quantum half is of an algorithm REC-30's registry names.
 Every signature whose format ParleyInn defines, a seat, device, token or
 service-account certificate, a key event, a principal act, a room act, a result
 receipt and a long-term seal (REC-30) among them, MUST be a hybrid signature:

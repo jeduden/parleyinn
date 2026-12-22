@@ -1,5 +1,5 @@
 Feature: Short-term and long-term seals, and the digest they and the record rest on
-  # REC-30 and REC-31. REC-18 and REC-19 are in record.feature.
+  # REC-30 to REC-32. REC-18 and REC-19 are in record.feature.
 
   @REC-30 @P1 @I6 @I8 @I10 @pending
   Scenario Outline: a long-term seal adds a post-quantum signature at the moments that must last, never delays a short-term seal, and follows a setting that a key rotation changes
@@ -34,3 +34,19 @@ Feature: Short-term and long-term seals, and the digest they and the record rest
     When one digest of the chain is rewritten to name a hash the verifier does not know
     And the person runs "parinn verify"
     Then the command exits 3, refuses that digest, and an audit entry and the failure count record the refusal
+
+  @REC-32 @P0 @I1 @I6 @I8 @I10 @pending
+  Scenario: the record is hashed and signed over strict MessagePack, and a second spelling is refused and counted
+    Given an isolated ParleyInn home
+    And a record of 40 events, one ingested from a transcript line whose tool input holds the float 0.1 and the integer 9007199254740993, and a canonical digest of a derived artifact
+    When the person runs "parinn verify"
+    Then the command exits 0
+    And the hash chain, the commitments, the signed bytes and the canonical digest are each taken over the MessagePack encoding of the structured value
+    And decoding each stored encoding and encoding the result gives the same bytes
+    And that event's content holds both numbers digit for digit
+    And a hook observation and an MCP call value holding the same two numbers keep them digit for digit too
+    And the audit chain's entries stay RFC 8785 JSON
+    And an append whose value has no MessagePack encoding is refused, and an audit entry and the failure count record the refusal
+    When one stored header is rewritten as a second spelling of the same value, with a longer integer form
+    And the person runs "parinn verify"
+    Then the command exits 3, refuses those bytes, and an audit entry and the failure count record the refusal

@@ -302,54 +302,72 @@ fn a_quarantine_marker_shows_as_a_line_of_its_own_with_its_range_alone_safely() 
     );
 }
 
-#[test]
-fn off_a_terminal_a_refusal_the_audit_log_cannot_take_is_still_refused_and_said() {
-    let mut p = Process::new();
-    p.invoke(&["ingest", "--path", &p.transcript("two needle\n")], &DEV);
-    p.terminal = false;
-    let audit_dir = p.parinn_home().join("audit");
-    std::fs::remove_dir_all(&audit_dir).unwrap();
-    std::fs::write(&audit_dir, "").unwrap();
-    crate::tests::set_mode(&audit_dir, 0o600);
-
-    let (code, out, err) = p.invoke(&["event", "search", "needle"], &DEV);
-
-    assert_eq!((code, out.as_str()), (crate::EXIT_FAILURE, ""));
-    assert!(
-        err.starts_with("parinn event: audit the refusal: "),
-        "{err}"
-    );
-    assert!(
-        err.ends_with("parinn event: refused: recalled content is written to a terminal only\n"),
-        "{err}"
-    );
+/// The recall events in the home's device seat's writer.
+fn recalls(p: &Process) -> Vec<Value> {
+    let home = Home::locate(Some(p.parinn_home().as_os_str()), None).unwrap();
+    let store = store::Store::open(&home.store()).unwrap();
+    let node = administration::node::Node::find(&home, &store).unwrap();
+    store
+        .log(node.device_writer())
+        .unwrap()
+        .into_iter()
+        .filter(|s| s.link.header.kind == record::event::EventKind::Recall)
+        .filter_map(|s| s.content)
+        .collect()
 }
 
 #[test]
-fn off_a_terminal_the_command_refuses_with_fixed_text_and_counts_it() {
+fn off_a_terminal_search_and_expand_are_enveloped_recalls_that_are_recorded() {
     let mut p = Process::new();
     p.invoke(&["ingest", "--path", &p.transcript("two needle\n")], &DEV);
     p.terminal = false;
 
     let (code, out, err) = p.invoke(&["event", "search", "needle"], &DEV);
-    let (code_expand, out_expand, _) = p.invoke(&["event", "expand", "A1:1"], &DEV);
+
+    assert_eq!((code, err.as_str()), (0, ""));
+    let envelope: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(envelope["parinn_envelope"], 1);
+    let address = envelope["items"][0]["address"].as_str().unwrap().to_owned();
+    assert_eq!(envelope["items"][0]["trust"], "untrusted");
+
+    let (code, out, err) = p.invoke(&["event", "expand", &address], &DEV);
+
+    assert_eq!((code, err.as_str()), (0, ""));
+    let expanded: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(expanded["items"][0]["address"], address.as_str());
+    let recorded = recalls(&p);
+    let tools: Vec<_> = recorded.iter().map(|r| r["tool"].clone()).collect();
+    assert_eq!(tools, [json!("event_search"), json!("event_expand")]);
+    assert_eq!(recorded[0]["arguments"]["query"], "needle");
+    assert_eq!(recorded[0]["returned"], json!([address]));
+}
+
+#[test]
+fn off_a_terminal_a_refused_search_or_expand_says_fixed_text_and_records_no_recall() {
+    let mut p = Process::new();
+    p.invoke(&["ingest", "--path", &p.transcript("two needle\n")], &DEV);
+    p.terminal = false;
+
+    let (code, out, err) = p.invoke(&["event", "expand", "needle"], &DEV);
 
     assert_eq!((code, out.as_str()), (crate::EXIT_FAILURE, ""));
-    assert_eq!(
-        err,
-        "parinn event: refused: recalled content is written to a terminal only\n"
-    );
-    assert_eq!(
-        (code_expand, out_expand.as_str()),
-        (crate::EXIT_FAILURE, "")
-    );
-    let counted: Vec<_> = crate::tests::audited(&p)
-        .into_iter()
-        .filter(|e| e.counter.as_deref() == Some("recall_refused"))
-        .map(|e| (e.kind, e.detail))
-        .collect();
-    assert_eq!(
-        counted,
-        vec![("rejected".to_owned(), REFUSED_OFF_A_TERMINAL.to_owned()); 2]
-    );
+    assert!(err.starts_with("parinn event: the range is not"), "{err}");
+    assert!(!err.contains("needle"), "{err}");
+
+    let (code, out, err) = p.invoke(&["event", "search", "needle", "--room", "nowhere"], &DEV);
+
+    assert_eq!((code, out.as_str()), (crate::EXIT_FAILURE, ""));
+    assert_eq!(err, "parinn event: the room is not a room id\n");
+    assert_eq!(recalls(&p), Vec::<Value>::new());
+}
+
+#[test]
+fn at_a_terminal_the_principals_search_records_no_recall() {
+    let p = Process::new();
+    p.invoke(&["ingest", "--path", &p.transcript("two needle\n")], &DEV);
+
+    let (code, _, _) = p.invoke(&["event", "search", "needle"], &DEV);
+
+    assert_eq!(code, 0);
+    assert_eq!(recalls(&p), Vec::<Value>::new());
 }

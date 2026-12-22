@@ -40,7 +40,7 @@ use key::key_event::{KeyEvent, NodeIdentityChange};
 use key::signing::PublicKey;
 use record::chain::{self, ChainError, Link};
 use record::commitment::commit;
-use record::digest::{Digest, unhex};
+use record::digest::{Digest, RecordDigest, unhex};
 use record::event::{EventKind, Provenance};
 use record::id::{Address, RoomId, SeatId, WriterId};
 use serde_json::Value;
@@ -138,6 +138,12 @@ pub enum VerifyError {
     Segments { writer: WriterId, reason: String },
     /// The payload of the event at this address cannot be read.
     Payload { address: String, reason: String },
+    /// A stored digest of the record names a hash the store does not record, or
+    /// none (REC-31); at this event, when one holds it.
+    Digest {
+        address: Option<String>,
+        reason: String,
+    },
     /// A stored value does not parse.
     Corrupt(StoreError),
     /// The store failed.
@@ -150,6 +156,7 @@ impl VerifyError {
     pub fn class(&self) -> &'static str {
         match self {
             Self::Broken { .. } => "chain",
+            Self::Digest { .. } => "digest",
             Self::Content { .. } => "content",
             Self::Tombstone { .. } => "tombstone",
             Self::KeyEvent { .. } => "key_event",
@@ -182,7 +189,8 @@ impl VerifyError {
             | Self::Seat { .. }
             | Self::Genesis(_)
             | Self::Segments { .. }
-            | Self::NewerSegment(_) => "hash chain",
+            | Self::NewerSegment(_)
+            | Self::Digest { .. } => "hash chain",
             Self::Content { .. } | Self::Payload { .. } => "payload integrity",
             Self::Derived { .. }
             | Self::DerivedWorktree { .. }
@@ -204,6 +212,7 @@ impl VerifyError {
             | Self::Record { address }
             | Self::Provenance { address, .. }
             | Self::Payload { address, .. } => Some(address),
+            Self::Digest { address, .. } => address.as_deref(),
             Self::Seat { .. }
             | Self::Genesis(_)
             | Self::Derived { .. }
@@ -272,6 +281,14 @@ impl fmt::Display for VerifyError {
                 objects.join(", ")
             ),
             Self::Index { reason } => write!(f, "the search index {reason}: run parinn rebuild"),
+            Self::Digest {
+                address: Some(a),
+                reason,
+            } => write!(f, "{a} holds {reason}"),
+            Self::Digest {
+                address: None,
+                reason,
+            } => write!(f, "the store holds {reason}"),
             Self::Corrupt(e) | Self::Store(e) => write!(f, "{e}"),
         }
     }
@@ -467,6 +484,15 @@ fn tombstones(
             address: at.clone(),
             reason: reason.to_owned(),
         };
+        // A digest of another hash is refused as one (REC-31), ahead of
+        // what the tombstone says.
+        let named = stored.content.as_ref().and_then(|c| c.get("commitments"));
+        if let Some(Err(error)) = named.and_then(Value::as_str).map(RecordDigest::from_text) {
+            return Err(VerifyError::Digest {
+                address: Some(at),
+                reason: error.to_string(),
+            });
+        }
         let tombstone = stored
             .content
             .as_ref()
@@ -569,6 +595,10 @@ fn unread(e: StoreError, full: &dyn Fn(Address) -> String) -> VerifyError {
         } => VerifyError::Broken {
             address: full(a),
             reason: format!("the stored header does not parse: {what}"),
+        },
+        StoreError::Digest { address, error } => VerifyError::Digest {
+            address: address.map(full),
+            reason: error.to_string(),
         },
         StoreError::NewerSegment(s) => VerifyError::NewerSegment(s),
         StoreError::Payload { address, source } => VerifyError::Payload {

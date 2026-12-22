@@ -88,7 +88,8 @@ commands:
   configuration accept [--json]          accept the configuration (widening)
   counter ack [--json]                   acknowledge the counters (neutral)
   install [--scope user] [--yes]         register the hooks and the MCP server, showing the diff first
-  doctor [--json]                        fail while a counter rose since the last acknowledgement
+  uninstall [--scope user] [--remove NAME|all] [--keep NAME]  remove what install added (widening)
+  doctor [--fix] [--json]                fail while a counter rose or the home lets other OS users in
   event search WORDS [--room ID] [--k N] find events by their text, as event_search does
   event expand RANGE [--room ID]         read an address range, as event_expand does; --cursor C continues one
   hook <hook>                            run the hook handler on the hook input on stdin
@@ -96,7 +97,7 @@ commands:
   licenses                               print the third-party license texts built in
   mcp                                    serve the MCP tools over stdio
   pin add [--room ID] [--type T] [--priority N] TEXT  add a pin (widening)
-  pin list [--json]                      list the pins
+  pin list [--json] [--cursor C]         list the pins
   purge --range RANGE [--reason TEXT]    erase the content of an address range (widening)
   quarantine add SELECTOR [--reason T]   hold events out of recall (cut)
   quarantine release SELECTOR            take a quarantine back (widening)
@@ -161,6 +162,10 @@ pub struct Context<'a> {
     /// A hook budget in place of each hook's own: a development build's
     /// seam for the tests, never set in a release build.
     pub hook_budget: Option<Duration>,
+    /// How long before the hook budget ends a worktree read stops, in
+    /// place of the default: a development build's seam for the tests,
+    /// never set in a release build.
+    pub write_margin: Option<Duration>,
     /// Reads a hook handler's process ancestry (PRV-15), and the MCP
     /// server's own harness process (REC-13): this process's own, or
     /// what a test stands in for it.
@@ -185,14 +190,22 @@ impl Context<'_> {
     /// everything in it owner-only (SEC-02), and its home id the one the
     /// environment supplies (SEC-03).
     fn home(&self) -> Result<Home, administration::AdminError> {
-        let mut home = Home::locate(self.parinn_home.as_deref(), self.home.as_deref())?;
-        if let Some(path) = &self.node_identity {
-            home = home.with_identity(IdentitySource::Files(vec![path.clone()]));
-        }
+        let home = self.located_home()?;
         home.check()?;
         home.check_home_id(self.home_id.as_deref())?;
 
         Ok(home)
+    }
+
+    /// The home, not yet checked: only `doctor` reads it so, to say
+    /// what a loose one needs (ADM-10).
+    fn located_home(&self) -> Result<Home, administration::AdminError> {
+        let home = Home::locate(self.parinn_home.as_deref(), self.home.as_deref())?;
+
+        Ok(match &self.node_identity {
+            Some(path) => home.with_identity(IdentitySource::Files(vec![path.clone()])),
+            None => home,
+        })
     }
 
     /// Appends `occurrence` to the checked home's audit log, making the
@@ -421,15 +434,76 @@ pub(crate) fn failed(command: &str, e: &dyn std::fmt::Display, stderr: &mut dyn 
     EXIT_FAILURE
 }
 
-/// Reports a store that failed to open: one of a newer schema version is
-/// an integrity failure, refused and named, exiting 3 (ADM-05); any other
-/// a failure.
-fn store_failed(command: &str, e: &store::StoreError, stderr: &mut dyn Write) -> u8 {
+/// Reports a store that failed to open or read: one of a newer schema
+/// version or another format (ADM-05), or holding a digest of a hash it
+/// does not record (REC-31), is an integrity failure, refused and named,
+/// exiting 3, audited and counted (I6); any other a failure.
+fn store_failed(
+    ctx: &Context,
+    command: &'static str,
+    e: &store::StoreError,
+    stderr: &mut dyn Write,
+) -> u8 {
     let code = failed(command, e, stderr);
-    if matches!(e, store::StoreError::Newer { .. }) {
-        EXIT_INTEGRITY
-    } else {
-        code
+    if matches!(
+        e,
+        store::StoreError::Format { .. } | store::StoreError::Newer { .. }
+    ) {
+        refused_format(ctx, command, stderr);
+    }
+    if matches!(e, store::StoreError::Digest { .. }) {
+        refused_digest(ctx, command, stderr);
+    }
+    let refused = matches!(
+        e,
+        store::StoreError::Format { .. }
+            | store::StoreError::Digest { .. }
+            | store::StoreError::Newer { .. }
+    );
+    if refused { EXIT_INTEGRITY } else { code }
+}
+
+/// Audits and counts `command` refusing a store of another format or a
+/// newer schema version.
+pub(crate) fn refused_format(ctx: &Context, command: &'static str, stderr: &mut dyn Write) {
+    refused(
+        ctx,
+        command,
+        Counter::StoreFormatRefused,
+        "the store's schema version or format is not one this parinn opens",
+        stderr,
+    );
+}
+
+/// Audits and counts `command` refusing a record digest of a hash the
+/// store does not record.
+pub(crate) fn refused_digest(ctx: &Context, command: &'static str, stderr: &mut dyn Write) {
+    refused(
+        ctx,
+        command,
+        Counter::DigestRefused,
+        "a stored digest of the record is of a hash the store does not record",
+        stderr,
+    );
+}
+
+/// Audits and counts a refusal, saying so on `stderr` when the audit
+/// log cannot take it (I6).
+fn refused(
+    ctx: &Context,
+    command: &'static str,
+    counter: Counter,
+    detail: &'static str,
+    stderr: &mut dyn Write,
+) {
+    let occurrence = Occurrence::Degraded {
+        kind: Kind::Rejected,
+        counter,
+        operation: command,
+        detail,
+    };
+    if let Err(e) = ctx.audit(&occurrence) {
+        let _ = writeln!(stderr, "parinn {command}: audit the refusal: {e}");
     }
 }
 

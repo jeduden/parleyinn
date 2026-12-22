@@ -41,14 +41,14 @@ use record::canonical;
 use record::chain::Link;
 pub use record::commitment::CommitmentKey;
 use record::commitment::{Commitment, commit_encoded};
-use record::digest::Digest;
+use record::digest::{RecordDigest, RecordDigestError};
 use record::event::{EventKind, Provenance};
 pub use record::fork::Fork;
 pub use record::header::{ENCODING, EventHeader, FIELD_SET, SeenHead};
 pub use record::id::{Address, RoomId, SeatId, Seq, WriterId};
 use rusqlite::config::DbConfig;
 use rusqlite::{
-    Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior, params,
+    Connection, ErrorCode, OpenFlags, OptionalExtension, Transaction, TransactionBehavior, params,
 };
 use serde_json::Value;
 
@@ -150,6 +150,12 @@ pub enum StoreError {
     /// The store records a header field set or encoding this parinn does
     /// not write, so its hashes would not check here.
     Format { key: String, found: String },
+    /// A stored chain digest names a hash the store does not record, or
+    /// none (REC-31); the event it belongs to, if any.
+    Digest {
+        address: Option<Address>,
+        error: Box<RecordDigestError>,
+    },
     /// A stored value does not parse; the event it belongs to, if any.
     Corrupt {
         address: Option<Address>,
@@ -179,6 +185,14 @@ pub enum StoreError {
     Cancelled,
 }
 
+impl StoreError {
+    /// Whether another process kept the store locked past the wait.
+    #[must_use]
+    pub fn is_busy(&self) -> bool {
+        matches!(self, Self::Sqlite(e) if e.sqlite_error_code() == Some(ErrorCode::DatabaseBusy))
+    }
+}
+
 impl fmt::Display for StoreError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -194,8 +208,16 @@ impl fmt::Display for StoreError {
             ),
             Self::Format { key, found } => write!(
                 f,
-                "the store records {key} {found:?}, which this parinn does not write"
+                "the store records {key} {found:?}, which this parinn does not write: no store is migrated before 1.0.0, so move the parinn home aside and regenerate it"
             ),
+            Self::Digest {
+                address: Some(a),
+                error,
+            } => write!(f, "the stored event {a} holds {error}"),
+            Self::Digest {
+                address: None,
+                error,
+            } => write!(f, "the store holds {error}"),
             Self::Corrupt {
                 address: Some(a),
                 what,
@@ -230,6 +252,7 @@ impl std::error::Error for StoreError {
             Self::Sqlite(e) => Some(e),
             Self::Io(e) | Self::Payload { source: e, .. } => Some(e),
             Self::Encoding(e) => Some(e),
+            Self::Digest { error, .. } => Some(error.as_ref()),
             _ => None,
         }
     }
@@ -415,6 +438,27 @@ impl Store {
             marker_time: 0,
             transcripts: None,
         })
+    }
+
+    /// Waits at most `wait` for another process's write lock before a
+    /// write fails as busy: for a hook handler, which has its hook budget
+    /// (NFR-02) and not the store's usual wait.
+    ///
+    /// # Errors
+    ///
+    /// Fails when SQLite does.
+    pub fn wait_at_most(&self, wait: Duration) -> Result<(), StoreError> {
+        Ok(self.conn.busy_timeout(wait)?)
+    }
+
+    /// Waits for another process's write lock as long as a store does
+    /// when it opens, undoing [`wait_at_most`](Self::wait_at_most).
+    ///
+    /// # Errors
+    ///
+    /// Fails when SQLite does.
+    pub fn wait_as_usual(&self) -> Result<(), StoreError> {
+        self.wait_at_most(BUSY)
     }
 
     /// This store, its content above `threshold` bytes of canonical
@@ -719,7 +763,7 @@ struct Inserts<'t> {
 fn insert_event(
     inserts: &mut Inserts<'_>,
     header: &EventHeader,
-    hash: Digest,
+    hash: RecordDigest,
     new: &NewEvent,
     body: &Body,
 ) -> Result<(), StoreError> {
@@ -734,9 +778,9 @@ fn insert_event(
         seq,
         header.kind.as_str(),
         header.provenance.name(),
-        header.prev_hash.to_hex(),
+        header.prev_hash.to_string(),
         header.commitment.to_string(),
-        hash.to_hex(),
+        hash.to_string(),
         content,
         new.commitment_key.to_hex(),
         reference.map(|r| r.preview.as_str()),
@@ -750,7 +794,7 @@ fn insert_event(
             seq,
             seen.address.writer.to_string(),
             sql(seen.address.seq),
-            seen.head.to_hex()
+            seen.head.to_string()
         ]);
         inserted?;
     }
@@ -778,7 +822,7 @@ fn refuse_newer(conn: &Connection, writer: WriterId) -> Result<(), StoreError> {
 }
 
 /// The seq `writer`'s next event takes and the hash it chains to.
-fn newest(tx: &Transaction<'_>, writer: WriterId) -> Result<(u64, Digest), StoreError> {
+fn newest(tx: &Transaction<'_>, writer: WriterId) -> Result<(u64, RecordDigest), StoreError> {
     let newest: Option<(i64, String)> = tx
         .query_row(
             "SELECT seq, hash FROM events WHERE writer = ?1 ORDER BY seq DESC LIMIT 1",
@@ -789,12 +833,12 @@ fn newest(tx: &Transaction<'_>, writer: WriterId) -> Result<(u64, Digest), Store
     match newest {
         Some((seq, hash)) => Ok((
             u64::try_from(seq).unwrap_or(0) + 1,
-            Digest::from_hex(&hash).map_err(|e| StoreError::Corrupt {
+            RecordDigest::from_text(&hash).map_err(|error| StoreError::Digest {
                 address: seq_of(seq).map(|s| Address::new(writer, s)),
-                what: format!("hash: {e}"),
+                error: Box::new(error),
             })?,
         )),
-        None => Ok((1, Digest::ZERO)),
+        None => Ok((1, RecordDigest::ZERO)),
     }
 }
 
@@ -884,7 +928,10 @@ fn advanced_heads(tx: &Transaction<'_>, writer: WriterId) -> Result<Vec<SeenHead
             address,
             what: "the head it would cite".to_owned(),
         };
-        let head = Digest::from_hex(&hash).map_err(|_| corrupt())?;
+        let head = RecordDigest::from_text(&hash).map_err(|error| StoreError::Digest {
+            address,
+            error: Box::new(error),
+        })?;
         Ok(SeenHead::new(address.ok_or_else(corrupt)?, head))
     })
     .collect()

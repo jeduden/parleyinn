@@ -13,7 +13,8 @@
 
 use std::collections::BTreeSet;
 
-use record::digest::Digest;
+use record::commitment::Commitment;
+use record::digest::RecordDigest;
 use record::id::{Address, RoomId, Seq, WriterId};
 use room::branch::{BranchIdentity, BranchLink, Loss, standing_link_for};
 use room::route::{RunSeatState, SeatTarget, seat_for_run_event};
@@ -84,7 +85,9 @@ fn links(rng: &mut Rng) -> Vec<BranchLink> {
                 branch: branch(if rng.below(4) == 0 { "side" } else { "main" }),
                 room: room(room_n),
                 act: Address::new(WriterId::derive(&[w; 32]), Seq::new(seq).unwrap()),
-                commitment: Digest::from_bytes([rng.below(4) as u8; 32]),
+                commitment: Commitment::from_digest(RecordDigest::from_bytes(
+                    [rng.below(4) as u8; 48],
+                )),
                 supersedes: None,
                 foreign: room_n == 3,
             });

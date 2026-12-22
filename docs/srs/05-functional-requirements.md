@@ -637,3 +637,19 @@ not the record's and keep SHA-256 until a requirement of their own moves them. A
 verifier MUST refuse a digest whose hash it does not know or that `meta` does
 not record, and count and audit each refusal (I6),
 the command exiting 3.
+
+### REC-32
+
+- Pri: P0
+- Ver: T
+- Traces: I1, I6, I8, I10
+
+The hash chain, commitments and signed bytes of the record, and the canonical
+digest of every derived artifact, MUST use one canonical encoding: the
+MessagePack encoding of the structured value, as §8.3 fixes it.
+The audit chain (OPS-02) and result receipts (ENG-42) are not under this rule.
+Every digest and signature of the record MUST be taken over an encoding of the
+decoded value, never over bytes as received.
+Decoding MUST be lossless and strict: decoding a value's encoding gives that
+value, and a decoder MUST refuse bytes that are not that encoding, as an encoder
+MUST refuse a value that has none, counting and auditing each refusal (I6).

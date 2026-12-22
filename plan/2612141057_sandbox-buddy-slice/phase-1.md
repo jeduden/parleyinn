@@ -1,7 +1,7 @@
 ---
 n: 1
 title: "A run in a sandbox records and restores"
-status: "🔲"
+status: "✅"
 result: false
 ---
 # Phase 1: a run in a sandbox records and restores

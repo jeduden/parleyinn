@@ -308,6 +308,20 @@ fn a_transcript_in_a_project_directory_not_made_yet_holds_offset_zero_unaudited(
 }
 
 #[test]
+fn a_transcript_under_a_root_not_made_yet_holds_offset_zero_unaudited() {
+    // A fresh HOME has no `.claude/projects` when the first
+    // `SessionStart` fires (SEC-18).
+    let mut p = Process::new();
+    let input = session_start(&p, "s1", "startup");
+    fs::remove_dir_all(p.dir.path().join(".claude")).unwrap();
+
+    hook(&mut p, "SessionStart", |_| input);
+
+    assert_eq!(entries(&p), []);
+    assert_eq!(held(&p)[0].observation.offset, Some(0));
+}
+
+#[test]
 fn a_transcript_path_below_a_file_cannot_be_read_and_is_counted_as_a_failure() {
     let mut p = Process::new();
     let file = transcript_path(&p, "s1");
@@ -768,6 +782,7 @@ fn a_transcript_size_that_cannot_be_read_is_none_and_counted() {
         hangs: false,
         user_git_config: None,
         deadline: now_instant(),
+        write_margin: WRITE_MARGIN,
     };
     let recording = Recording::new(&job, &home, &sources);
 
@@ -922,6 +937,7 @@ fn an_untaken_session_binding_says_whether_any_mcp_server_ever_took_one() {
     );
 }
 mod session_end;
+mod session_start_beside;
 mod tool_calls;
 
 #[test]
@@ -947,4 +963,30 @@ fn only_a_session_start_reads_its_worktree_for_a_digest() {
             .any(|(counter, _)| counter.as_deref() == Some("worktree_digest_not_kept"));
         assert_eq!(read, name == "SessionStart", "{name}: {:?}", entries(&p));
     }
+}
+
+/// A node with one constraint pin, restore on a prompt turned on.
+fn pinned_with_on_prompt() -> Process {
+    let p = Process::new();
+    let (added, _, err) = p.invoke(&["pin", "add", "--type", "constraint", "Stay."], &DEV);
+    assert_eq!(added, EXIT_OK, "{err}");
+    p.configure("[restore_block]\non_prompt = true\n");
+    p
+}
+
+#[test]
+fn a_prompt_while_on_prompt_is_on_answers_a_restore_block_and_audits_it() {
+    let mut p = pinned_with_on_prompt();
+
+    let (code, out, _) = hook(&mut p, "UserPromptSubmit", |p| {
+        user_prompt_submit(p, "s1", "p1", "continue")
+    });
+
+    assert_eq!(code, EXIT_OK);
+    assert!(out.contains("- [constraint] Stay."), "{out}");
+    let audited = entries(&p);
+    assert!(
+        audited.contains(&(None, "UserPromptSubmit injection".into())),
+        "{audited:?}"
+    );
 }

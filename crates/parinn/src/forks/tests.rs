@@ -1,6 +1,6 @@
 use audit::entry::Entry;
 use audit::log::Log;
-use record::digest::Digest;
+use record::digest::{Digest, RecordDigest};
 use record::id::WriterId;
 use testkit::TempDir;
 
@@ -21,8 +21,8 @@ fn fork(first: u64, last: u64) -> Fork {
         writer: writer(1),
         first: seq(first),
         last: seq(last),
-        held: Digest::of(&[b"held"]),
-        offered: Digest::of(&[b"offered"]),
+        held: RecordDigest::of(&[b"held"]),
+        offered: RecordDigest::of(&[b"offered"]),
     }
 }
 
@@ -58,7 +58,7 @@ pub(crate) fn home_and_a_disagreeing_copy(
         .map(|s| s.link)
         .collect();
     for link in copy.iter_mut().skip(from as usize - 1) {
-        link.hash = Digest::of(&[b"another history", &link.hash.to_hex().into_bytes()]);
+        link.hash = RecordDigest::of(&[b"another history", link.hash.as_bytes()]);
     }
 
     (home, copy)
@@ -147,15 +147,15 @@ fn a_refusal_reads_as_json_and_lines_with_digests_never_content() {
                 "writer": writer(1).to_string(),
                 "first": 2,
                 "last": 2,
-                "held": forks[0].held.to_hex(),
-                "offered": forks[0].offered.to_hex(),
+                "held": forks[0].held.to_string(),
+                "offered": forks[0].offered.to_string(),
             },
             {
                 "writer": writer(1).to_string(),
                 "first": 3,
                 "last": 5,
-                "held": forks[1].held.to_hex(),
-                "offered": forks[1].offered.to_hex(),
+                "held": forks[1].held.to_string(),
+                "offered": forks[1].offered.to_string(),
             }
         ])
     );
