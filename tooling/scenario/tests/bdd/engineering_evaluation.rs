@@ -45,6 +45,14 @@ fn every_case_applies_and_dispatches(w: &mut World) -> Result<(), String> {
 }
 
 #[then(
+    regex = r"^a component that names a skill runs with that skill's text from the evaluated tree, a change to it plans the component's cases, and one naming a missing skill is refused$"
+)]
+fn a_named_skill_loads_with_its_component(_: &mut World) -> Result<(), String> {
+    let dir = testkit::TempDir::new().map_err(|e| e.to_string())?;
+    outcome(review_evaluation::named_skill_loads(dir.path())?)
+}
+
+#[then(
     regex = r#"^the review workflow's evaluate job runs "([^"]+)" on the components the pull request changes, after the agents' job and before the job that holds the "([^"]+)" key$"#
 )]
 fn evaluate_job_runs(w: &mut World, cmd: String, key: String) -> Result<(), String> {

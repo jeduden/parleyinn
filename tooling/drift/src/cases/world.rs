@@ -1,5 +1,5 @@
-//! The drifts the evaluation's hold on the files a pull request adds
-//! exists to rule out (ENG-32), apart from the registry's other cases
+//! The drifts the evaluation's hold on the files a pull request adds,
+//! and on the skills an agent names, exists to rule out (ENG-32), apart from the registry's other cases
 //! so no file of it grows further: a world built without them, an
 //! instruction file among them put beside the agent, a link among them
 //! followed, one reached through a linked directory copied, and a path
@@ -13,6 +13,7 @@ use crate::{Case, Injection, cargo_lib_test};
 pub(super) fn review_world_cases() -> Vec<Case> {
     const ADDED: &str = "tooling/review-eval/src/added.rs";
     vec![
+        skills_reach_the_run(),
         case(
             "an evaluation world built without the files the evaluated tree adds",
             "ENG-32",
@@ -80,4 +81,23 @@ pub(super) fn review_world_cases() -> Vec<Case> {
             "an_added_path_that_leaves_the_tree_is_left_out_and_noted",
         ),
     ]
+}
+
+/// An agent run as the command line runs one by itself, which preloads
+/// none of the skills it names.
+fn skills_reach_the_run() -> Case {
+    case(
+        "an agent run without the text of the skills it names",
+        "ENG-32",
+        Injection::replace(
+            "tooling/review-eval/src/runner.rs",
+            "if let Some(skills) = skill::prompt(&component.skills) {",
+            "if let Some(skills) = skill::prompt(&[]) {",
+        ),
+        cargo_lib_test(
+            "review-eval",
+            "runner::tests::a_command_hands_the_run_the_text_of_the_skills_the_component_names",
+        ),
+        "a_command_hands_the_run_the_text_of_the_skills_the_component_names",
+    )
 }
