@@ -9,11 +9,13 @@ use administration::act::{Recorded, accepted_settings, acts};
 use administration::home::Home;
 use administration::node::Node;
 use audit::entry::{Counter, Kind, Occurrence};
-use configuration::key::key;
+use configuration::key::{Kind as ValueKind, key};
 use configuration::layer::LayerValues;
 use configuration::source::{CONFIGURATION, repository_configuration};
-use configuration::{IgnoredKey, Loaded, Reason, Resolved, SettingsLayer, Sources, Value, load};
-use serde_json::Map;
+use configuration::{
+    IgnoredKey, Loaded, Reason, Resolved, Settings, SettingsLayer, Sources, Value, load,
+};
+use serde_json::{Map, json};
 use store::Store;
 
 use crate::Context;
@@ -109,6 +111,26 @@ pub(crate) fn recorded(layer: &LayerValues) -> serde_json::Value {
     serde_json::Value::Object(settings)
 }
 
+/// Each setting in force, by settings key, as `parinn status --json`
+/// shows it. A list shows how many entries it holds and any other text
+/// than a listed choice only that it is set, so a redaction pattern or a configuration pin's text
+/// reaches no output.
+pub(crate) fn shown(settings: &Settings) -> serde_json::Value {
+    let shown: Map<String, serde_json::Value> = settings
+        .iter()
+        .map(|(k, v)| {
+            let value = match (k.spec().kind, v) {
+                (ValueKind::Text { .. }, _) => json!({"set": true}),
+                (_, Value::Texts(items)) => json!({"entries": items.len()}),
+                _ => v.to_json(),
+            };
+            (k.name().to_owned(), value)
+        })
+        .collect();
+
+    serde_json::Value::Object(shown)
+}
+
 /// The audit entry for each layer that failed and each key ignored,
 /// under `operation`.
 pub(crate) fn occurrences<'a>(operation: &'static str, f: &'a InForce) -> Vec<Occurrence<'a>> {
@@ -158,7 +180,7 @@ fn ignored<'a>(operation: &'static str, i: &'a IgnoredKey) -> Occurrence<'a> {
         ),
         _ => (
             Counter::RepositoryConfigurationKeyIgnored,
-            "rejected repository setting",
+            "repository configuration attempted to loosen",
             i.key.name(),
         ),
     };
@@ -179,6 +201,17 @@ pub(crate) fn audit(ctx: &Context, operation: &'static str, f: &InForce) -> Vec<
     occurrences(operation, f)
         .iter()
         .filter_map(|o| ctx.audit(o).err().map(|e| e.to_string()))
+        .collect()
+}
+
+/// Audits every key ignored, as `parinn status` does before it reads the
+/// counters; returns what the audit log refused.
+pub(crate) fn audit_ignored(ctx: &Context, operation: &'static str, f: &InForce) -> Vec<String> {
+    f.resolved
+        .ignored
+        .iter()
+        .filter_map(|i| ctx.audit(&ignored(operation, i)).err())
+        .map(|e| e.to_string())
         .collect()
 }
 

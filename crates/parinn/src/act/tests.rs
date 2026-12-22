@@ -238,7 +238,9 @@ fn a_repository_can_neither_require_an_authenticator_nor_forbid_risk_acceptance(
         .map(|e| e.detail)
         .collect();
     assert!(
-        ignored.contains(&"rejected repository setting authenticator.required".to_owned()),
+        ignored.contains(
+            &"repository configuration attempted to loosen authenticator.required".to_owned()
+        ),
         "{ignored:?}"
     );
 }
