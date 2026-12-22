@@ -9,13 +9,6 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
 
 ## Unreleased
 
-- `parinn doctor` reports the executable each installed hook and MCP
-  server command resolves to, from the user settings, the managed
-  settings and managed MCP file and an installed ParleyInn plugin, and
-  exits 1 when one is not the executable `doctor` runs as, or a file
-  that registers them cannot be read (ADM-17). `--json` lists them under
-  `commands`. Every file name `doctor` prints shows a character a
-  terminal would act on as its code point.
 - `parinn doctor --fix` makes a home other OS users can reach
   owner-only, showing each `chmod` before it applies it (ADM-10). It
   changes nothing in a directory that holds no `store.db`, in a home it
