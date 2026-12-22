@@ -96,7 +96,13 @@ fn audit_log(home: &Path) -> String {
         .entries()
         .unwrap()
         .iter()
-        .map(|e| format!("{} {:?}\n", e.detail, e.counter))
+        .map(|e| {
+            format!(
+                "{} {}\n",
+                e.detail,
+                e.counter.as_deref().unwrap_or_default()
+            )
+        })
         .collect()
 }
 
@@ -207,6 +213,11 @@ fn a_fresh_start_with_nothing_to_restore_returns_nothing_and_counts_nothing() {
     let out = session_start(home.path(), "startup");
     assert!(out.stdout.is_empty(), "{:?}", out.stdout);
     assert!(!audit_log(home.path()).contains("restore_failed"));
+
+    // The control: a compaction in a home with no node does count one.
+    let home = TempDir::new().unwrap();
+    session_start(home.path(), "compact");
+    assert!(audit_log(home.path()).contains("restore_failed"));
 }
 
 /// Runs the `UserPromptSubmit` hook.

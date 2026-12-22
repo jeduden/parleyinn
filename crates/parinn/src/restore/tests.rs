@@ -148,8 +148,18 @@ fn emitted(
     stdout: &mut dyn std::io::Write,
     takes: impl Fn(&Occurrence) -> bool,
 ) -> Vec<(Option<Counter>, &'static str)> {
+    answered(hook, "block", stdout, takes)
+}
+
+/// [`emitted`], for the answer `out`.
+fn answered(
+    hook: Hook,
+    out: &str,
+    stdout: &mut dyn std::io::Write,
+    takes: impl Fn(&Occurrence) -> bool,
+) -> Vec<(Option<Counter>, &'static str)> {
     let asked = std::cell::RefCell::new(Vec::new());
-    emit(hook, "block", stdout, &|occurrence| {
+    emit(hook, out, stdout, &|occurrence| {
         asked.borrow_mut().push(match *occurrence {
             Occurrence::Degraded {
                 counter, detail, ..
@@ -243,4 +253,75 @@ fn a_node_with_nothing_to_restore_gets_the_hint_after_a_compaction_and_no_block_
         build(&store, &node, At::Compaction).unwrap().answer,
         answer(At::Compaction, &block(&[]))
     );
+}
+
+#[test]
+fn a_prompt_with_no_block_is_neither_audited_nor_counted() {
+    let mut out = Vec::new();
+
+    let asked = answered(Hook::UserPromptSubmit, "", &mut out, |_| false);
+
+    assert_eq!((out.as_slice(), asked), (&b""[..], Vec::new()));
+}
+
+#[test]
+fn a_block_holds_the_hint_only_with_history_and_is_none_with_neither() {
+    let pin = administration::pin::Pin {
+        seq: record::id::Seq::new(1).unwrap(),
+        room: "r".to_owned(),
+        pin_type: "constraint".to_owned(),
+        priority: 1,
+        text: "b".to_owned(),
+    };
+    let lines = pin_lines(&[pin]).lines;
+
+    assert_eq!(block_of(&lines, true), Some(block(&lines)));
+    assert_eq!(block_of(&lines, false), Some(pins_block(&lines)));
+    assert_eq!(block_of(&[], true), Some(block(&[])));
+    assert_eq!(block_of(&[], false), None);
+}
+
+#[test]
+fn only_a_run_seat_of_the_personal_room_is_history_and_only_once_it_holds_an_event() {
+    let dir = testkit::TempDir::new().unwrap();
+    let home = Home::locate(Some(dir.path().join(".parinn").as_os_str()), None).unwrap();
+    home.create().unwrap();
+    let mut store = Store::open(&home.store()).unwrap();
+    let mut entropy = key::random::OsEntropy;
+    let node = Node::open(&home, &mut store, &mut entropy).unwrap();
+    let run = node
+        .certify_ingest_seat(&home, &mut store, &mut entropy)
+        .unwrap();
+    let room = node.personal_room();
+    let device = store
+        .seats()
+        .unwrap()
+        .into_iter()
+        .find(|s| s.writer == node.device_writer())
+        .unwrap();
+    let elsewhere = StoredSeat {
+        room: RoomId::derive(&[0; 32], &[0; 16]),
+        ..run.clone()
+    };
+
+    assert!(counts_as_history(&run, room));
+    assert!(!counts_as_history(&device, room));
+    assert!(!counts_as_history(&elsewhere, room));
+    // The run seat holds no event yet.
+    assert!(!has_history(&store, &node).unwrap());
+}
+
+#[test]
+fn each_hook_and_source_has_its_restore_point_or_none() {
+    let start = |source| at_of(Hook::SessionStart, source, false);
+
+    assert_eq!(start(Some("compact")), Some(At::Compaction));
+    for source in ["startup", "resume", "clear", "fork"] {
+        assert_eq!(start(Some(source)), Some(At::Start), "{source}");
+    }
+    assert_eq!(start(Some("other")), None);
+    assert_eq!(start(None), None);
+    assert_eq!(at_of(Hook::UserPromptSubmit, None, true), Some(At::Prompt));
+    assert_eq!(at_of(Hook::UserPromptSubmit, None, false), None);
+    assert_eq!(at_of(Hook::SessionEnd, Some("startup"), true), None);
 }
