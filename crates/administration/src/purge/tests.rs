@@ -631,3 +631,13 @@ fn a_scope_reads_its_values_as_a_quarantine_selector_does_and_says_them() {
     assert!(Scope::before("soon").is_err());
     assert!(Scope::provenance("gossip").is_err());
 }
+
+#[test]
+fn a_writer_with_no_events_holds_nothing_to_select() {
+    let f = fixture();
+    let nobody = WriterId::parse(&"ab".repeat(32)).unwrap();
+
+    let got = select(&f.store, &Scope::Writer(nobody)).unwrap();
+
+    assert_eq!(got, Selected::Refused(vec![Refusal::NothingSelected]));
+}

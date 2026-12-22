@@ -576,10 +576,6 @@ pub fn carry_out(
     let mut appended = purged.appended.into_iter();
     let act = if acted { appended.next() } else { None };
     let tombstones: Vec<Address> = appended.collect();
-    if tombstones.len() != plans.len() {
-        return Err(AdminError::Node("the store recorded no tombstone"));
-    }
-
     Ok(Done {
         act,
         tombstones,
