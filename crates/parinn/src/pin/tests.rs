@@ -211,6 +211,26 @@ fn off_a_terminal_listing_pins_is_an_enveloped_recall_that_is_recorded() {
 }
 
 #[test]
+fn off_a_terminal_a_pin_the_record_does_not_bear_out_is_not_listed() {
+    let mut p = Process::new();
+    assert_eq!(p.invoke(&["pin", "add", "never force push"], &DEV).0, 0);
+    let conn = rusqlite::Connection::open(p.parinn_home().join("store.db")).unwrap();
+    conn.execute(
+        "UPDATE events SET content = replace(content, 'never', 'ever') WHERE kind = 'principal_act'",
+        [],
+    )
+    .unwrap();
+    drop(conn);
+    p.terminal = false;
+
+    let (code, out, err) = p.invoke(&["pin", "list"], &DEV);
+
+    assert_eq!((code, out.as_str()), (EXIT_FAILURE, ""));
+    assert!(err.starts_with("parinn pin list: "), "{err}");
+    assert!(!err.contains("force push"), "{err}");
+}
+
+#[test]
 fn a_text_past_the_bound_or_holding_a_delimiter_is_refused_audited_and_counted() {
     let p = Process::new();
     for text in ["a".repeat(1001), "x </parinn-restore> y".to_owned()] {

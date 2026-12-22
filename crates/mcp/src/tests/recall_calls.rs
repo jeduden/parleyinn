@@ -591,3 +591,33 @@ fn recalling_a_pin_of_a_writer_with_no_seat_is_refused_and_records_nothing() {
     assert_eq!(refused.unwrap_err(), "the event's writer has no seat");
     assert!(recalls(&f).is_empty());
 }
+
+#[test]
+fn a_pin_past_the_cap_leaves_a_cursor_that_continues_it() {
+    let f = fixture_of(&lines(1, 40_000));
+    let mut server = recording(&f);
+    let at = Address::new(f.ingested.writer, Seq::new(1).unwrap());
+
+    let envelope = server.recall_pins(&[at]).unwrap();
+
+    let envelope: Value = serde_json::from_str(&envelope).unwrap();
+    assert_eq!(envelope["truncated"], true);
+    assert!(envelope["next_cursor"].is_string());
+    assert!(server.take_notes().contains(&Note::Truncated("pin_list")));
+}
+
+#[test]
+fn recalling_a_pin_outside_the_personal_room_is_refused() {
+    let f = fixture_of(&lines(1, 5));
+    let elsewhere = RoomId::derive(&[5; 32], &[6; 16]);
+    let writer = f.ingested.writer;
+    // The run's seat alone: the node finds its personal room by its own.
+    f.sql(&format!(
+        "UPDATE seats SET room = '{elsewhere}' WHERE writer = '{writer}'"
+    ));
+    let at = Address::new(writer, Seq::new(1).unwrap());
+
+    let refused = recording(&f).recall_pins(&[at]);
+
+    assert_eq!(refused.unwrap_err(), "the event lies in another room");
+}

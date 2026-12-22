@@ -299,14 +299,13 @@ fn list(
     let candidates = pin::candidates(&taking.store, &taking.node);
     let both = acts.and_then(|p| candidates.map(|c| (p, c)));
 
-    let (pins, candidates) = match both.map_err(read) {
-        Ok(found) => found,
-        Err(code) => return code,
-    };
-    if ctx.terminal {
-        return written(write_listing(&pins, &candidates, as_json, stdout), stderr);
-    }
-    recall_listing(ctx, taking, &pins, &candidates, stdout, stderr)
+    both.map_err(read).map_or_else(
+        |code| code,
+        |(p, c)| match ctx.terminal {
+            true => written(write_listing(&p, &c, as_json, stdout), stderr),
+            false => recall_listing(ctx, taking, &p, &c, stdout, stderr),
+        },
+    )
 }
 
 /// Writes the events that hold `pins` and `candidates` inside the
