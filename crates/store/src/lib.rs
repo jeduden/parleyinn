@@ -60,7 +60,7 @@ pub use purge::{Erase, Finished, Purged};
 pub use recall::{EventFacts, RangeEvent, RecallReach, Stats};
 pub use search::rank::Hit;
 pub use search_index::{GapClass, IndexGap, Search};
-pub use segment::{SEGMENT_VERSION, Segment};
+pub use segment::{SEGMENT_VERSION, Segment, cut_unsupported};
 pub use source::{IngestedRun, Place, Placed, Position, PurgedLines, Source};
 
 /// The store's schema version (ADM-05, ADM-11).

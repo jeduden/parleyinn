@@ -1,87 +1,94 @@
-//! The parinn tests, part six: segments of an unsupported format version
-//! (REC-21).
+//! The parinn tests, part six: the refusals of a key or signature for
+//! its signature algorithm.
 
 use super::*;
+use part4::{audit_text, store_sql};
 
-/// Runs `statement` on the store in `p`'s home.
-fn store_sql(p: &Process, statement: &str) {
-    rusqlite::Connection::open(p.parinn_home().join("store.db"))
-        .unwrap()
-        .execute_batch(statement)
-        .unwrap();
+/// What `parinn status --json` counts as `algorithm_refused`.
+fn counted(p: &Process) -> u64 {
+    let (_, out, _) = p.invoke(&["status", "--json"], &DEV);
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+
+    v["counters"]["algorithm_refused"]["total"]
+        .as_u64()
+        .unwrap_or(0)
 }
 
 #[test]
-fn rebuild_and_ingest_leave_an_unsupported_segment_as_it_is() {
+fn verify_refuses_and_counts_an_untagged_certificate() {
     let p = Process::new();
-    let transcript = p.transcript(CLEAN_LINE);
-    p.invoke(&["ingest", "--path", &transcript], &DEV);
+    p.invoke(&["ingest", "--path", &p.transcript("a\n")], &DEV);
     store_sql(
         &p,
-        "UPDATE segments SET format_version = 99 WHERE writer IN \
-         (SELECT writer FROM events WHERE kind = 'transcript_line')",
+        "CREATE TABLE kept AS SELECT writer, certificate FROM seats",
     );
-    let store = Store::open(&p.parinn_home().join("store.db")).unwrap();
-    let segments = store.unsupported_segments().unwrap();
-
-    let (code, _, err) = p.invoke(&["rebuild"], &DEV);
-    assert_eq!(code, 0, "{err}");
-    assert!(
-        err.contains(&format!("parinn rebuild: left out {}", segments[0])),
-        "{err}"
-    );
-    p.invoke(&["ingest", "--path", &transcript], &DEV);
-    p.invoke(&["ingest", "--path", &transcript], &DEV);
-
-    assert_eq!(store.unsupported_segments().unwrap(), segments);
-    let refusals: i64 = rusqlite::Connection::open(p.parinn_home().join("store.db"))
-        .unwrap()
-        .query_row(
-            "SELECT count(*) FROM events WHERE kind = 'segment_refusal'",
-            [],
-            |r| r.get(0),
-        )
-        .unwrap();
-    assert_eq!(refusals, 1, "recorded once");
-}
-
-/// A process whose store holds one transcript segment of format version
-/// 99.
-fn with_unsupported_segment() -> Process {
-    let p = Process::new();
-    p.invoke(&["ingest", "--path", &p.transcript(CLEAN_LINE)], &DEV);
     store_sql(
         &p,
-        "UPDATE segments SET format_version = 99 WHERE writer IN \
-         (SELECT writer FROM events WHERE kind = 'transcript_line')",
+        "UPDATE seats SET certificate = replace(certificate, 'ed25519:', '')",
     );
-    p
+
+    let (code, _, err) = p.invoke(&["verify"], &DEV);
+
+    assert_eq!(code, EXIT_INTEGRITY, "{err}");
+    assert!(err.contains("regenerate the store"), "{err}");
+    assert!(audit_text(&p).contains("algorithm_refused"));
+    // `status` opens the node, so the certificates are put back first.
+    store_sql(
+        &p,
+        "UPDATE seats SET certificate =
+             (SELECT certificate FROM kept WHERE kept.writer = seats.writer);
+         DROP TABLE kept",
+    );
+    assert_eq!(counted(&p), 1);
 }
 
 #[test]
-fn verify_names_what_it_cannot_audit_or_record_of_a_refused_segment() {
-    let p = with_unsupported_segment();
+fn an_untagged_device_key_is_refused_and_counted_by_verify_and_ingest() {
+    for command in ["verify", "ingest"] {
+        let p = Process::new();
+        let transcript = p.transcript("a\n");
+        p.invoke(&["ingest", "--path", &transcript], &DEV);
+        let key = p.parinn_home().join("keys/device.key");
+        let tagged = std::fs::read_to_string(&key).unwrap();
+        std::fs::write(&key, tagged.replace("ed25519:", "")).unwrap();
+        assert!(!audit_text(&p).contains("algorithm_refused"));
+        let args: &[&str] = if command == "verify" {
+            &["verify"]
+        } else {
+            &["ingest", "--path", &transcript]
+        };
+
+        let (code, _, err) = p.invoke(args, &DEV);
+
+        assert_eq!(code, EXIT_FAILURE, "{command}: {err}");
+        assert!(err.contains("regenerate the store"), "{command}: {err}");
+        assert!(audit_text(&p).contains("algorithm_refused"), "{command}");
+        std::fs::write(&key, &tagged).unwrap();
+        assert_eq!(counted(&p), 1, "{command}");
+    }
+}
+
+#[test]
+fn verify_says_when_it_cannot_audit_an_algorithm_refusal() {
+    let p = Process::new();
+    p.invoke(&["ingest", "--path", &p.transcript("a\n")], &DEV);
+    store_sql(
+        &p,
+        "UPDATE seats SET certificate = replace(certificate, 'ed25519:', '')",
+    );
     let audit_dir = p.parinn_home().join("audit");
-    // No audit directory yet when nothing was audited.
-    let _ = std::fs::remove_dir_all(&audit_dir);
+    std::fs::remove_dir_all(&audit_dir).unwrap();
     std::fs::write(&audit_dir, "").unwrap();
     set_mode(&audit_dir, 0o600);
-    std::fs::remove_file(p.parinn_home().join("keys/device.key")).unwrap();
 
     let (code, _, err) = p.invoke(&["verify"], &DEV);
 
-    assert_ne!(code, 0, "{err}");
-    assert!(err.contains("parinn verify: audit the refusal: "), "{err}");
-    assert!(err.contains("parinn verify: record the refusal: "), "{err}");
-}
-
-#[test]
-fn verify_fails_on_a_segment_row_that_does_not_parse() {
-    let p = with_unsupported_segment();
-    store_sql(&p, "UPDATE segments SET format_version = -1");
-
-    let (code, _, err) = p.invoke(&["verify"], &DEV);
-
-    assert_ne!(code, 0, "{err}");
-    assert!(err.contains("the store is corrupt"), "{err}");
+    assert_eq!(code, EXIT_INTEGRITY, "{err}");
+    let said = err
+        .lines()
+        .find_map(|l| l.strip_prefix("parinn verify: audit the refusal: "));
+    assert!(
+        said.is_some_and(|cause| cause.contains("File exists")),
+        "{err}"
+    );
 }

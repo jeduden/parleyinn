@@ -88,7 +88,7 @@ fn a_changed_minted_key_event_fails_its_check() {
     e.signatures.clear();
     assert!(matches!(
         e.check_minted(&public),
-        Err(KeyError::Malformed(_))
+        Err(KeyError::MissingSignature { .. })
     ));
 }
 
@@ -119,7 +119,7 @@ fn a_malformed_key_event_value_is_refused_naming_the_field() {
         ("replaces", serde_json::json!("x")),
         ("replaces", serde_json::json!(["x"])),
         ("signatures", serde_json::json!(null)),
-        ("signatures", serde_json::json!(["x"])),
+        ("signatures", serde_json::json!(["ed25519:x"])),
     ] {
         let mut v = good.clone();
         v[field] = bad;
@@ -205,4 +205,28 @@ fn a_node_identity_change_event_that_does_not_parse_names_its_field() {
             format!("malformed node identity change event: bad {field}")
         );
     }
+}
+
+#[test]
+fn a_key_event_with_an_untagged_signature_is_refused() {
+    let (_, _, event) = minted();
+    let mut v = event.to_value();
+    v["signatures"] = serde_json::json!([event.signatures[0].to_hex()]);
+
+    let err = KeyEvent::from_value(&v).unwrap_err();
+
+    assert!(err.is_algorithm_refusal(), "{err}");
+    assert!(err.to_string().starts_with("signatures"), "{err}");
+}
+
+#[test]
+fn a_key_event_with_a_signature_that_is_no_string_is_malformed() {
+    let (_, _, event) = minted();
+    let mut v = event.to_value();
+    v["signatures"] = serde_json::json!([1]);
+
+    let err = KeyEvent::from_value(&v).unwrap_err();
+
+    assert!(!err.is_algorithm_refusal(), "{err}");
+    assert_eq!(err.to_string(), "malformed key event: bad signatures");
 }

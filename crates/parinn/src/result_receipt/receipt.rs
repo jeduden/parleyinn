@@ -407,7 +407,7 @@ impl Receipt {
             &self.public,
             SignatureKind::ResultReceipt,
             &self.body.to_value(),
-            &self.signature,
+            std::slice::from_ref(&self.signature),
         )
     }
 
@@ -415,8 +415,8 @@ impl Receipt {
     pub(crate) fn to_value(&self) -> Value {
         json!({
             "body": self.body.to_value(),
-            "public_key": self.public.to_string(),
-            "signature": self.signature.to_string(),
+            "public_key": self.public.to_hex(),
+            "signature": self.signature.to_hex(),
         })
     }
 

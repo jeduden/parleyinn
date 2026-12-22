@@ -50,6 +50,19 @@ impl fmt::Display for Segment {
     }
 }
 
+/// Cuts one writer's `segments`, in seq order, before the first of a
+/// format version this parinn does not support; returns that one
+/// (REC-21).
+pub fn cut_unsupported(segments: &mut Vec<Segment>) -> Option<Segment> {
+    let first = segments
+        .iter()
+        .position(|s| s.format_version != SEGMENT_VERSION)?;
+    let refused = segments.swap_remove(first);
+    segments.truncate(first);
+
+    Some(refused)
+}
+
 /// A segment row that does not parse: what of it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct BadRow(pub String);

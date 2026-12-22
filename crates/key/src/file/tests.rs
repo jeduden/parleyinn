@@ -60,7 +60,7 @@ fn a_missing_or_malformed_key_file_is_refused() {
     let (store, path) = kept(&dir);
     assert!(matches!(read_secret(&path), Err(KeyError::File { .. })));
 
-    write_secret(&path, "not hex").unwrap();
+    write_secret(&path, "ed25519:not hex").unwrap();
     assert!(matches!(
         DeviceKey::fetch(&store, &Entry::device()),
         Err(KeyError::Malformed(_))
