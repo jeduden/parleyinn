@@ -37,7 +37,9 @@ impl StepDef {
         format!("{} {}", self.file, self.name)
     }
 
-    fn matches(&self, kind: &str, text: &str) -> bool {
+    /// Whether this definition binds a step of `kind` reading `text`.
+    #[must_use]
+    pub fn matches(&self, kind: &str, text: &str) -> bool {
         self.kind == kind
             && match &self.pattern {
                 Pattern::Regex(rx) => rx.is_match(text),
