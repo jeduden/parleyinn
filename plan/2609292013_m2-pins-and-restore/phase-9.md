@@ -1,31 +1,36 @@
 ---
 n: 9
-title: "A restore block on a fresh start and on a prompt"
+title: "Doctor shows each change before it makes a home owner-only"
 status: "✅"
 result: false
 ---
-# Phase 9: a restore block on a fresh start and on a prompt
+# Phase 9: `parinn doctor --fix` shows each change before applying it
 
-Requirements. INJ-02: a `SessionStart` with source `startup`, `resume`,
-`clear` or `fork` returns the qualifying pins and, once a room of the run
-has history, the recall hint. INJ-04: a prompt returns what INJ-02 returns,
-only while `restore_block.on_prompt` is on, built from `TrustedText` and
-audited. Invariants I2 and I3 hold them.
+Requirements. ADM-10. `parinn doctor` changes no mode. `parinn doctor
+--fix` shows each change before it applies it. Invariant I7 holds it.
 
-Design. `pins_block` is the block without the recall hint. A room has
-history once a run seat holds an event in it. Only the personal room is
-checked. A run has no other seat until room joins ship, and that plan
-widens the check. With neither pin nor history there is no block. A home
-with no node is quiet. A prompt's block is audited before it is written.
-If the audit log cannot take the entry, the block is kept back.
+Design. The one thing `--fix` mends is a home other OS users can reach
+(SEC-02). It walks the home as the check every command makes does, and
+lists each `chmod` before it makes any. A symbolic link inside the home,
+another OS user's path or another home id refuses the whole run. A home
+that holds no `store.db` is left as it is, so a `PARINN_HOME` naming an
+unrelated directory gets no recursive `chmod`. Each line is written and
+flushed before its change. A directory's change comes before those of
+what it holds. Plain `doctor` names the same changes and exits 1. With
+`--json` the changes `--fix` makes go to stderr.
 
-BDD coverage decision: `@INJ-04` drops `@pending`. `@INJ-02` stays
-`@pending`, as the landmark index is not built. Its default is tested end
-to end.
+Not here. ADM-17's `doctor` half, reporting the executable each installed
+command resolves to, is a later phase, now that the plugin bundle (phase 7)
+has landed.
 
-RED. The end-to-end tests of a fresh start and of a prompt get no answer.
+BDD coverage decision: `@ADM-10` drops `@pending`. It shows the change
+line and both modes; the core's unit tests prove the line comes first.
 
-GREEN. The builder, the hook handler, the audit entry and the steps.
+RED. Unit tests fail: `--fix` is an unknown flag, and a loose home is
+only refused.
 
-Gate. `@INJ-04` passes under cucumber; fmt, clippy and `mdsmith check .`
+GREEN. The mode changes of a loose home, `--fix`, and the scenario's
+steps.
+
+Gate. `@ADM-10` passes under cucumber; fmt, clippy and `mdsmith check .`
 pass.
