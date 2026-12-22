@@ -116,3 +116,25 @@ fn files_list_every_file_of_a_skill_and_none_of_a_missing_one() {
     );
     assert!(files(dir.path(), "none").unwrap().is_empty());
 }
+
+#[test]
+fn load_names_a_skill_file_that_does_not_read() {
+    let dir = TempDir::new().unwrap();
+    let skill = dir.path().join(".claude/skills/a");
+    fs::create_dir_all(&skill).unwrap();
+    fs::write(skill.join("SKILL.md"), [0xff]).unwrap();
+
+    let err = load(dir.path(), &names(&["a"])).unwrap_err();
+
+    assert!(err.starts_with("read .claude/skills/a/SKILL.md: "), "{err}");
+}
+
+#[test]
+fn files_name_a_skill_that_is_no_directory() {
+    let dir = TempDir::new().unwrap();
+    write(dir.path(), ".claude/skills/a", "a file\n");
+
+    let err = files(dir.path(), "a").unwrap_err();
+
+    assert!(err.starts_with("read .claude/skills/a: "), "{err}");
+}
