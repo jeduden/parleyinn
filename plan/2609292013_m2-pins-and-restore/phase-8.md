@@ -20,7 +20,7 @@ what it holds. Plain `doctor` names the same changes and exits 1. With
 `--json` the changes `--fix` makes go to stderr.
 
 Not here. ADM-17's `doctor` half, reporting the executable each installed
-command resolves to, waits on the plugin bundle.
+command resolves to, is a later phase, now that the plugin bundle (phase 7) has landed.
 
 BDD coverage decision: `@ADM-10` drops `@pending`. It shows the change
 line and both modes; the core's unit tests prove the line comes first.

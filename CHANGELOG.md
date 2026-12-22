@@ -15,6 +15,10 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
   refuses for a symbolic link, another OS user's path or another home
   id, or when it cannot show the change. Plain `parinn doctor` changes no
   mode, and on a loose home now names each change `--fix` would make.
+- `plugin/build.sh` builds the Claude Code plugin from a release build's
+  executables: it registers the seven hooks, each with its timeout, and
+  the MCP server, and starts the executable of the platform it runs on
+  (ADM-01). No release publishes it yet.
 - A transcript path in a directory under `~/.claude/projects` the
   harness has not made yet now resolves within its transcript root
   (SEC-18): Claude Code 2.1.337 fires `SessionStart` before it writes
