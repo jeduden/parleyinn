@@ -13,7 +13,7 @@ phases:
     title: "A hermetic kernel_exec in a worker process"
     status: "🔲"
   - n: 2
-    title: "Limits that restart the worker"
+    title: "Limits that restart the kernel worker"
     status: "🔲"
   - n: 3
     title: "Kernel variables and the three tools"
@@ -28,7 +28,7 @@ phases:
     title: "Quarantine, scope and reset"
     status: "🔲"
   - n: 7
-    title: "Exit: 10M tokens and the frozen limits"
+    title: "Exit: 10M model tokens and the frozen limits"
     status: "🔲"
 ---
 # M4: the hermetic compute kernel
@@ -80,9 +80,9 @@ change the root `Cargo.toml`. `CODEOWNERS` names all three.
 - CMP-05's scenario sets the step budget, but
   [§9.4](../docs/srs/09-interfaces.md) has no setting for it. Phase 2
   chooses a test seam or raises the setting.
-- One MCP server serves a run and its subagents, and each run has its
-  own namespace. Phase 3 chooses one worker per run or one worker with a
-  connection per run.
+- One MCP server serves a run and its subagents' runs, and each run has
+  its own namespace. Phase 3 chooses one kernel worker per run or one
+  with a connection per run.
 
 ## Tasks
 
@@ -121,9 +121,9 @@ Rows come back enveloped. The reach evidence admits this one program
 start (ENG-16). The default limits hold from the start, so no build runs
 a statement unbounded. CMP-04.
 
-## Phase 2: Limits that restart the worker
+## Phase 2: Limits that restart the kernel worker
 
-The step budget, wall clock and memory limit. Exceeding one returns an
+The step budget, wall-clock limit and memory limit. Exceeding one returns an
 error that names it, restarts the worker, says the namespace was lost,
 and is audited and counted. CMP-05.
 
@@ -143,7 +143,7 @@ of events it read. CMP-03.
 ## Phase 5: Capped and tainted output
 
 Only the last row-returning statement's rows return, cut at the cap with
-the marker that kernel variables persist. The envelope is tainted by
+a truncation marker saying that kernel variables persist. The envelope is tainted by
 every event the namespace read. CMP-06.
 
 ## Phase 6: Quarantine, scope and reset
@@ -151,7 +151,7 @@ every event the namespace read. CMP-06.
 Kernel reads return what MCP recall returns. A quarantine or a purge
 resets each namespace that read what it covers. CMP-07.
 
-## Phase 7: Exit: 10M tokens and the frozen limits
+## Phase 7: Exit: 10M model tokens and the frozen limits
 
 Aggregate over a 10M-model-token history without prompt growth, measure
 the limits and the cap, and freeze them.
