@@ -244,6 +244,8 @@ impl Default for LogSettings {
 /// the maintained redaction rule set and the redaction patterns the
 /// principal's configuration and managed policy name (SEC-08), compiled
 /// at the first event, so a run that logs nothing starts no slower.
+/// It never writes to stderr, as a hook handler's log must not; every
+/// other command's is [`command_structured_log`]'s.
 /// While the principal's configuration fails, its patterns are unknown,
 /// so no line is written; each is counted as dropped.
 #[must_use]
@@ -254,6 +256,20 @@ pub fn structured_log(
     settings: LogSettings,
     clock: fn() -> u64,
 ) -> structured_log::StructuredLog {
+    log_where(parinn_home, home, home_id, settings, clock, false)
+}
+
+/// [`structured_log`], going to stderr instead where `may_use_stderr`
+/// and the settings say so.
+fn log_where(
+    parinn_home: Option<OsString>,
+    home: Option<OsString>,
+    home_id: Option<OsString>,
+    settings: LogSettings,
+    clock: fn() -> u64,
+    may_use_stderr: bool,
+) -> structured_log::StructuredLog {
+    let destination_settings = settings.clone();
     let (compile_home, compile_os_home) = (parinn_home.clone(), home.clone());
     // With no home there are no settings layers to read and nowhere to
     // write: the rule set alone, and the log opens nothing.
@@ -275,6 +291,9 @@ pub fn structured_log(
         }
         if home.check_home_id(home_id.as_deref()).is_err() {
             return Ok(None);
+        }
+        if may_use_stderr && log_destination::set_to_stderr(&home, &destination_settings) {
+            return Ok(Some(Box::new(io::stderr())));
         }
         let file = structured_log::open_log_file(&home.root().join("logs"))?;
         Ok(Some(Box::new(file)))
@@ -899,6 +918,8 @@ mod ingest_path;
 mod ingest_report;
 mod install;
 mod licenses;
+mod log_destination;
+pub use log_destination::command_structured_log;
 mod merge;
 mod pin;
 mod purge;

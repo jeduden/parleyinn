@@ -1,7 +1,8 @@
 ---
 id: ADR-2612141100
 title: "A sandbox state is signed outside the sandbox; the launcher is one optional source"
-status: accepted
+status: superseded
+superseded-by: ADR-2612221930
 summary: >-
   ParleyInn runs, records and reviews in any sandbox beside its agent,
   with no launcher. A sandbox state is optional evidence that the core
