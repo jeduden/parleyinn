@@ -228,7 +228,7 @@ fn following(follows: &[u8]) -> Signed {
 #[test]
 fn an_earlier_receipt_another_key_signed_or_that_does_not_read_is_named_and_reused_from_never() {
     let list = ListOfChecks::parse(LIST).unwrap();
-    let other = DeviceKey::from_seed(&"09".repeat(32)).unwrap();
+    let other = DeviceKey::from_seed(&format!("ed25519:{}", "09".repeat(32))).unwrap();
     let foreign = earlier_by(&other, &list);
 
     for (follows, why) in [
