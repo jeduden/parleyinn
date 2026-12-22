@@ -44,6 +44,7 @@ use store::{Observation, PromptCommitment, Store, WorktreeDigest, WorktreeMatch}
 
 use crate::{Context, EXIT_OK, settings};
 
+mod held_ends;
 mod tool_call;
 
 /// How long a `SessionStart` hook observation's session binding waits
@@ -417,6 +418,13 @@ impl<'j> Recording<'j> {
         let redact = counting(&redactor, &limited);
         self.audit_drift(decoded, &redactor);
         if let Some(store) = opened.as_mut() {
+            // A `SessionEnd` handler waits for no other process here: its
+            // wait is left for holding its end observation.
+            if self.job.hook == Hook::SessionEnd {
+                // Unset, the handler is stopped at its hook budget.
+                let _ = store.wait_at_most(Duration::ZERO);
+            }
+            held_ends::take(self.home, store, &|o| self.audit(o));
             count_untaken(store, self.job.now, &|o| self.audit(o));
         }
         let roots = settings.texts("transcript.roots");
@@ -626,8 +634,10 @@ impl<'j> Recording<'j> {
     /// (REC-28): its harness session alone, never the hook input's
     /// `reason`, `cwd` or transcript path, placed, as a worktree match
     /// is, by the transcript its session binding names; with no binding,
-    /// unplaced. A store that fails is audited with its cause, through
-    /// `redact` (ENG-04).
+    /// unplaced. When another process keeps the store locked past the
+    /// hook budget, the end observation is held beside it with no hook
+    /// order, for a later opener to take. A store that fails is audited
+    /// with its cause, through `redact` (ENG-04).
     fn hold_end(
         &self,
         store: Option<Store>,
@@ -646,10 +656,31 @@ impl<'j> Recording<'j> {
         let offset = binding
             .as_ref()
             .and_then(|h| self.offset(Path::new(&h.observation.transcript_path), roots));
-        store
-            .hold_observation(&self.pathless(session, offset, None), None)
-            .map_err(|e| Unheld::caused("end observation could not be held:", &e, redact))
-            .map(|(_, unordered)| self.unordered(unordered, redact))
+        let observation = self.pathless(session, offset, None);
+        // Half the time left is the wait, the rest holding it beside the
+        // store takes.
+        let wait = self.job.deadline.saturating_duration_since(now_instant()) / 2;
+        let held = store
+            .wait_at_most(wait)
+            .and_then(|()| store.hold_observation(&observation, None));
+        match held {
+            Ok((_, unordered)) => {
+                self.unordered(unordered, redact);
+                Ok(())
+            }
+            Err(e) if e.is_busy() => {
+                held_ends::leave(self.home, &observation).map_err(|left| {
+                    Unheld::caused("end observation could not be held:", &left, redact)
+                })?;
+                self.unordered(Some(e), redact);
+                Ok(())
+            }
+            Err(e) => Err(Unheld::caused(
+                "end observation could not be held:",
+                &e,
+                redact,
+            )),
+        }
     }
 
     /// Counts and audits, with its cause through `redact`, why a held
@@ -866,6 +897,12 @@ fn source_name(source: &str) -> String {
     } else {
         "other".to_owned()
     }
+}
+
+/// Takes into `store` each end observation a hook handler held beside
+/// it (REC-28).
+pub(crate) fn take_held_ends(home: &Home, store: &mut Store, audit: &dyn Fn(&Occurrence)) {
+    held_ends::take(home, store, audit);
 }
 
 /// Counts, once each, every `SessionStart` hook observation in `store`

@@ -166,3 +166,154 @@ fn an_end_observation_whose_hook_order_cannot_be_taken_is_held_with_none_counted
         "{audited:?}"
     );
 }
+
+#[test]
+fn an_end_observation_is_kept_with_no_hook_order_while_the_store_stays_locked() {
+    let mut p = Process::new();
+    p.hook_budget = Some(Duration::from_millis(500));
+    hook(&mut p, "SessionStart", |p| {
+        session_start(p, "s1", "startup")
+    });
+    // Another hook handler keeps the store's write lock past the budget.
+    let other = rusqlite::Connection::open(p.parinn_home().join("store.db")).unwrap();
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+
+    let ran = hook(&mut p, "SessionEnd", |p| session_end(p, "s1"));
+
+    assert_eq!(ran, (EXIT_OK, String::new(), String::new()));
+    let audited = entries(&p);
+    assert!(
+        audited.iter().any(
+            |(counter, d)| counter.as_deref() == Some("hook_order_not_taken")
+                && d.starts_with("hook order not taken:")
+        ),
+        "{audited:?}"
+    );
+    other.execute_batch("ROLLBACK").unwrap();
+    assert_eq!(held(&p).len(), 1, "not in the store while it was locked");
+
+    hook(&mut p, "SessionStart", |p| {
+        session_start(p, "s2", "startup")
+    });
+
+    let ends: Vec<_> = held(&p)
+        .into_iter()
+        .map(|h| h.observation)
+        .filter(|o| o.hook == "SessionEnd")
+        .collect();
+    assert_eq!(ends.len(), 1, "{ends:?}");
+    assert_eq!(
+        (ends[0].harness_session.as_str(), ends[0].hook_order),
+        ("s1", None)
+    );
+}
+
+/// The held end observations' directory, holding one file of `text`.
+fn held_end(p: &Process, text: &str) -> PathBuf {
+    held_end_named(p, "0011223344556677", text)
+}
+
+fn held_end_named(p: &Process, name: &str, text: &str) -> PathBuf {
+    let dir = p.parinn_home().join("held-ends");
+    crate::tests::owner_only_dirs(&dir);
+    let path = dir.join(name);
+    fs::write(&path, text).unwrap();
+    #[cfg(unix)]
+    fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o600)).unwrap();
+    path
+}
+
+#[test]
+fn a_held_end_observation_that_does_not_read_is_removed_counted_and_audited() {
+    let mut p = Process::new();
+    hook(&mut p, "SessionStart", |p| {
+        session_start(p, "s1", "startup")
+    });
+    let path = held_end(&p, "{");
+    let staged = held_end_named(&p, ".staged", "{");
+
+    hook(&mut p, "SessionStart", |p| {
+        session_start(p, "s2", "startup")
+    });
+
+    assert!(!path.exists());
+    assert!(staged.exists(), "half written");
+    assert_eq!(
+        entries(&p),
+        [(
+            Some("hook_failed".into()),
+            "a held end observation does not read".into()
+        )]
+    );
+}
+
+#[test]
+fn parinn_ingest_takes_a_held_end_observation() {
+    let mut p = Process::new();
+    hook(&mut p, "SessionStart", |p| {
+        session_start(p, "s1", "startup")
+    });
+    let path = held_end(&p, r#"{"harness_session":"s1","offset":3,"at":7}"#);
+
+    let transcript = p.transcript("{\"a\":1}\n");
+
+    p.invoke(&["ingest", "--path", &transcript], &DEV);
+
+    assert!(!path.exists());
+    let end = held(&p)
+        .into_iter()
+        .map(|h| h.observation)
+        .find(|o| o.hook == "SessionEnd")
+        .unwrap();
+    assert_eq!((end.offset, end.at, end.hook_order), (Some(3), 7, None));
+}
+
+#[test]
+fn a_held_end_observation_the_store_cannot_take_stays_held() {
+    let mut p = Process::new();
+    hook(&mut p, "SessionStart", |p| {
+        session_start(p, "s1", "startup")
+    });
+    let path = held_end(&p, r#"{"harness_session":"s1","offset":null,"at":7}"#);
+    rusqlite::Connection::open(p.parinn_home().join("store.db"))
+        .unwrap()
+        .execute_batch(
+            "CREATE TRIGGER refuse BEFORE INSERT ON hook_observations \
+             BEGIN SELECT RAISE(ABORT, 'refused'); END",
+        )
+        .unwrap();
+
+    hook(&mut p, "SessionStart", |p| {
+        session_start(p, "s2", "startup")
+    });
+
+    assert!(path.exists());
+}
+
+#[test]
+fn an_end_observation_that_cannot_be_held_beside_a_locked_store_is_counted() {
+    let mut p = Process::new();
+    p.hook_budget = Some(Duration::from_millis(500));
+    hook(&mut p, "SessionStart", |p| {
+        session_start(p, "s1", "startup")
+    });
+    // A file sits where the directory of held end observations goes.
+    let taken = p.parinn_home().join("held-ends");
+    fs::write(&taken, "").unwrap();
+    #[cfg(unix)]
+    fs::set_permissions(&taken, std::os::unix::fs::PermissionsExt::from_mode(0o600)).unwrap();
+    let other = rusqlite::Connection::open(p.parinn_home().join("store.db")).unwrap();
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+
+    let ran = hook(&mut p, "SessionEnd", |p| session_end(p, "s1"));
+
+    assert_eq!(ran, (EXIT_OK, String::new(), String::new()));
+    let audited = entries(&p);
+    assert!(
+        audited
+            .iter()
+            .any(|(counter, d)| counter.as_deref() == Some("hook_failed")
+                && d.starts_with("end observation could not be held:")),
+        "{audited:?}"
+    );
+}

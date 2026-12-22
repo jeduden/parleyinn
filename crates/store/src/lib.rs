@@ -48,7 +48,7 @@ pub use record::header::{ENCODING, EventHeader, FIELD_SET, SeenHead};
 pub use record::id::{Address, RoomId, SeatId, Seq, WriterId};
 use rusqlite::config::DbConfig;
 use rusqlite::{
-    Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior, params,
+    Connection, ErrorCode, OpenFlags, OptionalExtension, Transaction, TransactionBehavior, params,
 };
 use serde_json::Value;
 
@@ -177,6 +177,14 @@ pub enum StoreError {
     NoIndex,
     /// A search ran past its deadline and was cancelled (SEC-04).
     Cancelled,
+}
+
+impl StoreError {
+    /// Whether another process kept the store locked past the wait.
+    #[must_use]
+    pub fn is_busy(&self) -> bool {
+        matches!(self, Self::Sqlite(e) if e.sqlite_error_code() == Some(ErrorCode::DatabaseBusy))
+    }
 }
 
 impl fmt::Display for StoreError {
@@ -415,6 +423,17 @@ impl Store {
             marker_time: 0,
             transcripts: None,
         })
+    }
+
+    /// Waits at most `wait` for another process's write lock before a
+    /// write fails as busy: for a hook handler, which has its hook budget
+    /// (NFR-02) and not the store's usual wait.
+    ///
+    /// # Errors
+    ///
+    /// Fails when SQLite does.
+    pub fn wait_at_most(&self, wait: Duration) -> Result<(), StoreError> {
+        Ok(self.conn.busy_timeout(wait)?)
     }
 
     /// This store, its content above `threshold` bytes of canonical

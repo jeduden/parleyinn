@@ -156,6 +156,11 @@ pub(crate) fn ingest_all(
 /// Counts, once each, every session binding no MCP server took within
 /// 30 s of its `SessionStart` hook observation (REC-19, I6).
 pub(crate) fn count_untaken_bindings(ctx: &Context, store: &mut Store) {
+    if let Ok(home) = ctx.home() {
+        hook_handlers::take_held_ends(&home, store, &|o| {
+            let _ = ctx.audit(o);
+        });
+    }
     hook_handlers::count_untaken(store, (ctx.clock)(), &|o| {
         let _ = ctx.audit(o);
     });
