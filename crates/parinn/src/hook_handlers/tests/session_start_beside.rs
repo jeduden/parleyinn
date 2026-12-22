@@ -50,3 +50,89 @@ fn a_start_observation_is_kept_with_no_hook_order_while_the_store_stays_locked()
         "all the store would have kept, but no hook order"
     );
 }
+
+#[test]
+fn a_start_observation_held_beside_the_store_is_taken_with_all_it_held_but_a_hook_order() {
+    let mut p = Process::new();
+    hook(&mut p, "SessionStart", |p| {
+        session_start(p, "s1", "startup")
+    });
+    let home = Home::locate(Some(p.parinn_home().as_os_str()), None).unwrap();
+    let start = store::Observation {
+        source: Some("resume".into()),
+        attended: true,
+        ancestry: Some((1, true)),
+        harness: Some(42),
+        offset: Some(10),
+        hook_order: Some(9),
+        worktree_digest: Some(store::WorktreeDigest {
+            digest: "d1".into(),
+            key: "k1".into(),
+        }),
+        ..held(&p)[0].observation.clone()
+    };
+    held_beside::leave(&home, &start).unwrap();
+
+    held_beside::take(&home, &mut store(&p), &|o| panic!("{o:?}"));
+
+    assert_eq!(
+        held(&p)[1].observation,
+        store::Observation {
+            hook_order: None,
+            ..start
+        }
+    );
+}
+
+#[test]
+fn a_start_observation_the_store_refuses_is_audited_as_a_session_start_s() {
+    let mut p = Process::new();
+    hook(&mut p, "SessionStart", |p| {
+        session_start(p, "s1", "startup")
+    });
+    let home = Home::locate(Some(p.parinn_home().as_os_str()), None).unwrap();
+    held_beside::leave(&home, &held(&p)[0].observation).unwrap();
+    let mut store = store(&p);
+    rusqlite::Connection::open(p.parinn_home().join("store.db"))
+        .unwrap()
+        .execute_batch(
+            "CREATE TRIGGER refuse BEFORE INSERT ON hook_observations \
+             BEGIN SELECT RAISE(ABORT, 'refused'); END",
+        )
+        .unwrap();
+    let audited = std::cell::RefCell::new(Vec::new());
+
+    held_beside::take(&home, &mut store, &|o| {
+        audited.borrow_mut().push(format!("{o:?}"));
+    });
+
+    let audited = audited.into_inner();
+    assert_eq!(audited.len(), 1, "{audited:?}");
+    assert!(
+        audited[0].contains("operation: \"hook SessionStart\""),
+        "{audited:?}"
+    );
+}
+
+#[test]
+fn a_held_observation_of_no_start_or_end_hook_is_counted_and_set_aside() {
+    let mut p = Process::new();
+    hook(&mut p, "SessionStart", |p| {
+        session_start(p, "s1", "startup")
+    });
+    let dir = p.parinn_home().join("held-observations");
+    crate::tests::owner_only_dirs(&dir);
+    let path = dir.join("0011223344556677");
+    fs::write(&path, r#"{"hook":"Stop","harness_session":"s1","at":7}"#).unwrap();
+    let home = Home::locate(Some(p.parinn_home().as_os_str()), None).unwrap();
+    let audited = std::cell::RefCell::new(Vec::new());
+
+    held_beside::take(&home, &mut store(&p), &|o| {
+        audited.borrow_mut().push(format!("{o:?}"));
+    });
+
+    assert_eq!(held(&p).len(), 1);
+    assert!(dir.join(".unread-0011223344556677").exists());
+    let audited = audited.into_inner();
+    assert_eq!(audited.len(), 1, "{audited:?}");
+}

@@ -83,7 +83,7 @@ impl Recording<'_> {
 }
 
 /// Writes `o` to a file of its own, whole before any reader sees it.
-fn leave(home: &Home, o: &Observation) -> io::Result<()> {
+pub(super) fn leave(home: &Home, o: &Observation) -> io::Result<()> {
     let dir = home.root().join(DIR);
     let mut builder = fs::DirBuilder::new();
     builder.recursive(true);
@@ -162,7 +162,7 @@ pub(super) fn take_with(
     audit: &dyn Fn(&Occurrence),
     remove: &dyn Fn(&Path) -> io::Result<()>,
 ) {
-    let failed = |detail, e: &dyn Display| failed(audit, detail, e);
+    let failed = |detail, e: &dyn Display| audit_failure(audit, "hook", detail, e);
     let files = match files(home) {
         Ok(files) => files,
         Err(e) => {
@@ -176,18 +176,26 @@ pub(super) fn take_with(
     let _ = store.wait_at_most(Duration::ZERO);
     for path in files {
         match read(&path) {
-            Ok(observation) => match store.hold_unordered(&observation) {
-                Ok(_) => {
-                    if let Err(e) = remove(&path) {
-                        failed(
-                            "observation held beside the store taken but not removed:",
-                            &e,
-                        );
+            Ok(observation) => {
+                // The audit entry names the hook whose observation it is.
+                let operation = match observation.hook.as_str() {
+                    "SessionStart" => hook::Hook::SessionStart.operation(),
+                    _ => hook::Hook::SessionEnd.operation(),
+                };
+                let refused = |detail, e: &dyn Display| audit_failure(audit, operation, detail, e);
+                match store.hold_unordered(&observation) {
+                    Ok(_) => {
+                        if let Err(e) = remove(&path) {
+                            refused(
+                                "observation held beside the store taken but not removed:",
+                                &e,
+                            );
+                        }
                     }
+                    Err(e) if e.is_busy() => break,
+                    Err(e) => refused("observation held beside the store could not be taken:", &e),
                 }
-                Err(e) if e.is_busy() => break,
-                Err(e) => failed("observation held beside the store could not be taken:", &e),
-            },
+            }
             Err(e) => {
                 failed("an observation held beside the store does not read:", &e);
                 // One left in place is read, and counted, again.
@@ -204,9 +212,15 @@ pub(super) fn take_with(
     let _ = store.wait_as_usual();
 }
 
-/// Audits `detail`, caused by `e`, through `audit`. The cause holds no
-/// hook input, so the rules ParleyInn ships redact it (ENG-05).
-fn failed(audit: &dyn Fn(&Occurrence), detail: &'static str, e: &dyn Display) {
+/// Audits `detail` of `operation`, caused by `e`, through `audit`. The
+/// cause holds no hook input, so the rules ParleyInn ships redact it
+/// (ENG-05).
+fn audit_failure(
+    audit: &dyn Fn(&Occurrence),
+    operation: &'static str,
+    detail: &'static str,
+    e: &dyn Display,
+) {
     let redactor = redactor_for(&[], None);
     let redact = |text: &str| {
         redactor
@@ -217,7 +231,7 @@ fn failed(audit: &dyn Fn(&Occurrence), detail: &'static str, e: &dyn Display) {
     audit(&Occurrence::Keyed {
         kind: Kind::Failed,
         counter: Counter::HookFailed,
-        operation: "hook",
+        operation,
         detail: why.detail,
         key: why.cause.as_deref().unwrap_or_default(),
     });
