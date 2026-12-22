@@ -415,9 +415,9 @@ Feature: Room collaboration (LANE)
     When a feed bundle with a signature that is not the work room principal's device key is imported
     Then the import is refused, counted, audited and shown
     When a feed bundle carries a secret the importing principal's SEC-08 rules match
-    Then the secret is redacted before anything is stored
+    Then the secret is redacted before anything is stored, and the redaction is counted and audited
     And the feed writes no event of the review room into a writer of the work room, whatever its seats post
-    When the work room's principal purges one fed event and quarantines another, with one review room of the same principal and one of another, and then ends the feed
+    When the work room's principal purges one fed event and quarantines another, with one review room of the same principal and one of another principal whose home belongs to the same OS user, and then ends the feed
     Then the purging node and the same principal's review room home lose the purged content and quarantine the other at once, each counted and audited
     And a feed bundle to the other review room carries the erasure request and the quarantine request and no event, and each is counted, audited and shown as sent, never as applied
 
@@ -457,6 +457,8 @@ Feature: Room collaboration (LANE)
     And the file stays until the review room's home has imported it
     When the review room's home imports the file
     Then the stage removes it after the import, never before
+    When a fed event is purged while the file that carries it awaits import
+    Then its content is removed from that file at once
     When the removal of an imported file fails
     Then the failure is counted, audited and shown
     When the review room's home belongs to another OS user than the one running the feed stage
