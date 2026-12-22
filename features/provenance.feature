@@ -459,7 +459,7 @@ Feature: Provenance and trust (PRV)
     And every setting and managed-policy entry ParleyInn reads is at its most permissive
     When ParleyInn starts for the first time
     Then the device key is a composite of an Ed25519 key and an ML-DSA-87 key, and its key id and fingerprint cover both
-    And each principal key, token key, confirmation key and sandbox signer key the node accepts is such a composite too
+    And each principal key, token key, confirmation key, sandbox signer key and CI key the node accepts is such a composite too
     And its seat certificates and key events carry both signatures over the same bytes, naming the algorithm set
     When an "<object>" signed with Ed25519 alone reaches the node
     Then the node rejects it, it takes no effect, and an audit entry and the failure count record the rejection
@@ -467,13 +467,15 @@ Feature: Provenance and trust (PRV)
     Then it is rejected the same way
     When the same object arrives signed by a key that declared Ed25519 alone
     Then it is rejected the same way
+    When the same object arrives with one of its two signatures valid and the other not verifying under the declared public key
+    Then it is rejected the same way
     When the same object arrives with a hybrid signature by a key that declared Ed25519 and ML-DSA-87
     Then it is accepted
     And a short-term seal, one Ed25519 signature over this node's own writer, is accepted and reads "short-term sealed"
     And a seat key's Ed25519 countersignature of a seat certificate is accepted only beside both signatures of that certificate
     And a sealed range another node or a paired phone made whose head only a short-term seal covers is rejected, counted and audited
-    And "parinn result-receipt check" refuses a receipt, token certificate or key-list line that is Ed25519-only, counted and named
-    And an accepted key-list line carries both public keys, each naming its algorithm
+    And "parinn result-receipt check" refuses a receipt, a token certificate or a line of the default branch's list of device keys that is Ed25519-only, counted and named
+    And an accepted line of that list carries both public keys, each naming its algorithm
     And a recorded I2 security review of this requirement exists before it ships
 
     Examples:
@@ -487,3 +489,6 @@ Feature: Provenance and trust (PRV)
       | room act         |
       | long-term seal   |
       | result receipt   |
+      | confirm signed by a confirmation key |
+      | sandbox state    |
+      | CI attestation   |

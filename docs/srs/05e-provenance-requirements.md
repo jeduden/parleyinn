@@ -489,11 +489,12 @@ This requirement MUST pass a recorded I2 security review before it ships.
 - Traces: I2, I6, I8, I10
 
 A device key, principal key or token key, and every other key that makes a
-signature of a format ParleyInn defines that a node verifies, a confirmation key
-and a sandbox signer key among them, MUST be a composite of an Ed25519 key and
-an ML-DSA-87 key, and its key id and fingerprint MUST cover both; a seat key
-that signs only the two exceptions below need not be one, and a composite seat
-key's post-quantum half is of an algorithm REC-30's registry names.
+signature of a format ParleyInn defines that a node verifies, a confirmation
+key, a sandbox signer key and a CI key among them, MUST be a composite of an
+Ed25519 key and an ML-DSA-87 key, and its key id and fingerprint MUST cover
+both; a seat key that signs only the two exceptions below need not be one, and a
+composite seat key's post-quantum half is of an algorithm REC-30's registry
+names.
 Every signature whose format ParleyInn defines, a seat, device, token or
 service-account certificate, a key event, a principal act, a room act, a result
 receipt and a long-term seal (REC-30) among them, MUST be a hybrid signature:
@@ -507,20 +508,21 @@ certificate, or a seat-key rotation signed by both signatures of the certified
 composite, MUST cover both its public keys; no declaration the seat key alone
 signs adds one.
 A signature of a third party's format, the pull-request author's commit
-signature (LANE-15) or an authenticator's presence proof, is not one ParleyInn
-defines.
+signature on a commit or on LANE-15's binding statement, or an authenticator's
+presence proof, is not one ParleyInn defines.
 A node MUST reject an Ed25519-only object: one of a format ParleyInn defines,
 neither of those exceptions, whose signature lacks its post-quantum half, or
 whose signing key's declared algorithm set has no post-quantum algorithm.
 It MUST take the set a signature needs from what the signing key declared, never
-from the signed object, and no setting, managed policy included, MAY let an
-Ed25519-only object be accepted.
+from the signed object, and accept a hybrid signature only when every signature
+of that set verifies over the same bytes under its public key; no setting,
+managed policy included, MAY let an Ed25519-only object be accepted.
 A rejected object MUST take no effect, and each rejection MUST be counted and
 audited (I6).
 A sealed range another node or a paired phone made MUST be covered through its
 head by a long-term seal (REC-30), or it is rejected the same way.
-A line of the default branch's list of result-receipt keys (ENG-42) MUST carry
-both public keys, each naming its algorithm, and `parinn result-receipt
-check` (ENG-44) MUST refuse a receipt, token certificate or line that is Ed25519-only,
-counting and naming it.
+A line of the default branch's list of the device keys that may sign result
+receipts (ENG-42) MUST carry both public keys, each naming its algorithm, and
+`parinn result-receipt check` (ENG-44) MUST refuse a receipt, token certificate
+or line that is Ed25519-only, counting and naming it.
 This requirement MUST pass a recorded I2 security review before it ships.
