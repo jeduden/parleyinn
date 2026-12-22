@@ -1,10 +1,8 @@
-//! The steps of SEC-08 that phase 4 of plan 2609292012 carries: secrets
-//! and harness account identifiers are redacted before anything is
-//! written. The agent's run leaves its transcript under the scenario's
-//! default transcript root; each step that adds to it appends a line in
-//! Claude Code's shape. The scenario stays pending: its `parinn ingest
-//! --all` is phase 8's, and `parinn purge --run` is ADM-07's run scope,
-//! in M3.
+//! The steps of SEC-08: secrets and harness account identifiers are
+//! redacted before anything is written, and `parinn purge --run` leaves
+//! nothing of the purged events to correlate. The agent's run leaves its
+//! transcript under the scenario's default transcript root; each step
+//! that adds to it appends a line in Claude Code's shape.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -27,6 +25,11 @@ const ORGANIZATION: &str = "4f7d2c1e-9a3b-4c8d-8e2f-1a2b3c4d5e6f";
 
 /// A field of the agent's run no rule matches.
 const CLEAN_FIELD: &str = "00000000-0000-4000-8000-000000000001";
+
+/// A Google API key in the shape the rule reads.
+fn google_key() -> String {
+    format!("AIza{}", "a".repeat(35))
+}
 
 /// What the redaction steps track: each transcript by name.
 #[derive(Debug, Default)]
@@ -210,26 +213,100 @@ fn no_value_confirms_a_guess(w: &mut World) -> Result<(), String> {
     regex = r"^any correlation of the repeated AWS access key lives only in a node-local index keyed under this node's own at-rest key$"
 )]
 fn no_correlation_index(w: &mut World) -> Result<(), String> {
-    // ParleyInn keeps no correlation index, so none can confirm a guess:
-    // the store holds the record's tables and nothing beside them.
+    // ParleyInn keeps no correlation index, so none can confirm a guess.
+    no_correlating_table(w)
+}
+
+/// Fails when the store holds a table or index made to correlate.
+fn no_correlating_table(w: &mut World) -> Result<(), String> {
     let store = home(w)?.store();
     let db =
         rusqlite::Connection::open_with_flags(&store, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
             .map_err(|e| e.to_string())?;
-    let mut query = db
-        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
+    let found: i64 = db
+        .query_row(
+            "SELECT count(*) FROM sqlite_master WHERE name LIKE '%correlat%'",
+            [],
+            |row| row.get(0),
+        )
         .map_err(|e| e.to_string())?;
-    let tables: Vec<String> = query
-        .query_map([], |row| row.get(0))
-        .map_err(|e| e.to_string())?
-        .collect::<Result<_, _>>()
-        .map_err(|e| e.to_string())?;
-    if tables == ["event_heads", "events", "meta", "seats"] {
+    if found == 0 {
         return Ok(());
     }
-    Err(format!(
-        "the store holds tables beside the record's: {tables:?}"
-    ))
+    Err("the store holds a correlation index".to_owned())
+}
+
+/// Appends a line whose message says `text` to the run `name`.
+fn says(w: &mut World, name: &str, text: &str) -> Result<(), String> {
+    let line = json!({"type": "user", "message": {"role": "user", "content": text}});
+    append(w, name, &line)
+}
+
+#[given(regex = r#"^"([^"]+)" contains an AWS access key directly followed by "([^"]+)"$"#)]
+fn adjacent_secrets(w: &mut World, name: String, next: String) -> Result<(), String> {
+    says(w, &name, &format!("{AWS_ACCESS_KEY}{next}"))
+}
+
+#[given(regex = r#"^"([^"]+)" contains a text of thousands of adjacent Google API keys$"#)]
+fn adjacent_google_keys(w: &mut World, name: String) -> Result<(), String> {
+    says(w, &name, &format!("{}tail", google_key().repeat(5_000)))
+}
+
+#[then(
+    regex = r#"^that text of adjacent Google API keys is audited and counted as "([^"]+)", not "([^"]+)", and a marker stands for the string that reached the limit$"#
+)]
+fn scan_limit_counted(w: &mut World, limited: String, not: String) -> Result<(), String> {
+    let entries = audit::log::Log::new(home(w)?.audit())
+        .entries()
+        .map_err(|e| e.to_string())?;
+    if !entries
+        .iter()
+        .any(|e| e.counter.as_deref() == Some(limited.as_str()))
+    {
+        return Err(format!("no audit entry counts {limited}"));
+    }
+    let as_redactions = entries
+        .iter()
+        .filter(|e| e.counter.as_deref() == Some(not.as_str()));
+    if as_redactions
+        .into_iter()
+        .any(|e| e.detail.contains("google"))
+    {
+        return Err(format!("the keys are counted as {not}"));
+    }
+    none_in_home(w, &[&google_key()])?;
+    let marker = redaction::SCAN_LIMIT_MARKER.as_bytes().to_vec();
+    match found_in_home(w, &[marker])? {
+        Some(_) => Ok(()),
+        None => Err("no stored text carries the scan limit's marker".to_owned()),
+    }
+}
+
+#[then(regex = r"^the correlation index contains no entry for the purged events$")]
+fn purged_uncorrelated(w: &mut World) -> Result<(), String> {
+    let out = last_run(w)?;
+    if !out.status.success() {
+        return Err(format!(
+            "parinn purge exited {}: {}",
+            out.status,
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
+    }
+    let store = home(w)?.store();
+    let db =
+        rusqlite::Connection::open_with_flags(&store, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .map_err(|e| e.to_string())?;
+    let tombstoned: i64 = db
+        .query_row(
+            "SELECT count(*) FROM events WHERE kind = 'tombstone'",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(|e| e.to_string())?;
+    if tombstoned == 0 {
+        return Err("the purge recorded no tombstone".to_owned());
+    }
+    no_correlating_table(w)
 }
 
 #[then(

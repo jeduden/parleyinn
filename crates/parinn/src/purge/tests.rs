@@ -53,7 +53,7 @@ fn the_command_line_wants_a_range_and_knows_only_a_reason_and_json() {
     for (args, why) in [
         (
             &["purge"][..],
-            "parinn purge: want --range, such as A1:30-40\n",
+            "parinn purge: want one of --range, --run, --writer, --before or --provenance\n",
         ),
         (
             &["purge", "--range"],
@@ -64,8 +64,24 @@ fn the_command_line_wants_a_range_and_knows_only_a_reason_and_json() {
             "parinn purge: --reason wants a value\n",
         ),
         (
-            &["purge", "--run", "r-1"],
-            "parinn purge: unknown flag \"--run\"; M1 purges an address range alone: --range\n",
+            &["purge", "--room", "r"],
+            "parinn purge: unknown flag \"--room\"; want --range, --run, --writer, --before or --provenance\n",
+        ),
+        (
+            &["purge", "--run", "r-1", "--writer", "A1"],
+            "parinn purge: want one scope\n",
+        ),
+        (
+            &["purge", "--run", "a b"],
+            "parinn purge: a run name is letters, digits and - _ . / :\n",
+        ),
+        (
+            &["purge", "--before", "yesterday"],
+            "parinn purge: a time is RFC 3339, such as 2026-01-01T00:00:00Z\n",
+        ),
+        (
+            &["purge", "--provenance", "gossip"],
+            "parinn purge: not a provenance class\n",
         ),
         (&["purge", "A1:1"], "parinn purge: unexpected \"A1:1\"\n"),
     ] {
@@ -129,7 +145,7 @@ fn a_purge_erases_the_range_records_its_act_and_tombstone_and_the_record_still_v
 
     assert_eq!((code, err.as_str()), (EXIT_OK, ""));
     assert!(
-        out.starts_with(&format!("purged 2 events of {writer}:2-3; tombstone ")),
+        out.starts_with(&format!("purged 2 events of {writer}:2-3; tombstones ")),
         "{out}"
     );
     let (_, store) = open(&p);
@@ -361,9 +377,10 @@ fn a_range_written_by_label_is_purged_and_json_names_what_it_did() {
     assert_eq!((code, err.as_str()), (EXIT_OK, ""));
     let got: Value = serde_json::from_str(&out).unwrap();
     assert_eq!(got["purged"], 1);
-    assert_eq!(got["range"], format!("{writer}:4-4"));
+    assert_eq!(got["ranges"], serde_json::json!([format!("{writer}:4-4")]));
     assert!(got["act"].as_str().unwrap().contains(':'));
-    assert!(got["tombstone"].as_str().unwrap().contains(':'));
+    assert!(got["tombstones"][0].as_str().unwrap().contains(':'));
+    assert_eq!((&got["kept"], &got["undated"]), (&0.into(), &0.into()));
 }
 
 #[test]
@@ -993,4 +1010,106 @@ fn ingest_refuses_a_repeated_line_naming_a_purged_event_and_audits_each_refusal(
     let v: serde_json::Value = serde_json::from_str(&out).unwrap();
     assert_eq!(v["counters"]["repeat_of_purged_refused"]["total"], 3);
     assert!(!audit.contains("secret"), "{audit}");
+}
+
+/// Whether each event of `writer` still holds content.
+fn held(p: &Process, writer: WriterId) -> Vec<bool> {
+    let (_, store) = open(p);
+    let log = store.log(writer).unwrap();
+
+    log.iter().map(|e| e.content.is_some()).collect()
+}
+
+#[test]
+fn a_run_scope_purges_the_whole_run_and_names_the_scope_it_selected() {
+    let (p, writer) = with_a_run();
+    let (_, store) = open(&p);
+    let run = store.ingested_runs().unwrap()[0].run_name();
+    drop(store);
+
+    let (code, out, err) = p.invoke(&["purge", "--run", &run], &DEV);
+
+    assert_eq!((code, err.as_str()), (EXIT_OK, ""), "{out}");
+    assert!(
+        out.starts_with(&format!("purged 4 events of {writer}:1-4; tombstones ")),
+        "{out}"
+    );
+    assert_eq!(held(&p, writer), [false; 4]);
+    let acts = crate::tests::recorded(&p);
+    let act = acts.iter().find(|a| a["act"] == "purge").unwrap();
+    assert_eq!(act["scope"], format!("run {run}"));
+    let entry = audited(&p).into_iter().find(|e| e.kind == "purge").unwrap();
+    assert!(
+        entry.detail.ends_with(&format!(", selected by run {run}")),
+        "{}",
+        entry.detail
+    );
+    assert_eq!(p.invoke(&["verify"], &DEV).0, EXIT_OK);
+}
+
+#[test]
+fn a_writer_scope_takes_a_label_and_a_second_run_of_it_finds_nothing_left() {
+    let (p, writer) = with_a_run();
+
+    let (code, out, err) = p.invoke(&["purge", "--writer", "A1", "--json"], &DEV);
+
+    assert_eq!((code, err.as_str()), (EXIT_OK, ""), "{out}");
+    let got: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(got["purged"], 4);
+    assert_eq!(got["ranges"], serde_json::json!([format!("{writer}:1-4")]));
+    let (code, _, err) = p.invoke(&["purge", "--writer", &writer.to_string()], &DEV);
+    assert_eq!(code, EXIT_FAILURE);
+    assert!(
+        err.contains("the scope holds no event left to purge"),
+        "{err}"
+    );
+    assert_eq!(counted(&p, "purge_refused").len(), 1);
+}
+
+#[test]
+fn a_time_window_purges_what_is_dated_before_it_and_says_what_it_could_not_date() {
+    let p = Process::new();
+    let lines = concat!(
+        r#"{"type":"queue-operation","operation":"dequeue","timestamp":"2025-12-31T23:59:59Z"}"#,
+        "\n",
+        r#"{"type":"queue-operation","operation":"dequeue","timestamp":"2026-01-01T00:00:00Z"}"#,
+        "\n",
+        "undated\n",
+    );
+    let (code, _, err) = p.invoke(&["ingest", "--path", &p.transcript(lines)], &DEV);
+    assert_eq!(code, EXIT_OK, "{err}");
+    p.invoke(&["risk-acceptance", "record"], &DEV);
+    let writer = writer_of(&p);
+
+    let (code, out, err) = p.invoke(&["purge", "--before", "2026-01-01"], &DEV);
+
+    assert_eq!((code, err.as_str()), (EXIT_OK, ""), "{out}");
+    assert!(
+        out.contains("kept 1 events with no transcript timestamp"),
+        "{out}"
+    );
+    assert_eq!(held(&p, writer), [false, true, true]);
+}
+
+#[test]
+fn a_scope_over_a_run_with_a_pending_ingest_marker_is_refused() {
+    let (p, writer) = with_a_run();
+    let (_, mut store) = open(&p);
+    let source = store.sources().unwrap().remove(0);
+    let behind = Position {
+        seen: source.position.offset + 100,
+        ..source.position
+    };
+    store.advance(source.id, &behind).unwrap();
+    drop(store);
+
+    for scope in [
+        ["--writer".to_owned(), writer.to_string()],
+        ["--provenance".to_owned(), "web".to_owned()],
+    ] {
+        let (code, _, err) = p.invoke(&["purge", &scope[0], &scope[1]], &DEV);
+        assert_eq!(code, EXIT_FAILURE);
+        assert!(err.contains("pending ingest marker"), "{err}");
+    }
+    assert_eq!(held(&p, writer), [true; 4]);
 }

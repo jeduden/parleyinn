@@ -413,6 +413,7 @@ fn a_purge_entry_names_its_range_reason_and_the_act_or_policy_behind_it() {
         reason: "purged",
         by: "principal act",
         behind: "w2:9",
+        selected: None,
         counter: None,
     };
     let by_policy = Occurrence::Purged {
@@ -420,6 +421,7 @@ fn a_purge_entry_names_its_range_reason_and_the_act_or_policy_behind_it() {
         reason: "retention",
         by: "retention policy",
         behind: "retention_policy.*.web",
+        selected: None,
         counter: Some(Counter::RetentionPurged),
     };
 
@@ -446,6 +448,7 @@ fn a_purge_entry_never_holds_text_no_range_or_policy_could_spell() {
         reason: "purged",
         by: "principal act",
         behind: "x\ny",
+        selected: None,
         counter: None,
     };
 

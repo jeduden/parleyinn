@@ -12,11 +12,15 @@
 //! event without content only under a tombstone that holds its
 //! commitment.
 //!
-//! M1 purges content only: a range holding an event the key set or room
-//! state derives from is refused, since erasing it would change what
-//! derives from the record (ADM-07). A range of a writer with a pending
-//! ingest marker is refused too, until `parinn ingest` brings its run
-//! in.
+//! A purge erases content only: a range holding an event the key set or
+//! room state derives from is refused, since erasing it would change
+//! what derives from the record (ADM-07). A scope that is not a range (a
+//! run, a writer, a time window or a provenance class) instead leaves
+//! such events in place, names them, and purges the ranges between them.
+//! A scope holding a writer with a pending ingest marker is refused,
+//! until `parinn ingest` brings its run in.
+
+use std::collections::BTreeSet;
 
 use key::random::{Entropy, draw};
 use record::commitment::CommitmentKey;
@@ -24,21 +28,22 @@ use record::digest::RecordDigest;
 use record::event::{EventKind, Provenance};
 use record::id::{Address, RoomId, Seq, WriterId};
 use serde_json::{Value, json};
-use store::{Erase, NewEvent, Store};
+use store::{Erase, NewEvent, RangeEvent, Store};
 
 use crate::AdminError;
 use crate::node::Node;
-use crate::quarantine::device_writers;
+use crate::quarantine::{Invalid, Selector, device_writers, utc_seconds};
 
 /// The kinds of event whose content a purge may erase: a transcript
-/// line, a line the parser could not read, a hook observation and a
-/// recall. Every other kind holds no content, or is one the key set or
+/// line, a line the parser could not read, a hook observation, a recall
+/// and a pin candidate. Every other kind holds no content, or is one the key set or
 /// room state derives from (ADM-07).
-pub const PURGEABLE: [EventKind; 4] = [
+pub const PURGEABLE: [EventKind; 5] = [
     EventKind::TranscriptLine,
     EventKind::UnparsedLine,
     EventKind::HookObservation,
     EventKind::Recall,
+    EventKind::PinCandidate,
 ];
 
 /// The label a tombstone's digest of commitments is taken under.
@@ -166,6 +171,8 @@ pub enum Refusal {
     /// The event at `address` is of a kind the key set or room state
     /// derives from, or one that holds no content (ADM-07).
     Kept { address: Address, kind: EventKind },
+    /// The scope holds no event that still has content to erase.
+    NothingSelected,
     /// The writer's run still has lines past its ingest marker or hook
     /// observations held at it (ADM-07, REC-19).
     PendingIngest { writer: WriterId },
@@ -177,6 +184,7 @@ impl Refusal {
     pub fn detail(&self) -> &'static str {
         match self {
             Self::NothingHeld => "refused: the range holds no event",
+            Self::NothingSelected => "refused: the scope holds no event to purge",
             Self::Kept { .. } => "refused: the range holds an event of a kind a purge keeps",
             Self::PendingIngest { .. } => {
                 "refused: the range lies in a run with a pending ingest marker"
@@ -189,6 +197,7 @@ impl std::fmt::Display for Refusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::NothingHeld => f.write_str("the writer holds no event in the range"),
+            Self::NothingSelected => f.write_str("the scope holds no event left to purge"),
             Self::Kept { address, kind } => write!(
                 f,
                 "{address} is a {} event, which a purge keeps: the key set or room state derives from it",
@@ -233,7 +242,7 @@ pub fn plan(
     reason: &Reason,
 ) -> Result<Planned, AdminError> {
     let events = store.range_events(writer, first, last)?;
-    let (Some(head), Some(tail)) = (events.first(), events.last()) else {
+    if events.is_empty() {
         return Ok(Planned::Refused(vec![Refusal::NothingHeld]));
     };
     let mut refusals: Vec<Refusal> = events
@@ -254,29 +263,242 @@ pub fn plan(
     if !refusals.is_empty() {
         return Ok(Planned::Refused(refusals));
     }
+
+    Ok(Planned::Ready(planned(writer, &events, reason)))
+}
+
+/// The plan that purges `events`, a contiguous run of `writer`'s, under
+/// `reason`. `events` is not empty.
+fn planned(writer: WriterId, events: &[RangeEvent], reason: &Reason) -> Plan {
+    let first = events.first().map_or(Seq::FIRST, |e| e.seq);
+    let last = events.last().map_or(Seq::FIRST, |e| e.seq);
     let commitments: Vec<String> = events.iter().map(|e| e.commitment.to_string()).collect();
     let policy = match reason {
         Reason::Purged => None,
         Reason::Retention { policy } => Some(policy.clone()),
     };
 
-    Ok(Planned::Ready(Plan {
+    Plan {
         erase: Erase {
             writer,
-            first: head.seq,
-            last: tail.seq,
+            first,
+            last,
         },
         tombstone: Tombstone {
             writer,
-            first: head.seq,
-            last: tail.seq,
+            first,
+            last,
             count: events.len() as u64,
             reason: reason.as_str().to_owned(),
             policy,
             commitments: commitments_digest(&commitments),
         },
-        held,
-    }))
+        held: events.iter().filter(|e| !e.erased).count() as u64,
+    }
+}
+
+/// What `parinn purge` selects apart from an address range (ADM-07).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Scope {
+    /// The writers of the run with this name.
+    Run(String),
+    /// This writer's events.
+    Writer(WriterId),
+    /// Events whose transcript timestamp is before this time.
+    Before(String),
+    /// Events of this provenance class.
+    Provenance(Provenance),
+}
+
+impl Scope {
+    /// The run scope for `name`, as [`Selector::run`] reads it.
+    ///
+    /// # Errors
+    ///
+    /// Fails on a name that is not plain.
+    pub fn run(name: &str) -> Result<Self, Invalid> {
+        Selector::run(name)?;
+
+        Ok(Self::Run(name.to_owned()))
+    }
+
+    /// The time window that ends before `time`, an RFC 3339 date or
+    /// time, as [`Selector::since`] reads it.
+    ///
+    /// # Errors
+    ///
+    /// Fails on text that is no RFC 3339 date or time.
+    pub fn before(time: &str) -> Result<Self, Invalid> {
+        Selector::since(time)?;
+
+        Ok(Self::Before(time.to_owned()))
+    }
+
+    /// The provenance scope for `class`.
+    ///
+    /// # Errors
+    ///
+    /// Fails on a name that is no provenance class.
+    pub fn provenance(class: &str) -> Result<Self, Invalid> {
+        Provenance::parse(class)
+            .map(Self::Provenance)
+            .ok_or(Invalid("not a provenance class"))
+    }
+
+    /// The scope in words, as the principal act and the audit log name
+    /// it.
+    #[must_use]
+    pub fn describe(&self) -> String {
+        match self {
+            Self::Run(name) => format!("run {name}"),
+            Self::Writer(writer) => format!("writer {writer}"),
+            Self::Before(time) => format!("before {time}"),
+            Self::Provenance(class) => format!("provenance {}", class.name()),
+        }
+    }
+}
+
+/// The ranges a scope purges and what it leaves in place.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Selection {
+    /// One plan for each contiguous range, by writer and seq.
+    pub plans: Vec<Plan>,
+    /// The events the scope holds of a kind a purge keeps.
+    pub kept: Vec<Refusal>,
+    /// The events a time window could not date: they hold content of a
+    /// kind a purge may erase, and no transcript timestamp.
+    pub undated: u64,
+}
+
+/// The outcome of selecting a scope.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Selected {
+    Ready(Selection),
+    Refused(Vec<Refusal>),
+}
+
+/// Whether an event lies in a scope, so far as it can be told.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Match {
+    In,
+    Out,
+    Undated,
+}
+
+/// Plans the purge of what `scope` holds that still has content: one
+/// range for each contiguous run of events a purge may erase. It is
+/// refused when a writer it may hold has a pending ingest marker, a time
+/// window or a provenance class holding every writer's, or when it holds
+/// nothing to erase (ADM-07).
+///
+/// # Errors
+///
+/// Fails when the store does.
+pub fn select(store: &Store, scope: &Scope) -> Result<Selected, AdminError> {
+    let writers: Vec<WriterId> = match scope {
+        Scope::Run(name) => store
+            .ingested_runs()?
+            .into_iter()
+            .filter(|r| r.run_name() == *name)
+            .map(|r| r.writer)
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect(),
+        Scope::Writer(writer) => vec![*writer],
+        Scope::Before(_) | Scope::Provenance(_) => store.writers()?,
+    };
+    let mut refusals = Vec::new();
+    for writer in &writers {
+        if pending_ingest(store, *writer)? {
+            refusals.push(Refusal::PendingIngest { writer: *writer });
+        }
+    }
+    if !refusals.is_empty() {
+        return Ok(Selected::Refused(refusals));
+    }
+    let mut selection = Selection::default();
+    for writer in writers {
+        select_writer(store, writer, scope, &mut selection)?;
+    }
+    if selection.plans.is_empty() {
+        let mut why = selection.kept;
+        why.push(Refusal::NothingSelected);
+        return Ok(Selected::Refused(why));
+    }
+
+    Ok(Selected::Ready(selection))
+}
+
+/// Adds what `scope` holds of `writer`'s log to `selection`.
+fn select_writer(
+    store: &Store,
+    writer: WriterId,
+    scope: &Scope,
+    selection: &mut Selection,
+) -> Result<(), AdminError> {
+    let Some(head) = store.head(writer)? else {
+        return Ok(());
+    };
+    let mut run = Vec::new();
+    for event in store.range_events(writer, Seq::FIRST, head)? {
+        let found = if event.erased {
+            Match::Out
+        } else {
+            matches(store, writer, scope, &event)?
+        };
+        let purgeable = PURGEABLE.contains(&event.kind);
+        if found == Match::In && purgeable {
+            run.push(event);
+            continue;
+        }
+        if found == Match::In {
+            selection.kept.push(Refusal::Kept {
+                address: Address::new(writer, event.seq),
+                kind: event.kind,
+            });
+        }
+        if found == Match::Undated && purgeable {
+            selection.undated += 1;
+        }
+        close(writer, &mut run, selection);
+    }
+    close(writer, &mut run, selection);
+
+    Ok(())
+}
+
+/// Plans the range gathered in `run`, if any, and empties it.
+fn close(writer: WriterId, run: &mut Vec<RangeEvent>, selection: &mut Selection) {
+    if !run.is_empty() {
+        selection.plans.push(planned(writer, run, &Reason::Purged));
+        run.clear();
+    }
+}
+
+/// Whether `event` of `writer`, whose content is held, lies in `scope`;
+/// `scope`'s writers were chosen already.
+fn matches(
+    store: &Store,
+    writer: WriterId,
+    scope: &Scope,
+    event: &RangeEvent,
+) -> Result<Match, AdminError> {
+    Ok(match scope {
+        Scope::Run(_) | Scope::Writer(_) => Match::In,
+        Scope::Provenance(class) if *class == event.provenance => Match::In,
+        Scope::Provenance(_) => Match::Out,
+        Scope::Before(time) => {
+            let stamp = store
+                .event_facts(Address::new(writer, event.seq))?
+                .and_then(|f| f.timestamp)
+                .and_then(|t| utc_seconds(&t));
+            match (stamp, utc_seconds(time)) {
+                (Some(stamp), Some(before)) if stamp < before => Match::In,
+                (Some(_), _) => Match::Out,
+                (None, _) => Match::Undated,
+            }
+        }
+    })
 }
 
 /// Whether `writer` records a run whose transcript has lines past the
@@ -313,7 +535,8 @@ fn pending_ingest(store: &Store, writer: WriterId) -> Result<bool, AdminError> {
 pub struct Done {
     /// The principal act, when a principal took one.
     pub act: Option<Address>,
-    pub tombstone: Address,
+    /// One tombstone for each range, in the order planned.
+    pub tombstones: Vec<Address>,
     /// How many events lost their content.
     pub erased: u64,
     /// What finishing the purge did: whether the logs were checkpointed
@@ -321,9 +544,9 @@ pub struct Done {
     pub finished: store::Finished,
 }
 
-/// Purges the planned range: records `act` if there is one, then the
-/// tombstone, in the node's device seat, in the transaction that erases
-/// the range's content (ADM-07).
+/// Purges the planned ranges: records `act` if there is one, then a
+/// tombstone for each range, in the node's device seat, in the one
+/// transaction that erases their content (ADM-07).
 ///
 /// # Errors
 ///
@@ -333,29 +556,33 @@ pub struct Done {
 pub fn carry_out(
     store: &mut Store,
     node: &Node,
-    plan: &Plan,
+    plans: &[Plan],
     act: Option<NewEvent>,
     entropy: &mut dyn Entropy,
 ) -> Result<Done, AdminError> {
-    let tombstone = NewEvent {
-        kind: EventKind::Tombstone,
-        provenance: Provenance::Structural,
-        content: plan.tombstone.to_value(),
-        commitment_key: CommitmentKey::from_bytes(draw(entropy)?),
-        transcript_timestamp: None,
-    };
-    let record: Vec<NewEvent> = act.into_iter().chain([tombstone]).collect();
-    let acted = record.len() == 2;
-    let purged = store.purge(node.device_writer(), &record, &[plan.erase])?;
+    let acted = act.is_some();
+    let mut record: Vec<NewEvent> = act.into_iter().collect();
+    for plan in plans {
+        record.push(NewEvent {
+            kind: EventKind::Tombstone,
+            provenance: Provenance::Structural,
+            content: plan.tombstone.to_value(),
+            commitment_key: CommitmentKey::from_bytes(draw(entropy)?),
+            transcript_timestamp: None,
+        });
+    }
+    let erase: Vec<Erase> = plans.iter().map(|p| p.erase).collect();
+    let purged = store.purge(node.device_writer(), &record, &erase)?;
     let mut appended = purged.appended.into_iter();
     let act = if acted { appended.next() } else { None };
-    let tombstone = appended
-        .next()
-        .ok_or(AdminError::Node("the store recorded no tombstone"))?;
+    let tombstones: Vec<Address> = appended.collect();
+    if tombstones.len() != plans.len() {
+        return Err(AdminError::Node("the store recorded no tombstone"));
+    }
 
     Ok(Done {
         act,
-        tombstone,
+        tombstones,
         erased: purged.events,
         finished: purged.finished,
     })

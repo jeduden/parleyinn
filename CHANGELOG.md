@@ -9,6 +9,14 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
 
 ## Unreleased
 
+- `parinn purge` takes `--run`, `--writer`, `--before TIME` and
+  `--provenance CLASS` as well as `--range`, one scope at a time. A
+  scope other than a range leaves the events of kinds a purge keeps,
+  and names and counts them; `--before` dates an event by its transcript
+  timestamp and says how many it could not date. A purge now records a
+  tombstone for each range, and `--json` gives `ranges` and
+  `tombstones`. Pin candidates can be purged. SEC-08 and SEC-14 are met;
+  ADM-07 in part (room and author come later).
 - A harness session's start and end observations are no longer lost when
   another process keeps the store locked past the hook budget: each is
   held beside the store with no hook order, so it orders nothing, and is
