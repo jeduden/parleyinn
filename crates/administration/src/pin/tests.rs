@@ -41,6 +41,7 @@ fn a_pin_act_reads_as_a_pin_with_its_text_verbatim() {
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].text, "Never push to main");
     assert_eq!(found[0].seq, Seq::new(3).unwrap());
+    assert_eq!(found[0].writer, record::id::WriterId::derive(&[0; 32]));
     assert!(found[0].qualifies());
 }
 

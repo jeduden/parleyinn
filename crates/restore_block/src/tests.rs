@@ -45,9 +45,10 @@ fn writer() -> WriterId {
     WriterId::derive(&[3; 32])
 }
 
-fn budget(max_model_tokens: u64) -> PinBudget {
+fn budget(max_model_tokens: u64) -> PinBudget<'static> {
+    static SEATED: std::sync::LazyLock<[RoomId; 1]> = std::sync::LazyLock::new(|| [personal()]);
     PinBudget {
-        personal_room: personal(),
+        seated: &*SEATED,
         max_model_tokens,
     }
 }
@@ -274,5 +275,29 @@ Pins omitted over the pin budget, by id and room id: 1\n- {}:2 in room {}\n{RECA
             writer(),
             personal()
         )
+    );
+}
+
+#[test]
+fn every_room_the_run_has_had_a_seat_in_goes_ahead_of_the_others_as_one_group() {
+    let unseated = RoomId::derive(&[3; 32], &[0; 16]);
+    let pins = [
+        placed(1, unseated, "intent", 0, "earlier run's"),
+        placed(2, personal(), "constraint", 2, "personal"),
+        placed(3, other(), "constraint", 1, "seated"),
+    ];
+    let seated = [personal(), other()];
+    let budget = PinBudget {
+        seated: &seated,
+        max_model_tokens: u64::MAX,
+    };
+
+    assert_eq!(
+        texts(&pin_lines(&pins, &budget).lines),
+        [
+            "- [constraint] seated",
+            "- [constraint] personal",
+            "- [intent] earlier run's",
+        ]
     );
 }

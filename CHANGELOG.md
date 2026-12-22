@@ -11,7 +11,8 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
 
 - A restore block holds its pins to the pin budget
   (`pin_budget.max_model_tokens`, default 1,000 estimated model tokens):
-  the personal room's pins first, then intents, pin priority and creating
+  pins of the rooms the run has a seat in first (today the personal
+  room alone), then intents, pin priority and creating
   address. A pin that does not fit is omitted whole, later smaller ones
   are still taken, and the block names each omitted pin by id and room id
   with their count, also when it omits every pin. The audit log states

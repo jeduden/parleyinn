@@ -196,8 +196,10 @@ pub(crate) fn build(
     at: At,
 ) -> Result<Built, RestoreError> {
     let acts = act::acts(store, node).map_err(RestoreError::Acts)?;
+    // Until room joins ship, a run has a seat in its personal room alone.
+    let seated = [node.personal_room()];
     let budget = PinBudget {
-        personal_room: node.personal_room(),
+        seated: &seated,
         max_model_tokens: pin_budget(sources, &acts),
     };
     let pins = pin_lines(&pin::pins(&acts), &budget);

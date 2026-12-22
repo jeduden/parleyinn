@@ -5,6 +5,7 @@ use administration::home::Home;
 use std::error::Error;
 
 use super::*;
+use administration::act;
 
 #[test]
 fn the_answer_is_the_harness_s_session_start_output_carrying_the_block() {
@@ -18,7 +19,7 @@ fn the_answer_is_the_harness_s_session_start_output_carrying_the_block() {
         text: "b".to_owned(),
     };
     let budget = PinBudget {
-        personal_room: room,
+        seated: &[room],
         max_model_tokens: 1_000,
     };
     let block = block(&pin_lines(&[pin], &budget).lines, &[]);
@@ -211,6 +212,7 @@ fn a_refused_pin_is_counted_as_rejected() {
 fn a_setting_that_is_no_count_gives_no_tokens() {
     assert_eq!(tokens(Some(&configuration::Value::Integer(7))), 7);
     assert_eq!(tokens(Some(&configuration::Value::Bool(true))), 0);
+    assert_eq!(tokens(Some(&configuration::Value::Integer(-7))), 0);
     assert_eq!(tokens(None), 0);
 }
 
@@ -355,7 +357,7 @@ fn a_block_holds_the_hint_only_with_history_and_is_none_with_neither() {
         text: "b".to_owned(),
     };
     let budget = PinBudget {
-        personal_room: RoomId::derive(&[0; 32], &[0; 16]),
+        seated: &[],
         max_model_tokens: 1_000,
     };
     let pins = pin_lines(std::slice::from_ref(&pin), &budget);
@@ -431,4 +433,30 @@ fn omitted_pins_are_counted_as_dropped() {
             detail: "pins omitted over the pin budget",
         }
     );
+}
+
+#[test]
+fn a_build_counts_the_pins_the_budget_in_force_omits() {
+    let dir = testkit::TempDir::new().unwrap();
+    let home = Home::locate(Some(dir.path().join(".parinn").as_os_str()), None).unwrap();
+    home.create().unwrap();
+    let mut store = Store::open(&home.store()).unwrap();
+    let mut entropy = key::random::OsEntropy;
+    let node = Node::open(&home, &mut store, &mut entropy).unwrap();
+    let long = "?".repeat(600);
+    for text in [long.as_str(), long.as_str()] {
+        let pin = administration::act::Act::PinAdd {
+            room: node.personal_room().to_string(),
+            pin_type: "constraint".to_owned(),
+            priority: 1,
+            text: text.to_owned(),
+        };
+        act::record(&mut store, &node, &pin, &mut entropy).unwrap();
+    }
+    let sources = sources(dir.path());
+
+    let built = build(&store, &node, &sources, At::Compaction).unwrap();
+
+    // The default budget of 1,000 model tokens holds one of the two.
+    assert_eq!((built.omitted, built.refused), (1, 0));
 }

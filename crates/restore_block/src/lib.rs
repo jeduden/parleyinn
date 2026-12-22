@@ -133,9 +133,10 @@ fn omitted_line(pin: &Pin, address: Address) -> TrustedText {
 
 /// The pin budget of a restore (PIN-08), and what places each pin in it.
 #[derive(Debug, Clone, Copy)]
-pub struct PinBudget {
-    /// The run's personal room, whose pins go first.
-    pub personal_room: RoomId,
+pub struct PinBudget<'a> {
+    /// The rooms the run has had a seat in, its personal room included,
+    /// whose pins go first.
+    pub seated: &'a [RoomId],
     /// `pin_budget.max_model_tokens`.
     pub max_model_tokens: u64,
 }
@@ -157,18 +158,18 @@ pub struct PinLines {
 }
 
 /// The lines of the qualifying pins of `pins` within `budget` (PIN-08).
-/// The personal room's pins go first, then those of other rooms; within
-/// each, intents, then lower pin priority numbers, then creating
+/// The pins of the rooms the run has had a seat in go first, then those
+/// of other rooms; within each, intents, then lower pin priority numbers, then creating
 /// addresses. A pin whose estimate does not fit what is left of the
 /// budget is omitted whole and named, and later smaller ones are still
 /// taken.
 #[must_use]
-pub fn pin_lines(pins: &[Pin], budget: &PinBudget) -> PinLines {
-    let personal = budget.personal_room.to_string();
+pub fn pin_lines(pins: &[Pin], budget: &PinBudget<'_>) -> PinLines {
+    let seated: Vec<String> = budget.seated.iter().map(ToString::to_string).collect();
     let mut ordered: Vec<&Pin> = pins.iter().filter(|p| p.qualifies()).collect();
     ordered.sort_by_key(|p| {
         (
-            p.room != personal,
+            !seated.contains(&p.room),
             p.pin_type != "intent",
             p.priority,
             p.writer,
