@@ -127,7 +127,7 @@ fn run(name: Option<&str>, ctx: &Context, stdout: &mut dyn Write) {
     });
     match answered {
         Ok(Some(out)) => {
-            let _ = stdout.write_all(out.as_bytes());
+            crate::restore::emit(hook, &out, stdout, &|o| ctx.audit(o).is_ok());
         }
         Ok(None) => return budget_exceeded(ctx, hook, marker),
         Err(failure) => audit_failure(ctx, hook.operation(), failure),
@@ -257,7 +257,7 @@ impl Job {
     }
 
     /// Decodes the hook input and records what it observed; its answer
-    /// is empty, as no handler injects yet. A tool call's handler
+    /// is a restore block, or empty. A tool call's handler
     /// returns at once for a call that is no planned check's, reading no
     /// worktree and recording nothing (REC-27).
     fn run(self) -> Result<String, Failure> {
@@ -281,14 +281,13 @@ impl Job {
             Recording::new(&self, home, sources).record(&decoded, call.as_ref());
         }
 
-        let compacted =
-            self.hook == Hook::SessionStart && decoded.input.source.as_deref() == Some("compact");
-
+        let source = decoded.input.source.as_deref();
         Ok(self
             .home
             .as_ref()
-            .filter(|_| compacted)
-            .map_or_else(String::new, |(home, _)| crate::restore::of(home, self.now)))
+            .map_or_else(String::new, |(home, sources)| {
+                crate::restore::returned(home, sources, self.hook, source, self.now)
+            }))
     }
 }
 
