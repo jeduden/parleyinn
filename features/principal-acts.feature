@@ -285,6 +285,7 @@ Feature: Principal acts (OWN)
     Then the run counts as unsandboxed and is still recorded
     And a run whose recorded sandbox state names R1 as blocked, but which the core of a node outside the sandbox did not sign with a signer key no process of the OS user but that core can read, over an endorsed measurement, leaves R1 open
     And a run before PRV-10 ships shows its state as provisioned, unendorsed, with no risk counted as blocked
+    And after PRV-10 ships a state over a unit measurement or sandbox claim no certified device key endorsed is shown as unendorsed, with no risk counted as blocked
     And a state is shown beside its run and is never trusted as the launcher's harness_meta is
     And on a platform with no signer key only the core can read, no risk counts as blocked, whatever state was signed
     And every run leaves R3 and R8 open until OQ-40's open part closes, and a state counts them as blocked only after it
