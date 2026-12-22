@@ -38,18 +38,30 @@ pub(crate) fn home_counts(
     audit_counts(command, home, act_record::acknowledged(acts), stderr).map(Some)
 }
 
-/// `parinn doctor [--json]`: read-only (ADM-10); exits 1 while a counter
-/// rose since the counters were last acknowledged, naming each
-/// (OPS-03).
+/// `parinn doctor [--fix] [--json]`: read-only unless `--fix` is given,
+/// which first makes a loose home owner-only, showing each change before
+/// it makes it (ADM-10); exits 1 while a counter rose since the counters
+/// were last acknowledged, naming each (OPS-03).
 pub(crate) fn doctor(
     args: impl Iterator<Item = String>,
     ctx: &Context,
     stdout: &mut dyn Write,
     stderr: &mut dyn Write,
 ) -> u8 {
-    let Some(as_json) = json_flag("doctor", args, stderr) else {
-        return EXIT_USAGE;
-    };
+    let (mut as_json, mut fix) = (false, false);
+    for arg in args {
+        match arg.as_str() {
+            "--json" => as_json = true,
+            "--fix" => fix = true,
+            _ => {
+                let _ = writeln!(stderr, "parinn doctor: unknown flag {arg:?}");
+                return EXIT_USAGE;
+            }
+        }
+    }
+    if let Err(code) = loose_modes(ctx, fix, as_json, stdout, stderr) {
+        return code;
+    }
     let read = ctx
         .home()
         .map_err(|e| e.to_string())
@@ -93,6 +105,66 @@ pub(crate) fn doctor(
         EXIT_OK => code,
         other => other,
     }
+}
+
+/// What `parinn doctor` does about directories and files of the home
+/// that other OS users can reach, before it reads anything they hold;
+/// else the exit code. Without `fix` it names each change and makes
+/// none. With `fix` it shows each, then makes it. A home that holds no
+/// store is changed by neither: it may be a directory `PARINN_HOME`
+/// names by mistake.
+fn loose_modes(
+    ctx: &Context,
+    fix: bool,
+    as_json: bool,
+    stdout: &mut dyn Write,
+    stderr: &mut dyn Write,
+) -> Result<(), u8> {
+    let read = ctx.located_home().and_then(|home| {
+        let changes = home.loose_modes()?;
+        if !changes.is_empty() {
+            home.check_home_id(ctx.home_id.as_deref())?;
+        }
+        Ok((home, changes))
+    });
+    let (home, changes) = read.map_err(|e| failed("doctor", &e, stderr))?;
+    if changes.is_empty() {
+        return Ok(());
+    }
+    if !home.holds_store() {
+        if let Err(e) = home.check() {
+            failed("doctor", &e, stderr);
+        }
+        let why = format!(
+            "{} holds no store.db, so `parinn doctor --fix` changes nothing there",
+            home.root().display()
+        );
+        return Err(failed("doctor", &why, stderr));
+    }
+    if !fix {
+        let shown: Vec<String> = changes.iter().map(ToString::to_string).collect();
+        let text = if as_json {
+            json!({"changes": shown}).to_string()
+        } else {
+            shown.join("\n")
+        };
+        let _ = written(writeln!(stdout, "{text}"), stderr);
+        let why = "the home lets other OS users in; nothing is changed, `parinn doctor --fix` \
+                   makes each change";
+        return Err(failed("doctor", &why, stderr));
+    }
+    for change in changes {
+        // With `--json`, stdout stays the one JSON value of the diagnosis.
+        let out: &mut dyn Write = if as_json { &mut *stderr } else { &mut *stdout };
+        let shown = writeln!(out, "{change}").and_then(|()| out.flush());
+        match written(shown, stderr) {
+            EXIT_OK => {}
+            code => return Err(code),
+        }
+        change.apply().map_err(|e| failed("doctor", &e, stderr))?;
+    }
+
+    Ok(())
 }
 
 /// What `parinn status` shows.

@@ -9,6 +9,12 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
 
 ## Unreleased
 
+- `parinn doctor --fix` makes a home other OS users can reach
+  owner-only, showing each `chmod` before it applies it (ADM-10). It
+  changes nothing in a directory that holds no `store.db`, in a home it
+  refuses for a symbolic link, another OS user's path or another home
+  id, or when it cannot show the change. Plain `parinn doctor` changes no
+  mode, and on a loose home now names each change `--fix` would make.
 - A transcript path in a directory under `~/.claude/projects` the
   harness has not made yet now resolves within its transcript root
   (SEC-18): Claude Code 2.1.337 fires `SessionStart` before it writes
