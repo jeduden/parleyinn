@@ -10,12 +10,7 @@ use crate::{cases, select_since, shard_count};
 /// and to `log` how many cases a run of the checkout at `root` selects
 /// since `since`. Returns the exit code: 1 when the selection fails or
 /// `out` cannot be written.
-pub fn run_plan(
-    root: &Path,
-    since: Option<&str>,
-    out: &mut dyn Write,
-    log: &mut dyn Write,
-) -> u8 {
+pub fn run_plan(root: &Path, since: Option<&str>, out: &mut dyn Write, log: &mut dyn Write) -> u8 {
     let (line, code) = match plan(root, since, out) {
         Ok(line) => (line, 0),
         Err(line) => (line, 1),

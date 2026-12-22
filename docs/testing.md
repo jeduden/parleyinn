@@ -123,7 +123,8 @@ message it must fail with.
   It proves the unedited copy passes every check, then injects each
   case into a fresh copy and requires its check to fail. It needs
   mdsmith on PATH; CI's `drift (shard N)` jobs each run the shard
-  `DRIFT_SHARD=i/n` names; [ci.md](ci.md) says how the cases divide.
+  `DRIFT_SHARD=i/n` names; [ci.md](ci.md) says how the cases divide,
+  and which of them a pull request injects (`DRIFT_SINCE`).
 - A case the checks miss today is marked `known_gap`. The suite fails
   the day a check starts catching it, so the mark goes with the fix.
 - The ENG-27 scenario runs in plain `cargo test --workspace`. It fails
@@ -131,9 +132,8 @@ message it must fail with.
   non-pending scenario that opens on "the repository checkout" has no
   case guarding its id.
 
-A new check lands with its drift case in the same change. A scenario
-put back on `@pending` skips, so its drift cases go uncaught and the
-suite fails: re-pending shows up here too.
+A new check lands with its drift case in the same change. A scenario put
+back on `@pending` skips, its cases go uncaught and the suite fails.
 
 ## Benchmarks and the regression gate
 

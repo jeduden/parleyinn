@@ -532,8 +532,9 @@ MUST be marked superseded and name the ADR that supersedes it.
 
 Every check that keeps the specification, its scenarios and the repository's
 records in step MUST have a registered drift case.
-CI MUST inject each drift into a copy of the repository and fail when the check
-does not catch it.
+CI MUST inject every drift into a copy of the repository on each push to main
+and, on a pull request, at least every drift the change can affect, and MUST fail
+when the check does not catch one it injects.
 
 ### ENG-29
 
