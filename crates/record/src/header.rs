@@ -1,7 +1,7 @@
 //! The event header REC-10 chains: the address, the event kind, the
 //! provenance class, `prev_hash`, the heads of the other writers' logs
 //! the writer had seen, and the commitment, and nothing else; never
-//! content, never a clock. An event's hash is SHA-256 over `prev_hash`
+//! content, never a clock. An event's hash is SHA-384 over `prev_hash`
 //! followed by the header's canonical encoding (§8.3).
 //!
 //! An event cites the heads its writer saw advance since its previous
@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 
 use crate::canonical::write_string;
 use crate::commitment::Commitment;
-use crate::digest::Digest;
+use crate::digest::RecordDigest;
 use crate::event::{EventKind, Provenance};
 use crate::id::{Address, Seq, WriterId};
 
@@ -23,21 +23,21 @@ pub const FIELD_SET: &str =
 
 /// The encoding and its version, recorded in `meta` beside the field
 /// set (§8.3): the header is RFC 8785, the chain's event hashes are
-/// SHA-256, and the commitment inside each header is HMAC-SHA-384.
-pub const ENCODING: &str = "rfc8785+sha256+hmac-sha384/2";
+/// SHA-384, and the commitment inside each header is HMAC-SHA-384.
+pub const ENCODING: &str = "rfc8785+sha384+hmac-sha384/3";
 
 /// Another writer's chain head as an event cites it: the address of
 /// that writer's event and the event's hash.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SeenHead {
     pub address: Address,
-    pub head: Digest,
+    pub head: RecordDigest,
 }
 
 impl SeenHead {
     /// The head at `address`, whose hash is `head`.
     #[must_use]
-    pub fn new(address: Address, head: Digest) -> Self {
+    pub fn new(address: Address, head: RecordDigest) -> Self {
         Self { address, head }
     }
 }
@@ -48,9 +48,9 @@ pub struct EventHeader {
     pub address: Address,
     pub kind: EventKind,
     pub provenance: Provenance,
-    /// The hash of the writer's previous event; [`Digest::ZERO`] for its
+    /// The hash of the writer's previous event; [`RecordDigest::ZERO`] for its
     /// first.
-    pub prev_hash: Digest,
+    pub prev_hash: RecordDigest,
     /// The other writers' heads cited, in any order: the encoding sorts
     /// them by writer id.
     pub heads: Vec<SeenHead>,
@@ -68,7 +68,7 @@ impl EventHeader {
                 json!({
                     "writer": s.address.writer.to_string(),
                     "seq": s.address.seq.get(),
-                    "head": s.head.to_hex(),
+                    "head": s.head.to_string(),
                 })
             })
             .collect();
@@ -77,7 +77,7 @@ impl EventHeader {
             "address": {"writer": self.address.writer.to_string(), "seq": self.address.seq.get()},
             "kind": self.kind.as_str(),
             "provenance": self.provenance.name(),
-            "prev_hash": self.prev_hash.to_hex(),
+            "prev_hash": self.prev_hash.to_string(),
             "heads": heads,
             "commitment": self.commitment.to_string(),
         })
@@ -98,7 +98,7 @@ impl EventHeader {
                 out.push(',');
             }
             out.push_str("{\"head\":");
-            write_string(&s.head.to_hex(), &mut out);
+            write_string(&s.head.to_string(), &mut out);
             out.push_str(&format!(",\"seq\":{},\"writer\":", s.address.seq));
             write_string(&s.address.writer.to_string(), &mut out);
             out.push('}');
@@ -106,7 +106,7 @@ impl EventHeader {
         out.push_str("],\"kind\":");
         write_string(self.kind.as_str(), &mut out);
         out.push_str(",\"prev_hash\":");
-        write_string(&self.prev_hash.to_hex(), &mut out);
+        write_string(&self.prev_hash.to_string(), &mut out);
         out.push_str(",\"provenance\":");
         write_string(&self.provenance.name(), &mut out);
         out.push('}');
@@ -114,11 +114,11 @@ impl EventHeader {
         out
     }
 
-    /// The event's hash: SHA-256 over `prev_hash`, then the canonical
+    /// The event's hash: SHA-384 over `prev_hash`, then the canonical
     /// header.
     #[must_use]
-    pub fn hash(&self) -> Digest {
-        Digest::of(&[self.prev_hash.as_bytes(), self.canonical().as_bytes()])
+    pub fn hash(&self) -> RecordDigest {
+        RecordDigest::of(&[self.prev_hash.as_bytes(), self.canonical().as_bytes()])
     }
 
     fn sorted_heads(&self) -> Vec<SeenHead> {

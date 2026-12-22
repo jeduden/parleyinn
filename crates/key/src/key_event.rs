@@ -13,7 +13,7 @@
 
 use record::canonical;
 use record::chain::SeenHead;
-use record::digest::Digest;
+use record::digest::{Digest, RecordDigest};
 use record::id::{Address, Seq, WriterId};
 use serde_json::{Value, json};
 
@@ -220,7 +220,7 @@ impl NodeIdentityChange {
             "chain_head": {
                 "writer": head.address.writer.to_string(),
                 "seq": head.address.seq.get(),
-                "head": head.head.to_hex(),
+                "head": head.head.to_string(),
             },
         })
     }
@@ -253,7 +253,10 @@ impl NodeIdentityChange {
             key: digest("key", &value["key"])?,
             chain_head: SeenHead::new(
                 Address::new(writer, seq),
-                digest("chain_head", &head["head"])?,
+                head["head"]
+                    .as_str()
+                    .and_then(|t| RecordDigest::from_text(t).ok())
+                    .ok_or_else(|| malformed("chain_head"))?,
             ),
         })
     }

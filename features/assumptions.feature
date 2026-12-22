@@ -259,7 +259,7 @@ Feature: Assumptions register (ASM)
       | Agent SDK worker | 0        | sdk-ts     | unset        |
       | forged-env       | 0        | sdk-cli    | set to "1"   |
 
-  @ASM-23 @pending
+  @ASM-23
   Scenario: a harness session's start and end hooks bracket its tool calls, but a call run in the background (S1, S13)
     Given the recorded hook flows of Claude Code "supported"
     When the hook inputs of each harness session are read in the order they fired
@@ -269,7 +269,7 @@ Feature: Assumptions register (ASM)
     And a recorded call run in the background either ends before its harness session's "SessionEnd" or is named as outliving it
     And no line the model reads after a "SessionEnd" hook that wrote nothing and exited 0 carries anything of that hook
 
-  @ASM-24 @pending
+  @ASM-24
   Scenario: an "Agent" tool result names its subagent, and a foreground subagent lies between that call and its result (S1, S3)
     Given the recorded harness session "subagent" of Claude Code "supported" with its transcripts
     When its hook inputs and transcript lines are read
@@ -280,7 +280,7 @@ Feature: Assumptions register (ASM)
     And a continued subagent writes no line after its parent's tool result unless another tool result names its agent id again
     And in the recorded harness session "subagent-continue" of Claude Code 2.1.337, the "SendMessage" tool result names the subagent by one of "resumedAgentId" and "revivedAgentId" (it names it by both), not "toolUseResult.agentId", the subagent writes lines after its parent's "Agent" tool result, and its end is a background-end line whose task id is its agent id and whose tool-use id is the "SendMessage" call's
 
-  @ASM-25 @pending
+  @ASM-25
   Scenario: only the harness writes a background-end line, its opening fields before any text the model wrote (S13)
     Given the recorded transcripts "-w-bg" of Claude Code "supported"
     When their lines are read

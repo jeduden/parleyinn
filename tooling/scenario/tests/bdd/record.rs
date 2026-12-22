@@ -14,7 +14,7 @@ use std::process::Output;
 use ::record::canonical;
 use ::record::chain::{self, Link};
 use ::record::commitment::CommitmentKey;
-use ::record::digest::Digest;
+use ::record::digest::RecordDigest;
 use ::record::event::{EventKind, Provenance};
 use ::record::header::FIELD_SET;
 use ::record::id::{Address, WriterId};
@@ -297,7 +297,7 @@ fn logs(w: &mut World) -> Result<BTreeMap<WriterId, Vec<Link>>, String> {
 fn hash_over_prev_and_header(w: &mut World) -> Result<(), String> {
     for (writer, links) in logs(w)? {
         chain::check_writer(writer, &links).map_err(|e| e.to_string())?;
-        let mut prev = Digest::ZERO;
+        let mut prev = RecordDigest::ZERO;
         for link in links {
             let h = &link.header;
             if h.prev_hash != prev {
@@ -307,16 +307,16 @@ fn hash_over_prev_and_header(w: &mut World) -> Result<(), String> {
                 ));
             }
             let encoded = canonical::encode(&h.to_value()).map_err(|e| e.to_string())?;
-            let want = Digest::of(&[prev.as_bytes(), encoded.as_bytes()]);
+            let want = RecordDigest::of(&[prev.as_bytes(), encoded.as_bytes()]);
             if link.hash != want {
                 return Err(format!(
-                    "{}: its hash is not SHA-256 over prev_hash and its canonical header",
+                    "{}: its hash is not SHA-384 over prev_hash and its canonical header",
                     h.address
                 ));
             }
             prev = link.hash;
         }
-        if prev == Digest::ZERO {
+        if prev == RecordDigest::ZERO {
             return Err(format!("writer {writer} holds no event"));
         }
     }

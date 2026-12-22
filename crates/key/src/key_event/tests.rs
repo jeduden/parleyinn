@@ -153,7 +153,7 @@ fn change() -> NodeIdentityChange {
         key: Digest::of(&[b"new"]),
         chain_head: SeenHead::new(
             Address::new(writer, Seq::new(3).unwrap()),
-            Digest::of(&[b"head"]),
+            record::digest::RecordDigest::of(&[b"head"]),
         ),
     }
 }
@@ -180,6 +180,14 @@ fn a_node_identity_change_event_that_does_not_parse_names_its_field() {
         ("chain_head", json!({"chain_head": {"writer": "x"}})),
         ("chain_head", json!({"chain_head": {"seq": 0}})),
         ("chain_head", json!({"chain_head": {"head": 1}})),
+        (
+            "chain_head",
+            json!({"chain_head": {"head": "a".repeat(96)}}),
+        ),
+        (
+            "chain_head",
+            json!({"chain_head": {"head": format!("md5:{}", "a".repeat(96))}}),
+        ),
     ] {
         let mut value = good.clone();
         for (k, v) in bad.as_object().unwrap() {

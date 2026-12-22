@@ -1,7 +1,7 @@
 //! The hashes. [`RecordDigest`] is a digest of the record (REC-31),
 //! SHA-384, whose text names its hash; the commitment is HMAC-SHA-384
-//! over it (REC-17). [`Digest`] is SHA-256, the hash of the chain
-//! (§8.3) and of everything else not yet a record digest.
+//! over it (REC-17), and so is each writer's hash chain (REC-10).
+//! [`Digest`] is SHA-256, the hash of everything else.
 
 use std::fmt;
 
@@ -25,8 +25,8 @@ const RESERVED: [&str; 2] = ["sha3-384", "sha512"];
 pub struct Digest([u8; 32]);
 
 impl Digest {
-    /// The digest of nothing chained: the `prev_hash` of a writer's
-    /// first event.
+    /// The digest of nothing chained: the `prev_hash` of an audit
+    /// log's first entry.
     pub const ZERO: Self = Self([0; 32]);
 
     /// SHA-256 over `parts`, one after the other.
@@ -86,6 +86,10 @@ impl fmt::Debug for Digest {
 pub struct RecordDigest([u8; 48]);
 
 impl RecordDigest {
+    /// The digest of nothing chained: the `prev_hash` of a writer's
+    /// first event.
+    pub const ZERO: Self = Self([0; 48]);
+
     /// SHA-384 over `parts`, one after the other.
     #[must_use]
     pub fn of(parts: &[&[u8]]) -> Self {
