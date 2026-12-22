@@ -9,10 +9,12 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
 
 ## Unreleased
 
-- A harness session's end observation is no longer lost when another
-  process keeps the store locked past the `SessionEnd` hook budget: it
-  is held beside the store with no hook order, so it orders nothing, and
-  is counted and audited under `hook_order_not_taken`.
+- A harness session's start and end observations are no longer lost when
+  another process keeps the store locked past the hook budget: each is
+  held beside the store with no hook order, so it orders nothing, and is
+  counted and audited under `hook_order_not_taken`. While one waits to be
+  taken into the store, `parinn result-receipt make` signs every result
+  `unbound`.
 - `parinn doctor --fix` makes a home other OS users can reach
   owner-only, showing each `chmod` before it applies it (ADM-10). It
   changes nothing in a directory that holds no `store.db`, in a home it

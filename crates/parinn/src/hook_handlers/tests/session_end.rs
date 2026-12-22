@@ -208,13 +208,13 @@ fn an_end_observation_is_kept_with_no_hook_order_while_the_store_stays_locked() 
     );
 }
 
-/// The held end observations' directory, holding one file of `text`.
+/// The directory of observations held beside the store, holding one file of `text`.
 fn held_end(p: &Process, text: &str) -> PathBuf {
     held_end_named(p, "0011223344556677", text)
 }
 
 fn held_end_named(p: &Process, name: &str, text: &str) -> PathBuf {
-    let dir = p.parinn_home().join("held-ends");
+    let dir = p.parinn_home().join("held-observations");
     crate::tests::owner_only_dirs(&dir);
     let path = dir.join(name);
     fs::write(&path, text).unwrap();
@@ -242,7 +242,7 @@ fn a_held_end_observation_that_does_not_read_is_removed_counted_and_audited() {
         entries(&p),
         [(
             Some("hook_failed".into()),
-            "a held end observation does not read".into()
+            "an observation held beside the store does not read".into()
         )]
     );
 }
@@ -253,7 +253,10 @@ fn parinn_ingest_takes_a_held_end_observation() {
     hook(&mut p, "SessionStart", |p| {
         session_start(p, "s1", "startup")
     });
-    let path = held_end(&p, r#"{"harness_session":"s1","offset":3,"at":7}"#);
+    let path = held_end(
+        &p,
+        r#"{"hook":"SessionEnd","harness_session":"s1","offset":3,"at":7}"#,
+    );
 
     let transcript = p.transcript("{\"a\":1}\n");
 
@@ -274,7 +277,10 @@ fn a_held_end_observation_the_store_cannot_take_stays_held() {
     hook(&mut p, "SessionStart", |p| {
         session_start(p, "s1", "startup")
     });
-    let path = held_end(&p, r#"{"harness_session":"s1","offset":null,"at":7}"#);
+    let path = held_end(
+        &p,
+        r#"{"hook":"SessionEnd","harness_session":"s1","offset":null,"at":7}"#,
+    );
     rusqlite::Connection::open(p.parinn_home().join("store.db"))
         .unwrap()
         .execute_batch(
@@ -297,8 +303,8 @@ fn an_end_observation_that_cannot_be_held_beside_a_locked_store_is_counted() {
     hook(&mut p, "SessionStart", |p| {
         session_start(p, "s1", "startup")
     });
-    // A file sits where the directory of held end observations goes.
-    let taken = p.parinn_home().join("held-ends");
+    // A file sits where the directory of observations held beside the store goes.
+    let taken = p.parinn_home().join("held-observations");
     fs::write(&taken, "").unwrap();
     #[cfg(unix)]
     fs::set_permissions(&taken, std::os::unix::fs::PermissionsExt::from_mode(0o600)).unwrap();

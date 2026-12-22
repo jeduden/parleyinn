@@ -44,7 +44,7 @@ use store::{Observation, PromptCommitment, Store, WorktreeDigest, WorktreeMatch}
 
 use crate::{Context, EXIT_OK, settings};
 
-mod held_ends;
+mod held_beside;
 mod tool_call;
 
 /// How long a `SessionStart` hook observation's session binding waits
@@ -418,13 +418,13 @@ impl<'j> Recording<'j> {
         let redact = counting(&redactor, &limited);
         self.audit_drift(decoded, &redactor);
         if let Some(store) = opened.as_mut() {
-            // A `SessionEnd` handler waits for no other process here: its
-            // wait is left for holding its end observation.
-            if self.job.hook == Hook::SessionEnd {
+            // A `SessionStart` or `SessionEnd` handler waits for no other
+            // process here: its wait is left for holding its observation.
+            if matches!(self.job.hook, Hook::SessionStart | Hook::SessionEnd) {
                 // Unset, the handler is stopped at its hook budget.
                 let _ = store.wait_at_most(Duration::ZERO);
             }
-            held_ends::take(self.home, store, &|o| self.audit(o));
+            held_beside::take(self.home, store, &|o| self.audit(o));
             count_untaken(store, self.job.now, &|o| self.audit(o));
         }
         let roots = settings.texts("transcript.roots");
@@ -463,10 +463,18 @@ impl<'j> Recording<'j> {
         self.audit_limited(audited);
         let usable = !in_force.loaded.principal_layer_failed();
         let commitment = self.commitment(input, &redactor, usable);
+        let unheld = |e: &dyn std::fmt::Display| {
+            Unheld::caused("hook observation could not be held:", e, &redact)
+        };
         let held = match opened {
+            // A start observation is never lost to a lock: REC-29 would
+            // take its harness session as not running (REC-28).
+            Some(store) if self.job.hook == Hook::SessionStart => self
+                .hold_or_leave(store, &observation, &redact)
+                .map_err(|e| unheld(&e)),
             Some(mut store) if !holds_nothing => store
                 .hold_observation(&observation, commitment.as_ref())
-                .map_err(|e| Unheld::caused("hook observation could not be held:", &e, &redact))
+                .map_err(|e| unheld(&e))
                 .map(|(_, unordered)| self.unordered(unordered, &redact)),
             _ => Ok(()),
         };
@@ -846,10 +854,15 @@ fn source_name(source: &str) -> String {
     }
 }
 
-/// Takes into `store` each end observation a hook handler held beside
-/// it (REC-28).
-pub(crate) fn take_held_ends(home: &Home, store: &mut Store, audit: &dyn Fn(&Occurrence)) {
-    held_ends::take(home, store, audit);
+/// Takes into `store` each start or end observation a hook handler held
+/// beside it (REC-28).
+pub(crate) fn take_held_beside(home: &Home, store: &mut Store, audit: &dyn Fn(&Occurrence)) {
+    held_beside::take(home, store, audit);
+}
+
+/// Whether such an observation waits to be taken (ENG-42).
+pub(crate) fn held_beside_waiting(home: &Home) -> bool {
+    held_beside::waiting(home)
 }
 
 /// Counts, once each, every `SessionStart` hook observation in `store`

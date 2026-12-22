@@ -185,6 +185,37 @@ fn while_a_hook_observation_waits_outside_the_record_every_result_is_unbound() {
 }
 
 #[test]
+fn while_an_observation_held_beside_the_store_waits_every_result_is_unbound() {
+    let w = World::bound(TREE);
+    let dir = w.p.parinn_home().join("held-observations");
+    crate::tests::owner_only_dirs(&dir);
+    let private = |name: &str, text: &str| {
+        let path = dir.join(name);
+        fs::write(&path, text).unwrap();
+        #[cfg(unix)]
+        fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o600)).unwrap();
+    };
+    // Still being written: not yet waiting.
+    private(".staged", "{");
+    let (_, _, err) = w.make(&[]);
+    assert!(!err.contains("unbound"), "{err}");
+    // The store takes none of it.
+    private(
+        "0011223344556677",
+        r#"{"hook":"SessionStart","harness_session":"s1","at":7}"#,
+    );
+    rusqlite::Connection::open(w.p.parinn_home().join("store.db"))
+        .unwrap()
+        .execute_batch(
+            "CREATE TRIGGER refuse BEFORE INSERT ON hook_observations \
+             BEGIN SELECT RAISE(ABORT, 'refused'); END",
+        )
+        .unwrap();
+
+    assert_every_result_unbound_for(&w, &worktree_matches::Unbound::ObservationPending);
+}
+
+#[test]
 fn a_transcript_make_cannot_ingest_leaves_every_result_unbound() {
     let w = World::bound(TREE);
     let projects = w.p.dir.path().join(".claude").join("projects").join("p");
