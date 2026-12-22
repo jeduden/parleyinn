@@ -6,6 +6,7 @@
 //! (the plan's ruling 2; phase 5 builds the other platforms' key
 //! stores).
 
+pub mod algorithm;
 pub mod certificate;
 pub mod file;
 pub mod key_event;

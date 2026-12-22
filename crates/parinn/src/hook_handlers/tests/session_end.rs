@@ -197,7 +197,7 @@ fn an_end_observation_is_kept_with_no_hook_order_while_the_store_stays_locked() 
         use std::os::unix::fs::PermissionsExt;
 
         let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
-        let dir = p.parinn_home().join("held-ends");
+        let dir = p.parinn_home().join("held-observations");
         assert_eq!(mode(&dir), 0o700);
         for entry in fs::read_dir(&dir).unwrap() {
             assert_eq!(mode(&entry.unwrap().path()), 0o600);
@@ -222,13 +222,13 @@ fn an_end_observation_is_kept_with_no_hook_order_while_the_store_stays_locked() 
     );
 }
 
-/// The held end observations' directory, holding one file of `text`.
+/// The directory of observations held beside the store, holding one file of `text`.
 fn held_end(p: &Process, text: &str) -> PathBuf {
     held_end_named(p, "0011223344556677", text)
 }
 
 fn held_end_named(p: &Process, name: &str, text: &str) -> PathBuf {
-    let dir = p.parinn_home().join("held-ends");
+    let dir = p.parinn_home().join("held-observations");
     crate::tests::owner_only_dirs(&dir);
     let path = dir.join(name);
     fs::write(&path, text).unwrap();
@@ -265,7 +265,7 @@ fn a_held_end_observation_that_does_not_read_is_removed_counted_and_audited() {
     assert!(
         audited[0]
             .1
-            .starts_with("a held end observation does not read:"),
+            .starts_with("an observation held beside the store does not read:"),
         "{audited:?}"
     );
 }
@@ -276,7 +276,10 @@ fn parinn_ingest_takes_a_held_end_observation() {
     hook(&mut p, "SessionStart", |p| {
         session_start(p, "s1", "startup")
     });
-    let path = held_end(&p, r#"{"harness_session":"s1","offset":3,"at":7}"#);
+    let path = held_end(
+        &p,
+        r#"{"hook":"SessionEnd","harness_session":"s1","offset":3,"at":7}"#,
+    );
 
     let transcript = p.transcript("{\"a\":1}\n");
 
@@ -297,7 +300,10 @@ fn a_held_end_observation_the_store_cannot_take_stays_held() {
     hook(&mut p, "SessionStart", |p| {
         session_start(p, "s1", "startup")
     });
-    let path = held_end(&p, r#"{"harness_session":"s1","offset":null,"at":7}"#);
+    let path = held_end(
+        &p,
+        r#"{"hook":"SessionEnd","harness_session":"s1","offset":null,"at":7}"#,
+    );
     rusqlite::Connection::open(p.parinn_home().join("store.db"))
         .unwrap()
         .execute_batch(
@@ -316,7 +322,7 @@ fn a_held_end_observation_the_store_cannot_take_stays_held() {
         audited
             .iter()
             .any(|(counter, d)| counter.as_deref() == Some("hook_failed")
-                && d.starts_with("held end observation could not be held:")
+                && d.starts_with("observation held beside the store could not be taken:")
                 && d.contains("refused")),
         "{audited:?}"
     );
@@ -329,8 +335,8 @@ fn an_end_observation_that_cannot_be_held_beside_a_locked_store_is_counted() {
         session_start(p, "s1", "startup")
     });
     p.hook_budget = Some(Duration::from_millis(500));
-    // A file sits where the directory of held end observations goes.
-    let taken = p.parinn_home().join("held-ends");
+    // A file sits where the directory of observations held beside the store goes.
+    let taken = p.parinn_home().join("held-observations");
     fs::write(&taken, "").unwrap();
     #[cfg(unix)]
     fs::set_permissions(&taken, std::os::unix::fs::PermissionsExt::from_mode(0o600)).unwrap();
@@ -364,22 +370,33 @@ fn parinn_status_counts_a_held_end_observation_that_does_not_read() {
     assert!(
         entries(&p)
             .iter()
-            .any(|(_, d)| d.starts_with("a held end observation does not read:")),
+            .any(|(_, d)| d.starts_with("an observation held beside the store does not read:")),
         "{:?}",
         entries(&p)
     );
 }
 
-/// The details `held_ends::take_with` audits as it takes into `p`'s
+/// The details `held_beside::take_with` audits as it takes into `p`'s
 /// store, removing each taken file with `remove`.
 fn taken(p: &Process, store: &mut Store, remove: &dyn Fn(&Path) -> io::Result<()>) -> Vec<String> {
+    taken_until(p, store, remove, &|| false)
+}
+
+/// [`taken`], stopping once `expired`.
+fn taken_until(
+    p: &Process,
+    store: &mut Store,
+    remove: &dyn Fn(&Path) -> io::Result<()>,
+    expired: &dyn Fn() -> bool,
+) -> Vec<String> {
     let home = Home::locate(Some(p.parinn_home().as_os_str()), None).unwrap();
     let audited = std::cell::RefCell::new(Vec::new());
-    held_ends::take_with(
+    held_beside::take_with(
         &home,
         store,
         &|o| audited.borrow_mut().push(format!("{o:?}")),
         remove,
+        expired,
     );
     audited.into_inner()
 }
@@ -390,14 +407,17 @@ fn a_held_end_observation_taken_but_not_removed_is_counted() {
     hook(&mut p, "SessionStart", |p| {
         session_start(p, "s1", "startup")
     });
-    held_end(&p, r#"{"harness_session":"s1","offset":null,"at":7}"#);
+    held_end(
+        &p,
+        r#"{"hook":"SessionEnd","harness_session":"s1","offset":null,"at":7}"#,
+    );
 
     let audited = taken(&p, &mut store(&p), &|_| Err(io::Error::other("kept")));
 
     assert_eq!(held(&p).len(), 2);
     assert_eq!(audited.len(), 1, "{audited:?}");
     assert!(
-        audited[0].contains("held end observation taken but not removed:")
+        audited[0].contains("observation held beside the store taken but not removed:")
             && audited[0].contains("kept"),
         "{audited:?}"
     );
@@ -413,13 +433,16 @@ fn a_held_end_observation_behind_a_locked_store_waits_uncounted() {
     hook(&mut p, "SessionStart", |p| {
         session_start(p, "s1", "startup")
     });
-    let path = held_end(&p, r#"{"harness_session":"s1","offset":null,"at":7}"#);
+    let path = held_end(
+        &p,
+        r#"{"hook":"SessionEnd","harness_session":"s1","offset":null,"at":7}"#,
+    );
     held_end_named(
         &p,
         "8899aabbccddeeff",
-        r#"{"harness_session":"s1","offset":null,"at":8}"#,
+        r#"{"hook":"SessionEnd","harness_session":"s1","offset":null,"at":8}"#,
     );
-    // A store left at its usual wait, as a hook handler but `SessionEnd` has.
+    // A store left at its usual wait, as a hook handler taking held observations has.
     let mut store = store(&p);
     let other = rusqlite::Connection::open(p.parinn_home().join("store.db")).unwrap();
     other.execute_batch("BEGIN IMMEDIATE").unwrap();
@@ -461,7 +484,7 @@ fn an_unreadable_held_end_observation_that_cannot_be_set_aside_is_counted() {
     assert!(
         audited
             .iter()
-            .any(|a| a.contains("held end observation could not be set aside:")),
+            .any(|a| a.contains("observation held beside the store could not be set aside:")),
         "{audited:?}"
     );
 }
@@ -472,14 +495,102 @@ fn held_end_observations_that_cannot_be_listed_are_counted() {
     hook(&mut p, "SessionStart", |p| {
         session_start(p, "s1", "startup")
     });
-    let path = p.parinn_home().join("held-ends");
+    let path = p.parinn_home().join("held-observations");
     fs::write(&path, "").unwrap();
 
     let audited = taken(&p, &mut store(&p), &|p| fs::remove_file(p));
 
     assert_eq!(audited.len(), 1, "{audited:?}");
     assert!(
-        audited[0].contains("held end observations could not be listed:"),
+        audited[0].contains("observations held beside the store could not be listed:"),
         "{audited:?}"
     );
+}
+
+#[test]
+fn a_hook_handler_with_no_budget_left_takes_nothing_held_and_holds_its_own() {
+    let mut p = Process::new();
+    hook(&mut p, "SessionStart", |p| {
+        session_start(p, "s1", "startup")
+    });
+    let path = held_end(
+        &p,
+        r#"{"hook":"SessionEnd","harness_session":"s1","offset":null,"at":7}"#,
+    );
+    let home = Home::locate(Some(p.parinn_home().as_os_str()), None).unwrap();
+    let sources = Sources {
+        configuration: p.dir.path().join("configuration.toml"),
+        repository: None,
+        managed: p.dir.path().join("managed"),
+        running: configuration::source::OsUser::Known(u32::MAX),
+    };
+    let text = session_start(&p, "s1", "resume");
+    // Its hook budget ends as it starts, so intake's share is nothing.
+    let job = Job {
+        hook: Hook::SessionStart,
+        text: String::new(),
+        home: None,
+        os_home: None,
+        now: NOW,
+        attended: false,
+        ancestry: || None,
+        panics: false,
+        hangs: false,
+        user_git_config: None,
+        deadline: now_instant(),
+        write_margin: WRITE_MARGIN,
+    };
+    let decoded = hook::decode(Hook::SessionStart, &text).unwrap();
+
+    Recording::new(&job, &home, &sources).record(&decoded, None);
+
+    assert!(path.exists(), "left for a later opener");
+    let held = held(&p);
+    let [_, resumed] = held.as_slice() else {
+        panic!("{held:?}");
+    };
+    assert_eq!(resumed.observation.source.as_deref(), Some("resume"));
+}
+
+#[test]
+fn intake_stops_between_files_once_expired_and_the_rest_wait_uncounted() {
+    let mut p = Process::new();
+    hook(&mut p, "SessionStart", |p| {
+        session_start(p, "s1", "startup")
+    });
+    let paths = [
+        held_end(
+            &p,
+            r#"{"hook":"SessionEnd","harness_session":"s1","offset":null,"at":7}"#,
+        ),
+        held_end_named(
+            &p,
+            "8899aabbccddeeff",
+            r#"{"hook":"SessionEnd","harness_session":"s1","offset":null,"at":8}"#,
+        ),
+    ];
+    let waiting = || paths.iter().filter(|path| path.exists()).count();
+    // Expired from the second file on.
+    let checks = std::cell::Cell::new(0);
+
+    let audited = taken_until(&p, &mut store(&p), &|p| fs::remove_file(p), &|| {
+        checks.replace(checks.get() + 1) > 0
+    });
+
+    assert_eq!(audited, Vec::<String>::new());
+    assert_eq!((held(&p).len(), waiting()), (2, 1));
+    assert_eq!(
+        taken(&p, &mut store(&p), &|p| fs::remove_file(p)),
+        Vec::<String>::new()
+    );
+    assert_eq!((held(&p).len(), waiting()), (3, 0));
+}
+
+#[test]
+fn intake_has_half_of_what_is_left_of_the_hook_budget() {
+    let start = now_instant();
+    let after = |millis| start + Duration::from_millis(millis);
+
+    assert_eq!(held_beside::intake_ends(start, after(800)), after(400));
+    assert_eq!(held_beside::intake_ends(after(800), start), after(800));
 }

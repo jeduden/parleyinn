@@ -28,7 +28,7 @@ use record::digest::{Digest, Running};
 use serde_json::Value;
 use store::{Store, StoreError};
 
-use crate::{Context, EXIT_FAILURE, EXIT_OK, EXIT_USAGE};
+use crate::{Context, EXIT_FAILURE, EXIT_OK, EXIT_USAGE, hook_handlers};
 
 mod between;
 mod check;
@@ -262,8 +262,16 @@ fn make_receipt(
         .collect::<Result<Vec<_>, _>>()
         .map_err(Failure::Plan)?;
     let on = Commit { commit, tree };
+    // Looked at before the record is read: one taken meanwhile is then
+    // pending in the store.
+    let waiting = hook_handlers::held_beside_waiting(&home);
+    let lacking = match (ingested, waiting) {
+        (false, _) => Some(Unbound::NotIngested),
+        (true, true) => Some(Unbound::ObservationPending),
+        (true, false) => None,
+    };
     let found = match Store::open_read_only(&home.store()) {
-        Ok(store) => found(&store, &key.public(), &list, &commands, on, ingested)?,
+        Ok(store) => found(&store, &key.public(), &list, &commands, on, lacking)?,
         Err(e @ StoreError::Newer { .. }) => return Err(Failure::Store(e)),
         Err(e) => unopened(ctx, stderr, &e),
     };
@@ -390,23 +398,20 @@ fn ingest_first(ctx: &Context, stderr: &mut dyn Write) -> bool {
 /// [`make::choose`] lets stand on `on`'s tree, each bound to it only as
 /// the record's worktree matches say (REC-27). One the record binds to
 /// another commit's tree is no result of this commit, not even a claim;
-/// a check no run ran has none. Every result is `unbound` when a
-/// transcript was not `ingested`, or while a hook observation waits
-/// outside the record, as the record may then lack a tool call (ENG-42).
+/// a check no run ran has none. Every result is `unbound` for what the
+/// record is already `lacking`, and while a hook observation waits in the
+/// store outside the record, as the record may then lack a tool call
+/// (ENG-42).
 fn found(
     store: &Store,
     node_key: &PublicKey,
     list: &ListOfChecks,
     commands: &[String],
     on: Commit<'_>,
-    ingested: bool,
+    lacking: Option<Unbound>,
 ) -> Result<Found, Failure> {
     let read = read_record(store, node_key, commands, &mut || {}).map_err(Failure::Store)?;
-    let whole = match (ingested, read.pending) {
-        (false, _) => Some(Unbound::NotIngested),
-        (true, true) => Some(Unbound::ObservationPending),
-        (true, false) => None,
-    };
+    let whole = lacking.or_else(|| read.pending.then_some(Unbound::ObservationPending));
     let binding = read.recorded.binding();
     let mut found = Found {
         unread: read.recorded.unread.clone(),
