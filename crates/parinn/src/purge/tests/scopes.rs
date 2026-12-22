@@ -137,3 +137,25 @@ fn ingest_refuses_a_repeated_line_naming_a_purged_event_and_audits_each_refusal(
     assert_eq!(v["counters"]["repeat_of_purged_refused"]["total"], 3);
     assert!(!audit.contains("secret"), "{audit}");
 }
+
+#[test]
+fn what_a_purge_kept_is_said_and_a_long_list_is_cut_and_counted() {
+    let writer = WriterId::parse(&"ab".repeat(32)).unwrap();
+    let kept = Refusal::Kept {
+        address: Address::new(writer, Seq::FIRST),
+        kind: EventKind::PrincipalAct,
+    };
+    let selection = Selection {
+        kept: vec![kept],
+        ..Selection::default()
+    };
+    let ranges: Vec<String> = (0..SHOWN + 2).map(|n| format!("r{n}")).collect();
+
+    let out = said(3, &ranges, &["t".to_owned()], &selection);
+
+    assert!(out.contains("r19 and 2 more; tombstones t"), "{out}");
+    assert!(
+        out.contains("\nkept 1 events of kinds a purge keeps:\n  "),
+        "{out}"
+    );
+}
