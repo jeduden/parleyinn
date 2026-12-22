@@ -205,6 +205,9 @@ block-buffer 0.12.1 (MIT OR Apache-2.0)
 cfg-if 1.0.5 (MIT OR Apache-2.0)
     Copyright [yyyy] [name of copyright owner]
     Copyright (c) 2014 Alex Crichton
+cmov 0.5.4 (Apache-2.0 OR MIT)
+    Copyright [yyyy] [name of copyright owner]
+    Copyright (c) 2022-2026 The RustCrypto Project Developers
 const-oid 0.10.2 (Apache-2.0 OR MIT)
     Copyright [yyyy] [name of copyright owner]
     Copyright (c) 2020-2026 The RustCrypto Project Developers
@@ -214,6 +217,9 @@ cpufeatures 0.3.1 (MIT OR Apache-2.0)
 crypto-common 0.2.2 (MIT OR Apache-2.0)
     Copyright [yyyy] [name of copyright owner]
     Copyright (c) 2021-2026 RustCrypto Developers
+ctutils 0.4.9 (Apache-2.0 OR MIT)
+    Copyright [yyyy] [name of copyright owner]
+    Copyright (c) 2025-2026 The RustCrypto Project Developers
 digest 0.11.3 (MIT OR Apache-2.0)
     Copyright [yyyy] [name of copyright owner]
     Copyright (c) 2017-2025 RustCrypto Developers
@@ -233,6 +239,18 @@ hybrid-array 0.4.15 (MIT OR Apache-2.0)
 indexmap 2.14.2 (Apache-2.0 OR MIT)
     Copyright [yyyy] [name of copyright owner]
     Copyright (c) 2016--2017
+keccak 0.2.2 (Apache-2.0 OR MIT)
+    Copyright [yyyy] [name of copyright owner]
+    Copyright (c) 2018-2026 The RustCrypto Project Developers
+ml-dsa 0.1.3 (Apache-2.0 OR MIT)
+    Copyright 2024 Trail of Bits
+    Copyright (c) 2024-2026 RustCrypto Developers
+module-lattice 0.2.7 (Apache-2.0 OR MIT)
+    Copyright [yyyy] [name of copyright owner]
+    Copyright (c) 2024-2026 RustCrypto Developers
+num-traits 0.2.19 (MIT OR Apache-2.0)
+    Copyright [yyyy] [name of copyright owner]
+    Copyright (c) 2014 The Rust Project Developers
 once_cell 1.21.4 (MIT OR Apache-2.0)
     Copyright [yyyy] [name of copyright owner]
 regex 1.13.1 (MIT OR Apache-2.0)
@@ -250,12 +268,18 @@ sha2 0.11.1 (MIT OR Apache-2.0)
     Copyright (c) 2016 Artyom Pavlov
     Copyright (c) 2009-2013 Mozilla Foundation
     Copyright (c) 2006-2009 Graydon Hoare
+shake 0.1.0 (MIT OR Apache-2.0)
+    Copyright [yyyy] [name of copyright owner]
+    Copyright (c) 2026 The RustCrypto Project Developers
 signature 3.0.0 (Apache-2.0 OR MIT)
     Copyright [yyyy] [name of copyright owner]
     Copyright (c) 2018-2026 RustCrypto Developers
 smallvec 1.16.3 (MIT OR Apache-2.0)
     Copyright [yyyy] [name of copyright owner]
     Copyright (c) 2018 The Servo Project Developers
+sponge-cursor 0.1.0 (MIT OR Apache-2.0)
+    Copyright [yyyy] [name of copyright owner]
+    Copyright (c) 2026 The RustCrypto Project Developers
 typenum 1.20.1 (MIT OR Apache-2.0)
     Copyright 2014 Paho Lurie-Gregg
     Copyright (c) 2014 Paho Lurie-Gregg
@@ -1179,6 +1203,9 @@ block-buffer 0.12.1 (MIT OR Apache-2.0)
 cfg-if 1.0.5 (MIT OR Apache-2.0)
     Copyright [yyyy] [name of copyright owner]
     Copyright (c) 2014 Alex Crichton
+cmov 0.5.4 (Apache-2.0 OR MIT)
+    Copyright [yyyy] [name of copyright owner]
+    Copyright (c) 2022-2026 The RustCrypto Project Developers
 const-oid 0.10.2 (Apache-2.0 OR MIT)
     Copyright [yyyy] [name of copyright owner]
     Copyright (c) 2020-2026 The RustCrypto Project Developers
@@ -1188,6 +1215,9 @@ cpufeatures 0.3.1 (MIT OR Apache-2.0)
 crypto-common 0.2.2 (MIT OR Apache-2.0)
     Copyright [yyyy] [name of copyright owner]
     Copyright (c) 2021-2026 RustCrypto Developers
+ctutils 0.4.9 (Apache-2.0 OR MIT)
+    Copyright [yyyy] [name of copyright owner]
+    Copyright (c) 2025-2026 The RustCrypto Project Developers
 digest 0.11.3 (MIT OR Apache-2.0)
     Copyright [yyyy] [name of copyright owner]
     Copyright (c) 2017-2025 RustCrypto Developers
@@ -1218,12 +1248,24 @@ indexmap 2.14.2 (Apache-2.0 OR MIT)
     Copyright [yyyy] [name of copyright owner]
     Copyright (c) 2016--2017
 itoa 1.0.18 (MIT OR Apache-2.0)
+keccak 0.2.2 (Apache-2.0 OR MIT)
+    Copyright [yyyy] [name of copyright owner]
+    Copyright (c) 2018-2026 The RustCrypto Project Developers
 libc 0.2.190 (MIT OR Apache-2.0)
     Copyright (c) The Rust Project Developers
 libsqlite3-sys 0.39.1 (MIT)
     Copyright (c) 2014 The rusqlite developers
+ml-dsa 0.1.3 (Apache-2.0 OR MIT)
+    Copyright 2024 Trail of Bits
+    Copyright (c) 2024-2026 RustCrypto Developers
+module-lattice 0.2.7 (Apache-2.0 OR MIT)
+    Copyright [yyyy] [name of copyright owner]
+    Copyright (c) 2024-2026 RustCrypto Developers
 musl C library (MIT)
     Copyright © 2005-2020 Rich Felker, et al.
+num-traits 0.2.19 (MIT OR Apache-2.0)
+    Copyright [yyyy] [name of copyright owner]
+    Copyright (c) 2014 The Rust Project Developers
 once_cell 1.21.4 (MIT OR Apache-2.0)
     Copyright [yyyy] [name of copyright owner]
 pin-project-lite 0.2.19 (Apache-2.0 OR MIT)
@@ -1248,12 +1290,18 @@ sha2 0.11.1 (MIT OR Apache-2.0)
     Copyright (c) 2016 Artyom Pavlov
     Copyright (c) 2009-2013 Mozilla Foundation
     Copyright (c) 2006-2009 Graydon Hoare
+shake 0.1.0 (MIT OR Apache-2.0)
+    Copyright [yyyy] [name of copyright owner]
+    Copyright (c) 2026 The RustCrypto Project Developers
 signature 3.0.0 (Apache-2.0 OR MIT)
     Copyright [yyyy] [name of copyright owner]
     Copyright (c) 2018-2026 RustCrypto Developers
 smallvec 1.16.3 (MIT OR Apache-2.0)
     Copyright [yyyy] [name of copyright owner]
     Copyright (c) 2018 The Servo Project Developers
+sponge-cursor 0.1.0 (MIT OR Apache-2.0)
+    Copyright [yyyy] [name of copyright owner]
+    Copyright (c) 2026 The RustCrypto Project Developers
 toml 1.1.8+spec-1.1.0 (MIT OR Apache-2.0)
     Copyright (c) Individual contributors
 toml_datetime 1.1.2+spec-1.1.0 (MIT OR Apache-2.0)
