@@ -15,9 +15,8 @@ tests hold ML-DSA-87 to published FIPS 204 vectors.
 RED. A unit test signs and verifies with an ML-DSA-87 key kept as its
 seed, and refuses an altered message and an altered signature.
 
-GREEN. Add ADR-2612081000, "ML-DSA-87 through the `ml-dsa` crate",
-from the project files (`pq-migration/pending/`), and mark it accepted.
-Take `ml-dsa` 0.1.3 or newer and check its advisories again. List its
+GREEN. Mark ADR-2612081000, "ML-DSA-87 through the `ml-dsa` crate",
+accepted. Take `ml-dsa` 0.1.3 or newer and check its advisories again. List its
 tree in the reach test. Run the `unsafe` scan the ADR asks for. Add the
 license texts. Record in the Handoff the sign and verify times, the peak
 stack in a debug build, and the growth of the executable.

@@ -8,6 +8,9 @@ result: false
 
 Requirements. PRV-11 and PRV-12 as phase 6 wrote them.
 
+Start after phase 5 of plan 2612220757, so certificates and key events
+are signed over their MessagePack bytes.
+
 BDD coverage decision: `@PRV-11` passes with its new steps.
 
 RED. A seat certificate or key event with one signature of the two is

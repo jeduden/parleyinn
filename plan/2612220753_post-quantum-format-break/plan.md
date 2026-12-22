@@ -79,19 +79,20 @@ dual reader, which the no-compatibility rule rules out.
 ## Execution
 
 Phases 1, 4, 5 and 6 can start now, side by side. Each other phase
-starts once the phases it needs have merged.
+starts once the phases it needs have merged. "MP 5" is phase 5 of plan
+2612220757.
 
-| Phase | Model | Needs   | Gate                                                            |
-| ----- | ----- | ------- | --------------------------------------------------------------- |
-| 1     | opus  | none    | `@REC-17` passes with a SHA-384 commitment that names its hash  |
-| 2     | opus  | 1       | `parinn verify` exits 3 on an unknown hash and counts it        |
-| 3     | opus  | 2       | `parinn verify` passes on SHA-384 canonical digests only        |
-| 4     | opus  | none    | An untagged key or signature is refused; `@PRV-11` passes       |
-| 5     | opus  | none    | The reach test, `cargo deny` and the ENG-18 scenario pass       |
-| 6     | opus  | none    | The scenario gate passes; the ENG-29 approval is recorded       |
-| 7     | opus  | 1, 4, 5 | The genesis step of `@PRV-12` holds on the composite commitment |
-| 8     | opus  | 6, 7    | An Ed25519-only certificate is refused, counted and audited     |
-| 9     | opus  | 4, 5, 6 | `result-receipt check` refuses an Ed25519-only receipt          |
+| Phase | Model | Needs      | Gate                                                            |
+| ----- | ----- | ---------- | --------------------------------------------------------------- |
+| 1     | opus  | none       | `@REC-17` passes with a SHA-384 commitment that names its hash  |
+| 2     | opus  | 1          | `parinn verify` exits 3 on an unknown hash and counts it        |
+| 3     | opus  | 2          | `parinn verify` passes on SHA-384 canonical digests only        |
+| 4     | opus  | none       | An untagged key or signature is refused; `@PRV-11` passes       |
+| 5     | opus  | none       | The reach test, `cargo deny` and the ENG-18 scenario pass       |
+| 6     | opus  | none       | The scenario gate passes; the ENG-29 approval is recorded       |
+| 7     | opus  | 1, 4, 5    | The genesis step of `@PRV-12` holds on the composite commitment |
+| 8     | opus  | 6, 7, MP 5 | An Ed25519-only certificate is refused, counted and audited     |
+| 9     | opus  | 4, 5, 6    | `result-receipt check` refuses an Ed25519-only receipt          |
 
 ## Phases
 
