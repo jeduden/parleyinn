@@ -1,7 +1,7 @@
 ---
 id: 2610031222
 title: "Sandboxed agents: the boundary ParleyInn's owner acts rest on"
-status: "🔲"
+status: "🔳"
 summary: >-
   Eight residual risks (R1 to R8, §6.1) remain while an agent runs
   unsandboxed as the user's own OS user: it can type into the harness,
@@ -154,7 +154,7 @@ footer: |
 
 | #   | Status | Phase                                                    |
 | --- | ------ | -------------------------------------------------------- |
-| 1   | 🔲     | [A conformance probe for the residual risks](phase-1.md) |
+| 1   | 🔳     | [A conformance probe for the residual risks](phase-1.md) |
 <?/catalog?>
 
 ## Acceptance Criteria
