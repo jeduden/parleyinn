@@ -10,7 +10,7 @@ use std::fmt::Display;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use administration::home::Home;
 use audit::entry::{Counter, Kind, Occurrence};
@@ -25,6 +25,13 @@ use super::{Recording, Unheld, now_instant, redactor_for};
 const DIR: &str = "held-observations";
 
 impl Recording<'_> {
+    /// Whether intake of the observations held beside the store has used
+    /// up its share of the hook budget, counted from this call.
+    pub(super) fn intake_expiry(&self) -> impl Fn() -> bool + use<> {
+        let until = intake_ends(now_instant(), self.job.deadline);
+        move || now_instant() >= until
+    }
+
     /// Holds the end observation of the harness session `input` names
     /// (REC-28): its harness session alone, never the hook input's
     /// `reason`, `cwd` or transcript path, placed, as a worktree match
@@ -143,24 +150,44 @@ pub(super) fn waiting(home: &Home) -> bool {
     files(home).map_or(true, |files| !files.is_empty())
 }
 
-/// Takes each observation held beside `home`'s store into `store`,
-/// removing its file once held. It never waits for another process's write
-/// lock, as a hook handler has its hook budget (NFR-02): at the first one
-/// it finds it stops, and the rest wait for a later opener. A file that
-/// does not read is set aside under a name no taker reads. Each failure
-/// but a locked store's, which only waits, is counted and audited with its
-/// cause through `audit` (I6). Two openers that take one at once hold it
-/// twice, and neither copy orders anything.
+/// Takes each observation held beside `home`'s store into `store`: see
+/// [`take_until`]. For a caller with no hook budget.
 pub(super) fn take(home: &Home, store: &mut Store, audit: &dyn Fn(&Occurrence)) {
-    take_with(home, store, audit, &|path| fs::remove_file(path));
+    take_until(home, store, audit, &|| false);
 }
 
-/// [`take`], removing each held file with `remove`.
+/// Takes each observation held beside `home`'s store into `store`,
+/// removing its file once held, until `expired`: it is checked before each
+/// file, and the rest wait for a later opener. It never waits for another
+/// process's write lock, as a hook handler has its hook budget (NFR-02): at
+/// the first one it finds it stops, and the rest wait too. A file that does
+/// not read is set aside under a name no taker reads. Each failure but a
+/// locked store's, which only waits, is counted and audited with its cause
+/// through `audit` (I6). Two openers that take one at once hold it twice,
+/// and neither copy orders anything.
+pub(super) fn take_until(
+    home: &Home,
+    store: &mut Store,
+    audit: &dyn Fn(&Occurrence),
+    expired: &dyn Fn() -> bool,
+) {
+    take_with(home, store, audit, &|path| fs::remove_file(path), expired);
+}
+
+/// When intake, starting at `start`, has used up its share of a hook
+/// budget ending at `deadline`: half of what is left, so the rest is the
+/// handler's own record and restore block (NFR-02, I9).
+pub(super) fn intake_ends(start: Instant, deadline: Instant) -> Instant {
+    start + deadline.saturating_duration_since(start) / 2
+}
+
+/// [`take_until`], removing each held file with `remove`.
 pub(super) fn take_with(
     home: &Home,
     store: &mut Store,
     audit: &dyn Fn(&Occurrence),
     remove: &dyn Fn(&Path) -> io::Result<()>,
+    expired: &dyn Fn() -> bool,
 ) {
     let failed = |detail, e: &dyn Display| audit_failure(audit, "hook", detail, e);
     let files = match files(home) {
@@ -175,6 +202,9 @@ pub(super) fn take_with(
     // Unset, a locked store is waited for, up to its usual wait.
     let _ = store.wait_at_most(Duration::ZERO);
     for path in files {
+        if expired() {
+            break;
+        }
         match read(&path) {
             Ok(observation) => {
                 // The audit entry names the hook whose observation it is.

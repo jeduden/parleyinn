@@ -59,3 +59,7 @@ signatures. The default features stay on: precomputed tables, and
 - ADR-2612061900 supersedes in part its recovery keys: they are a
   composite of an Ed25519 key and an ML-DSA-87 key, and the key events
   hold hybrid signatures.
+- [ADR-2612221240](ADR-2612221240-messagepack-record-encoding.md) supersedes
+  in part this record's canonical encoding: the record's moves from RFC 8785 to
+  MessagePack. RFC 8785 is what the code writes until plan 2612220757 switches
+  it, and stays for the audit chain and result receipts.

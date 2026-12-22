@@ -166,6 +166,7 @@ impl World {
             DeviceKey::fetch(home.key_store().as_ref(), &Entry::device())
                 .unwrap()
                 .public()
+                .to_hex()
         };
         let checks = self.checks();
         let keys = self.file("keys.txt", &format!("# keys\n{key}\n"));

@@ -423,7 +423,8 @@ impl<'j> Recording<'j> {
         let redact = counting(&redactor, &limited);
         self.audit_drift(decoded, &redactor);
         if let Some(store) = opened.as_mut() {
-            held_beside::take(self.home, store, &|o| self.audit(o));
+            let expired = self.intake_expiry();
+            held_beside::take_until(self.home, store, &|o| self.audit(o), &expired);
             // A `SessionStart` or `SessionEnd` handler waits for no other
             // process here: its wait is left for holding its observation.
             if matches!(self.job.hook, Hook::SessionStart | Hook::SessionEnd) {

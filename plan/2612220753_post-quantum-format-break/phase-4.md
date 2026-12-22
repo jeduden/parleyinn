@@ -1,7 +1,7 @@
 ---
 n: 4
 title: "Every key and signature names its algorithm"
-status: "🔲"
+status: "✅"
 result: false
 ---
 # Phase 4: every key and signature names its algorithm

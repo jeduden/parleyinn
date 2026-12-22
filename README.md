@@ -38,7 +38,8 @@ Underneath, every run stays on your machines unless you turn on peers.
 Your pinned constraints come back word for word after each compaction,
 or named when the budget leaves them out. Agents recall history only
 when they ask, each item enveloped with its trust level, and nothing
-untrusted reaches them unless they ask or you act.
+untrusted reaches them unless they ask or you act (tests: `@SEC-15` and
+`@SEC-06`).
 
 ## Milestones
 
