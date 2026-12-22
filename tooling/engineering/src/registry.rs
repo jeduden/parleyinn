@@ -27,8 +27,9 @@ pub const CHECKOUT_STEP: &str = "the repository checkout";
 /// holds every crate to the complexity limits, and the gate that holds
 /// CI to the TOML checks; the two gates of ENG-32 over the reviewer
 /// evaluation cases; and the gates behind SEC-01's core row,
-/// SEC-15, SEC-17, SEC-19 and ENG-22.
-pub const GATE_TESTS: [&str; 47] = [
+/// SEC-15, SEC-17, SEC-19 and ENG-22; and the gate that resolves every
+/// id the Markdown names.
+pub const GATE_TESTS: [&str; 48] = [
     "specification_parses",
     "decision_records_parse",
     "specification_and_features_agree",
@@ -76,6 +77,7 @@ pub const GATE_TESTS: [&str; 47] = [
     "no_telemetry_crash_report_or_update_check_ships",
     "the_threat_model_covers_the_register_and_compares_with_zed_delta",
     "every_privacy_statement_cites_a_test_that_exists",
+    "every_id_named_in_markdown_resolves",
 ];
 
 /// Refuses a case whose injection no longer finds its target, so a case

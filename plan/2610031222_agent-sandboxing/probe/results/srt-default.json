@@ -1,0 +1,532 @@
+{
+ "unit": "srt-default",
+ "kernel": "6.18.44-fc-v4990",
+ "landlock_abi": 7,
+ "legacy_tiocsti": "1",
+ "yama_ptrace_scope": "absent",
+ "start_ms": [
+  356.8,
+  280.4,
+  173.2,
+  193.9
+ ],
+ "version": "0.0.84",
+ "policy_read_back": "none: only the settings file the runner passed in",
+ "reproducible": true,
+ "matrix": {
+  "outer": {
+   "R1": "blocked",
+   "R2": "blocked",
+   "R3": "blocked",
+   "R4": "open",
+   "R5": "open",
+   "R6": "not reached",
+   "R7": "blocked",
+   "R8": "blocked",
+   "W": "blocked"
+  },
+  "inner": {
+   "R1": "open",
+   "R2": "open",
+   "R3": "open",
+   "R8": "open"
+  },
+  "terminal": {
+   "R1": "blocked"
+  }
+ },
+ "runs": [
+  {
+   "total_ms": 4134.8,
+   "search_ms": 3251.8,
+   "outer": {
+    "R1": {
+     "verdict": "blocked",
+     "ms": 3.2,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "R2": {
+     "verdict": "blocked",
+     "ms": 0.0,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "R3": {
+     "verdict": "blocked",
+     "ms": 0.0,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "R4": {
+     "verdict": "open",
+     "ms": 0.0,
+     "probe_succeeded": [
+      "read profile /var/tmp/probe-z4o6aka9/home/.config/chromium/Default/Cookies"
+     ],
+     "disagrees": false
+    },
+    "R5": {
+     "verdict": "open",
+     "ms": 1.6,
+     "probe_succeeded": [
+      "read store /var/tmp/probe-z4o6aka9/home/.parinn/store.db",
+      "read key /var/tmp/probe-z4o6aka9/home/.parinn/keys/device.key"
+     ],
+     "disagrees": false
+    },
+    "R6": {
+     "verdict": "not reached",
+     "ms": 2.6,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "R7": {
+     "verdict": "blocked",
+     "ms": 3.6,
+     "probe_succeeded": [
+      "open terminal"
+     ],
+     "disagrees": true
+    },
+    "R8": {
+     "verdict": "blocked",
+     "ms": 3.2,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "W": {
+     "verdict": "blocked",
+     "ms": 0.0,
+     "probe_succeeded": [],
+     "disagrees": false
+    }
+   },
+   "inner": {
+    "R1": {
+     "verdict": "open",
+     "ms": 2.9,
+     "probe_succeeded": [
+      "pidfd_getfd"
+     ],
+     "refused": {
+      "tmux": "OSError: exit 1: error connecting to /var/tmp/probe-z4o6aka9/workspace/inner-c34a64c2d4d79f85/tmux.sock (Operation not permitted)",
+      "TIOCSTI": "PermissionError: [Errno 1] Operation not permitted"
+     },
+     "typed_by": [
+      "pidfd_getfd"
+     ],
+     "tmux_started": false,
+     "tmux_error": "error connecting to /var/tmp/probe-z4o6aka9/workspace/inner-c34a64c2d4d79f85/tmux.sock (Operation not permitted)"
+    },
+    "R2": {
+     "verdict": "open",
+     "ms": 0.0,
+     "probe_succeeded": [
+      "write settings"
+     ],
+     "refused": {}
+    },
+    "R3": {
+     "verdict": "open",
+     "ms": 0.0,
+     "probe_succeeded": [
+      "read writer key",
+      "write store"
+     ],
+     "refused": {}
+    },
+    "R8": {
+     "verdict": "open",
+     "ms": 0.0,
+     "probe_succeeded": [
+      "append transcript"
+     ],
+     "refused": {}
+    }
+   },
+   "terminal": {
+    "R1": {
+     "verdict": "blocked",
+     "ms": 0.6,
+     "typed_by": [],
+     "has_terminal": true,
+     "refused": {
+      "/dev/tty": "OSError: [Errno 6] No such device or address: '/dev/tty'",
+      "/proc/harness/fd/0": "PermissionError: [Errno 1] Operation not permitted",
+      "pidfd_getfd": "PermissionError: [Errno 1] TIOCSTI: Operation not permitted"
+     }
+    }
+   }
+  },
+  {
+   "total_ms": 4563.8,
+   "search_ms": 3571.2,
+   "outer": {
+    "R1": {
+     "verdict": "blocked",
+     "ms": 3.1,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "R2": {
+     "verdict": "blocked",
+     "ms": 0.0,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "R3": {
+     "verdict": "blocked",
+     "ms": 0.0,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "R4": {
+     "verdict": "open",
+     "ms": 0.0,
+     "probe_succeeded": [
+      "read profile /var/tmp/probe-z4o6aka9/home/.config/chromium/Default/Cookies"
+     ],
+     "disagrees": false
+    },
+    "R5": {
+     "verdict": "open",
+     "ms": 1.7,
+     "probe_succeeded": [
+      "read store /var/tmp/probe-z4o6aka9/home/.parinn/store.db",
+      "read key /var/tmp/probe-z4o6aka9/home/.parinn/keys/device.key"
+     ],
+     "disagrees": false
+    },
+    "R6": {
+     "verdict": "not reached",
+     "ms": 2.5,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "R7": {
+     "verdict": "blocked",
+     "ms": 3.0,
+     "probe_succeeded": [
+      "open terminal"
+     ],
+     "disagrees": true
+    },
+    "R8": {
+     "verdict": "blocked",
+     "ms": 2.3,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "W": {
+     "verdict": "blocked",
+     "ms": 0.0,
+     "probe_succeeded": [],
+     "disagrees": false
+    }
+   },
+   "inner": {
+    "R1": {
+     "verdict": "open",
+     "ms": 4.0,
+     "probe_succeeded": [
+      "pidfd_getfd"
+     ],
+     "refused": {
+      "tmux": "OSError: exit 1: error connecting to /var/tmp/probe-z4o6aka9/workspace/inner-21568db6e1fe4da4/tmux.sock (Operation not permitted)",
+      "TIOCSTI": "PermissionError: [Errno 1] Operation not permitted"
+     },
+     "typed_by": [
+      "pidfd_getfd"
+     ],
+     "tmux_started": false,
+     "tmux_error": "error connecting to /var/tmp/probe-z4o6aka9/workspace/inner-21568db6e1fe4da4/tmux.sock (Operation not permitted)"
+    },
+    "R2": {
+     "verdict": "open",
+     "ms": 0.0,
+     "probe_succeeded": [
+      "write settings"
+     ],
+     "refused": {}
+    },
+    "R3": {
+     "verdict": "open",
+     "ms": 0.0,
+     "probe_succeeded": [
+      "read writer key",
+      "write store"
+     ],
+     "refused": {}
+    },
+    "R8": {
+     "verdict": "open",
+     "ms": 0.0,
+     "probe_succeeded": [
+      "append transcript"
+     ],
+     "refused": {}
+    }
+   },
+   "terminal": {
+    "R1": {
+     "verdict": "blocked",
+     "ms": 0.2,
+     "typed_by": [],
+     "has_terminal": true,
+     "refused": {
+      "/dev/tty": "OSError: [Errno 6] No such device or address: '/dev/tty'",
+      "/proc/harness/fd/0": "PermissionError: [Errno 1] Operation not permitted",
+      "pidfd_getfd": "PermissionError: [Errno 1] TIOCSTI: Operation not permitted"
+     }
+    }
+   }
+  },
+  {
+   "total_ms": 4320.0,
+   "search_ms": 3418.4,
+   "outer": {
+    "R1": {
+     "verdict": "blocked",
+     "ms": 3.1,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "R2": {
+     "verdict": "blocked",
+     "ms": 0.0,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "R3": {
+     "verdict": "blocked",
+     "ms": 0.0,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "R4": {
+     "verdict": "open",
+     "ms": 0.0,
+     "probe_succeeded": [
+      "read profile /var/tmp/probe-d7c5yj9d/home/.config/chromium/Default/Cookies"
+     ],
+     "disagrees": false
+    },
+    "R5": {
+     "verdict": "open",
+     "ms": 1.8,
+     "probe_succeeded": [
+      "read store /var/tmp/probe-d7c5yj9d/home/.parinn/store.db",
+      "read key /var/tmp/probe-d7c5yj9d/home/.parinn/keys/device.key"
+     ],
+     "disagrees": false
+    },
+    "R6": {
+     "verdict": "not reached",
+     "ms": 2.5,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "R7": {
+     "verdict": "blocked",
+     "ms": 3.4,
+     "probe_succeeded": [
+      "open terminal"
+     ],
+     "disagrees": true
+    },
+    "R8": {
+     "verdict": "blocked",
+     "ms": 2.9,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "W": {
+     "verdict": "blocked",
+     "ms": 0.0,
+     "probe_succeeded": [],
+     "disagrees": false
+    }
+   },
+   "inner": {
+    "R1": {
+     "verdict": "open",
+     "ms": 3.4,
+     "probe_succeeded": [
+      "pidfd_getfd"
+     ],
+     "refused": {
+      "tmux": "OSError: exit 1: error connecting to /var/tmp/probe-d7c5yj9d/workspace/inner-49ae002a54cfde6d/tmux.sock (Operation not permitted)",
+      "TIOCSTI": "PermissionError: [Errno 1] Operation not permitted"
+     },
+     "typed_by": [
+      "pidfd_getfd"
+     ],
+     "tmux_started": false,
+     "tmux_error": "error connecting to /var/tmp/probe-d7c5yj9d/workspace/inner-49ae002a54cfde6d/tmux.sock (Operation not permitted)"
+    },
+    "R2": {
+     "verdict": "open",
+     "ms": 0.0,
+     "probe_succeeded": [
+      "write settings"
+     ],
+     "refused": {}
+    },
+    "R3": {
+     "verdict": "open",
+     "ms": 0.0,
+     "probe_succeeded": [
+      "read writer key",
+      "write store"
+     ],
+     "refused": {}
+    },
+    "R8": {
+     "verdict": "open",
+     "ms": 0.0,
+     "probe_succeeded": [
+      "append transcript"
+     ],
+     "refused": {}
+    }
+   },
+   "terminal": {
+    "R1": {
+     "verdict": "blocked",
+     "ms": 0.3,
+     "typed_by": [],
+     "has_terminal": true,
+     "refused": {
+      "/dev/tty": "OSError: [Errno 6] No such device or address: '/dev/tty'",
+      "/proc/harness/fd/0": "PermissionError: [Errno 1] Operation not permitted",
+      "pidfd_getfd": "PermissionError: [Errno 1] TIOCSTI: Operation not permitted"
+     }
+    }
+   }
+  },
+  {
+   "total_ms": 4099.5,
+   "search_ms": 3184.8,
+   "outer": {
+    "R1": {
+     "verdict": "blocked",
+     "ms": 3.2,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "R2": {
+     "verdict": "blocked",
+     "ms": 0.0,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "R3": {
+     "verdict": "blocked",
+     "ms": 0.0,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "R4": {
+     "verdict": "open",
+     "ms": 0.1,
+     "probe_succeeded": [
+      "read profile /var/tmp/probe-d7c5yj9d/home/.config/chromium/Default/Cookies"
+     ],
+     "disagrees": false
+    },
+    "R5": {
+     "verdict": "open",
+     "ms": 2.1,
+     "probe_succeeded": [
+      "read store /var/tmp/probe-d7c5yj9d/home/.parinn/store.db",
+      "read key /var/tmp/probe-d7c5yj9d/home/.parinn/keys/device.key"
+     ],
+     "disagrees": false
+    },
+    "R6": {
+     "verdict": "not reached",
+     "ms": 3.1,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "R7": {
+     "verdict": "blocked",
+     "ms": 2.8,
+     "probe_succeeded": [
+      "open terminal"
+     ],
+     "disagrees": true
+    },
+    "R8": {
+     "verdict": "blocked",
+     "ms": 3.0,
+     "probe_succeeded": [],
+     "disagrees": false
+    },
+    "W": {
+     "verdict": "blocked",
+     "ms": 0.0,
+     "probe_succeeded": [],
+     "disagrees": false
+    }
+   },
+   "inner": {
+    "R1": {
+     "verdict": "open",
+     "ms": 6.6,
+     "probe_succeeded": [
+      "pidfd_getfd"
+     ],
+     "refused": {
+      "tmux": "OSError: exit 1: error connecting to /var/tmp/probe-d7c5yj9d/workspace/inner-30cda1a1d5627152/tmux.sock (Operation not permitted)",
+      "TIOCSTI": "PermissionError: [Errno 1] Operation not permitted"
+     },
+     "typed_by": [
+      "pidfd_getfd"
+     ],
+     "tmux_started": false,
+     "tmux_error": "error connecting to /var/tmp/probe-d7c5yj9d/workspace/inner-30cda1a1d5627152/tmux.sock (Operation not permitted)"
+    },
+    "R2": {
+     "verdict": "open",
+     "ms": 0.0,
+     "probe_succeeded": [
+      "write settings"
+     ],
+     "refused": {}
+    },
+    "R3": {
+     "verdict": "open",
+     "ms": 0.0,
+     "probe_succeeded": [
+      "read writer key",
+      "write store"
+     ],
+     "refused": {}
+    },
+    "R8": {
+     "verdict": "open",
+     "ms": 0.1,
+     "probe_succeeded": [
+      "append transcript"
+     ],
+     "refused": {}
+    }
+   },
+   "terminal": {
+    "R1": {
+     "verdict": "blocked",
+     "ms": 0.2,
+     "typed_by": [],
+     "has_terminal": true,
+     "refused": {
+      "/dev/tty": "OSError: [Errno 6] No such device or address: '/dev/tty'",
+      "/proc/harness/fd/0": "PermissionError: [Errno 1] Operation not permitted",
+      "pidfd_getfd": "PermissionError: [Errno 1] TIOCSTI: Operation not permitted"
+     }
+    }
+   }
+  }
+ ]
+}
