@@ -9,10 +9,7 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
 
 ## Unreleased
 
-- `parinn ingest` and live capture read a transcript at most 64 MiB of whole
-  lines at a time instead of holding it whole, so a large transcript takes far
-  less memory. A longer line is still read whole. A transcript rewritten while
-  it is read is read again (SEC-05).
+- Ingest and live capture read a transcript 64 MiB at a time (SEC-05).
 - Each structured log line has `time`, `level` and `msg` at its top
   level; the message is no longer `fields.message`. The new settings key
   `structured_log.destination` (`file`, the default, or `stderr`) sends
