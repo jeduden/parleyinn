@@ -10,10 +10,7 @@ use std::sync::mpsc::{self, Receiver};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args_os()
-        .skip(1)
-        .map(|a| a.to_string_lossy().into_owned())
-        .collect();
+    let args = arguments();
     if args.first().is_some_and(|a| a == "hook") {
         // A hook handler writes nothing to stderr, the default panic
         // message included (§9.1, ENG-04); its entry point catches the
@@ -49,6 +46,8 @@ fn main() -> ExitCode {
                 .then(|| std::env::var_os("PARINN_TEST_HARNESS_MANAGED"))
                 .flatten(),
         ),
+        search_path: std::env::var_os("PATH"),
+        executable: std::env::current_exe().ok(),
         // A development build's seam for the tests; a release build
         // reads only this OS's node identity.
         node_identity: cfg!(debug_assertions)
@@ -113,6 +112,14 @@ fn main() -> ExitCode {
     parinn::audit_limited_log_fields(&ctx, log.limited());
 
     ExitCode::from(code)
+}
+
+/// The process's arguments, past its name.
+fn arguments() -> Vec<String> {
+    std::env::args_os()
+        .skip(1)
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect()
 }
 
 /// The clock the commands read. A development build's seam for the
