@@ -68,3 +68,27 @@ fn an_ingested_transcript_s_spans_are_listed() {
     assert_eq!(code, crate::EXIT_OK, "{err}");
     assert!(out.ends_with("user_turn open\n"), "{out}");
 }
+
+#[test]
+fn a_newer_store_or_a_loose_home_fails_saying_why() {
+    let process = Process::new();
+    let path = process.transcript("x\n");
+    let (code, _, err) = process.invoke(&["ingest", "--path", &path], &DEV);
+    assert_eq!(code, crate::EXIT_OK, "{err}");
+
+    rusqlite::Connection::open(process.parinn_home().join("store.db"))
+        .unwrap()
+        .execute(
+            "UPDATE meta SET value = '9' WHERE key = 'schema_version'",
+            [],
+        )
+        .unwrap();
+    let (code, _, err) = process.invoke(&["landmark", "list"], &DEV);
+    assert_eq!(code, crate::EXIT_INTEGRITY);
+    assert!(err.contains("newer than this parinn's"), "{err}");
+
+    crate::tests::set_mode(&process.parinn_home(), 0o777);
+    let (code, _, err) = process.invoke(&["landmark", "list"], &DEV);
+    assert_eq!(code, crate::EXIT_FAILURE);
+    assert!(err.starts_with("parinn landmark list: "), "{err}");
+}

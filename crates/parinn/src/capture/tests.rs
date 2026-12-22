@@ -969,3 +969,15 @@ fn a_rewritten_transcript_left_waiting_for_parinn_ingest_is_audited_once_per_wai
     running.poll();
     assert_eq!(waits(), 2, "a rewrite after that waits again");
 }
+
+#[test]
+fn run_ends_that_cannot_be_recorded_are_audited() {
+    let f = Fixture::new();
+    f.home.create().unwrap();
+    let mut running = f.running(Some(HARNESS), None);
+
+    // A home no node started in has no device seat to record them in.
+    running.record_run_ends();
+
+    assert_eq!(f.counted(), ["live_ingest_failed"]);
+}

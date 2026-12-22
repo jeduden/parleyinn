@@ -137,3 +137,19 @@ fn a_session_observation_says_start_or_end_and_other_events_say_nothing() {
     let recall = Facts::of(EventKind::Recall, Some(&json!({"line": 3})));
     assert_eq!(recall, Facts::default());
 }
+
+#[test]
+fn a_line_that_is_no_object_keeps_only_its_number() {
+    let facts = Facts::of(
+        EventKind::TranscriptLine,
+        Some(&json!({"line": 4, "text": "[1]"})),
+    );
+
+    assert_eq!(
+        facts,
+        Facts {
+            line: Some(4),
+            ..Facts::default()
+        }
+    );
+}

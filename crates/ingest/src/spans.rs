@@ -164,25 +164,23 @@ impl Across {
             };
             if split {
                 done.extend(open.take().map(|o| (o.first_line, o.span)));
-                open = Some(Open {
-                    span: Span {
-                        run: run.clone(),
-                        writer: log.writer,
-                        from: *seq,
-                        to: *seq,
-                        start: start.unwrap_or(Start::Run),
-                        closed: false,
-                    },
-                    first_line: facts.line.unwrap_or(0),
-                    lined: false,
-                });
             }
-            if let Some(o) = &mut open {
-                o.span.to = *seq;
-                o.lined |= facts.line.is_some();
-                if o.first_line == 0 {
-                    o.first_line = facts.line.unwrap_or(0);
-                }
+            let o = open.get_or_insert_with(|| Open {
+                span: Span {
+                    run: run.clone(),
+                    writer: log.writer,
+                    from: *seq,
+                    to: *seq,
+                    start: start.unwrap_or(Start::Run),
+                    closed: false,
+                },
+                first_line: 0,
+                lined: false,
+            });
+            o.span.to = *seq;
+            o.lined |= facts.line.is_some();
+            if o.first_line == 0 {
+                o.first_line = facts.line.unwrap_or(0);
             }
         }
         done.extend(open.map(|o| (o.first_line, o.span)));

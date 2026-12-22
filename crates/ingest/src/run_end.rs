@@ -140,24 +140,20 @@ impl<'l> Runs<'l> {
     }
 
     fn writer(&mut self, log: &'l Log) {
-        let Some(mut run) = log.events.iter().find_map(|(_, f)| f.run.clone()) else {
+        let named = log.events.iter().find_map(|(_, f)| f.run.clone());
+        let (Some(mut run), Some((last, _))) = (named, log.events.last()) else {
             return;
         };
+        let head = Address::new(log.writer, *last);
         let (mut latest, mut observed) = (0, None);
-        let mut head = None;
         for (seq, facts) in &log.events {
-            let address = Address::new(log.writer, *seq);
             if let Some(named) = &facts.run {
                 run = named.clone();
             }
             latest = latest.max(facts.line.unwrap_or(0));
             observed = facts.session_observed.or(observed);
-            head = Some(address);
-            self.event(&run, address, facts);
+            self.event(&run, Address::new(log.writer, *seq), facts);
         }
-        let Some(head) = head else {
-            return;
-        };
         let newer = self
             .heads
             .get(&run)
@@ -372,14 +368,12 @@ impl Tracker {
     ) -> Result<(), StoreError> {
         for seat in store.seats()?.iter().filter(|s| !is_device_seat(s)) {
             let cursor = self.writers.entry(seat.writer).or_default();
-            while !cursor.skipped {
-                let next = cursor
-                    .events
-                    .last()
-                    .map_or(Some(Seq::FIRST), |(s, _)| s.next());
-                let Some(next) = next else {
-                    break;
-                };
+            while let Some(next) = cursor
+                .events
+                .last()
+                .map_or(Some(Seq::FIRST), |(s, _)| s.next())
+                .filter(|_| !cursor.skipped)
+            {
                 let Some(event) = store.event(Address::new(seat.writer, next))? else {
                     break;
                 };

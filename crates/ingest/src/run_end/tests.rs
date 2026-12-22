@@ -269,3 +269,41 @@ fn the_tracker_records_each_run_end_once_for_the_sessions_asked_for() {
     assert_eq!(logs.len(), 2);
     assert!(crate::spans::derive(&logs, &ends).iter().any(|s| s.closed));
 }
+
+#[test]
+fn a_run_that_reports_itself_is_looked_at_once() {
+    let own = Facts {
+        answer: Some(Answer::Started {
+            call: "c".to_owned(),
+            agent: "a".to_owned(),
+            continued: false,
+        }),
+        ..line(Some("a"), 1)
+    };
+    let logs = [log(1, vec![own, ends(Some("a"), 2, "c")])];
+
+    let due = due(&logs, &[]);
+
+    assert_eq!(due.len(), 1);
+    assert_eq!(due[0].cause, Cause::BackgroundEnd);
+}
+
+#[test]
+fn a_device_seat_whose_log_does_not_read_fails_the_read_of_run_ends() {
+    let dir = testkit::TempDir::new().unwrap();
+    let home = Home::locate(Some(dir.path().join(".parinn").as_os_str()), None).unwrap();
+    home.create().unwrap();
+    let mut store = Store::open(&home.store()).unwrap();
+    administration::node::Node::open(&home, &mut store, &mut OsEntropy).unwrap();
+    rusqlite::Connection::open(home.store())
+        .unwrap()
+        .execute("UPDATE events SET provenance = 'x'", [])
+        .unwrap();
+
+    assert!(recorded(&store).is_err());
+}
+
+#[test]
+fn a_writer_whose_lines_name_no_run_ends_nothing() {
+    assert_eq!(due(&[log(1, vec![observed(false)])], &[]), []);
+}
