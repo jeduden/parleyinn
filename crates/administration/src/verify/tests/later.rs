@@ -21,7 +21,10 @@ fn a_node_identity_change_whose_chain_head_names_no_event_is_named() {
     let (device, at) = forged_change(&mut f, |d| NodeIdentityChange {
         replaces: old,
         key: d.public().fingerprint(),
-        chain_head: SeenHead::new(Address::new(writer, Seq::new(9).unwrap()), Digest::ZERO),
+        chain_head: SeenHead::new(
+            Address::new(writer, Seq::new(9).unwrap()),
+            record::digest::RecordDigest::ZERO,
+        ),
     });
 
     let err = verify(&f.store, &device.public()).unwrap_err();

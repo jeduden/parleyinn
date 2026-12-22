@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
-use crate::digest::Digest;
+use crate::digest::RecordDigest;
 pub use crate::header::{EventHeader, SeenHead};
 pub use crate::id::{Address, Seq, WriterId};
 
@@ -15,7 +15,7 @@ pub use crate::id::{Address, Seq, WriterId};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Link {
     pub header: EventHeader,
-    pub hash: Digest,
+    pub hash: RecordDigest,
 }
 
 /// What is wrong at one event.
@@ -90,7 +90,7 @@ impl std::error::Error for ChainError {}
 ///
 /// Fails at the first event that breaks the chain.
 pub fn check_writer(writer: WriterId, links: &[Link]) -> Result<(), ChainError> {
-    let mut prev = Digest::ZERO;
+    let mut prev = RecordDigest::ZERO;
     for (want, link) in (1..).zip(links) {
         let h = &link.header;
         let fail = |fault| Err(ChainError::new(h.address, fault));

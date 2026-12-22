@@ -20,7 +20,7 @@ fn extend(mut out: Vec<Link>, w: WriterId, from: u64, to: u64, tag: u8) -> Vec<L
             address: Address::new(w, seq(n)),
             kind: EventKind::UnparsedLine,
             provenance: Provenance::Unparsed,
-            prev_hash: out.last().map_or(Digest::ZERO, |l| l.hash),
+            prev_hash: out.last().map_or(RecordDigest::ZERO, |l| l.hash),
             heads: Vec::new(),
             commitment: Commitment::from_digest(RecordDigest::of(&[&[tag, n as u8]])),
         };
