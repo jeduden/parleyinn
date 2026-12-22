@@ -595,7 +595,7 @@ fn only_the_writers_of_this_node_s_own_ingested_runs_are_read() {
         got.calls[1].called < got.calls[1].answered.unwrap(),
         "its tool result's line comes after its call's in the log"
     );
-    let peer = key::signing::DeviceKey::from_seed(&"09".repeat(32)).unwrap();
+    let peer = key::signing::DeviceKey::from_seed(&format!("ed25519:{}", "09".repeat(32))).unwrap();
     assert_eq!(
         run_writers(&store, &peer.public()).unwrap(),
         RunWriters::default(),

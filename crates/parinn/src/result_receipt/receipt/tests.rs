@@ -4,7 +4,7 @@ use serde_json::json;
 use super::*;
 
 pub(crate) fn device() -> DeviceKey {
-    DeviceKey::from_seed(&"07".repeat(32)).unwrap()
+    DeviceKey::from_seed(&format!("ed25519:{}", "07".repeat(32))).unwrap()
 }
 
 /// The address of event `seq` of a writer.
