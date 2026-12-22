@@ -1,21 +1,22 @@
 //! `parinn pin add|list` (§9.5): a pin is text a principal adds in a
 //! widening act at a terminal (PIN-01, OWN-12), recorded as an
 //! `operator` event in this node's device seat. No other verb, tool or
-//! file makes a pin (I2). `pin list` runs only at a terminal until pin
-//! lists ride the recall envelope (OWN-12).
+//! file makes a pin (I2). `pin list` whose output is not a terminal is a
+//! recall tool: it writes the events holding the pins and pin candidates
+//! inside the envelope and records the recall (OWN-12, RCL-07).
 
 use std::io::Write;
 
 use administration::act::{self, Act};
 use administration::pin::{self, Candidate, Pin};
 use audit::entry::{Counter, Kind, Occurrence};
-use record::id::Address;
+use record::id::{Address, Seq};
 use redaction::Redactor;
 use serde_json::json;
 
 use crate::act::{Taking, at_terminal};
 use crate::event::inline;
-use crate::{Context, EXIT_FAILURE, EXIT_USAGE, failed, json_flag, written};
+use crate::{Context, EXIT_FAILURE, EXIT_USAGE, failed, recall, written};
 
 /// The pin type and priority a pin takes when the person names none.
 const DEFAULT_TYPE: &str = "constraint";
@@ -279,6 +280,33 @@ pub(crate) fn place_declared(
     Ok(added)
 }
 
+/// What `parinn pin list` was asked: the JSON form, and where an
+/// earlier listing that was not a terminal's stopped.
+struct Listing {
+    as_json: bool,
+    cursor: Option<String>,
+}
+
+/// Reads the arguments of `parinn pin list`; `--cursor` goes on from a
+/// listing whose output was not a terminal, so a terminal takes none.
+fn parse_list(mut args: impl Iterator<Item = String>, terminal: bool) -> Result<Listing, String> {
+    let mut listing = Listing {
+        as_json: false,
+        cursor: None,
+    };
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--json" => listing.as_json = true,
+            "--cursor" if !terminal => {
+                listing.cursor = Some(args.next().ok_or("--cursor wants a value")?);
+            }
+            flag => return Err(format!("unknown flag {flag:?}")),
+        }
+    }
+
+    Ok(listing)
+}
+
 fn list(
     args: impl Iterator<Item = String>,
     ctx: &Context,
@@ -286,14 +314,13 @@ fn list(
     stderr: &mut dyn Write,
 ) -> u8 {
     const OP: &str = "pin list";
-    let Some(as_json) = json_flag(OP, args, stderr) else {
-        return EXIT_USAGE;
+    let Listing { as_json, cursor } = match parse_list(args, ctx.terminal) {
+        Ok(listing) => listing,
+        Err(e) => {
+            let _ = writeln!(stderr, "parinn {OP}: {e}");
+            return EXIT_USAGE;
+        }
     };
-    // A read-only verb whose output is no terminal is a recall tool
-    // (OWN-12); until pin lists ride the envelope, none is served there.
-    if let Err(code) = at_terminal(ctx, OP, stderr) {
-        return code;
-    }
     let taking = match Taking::open(ctx) {
         Ok(t) => t,
         Err(e) => return failed(OP, &e, stderr),
@@ -305,8 +332,39 @@ fn list(
 
     both.map_err(read).map_or_else(
         |code| code,
-        |(p, c)| written(write_listing(&p, &c, as_json, stdout), stderr),
+        |(p, c)| match ctx.terminal {
+            true => written(write_listing(&p, &c, as_json, stdout), stderr),
+            false => recall_listing(ctx, taking, &p, &c, cursor.as_deref(), stdout, stderr),
+        },
     )
+}
+
+/// Writes the events that hold `pins` and `candidates` inside the
+/// envelope, the form `--json` or not, and records the recall (OWN-12).
+fn recall_listing(
+    ctx: &Context,
+    taking: Taking,
+    pins: &[Pin],
+    candidates: &[Candidate],
+    cursor: Option<&str>,
+    stdout: &mut dyn Write,
+    stderr: &mut dyn Write,
+) -> u8 {
+    const OP: &str = "pin list";
+    let writer = taking.node.device_writer();
+    let seqs: Vec<Seq> = pins
+        .iter()
+        .map(|p| p.seq)
+        .chain(candidates.iter().map(|c| c.address.seq))
+        .collect();
+    let mut server = recall::verb_server(ctx, &taking.home, taking.store, &taking.node, stderr);
+    let envelope = server.recall_pins(writer, &seqs, cursor);
+    recall::audit_notes(ctx, &server.take_notes());
+
+    match envelope {
+        Ok(envelope) => written(writeln!(stdout, "{envelope}"), stderr),
+        Err(e) => failed(OP, &e, stderr),
+    }
 }
 
 /// Audits and counts a refused pin act as `detail` says, and exits `code`.

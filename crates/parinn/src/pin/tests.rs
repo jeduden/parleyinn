@@ -4,6 +4,7 @@ use record::id::Seq;
 use super::*;
 use crate::tests::{DEV, Process};
 use crate::{EXIT_FAILURE, EXIT_OK, EXIT_USAGE};
+use administration::home::Home;
 
 fn args(list: &[&str]) -> impl Iterator<Item = String> {
     list.iter()
@@ -167,15 +168,114 @@ fn the_verb_wants_add_or_list_and_a_readable_command_line() {
 }
 
 #[test]
-fn adding_a_pin_and_listing_pins_need_a_terminal() {
+fn adding_a_pin_needs_a_terminal() {
     let mut p = Process::new();
     p.terminal = false;
 
-    for args in [&["pin", "add", "t"][..], &["pin", "list"]] {
-        let (code, _, err) = p.invoke(args, &DEV);
-        assert_eq!(code, EXIT_FAILURE, "{args:?}");
-        assert!(err.contains("refused"), "{err}");
+    let (code, _, err) = p.invoke(&["pin", "add", "t"], &DEV);
+
+    assert_eq!(code, EXIT_FAILURE);
+    assert!(err.contains("refused"), "{err}");
+}
+
+#[test]
+fn off_a_terminal_listing_pins_is_an_enveloped_recall_that_is_recorded() {
+    let mut p = Process::new();
+    assert_eq!(p.invoke(&["pin", "add", "never force push"], &DEV).0, 0);
+    p.terminal = false;
+
+    for args in [&["pin", "list"][..], &["pin", "list", "--json"]] {
+        let (code, out, err) = p.invoke(args, &DEV);
+
+        assert_eq!((code, err.as_str()), (0, ""), "{args:?}");
+        let envelope: serde_json::Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(envelope["parinn_envelope"], 1);
+        let items = envelope["items"].as_array().unwrap();
+        assert_eq!(items.len(), 1, "{out}");
+        let content = items[0]["content"].as_str().unwrap();
+        assert!(content.contains("never force push"), "{content}");
     }
+    let home = Home::locate(Some(p.parinn_home().as_os_str()), None).unwrap();
+    let store = store::Store::open(&home.store()).unwrap();
+    let node = administration::node::Node::find(&home, &store).unwrap();
+    let recalls: Vec<_> = store
+        .log(node.device_writer())
+        .unwrap()
+        .into_iter()
+        .filter(|s| s.link.header.kind == record::event::EventKind::Recall)
+        .filter_map(|s| s.content)
+        .collect();
+    assert_eq!(recalls.len(), 2);
+    assert_eq!(recalls[0]["tool"], "pin_list");
+    assert_eq!(recalls[0]["returned"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn off_a_terminal_a_pin_the_record_does_not_bear_out_is_not_listed() {
+    let mut p = Process::new();
+    assert_eq!(p.invoke(&["pin", "add", "never force push"], &DEV).0, 0);
+    let conn = rusqlite::Connection::open(p.parinn_home().join("store.db")).unwrap();
+    conn.execute(
+        "UPDATE events SET content = replace(content, 'never', 'ever') WHERE kind = 'principal_act'",
+        [],
+    )
+    .unwrap();
+    drop(conn);
+    p.terminal = false;
+
+    let (code, out, err) = p.invoke(&["pin", "list"], &DEV);
+
+    assert_eq!((code, out.as_str()), (EXIT_FAILURE, ""));
+    assert!(err.starts_with("parinn pin list: "), "{err}");
+    assert!(!err.contains("force push"), "{err}");
+}
+
+#[test]
+fn off_a_terminal_the_listing_holds_the_pin_candidates_and_takes_a_cursor() {
+    let mut p = Process::new();
+    assert_eq!(p.invoke(&["pin", "add", "never force push"], &DEV).0, 0);
+    let home = Home::locate(Some(p.parinn_home().as_os_str()), None).unwrap();
+    let store = store::Store::open(&home.store()).unwrap();
+    let node = administration::node::Node::find(&home, &store).unwrap();
+    let mut server = mcp::Server::new(store, "v", node.device().public(), node.personal_room())
+        .with_recall_writer(mcp::RecallWriter {
+            writer: node.device_writer(),
+            redact: Some(Box::new(|t| (t.to_owned(), Vec::new(), false))),
+        });
+    let proposed = server.handle(
+        r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"pin_candidate_propose","arguments":{"text":"run the tests first"}}}"#,
+    );
+    let proposed = proposed.unwrap();
+    assert!(proposed.contains("\"isError\":false"), "{proposed}");
+    p.terminal = false;
+
+    let (code, out, err) = p.invoke(&["pin", "list"], &DEV);
+
+    assert_eq!((code, err.as_str()), (0, ""));
+    assert!(out.contains("run the tests first"), "{out}");
+    assert!(out.contains("never force push"), "{out}");
+
+    let (code, out, err) = p.invoke(&["pin", "list", "--cursor", "zz"], &DEV);
+
+    assert_eq!((code, out.as_str()), (EXIT_FAILURE, ""));
+    assert!(err.starts_with("parinn pin list: "), "{err}");
+}
+
+#[test]
+fn a_cursor_wants_a_value_and_output_that_is_not_a_terminal() {
+    let mut p = Process::new();
+
+    let at_terminal = p.invoke(&["pin", "list", "--cursor", "c"], &DEV);
+    p.terminal = false;
+    let no_value = p.invoke(&["pin", "list", "--cursor"], &DEV);
+
+    assert_eq!(at_terminal.0, EXIT_USAGE);
+    assert_eq!(no_value.0, EXIT_USAGE);
+    assert!(
+        no_value.2.contains("--cursor wants a value"),
+        "{}",
+        no_value.2
+    );
 }
 
 #[test]
