@@ -149,7 +149,8 @@ The first release.
 
 - `parinn result-receipt plan|make|check`, a first cut (ENG-42,
   ENG-44): `make` signs a result receipt of a commit's check results
-  with the node's device key, and `check` checks one with no network.
+  with the node's device key, and `check` checks one with no network
+  (test: `plan_make_and_check_run_end_to_end`).
   Every result is a `claim` so far, so every check is a gap. The GitHub
   action `actions/result-receipt` runs `check` from a locked release
   (ENG-43); docs/actions/result-receipt.md is its interface.

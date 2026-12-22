@@ -222,75 +222,72 @@ and prints both, and the evaluation says which cases the consent moved.
 
 ### What bounds the evaluate job
 
-The job runs reviewer components the pull request defines, with the
-Claude OAuth token. Five things bound it:
+The job runs reviewer components the pull request defines, with the Claude OAuth
+token. Five things bound it (test: `@ENG-28`):
 
 - it runs from main's workflow definition, never the pull request's;
 - its token is `contents: read`, with no write permission;
-- the harness refuses a definition whose front matter key or tool is
-  outside its allow-lists, so none can start a process (I4);
-- main's cases judge the components main already has, but for a case
-  file whose change a stakeholder comment names;
-- one step stages the token where no agent reads it, and the job
-  scrubs what it keeps of the token before it uploads (ENG-28).
+- the harness refuses a definition whose front matter key or tool is outside its
+  allow-lists, so none can start a process (I4);
+- main's cases judge the components main already has, but for a case file whose
+  change a stakeholder comment names;
+- one step stages the token where no agent reads it, and the job scrubs what it
+  keeps of the token before it uploads (ENG-28; test: `@ENG-28`).
 
-The scrub takes for the token every form of the staged one, and any
-text of the Claude key's shape. One such text is no leak: a fixture a
-file of main's tree or the pull request's holds, which an agent that
-reads the file has in its run log. The review and the evaluation replace
-it with a marker of its own and do not count it, and each says at its
-start how many such texts it spares. A link in a tree is never followed,
-so a file outside the trees lends no text. A text of that shape that no
-file of the trees holds still fails the review closed, and so does the
-staged token wherever it stands.
+The scrub takes for the token every form of the staged one, and any text of the
+Claude key's shape. One such text is no leak: a fixture a file of main's tree or
+the pull request's holds, which an agent that reads the file has in its run log.
+The review and the evaluation replace it with a marker of its own and do not
+count it, and each says at its start how many such texts it spares (test:
+`@ENG-28`). A link in a tree is never followed, so a file outside the trees
+lends no text. A text of that shape that no file of the trees holds still fails
+the review closed, and so does the staged token wherever it stands.
 
 ### The plugins every harness session fetches
 
-[.claude/settings.json](../.claude/settings.json) makes every Claude
-harness session started in the checkout, the review workflow's agents included,
-fetch two plugins, `mdsmith-skills` and `mdsmith-audit`, from
-github.com/jeduden/mdsmith. They are the mdsmith project's Claude Code
-plugins, at the release of the linter that `mdsmith check .` runs
-([tooling.md](tooling.md)). The fetch is a network use of the harness, which
-is repository tooling and no ParleyInn component: I4 binds every component, the
-core and B1 to B3 alike, and none of them makes it. The pin is the control: both
-plugins name release `v0.55.1` and its commit sha. `.claude/`
-is a stakeholder path ([CODEOWNERS](../.github/CODEOWNERS)), so a change to
-the pin waits for the stakeholder's approval.
+[.claude/settings.json](../.claude/settings.json) makes every Claude harness
+session started in the checkout, the review workflow's agents included, fetch
+two plugins, `mdsmith-skills` and `mdsmith-audit`, from
+github.com/jeduden/mdsmith. They are the mdsmith project's Claude Code plugins,
+at the release of the linter that `mdsmith check .` runs
+([tooling.md](tooling.md)). The fetch is a network use of the harness, which is
+repository tooling and no ParleyInn component: I4 binds every component, the
+core and B1 to B3 alike, and none of them makes it (test: `@SEC-15`). The pin is
+the control: both plugins name release `v0.55.1` and its commit sha. `.claude/`
+is a stakeholder path ([CODEOWNERS](../.github/CODEOWNERS)), so a change to the
+pin waits for the stakeholder's approval.
 
 ## The weekly run and a candidate model
 
-[review-eval.yml](../.github/workflows/review-eval.yml) runs every
-component's cases on its model weekly. It compares the result with the
-scorecard the repository publishes,
-`tooling/review-eval/scorecard-v1.txt`, so a model that stops serving
-its instructions shows up as failed cases. Run from the Actions "Run
-workflow" button with a `model`, it runs the cases on that model instead
-and writes the comparison into its summary. That is how a candidate
-model is weighed before a component moves to it. Both run from main's
-definition. The Claude Code command line both start is an npm package,
-which the mise rule for released binaries refuses, so both workflows install
-it through `.github/actions/claude-code`, which pins its version (ENG-01).
+[review-eval.yml](../.github/workflows/review-eval.yml) runs every component's
+cases on its model weekly. It compares the result with the scorecard the
+repository publishes, `tooling/review-eval/scorecard-v1.txt`, so a model that
+stops serving its instructions shows up as failed cases. Run from the Actions
+"Run workflow" button with a `model`, it runs the cases on that model instead
+and writes the comparison into its summary. That is how a candidate model is
+weighed before a component moves to it. Both run from main's definition. The
+Claude Code command line both start is an npm package, which the mise rule for
+released binaries refuses, so both workflows install it through
+`.github/actions/claude-code`, which pins its version (ENG-01).
 
 ## The stability measurement
 
 The command line takes no seed, so a review is measured by repetition.
-[stability.yml](../.github/workflows/stability.yml), started by hand,
-reviews each snapshot of `tooling/review-eval/stability-snapshots.toml` three
-times afresh. `review-report stability` then writes `stability.json`:
-the share of reviews whose verdict differs from the most common one,
-and per agent the Jaccard overlap of its finding sets. A finding is its
-path, ids and the hash of its normalised consequence, never its line.
-An agent a review missed overlaps nothing, and one in no review makes the
-comparison unmeasured. A specialist's findings are those its report still
-holds after its revisions and withdrawals. The workflow runs from the default
-branch's definition alone, stages the Claude token and scrubs what it wrote of
-it before any upload, as the review does (ENG-28). It warns past a flip
-rate of 0.2 or an overlap below 0.7. Every review also leaves
-`review/agent-runs.jsonl`, the run list: first `{"review": {id,
-started, finished, verdict, findings_blocking, findings_nit, gaps}}`, then one
-entry per agent run, `{name, kind, part?, attempt, model, effort,
-started_ms, ended_ms, turns, tokens, cost_usd, status, reason?}`. Its
+[stability.yml](../.github/workflows/stability.yml), started by hand, reviews
+each snapshot of `tooling/review-eval/stability-snapshots.toml` three times
+afresh. `review-report stability` then writes `stability.json`: the share of
+reviews whose verdict differs from the most common one, and per agent the
+Jaccard overlap of its finding sets. A finding is its path, ids and the hash of
+its normalised consequence, never its line. An agent a review missed overlaps
+nothing, and one in no review makes the comparison unmeasured. A specialist's
+findings are those its report still holds after its revisions and withdrawals.
+The workflow runs from the default branch's definition alone, stages the Claude
+token and scrubs what it wrote of it before any upload, as the review does
+(ENG-28; test: `@ENG-28`). It warns past a flip rate of 0.2 or an overlap below
+0.7. Every review also leaves `review/agent-runs.jsonl`, the run list: first
+`{"review": {id, started, finished, verdict, findings_blocking, findings_nit,
+gaps}}`, then one entry per agent run, `{name, kind, part?, attempt, model,
+effort, started_ms, ended_ms, turns, tokens, cost_usd, status, reason?}`. Its
 `cost_usd` is the log's `total_cost_usd`, and the run report,
 `review/report.html`, is built from it.
 

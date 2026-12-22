@@ -5,8 +5,8 @@
 //! steps call the same checks. SEC-17, SEC-19 and ENG-22 stay pending:
 //! their checks here are partial tripwires, each short of its row as
 //! phase 15's findings say (no recorded review or release gate; the
-//! widening act and a reach test unchecked; statements found by eight
-//! phrases, and a cited test only shown to exist and not be ignored).
+//! widening act and a reach test unchecked; statements found by phrase,
+//! and a cited test only shown to exist and not be ignored).
 
 use engineering::review_workflow::{self, Workflow};
 use engineering::{
@@ -107,4 +107,31 @@ fn every_privacy_statement_cites_a_test_that_exists() {
     let problems = privacy::proven(&c, &scenarios);
 
     assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+/// The result receipt action starts `parinn` with an environment of its
+/// own, so no credential the job holds reaches it (ENG-22, ENG-44).
+#[test]
+fn the_action_gives_parinn_no_job_variable() {
+    let action = checkout()
+        .read("actions/result-receipt/action.yml")
+        .unwrap();
+    let script = action.replace("\\\n", " ");
+
+    let starts: Vec<Vec<&str>> = script
+        .lines()
+        .filter(|l| l.contains("parinn-linux-amd64\" \"${args[@]}\""))
+        .map(|l| l.split_whitespace().take(5).collect())
+        .collect();
+
+    assert_eq!(
+        starts,
+        [[
+            "env",
+            "-i",
+            "PATH=/usr/bin:/bin",
+            "PARINN_HOME=\"$DIR/home\"",
+            "HOME=\"$DIR/home\""
+        ]]
+    );
 }
