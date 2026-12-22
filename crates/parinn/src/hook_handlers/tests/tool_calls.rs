@@ -496,3 +496,33 @@ fn a_device_key_read_that_does_not_end_in_time_or_does_not_read_is_audited() {
     }
     assert!(matches!(keyed(Ok(super::super::Keyed::NoKey)), Ok(None)));
 }
+
+#[test]
+fn a_read_stops_the_write_margin_before_the_hook_budget_ends() {
+    let job = |write_margin| Job {
+        hook: Hook::PreToolUse,
+        text: String::new(),
+        home: None,
+        os_home: None,
+        now: NOW,
+        attended: false,
+        ancestry: || None,
+        panics: false,
+        hangs: false,
+        user_git_config: None,
+        deadline: now_instant() + Duration::from_secs(60),
+        write_margin,
+    };
+    let p = Process::new();
+    let home = Home::locate(Some(p.parinn_home().as_os_str()), None).unwrap();
+    let sources = Sources {
+        configuration: p.dir.path().join("configuration.toml"),
+        repository: None,
+        managed: p.dir.path().join("managed"),
+        running: configuration::source::OsUser::Known(u32::MAX),
+    };
+    let expired = |job: &Job| Recording::new(job, &home, &sources).reading_deadline()();
+
+    assert!(!expired(&job(WRITE_MARGIN)));
+    assert!(expired(&job(Duration::from_secs(61))));
+}

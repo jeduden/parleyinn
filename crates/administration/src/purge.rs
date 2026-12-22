@@ -20,7 +20,7 @@
 
 use key::random::{Entropy, draw};
 use record::commitment::CommitmentKey;
-use record::digest::Digest;
+use record::digest::RecordDigest;
 use record::event::{EventKind, Provenance};
 use record::id::{Address, RoomId, Seq, WriterId};
 use serde_json::{Value, json};
@@ -42,7 +42,7 @@ pub const PURGEABLE: [EventKind; 4] = [
 ];
 
 /// The label a tombstone's digest of commitments is taken under.
-const DIGEST_LABEL: &[u8] = b"parinn tombstone commitments v1\0";
+const DIGEST_LABEL: &[u8] = b"parinn tombstone commitments v2\0";
 
 /// Why a range was purged.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -77,7 +77,7 @@ pub struct Tombstone {
     /// The retention policy, when one purged the range.
     pub policy: Option<String>,
     /// A digest over the commitments of the events, in seq order.
-    pub commitments: Digest,
+    pub commitments: RecordDigest,
 }
 
 impl Tombstone {
@@ -90,7 +90,7 @@ impl Tombstone {
             "last": self.last.get(),
             "count": self.count,
             "reason": self.reason,
-            "commitments": self.commitments.to_hex(),
+            "commitments": self.commitments.to_string(),
         });
         if let Some(policy) = &self.policy {
             value["policy"] = json!(policy);
@@ -114,7 +114,7 @@ impl Tombstone {
                 .get("policy")
                 .and_then(Value::as_str)
                 .map(str::to_owned),
-            commitments: Digest::from_hex(value.get("commitments")?.as_str()?).ok()?,
+            commitments: RecordDigest::from_text(value.get("commitments")?.as_str()?).ok()?,
         })
     }
 
@@ -148,14 +148,14 @@ pub fn recorded(store: &Store, room: RoomId) -> Result<Vec<Tombstone>, AdminErro
 
 /// The digest over `commitments`, as a tombstone holds it.
 #[must_use]
-pub fn commitments_digest(commitments: &[String]) -> Digest {
+pub fn commitments_digest(commitments: &[String]) -> RecordDigest {
     let mut parts: Vec<&[u8]> = vec![DIGEST_LABEL];
     for commitment in commitments {
         parts.push(commitment.as_bytes());
         parts.push(b"\0");
     }
 
-    Digest::of(&parts)
+    RecordDigest::of(&parts)
 }
 
 /// Why a range may not be purged.

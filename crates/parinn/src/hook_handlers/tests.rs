@@ -782,6 +782,7 @@ fn a_transcript_size_that_cannot_be_read_is_none_and_counted() {
         hangs: false,
         user_git_config: None,
         deadline: now_instant(),
+        write_margin: WRITE_MARGIN,
     };
     let recording = Recording::new(&job, &home, &sources);
 
