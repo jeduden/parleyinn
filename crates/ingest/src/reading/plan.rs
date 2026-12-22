@@ -9,14 +9,13 @@ use std::path::{Path, PathBuf};
 use administration::home::Home;
 use administration::node::Node;
 use key::random::{Entropy, draw};
-use provenance::{Classified, Classifier, Session};
+use provenance::{Classified, Classifier};
 use record::commitment::CommitmentKey;
 use record::event::{EventKind, Provenance};
 use record::id::WriterId;
 use redaction::Redactor;
 use serde_json::{Value, json};
 use store::{NewEvent, Place, Source, Store};
-use transcript::shape::Shapes;
 
 use super::{Named, Runs, with_causes};
 use crate::completion::{self, Ending};
@@ -26,16 +25,14 @@ use crate::repeat::{self, Decision, Facts, Owner, Rule};
 use crate::run::{Defaults, RunKey};
 use crate::{IngestError, Inputs, content, turn_end, well_formed};
 
-/// What one ingest reads.
-pub(super) struct Read<'r, 'a> {
+/// What every window of one ingest is read with.
+pub(super) struct Read<'r> {
     pub(super) node: &'r Node,
     pub(super) home: &'r Home,
-    pub(super) lines: &'r [Line<'a>],
-    pub(super) parsed: &'r [Value],
-    /// The index of the first line to read.
-    pub(super) from: usize,
     pub(super) defaults: &'r Defaults,
     pub(super) redactor: &'r Redactor,
+    /// The offset of each run's last line in the source.
+    pub(super) last_of_run: &'r BTreeMap<RunKey, u64>,
 }
 
 /// What an ingest will append, line by line, with what reading found.
@@ -43,8 +40,9 @@ pub(super) struct Read<'r, 'a> {
 pub(super) struct Plan {
     pub(super) events: Vec<NewEvent>,
     pub(super) places: Vec<Place>,
-    /// For each event: its writer, whether a segment closes after it,
-    /// and the byte offset just past its line.
+    /// For each event: its writer, whether a segment closes after it (a
+    /// turn end, a subagent end or its run's last line), and the byte
+    /// offset just past its line.
     pub(super) ends: Vec<(WriterId, bool, u64)>,
     /// Whether an ingest marker holds the line after the last.
     pub(super) hold: bool,
@@ -99,15 +97,6 @@ impl Plan {
                 .push(completion::drift(parsed).describe(&|t| redactor.redact_text(t).text)),
             None => {}
         }
-    }
-
-    /// How many events it appends to each writer.
-    pub(super) fn events_by_writer(&self) -> BTreeMap<WriterId, usize> {
-        let mut out = BTreeMap::new();
-        for (writer, _, _) in &self.ends {
-            *out.entry(*writer).or_insert(0) += 1;
-        }
-        out
     }
 }
 
@@ -171,30 +160,32 @@ impl<'a> Planner<'a> {
         })
     }
 
-    /// Plans the lines `read` reads, in order, until one is held.
+    /// Plans `lines`, the lines after line `before` of the source, in
+    /// order, until one is held, into `plan`.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "one window's lines, what every window is read with, and what they are planned with"
+    )]
     pub(super) fn plan(
         &mut self,
         store: &mut Store,
         runs: &mut Runs<'_>,
-        session: &Session,
-        read: Read<'_, '_>,
+        classifier: &mut Classifier<'_>,
+        read: &Read<'_>,
+        lines: &[Line<'_>],
+        before: u64,
+        plan: &mut Plan,
         entropy: &mut dyn Entropy,
-    ) -> Result<Plan, IngestError> {
-        let shapes = Shapes::supported();
-        let mut classifier = Classifier::new(&shapes, *session, read.redactor);
-        // The lines read before, replayed, so a result finds its call.
-        for line in &read.lines[..read.from] {
-            classifier.line(line.text);
-        }
-        let mut plan = Plan::default();
-        for (i, line) in read.lines.iter().enumerate().skip(read.from) {
-            let key = read.defaults.key(&read.parsed[i]);
+    ) -> Result<(), IngestError> {
+        for (number, line) in (before + 1..).zip(lines) {
+            let parsed: Value = serde_json::from_str(line.text).unwrap_or(Value::Null);
+            let key = read.defaults.key(&parsed);
             let writer = runs.ensure(store, read.node, read.home, &key, entropy)?;
             self.forked
                 .insert(writer, self.inputs.forks.contains(&key.harness_session));
             let classified = classifier.line(line.text);
             let redacted = read.redactor.redact_line(line.text);
-            let decision = self.decide(store, &read.parsed[i], &key, &redacted.text)?;
+            let decision = self.decide(store, &parsed, &key, &redacted.text)?;
             if decision == Decision::Hold {
                 plan.hold = true;
                 break;
@@ -202,23 +193,25 @@ impl<'a> Planner<'a> {
             if decision == Decision::Refused {
                 plan.refused += 1;
                 plan.refused_places.push(Place {
-                    line: i as u64 + 1,
+                    line: number,
                     offset: line.offset,
                     length: line.end - line.offset,
-                    uuid: kept_uuid(&read.parsed[i], read.redactor),
+                    uuid: kept_uuid(&parsed, read.redactor),
                 });
-                plan.refused_to = Some((i as u64 + 1, line.end));
+                plan.refused_to = Some((number, line.end));
                 continue;
             }
-            plan.unchecked += usize::from(self.unchecked(line, &read.parsed[i], read.redactor));
+            plan.unchecked += usize::from(self.unchecked(line, &parsed, read.redactor));
             let user = matches!(classified, Classified::Line(Provenance::User, _));
             let referenced = matches!(decision, Decision::Reference { .. });
-            let prompt = self.prompt(store, &read.parsed[i], &key, user, &decision, &read)?;
+            let prompt = self.prompt(store, &parsed, &key, user, &decision, read)?;
+            let last = read.last_of_run.get(&key) == Some(&line.offset);
             let at = Planned {
                 writer,
-                number: i as u64 + 1,
+                last,
+                number,
                 line,
-                parsed: &read.parsed[i],
+                parsed: &parsed,
             };
             plan.add(at, classified, redacted, decision, read.redactor, entropy)?;
             if let Some((prompt_id, outcome)) = prompt {
@@ -226,13 +219,13 @@ impl<'a> Planner<'a> {
                     .push((plan.events.len() - 1, prompt_id, outcome));
             }
             if !referenced {
-                plan.ending(&read.parsed[i], read.redactor);
+                plan.ending(&parsed, read.redactor);
             }
         }
         plan.witnessed_repeats = self.witnessed_repeats;
         plan.unread = self.unread(read.redactor);
 
-        Ok(plan)
+        Ok(())
     }
 
     /// What the parsed line `line` of the run `key`, classed `user` when
@@ -245,7 +238,7 @@ impl<'a> Planner<'a> {
         key: &RunKey,
         user: bool,
         decision: &Decision,
-        read: &Read<'_, '_>,
+        read: &Read<'_>,
     ) -> Result<Option<(String, Outcome)>, IngestError> {
         if matches!(decision, Decision::Reference { .. }) {
             return Ok(None);
@@ -464,27 +457,29 @@ fn sibling_uuids_of(
         if other.to_string_lossy() == path || other.extension().is_none_or(|e| e != "jsonl") {
             continue;
         }
-        let bytes = match read::transcript(&other) {
-            Ok(bytes) => bytes,
-            Err(e) => {
-                found.unread.push((other, with_causes(&e)));
-                continue;
-            }
-        };
-        let text = String::from_utf8_lossy(&bytes);
         let bound = served.contains(&canonical(&other));
-        for line in read::lines(&text) {
-            let parsed: Value = serde_json::from_str(line.text).unwrap_or(Value::Null);
-            if let Some(uuid) = parsed["uuid"].as_str() {
-                found.all.insert(uuid.to_owned());
-                if bound {
-                    found.served.insert(uuid.to_owned());
-                }
-            }
+        if let Err(e) = uuids(&other, bound, &mut found) {
+            found.unread.push((other, with_causes(&e)));
         }
     }
 
     found
+}
+
+/// Adds to `found` each `uuid` the transcript at `path` holds, a line at a
+/// time; `bound` when an MCP server holds a session binding for it.
+fn uuids(path: &Path, bound: bool, found: &mut Siblings) -> std::io::Result<()> {
+    for line in read::windows(path, 0, u64::MAX, 0)? {
+        let parsed: Value = serde_json::from_slice(&line?.bytes).unwrap_or(Value::Null);
+        if let Some(uuid) = parsed["uuid"].as_str() {
+            found.all.insert(uuid.to_owned());
+            if bound {
+                found.served.insert(uuid.to_owned());
+            }
+        }
+    }
+
+    Ok(())
 }
 
 /// The line's `uuid`, kept beside its place only when redaction leaves
@@ -503,6 +498,8 @@ fn canonical(path: &Path) -> PathBuf {
 /// One line a plan takes.
 struct Planned<'p, 'a> {
     writer: WriterId,
+    /// Whether it is its run's last line.
+    last: bool,
     number: u64,
     line: &'p Line<'a>,
     parsed: &'p Value,
@@ -535,7 +532,7 @@ impl Plan {
         };
         self.drifts.extend(drift.map(|d| d.describe(&describe)));
         self.scan_limited += limited.get();
-        let end = turn_end(at.parsed) || provenance == Provenance::SubagentResult;
+        let end = at.last || turn_end(at.parsed) || provenance == Provenance::SubagentResult;
         let (kind, provenance, content) = match decision {
             Decision::Reference {
                 owner,

@@ -27,11 +27,11 @@ use key::random::Entropy;
 use key::signing::SeatKey;
 use record::id::WriterId;
 use redaction::Redactor;
-use store::source::prefix_digest;
 use store::{Position, Store};
 
 use crate::observed::Observed;
 use crate::run::{Defaults, RunKey};
+use crate::survey::Survey;
 use crate::{IngestError, Ingested, Inputs, read, reading};
 
 /// The run seats of the runs one MCP server serves, by run, each key
@@ -120,21 +120,19 @@ pub fn ingest_live(
     limit: Option<usize>,
     entropy: &mut dyn Entropy,
 ) -> Result<Option<Ingested>, IngestError> {
-    let bytes = read::transcript(path).map_err(|source| IngestError::Read {
+    let failed = |source| IngestError::Read {
         path: path.to_path_buf(),
         source,
-    })?;
-    let complete = complete_lines(&bytes, limit);
-    if !gained(home, path, &bytes, complete as u64)? {
+    };
+    let complete = read::complete_end(path, limit).map_err(failed)?;
+    if !gained(home, path, complete)? {
         return Ok(None);
     }
-    let text = String::from_utf8(bytes[..complete].to_vec())
-        .map_err(|_| IngestError::NotUtf8(path.to_path_buf()))?;
+    let survey = Survey::of(path, inputs.window(), complete)?;
 
     reading::ingest(
         home,
-        path,
-        &text,
+        &survey,
         redactor,
         inputs,
         &mut reading::Recorder::Live(seats),
@@ -143,11 +141,11 @@ pub fn ingest_live(
     .map(Some)
 }
 
-/// Whether the transcript source at `path`, whose bytes are `bytes` and
-/// whose complete lines take `complete` of them, gained a line past its
+/// Whether the transcript source at `path`, whose complete lines take
+/// `complete` bytes, gained a line past its
 /// ingest position, was rewritten, or holds a hook observation not yet
 /// in the record.
-fn gained(home: &Home, path: &Path, bytes: &[u8], complete: u64) -> Result<bool, IngestError> {
+fn gained(home: &Home, path: &Path, complete: u64) -> Result<bool, IngestError> {
     home.create().map_err(IngestError::Admin)?;
     let store = Store::open(&home.store())?;
     let source = store.source(&path.to_string_lossy())?;
@@ -165,24 +163,14 @@ fn gained(home: &Home, path: &Path, bytes: &[u8], complete: u64) -> Result<bool,
     // unless what it consumed changed: a new transcript generation.
     // The bytes of each purged line count as zeros (SEC-31).
     let purged = source.as_ref().map_or(&[][..], |s| &s.purged[..]);
-    let rewritten = prefix_digest(bytes, position.offset, purged) != Some(position.prefix);
+    let prefix =
+        read::prefix_digest(path, position.offset, purged).map_err(|source| IngestError::Read {
+            path: path.to_path_buf(),
+            source,
+        })?;
+    let rewritten = prefix != Some(position.prefix);
 
     Ok(position.offset < complete || rewritten || (held && position.offset == complete))
-}
-
-/// How many of `bytes` its complete lines take: up to the last line
-/// break, and no further than the end of line `limit` when given.
-fn complete_lines(bytes: &[u8], limit: Option<usize>) -> usize {
-    let ends = bytes
-        .iter()
-        .enumerate()
-        .filter(|(_, b)| **b == b'\n')
-        .map(|(i, _)| i + 1);
-    match limit {
-        Some(n) => ends.take(n).fold(None, |_, end| Some(end)),
-        None => bytes.iter().rposition(|b| *b == b'\n').map(|i| i + 1),
-    }
-    .unwrap_or(0)
 }
 
 #[cfg(test)]

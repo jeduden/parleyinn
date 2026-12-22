@@ -32,6 +32,12 @@
 //! before it is written. The harness account identifiers are learnt
 //! from the whole transcript first, so a line before the one that names
 //! them is redacted too.
+//!
+//! A source is never held whole: each pass reads it in windows of whole
+//! lines ([`read::WINDOW_BYTES`]) and records a window before it reads
+//! the next, and what a later pass reads must be what the first read. A
+//! line longer than a window is read whole and recorded (I1); such a
+//! line is not yet streamed to the payload store (SEC-05).
 
 pub mod completion;
 pub mod live;
@@ -41,6 +47,7 @@ pub mod read;
 mod reading;
 pub mod repeat;
 pub mod run;
+mod survey;
 
 /// The harness's bookkeeping lines, as the transcript parser tells them
 /// apart: what reads a run's tool calls from the record skips them.
@@ -184,6 +191,9 @@ pub enum IngestError {
     NotUtf8(PathBuf),
     /// The transcript holds no line.
     Empty(PathBuf),
+    /// The transcript changed while it was read: what a later pass read
+    /// is not what the first did, so it is to be read again.
+    Changed { path: PathBuf },
     /// A harness account identifier is too long to redact.
     Redaction(redaction::PatternError),
     /// The random source failed.
@@ -219,6 +229,11 @@ impl fmt::Display for IngestError {
             }
             Self::NotUtf8(path) => write!(f, "the transcript {} is not UTF-8", path.display()),
             Self::Empty(path) => write!(f, "the transcript {} holds no line", path.display()),
+            Self::Changed { path } => write!(
+                f,
+                "the transcript {} changed while it was read",
+                path.display()
+            ),
             Self::Redaction(e) => write!(f, "redact the transcript: {e}"),
             Self::Key(e) => write!(f, "{e}"),
             Self::Admin(e) => write!(f, "{e}"),
@@ -248,7 +263,7 @@ impl std::error::Error for IngestError {
             Self::Key(e) => Some(e),
             Self::Admin(e) => Some(e),
             Self::Store(e) | Self::Partial { source: e, .. } => Some(e),
-            Self::NotUtf8(_) | Self::Empty(_) | Self::Waits { .. } => None,
+            Self::NotUtf8(_) | Self::Empty(_) | Self::Changed { .. } | Self::Waits { .. } => None,
         }
     }
 }
@@ -289,6 +304,9 @@ pub struct Inputs {
     pub now_ms: u64,
     /// Whether the deployment mode is `interactive` (PRV-04).
     pub interactive: bool,
+    /// The most bytes of a source held at a time;
+    /// [`read::WINDOW_BYTES`] when none.
+    pub window_bytes: Option<usize>,
     /// The transcripts another running MCP server of this node holds a
     /// session binding for: a witnessed fork's line is held for one of
     /// them, never for another (REC-04).
@@ -346,13 +364,22 @@ pub fn ingest_with(
 /// getting ahead of.
 pub const ATTEMPTS: usize = 8;
 
+impl Inputs {
+    /// The most bytes of a source held at a time.
+    fn window(&self) -> usize {
+        self.window_bytes.unwrap_or(read::WINDOW_BYTES)
+    }
+}
+
 impl IngestError {
-    /// Whether another ingest moved the ingest position first.
+    /// Whether the source is to be read again: another ingest moved the
+    /// ingest position first, or it changed while it was read.
     #[must_use]
     pub fn position_moved(&self) -> bool {
         matches!(
             self,
-            Self::Store(StoreError::PositionMoved { .. })
+            Self::Changed { .. }
+                | Self::Store(StoreError::PositionMoved { .. })
                 | Self::Partial {
                     source: StoreError::PositionMoved { .. },
                     ..
@@ -369,19 +396,14 @@ fn ingest_once(
     inputs: &Inputs,
     entropy: &mut dyn Entropy,
 ) -> Result<Ingested, IngestError> {
-    let bytes = read::transcript(path).map_err(|source| IngestError::Read {
-        path: path.to_path_buf(),
-        source,
-    })?;
-    let text = String::from_utf8(bytes).map_err(|_| IngestError::NotUtf8(path.to_path_buf()))?;
-    if text.is_empty() {
+    let survey = survey::Survey::of(path, inputs.window(), u64::MAX)?;
+    if survey.len == 0 {
         return Err(IngestError::Empty(path.to_path_buf()));
     }
 
     reading::ingest(
         home,
-        path,
-        &text,
+        &survey,
         redactor,
         inputs,
         &mut reading::Recorder::Cli,

@@ -46,8 +46,6 @@ fn a_transaction_holds_one_writer_s_consecutive_lines() {
     ];
 
     assert_eq!(transactions(&ends, &BTreeSet::new()), [0..3, 3..4, 4..5]);
-    assert_eq!(last_of_each_writer(&ends)[&a], 4);
-    assert_eq!(last_of_each_writer(&ends)[&b], 3);
     assert!(transactions(&[], &BTreeSet::new()).is_empty());
 }
 
@@ -73,6 +71,13 @@ fn a_transaction_holds_at_most_a_batch() {
 
 #[test]
 fn a_source_continues_while_its_consumed_prefix_stands_its_purged_lines_zeroed() {
+    let dir = testkit::TempDir::new().unwrap();
+    // The source holding `text`, surveyed two bytes at a time.
+    let holds = |source: &Source, text: &str| {
+        let path = dir.path().join("a.jsonl");
+        std::fs::write(&path, text).unwrap();
+        continues(source, &Survey::of(&path, 2, u64::MAX).unwrap()).unwrap()
+    };
     let mut source = Source {
         id: 1,
         path: "/t/a.jsonl".to_owned(),
@@ -80,7 +85,7 @@ fn a_source_continues_while_its_consumed_prefix_stands_its_purged_lines_zeroed()
         directory: "/t".to_owned(),
         position: Position {
             offset: 2,
-            prefix: Digest::of(&[b"ab"]),
+            prefix: record::digest::Digest::of(&[b"a\n"]),
             lines: 1,
             seen: 2,
         },
@@ -90,9 +95,9 @@ fn a_source_continues_while_its_consumed_prefix_stands_its_purged_lines_zeroed()
         marked_at: 0,
     };
 
-    assert!(continues(&source, b"abc"));
-    assert!(!continues(&source, b"xbc"));
-    assert!(!continues(&source, b"a"));
+    assert!(holds(&source, "a\nc"));
+    assert!(!holds(&source, "x\nc"));
+    assert!(!holds(&source, "a"));
     assert_eq!(as_index(3), 3);
 
     // A purge zeroed the bytes of the second line: the file still holds
@@ -101,9 +106,9 @@ fn a_source_continues_while_its_consumed_prefix_stands_its_purged_lines_zeroed()
         offset: 1,
         length: 1,
     }];
-    source.position.prefix = Digest::of(&[b"a\0"]);
-    assert!(continues(&source, b"abc"));
-    assert!(!continues(&source, b"xbc"));
+    source.position.prefix = record::digest::Digest::of(&[b"a\0"]);
+    assert!(holds(&source, "a\nc"));
+    assert!(!holds(&source, "x\nc"));
 }
 
 #[test]

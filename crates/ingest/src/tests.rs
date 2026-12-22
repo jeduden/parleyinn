@@ -757,3 +757,4 @@ fn a_grown_transcript_source_is_ingested_only_past_its_position() {
 
 mod completions;
 mod resume_and_forks;
+mod windows;

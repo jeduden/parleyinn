@@ -62,17 +62,6 @@ fn contents(home: &Home, writer: WriterId) -> Vec<Value> {
 }
 
 #[test]
-fn complete_lines_end_at_the_last_line_break_or_the_limit() {
-    let bytes = b"{\"a\":1}\n{\"b\":2}\n{\"c\":";
-
-    assert_eq!(complete_lines(bytes, None), 16);
-    assert_eq!(complete_lines(bytes, Some(1)), 8);
-    assert_eq!(complete_lines(bytes, Some(5)), 16);
-    assert_eq!(complete_lines(bytes, Some(0)), 0);
-    assert_eq!(complete_lines(b"{\"c\":", None), 0);
-}
-
-#[test]
 fn each_complete_line_goes_to_a_run_seat_the_device_key_certified_no_ingest_seat() {
     let dir = TempDir::new().unwrap();
     let home = home(&dir);

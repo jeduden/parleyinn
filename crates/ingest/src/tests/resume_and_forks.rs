@@ -579,12 +579,14 @@ fn a_read_from_before_another_ingest_moved_the_position_is_refused_and_starts_no
     let path = transcript(&dir, &numbered_lines(1, 6));
     // Another ingest read the whole source and moved the position to its
     // end; this one had read only the first three lines by then.
+    std::fs::write(&path, numbered_lines(1, 3)).unwrap();
+    let read = crate::survey::Survey::of(&path, 8, u64::MAX).unwrap();
+    std::fs::write(&path, numbered_lines(1, 6)).unwrap();
     ingest_path(&home, &path, &redactor(), &mut OsEntropy).unwrap();
 
     let stale = reading::ingest(
         &home,
-        &path,
-        &numbered_lines(1, 3),
+        &read,
         &redactor(),
         &Inputs::default(),
         &mut reading::Recorder::Cli,
@@ -610,38 +612,33 @@ fn a_read_from_before_another_ingest_moved_the_position_is_refused_and_starts_no
 }
 
 #[test]
-fn a_source_read_shorter_than_its_position_and_found_shorter_still_starts_a_new_generation() {
+fn a_source_found_shorter_than_its_position_starts_a_new_generation_while_it_reads() {
     let dir = TempDir::new().unwrap();
     let home = home(&dir);
     let path = transcript(&dir, &numbered_lines(1, 6));
     ingest_path(&home, &path, &redactor(), &mut OsEntropy).unwrap();
     // The source was rewritten shorter: the read is no stale one, and
-    // REC-07 starts a generation, whether or not the file reads again.
+    // REC-07 starts a generation.
     std::fs::write(&path, numbered_lines(7, 8)).unwrap();
-    let rewritten = reading::ingest(
-        &home,
-        &path,
-        &numbered_lines(7, 8),
-        &redactor(),
-        &Inputs::default(),
-        &mut reading::Recorder::Cli,
-        &mut OsEntropy,
-    )
-    .unwrap();
-    assert!(rewritten.new_generation);
+    let survey = || crate::survey::Survey::of(&path, 8, u64::MAX).unwrap();
+    let read_again = |survey: &crate::survey::Survey| {
+        reading::ingest(
+            &home,
+            survey,
+            &redactor(),
+            &Inputs::default(),
+            &mut reading::Recorder::Cli,
+            &mut OsEntropy,
+        )
+    };
+    assert!(read_again(&survey()).unwrap().new_generation);
 
+    // One gone between the passes records nothing and is said unread.
+    std::fs::write(&path, numbered_lines(9, 9)).unwrap();
+    let surveyed = survey();
     std::fs::remove_file(&path).unwrap();
-    let gone = reading::ingest(
-        &home,
-        &path,
-        &numbered_lines(9, 9),
-        &redactor(),
-        &Inputs::default(),
-        &mut reading::Recorder::Cli,
-        &mut OsEntropy,
-    )
-    .unwrap();
-    assert!(gone.new_generation);
+    let gone = read_again(&surveyed).unwrap_err();
+    assert!(matches!(gone, IngestError::Read { .. }), "{gone}");
 }
 
 /// A writer id larger than `writer` that shares its slot in the search
