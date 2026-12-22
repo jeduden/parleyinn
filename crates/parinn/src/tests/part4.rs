@@ -969,3 +969,44 @@ fn limited_log_fields_are_audited_one_entry_each() {
     );
     assert_eq!(entries[before].detail, crate::SCAN_LIMITED_DETAIL);
 }
+
+/// A process whose store holds one transcript segment of format version
+/// 99.
+fn with_unsupported_segment() -> Process {
+    let p = Process::new();
+    p.invoke(&["ingest", "--path", &p.transcript(CLEAN_LINE)], &DEV);
+    store_sql(
+        &p,
+        "UPDATE segments SET format_version = 99 WHERE writer IN \
+         (SELECT writer FROM events WHERE kind = 'transcript_line')",
+    );
+    p
+}
+
+#[test]
+fn verify_names_what_it_cannot_audit_or_record_of_a_refused_segment() {
+    let p = with_unsupported_segment();
+    let audit_dir = p.parinn_home().join("audit");
+    // No audit directory yet when nothing was audited.
+    let _ = std::fs::remove_dir_all(&audit_dir);
+    std::fs::write(&audit_dir, "").unwrap();
+    set_mode(&audit_dir, 0o600);
+    std::fs::remove_file(p.parinn_home().join("keys/device.key")).unwrap();
+
+    let (code, _, err) = p.invoke(&["verify"], &DEV);
+
+    assert_ne!(code, 0, "{err}");
+    assert!(err.contains("parinn verify: audit the refusal: "), "{err}");
+    assert!(err.contains("parinn verify: record the refusal: "), "{err}");
+}
+
+#[test]
+fn verify_fails_on_a_segment_row_that_does_not_parse() {
+    let p = with_unsupported_segment();
+    store_sql(&p, "UPDATE segments SET format_version = -1");
+
+    let (code, _, err) = p.invoke(&["verify"], &DEV);
+
+    assert_ne!(code, 0, "{err}");
+    assert!(err.contains("the store is corrupt"), "{err}");
+}

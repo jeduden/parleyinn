@@ -618,7 +618,6 @@ fn unread(e: StoreError, full: &dyn Fn(Address) -> String) -> VerifyError {
             address: address.map(full),
             reason: error.to_string(),
         },
-        StoreError::UnsupportedSegment(s) => VerifyError::UnsupportedSegment(s, 0),
         StoreError::Payload { address, source } => VerifyError::Payload {
             address: full(address),
             reason: source.to_string(),

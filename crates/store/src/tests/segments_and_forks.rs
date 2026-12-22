@@ -821,3 +821,21 @@ fn an_event_is_appended_once() {
     assert_eq!(second, None);
     assert_eq!(store.log(writer(1)).unwrap().len(), 1);
 }
+
+#[test]
+fn a_supported_log_and_a_segment_digest_fail_on_what_does_not_read() {
+    let dir = TempDir::new().unwrap();
+    let mut store = open(&dir);
+    store.append(writer(1), &new_events(1)).unwrap();
+    let segment = store.segments(writer(1)).unwrap().remove(0);
+    let conn = rusqlite::Connection::open(dir.path().join("store.db")).unwrap();
+
+    conn.execute_batch("UPDATE segments SET format_version = -1")
+        .unwrap();
+    let err = store.supported_log(writer(1)).unwrap_err();
+    assert!(matches!(err, StoreError::Corrupt { .. }), "{err}");
+
+    conn.execute_batch("ALTER TABLE events RENAME TO gone")
+        .unwrap();
+    assert!(store.segment_digest(&segment).is_err());
+}

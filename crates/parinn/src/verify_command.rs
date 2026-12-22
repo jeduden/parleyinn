@@ -26,12 +26,22 @@ pub(crate) fn verify_command(
         Ok(refused) => refused,
         Err(e) => return store_failed(ctx, "verify", &e, stderr),
     };
-    if !refused.is_empty() {
-        return segments_refused(ctx, &home, &mut store, &refused, as_json, stdout, stderr);
-    }
-    let incomplete = match sources::verified(ctx, &home, &store) {
-        Ok(found) => found,
-        Err(e) => return failed("verify", &e, stderr),
+    // A refused segment fails the check below, which reads no source.
+    let incomplete = if refused.is_empty() {
+        match sources::verified(ctx, &home, &store) {
+            Ok(found) => found,
+            Err(e) => return failed("verify", &e, stderr),
+        }
+    } else {
+        match Node::find(&home, &store) {
+            Ok(node) => {
+                segments::record_refusals(&mut store, &node, &refused, "verify", stderr);
+            }
+            Err(e) => {
+                let _ = writeln!(stderr, "parinn verify: record the refusal: {e}");
+            }
+        }
+        sources::Completeness::default()
     };
     let read = store
         .refused_forks()
@@ -88,39 +98,6 @@ pub(crate) fn verify_command(
         Err(Err(e)) => return failed("verify", &e, stderr),
         Err(Ok(broken)) => broken_record(ctx, as_json, &broken, stderr),
     };
-    if line.is_empty() {
-        return code;
-    }
-
-    match written(writeln!(stdout, "{line}"), stderr) {
-        EXIT_OK => code,
-        other => other,
-    }
-}
-
-/// Records the refusal of `refused`, then checks the segments this
-/// parinn supports and reports what it found, exiting 3 (REC-21).
-fn segments_refused(
-    ctx: &Context,
-    home: &Home,
-    store: &mut Store,
-    refused: &[store::Segment],
-    as_json: bool,
-    stdout: &mut dyn Write,
-    stderr: &mut dyn Write,
-) -> u8 {
-    match Node::find(home, store) {
-        Ok(node) => segments::record_refusals(store, &node, refused, "verify", stderr),
-        Err(e) => {
-            let _ = writeln!(stderr, "parinn verify: record the refusal: {e}");
-        }
-    }
-    let broken = match verify_record(home, store) {
-        Ok(Err(broken)) => broken,
-        Ok(Ok(_)) => return failed("verify", &"a refused segment was not found again", stderr),
-        Err(e) => return failed("verify", &e, stderr),
-    };
-    let (code, line) = broken_record(ctx, as_json, &broken, stderr);
     if line.is_empty() {
         return code;
     }

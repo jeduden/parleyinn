@@ -3,6 +3,10 @@
 
 use super::*;
 
+/// The record hashes of the events in one range of a writer.
+const SEGMENT_HASHES: &str =
+    "SELECT hash FROM events WHERE writer = ?1 AND seq BETWEEN ?2 AND ?3 ORDER BY seq";
+
 impl Store {
     /// Every writer's kept origin, by writer: a derived artifact (PRV-13,
     /// I10) that decides nothing, kept so `parinn verify` can compare it
@@ -204,17 +208,13 @@ impl Store {
     ///
     /// Fails when SQLite does.
     pub fn segment_digest(&self, segment: &Segment) -> Result<RecordDigest, StoreError> {
-        let mut statement = self.conn.prepare(
-            "SELECT hash FROM events WHERE writer = ?1 AND seq BETWEEN ?2 AND ?3 ORDER BY seq",
-        )?;
-        let hashes = statement.query_map(
-            params![
-                segment.writer.to_string(),
-                sql(segment.first),
-                sql(segment.last)
-            ],
-            |r| r.get::<_, String>(0),
-        )?;
+        let mut statement = self.conn.prepare(SEGMENT_HASHES)?;
+        let range = (
+            segment.writer.to_string(),
+            sql(segment.first),
+            sql(segment.last),
+        );
+        let hashes = statement.query_map(range, |r| r.get::<_, String>(0))?;
         let hashes: Vec<String> = hashes.collect::<Result<_, _>>()?;
         let head = format!(
             "parinn segment {} {} {} {}",
