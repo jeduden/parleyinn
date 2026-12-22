@@ -24,6 +24,9 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
   missing part that climbs (`..`) is still refused, and the MCP server
   resolves each transcript again before each read, so a missing part
   made later as a link out of the roots is refused at its next read.
+  The same holds while `~/.claude/projects` itself is not made yet, as
+  in a fresh `HOME`: the first `SessionStart` hook and MCP server no
+  longer count the refusal, so `parinn doctor` does not fail on it.
 - This repository installs the receipt hooks: `.claude/settings.json`
   runs `parinn hook` for `SessionStart`, `PreToolUse`, `PostToolUse`,
   `PostToolUseFailure` (matched to `Bash`) and `SessionEnd`, and
