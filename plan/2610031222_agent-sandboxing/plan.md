@@ -1,7 +1,7 @@
 ---
 id: 2610031222
 title: "Sandboxed agents: the boundary ParleyInn's owner acts rest on"
-status: "🔲"
+status: "🔳"
 summary: >-
   Eight residual risks (R1 to R8, §6.1) remain while an agent runs
   unsandboxed as the user's own OS user: it can type into the harness,
@@ -62,7 +62,7 @@ rather than fought. The fleets proposal carries the second as OWN-22:
 each session's sandbox state, and the owner's recorded acceptance of
 the risks it leaves open. This arm supplies what OWN-22 rests on.
 ParleyInn likely has to support a range of sandbox technologies. The first
-two named are NVIDIA OpenShell and Deno's Claw Patrol. The initial
+two named are NVIDIA OpenShell and Deno's Claw Patrol. The
 [survey](survey.md) places them and the others.
 
 Two shapes of sandbox exist, and they put the record writer in
@@ -94,7 +94,7 @@ Invariants touched:
    devcontainers, Docker or Podman, gVisor, Firecracker or Kata),
    kernel primitives (Landlock, seccomp, bubblewrap, nsjail, macOS
    sandbox-exec), a separate OS user, egress firewalls (Claw Patrol),
-   and cloud sandboxes
+   and cloud sandboxes. Done: [survey](survey.md)
 2. Write the capability contract: one property per residual risk, a
    way to test each, and where the record writer and its key sit in
    each sandbox shape; in a whole-harness sandbox the agent's tools
