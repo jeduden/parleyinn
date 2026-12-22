@@ -9,6 +9,11 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
 
 ## Unreleased
 
+- Each writer's hash chain is SHA-384 and names its hash (REC-31,
+  REC-10). `parinn verify` refuses a digest of another hash, and a
+  store of an older encoding is refused; both exit 3 and are counted and
+  audited. Upgrade note: no store is migrated before 1.0.0, so move
+  `~/.parinn` (or `$PARINN_HOME`) aside and ingest again.
 - `plugin/build.sh` builds the Claude Code plugin from a release build's
   executables: it registers the seven hooks, each with its timeout, and
   the MCP server, and starts the executable of the platform it runs on

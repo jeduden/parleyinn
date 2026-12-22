@@ -1,7 +1,7 @@
 ---
 n: 2
 title: "The hash chain is SHA-384 and an unknown hash is refused"
-status: "🔲"
+status: "✅"
 result: false
 ---
 # Phase 2: the hash chain is SHA-384 and an unknown hash is refused
