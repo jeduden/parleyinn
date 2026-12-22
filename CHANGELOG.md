@@ -9,6 +9,10 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
 
 ## Unreleased
 
+- `parinn ingest` and the MCP server merge each writer's closed segments,
+  outside every hook budget, so a writer keeps at most 48 a day (REC-25).
+  No address, commitment or chain head changes. A merge that fails is
+  audited and counted under `segment_merge_failed`.
 - A harness session's start and end observations are no longer lost when
   another process keeps the store locked past the hook budget: each is
   held beside the store with no hook order, so it orders nothing, and is
