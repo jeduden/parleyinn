@@ -15,6 +15,12 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
   counted and audited under `hook_order_not_taken`. While one waits to be
   taken into the store, `parinn result-receipt make` signs every result
   `unbound`.
+- `parinn pin list`, `parinn event search` and `parinn event expand`
+  whose output is not a terminal no longer refuse: they are recall tools
+  (OWN-12). Each writes the envelope and records the recall in the device
+  seat's writer. `parinn pin add` and every other principal act still
+  need a terminal. A `pin list` cut at the per-call cap goes on with
+  `--cursor`. OWN-12's scenario stays `@pending`.
 - `parinn doctor --fix` makes a home other OS users can reach
   owner-only, showing each `chmod` before it applies it (ADM-10). It
   changes nothing in a directory that holds no `store.db`, in a home it
