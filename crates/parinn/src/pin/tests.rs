@@ -732,3 +732,27 @@ fn a_pin_once_unpinned_is_added_when_an_acceptance_newly_declares_it() {
 
     assert!(accepted(&p).ends_with("; pinned 1\n"));
 }
+
+#[test]
+fn a_configuration_pin_changed_back_takes_the_earlier_priority_after_an_unpin() {
+    let p = Process::new();
+    let changed = format!("{ONE_DECLARED}priority = 2\n");
+    let unpin = || {
+        let at = listed(&p)[0]["address"].as_str().unwrap().to_owned();
+        assert_eq!(p.invoke(&["pin", "unpin", &at], &DEV).0, EXIT_OK);
+    };
+    p.configure(ONE_DECLARED);
+    accepted(&p);
+    p.configure(&changed);
+    accepted(&p);
+    unpin();
+    accepted(&p);
+    p.configure(ONE_DECLARED);
+    accepted(&p);
+    unpin();
+
+    let out = accepted(&p);
+
+    assert!(out.ends_with("; pinned 1\n"), "{out}");
+    assert_eq!(listed(&p)[0]["priority"], 1);
+}

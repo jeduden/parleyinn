@@ -229,11 +229,11 @@ pub fn pins(acts: &[Recorded]) -> Vec<Pin> {
     pins
 }
 
-/// Whether some pin the acts `acts` added, unpinned since or not, had a
-/// version with `text`, and the pin type `pin_type` and pin priority
-/// `priority`.
+/// Whether, of the pins the acts `acts` added, unpinned since or not,
+/// the most recently added one that had a version with `text` has the pin
+/// type `pin_type` and pin priority `priority`.
 #[must_use]
-pub fn ever_pinned(acts: &[Recorded], text: &str, pin_type: &str, priority: u64) -> bool {
+pub fn last_pinned_as(acts: &[Recorded], text: &str, pin_type: &str, priority: u64) -> bool {
     let mut added: Vec<Pin> = Vec::new();
     for act in acts {
         match act.name.as_str() {
@@ -245,8 +245,9 @@ pub fn ever_pinned(acts: &[Recorded], text: &str, pin_type: &str, priority: u64)
 
     added
         .iter()
-        .filter(|p| p.pin_type == pin_type && p.priority == priority)
-        .any(|p| p.versions().any(|v| v == text))
+        .rev()
+        .find(|p| p.versions().any(|v| v == text))
+        .is_some_and(|p| p.pin_type == pin_type && p.priority == priority)
 }
 
 /// The address of the pin an edit or unpin names.
