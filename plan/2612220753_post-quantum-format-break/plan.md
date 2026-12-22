@@ -38,8 +38,8 @@ Not landed:
 - No requirement makes a device key, a seat certificate, a key event or
   a result receipt hybrid, or refuses an Ed25519-only one. Phase 6
   writes them.
-- No ML-DSA code is linked, and its crate ADR is not in the tree. Phase
-  5 adds both.
+- No ML-DSA code is linked. Its crate ADR, ADR-2612081000, is still
+  proposed. Phase 5 links the crate and accepts it.
 
 Reused: the `sha2` crate already in the core, the key and record crates,
 the golden home's `regenerate` test, and the store's refusal of an
@@ -64,8 +64,9 @@ dual reader, which the no-compatibility rule rules out.
   exists yet. They arrive with their signature list in M7.
 - The hybrid peer link and phone pairing, with the peer work.
 - Post-quantum release signing, until Sigstore ships it.
-- MessagePack at rest and on the wire. It was chosen on 4 December 2026
-  and is a second format change. It needs its own plan before 1.0.0.
+- The MessagePack encoding of the record, chosen on 4 December 2026. It
+  has its own plan, 2612220757. Phase 8 waits for that plan's phase 5,
+  so hybrid certificates are written once, over the final bytes.
 
 ## Tasks
 
