@@ -15,6 +15,7 @@
 
 mod administration;
 mod administration_install;
+mod administration_plugin;
 mod administration_status;
 mod administration_verify;
 mod assumptions;

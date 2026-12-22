@@ -15,10 +15,11 @@ summary: >-
 ## Context
 
 On 4 December 2026 the stakeholder chose MessagePack for the record's
-canonical encoding before 1.0.0, subject to this ADR: the typed
-event model's bytes are what is stored, hashed and, from M8, sent to
-peers. If it is refused, RFC 8785 JSON stays. Plan 2612220757 carries
-it out; its first phase links the codec into the core.
+canonical encoding before 1.0.0, subject to this ADR: the typed event
+model's bytes are what is stored, hashed and, from M8, sent to peers. If
+it is refused, RFC 8785 JSON stays. [Plan
+2612220757](../../plan/2612220757_messagepack-record-encoding/plan.md)
+carries it out; its first phase links the codec into the core.
 
 A hashed encoding needs one spelling per value. The core opens no
 socket and starts no program (I4), so the codec must be computation

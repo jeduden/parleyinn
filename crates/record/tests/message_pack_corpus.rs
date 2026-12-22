@@ -18,7 +18,10 @@ fn every_seed_of_the_corpus_passes() {
     );
     let mut seeds = 0;
     for entry in std::fs::read_dir(dir).unwrap() {
-        message_pack_harness::decode(&std::fs::read(entry.unwrap().path()).unwrap());
+        let path = entry.unwrap().path();
+        // Shown when the harness fails, so the failure names its seed.
+        println!("seed {}", path.display());
+        message_pack_harness::decode(&std::fs::read(path).unwrap());
         seeds += 1;
     }
 

@@ -1,4 +1,4 @@
-//! The commitment `C` every event carries (REC-17): HMAC-SHA-256 under
+//! The commitment `C` every event carries (REC-17): HMAC-SHA-384 under
 //! the event's commitment key, a random 256-bit secret kept with the
 //! content and never in the header, over the content's canonical
 //! encoding. Without the key, `C` confirms no guess at the content
@@ -10,8 +10,7 @@ use std::fmt;
 use serde_json::Value;
 
 use crate::canonical;
-pub use crate::digest::hmac_sha256;
-use crate::digest::{Digest, HexError, hex, unhex};
+use crate::digest::{HexError, RecordDigest, RecordDigestError, hex, hmac_sha384, unhex};
 
 /// The label every commitment's message starts with.
 const LABEL: &[u8] = b"parinn commitment v1\0";
@@ -58,28 +57,28 @@ impl fmt::Debug for CommitmentKey {
 
 /// A commitment to an event's content.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Commitment(Digest);
+pub struct Commitment(RecordDigest);
 
 impl Commitment {
     /// The commitment this digest is.
     #[must_use]
-    pub fn from_digest(digest: Digest) -> Self {
+    pub fn from_digest(digest: RecordDigest) -> Self {
         Self(digest)
     }
 
     /// The digest it is.
     #[must_use]
-    pub fn digest(&self) -> &Digest {
+    pub fn digest(&self) -> &RecordDigest {
         &self.0
     }
 
-    /// The commitment 64 lowercase hex digits spell.
+    /// The commitment `sha384:` and 96 lowercase hex digits spell.
     ///
     /// # Errors
     ///
-    /// Fails on any other text.
-    pub fn from_hex(text: &str) -> Result<Self, HexError> {
-        Digest::from_hex(text).map(Self)
+    /// Fails on any other text, a hash other than SHA-384 among it.
+    pub fn from_text(text: &str) -> Result<Self, RecordDigestError> {
+        RecordDigest::from_text(text).map(Self)
     }
 }
 
@@ -108,7 +107,7 @@ pub fn commit(key: &CommitmentKey, content: &Value) -> Result<Commitment, canoni
 /// is `canonical`, for a caller that encoded it already.
 #[must_use]
 pub fn commit_encoded(key: &CommitmentKey, canonical: &str) -> Commitment {
-    Commitment(hmac_sha256(&key.0, &[LABEL, canonical.as_bytes()]))
+    Commitment(hmac_sha384(&key.0, &[LABEL, canonical.as_bytes()]))
 }
 
 #[cfg(test)]

@@ -323,7 +323,11 @@ fn every_error_says_why_in_lowercase() {
         encode(&Unwritable).unwrap_err(),
     ] {
         let text = error.to_string();
-        assert!(text.starts_with("message pack: "), "{text}");
+        let why = text.strip_prefix("message pack: ").expect(&text);
+        assert!(
+            !why.chars().next().is_some_and(char::is_uppercase),
+            "{text}"
+        );
         assert!(!text.ends_with('.'), "{text}");
     }
 }

@@ -1,5 +1,6 @@
 use super::*;
 use crate::commitment::Commitment;
+use crate::digest::RecordDigest;
 use crate::event::{EventKind, Provenance};
 use crate::header::EventHeader;
 
@@ -21,7 +22,7 @@ fn extend(mut out: Vec<Link>, w: WriterId, from: u64, to: u64, tag: u8) -> Vec<L
             provenance: Provenance::Unparsed,
             prev_hash: out.last().map_or(Digest::ZERO, |l| l.hash),
             heads: Vec::new(),
-            commitment: Commitment::from_digest(Digest::of(&[&[tag, n as u8]])),
+            commitment: Commitment::from_digest(RecordDigest::of(&[&[tag, n as u8]])),
         };
         let hash = header.hash();
         out.push(Link { header, hash });
