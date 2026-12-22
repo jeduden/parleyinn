@@ -548,7 +548,6 @@ pub fn named_skill_loads(dir: &Path) -> Result<Vec<String>, String> {
                 .map_err(|e| format!("write {}: {e}", path.display()))?;
         }
     }
-    let mut problems = Vec::new();
     let world = World {
         main: head.clone(),
         class: "standard".to_owned(),
@@ -560,22 +559,27 @@ pub fn named_skill_loads(dir: &Path) -> Result<Vec<String>, String> {
     let args = runner::command(&loaded, &world, None, Path::new("log"), Duration::ZERO)
         .args
         .join("\n");
-    if !args.contains("NAMED after") || args.contains("UNNAMED") {
-        problems.push(format!("the run is told {args:?} of its skills"));
-    }
-    if !plan::between(&base, &head)?
+    let told = args.contains("NAMED after") && !args.contains("UNNAMED");
+    let planned = plan::between(&base, &head)?
         .iter()
-        .any(|p| p.component == COMPONENT)
-    {
-        problems.push("a changed named skill plans no cases".to_owned());
-    }
+        .any(|p| p.component == COMPONENT);
     let path = head.join(component::file_of(COMPONENT));
     fs::write(&path, agent("gone")).map_err(|e| format!("write {}: {e}", path.display()))?;
-    if component::load(&head, COMPONENT).is_ok() {
-        problems.push("a component naming a missing skill loads".to_owned());
-    }
+    let refused = component::load(&head, COMPONENT).is_err();
+    let held = [
+        (
+            told,
+            "the run is not told the text of the named skill alone",
+        ),
+        (planned, "a changed named skill plans no cases"),
+        (refused, "a component naming a missing skill loads"),
+    ];
 
-    Ok(problems)
+    Ok(held
+        .into_iter()
+        .filter(|(holds, _)| !holds)
+        .map(|(_, problem)| problem.to_owned())
+        .collect())
 }
 
 /// The line a pull request adds to a shared section's text, as every
