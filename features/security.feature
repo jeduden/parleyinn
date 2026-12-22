@@ -140,7 +140,7 @@ Feature: Security (SEC)
     Then each key lives only in that server's memory, and no file, log, event, backup, environment variable, hook input or output carries either
     And nothing is handed to that server at launch
 
-  @SEC-11 @P0 @I2 @I7 @pending
+  @SEC-11 @P0 @I2 @I7
   Scenario Outline: repository configuration may only tighten security settings
     Given an isolated ParleyInn home
     And a repository ".parinn.toml" setting "<key>" to "<value>"
@@ -247,6 +247,7 @@ Feature: Security (SEC)
       | the hook "SessionStart" input                                                               | ~/src/app/docs/key (a symlink to ~/.ssh/id_ed25519)                                              | the path is rejected, nothing is read from it, and an audit entry records "path outside allowed roots"                                                                |
       | the hook "SessionStart" input                                                               | ~/.claude/projects/new/s.jsonl (in a directory made later)                                       | the transcript is read once the harness writes it, and no audit entry records "path outside allowed roots"                                                            |
       | the hook "SessionStart" input                                                               | ~/.claude/projects/later/s.jsonl (its directory made later as a symlink to /tmp/outside)         | the path is rejected, nothing is read from it, and an audit entry records "path outside allowed roots"                                                                |
+      | the hook "SessionStart" input                                                               | ~/.claude/projects/p/s.jsonl (before the transcript root is made)                                | the transcript is read once the harness writes it, and no audit entry records "path outside allowed roots"                                                            |
       | the hook "SessionStart" input                                                               | /tmp/elsewhere.jsonl (a regular file)                                                            | the path is rejected, nothing is read from it, and an audit entry records "path outside allowed roots"                                                                |
       | a transcript line the run's MCP server ingests                                              | /tmp/elsewhere.jsonl (a regular file)                                                            | the path is rejected, nothing is read from it, and an audit entry records "path outside allowed roots"                                                                |
       | a transcript line the run's MCP server ingests                                              | ~/.config/git/ignore (a regular file)                                                            | the path is rejected, nothing is read from it, and an audit entry records "path outside allowed roots"                                                                |

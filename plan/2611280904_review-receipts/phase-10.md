@@ -37,15 +37,11 @@ Gate. A receipt whose result is changed or moved to another tree is
 refused; a result bound to another entry, and a check with no result,
 is a gap; each refusal and gap is counted.
 
-Progress, 29 November 2026. Built: each result is the capture of its
-check's Bash tool call in the runs its node recorded, its pass or fail
-from the tool result's structural `is_error`, bound to its entry by the
-planned command, which names the entry's digest and which `check.sh`
-holds the list's line to. The check may run as an unprivileged user in
-a process tree of its own (phase 4's finding). `check` refuses an
-`own check` off the receipt's tree, compares an earlier receipt on
-every entry and tree, and audits each refusal and gap under
-`result_receipt_refused` and `result_receipt_gap`.
+Progress, 29 November 2026. Built: results are captures of each
+check's Bash tool call, bound to their entry by the planned command,
+and each refusal and gap is counted and audited. `check` refuses an
+`own check` off the receipt's tree and compares an earlier receipt on
+every entry and tree.
 
 Ruling, 29 November 2026. The stakeholder chose, in the plan's
 project thread, to bind the tree with a worktree match. It is recorded
@@ -55,24 +51,23 @@ not taken: unbound until REC-20, or fresh checkouts changing LANE-05. The
 choice takes about seven pull requests and lifts the rule in section
 9.1 against a `PostToolUse` hook. Told so, the stakeholder kept it.
 
-Progress, the hook handler. The tool call hooks record REC-27's
-worktree matches of a planned check's call, its command exactly
-`plan`'s for an entry of the default branch's list; an `unknown` is
-audited. The benchmarks `hook_pre_tool_use_planned_check` and
-`hook_post_tool_use_planned_check` time each handler over NFR-01's
-generated worktree of 3,000 tracked files and 32 MiB, the match
-included. Each takes 15 to 45 ms of NFR-01's 150 ms on a fresh home, a floor
-of NFR-01 (ENG-15).
+Progress, to 5 December: the tool call hooks record REC-27's worktree
+matches, each within 15 to 45 ms of NFR-01's 150 ms. `make` binds by
+them and REC-29's links; a continued subagent fails closed
+(ADR-2612050835). Hooks installed, v0.2.0 locked.
 
-Progress: `make` binds by REC-27's worktree matches and REC-29's
-links (ADR-2611301106, ADR-2612031005). ADR-2612050835 closes OQ-60,
-failing closed: a continued subagent's parent link names no tool call,
-and its run holds a background call. All stay `@pending`. Bookkeeping
-lines, 2.1.337's `api-request-blob` among them, make no call.
+Progress, 22 December: REC-27 and ASM-23 to ASM-25 are off `@pending`.
+REC-28 and REC-29 stay `@pending`, as the review refused running them in
+part. Their steps are at commit 9560f5d. Five rows need work first:
 
-December 5: hooks installed, v0.2.0 locked; a planned check bound
-end to end.
+- A lock held past the hook budget loses the end observation: the store
+  takes it and its hook order in one transaction (REC-28).
+- Ingest of the `-w-bg` recording counts three redactions where the row
+  counts nothing (REC-28).
+- After a device key replacement `make` reads no run (REC-29).
+- Two rows block on the check's own run, so name no other (REC-29). A
+  third needs a continued check's report to name the run beside it
+  (commit 6226d40).
 
-ENG-42's and ENG-44's scenarios name the token key of phase 11. ENG-44's
-also runs the decision code over the review outcome again, in phase 5.
-So both stay `@pending` until those phases land.
+ENG-42 and ENG-44 name phase 11's token key, and ENG-44 phase 5's
+review outcome, so both stay `@pending`.

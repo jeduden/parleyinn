@@ -41,9 +41,10 @@ under LANE-23.
 ## Execution
 
 Phase 1 fixes the test approach. Phases 2 and 3 are declared up front
-and follow it in order. Phase 4 takes the last row of PIN-01. INJ-01's
-full block (the statement of other pins, the landmark index, the recall
-hint) stays open for a later phase; phase 3 builds the pin part only.
+and follow it in order. Phase 4 takes the last row of PIN-01. Phase 3
+builds the pin part of INJ-01's block and phase 8 its recall hint; the
+statement of other pins and the landmark index stay open. Task 3 (SEC-11)
+landed outside the phases and closes `@SEC-11`.
 
 | Phase | Model | Gate                                                                        |
 | ----- | ----- | --------------------------------------------------------------------------- |
@@ -54,6 +55,8 @@ hint) stays open for a later phase; phase 3 builds the pin part only.
 | 5     | opus  | `@ADM-03` passes under cucumber; `parinn install` shows its diff            |
 | 6     | opus  | `parinn uninstall` records capture off first; its unit tests pass           |
 | 7     | opus  | `@ADM-01` passes under cucumber                                             |
+| 8     | opus  | `@INJ-03`, `@INJ-06` and `@INJ-09` pass under cucumber                      |
+| 9     | opus  | `@ADM-10` passes under cucumber                                             |
 
 ## Phases
 
@@ -76,15 +79,17 @@ footer: |
 
 ?>
 
-| #   | Status | Phase                                                                          |
-| --- | ------ | ------------------------------------------------------------------------------ |
-| 1   | ✅     | [Proving slice: a pin only a principal creates, a candidate never](phase-1.md) |
-| 2   | ✅     | [A pin candidate an agent proposes never restores](phase-2.md)                 |
-| 3   | ✅     | [A pin survives one compaction in the restore block](phase-3.md)               |
-| 4   | ✅     | [A configuration pin restores once accepted](phase-4.md)                       |
-| 5   | ✅     | [Install shows its diff and never writes managed settings](phase-5.md)         |
-| 6   | ✅     | [Uninstall turns capture off first and offers every artifact](phase-6.md)      |
-| 7   | ✅     | [The plugin registers the hooks and the MCP server](phase-7.md)                |
+| #   | Status | Phase                                                                                 |
+| --- | ------ | ------------------------------------------------------------------------------------- |
+| 1   | ✅     | [Proving slice: a pin only a principal creates, a candidate never](phase-1.md)        |
+| 2   | ✅     | [A pin candidate an agent proposes never restores](phase-2.md)                        |
+| 3   | ✅     | [A pin survives one compaction in the restore block](phase-3.md)                      |
+| 4   | ✅     | [A configuration pin restores once accepted](phase-4.md)                              |
+| 5   | ✅     | [Install shows its diff and never writes managed settings](phase-5.md)                |
+| 6   | ✅     | [Uninstall turns capture off first and offers every artifact](phase-6.md)             |
+| 7   | ✅     | [The plugin registers the hooks and the MCP server](phase-7.md)                       |
+| 8   | ✅     | [The builder takes trusted text, and the block ends with the recall hint](phase-8.md) |
+| 9   | ✅     | [Doctor shows each change before it makes a home owner-only](phase-9.md)              |
 <?/catalog?>
 
 ## Acceptance Criteria

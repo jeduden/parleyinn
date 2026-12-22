@@ -38,18 +38,30 @@ pub(crate) fn home_counts(
     audit_counts(command, home, act_record::acknowledged(acts), stderr).map(Some)
 }
 
-/// `parinn doctor [--json]`: read-only (ADM-10); exits 1 while a counter
-/// rose since the counters were last acknowledged, naming each
-/// (OPS-03).
+/// `parinn doctor [--fix] [--json]`: read-only unless `--fix` is given,
+/// which first makes a loose home owner-only, showing each change before
+/// it makes it (ADM-10); exits 1 while a counter rose since the counters
+/// were last acknowledged, naming each (OPS-03).
 pub(crate) fn doctor(
     args: impl Iterator<Item = String>,
     ctx: &Context,
     stdout: &mut dyn Write,
     stderr: &mut dyn Write,
 ) -> u8 {
-    let Some(as_json) = json_flag("doctor", args, stderr) else {
-        return EXIT_USAGE;
-    };
+    let (mut as_json, mut fix) = (false, false);
+    for arg in args {
+        match arg.as_str() {
+            "--json" => as_json = true,
+            "--fix" => fix = true,
+            _ => {
+                let _ = writeln!(stderr, "parinn doctor: unknown flag {arg:?}");
+                return EXIT_USAGE;
+            }
+        }
+    }
+    if let Err(code) = loose_modes(ctx, fix, as_json, stdout, stderr) {
+        return code;
+    }
     let read = ctx
         .home()
         .map_err(|e| e.to_string())
@@ -95,6 +107,66 @@ pub(crate) fn doctor(
     }
 }
 
+/// What `parinn doctor` does about directories and files of the home
+/// that other OS users can reach, before it reads anything they hold;
+/// else the exit code. Without `fix` it names each change and makes
+/// none. With `fix` it shows each, then makes it. A home that holds no
+/// store is changed by neither: it may be a directory `PARINN_HOME`
+/// names by mistake.
+fn loose_modes(
+    ctx: &Context,
+    fix: bool,
+    as_json: bool,
+    stdout: &mut dyn Write,
+    stderr: &mut dyn Write,
+) -> Result<(), u8> {
+    let read = ctx.located_home().and_then(|home| {
+        let changes = home.loose_modes()?;
+        if !changes.is_empty() {
+            home.check_home_id(ctx.home_id.as_deref())?;
+        }
+        Ok((home, changes))
+    });
+    let (home, changes) = read.map_err(|e| failed("doctor", &e, stderr))?;
+    if changes.is_empty() {
+        return Ok(());
+    }
+    if !home.holds_store() {
+        if let Err(e) = home.check() {
+            failed("doctor", &e, stderr);
+        }
+        let why = format!(
+            "{} holds no store.db, so `parinn doctor --fix` changes nothing there",
+            home.root().display()
+        );
+        return Err(failed("doctor", &why, stderr));
+    }
+    if !fix {
+        let shown: Vec<String> = changes.iter().map(ToString::to_string).collect();
+        let text = if as_json {
+            json!({"changes": shown}).to_string()
+        } else {
+            shown.join("\n")
+        };
+        let _ = written(writeln!(stdout, "{text}"), stderr);
+        let why = "the home lets other OS users in; nothing is changed, `parinn doctor --fix` \
+                   makes each change";
+        return Err(failed("doctor", &why, stderr));
+    }
+    for change in changes {
+        // With `--json`, stdout stays the one JSON value of the diagnosis.
+        let out: &mut dyn Write = if as_json { &mut *stderr } else { &mut *stdout };
+        let shown = writeln!(out, "{change}").and_then(|()| out.flush());
+        match written(shown, stderr) {
+            EXIT_OK => {}
+            code => return Err(code),
+        }
+        change.apply().map_err(|e| failed("doctor", &e, stderr))?;
+    }
+
+    Ok(())
+}
+
 /// What `parinn status` shows.
 pub(crate) struct Status {
     home: String,
@@ -108,6 +180,8 @@ pub(crate) struct Status {
     counters: Vec<(String, u64, u64)>,
     deployment_mode: String,
     awaiting_acceptance: Vec<String>,
+    /// Each setting in force, as [`settings::shown`] shows it.
+    settings: Value,
     /// Why managed policy is refused, when it is.
     managed_policy: Option<String>,
     /// The key store the home's keys are kept in (SEC-10).
@@ -139,6 +213,7 @@ impl Status {
             "counters": counters,
             "deployment_mode": self.deployment_mode,
             "awaiting_acceptance": self.awaiting_acceptance,
+            "settings": self.settings,
             "managed_policy": {"refused": self.managed_policy},
             "keys": {
                 "store": self.keys.as_str(),
@@ -231,7 +306,8 @@ pub(crate) fn binding_line(taken: u64, untaken: u64) -> String {
 
 /// `parinn status [--json]`: the home, the store, the audit log, the
 /// non-zero counters and the settings in force (ADM-11, which phase 15
-/// completes). It exits 2 while the configuration or the repository
+/// completes). Each key it ignores in a settings layer is audited
+/// and counted (ADM-04, SEC-11). It exits 2 while the configuration or the repository
 /// configuration fails validation (ADM-04).
 pub(crate) fn status(
     args: impl Iterator<Item = String>,
@@ -250,7 +326,7 @@ pub(crate) fn status(
     // opened for writing (ADM-05).
     let segments = match segments::read(&home) {
         Ok(s) => s,
-        Err(e) => return store_failed("status", &e, stderr),
+        Err(e) => return store_failed(ctx, "status", &e, stderr),
     };
     let (mut store, acts) = match settings::opened_acts(&home) {
         Ok(opened) => opened,
@@ -259,6 +335,9 @@ pub(crate) fn status(
     let in_force = settings::in_force(ctx, &home, &acts);
     if in_force.loaded.principal_layer_failed() {
         return invalid_layers("status", &in_force.loaded, stderr);
+    }
+    for e in settings::audit_ignored(ctx, "status", &in_force) {
+        let _ = writeln!(stderr, "parinn status: {e}");
     }
     // Each start marker left behind and each session binding left
     // untaken is counted before the counters are read (NFR-02, REC-19).
@@ -282,7 +361,7 @@ pub(crate) fn status(
         .filter(|(taken, untaken)| taken + untaken > 0);
     status.sources = match sources::read(&home) {
         Ok(s) => s,
-        Err(e) => return store_failed("status", &e, stderr),
+        Err(e) => return store_failed(ctx, "status", &e, stderr),
     };
     let text = if as_json {
         status.json()
@@ -318,6 +397,7 @@ pub(crate) fn status_of(
             .iter()
             .map(|k| k.name().to_owned())
             .collect(),
+        settings: settings::shown(&in_force.resolved.settings),
         managed_policy: in_force
             .loaded
             .failures
