@@ -57,7 +57,7 @@ them and REC-29's links; a continued subagent fails closed
 (ADR-2612050835). Hooks installed, v0.2.0 locked.
 
 Progress, 22 December: REC-27 and ASM-23 to ASM-25 are off `@pending`.
-REC-28 and REC-29 have steps and stay `@pending` on five rows:
+REC-28 and REC-29 run too, but for five rows left `@pending`:
 
 - A lock held past the hook budget loses the end observation: the store
   takes it and its hook order in one transaction (REC-28).

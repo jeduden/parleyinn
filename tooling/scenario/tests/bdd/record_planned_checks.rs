@@ -216,27 +216,6 @@ fn end_fails(w: &mut World) -> Result<(), String> {
     make(w)
 }
 
-#[when(
-    regex = r#"^its "SessionEnd" hook runs while another hook handler keeps the lock past the hook budget$"#
-)]
-fn end_while_locked(w: &mut World) -> Result<(), String> {
-    let repo = planned(w).repo.clone();
-    start(w, RUN, &repo)?;
-    let input = end_input(w, RUN)?;
-    // Another hook handler's recording, its transaction still open: the
-    // lock the hook order is taken under.
-    let other = rusqlite::Connection::open(home(w)?.store()).map_err(err)?;
-    other.execute_batch("BEGIN IMMEDIATE").map_err(err)?;
-    run(
-        w,
-        "SessionEnd",
-        &input,
-        &[(crate::record::HOOK_BUDGET, "400")],
-    )?;
-    other.execute_batch("ROLLBACK").map_err(err)?;
-    ingest_all(w)
-}
-
 /// A subagent's `PreToolUse` input as Claude Code 2.1.337 recorded one,
 /// made the planned check's call of `command` in `session`.
 fn recorded_subagent_call(session: &str, command: &str) -> Result<Value, String> {
@@ -294,22 +273,6 @@ fn recorded_end() -> Result<(Value, String), String> {
         .map(|(id, _)| id.to_owned())
         .ok_or("the line names no tool-use id")?;
     Ok((line, id))
-}
-
-#[when(
-    regex = r#"^ingest reads the recorded Claude Code 2\.1\.296 transcript "-w-bg" with its background-end line$"#
-)]
-fn ingest_recorded_bg(w: &mut World) -> Result<(), String> {
-    let lines = recorded_bg()?;
-    let session = lines
-        .iter()
-        .find_map(|l| l["sessionId"].as_str())
-        .ok_or("no session")?
-        .to_owned();
-    let (_, id) = recorded_end()?;
-    transcript(w, &session, &lines)?;
-    planned(w).named = id;
-    ingest_all(w)
 }
 
 #[when(
@@ -575,20 +538,6 @@ fn counted_as_between(w: &mut World) -> Result<(), String> {
     Ok(())
 }
 
-#[then(regex = r"^the record holds an end observation keeping no hook order$")]
-fn holds_unordered_end(w: &mut World) -> Result<(), String> {
-    let end = observation(w, "SessionEnd", RUN)?;
-    match end.get("hook_order") {
-        None => Ok(()),
-        Some(_) => Err(format!("a hook order was taken: {end}")),
-    }
-}
-
-#[then(regex = r"^that end observation orders nothing$")]
-fn orders_nothing(w: &mut World) -> Result<(), String> {
-    holds_unordered_end(w)
-}
-
 /// The fields a worktree match holds (REC-27, REC-28), with its harness
 /// session, run, hook and place.
 const MATCH_FIELDS: [&str; 13] = [
@@ -656,34 +605,6 @@ fn completions(w: &World) -> Result<Vec<Value>, String> {
         .filter(|(kind, ..)| *kind == EventKind::CompletionEvent)
         .map(|(.., c)| c)
         .collect())
-}
-
-#[then(
-    regex = r"^the record holds a structural completion event naming the tool-use id the line's opening field names$"
-)]
-fn holds_completion(w: &mut World) -> Result<(), String> {
-    let id = planned(w).named.clone();
-    let found = completions(w)?;
-    match found.as_slice() {
-        [one] if one["tool_use_id"] == id.as_str() => Ok(()),
-        other => Err(format!("want one completion of {id}: {other:?}")),
-    }
-}
-
-#[then(regex = r"^the completion event keeps no text of the line$")]
-fn completion_keeps_no_text(w: &mut World) -> Result<(), String> {
-    let found = completions(w)?;
-    let one = found.first().ok_or("no completion event")?;
-    let fields: BTreeSet<&str> = one
-        .as_object()
-        .into_iter()
-        .flatten()
-        .map(|(k, _)| k.as_str())
-        .collect();
-    if fields != BTreeSet::from(["event", "tool_use_id"]) {
-        return Err(format!("the completion event holds {one}"));
-    }
-    Ok(())
 }
 
 #[then(regex = r"^the record holds no completion event$")]
@@ -803,11 +724,6 @@ fn counted_once(w: &World, counter: &str) -> Result<(), String> {
 #[then(regex = r"^the failure is counted and audited$")]
 fn failure_counted(w: &mut World) -> Result<(), String> {
     counted_once(w, "hook_panicked")
-}
-
-#[then(regex = r"^the missing hook order is counted and audited$")]
-fn missing_order_counted(w: &mut World) -> Result<(), String> {
-    counted_once(w, "hook_order_not_taken")
 }
 
 #[then(regex = r"^it is counted and audited as format drift$")]

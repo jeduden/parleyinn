@@ -14,7 +14,7 @@ use cucumber::{given, then, when};
 use serde_json::{Value, json};
 
 use crate::World;
-use crate::record::{home, set_env};
+use crate::record::home;
 use crate::record_fixture::*;
 
 /// The tool-use id of the call whose run blocks the check, or of the
@@ -230,10 +230,6 @@ fn other_session_row(w: &mut World, row: &str) -> Result<bool, String> {
             ran(w, OTHER, None, THEIRS, EARLIER)?;
             plain_check(w)?;
         }
-        "a run of another harness session made a tool call, and its start observations keep another worktree digest under a device key the node replaced since" =>
-        {
-            replaced_key(w)?;
-        }
         "a run of another harness session in the worktree made a tool call, and its end observation comes before the check's first worktree match in hook order" =>
         {
             other_here(w, "startup")?;
@@ -288,47 +284,6 @@ fn other_session_row(w: &mut World, row: &str) -> Result<bool, String> {
     Ok(true)
 }
 
-/// The other session starts in another worktree under one device key,
-/// which the node replaces before the check's matches.
-fn replaced_key(w: &mut World) -> Result<(), String> {
-    let identity = w.home.join("machine-id");
-    set_env(
-        w,
-        "PARINN_TEST_NODE_IDENTITY",
-        &identity.display().to_string(),
-    );
-    let become_node = |w: &mut World, name: &str| -> Result<(), String> {
-        fs::write(&identity, name).map_err(err)?;
-        let ran = core(w, &["ingest", "--all"], None, None)?;
-        // It exits 1 for a transcript with no line yet, its node started
-        // all the same.
-        match ran.code {
-            Some(0 | 1) => Ok(()),
-            code => Err(format!("ingest exited {code:?}: {}", ran.stderr)),
-        }
-    };
-    become_node(w, "one")?;
-    other_elsewhere(w)?;
-    ran(w, OTHER, None, THEIRS, AT_CHECK)?;
-    become_node(w, "two")?;
-    plain_check(w)?;
-    let held = crate::live::store(w)?.hook_observations().map_err(err)?;
-    let key = |find: &dyn Fn(&store::Observation) -> bool| {
-        held.iter()
-            .map(|h| &h.observation)
-            .find(|o| find(o))
-            .and_then(|o| o.worktree_digest.as_ref())
-            .map(|d| d.key.clone())
-            .ok_or("an observation keeps no worktree digest")
-    };
-    let theirs = key(&|o| o.harness_session == OTHER)?;
-    let ours = key(&|o| o.worktree_match.is_some())?;
-    if theirs == ours {
-        return Err("the node did not replace its device key".to_owned());
-    }
-    Ok(())
-}
-
 /// The rows of runs with no start observation and of the check's own.
 fn own_row(w: &mut World, row: &str) -> Result<bool, String> {
     match row {
@@ -347,19 +302,6 @@ fn own_row(w: &mut World, row: &str) -> Result<bool, String> {
             fs::create_dir_all(&second).map_err(err)?;
             let text = format!("{call}\n{result}\n");
             fs::write(second.join(format!("{SESSION}.jsonl")), text).map_err(err)?;
-        }
-        "a call the check's run made in the background, whose only trace of its end was a \"queue-operation\" line later removed" =>
-        {
-            let (call, result, end) = background_lines(w, SESSION, None, THEIRS, EARLIER)?;
-            append(w, SESSION, None, &call)?;
-            append(w, SESSION, None, &result)?;
-            for operation in ["enqueue", "remove"] {
-                let queued = json!({"type": "queue-operation", "operation": operation,
-                    "timestamp": EARLIER, "sessionId": SESSION,
-                    "content": end["message"]["content"]});
-                append(w, SESSION, None, &queued)?;
-            }
-            plain_check(w)?;
         }
         "the check's harness session's transcript holds bookkeeping lines copying its run's tool calls and tool results, as Claude Code's \"api-request-blob\" lines do" =>
         {
@@ -391,13 +333,6 @@ fn subagent_row(w: &mut World, row: &str) -> Result<bool, String> {
         {
             plain_check(w)?;
             subagent(w, "toolu_agent", AGENT, THEIRS)?;
-        }
-        "a foreground subagent of the check's run, whose \"Agent\" call is made in the same model reply as the check's call" =>
-        {
-            let (call, result) = agent_lines(w, SESSION, None, "toolu_agent", AGENT, EARLIER)?;
-            append(w, SESSION, None, &call)?;
-            check(w, None, |w| ran(w, SESSION, Some(AGENT), THEIRS, EARLIER))?;
-            append(w, SESSION, None, &result)?;
         }
         "a foreground subagent of the check's run, whose \"Agent\" call was answered before the check's call, but which ran a call in the background" =>
         {
@@ -461,7 +396,7 @@ fn subagent_row(w: &mut World, row: &str) -> Result<bool, String> {
 }
 
 #[given(
-    regex = r"^((?:a run of |a run that only |another harness |a foreground |a subagent of |a sibling subagent |a background subagent |a call the check|the check runs |the check's harness |the transcript holds ).+)$"
+    regex = r"^((?:a run of |a run that only |another harness |a foreground |a subagent of |a sibling subagent |a background subagent |a call the check|the check runs |the check's harness |the transcript holds an ).+)$"
 )]
 fn beside_the_check(w: &mut World, row: String) -> Result<(), String> {
     w.section::<Ordering>().other = THEIRS;
