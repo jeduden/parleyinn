@@ -5,7 +5,9 @@ use super::*;
 
 fn pin(pin_type: &str, text: &str) -> Pin {
     Pin {
+        earlier: Vec::new(),
         seq: Seq::new(1).unwrap(),
+        current: Seq::new(1).unwrap(),
         room: "r".to_owned(),
         pin_type: pin_type.to_owned(),
         priority: 1,
@@ -77,4 +79,14 @@ fn a_restoring_pin_that_fails_the_bounds_is_counted_not_dropped_silently() {
         1
     );
     assert_eq!(pin_lines(&[pin("fact", "t")]).refused, 0);
+}
+
+#[test]
+fn the_block_without_history_holds_the_pins_and_no_recall_hint() {
+    let lines = pin_lines(&[pin("constraint", "Stay.")]).lines;
+
+    assert_eq!(
+        pins_block(&lines).as_str(),
+        format!("{OPEN}\n{PINS_HEADING}\n- [constraint] Stay.\n{CLOSE}")
+    );
 }

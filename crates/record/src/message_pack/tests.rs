@@ -123,7 +123,11 @@ fn map_keys_must_be_text_unique_and_in_order() {
         encode(&BTreeMap::from([(1u8, 2u8)])),
         Err(Error::NonTextKey)
     ));
-    // A map inside a map's value keeps its own order.
+    // A map inside a map's value is held to its own order.
+    assert!(matches!(
+        refused("81a16182a17a01a16102"),
+        Error::UnsortedKeys
+    ));
     assert!(decode::<Value>(&unhex("82a16181a17a01a16202")).is_ok());
 }
 

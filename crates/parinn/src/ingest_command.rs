@@ -70,7 +70,7 @@ pub(crate) fn ingest(
     match start_node(ctx, &home, stderr) {
         Ok(mut store) => {
             purge::finish(ctx, &mut store);
-            count_untaken_bindings(ctx, &mut store);
+            count_untaken_bindings(ctx, &home, &mut store);
         }
         Err(e) => return failed("ingest", &e, stderr),
     }
@@ -153,9 +153,13 @@ pub(crate) fn ingest_all(
     (reports, failures)
 }
 
-/// Counts, once each, every session binding no MCP server took within
-/// 30 s of its `SessionStart` hook observation (REC-19, I6).
-pub(crate) fn count_untaken_bindings(ctx: &Context, store: &mut Store) {
+/// Takes each observation held beside `store` (REC-28), then counts,
+/// once each, every session binding no MCP server took within 30 s of
+/// its `SessionStart` hook observation (REC-19, I6).
+pub(crate) fn count_untaken_bindings(ctx: &Context, home: &Home, store: &mut Store) {
+    hook_handlers::take_held_beside(home, store, &|o| {
+        let _ = ctx.audit(o);
+    });
     hook_handlers::count_untaken(store, (ctx.clock)(), &|o| {
         let _ = ctx.audit(o);
     });
@@ -393,6 +397,9 @@ pub(crate) fn open_node(
                 operation: "start",
                 detail: "key store locked or unreadable",
             })
+        }
+        Err(administration::AdminError::Key(e)) if e.is_algorithm_refusal() => {
+            Some(algorithm_refused("start"))
         }
         Err(_) => None,
     };

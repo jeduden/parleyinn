@@ -110,6 +110,10 @@ pub enum Counter {
     DeviceKeyMissing,
     /// The key store is locked or cannot be read (PRV-17).
     KeyStoreUnavailable,
+    /// A stored key or signature was refused: it names no signature
+    /// algorithm, or one not registered or not implemented, or its
+    /// signature list lacks one (ADR-2612061900, I6).
+    AlgorithmRefused,
     /// A transcript source shrank or its consumed prefix changed, and a
     /// new transcript generation started (REC-07).
     NewTranscriptGeneration,
@@ -147,8 +151,9 @@ pub enum Counter {
     HookBudgetExceeded,
     /// A hook handler failed to record its hook observation (I6).
     HookFailed,
-    /// A `SessionStart` after a compaction answered no restore block
-    /// because the record could not be read (I6, INJ-01).
+    /// A hook answered no restore block it should have: the record
+    /// could not be read, the injection could not be audited, or the
+    /// answer could not be written (I6, INJ-01, INJ-02, INJ-04).
     RestoreFailed,
     /// A pin that restores was left out of a restore block because its
     /// text no longer passes the pin bounds (I3, I6).
@@ -337,6 +342,7 @@ impl Counter {
             Self::NodeIdentityChanged => "node_identity_changed",
             Self::DeviceKeyMissing => "device_key_missing",
             Self::KeyStoreUnavailable => "key_store_unavailable",
+            Self::AlgorithmRefused => "algorithm_refused",
             Self::NewTranscriptGeneration => "new_transcript_generation",
             Self::RepeatConflicts => "repeat_conflicts",
             Self::RepeatOwnerChosen => "repeat_owner_chosen",
@@ -434,6 +440,12 @@ pub enum Occurrence<'a> {
         operation: &'static str,
         detail: &'static str,
     },
+    /// A restore block was injected on a path that is off until turned
+    /// on (INJ-04); it feeds no counter, as nothing degraded.
+    Injected {
+        operation: &'static str,
+        detail: &'static str,
+    },
     /// A purge erased the content of the range `scope`, for `reason`,
     /// `by` the principal act or retention policy `behind` it; a
     /// retention policy's purge feeds `counter` (ADM-07, SEC-22). The
@@ -453,6 +465,9 @@ pub const PRINCIPAL_ACT: &str = "principal_act";
 /// The kind of an entry noting a recall whose scope extends past the
 /// calling run.
 pub const RECALL_EXTENDED: &str = "recall_extended";
+
+/// The kind of an entry noting an injected restore block.
+pub const INJECTION: &str = "injection";
 
 /// The kind of an entry noting a purge.
 pub const PURGE: &str = "purge";
@@ -530,6 +545,9 @@ impl Entry {
             }
             Occurrence::RecallExtended { operation, detail } => {
                 (RECALL_EXTENDED, None, operation, detail.to_owned())
+            }
+            Occurrence::Injected { operation, detail } => {
+                (INJECTION, None, operation, detail.to_owned())
             }
             Occurrence::Purged {
                 scope,

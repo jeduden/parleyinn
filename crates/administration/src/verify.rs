@@ -32,6 +32,8 @@
 //! The first failure is named by the event's full address, or by the
 //! writer. A record that passes yields its causal order.
 
+mod algorithms;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
@@ -40,7 +42,7 @@ use key::key_event::{KeyEvent, NodeIdentityChange};
 use key::signing::PublicKey;
 use record::chain::{self, ChainError, Link};
 use record::commitment::commit;
-use record::digest::{Digest, unhex};
+use record::digest::{Digest, RecordDigest, unhex};
 use record::event::{EventKind, Provenance};
 use record::id::{Address, RoomId, SeatId, WriterId};
 use serde_json::Value;
@@ -108,6 +110,16 @@ pub enum VerifyError {
     Tombstone { address: String, reason: String },
     /// The key event at this address does not check.
     KeyEvent { address: String, reason: String },
+    /// A seat certificate or key event was refused for the signature
+    /// algorithm it names, or for one it lacks (ADR-2612061900).
+    Algorithm {
+        /// The class of what was refused: `seat` or `key_event`.
+        class: &'static str,
+        /// The key event's address, or the writer whose certificate it
+        /// is.
+        at: String,
+        source: key::KeyError,
+    },
     /// The certificate record at this address names no seat the store
     /// holds.
     Record { address: String },
@@ -138,7 +150,7 @@ pub enum VerifyError {
     Segments { writer: WriterId, reason: String },
     /// The payload of the event at this address cannot be read.
     Payload { address: String, reason: String },
-    /// A stored chain digest names a hash the store does not record, or
+    /// A stored digest of the record names a hash the store does not record, or
     /// none (REC-31); at this event, when one holds it.
     Digest {
         address: Option<String>,
@@ -160,6 +172,7 @@ impl VerifyError {
             Self::Content { .. } => "content",
             Self::Tombstone { .. } => "tombstone",
             Self::KeyEvent { .. } => "key_event",
+            Self::Algorithm { class, .. } => class,
             Self::Record { .. } => "certificate_record",
             Self::Provenance { .. } => "provenance",
             Self::Seat { .. } => "seat",
@@ -184,6 +197,7 @@ impl VerifyError {
             Self::Broken { .. }
             | Self::Tombstone { .. }
             | Self::KeyEvent { .. }
+            | Self::Algorithm { .. }
             | Self::Record { .. }
             | Self::Provenance { .. }
             | Self::Seat { .. }
@@ -212,6 +226,7 @@ impl VerifyError {
             | Self::Record { address }
             | Self::Provenance { address, .. }
             | Self::Payload { address, .. } => Some(address),
+            Self::Algorithm { class, at, .. } => (*class == "key_event").then_some(at.as_str()),
             Self::Digest { address, .. } => address.as_deref(),
             Self::Seat { .. }
             | Self::Genesis(_)
@@ -247,6 +262,14 @@ impl fmt::Display for VerifyError {
             }
             Self::KeyEvent { address, reason } => {
                 write!(f, "the key event at {address} does not check: {reason}")
+            }
+            Self::Algorithm {
+                class: "key_event",
+                at,
+                source,
+            } => write!(f, "the key event at {at} is refused: {source}"),
+            Self::Algorithm { at, source, .. } => {
+                write!(f, "writer {at}: its seat certificate is refused: {source}")
             }
             Self::Record { address } => write!(
                 f,
@@ -298,6 +321,7 @@ impl std::error::Error for VerifyError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Corrupt(e) | Self::Store(e) => Some(e),
+            Self::Algorithm { source, .. } => Some(source),
             _ => None,
         }
     }
@@ -426,6 +450,7 @@ pub fn verify(store: &Store, node_key: &PublicKey) -> Result<Report, VerifyError
         .collect();
     chain::check_heads(&record).map_err(broken)?;
     let certs = certificates(&writers, &seats)?;
+    algorithms::key_events(&certs, &held, &full)?;
     let inceptions = inceptions(&certs, &held, &full)?;
     genesis(node_key, &certs, &held, &inceptions)?;
     let recorded = certificate_records(&held, &certs, &inceptions, &full)?;
@@ -484,6 +509,15 @@ fn tombstones(
             address: at.clone(),
             reason: reason.to_owned(),
         };
+        // A digest of another hash is refused as one (REC-31), ahead of
+        // what the tombstone says.
+        let named = stored.content.as_ref().and_then(|c| c.get("commitments"));
+        if let Some(Err(error)) = named.and_then(Value::as_str).map(RecordDigest::from_text) {
+            return Err(VerifyError::Digest {
+                address: Some(at),
+                reason: error.to_string(),
+            });
+        }
         let tombstone = stored
             .content
             .as_ref()
@@ -703,7 +737,17 @@ fn certificates(
             .ok_or_else(|| seat_error("no seat certificate names it".to_owned()))?;
         let cert = SeatCertificate::from_value(&seat.certificate)
             .and_then(|c| c.check().map(|()| c))
-            .map_err(|e| seat_error(format!("its seat certificate: {e}")))?;
+            .map_err(|e| {
+                if e.is_algorithm_refusal() {
+                    VerifyError::Algorithm {
+                        class: "seat",
+                        at: writer.to_string(),
+                        source: e,
+                    }
+                } else {
+                    seat_error(format!("its seat certificate: {e}"))
+                }
+            })?;
         if cert.writer_id() != *writer || cert.seat_id() != seat.seat || cert.room != seat.room {
             return Err(seat_error(
                 "its seat certificate names another seat".to_owned(),

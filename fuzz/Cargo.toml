@@ -22,6 +22,7 @@ serde_json = "1.0.151"
 configuration = { path = "../crates/configuration" }
 envelope = { path = "../crates/envelope" }
 hook = { path = "../crates/hook" }
+key = { path = "../crates/key" }
 provenance = { path = "../crates/provenance" }
 record = { path = "../crates/record" }
 redaction = { path = "../crates/redaction" }
@@ -85,6 +86,13 @@ bench = false
 [[bin]]
 name = "git_reader"
 path = "fuzz_targets/git_reader.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "algorithm_tag_parser"
+path = "fuzz_targets/algorithm_tag_parser.rs"
 test = false
 doc = false
 bench = false

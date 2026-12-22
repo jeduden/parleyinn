@@ -198,7 +198,7 @@ fn ingest_fails_on_a_store_the_node_cannot_be_found_in_and_audits_no_key_failure
 }
 
 /// Runs `statement` on the store in `p`'s home.
-fn store_sql(p: &Process, statement: &str) {
+pub(super) fn store_sql(p: &Process, statement: &str) {
     rusqlite::Connection::open(p.parinn_home().join("store.db"))
         .unwrap()
         .execute_batch(statement)
@@ -632,6 +632,7 @@ fn ingest_counts_and_says_a_lookup_of_the_search_index_gaps_that_failed() {
         clock: &|| NOW,
         attended: false,
         hook_budget: Some(LENIENT),
+        write_margin: None,
         ancestry: own_harness,
         live_limit: None,
         query_deadline: None,
@@ -691,6 +692,7 @@ fn ingest_says_a_search_index_gap_it_cannot_audit_when_the_home_cannot_be_found(
         clock: &|| NOW,
         attended: false,
         hook_budget: Some(LENIENT),
+        write_margin: None,
         ancestry: own_harness,
         live_limit: None,
         query_deadline: None,

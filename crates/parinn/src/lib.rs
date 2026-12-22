@@ -97,6 +97,8 @@ commands:
   licenses                               print the third-party license texts built in
   mcp                                    serve the MCP tools over stdio
   pin add [--room ID] [--type T] [--priority N] TEXT  add a pin (widening)
+  pin edit PIN TEXT                      add a version to a pin (widening)
+  pin unpin PIN                          unpin a pin (widening; a verdict: neutral)
   pin list [--json] [--cursor C]         list the pins
   purge --range RANGE [--reason TEXT]    erase the content of an address range (widening)
   quarantine add SELECTOR [--reason T]   hold events out of recall (cut)
@@ -162,6 +164,10 @@ pub struct Context<'a> {
     /// A hook budget in place of each hook's own: a development build's
     /// seam for the tests, never set in a release build.
     pub hook_budget: Option<Duration>,
+    /// How long before the hook budget ends a worktree read stops, in
+    /// place of the default: a development build's seam for the tests,
+    /// never set in a release build.
+    pub write_margin: Option<Duration>,
     /// Reads a hook handler's process ancestry (PRV-15), and the MCP
     /// server's own harness process (REC-13): this process's own, or
     /// what a test stands in for it.
@@ -471,14 +477,14 @@ pub(crate) fn refused_format(ctx: &Context, command: &'static str, stderr: &mut 
     );
 }
 
-/// Audits and counts `command` refusing a chain digest of a hash the
+/// Audits and counts `command` refusing a record digest of a hash the
 /// store does not record.
 pub(crate) fn refused_digest(ctx: &Context, command: &'static str, stderr: &mut dyn Write) {
     refused(
         ctx,
         command,
         Counter::DigestRefused,
-        "a stored chain digest is of a hash the store does not record",
+        "a stored digest of the record is of a hash the store does not record",
         stderr,
     );
 }

@@ -17,13 +17,16 @@ fn every_seed_of_the_corpus_passes() {
         env!("CARGO_MANIFEST_DIR")
     );
     let mut seeds = 0;
+    let mut failed = Vec::new();
     for entry in std::fs::read_dir(dir).unwrap() {
         let path = entry.unwrap().path();
-        // Shown when the harness fails, so the failure names its seed.
-        println!("seed {}", path.display());
-        message_pack_harness::decode(&std::fs::read(path).unwrap());
+        let bytes = std::fs::read(&path).unwrap();
+        if std::panic::catch_unwind(|| message_pack_harness::decode(&bytes)).is_err() {
+            failed.push(path);
+        }
         seeds += 1;
     }
 
+    assert!(failed.is_empty(), "seeds that fail: {failed:?}");
     assert!(seeds >= 8, "{seeds} seeds");
 }

@@ -178,7 +178,7 @@ fn a_signature_of_another_kind_is_refused() {
 #[test]
 fn a_key_or_executable_not_listed_is_refused() {
     let r = bytes(&made(None));
-    let other = key::signing::DeviceKey::from_seed(&"09".repeat(32))
+    let other = key::signing::DeviceKey::from_seed(&format!("ed25519:{}", "09".repeat(32)))
         .unwrap()
         .public();
     let by_key = check(&Inputs {

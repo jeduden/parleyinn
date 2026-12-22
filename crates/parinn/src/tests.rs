@@ -183,6 +183,7 @@ impl Process {
             clock: &clock,
             attended: self.attended,
             hook_budget: self.hook_budget,
+            write_margin: None,
             ancestry: self.ancestry,
             live_limit: self.live_limit,
             query_deadline: self.query_deadline,
@@ -400,6 +401,7 @@ fn a_failed_write_is_a_failure() {
             clock: &|| NOW,
             attended: false,
             hook_budget: Some(LENIENT),
+            write_margin: None,
             ancestry: own_harness,
             live_limit: None,
             query_deadline: None,
@@ -967,6 +969,7 @@ mod part3;
 mod part4;
 #[cfg(unix)]
 mod part5;
+mod part6;
 
 pub(crate) use part2::{audited, junk_store, owner_only_dirs};
 pub(crate) use part3::{log_with, logged_lines, recorded};

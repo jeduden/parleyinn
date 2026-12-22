@@ -15,19 +15,19 @@ agents' own tests are in [review-evaluation.md](review-evaluation.md).
 
 ## The test pyramid
 
-- **Unit tests** prove every function and module directly. They live
-  in the `tests.rs` beside the module they test, use fakes for I/O,
-  and run in milliseconds. They are most of the tests.
-- **Integration tests** guard behaviour at a crate's public API: the
-  gates against the real repository, and each real process or file
-  boundary. They live in a crate's `tests/`.
-- **End-to-end tests** guard requirements through the entry points:
-  the `bdd` scenario runner, and every `tests/e2e*` target, which runs
-  a built executable as a process. Each start of the core runs it
-  confined to its boundary, all network denied, and a socket it opens
-  fails the test, naming the core and the test (ENG-12's core row; see
-  [development.md](development.md#static-analysis)). ENG-17's live
-  test joins this test layer when it lands.
+- **Unit tests** prove every function and module directly. They live in the
+  `tests.rs` beside the module they test, use fakes for I/O, and run in
+  milliseconds. They are most of the tests.
+- **Integration tests** guard behaviour at a crate's public API: the gates
+  against the real repository, and each real process or file boundary. They live
+  in a crate's `tests/`.
+- **End-to-end tests** guard requirements through the entry points: the `bdd`
+  scenario runner, and every `tests/e2e*` target, which runs a built executable
+  as a process. Each start of the core runs it confined to its boundary, all
+  network denied, and a socket it opens fails the test, naming the core and the
+  test (ENG-12's core row; test: `@SEC-15`;
+  [development.md](development.md#static-analysis)). ENG-17's live test joins
+  this test layer when it lands.
 
 ## Coverage and shape
 
@@ -219,12 +219,12 @@ State a section tracks lives in its own struct, reached through
 A step starts the core through `run_core` in `record.rs`, confined, with
 the variables earlier steps set through `set_env`. Some exist only for
 tests, and a release build never reads them. A development build's hook
-handler panics when `PARINN_TEST_FAULT` is `hook-panic`, so the `@ENG-04`
-scenario can prove the hook's entry point catches it, and hangs when it
-is `hook-hang`, so `@NFR-02` can kill it. `PARINN_TEST_CLOCK` stands the
-clock still at a time it names. `PARINN_TEST_HOOK_BUDGET_MS` sets every
-hook's budget; `run_core` sets it lenient unless a step sets a hook's
-own, so a loaded machine fails no scenario on a budget it does not test.
+handler panics when `PARINN_TEST_FAULT` is `hook-panic` (`@ENG-04`) and
+hangs when it is `hook-hang` (`@NFR-02` kills it). `PARINN_TEST_CLOCK`
+stands the clock still. `PARINN_TEST_HOOK_BUDGET_MS` sets every hook's
+budget; `run_core` sets it lenient unless a step sets a hook's own, so a
+loaded machine fails no scenario on a budget it does not test.
+`PARINN_TEST_HOOK_WRITE_MARGIN_MS` stops a worktree read that long early.
 
 A benchmark, and a step that holds the core to a time budget, run a
 release build. A development build is an order of magnitude slower and

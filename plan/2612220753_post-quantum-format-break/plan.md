@@ -116,19 +116,21 @@ footer: |
 
 ?>
 
-| #   | Status | Phase                                                                                                                                                         |
-| --- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | ✅     | [The commitment is SHA-384 and names its hash](phase-1.md)                                                                                                    |
-|     | ↳      | The commitment is HMAC-SHA-384 and reads `sha384:`. The record crate has a record digest type whose text names its hash. Merged in pull request #287.         |
-| 2   | ✅     | [The hash chain is SHA-384 and an unknown hash is refused](phase-2.md)                                                                                        |
-|     | ↳      | Each writer's hash chain is SHA-384 and names its hash. A digest of another hash, and a store of an older encoding, are refused, counted, audited and exit 3. |
-| 3   | 🔲     | [Canonical digests are SHA-384](phase-3.md)                                                                                                                   |
-| 4   | 🔲     | [Every key and signature names its algorithm](phase-4.md)                                                                                                     |
-| 5   | 🔲     | [ML-DSA-87 is linked into the core](phase-5.md)                                                                                                               |
-| 6   | 🔳     | [The hybrid requirements are in the SRS](phase-6.md)                                                                                                          |
-| 7   | 🔲     | [The recovery key is a composite](phase-7.md)                                                                                                                 |
-| 8   | 🔲     | [Device keys, certificates and key events are hybrid](phase-8.md)                                                                                             |
-| 9   | 🔲     | [Result receipts are hybrid](phase-9.md)                                                                                                                      |
+| #   | Status | Phase                                                                                                                                                                                                                                      |
+| --- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1   | ✅     | [The commitment is SHA-384 and names its hash](phase-1.md)                                                                                                                                                                                 |
+|     | ↳      | The commitment is HMAC-SHA-384 and reads `sha384:`. The record crate has a record digest type whose text names its hash. Merged in pull request #287.                                                                                      |
+| 2   | ✅     | [The hash chain is SHA-384 and an unknown hash is refused](phase-2.md)                                                                                                                                                                     |
+|     | ↳      | Each writer's hash chain is SHA-384 and names its hash. A digest of another hash, and a store of an older encoding, are refused, counted, audited and exit 3.                                                                              |
+| 3   | ✅     | [Canonical digests are SHA-384](phase-3.md)                                                                                                                                                                                                |
+|     | ↳      | The search index's canonical digest and a tombstone's commitments digest are SHA-384. `parinn verify` refuses a tombstone digest of another hash, counted, audited and exit 3.                                                             |
+| 4   | ✅     | [Every key and signature names its algorithm](phase-4.md)                                                                                                                                                                                  |
+|     | ↳      | Public keys, signatures and key seeds read `ed25519:<hex>`, and a seat certificate and a key event hold a signature list. A refused one is counted as `algorithm_refused`. Result receipts and the key list keep their form until phase 9. |
+| 5   | 🔲     | [ML-DSA-87 is linked into the core](phase-5.md)                                                                                                                                                                                            |
+| 6   | 🔳     | [The hybrid requirements are in the SRS](phase-6.md)                                                                                                                                                                                       |
+| 7   | 🔲     | [The recovery key is a composite](phase-7.md)                                                                                                                                                                                              |
+| 8   | 🔲     | [Device keys, certificates and key events are hybrid](phase-8.md)                                                                                                                                                                          |
+| 9   | 🔲     | [Result receipts are hybrid](phase-9.md)                                                                                                                                                                                                   |
 <?/catalog?>
 
 ## Acceptance Criteria
