@@ -2,6 +2,9 @@
 //! session's end observation, keeping no field of its input but the
 //! harness session, and writes nothing to the agent.
 
+use std::io;
+use std::path::Path;
+
 use super::*;
 
 /// A `SessionEnd` hook input of `session` in Claude Code 2.1.296's
@@ -170,10 +173,10 @@ fn an_end_observation_whose_hook_order_cannot_be_taken_is_held_with_none_counted
 #[test]
 fn an_end_observation_is_kept_with_no_hook_order_while_the_store_stays_locked() {
     let mut p = Process::new();
-    p.hook_budget = Some(Duration::from_millis(500));
     hook(&mut p, "SessionStart", |p| {
         session_start(p, "s1", "startup")
     });
+    p.hook_budget = Some(Duration::from_millis(500));
     // Another hook handler keeps the store's write lock past the budget.
     let other = rusqlite::Connection::open(p.parinn_home().join("store.db")).unwrap();
     other.execute_batch("BEGIN IMMEDIATE").unwrap();
@@ -237,13 +240,22 @@ fn a_held_end_observation_that_does_not_read_is_removed_counted_and_audited() {
     });
 
     assert!(!path.exists());
+    assert!(
+        path.with_file_name(".unread-0011223344556677").exists(),
+        "kept aside"
+    );
     assert!(staged.exists(), "half written");
-    assert_eq!(
-        entries(&p),
-        [(
-            Some("hook_failed".into()),
-            "a held end observation does not read".into()
-        )]
+    hook(&mut p, "SessionStart", |p| {
+        session_start(p, "s3", "startup")
+    });
+    let audited = entries(&p);
+    assert_eq!(audited.len(), 1, "counted once: {audited:?}");
+    assert_eq!(audited[0].0.as_deref(), Some("hook_failed"));
+    assert!(
+        audited[0]
+            .1
+            .starts_with("a held end observation does not read:"),
+        "{audited:?}"
     );
 }
 
@@ -288,15 +300,24 @@ fn a_held_end_observation_the_store_cannot_take_stays_held() {
     });
 
     assert!(path.exists());
+    let audited = entries(&p);
+    assert!(
+        audited
+            .iter()
+            .any(|(counter, d)| counter.as_deref() == Some("hook_failed")
+                && d.starts_with("held end observation could not be held:")
+                && d.contains("refused")),
+        "{audited:?}"
+    );
 }
 
 #[test]
 fn an_end_observation_that_cannot_be_held_beside_a_locked_store_is_counted() {
     let mut p = Process::new();
-    p.hook_budget = Some(Duration::from_millis(500));
     hook(&mut p, "SessionStart", |p| {
         session_start(p, "s1", "startup")
     });
+    p.hook_budget = Some(Duration::from_millis(500));
     // A file sits where the directory of held end observations goes.
     let taken = p.parinn_home().join("held-ends");
     fs::write(&taken, "").unwrap();
@@ -332,8 +353,76 @@ fn parinn_status_counts_a_held_end_observation_that_does_not_read() {
     assert!(
         entries(&p)
             .iter()
-            .any(|(_, d)| d == "a held end observation does not read"),
+            .any(|(_, d)| d.starts_with("a held end observation does not read:")),
         "{:?}",
         entries(&p)
+    );
+}
+
+/// The details `held_ends::take_with` audits as it takes into `p`'s
+/// store, removing each taken file with `remove`.
+fn taken(p: &Process, store: &mut Store, remove: &dyn Fn(&Path) -> io::Result<()>) -> Vec<String> {
+    let home = Home::locate(Some(p.parinn_home().as_os_str()), None).unwrap();
+    let audited = std::cell::RefCell::new(Vec::new());
+    held_ends::take_with(
+        &home,
+        store,
+        &|o| audited.borrow_mut().push(format!("{o:?}")),
+        remove,
+    );
+    audited.into_inner()
+}
+
+#[test]
+fn a_held_end_observation_taken_but_not_removed_is_counted() {
+    let mut p = Process::new();
+    hook(&mut p, "SessionStart", |p| {
+        session_start(p, "s1", "startup")
+    });
+    held_end(&p, r#"{"harness_session":"s1","offset":null,"at":7}"#);
+
+    let audited = taken(&p, &mut store(&p), &|_| Err(io::Error::other("kept")));
+
+    assert_eq!(held(&p).len(), 2);
+    assert_eq!(audited.len(), 1, "{audited:?}");
+    assert!(
+        audited[0].contains("held end observation taken but not removed:"),
+        "{audited:?}"
+    );
+}
+
+#[test]
+fn a_held_end_observation_behind_a_locked_store_waits_uncounted() {
+    let mut p = Process::new();
+    hook(&mut p, "SessionStart", |p| {
+        session_start(p, "s1", "startup")
+    });
+    let path = held_end(&p, r#"{"harness_session":"s1","offset":null,"at":7}"#);
+    let mut store = store(&p);
+    store.wait_at_most(Duration::ZERO).unwrap();
+    let other = rusqlite::Connection::open(p.parinn_home().join("store.db")).unwrap();
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+
+    let audited = taken(&p, &mut store, &|p| fs::remove_file(p));
+
+    assert_eq!(audited, Vec::<String>::new());
+    assert!(path.exists());
+}
+
+#[test]
+fn held_end_observations_that_cannot_be_listed_are_counted() {
+    let mut p = Process::new();
+    hook(&mut p, "SessionStart", |p| {
+        session_start(p, "s1", "startup")
+    });
+    let path = p.parinn_home().join("held-ends");
+    fs::write(&path, "").unwrap();
+
+    let audited = taken(&p, &mut store(&p), &|p| fs::remove_file(p));
+
+    assert_eq!(audited.len(), 1, "{audited:?}");
+    assert!(
+        audited[0].contains("held end observations could not be listed:"),
+        "{audited:?}"
     );
 }

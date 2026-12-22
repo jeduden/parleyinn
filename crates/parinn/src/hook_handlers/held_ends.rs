@@ -5,9 +5,10 @@
 //! only what the store would: the harness session, its place in the
 //! transcript and when it was held (PRV-08).
 
+use std::fmt::Display;
 use std::fs;
 use std::io::{self, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use administration::home::Home;
 use audit::entry::{Counter, Kind, Occurrence};
@@ -16,7 +17,7 @@ use key::random::{OsEntropy, draw};
 use serde_json::{Value, json};
 use store::{Observation, Store};
 
-use super::{Recording, Unheld, now_instant};
+use super::{Recording, Unheld, now_instant, redactor_for};
 
 /// The directory of held end observations, in the home.
 const DIR: &str = "held-ends";
@@ -104,45 +105,82 @@ pub(super) fn leave(home: &Home, end: &Observation) -> io::Result<()> {
 
 /// Takes each held end observation in `home` into `store`, removing its
 /// file once held; one the store cannot take yet stays. A file that does
-/// not read is removed, counted and audited through `audit` (I6). Two
-/// openers that take one at once hold it twice, and neither copy orders
-/// anything.
+/// not read is set aside under a name no taker reads. Each failure but a
+/// locked store's, which only waits, is counted and audited with its
+/// cause through `audit` (I6). Two openers that take one at once hold it
+/// twice, and neither copy orders anything.
 pub(super) fn take(home: &Home, store: &mut Store, audit: &dyn Fn(&Occurrence)) {
-    let Ok(listing) = fs::read_dir(home.root().join(DIR)) else {
-        return;
+    take_with(home, store, audit, &|path| fs::remove_file(path));
+}
+
+/// [`take`], removing each held file with `remove`.
+pub(super) fn take_with(
+    home: &Home,
+    store: &mut Store,
+    audit: &dyn Fn(&Occurrence),
+    remove: &dyn Fn(&Path) -> io::Result<()>,
+) {
+    let failed = |detail, e: &dyn Display| failed(audit, detail, e);
+    let listing = match fs::read_dir(home.root().join(DIR)) {
+        Ok(listing) => listing,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return,
+        Err(e) => return failed("held end observations could not be listed:", &e),
     };
     for entry in listing.flatten() {
-        if entry.file_name().to_string_lossy().starts_with('.') {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.starts_with('.') {
             continue;
         }
-        let path: PathBuf = entry.path();
+        let path = entry.path();
         match read(&path) {
-            Some(end) => {
-                if store.hold_unordered(&end).is_ok() {
-                    let _ = fs::remove_file(&path);
+            Ok(end) => match store.hold_unordered(&end) {
+                Ok(_) => {
+                    if let Err(e) = remove(&path) {
+                        failed("held end observation taken but not removed:", &e);
+                    }
                 }
-            }
-            None => {
-                if fs::remove_file(&path).is_ok() {
-                    audit(&Occurrence::Degraded {
-                        kind: Kind::Failed,
-                        counter: Counter::HookFailed,
-                        operation: "hook SessionEnd",
-                        detail: "a held end observation does not read",
-                    });
-                }
+                Err(e) if e.is_busy() => {}
+                Err(e) => failed("held end observation could not be held:", &e),
+            },
+            Err(e) => {
+                // One left in place is read, and counted, again.
+                let _ = fs::rename(&path, path.with_file_name(format!(".unread-{name}")));
+                failed("a held end observation does not read:", &e);
             }
         }
     }
 }
 
-/// The end observation the file at `path` holds, if it reads.
-fn read(path: &Path) -> Option<Observation> {
-    let held: Value = serde_json::from_str(&fs::read_to_string(path).ok()?).ok()?;
+/// Audits `detail`, caused by `e`, through `audit`. The cause holds no
+/// hook input, so the rules ParleyInn ships redact it (ENG-05).
+fn failed(audit: &dyn Fn(&Occurrence), detail: &'static str, e: &dyn Display) {
+    let redactor = redactor_for(&[], None);
+    let redact = |text: &str| {
+        redactor
+            .as_ref()
+            .map_or_else(String::new, |r| r.redact_text(text).text)
+    };
+    let why = Unheld::caused(detail, e, &redact);
+    audit(&Occurrence::Keyed {
+        kind: Kind::Failed,
+        counter: Counter::HookFailed,
+        operation: "hook SessionEnd",
+        detail: why.detail,
+        key: why.cause.as_deref().unwrap_or_default(),
+    });
+}
 
-    Some(Observation {
+/// The end observation the file at `path` holds.
+fn read(path: &Path) -> io::Result<Observation> {
+    let held: Value = serde_json::from_str(&fs::read_to_string(path)?)?;
+    let missing = |field| io::Error::new(io::ErrorKind::InvalidData, field);
+
+    Ok(Observation {
         hook: hook::Hook::SessionEnd.name().to_owned(),
-        harness_session: held["harness_session"].as_str()?.to_owned(),
+        harness_session: held["harness_session"]
+            .as_str()
+            .ok_or_else(|| missing("no harness_session"))?
+            .to_owned(),
         transcript_path: String::new(),
         cwd: String::new(),
         offset: held["offset"].as_u64(),
@@ -151,7 +189,7 @@ fn read(path: &Path) -> Option<Observation> {
         attended: false,
         ancestry: None,
         harness: None,
-        at: held["at"].as_u64()?,
+        at: held["at"].as_u64().ok_or_else(|| missing("no at"))?,
         worktree_match: None,
         hook_order: None,
         worktree_digest: None,
