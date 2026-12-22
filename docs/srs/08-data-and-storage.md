@@ -87,6 +87,16 @@ hook's or an MCP call's value, enters the record as a string, unchanged but for
 redaction, so a float or a large integer in it is kept digit for digit, never as
 a number of the structured value **(N)**.
 
+A decoder reads its bytes as hostile, whoever wrote them. Before it builds the
+value, it MUST refuse arrays and maps nested more than 192 deep, a declared
+length or element count that runs past the bytes that are there, and one
+encoding longer than 64 MiB, and it MUST NOT reserve memory by a declared
+length or count it has not checked **(N)**. An encoder MUST refuse a value
+whose encoding a decoder would refuse **(N)**. Event content that is one string
+or one byte field is the exception to the size limit, since refusing it would
+lose it (I1): past 64 MiB it MUST be written, hashed, checked and read in parts,
+held to every other rule here and never kept whole in memory **(N)**.
+
 The audit chain (OPS-02) MUST use the JSON Canonicalization Scheme (RFC 8785)
 over a documented field set, with SHA-256 **(N)**. Result receipts, which the
 code writes as RFC 8785 JSON today, harness input and MCP stay JSON.

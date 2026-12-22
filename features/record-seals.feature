@@ -44,9 +44,11 @@ Feature: Short-term and long-term seals, and the digest they and the record rest
     And the hash chain, the commitments, the signed bytes and the canonical digest are each taken over the MessagePack encoding of the structured value
     And decoding each stored encoding and encoding the result gives the same bytes
     And that event's content holds both numbers digit for digit
+    And a transcript line whose content encodes past 64 MiB is recorded whole, verified in parts and never kept whole in memory
     And a hook observation and an MCP call value holding the same two numbers keep them digit for digit too
     And the audit chain's entries stay RFC 8785 JSON
     And an append whose value has no MessagePack encoding is refused, and an audit entry and the failure count record the refusal
+    And a stored header nested 193 deep, one declaring a length past its bytes and one longer than 64 MiB are each refused before their value is built, with an audit entry and the failure count
     When one stored header is rewritten as a second spelling of the same value, with a longer integer form
     And the person runs "parinn verify"
     Then the command exits 3, refuses those bytes, and an audit entry and the failure count record the refusal

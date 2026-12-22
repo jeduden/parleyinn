@@ -653,3 +653,5 @@ decoded value, never over bytes as received.
 Decoding MUST be lossless and strict: decoding a value's encoding gives that
 value, and a decoder MUST refuse bytes that are not that encoding, as an encoder
 MUST refuse a value that has none, counting and auditing each refusal (I6).
+Decoding MUST stay within the limits §8.3 sets whatever the bytes hold, and no
+limit MAY drop event content (I1).
