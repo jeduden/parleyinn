@@ -219,7 +219,7 @@ pub(super) fn privacy_cases() -> Vec<Case> {
             Injection::replace(
                 "docs/development.md",
                 "The run-time half is ENG-12's core row.",
-                "The run-time half is ENG-12's core row. Nothing leaves the machine.",
+                "Nothing leaves the machine.\n\nThe run-time half is ENG-12's core row.",
             ),
             gate(PRIVACY),
             "a privacy statement cites no test",
