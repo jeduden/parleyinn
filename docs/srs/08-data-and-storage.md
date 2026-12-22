@@ -89,13 +89,16 @@ a number of the structured value **(N)**.
 
 A decoder reads its bytes as hostile, whoever wrote them. Before it builds the
 value, it MUST refuse arrays and maps nested more than 192 deep, a declared
-length or element count that runs past the bytes that are there, and one
-encoding longer than 64 MiB, and it MUST NOT reserve memory by a declared
-length or count it has not checked **(N)**. An encoder MUST refuse a value
-whose encoding a decoder would refuse **(N)**. Event content that is one string
-or one byte field is the exception to the size limit, since refusing it would
-lose it (I1): past 64 MiB it MUST be written, hashed, checked and read in parts,
-held to every other rule here and never kept whole in memory **(N)**.
+length or element count that runs past the bytes that are there, and an
+encoding longer than 64 MiB, the bytes of the strings and byte fields in event
+content not counted, and it MUST NOT reserve memory by a declared length or
+count it has not checked **(N)**. An encoder MUST refuse a value whose encoding
+a decoder would refuse **(N)**. So that no limit loses event content (I1),
+ParleyInn MUST give event content a shape within these limits, whatever its
+source: what it did not write stays a string, as above, however deeply nested
+or long its text **(N)**. A string or byte field of event content that takes
+an encoding past 64 MiB MUST be written, hashed, checked and read in parts,
+never kept whole in memory **(N)**.
 
 The audit chain (OPS-02) MUST use the JSON Canonicalization Scheme (RFC 8785)
 over a documented field set, with SHA-256 **(N)**. Result receipts, which the
