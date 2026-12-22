@@ -22,7 +22,7 @@ pub(crate) fn rebuild(
     };
     let (origins, worktrees, indexed) = match counts(ctx) {
         Ok(counts) => counts,
-        Err(Failure::Store(e)) => return store_failed("rebuild", &e, stderr),
+        Err(Failure::Store(e)) => return store_failed(ctx, "rebuild", &e, stderr),
         Err(Failure::Plain(e)) => return failed("rebuild", &e, stderr),
     };
     let line = if as_json {

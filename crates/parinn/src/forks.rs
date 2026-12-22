@@ -78,8 +78,8 @@ pub(crate) fn json(forks: &[Fork]) -> Value {
                 "writer": f.writer.to_string(),
                 "first": f.first.get(),
                 "last": f.last.get(),
-                "held": f.held.to_hex(),
-                "offered": f.offered.to_hex(),
+                "held": f.held.to_string(),
+                "offered": f.offered.to_string(),
             })
         })
         .collect()

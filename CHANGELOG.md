@@ -9,6 +9,37 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
 
 ## Unreleased
 
+- Each writer's hash chain is SHA-384 and names its hash (REC-31,
+  REC-10). `parinn verify` refuses a digest of another hash, and a
+  store of an older encoding is refused; both exit 3 and are counted and
+  audited, as is a store of a newer schema version (ADM-05). Upgrade
+  note: no store is migrated before 1.0.0, so move `~/.parinn` (or
+  `$PARINN_HOME`) aside and ingest again.
+- `parinn pin list`, `parinn event search` and `parinn event expand`
+  whose output is not a terminal no longer refuse: they are recall tools
+  (OWN-12). Each writes the envelope and records the recall in the device
+  seat's writer. `parinn pin add` and every other principal act still
+  need a terminal. A `pin list` cut at the per-call cap goes on with
+  `--cursor`. OWN-12's scenario stays `@pending`.
+- `parinn doctor --fix` makes a home other OS users can reach
+  owner-only, showing each `chmod` before it applies it (ADM-10). It
+  changes nothing in a directory that holds no `store.db`, in a home it
+  refuses for a symbolic link, another OS user's path or another home
+  id, or when it cannot show the change. Plain `parinn doctor` changes no
+  mode, and on a loose home now names each change `--fix` would make.
+- The restore block after a compaction ends with the recall hint, a
+  fixed line naming the `event_search` tool (INJ-01), and is returned
+  even when no pin restores. INJ-03, INJ-06 and INJ-09 are met.
+- `parinn status --json` shows each setting in force under `settings`,
+  a list as its number of entries and any other text than a listed
+  choice only as set, and `parinn status` audits and counts each key it
+  ignores in a settings layer (ADM-04, SEC-11). The audit entry for an
+  ignored repository configuration key now reads
+  `repository configuration attempted to loosen <key>`.
+- `plugin/build.sh` builds the Claude Code plugin from a release build's
+  executables: it registers the seven hooks, each with its timeout, and
+  the MCP server, and starts the executable of the platform it runs on
+  (ADM-01). No release publishes it yet.
 - A transcript path in a directory under `~/.claude/projects` the
   harness has not made yet now resolves within its transcript root
   (SEC-18): Claude Code 2.1.337 fires `SessionStart` before it writes
@@ -18,6 +49,9 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
   missing part that climbs (`..`) is still refused, and the MCP server
   resolves each transcript again before each read, so a missing part
   made later as a link out of the roots is refused at its next read.
+  The same holds while `~/.claude/projects` itself is not made yet, as
+  in a fresh `HOME`: the first `SessionStart` hook and MCP server no
+  longer count the refusal, so `parinn doctor` does not fail on it.
 - This repository installs the receipt hooks: `.claude/settings.json`
   runs `parinn hook` for `SessionStart`, `PreToolUse`, `PostToolUse`,
   `PostToolUseFailure` (matched to `Bash`) and `SessionEnd`, and

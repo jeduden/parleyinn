@@ -308,6 +308,20 @@ fn a_transcript_in_a_project_directory_not_made_yet_holds_offset_zero_unaudited(
 }
 
 #[test]
+fn a_transcript_under_a_root_not_made_yet_holds_offset_zero_unaudited() {
+    // A fresh HOME has no `.claude/projects` when the first
+    // `SessionStart` fires (SEC-18).
+    let mut p = Process::new();
+    let input = session_start(&p, "s1", "startup");
+    fs::remove_dir_all(p.dir.path().join(".claude")).unwrap();
+
+    hook(&mut p, "SessionStart", |_| input);
+
+    assert_eq!(entries(&p), []);
+    assert_eq!(held(&p)[0].observation.offset, Some(0));
+}
+
+#[test]
 fn a_transcript_path_below_a_file_cannot_be_read_and_is_counted_as_a_failure() {
     let mut p = Process::new();
     let file = transcript_path(&p, "s1");

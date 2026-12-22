@@ -280,9 +280,9 @@ fn the_usage_lists_every_dispatched_command() {
     let commands: Vec<&str> = include_str!("lib.rs")
         .lines()
         .filter_map(|l| l.trim().strip_prefix("Some(\"")?.split_once("\") =>"))
-        .map(|(name, _)| name)
-        // The arm for help and its flags holds more than one name.
-        .filter(|name| !name.contains('"'))
+        // An arm may hold aliases; a flag such as -h needs no line.
+        .flat_map(|(names, _)| names.split("\" | \""))
+        .filter(|name| !name.starts_with('-'))
         .collect();
 
     assert!(commands.contains(&"version"), "{commands:?}");
@@ -809,6 +809,28 @@ fn ingest_says_which_lost_transcript_source_it_cannot_audit() {
     );
 }
 
+#[test]
+fn verify_says_when_it_cannot_audit_a_refused_store() {
+    let p = Process::new();
+    p.invoke(&["ingest", "--path", &p.transcript("a\n")], &DEV);
+    rusqlite::Connection::open(p.parinn_home().join("store.db"))
+        .unwrap()
+        .execute(
+            "UPDATE meta SET value = 'other' WHERE key = 'header_encoding'",
+            [],
+        )
+        .unwrap();
+    let audit_dir = p.parinn_home().join("audit");
+    std::fs::remove_dir_all(&audit_dir).unwrap();
+    std::fs::write(&audit_dir, "").unwrap();
+    set_mode(&audit_dir, 0o600);
+
+    let (code, _, err) = p.invoke(&["verify"], &DEV);
+
+    assert_eq!(code, EXIT_INTEGRITY, "{err}");
+    assert!(err.contains("parinn verify: audit the refusal: "), "{err}");
+}
+
 /// What `parinn verify --json` says, and its exit code.
 fn verified(p: &Process) -> (u8, serde_json::Value) {
     let (code, out, _) = p.invoke(&["verify", "--json"], &DEV);
@@ -943,6 +965,8 @@ fn ingest_all_with_no_transcript_ingests_nothing() {
 mod part2;
 mod part3;
 mod part4;
+#[cfg(unix)]
+mod part5;
 
 pub(crate) use part2::{audited, junk_store, owner_only_dirs};
 pub(crate) use part3::{log_with, logged_lines, recorded};

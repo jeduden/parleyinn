@@ -567,16 +567,19 @@ impl Store {
             address: Some(address),
             what: what.to_owned(),
         };
-        let digest = |text: &str, what: &str| {
-            Digest::from_hex(text).map_err(|e| corrupt(&format!("{what}: {e}")))
+        let digest = |text: &str| {
+            RecordDigest::from_text(text).map_err(|error| StoreError::Digest {
+                address: Some(address),
+                error: Box::new(error),
+            })
         };
         let header = EventHeader {
             address,
             kind: EventKind::parse(&row.kind).ok_or_else(|| corrupt("kind"))?,
             provenance: Provenance::parse(&row.provenance).ok_or_else(|| corrupt("provenance"))?,
-            prev_hash: digest(&row.prev_hash, "prev_hash")?,
+            prev_hash: digest(&row.prev_hash)?,
             heads: self.heads(address)?,
-            commitment: Commitment::from_hex(&row.commitment)
+            commitment: Commitment::from_text(&row.commitment)
                 .map_err(|e| corrupt(&format!("commitment: {e}")))?,
         };
         let payload = payload_reference(&mut row).map_err(corrupt)?;
@@ -597,7 +600,7 @@ impl Store {
         Ok(Stored {
             link: Link {
                 header,
-                hash: digest(&row.hash, "hash")?,
+                hash: digest(&row.hash)?,
             },
             content,
             commitment_key,
@@ -641,7 +644,10 @@ impl Store {
             };
             let writer = WriterId::parse(&writer).map_err(|_| corrupt("writer"))?;
             let seq = seq_of(seq).ok_or_else(|| corrupt("seq"))?;
-            let head = Digest::from_hex(&hash).map_err(|_| corrupt("hash"))?;
+            let head = RecordDigest::from_text(&hash).map_err(|error| StoreError::Digest {
+                address: Some(address),
+                error: Box::new(error),
+            })?;
             Ok(SeenHead::new(Address::new(writer, seq), head))
         })
         .collect()
