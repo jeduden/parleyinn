@@ -1,0 +1,267 @@
+use super::*;
+use std::os::unix::fs::symlink;
+use testkit::TempDir;
+
+struct Tree {
+    _dir: TempDir,
+    root: String,
+}
+
+impl Tree {
+    fn new() -> Self {
+        let dir = TempDir::new().unwrap();
+        let root = dir.path().canonicalize().unwrap().display().to_string();
+        fs::create_dir_all(format!("{root}/w/.git")).unwrap();
+        Self { _dir: dir, root }
+    }
+
+    fn at(&self, name: &str) -> String {
+        format!("{}/{name}", self.root)
+    }
+
+    fn write(&self, name: &str, text: &str) -> String {
+        let path = self.at(name);
+        fs::create_dir_all(holder(&path)).unwrap();
+        fs::write(&path, text).unwrap();
+        path
+    }
+
+    /// The report on `accesses`, as of a check that starts now.
+    fn inspect(&self, accesses: Accesses) -> FileAccessReport {
+        self.inspect_since(accesses, (i64::MAX, 0))
+    }
+
+    fn inspect_since(&self, accesses: Accesses, since: Stamp) -> FileAccessReport {
+        let mut report = FileAccessReport::default();
+        inspect(&mut report, accesses, &self.at("w"), &self.at("w"), since);
+        report
+    }
+}
+
+fn reasons(report: &FileAccessReport) -> Vec<Reason> {
+    report.not_stored.iter().map(|n| n.reason).collect()
+}
+
+fn names(entries: &[(&String, Option<bool>)]) -> Accesses {
+    let names = entries.iter().map(|&(n, t)| (n.clone(), t)).collect();
+    Accesses {
+        names,
+        ..Accesses::default()
+    }
+}
+
+#[test]
+fn a_link_on_the_way_is_a_name_of_its_own() {
+    let tree = Tree::new();
+    tree.write("w/real/f", "x");
+    symlink("real", tree.at("w/short")).unwrap();
+    symlink(tree.at("w/short"), tree.at("w/long")).unwrap();
+    let via = tree.at("w/long/../short/./f");
+
+    let report = tree.inspect(names(&[(&via, Some(true))]));
+
+    assert_eq!(report.names[&tree.at("w/long")].kind, Kind::Link);
+    assert_eq!(
+        report.names[&tree.at("w/short")].target.as_deref(),
+        Some("real")
+    );
+    assert_eq!(report.names[&tree.at("w/real/f")].kind, Kind::File);
+}
+
+#[test]
+fn a_ring_of_links_ends() {
+    let tree = Tree::new();
+    symlink("b", tree.at("w/a")).unwrap();
+    symlink("a", tree.at("w/b")).unwrap();
+    let a = tree.at("w/a");
+
+    let report = tree.inspect(names(&[(&a, None)]));
+
+    assert_eq!(report.names[&a].kind, Kind::Link);
+}
+
+#[test]
+fn a_name_that_comes_or_goes_during_the_run_is_refused() {
+    let tree = Tree::new();
+    let here = tree.write("w/here", "x");
+    let gone = tree.at("w/gone");
+
+    for (name, there) in [(&gone, true), (&here, false)] {
+        let report = tree.inspect(names(&[(name, Some(there))]));
+
+        assert_eq!(reasons(&report), [Reason::InputChanged], "{name}");
+    }
+}
+
+#[test]
+fn an_input_changed_after_the_start_is_refused() {
+    let tree = Tree::new();
+    let file = tree.write("w/f", "x");
+
+    let report = tree.inspect_since(names(&[(&file, Some(true))]), (0, 0));
+
+    assert_eq!(reasons(&report), [Reason::InputChanged]);
+}
+
+#[test]
+fn a_folder_the_check_wrote_into_is_no_changed_input() {
+    let tree = Tree::new();
+    let folder = tree.at("w");
+    let mut accesses = names(&[(&folder, Some(true))]);
+    accesses.changed.insert(folder.clone());
+
+    let report = tree.inspect_since(accesses, (0, 0));
+
+    assert_eq!(reasons(&report), []);
+}
+
+#[test]
+fn what_the_check_made_is_no_input() {
+    let tree = Tree::new();
+    let made = tree.write("w/target/deps/out", "x");
+    let fresh = tree.at("w/target");
+    let kept = tree.write("w/src", "x");
+    let link = tree.at("w/target/link");
+    symlink(&kept, &link).unwrap();
+    let mut accesses = names(&[(&made, Some(true)), (&fresh, Some(false))]);
+    accesses.outputs.insert(fresh.clone());
+    accesses.opened.extend([made.clone(), link]);
+    accesses
+        .listed
+        .extend([tree.at("w"), tree.at("w/target/deps")]);
+    accesses.programs.insert(made.clone());
+
+    let report = tree.inspect_since(accesses, (i64::MAX, 0));
+
+    assert_eq!(report.names.keys().collect::<Vec<_>>(), [&fresh]);
+    assert_eq!(report.names[&fresh].kind, Kind::Absent);
+    assert_eq!(report.opened.keys().collect::<Vec<_>>(), [&kept]);
+    assert_eq!(report.folders.len(), 1);
+    assert!(!report.folders[&tree.at("w")].contains("target"));
+    assert_eq!(report.programs[&made], Program::default());
+}
+
+#[test]
+fn the_running_system_has_names_and_no_digest() {
+    let tree = Tree::new();
+    let status = "/proc/self/status".to_owned();
+    let mut accesses = names(&[(&status, Some(true))]);
+    accesses.opened.insert(status.clone());
+    accesses.listed.insert("/proc".to_owned());
+    accesses.programs.insert("/proc/self/exe".to_owned());
+
+    let report = tree.inspect(accesses);
+
+    assert_eq!(report.names[&status].kind, Kind::Other);
+    assert_eq!(report.opened[&status], None);
+    assert!(report.folders["/proc"].is_empty());
+    assert!(report.programs.is_empty());
+    assert_eq!(reasons(&report), []);
+}
+
+#[test]
+fn a_file_has_its_digest_and_a_folder_has_none() {
+    let tree = Tree::new();
+    let file = tree.write("w/f", "abc");
+    let mut accesses = Accesses::default();
+    accesses.opened.extend([file.clone(), tree.at("w")]);
+
+    let report = tree.inspect(accesses);
+
+    assert_eq!(
+        report.opened[&file].as_deref(),
+        Some("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+    );
+    assert_eq!(report.opened.len(), 1);
+}
+
+#[test]
+fn a_read_of_another_checkout_is_refused() {
+    let tree = Tree::new();
+    fs::create_dir_all(tree.at("other/.git")).unwrap();
+    let file = tree.write("other/f", "x");
+    let mut accesses = Accesses::default();
+    accesses.opened.insert(file);
+
+    let report = tree.inspect(accesses);
+
+    assert_eq!(reasons(&report), [Reason::OtherCheckout]);
+}
+
+#[test]
+fn a_folder_that_cannot_be_listed_again_is_refused() {
+    let tree = Tree::new();
+    let mut accesses = Accesses::default();
+    accesses.listed.insert(tree.at("w/gone"));
+
+    let report = tree.inspect(accesses);
+
+    assert_eq!(reasons(&report), [Reason::InputChanged]);
+}
+
+#[test]
+fn a_script_brings_its_interpreter_and_that_ones_loader() {
+    let tree = Tree::new();
+    let script = tree.write("w/s", "#!inner\n");
+    let inner = tree.write(
+        "w/inner",
+        &format!("#!{}\n", std::env::current_exe().unwrap().display()),
+    );
+    let mut accesses = Accesses::default();
+    accesses.programs.insert(script.clone());
+
+    let report = tree.inspect(accesses);
+
+    let program = &report.programs[&script];
+    assert_eq!(program.interpreter.as_ref(), Some(&inner));
+    let loader = program.loader.as_ref().unwrap();
+    assert!(report.opened.contains_key(loader), "{report:?}");
+}
+
+#[test]
+fn a_program_that_cannot_be_read_is_refused() {
+    let tree = Tree::new();
+    let mut accesses = Accesses::default();
+    accesses.programs.insert(tree.write("w/s", "#!\n"));
+
+    let report = tree.inspect(accesses);
+
+    assert_eq!(reasons(&report), [Reason::TraceUnreadable]);
+}
+
+#[test]
+fn a_file_that_cannot_be_read_again_is_refused() {
+    let tree = Tree::new();
+    let file = tree.write("w/f", "x");
+    let mut report = FileAccessReport::default();
+    let mut inspector = Inspector {
+        report: &mut report,
+        checkout: "/",
+        start: "/",
+        since: (i64::MAX, 0),
+        outputs: BTreeSet::new(),
+        changed: BTreeSet::new(),
+        digest: |_| Err(io::Error::other("unreadable")),
+    };
+
+    inspector.file(&file);
+
+    assert_eq!(reasons(&report), [Reason::TraceUnreadable]);
+}
+
+#[test]
+fn a_path_has_a_stamp() {
+    assert!(stamp(Path::new("/")).unwrap().0 > 0);
+    assert!(stamp(Path::new("/nonexistent")).is_err());
+}
+
+#[test]
+fn a_socket_is_neither_file_nor_folder() {
+    let tree = Tree::new();
+    let socket = tree.at("w/s");
+    let _listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+
+    let report = tree.inspect(names(&[(&socket, Some(true))]));
+
+    assert_eq!(report.names[&socket].kind, Kind::Other);
+}

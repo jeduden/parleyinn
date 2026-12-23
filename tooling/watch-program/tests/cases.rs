@@ -1,0 +1,195 @@
+//! The thirteen ways a check can read a file that the watch program has
+//! to see or refuse (ADR-2612231100, ENG-48). A case the watch program
+//! sees puts the path in the report; a case it cannot see puts a reason
+//! in `not_stored`, so no pass is stored.
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "a test's helpers unwrap: a failure is the assertion"
+)]
+
+mod support;
+
+use std::io::{Read, Write};
+use std::os::unix::net::UnixListener;
+
+use support::World;
+
+/// The research's probe program: each argument reads one way.
+const PROBE: &str = r#"
+#define _GNU_SOURCE
+#include <fcntl.h>
+#include <stdio.h>
+#include <string.h>
+#include <unistd.h>
+#include <dirent.h>
+#include <sys/stat.h>
+#include <sys/syscall.h>
+#include <sys/mman.h>
+#include <linux/io_uring.h>
+static char b[4096];
+int main(int c,char**v){
+  if(!strcmp(v[1],"open")){int f=open("data/open.txt",O_RDONLY);read(f,b,99);}
+  if(!strcmp(v[1],"raw")){int f=syscall(SYS_openat,AT_FDCWD,"data/raw.txt",O_RDONLY);syscall(SYS_read,f,b,99);}
+  if(!strcmp(v[1],"mmap")){int f=open("data/mmap.txt",O_RDONLY);char*p=mmap(0,4096,PROT_READ,MAP_PRIVATE,f,0);b[0]=p[0];}
+  if(!strcmp(v[1],"statx")){struct stat s;stat("data/statx.txt",&s);}
+  if(!strcmp(v[1],"access")){access("data/access.txt",R_OK);access("data/absent.txt",R_OK);}
+  if(!strcmp(v[1],"readlink")){readlink("data/link",b,99);}
+  if(!strcmp(v[1],"getdents")){DIR*d=opendir("data");while(readdir(d));}
+  if(!strcmp(v[1],"fdinherit")){read(3,b,99);}
+  if(!strcmp(v[1],"uring")){
+    struct io_uring_params p={0};
+    if(syscall(SYS_io_uring_setup,4,&p)<0){perror("io_uring_setup");}
+  }
+  return 0;}
+"#;
+
+#[test]
+fn case_01_a_libc_open_is_seen() {
+    let world = World::new();
+    let probe = world.probe(PROBE, &[]);
+    let report = world.watch(&[&probe, "open"]);
+
+    assert!(report.opened("data/open.txt"), "{report:?}");
+    assert_eq!(report.reasons(), Vec::<String>::new(), "{report:?}");
+}
+
+#[test]
+fn case_02_a_static_binary_is_seen() {
+    let world = World::new();
+    let probe = world.probe(PROBE, &["-static"]);
+    let report = world.watch(&[&probe, "open"]);
+
+    assert!(report.opened("data/open.txt"), "{report:?}");
+}
+
+#[test]
+fn case_03_a_raw_openat_is_seen() {
+    let world = World::new();
+    let probe = world.probe(PROBE, &[]);
+    let report = world.watch(&[&probe, "raw"]);
+
+    assert!(report.opened("data/raw.txt"), "{report:?}");
+}
+
+#[test]
+fn case_04_a_mapped_file_is_seen() {
+    let world = World::new();
+    let probe = world.probe(PROBE, &[]);
+    let report = world.watch(&[&probe, "mmap"]);
+
+    assert!(report.opened("data/mmap.txt"), "{report:?}");
+}
+
+#[test]
+fn case_05_a_file_only_stated_is_seen() {
+    let world = World::new();
+    let probe = world.probe(PROBE, &[]);
+    let report = world.watch(&[&probe, "statx"]);
+
+    assert_eq!(report.kind("data/statx.txt"), "file", "{report:?}");
+}
+
+#[test]
+fn case_06_a_probe_for_an_absent_file_is_seen() {
+    let world = World::new();
+    let probe = world.probe(PROBE, &[]);
+    let report = world.watch(&[&probe, "access"]);
+
+    assert_eq!(report.kind("data/absent.txt"), "absent", "{report:?}");
+    assert_eq!(report.kind("data/access.txt"), "file", "{report:?}");
+}
+
+#[test]
+fn case_07_a_read_link_is_seen_with_its_target() {
+    let world = World::new();
+    let probe = world.probe(PROBE, &[]);
+    let report = world.watch(&[&probe, "readlink"]);
+
+    assert_eq!(report.kind("data/link"), "link", "{report:?}");
+    assert_eq!(report.target("data/link"), "t1.txt", "{report:?}");
+}
+
+#[test]
+fn case_08_a_listed_folder_is_seen_with_its_names() {
+    let world = World::new();
+    let probe = world.probe(PROBE, &[]);
+    let report = world.watch(&[&probe, "getdents"]);
+
+    let names = report.folder("data");
+    assert!(names.contains(&"open.txt".to_owned()), "{report:?}");
+}
+
+#[test]
+fn case_09_an_io_uring_is_refused() {
+    let world = World::new();
+    let probe = world.probe(PROBE, &[]);
+    let report = world.watch(&[&probe, "uring"]);
+
+    // Where the kernel refuses io_uring there is no hidden open.
+    if report.stderr.contains("io_uring_setup:") {
+        return;
+    }
+    assert_eq!(report.reasons(), ["io-uring"], "{report:?}");
+    assert!(!report.complete(), "{report:?}");
+}
+
+#[test]
+fn case_10_a_file_handed_over_already_open_is_refused() {
+    let world = World::new();
+    let probe = world.probe(PROBE, &[]);
+    let report = world.watch_with_descriptor_3("data/inherit.txt", &[&probe, "fdinherit"]);
+
+    assert_eq!(report.reasons(), ["handed-open-file"], "{report:?}");
+    assert!(!report.complete(), "{report:?}");
+}
+
+#[test]
+fn case_11_a_script_is_seen_as_a_started_program() {
+    let world = World::new();
+    world.executable("data/s.sh", "#!/bin/sh\n:\n");
+    let report = world.watch(&["./data/s.sh"]);
+
+    assert!(report.started("data/s.sh"), "{report:?}");
+}
+
+#[test]
+fn case_12_the_interpreter_and_the_loader_are_seen() {
+    let world = World::new();
+    let shell = world.copy("/bin/sh", "data/interp");
+    world.executable("s.sh", &format!("#!{shell}\n:\n"));
+    let report = world.watch(&["./s.sh"]);
+
+    assert!(report.opened("data/interp"), "{report:?}");
+    let script = report.program("s.sh");
+    assert_eq!(script["interpreter"], shell.as_str(), "{report:?}");
+    let loader = script["loader"].as_str().unwrap();
+    assert!(loader.contains("ld-"), "{report:?}");
+    assert!(report.opened(loader), "{report:?}");
+}
+
+#[test]
+fn case_13_a_service_that_reads_for_the_check_is_refused() {
+    let world = World::new();
+    let socket = world.path("daemon.sock");
+    let listener = UnixListener::bind(&socket).unwrap();
+    // Not joined: a check that never connects must fail, not hang.
+    std::thread::spawn(move || {
+        let (mut client, _) = listener.accept().unwrap();
+        let mut path = String::new();
+        client.read_to_string(&mut path).unwrap();
+        client.write_all(&std::fs::read(path).unwrap()).unwrap();
+    });
+    let ask = format!(
+        "import socket\ns=socket.socket(socket.AF_UNIX)\ns.connect('{socket}')\n\
+         s.sendall(b'data/static.txt')\ns.shutdown(1)\nprint(s.recv(99))"
+    );
+    let report = world.watch(&["python3", "-c", &ask]);
+
+    assert!(
+        report.reasons().contains(&"service-call".to_owned()),
+        "{report:?}"
+    );
+    assert!(!report.complete(), "{report:?}");
+}

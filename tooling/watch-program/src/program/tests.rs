@@ -1,0 +1,72 @@
+use super::*;
+use testkit::TempDir;
+
+fn needs_of(bytes: &[u8]) -> io::Result<Needs> {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("p");
+    std::fs::write(&path, bytes).unwrap();
+    needs(path.to_str().unwrap())
+}
+
+/// A 32 bit ELF file with a null header and then `PT_INTERP`.
+fn elf32(name: &[u8]) -> Vec<u8> {
+    let mut bytes = vec![0; 52 + 2 * 32];
+    bytes[..6].copy_from_slice(b"\x7fELF\x01\x01");
+    bytes[28] = 52;
+    bytes[42] = 32;
+    bytes[44] = 2;
+    bytes[84] = 3;
+    let at = u32::try_from(bytes.len()).unwrap().to_le_bytes();
+    bytes[88..92].copy_from_slice(&at);
+    bytes[100] = u8::try_from(name.len()).unwrap();
+    bytes.extend_from_slice(name);
+    bytes
+}
+
+#[test]
+fn a_script_names_its_interpreter() {
+    let needs = needs_of(b"#! /bin/sh -e\necho\n").unwrap();
+
+    assert_eq!(needs, Needs::Interpreter("/bin/sh".to_owned()));
+}
+
+#[test]
+fn an_elf_program_names_its_loader() {
+    let needs = needs_of(&elf32(b"/lib/ld.so\0")).unwrap();
+
+    assert_eq!(needs, Needs::Loader("/lib/ld.so".to_owned()));
+}
+
+#[test]
+fn this_test_program_names_a_loader() {
+    let own = std::env::current_exe().unwrap();
+
+    let needs = needs(own.to_str().unwrap()).unwrap();
+
+    assert!(matches!(needs, Needs::Loader(_)), "{needs:?}");
+}
+
+#[test]
+fn a_program_with_neither_needs_nothing() {
+    let mut fixed = elf32(b"");
+    fixed[84] = 1;
+
+    assert_eq!(needs_of(&fixed).unwrap(), Needs::Nothing);
+    assert_eq!(needs_of(b"data").unwrap(), Needs::Nothing);
+}
+
+#[test]
+fn a_program_it_cannot_read_is_an_error() {
+    let mut big = elf32(b"");
+    big[5] = 2;
+    for bytes in [
+        b"#!\n".to_vec(),
+        b"#!\xff\n".to_vec(),
+        b"\x7fELF".to_vec(),
+        big,
+        elf32(b"\xff"),
+    ] {
+        assert!(needs_of(&bytes).is_err(), "{bytes:?}");
+    }
+    assert!(needs("/nonexistent").is_err());
+}

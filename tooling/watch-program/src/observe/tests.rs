@@ -1,0 +1,210 @@
+use super::*;
+use crate::trace::Parser;
+
+/// `"text"` as `-xx` writes it.
+fn x(text: &str) -> String {
+    let hex: String = text.bytes().map(|b| format!("\\x{b:02x}")).collect();
+    format!("\"{hex}\"")
+}
+
+fn fd(path: &str) -> String {
+    let hex = x(path);
+    format!("<{}>", &hex[1..hex.len() - 1])
+}
+
+fn observe(lines: &[String]) -> Accesses {
+    let mut parser = Parser::default();
+    let events: Vec<Event> = lines
+        .iter()
+        .filter_map(|line| parser.line(line).unwrap())
+        .collect();
+    Accesses::of(&events, "/w")
+}
+
+fn reasons(accesses: &Accesses) -> Vec<Reason> {
+    accesses.not_stored.iter().map(|n| n.reason).collect()
+}
+
+#[test]
+fn a_relative_name_is_read_in_the_processes_folder() {
+    let seen = observe(&[
+        format!("1 chdir({}) = 0", x("a")),
+        format!("1 stat({}, {{}}) = 0", x("f")),
+        format!("1 chdir({}) = -1 ENOENT (no)", x("gone")),
+        format!("1 stat({}, {{}}) = 0", x("g")),
+        format!("1 fchdir(3{}) = 0", fd("/z")),
+        "1 fchdir(4<\\x2f\\x79>) = -1 EBADF (no)".to_owned(),
+        format!("1 stat({}, {{}}) = 0", x("h")),
+    ]);
+
+    for name in ["/w/a", "/w/a/f", "/w/a/g", "/z/h"] {
+        assert_eq!(seen.names[name], Some(true), "{name}: {seen:?}");
+    }
+    assert_eq!(seen.names["/w/a/gone"], Some(false));
+}
+
+#[test]
+fn a_child_stands_where_its_parent_does_and_a_thread_shares_it() {
+    let seen = observe(&[
+        format!("1 chdir({}) = 0", x("/p")),
+        // The child's first line comes before the parent's clone ends.
+        "1 vfork( <unfinished ...>".to_owned(),
+        format!("2 chdir({}) = 0", x("c")),
+        "1 <... vfork resumed>) = 2".to_owned(),
+        "1 clone3({flags=CLONE_VM|CLONE_FS}, 88) = 3".to_owned(),
+        format!("3 chdir({}) = 0", x("t")),
+        format!("1 stat({}, {{}}) = 0", x("f")),
+        format!("2 stat({}, {{}}) = 0", x("f")),
+        format!("9 stat({}, {{}}) = 0", x("lost")),
+    ]);
+
+    for name in ["/p/t/f", "/p/c/f", "/w/lost"] {
+        assert!(seen.names.contains_key(name), "{name}: {seen:?}");
+    }
+}
+
+#[test]
+fn a_call_that_failed_to_clone_adds_no_child() {
+    let seen = observe(&["1 fork() = -1 EAGAIN (no)".to_owned()]);
+
+    assert!(seen.not_stored.is_empty());
+}
+
+#[test]
+fn a_descriptor_is_the_base_of_its_name() {
+    let seen = observe(&[
+        format!("1 openat(3{}, {}, O_RDONLY) = 4", fd("/d"), x("f")),
+        format!(
+            "1 newfstatat(3{}, {}, 0x1, AT_EMPTY_PATH) = 0",
+            fd("/d/e"),
+            x("")
+        ),
+        format!(
+            "1 newfstatat(5{}, {}, 0x1, AT_EMPTY_PATH) = 0",
+            fd("pipe:[1]"),
+            x("")
+        ),
+        format!("1 utimensat(3{}, NULL, 0x1, 0) = 0", fd("/d")),
+    ]);
+
+    assert_eq!(seen.opened.iter().collect::<Vec<_>>(), ["/d/f"]);
+    assert_eq!(seen.names.keys().collect::<Vec<_>>(), ["/d/e", "/d/f"]);
+}
+
+#[test]
+fn only_an_open_that_can_read_counts_as_opened() {
+    let open =
+        |name: &str, flags: &str, result: &str| format!("1 open({}, {flags}) = {result}", x(name));
+    let seen = observe(&[
+        open("/r", "O_RDWR|O_CREAT", "3"),
+        open("/w1", "O_WRONLY|O_APPEND", "3"),
+        open("/d", "O_RDONLY|O_DIRECTORY", "3"),
+        open("/p", "O_PATH", "3"),
+        open("/t", "O_RDWR|O_TMPFILE", "3"),
+        open("/no", "O_RDONLY", "-1 ENOENT (no)"),
+        open("/refused", "O_RDONLY", "-1 EACCES (no)"),
+        open("/x", "O_WRONLY|O_CREAT|O_EXCL", "-1 EEXIST (no)"),
+    ]);
+
+    assert_eq!(seen.opened.iter().collect::<Vec<_>>(), ["/r"]);
+    assert_eq!(seen.names["/no"], Some(false));
+    assert_eq!(seen.names["/refused"], None);
+    assert_eq!(seen.names["/x"], Some(true));
+    assert!(seen.outputs.is_empty());
+}
+
+#[test]
+fn what_the_check_makes_before_reading_it_is_its_output() {
+    let seen = observe(&[
+        format!(
+            "1 openat(AT_FDCWD{}, {}, O_WRONLY|O_CREAT|O_TRUNC, 0666) = 3",
+            fd("/w"),
+            x("new")
+        ),
+        format!("1 stat({}, 0x1) = -1 ENOENT (no)", x("dir")),
+        format!("1 mkdir({}, 0777) = 0", x("dir")),
+        format!("1 stat({}, {{}}) = 0", x("in")),
+        format!("1 open({}, O_WRONLY|O_TRUNC) = 3", x("in")),
+        format!("1 mkdir({}, 0777) = -1 EEXIST (no)", x("old")),
+        format!("1 rename({}, {}) = 0", x("new"), x("sub/moved")),
+        format!("1 unlink({}) = 0", x("gone/f")),
+        format!("1 unlink({}) = -1 ENOENT (no)", x("never")),
+    ]);
+
+    assert_eq!(
+        seen.outputs.iter().collect::<Vec<_>>(),
+        ["/w/dir", "/w/new", "/w/sub/moved"]
+    );
+    assert_eq!(
+        seen.changed.iter().collect::<Vec<_>>(),
+        ["/w", "/w/gone", "/w/sub"]
+    );
+    assert_eq!(seen.names["/w/dir"], Some(false));
+    assert_eq!(seen.names["/w/old"], Some(true));
+}
+
+#[test]
+fn a_started_program_and_a_listed_folder_are_noted() {
+    let seen = observe(&[
+        format!("1 execve({}, [], 0x1) = 0", x("/bin/a")),
+        format!("1 execve({}, [], 0x1) = -1 ENOENT (no)", x("/bin/b")),
+        format!("1 getdents64(3{}, 0x1, 32768) = 24", fd("/l")),
+        format!("1 getdents64(3{}, 0x1, 32768) = -1 ENOTDIR (no)", fd("/m")),
+    ]);
+
+    assert_eq!(seen.programs.iter().collect::<Vec<_>>(), ["/bin/a"]);
+    assert_eq!(seen.listed.iter().collect::<Vec<_>>(), ["/l"]);
+}
+
+#[test]
+fn a_message_to_an_address_is_a_service_call() {
+    let unix = "{sa_family=AF_UNIX, sun_path=\"\"}";
+    let seen = observe(&[
+        format!("1 connect(3, {unix}, 9) = -1 ENOENT (no)"),
+        "1 connect(3, {sa_family=AF_NETLINK}, 12) = 0".to_owned(),
+        "1 sendto(3, \"\", 0, 0, NULL, 0) = 0".to_owned(),
+    ]);
+    assert_eq!(reasons(&seen), []);
+
+    let seen =
+        observe(&["1 connect(3, {sa_family=AF_INET6}, 28) = -1 EINPROGRESS (now)".to_owned()]);
+    assert_eq!(reasons(&seen), [Reason::ServiceCall]);
+}
+
+#[test]
+fn what_tracking_cannot_follow_is_refused() {
+    for (line, reason) in [
+        (
+            "1 ptrace(PTRACE_TRACEME) = -1 EPERM (no)",
+            Reason::TracedItself,
+        ),
+        ("1 io_uring_setup(4, {}) = 3", Reason::IoUring),
+        ("1 open_by_handle_at(3, {}, 0) = 4", Reason::HandleOpen),
+        ("1 chroot(\"\") = 0", Reason::TraceUnreadable),
+        ("1 open() = 0", Reason::TraceUnreadable),
+        ("1 openat(3) = 0", Reason::TraceUnreadable),
+        ("1 open(0x1, O_RDONLY) = 0", Reason::TraceUnreadable),
+        ("1 getdents64(3, 0x1, 1) = 0", Reason::TraceUnreadable),
+        ("1 fchdir(3) = 0", Reason::TraceUnreadable),
+    ] {
+        let seen = observe(&[line.to_owned()]);
+
+        assert_eq!(reasons(&seen), [reason], "{line}");
+    }
+    let refused = observe(&[
+        "1 io_uring_setup(4, {}) = -1 ENOSYS (no)".to_owned(),
+        "1 open_by_handle_at(3, {}, 0) = -1 EPERM (no)".to_owned(),
+    ]);
+    assert_eq!(reasons(&refused), []);
+}
+
+#[test]
+fn a_name_is_made_absolute_and_has_a_holder() {
+    assert_eq!(absolute("/a", "b"), "/a/b");
+    assert_eq!(absolute("/", "b"), "/b");
+    assert_eq!(absolute("/a", "/b"), "/b");
+    assert_eq!(absolute("/a", ""), "/a");
+    assert_eq!(holder("/a/b"), "/a");
+    assert_eq!(holder("/a"), "/");
+    assert_eq!(holder("/"), "/");
+}
