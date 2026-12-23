@@ -278,3 +278,34 @@ fn a_file_that_cannot_be_removed_says_why() {
     assert!(payloads.remove(&name(&key(1))).is_err());
     assert!(Failing.remove(dir.path()).is_err());
 }
+
+#[test]
+fn a_payload_written_and_read_a_piece_at_a_time_takes_the_same_steps() {
+    let dir = TempDir::new().unwrap();
+    let ops = Recording::default();
+    let fake = Payloads::new(dir.path().join("a"), Box::new(ops.clone()));
+    let real = Payloads::new(dir.path().join("b"), Box::new(OsDisk));
+    let name = name(&key(1));
+
+    for payloads in [&fake, &real] {
+        payloads
+            .write_with(&name, &mut |file| {
+                file.write_all(b"con")?;
+                file.write_all(b"tent")
+            })
+            .unwrap();
+        let mut read = Vec::new();
+        payloads
+            .open(&name)
+            .unwrap()
+            .read_to_end(&mut read)
+            .unwrap();
+        assert_eq!(read, b"content");
+        assert!(payloads.open("no").is_err());
+    }
+    assert_eq!(ops.0.lock().unwrap()[0], format!("write+sync .tmp-{name}"));
+    assert!(
+        real.write_with(&name, &mut |_| Err(io::Error::other("no")))
+            .is_err()
+    );
+}

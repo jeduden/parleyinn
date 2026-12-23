@@ -11,17 +11,20 @@ fn every_terminated_line_is_consumable_with_the_bytes_it_spans() {
             Line {
                 text: "a",
                 offset: 0,
-                end: 2
+                end: 2,
+                long: None
             },
             Line {
                 text: "",
                 offset: 2,
-                end: 3
+                end: 3,
+                long: None
             },
             Line {
                 text: "bc",
                 offset: 3,
-                end: 6
+                end: 6,
+                long: None
             },
         ]
     );
@@ -155,9 +158,9 @@ fn a_regular_file_opens_and_anything_else_is_refused() {
 
 fn cut(text: &str, limit: usize) -> Vec<(u64, String)> {
     Windows::new(text.as_bytes(), 0, limit)
-        .map(|w| {
-            let w = w.unwrap();
-            (w.offset, String::from_utf8(w.bytes).unwrap())
+        .map(|w| match w.unwrap() {
+            Piece::Lines(w) => (w.offset, String::from_utf8(w.bytes).unwrap()),
+            Piece::Long(l) => (l.offset, format!("long {}", l.length)),
         })
         .collect()
 }
@@ -177,11 +180,60 @@ fn a_window_holds_the_whole_lines_that_fit_its_limit() {
 }
 
 #[test]
-fn a_line_longer_than_the_window_is_a_window_of_its_own() {
+fn a_line_longer_than_the_window_is_the_range_it_spans() {
     assert_eq!(
         cut("a\nbcdefgh\ni\n", 4),
-        owned(&[(0, "a\n"), (2, "bcdefgh\n"), (10, "i\n")])
+        owned(&[(0, "a\n"), (2, "long 8"), (10, "i\n")])
     );
+    let got: Vec<Piece> = Windows::new(BufReader::with_capacity(2, &b"abcdefg"[..]), 5, 3)
+        .collect::<io::Result<_>>()
+        .unwrap();
+
+    let long = Long {
+        offset: 5,
+        length: 7,
+        digest: Digest::of(&[b"abcdefg"]),
+        terminated: false,
+    };
+    assert_eq!(got, [Piece::Long(long)]);
+    assert_eq!(long.text_length(), 7);
+}
+
+#[test]
+fn a_range_of_a_file_reads_and_seeks_as_its_own() {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("t");
+    std::fs::write(&path, "0123456789").unwrap();
+    let mut range = range(&path, 2, 5).unwrap();
+    let mut read = String::new();
+
+    range.read_to_string(&mut read).unwrap();
+    assert_eq!(read, "23456");
+    for (to, at, rest) in [
+        (SeekFrom::Start(1), 1, "3456"),
+        (SeekFrom::End(-2), 3, "56"),
+        (SeekFrom::Current(-5), 0, "23456"),
+    ] {
+        assert_eq!(range.seek(to).unwrap(), at);
+        read.clear();
+        range.read_to_string(&mut read).unwrap();
+        assert_eq!(read, rest);
+    }
+    assert!(range.seek(SeekFrom::Current(-9)).is_err());
+}
+
+#[test]
+fn each_line_is_handed_over_and_a_long_one_as_its_skeleton() {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("t");
+    let long = format!("{{\"a\":\"{}\"}}", "x".repeat(WINDOW_BYTES));
+    std::fs::write(&path, format!("{{\"b\":1}}\n{long}\n")).unwrap();
+    let mut got = Vec::new();
+
+    each_line(&path, 0, u64::MAX, &mut |text| got.push(text.to_owned())).unwrap();
+
+    assert_eq!(got[0], "{\"b\":1}\n");
+    assert!(got[1].len() < 10_000 && got[1].starts_with("{\"a\":\"xxx"));
 }
 
 #[test]
@@ -197,17 +249,17 @@ fn a_range_of_a_transcript_is_read_in_windows() {
     let path = dir.path().join("t");
     std::fs::write(&path, "ab\ncd\nef\n").unwrap();
 
-    let got: Vec<Window> = windows(&path, 3, 6, 100)
+    let got: Vec<Piece> = windows(&path, 3, 6, 100)
         .unwrap()
         .collect::<io::Result<_>>()
         .unwrap();
 
     assert_eq!(
         got,
-        [Window {
+        [Piece::Lines(Window {
             offset: 3,
             bytes: b"cd\n".to_vec()
-        }]
+        })]
     );
     assert!(windows(&dir.path().join("none"), 0, 1, 1).is_err());
 }
@@ -261,16 +313,19 @@ impl Read for Growing {
 fn the_windows_end_where_the_source_first_ended() {
     let source = Growing(vec![b"a\n", b"b", b"", b"c\n", b"d\n"]);
 
-    let got: Vec<Window> = Windows::new(BufReader::new(source), 0, 2)
-        .collect::<io::Result<_>>()
-        .unwrap();
+    let held = |piece: io::Result<Piece>| match piece.unwrap() {
+        Piece::Lines(window) => window.bytes,
+        Piece::Long(long) => panic!("{long:?}"),
+    };
 
-    let bytes: Vec<&[u8]> = got.iter().map(|w| &w.bytes[..]).collect();
-    assert_eq!(bytes, [b"a\n".as_slice(), b"b"]);
+    let bytes: Vec<Vec<u8>> = Windows::new(BufReader::new(source), 0, 2)
+        .map(held)
+        .collect();
+    assert_eq!(bytes, [b"a\n".to_vec(), b"b".to_vec()]);
 
     let source = Growing(vec![b"a\n", b"", b"c\n"]);
     let first: Vec<Vec<u8>> = Windows::new(BufReader::new(source), 0, 9)
-        .map(|w| w.unwrap().bytes)
+        .map(held)
         .collect();
     assert_eq!(first, [b"a\n".to_vec()]);
 }

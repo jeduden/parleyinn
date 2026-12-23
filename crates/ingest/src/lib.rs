@@ -47,6 +47,7 @@ pub mod read;
 mod reading;
 pub mod repeat;
 pub mod run;
+mod skeleton;
 mod survey;
 
 /// The harness's bookkeeping lines, as the transcript parser tells them

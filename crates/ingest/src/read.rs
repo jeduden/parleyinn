@@ -3,18 +3,21 @@
 //! the path resolved to (SEC-18), then split into the lines ingest may
 //! consume, each with the byte offsets it spans (REC-03). Ingest reads it
 //! in [`Windows`] of whole lines, so it holds at most [`WINDOW_BYTES`] of
-//! a source at a time, or the one line that is longer (I1).
+//! a source at a time. A longer line comes as the [`Long`] range it
+//! spans, read a chunk at a time by each pass (SEC-05).
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Take};
 use std::path::Path;
 
-use record::digest::Digest;
+use record::digest::{Digest, Running};
 use store::source::{Span, Zeroed};
 
-/// The most bytes of a source ingest holds at a time, but for one line
-/// longer than this, which is read whole and recorded (I1).
-pub const WINDOW_BYTES: usize = 64 << 20;
+use crate::skeleton::Skeleton;
+
+/// The most bytes of a source ingest holds at a time: a line longer than
+/// this is never held whole (SEC-05).
+pub const WINDOW_BYTES: usize = 8 << 20;
 
 /// How many bytes of a source one read asks the file system for.
 const BUFFER_BYTES: usize = 1 << 20;
@@ -27,77 +30,252 @@ pub struct Window {
     pub bytes: Vec<u8>,
 }
 
-/// A reader's bytes cut into [`Window`]s at line ends: each holds as many
-/// whole lines as fit in `limit` bytes, and at least one, so a limit of 0
-/// gives a line at a time. A last line without its newline is one too.
-/// They end where the reader first did: bytes a source gains after that
-/// are a later ingest's, so two reads of the same bytes cut them alike.
+/// A line longer than a window: the range of the source it spans.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Long {
+    /// The byte offset it starts at.
+    pub offset: u64,
+    /// How many bytes it takes, its newline included.
+    pub length: u64,
+    /// The digest of those bytes.
+    pub digest: Digest,
+    /// Whether it ends in a newline.
+    pub terminated: bool,
+}
+
+impl Long {
+    /// How many bytes its text takes, without the newline.
+    #[must_use]
+    pub fn text_length(&self) -> u64 {
+        self.length - u64::from(self.terminated)
+    }
+}
+
+/// What a source is read as, a piece at a time.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Piece {
+    Lines(Window),
+    Long(Long),
+}
+
+/// A line read that the window before it did not take.
+enum Next {
+    Held(Vec<u8>),
+    Long {
+        length: u64,
+        digest: Digest,
+        terminated: bool,
+    },
+}
+
+/// A reader's bytes cut into [`Piece`]s at line ends: each window holds
+/// as many whole lines as fit in `limit` bytes, and at least one, so a
+/// limit of 0 gives a line at a time; a line longer than the limit, or,
+/// for a limit of 0, than [`WINDOW_BYTES`], is a [`Long`] piece of its
+/// own. A last line without its newline is one too. They end where the
+/// reader first did: bytes a source gains after that are a later
+/// ingest's, so two reads of the same bytes cut them alike.
 pub struct Windows<R> {
     reader: R,
     limit: usize,
     offset: u64,
     /// The line read that did not fit the window before it.
-    next: Vec<u8>,
+    next: Option<Next>,
     /// Whether the reader found its end.
     ended: bool,
 }
 
 impl<R: BufRead> Windows<R> {
-    /// The windows of `reader`, whose first byte is at `offset`.
+    /// The pieces of `reader`, whose first byte is at `offset`.
     pub fn new(reader: R, offset: u64, limit: usize) -> Self {
         Self {
             reader,
             limit,
             offset,
-            next: Vec::new(),
+            next: None,
             ended: false,
         }
     }
 
-    /// Reads the next line onto `line`; nothing once the reader has ended.
-    fn line(&mut self, line: &mut Vec<u8>) -> io::Result<()> {
-        if !self.ended {
-            let read = self.reader.read_until(b'\n', line)?;
-            self.ended = read == 0 || !line.ends_with(b"\n");
+    /// The longest line a window holds.
+    fn longest(&self) -> usize {
+        if self.limit == 0 {
+            WINDOW_BYTES
+        } else {
+            self.limit
         }
-
-        Ok(())
     }
 
-    /// The next window; none at the end.
-    fn window(&mut self) -> io::Result<Option<Window>> {
-        let mut bytes = std::mem::take(&mut self.next);
-        if bytes.is_empty() {
-            self.line(&mut bytes)?;
-        }
-        while !bytes.is_empty() && bytes.len() < self.limit {
-            let mut line = Vec::new();
-            self.line(&mut line)?;
-            if line.is_empty() {
+    /// Reads the next line; none once the reader has ended.
+    fn line(&mut self) -> io::Result<Option<Next>> {
+        let mut line = Vec::new();
+        while !self.ended {
+            let chunk = self.reader.fill_buf()?;
+            if chunk.is_empty() {
+                self.ended = true;
                 break;
             }
-            if bytes.len() + line.len() > self.limit {
-                self.next = line;
+            let newline = chunk.iter().position(|&b| b == b'\n');
+            let taken = newline.map_or(chunk.len(), |i| i + 1);
+            if line.len() + taken > self.longest() {
+                return self.long(&line).map(Some);
+            }
+            line.extend_from_slice(&chunk[..taken]);
+            self.reader.consume(taken);
+            if newline.is_some() {
+                return Ok(Some(Next::Held(line)));
+            }
+        }
+
+        Ok((!line.is_empty()).then_some(Next::Held(line)))
+    }
+
+    /// The rest of a line too long to hold, which starts with `begun`,
+    /// passed by and hashed.
+    fn long(&mut self, begun: &[u8]) -> io::Result<Next> {
+        let mut hash = Running::default();
+        hash.update(begun);
+        let mut length = begun.len() as u64;
+        let mut terminated = false;
+        while !terminated {
+            let chunk = self.reader.fill_buf()?;
+            if chunk.is_empty() {
+                self.ended = true;
                 break;
             }
-            bytes.append(&mut line);
+            let newline = chunk.iter().position(|&b| b == b'\n');
+            let taken = newline.map_or(chunk.len(), |i| i + 1);
+            hash.update(&chunk[..taken]);
+            length += taken as u64;
+            terminated = newline.is_some();
+            self.reader.consume(taken);
         }
-        if bytes.is_empty() {
-            return Ok(None);
-        }
+
+        Ok(Next::Long {
+            length,
+            digest: hash.digest(),
+            terminated,
+        })
+    }
+
+    /// The next piece; none at the end.
+    fn piece(&mut self) -> io::Result<Option<Piece>> {
+        let first = match self.next.take() {
+            Some(next) => Some(next),
+            None => self.line()?,
+        };
         let offset = self.offset;
+        let mut bytes = match first {
+            None => return Ok(None),
+            Some(Next::Long {
+                length,
+                digest,
+                terminated,
+            }) => {
+                self.offset += length;
+                return Ok(Some(Piece::Long(Long {
+                    offset,
+                    length,
+                    digest,
+                    terminated,
+                })));
+            }
+            Some(Next::Held(bytes)) => bytes,
+        };
+        while bytes.len() < self.limit {
+            match self.line()? {
+                Some(Next::Held(mut line)) if bytes.len() + line.len() <= self.limit => {
+                    bytes.append(&mut line);
+                }
+                next => {
+                    self.next = next;
+                    break;
+                }
+            }
+        }
         self.offset += bytes.len() as u64;
 
-        Ok(Some(Window { offset, bytes }))
+        Ok(Some(Piece::Lines(Window { offset, bytes })))
     }
 }
 
 impl<R: BufRead> Iterator for Windows<R> {
-    type Item = io::Result<Window>;
+    type Item = io::Result<Piece>;
 
     fn next(&mut self) -> Option<Self::Item> {
-        self.window().transpose()
+        self.piece().transpose()
     }
+}
+
+/// The bytes of one range of a transcript, its first at offset 0, read
+/// and sought as a file of its own.
+pub struct Range {
+    file: File,
+    start: u64,
+    length: u64,
+    at: u64,
+}
+
+/// The `length` bytes from `start` of the transcript at `path`, opened
+/// as [`regular_file`] opens it.
+///
+/// # Errors
+///
+/// Fails when the file cannot be opened or sought.
+pub fn range(path: &Path, start: u64, length: u64) -> io::Result<Range> {
+    let mut file = regular_file(path)?;
+    file.seek(SeekFrom::Start(start))?;
+
+    Ok(Range {
+        file,
+        start,
+        length,
+        at: 0,
+    })
+}
+
+impl Read for Range {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let left = self.length.saturating_sub(self.at);
+        let most = usize::try_from(left).map_or(buf.len(), |l| l.min(buf.len()));
+        let n = self.file.read(&mut buf[..most])?;
+        self.at += n as u64;
+
+        Ok(n)
+    }
+}
+
+impl Seek for Range {
+    fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
+        let at = match to {
+            SeekFrom::Start(at) => Some(at),
+            SeekFrom::Current(by) => self.at.checked_add_signed(by),
+            SeekFrom::End(by) => self.length.checked_add_signed(by),
+        }
+        .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
+        self.file.seek(SeekFrom::Start(self.start + at))?;
+        self.at = at;
+
+        Ok(at)
+    }
+}
+
+/// Hands `take` each line of the transcript at `path` between the bytes
+/// `from` and `to`, a line at a time: a line too long to hold as its
+/// [`Skeleton`], empty when it is no JSON.
+///
+/// # Errors
+///
+/// Fails when the file cannot be opened or read.
+pub fn each_line(path: &Path, from: u64, to: u64, take: &mut dyn FnMut(&str)) -> io::Result<()> {
+    for piece in windows(path, from, to, 0)? {
+        match piece? {
+            Piece::Lines(window) => take(&String::from_utf8_lossy(&window.bytes)),
+            Piece::Long(long) => take(&Skeleton::of(path, &long)?.text),
+        }
+    }
+
+    Ok(())
 }
 
 /// The windows of the transcript at `path`, opened as [`regular_file`]
@@ -188,6 +366,9 @@ pub struct Line<'a> {
     pub offset: u64,
     /// The byte offset just past it and its newline.
     pub end: u64,
+    /// The range of a line too long to hold, whose `text` is then its
+    /// skeleton.
+    pub long: Option<Long>,
 }
 
 /// The bytes of the transcript at `path`, a path already resolved
@@ -316,6 +497,7 @@ pub fn lines_at(text: &str, base: u64) -> Vec<Line<'_>> {
                 text,
                 offset: base + offset as u64,
                 end: base + end as u64,
+                long: None,
             }),
             None => break,
         }

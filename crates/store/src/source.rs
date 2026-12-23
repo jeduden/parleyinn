@@ -24,6 +24,7 @@ use record::event::EventKind;
 use record::id::{Address, WriterId};
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 
+use crate::LongText;
 use crate::{NewEvent, Out, Store, StoreError, seq_of, sql};
 
 pub(crate) mod purged;
@@ -688,6 +689,28 @@ impl Store {
         position: &Position,
         refused: &[Place],
     ) -> Result<Vec<Address>, StoreError> {
+        self.append_source_lines(
+            writer, new_events, None, places, closes, id, position, refused,
+        )
+    }
+
+    /// [`Self::append_lines_refusing`], the text of the one event
+    /// `new_events` holds read from `long` when it is given.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the appended lines and refused copies share one source position transaction"
+    )]
+    pub(crate) fn append_source_lines(
+        &mut self,
+        writer: WriterId,
+        new_events: &[NewEvent],
+        mut long: Option<&mut dyn LongText>,
+        places: &[Place],
+        closes: &[bool],
+        id: i64,
+        position: &Position,
+        refused: &[Place],
+    ) -> Result<Vec<Address>, StoreError> {
         let to = Out {
             payloads: &self.payloads,
             threshold: self.threshold,
@@ -710,7 +733,9 @@ impl Store {
         for i in 0..new_events.len() {
             let close = closes.get(i).copied().unwrap_or(false);
             if close || i + 1 == new_events.len() {
-                out.extend(to.append_chunk(&tx, writer, &new_events[start..=i], close)?);
+                let chunk = &new_events[start..=i];
+                let text = long.as_mut().map(|t| &mut **t as &mut dyn LongText);
+                out.extend(to.append_with(&tx, writer, chunk, text, close)?);
                 start = i + 1;
             }
         }

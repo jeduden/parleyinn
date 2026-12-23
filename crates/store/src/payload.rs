@@ -12,7 +12,7 @@
 
 use std::fmt;
 use std::fs;
-use std::io::{self, Write};
+use std::io::{self, BufWriter, Cursor, Read, Write};
 use std::path::{Path, PathBuf};
 
 use record::commitment::CommitmentKey;
@@ -48,6 +48,9 @@ pub fn preview(content: &Value, canonical: &str) -> String {
     text[..end].to_owned()
 }
 
+/// Writes a payload's bytes to the file it is given.
+pub type Fill<'f> = dyn FnMut(&mut dyn Write) -> io::Result<()> + 'f;
+
 /// The file operations the payload store makes.
 pub trait Disk: Send {
     /// Writes `bytes` to a new or truncated file at `path`, readable
@@ -57,6 +60,27 @@ pub trait Disk: Send {
     ///
     /// Fails when the file cannot be written or synced.
     fn write_synced(&self, path: &Path, bytes: &[u8]) -> io::Result<()>;
+
+    /// [`Self::write_synced`] of what `fill` writes, so a payload is
+    /// never held whole (SEC-05). A disk that overrides it not holds it.
+    ///
+    /// # Errors
+    ///
+    /// Fails when `fill` does, or the file cannot be written or synced.
+    fn write_synced_with(&self, path: &Path, fill: &mut Fill<'_>) -> io::Result<()> {
+        let mut bytes = Vec::new();
+        fill(&mut bytes)?;
+        self.write_synced(path, &bytes)
+    }
+
+    /// The file at `path`, to read a piece at a time.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the file cannot be opened.
+    fn open(&self, path: &Path) -> io::Result<Box<dyn Read>> {
+        Ok(Box::new(Cursor::new(self.read(path)?)))
+    }
 
     /// Renames `from` to `to`, replacing it.
     ///
@@ -94,13 +118,21 @@ pub struct OsDisk;
 
 impl Disk for OsDisk {
     fn write_synced(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {
+        self.write_synced_with(path, &mut |file| file.write_all(bytes))
+    }
+
+    fn write_synced_with(&self, path: &Path, fill: &mut Fill<'_>) -> io::Result<()> {
         let mut options = fs::OpenOptions::new();
         options.write(true).create(true).truncate(true);
         #[cfg(unix)]
         std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-        let mut file = options.open(path)?;
-        file.write_all(bytes)?;
-        file.sync_all()
+        let mut file = BufWriter::new(options.open(path)?);
+        fill(&mut file)?;
+        file.into_inner()?.sync_all()
+    }
+
+    fn open(&self, path: &Path) -> io::Result<Box<dyn Read>> {
+        Ok(Box::new(fs::File::open(path)?))
     }
 
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
@@ -161,13 +193,31 @@ impl Payloads {
     ///
     /// Fails when the payload store cannot be made, or a step fails.
     pub fn write(&self, name: &str, bytes: &[u8]) -> io::Result<()> {
+        self.put(name, &mut |temporary| {
+            self.disk.write_synced(temporary, bytes)
+        })
+    }
+
+    /// [`Self::write`] of what `fill` writes.
+    ///
+    /// # Errors
+    ///
+    /// As `write`, and fails when `fill` does.
+    pub fn write_with(&self, name: &str, fill: &mut Fill<'_>) -> io::Result<()> {
+        self.put(name, &mut |temporary| {
+            self.disk.write_synced_with(temporary, fill)
+        })
+    }
+
+    /// Writes the payload `name` as `write` writes the temporary file.
+    fn put(&self, name: &str, write: &mut dyn FnMut(&Path) -> io::Result<()>) -> io::Result<()> {
         let mut builder = fs::DirBuilder::new();
         builder.recursive(true);
         #[cfg(unix)]
         std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
         builder.create(&self.dir)?;
         let temporary = self.dir.join(format!("{TEMPORARY}{name}"));
-        self.disk.write_synced(&temporary, bytes)?;
+        write(&temporary)?;
         self.disk.rename(&temporary, &self.dir.join(name))?;
 
         self.disk.sync_dir(&self.dir)
@@ -181,6 +231,16 @@ impl Payloads {
     /// read.
     pub fn read(&self, name: &str) -> io::Result<Vec<u8>> {
         self.disk.read(&self.path_of(name)?)
+    }
+
+    /// The payload `name`, to read a piece at a time.
+    ///
+    /// # Errors
+    ///
+    /// Fails when `name` is no payload name, or the payload cannot be
+    /// opened.
+    pub fn open(&self, name: &str) -> io::Result<Box<dyn Read>> {
+        self.disk.open(&self.path_of(name)?)
     }
 
     /// Removes the payload `name`, and a temporary file a crash left for

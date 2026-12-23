@@ -1,0 +1,110 @@
+use super::*;
+use serde_json::json;
+
+fn skeleton(line: &str) -> Skeleton {
+    Skeleton::read(&mut line.as_bytes()).unwrap()
+}
+
+fn value(line: &str) -> Value {
+    serde_json::from_str(&skeleton(line).text).unwrap_or(Value::Null)
+}
+
+#[test]
+fn a_line_of_short_strings_reads_as_itself() {
+    let line = " {\"a\":\"x\\u0041\",  \"b\": [1, 2.5, true, null]} \n";
+
+    let got = skeleton(line);
+
+    assert_eq!(
+        got.text,
+        " {\"a\":\"x\\u0041\", \"b\": [1, 2.5, true, null]}"
+    );
+    assert_eq!(got.digest, Digest::of(&[line.as_bytes()]));
+    assert!(got.utf8);
+}
+
+#[test]
+fn a_string_past_the_bound_is_cut_to_its_start_and_its_digest() {
+    let long = "é".repeat(BOUND);
+    let line = json!({"type": "user", "text": long, "uuid": "u1"}).to_string();
+
+    let cut = value(&line);
+
+    let text = cut["text"].as_str().unwrap();
+    assert!(
+        text.len() < PREFIX + 100 && text.starts_with("ééé"),
+        "{text}"
+    );
+    assert!(text.ends_with(&Digest::of(&[long.as_bytes()]).to_hex()));
+    assert_eq!(
+        (cut["type"].as_str(), cut["uuid"].as_str()),
+        (Some("user"), Some("u1"))
+    );
+    // Another string is another skeleton, though it starts alike.
+    let other = json!({"type": "user", "text": format!("{long}z"), "uuid": "u1"}).to_string();
+    assert_ne!(skeleton(&other).text, skeleton(&line).text);
+}
+
+#[test]
+fn a_cut_keeps_the_marker_of_command_output_wherever_the_string_holds_it() {
+    let before = "a".repeat(BOUND + 1);
+    for at in [0, PREFIX, BOUND - 5, BOUND + READ - 3, BOUND + 3 * READ] {
+        let mut long = "a".repeat(at);
+        long.push_str(COMMAND_OUTPUT[1]);
+        long.push_str(&before);
+
+        let cut = value(&json!({"c": long}).to_string());
+
+        assert!(
+            cut["c"].as_str().unwrap().contains(COMMAND_OUTPUT[1]),
+            "{at}"
+        );
+        assert!(!cut["c"].as_str().unwrap().contains(COMMAND_OUTPUT[0]));
+    }
+}
+
+#[test]
+fn strings_past_the_budget_are_cut_at_their_start() {
+    let each = "b".repeat(BOUND - 1);
+    let line = json!([each, each, each, "c".repeat(PREFIX + 1), "short"]).to_string();
+
+    let cut = value(&line);
+
+    let lengths: Vec<usize> = (0..5).map(|i| cut[i].as_str().unwrap().len()).collect();
+    assert_eq!(&lengths[..3], [BOUND - 1; 3]);
+    assert!(lengths[3] < PREFIX + 100);
+    assert_eq!(cut[4], "short");
+}
+
+#[test]
+fn a_line_that_is_no_json_or_has_too_much_structure_has_no_skeleton() {
+    let long = "x".repeat(BOUND + 1);
+    for line in [
+        "{\"a\":".to_owned(),
+        "{\"a\":1} {}".to_owned(),
+        "1 2".to_owned(),
+        format!("{{\"a\":\"{long}\\q\"}}"),
+        format!("{{\"a\":\"{long}\t\"}}"),
+        format!("{{\"a\":\"{long}"),
+        format!("[{}1]", "1,".repeat(VALUES)),
+        format!("[{}1]", "1".repeat(LENGTH)),
+        format!("{}{}", "[".repeat(200), "]".repeat(200)),
+    ] {
+        let got = skeleton(&line);
+        assert_eq!(got.text, "", "{}", &line[..line.len().min(40)]);
+        assert_eq!(comparable(&got), format!("digest:{}", got.digest));
+    }
+    assert_eq!(comparable(&skeleton("{}")), "{}");
+}
+
+#[test]
+fn bytes_that_are_no_utf8_are_found_wherever_a_read_splits_them() {
+    let mut line = vec![b'"'; 1];
+    line.extend("a".repeat(READ - 2).into_bytes());
+    line.extend("é\"".as_bytes());
+    assert!(Skeleton::read(&mut &line[..]).unwrap().utf8);
+
+    line[READ] = b'a';
+    assert!(!Skeleton::read(&mut &line[..]).unwrap().utf8);
+    assert!(!Skeleton::read(&mut &b"\xc3"[..]).unwrap().utf8);
+}

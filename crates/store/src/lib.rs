@@ -21,6 +21,7 @@
 pub mod hook;
 mod index_and_seats;
 mod integrity;
+mod long_line;
 mod merge;
 mod origin;
 pub mod payload;
@@ -56,6 +57,7 @@ use serde_json::Value;
 pub use hook::{
     Held, Observation, PromptCommitment, Side, WorktreeDigest, WorktreeMatch, WorktreeMatchState,
 };
+pub use long_line::{HeldContent, HeldLine, LongText};
 pub use payload::{Disk, OsDisk, Payloads};
 pub use purge::{Erase, Finished, Purged};
 pub use recall::{EventFacts, RangeEvent, RecallReach, Stats};
@@ -610,6 +612,19 @@ impl Out<'_> {
         new_events: &[NewEvent],
         close: bool,
     ) -> Result<Vec<Address>, StoreError> {
+        self.append_with(tx, writer, new_events, None, close)
+    }
+
+    /// [`Self::append_chunk`], the text of the one event `new_events`
+    /// holds read from `long` when it is given.
+    fn append_with(
+        &self,
+        tx: &Transaction<'_>,
+        writer: WriterId,
+        new_events: &[NewEvent],
+        mut long: Option<&mut dyn LongText>,
+        close: bool,
+    ) -> Result<Vec<Address>, StoreError> {
         refuse_unsupported(tx, writer)?;
         let (mut next, mut prev_hash) = newest(tx, writer)?;
         let mut heads = advanced_heads(tx, writer)?;
@@ -624,17 +639,19 @@ impl Out<'_> {
         for new in new_events {
             let seq = Seq::new(next).ok_or(StoreError::Full(writer))?;
             let address = Address::new(writer, seq);
-            let canonical = canonical::encode(&new.content).map_err(StoreError::Encoding)?;
+            let (commitment, body) = match long.as_mut() {
+                Some(text) => self.long_body(address, new, &mut **text)?,
+                None => self.body(address, new)?,
+            };
             let header = EventHeader {
                 address,
                 kind: new.kind,
                 provenance: new.provenance.clone(),
                 prev_hash,
                 heads: std::mem::take(&mut heads),
-                commitment: commit_encoded(&new.commitment_key, &canonical),
+                commitment,
             };
             let hash = header.hash();
-            let body = self.body(address, new, canonical)?;
             insert_event(&mut inserts, &header, hash, new, &body)?;
             let open = match indexing.as_mut() {
                 Some(open) => open,
@@ -655,18 +672,14 @@ impl Out<'_> {
         Ok(out)
     }
 
-    /// Where the event at `address` keeps the content whose canonical
-    /// encoding is `canonical`: inline, or, above the payload threshold,
-    /// in the payload store, written now, with the row keeping its
-    /// reference.
-    fn body(
-        &self,
-        address: Address,
-        new: &NewEvent,
-        canonical: String,
-    ) -> Result<Body, StoreError> {
+    /// The commitment to the content of the event at `address`, and where
+    /// that content goes: inline, or, above the payload threshold, in the
+    /// payload store, written now, with the row keeping its reference.
+    fn body(&self, address: Address, new: &NewEvent) -> Result<(Commitment, Body), StoreError> {
+        let canonical = canonical::encode(&new.content).map_err(StoreError::Encoding)?;
+        let commitment = commit_encoded(&new.commitment_key, &canonical);
         if canonical.len() <= self.threshold {
-            return Ok(Body::Inline(canonical));
+            return Ok((commitment, Body::Inline(canonical)));
         }
         let reference = PayloadReference {
             name: payload::name(&new.commitment_key),
@@ -677,7 +690,7 @@ impl Out<'_> {
             .write(&reference.name, canonical.as_bytes())
             .map_err(|source| StoreError::Payload { address, source })?;
 
-        Ok(Body::Payload(reference))
+        Ok((commitment, Body::Payload(reference)))
     }
 }
 
