@@ -5,7 +5,7 @@
 
 use std::path::PathBuf;
 
-use crate::files::{Read, write};
+use crate::files::{Read, remove, write};
 use crate::kept::{self, Entries, Pass};
 use crate::log::{self, Counted, Event, NotKept, Reason, Refusal, Stop};
 use crate::{Digest, Error, InputList, Tree};
@@ -262,12 +262,22 @@ impl Entry<'_> {
             return Ok(Keeping::Stopped(Stop::PassAfterFailure));
         }
         if unread {
-            reasons.push(NotKept::Corrupt);
+            self.withdraw(run, &mut reasons)?;
         }
         if reasons.is_empty() {
             return Ok(Keeping::Kept);
         }
         self.not_kept(reasons)
+    }
+
+    /// Takes back the pass just written, where a remembered failure
+    /// that cannot be read may be about it.
+    fn withdraw(&self, run: &Run, reasons: &mut Vec<NotKept>) -> Result<(), Error> {
+        if reasons.is_empty() {
+            remove(&self.path("passes").join(run.list.digest().to_string()))?;
+        }
+        reasons.push(NotKept::Corrupt);
+        Ok(())
     }
 
     fn write_pass(&self, run: &Run) -> Result<(), Error> {

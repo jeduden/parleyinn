@@ -330,6 +330,11 @@ fn a_failure_that_cannot_be_read_lets_nothing_be_reused_or_kept() {
     fs::write(failure, "{").unwrap();
     assert_eq!(world.lookup("1"), Lookup::Watched(Refusal::Corrupt));
     assert_eq!(world.keep("2"), Keeping::NotKept(vec![NotKept::Corrupt]));
+    let unkept = world.folder("passes").join(input("2").digest().to_string());
+    assert!(
+        !unkept.exists(),
+        "a pass reported as not kept stays off disk"
+    );
 }
 
 #[test]
