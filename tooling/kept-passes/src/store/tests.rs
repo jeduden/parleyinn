@@ -237,6 +237,25 @@ fn a_pass_with_no_answer_is_not_written() {
     assert_eq!(world.lookup("1"), Lookup::Watched(Refusal::NothingKept));
 }
 
+#[test]
+fn a_failure_with_an_empty_input_list_is_not_remembered() {
+    let world = World::new();
+    let run = failed(InputList::default());
+    let keeping = world.store.keep(&check(), &run, &tree("1")).unwrap();
+    assert_eq!(keeping, Keeping::NotKept(vec![NotKept::Failed]));
+    assert_eq!(world.keep("1"), Keeping::Kept);
+    assert!(reused(&world.lookup("1")).is_some());
+}
+
+#[test]
+fn a_failure_with_an_empty_input_list_still_stops_beside_a_kept_pass() {
+    let world = World::new();
+    world.keep("1");
+    let run = failed(InputList::default());
+    let keeping = world.store.keep(&check(), &run, &tree("1")).unwrap();
+    assert_eq!(keeping, Keeping::Stopped(Stop::FailureAfterPass));
+}
+
 fn assert_stopped(world: &World) {
     assert_eq!(world.lookup("1"), Lookup::Watched(Refusal::Stopped));
     assert_eq!(world.keep("2"), Keeping::NotKept(vec![NotKept::Stopped]));

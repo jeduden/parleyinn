@@ -296,7 +296,10 @@ impl Entry<'_> {
     }
 
     fn failed(&self, run: &Run, tree: &dyn Tree) -> Result<Keeping, Error> {
-        kept::write_failure(&self.path("failures"), &run.list)?;
+        // An empty list holds on every tree, so it remembers nothing.
+        if run.list != InputList::default() {
+            kept::write_failure(&self.path("failures"), &run.list)?;
+        }
         let (passes, _) = self.readable(kept::read_passes(&self.path("passes"))?)?;
         for pass in passes {
             if pass.facts.holds(tree).map_err(Error::Tree)? {
