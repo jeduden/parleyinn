@@ -317,3 +317,12 @@ fn pins_that_differ_only_in_seq_go_by_seq_whichever_arrives_first() {
     assert!(texts[0].contains("first"), "{texts:?}");
     assert!(texts[1].contains("second"), "{texts:?}");
 }
+
+#[test]
+fn a_block_is_over_its_limit_only_past_the_limit_s_tokens() {
+    let built = block(&[], &[]);
+    let tokens = estimate(built.as_str());
+
+    assert!(!over_limit(&built, tokens));
+    assert!(over_limit(&built, tokens - 1));
+}
