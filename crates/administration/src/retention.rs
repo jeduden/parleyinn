@@ -256,7 +256,8 @@ pub fn apply(
         };
         match purge::plan(store, range.writer, range.first, range.last, &reason)? {
             Planned::Ready(plan) => {
-                let done = purge::carry_out(store, node, &plan, None, entropy)?;
+                let done =
+                    purge::carry_out(store, node, std::slice::from_ref(&plan), None, entropy)?;
                 applied.purged.push((range, done));
             }
             Planned::Refused(why) => applied.refused.push((range, why)),

@@ -10,21 +10,22 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
 ## Unreleased
 
 - `parinn landmark list` lists each run's spans; runs now record their end.
+- `parinn purge` also takes `--run`, `--writer`, `--before` or
+  `--provenance` (SEC-08, SEC-14; ADM-07 in part). `--json` now gives
+  `ranges` and `tombstones`; pin candidates can be purged.
 - `parinn doctor` checks the installed hook and MCP commands (ADM-17).
-- Each structured log line has `time`, `level` and `msg` at its top
-  level; the message is no longer `fields.message`. The new settings key
-  `structured_log.destination` (`file`, the default, or `stderr`) sends
-  a command's structured log to stderr, except a hook handler's, which
-  goes only to `logs/parinn.jsonl` and now logs the handler's failures
-  to read a transcript. No repository configuration can set it. OPS-05
-  is met.
-- Every stored public key, signature and key seed names its signature
-  algorithm, as `ed25519:<hex>`, and a seat certificate and a key event
-  hold a signature list (ADR-2612061900). A key or signature that names
-  none, or one that is not implemented, is refused, and counted as
-  `algorithm_refused` by `parinn verify` and at a node's start. Result
-  receipts and the key list are unchanged. A store from an earlier build
-  is not read: regenerate it.
+- Each structured log line has `time`, `level` and `msg` at its top level; the
+  message is no longer `fields.message`. The new settings key
+  `structured_log.destination` (`file`, the default, or `stderr`) sends a
+  command's structured log to stderr, except a hook handler's, which goes only
+  to `logs/parinn.jsonl` and now logs the handler's failures to read a
+  transcript. No repository configuration can set it. OPS-05 is met.
+- Every stored public key, signature and key seed names its signature algorithm,
+  as `ed25519:<hex>`, and a seat certificate and a key event hold a signature
+  list (ADR-2612061900). A key or signature that names none, or one that is not
+  implemented, is refused, and counted as `algorithm_refused` by `parinn verify`
+  and at a node's start. Result receipts and the key list are unchanged. A store
+  from an earlier build is not read: regenerate it.
 - A harness session's start and end observations are no longer lost when
   another process keeps the store locked past the hook budget: each is
   held beside the store with no hook order, so it orders nothing, and is
@@ -43,12 +44,11 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
 - With `restore_block.on_prompt` on, off by default, a prompt returns the
   same block, and the audit log records each injection; an audit log
   that cannot take the entry keeps the block back. INJ-04 is met.
-- Each writer's hash chain is SHA-384 and names its hash (REC-31,
-  REC-10). `parinn verify` refuses a digest of another hash, and a
-  store of an older encoding is refused; both exit 3 and are counted and
-  audited, as is a store of a newer schema version (ADM-05). Upgrade
-  note: no store is migrated before 1.0.0, so move `~/.parinn` (or
-  `$PARINN_HOME`) aside and ingest again.
+- Each writer's hash chain is SHA-384 and names its hash (REC-31, REC-10).
+  `parinn verify` refuses a digest of another hash, and a store of an older
+  encoding is refused; both exit 3 and are counted and audited, as is a store of
+  a newer schema version (ADM-05). Upgrade note: no store is migrated before
+  1.0.0, so move `~/.parinn` (or `$PARINN_HOME`) aside and ingest again.
 - `parinn pin list`, `parinn event search` and `parinn event expand`
   whose output is not a terminal no longer refuse: they are recall tools
   (OWN-12). Each writes the envelope and records the recall in the device
@@ -74,18 +74,16 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
   executables: it registers the seven hooks, each with its timeout, and
   the MCP server, and starts the executable of the platform it runs on
   (ADM-01). No release publishes it yet.
-- A transcript path in a directory under `~/.claude/projects` the
-  harness has not made yet now resolves within its transcript root
-  (SEC-18): Claude Code 2.1.337 fires `SessionStart` before it writes
-  the transcript, so each
-  harness session in a new worktree no longer audits
-  `path_outside_allowed_roots` from its hook handler and MCP server. A
-  missing part that climbs (`..`) is still refused, and the MCP server
-  resolves each transcript again before each read, so a missing part
-  made later as a link out of the roots is refused at its next read.
-  The same holds while `~/.claude/projects` itself is not made yet, as
-  in a fresh `HOME`: the first `SessionStart` hook and MCP server no
-  longer count the refusal, so `parinn doctor` does not fail on it.
+- A transcript path in a directory under `~/.claude/projects` the harness has
+  not made yet now resolves within its transcript root (SEC-18): Claude Code
+  2.1.337 fires `SessionStart` before it writes the transcript, so each harness
+  session in a new worktree no longer audits `path_outside_allowed_roots` from
+  its hook handler and MCP server. A missing part that climbs (`..`) is still
+  refused, and the MCP server resolves each transcript again before each read,
+  so a missing part made later as a link out of the roots is refused at its next
+  read. The same holds while `~/.claude/projects` itself is not made yet, as in
+  a fresh `HOME`: the first `SessionStart` hook and MCP server no longer count
+  the refusal, so `parinn doctor` does not fail on it.
 - This repository installs the receipt hooks: `.claude/settings.json`
   runs `parinn hook` for `SessionStart`, `PreToolUse`, `PostToolUse`,
   `PostToolUseFailure` (matched to `Bash`) and `SessionEnd`, and
@@ -126,31 +124,32 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
   which takes each harness session's session binding, for a newly
   recorded planned check's result to bind; without them such a result
   stays a `claim`.
-- A result receipt's results are taken from the record of every run its
-  node recorded (ENG-42, ENG-44). `plan --checks LIST --script PATH
+- A result receipt's results are taken from the record of every run
+  its node recorded (ENG-42, ENG-44). `plan --checks LIST --script PATH
   --program PATH [--os-user NAME]` prints each check's planned command,
   one Bash tool call; `make` finds each one's calls in those runs, byte
   for byte, each with its tool result's `is_error`, and signs the one
   that stands: bound to the receipt's tree before unbound, a failure
-  before a pass, then by writer id and seq. An earlier receipt it cannot
-  reuse stops no receipt and counts under `result_receipt_not_reused`.
-  Each result holds its name, entry digest, whether it passed, its tree,
-  its evidence class and whether it was reused, and names no writer or
-  event of the record. Each result stays `claim` while its tree is
-  unbound: `make` names each one on stderr by its check's name with why,
-  to run again, and never prints its command, which `plan` gives, and
+  before a pass, then by writer id and seq. An earlier receipt it
+  cannot reuse stops no receipt and counts under
+  `result_receipt_not_reused`. Each result holds its name, entry
+  digest, whether it passed, its tree, its evidence class and whether
+  it was reused, and names no writer or event of the record. Each
+  result stays `claim` while its tree is unbound: `make` names each
+  one on stderr by its check's name with why, to run again, and never
+  prints its command, which `plan` gives, and
   counts it under `result_receipt_unbound`. `make` first ingests every
   transcript, as `parinn ingest --all` does, and reads the record as one
-  snapshot; a transcript that fails to ingest, or a hook observation not
-  yet in the record, leaves every result unbound. A result binds as an
-  `own check` only when exactly one worktree match before its call and
-  one after both say `matches` for the receipt's commit and tree
-  (REC-27), and the record's structural links show that no other tool
-  call of any run in that worktree ran between them, none in the
-  background still runs, and no continued subagent is involved (REC-28,
-  REC-29); no timestamp orders anything. `check` refuses an own check
-  off the receipt's tree, compares an earlier receipt on every entry,
-  and counts each refusal and gap in the audit log under
+  snapshot; a transcript that fails to ingest, or a hook observation
+  not yet in the record, leaves every result unbound. A result binds
+  as an `own check` only when exactly one worktree match before its
+  call and one after both say `matches` for the receipt's commit and
+  tree (REC-27), and the record's structural links show that no other
+  tool call of any run in that worktree ran between them, none in the
+  background still runs, and no continued subagent is involved
+  (REC-28, REC-29); no timestamp orders anything. `check` refuses an own
+  check off the receipt's tree, compares an earlier receipt on every
+  entry, and counts each refusal and gap in the audit log under
   `result_receipt_refused` and `result_receipt_gap`. Upgrade notes: the
   receipt is format 2, which v0.1.0's `check` cannot read, nor this one
   v0.1.0's receipts; `make --results` is gone; copy
@@ -219,11 +218,12 @@ The first release.
   be split, and one that shrank yet stays past its limit must have its
   listed lines lowered, so a regrowth cannot hide; a listed file that
   fits, or is gone, must leave the size list, so it only shrinks
-  (ENG-34). The review bundle's finding for a changed file past its
-  limit stays a nit. The drift registry, the review workflow check, the
-  review workflow and the reviewer evaluation's CLI tests were split
-  under their limits, with no change in behaviour; the review workflow's
-  long `run:` bodies are scripts under `scripts/`, which the ENG-28 and
+  (ENG-34). The
+  review bundle's finding for a changed file past its limit stays a
+  nit. The drift registry, the review workflow check, the review
+  workflow and the reviewer evaluation's CLI tests were split under
+  their limits, with no change in behaviour; the review workflow's long
+  `run:` bodies are scripts under `scripts/`, which the ENG-28 and
   ENG-32 checks read as the steps' own text.
 - A specialist of the review reads only its own diff, or its part's,
   and a small context the review bundle writes for it, its class,
