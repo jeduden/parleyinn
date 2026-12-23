@@ -248,6 +248,23 @@ fn one_call_s_result_read_twice_is_one_claim() {
 }
 
 #[test]
+fn a_continuation_is_a_second_claim_so_the_first_call_ends_nothing_after_it() {
+    let logs = [
+        log(
+            1,
+            vec![
+                started(2, "c", false),
+                started(3, "m", true),
+                ends(None, 4, "c"),
+            ],
+        ),
+        log(2, vec![line(Some("a"), 1)]),
+    ];
+
+    assert_eq!(due(&logs, &[]), []);
+}
+
+#[test]
 fn a_continuation_ends_a_run_whatever_claimed_its_agent_id() {
     let logs = [
         log(
@@ -399,8 +416,9 @@ fn subagent_claims_that_form_a_cycle_are_looked_at_once() {
 
     let due = due(&logs, &[]);
 
-    // `b`'s own report, in `a`'s log, ends it: one end for each run.
-    let a = end(at(2, 1), Cause::BackgroundEnd, Some(at(1, 2)));
+    // `b`'s own report, in `a`'s log, ends it: one end for each run. `b`
+    // continues `a`, so only the continuing call's line ends `a`.
+    let a = end(at(2, 1), Cause::BackgroundEnd, Some(at(3, 2)));
     let b = end(at(3, 2), Cause::SubagentResult, Some(at(2, 1)));
     assert_eq!(due, [a, b]);
 }

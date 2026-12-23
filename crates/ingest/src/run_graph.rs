@@ -146,8 +146,10 @@ impl Graph {
                     .entry(call.clone())
                     .or_default()
                     .insert(subagent.clone());
-                // A continuing call orders nothing (LMK-01), so it keeps
+                // It is a claim on the agent id too (REC-02). A
+                // continuing call orders nothing (LMK-01), so it keeps
                 // no run from ending.
+                self.claim(&subagent, call);
                 if *continued {
                     self.continuations
                         .entry(subagent)
@@ -155,7 +157,6 @@ impl Graph {
                         .push(mention());
                 } else {
                     self.in_background(run, call, marks.at.as_ref());
-                    self.claim(&subagent, call);
                 }
             }
             Some(Answer::Background { call }) => {
@@ -246,32 +247,36 @@ impl Graph {
     }
 
     /// Whether `run`, or a run below it, ran a call in the background at
-    /// `at`. A run is seen once, however the record links them.
-    fn running(&self, run: &RunKey, at: Option<&str>, seen: &mut BTreeSet<RunKey>) -> bool {
-        if !seen.insert(run.clone()) {
-            return false;
+    /// `at`. A run is seen once, however the record links them, and no
+    /// depth of runs grows the stack.
+    fn running(&self, run: &RunKey, at: Option<&str>) -> bool {
+        let mut seen = BTreeSet::new();
+        let mut next = vec![run];
+        while let Some(run) = next.pop() {
+            if !seen.insert(run) {
+                continue;
+            }
+            let open = self
+                .background
+                .get(run)
+                .into_iter()
+                .flatten()
+                .any(|(call, made)| {
+                    made.as_deref() <= at
+                        && !self
+                            .completions
+                            .get(call)
+                            .into_iter()
+                            .flatten()
+                            .any(|end| end.at.as_deref() <= at)
+                });
+            if open {
+                return true;
+            }
+            next.extend(self.subagent_runs.get(run).into_iter().flatten());
         }
-        let open = self
-            .background
-            .get(run)
-            .into_iter()
-            .flatten()
-            .any(|(call, made)| {
-                made.as_deref() <= at
-                    && !self
-                        .completions
-                        .get(call)
-                        .into_iter()
-                        .flatten()
-                        .any(|end| end.at.as_deref() <= at)
-            });
 
-        open || self
-            .subagent_runs
-            .get(run)
-            .into_iter()
-            .flatten()
-            .any(|subagent| self.running(subagent, at, seen))
+        false
     }
 
     /// The line that ends the subagent's run `run`, the latest one that
@@ -302,7 +307,7 @@ impl Graph {
             .flatten()
             .filter(|(_, continued)| *continued || !claimed_twice)
             .flat_map(|(call, _)| self.completions.get(call).into_iter().flatten())
-            .filter(|m| !self.running(run, m.at.as_deref(), &mut BTreeSet::new()))
+            .filter(|m| !self.running(run, m.at.as_deref()))
             .map(|m| (m.order(), Cause::BackgroundEnd));
 
         foreground
