@@ -24,6 +24,13 @@
 //! used `io_uring`, traced itself, changed one of its inputs, read
 //! another checkout or built outside this one, or made a call the program
 //! does not know. It does not tell whether a test check ran a test.
+//!
+//! `earlier-build`: the run opened or started a file that it did not make
+//! and that lies under `CARGO_TARGET_DIR`, or under a folder of the
+//! checkout holding `CACHEDIR.TAG`. Cargo reuses what it built before
+//! without reading the sources again, so only a run with an empty build
+//! folder can be stored. A build folder that only cargo's configuration
+//! names, outside the checkout, is not recognised.
 
 mod descriptors;
 mod inspect;

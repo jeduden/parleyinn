@@ -18,6 +18,7 @@ pub enum Reason {
     HandleOpen,
     TracedItself,
     InputChanged,
+    EarlierBuild,
     OtherCheckout,
     TraceUnreadable,
 }
@@ -36,6 +37,7 @@ impl Reason {
             Self::HandleOpen => "handle-open",
             Self::TracedItself => "traced-itself",
             Self::InputChanged => "input-changed",
+            Self::EarlierBuild => "earlier-build",
             Self::OtherCheckout => "other-checkout",
             Self::TraceUnreadable => "trace-unreadable",
         }

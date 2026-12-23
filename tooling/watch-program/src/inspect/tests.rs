@@ -242,6 +242,7 @@ fn a_file_that_cannot_be_read_again_is_refused() {
         outputs: BTreeSet::new(),
         changed: BTreeSet::new(),
         digest: |_| Err(io::Error::other("unreadable")),
+        build: None,
     };
 
     inspector.file(&file);
@@ -264,4 +265,34 @@ fn a_socket_is_neither_file_nor_folder() {
     let report = tree.inspect(names(&[(&socket, Some(true))]));
 
     assert_eq!(report.names[&socket].kind, Kind::Other);
+}
+
+#[test]
+fn a_file_an_earlier_run_built_is_refused_unless_this_run_made_it() {
+    let tree = Tree::new();
+    tree.write("w/target/CACHEDIR.TAG", "x");
+    let old = tree.write("w/target/debug/old", "x");
+    let new = tree.write("w/target/debug/new", "x");
+    let mut accesses = Accesses::default();
+    accesses.outputs.insert(new.clone());
+    accesses.opened.insert(new);
+    assert_eq!(reasons(&tree.inspect(accesses)), []);
+
+    let mut accesses = Accesses::default();
+    accesses.opened.insert(old.clone());
+    accesses.programs.insert(old);
+
+    let report = tree.inspect(accesses);
+
+    assert_eq!(reasons(&report), [Reason::EarlierBuild]);
+}
+
+#[test]
+fn a_tag_outside_the_checkout_marks_no_build_folder() {
+    let tree = Tree::new();
+    tree.write("cache/CACHEDIR.TAG", "x");
+    let mut accesses = Accesses::default();
+    accesses.opened.insert(tree.write("cache/f", "x"));
+
+    assert_eq!(reasons(&tree.inspect(accesses)), []);
 }

@@ -1,6 +1,6 @@
 use super::*;
 
-const ALL: [Reason; 12] = [
+const ALL: [Reason; 13] = [
     Reason::Failed,
     Reason::Killed,
     Reason::TimedOut,
@@ -11,6 +11,7 @@ const ALL: [Reason; 12] = [
     Reason::HandleOpen,
     Reason::TracedItself,
     Reason::InputChanged,
+    Reason::EarlierBuild,
     Reason::OtherCheckout,
     Reason::TraceUnreadable,
 ];

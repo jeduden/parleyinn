@@ -130,6 +130,8 @@ struct Inspector<'a> {
     changed: BTreeSet<String>,
     /// The digest of a file's contents.
     digest: Digester,
+    /// The build folder the check was given.
+    build: Option<String>,
 }
 
 impl Inspector<'_> {
@@ -137,6 +139,20 @@ impl Inspector<'_> {
         Path::new(path)
             .ancestors()
             .any(|a| a.to_str().is_some_and(|a| self.outputs.contains(a)))
+    }
+
+    /// Refuses a file an earlier run built: its sources are not read,
+    /// so the report would not hold what the run rests on.
+    fn built_earlier(&mut self, path: &str) {
+        let named = self.build.as_deref();
+        let tagged = |folder: &Path| {
+            folder.starts_with(self.checkout) && folder.join("CACHEDIR.TAG").is_file()
+        };
+        let path = Path::new(path);
+        if named.is_some_and(|b| path.starts_with(b)) || path.ancestors().skip(1).any(tagged) {
+            let detail = path.display().to_string();
+            self.report.refuse(Reason::EarlierBuild, detail);
+        }
     }
 
     /// The path a name leads to, noting each link on the way.
@@ -217,6 +233,7 @@ impl Inspector<'_> {
         let path = self.follow(path);
         if !self.made(&path) {
             self.belongs(&path);
+            self.built_earlier(&path);
             self.file(&path);
         }
     }
@@ -261,6 +278,7 @@ impl Inspector<'_> {
         let mut program = Program::default();
         if !self.made(&path) {
             self.belongs(&path);
+            self.built_earlier(&path);
             program.sha256 = digest(&path).ok();
         }
         let mut next = path.clone();
@@ -306,7 +324,13 @@ pub fn inspect(
     since: Stamp,
 ) {
     let resolved = |names: &BTreeSet<String>| names.iter().map(|n| resolve(n).path).collect();
+    let build = report
+        .environment
+        .get("CARGO_TARGET_DIR")
+        .cloned()
+        .flatten();
     let mut inspector = Inspector {
+        build: build.map(|folder| resolve(&absolute(start, &folder)).path),
         outputs: resolved(&accesses.outputs),
         changed: resolved(&accesses.changed),
         report,

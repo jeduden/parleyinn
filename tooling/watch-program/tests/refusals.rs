@@ -195,3 +195,59 @@ fn a_start_folder_that_is_gone_is_an_error() {
         "{stderr}"
     );
 }
+
+/// A build folder as cargo marks one, left by an earlier run.
+fn earlier_build(world: &World, folder: &str) {
+    std::fs::create_dir_all(world.checkout().join(folder).join("debug")).unwrap();
+    world.write(
+        &format!("{folder}/CACHEDIR.TAG"),
+        "Signature: 8a477f597d28d172789f06886806bc55",
+    );
+    world.write(
+        &format!("{folder}/debug/lib"),
+        "compiled from sources this run never reads",
+    );
+    world.executable(&format!("{folder}/debug/tool"), "#!/bin/sh\n:\n");
+}
+
+#[test]
+fn a_file_an_earlier_run_built_is_not_stored() {
+    let world = World::new();
+    earlier_build(&world, "target");
+    let report = shell(&world, "cat target/debug/lib >/dev/null");
+
+    assert_eq!(report.reasons(), ["earlier-build"], "{report:?}");
+    assert!(!report.complete());
+}
+
+#[test]
+fn a_program_an_earlier_run_built_is_not_stored() {
+    let world = World::new();
+    earlier_build(&world, "out");
+    let report = world.watch(&["./out/debug/tool"]);
+
+    assert_eq!(report.reasons(), ["earlier-build"], "{report:?}");
+}
+
+#[test]
+fn a_file_in_the_named_build_folder_is_not_stored_without_a_tag() {
+    let world = World::new();
+    std::fs::create_dir_all(world.checkout().join("built")).unwrap();
+    world.write("built/lib", "x");
+    let mut command = world.command("", &[], &["cat", "built/lib"]);
+    command.env("CARGO_TARGET_DIR", "built");
+    let report = world.run(command);
+
+    assert_eq!(report.reasons(), ["earlier-build"], "{report:?}");
+}
+
+#[test]
+fn a_build_the_run_makes_itself_is_stored() {
+    let world = World::new();
+    let report = shell(
+        &world,
+        "mkdir target; echo 'Signature: x' > target/CACHEDIR.TAG; echo x > target/lib; cat target/lib",
+    );
+
+    assert_eq!(report.reasons(), Vec::<String>::new(), "{report:?}");
+}
