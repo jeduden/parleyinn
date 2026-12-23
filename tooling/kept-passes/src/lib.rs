@@ -12,6 +12,7 @@ mod facts;
 mod files;
 mod kept;
 mod log;
+mod store;
 #[cfg(test)]
 mod testing;
 
@@ -20,3 +21,4 @@ pub use error::Error;
 pub use kept::Pass;
 pub use facts::{ABSENT, Fact, InputList, Kind, Names, Tree};
 pub use log::{Counted, Event, NotKept, Reason, Refusal, Stop};
+pub use store::{Check, Keeping, Lookup, Outcome, Run, Store};
