@@ -18,6 +18,9 @@ pub enum NotKept {
     Stopped,
     /// The check failed.
     Failed,
+    /// The check timed out or was killed, so it neither passed nor
+    /// failed.
+    NoAnswer,
     /// A reason the watch program found not to store, by the name its
     /// report gives it, so that none is lost or renamed.
     Watch(String),

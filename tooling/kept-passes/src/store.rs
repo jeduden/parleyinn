@@ -23,6 +23,9 @@ pub struct Check {
 pub enum Outcome {
     Passed,
     Failed,
+    /// It timed out or was killed (ENG-48 sets those apart from a
+    /// failure).
+    NoAnswer,
 }
 
 /// A watched run of a check.
@@ -117,6 +120,7 @@ impl Store {
         match run.outcome {
             Outcome::Passed => entry.passed(run, tree),
             Outcome::Failed => entry.failed(run, tree),
+            Outcome::NoAnswer => entry.no_pass(run, NotKept::NoAnswer),
         }
     }
 
@@ -300,8 +304,13 @@ impl Entry<'_> {
                 return Ok(Keeping::Stopped(Stop::FailureAfterPass));
             }
         }
+        self.no_pass(run, NotKept::Failed)
+    }
+
+    /// Counts a run that gave no pass: `why`, then each watch reason.
+    fn no_pass(&self, run: &Run, why: NotKept) -> Result<Keeping, Error> {
         let watched = run.reasons.iter().cloned().map(NotKept::Watch);
-        self.not_kept([NotKept::Failed].into_iter().chain(watched).collect())
+        self.not_kept([why].into_iter().chain(watched).collect())
     }
 }
 

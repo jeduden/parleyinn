@@ -207,6 +207,36 @@ fn watched(name: &str) -> NotKept {
     NotKept::Watch(name.to_owned())
 }
 
+#[test]
+fn a_check_with_no_answer_is_counted_and_neither_kept_nor_remembered() {
+    let world = World::new();
+    world.keep("1");
+    let run = Run {
+        outcome: Outcome::NoAnswer,
+        reasons: vec!["timed-out".to_owned()],
+        ..passed(input("1"))
+    };
+    let keeping = world.store.keep(&check(), &run, &tree("1")).unwrap();
+    let why = vec![NotKept::NoAnswer, watched("timed-out")];
+    assert_eq!(keeping, Keeping::NotKept(why.clone()));
+    let counted: Vec<_> = why.into_iter().map(Event::NotKept).collect();
+    assert_eq!(world.events(), counted);
+    assert!(!world.folder("failures").exists());
+    assert!(reused(&world.lookup("1")).is_some(), "nothing is stopped");
+    assert_eq!(world.keep("1"), Keeping::Kept);
+}
+
+#[test]
+fn a_pass_with_no_answer_is_not_written() {
+    let world = World::new();
+    let run = Run {
+        outcome: Outcome::NoAnswer,
+        ..passed(input("1"))
+    };
+    world.store.keep(&check(), &run, &tree("1")).unwrap();
+    assert_eq!(world.lookup("1"), Lookup::Watched(Refusal::NothingKept));
+}
+
 fn assert_stopped(world: &World) {
     assert_eq!(world.lookup("1"), Lookup::Watched(Refusal::Stopped));
     assert_eq!(world.keep("2"), Keeping::NotKept(vec![NotKept::Stopped]));
