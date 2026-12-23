@@ -28,6 +28,8 @@ use crate::record_transcript::{recorded_call, transcript_events};
 /// What the security steps track.
 #[derive(Debug, Default)]
 pub struct SecuritySteps {
+    /// SEC-14: the payload files the run left before the purge.
+    payloads: Vec<PathBuf>,
     /// Every file and directory in the home, with its content and
     /// modification time, as it stood before the command ran.
     before: Option<Snapshot>,
@@ -332,4 +334,84 @@ fn hook_exits_0_with_no_injection(w: &mut World) -> Result<(), String> {
         String::from_utf8_lossy(&out.stdout),
         String::from_utf8_lossy(&out.stderr)
     ))
+}
+
+/// The events SEC-14's run holds.
+const PAGES: usize = 3;
+
+#[given(
+    regex = r#"^a run "([^"]+)" with events containing the marker "([^"]+)" and payload files$"#
+)]
+fn run_with_marker(w: &mut World, name: String, marker: String) -> Result<(), String> {
+    let dir = w.home.join(".claude").join("projects").join("-w-app");
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let path = dir.join(format!("{name}.jsonl"));
+    // Past the payload threshold, so each line's content is a file.
+    let text: String = (0..PAGES)
+        .map(|n| {
+            let content = format!("{marker} {n} {}", "word ".repeat(4_000));
+            let line = json!({"type": "user", "sessionId": name,
+                "message": {"role": "user", "content": content}});
+            format!("{line}\n")
+        })
+        .collect();
+    fs::write(&path, text).map_err(|e| e.to_string())?;
+    crate::record_transcript::ingest(w, &path)?;
+    let payloads = payload_files(w)?;
+    if payloads.len() < PAGES {
+        return Err(format!("the run left {} payload files", payloads.len()));
+    }
+    w.section::<SecuritySteps>().payloads = payloads;
+
+    Ok(())
+}
+
+/// The payload files the home holds.
+fn payload_files(w: &mut World) -> Result<Vec<PathBuf>, String> {
+    let mut files = Vec::new();
+    crate::security_redaction::home_files(home(w)?.root(), &mut files)?;
+
+    Ok(files
+        .into_iter()
+        .map(|(path, _)| path)
+        .filter(|p| p.components().any(|c| c.as_os_str() == "payloads"))
+        .collect())
+}
+
+#[then(
+    regex = r#"^no byte sequence "([^"]+)" remains in any file under the ParleyInn home, free space inside those files included$"#
+)]
+fn marker_gone(w: &mut World, marker: String) -> Result<(), String> {
+    match crate::security_redaction::found_in_home(w, &[marker.into_bytes()])? {
+        Some(found) => Err(found),
+        None => Ok(()),
+    }
+}
+
+#[then(regex = r"^the run's payload files no longer exist$")]
+fn payloads_gone(w: &mut World) -> Result<(), String> {
+    let left: Vec<PathBuf> = w
+        .section::<SecuritySteps>()
+        .payloads
+        .iter()
+        .filter(|p| p.exists())
+        .cloned()
+        .collect();
+    if left.is_empty() {
+        return Ok(());
+    }
+    Err(format!("payload files remain: {left:?}"))
+}
+
+#[then(
+    regex = r"^the documentation states that SSD erasure is not guaranteed without encryption at rest$"
+)]
+fn documented(_w: &mut World) -> Result<(), String> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../SECURITY.md");
+    let text = fs::read_to_string(&path).map_err(|e| e.to_string())?;
+    let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if flat.contains("Without encryption at rest, physical erasure on SSDs is not guaranteed.") {
+        return Ok(());
+    }
+    Err(format!("{} does not say it", path.display()))
 }

@@ -1,19 +1,23 @@
-//! `parinn purge --range RANGE [--reason TEXT] [--json]` (ADM-07, SEC-14,
-//! REC-17): erases the content of an address range and records a
-//! tombstone for it, a widening principal act at a terminal. The range
-//! may be written in any form ParleyInn shows or takes (RCL-08).
+//! `parinn purge SCOPE [--reason TEXT] [--json]` (ADM-07, SEC-14,
+//! REC-17): erases the content a scope selects and records a tombstone
+//! for each range it purges, a widening principal act at a terminal. The
+//! scope is one of `--range`, `--run`, `--writer`, `--before` and
+//! `--provenance`; a range or writer may be written in any form
+//! ParleyInn shows or takes (RCL-08). ADM-07's other scopes come later
+//! in M3.
 //!
-//! The command refuses, audits and counts a range it may not purge, and
+//! The command refuses, audits and counts what it may not purge, and
 //! names each cause, never content (I6): an event the key set or room
 //! state derives from, a run with a pending ingest marker, or nothing
-//! left to erase. M1 purges an address range alone: ADM-07's other
-//! scopes come with M3.
+//! left to erase. A range holding an event a purge keeps is refused
+//! whole; another scope leaves such events in place, and says, audits
+//! and counts that it did.
 
 use std::io::Write;
 
 use administration::act::Act;
 use administration::node::Node;
-use administration::purge::{self, Planned, Reason, Refusal};
+use administration::purge::{self, Plan, Planned, Reason, Refusal, Scope, Selected, Selection};
 use audit::entry::{Counter, Kind, Occurrence};
 use key::random::OsEntropy;
 use record::id::{Seq, WriterId};
@@ -26,35 +30,61 @@ use crate::{Context, EXIT_FAILURE, EXIT_USAGE, failed, written};
 
 const OP: &str = "purge";
 
+/// The scope as typed: a range or a writer may be a label that only the
+/// store can resolve.
+#[derive(Debug, PartialEq, Eq)]
+enum Wanted {
+    Range(String),
+    Writer(String),
+    Done(Scope),
+}
+
 /// What a command line asked for.
 #[derive(Debug, PartialEq, Eq)]
 struct Asked {
-    range: String,
+    wanted: Wanted,
     reason: Option<String>,
     as_json: bool,
 }
 
+/// The scopes `parinn purge` takes.
+const SCOPES: &str = "--range, --run, --writer, --before or --provenance";
+
 /// Reads the command line after `purge`.
 fn parse(mut args: impl Iterator<Item = String>) -> Result<Asked, String> {
-    let (mut range, mut reason, mut as_json) = (None, None, false);
+    let (mut wanted, mut reason, mut as_json) = (None, None, false);
     while let Some(arg) = args.next() {
         let mut value = |flag: &str| args.next().ok_or(format!("{flag} wants a value"));
-        match arg.as_str() {
-            "--json" => as_json = true,
-            "--range" => range = Some(value("--range")?),
-            "--reason" => reason = Some(value("--reason")?),
+        let done = |scope: Result<Scope, administration::quarantine::Invalid>| {
+            scope.map(Wanted::Done).map_err(|e| e.to_string())
+        };
+        let chosen = match arg.as_str() {
+            "--json" => {
+                as_json = true;
+                continue;
+            }
+            "--reason" => {
+                reason = Some(value("--reason")?);
+                continue;
+            }
+            "--range" => Wanted::Range(value("--range")?),
+            "--writer" => Wanted::Writer(value("--writer")?),
+            "--run" => done(Scope::run(&value("--run")?))?,
+            "--before" => done(Scope::before(&value("--before")?))?,
+            "--provenance" => done(Scope::provenance(&value("--provenance")?))?,
             flag if flag.starts_with("--") => {
-                return Err(format!(
-                    "unknown flag {flag:?}; M1 purges an address range alone: --range"
-                ));
+                return Err(format!("unknown flag {flag:?}; want {SCOPES}"));
             }
             other => return Err(format!("unexpected {other:?}")),
+        };
+        if wanted.replace(chosen).is_some() {
+            return Err("want one scope".to_owned());
         }
     }
-    let range = range.ok_or("want --range, such as A1:30-40")?;
+    let wanted = wanted.ok_or(format!("want one of {SCOPES}"))?;
 
     Ok(Asked {
-        range,
+        wanted,
         reason,
         as_json,
     })
@@ -161,53 +191,131 @@ fn plain(e: impl std::fmt::Display) -> Failure {
 /// Takes the purge `asked` for and says what it did.
 fn carry(ctx: &Context, asked: &Asked, stderr: &mut dyn Write) -> Result<String, Failure> {
     let mut taking = Taking::open(ctx).map_err(plain)?;
-    let reason = asked.reason.clone();
     let first_look = Act::Purge {
         ranges: Vec::new(),
-        reason,
+        scope: None,
+        reason: asked.reason.clone(),
     };
     taking
         .permit(ctx, OP, &first_look, stderr)
         .map_err(Failure::Code)?;
     let (store, node) = (&mut taking.store, &taking.node);
-    let (writer, first, last) = resolve(store, node, &asked.range).map_err(plain)?;
-    let planned = purge::plan(store, writer, first, last, &Reason::Purged).map_err(plain)?;
-    let plan = match planned {
-        Planned::Ready(plan) => plan,
-        Planned::Refused(refusals) => return Err(Failure::Refused(refusals)),
-    };
-    let scope = format!("{writer}:{}-{}", plan.erase.first, plan.erase.last);
+    let (selection, scope) = chosen(store, node, &asked.wanted)?;
+    let ranges: Vec<String> = selection.plans.iter().map(range_of).collect();
     let act = Act::Purge {
-        ranges: vec![scope.clone()],
+        ranges: ranges.clone(),
+        scope: scope.clone(),
         reason: asked.reason.clone(),
     };
     let event = administration::act::event(&act, &mut OsEntropy).map_err(plain)?;
-    let done = purge::carry_out(store, node, &plan, Some(event), &mut OsEntropy);
+    let done = purge::carry_out(store, node, &selection.plans, Some(event), &mut OsEntropy);
     let done = done.map_err(|e| stands(store, &e))?;
     let act_at = done.act.map(|a| a.to_string()).unwrap_or_default();
-    let said = Occurrence::Purged {
-        scope: &scope,
-        reason: "purged",
-        by: "principal act",
-        behind: &act_at,
-        counter: None,
-    };
-    ctx.audit(&said).map_err(unnoted)?;
+    for range in &ranges {
+        let said = Occurrence::Purged {
+            scope: range,
+            reason: "purged",
+            by: "principal act",
+            behind: &act_at,
+            selected: scope.as_deref(),
+            counter: None,
+        };
+        ctx.audit(&said).map_err(unnoted)?;
+    }
+    audit_refusals(ctx, &selection.kept);
+    audit_undated(ctx, selection.undated);
     audit_unconfirmed(ctx, store);
     if !done.finished.vacuumed {
         return Err(Failure::Residue);
     }
+    let tombstones: Vec<String> = done.tombstones.iter().map(ToString::to_string).collect();
 
     Ok(if asked.as_json {
-        json!({"purged": done.erased, "range": scope, "act": act_at,
-               "tombstone": done.tombstone.to_string()})
+        json!({"purged": done.erased, "ranges": ranges, "act": act_at,
+               "tombstones": tombstones, "kept": selection.kept.len(),
+               "undated": selection.undated})
         .to_string()
     } else {
-        format!(
-            "purged {} events of {scope}; tombstone {}",
-            done.erased, done.tombstone
-        )
+        said(done.erased, &ranges, &tombstones, &selection)
     })
+}
+
+/// What the purge did, for a person: what it purged, and what the scope
+/// held that it left.
+fn said(erased: u64, ranges: &[String], tombstones: &[String], selection: &Selection) -> String {
+    let (ranges, tombstones) = (listed(ranges), listed(tombstones));
+    let mut out = format!("purged {erased} events of {ranges}; tombstones {tombstones}");
+    if !selection.kept.is_empty() {
+        out.push_str(&format!(
+            "\nkept {} events of kinds a purge keeps:\n{}",
+            selection.kept.len(),
+            describe(&selection.kept, SHOWN)
+        ));
+    }
+    if selection.undated > 0 {
+        out.push_str(&format!(
+            "\nkept {} events with no transcript timestamp, which a time window cannot date",
+            selection.undated
+        ));
+    }
+
+    out
+}
+
+/// The first [`SHOWN`] of `items` in a line, and how many more there are.
+fn listed(items: &[String]) -> String {
+    let mut out = items
+        .iter()
+        .take(SHOWN)
+        .cloned()
+        .collect::<Vec<_>>()
+        .join(", ");
+    if items.len() > SHOWN {
+        out.push_str(&format!(" and {} more", items.len() - SHOWN));
+    }
+
+    out
+}
+
+/// The range a plan erases, as the act and the audit log name it.
+fn range_of(plan: &Plan) -> String {
+    let erase = plan.erase;
+
+    format!("{}:{}-{}", erase.writer, erase.first, erase.last)
+}
+
+/// The ranges `wanted` selects, and the scope's words when it is no
+/// range.
+fn chosen(
+    store: &mut Store,
+    node: &Node,
+    wanted: &Wanted,
+) -> Result<(Selection, Option<String>), Failure> {
+    let scope = match wanted {
+        Wanted::Range(text) => {
+            let (writer, first, last) = resolve(store, node, text).map_err(plain)?;
+            let planned = purge::plan(store, writer, first, last, &Reason::Purged);
+            return match planned.map_err(plain)? {
+                Planned::Ready(plan) => Ok((
+                    Selection {
+                        plans: vec![plan],
+                        ..Selection::default()
+                    },
+                    None,
+                )),
+                Planned::Refused(refusals) => Err(Failure::Refused(refusals)),
+            };
+        }
+        Wanted::Writer(text) => {
+            let (writer, _, _) = resolve(store, node, &format!("{text}:1")).map_err(plain)?;
+            Scope::Writer(writer)
+        }
+        Wanted::Done(scope) => scope.clone(),
+    };
+    match purge::select(store, &scope).map_err(plain)? {
+        Selected::Ready(selection) => Ok((selection, Some(scope.describe()))),
+        Selected::Refused(refusals) => Err(Failure::Refused(refusals)),
+    }
 }
 
 /// The failure to note a recorded purge in the audit log.
@@ -245,6 +353,7 @@ pub(crate) fn audit_refusals(ctx: &Context, refusals: &[Refusal]) {
     for refusal in refusals {
         let key = match refusal {
             Refusal::NothingHeld => "range".to_owned(),
+            Refusal::NothingSelected => "scope".to_owned(),
             Refusal::Kept { kind, .. } => kind.as_str().to_owned(),
             Refusal::PendingIngest { writer } => writer.to_string(),
         };
@@ -263,6 +372,25 @@ pub(crate) fn audit_refusals(ctx: &Context, refusals: &[Refusal]) {
         };
         crate::logged("audit a purge's refusal", ctx.audit(&occurrence));
     }
+}
+
+/// Audits and counts that a time window left events it could not date
+/// (ADM-07, I6).
+fn audit_undated(ctx: &Context, undated: u64) {
+    if undated == 0 {
+        return;
+    }
+    let occurrence = Occurrence::Keyed {
+        kind: Kind::Rejected,
+        counter: Counter::PurgeRefused,
+        operation: OP,
+        detail: "kept: events with no transcript timestamp, which a time window cannot date",
+        key: "before",
+    };
+    crate::logged(
+        "audit the undated events a purge kept",
+        ctx.audit(&occurrence),
+    );
 }
 
 /// How many causes a refusal names on the terminal; every one is audited.

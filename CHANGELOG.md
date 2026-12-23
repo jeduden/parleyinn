@@ -10,6 +10,9 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
 ## Unreleased
 
 - Ingest and live capture read a transcript 64 MiB at a time (SEC-05).
+- `parinn purge` also takes `--run`, `--writer`, `--before` or
+  `--provenance` (SEC-08, SEC-14; ADM-07 in part). `--json` now gives
+  `ranges` and `tombstones`; pin candidates can be purged.
 - `parinn doctor` checks the installed hook and MCP commands (ADM-17).
 - Each structured log line has `time`, `level` and `msg` at its top level; the
   message is no longer `fields.message`. The new settings key
@@ -41,12 +44,11 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
 - With `restore_block.on_prompt` on, off by default, a prompt returns the
   same block, and the audit log records each injection; an audit log
   that cannot take the entry keeps the block back. INJ-04 is met.
-- Each writer's hash chain is SHA-384 and names its hash (REC-31,
-  REC-10). `parinn verify` refuses a digest of another hash, and a
-  store of an older encoding is refused; both exit 3 and are counted and
-  audited, as is a store of a newer schema version (ADM-05). Upgrade
-  note: no store is migrated before 1.0.0, so move `~/.parinn` (or
-  `$PARINN_HOME`) aside and ingest again.
+- Each writer's hash chain is SHA-384 and names its hash (REC-31, REC-10).
+  `parinn verify` refuses a digest of another hash, and a store of an older
+  encoding is refused; both exit 3 and are counted and audited, as is a store of
+  a newer schema version (ADM-05). Upgrade note: no store is migrated before
+  1.0.0, so move `~/.parinn` (or `$PARINN_HOME`) aside and ingest again.
 - `parinn pin list`, `parinn event search` and `parinn event expand`
   whose output is not a terminal no longer refuse: they are recall tools
   (OWN-12). Each writes the envelope and records the recall in the device
@@ -62,37 +64,33 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
 - The restore block after a compaction ends with the recall hint, a
   fixed line naming the `event_search` tool (INJ-01), and is returned
   even when no pin restores. INJ-03, INJ-06 and INJ-09 are met.
-- `parinn status --json` shows each setting in force under `settings`,
-  a list as its number of entries and any other text than a listed
-  choice only as set, and `parinn status` audits and counts each key it
-  ignores in a settings layer (ADM-04, SEC-11). The audit entry for an
-  ignored repository configuration key now reads
-  `repository configuration attempted to loosen <key>`.
+- `parinn status --json` shows each setting in force under `settings`, a list as
+  its number of entries and any other text than a listed choice only as set, and
+  `parinn status` audits and counts each key it ignores in a settings layer
+  (ADM-04, SEC-11). The audit entry for an ignored repository configuration key
+  now reads `repository configuration attempted to loosen <key>`.
 - `plugin/build.sh` builds the Claude Code plugin from a release build's
   executables: it registers the seven hooks, each with its timeout, and
   the MCP server, and starts the executable of the platform it runs on
   (ADM-01). No release publishes it yet.
-- A transcript path in a directory under `~/.claude/projects` the
-  harness has not made yet now resolves within its transcript root
-  (SEC-18): Claude Code 2.1.337 fires `SessionStart` before it writes
-  the transcript, so each
-  harness session in a new worktree no longer audits
-  `path_outside_allowed_roots` from its hook handler and MCP server. A
-  missing part that climbs (`..`) is still refused, and the MCP server
-  resolves each transcript again before each read, so a missing part
-  made later as a link out of the roots is refused at its next read.
-  The same holds while `~/.claude/projects` itself is not made yet, as
-  in a fresh `HOME`: the first `SessionStart` hook and MCP server no
-  longer count the refusal, so `parinn doctor` does not fail on it.
-- This repository installs the receipt hooks: `.claude/settings.json`
-  runs `parinn hook` for `SessionStart`, `PreToolUse`, `PostToolUse`,
-  `PostToolUseFailure` (matched to `Bash`) and `SessionEnd`, and
-  `.mcp.json` registers `parinn mcp`, each only when `parinn` is on
-  `PATH` and outside CI. `mise.lock` locks `parinn` v0.2.0, which the
-  Result receipt workflow downloads. docs/ci.md says how an
-  agent makes a receipt and re-runs a check `make` names unbound
-  (REC-29). REC-27 to REC-29 and ASM-23 to ASM-25 keep their scenarios
-  `@pending` until they are written.
+- A transcript path in a directory under `~/.claude/projects` the harness has
+  not made yet now resolves within its transcript root (SEC-18): Claude Code
+  2.1.337 fires `SessionStart` before it writes the transcript, so each harness
+  session in a new worktree no longer audits `path_outside_allowed_roots` from
+  its hook handler and MCP server. A missing part that climbs (`..`) is still
+  refused, and the MCP server resolves each transcript again before each read,
+  so a missing part made later as a link out of the roots is refused at its next
+  read. The same holds while `~/.claude/projects` itself is not made yet, as in
+  a fresh `HOME`: the first `SessionStart` hook and MCP server no longer count
+  the refusal, so `parinn doctor` does not fail on it.
+- This repository installs the receipt hooks: `.claude/settings.json` runs
+  `parinn hook` for `SessionStart`, `PreToolUse`, `PostToolUse`,
+  `PostToolUseFailure` (matched to `Bash`) and `SessionEnd`, and `.mcp.json`
+  registers `parinn mcp`, each only when `parinn` is on `PATH` and outside CI.
+  `mise.lock` locks `parinn` v0.2.0, which the Result receipt workflow
+  downloads. docs/ci.md says how an agent makes a receipt and re-runs a check
+  `make` names unbound (REC-29). REC-27 to REC-29 and ASM-23 to ASM-25 keep
+  their scenarios `@pending` until they are written.
 - `parinn pin edit PIN TEXT` adds a version to a pin and keeps every
   earlier one, and `parinn pin unpin PIN` unpins it; `PIN` is the
   address `parinn pin add` prints (PIN-04). Both are widening principal
