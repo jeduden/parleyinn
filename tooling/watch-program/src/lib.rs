@@ -16,10 +16,12 @@
 //!
 //! The report holds `command`, `environment`, `opened` and `programs`
 //! with their digests, the `names` looked up with what was found, the
-//! listed `folders`, `complete`, and `not_stored`: each reason no pass of
-//! the run may be stored, also named on stderr. ENG-48's report holds each
-//! file the check opened; one the check itself made is no input of it, so
-//! `opened` leaves it out.
+//! listed `folders`, `own`, `complete`, and `not_stored`: each reason no
+//! pass of the run may be stored, also named on stderr. What the check
+//! itself made or only wrote is no input of it, so `own` holds it apart:
+//! the files it `opened`, the `names` it looked up, and the entries it
+//! made in the `folders` it listed. Programs it built stay in `programs`,
+//! with no digest.
 //!
 //! It refuses on doubt: a run that failed, was killed or timed out, left
 //! a process behind, was handed a descriptor above 2, bound, reached or

@@ -111,6 +111,7 @@ fn only_an_open_that_can_read_counts_as_opened() {
     assert_eq!(seen.names["/refused"], None);
     assert_eq!(seen.names["/x"], Some(true));
     assert!(seen.outputs.is_empty());
+    assert_eq!(seen.written.iter().collect::<Vec<_>>(), ["/w1"]);
 }
 
 #[test]
@@ -135,6 +136,7 @@ fn what_the_check_makes_before_reading_it_is_its_output() {
         seen.outputs.iter().collect::<Vec<_>>(),
         ["/w/dir", "/w/new", "/w/sub/moved"]
     );
+    assert_eq!(seen.written.iter().collect::<Vec<_>>(), ["/w/in", "/w/new"]);
     assert_eq!(
         seen.changed.iter().collect::<Vec<_>>(),
         ["/w", "/w/gone", "/w/sub"]
@@ -334,7 +336,7 @@ fn a_message_to_any_other_family_is_a_service_call() {
     for family in ["AF_VSOCK", "0x99 /* AF_??? */"] {
         let got = observe(&[format!("1 connect(3, {{sa_family={family}}}, 16) = 0")]);
 
-        assert_eq!(got.not_stored.len(), 1, "{family}");
+        assert_eq!(reasons(&got), [Reason::ServiceCall], "{family}");
     }
     let got = observe(&["1 connect(3, {sa_family=AF_UNSPEC}, 16) = 0".to_owned()]);
     assert!(got.not_stored.is_empty());

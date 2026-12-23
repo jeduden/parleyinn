@@ -236,7 +236,8 @@ fn a_stopped_run_takes_its_status_from_the_checks_end() {
         let named = format!("pass not stored, {}: /bin/true", stopped.name());
         assert!(terminal.contains(&named), "{terminal}");
         let reasons = report["not_stored"].as_array().unwrap();
-        let detail = |r: &serde_json::Value| r["detail"] == "/bin/true";
+        let detail =
+            |r: &serde_json::Value| r["reason"] == stopped.name() && r["detail"] == "/bin/true";
         assert!(reasons.iter().any(detail), "{report}");
         assert_eq!(report["complete"], false);
     }

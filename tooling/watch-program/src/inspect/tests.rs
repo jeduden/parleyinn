@@ -143,6 +143,94 @@ fn what_the_check_made_is_no_input() {
     assert_eq!(report.folders.len(), 1);
     assert!(!report.folders[&tree.at("w")].contains("target"));
     assert_eq!(report.programs[&made], Program::default());
+    // The report still holds what the check used of its own.
+    assert!(report.own.opened.contains(&made), "{report:?}");
+    assert_eq!(report.own.names[&made].kind, Kind::File);
+    let listed: Vec<_> = report.own.folders[&tree.at("w")].iter().collect();
+    assert_eq!(listed, ["target"]);
+    assert!(report.own.folders[&tree.at("w/target/deps")].contains("out"));
+}
+
+#[test]
+fn a_file_the_check_only_writes_is_its_own_and_no_input() {
+    let tree = Tree::new();
+    let log = tree.write("w/log", "x");
+    let mut accesses = Accesses::default();
+    accesses.written.insert(log.clone());
+
+    let report = tree.inspect(accesses);
+
+    assert_eq!(report.own.opened.iter().collect::<Vec<_>>(), [&log]);
+    assert!(report.opened.is_empty());
+    assert_eq!(reasons(&report), []);
+}
+
+#[test]
+fn a_folder_the_check_made_and_removed_is_listed_with_no_names() {
+    let tree = Tree::new();
+    let gone = tree.at("w/out");
+    let mut accesses = Accesses::default();
+    accesses.outputs.insert(gone.clone());
+    accesses.listed.insert(gone.clone());
+
+    let report = tree.inspect(accesses);
+
+    assert!(report.own.folders[&gone].is_empty());
+    assert_eq!(reasons(&report), []);
+}
+
+#[test]
+fn a_folder_the_check_made_that_cannot_be_listed_is_refused() {
+    let tree = Tree::new();
+    let file = tree.write("w/out", "x");
+    let mut accesses = Accesses::default();
+    accesses.outputs.insert(file.clone());
+    let odd = tree.at("w/d");
+    fs::create_dir_all(&odd).unwrap();
+    fs::write(Path::new(&odd).join(OsStr::from_bytes(b"\xff")), "").unwrap();
+    accesses.outputs.insert(odd.clone());
+    accesses.listed.insert(odd);
+
+    let report = tree.inspect(accesses);
+
+    assert_eq!(reasons(&report), [Reason::TraceUnreadable]);
+}
+
+#[test]
+fn a_name_under_a_file_is_absent() {
+    let tree = Tree::new();
+    let under = format!("{}/x", tree.write("w/f", "x"));
+
+    let report = tree.inspect(names(&[(&under, Some(false))]));
+
+    assert_eq!(report.names[&under].kind, Kind::Absent);
+    assert_eq!(reasons(&report), []);
+}
+
+#[test]
+fn a_listed_folder_that_is_now_a_file_changed() {
+    let tree = Tree::new();
+    let mut accesses = Accesses::default();
+    accesses.listed.insert(tree.write("w/f", "x"));
+
+    let report = tree.inspect(accesses);
+
+    assert_eq!(reasons(&report), [Reason::InputChanged]);
+}
+
+#[test]
+fn a_file_made_over_another_spelling_stays_the_checks_own() {
+    let tree = Tree::new();
+    let file = tree.write("w/f", "x");
+    fs::create_dir_all(tree.at("w/d")).unwrap();
+    let mut accesses = opened(&tree.at("w/d/../f"));
+    accesses.outputs.insert(file.clone());
+
+    // Born after a start this long ago.
+    let report = tree.inspect_since(accesses, (0, 0));
+
+    assert!(!report.opened.contains_key(&file), "{report:?}");
+    assert!(report.own.opened.contains(&file), "{report:?}");
 }
 
 #[test]
@@ -403,8 +491,12 @@ fn a_program_that_is_no_file_is_refused_and_never_opened() {
 
         assert_eq!(reasons(&report), refused);
         assert!(report.opened.is_empty());
-        let special = report.programs.get(&tree.at("w/p"));
-        assert_eq!(special.and_then(|p| p.sha256.as_ref()), None);
+        let entry = report.programs.values().next().unwrap();
+        let special = tree.at("w/p");
+        match entry.interpreter.as_ref() {
+            None => assert_eq!(entry.sha256, None),
+            Some(interpreter) => assert_eq!(interpreter, &special),
+        }
     }
 }
 
@@ -595,7 +687,7 @@ fn a_link_target_or_listed_name_that_is_not_text_is_refused() {
     fs::write(Path::new(&tree.at("w/d")).join(odd), "").unwrap();
     let mut accesses = Accesses::default();
     accesses.listed.insert(tree.at("w/d"));
-    assert_eq!(reasons(&tree.inspect(accesses)), [Reason::InputChanged]);
+    assert_eq!(reasons(&tree.inspect(accesses)), [Reason::TraceUnreadable]);
 }
 
 #[test]
@@ -640,12 +732,18 @@ fn a_name_used_before_and_gone_after_it_was_overwritten_is_refused() {
     let tree = Tree::new();
     let output = tree.at("w/f");
     let spelled = tree.at("w/d/../f");
+    fs::create_dir_all(tree.at("w/d")).unwrap();
     let mut accesses = opened(&spelled);
-    accesses.outputs.insert(output);
+    accesses.outputs.insert(output.clone());
 
     let report = tree.inspect(accesses);
 
     assert_eq!(reasons(&report), [Reason::TraceUnreadable]);
+    let told = report
+        .not_stored
+        .iter()
+        .all(|n| n.detail.starts_with(&output));
+    assert!(told, "{report:?}");
 }
 
 #[test]
@@ -731,4 +829,35 @@ fn a_name_whose_link_cannot_be_read_is_not_taken_for_no_link() {
 
     assert!(resolve(&long).odd.is_some());
     assert!(resolve(&tree.at("w/nothing")).odd.is_none());
+}
+
+#[test]
+fn a_link_the_check_made_is_held_with_its_target() {
+    let tree = Tree::new();
+    let file = tree.write("w/f", "x");
+    let link = tree.at("w/l");
+    symlink("f", &link).unwrap();
+    let mut accesses = names(&[(&link, None)]);
+    accesses.outputs.insert(link.clone());
+    accesses.opened.insert(link.clone());
+
+    let report = tree.inspect(accesses);
+
+    assert!(report.opened.contains_key(&file));
+    assert_eq!(report.own.names[&link].kind, Kind::Link);
+    assert_eq!(report.own.names[&link].target.as_deref(), Some("f"));
+    assert_eq!(report.names[&file].kind, Kind::File);
+    assert_eq!(reasons(&report), []);
+}
+
+#[test]
+fn an_entry_keeps_a_link_at_its_own_name() {
+    let tree = Tree::new();
+    tree.write("w/real/f", "x");
+    symlink("real", tree.at("w/short")).unwrap();
+    symlink("f", tree.at("w/real/l")).unwrap();
+
+    assert_eq!(entry(&tree.at("w/short/l")), tree.at("w/real/l"));
+    assert_eq!(entry(&tree.at("w/short/..")), tree.at("w"));
+    assert_eq!(entry("/"), "/");
 }

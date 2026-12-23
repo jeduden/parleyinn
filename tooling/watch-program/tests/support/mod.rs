@@ -182,6 +182,12 @@ impl Watched {
         self.report["opened"].get(self.full(name)).is_some()
     }
 
+    /// Whether the report holds `name` as a file of the check's own.
+    pub fn own_opened(&self, name: &str) -> bool {
+        let own = self.report["own"]["opened"].as_array();
+        own.into_iter().flatten().any(|n| n == &self.full(name))
+    }
+
     pub fn program(&self, name: &str) -> &Value {
         &self.report["programs"][self.full(name)]
     }

@@ -99,6 +99,16 @@ pub struct Program {
     pub loader: Option<String>,
 }
 
+/// What the check used of its own: it made or only wrote it, so it is
+/// no input of the check.
+#[derive(Debug, Default, PartialEq, Eq, Serialize)]
+pub struct Own {
+    pub opened: BTreeSet<String>,
+    pub names: BTreeMap<String, Found>,
+    /// Each listed folder's entries the check made.
+    pub folders: BTreeMap<String, BTreeSet<String>>,
+}
+
 /// The file-access report of one execution of a check.
 #[derive(Debug, Default, Serialize)]
 pub struct FileAccessReport {
@@ -110,6 +120,7 @@ pub struct FileAccessReport {
     pub programs: BTreeMap<String, Program>,
     pub names: BTreeMap<String, Found>,
     pub folders: BTreeMap<String, BTreeSet<String>>,
+    pub own: Own,
     /// Whether the tracking can be shown complete.
     pub complete: bool,
     pub not_stored: BTreeSet<NotStored>,

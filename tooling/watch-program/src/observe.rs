@@ -14,6 +14,8 @@ pub struct Accesses {
     pub names: BTreeMap<String, Option<bool>>,
     /// Files opened so that they could be read.
     pub opened: BTreeSet<String>,
+    /// Files opened otherwise: made by the open, or only written.
+    pub written: BTreeSet<String>,
     pub listed: BTreeSet<String>,
     pub programs: BTreeSet<String>,
     /// Names the check made before it could have read them.
@@ -390,6 +392,7 @@ impl Accesses {
         }
         let creates = flags.contains("O_TRUNC") || flags.contains("O_EXCL");
         if call.succeeded() && creates {
+            self.written.insert(path.to_owned());
             return self.make(path.to_owned(), call);
         }
         let reads = !["O_WRONLY", "O_DIRECTORY", "O_PATH"]
@@ -407,8 +410,11 @@ impl Accesses {
         } else {
             self.saw(path, call);
         }
+        let file = !["O_DIRECTORY", "O_PATH"].iter().any(|f| flags.contains(f));
         if call.succeeded() && reads {
             self.opened.insert(path.to_owned());
+        } else if call.succeeded() && file {
+            self.written.insert(path.to_owned());
         }
     }
 

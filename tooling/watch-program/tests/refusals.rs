@@ -83,6 +83,7 @@ fn a_file_the_check_writes_and_reads_is_no_input() {
 
     assert_eq!(report.reasons(), Vec::<String>::new(), "{report:?}");
     assert!(!report.opened("out/f"), "{report:?}");
+    assert!(report.own_opened("out/f"), "{report:?}");
     // Making it only works where nothing had the name.
     assert_eq!(report.kind("out"), "absent", "{report:?}");
 }

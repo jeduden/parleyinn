@@ -45,6 +45,18 @@ fn parts(path: &str) -> impl DoubleEndedIterator<Item = String> + '_ {
         .map(str::to_owned)
 }
 
+/// The entry a name makes or removes: the links on the way to it are
+/// followed, and a link at the name itself is the entry.
+fn entry(path: &str) -> String {
+    let at = Path::new(path);
+    let holder = at.parent().and_then(Path::to_str);
+    let name = at.file_name().and_then(|n| n.to_str());
+    match holder.zip(name) {
+        Some((holder, name)) => format!("{}/{name}", resolve(holder).path.trim_end_matches('/')),
+        None => resolve(path).path,
+    }
+}
+
 pub fn resolve(path: &str) -> Resolved {
     let (mut links, mut odd) = (Vec::new(), None);
     let mut left: VecDeque<String> = parts(path).collect();
@@ -274,19 +286,30 @@ impl Inspector<'_> {
             self.unreadable(&link, &io::Error::other("link not followed"));
         }
         for (link, target) in resolved.links {
-            if self.made(&link) {
-                continue;
-            }
-            if let Some(meta) = self.look(&link) {
-                self.settled(&link, meta.as_ref());
-                let found = Found {
-                    target: Some(target),
-                    ..found(meta.as_ref())
-                };
-                self.report.names.insert(link, found);
-            }
+            let met = self.look(&link);
+            met.into_iter()
+                .for_each(|meta| self.met(&link, &target, meta.as_ref()));
         }
         resolved.path
+    }
+
+    /// Reports one link met on the way, as the check's own where the
+    /// check made it.
+    fn met(&mut self, link: &str, target: &str, meta: Option<&Metadata>) {
+        let own = self.made(link);
+        if !own {
+            self.settled(link, meta);
+        }
+        let found = Found {
+            target: Some(target.to_owned()),
+            ..found(meta)
+        };
+        let names = if own {
+            &mut self.report.own.names
+        } else {
+            &mut self.report.names
+        };
+        names.insert(link.to_owned(), found);
     }
 
     /// The entry at `path`, `Some(None)` where nothing has the name. A
@@ -328,6 +351,9 @@ impl Inspector<'_> {
             // What the check made was no input, but that it was
             // missing before is.
             if there != Some(false) {
+                if let Some(meta) = self.look(&path) {
+                    self.report.own.names.insert(path, found(meta.as_ref()));
+                }
                 return;
             }
             absent()
@@ -388,16 +414,33 @@ impl Inspector<'_> {
 
     fn opened(&mut self, path: &str) {
         let path = self.follow(path);
-        if !self.made(&path) {
+        if self.made(&path) {
+            self.report.own.opened.insert(path);
+        } else {
             self.belongs(&path);
             self.built_earlier(&path);
             self.file(&path);
         }
     }
 
+    /// Notes a file opened without reading what it held before.
+    fn wrote(&mut self, path: &str) {
+        let path = self.follow(path);
+        if !self.report.opened.contains_key(&path) {
+            self.report.own.opened.insert(path);
+        }
+    }
+
     fn listed(&mut self, path: &str) {
         let path = self.follow(path);
         if self.made(&path) {
+            let names = match entries(&path) {
+                Ok(all) => all.into_iter().collect(),
+                // The check removed it again.
+                Err(e) if missing(&e) => BTreeSet::new(),
+                Err(e) => return self.unreadable(&path, &e),
+            };
+            self.report.own.folders.insert(path, names);
             return;
         }
         if Path::new(&path).starts_with("/dev/shm") {
@@ -407,13 +450,19 @@ impl Inspector<'_> {
         if !volatile(&path) {
             self.belongs(&path);
             match entries(&path) {
-                Ok(all) => names.extend(
-                    all.into_iter()
-                        .filter(|name| !self.made(&absolute(&path, name))),
-                ),
-                Err(e) => self
+                Ok(all) => {
+                    let (own, there): (BTreeSet<_>, BTreeSet<_>) = all
+                        .into_iter()
+                        .partition(|name| self.made(&absolute(&path, name)));
+                    names = there;
+                    if !own.is_empty() {
+                        self.report.own.folders.insert(path.clone(), own);
+                    }
+                }
+                Err(e) if missing(&e) => self
                     .report
                     .refuse(Reason::InputChanged, format!("{path}: {e}")),
+                Err(e) => self.unreadable(&path, &e),
             }
         }
         self.report.folders.insert(path, names);
@@ -511,7 +560,7 @@ pub fn inspect(
         .filter(|n| !accesses.outputs.contains(*n))
         .map(|n| resolve(n).path)
         .collect();
-    let mut outputs = resolved(&accesses.outputs);
+    let mut outputs: BTreeSet<String> = accesses.outputs.iter().map(|n| entry(n)).collect();
     let mut untold = Vec::new();
     outputs.retain(|p| {
         if !aliases.contains(p) {
@@ -543,10 +592,12 @@ pub fn inspect(
         inspector.name(name, *there);
     }
     accesses.opened.iter().for_each(|p| inspector.opened(p));
+    accesses.written.iter().for_each(|p| inspector.wrote(p));
     accesses.listed.iter().for_each(|p| inspector.listed(p));
     accesses.programs.iter().for_each(|p| inspector.program(p));
     let used = accesses.opened.iter().chain(&accesses.programs);
-    let written = accesses.outputs.iter().chain(&accesses.changed);
+    let written = accesses.written.iter().chain(&accesses.outputs);
+    let written = written.chain(&accesses.changed);
     for path in used.chain(&accesses.listed).chain(written) {
         inspector.shared(path);
     }
