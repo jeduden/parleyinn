@@ -46,9 +46,10 @@ fn only_the_first_processes_end_is_the_checks() {
     assert!(root.ended_in(b"5 +++ killed by SIGKILL +++\n"));
 }
 
-fn shell(script: &str) -> Command {
+fn shell(dir: &TempDir, script: &str) -> Command {
     let mut command = Command::new("sh");
     command.args(["-c", script]);
+    testkit::isolate(&mut command, dir.path());
     command
 }
 
@@ -57,7 +58,7 @@ fn a_run_that_ends_keeps_its_status() {
     let dir = TempDir::new().unwrap();
     let trace = dir.path().join("t");
 
-    let ended = supervise(shell("exit 3"), &trace, Duration::from_secs(60)).unwrap();
+    let ended = supervise(shell(&dir, "exit 3"), &trace, Duration::from_secs(60)).unwrap();
 
     assert_eq!((ended.status.code(), ended.stopped), (Some(3), None));
 }
@@ -67,7 +68,12 @@ fn a_run_past_its_time_is_stopped() {
     let dir = TempDir::new().unwrap();
     let trace = dir.path().join("t");
 
-    let ended = supervise(shell("exec sleep 60"), &trace, Duration::from_millis(50)).unwrap();
+    let ended = supervise(
+        shell(&dir, "exec sleep 60"),
+        &trace,
+        Duration::from_millis(50),
+    )
+    .unwrap();
 
     assert_eq!(ended.stopped, Some(Reason::TimedOut));
 }
@@ -82,7 +88,7 @@ fn a_run_whose_check_ended_but_runs_on_is_stopped() {
         trace.display()
     );
 
-    let ended = supervise(shell(&script), &trace, Duration::from_secs(60)).unwrap();
+    let ended = supervise(shell(&dir, &script), &trace, Duration::from_secs(60)).unwrap();
 
     assert_eq!(ended.stopped, Some(Reason::ProcessLeftBehind));
 }

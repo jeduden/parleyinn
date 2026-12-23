@@ -9,7 +9,7 @@ fn needs_of(bytes: &[u8]) -> io::Result<Needs> {
 }
 
 /// A 32 bit ELF file with a null header and then `PT_INTERP`.
-fn elf32(name: &[u8]) -> Vec<u8> {
+pub(crate) fn elf32(name: &[u8]) -> Vec<u8> {
     let mut bytes = vec![0; 52 + 2 * 32];
     bytes[..6].copy_from_slice(b"\x7fELF\x01\x01");
     bytes[28] = 52;

@@ -79,7 +79,10 @@ impl World {
         let file = self.path("tmp/probe.c");
         std::fs::write(&file, source).unwrap();
         let program = self.checkout().join("probe");
-        let built = Command::new("cc")
+        let mut cc = Command::new("timeout");
+        testkit::isolate(&mut cc, &self.dir.path().join("home"));
+        let built = cc
+            .args(["60", "cc"])
             .args(flags)
             .arg("-w")
             .arg("-o")
@@ -107,7 +110,15 @@ impl World {
     pub fn args(&self, options: &[&str], check: &[&str]) -> Vec<String> {
         let checkout = self.checkout().display().to_string();
         let report = self.path("report.json");
-        let fixed = ["--checkout", &checkout, "--report", &report];
+        // A hung check fails the test: a later `--timeout` overrides.
+        let fixed = [
+            "--checkout",
+            &checkout,
+            "--report",
+            &report,
+            "--timeout",
+            "60",
+        ];
         fixed
             .iter()
             .chain(options)

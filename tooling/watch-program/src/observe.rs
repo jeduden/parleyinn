@@ -226,12 +226,14 @@ impl Accesses {
     }
 
     /// A message to an address leaves the check, so something outside it
-    /// may answer for a file. A netlink address is the kernel's own.
+    /// may answer for a file. A netlink address is the kernel's own, and
+    /// an unspecified one only ends a connection.
     fn send(&mut self, call: &Call) {
-        let addressed = call
-            .args
-            .iter()
-            .any(|a| a.contains("sa_family=AF_UNIX") || a.contains("sa_family=AF_INET"));
+        let addressed = call.args.iter().any(|a| {
+            a.split("sa_family=")
+                .skip(1)
+                .any(|f| !f.starts_with("AF_NETLINK") && !f.starts_with("AF_UNSPEC"))
+        });
         if addressed && (call.succeeded() || call.result.contains("EINPROGRESS")) {
             self.refuse(Reason::ServiceCall, call);
         }

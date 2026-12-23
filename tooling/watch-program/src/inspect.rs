@@ -2,7 +2,7 @@
 //! and writes the report's facts.
 
 use std::collections::{BTreeSet, VecDeque};
-use std::fs;
+use std::fs::{self, Metadata};
 use std::io::{self, Read};
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
@@ -31,10 +31,12 @@ fn volatile(path: &str) -> bool {
 }
 
 /// A name with every link on the way followed.
-struct Resolved {
+pub struct Resolved {
     /// Each link met, with the target it held.
     links: Vec<(String, String)>,
-    path: String,
+    pub path: String,
+    /// A link whose target is not text, so the walk is not the kernel's.
+    odd: Option<String>,
 }
 
 fn parts(path: &str) -> impl DoubleEndedIterator<Item = String> + '_ {
@@ -43,8 +45,8 @@ fn parts(path: &str) -> impl DoubleEndedIterator<Item = String> + '_ {
         .map(str::to_owned)
 }
 
-fn resolve(path: &str) -> Resolved {
-    let mut links = Vec::new();
+pub fn resolve(path: &str) -> Resolved {
+    let (mut links, mut odd) = (Vec::new(), None);
     let mut left: VecDeque<String> = parts(path).collect();
     let mut at = "/".to_owned();
     while let Some(part) = left.pop_front() {
@@ -61,14 +63,22 @@ fn resolve(path: &str) -> Resolved {
             at = next;
             continue;
         };
-        let target = target.to_string_lossy().into_owned();
+        let Ok(target) = target.into_os_string().into_string() else {
+            odd = Some(next.clone());
+            at = next;
+            continue;
+        };
         parts(&target).rev().for_each(|p| left.push_front(p));
         if target.starts_with('/') {
             at = "/".to_owned();
         }
         links.push((next, target));
     }
-    Resolved { links, path: at }
+    Resolved {
+        links,
+        path: at,
+        odd,
+    }
 }
 
 /// What a name nothing had led to.
@@ -80,8 +90,9 @@ fn absent() -> Found {
     }
 }
 
-fn found(path: &str) -> Found {
-    let Ok(meta) = fs::symlink_metadata(path) else {
+/// What the entry `meta` describes, or a name nothing has.
+fn found(meta: Option<&Metadata>) -> Found {
+    let Some(meta) = meta else {
         return absent();
     };
     let kind = if meta.is_file() {
@@ -98,6 +109,20 @@ fn found(path: &str) -> Found {
         mode: Some(meta.mode() & 0o7777),
         target: None,
     }
+}
+
+/// Whether `error` says nothing has the name.
+fn missing(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+    )
+}
+
+/// Whether `folder` holds `name`. One that cannot be told counts as
+/// held, which refuses.
+fn holds(folder: &Path, name: &str) -> bool {
+    fs::metadata(folder.join(name)).map_or_else(|e| !missing(&e), |_| true)
 }
 
 fn digest(path: &str) -> io::Result<String> {
@@ -151,7 +176,17 @@ fn birth(path: &str) -> io::Result<Stamp> {
 fn repository(path: &str) -> Option<&Path> {
     Path::new(path)
         .ancestors()
-        .find(|folder| folder.join(".git").exists())
+        .find(|folder| holds(folder, ".git"))
+}
+
+/// The names in the folder at `path`. One that is not text is an error.
+fn entries(path: &str) -> io::Result<Vec<String>> {
+    fs::read_dir(path)?
+        .map(|entry| {
+            let name = entry?.file_name().into_string();
+            name.map_err(|_| io::Error::other("a name is not text"))
+        })
+        .collect()
 }
 
 /// Reads a file and returns the digest of its contents.
@@ -161,7 +196,6 @@ type Digester = fn(&str) -> io::Result<String>;
 struct Inspector<'a> {
     report: &'a mut FileAccessReport,
     checkout: &'a str,
-    start: &'a str,
     since: Stamp,
     outputs: BTreeSet<String>,
     changed: BTreeSet<String>,
@@ -182,9 +216,8 @@ impl Inspector<'_> {
     /// so the report would not hold what the run rests on.
     fn built_earlier(&mut self, path: &str) {
         let named = self.build.as_deref();
-        let tagged = |folder: &Path| {
-            folder.starts_with(self.checkout) && folder.join("CACHEDIR.TAG").is_file()
-        };
+        let tagged =
+            |folder: &Path| folder.starts_with(self.checkout) && holds(folder, "CACHEDIR.TAG");
         let path = Path::new(path);
         if named.is_some_and(|b| path.starts_with(b)) || path.ancestors().skip(1).any(tagged) {
             let detail = path.display().to_string();
@@ -195,24 +228,42 @@ impl Inspector<'_> {
     /// The path a name leads to, noting each link on the way.
     fn follow(&mut self, path: &str) -> String {
         let resolved = resolve(path);
+        if let Some(link) = resolved.odd {
+            self.unreadable(&link, &io::Error::other("link target is not text"));
+        }
         for (link, target) in resolved.links {
             if self.made(&link) {
                 continue;
             }
-            let found = Found {
-                target: Some(target),
-                ..found(&link)
-            };
-            self.settled(&link);
-            self.report.names.insert(link, found);
+            if let Some(meta) = self.look(&link) {
+                self.settled(&link, meta.as_ref());
+                let found = Found {
+                    target: Some(target),
+                    ..found(meta.as_ref())
+                };
+                self.report.names.insert(link, found);
+            }
         }
         resolved.path
     }
 
+    /// The entry at `path`, `Some(None)` where nothing has the name. A
+    /// name that cannot be looked at is refused and not reported.
+    fn look(&mut self, path: &str) -> Option<Option<Metadata>> {
+        match fs::symlink_metadata(path) {
+            Ok(meta) => Some(Some(meta)),
+            Err(e) if missing(&e) => Some(None),
+            Err(e) => {
+                self.unreadable(path, &e);
+                None
+            }
+        }
+    }
+
     /// Refuses an input whose entry changed after the run began. A
     /// folder the check wrote into changes by the check's own hand.
-    fn settled(&mut self, path: &str) {
-        let Ok(meta) = fs::symlink_metadata(path) else {
+    fn settled(&mut self, path: &str, meta: Option<&Metadata>) {
+        let Some(meta) = meta else {
             return;
         };
         let own = meta.is_dir() && self.changed.contains(path);
@@ -223,26 +274,29 @@ impl Inspector<'_> {
 
     fn name(&mut self, path: &str, there: Option<bool>) {
         let path = self.follow(path);
-        let mut now = found(&path);
-        if volatile(&path) {
-            now = Found {
+        let now = if volatile(&path) {
+            Found {
                 kind: Kind::Other,
                 mode: None,
                 target: None,
-            };
+            }
         } else if self.made(&path) {
             // What the check made was no input, but that it was
             // missing before is.
             if there != Some(false) {
                 return;
             }
-            now = absent();
+            absent()
         } else {
-            if there.is_some_and(|there| there == (now.kind == Kind::Absent)) {
+            let Some(meta) = self.look(&path) else {
+                return;
+            };
+            if there.is_some_and(|there| there == meta.is_none()) {
                 self.report.refuse(Reason::InputChanged, path.as_str());
             }
-            self.settled(&path);
-        }
+            self.settled(&path, meta.as_ref());
+            found(meta.as_ref())
+        };
         self.report.names.insert(path, now);
     }
 
@@ -266,18 +320,23 @@ impl Inspector<'_> {
     /// Notes a file whose contents are an input.
     fn file(&mut self, path: &str) {
         let meta = fs::metadata(path);
-        let regular = meta.as_ref().is_ok_and(fs::Metadata::is_file);
-        let special = meta.is_ok_and(|m| !m.is_file() && !m.is_dir());
+        let special = meta.as_ref().is_ok_and(|m| !m.is_file() && !m.is_dir());
         if special && !harmless(path) {
             return self.report.refuse(Reason::SpecialFile, path);
         }
-        let sum = match (volatile(path), regular) {
-            (true, _) => None,
-            (false, false) => return,
-            (false, true) => (self.digest)(path)
-                .map_err(|e| self.unreadable(path, &e))
-                .ok(),
-        };
+        // The running system's names come and go, and hold no digest.
+        if volatile(path) {
+            self.report.opened.insert(path.to_owned(), None);
+            return;
+        }
+        match meta {
+            Ok(meta) if meta.is_file() => {}
+            Ok(_) => return,
+            Err(e) => return self.unreadable(path, &e),
+        }
+        let sum = (self.digest)(path)
+            .map_err(|e| self.unreadable(path, &e))
+            .ok();
         self.report.opened.insert(path.to_owned(), sum);
     }
 
@@ -298,11 +357,9 @@ impl Inspector<'_> {
         let mut names = BTreeSet::new();
         if !volatile(&path) {
             self.belongs(&path);
-            match fs::read_dir(&path) {
-                Ok(entries) => names.extend(
-                    entries
-                        .filter_map(Result::ok)
-                        .map(|e| e.file_name().to_string_lossy().into_owned())
+            match entries(&path) {
+                Ok(all) => names.extend(
+                    all.into_iter()
                         .filter(|name| !self.made(&absolute(&path, name))),
                 ),
                 Err(e) => self
@@ -341,11 +398,14 @@ impl Inspector<'_> {
         for _ in 0..5 {
             match regular(&next).and_then(|()| needs(&next)) {
                 Ok(Needs::Interpreter(name)) => {
-                    next = self.needed(&name);
+                    let Some(path) = self.needed(&name) else {
+                        break;
+                    };
+                    next = path;
                     program.interpreter.get_or_insert_with(|| next.clone());
                 }
                 Ok(Needs::Loader(name)) => {
-                    program.loader = Some(self.needed(&name));
+                    program.loader = self.needed(&name);
                     break;
                 }
                 Ok(Needs::Nothing) => break,
@@ -364,12 +424,17 @@ impl Inspector<'_> {
     }
 
     /// Notes an interpreter or loader as an input of its own.
-    fn needed(&mut self, name: &str) -> String {
-        let name = absolute(self.start, name);
-        self.name(&name, Some(true));
-        let path = resolve(&name).path;
+    fn needed(&mut self, name: &str) -> Option<String> {
+        // The kernel reads a relative one in the process's folder,
+        // which is not known here.
+        if !name.starts_with('/') {
+            self.unreadable(name, &io::Error::other("relative interpreter"));
+            return None;
+        }
+        self.name(name, Some(true));
+        let path = resolve(name).path;
         self.opened(&path);
-        path
+        Some(path)
     }
 }
 
@@ -382,19 +447,29 @@ pub fn inspect(
     start: &str,
     since: Stamp,
 ) {
-    let resolved = |names: &BTreeSet<String>| names.iter().map(|n| resolve(n).path).collect();
+    let resolved = |names: &BTreeSet<String>| -> BTreeSet<String> {
+        names.iter().map(|n| resolve(n).path).collect()
+    };
     let build = report
         .environment
         .get("CARGO_TARGET_DIR")
         .cloned()
         .flatten();
+    // A name the check overwrote may be one it used before under
+    // another spelling: what is older than the run stays an input.
+    let used = accesses.names.keys().chain(&accesses.opened);
+    let aliases: BTreeSet<String> = used
+        .filter(|n| !accesses.outputs.contains(*n))
+        .map(|n| resolve(n).path)
+        .collect();
+    let mut outputs = resolved(&accesses.outputs);
+    outputs.retain(|p| !(aliases.contains(p) && birth(p).is_ok_and(|born| born <= since)));
     let mut inspector = Inspector {
         build: build.map(|folder| resolve(&absolute(start, &folder)).path),
-        outputs: resolved(&accesses.outputs),
+        outputs,
         changed: resolved(&accesses.changed),
         report,
         checkout,
-        start,
         since,
         digest,
     };

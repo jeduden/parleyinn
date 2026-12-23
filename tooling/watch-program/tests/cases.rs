@@ -13,8 +13,12 @@ mod support;
 
 use std::io::{Read, Write};
 use std::os::unix::net::UnixListener;
+use std::time::{Duration, Instant};
 
 use support::World;
+
+/// How long the service waits for its client.
+const DEADLINE: Duration = Duration::from_secs(60);
 
 /// The research's probe program: each argument reads one way.
 const PROBE: &str = r#"
@@ -127,13 +131,10 @@ fn case_09_an_io_uring_is_refused() {
     let probe = world.probe(PROBE, &[]);
     let report = world.watch(&[&probe, "uring"]);
 
-    // Where the kernel refuses io_uring there is no hidden open, and
-    // nothing to refuse. The refusal of a setup that succeeded is held
-    // from a trace by the unit tests, on every kernel.
-    let refused = report.status == Some(3);
-    let expected: &[&str] = if refused { &["failed"] } else { &["io-uring"] };
-    assert_eq!(report.reasons(), expected, "{report:?}");
-    assert_eq!(report.complete(), refused, "{report:?}");
+    // A kernel that refuses io_uring cannot show this case.
+    assert_eq!(report.status, Some(0), "io_uring_setup refused: {report:?}");
+    assert_eq!(report.reasons(), ["io-uring"], "{report:?}");
+    assert!(!report.complete(), "{report:?}");
 }
 
 #[test]
@@ -166,14 +167,24 @@ fn case_13_a_service_that_reads_for_the_check_is_refused() {
     let socket = world.path("daemon.sock");
     let listener = UnixListener::bind(&socket).unwrap();
     // Not joined: a check that never connects must fail, not hang.
+    listener.set_nonblocking(true).unwrap();
     std::thread::spawn(move || {
-        let (mut client, _) = listener.accept().unwrap();
+        let until = Instant::now() + DEADLINE;
+        let mut client = loop {
+            match listener.accept() {
+                Ok((client, _)) => break client,
+                Err(_) if Instant::now() < until => std::thread::sleep(DEADLINE / 6000),
+                Err(e) => panic!("no client: {e}"),
+            }
+        };
+        client.set_nonblocking(false).unwrap();
+        client.set_read_timeout(Some(DEADLINE)).unwrap();
         let mut path = String::new();
         client.read_to_string(&mut path).unwrap();
         client.write_all(&std::fs::read(path).unwrap()).unwrap();
     });
     let ask = format!(
-        "import socket\ns=socket.socket(socket.AF_UNIX)\ns.connect('{socket}')\n\
+        "import socket\ns=socket.socket(socket.AF_UNIX)\ns.settimeout(60)\ns.connect('{socket}')\n\
          s.sendall(b'data/static.txt')\ns.shutdown(1)\nprint(s.recv(99))"
     );
     let report = world.watch(&["python3", "-c", &ask]);

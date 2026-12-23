@@ -10,8 +10,9 @@
 //! The check gets `PATH`, `HOME`, `TMPDIR`, `LANG`, `CARGO_HOME`,
 //! `RUSTUP_HOME`, `CARGO_TARGET_DIR` and each variable `--env` names, and
 //! nothing on stdin. `--timeout` stops it after that many seconds, an
-//! hour when unset. The exit status is the check's, 124 when stopped and
-//! 125 when `strace` did not run it.
+//! hour when unset. The exit status is the check's, 124 when it outran
+//! its time and 125 when `strace` did not run it. A check stopped for a
+//! process it left behind keeps its own status.
 //!
 //! The report holds `command`, `environment`, `opened` and `programs`
 //! with their digests, the `names` looked up with what was found, the
@@ -248,7 +249,7 @@ where
     let path = value("PATH").unwrap_or_default();
     let (program, missed) = find(&options.command[0], &path, start)?;
     if let Some(folder) = value("CARGO_TARGET_DIR")
-        && !Path::new(&absolute(start, &folder)).starts_with(&checkout)
+        && !Path::new(&inspect::resolve(&absolute(start, &folder)).path).starts_with(&checkout)
     {
         report.refuse(Reason::OtherCheckout, format!("build folder {folder}"));
     }

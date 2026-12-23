@@ -1,4 +1,8 @@
 use super::*;
+use crate::program::tests::elf32;
+use crate::report::NotStored;
+use std::ffi::OsStr;
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::symlink;
 use testkit::TempDir;
 
@@ -202,11 +206,12 @@ fn a_folder_that_cannot_be_listed_again_is_refused() {
 #[test]
 fn a_script_brings_its_interpreter_and_that_ones_loader() {
     let tree = Tree::new();
-    let script = tree.write("w/s", "#!inner\n");
-    let inner = tree.write(
-        "w/inner",
-        &format!("#!{}\n", std::env::current_exe().unwrap().display()),
-    );
+    let inner = tree.at("w/inner");
+    let loader = tree.write("w/ld", "x");
+    let mut elf = loader.clone().into_bytes();
+    elf.push(0);
+    fs::write(&inner, elf32(&elf)).unwrap();
+    let script = tree.write("w/s", &format!("#!{inner}\n"));
     let mut accesses = Accesses::default();
     accesses.programs.insert(script.clone());
 
@@ -214,8 +219,21 @@ fn a_script_brings_its_interpreter_and_that_ones_loader() {
 
     let program = &report.programs[&script];
     assert_eq!(program.interpreter.as_ref(), Some(&inner));
-    let loader = program.loader.as_ref().unwrap();
-    assert!(report.opened.contains_key(loader), "{report:?}");
+    assert_eq!(program.loader.as_ref(), Some(&loader));
+    assert!(report.opened.contains_key(&loader), "{report:?}");
+    assert_eq!(reasons(&report), []);
+}
+
+#[test]
+fn a_relative_interpreter_is_refused_as_its_folder_is_unknown() {
+    let tree = Tree::new();
+    let mut accesses = Accesses::default();
+    accesses.programs.insert(tree.write("w/s", "#!inner\n"));
+    tree.write("w/inner", "x");
+
+    let report = tree.inspect(accesses);
+
+    assert_eq!(reasons(&report), [Reason::TraceUnreadable]);
 }
 
 #[test]
@@ -237,7 +255,6 @@ fn a_file_that_cannot_be_read_again_is_refused() {
     let mut inspector = Inspector {
         report: &mut report,
         checkout: "/",
-        start: "/",
         since: (i64::MAX, 0),
         outputs: BTreeSet::new(),
         changed: BTreeSet::new(),
@@ -252,8 +269,9 @@ fn a_file_that_cannot_be_read_again_is_refused() {
 
 #[test]
 fn a_path_has_a_stamp() {
-    assert!(stamp(Path::new("/")).unwrap().0 > 0);
-    assert!(stamp(Path::new("/nonexistent")).is_err());
+    let tree = Tree::new();
+    assert!(stamp(Path::new(&tree.at("w"))).unwrap().0 > 0);
+    assert!(stamp(Path::new(&tree.at("gone"))).is_err());
 }
 
 #[test]
@@ -300,7 +318,7 @@ fn a_tag_outside_the_checkout_marks_no_build_folder() {
 #[test]
 fn a_started_program_has_its_digest() {
     let tree = Tree::new();
-    let script = tree.write("w/s", "#!/bin/sh\n");
+    let script = tree.write("w/s", "data");
     let mut accesses = Accesses::default();
     accesses.programs.insert(script.clone());
 
@@ -351,14 +369,17 @@ fn a_read_of_what_is_no_file_is_refused_unless_it_is_harmless_or_the_checks_own(
     assert_eq!(reasons(&report), [Reason::SpecialFile]);
     assert!(!report.opened.contains_key(&special));
 
-    let device = tree.inspect(opened("/dev/kmsg"));
-    assert_eq!(reasons(&device), [Reason::SpecialFile]);
-
-    for harmless in ["/dev/null", "/dev/urandom", "/dev/fd/0", "/proc/version"] {
-        let report = tree.inspect(opened(harmless));
-        assert_eq!(reasons(&report), [], "{harmless}");
-        assert_eq!(report.opened[harmless], None, "{harmless}");
+    // Judged by name alone: the machine's devices are not read.
+    for name in ["/dev/null", "/dev/urandom", "/dev/fd/0", "/proc/version"] {
+        assert!(harmless(name), "{name}");
     }
+    for name in ["/dev/kmsg", "/dev/sda", "/dev/nullx"] {
+        assert!(!harmless(name), "{name}");
+    }
+    let gone = "/proc/0/none";
+    let report = tree.inspect(opened(gone));
+    assert_eq!(reasons(&report), []);
+    assert_eq!(report.opened[gone], None);
 
     let mut own = opened(&special);
     own.outputs.insert(special.clone());
@@ -416,7 +437,6 @@ fn a_program_whose_digest_fails_is_refused() {
     let mut inspector = Inspector {
         report: &mut report,
         checkout: &checkout,
-        start: "/",
         since: (i64::MAX, 0),
         outputs: BTreeSet::new(),
         changed: BTreeSet::new(),
@@ -481,4 +501,77 @@ fn the_running_systems_file_is_nothing_the_check_made() {
 
     assert_eq!(reasons(&report), []);
     assert_eq!(report.names["/dev/null"].kind, Kind::Other);
+}
+
+#[test]
+fn an_opened_file_that_cannot_be_looked_at_is_refused() {
+    let tree = Tree::new();
+
+    let report = tree.inspect(opened(&tree.at("w/gone")));
+
+    assert_eq!(reasons(&report), [Reason::TraceUnreadable]);
+}
+
+#[test]
+fn a_name_that_cannot_be_looked_at_is_not_called_absent() {
+    let tree = Tree::new();
+    let long = tree.at(&format!("w/{}", "x".repeat(300)));
+
+    let report = tree.inspect(names(&[(&long, None)]));
+
+    assert_eq!(reasons(&report), [Reason::TraceUnreadable]);
+    assert!(!report.names.contains_key(&long));
+}
+
+#[test]
+fn a_link_target_or_listed_name_that_is_not_text_is_refused() {
+    let tree = Tree::new();
+    let odd = OsStr::from_bytes(b"\xff");
+    let link = tree.at("w/link");
+    symlink(odd, &link).unwrap();
+    let report = tree.inspect(names(&[(&link, None)]));
+    assert_eq!(reasons(&report), [Reason::TraceUnreadable]);
+
+    fs::create_dir_all(tree.at("w/d")).unwrap();
+    fs::write(Path::new(&tree.at("w/d")).join(odd), "").unwrap();
+    let mut accesses = Accesses::default();
+    accesses.listed.insert(tree.at("w/d"));
+    assert_eq!(reasons(&tree.inspect(accesses)), [Reason::InputChanged]);
+}
+
+#[test]
+fn what_the_trace_refused_reaches_the_report() {
+    let tree = Tree::new();
+    let mut accesses = Accesses::default();
+    let refusal = NotStored::new(Reason::IoUring, "io_uring_setup");
+    accesses.not_stored.insert(refusal.clone());
+
+    let report = tree.inspect(accesses);
+
+    assert_eq!(report.not_stored.into_iter().collect::<Vec<_>>(), [refusal]);
+}
+
+#[test]
+fn a_changed_file_is_refused_even_where_the_check_wrote() {
+    let tree = Tree::new();
+    let file = tree.write("w/f", "x");
+    let mut accesses = names(&[(&file, Some(true))]);
+    accesses.changed.insert(file);
+
+    let report = tree.inspect_since(accesses, (0, 0));
+
+    assert_eq!(reasons(&report), [Reason::InputChanged]);
+}
+
+#[test]
+fn a_file_read_under_another_spelling_of_a_later_overwrite_stays_an_input() {
+    let tree = Tree::new();
+    let file = tree.write("w/f", "x");
+    fs::create_dir_all(tree.at("w/d")).unwrap();
+    let mut accesses = opened(&tree.at("w/d/../f"));
+    accesses.outputs.insert(file.clone());
+
+    let report = tree.inspect(accesses);
+
+    assert!(report.opened.contains_key(&file), "{report:?}");
 }

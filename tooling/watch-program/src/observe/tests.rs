@@ -328,3 +328,14 @@ fn a_name_that_may_have_been_made_and_is_then_removed_or_replaced_is_refused() {
         assert_eq!(reasons(&seen), [Reason::TraceUnreadable], "{after}");
     }
 }
+
+#[test]
+fn a_message_to_any_other_family_is_a_service_call() {
+    for family in ["AF_VSOCK", "0x99 /* AF_??? */"] {
+        let got = observe(&[format!("1 connect(3, {{sa_family={family}}}, 16) = 0")]);
+
+        assert_eq!(got.not_stored.len(), 1, "{family}");
+    }
+    let got = observe(&["1 connect(3, {sa_family=AF_UNSPEC}, 16) = 0".to_owned()]);
+    assert!(got.not_stored.is_empty());
+}

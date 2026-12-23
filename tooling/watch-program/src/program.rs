@@ -90,4 +90,4 @@ fn loader(file: &mut (impl Read + Seek), head: &[u8]) -> io::Result<Needs> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

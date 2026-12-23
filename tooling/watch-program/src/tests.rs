@@ -291,3 +291,29 @@ fn a_file_on_the_path_that_cannot_run_is_passed_over() {
     assert_eq!(program, "/bin/sh");
     assert_eq!(missed, [format!("{first}/sh")]);
 }
+
+#[test]
+fn a_build_folder_reached_out_of_the_checkout_is_named() {
+    for folder in ["../other", "link/target", "sub/../../other"] {
+        let mut faked = Faked::new("1 +++ exited with 0 +++\n");
+        faked.env = vec![("CARGO_TARGET_DIR", folder.to_owned())];
+        std::os::unix::fs::symlink("..", faked.dir.path().join("link")).unwrap();
+
+        let (_, report, terminal) = faked.run();
+
+        assert_eq!(
+            report["not_stored"][0]["reason"], "other-checkout",
+            "{folder}: {terminal}"
+        );
+    }
+}
+
+#[test]
+fn a_build_folder_inside_the_checkout_is_not() {
+    let mut faked = Faked::new("1 +++ exited with 0 +++\n");
+    faked.env = vec![("CARGO_TARGET_DIR", "sub/../target".to_owned())];
+
+    let (_, _, terminal) = faked.run();
+
+    assert_eq!(terminal, "");
+}
