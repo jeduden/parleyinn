@@ -802,6 +802,11 @@ fn purged_and_held_acts_are_read_together_in_seq_order() {
     carry_out(&mut f.store, &f.node, &got.plans, None, &mut OsEntropy).unwrap();
     let second = take(&mut f, &pin_add("r"));
     let device = f.node.device_writer();
+    let damaged = NewEvent {
+        content: json!({"not": "a tombstone"}),
+        ..line(7, EventKind::Tombstone)
+    };
+    f.store.append(device, &[damaged]).unwrap();
 
     let acts = kept::acts(&f.store, &[device], device).unwrap();
 
