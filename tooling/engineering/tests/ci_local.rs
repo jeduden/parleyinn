@@ -47,8 +47,14 @@ fn git(dir: &Path, args: &[&str]) {
 }
 
 fn ci_local(dir: &Path) {
+    ci_local_from(dir, "exec bash \"$0\" \"$@\"");
+}
+
+/// Runs the script from the bash command `parent`, which gets the
+/// script and its arguments as `$0` and `$@`.
+fn ci_local_from(dir: &Path, parent: &str) {
     let out = Command::new("bash")
-        .args(["scripts/ci-local.sh", "--base", "HEAD"])
+        .args(["-c", parent, "scripts/ci-local.sh", "--base", "HEAD"])
         .current_dir(dir.join("repo"))
         .env("HOME", dir.join("home"))
         .env_remove("CARGO_TARGET_DIR")
@@ -87,4 +93,18 @@ fn a_later_gate_is_pointed_at_the_release_builds_an_earlier_one_made() {
     );
 
     ci_local(dir.path());
+}
+
+/// Under an agent harness the core takes that harness's process for its
+/// own (PRV-15), so a gate gets a process tree with none above it.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_gate_run_under_an_agent_harness_sees_no_harness_process_above_it() {
+    let dir = scratch(
+        "tree|fast|-|ws|p=$$; while [ \"$p\" -gt 0 ]; do \
+         a=; read -r -d '' a < /proc/$p/cmdline; if [ \"$a\" = claude ]; then exit 1; fi; \
+         p=$(sed 's/.*) . //' /proc/$p/stat); p=${p%% *}; done|=\n",
+    );
+
+    ci_local_from(dir.path(), "exec -a claude bash -c 'bash \"$0\" \"$@\"; exit $?' \"$0\" \"$@\"");
 }
