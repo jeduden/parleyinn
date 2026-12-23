@@ -3,7 +3,7 @@
 //! a redaction ran under. A change to a pattern, or a rule added or
 //! taken away, raises [`REDACTION_RULE_SET_VERSION`].
 
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use regex_automata::meta::Regex;
 use regex_automata::{Anchored, Input};
@@ -50,9 +50,10 @@ pub struct RedactionRule {
     name: String,
     pattern: String,
     regex: Regex,
-    /// What a long text is walked with, compiled when one first asks;
-    /// none when it does not compile, though the pattern did.
-    program: OnceLock<Option<Program>>,
+    /// What a long text is walked with, compiled when one first asks and
+    /// shared by its clones; none when it does not compile, though the
+    /// pattern did.
+    program: Arc<OnceLock<Option<Program>>>,
 }
 
 impl RedactionRule {
@@ -74,7 +75,7 @@ impl RedactionRule {
             name: name.to_owned(),
             pattern: pattern.to_owned(),
             regex,
-            program: OnceLock::new(),
+            program: Arc::default(),
         })
     }
 

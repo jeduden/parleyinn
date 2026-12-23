@@ -140,7 +140,7 @@ fn an_empty_match_at_a_start_is_no_match() {
 /// A rule that matches, but that a long text cannot be walked with.
 pub(crate) fn unwalkable() -> RedactionRule {
     let mut rule = RedactionRule::new("unwalkable", "secret").unwrap();
-    rule.program = std::sync::OnceLock::from(None);
+    rule.program = std::sync::Arc::new(std::sync::OnceLock::from(None));
 
     rule
 }
@@ -154,6 +154,8 @@ fn a_rule_is_walked_with_the_pattern_it_matches() {
             .is_some_and(|p| p.exceeds(2) && !p.exceeds(3))
     );
     assert!(unwalkable().program().is_none());
+    let (clone, own) = (rule.clone(), rule.program().unwrap());
+    assert!(std::ptr::eq(clone.program().unwrap(), own));
 }
 
 #[test]
