@@ -335,19 +335,32 @@ pub fn due(logs: &[Log], recorded: &[RunEnd]) -> Vec<RunEnd> {
     due
 }
 
+/// What a device seat holds of run ends.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Recorded {
+    pub ends: Vec<RunEnd>,
+    /// How many of its run ends do not read, and so are left out (I6).
+    pub unread: usize,
+}
+
 /// The run ends this node's device seat, `device`, holds, in seq
 /// order; no other writer's are this node's (I8).
 ///
 /// # Errors
 ///
 /// Fails when the store cannot be read.
-pub fn recorded(store: &Store, device: WriterId) -> Result<Vec<RunEnd>, StoreError> {
-    let mut ends = Vec::new();
-    store.visit_log(device, &|kind, _| kind == EventKind::RunEnd, &mut |event| {
-        ends.extend(event.content.as_ref().and_then(RunEnd::parse))
-    })?;
+pub fn recorded(store: &Store, device: WriterId) -> Result<Recorded, StoreError> {
+    let mut held = Recorded::default();
+    store.visit_log(
+        device,
+        &|kind, _| kind == EventKind::RunEnd,
+        &mut |event| match event.content.as_ref().and_then(RunEnd::parse) {
+            Some(end) => held.ends.push(end),
+            None => held.unread += 1,
+        },
+    )?;
 
-    Ok(ends)
+    Ok(held)
 }
 
 /// The log of each writer of this node's own runs in `store`, for the
@@ -389,6 +402,8 @@ impl ReadLog {
 pub struct Tracker {
     writers: BTreeMap<WriterId, ReadLog>,
     recorded: Option<Vec<RunEnd>>,
+    /// The recorded run ends that did not read, until taken.
+    unread: usize,
 }
 
 impl Tracker {
@@ -434,6 +449,12 @@ impl Tracker {
             .collect()
     }
 
+    /// How many recorded run ends did not read since the last call, for
+    /// the caller to count (I6).
+    pub fn take_unread(&mut self) -> usize {
+        std::mem::take(&mut self.unread)
+    }
+
     /// Records in the device seat of `node` each run end the runs of the
     /// harness sessions `harness_sessions` call for and the record holds
     /// none of; how many it recorded.
@@ -452,7 +473,11 @@ impl Tracker {
         self.read(store, &node.device().public(), Some(harness_sessions))?;
         let held = match self.recorded.take() {
             Some(held) => held,
-            None => recorded(store, device)?,
+            None => {
+                let held = recorded(store, device)?;
+                self.unread += held.unread;
+                held.ends
+            }
         };
         let logs = self.logs(Some(harness_sessions));
         let held = self.recorded.insert(held);

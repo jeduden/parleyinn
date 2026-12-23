@@ -346,7 +346,9 @@ impl Held {
     }
 
     fn ends(&self) -> Vec<RunEnd> {
-        recorded(&self.store, self.node.device_writer()).unwrap()
+        recorded(&self.store, self.node.device_writer())
+            .unwrap()
+            .ends
     }
 
     fn logs(&self) -> Vec<Log> {
@@ -402,6 +404,27 @@ fn a_tracker_reads_on_once_a_writer_s_harness_session_is_asked_for() {
     let after = held.record(&mut tracker, "s", &mut OsEntropy).unwrap();
 
     assert_eq!((before, after), (0, 1));
+}
+
+#[test]
+fn a_recorded_run_end_that_does_not_read_is_counted_once() {
+    let mut held = Held::reported();
+    let unread = NewEvent {
+        kind: EventKind::RunEnd,
+        provenance: Provenance::Structural,
+        content: json!({"cause": "background_end"}),
+        commitment_key: CommitmentKey::from_bytes([1; 32]),
+        transcript_timestamp: None,
+    };
+    let device = held.node.device_writer();
+    held.store.append(device, &[unread]).unwrap();
+    let mut tracker = Tracker::default();
+
+    let count = held.record(&mut tracker, "s", &mut OsEntropy).unwrap();
+
+    assert_eq!(count, 1);
+    assert_eq!(recorded(&held.store, device).unwrap().unread, 1);
+    assert_eq!((tracker.take_unread(), tracker.take_unread()), (1, 0));
 }
 
 #[test]

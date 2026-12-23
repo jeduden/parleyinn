@@ -70,6 +70,39 @@ fn an_ingested_transcript_s_spans_are_listed() {
 }
 
 #[test]
+fn a_run_end_that_does_not_read_is_reported_and_no_device_key_fails() {
+    let process = Process::new();
+    let path = process.transcript("x\n");
+    let (code, _, err) = process.invoke(&["ingest", "--path", &path], &DEV);
+    assert_eq!(code, crate::EXIT_OK, "{err}");
+    process.with_context(&DEV, |ctx| {
+        let home = ctx.home().unwrap();
+        let mut store = store::Store::open(&home.store()).unwrap();
+        let node = administration::node::Node::find(&home, &store).unwrap();
+        let unread = store::NewEvent {
+            kind: record::event::EventKind::RunEnd,
+            provenance: record::event::Provenance::Structural,
+            content: serde_json::json!({}),
+            commitment_key: record::commitment::CommitmentKey::from_bytes([1; 32]),
+            transcript_timestamp: None,
+        };
+        store.append(node.device_writer(), &[unread]).unwrap();
+    });
+
+    let (code, _, err) = process.invoke(&["landmark", "list"], &DEV);
+    assert_eq!(code, crate::EXIT_OK, "{err}");
+    assert!(err.contains("1 recorded run ends do not read"), "{err}");
+
+    rusqlite::Connection::open(process.parinn_home().join("store.db"))
+        .unwrap()
+        .execute("DELETE FROM seats", [])
+        .unwrap();
+    let (code, _, err) = process.invoke(&["landmark", "list"], &DEV);
+    assert_eq!(code, crate::EXIT_FAILURE);
+    assert!(err.starts_with("parinn landmark list: "), "{err}");
+}
+
+#[test]
 fn a_newer_store_or_a_loose_home_fails_saying_why() {
     let process = Process::new();
     let path = process.transcript("x\n");

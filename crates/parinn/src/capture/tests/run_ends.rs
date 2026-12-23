@@ -1,5 +1,7 @@
 //! Live ingest's record of run ends (LMK-01).
 
+use administration::node::Node;
+
 use super::*;
 
 #[test]
@@ -12,4 +14,76 @@ fn run_ends_that_cannot_be_recorded_are_audited() {
     running.record_run_ends();
 
     assert_eq!(f.counted(), ["live_ingest_failed"]);
+}
+
+/// Binds a harness session whose foreground subagent reported.
+fn bound_report(f: &Fixture) {
+    let report = json!({"type": "user", "sessionId": SESSION,
+        "toolUseResult": {"status": "completed", "agentId": "a"},
+        "message": {"content": [{"type": "tool_result", "tool_use_id": "c"}]}});
+    let child = json!({"type": "assistant", "sessionId": SESSION, "agentId": "a",
+        "message": {"content": []}});
+    std::fs::write(f.main(), format!("{report}\n")).unwrap();
+    std::fs::write(f.subagent("a"), format!("{child}\n")).unwrap();
+    let mut store = Store::open(&f.home.store()).unwrap();
+    Node::open(&f.home, &mut store, &mut OsEntropy).unwrap();
+    f.bind(SESSION, &f.main(), HARNESS);
+}
+
+/// The run ends the node's device seat holds.
+fn held(f: &Fixture) -> ingest::run_end::Recorded {
+    let store = Store::open(&f.home.store()).unwrap();
+    let node = Node::find(&f.home, &store).unwrap();
+    ingest::run_end::recorded(&store, node.device_writer()).unwrap()
+}
+
+#[test]
+fn a_read_that_gains_a_report_records_the_run_end() {
+    let f = Fixture::new();
+    bound_report(&f);
+
+    let mut running = f.running(Some(HARNESS), None);
+    running.bind();
+
+    running.poll();
+
+    assert_eq!(held(&f).ends.len(), 1, "{:?}", f.counted());
+}
+
+#[test]
+fn a_recorded_run_end_that_does_not_read_is_audited() {
+    let f = Fixture::new();
+    bound_report(&f);
+    let mut store = Store::open(&f.home.store()).unwrap();
+    let node = Node::find(&f.home, &store).unwrap();
+    let unread = store::NewEvent {
+        kind: record::event::EventKind::RunEnd,
+        provenance: record::event::Provenance::Structural,
+        content: json!({}),
+        commitment_key: record::commitment::CommitmentKey::from_bytes([1; 32]),
+        transcript_timestamp: None,
+    };
+    store.append(node.device_writer(), &[unread]).unwrap();
+
+    let mut running = f.running(Some(HARNESS), None);
+    running.bind();
+
+    running.poll();
+
+    let counted = f.counted();
+    assert!(
+        counted.contains(&"live_ingest_failed".to_owned()),
+        "{counted:?}"
+    );
+}
+
+#[test]
+fn a_read_that_gains_nothing_records_no_run_end() {
+    // A home no node started in: recording would fail, and be audited.
+    let f = Fixture::new();
+    f.home.create().unwrap();
+
+    f.running(Some(HARNESS), None).poll();
+
+    assert_eq!(f.counted(), Vec::<String>::new());
 }

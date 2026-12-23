@@ -450,6 +450,14 @@ impl Running {
                     .record(&mut store, &node, &harness_sessions, &mut OsEntropy)
                     .map_err(|e| e.to_string())
             });
+        if self.ends.take_unread() > 0 {
+            self.audit(&Occurrence::Degraded {
+                kind: Kind::Failed,
+                counter: Counter::LiveIngestFailed,
+                operation: "mcp",
+                detail: "a recorded run end does not read and closes no span",
+            });
+        }
         if let Err(e) = recorded {
             tracing::warn!(error = e.as_str(), "record run ends");
             self.audit(&Occurrence::Degraded {

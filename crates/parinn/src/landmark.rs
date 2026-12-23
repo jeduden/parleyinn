@@ -45,20 +45,27 @@ pub(crate) fn landmark(
         Ok(node) => node,
         Err(e) => return failed("landmark list", &e, stderr),
     };
-    let spans = match spans(&store, &node) {
-        Ok(spans) => spans,
+    let (spans, unread) = match spans(&store, &node) {
+        Ok(read) => read,
         Err(e) => return store_failed(ctx, "landmark list", &e, stderr),
     };
+    if unread > 0 {
+        let _ = writeln!(
+            stderr,
+            "parinn landmark list: {unread} recorded run ends do not read and close no span"
+        );
+    }
 
     written(writeln!(stdout, "{}", shown(&spans, as_json)), stderr)
 }
 
-/// The spans of the runs `node` records itself.
-fn spans(store: &Store, node: &Node) -> Result<Vec<Span>, StoreError> {
-    Ok(derive(
-        &run_end::logs(store, &node.device().public())?,
-        &run_end::recorded(store, node.device_writer())?,
-    ))
+/// The spans of the runs `node` records itself, and how many of its run
+/// ends do not read.
+fn spans(store: &Store, node: &Node) -> Result<(Vec<Span>, usize), StoreError> {
+    let logs = run_end::logs(store, &node.device().public())?;
+    let held = run_end::recorded(store, node.device_writer())?;
+
+    Ok((derive(&logs, &held.ends), held.unread))
 }
 
 /// The list as printed: one object, or a line for each span.
