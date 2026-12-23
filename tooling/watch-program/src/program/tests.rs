@@ -97,3 +97,12 @@ fn a_pipe_or_a_device_is_refused_without_waiting_for_a_writer() {
         assert_eq!(error.to_string(), "not a file", "{path}");
     }
 }
+
+#[test]
+fn a_cut_off_elf_program_is_an_error_and_not_taken_to_need_nothing() {
+    let whole = elf32(b"/lib/ld.so\0");
+    // In the program headers, and in the loader's name.
+    for len in [60, 90, whole.len() - 4] {
+        assert!(needs_of(&whole[..len]).is_err(), "{len}");
+    }
+}

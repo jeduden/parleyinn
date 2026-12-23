@@ -11,14 +11,15 @@
 //! `RUSTUP_HOME`, `CARGO_TARGET_DIR` and each variable `--env` names, and
 //! nothing on stdin. `--timeout` stops it after that many seconds, an
 //! hour when unset. The exit status is the check's, 124 when it outran
-//! its time and 125 when `strace` did not run it. A check stopped for a
-//! process it left behind keeps its own status.
+//! its time and 125 when `strace` did not run it to an end. A check
+//! stopped for a process it left behind keeps its own status.
 //!
 //! The report holds `command`, `environment`, `opened` and `programs`
 //! with their digests, the `names` looked up with what was found, the
 //! listed `folders`, `complete`, and `not_stored`: each reason no pass of
-//! the run may be stored, also named on stderr. A file the check made is
-//! no input and is left out.
+//! the run may be stored, also named on stderr. ENG-48's report holds each
+//! file the check opened; one the check itself made is no input of it, so
+//! `opened` leaves it out.
 //!
 //! It refuses on doubt: a run that failed, was killed or timed out, left
 //! a process behind, was handed a descriptor above 2, bound, reached or
@@ -45,8 +46,13 @@
 //! and that lies under `CARGO_TARGET_DIR`, or under a folder of the
 //! checkout holding `CACHEDIR.TAG`. Cargo reuses what it built before
 //! without reading the sources again, so only a run with an empty build
-//! folder can be stored. A build folder that only cargo's configuration
-//! names, outside the checkout, is not recognised.
+//! folder can be stored.
+//!
+//! `other-checkout`: the run read, listed or wrote outside the checkout
+//! in another checkout or in a build folder, whatever named it: a folder
+//! holding `CACHEDIR.TAG`, `.rustc_info.json` or `.cargo-lock`. The
+//! registry and git caches of `CARGO_HOME` and all of `RUSTUP_HOME` are
+//! no build folders.
 
 mod descriptors;
 mod inspect;
@@ -87,6 +93,9 @@ const BASE: &[&str] = &[
 /// The exit status when the check outran its time.
 const TIMED_OUT: u8 = 124;
 
+/// The exit status when `strace` did not run the check to an end.
+const NOT_RUN: u8 = 125;
+
 #[derive(Debug)]
 pub enum Error {
     Usage(String),
@@ -102,7 +111,7 @@ impl Error {
         match self {
             Self::Usage(_) => 2,
             Self::NotFound(_) => 127,
-            Self::Io(..) | Self::NotWatched => 125,
+            Self::Io(..) | Self::NotWatched => NOT_RUN,
         }
     }
 }
@@ -303,7 +312,7 @@ where
     let status = ended.status;
     let status = match ended.stopped {
         Some(Reason::TimedOut) => TIMED_OUT,
-        Some(_) => finished.unwrap_or(TIMED_OUT),
+        Some(_) => finished.unwrap_or(NOT_RUN),
         None => status
             .code()
             .and_then(|code| u8::try_from(code).ok())

@@ -55,12 +55,19 @@ pub fn resolve(path: &str) -> Resolved {
             continue;
         }
         let next = absolute(&at, &part);
-        let target = (!volatile(&next))
-            .then(|| fs::read_link(&next).ok())
-            .flatten();
-        let Some(target) = target else {
-            at = next;
-            continue;
+        let target = match (!volatile(&next)).then(|| fs::read_link(&next)) {
+            Some(Ok(target)) => target,
+            // Anything but "no link" or "nothing there" hides one.
+            read => {
+                if let Some(Err(e)) = read
+                    && e.kind() != io::ErrorKind::InvalidInput
+                    && !missing(&e)
+                {
+                    odd = Some(next.clone());
+                }
+                at = next;
+                continue;
+            }
         };
         // The kernel stops at forty links; so does this walk.
         if links.len() >= 40 {
@@ -175,6 +182,26 @@ fn repository(path: &str) -> Option<&Path> {
         .find(|folder| holds(folder, ".git"))
 }
 
+/// What cargo leaves at the top of a build folder, or of one of its
+/// profiles.
+const BUILD_MARKS: [&str; 3] = ["CACHEDIR.TAG", ".rustc_info.json", ".cargo-lock"];
+
+/// The folders of the toolchain that hold such a mark and no build: the
+/// registry and git caches of cargo's home, and rustup's.
+fn caches(report: &FileAccessReport) -> Vec<String> {
+    let value = |name: &str| report.environment.get(name).cloned().flatten();
+    let home = |name: &str, under: &str| {
+        let under_home = || value("HOME").map(|home| absolute(&home, under));
+        value(name).or_else(under_home)
+    };
+    let cargo = home("CARGO_HOME", ".cargo");
+    let kept = cargo
+        .iter()
+        .flat_map(|c| ["registry", "git"].map(|k| absolute(c, k)));
+    let rustup = home("RUSTUP_HOME", ".rustup");
+    kept.chain(rustup).map(|f| resolve(&f).path).collect()
+}
+
 /// The names in the folder at `path`. One that is not text is an error.
 fn entries(path: &str) -> io::Result<Vec<String>> {
     fs::read_dir(path)?
@@ -199,6 +226,7 @@ struct Inspector<'a> {
     digest: Digester,
     /// The build folder the check was given.
     build: Option<String>,
+    caches: Vec<String>,
 }
 
 impl Inspector<'_> {
@@ -218,6 +246,24 @@ impl Inspector<'_> {
         if named.is_some_and(|b| path.starts_with(b)) || path.ancestors().skip(1).any(tagged) {
             let detail = path.display().to_string();
             self.report.refuse(Reason::EarlierBuild, detail);
+        }
+    }
+
+    /// Refuses a use of a build folder outside the checkout, however it
+    /// was named: another checkout may build into it.
+    fn shared(&mut self, path: &str) {
+        let path = resolve(path).path;
+        let at = Path::new(&path);
+        let cached = self.caches.iter().any(|c| at.starts_with(c));
+        // `/dev` stays in: `/dev/shm` holds real folders.
+        let system = at.starts_with("/proc") || at.starts_with("/sys");
+        if system || cached || at.starts_with(self.checkout) {
+            return;
+        }
+        let marked = |folder: &&Path| BUILD_MARKS.iter().any(|m| holds(folder, m));
+        if let Some(folder) = at.ancestors().find(marked) {
+            let detail = folder.display().to_string();
+            self.report.refuse(Reason::OtherCheckout, detail);
         }
     }
 
@@ -483,6 +529,7 @@ pub fn inspect(
         report.refuse(Reason::TraceUnreadable, detail);
     }
     let mut inspector = Inspector {
+        caches: caches(report),
         build: build.map(|folder| resolve(&absolute(start, &folder)).path),
         outputs,
         changed: resolved(&accesses.changed),
@@ -498,6 +545,11 @@ pub fn inspect(
     accesses.opened.iter().for_each(|p| inspector.opened(p));
     accesses.listed.iter().for_each(|p| inspector.listed(p));
     accesses.programs.iter().for_each(|p| inspector.program(p));
+    let used = accesses.opened.iter().chain(&accesses.programs);
+    let written = accesses.outputs.iter().chain(&accesses.changed);
+    for path in used.chain(&accesses.listed).chain(written) {
+        inspector.shared(path);
+    }
     report.not_stored.extend(accesses.not_stored);
 }
 

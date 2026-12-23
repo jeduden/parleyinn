@@ -133,8 +133,13 @@ impl Faked {
     fn run(&self) -> (Result<u8, Error>, serde_json::Value, String) {
         let mut terminal = Vec::new();
         let status = self.run_to(&mut terminal);
-        let report = fs::read(self.dir.path().join("report.json")).unwrap_or_default();
-        let report = serde_json::from_slice(&report).unwrap_or_default();
+        // No report is null; one that is there must be whole.
+        let path = self.dir.path().join("report.json");
+        let report = if path.is_file() {
+            serde_json::from_slice(&fs::read(path).unwrap()).unwrap()
+        } else {
+            serde_json::Value::Null
+        };
         (status, report, String::from_utf8(terminal).unwrap())
     }
 
@@ -219,15 +224,20 @@ fn what_the_machine_shows_is_named_on_the_terminal() {
 fn a_stopped_run_takes_its_status_from_the_checks_end() {
     for (trace, stopped, status) in [
         ("1 +++ exited with 5 +++\n", Reason::ProcessLeftBehind, 5),
-        ("1 a() = 0\n", Reason::ProcessLeftBehind, TIMED_OUT),
+        ("1 a() = 0\n", Reason::ProcessLeftBehind, NOT_RUN),
         ("1 +++ exited with 0 +++\n", Reason::TimedOut, TIMED_OUT),
     ] {
         let mut faked = Faked::new(trace);
         faked.stopped = Some(stopped);
 
-        let (got, report, _) = faked.run();
+        let (got, report, terminal) = faked.run();
 
         assert_eq!(got.unwrap(), status, "{trace}");
+        let named = format!("pass not stored, {}: /bin/true", stopped.name());
+        assert!(terminal.contains(&named), "{terminal}");
+        let reasons = report["not_stored"].as_array().unwrap();
+        let detail = |r: &serde_json::Value| r["detail"] == "/bin/true";
+        assert!(reasons.iter().any(detail), "{report}");
         assert_eq!(report["complete"], false);
     }
 }

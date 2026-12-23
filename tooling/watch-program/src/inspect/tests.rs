@@ -258,6 +258,7 @@ fn a_file_that_cannot_be_read_again_is_refused() {
         changed: BTreeSet::new(),
         digest: |_| Err(io::Error::other("unreadable")),
         build: None,
+        caches: Vec::new(),
     };
 
     inspector.file(&file);
@@ -304,13 +305,67 @@ fn a_file_an_earlier_run_built_is_refused_unless_this_run_made_it() {
 }
 
 #[test]
-fn a_tag_outside_the_checkout_marks_no_build_folder() {
-    let tree = Tree::new();
-    tree.write("cache/CACHEDIR.TAG", "x");
-    let mut accesses = Accesses::default();
-    accesses.opened.insert(tree.write("cache/f", "x"));
+fn a_build_folder_outside_the_checkout_is_refused_whoever_named_it() {
+    for marker in ["CACHEDIR.TAG", ".rustc_info.json", ".cargo-lock"] {
+        let tree = Tree::new();
+        tree.write(&format!("out/{marker}"), "x");
+        let file = tree.write("out/debug/lib", "x");
+        // Read warm, made cold, or only listed.
+        for set in [0, 1, 2] {
+            let mut accesses = Accesses::default();
+            match set {
+                0 => accesses.opened.insert(file.clone()),
+                1 => accesses.outputs.insert(file.clone()),
+                _ => accesses.listed.insert(tree.at("out/debug")),
+            };
 
-    assert_eq!(reasons(&tree.inspect(accesses)), []);
+            let report = tree.inspect(accesses);
+
+            assert_eq!(reasons(&report), [Reason::OtherCheckout], "{marker} {set}");
+            let detail = &report.not_stored.iter().next().unwrap().detail;
+            assert_eq!(*detail, tree.at("out"), "{marker} {set}");
+        }
+    }
+}
+
+#[test]
+fn a_tagged_cache_of_the_toolchain_is_no_build_folder() {
+    let tree = Tree::new();
+    for (name, value) in [
+        (
+            "home",
+            vec!["home/.cargo/registry", "home/.cargo/git", "home/.rustup"],
+        ),
+        ("set", vec!["c/registry", "c/git", "r"]),
+    ] {
+        let mut report = FileAccessReport::default();
+        let mut environment = |key: &str, path: &str| {
+            let value = Some(tree.at(path));
+            report.environment.insert(key.to_owned(), value);
+        };
+        environment("HOME", "home");
+        if name == "set" {
+            environment("CARGO_HOME", "c");
+            environment("RUSTUP_HOME", "r");
+        }
+        let mut accesses = Accesses::default();
+        for cache in value {
+            tree.write(&format!("{cache}/CACHEDIR.TAG"), "x");
+            accesses
+                .opened
+                .insert(tree.write(&format!("{cache}/f"), "x"));
+        }
+
+        inspect(
+            &mut report,
+            accesses,
+            &tree.at("w"),
+            &tree.at("w"),
+            (i64::MAX, 0),
+        );
+
+        assert_eq!(reasons(&report), [], "{name}");
+    }
 }
 
 #[test]
@@ -443,6 +498,7 @@ fn a_program_whose_digest_fails_is_refused() {
         changed: BTreeSet::new(),
         digest: |_| Err(io::Error::other("unreadable")),
         build: None,
+        caches: Vec::new(),
     };
 
     inspector.program(&script);
@@ -520,7 +576,9 @@ fn a_name_that_cannot_be_looked_at_is_not_called_absent() {
 
     let report = tree.inspect(names(&[(&long, None)]));
 
-    assert_eq!(reasons(&report), [Reason::TraceUnreadable]);
+    // Neither the link nor the entry can be told.
+    let both = [Reason::TraceUnreadable, Reason::TraceUnreadable];
+    assert_eq!(reasons(&report), both);
     assert!(!report.names.contains_key(&long));
 }
 
@@ -644,4 +702,33 @@ fn a_probe_that_fails_for_another_reason_counts_as_held() {
 
     assert!(holds(Path::new(&tree.at("w/loop")), ".git"));
     assert!(!holds(Path::new(&tree.at("w/none")), ".git"));
+}
+
+#[test]
+fn the_first_interpreter_is_named_and_the_chain_is_followed_only_so_far() {
+    let tree = Tree::new();
+    // Each script names the next; the sixth is past what the kernel does.
+    for step in (0..7).rev() {
+        let next = tree.at(&format!("w/s{}", step + 1));
+        tree.write(&format!("w/s{step}"), &format!("#!{next}\n"));
+    }
+    let script = tree.at("w/s0");
+    let mut accesses = Accesses::default();
+    accesses.programs.insert(script.clone());
+
+    let report = tree.inspect(accesses);
+
+    let program = &report.programs[&script];
+    assert_eq!(program.interpreter.as_ref(), Some(&tree.at("w/s1")));
+    assert!(report.opened.contains_key(&tree.at("w/s5")));
+    assert!(!report.opened.contains_key(&tree.at("w/s6")));
+}
+
+#[test]
+fn a_name_whose_link_cannot_be_read_is_not_taken_for_no_link() {
+    let tree = Tree::new();
+    let long = tree.at(&format!("w/{}", "a".repeat(300)));
+
+    assert!(resolve(&long).odd.is_some());
+    assert!(resolve(&tree.at("w/nothing")).odd.is_none());
 }

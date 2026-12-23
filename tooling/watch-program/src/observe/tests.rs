@@ -479,3 +479,58 @@ fn a_name_already_found_is_no_output_when_renamed_over() {
 
     assert!(!seen.outputs.contains("/w/in"), "{seen:?}");
 }
+
+#[test]
+fn each_call_that_makes_or_removes_takes_its_name_from_its_own_argument() {
+    let at = |dir: &str| format!("3{}", fd(dir));
+    for (line, holder) in [
+        (format!("1 unlinkat({}, {}, 0) = 0", at("/d"), x("f")), "/d"),
+        (format!("1 rmdir({}) = 0", x("f")), "/w"),
+        (
+            format!("1 mkdirat({}, {}, 0777) = 0", at("/d"), x("f")),
+            "/d",
+        ),
+        (format!("1 creat({}, 0666) = 3", x("f")), "/w"),
+        (
+            format!("1 mknodat({}, {}, S_IFIFO) = 0", at("/d"), x("f")),
+            "/d",
+        ),
+    ] {
+        let seen = observe(std::slice::from_ref(&line));
+
+        assert!(seen.changed.contains(holder), "{line}: {seen:?}");
+        assert!(seen.programs.is_empty(), "{line}");
+    }
+    let run = observe(&[format!("1 execveat({}, {}, [], 0) = 0", at("/d"), x("p"))]);
+
+    assert!(run.programs.contains("/d/p"), "{run:?}");
+    assert!(run.changed.is_empty(), "{run:?}");
+}
+
+#[test]
+fn only_a_call_that_needs_a_free_name_says_the_name_was_free() {
+    for (line, there) in [
+        (
+            format!(
+                "1 openat(AT_FDCWD, {}, O_WRONLY|O_CREAT|O_EXCL) = 3",
+                x("f")
+            ),
+            Some(false),
+        ),
+        (
+            format!(
+                "1 openat(AT_FDCWD, {}, O_WRONLY|O_CREAT|O_TRUNC) = 3",
+                x("f")
+            ),
+            None,
+        ),
+        (format!("1 creat({}, 0666) = 3", x("f")), None),
+        (format!("1 rename({}, {}) = 0", x("e"), x("f")), None),
+        (format!("1 mkdir({}, 0777) = 0", x("f")), Some(false)),
+    ] {
+        let seen = observe(std::slice::from_ref(&line));
+
+        assert!(seen.outputs.contains("/w/f"), "{line}");
+        assert_eq!(seen.names.get("/w/f").copied().flatten(), there, "{line}");
+    }
+}
