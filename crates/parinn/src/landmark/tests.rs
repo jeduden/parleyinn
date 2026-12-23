@@ -34,6 +34,9 @@ fn each_span_is_shown_with_its_range_start_and_state() {
     assert!(lines[1].ends_with("user_turn open"), "{text}");
     assert_eq!(shown(&[], false), "no span is recorded");
     let json: serde_json::Value = serde_json::from_str(&shown(&[span(true)], true)).unwrap();
+    assert_eq!(json["spans"][0]["run"], "s/a\u{1b}");
+    assert_eq!(json["spans"][0]["writer"], writer.to_string());
+    assert_eq!(json["spans"][0]["start"], "user_turn");
     assert_eq!(json["spans"][0]["from"], format!("{writer}:1"));
     assert_eq!(json["spans"][0]["to"], format!("{writer}:3"));
     assert_eq!(json["spans"][0]["closed"], true);

@@ -150,7 +150,7 @@ fn a_run_end_that_cannot_be_recorded_is_logged_as_the_error_with_its_cause() {
         .find(|l| l.to_string().contains("record run ends"))
         .map(ToString::to_string)
         .unwrap_or_default();
-    assert!(error.contains("Admin("), "{lines:?}");
+    assert!(error.contains("Admin(Key("), "{lines:?}");
 }
 
 #[test]
@@ -161,11 +161,14 @@ fn a_later_read_neither_reopens_the_store_nor_finds_the_node_again() {
     running.bind();
     running.poll();
     // With its key gone, finding the node again would fail, and be
-    // audited.
+    // audited; with its file gone, opening the store again would make an
+    // empty one.
     std::fs::remove_dir_all(f.home.keys()).unwrap();
+    std::fs::remove_file(f.home.store()).unwrap();
     let before = f.counted();
 
     running.record_run_ends();
 
     assert_eq!(f.counted(), before);
+    assert!(!f.home.store().exists());
 }

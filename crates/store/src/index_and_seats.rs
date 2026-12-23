@@ -466,7 +466,8 @@ impl Store {
             .conn
             .query_row("SELECT count(*) FROM seats", [], |r| r.get(0))?;
 
-        Ok(u64::try_from(count).unwrap_or(0))
+        // A count is never negative.
+        Ok(count.unsigned_abs())
     }
 
     /// Every seat, by writer id.
