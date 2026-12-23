@@ -36,6 +36,11 @@
 //! writer. A record that passes yields its causal order.
 
 mod algorithms;
+mod rooms;
+mod segments;
+
+use rooms::{derived_room, void_create_room_acts};
+use segments::tile;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -45,7 +50,7 @@ use key::key_event::{KeyEvent, NodeIdentityChange};
 use key::signing::PublicKey;
 use record::chain::{self, ChainError, Link};
 use record::commitment::commit;
-use record::digest::{Digest, RecordDigest, unhex};
+use record::digest::{Digest, RecordDigest};
 use record::event::{EventKind, Provenance};
 use record::id::{Address, RoomId, SeatId, WriterId};
 use serde_json::Value;
@@ -498,30 +503,6 @@ pub fn verify(store: &Store, node_key: &PublicKey) -> Result<Report, VerifyError
     })
 }
 
-/// The create room acts that name a room their seat does not derive.
-fn void_create_room_acts(
-    certs: &BTreeMap<WriterId, SeatCertificate>,
-    held: &BTreeMap<WriterId, Vec<Stored>>,
-) -> Vec<Address> {
-    let mut void = Vec::new();
-    for (writer, log) in held {
-        let acts = log
-            .iter()
-            .filter(|s| s.link.header.kind == EventKind::CreateRoom);
-        for stored in acts {
-            let derived = certs
-                .get(writer)
-                .zip(stored.content.as_ref())
-                .is_some_and(|(cert, act)| derived_room(&cert.seat_key, act) == Some(cert.room));
-            if !derived {
-                void.push(stored.link.header.address);
-            }
-        }
-    }
-
-    void
-}
-
 /// The ranges the tombstones of the record cover, each checked against
 /// the events it names.
 struct Purged(Vec<Tombstone>);
@@ -677,41 +658,6 @@ fn unread(e: StoreError, full: &dyn Fn(Address) -> String) -> VerifyError {
         },
         e => e.into(),
     }
-}
-
-/// Checks that `writer`'s `segments`, in seq order, tile its log of
-/// `len` events: each starts where the one before it ended, the last
-/// ends at its newest event, and only the last may be open.
-fn tile(writer: WriterId, segments: &[Segment], len: u64) -> Result<(), VerifyError> {
-    let fail = |reason: String| VerifyError::Segments { writer, reason };
-    let mut next = 1;
-    for (i, s) in segments.iter().enumerate() {
-        let first = s.first.get();
-        if first < next {
-            return Err(fail(format!(
-                "the segment from seq {first} overlaps the one before it"
-            )));
-        }
-        if first > next {
-            return Err(fail(format!("no segment holds seq {next}")));
-        }
-        if !s.closed && i + 1 < segments.len() {
-            return Err(fail(format!(
-                "the segment from seq {first} is open, though a later one follows it"
-            )));
-        }
-        if s.last.get() > len {
-            return Err(fail(format!(
-                "a segment runs past its newest event, seq {len}"
-            )));
-        }
-        next = s.last.get() + 1;
-    }
-    if next <= len {
-        return Err(fail(format!("no segment holds seq {next}")));
-    }
-
-    Ok(())
 }
 
 /// Checks that each seat was certified by a key with an inception, and
@@ -944,15 +890,6 @@ fn genesis(
     room.map(|_| inception.writer).ok_or(VerifyError::Genesis(
         "the personal room's id does not derive from its device seat's key and the nonce its create room act records",
     ))
-}
-
-/// The room a create room act names, when its id derives from the seat
-/// key `seat_key` and the nonce the act records.
-fn derived_room(seat_key: &PublicKey, act: &Value) -> Option<RoomId> {
-    let nonce = act["nonce"].as_str().and_then(|n| unhex(n).ok())?;
-    let room = RoomId::derive(seat_key.as_bytes(), &nonce);
-
-    (act["room"].as_str() == Some(room.to_string().as_str())).then_some(room)
 }
 
 /// The writers whose seat certificates the certificate records hold:
