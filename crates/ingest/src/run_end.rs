@@ -5,9 +5,10 @@
 //! runs a call in the background (REC-29), so an interim one ends
 //! nothing; every run of a harness session ends with that harness session.
 //!
-//! Whether a call still ran when a background-end line was written is
-//! read from the two lines' timestamps, so it does not depend on which
-//! read saw them. REC-12 orders events by `seq` alone, and no `seq` order
+//! Which report, continuation or background-end line of a run is later,
+//! and whether a call still ran when a background-end line was written,
+//! is read from the lines' timestamps (LMK-01), so it does not depend on
+//! which read saw them. REC-12 orders events by `seq` alone, and no `seq` order
 //! spans the writers of a subagent and its parent, so the stamps are the
 //! only order between them. They decide only where a span closes, and
 //! nothing trusted follows from it: a wrong stamp closes a run early, or

@@ -307,6 +307,14 @@ the MCP server records as a structural event when a subagent's report
 line naming it does while neither it nor any run below it holds a call run in
 the background, so an interim one ends nothing (REC-29), or when the harness
 session ends.
+A continuation of a subagent's run (REC-02) MUST reopen it, and the
+background-end line naming the continuing call MUST close it again on the same
+terms, although the run's parent link then names no tool call; that call closes
+only a span and orders nothing under REC-29.
+Which of a run's reports, continuations and background-end lines is later, and
+whether a call run in the background still ran at a background-end line, MUST be
+read from those lines' transcript timestamps, which decide only where a span
+closes; `seq` alone still orders events (REC-12).
 Span boundaries MUST be a deterministic function of the record.
 
 ### LMK-02

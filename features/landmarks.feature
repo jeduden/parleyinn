@@ -12,11 +12,13 @@ Feature: Landmarks (LMK)
     And "turns-compaction-subagent" contains an isMeta "user" line and a "user" line of command output
     And midway the run joins room "L1", which names its current branch, so its later events go to the writer of its seat in "L1"
     And a background subagent of "turns-compaction-subagent" whose first background-end line comes while a call of its own runs in the background, and its second after that call's completion event
+    And a later tool call of "turns-compaction-subagent" continues the foreground subagent, and the background-end line naming that call comes after its report
     And the run is served by its harness session's MCP server, and its harness session then ends
     When the person runs "parinn landmark list --json"
     Then a new span starts at each user turn, each compaction, each subagent start and end, and where the run's events move to its seat's writer in "L1"
     And the foreground subagent's last span closes at its subagent end, where its report reaches the parent's transcript, and the run's last span where its harness session ends, each recorded by the MCP server as a structural event
     And the background subagent's last span closes at the completion event of its second background-end line, not at its first, which is interim
+    And the continued subagent's run reopens, and its last span closes again at the completion event of the line naming the continuing call, as the two lines' transcript timestamps order it after the report
     And no span contains events of two writers
     And neither the isMeta line nor the command output starts a span
     And after the person runs "parinn rebuild" the span boundaries are identical
