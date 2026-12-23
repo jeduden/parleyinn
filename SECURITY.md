@@ -33,6 +33,9 @@ fix ships, or when the 90 days end, whichever comes first. We will
 agree on an earlier or later date with the reporter when the case
 calls for it.
 
+Maintainers handle a report by the
+[incident response runbook](docs/security/incident-response.md).
+
 ## Supported versions
 
 ParleyInn has not shipped a release yet. From the first release on,
