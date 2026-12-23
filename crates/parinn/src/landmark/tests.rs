@@ -161,17 +161,31 @@ fn a_quarantine_that_does_not_read_fails_the_list() {
     let (process, _) = ingested(TYPED);
     let (code, _, err) = process.invoke(&["quarantine", "add", "--run", "r"], &DEV);
     assert_eq!(code, crate::EXIT_OK, "{err}");
+    // Only the quarantine reads which run each writer records.
     database(&process)
-        .execute(
-            "UPDATE events SET content = 'not json' WHERE kind = 'principal_act'",
-            [],
-        )
+        .execute("UPDATE ingested_runs SET writer = 'x'", [])
         .unwrap();
 
     let (code, out, err) = process.invoke(&["landmark", "list"], &DEV);
 
     assert_eq!((code, out.as_str()), (crate::EXIT_FAILURE, ""), "{err}");
-    assert!(err.starts_with("parinn landmark list: "), "{err}");
+    assert!(err.contains("ingested run writer"), "{err}");
+}
+
+#[test]
+fn a_span_holding_none_of_the_quarantined_events_is_listed() {
+    let second = TYPED.replace("hi", "again");
+    let (process, device) = ingested(&format!("{TYPED}{second}"));
+    let writer = run_writer(&process, &device);
+    let range = format!("{writer}:2-2");
+    let (code, _, err) = process.invoke(&["quarantine", "add", "--range", &range], &DEV);
+    assert_eq!(code, crate::EXIT_OK, "{err}");
+
+    let (code, out, err) = process.invoke(&["landmark", "list"], &DEV);
+
+    assert_eq!(code, crate::EXIT_OK, "{err}");
+    assert_eq!(out, format!("t {writer}:1-1 tool_turn closed\n"));
+    assert!(err.contains("1 spans left out"), "{err}");
 }
 
 #[test]
