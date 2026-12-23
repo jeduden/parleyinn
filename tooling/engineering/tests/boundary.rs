@@ -110,7 +110,8 @@ fn every_privacy_statement_cites_a_test_that_exists() {
 }
 
 /// The result receipt action starts `parinn` with an environment of its
-/// own, so no credential the job holds reaches it (ENG-22, ENG-44).
+/// own, so no credential the job holds reaches it (ENG-22, ENG-44). The
+/// whole command is compared, so nothing can be added to it.
 #[test]
 fn the_action_gives_parinn_no_job_variable() {
     let action = checkout()
@@ -118,20 +119,17 @@ fn the_action_gives_parinn_no_job_variable() {
         .unwrap();
     let script = action.replace("\\\n", " ");
 
-    let starts: Vec<Vec<&str>> = script
+    let starts: Vec<String> = script
         .lines()
         .filter(|l| l.contains("parinn-linux-amd64\" \"${args[@]}\""))
-        .map(|l| l.split_whitespace().take(5).collect())
+        .map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "))
         .collect();
 
     assert_eq!(
         starts,
-        [[
-            "env",
-            "-i",
-            "PATH=/usr/bin:/bin",
-            "PARINN_HOME=\"$DIR/home\"",
-            "HOME=\"$DIR/home\""
-        ]]
+        [concat!(
+            r#"env -i PATH=/usr/bin:/bin PARINN_HOME="$DIR/home" HOME="$DIR/home" "#,
+            r#""$DIR/parinn-linux-amd64" "${args[@]}" > "$report" || status=$?"#
+        )]
     );
 }
