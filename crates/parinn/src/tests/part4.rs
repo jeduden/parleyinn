@@ -331,6 +331,35 @@ fn status_and_verify_exit_3_naming_a_newer_store_and_leave_it_unchanged() {
 }
 
 #[test]
+fn every_command_refuses_an_older_store_and_leaves_it_unchanged() {
+    let p = Process::new();
+    p.invoke(&["ingest", "--path", &p.transcript(CLEAN_LINE)], &DEV);
+    store_sql(
+        &p,
+        "PRAGMA journal_mode = DELETE; UPDATE meta SET value = '0' WHERE key = 'schema_version'",
+    );
+    let path = p.parinn_home().join("store.db");
+    let before = std::fs::read(&path).unwrap();
+
+    for command in ["status", "verify"] {
+        let (code, out, err) = p.invoke(&[command], &DEV);
+        assert_eq!((code, out.as_str()), (EXIT_INTEGRITY, ""), "{err}");
+        assert!(err.contains("older than this parinn's 1"), "{err}");
+    }
+    let (code, _, err) = p.invoke(&["ingest", "--path", &p.transcript(CLEAN_LINE)], &DEV);
+    assert_eq!(code, EXIT_FAILURE);
+    assert!(err.contains("the store is schema version 0"), "{err}");
+    let refusals = audit::log::Log::new(p.parinn_home().join("audit"))
+        .entries()
+        .unwrap()
+        .into_iter()
+        .filter(|e| e.counter.as_deref() == Some("store_format_refused"))
+        .count();
+    assert_eq!(refusals, 3);
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+}
+
+#[test]
 fn status_and_verify_exit_3_naming_an_unsupported_segment() {
     let p = Process::new();
     p.invoke(&["ingest", "--path", &p.transcript(CLEAN_LINE)], &DEV);

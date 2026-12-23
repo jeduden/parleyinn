@@ -356,7 +356,9 @@ pub(crate) fn start_node(
     let mut store = Store::open(&home.store()).map_err(|e| {
         if matches!(
             e,
-            store::StoreError::Format { .. } | store::StoreError::Newer { .. }
+            store::StoreError::Format { .. }
+                | store::StoreError::Newer { .. }
+                | store::StoreError::Older { .. }
         ) {
             refused_format(ctx, "ingest", stderr);
         }

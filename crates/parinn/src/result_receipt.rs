@@ -272,7 +272,9 @@ fn make_receipt(
     };
     let found = match Store::open_read_only(&home.store()) {
         Ok(store) => found(&store, &key.public(), &list, &commands, on, lacking)?,
-        Err(e @ StoreError::Newer { .. }) => return Err(Failure::Store(e)),
+        Err(e @ (StoreError::Newer { .. } | StoreError::Older { .. })) => {
+            return Err(Failure::Store(e));
+        }
         Err(e) => unopened(ctx, stderr, &e),
     };
     report_left_out(ctx, stderr, &found);
@@ -304,8 +306,8 @@ fn make_receipt(
 
 /// What `make` signs when the record's store will not open: no result,
 /// so every check is a gap and nothing is claimed (ENG-42). It is named
-/// on `stderr` and audited and counted (I6). A store of a newer schema
-/// is refused instead (ADM-05).
+/// on `stderr` and audited and counted (I6). A store of another schema
+/// version is refused instead (ADM-05).
 fn unopened(ctx: &Context, stderr: &mut dyn Write, e: &StoreError) -> Found {
     const WHY: &str = "the record's store could not be opened, so every check is a gap";
     let _ = writeln!(stderr, "parinn result-receipt make: {WHY}: {e}");

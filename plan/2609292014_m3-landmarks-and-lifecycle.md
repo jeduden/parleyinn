@@ -32,7 +32,7 @@ phases:
     status: "🔲"
   - n: 8
     title: "Refused segments are recorded"
-    status: "🔲"
+    status: "✅"
   - n: 9
     title: "Merge closed segments"
     status: "✅"
@@ -184,6 +184,12 @@ index.
 A segment of an unsupported version, or with a second event at one
 (writer, seq), is refused, audited, recorded once and left unchanged.
 REC-21, PEER-10 in part, ADM-05's refusals.
+
+Done: `@REC-21` passes under cucumber. A store of a newer or older schema
+version, and a segment of another format version, are refused and left
+unchanged, by unit tests. `parinn verify` refuses a second event at one
+(writer, seq) without marking the writer, by unit tests. `@ADM-05` and
+`@PEER-10` stay `@pending`, waiting as the rows above say.
 
 ## Phase 9: Merge closed segments
 

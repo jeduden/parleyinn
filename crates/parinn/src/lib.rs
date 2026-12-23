@@ -460,8 +460,8 @@ pub(crate) fn failed(command: &str, e: &dyn std::fmt::Display, stderr: &mut dyn 
     EXIT_FAILURE
 }
 
-/// Reports a store that failed to open or read: one of a newer schema
-/// version or another format (ADM-05), or holding a digest of a hash it
+/// Reports a store that failed to open or read: one of another schema
+/// version or format (ADM-05), or holding a digest of a hash it
 /// does not record (REC-31), is an integrity failure, refused and named,
 /// exiting 3, audited and counted (I6); any other a failure.
 fn store_failed(
@@ -473,7 +473,9 @@ fn store_failed(
     let code = failed(command, e, stderr);
     if matches!(
         e,
-        store::StoreError::Format { .. } | store::StoreError::Newer { .. }
+        store::StoreError::Format { .. }
+            | store::StoreError::Newer { .. }
+            | store::StoreError::Older { .. }
     ) {
         refused_format(ctx, command, stderr);
     }
@@ -485,12 +487,13 @@ fn store_failed(
         store::StoreError::Format { .. }
             | store::StoreError::Digest { .. }
             | store::StoreError::Newer { .. }
+            | store::StoreError::Older { .. }
     );
     if refused { EXIT_INTEGRITY } else { code }
 }
 
-/// Audits and counts `command` refusing a store of another format or a
-/// newer schema version.
+/// Audits and counts `command` refusing a store of another format or
+/// schema version.
 pub(crate) fn refused_format(ctx: &Context, command: &'static str, stderr: &mut dyn Write) {
     refused(
         ctx,
