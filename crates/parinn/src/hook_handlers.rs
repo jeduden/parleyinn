@@ -45,6 +45,7 @@ use store::{Observation, PromptCommitment, Store, WorktreeDigest, WorktreeMatch}
 use crate::{Context, EXIT_OK, settings};
 
 mod held_beside;
+mod settle;
 mod tool_call;
 
 /// How long a `SessionStart` hook observation's session binding waits
@@ -248,9 +249,9 @@ impl Job {
     fn within(self) -> Result<Option<String>, Failure> {
         let deadline = self.deadline;
         let (tx, rx) = mpsc::channel();
-        std::thread::spawn(move || {
+        std::thread::spawn(crate::log_destination::carried(move || {
             let _ = tx.send(hook::guarded(|| self.run()));
-        });
+        }));
         match rx.recv_timeout(deadline.saturating_duration_since(now_instant())) {
             Ok(answer) => answer.map(Some),
             Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => Ok(None),
@@ -329,12 +330,15 @@ impl<'j> Recording<'j> {
     }
 
     fn failed(&self, detail: &'static str) {
+        let operation = self.job.hook.operation();
         self.audit(&Occurrence::Degraded {
             kind: Kind::Failed,
             counter: Counter::HookFailed,
-            operation: self.job.hook.operation(),
+            operation,
             detail,
         });
+        // After the audit entry, which must not wait on the log.
+        tracing::warn!(operation, detail, "hook failed");
     }
 
     /// Records what `decoded` observed: its format drift audited, every
@@ -420,14 +424,7 @@ impl<'j> Recording<'j> {
         let redact = counting(&redactor, &limited);
         self.audit_drift(decoded, &redactor);
         if let Some(store) = opened.as_mut() {
-            held_beside::take(self.home, store, &|o| self.audit(o));
-            // A `SessionStart` or `SessionEnd` handler waits for no other
-            // process here: its wait is left for holding its observation.
-            if matches!(self.job.hook, Hook::SessionStart | Hook::SessionEnd) {
-                // Unset, the handler is stopped at its hook budget.
-                let _ = store.wait_at_most(Duration::ZERO);
-            }
-            count_untaken(store, self.job.now, &|o| self.audit(o));
+            self.settle(store);
         }
         let roots = settings.texts("transcript.roots");
         if call.is_some() || self.job.hook == Hook::SessionEnd {

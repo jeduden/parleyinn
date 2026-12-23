@@ -212,7 +212,9 @@ CI MUST fail when that evidence is missing or shows more reach than the register
 A check of the list CI gates on MAY be answered by a result receipt only where
 `parinn result-receipt check` accepted it (ENG-44) and the default branch says
 that a result receipt may answer that check on the changed paths; every other
-check, and every check on a path `CODEOWNERS` names, MUST run on the forge's CI.
+check, and every check on a path `CODEOWNERS` names, MUST run on the forge's CI,
+where only an earlier pass of the forge's CI that ENG-49 lets it reuse answers a
+check without running it.
 
 ### ENG-17
 
@@ -241,9 +243,11 @@ Every direct dependency MUST be justified by an accepted ADR (ENG-26) that
 states its purpose, license, maintenance status and the alternatives considered,
 and `DEPENDENCIES.md` MUST list those ADRs.
 Licenses MUST be on an allow-list (Apache-2.0, MIT, BSD, ISC).
-The target is ≤ 10 direct dependencies linked into a shipped executable; a
+The target is ≤ 13 direct dependencies linked into a shipped executable; a
 dependency only tests, fuzz targets or the repository tooling use still needs
 its ADR and an allowed license, but does not count toward it.
+[ADR-2612221801](../adr/ADR-2612221801-thirteen-shipped-dependencies.md)
+records the target.
 Updates MUST go through reviewed pull requests.
 
 ### ENG-20
@@ -360,6 +364,11 @@ Each check MUST run as its own tool call of the editing run, so its result is an
 own check (LANE-05); a check script each repository copies and owns MAY start them,
 one per tool call, until the launcher takes the start over under an accepted
 ENG-29 decision record.
+A check entry MUST be able to declare that its check's answer turns on no
+service, local or remote, and on no clock or chance, so its entry digest covers
+the declaration; only such a check's pass MAY be reused (ENG-48).
+`plan` MUST name apart, and `make` MUST sign as reused, a check a reused pass
+answers (ENG-48).
 `parinn result-receipt make` MUST then sign a result receipt holding the commit
 and its tree, every own-check result its node recorded for that commit, each
 bound by digest to its check entry in the default branch's list of checks and keeping
@@ -425,6 +434,13 @@ default branch locks, that its list of checks and reviewer definitions are the
 default branch's, that its commit is the head under check and its tree that
 commit's tree, and that each result's entry digest matches the default branch's
 list of checks.
+For each reused pass the receipt carries under the default branch's check entry,
+it MUST hold that the input list matches the digest signed, that the entry
+declares what ENG-42 asks for reuse, and that every fact of the list about the
+repository's files holds on the receipt's tree; a reused pass that fails one of
+these is a refusal.
+The facts of an input list about anything outside that tree are the signer's word,
+like the result itself.
 A check the default branch requires for the change that the receipt answers
 with no passing own check, or answers under another entry, MUST count as a gap
 for the forge's CI to run, never as a pass or a failure.
@@ -435,6 +451,69 @@ until the stakeholder rules otherwise under ENG-21.
 It MUST refuse a receipt when an earlier result receipt it names is missing,
 and one that gives another answer for an input an earlier receipt answered.
 Each refusal and each gap MUST be counted and named with its reason (I6).
+
+### ENG-48
+
+- Pri: P1
+- Ver: T
+
+A check's earlier pass MAY answer it for a tree it did not run on, as a reused
+pass, only when every fact of its input list holds: its command, the programs it
+started, the environment it was given and what it found in the files.
+A check MUST NOT be reused unless its check entry on the default branch declares
+what ENG-42 asks for reuse.
+The watch program MUST be one the repository owns, apart from the
+core, which starts no program and only reads its file-access report (I4, ENG-16).
+The report MUST hold each file the check's processes opened, outside the
+repository included, each name they looked up or probed with what they found, its
+absence, kind, mode and link target included, each folder they listed with its
+names, and each program they started with its interpreter and loader.
+A pass MUST NOT be stored for reuse when the check failed, timed out, was killed,
+needed a retry or was a test check that ran no test; when an input changed while
+it ran; when it was handed a file already open; when it left a process behind;
+when it read another checkout or shared a build folder with one; or when its
+tracking cannot be shown complete.
+A check whose input list differs only in the contents of files MUST run first as
+a restricted check of that list: a pass stores it, and a failure, which is no
+retry and no answer, MUST run the check again watched in the same tool call,
+whose outcome is the check's.
+Where a name or a listed folder differs, the check MUST run watched.
+A new input list counts only after a restricted check of it passes.
+The check's tool result MUST hold its input list's digest, so the record does.
+Passes MUST be kept by the contents of the files they rest on.
+A check MUST be answered through at most eight input lists that differ in what
+they name, the eight used last.
+A check that gave a pass and a failure for the same facts MUST NOT be reused
+again under that check entry.
+For a check a reused pass answers on a node, `plan` MUST compare the facts of
+its input list itself, starting nothing, and name it apart from those to run.
+`make` MUST sign that earlier own check's result, as the record holds it, with
+its run, the tree it ran on, its input list and that list's digest; a list whose
+digest that own check's tool result does not hold MUST answer nothing.
+A reused pass MUST be marked as reused wherever it is shown, naming the run or CI
+run it came from, and MUST never raise an evidence class (§1.2).
+Each pass not stored, each reuse refused and each stop MUST be counted and named
+with its reason by the program that decides it (I6).
+
+### ENG-49
+
+- Pri: P1
+- Ver: T
+
+On the forge's CI, a pull request MAY reuse only a pass of a CI run on the
+default branch or of that pull request (ENG-48), and a CI run on the default
+branch MUST run every check.
+CI MUST take the watch program, and the code that keeps and reuses passes, from
+the default branch, never from the pull request's tree.
+Neither the code under check, nor a workflow that runs a pull request's code with
+the default branch's rights, MAY write where passes are kept.
+CI MUST NOT reuse a pass on a change to a path `CODEOWNERS` names.
+Of the passes a CI run would reuse, it MUST run at least one in ten, rounded up,
+all the same.
+A check that fails when so run, or on the default branch for facts a reused pass
+answered, MUST open a forge issue, and CI MUST reuse no pass until the default
+branch passes it again and that issue is closed.
+Each such stop MUST be counted and named with its reason (I6).
 
 ## 10.4 Process
 
@@ -532,8 +611,11 @@ MUST be marked superseded and name the ADR that supersedes it.
 
 Every check that keeps the specification, its scenarios and the repository's
 records in step MUST have a registered drift case.
-CI MUST inject each drift into a copy of the repository and fail when the check
-does not catch it.
+CI MUST inject every drift into a copy of the repository on each push to main
+and, on a pull request, at least every drift for which the change touches the
+file the drift edits, its check's own test, step, scenario or script file, or the
+case file that registers it, and MUST fail when the check does not catch one it
+injects.
 
 ### ENG-29
 

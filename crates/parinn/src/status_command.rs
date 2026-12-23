@@ -15,10 +15,11 @@ pub(crate) fn audit_counts(
     match Log::new(home.audit()).entries() {
         Ok(entries) => Ok((counts(&entries, acknowledged), entries.len() as u64)),
         Err(e @ AuditError::Broken { .. }) => {
-            let _ = writeln!(stderr, "parinn {command}: {e}");
+            let why = event::inline(&e.to_string());
+            let _ = writeln!(stderr, "parinn {command}: {why}");
             Err(EXIT_INTEGRITY)
         }
-        Err(e) => Err(failed(command, &e, stderr)),
+        Err(e) => Err(failed(command, &event::inline(&e.to_string()), stderr)),
     }
 }
 
@@ -40,8 +41,10 @@ pub(crate) fn home_counts(
 
 /// `parinn doctor [--fix] [--json]`: read-only unless `--fix` is given,
 /// which first makes a loose home owner-only, showing each change before
-/// it makes it (ADM-10); exits 1 while a counter rose since the counters
-/// were last acknowledged, naming each (OPS-03).
+/// it makes it (ADM-10). It reports the executable each installed
+/// command resolves to and exits 1 when one is not the installed one
+/// (ADM-17), and while a counter rose since the counters were last
+/// acknowledged, naming each (OPS-03).
 pub(crate) fn doctor(
     args: impl Iterator<Item = String>,
     ctx: &Context,
@@ -59,7 +62,8 @@ pub(crate) fn doctor(
             }
         }
     }
-    if let Err(code) = loose_modes(ctx, fix, as_json, stdout, stderr) {
+    let commands = installed::check(ctx);
+    if let Err(code) = loose_modes(ctx, fix, as_json, &commands, stdout, stderr) {
         return code;
     }
     let read = ctx
@@ -68,25 +72,26 @@ pub(crate) fn doctor(
         .and_then(|home| Ok((settings::recorded_acts(&home)?, home)));
     let (acts, home) = match read {
         Ok(read) => read,
-        Err(e) => return failed("doctor", &e, stderr),
+        Err(e) => return doctor_failed(&e, stderr),
     };
     let counts = match home_counts("doctor", &home, &acts, stderr) {
         Ok(c) => c.map(|(c, _)| c),
         Err(code) => return code,
     };
-    let code = if counts.as_ref().is_some_and(Counts::risen) {
+    let failures = commands.failures();
+    let code = if counts.as_ref().is_some_and(Counts::risen) || !failures.is_empty() {
         EXIT_FAILURE
     } else {
         EXIT_OK
     };
     let risen = counts.map(|c| c.since_ack);
     let text = if as_json {
-        json!({"risen": risen.unwrap_or_default()}).to_string()
+        json!({"risen": risen.unwrap_or_default(), "commands": commands.json()}).to_string()
     } else {
-        match risen {
+        let counted = match risen {
             None => format!(
                 "no home at {} yet: nothing to diagnose",
-                home.root().display()
+                event::inline(&home.root().to_string_lossy())
             ),
             Some(r) if r.is_empty() => {
                 "no counter rose since the counters were last acknowledged".to_owned()
@@ -98,13 +103,24 @@ pub(crate) fn doctor(
                 })
                 .collect::<Vec<_>>()
                 .join("\n"),
-        }
+        };
+        let mut lines = commands.lines();
+        lines.push(counted);
+        lines.join("\n")
     };
+    for why in failures {
+        let _ = writeln!(stderr, "parinn doctor: {why}");
+    }
 
     match written(writeln!(stdout, "{text}"), stderr) {
         EXIT_OK => code,
         other => other,
     }
+}
+
+/// Reports why `doctor` failed, a file name in it escaped.
+fn doctor_failed(e: &dyn std::fmt::Display, stderr: &mut dyn Write) -> u8 {
+    failed("doctor", &event::inline(&e.to_string()), stderr)
 }
 
 /// What `parinn doctor` does about directories and files of the home
@@ -117,6 +133,7 @@ fn loose_modes(
     ctx: &Context,
     fix: bool,
     as_json: bool,
+    commands: &installed::Report,
     stdout: &mut dyn Write,
     stderr: &mut dyn Write,
 ) -> Result<(), u8> {
@@ -127,41 +144,49 @@ fn loose_modes(
         }
         Ok((home, changes))
     });
-    let (home, changes) = read.map_err(|e| failed("doctor", &e, stderr))?;
+    let (home, changes) = read.map_err(|e| doctor_failed(&e, stderr))?;
     if changes.is_empty() {
         return Ok(());
     }
     if !home.holds_store() {
         if let Err(e) = home.check() {
-            failed("doctor", &e, stderr);
+            doctor_failed(&e, stderr);
         }
         let why = format!(
             "{} holds no store.db, so `parinn doctor --fix` changes nothing there",
             home.root().display()
         );
-        return Err(failed("doctor", &why, stderr));
+        return Err(doctor_failed(&why, stderr));
     }
     if !fix {
-        let shown: Vec<String> = changes.iter().map(ToString::to_string).collect();
+        let mut shown: Vec<String> = changes
+            .iter()
+            .map(|c| event::inline(&c.to_string()))
+            .collect();
         let text = if as_json {
-            json!({"changes": shown}).to_string()
+            json!({"changes": shown, "commands": commands.json()}).to_string()
         } else {
+            shown.extend(commands.lines());
             shown.join("\n")
         };
         let _ = written(writeln!(stdout, "{text}"), stderr);
         let why = "the home lets other OS users in; nothing is changed, `parinn doctor --fix` \
                    makes each change";
+        for failure in commands.failures() {
+            let _ = writeln!(stderr, "parinn doctor: {failure}");
+        }
         return Err(failed("doctor", &why, stderr));
     }
     for change in changes {
         // With `--json`, stdout stays the one JSON value of the diagnosis.
         let out: &mut dyn Write = if as_json { &mut *stderr } else { &mut *stdout };
-        let shown = writeln!(out, "{change}").and_then(|()| out.flush());
+        let line = event::inline(&change.to_string());
+        let shown = writeln!(out, "{line}").and_then(|()| out.flush());
         match written(shown, stderr) {
             EXIT_OK => {}
             code => return Err(code),
         }
-        change.apply().map_err(|e| failed("doctor", &e, stderr))?;
+        change.apply().map_err(|e| doctor_failed(&e, stderr))?;
     }
 
     Ok(())
@@ -351,7 +376,7 @@ pub(crate) fn status(
         Ok(c) => c,
         Err(code) => return code,
     };
-    let refused = segments.as_ref().is_some_and(|s| !s.newer.is_empty());
+    let refused = segments.as_ref().is_some_and(|s| !s.unsupported.is_empty());
     let mut status = status_of(&home, counted, &in_force);
     status.schema_version = segments.as_ref().map(|s| s.schema_version);
     status.segments = segments;

@@ -1,12 +1,12 @@
 ---
 n: 1
 title: "The record crate has a strict MessagePack codec"
-status: "🔲"
+status: "✅"
 result: false
 ---
 # Phase 1: the record crate has a strict MessagePack codec
 
-Requirements. ENG-18 and ENG-26 for `rmp` and `rmp-serde`, ENG-07 for
+Requirements. ENG-18 and ENG-26 for `rmp-serde` and `serde`, ENG-07 for
 the new decoder. No scenario changes state. No stored format changes.
 
 BDD coverage decision: the ENG-18 scenario and the reach test. Unit
@@ -23,8 +23,9 @@ same bytes. The decoder refuses each of these:
 - a float, or an integer outside ±(2^53 - 1)
 - input over the size or depth limit
 
-GREEN. Write an ADR for `rmp` and `rmp-serde`, with the probe results in
-the project files (`pq-migration/encoding-probes/`) quoted in it as its
+GREEN. Write an ADR for `rmp-serde` (`rmp` comes with it and is no direct
+dependency), with the probe results in
+the project files, outside the repository, quoted in it as its
 evidence.
 Add the codec to the record crate. It decodes, re-encodes and compares,
 and accepts only identical bytes. Typed structs are positional arrays.

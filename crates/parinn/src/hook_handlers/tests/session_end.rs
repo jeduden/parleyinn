@@ -379,6 +379,16 @@ fn parinn_status_counts_a_held_end_observation_that_does_not_read() {
 /// The details `held_beside::take_with` audits as it takes into `p`'s
 /// store, removing each taken file with `remove`.
 fn taken(p: &Process, store: &mut Store, remove: &dyn Fn(&Path) -> io::Result<()>) -> Vec<String> {
+    taken_until(p, store, remove, &|| false)
+}
+
+/// [`taken`], stopping once `expired`.
+fn taken_until(
+    p: &Process,
+    store: &mut Store,
+    remove: &dyn Fn(&Path) -> io::Result<()>,
+    expired: &dyn Fn() -> bool,
+) -> Vec<String> {
     let home = Home::locate(Some(p.parinn_home().as_os_str()), None).unwrap();
     let audited = std::cell::RefCell::new(Vec::new());
     held_beside::take_with(
@@ -386,6 +396,7 @@ fn taken(p: &Process, store: &mut Store, remove: &dyn Fn(&Path) -> io::Result<()
         store,
         &|o| audited.borrow_mut().push(format!("{o:?}")),
         remove,
+        expired,
     );
     audited.into_inner()
 }
@@ -494,4 +505,92 @@ fn held_end_observations_that_cannot_be_listed_are_counted() {
         audited[0].contains("observations held beside the store could not be listed:"),
         "{audited:?}"
     );
+}
+
+#[test]
+fn a_hook_handler_with_no_budget_left_takes_nothing_held_and_holds_its_own() {
+    let mut p = Process::new();
+    hook(&mut p, "SessionStart", |p| {
+        session_start(p, "s1", "startup")
+    });
+    let path = held_end(
+        &p,
+        r#"{"hook":"SessionEnd","harness_session":"s1","offset":null,"at":7}"#,
+    );
+    let home = Home::locate(Some(p.parinn_home().as_os_str()), None).unwrap();
+    let sources = Sources {
+        configuration: p.dir.path().join("configuration.toml"),
+        repository: None,
+        managed: p.dir.path().join("managed"),
+        running: configuration::source::OsUser::Known(u32::MAX),
+    };
+    let text = session_start(&p, "s1", "resume");
+    // Its hook budget ends as it starts, so intake's share is nothing.
+    let job = Job {
+        hook: Hook::SessionStart,
+        text: String::new(),
+        home: None,
+        os_home: None,
+        now: NOW,
+        attended: false,
+        ancestry: || None,
+        panics: false,
+        hangs: false,
+        user_git_config: None,
+        deadline: now_instant(),
+        write_margin: WRITE_MARGIN,
+    };
+    let decoded = hook::decode(Hook::SessionStart, &text).unwrap();
+
+    Recording::new(&job, &home, &sources).record(&decoded, None);
+
+    assert!(path.exists(), "left for a later opener");
+    let held = held(&p);
+    let [_, resumed] = held.as_slice() else {
+        panic!("{held:?}");
+    };
+    assert_eq!(resumed.observation.source.as_deref(), Some("resume"));
+}
+
+#[test]
+fn intake_stops_between_files_once_expired_and_the_rest_wait_uncounted() {
+    let mut p = Process::new();
+    hook(&mut p, "SessionStart", |p| {
+        session_start(p, "s1", "startup")
+    });
+    let paths = [
+        held_end(
+            &p,
+            r#"{"hook":"SessionEnd","harness_session":"s1","offset":null,"at":7}"#,
+        ),
+        held_end_named(
+            &p,
+            "8899aabbccddeeff",
+            r#"{"hook":"SessionEnd","harness_session":"s1","offset":null,"at":8}"#,
+        ),
+    ];
+    let waiting = || paths.iter().filter(|path| path.exists()).count();
+    // Expired from the second file on.
+    let checks = std::cell::Cell::new(0);
+
+    let audited = taken_until(&p, &mut store(&p), &|p| fs::remove_file(p), &|| {
+        checks.replace(checks.get() + 1) > 0
+    });
+
+    assert_eq!(audited, Vec::<String>::new());
+    assert_eq!((held(&p).len(), waiting()), (2, 1));
+    assert_eq!(
+        taken(&p, &mut store(&p), &|p| fs::remove_file(p)),
+        Vec::<String>::new()
+    );
+    assert_eq!((held(&p).len(), waiting()), (3, 0));
+}
+
+#[test]
+fn intake_has_half_of_what_is_left_of_the_hook_budget() {
+    let start = now_instant();
+    let after = |millis| start + Duration::from_millis(millis);
+
+    assert_eq!(held_beside::intake_ends(start, after(800)), after(400));
+    assert_eq!(held_beside::intake_ends(after(800), start), after(800));
 }

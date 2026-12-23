@@ -17,6 +17,7 @@ use std::path::Path;
 use std::process::Output;
 
 use audit::log::Log;
+use envelope::tokens::estimate;
 use serde_json::{Value, json};
 use testkit::TempDir;
 use testkit::boundary::{Component, Confinement};
@@ -256,4 +257,111 @@ fn a_prompt_returns_a_restore_block_only_while_on_prompt_is_on_and_audits_it() {
         .unwrap();
     assert!(block.contains(&format!("- [constraint] {PIN}")), "{block}");
     assert!(audit_log(home.path()).contains("UserPromptSubmit injection"));
+}
+
+/// Writes `toml` as the person's configuration, owner-only as the home
+/// wants it, and accepts it: a lower pin budget applies only then
+/// (ADM-04).
+#[track_caller]
+fn configure(home: &Path, toml: &str) {
+    let config = home.join(".parinn/config.toml");
+    std::fs::write(&config, toml).unwrap();
+    std::fs::set_permissions(&config, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let out = core()
+        .run_at_terminal(Path::new(CORE), &["configuration", "accept"], home, &[])
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert!(out.status.success(), "{out:?}");
+}
+
+/// Adds a pin and returns the id `parinn pin add` prints for it.
+#[track_caller]
+fn pinned(home: &Path, pin_type: &str, text: &str) -> String {
+    let out = core()
+        .run_at_terminal(
+            Path::new(CORE),
+            &["pin", "add", "--type", pin_type, text],
+            home,
+            &[],
+        )
+        .unwrap_or_else(|e| panic!("{e}"));
+    let printed = String::from_utf8_lossy(&out.stdout).into_owned();
+
+    printed
+        .trim()
+        .strip_prefix("pinned at ")
+        .unwrap_or_else(|| panic!("{printed}"))
+        .to_owned()
+}
+
+#[test]
+fn pins_over_the_budget_are_omitted_whole_named_by_id_counted_and_audited() {
+    let home = TempDir::new().unwrap();
+    let long = format!("Long: {}", "keep the module small. ".repeat(20));
+    let first = format!("Constraint one: {long}");
+    let second = format!("Constraint two: {long}");
+    let one = pinned(home.path(), "constraint", &first);
+    let two = pinned(home.path(), "constraint", &second);
+    pinned(home.path(), "intent", "Ship the milestone.");
+    // Room for the intent and the first constraint alone.
+    let budget = estimate("Ship the milestone.") + estimate(&first);
+    configure(
+        home.path(),
+        &format!("[pin_budget]\nmax_model_tokens = {budget}\n"),
+    );
+
+    let block = context(&session_start(home.path(), "compact"));
+
+    assert!(
+        block.contains(&format!(
+            "- [intent] Ship the milestone.\n- [constraint] {first}\n"
+        )),
+        "{block}"
+    );
+    assert!(!block.contains(&second), "{block}");
+    assert!(!block.contains("Constraint two"), "{block}");
+    let room = block
+        .split_once(&format!("- {two} in room "))
+        .unwrap_or_else(|| panic!("{block}"))
+        .1
+        .split('\n')
+        .next()
+        .unwrap();
+    assert!(record::id::RoomId::parse(room).is_ok(), "{block}");
+    assert!(!block.contains(&format!("- {one} in room")), "{block}");
+    assert!(
+        block.contains("Pins omitted over the pin budget, by id and room id: 1\n"),
+        "{block}"
+    );
+    let audited = audit_log(home.path());
+    assert!(
+        audited.contains("1 pins omitted over the pin budget restore_pin_omitted"),
+        "{audited}"
+    );
+
+    // With room for none (the least the key takes), the block still names every pin, at a start
+    // with no history and on a prompt too.
+    configure(
+        home.path(),
+        "[pin_budget]\nmax_model_tokens = 1\n[restore_block]\non_prompt = true\n",
+    );
+    for out in [session_start(home.path(), "startup"), prompt(home.path())] {
+        let answer: Value = serde_json::from_slice(&out.stdout).unwrap();
+        let block = answer["hookSpecificOutput"]["additionalContext"]
+            .as_str()
+            .unwrap();
+        assert!(
+            block.contains("Pins omitted over the pin budget, by id and room id: 3\n"),
+            "{block}"
+        );
+        for id in [&one, &two] {
+            assert!(block.contains(&format!("- {id} in room ")), "{block}");
+        }
+        assert!(!block.contains("verbatim"), "{block}");
+    }
+    let audited = audit_log(home.path());
+    assert!(
+        audited.contains("3 pins omitted over the pin budget"),
+        "{audited}"
+    );
+    assert!(audited.contains("UserPromptSubmit injection"), "{audited}");
 }

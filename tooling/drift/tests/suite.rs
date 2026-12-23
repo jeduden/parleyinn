@@ -13,6 +13,9 @@
 //! budget. Unset, one run holds every case. `DRIFT_TOUCHING`, the
 //! changed files one path a line, keeps the cases that inject one of
 //! them, which is how `scripts/ci-local.sh` runs the suite.
+//! `DRIFT_SINCE`, a git revision, keeps before sharding the cases the
+//! change since it selects, which is how a pull request's jobs run
+//! it; unset or empty keeps every case.
 //! `DRIFT_TARGET_DIR` names a directory the build target lives in
 //! instead of the work directory's sibling, so CI restores it between
 //! runs and a shard compiles no dependency again. `DRIFT_WORK_DIR`
@@ -38,7 +41,7 @@ use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
-use drift::{Check, apply, build_core, cases, shard, touching};
+use drift::{Case, Check, apply, build_core, cases, select_since, shard, touching};
 use testkit::TempDir;
 
 /// Bounds one check; a run of one test target takes seconds once the
@@ -62,13 +65,13 @@ fn every_drift_is_caught() {
         .map_or_else(|| tmp.path().join("target"), std::path::PathBuf::from);
 
     let spec = std::env::var("DRIFT_SHARD").ok();
-    let files = std::env::var("DRIFT_TOUCHING").ok();
-    let selected = touching(shard(cases(), spec.as_deref()).unwrap(), files.as_deref());
-    if files.is_some() && selected.is_empty() {
-        report("no drift case injects a file the change touches");
-        return;
-    }
-    assert!(!selected.is_empty(), "shard {spec:?} holds no case");
+    let selected = match this_run(spec.as_deref()) {
+        Ok(selected) => selected,
+        Err(nothing) => {
+            report(&nothing);
+            return;
+        }
+    };
     let total = selected.len();
     let of = spec
         .as_deref()
@@ -137,6 +140,27 @@ fn every_drift_is_caught() {
     }
 
     assert!(problems.is_empty(), "{}", problems.join("\n\n"));
+}
+
+/// The cases this run injects in shard `spec`, or, when the change
+/// leaves it none to inject, the line that says so.
+fn this_run(spec: Option<&str>) -> Result<Vec<Case>, String> {
+    let since = std::env::var("DRIFT_SINCE").ok().filter(|s| !s.is_empty());
+    let files = std::env::var("DRIFT_TOUCHING").ok();
+    let registry = select_since(&testkit::repo_root(), cases(), since.as_deref()).unwrap();
+    if let Some(since) = since
+        && registry.is_empty()
+    {
+        return Err(format!(
+            "no drift case is selected by the change since {since}"
+        ));
+    }
+    let selected = touching(shard(registry, spec).unwrap(), files.as_deref());
+    if files.is_some() && selected.is_empty() {
+        return Err("no drift case injects a file the change touches".to_owned());
+    }
+    assert!(!selected.is_empty(), "shard {spec:?} holds no case");
+    Ok(selected)
 }
 
 /// Writes `line` to stderr at once, past the test harness, which holds

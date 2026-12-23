@@ -47,6 +47,13 @@ summary: >-
   (its ordered posts and the forge discussion items shown with them),
   seats, pins, issue links, and branches in any repositories, each named by a
   branch link. The unit ParleyInn shows and shares.
+- **Work room**: A room whose run seats do the work a **review feed** copies
+  from. One work room may feed several review rooms (LANE-37).
+- **Review room**: A room whose home holds only what a review feed copied into
+  it, untrusted, and its own seats' acts and posts, so no recall by a seat of
+  it returns the work room's reasoning or conversation (LANE-40). On a node
+  inside the agent's sandbox it leaves R3, R5 and R8 open for its own runs, so
+  that node trusts no `user` event (LANE-41).
 - **Personal room**: A principal's private room on each of its nodes, created as
   ADM-02 says, or carried over to a node clone, which shares it (LANE-01,
   LANE-17). Every run its node records has a seat in it from its first event,

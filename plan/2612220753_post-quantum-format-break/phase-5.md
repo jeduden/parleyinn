@@ -1,7 +1,7 @@
 ---
 n: 5
 title: "ML-DSA-87 is linked into the core"
-status: "🔲"
+status: "✅"
 result: false
 ---
 # Phase 5: ML-DSA-87 is linked into the core

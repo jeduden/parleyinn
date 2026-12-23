@@ -22,6 +22,7 @@ Feature: Room (LANE)
     And a tombstone of an event in "R", recorded by a node of "alice", goes to that node's device seat in "R", which joins as for a principal act
     And an authorized linked issue observation for "R" recorded by a member node of "alice" goes to that node's device seat in "R", while a node of a nonmember principal cannot import there
     And any other event with no run, recorded by a node of "alice", goes to that node's device seat in her personal room there
+    And a room contains only the events routed to its seats, but for the events a review feed copies into a review room, which stay the work room's
 
   @LANE-02 @P0 @I1 @I6 @I8 @pending
   Scenario Outline: a repository's identity is independent of the local path

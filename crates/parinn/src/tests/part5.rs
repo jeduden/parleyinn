@@ -62,7 +62,10 @@ fn doctor_names_each_change_a_loose_home_needs_and_makes_none() {
     );
     let (code, out, _) = p.invoke(&["doctor", "--json"], &DEV);
     assert_eq!(code, EXIT_FAILURE);
-    assert_eq!(out, format!("{}\n", json!({"changes": [shown]})));
+    assert_eq!(
+        out,
+        format!("{}\n", json!({"changes": [shown], "commands": []}))
+    );
     assert_eq!(mode_of(&store), 0o644);
 }
 
@@ -83,7 +86,7 @@ fn doctor_fix_shows_each_change_makes_it_and_goes_on_to_diagnose() {
     let (code, out, err) = p.invoke(&["doctor", "--fix", "--json"], &DEV);
     assert_eq!(
         (code, out.as_str(), err),
-        (EXIT_OK, "{\"risen\":{}}\n", shown)
+        (EXIT_OK, "{\"commands\":[],\"risen\":{}}\n", shown)
     );
 }
 

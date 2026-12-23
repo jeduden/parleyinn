@@ -21,6 +21,7 @@
 pub mod hook;
 mod index_and_seats;
 mod integrity;
+mod merge;
 mod origin;
 pub mod payload;
 mod purge;
@@ -60,7 +61,7 @@ pub use purge::{Erase, Finished, Purged};
 pub use recall::{EventFacts, RangeEvent, RecallReach, Stats};
 pub use search::rank::Hit;
 pub use search_index::{GapClass, IndexGap, Search};
-pub use segment::{SEGMENT_VERSION, Segment};
+pub use segment::{SEGMENT_VERSION, Segment, cut_unsupported};
 pub use source::{IngestedRun, Place, Placed, Position, PurgedLines, Source};
 
 /// The store's schema version (ADM-05, ADM-11).
@@ -165,9 +166,9 @@ pub enum StoreError {
     Encoding(canonical::Error),
     /// A writer has used every seq.
     Full(WriterId),
-    /// A segment is of a newer format version than this parinn's: it is
-    /// refused and left as it is (ADM-05).
-    NewerSegment(Segment),
+    /// A segment is of a format version this parinn does not support: it
+    /// is refused and left as it is (REC-21).
+    UnsupportedSegment(Segment),
     /// The payload of the event at `address` cannot be written or read.
     Payload {
         address: Address,
@@ -228,9 +229,9 @@ impl fmt::Display for StoreError {
             } => write!(f, "the store is corrupt: {what}"),
             Self::Encoding(e) => write!(f, "{e}"),
             Self::Full(w) => write!(f, "writer {w} has no seq left"),
-            Self::NewerSegment(s) => write!(
+            Self::UnsupportedSegment(s) => write!(
                 f,
-                "{s} is format version {}, newer than this parinn's {SEGMENT_VERSION}",
+                "{s} is format version {}, which this parinn does not support: it supports {SEGMENT_VERSION}",
                 s.format_version
             ),
             Self::Payload { address, source } => {
@@ -609,7 +610,7 @@ impl Out<'_> {
         new_events: &[NewEvent],
         close: bool,
     ) -> Result<Vec<Address>, StoreError> {
-        refuse_newer(tx, writer)?;
+        refuse_unsupported(tx, writer)?;
         let (mut next, mut prev_hash) = newest(tx, writer)?;
         let mut heads = advanced_heads(tx, writer)?;
         let mut out = Vec::with_capacity(new_events.len());
@@ -808,12 +809,14 @@ fn sql_size(size: u64) -> i64 {
     i64::try_from(size).unwrap_or(i64::MAX)
 }
 
-/// Refuses `writer` when it holds a segment of a newer format version
-/// (ADM-05).
-fn refuse_newer(conn: &Connection, writer: WriterId) -> Result<(), StoreError> {
-    match segment::newer(conn, writer)? {
+/// Refuses `writer` when it holds a segment of an unsupported format
+/// version (ADM-05, REC-21). The refusal event is not appended here, as
+/// the store holds no key: every node start and hook handler that opens
+/// the store appends it first.
+fn refuse_unsupported(conn: &Connection, writer: WriterId) -> Result<(), StoreError> {
+    match segment::unsupported(conn, writer)? {
         None => Ok(()),
-        Some(Ok(newer)) => Err(StoreError::NewerSegment(newer)),
+        Some(Ok(s)) => Err(StoreError::UnsupportedSegment(s)),
         Some(Err(bad)) => Err(StoreError::Corrupt {
             address: None,
             what: bad.0,

@@ -227,3 +227,80 @@ fn the_repository_documentation_cites_its_tests() {
 
     assert_eq!(proven(&c, &states), Vec::<String>::new());
 }
+
+fn lines_of(body: &str) -> Vec<usize> {
+    statements("a.md", body).iter().map(|s| s.line).collect()
+}
+
+#[test]
+fn every_wording_of_a_privacy_or_data_flow_claim_is_a_statement() {
+    for claim in [
+        "Runs stay ON YOUR MACHINES.",
+        "No central service.",
+        "A vendor's central service.",
+        "Keys stay on the node.",
+        "They carry no secret.",
+        "It runs with no model credential.",
+        "No step holds the OAuth token.",
+        "It scrubs the Claude token.",
+        "One step stages the token apart.",
+        "The fetch is a network use.",
+        "All network denied.",
+        "The test denies the network.",
+        "It records every network call.",
+    ] {
+        assert_eq!(lines_of(claim), [1], "{claim}");
+    }
+}
+
+#[test]
+fn each_list_item_is_a_statement_of_its_own() {
+    let body = "- no network one\n  and more (test: `a`)\n- no network two\n* no network three\n  10. no network four\n-not an item\n";
+
+    let found = statements("a.md", body);
+
+    let got: Vec<(usize, usize)> = found.iter().map(|s| (s.line, s.cites.len())).collect();
+    assert_eq!(got, [(1, 1), (3, 0), (4, 0), (5, 0)]);
+}
+
+#[test]
+fn a_block_included_from_the_specification_is_read_at_its_source_only() {
+    let body = "<?include\nfile: docs/srs/invariants.md\n?>\nNo network.\n<?/include?>\n\n<?include\nfile: docs/other.md\n?>\nNo network.\n<?/include?>\n\n<?include\nfile: ../srs/x.md\n?>\nNo network.\n<?/include?>\n\nNo network.\n";
+
+    assert_eq!(lines_of(body), [7, 19]);
+}
+
+#[test]
+fn the_documentation_read_holds_the_readme_the_changelog_and_the_actions() {
+    let files = [
+        ("README.md", "no network"),
+        ("SECURITY.md", "no network"),
+        ("CHANGELOG.md", "no network"),
+        ("DEPENDENCIES.md", "no network"),
+        ("docs/actions/a.md", "no network"),
+        ("docs/changelog/2601010000-a.md", "no network"),
+        ("docs/srs/a.md", "no network"),
+    ];
+    let (_dir, c) = checkout(&files);
+
+    let found: Vec<String> = all(&c).unwrap().into_iter().map(|s| s.file).collect();
+
+    assert_eq!(
+        found,
+        [
+            "README.md",
+            "SECURITY.md",
+            "CHANGELOG.md",
+            "DEPENDENCIES.md",
+            "docs/actions/a.md",
+            "docs/changelog/2601010000-a.md"
+        ]
+    );
+}
+
+#[test]
+fn a_catalog_of_plans_is_not_read_and_one_of_shipped_documents_is() {
+    let body = "<?catalog\nglob:\n  - \"plan/*.md\"\n?>\n| no central service |\n<?/catalog?>\n\n<?catalog\nglob:\n  - \"docs/*.md\"\n?>\n\n| no central service |\n<?/catalog?>\n";
+
+    assert_eq!(lines_of(body), [13]);
+}

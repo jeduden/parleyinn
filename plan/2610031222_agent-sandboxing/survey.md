@@ -142,7 +142,7 @@ Claude Code cloud sessions run in a vendor VM, with a network proxy and a
 Git proxy that keeps the real token outside. Codex cloud tasks run in a
 managed environment with internet off by default. The owner's terminals
 and home are not there, but the node is inside, so it is the writer-inside
-shape of ADR-2612141100: only a sandbox claim can describe it.
+shape of ADR-2612221930: only a sandbox claim can describe it.
 
 ## For phase 1
 

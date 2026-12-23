@@ -3,6 +3,10 @@
 
 use super::*;
 
+/// The record hashes of the events in one range of a writer.
+const SEGMENT_HASHES: &str =
+    "SELECT hash FROM events WHERE writer = ?1 AND seq BETWEEN ?2 AND ?3 ORDER BY seq";
+
 impl Store {
     /// Every writer's kept origin, by writer: a derived artifact (PRV-13,
     /// I10) that decides nothing, kept so `parinn verify` can compare it
@@ -160,9 +164,9 @@ impl Store {
     /// # Errors
     ///
     /// Fails when SQLite does, or when the writer holds a segment of a
-    /// newer format version.
+    /// unsupported format version.
     pub fn close_segment(&mut self, writer: WriterId) -> Result<(), StoreError> {
-        refuse_newer(&self.conn, writer)?;
+        refuse_unsupported(&self.conn, writer)?;
 
         Ok(segment::close(&self.conn, writer)?)
     }
@@ -186,14 +190,40 @@ impl Store {
         self.select_segments("WHERE closed = 0 AND ?1 = ?1 AND ?2 = ?2", "")
     }
 
-    /// Every segment of a newer format version than this parinn's, by
-    /// writer (ADM-05).
+    /// Every segment of a format version this parinn does not support, by
+    /// writer (ADM-05, REC-21).
     ///
     /// # Errors
     ///
     /// Fails when SQLite does or a row does not parse.
-    pub fn newer_segments(&self) -> Result<Vec<Segment>, StoreError> {
-        self.select_segments("WHERE format_version > ?2 AND ?1 = ?1", "")
+    pub fn unsupported_segments(&self) -> Result<Vec<Segment>, StoreError> {
+        self.select_segments("WHERE format_version != ?2 AND ?1 = ?1", "")
+    }
+
+    /// The digest of `segment` as its rows stand: of its writer, range,
+    /// format version and each event's record hash. It reads no content,
+    /// so it is the digest of a segment of any format version (REC-21).
+    ///
+    /// # Errors
+    ///
+    /// Fails when SQLite does.
+    pub fn segment_digest(&self, segment: &Segment) -> Result<RecordDigest, StoreError> {
+        let mut statement = self.conn.prepare(SEGMENT_HASHES)?;
+        let range = (
+            segment.writer.to_string(),
+            sql(segment.first),
+            sql(segment.last),
+        );
+        let hashes = statement.query_map(range, |r| r.get::<_, String>(0))?;
+        let hashes: Vec<String> = hashes.collect::<Result<_, _>>()?;
+        let head = format!(
+            "parinn segment {} {} {} {}",
+            segment.writer, segment.first, segment.last, segment.format_version
+        );
+        let mut parts = vec![head.as_bytes()];
+        parts.extend(hashes.iter().map(String::as_bytes));
+
+        Ok(RecordDigest::of(&parts))
     }
 
     fn select_segments(&self, filter: &str, arg: &str) -> Result<Vec<Segment>, StoreError> {
@@ -503,6 +533,16 @@ impl Store {
         self.rows(writer, "AND ?2 = ?2", 0)
     }
 
+    /// `writer`'s log up to its first segment of an unsupported format
+    /// version, the whole log when it has none (REC-21).
+    ///
+    /// # Errors
+    ///
+    /// Fails when SQLite does or a row does not parse.
+    pub fn supported_log(&self, writer: WriterId) -> Result<Vec<Stored>, StoreError> {
+        self.supported_rows(writer, "AND ?2 = ?2", 0, i64::MAX)
+    }
+
     fn rows(&self, writer: WriterId, filter: &str, seq: i64) -> Result<Vec<Stored>, StoreError> {
         self.rows_limited(writer, filter, seq, i64::MAX)
     }
@@ -515,9 +555,32 @@ impl Store {
         seq: i64,
         limit: i64,
     ) -> Result<Vec<Stored>, StoreError> {
-        refuse_newer(&self.conn, writer)?;
+        refuse_unsupported(&self.conn, writer)?;
+        self.supported_rows(writer, filter, seq, limit)
+    }
+
+    /// The rows `rows_limited` reads that come before `writer`'s first
+    /// segment of an unsupported format version.
+    pub(crate) fn supported_rows(
+        &self,
+        writer: WriterId,
+        filter: &str,
+        seq: i64,
+        limit: i64,
+    ) -> Result<Vec<Stored>, StoreError> {
+        let end = match segment::unsupported(&self.conn, writer)? {
+            None => i64::MAX,
+            Some(Ok(s)) => sql(s.first),
+            Some(Err(bad)) => {
+                return Err(StoreError::Corrupt {
+                    address: None,
+                    what: bad.0,
+                });
+            }
+        };
         let mut statement = self.conn.prepare(&format!(
-            "{ROW_COLUMNS} FROM events WHERE writer = ?1 {filter} ORDER BY seq LIMIT ?3"
+            "{ROW_COLUMNS} FROM events WHERE writer = ?1 AND seq < {end} {filter} \
+             ORDER BY seq LIMIT ?3"
         ))?;
         let rows = statement.query_map(params![writer.to_string(), seq, limit], row)?;
         let rows: Vec<Row> = rows.collect::<Result<_, _>>()?;
@@ -541,7 +604,7 @@ impl Store {
         keep: &dyn Fn(EventKind, &Provenance) -> bool,
         visit: &mut dyn FnMut(Stored),
     ) -> Result<(), StoreError> {
-        refuse_newer(&self.conn, writer)?;
+        refuse_unsupported(&self.conn, writer)?;
         let mut statement = self.conn.prepare(&format!(
             "{ROW_COLUMNS} FROM events WHERE writer = ?1 ORDER BY seq"
         ))?;

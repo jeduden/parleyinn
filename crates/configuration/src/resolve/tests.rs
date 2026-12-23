@@ -46,7 +46,7 @@ fn defaults_apply_when_no_layer_sets_a_key() {
     assert_eq!(s.texts("transcript.roots"), ["~/.claude/projects"]);
     assert!(s.texts("redaction.extra_patterns").is_empty());
     assert!(s.texts("recall.max_k").is_empty());
-    assert_eq!(s.iter().count(), 17);
+    assert_eq!(s.iter().count(), 18);
     assert!(resolved.ignored.is_empty() && resolved.awaiting_acceptance.is_empty());
 }
 

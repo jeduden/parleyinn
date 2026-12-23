@@ -217,7 +217,7 @@ fn set_segment_version(store: &Store, first: i64, version: i64) {
 }
 
 #[test]
-fn a_segment_of_a_newer_format_version_is_refused_named_and_left_unchanged() {
+fn a_segment_of_an_unsupported_format_version_is_refused_named_and_left_unchanged() {
     let dir = TempDir::new().unwrap();
     let mut store = open(&dir);
     store.append(writer(1), &new_events(3)).unwrap();
@@ -237,18 +237,18 @@ fn a_segment_of_a_newer_format_version_is_refused_named_and_left_unchanged() {
         store.close_segment(writer(1)).unwrap_err(),
     ] {
         assert!(
-            matches!(&err, StoreError::NewerSegment(s) if *s == newer),
+            matches!(&err, StoreError::UnsupportedSegment(s) if *s == newer),
             "{err}"
         );
         assert_eq!(
             err.to_string(),
             format!(
-                "the segment of writer {} from seq 4 to 5 is format version 2, newer than this parinn's 1",
+                "the segment of writer {} from seq 4 to 5 is format version 2, which this parinn does not support: it supports 1",
                 writer(1)
             )
         );
     }
-    assert_eq!(store.newer_segments().unwrap(), [newer.clone()]);
+    assert_eq!(store.unsupported_segments().unwrap(), [newer.clone()]);
     assert_eq!(
         store.log(writer(2)).unwrap().len(),
         1,
@@ -458,7 +458,7 @@ fn a_store_whose_segments_cannot_be_read_fails() {
 }
 
 #[test]
-fn a_newer_segment_row_that_does_not_parse_is_corrupt() {
+fn an_unsupported_segment_row_that_does_not_parse_is_corrupt() {
     let dir = TempDir::new().unwrap();
     let mut store = open(&dir);
     store.append(writer(1), &new_events(1)).unwrap();
@@ -773,4 +773,103 @@ fn a_bind_appends_its_event_and_keeps_its_identity_in_one_unit_or_neither() {
     let refused = store.bind_worktree(w, &new_event(4), "wt2", None, "bad");
     assert!(refused.is_err());
     assert_eq!(store.log(w).unwrap().len(), 2);
+}
+
+#[test]
+fn a_supported_log_stops_at_the_first_unsupported_segment() {
+    let dir = TempDir::new().unwrap();
+    let mut store = open(&dir);
+    store.append(writer(1), &new_events(2)).unwrap();
+    store.append(writer(1), &new_events(1)).unwrap();
+    assert_eq!(store.supported_log(writer(1)).unwrap().len(), 3);
+
+    set_segment_version(&store, 3, 99);
+
+    let read = store.supported_log(writer(1)).unwrap();
+    assert_eq!(read.len(), 2);
+    assert_eq!(read[1].link.header.address.seq.get(), 2);
+}
+
+#[test]
+fn a_segment_digest_covers_its_range_version_and_hashes() {
+    let dir = TempDir::new().unwrap();
+    let mut store = open(&dir);
+    store.append(writer(1), &new_events(2)).unwrap();
+    store.append(writer(1), &new_events(1)).unwrap();
+    let segments = store.segments(writer(1)).unwrap();
+    let digest = store.segment_digest(&segments[0]).unwrap();
+
+    assert_eq!(store.segment_digest(&segments[0]).unwrap(), digest);
+    assert_ne!(store.segment_digest(&segments[1]).unwrap(), digest);
+    let mut other = segments[0].clone();
+    other.format_version = 99;
+    assert_ne!(store.segment_digest(&other).unwrap(), digest);
+
+    rusqlite::Connection::open(dir.path().join("store.db"))
+        .unwrap()
+        .execute_batch("UPDATE events SET hash = 'sha384:other' WHERE seq = 2")
+        .unwrap();
+    assert_ne!(store.segment_digest(&segments[0]).unwrap(), digest);
+}
+
+#[test]
+fn an_event_is_appended_once() {
+    let dir = TempDir::new().unwrap();
+    let mut store = open(&dir);
+    let event = new_events(1).remove(0);
+    let content = event.content.clone();
+    let same = |held: &serde_json::Value| *held == content;
+
+    let first = store.append_once(writer(1), event.clone(), &same).unwrap();
+    let second = store.append_once(writer(1), event, &same).unwrap();
+
+    assert_eq!(first, Some(Address::new(writer(1), Seq::FIRST)));
+    assert_eq!(second, None);
+    assert_eq!(store.log(writer(1)).unwrap().len(), 1);
+}
+
+#[test]
+fn a_supported_log_and_a_segment_digest_fail_on_what_does_not_read() {
+    let dir = TempDir::new().unwrap();
+    let mut store = open(&dir);
+    store.append(writer(1), &new_events(1)).unwrap();
+    let segment = store.segments(writer(1)).unwrap().remove(0);
+    let conn = rusqlite::Connection::open(dir.path().join("store.db")).unwrap();
+
+    conn.execute_batch("UPDATE segments SET format_version = -1")
+        .unwrap();
+    let err = store.supported_log(writer(1)).unwrap_err();
+    assert!(matches!(err, StoreError::Corrupt { .. }), "{err}");
+
+    conn.execute_batch("ALTER TABLE events RENAME TO gone")
+        .unwrap();
+    assert!(store.segment_digest(&segment).is_err());
+}
+
+#[test]
+fn an_append_once_fails_on_a_held_row_that_does_not_parse() {
+    let dir = TempDir::new().unwrap();
+    let mut store = open(&dir);
+    let event = new_events(1).remove(0);
+    store
+        .append(writer(1), std::slice::from_ref(&event))
+        .unwrap();
+    rusqlite::Connection::open(dir.path().join("store.db"))
+        .unwrap()
+        .execute_batch("UPDATE events SET content = 'not json'")
+        .unwrap();
+
+    let err = store.append_once(writer(1), event, &|_| true).unwrap_err();
+
+    assert!(matches!(err, StoreError::Corrupt { .. }), "{err}");
+}
+
+#[test]
+fn a_look_for_a_held_event_fails_on_a_store_that_cannot_be_read() {
+    let empty = rusqlite::Connection::open_in_memory().unwrap();
+
+    let err = crate::index_and_seats::holds(&empty, writer(1), EventKind::UnparsedLine, &|_| true)
+        .unwrap_err();
+
+    assert!(matches!(err, StoreError::Sqlite(_)), "{err}");
 }

@@ -63,7 +63,7 @@ impl Class {
 #[must_use]
 pub fn class_of(name: &str) -> Class {
     match name {
-        "counter_ack" => Class::Neutral,
+        "counter_ack" | crate::pin::UNPIN_VERDICT => Class::Neutral,
         "risk_acceptance_withdraw" | quarantine::ADD => Class::Cut,
         _ => Class::Widening,
     }
@@ -175,8 +175,10 @@ pub enum Act {
     QuarantineRelease { selector: Selector },
     /// Purge the content of `ranges`, each `<writer>:<first>-<last>`,
     /// stating `reason` if the principal gave one (ADM-07); widening.
+    /// `scope` names what chose the ranges, when it was no range.
     Purge {
         ranges: Vec<String>,
+        scope: Option<String>,
         reason: Option<String>,
     },
     /// Ingest the transcript the principal named on `parinn ingest
@@ -192,6 +194,16 @@ pub enum Act {
         priority: u64,
         text: String,
     },
+    /// Add a version to the pin whose creating event is at `pin`: `text`,
+    /// verbatim (PIN-04). Widening, as adding the pin was.
+    PinEdit { pin: Address, text: String },
+    /// Unpin the pin whose creating event is at `pin` (PIN-01), a pin of
+    /// any type but `verdict`. Widening: it is the principal's own pin
+    /// from its own device seat (OWN-12).
+    PinUnpin { pin: Address },
+    /// Unpin the verdict pin whose creating event is at `pin`. Neutral
+    /// (OWN-11, OWN-12).
+    VerdictUnpin { pin: Address },
     /// Turn capture off on this node (ADM-02): `parinn uninstall` records
     /// it before it removes the hook registrations. It stops this node
     /// recording its own runs' events, so it is widening whatever verb
@@ -214,6 +226,9 @@ impl Act {
             Self::Purge { .. } => "purge",
             Self::IngestPath { .. } => "ingest_path",
             Self::PinAdd { .. } => crate::pin::ADD,
+            Self::PinEdit { .. } => crate::pin::EDIT,
+            Self::PinUnpin { .. } => crate::pin::UNPIN,
+            Self::VerdictUnpin { .. } => crate::pin::UNPIN_VERDICT,
             Self::CaptureOff => "capture_off",
         }
     }
@@ -261,8 +276,15 @@ impl Act {
             Self::QuarantineRelease { selector } => {
                 content.insert("selector".into(), selector.to_value());
             }
-            Self::Purge { ranges, reason } => {
+            Self::Purge {
+                ranges,
+                scope,
+                reason,
+            } => {
                 content.insert("ranges".into(), json!(ranges));
+                if let Some(scope) = scope {
+                    content.insert("scope".into(), json!(scope));
+                }
                 if let Some(reason) = reason {
                     content.insert("reason".into(), json!(reason));
                 }
@@ -281,6 +303,13 @@ impl Act {
                 content.insert("priority".into(), json!(priority));
                 content.insert("text".into(), json!(text));
             }
+            Self::PinEdit { pin, text } => {
+                content.insert("pin".into(), json!(pin.to_string()));
+                content.insert("text".into(), json!(text));
+            }
+            Self::PinUnpin { pin } | Self::VerdictUnpin { pin } => {
+                content.insert("pin".into(), json!(pin.to_string()));
+            }
         }
 
         Value::Object(content)
@@ -290,6 +319,8 @@ impl Act {
 /// A principal act as the record holds it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Recorded {
+    /// The writer that holds it: with `seq`, its address.
+    pub writer: WriterId,
     pub seq: Seq,
     pub name: String,
     pub class: Class,
@@ -311,6 +342,7 @@ pub fn acts(store: &Store, node: &Node) -> Result<Vec<Recorded>, AdminError> {
             let content = s.content?;
             let name = content.get("act")?.as_str()?.to_owned();
             Some(Recorded {
+                writer: s.link.header.address.writer,
                 seq: s.link.header.address.seq,
                 class: class_of(&name),
                 name,

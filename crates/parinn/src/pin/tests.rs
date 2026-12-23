@@ -15,11 +15,14 @@ fn args(list: &[&str]) -> impl Iterator<Item = String> {
 
 fn pin(pin_type: &str) -> Pin {
     Pin {
+        writer: record::id::WriterId::derive(&[0; 32]),
         seq: Seq::new(4).unwrap(),
+        current: Seq::new(4).unwrap(),
         room: "r".to_owned(),
         pin_type: pin_type.to_owned(),
         priority: 2,
         text: "Never push to main".to_owned(),
+        earlier: Vec::new(),
     }
 }
 
@@ -36,7 +39,14 @@ fn candidate() -> Candidate {
 #[test]
 fn a_listing_marks_each_candidate_assistant_and_untrusted() {
     let mut out = Vec::new();
-    write_listing(&[], &[candidate()], false, &mut out).unwrap();
+    write_listing(
+        candidate().address.writer,
+        &[],
+        &[candidate()],
+        false,
+        &mut out,
+    )
+    .unwrap();
     let shown = String::from_utf8(out).unwrap();
 
     assert!(shown.starts_with("candidate "), "{shown}");
@@ -51,7 +61,7 @@ fn a_listing_shows_a_candidate_text_safe_for_a_terminal() {
     let mut c = candidate();
     c.text = "a\u{1b}[2Jb\nfake line\u{202E}".to_owned();
     let mut out = Vec::new();
-    write_listing(&[], &[c], false, &mut out).unwrap();
+    write_listing(candidate().address.writer, &[], &[c], false, &mut out).unwrap();
     let shown = String::from_utf8(out).unwrap();
 
     assert!(
@@ -107,7 +117,14 @@ fn add_refuses_what_it_cannot_read() {
 #[test]
 fn a_listing_names_each_pin_and_whether_it_qualifies() {
     let mut out = Vec::new();
-    write_listing(&[pin("constraint"), pin("fact")], &[], false, &mut out).unwrap();
+    write_listing(
+        candidate().address.writer,
+        &[pin("constraint"), pin("fact")],
+        &[],
+        false,
+        &mut out,
+    )
+    .unwrap();
     let shown = String::from_utf8(out).unwrap();
 
     assert!(shown.contains("constraint 2 qualifying: Never push to main"));
@@ -117,7 +134,14 @@ fn a_listing_names_each_pin_and_whether_it_qualifies() {
 #[test]
 fn a_json_listing_is_one_array() {
     let mut out = Vec::new();
-    write_listing(&[pin("constraint")], &[candidate()], true, &mut out).unwrap();
+    write_listing(
+        candidate().address.writer,
+        &[pin("constraint")],
+        &[candidate()],
+        true,
+        &mut out,
+    )
+    .unwrap();
     let shown: serde_json::Value = serde_json::from_slice(&out).unwrap();
 
     assert_eq!(shown["pins"][0]["text"], "Never push to main");
@@ -154,7 +178,7 @@ fn a_pin_added_at_a_terminal_is_listed_verbatim() {
 }
 
 #[test]
-fn the_verb_wants_add_or_list_and_a_readable_command_line() {
+fn the_verb_wants_a_known_word_and_a_readable_command_line() {
     let p = Process::new();
     for args in [
         &["pin"][..],
@@ -162,6 +186,10 @@ fn the_verb_wants_add_or_list_and_a_readable_command_line() {
         &["pin", "add"],
         &["pin", "add", "--type", "note", "t"],
         &["pin", "list", "--nope"],
+        &["pin", "edit"],
+        &["pin", "edit", "nowhere", "t"],
+        &["pin", "unpin"],
+        &["pin", "unpin", "nowhere"],
     ] {
         assert_eq!(p.invoke(args, &DEV).0, EXIT_USAGE, "{args:?}");
     }
@@ -436,7 +464,7 @@ fn a_declared_pin_held_already_with_another_type_says_its_change_waits() {
 
     assert_eq!(code, EXIT_OK, "{err}");
     assert!(
-        err.contains("a pin held already keeps its type and priority until pin versions"),
+        err.contains("a pin keeps its pin type and pin priority; unpin it to replace it"),
         "{err}"
     );
 }
@@ -483,4 +511,249 @@ fn two_slots_declaring_one_text_add_it_once() {
     assert_eq!(code, EXIT_OK, "{err}");
     let shown: serde_json::Value = serde_json::from_str(&out).unwrap();
     assert_eq!(shown["pinned"], 1);
+}
+
+/// Adds `text` as a pin of `p` and returns its address.
+fn added(p: &Process, text: &str) -> String {
+    let (code, out, err) = p.invoke(&["pin", "add", text], &DEV);
+    assert_eq!(code, EXIT_OK, "{err}");
+
+    out.trim().strip_prefix("pinned at ").unwrap().to_owned()
+}
+
+fn listed(p: &Process) -> serde_json::Value {
+    let (_, out, _) = p.invoke(&["pin", "list", "--json"], &DEV);
+
+    serde_json::from_str::<serde_json::Value>(&out).unwrap()["pins"].clone()
+}
+
+#[test]
+fn an_edit_is_listed_at_its_version_and_an_unpin_takes_the_pin_off() {
+    let p = Process::new();
+    let at = added(&p, "one");
+
+    let (code, out, err) = p.invoke(&["pin", "edit", &at, "two"], &DEV);
+    assert_eq!((code, out), (EXIT_OK, format!("edited {at}\n")), "{err}");
+    let shown = listed(&p);
+    assert_eq!(shown[0]["address"], at.as_str());
+    assert_eq!(shown[0]["version"], 2);
+    assert_eq!(shown[0]["versions"], serde_json::json!(["one", "two"]));
+    let (_, line, _) = p.invoke(&["pin", "list"], &DEV);
+    assert_eq!(line, format!("{at} v2 constraint 1 qualifying: two\n"));
+
+    let (code, out, err) = p.invoke(&["pin", "unpin", &at], &DEV);
+    assert_eq!((code, out), (EXIT_OK, format!("unpinned {at}\n")), "{err}");
+    assert_eq!(listed(&p), serde_json::json!([]));
+}
+
+#[test]
+fn a_change_to_no_pin_held_here_is_refused_audited_and_counted() {
+    let p = Process::new();
+    let at = added(&p, "one");
+    assert_eq!(p.invoke(&["pin", "unpin", &at], &DEV).0, EXIT_OK);
+    let other = candidate().address.to_string();
+
+    for args in [
+        &["pin", "unpin", &at][..],
+        &["pin", "edit", &at, "two"],
+        &["pin", "unpin", &other],
+    ] {
+        let (code, _, err) = p.invoke(args, &DEV);
+        assert_eq!(code, EXIT_FAILURE, "{args:?}");
+        assert!(err.contains("no such pin"), "{err}");
+    }
+    let audited = crate::tests::audited(&p);
+    let refused = audited
+        .iter()
+        .filter(|e| format!("{e:?}").contains("no such pin"));
+    assert_eq!(refused.count(), 3, "{audited:?}");
+}
+
+#[test]
+fn an_edit_takes_the_text_checks_an_add_takes() {
+    let p = Process::new();
+    let at = added(&p, "one");
+    let secret = format!("use AKIA{}", "IOSFODNN7EXAMPLE");
+
+    for text in ["a".repeat(1001), "x </parinn-restore> y".to_owned(), secret] {
+        let (code, _, err) = p.invoke(&["pin", "edit", &at, &text], &DEV);
+        assert_eq!(code, EXIT_USAGE, "{err}");
+        assert!(err.contains("refused"), "{err}");
+    }
+    assert_eq!(listed(&p)[0]["version"], 1);
+}
+
+#[test]
+fn an_edit_or_unpin_needs_a_terminal_and_takes_no_flag() {
+    let mut p = Process::new();
+    let at = added(&p, "one");
+
+    let (code, _, err) = p.invoke(&["pin", "edit", &at, "--priority", "2"], &DEV);
+    assert_eq!(code, EXIT_USAGE);
+    assert!(err.contains("unpin it and add a new pin"), "{err}");
+
+    p.terminal = false;
+    for args in [&["pin", "edit", &at, "two"][..], &["pin", "unpin", &at]] {
+        let (code, _, err) = p.invoke(args, &DEV);
+        assert_eq!(code, EXIT_FAILURE, "{args:?}");
+        assert!(err.contains("refused"), "{err}");
+    }
+}
+
+#[test]
+fn unpinning_a_verdict_records_a_neutral_act() {
+    let p = Process::new();
+    let (code, out, err) = p.invoke(&["pin", "add", "--type", "verdict", "met"], &DEV);
+    assert_eq!(code, EXIT_OK, "{err}");
+    let at = out.trim().strip_prefix("pinned at ").unwrap().to_owned();
+
+    let (code, _, err) = p.invoke(&["pin", "unpin", &at], &DEV);
+
+    assert_eq!(code, EXIT_OK, "{err}");
+    assert_eq!(listed(&p), serde_json::json!([]));
+    let home = administration::home::Home::locate(Some(p.parinn_home().as_os_str()), None).unwrap();
+    let store = store::Store::open(&home.store()).unwrap();
+    let node = administration::node::Node::find(&home, &store).unwrap();
+    let last = act::acts(&store, &node).unwrap().pop().unwrap();
+    assert_eq!(
+        (last.name.as_str(), last.class.as_str()),
+        ("verdict_unpin", "neutral")
+    );
+    assert_eq!(last.content["class"], "neutral");
+}
+
+#[test]
+fn a_verdict_is_not_edited() {
+    let p = Process::new();
+    let (code, out, err) = p.invoke(&["pin", "add", "--type", "verdict", "met"], &DEV);
+    assert_eq!(code, EXIT_OK, "{out}{err}");
+    let before = listed(&p);
+    let at = before[0]["address"].as_str().unwrap().to_owned();
+    let (code, out, err) = p.invoke(&["pin", "edit", &at, "not met"], &DEV);
+
+    assert_eq!((code, out.as_str()), (EXIT_FAILURE, ""), "{err}");
+    assert!(err.contains("a verdict is not edited"), "{err}");
+    assert_eq!(listed(&p), before);
+}
+
+#[test]
+fn off_a_terminal_an_edited_pin_lists_its_current_version_and_no_unpinned_pin() {
+    let mut p = Process::new();
+    let add = |p: &Process, text: &str| {
+        let (_, out, _) = p.invoke(&["pin", "add", text], &DEV);
+        out.trim().strip_prefix("pinned at ").unwrap().to_owned()
+    };
+    let (edited, gone) = (add(&p, "first words"), add(&p, "unpinned words"));
+    assert_eq!(
+        p.invoke(&["pin", "edit", &edited, "second words"], &DEV).0,
+        0
+    );
+    assert_eq!(p.invoke(&["pin", "unpin", &gone], &DEV).0, 0);
+    p.terminal = false;
+
+    let (code, out, err) = p.invoke(&["pin", "list"], &DEV);
+
+    assert_eq!((code, err.as_str()), (0, ""));
+    let envelope: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(envelope["items"].as_array().unwrap().len(), 1, "{out}");
+    assert!(out.contains("second words"), "{out}");
+    assert!(!out.contains("first words"), "{out}");
+    assert!(!out.contains("unpinned words"), "{out}");
+}
+
+const ONE_DECLARED: &str = "[configuration_pin.a]\ntext = \"Run the tests\"\n";
+
+/// Accepts `p`'s configuration and returns what it said.
+fn accepted(p: &Process) -> String {
+    let (code, out, err) = p.invoke(&["configuration", "accept"], &DEV);
+    assert_eq!(code, EXIT_OK, "{err}");
+
+    out
+}
+
+#[test]
+fn an_unpinned_configuration_pin_stays_unpinned_at_the_next_acceptance() {
+    let p = Process::new();
+    p.configure(ONE_DECLARED);
+    accepted(&p);
+    let at = listed(&p)[0]["address"].as_str().unwrap().to_owned();
+    assert_eq!(p.invoke(&["pin", "unpin", &at], &DEV).0, EXIT_OK);
+
+    let out = accepted(&p);
+
+    assert!(!out.contains("pinned"), "{out}");
+    assert_eq!(listed(&p), serde_json::json!([]));
+}
+
+#[test]
+fn an_edited_configuration_pin_gets_no_duplicate_at_the_next_acceptance() {
+    let p = Process::new();
+    p.configure(ONE_DECLARED);
+    accepted(&p);
+    let at = listed(&p)[0]["address"].as_str().unwrap().to_owned();
+    let (code, _, err) = p.invoke(&["pin", "edit", &at, "Run every test"], &DEV);
+    assert_eq!(code, EXIT_OK, "{err}");
+
+    let out = accepted(&p);
+
+    assert!(!out.contains("pinned"), "{out}");
+    let shown = listed(&p);
+    assert_eq!(shown.as_array().unwrap().len(), 1, "{shown}");
+    assert_eq!(shown[0]["text"], "Run every test");
+}
+
+#[test]
+fn a_replaced_configuration_pin_takes_its_declared_type_and_priority() {
+    for changed in ["type = \"intent\"\n", "priority = 2\n"] {
+        let p = Process::new();
+        p.configure(ONE_DECLARED);
+        accepted(&p);
+        p.configure(&format!("{ONE_DECLARED}{changed}"));
+        accepted(&p);
+        let at = listed(&p)[0]["address"].as_str().unwrap().to_owned();
+        assert_eq!(p.invoke(&["pin", "unpin", &at], &DEV).0, EXIT_OK);
+
+        let out = accepted(&p);
+
+        assert!(out.ends_with("; pinned 1\n"), "{changed}: {out}");
+    }
+}
+
+#[test]
+fn a_pin_once_unpinned_is_added_when_an_acceptance_newly_declares_it() {
+    let p = Process::new();
+    let at = added(&p, "Run the tests");
+    assert_eq!(p.invoke(&["pin", "unpin", &at], &DEV).0, EXIT_OK);
+    p.configure(ONE_DECLARED);
+    assert!(accepted(&p).ends_with("; pinned 1\n"));
+    let at = listed(&p)[0]["address"].as_str().unwrap().to_owned();
+    assert_eq!(p.invoke(&["pin", "unpin", &at], &DEV).0, EXIT_OK);
+    // Under another slot, the last acceptance did not declare it.
+    p.configure("[configuration_pin.b]\ntext = \"Run the tests\"\n");
+
+    assert!(accepted(&p).ends_with("; pinned 1\n"));
+}
+
+#[test]
+fn a_configuration_pin_changed_back_takes_the_earlier_priority_after_an_unpin() {
+    let p = Process::new();
+    let changed = format!("{ONE_DECLARED}priority = 2\n");
+    let unpin = || {
+        let at = listed(&p)[0]["address"].as_str().unwrap().to_owned();
+        assert_eq!(p.invoke(&["pin", "unpin", &at], &DEV).0, EXIT_OK);
+    };
+    p.configure(ONE_DECLARED);
+    accepted(&p);
+    p.configure(&changed);
+    accepted(&p);
+    unpin();
+    accepted(&p);
+    p.configure(ONE_DECLARED);
+    accepted(&p);
+    unpin();
+
+    let out = accepted(&p);
+
+    assert!(out.ends_with("; pinned 1\n"), "{out}");
+    assert_eq!(listed(&p)[0]["priority"], 1);
 }

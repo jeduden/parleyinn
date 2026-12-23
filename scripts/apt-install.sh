@@ -17,6 +17,11 @@
 # its error and retry count and exits within about 150 s. Callers give
 # the step a 3-minute timeout, above that.
 #
+# When every package named is already installed at its pinned version,
+# as the runner image ships some, nothing is fetched and no mirror is
+# asked. An apt-get update that fails or times out is a warning, and the
+# install still runs on the package lists the runner has.
+#
 # With APT_CACHE naming a directory, the packages install from the .deb
 # files in it first, without the mirrors, so a build does not depend on
 # the mirrors once one install succeeded. An install from it that
@@ -83,6 +88,16 @@ report() {
   fi
 }
 
+# Whether every argument is a package=version already installed.
+installed() {
+  local spec status
+  for spec in "$@"; do
+    [ "${spec#*=}" != "$spec" ] || return 1
+    status=$(dpkg-query -W -f '${db:Status-Status} ${Version}' "${spec%%=*}" 2>/dev/null) || return 1
+    [ "$status" = "installed ${spec#*=}" ] || return 1
+  done
+}
+
 # Installs the cache's .deb files with dpkg, which never reaches the
 # network: apt, given local files, still reads its lists and may wait
 # on a mirror. Fails when there are none, when they do not hold every
@@ -127,6 +142,12 @@ keep() {
     echo "::warning::could not keep the apt packages in $cache"
 }
 
+if installed "$@"; then
+  echo "apt packages already installed: $*"
+  report
+  exit 0
+fi
+
 if [ -n "$cache" ]; then
   if from_cache; then
     echo "apt packages from the cache in $cache"
@@ -146,8 +167,9 @@ for attempt in $(seq 1 "$attempts"); do
     bounded "$recover_timeout" sudo dpkg --configure -a ||
       echo "::warning::dpkg --configure -a failed before apt attempt $attempt/$attempts"
   fi
-  if bounded "$update_timeout" sudo apt-get "${opts[@]}" update -qq &&
-    bounded "$install_timeout" sudo apt-get "${opts[@]}" "${fetched[@]}" install -y -qq \
+  bounded "$update_timeout" sudo apt-get "${opts[@]}" update -qq ||
+    echo "::warning::apt-get update failed on attempt $attempt/$attempts; installing with the lists at hand"
+  if bounded "$install_timeout" sudo apt-get "${opts[@]}" "${fetched[@]}" install -y -qq \
       --no-install-recommends "$@"; then
     keep
     report
