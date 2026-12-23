@@ -75,6 +75,7 @@ impl Graph {
     /// Takes in what the log of `writer`, which ends in `run`, now holds
     /// of it.
     pub(crate) fn hold(&mut self, run: &RunKey, writer: WriterId, held: Held) {
+        self.changed.insert(run.clone());
         self.rehold(run, |writers| {
             writers.insert(writer, held);
         });
@@ -83,6 +84,7 @@ impl Graph {
     /// Drops what the log of `writer` held of `run`, which it no longer
     /// ends in.
     pub(crate) fn leave(&mut self, run: &RunKey, writer: WriterId) {
+        self.change_up(run);
         self.rehold(run, |writers| {
             writers.remove(&writer);
         });
@@ -94,7 +96,6 @@ impl Graph {
     fn rehold(&mut self, run: &RunKey, change: impl FnOnce(&mut BTreeMap<WriterId, Held>)) {
         let was_ended = run.agent_id.is_none() && self.ended(run);
         change(self.held.entry(run.clone()).or_default());
-        self.change_up(run);
         if run.agent_id.is_none() && !was_ended && self.ended(run) {
             self.changed.extend(self.held.keys().cloned());
         }
