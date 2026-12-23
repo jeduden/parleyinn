@@ -94,6 +94,7 @@ pub(crate) fn ingest(
     let held: Vec<&Path> = held.iter().map(PathBuf::as_path).collect();
     failures += ingest_all(ctx, &home, &held, &redactor, &inputs, stderr).1;
     apply_retention(ctx, &home, settings, stderr);
+    merge::after_ingest(ctx, &home);
     if target == IngestTarget::All {
         sources::audit_lost(ctx, &home, &redactor, stderr);
     }

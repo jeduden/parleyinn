@@ -100,7 +100,7 @@ commands:
   pin edit PIN TEXT                      add a version to a pin (widening)
   pin unpin PIN                          unpin a pin (widening; a verdict: neutral)
   pin list [--json] [--cursor C]         list the pins
-  purge --range RANGE [--reason TEXT]    erase the content of an address range (widening)
+  purge SCOPE [--reason TEXT] [--json]   erase content, SCOPE one of --range RANGE, --run RUN,\n                                         --writer WRITER, --before TIME, --provenance CLASS (widening)
   quarantine add SELECTOR [--reason T]   hold events out of recall (cut)
   quarantine release SELECTOR            take a quarantine back (widening)
   quarantine list [--json]               show the quarantines in force
@@ -926,6 +926,7 @@ mod installed;
 mod licenses;
 mod log_destination;
 pub use log_destination::command_structured_log;
+mod merge;
 mod pin;
 mod purge;
 mod quarantine;

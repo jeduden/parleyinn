@@ -446,7 +446,14 @@ fn purge(f: &mut Fixture, first: u64, last: u64) {
     let Planned::Ready(planned) = planned else {
         panic!("refused");
     };
-    carry_out(&mut f.store, &f.node, &planned, None, &mut OsEntropy).unwrap();
+    carry_out(
+        &mut f.store,
+        &f.node,
+        std::slice::from_ref(&planned),
+        None,
+        &mut OsEntropy,
+    )
+    .unwrap();
 }
 
 #[test]

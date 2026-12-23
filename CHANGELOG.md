@@ -9,106 +9,12 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
 
 ## Unreleased
 
-- A segment of an unsupported format version is refused, and recorded once
-  per writer and reason (REC-21); `segments.unsupported` replaces `newer`.
-- `parinn doctor` checks the installed hook and MCP commands (ADM-17).
-- Each structured log line has `time`, `level` and `msg` at its top
-  level; the message is no longer `fields.message`. The new settings key
-  `structured_log.destination` (`file`, the default, or `stderr`) sends
-  a command's structured log to stderr, except a hook handler's, which
-  goes only to `logs/parinn.jsonl` and now logs the handler's failures
-  to read a transcript. No repository configuration can set it. OPS-05
-  is met.
-- Every stored public key, signature and key seed names its signature
-  algorithm, as `ed25519:<hex>`, and a seat certificate and a key event
-  hold a signature list (ADR-2612061900). A key or signature that names
-  none, or one that is not implemented, is refused, and counted as
-  `algorithm_refused` by `parinn verify` and at a node's start. Result
-  receipts and the key list are unchanged. A store from an earlier build
-  is not read: regenerate it.
-- A harness session's start and end observations are no longer lost when
-  another process keeps the store locked past the hook budget: each is
-  held beside the store with no hook order, so it orders nothing, and is
-  counted and audited under `hook_order_not_taken`. While one waits to be
-  taken into the store, `parinn result-receipt make` signs every result
-  `unbound`. A hook handler takes them in for at most half of what is
-  left of its hook budget; the rest wait for a later opener.
-- The digest a purge's tombstone holds over its events' commitments,
-  and the search index's canonical digest, are SHA-384 (REC-31).
-  `parinn verify` refuses a tombstone digest of another hash. The store
-  encoding changes again, so upgrade as below.
-- A `SessionStart` with source `startup`, `resume`, `clear` or `fork`
-  now returns a restore block of the qualifying pins, with the recall
-  hint once the node's personal
-  room has history (INJ-02; the landmark index is not built yet).
-- With `restore_block.on_prompt` on, off by default, a prompt returns the
-  same block, and the audit log records each injection; an audit log
-  that cannot take the entry keeps the block back. INJ-04 is met.
-- Each writer's hash chain is SHA-384 and names its hash (REC-31,
-  REC-10). `parinn verify` refuses a digest of another hash, and a
-  store of an older encoding is refused; both exit 3 and are counted and
-  audited, as is a store of a newer schema version (ADM-05). Upgrade
-  note: no store is migrated before 1.0.0, so move `~/.parinn` (or
-  `$PARINN_HOME`) aside and ingest again.
-- `parinn pin list`, `parinn event search` and `parinn event expand`
-  whose output is not a terminal no longer refuse: they are recall tools
-  (OWN-12). Each writes the envelope and records the recall in the device
-  seat's writer. `parinn pin add` and every other principal act still
-  need a terminal. A `pin list` cut at the per-call cap goes on with
-  `--cursor`. OWN-12's scenario stays `@pending`.
-- `parinn doctor --fix` makes a home other OS users can reach
-  owner-only, showing each `chmod` before it applies it (ADM-10). It
-  changes nothing in a directory that holds no `store.db`, in a home it
-  refuses for a symbolic link, another OS user's path or another home
-  id, or when it cannot show the change. Plain `parinn doctor` changes no
-  mode, and on a loose home now names each change `--fix` would make.
-- The restore block after a compaction ends with the recall hint, a
-  fixed line naming the `event_search` tool (INJ-01), and is returned
-  even when no pin restores. INJ-03, INJ-06 and INJ-09 are met.
-- `parinn status --json` shows each setting in force under `settings`,
-  a list as its number of entries and any other text than a listed
-  choice only as set, and `parinn status` audits and counts each key it
-  ignores in a settings layer (ADM-04, SEC-11). The audit entry for an
-  ignored repository configuration key now reads
-  `repository configuration attempted to loosen <key>`.
-- `plugin/build.sh` builds the Claude Code plugin from a release build's
-  executables: it registers the seven hooks, each with its timeout, and
-  the MCP server, and starts the executable of the platform it runs on
-  (ADM-01). No release publishes it yet.
-- A transcript path in a directory under `~/.claude/projects` the
-  harness has not made yet now resolves within its transcript root
-  (SEC-18): Claude Code 2.1.337 fires `SessionStart` before it writes
-  the transcript, so each
-  harness session in a new worktree no longer audits
-  `path_outside_allowed_roots` from its hook handler and MCP server. A
-  missing part that climbs (`..`) is still refused, and the MCP server
-  resolves each transcript again before each read, so a missing part
-  made later as a link out of the roots is refused at its next read.
-  The same holds while `~/.claude/projects` itself is not made yet, as
-  in a fresh `HOME`: the first `SessionStart` hook and MCP server no
-  longer count the refusal, so `parinn doctor` does not fail on it.
-- This repository installs the receipt hooks: `.claude/settings.json`
-  runs `parinn hook` for `SessionStart`, `PreToolUse`, `PostToolUse`,
-  `PostToolUseFailure` (matched to `Bash`) and `SessionEnd`, and
-  `.mcp.json` registers `parinn mcp`, each only when `parinn` is on
-  `PATH` and outside CI. `mise.lock` locks `parinn` v0.2.0, which the
-  Result receipt workflow downloads. docs/ci.md says how an
-  agent makes a receipt and re-runs a check `make` names unbound
-  (REC-29). REC-27 to REC-29 and ASM-23 to ASM-25 keep their scenarios
-  `@pending` until they are written.
-- `parinn pin edit PIN TEXT` adds a version to a pin and keeps every
-  earlier one, and `parinn pin unpin PIN` unpins it; `PIN` is the
-  address `parinn pin add` prints (PIN-04). Both are widening principal
-  acts at a terminal, except that unpinning a `verdict` pin is a neutral
-  one; a `verdict` pin is not edited. A restore block holds each pin's
-  current version.
-  `parinn pin list` shows each pin's address and version, and `--json`
-  replaces `seq` with `address`, `version` and `versions`.
-- `parinn configuration accept` no longer adds a configuration pin's
-  declared text again after `parinn pin edit` or `parinn pin unpin`, as
-  long as the last acceptance declared that text under the same slot and
-  the last pin added with it has the declared pin type and pin priority
-  (PIN-01).
+Unreleased entries are one file each under `docs/changelog`. At a release,
+join them into the section of the version:
+
+```sh
+cargo run --locked -p engineering --bin changelog-join -- vX.Y.Z "D Month YYYY"
+```
 
 ## v0.2.0, 5 December 2026
 
@@ -126,31 +32,32 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
   which takes each harness session's session binding, for a newly
   recorded planned check's result to bind; without them such a result
   stays a `claim`.
-- A result receipt's results are taken from the record of every run its
-  node recorded (ENG-42, ENG-44). `plan --checks LIST --script PATH
+- A result receipt's results are taken from the record of every run
+  its node recorded (ENG-42, ENG-44). `plan --checks LIST --script PATH
   --program PATH [--os-user NAME]` prints each check's planned command,
   one Bash tool call; `make` finds each one's calls in those runs, byte
   for byte, each with its tool result's `is_error`, and signs the one
   that stands: bound to the receipt's tree before unbound, a failure
-  before a pass, then by writer id and seq. An earlier receipt it cannot
-  reuse stops no receipt and counts under `result_receipt_not_reused`.
-  Each result holds its name, entry digest, whether it passed, its tree,
-  its evidence class and whether it was reused, and names no writer or
-  event of the record. Each result stays `claim` while its tree is
-  unbound: `make` names each one on stderr by its check's name with why,
-  to run again, and never prints its command, which `plan` gives, and
+  before a pass, then by writer id and seq. An earlier receipt it
+  cannot reuse stops no receipt and counts under
+  `result_receipt_not_reused`. Each result holds its name, entry
+  digest, whether it passed, its tree, its evidence class and whether
+  it was reused, and names no writer or event of the record. Each
+  result stays `claim` while its tree is unbound: `make` names each
+  one on stderr by its check's name with why, to run again, and never
+  prints its command, which `plan` gives, and
   counts it under `result_receipt_unbound`. `make` first ingests every
   transcript, as `parinn ingest --all` does, and reads the record as one
-  snapshot; a transcript that fails to ingest, or a hook observation not
-  yet in the record, leaves every result unbound. A result binds as an
-  `own check` only when exactly one worktree match before its call and
-  one after both say `matches` for the receipt's commit and tree
-  (REC-27), and the record's structural links show that no other tool
-  call of any run in that worktree ran between them, none in the
-  background still runs, and no continued subagent is involved (REC-28,
-  REC-29); no timestamp orders anything. `check` refuses an own check
-  off the receipt's tree, compares an earlier receipt on every entry,
-  and counts each refusal and gap in the audit log under
+  snapshot; a transcript that fails to ingest, or a hook observation
+  not yet in the record, leaves every result unbound. A result binds
+  as an `own check` only when exactly one worktree match before its
+  call and one after both say `matches` for the receipt's commit and
+  tree (REC-27), and the record's structural links show that no other
+  tool call of any run in that worktree ran between them, none in the
+  background still runs, and no continued subagent is involved
+  (REC-28, REC-29); no timestamp orders anything. `check` refuses an own
+  check off the receipt's tree, compares an earlier receipt on every
+  entry, and counts each refusal and gap in the audit log under
   `result_receipt_refused` and `result_receipt_gap`. Upgrade notes: the
   receipt is format 2, which v0.1.0's `check` cannot read, nor this one
   v0.1.0's receipts; `make --results` is gone; copy
@@ -219,11 +126,12 @@ The first release.
   be split, and one that shrank yet stays past its limit must have its
   listed lines lowered, so a regrowth cannot hide; a listed file that
   fits, or is gone, must leave the size list, so it only shrinks
-  (ENG-34). The review bundle's finding for a changed file past its
-  limit stays a nit. The drift registry, the review workflow check, the
-  review workflow and the reviewer evaluation's CLI tests were split
-  under their limits, with no change in behaviour; the review workflow's
-  long `run:` bodies are scripts under `scripts/`, which the ENG-28 and
+  (ENG-34). The
+  review bundle's finding for a changed file past its limit stays a
+  nit. The drift registry, the review workflow check, the review
+  workflow and the reviewer evaluation's CLI tests were split under
+  their limits, with no change in behaviour; the review workflow's long
+  `run:` bodies are scripts under `scripts/`, which the ENG-28 and
   ENG-32 checks read as the steps' own text.
 - A specialist of the review reads only its own diff, or its part's,
   and a small context the review bundle writes for it, its class,

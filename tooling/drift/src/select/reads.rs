@@ -78,6 +78,7 @@ const TESTS: &[(&str, &str, &str, &[&[&str]])] = &[
     ("engineering", "boundary", "the_core_opens", &[SOURCES, CI]),
     ("engineering", "boundary", "the_threat", &[SOURCES, &["docs/security/", "docs/srs/", "features/"]]),
     ("engineering", "checkout", "no_product", &[SOURCES]),
+    ("engineering", "checkout", "the_changelog", &[&["CHANGELOG.md", "docs/changelog/"]]),
     ("engineering", "checkout", "the_checkout_s_codeowners", &[SOURCES, &[
         ".claude/", ".github/", ".mdsmith.yml", "*.rs", "AGENTS.md", "CLAUDE.md", "codecov.yml",
         "deny.toml", "docs/", "fuzz/", "mise.dev.lock", "mise.dev.toml", "scripts/",
