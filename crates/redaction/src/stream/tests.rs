@@ -9,11 +9,37 @@ fn redactor(extra: &[&str]) -> Redactor {
     Redactor::new(&extra).unwrap().0
 }
 
+/// A source that gives a few bytes a read, so a buffer holds no more of
+/// the line than its chunking asks for: one read of a short line would
+/// put all of it in the first buffer, and nothing would be split.
+struct Trickle<'l> {
+    line: Cursor<&'l [u8]>,
+    /// The most bytes one read gives.
+    most: usize,
+}
+
+impl Read for Trickle<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let most = buf.len().min(self.most);
+
+        self.line.read(&mut buf[..most])
+    }
+}
+
+impl Seek for Trickle<'_> {
+    fn seek(&mut self, to: SeekFrom) -> std::io::Result<u64> {
+        self.line.seek(to)
+    }
+}
+
+/// `line` redacted in buffers of `chunking`, no read longer than a chunk.
 fn streamed(r: &Redactor, line: &str, chunking: Chunking) -> (String, Scrubbed) {
     let mut sink = Cursor::new(Vec::new());
-    let out = r
-        .redact_stream(&mut Cursor::new(line.as_bytes()), &mut sink, chunking)
-        .unwrap();
+    let mut source = Trickle {
+        line: Cursor::new(line.as_bytes()),
+        most: chunking.chunk.clamp(1, READ),
+    };
+    let out = r.redact_stream(&mut source, &mut sink, chunking).unwrap();
 
     (String::from_utf8(sink.into_inner()).unwrap(), out)
 }
@@ -178,8 +204,9 @@ fn a_stretch_past_the_scan_limit_leaves_only_its_marker() {
 
 #[test]
 fn a_file_takes_back_what_was_written_past_a_mark() {
-    let dir = std::env::temp_dir().join(format!("parinn-sink-{}", std::process::id()));
-    let mut file = std::fs::File::create(&dir).unwrap();
+    let dir = testkit::TempDir::new().unwrap();
+    let path = dir.path().join("sink");
+    let mut file = std::fs::File::create(&path).unwrap();
     file.write_all(b"kept").unwrap();
     let mark = Sink::mark(&mut file).unwrap();
     file.write_all(b"gone").unwrap();
@@ -187,8 +214,7 @@ fn a_file_takes_back_what_was_written_past_a_mark() {
     file.rewind_to(mark).unwrap();
     file.write_all(b"!").unwrap();
 
-    assert_eq!(std::fs::read(&dir).unwrap(), b"kept!");
-    std::fs::remove_file(dir).unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), b"kept!");
 }
 
 /// Lines drawn from a seed: secrets whole and in halves, boundaries,
@@ -314,7 +340,10 @@ fn a_chunking_of_nothing_still_moves_on() {
         cap: 0,
     };
 
-    let (text, _) = streamed(&r, &line, chunking);
+    let mut sink = Cursor::new(Vec::new());
+    r.redact_stream(&mut Cursor::new(line.as_bytes()), &mut sink, chunking)
+        .unwrap();
+    let text = String::from_utf8(sink.into_inner()).unwrap();
 
     assert!(!text.contains(AWS), "{text}");
 }

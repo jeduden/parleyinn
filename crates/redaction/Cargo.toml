@@ -11,6 +11,9 @@ publish.workspace = true
 regex.workspace = true
 serde_json.workspace = true
 
+[dev-dependencies]
+testkit.workspace = true
+
 [lints]
 workspace = true
 
@@ -18,4 +21,4 @@ workspace = true
 [package.metadata.parinn]
 responsibility = "Redacts secrets and harness account identifiers from text before anything is written"
 may-depend-on = []
-may-dev-depend-on = []
+may-dev-depend-on = ["testkit"]
