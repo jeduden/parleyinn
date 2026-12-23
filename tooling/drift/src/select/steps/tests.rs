@@ -39,6 +39,7 @@ fn a_literal_and_an_expression_definition_match_whole_steps() {
 
     assert!(matches(literal, "a \"quoted\" thing"));
     assert!(!matches(literal, "a \"quoted\" thing more"));
+    assert!(matches("#[given(\"one\\ntwo\")]", "one\ntwo"));
     assert!(matches(expr, "3 things left"));
     assert!(matches(expr, "1 thing left"));
     assert!(!matches(expr, "3 things gone"));
