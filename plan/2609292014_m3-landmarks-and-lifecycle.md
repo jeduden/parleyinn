@@ -1,7 +1,7 @@
 ---
 id: 2609292014
 title: "M3: landmarks and lifecycle"
-status: "🔲"
+status: "🔳"
 summary: >-
   Structural landmarks with tiered roll-up, backup and restore,
   purge with tombstones, and a rebuild identical in content.
@@ -35,7 +35,7 @@ phases:
     status: "🔲"
   - n: 9
     title: "Merge closed segments"
-    status: "🔲"
+    status: "✅"
   - n: 10
     title: "Backup create, verify and reinstate"
     status: "🔲"
@@ -183,6 +183,10 @@ REC-21, PEER-10 in part, ADM-05's refusals.
 A writer keeps at most 48 segments a day, merged outside every hook
 budget, with no address, commitment or chain head changed. REC-25, and
 freezes the 48.
+
+Done: `parinn ingest` and the MCP server's live ingest merge each writer's
+adjacent closed segments into one, so a writer holds far fewer than 48.
+`@REC-25` passes under cucumber.
 
 ## Phase 10: Backup create, verify and reinstate
 
