@@ -454,8 +454,8 @@ summary: >-
   PRV-13
 - **3.1-draft**, 2026-12-22: ENG-27: CI injects every drift on each push to
   main and, on a pull request, at least every drift the change can affect
-- **3.2-draft**, 2026-12-23: ENG-48 reuses a check's earlier pass, with ENG-16,
-  ENG-42, ENG-44 and §1.2
+- **3.2-draft**, 2026-12-23: ENG-48 and ENG-49 reuse a check's earlier pass,
+  with ENG-16, ENG-42, ENG-44 and §1.2
   ([ADR-2612231100](../adr/ADR-2612231100-watch-program-in-the-repository.md))
 
 ## How to read this document
