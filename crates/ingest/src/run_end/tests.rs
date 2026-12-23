@@ -239,7 +239,10 @@ fn an_agent_id_two_calls_claim_is_ended_by_neither() {
 
     assert_eq!(due(&background, &[]), []);
     assert_eq!(due(&foreground, &[]), []);
-    assert_eq!(due(&rewritten, &[]).len(), 1);
+    assert_eq!(
+        due(&rewritten, &[]),
+        [end(at(2, 1), Cause::SubagentResult, Some(at(1, 2)))]
+    );
 }
 
 #[test]
@@ -261,6 +264,17 @@ fn a_continuation_ends_a_run_whatever_claimed_its_agent_id() {
         due(&logs, &[]),
         [end(at(2, 1), Cause::BackgroundEnd, Some(at(1, 4)))]
     );
+}
+
+#[test]
+fn a_line_that_ended_a_run_does_not_end_it_again_once_the_run_gains_a_line() {
+    let parent = log(1, vec![line(None, 1), reports(2, "c")]);
+    let before = [parent.clone(), log(2, vec![line(Some("a"), 1)])];
+    let after = [parent, log(2, vec![line(Some("a"), 1), line(Some("a"), 3)])];
+    let recorded = due(&before, &[]);
+    assert_eq!(recorded.len(), 1);
+
+    assert_eq!(due(&after, &recorded), []);
 }
 
 #[test]
@@ -433,6 +447,29 @@ fn a_tracker_reads_on_once_a_writer_s_harness_session_is_asked_for() {
     let after = held.record(&mut tracker, "s", &mut OsEntropy).unwrap();
 
     assert_eq!((before, after), (0, 1));
+}
+
+#[test]
+fn a_writer_keeps_its_harness_session_past_an_event_that_names_no_run() {
+    let mut held = Held::reported();
+    let writer = held.logs()[0].writer;
+    let observed = NewEvent {
+        kind: EventKind::HookObservation,
+        provenance: Provenance::Structural,
+        content: json!({"hook": "SessionEnd", "harness_session": "s"}),
+        commitment_key: CommitmentKey::from_bytes([1; 32]),
+        transcript_timestamp: None,
+    };
+    held.store.append(writer, &[observed]).unwrap();
+    let mut tracker = Tracker::default();
+    let asked = BTreeSet::from(["s".to_owned()]);
+    let other = BTreeSet::from(["other".to_owned()]);
+
+    let key = held.node.device().public();
+    tracker.read(&held.store, &key, Some(&asked)).unwrap();
+
+    assert_eq!(tracker.logs(Some(&asked)).len(), 2);
+    assert_eq!(tracker.logs(Some(&other)), []);
 }
 
 #[test]

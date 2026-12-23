@@ -442,13 +442,12 @@ impl Running {
             .collect();
         let home = &self.capture.home;
         let recorded = Store::open(&home.store())
-            .map_err(|e| e.to_string())
+            .map_err(IngestError::Store)
             .and_then(|mut store| {
                 let node =
-                    administration::node::Node::find(home, &store).map_err(|e| e.to_string())?;
+                    administration::node::Node::find(home, &store).map_err(IngestError::Admin)?;
                 self.ends
                     .record(&mut store, &node, &harness_sessions, &mut OsEntropy)
-                    .map_err(|e| e.to_string())
             });
         if self.ends.take_unread() > 0 {
             self.audit(&Occurrence::Degraded {
@@ -459,7 +458,8 @@ impl Running {
             });
         }
         if let Err(e) = recorded {
-            tracing::warn!(error = e.as_str(), "record run ends");
+            // Debug keeps the typed error and its causes (ENG-04).
+            tracing::warn!(error = ?e, "record run ends");
             self.audit(&Occurrence::Degraded {
                 kind: Kind::Failed,
                 counter: Counter::LiveIngestFailed,

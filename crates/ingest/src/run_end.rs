@@ -444,8 +444,9 @@ impl Tracker {
                     break;
                 };
                 let marks = Marks::of(event.link.header.kind, event.content.as_ref());
-                read_log.harness_session =
-                    marks.run.as_ref().map(|run| run.harness_session.clone());
+                if let Some(run) = &marks.run {
+                    read_log.harness_session = Some(run.harness_session.clone());
+                }
                 read_log.events.push((next, marks));
             }
         }

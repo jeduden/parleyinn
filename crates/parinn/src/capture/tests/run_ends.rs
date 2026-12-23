@@ -3,6 +3,7 @@
 use administration::node::Node;
 
 use super::*;
+use crate::tests::{Process, log_with, logged_lines};
 
 #[test]
 fn run_ends_that_cannot_be_recorded_are_audited() {
@@ -131,4 +132,23 @@ fn a_server_stopping_with_no_harness_session_bound_records_nothing() {
     f.running(Some(HARNESS), None).stop();
 
     assert_eq!(f.counted(), Vec::<String>::new());
+}
+
+#[test]
+fn a_run_end_that_cannot_be_recorded_is_logged_as_the_error_with_its_cause() {
+    let f = Fixture::new();
+    f.home.create().unwrap();
+    let mut running = f.running(Some(HARNESS), None);
+    let p = Process::new();
+    p.configure("");
+
+    log_with(&p, None, || running.record_run_ends());
+
+    let lines = logged_lines(&p);
+    let error = lines
+        .iter()
+        .find(|l| l.to_string().contains("record run ends"))
+        .map(ToString::to_string)
+        .unwrap_or_default();
+    assert!(error.contains("Admin("), "{lines:?}");
 }
