@@ -297,6 +297,36 @@ pub(super) fn repository_cases() -> Vec<Case> {
     ]
 }
 
+/// The drifts the changelog's entry files exist to catch: an entry back
+/// in the file every pull request shares, and one a release cannot join.
+pub(super) fn changelog_cases() -> Vec<Case> {
+    const GATE: &str = "the_changelog_s_entries_each_sit_in_their_own_file";
+    let check = || cargo_test("engineering", "checkout", GATE);
+    vec![
+        case(
+            "a changelog entry under CHANGELOG.md's unreleased heading",
+            GATE,
+            Injection::replace(
+                "CHANGELOG.md",
+                "## Unreleased\n",
+                "## Unreleased\n\n- An entry in the shared file.\n",
+            ),
+            check(),
+            "`## Unreleased` holds an entry",
+        ),
+        case(
+            "a changelog entry file with no bullet for a release to join",
+            GATE,
+            Injection::create(
+                "docs/changelog/2601010000-drifted.md",
+                "---\nsummary: Drifted.\n---\n# Drifted\n",
+            ),
+            check(),
+            "docs/changelog/2601010000-drifted.md: holds no `- ` bullet",
+        ),
+    ]
+}
+
 /// The drifts the step gate catches: a step definition no running row
 /// uses, the list of those drifting from the definitions, and the rows
 /// of an outline that run ([`outline_cases`]).

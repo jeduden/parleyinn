@@ -11,6 +11,7 @@ pub mod benchmarks;
 pub mod boundary;
 pub mod branch_protection;
 pub mod calibration;
+pub mod changelog;
 pub mod ci_gates;
 pub mod codeowners;
 pub mod complexity;

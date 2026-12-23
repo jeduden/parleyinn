@@ -175,8 +175,10 @@ pub enum Act {
     QuarantineRelease { selector: Selector },
     /// Purge the content of `ranges`, each `<writer>:<first>-<last>`,
     /// stating `reason` if the principal gave one (ADM-07); widening.
+    /// `scope` names what chose the ranges, when it was no range.
     Purge {
         ranges: Vec<String>,
+        scope: Option<String>,
         reason: Option<String>,
     },
     /// Ingest the transcript the principal named on `parinn ingest
@@ -274,8 +276,15 @@ impl Act {
             Self::QuarantineRelease { selector } => {
                 content.insert("selector".into(), selector.to_value());
             }
-            Self::Purge { ranges, reason } => {
+            Self::Purge {
+                ranges,
+                scope,
+                reason,
+            } => {
                 content.insert("ranges".into(), json!(ranges));
+                if let Some(scope) = scope {
+                    content.insert("scope".into(), json!(scope));
+                }
                 if let Some(reason) = reason {
                     content.insert("reason".into(), json!(reason));
                 }

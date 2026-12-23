@@ -175,7 +175,14 @@ fn a_range_holding_an_event_a_purge_keeps_is_refused_naming_it() {
 fn a_range_already_purged_holds_nothing_more() {
     let mut f = fixture();
     let plan = ready(f.plan(1, 2));
-    carry_out(&mut f.store, &f.node, &plan, None, &mut OsEntropy).unwrap();
+    carry_out(
+        &mut f.store,
+        &f.node,
+        std::slice::from_ref(&plan),
+        None,
+        &mut OsEntropy,
+    )
+    .unwrap();
 
     assert!(matches!(f.plan(1, 2), Planned::Refused(r) if r == [Refusal::NothingHeld]));
     assert!(
@@ -348,23 +355,31 @@ fn a_purge_records_its_act_and_tombstone_and_erases_the_content() {
     let act = event(
         &Act::Purge {
             ranges: vec!["r".to_owned()],
+            scope: None,
             reason: None,
         },
         &mut OsEntropy,
     )
     .unwrap();
 
-    let done = carry_out(&mut f.store, &f.node, &plan, Some(act), &mut OsEntropy).unwrap();
+    let done = carry_out(
+        &mut f.store,
+        &f.node,
+        std::slice::from_ref(&plan),
+        Some(act),
+        &mut OsEntropy,
+    )
+    .unwrap();
 
     assert_eq!(done.erased, 2);
     let device = f.node.device_writer();
     let act_at = done.act.unwrap();
     assert_eq!(act_at.writer, device);
     assert_eq!(
-        done.tombstone,
+        done.tombstones[0],
         Address::new(device, act_at.seq.next().unwrap())
     );
-    let tombstone = f.store.event(done.tombstone).unwrap().unwrap();
+    let tombstone = f.store.event(done.tombstones[0]).unwrap().unwrap();
     assert_eq!(tombstone.link.header.kind, EventKind::Tombstone);
     assert_eq!(tombstone.link.header.provenance, Provenance::Structural);
     assert_eq!(
@@ -381,7 +396,14 @@ fn a_retention_purge_records_a_tombstone_and_no_act() {
     let mut f = fixture();
     let plan = ready(f.plan(1, 1));
 
-    let done = carry_out(&mut f.store, &f.node, &plan, None, &mut OsEntropy).unwrap();
+    let done = carry_out(
+        &mut f.store,
+        &f.node,
+        std::slice::from_ref(&plan),
+        None,
+        &mut OsEntropy,
+    )
+    .unwrap();
 
     assert_eq!(done.act, None);
     let kinds: Vec<EventKind> = f
@@ -407,7 +429,16 @@ fn a_purge_that_cannot_draw_a_key_changes_nothing() {
     let mut f = fixture();
     let plan = ready(f.plan(1, 1));
 
-    assert!(carry_out(&mut f.store, &f.node, &plan, None, &mut Dry).is_err());
+    assert!(
+        carry_out(
+            &mut f.store,
+            &f.node,
+            std::slice::from_ref(&plan),
+            None,
+            &mut Dry
+        )
+        .is_err()
+    );
     assert!(f.store.log(f.ingest.writer).unwrap()[0].content.is_some());
 }
 
@@ -436,7 +467,14 @@ fn the_tombstones_of_the_personal_room_are_read_in_the_order_they_were_recorded(
     let mut f = fixture();
     for (first, last) in [(1, 1), (4, 4)] {
         let plan = ready(f.plan(first, last));
-        carry_out(&mut f.store, &f.node, &plan, None, &mut OsEntropy).unwrap();
+        carry_out(
+            &mut f.store,
+            &f.node,
+            std::slice::from_ref(&plan),
+            None,
+            &mut OsEntropy,
+        )
+        .unwrap();
     }
     f.store
         .append(
@@ -457,4 +495,165 @@ fn the_tombstones_of_the_personal_room_are_read_in_the_order_they_were_recorded(
     assert_eq!(ranges, [(1, 1), (4, 4)]);
     let other = RoomId::derive(&[9; 32], &[9; 16]);
     assert!(recorded(&f.store, other).unwrap().is_empty());
+}
+
+fn selected(f: &Fixture, scope: &Scope) -> Selection {
+    match select(&f.store, scope).unwrap() {
+        Selected::Ready(selection) => selection,
+        Selected::Refused(why) => panic!("refused: {why:?}"),
+    }
+}
+
+fn ranges(selection: &Selection) -> Vec<(u64, u64)> {
+    selection
+        .plans
+        .iter()
+        .map(|p| (p.erase.first.get(), p.erase.last.get()))
+        .collect()
+}
+
+#[test]
+fn a_writer_scope_splits_around_the_events_a_purge_keeps() {
+    let f = fixture();
+
+    let got = selected(&f, &Scope::Writer(f.ingest.writer));
+
+    assert_eq!(ranges(&got), [(1, 2), (4, 4)]);
+    assert_eq!(got.undated, 0);
+    let kept = Refusal::Kept {
+        address: Address::new(f.ingest.writer, seq(3)),
+        kind: EventKind::RepeatReference,
+    };
+    assert_eq!(got.kept, [kept]);
+}
+
+#[test]
+fn a_provenance_scope_takes_that_class_alone() {
+    let mut f = fixture();
+    let file = NewEvent {
+        provenance: Provenance::File,
+        ..line(5, EventKind::TranscriptLine)
+    };
+    f.store.append(f.ingest.writer, &[file]).unwrap();
+
+    let got = selected(&f, &Scope::provenance("file").unwrap());
+
+    assert_eq!(ranges(&got), [(5, 5)]);
+    assert!(got.kept.is_empty());
+}
+
+#[test]
+fn a_time_window_takes_what_is_dated_before_it_and_counts_the_undated() {
+    let mut f = fixture();
+    let stamped = |n: u8, at: &str| NewEvent {
+        transcript_timestamp: Some(at.to_owned()),
+        ..line(n, EventKind::TranscriptLine)
+    };
+    f.store
+        .append(
+            f.ingest.writer,
+            &[
+                stamped(5, "2025-12-31T23:59:59Z"),
+                stamped(6, "2026-01-01T00:00:00Z"),
+                stamped(7, "2026-01-01T00:30:00+01:00"),
+            ],
+        )
+        .unwrap();
+
+    let got = selected(&f, &Scope::before("2026-01-01").unwrap());
+
+    assert_eq!(ranges(&got), [(5, 5), (7, 7)]);
+    // Events 1, 2 and 4 hold content and no timestamp.
+    assert_eq!(got.undated, 3);
+}
+
+#[test]
+fn a_run_scope_takes_the_writers_of_the_runs_with_that_name_alone() {
+    let f = fixture();
+
+    let got = select(&f.store, &Scope::run("no-such-run").unwrap()).unwrap();
+
+    assert_eq!(got, Selected::Refused(vec![Refusal::NothingSelected]));
+}
+
+#[test]
+fn a_scope_with_nothing_left_to_erase_is_refused_naming_what_is_kept() {
+    let mut f = fixture();
+    let scope = Scope::Writer(f.ingest.writer);
+    let first = selected(&f, &scope);
+    carry_out(&mut f.store, &f.node, &first.plans, None, &mut OsEntropy).unwrap();
+
+    let Selected::Refused(why) = select(&f.store, &scope).unwrap() else {
+        panic!("the scope was selected again");
+    };
+
+    assert_eq!(why.len(), 2);
+    assert!(matches!(why[0], Refusal::Kept { .. }));
+    assert_eq!(why[1], Refusal::NothingSelected);
+}
+
+#[test]
+fn a_purge_of_several_ranges_records_a_tombstone_for_each() {
+    let mut f = fixture();
+    let got = selected(&f, &Scope::Writer(f.ingest.writer));
+
+    let done = carry_out(&mut f.store, &f.node, &got.plans, None, &mut OsEntropy).unwrap();
+
+    assert_eq!((done.tombstones.len(), done.erased), (2, 3));
+    let held = recorded(&f.store, f.node.personal_room()).unwrap();
+    assert_eq!(
+        held,
+        [
+            got.plans[0].tombstone.clone(),
+            got.plans[1].tombstone.clone()
+        ]
+    );
+}
+
+#[test]
+fn a_scope_reads_its_values_as_a_quarantine_selector_does_and_says_them() {
+    let writer = fixture().ingest.writer;
+    for (scope, words) in [
+        (Scope::run("r-1").unwrap(), "run r-1".to_owned()),
+        (Scope::Writer(writer), format!("writer {writer}")),
+        (
+            Scope::before("2026-01-01").unwrap(),
+            "before 2026-01-01".to_owned(),
+        ),
+        (
+            Scope::provenance("web").unwrap(),
+            "provenance web".to_owned(),
+        ),
+    ] {
+        assert_eq!(scope.describe(), words);
+    }
+    assert!(Scope::run("a b").is_err());
+    assert!(Scope::before("soon").is_err());
+    assert!(Scope::provenance("gossip").is_err());
+}
+
+#[test]
+fn a_writer_with_no_events_holds_nothing_to_select() {
+    let f = fixture();
+    let nobody = WriterId::parse(&"ab".repeat(32)).unwrap();
+
+    let got = select(&f.store, &Scope::Writer(nobody)).unwrap();
+
+    assert_eq!(got, Selected::Refused(vec![Refusal::NothingSelected]));
+}
+
+#[test]
+fn a_pin_candidate_is_purged_and_a_repeat_reference_beside_it_kept() {
+    let mut f = fixture();
+    f.store
+        .append(f.ingest.writer, &[line(5, EventKind::PinCandidate)])
+        .unwrap();
+
+    let got = selected(&f, &Scope::Writer(f.ingest.writer));
+    carry_out(&mut f.store, &f.node, &got.plans, None, &mut OsEntropy).unwrap();
+
+    assert_eq!(ranges(&got), [(1, 2), (4, 5)]);
+    let log = f.store.log(f.ingest.writer).unwrap();
+    let held: Vec<bool> = log.iter().map(|e| e.content.is_some()).collect();
+    assert_eq!(held, [false, false, true, false, false]);
 }
