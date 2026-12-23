@@ -130,6 +130,8 @@ pub fn candidates(store: &Store, node: &Node) -> Result<Vec<Candidate>, AdminErr
 /// every earlier one, each verbatim.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pin {
+    /// The writer of the act that added it: with `seq`, its id.
+    pub writer: WriterId,
     pub seq: Seq,
     /// The seq of the act that holds its current version's text: `seq`
     /// until an edit.
@@ -289,6 +291,7 @@ fn read(act: &Recorded) -> Option<Pin> {
     let field = |name: &str| act.content.get(name).and_then(Value::as_str);
 
     Some(Pin {
+        writer: act.writer,
         seq: act.seq,
         current: act.seq,
         room: field("room")?.to_owned(),
