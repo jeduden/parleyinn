@@ -221,3 +221,20 @@ fn removing_what_is_not_there_is_said() {
     let err = String::from_utf8(err).unwrap();
     assert!(err.starts_with("parinn backup create: remove "), "{err}");
 }
+
+#[cfg(unix)]
+#[test]
+fn a_failure_the_audit_log_cannot_take_is_said() {
+    use std::os::unix::fs::PermissionsExt;
+    let p = recorded();
+    let _ = fs::remove_dir_all(p.parinn_home().join("audit"));
+    let log = p.parinn_home().join("audit");
+    fs::write(&log, "no directory").unwrap();
+    fs::set_permissions(&log, fs::Permissions::from_mode(0o600)).unwrap();
+    fs::write(target(&p), "mine").unwrap();
+
+    let (code, _, err) = create_in(&p, &target(&p), &[]);
+
+    assert_eq!(code, EXIT_FAILURE);
+    assert!(err.contains("audit the failure"), "{err}");
+}

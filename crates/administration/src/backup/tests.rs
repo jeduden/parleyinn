@@ -53,6 +53,7 @@ fn a_destination_that_exists_is_refused_and_left() {
         e.to_string()
             .ends_with("exists already: name a new directory")
     );
+    assert!(std::error::Error::source(&e).is_none());
     assert_eq!(fs::read_to_string(taken).unwrap(), "mine");
 }
 
@@ -78,6 +79,7 @@ fn a_destination_whose_parent_is_missing_cannot_be_made() {
 
     assert!(matches!(e, DestinationError::Io { .. }), "{e}");
     assert!(std::error::Error::source(&e).is_some());
+    assert!(e.to_string().contains("no/copy: "), "{e}");
 }
 
 #[test]
