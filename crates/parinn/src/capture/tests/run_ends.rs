@@ -17,6 +17,18 @@ fn run_ends_that_cannot_be_recorded_are_audited() {
     assert_eq!(f.counted(), ["live_ingest_failed"]);
 }
 
+#[test]
+fn a_store_that_does_not_open_leaves_run_ends_unrecorded_and_audited() {
+    let f = Fixture::new();
+    f.home.create().unwrap();
+    std::fs::create_dir_all(f.home.store()).unwrap();
+    let mut running = f.running(Some(HARNESS), None);
+
+    running.record_run_ends();
+
+    assert_eq!(f.counted(), ["live_ingest_failed"]);
+}
+
 /// Binds a harness session whose foreground subagent reported.
 fn bound_report(f: &Fixture) {
     let report = json!({"type": "user", "sessionId": SESSION,

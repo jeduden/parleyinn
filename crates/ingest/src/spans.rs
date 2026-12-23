@@ -178,7 +178,7 @@ impl Spans {
         // A span with no line yet takes the start of its first.
         let split = match (&mut read.open, start) {
             (None, _) => true,
-            (Some(o), Some(start)) if o.lined || moved => start != Start::Writer || moved,
+            (Some(o), Some(_)) if o.lined || moved => true,
             (Some(o), Some(start)) => {
                 o.span.start = start;
                 false

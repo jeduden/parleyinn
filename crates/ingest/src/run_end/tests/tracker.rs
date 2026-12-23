@@ -12,6 +12,7 @@ use store::{NewEvent, Store, StoreError};
 
 use super::*;
 use crate::event_marks::{Answer, Turn};
+use crate::spans::Start;
 use crate::spans::tests::log;
 
 #[test]
@@ -209,7 +210,46 @@ fn the_tracker_records_each_run_end_once_for_the_harness_sessions_asked_for() {
     assert_eq!(ends[0].cause, Cause::SubagentResult);
     let logs = held.logs();
     assert_eq!(logs.len(), 2);
-    assert!(crate::spans::derive(&logs, &ends).iter().any(|s| s.closed));
+    let mut shown: Vec<_> = crate::spans::derive(&logs, &ends)
+        .into_iter()
+        .map(|s| (s.run.agent_id, s.from.get(), s.to.get(), s.start, s.closed))
+        .collect();
+    shown.sort_by_key(|s| s.0.clone());
+    assert_eq!(
+        shown,
+        [
+            (None, 1, 1, Start::SubagentEnd, false),
+            (Some("a".to_owned()), 1, 1, Start::Writer, true),
+        ]
+    );
+}
+
+#[test]
+fn a_log_that_does_not_read_fails_the_spans_and_the_record_of_run_ends() {
+    let mut held = Held::reported();
+    let key = held.node.device().public();
+    let store = rusqlite::Connection::open(held.home.store()).unwrap();
+    let spoil = |sql: &str| {
+        let sql = format!("UPDATE events SET provenance = {sql} WHERE kind = 'transcript_line'");
+        store.execute(&sql, []).unwrap();
+    };
+    spoil("provenance || '?'");
+    let mut tracker = Tracker::default();
+
+    let listed = spans(&held.store, &key, &[]);
+    let failed = held.record(&mut tracker, "s", &mut OsEntropy);
+
+    assert!(
+        matches!(listed, Err(StoreError::Corrupt { .. })),
+        "{listed:?}"
+    );
+    assert!(
+        matches!(failed, Err(IngestError::Store(StoreError::Corrupt { .. }))),
+        "{failed:?}"
+    );
+    // The failed read asks for the same writers again.
+    spoil("rtrim(provenance, '?')");
+    assert_eq!(held.record(&mut tracker, "s", &mut OsEntropy).unwrap(), 1);
 }
 
 #[test]

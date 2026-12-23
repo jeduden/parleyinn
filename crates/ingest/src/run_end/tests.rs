@@ -373,6 +373,23 @@ fn a_recorded_harness_session_end_is_not_recorded_again() {
 }
 
 #[test]
+fn a_background_end_line_read_before_its_writer_names_a_run_still_ends_its_run() {
+    let unnamed = Marks {
+        run: None,
+        ..ends(None, 1, "c")
+    };
+    let logs = [
+        log(1, vec![unnamed, started(2, "c", false)]),
+        log(2, vec![line(Some("a"), 1)]),
+    ];
+
+    assert_eq!(
+        due(&logs, &[]),
+        [end(at(2, 1), Cause::BackgroundEnd, Some(at(1, 1)))]
+    );
+}
+
+#[test]
 fn a_writer_whose_lines_name_no_run_ends_nothing() {
     assert_eq!(due(&[log(1, vec![observed(false)])], &[]), []);
 }
@@ -536,21 +553,20 @@ fn taking_events_in_as_they_arrive_ends_what_a_read_from_scratch_ends() {
                 events: Vec::new(),
             })
             .collect();
-        loop {
-            let left: Vec<usize> = (0..logs.len())
-                .filter(|&i| held[i].events.len() < logs[i].events.len())
-                .collect();
-            if left.is_empty() {
-                break;
-            }
+        while held
+            .iter()
+            .zip(&logs)
+            .any(|(h, l)| h.events.len() < l.events.len())
+        {
             // Some polls gain one event, others several.
             for _ in 0..=next(3) {
-                let i = left[next(left.len())];
-                // A writer drawn again may have no event left.
-                let Some((seq, marks)) = logs[i].events.get(held[i].events.len()) else {
-                    assert_eq!(held[i].events.len(), logs[i].events.len());
-                    continue;
+                let left: Vec<usize> = (0..logs.len())
+                    .filter(|&i| held[i].events.len() < logs[i].events.len())
+                    .collect();
+                let Some(&i) = left.get(next(left.len().max(1))) else {
+                    break;
                 };
+                let (seq, marks) = &logs[i].events[held[i].events.len()];
                 held[i].events.push((*seq, marks.clone()));
                 index.take(logs[i].writer, *seq, marks.clone());
             }

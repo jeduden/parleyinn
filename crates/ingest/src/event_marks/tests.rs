@@ -67,11 +67,12 @@ fn an_assistant_line_names_its_subagent_and_message_calls() {
         {"type": "tool_use", "id": "b", "name": "SendMessage"},
         {"type": "tool_use", "id": "c", "name": "Bash"},
         {"type": "tool_use", "name": "Agent"},
+        {"type": "tool_use", "id": "d", "name": "Task"},
     ]}});
 
     let marks = of(&line);
 
-    assert_eq!(marks.subagent_calls, ["a"]);
+    assert_eq!(marks.subagent_calls, ["a", "d"]);
     assert_eq!(marks.message_calls, ["b"]);
 }
 
