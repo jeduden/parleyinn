@@ -148,16 +148,16 @@ that fails on a statistically significant regression greater than
   and one of a cost the target's subject pays is only a floor. Each
   NFR id ENG-15 names without a benchmark of real code is declared
   awaiting one, with what it waits on.
-- **Today** the suite times the core executable's start-up, a floor
-  every hook handler pays and not a hook handler. NFR-01..05 await the
-  hook handlers, the MCP tools, ingestion and the store, so the ENG-15
-  scenario stays `@pending`. Its steps are bound; its first fails
-  naming each NFR id and what it awaits.
+- **Today** some of NFR-01..05 still await real code, so the ENG-15
+  scenario stays `@pending`: its first step names each and what it awaits.
 - **The gate** fails a benchmark when the head's median is more than
   10% above the base's and a one-sided Mann–Whitney U test, stratified
   by runner, finds the head slower at α = 0.01. Both must hold:
   significance alone would fail a precise 1% slowdown, the threshold
-  alone medians a noisy runner pushed apart by chance. Ranks, so
+  alone medians a noisy runner pushed apart by chance. The size is each
+  runner's head median over its base median, and the median of those
+  ratios: runners come in different speeds, and a median pooled over
+  them can fall between two speeds and jump. Ranks, so
   a spike counts as one rank, and is closed form, so the decision is a
   pure function of the samples. A benchmark the head stopped sampling
   fails unless the suite retired it, and so does one with fewer than
