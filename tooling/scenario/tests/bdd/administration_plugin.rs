@@ -16,7 +16,7 @@ use crate::World;
 use crate::record::{last_run, run_program_with};
 
 /// The hook contract (§9.1): each hook, its matcher and its timeout.
-const HOOK_CONTRACT: [(&str, Option<&str>, u64); 7] = [
+pub(crate) const HOOK_CONTRACT: [(&str, Option<&str>, u64); 7] = [
     ("SessionStart", None, 5),
     ("UserPromptSubmit", None, 5),
     ("PermissionRequest", None, 30),
@@ -56,7 +56,7 @@ pub struct PluginSteps {
     plugin: Option<PathBuf>,
 }
 
-fn plugin(w: &mut World) -> Result<PathBuf, String> {
+pub(crate) fn plugin(w: &mut World) -> Result<PathBuf, String> {
     w.section::<PluginSteps>()
         .plugin
         .clone()
@@ -64,7 +64,7 @@ fn plugin(w: &mut World) -> Result<PathBuf, String> {
 }
 
 /// The release target this runner is.
-fn host() -> String {
+pub(crate) fn host() -> String {
     let os = match std::env::consts::OS {
         "macos" => "darwin",
         os => os,
@@ -110,6 +110,12 @@ fn launch_as(w: &World, plugin: &Path, system: &str, machine: &str) -> Result<Ou
         .env("PARINN_HOME", &w.parinn_home)
         .output()
         .map_err(|e| format!("start the launcher: {e}"))
+}
+
+/// [`build`] for another section's steps: the trace reads a step
+/// definition only from a private function.
+pub(crate) fn build_bundle(w: &mut World) -> Result<(), String> {
+    build(w)
 }
 
 #[when(regex = r"^the Claude Code plugin bundle is built$")]

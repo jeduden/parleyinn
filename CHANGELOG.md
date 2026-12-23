@@ -9,6 +9,7 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
 
 ## Unreleased
 
+- `parinn doctor` checks the installed hook and MCP commands (ADM-17).
 - Each structured log line has `time`, `level` and `msg` at its top
   level; the message is no longer `fields.message`. The new settings key
   `structured_log.destination` (`file`, the default, or `stderr`) sends
@@ -106,6 +107,7 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
   long as the last acceptance declared that text under the same slot and
   the last pin added with it has the declared pin type and pin priority
   (PIN-01).
+- `parinn ingest` and the MCP server now merge closed segments (REC-25).
 
 ## v0.2.0, 5 December 2026
 
