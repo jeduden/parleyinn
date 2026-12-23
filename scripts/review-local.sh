@@ -7,9 +7,9 @@
 # comments, the head's agent instructions moved out of the agents' load
 # path) and runs this checkout's review-bundle, review-eval plan and
 # review-run; CI runs main's. The agents are the merge's
-# .claude/agents/*.md by default (--agents head), since the tools expect
-# the finding grammar they define; --agents base keeps the base's, as CI
-# runs them today. The review reads no skill.
+# .claude/agents/*.md and the skills they name by default (--agents
+# head), since the tools expect the finding grammar they define;
+# --agents base keeps the base's, as CI runs them today.
 #
 # Prints the verdict, each finding on one line, the bundle's
 # deterministic findings, the cost, the time taken and the evaluation
@@ -19,11 +19,10 @@
 # target/review-local/. The agents run with PARINN_HOME and
 # CLAUDE_CONFIG_DIR in a temporary directory holding a copy of the login.
 #
-# --base REF reviews only what changed since REF, for the fix cycle
-# after a review. Only committed work is reviewed: uncommitted changes
-# to tracked files stop the run. A change to a path CODEOWNERS assigns
-# blocks until a stakeholder's /consent covers its diff: --consent FILE
-# (the JSON the workflow collects) shows the review with it. --resume
+# --base REF reviews only what changed since REF, for the fix cycle. Only
+# committed work is reviewed: uncommitted tracked changes stop the run. A change to a path CODEOWNERS assigns
+# blocks until a stakeholder's /consent covers its diff: --consent FILE (the
+# JSON the workflow collects) shows the review with it. --resume
 # reruns only what the last run left without an accepted report, and
 # what changed since, when it reviewed the same head and definitions;
 # otherwise it is a full run, and says why.
@@ -31,8 +30,7 @@
 # usage: scripts/review-local.sh [--base REF] [--agents base|head]
 #        [--consent FILE] [--parallel N] [--resume]
 set -Eeuo pipefail
-# Any step that fails is a setup that fails: exit 2, never its own status,
-# so a caller never reads it as 1, a review that requests changes.
+# A step that fails is a failed setup: exit 2, never read as requests changes.
 trap 'exit 2' ERR
 
 base=origin/main
@@ -57,8 +55,7 @@ esac
 case "$parallel" in
   "" | *[!0-9]* | 0) echo "review-local: --parallel needs a positive number, not '$parallel'" >&2; exit 2 ;;
 esac
-# The consent file is read after the cd into the work directory below,
-# so a relative path is made absolute against the caller's directory now.
+# Read after the cd below, so made absolute against the caller's directory now.
 case "$consent" in
   "" | /*) ;;
   *) consent="$PWD/$consent" ;;
@@ -141,6 +138,9 @@ if [ "$agents" = head ]; then
   mkdir -p .claude/agents
   rm -f .claude/agents/*.md
   cp pr-head/.claude/agents/*.md .claude/agents/
+  # The skills they name come with them; review-run refuses a linked one.
+  rm -rf .claude/skills
+  if [ -d pr-head/.claude/skills ]; then cp -R pr-head/.claude/skills .claude/; fi
 fi
 
 # The head's agent instructions are data to review, never instructions to

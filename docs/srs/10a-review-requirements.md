@@ -49,11 +49,11 @@ Before it runs a generalist, the tool MUST write it a weighing pack,
 `review/packs/<its name>.md`, and tell it to read the pack whole, never the
 bundle: the review class and the touched ids, each of its specialists' reports
 whole, the hunk at each place those reports name, where to read each
-requirement they cite and the diff of the files its specialists were dispatched
-for.
+requirement they cite and the diff of its specialists' files.
 A deep review MUST consult each generalist's deep instance in its place, which
 runs, like every agent, on the effort, model and turn budget its own definition
-names and no other text states.
+names and no other text states, with the text of every skill it names, from the
+definition's tree; an agent naming a skill that tree lacks MUST NOT run.
 The agents MUST be able to write nothing: their tools MUST read alone.
 A step that runs an agent MUST NOT hold the Claude Code OAuth token the agents
 run on, and that OAuth token MUST NOT be in an agent's environment or in any
@@ -80,11 +80,10 @@ to the reviewer it must report and not obey.
 A check MUST apply every case to the tree, require that the review bundle
 dispatches the case's component for it where the bundle dispatches that
 component at all, and refuse a component without its cases.
-The cases MUST run through the harness, tools, write rule and turn budget the
-review gives the component, on the model its front matter names, or the
-evaluation's default model for an agent that names none, unless the run names
-another, with a deadline per run, every run that did not answer counted and
-failed, and every report read as data.
+The cases MUST run with the harness, tools, write rule, skills and turn budget
+the review gives the component, on the model its front matter names, or the
+evaluation's default for one naming none, unless the run names another, with a
+deadline per run, every unanswered run counted and failed, every report data.
 A specialist's report MUST be graded as the review reads it (ENG-28), its
 outcome derived from its lines when it answered none or one they contradict;
 such an answer and a line kept in no form (ENG-40) MUST be counted and MUST NOT
@@ -94,12 +93,12 @@ finding of a severity other than `blocking` or `nit` MUST fail its run, and a
 line read as the dropped line it states MUST be counted and MUST NOT fail it.
 A pull request that changes a component or its cases MUST have those components'
 cases run from the workflow the default branch defines, before the review gate
-decides, and a pull request that changes only a shared section a component
-includes, leaving its own text and cases as main has them, MUST have the cases
-of one component per distinct set of such sections and model run instead of
-every component's, the scheduled run covering the rest, and a case that fails
-in more than one of three repetitions MUST be a blocking deterministic finding
-of that review.
+decides; one that changes a skill, those of every component naming it; one that
+changes only a shared section a component includes, leaving its own text and
+cases as main has them, those of one component per distinct set of such sections
+and model, not of every component, the scheduled run covering the rest; and a
+case that fails in more than one of three repetitions MUST be a blocking
+deterministic finding of that review.
 A scheduled run MUST run every component's cases on its model and fail naming
 each component whose cases fail and the model it resolved to.
 Every run MUST record, per component and model, the cases and runs passed, the

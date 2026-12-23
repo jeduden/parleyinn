@@ -929,3 +929,43 @@ fn the_record_s_report_keeps_a_finding_that_cites_an_id_the_world_lacks_in_no_fo
         format!("{known}\n{kept}\noutcome: findings — two\n")
     );
 }
+
+#[test]
+fn run_hashes_the_text_of_the_skills_a_component_names() {
+    let dir = checkout();
+    sound_cases(dir.path());
+    let agent = dir.path().join(".claude/agents/lang-rust.md");
+    let named = fs::read_to_string(&agent)
+        .unwrap()
+        .replace("maxTurns: 20\n", "maxTurns: 20\nskills: checks\n");
+    fs::write(&agent, named).unwrap();
+    let skill = dir.path().join(".claude/skills/checks/SKILL.md");
+    fs::create_dir_all(skill.parent().unwrap()).unwrap();
+    let mut hashes = Vec::new();
+    for body in ["v1\n", "v2\n"] {
+        fs::write(&skill, body).unwrap();
+        let mut host = FakeHost::new(dir.path());
+        host.claude = obedient_claude();
+        let out = TempDir::new().unwrap();
+        let out_dir = out.path().join("out");
+        let (code, stdout, err) = run_cli(
+            &host,
+            &[
+                "run",
+                "--checkout",
+                &text(dir.path()),
+                "--component",
+                "lang-rust",
+                "--out",
+                &text(&out_dir),
+            ],
+        );
+        assert_eq!(code, EXIT_OK, "{stdout}\n{err}");
+        let scorecard: Scorecard =
+            serde_json::from_str(&fs::read_to_string(out_dir.join(SCORECARD_JSON)).unwrap())
+                .unwrap();
+        hashes.push(scorecard.suites[0].hash.clone());
+    }
+
+    assert_ne!(hashes[0], hashes[1]);
+}
