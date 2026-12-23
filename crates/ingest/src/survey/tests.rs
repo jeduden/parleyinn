@@ -182,3 +182,13 @@ fn a_long_line_that_cannot_be_read_again_is_an_error() {
     let changed = survey.chunk(Piece::Long(long)).err().unwrap();
     assert!(matches!(changed, IngestError::Changed { .. }), "{changed}");
 }
+
+#[test]
+fn a_terminated_long_line_that_is_no_json_is_still_a_line() {
+    let dir = TempDir::new().unwrap();
+
+    let survey = surveyed(&dir, "not json, and past the window\n", 4);
+
+    assert_eq!(survey.lines, 1);
+    assert_eq!(read_again(&survey).unwrap(), [(0, String::new())]);
+}

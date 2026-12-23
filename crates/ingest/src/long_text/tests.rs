@@ -39,7 +39,11 @@ fn a_long_line_is_redacted_into_a_spool_that_leaves_no_file() {
     text.file().read_to_string(&mut spooled).unwrap();
     assert_eq!(spooled, whole.text);
     let comparable = text.comparable().unwrap();
-    assert!(comparable.len() < 10_000 && comparable.starts_with("{\"a\":\""));
+    assert_eq!(
+        comparable,
+        Skeleton::read(&mut spooled.as_bytes()).unwrap().text
+    );
+    assert!(comparable != spooled && comparable.contains("\\u0000cut:"));
     assert_eq!(std::fs::read_dir(&spools).unwrap().count(), 0);
 }
 
@@ -88,4 +92,16 @@ fn a_spool_takes_a_name_no_file_holds_and_gives_up_past_its_names() {
     let err = spool(dir.path()).unwrap_err();
 
     assert_eq!(err.kind(), io::ErrorKind::AlreadyExists);
+}
+
+#[test]
+fn a_spool_whose_first_name_is_taken_takes_the_next() {
+    let dir = TempDir::new().unwrap();
+    let taken = format!(".spool-{}-0", std::process::id());
+    std::fs::write(dir.path().join(&taken), "other").unwrap();
+
+    spool(dir.path()).unwrap();
+
+    let left: Vec<_> = std::fs::read_dir(dir.path()).unwrap().collect();
+    assert_eq!(left.len(), 1, "its own name is gone, the other's stays");
 }

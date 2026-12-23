@@ -31,10 +31,13 @@ fn a_string_past_the_bound_is_cut_to_its_start_and_its_digest() {
     let cut = value(&line);
 
     let text = cut["text"].as_str().unwrap();
+    let kept = "é".repeat(PREFIX / 2);
     assert!(
-        text.len() < PREFIX + 100 && text.starts_with("ééé"),
-        "{text}"
+        text.starts_with(&format!("{kept}\u{0}cut:")),
+        "{}",
+        text.len()
     );
+    assert_eq!(text.len(), PREFIX + "\u{0}cut:".len() + 64);
     assert!(text.ends_with(&Digest::of(&[long.as_bytes()]).to_hex()));
     assert_eq!(
         (cut["type"].as_str(), cut["uuid"].as_str()),
@@ -72,7 +75,7 @@ fn strings_past_the_budget_are_cut_at_their_start() {
 
     let lengths: Vec<usize> = (0..5).map(|i| cut[i].as_str().unwrap().len()).collect();
     assert_eq!(&lengths[..3], [BOUND - 1; 3]);
-    assert!(lengths[3] < PREFIX + 100);
+    assert_eq!(lengths[3], PREFIX + "\u{0}cut:".len() + 64);
     assert_eq!(cut[4], "short");
 }
 
@@ -116,7 +119,8 @@ fn a_cut_string_ends_before_a_character_the_cut_would_split() {
 
         let got = value(&line);
 
-        assert!(got["a"].as_str().is_some_and(|a| a.starts_with(pad)));
+        let kept = format!("{pad}{}\u{0}cut:", "é".repeat((PREFIX - pad.len()) / 2));
+        assert!(got["a"].as_str().is_some_and(|a| a.starts_with(&kept)));
     }
 }
 

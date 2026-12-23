@@ -376,3 +376,31 @@ fn a_hold_is_not_started_by_a_window_that_failed() {
     let source = store.source(&fork.to_string_lossy()).unwrap().unwrap();
     assert_eq!(source.held_since, None);
 }
+
+#[test]
+fn a_rewritten_line_that_differs_is_recorded_again_whichever_window_held_it() {
+    let dir = TempDir::new().unwrap();
+    let home = home(&dir);
+    let long = "é and \"quoted\" ".repeat(400);
+    let line = |session: &str, n: u64| {
+        format!("{}\n", json!({"sessionId": session, "n": n, "text": long}))
+    };
+    let path = transcript(&dir, &[line("a", 1), line("a", 2)].concat());
+    let inputs = |window| Inputs {
+        payload: PayloadSettings {
+            payload_threshold: 100,
+        },
+        ..windowed(window)
+    };
+    let read =
+        |window| ingest_with(&home, &path, &redactor(), &inputs(window), &mut OsEntropy).unwrap();
+    for (generation, first, then) in [(1, usize::MAX, 100), (2, 100, usize::MAX)] {
+        std::fs::write(&path, [line("a", 1), line("a", generation)].concat()).unwrap();
+        read(first);
+        std::fs::write(&path, [line("b", 1), line("b", 7 + generation)].concat()).unwrap();
+
+        // The first line is equal; the second differs, however either
+        // was held.
+        assert_eq!(read(then).events, 1, "{first} {then}");
+    }
+}
