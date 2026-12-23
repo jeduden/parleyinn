@@ -89,7 +89,7 @@ commands:
   counter ack [--json]                   acknowledge the counters (neutral)
   install [--scope user] [--yes]         register the hooks and the MCP server, showing the diff first
   uninstall [--scope user] [--remove NAME|all] [--keep NAME]  remove what install added (widening)
-  doctor [--fix] [--json]                fail while a counter rose or the home lets other OS users in
+  doctor [--fix] [--json]                fail on a risen counter, a loose home or another installed executable
   event search WORDS [--room ID] [--k N] find events by their text, as event_search does
   event expand RANGE [--room ID]         read an address range, as event_expand does; --cursor C continues one
   hook <hook>                            run the hook handler on the hook input on stdin
@@ -145,6 +145,11 @@ pub struct Context<'a> {
     pub managed_policy: PathBuf,
     /// Where the harness's managed settings are read from (ADM-03).
     pub harness_managed: PathBuf,
+    /// `PATH`, on which `doctor` resolves an installed command (ADM-17).
+    pub search_path: Option<OsString>,
+    /// The executable this process runs: the installed one, as `doctor`
+    /// holds each installed command to (ADM-17).
+    pub executable: Option<PathBuf>,
     /// Where the node identity is read from instead of this OS's source
     /// (REC-24): a development build's seam for the tests, never set in
     /// a release build.
@@ -917,6 +922,7 @@ mod ingest_command;
 mod ingest_path;
 mod ingest_report;
 mod install;
+mod installed;
 mod licenses;
 mod log_destination;
 pub use log_destination::command_structured_log;
