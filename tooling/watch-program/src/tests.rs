@@ -113,6 +113,8 @@ struct Faked {
     env: Vec<(&'static str, String)>,
     command: &'static str,
     argument: Option<&'static str>,
+    /// The step of the `strace` run that goes wrong.
+    fails: Option<&'static str>,
 }
 
 impl Faked {
@@ -128,6 +130,7 @@ impl Faked {
             env: Vec::new(),
             command: "/bin/true",
             argument: None,
+            fails: None,
         }
     }
 
@@ -167,7 +170,13 @@ impl Faked {
                 }
             },
             run: |_: Command, trace: &Path, _: Duration| {
+                if self.fails == Some("strace") {
+                    return Err(io::Error::other("no strace"));
+                }
                 fs::write(trace, &self.trace)?;
+                if self.fails == Some("trace") {
+                    fs::remove_file(trace)?;
+                }
                 Ok(Ended {
                     // A wait status: the exit code in the second byte,
                     // a signal in the first.
@@ -189,6 +198,29 @@ fn a_watched_pass_writes_its_report_and_says_nothing() {
     assert_eq!(report["complete"], true);
     assert_eq!(report["command"][0], "/bin/true");
     assert_eq!(terminal, "");
+}
+
+#[test]
+fn a_step_of_the_watch_that_fails_is_named_and_leaves_no_report() {
+    for (step, told) in [
+        ("fd", "list the open descriptors"),
+        ("temp", "make a temporary folder"),
+        ("strace", "run the check under strace"),
+        ("trace", "read the trace"),
+    ] {
+        let mut faked = Faked::new("1 +++ exited with 0 +++\n");
+        match step {
+            "fd" => fs::remove_dir(faked.dir.path().join("proc/fd")).unwrap(),
+            "temp" => faked.env = vec![("TMPDIR", "/nonexistent".to_owned())],
+            _ => faked.fails = Some(step),
+        }
+
+        let (status, report, _) = faked.run();
+
+        let error = status.unwrap_err().to_string();
+        assert!(error.contains(told), "{step}: {error}");
+        assert!(report.is_null(), "{step}");
+    }
 }
 
 #[test]

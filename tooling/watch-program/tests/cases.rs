@@ -191,12 +191,15 @@ fn case_13_a_service_that_reads_for_the_check_is_refused() {
         client.read_to_string(&mut path).unwrap();
         client.write_all(&std::fs::read(path).unwrap()).unwrap();
     });
+    let asked = world.write("data/asked.txt", "answer");
     let ask = format!(
         "import socket\ns=socket.socket(socket.AF_UNIX)\ns.settimeout(60)\ns.connect('{socket}')\n\
-         s.sendall(b'data/static.txt')\ns.shutdown(1)\nprint(s.recv(99))"
+         s.sendall(b'{asked}')\ns.shutdown(1)\nassert s.recv(99) == b'answer'"
     );
     let report = world.watch(&["python3", "-c", &ask]);
 
+    // The service did read the file for the check.
+    assert_eq!(report.status, Some(0), "{report:?}");
     assert!(
         report.reasons().contains(&"service-call".to_owned()),
         "{report:?}"

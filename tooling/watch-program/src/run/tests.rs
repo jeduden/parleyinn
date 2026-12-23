@@ -1,5 +1,5 @@
 use super::*;
-use testkit::TempDir;
+use std::os::unix::process::ExitStatusExt;
 
 #[test]
 fn the_check_runs_under_strace_with_only_the_named_variables() {
@@ -46,49 +46,74 @@ fn only_the_first_processes_end_is_the_checks() {
     assert!(root.ended_in(b"5 +++ killed by SIGKILL +++\n"));
 }
 
-fn shell(dir: &TempDir, script: &str) -> Command {
-    let mut command = Command::new("sh");
-    command.args(["-c", script]);
-    testkit::isolate(&mut command, dir.path());
-    command
+/// A process that ends on its `ends`th look, and records its stop.
+struct Fake {
+    ends: u32,
+    stopped: bool,
+}
+
+impl Running for Fake {
+    fn ended(&mut self) -> io::Result<Option<ExitStatus>> {
+        self.ends = self.ends.saturating_sub(1);
+        Ok((self.ends == 0).then(|| ExitStatus::from_raw(3 << 8)))
+    }
+
+    fn stop(&mut self) -> io::Result<ExitStatus> {
+        self.stopped = true;
+        Ok(ExitStatus::from_raw(9))
+    }
+}
+
+/// Waits on a fake that ends on its `ends`th look, each pause one
+/// second long.
+fn wait(ends: u32, trace: &str, timeout: u64) -> (Ended, bool) {
+    let mut child = Fake {
+        ends,
+        stopped: false,
+    };
+    let mut seconds = 0;
+    let clock = || {
+        seconds += 1;
+        Duration::from_secs(seconds)
+    };
+    let timeout = Duration::from_secs(timeout);
+    let ended = wait_on(&mut child, &mut trace.as_bytes(), timeout, clock).unwrap();
+    (ended, child.stopped)
 }
 
 #[test]
 fn a_run_that_ends_keeps_its_status() {
-    let dir = TempDir::new().unwrap();
-    let trace = dir.path().join("t");
-
-    let ended = supervise(shell(&dir, "exit 3"), &trace, Duration::from_secs(60)).unwrap();
+    let (ended, stopped) = wait(2, "", 60);
 
     assert_eq!((ended.status.code(), ended.stopped), (Some(3), None));
+    assert!(!stopped);
 }
 
 #[test]
 fn a_run_past_its_time_is_stopped() {
-    let dir = TempDir::new().unwrap();
-    let trace = dir.path().join("t");
-
-    let ended = supervise(
-        shell(&dir, "exec sleep 60"),
-        &trace,
-        Duration::from_millis(50),
-    )
-    .unwrap();
+    let (ended, stopped) = wait(100, "1 execve() = 0\n", 5);
 
     assert_eq!(ended.stopped, Some(Reason::TimedOut));
+    assert!(stopped);
 }
 
 #[test]
 fn a_run_whose_check_ended_but_runs_on_is_stopped() {
-    let dir = TempDir::new().unwrap();
-    let trace = dir.path().join("t");
-    // Stands in for `strace`, which runs on while a tracee does.
-    let script = format!(
-        "echo '1 +++ exited with 0 +++' >> '{}'; exec sleep 60",
-        trace.display()
-    );
-
-    let ended = supervise(shell(&dir, &script), &trace, Duration::from_secs(60)).unwrap();
+    let (ended, stopped) = wait(100, "1 +++ exited with 0 +++\n", 60);
 
     assert_eq!(ended.stopped, Some(Reason::ProcessLeftBehind));
+    assert!(stopped);
+}
+
+#[test]
+fn a_real_process_is_waited_for_to_its_end() {
+    let dir = testkit::TempDir::new().unwrap();
+    let mut command = Command::new("true");
+    testkit::isolate(&mut command, dir.path());
+    let trace = dir.path().join("trace");
+
+    // A deadline no loaded machine reaches.
+    let ended = supervise(command, &trace, Duration::from_secs(600)).unwrap();
+
+    assert_eq!((ended.status.code(), ended.stopped), (Some(0), None));
 }

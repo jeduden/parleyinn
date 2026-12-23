@@ -150,7 +150,10 @@ fn holds(folder: &Path, name: &str) -> bool {
 }
 
 fn digest(path: &str) -> io::Result<String> {
-    let mut file = open_file(path)?;
+    hash_of(open_file(path)?)
+}
+
+fn hash_of(mut file: impl Read) -> io::Result<String> {
     let mut hash = Sha256::new();
     let mut block = [0; 8192];
     loop {

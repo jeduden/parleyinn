@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, Read};
 use std::path::Path;
-use std::process::{Command, ExitStatus, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
 use crate::report::Reason;
@@ -77,10 +77,44 @@ pub fn supervise(mut command: Command, trace: &Path, timeout: Duration) -> io::R
     let mut written = fs::File::open(trace)?;
     let mut child = command.spawn()?;
     let started = Instant::now();
+    let clock = || {
+        std::thread::sleep(POLL);
+        started.elapsed()
+    };
+    wait_on(&mut child, &mut written, timeout, clock)
+}
+
+/// What waiting asks of the process that runs.
+trait Running {
+    fn ended(&mut self) -> io::Result<Option<ExitStatus>>;
+    /// Kills it and waits for its status.
+    fn stop(&mut self) -> io::Result<ExitStatus>;
+}
+
+impl Running for Child {
+    fn ended(&mut self) -> io::Result<Option<ExitStatus>> {
+        self.try_wait()
+    }
+
+    fn stop(&mut self) -> io::Result<ExitStatus> {
+        self.kill()?;
+        self.wait()
+    }
+}
+
+/// Waits for `child`, whose trace is read from `written`. `clock`
+/// pauses between two looks and tells the time since the start.
+fn wait_on(
+    child: &mut impl Running,
+    written: &mut impl Read,
+    timeout: Duration,
+    mut clock: impl FnMut() -> Duration,
+) -> io::Result<Ended> {
+    let mut now = Duration::ZERO;
     let mut root = Root::default();
     let mut ended_at = None;
     let stopped = loop {
-        if let Some(status) = child.try_wait()? {
+        if let Some(status) = child.ended()? {
             return Ok(Ended {
                 status,
                 stopped: None,
@@ -89,19 +123,18 @@ pub fn supervise(mut command: Command, trace: &Path, timeout: Duration) -> io::R
         let mut bytes = Vec::new();
         written.read_to_end(&mut bytes)?;
         if root.ended_in(&bytes) {
-            ended_at = Some(Instant::now());
+            ended_at = Some(now);
         }
-        if ended_at.is_some_and(|at: Instant| at.elapsed() > GRACE) {
+        if ended_at.is_some_and(|at| now.saturating_sub(at) > GRACE) {
             break Reason::ProcessLeftBehind;
         }
-        if started.elapsed() > timeout {
+        if now > timeout {
             break Reason::TimedOut;
         }
-        std::thread::sleep(POLL);
+        now = clock();
     };
-    child.kill()?;
     Ok(Ended {
-        status: child.wait()?,
+        status: child.stop()?,
         stopped: Some(stopped),
     })
 }

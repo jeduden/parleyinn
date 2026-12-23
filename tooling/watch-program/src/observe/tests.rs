@@ -59,7 +59,7 @@ fn a_child_stands_where_its_parent_does_and_a_thread_shares_it() {
     ]);
 
     for name in ["/p/t/f", "/p/c/f", "/w/lost"] {
-        assert!(seen.names.contains_key(name), "{name}: {seen:?}");
+        assert_eq!(seen.names[name], Some(true), "{name}: {seen:?}");
     }
 }
 
@@ -457,7 +457,12 @@ fn a_signal_to_a_process_outside_the_check_is_refused() {
     ]);
     assert_eq!(reasons(&own), []);
 
-    for line in ["1 kill(77, 0) = -1 ESRCH (no)", "1 kill(-1, SIGTERM) = 0"] {
+    for line in [
+        "1 kill(77, 0) = -1 ESRCH (no)",
+        "1 kill(-1, SIGTERM) = 0",
+        // Cut to 32 bits this would be the check's own process 1.
+        "1 kill(4294967297, 0) = 0",
+    ] {
         let seen = observe(&[line.to_owned()]);
 
         assert_eq!(reasons(&seen), [Reason::ServiceCall], "{line}");

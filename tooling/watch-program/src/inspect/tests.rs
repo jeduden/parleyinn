@@ -459,6 +459,27 @@ fn a_tagged_cache_of_the_toolchain_is_no_build_folder() {
 }
 
 #[test]
+fn a_tagged_folder_elsewhere_under_the_toolchains_home_is_a_build_folder() {
+    let tree = Tree::new();
+    tree.write("home/.cargo/bin/CACHEDIR.TAG", "x");
+    let mut report = FileAccessReport::default();
+    let home = Some(tree.at("home"));
+    report.environment.insert("HOME".to_owned(), home);
+    let mut accesses = Accesses::default();
+    accesses.opened.insert(tree.write("home/.cargo/bin/f", "x"));
+
+    inspect(
+        &mut report,
+        accesses,
+        &tree.at("w"),
+        &tree.at("w"),
+        (i64::MAX, 0),
+    );
+
+    assert!(!reasons(&report).is_empty());
+}
+
+#[test]
 fn a_started_program_has_its_digest() {
     let tree = Tree::new();
     let script = tree.write("w/s", "data");
@@ -879,4 +900,17 @@ fn only_the_devices_that_hold_no_file_are_harmless() {
     for name in ["/dev/kmsg", "/dev/sda", "/dev/nullx"] {
         assert!(!harmless(name), "{name}");
     }
+}
+
+struct Unreadable;
+
+impl std::io::Read for Unreadable {
+    fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+        Err(std::io::Error::other("gone"))
+    }
+}
+
+#[test]
+fn a_read_that_fails_after_the_open_is_an_error() {
+    assert_eq!(hash_of(Unreadable).unwrap_err().to_string(), "gone");
 }

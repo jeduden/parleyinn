@@ -50,14 +50,15 @@ fn a_program_with_neither_needs_nothing() {
 fn a_program_it_cannot_read_is_an_error() {
     let mut big = elf32(b"");
     big[5] = 2;
-    for bytes in [
-        b"#!\n".to_vec(),
-        b"#!\xff\n".to_vec(),
-        b"\x7fELF".to_vec(),
-        big,
-        elf32(b"\xff"),
+    for (bytes, told) in [
+        (b"#!\n".to_vec(), "#! line names no interpreter"),
+        (b"#!\xff\n".to_vec(), "#! line is not text"),
+        (b"\x7fELF".to_vec(), "short ELF file"),
+        (big, "big-endian ELF file"),
+        (elf32(b"\xff"), "loader name"),
     ] {
-        assert!(needs_of(&bytes).is_err(), "{bytes:?}");
+        let error = needs_of(&bytes).unwrap_err().to_string();
+        assert!(error.contains(told), "{bytes:?}: {error}");
     }
     assert!(needs("/nonexistent").is_err());
 }
