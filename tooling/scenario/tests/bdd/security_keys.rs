@@ -59,6 +59,15 @@ fn files_under(dir: &Path, skip: &Path) -> Result<Vec<(String, Vec<u8>)>, String
     Ok(out)
 }
 
+/// The hex of each seed a key's stored form spells: one, or a recovery
+/// key's two.
+fn seeds(stored: &str) -> Vec<&str> {
+    stored
+        .split(',')
+        .map(|seed| seed.split_once(':').map_or(seed, |(_, hex)| hex))
+        .collect()
+}
+
 /// Whether `needle` occurs in `haystack`.
 fn holds(haystack: &[u8], needle: &[u8]) -> bool {
     !needle.is_empty() && haystack.windows(needle.len()).any(|w| w == needle)
@@ -141,7 +150,10 @@ fn kept_in_a_file(w: &World, entry: &Entry) -> Result<String, String> {
 )]
 fn device_key_file(w: &mut World) -> Result<(), String> {
     let seed = kept_in_a_file(w, &Entry::device())?;
-    let taken = sec(w).environment.iter().any(|(_, v)| *v == seed);
+    let taken = sec(w)
+        .environment
+        .iter()
+        .any(|(_, v)| seeds(&seed).contains(&v.as_str()));
     if taken {
         Err("the device key is a value the environment set".to_owned())
     } else {
@@ -177,7 +189,8 @@ fn no_key_anywhere(w: &mut World) -> Result<(), String> {
     for entry in fs::read_dir(home.keys()).map_err(|e| e.to_string())? {
         let path = entry.map_err(|e| e.to_string())?.path();
         if path.is_file() {
-            secrets.push(fs::read_to_string(&path).map_err(|e| e.to_string())?);
+            let stored = fs::read_to_string(&path).map_err(|e| e.to_string())?;
+            secrets.extend(seeds(&stored).into_iter().map(str::to_owned));
         }
     }
     let mut places = files_under(home.root(), &home.keys())?;
@@ -227,13 +240,20 @@ fn minted_carries_only(w: &mut World) -> Result<(), String> {
 )]
 fn recovery_key_kept_apart(w: &mut World) -> Result<(), String> {
     let home = home(w)?;
-    let seed = kept_in_a_file(w, &Entry::recovery())?;
-    let raw: [u8; 32] = unhex(&seed).map_err(|e| e.to_string())?;
-    let forms = [
-        raw.to_vec(),
-        seed.clone().into_bytes(),
-        base64(&raw).into_bytes(),
-    ];
+    let stored = kept_in_a_file(w, &Entry::recovery())?;
+    let seeds = seeds(&stored);
+    if seeds.len() != 2 {
+        return Err("the recovery key's entry does not hold two seeds".to_owned());
+    }
+    let mut forms = Vec::new();
+    for seed in seeds {
+        let raw: [u8; 32] = unhex(seed).map_err(|e| e.to_string())?;
+        forms.extend([
+            raw.to_vec(),
+            seed.as_bytes().to_vec(),
+            base64(&raw).into_bytes(),
+        ]);
+    }
     let recovery_file = files(w)?.path(&Entry::recovery());
     let mut places = files_under(home.root(), &recovery_file)?;
     let out = last_run(w)?;

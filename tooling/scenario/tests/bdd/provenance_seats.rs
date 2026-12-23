@@ -258,11 +258,6 @@ fn starts_first(w: &mut World) -> Result<(), String> {
     crate::record_keys::ingest_one_line(w, "first")
 }
 
-/// PRV-12's composite commitment (ADR-2612061900) is not built yet: the step
-/// fails closed until the digest covers both public keys, so it cannot pass
-/// on a classical-only commitment.
-const COMPOSITE_COMMITMENT_BUILT: bool = false;
-
 #[then(
     regex = r#"^a "minted" key event, the first event of the device seat that created the personal room, starts the genesis log, committing to one SHA-384 digest of its recovery key, which names its hash and algorithm set and covers its Ed25519 and ML-DSA-87 public keys$"#
 )]
@@ -271,11 +266,11 @@ fn genesis_minted(w: &mut World) -> Result<(), String> {
     let store = Store::open(&home.store()).map_err(|e| e.to_string())?;
     let node = Node::find(&home, &store).map_err(|e| e.to_string())?;
     let log = store.log(node.device_writer()).map_err(|e| e.to_string())?;
-    let minted = log
+    let content = log
         .first()
         .and_then(|s| s.content.as_ref())
-        .and_then(|c| key::key_event::KeyEvent::from_value(c).ok())
-        .ok_or("the device seat begins with no key event")?;
+        .ok_or("the device seat begins with no event")?;
+    let minted = key::key_event::KeyEvent::from_value(content).map_err(|e| e.to_string())?;
     let created = log.get(1).is_some_and(|s| {
         s.link.header.kind == EventKind::CreateRoom
             && s.content
@@ -287,12 +282,22 @@ fn genesis_minted(w: &mut World) -> Result<(), String> {
         &key::key_store::Entry::recovery(),
     )
     .map_err(|e| e.to_string())?;
-    if minted.check_minted(&node.device().public()).is_err()
-        || !created
-        || !COMPOSITE_COMMITMENT_BUILT
-        || minted.recovery != recovery.public().digest()
+    if minted.check_minted(&node.device().public()).is_err() || !created {
+        return Err(
+            "the genesis device seat does not begin with the device key's minted".to_owned(),
+        );
+    }
+    let committed = &content["recovery"];
+    if minted.recovery != recovery.public().digest()
+        || committed["algorithm_set"] != json!(["ed25519", "ml-dsa-87"])
+        || !committed["digest"]
+            .as_str()
+            .is_some_and(|d| d.starts_with("sha384:"))
     {
-        return Err("the genesis device seat does not begin with the device key's minted, committing to its recovery key".to_owned());
+        return Err(format!(
+            "the minted key event does not commit to the kept recovery key by one SHA-384 \
+             digest over both public keys: {committed}"
+        ));
     }
     Ok(())
 }
