@@ -162,7 +162,8 @@ pub(crate) struct RunWriters {
 /// ingest and `parinn ingest` append them (PRV-13, REC-19, REC-24);
 /// never a device seat's, a peer's or a bundle's. After a node identity
 /// change the new key's writers read origin `peer` until a confirm, yet
-/// hold what this node recorded (ENG-42).
+/// hold what this node recorded (ENG-42). A replaced key's writers are
+/// kept apart: their calls block a check and answer none.
 ///
 /// # Errors
 ///

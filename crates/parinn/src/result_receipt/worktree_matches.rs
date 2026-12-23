@@ -179,7 +179,8 @@ impl Recorded {
     /// events `store` holds beside `runs`, the tool calls of each run
     /// this node recorded, and `lines`, what their lines say of each run:
     /// those of the device seat of `node_key` and of each device key it
-    /// replaced, and those of each run's own seat.
+    /// replaced, and those of each run's own seat. `tests/identity.rs`
+    /// takes the replaced keys' seats.
     ///
     /// # Errors
     ///
