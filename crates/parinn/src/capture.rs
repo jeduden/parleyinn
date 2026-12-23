@@ -603,7 +603,7 @@ impl Running {
     /// `from` and `to`, a line at a time.
     fn scan(&mut self, path: &Path, from: u64, to: u64) -> io::Result<()> {
         let defaults = Defaults::of(path);
-        ingest::read::each_line(path, from, to, &mut |line| {
+        let unread = ingest::read::each_line(path, from, to, &mut |line| {
             let parsed: Value = serde_json::from_str(line).unwrap_or(Value::Null);
             if let Some(cwd) = parsed["cwd"].as_str() {
                 self.resolve(Path::new(cwd));
@@ -612,7 +612,17 @@ impl Running {
             for id in tool_use_ids(&parsed) {
                 self.capture.shared.read(id, run.clone());
             }
-        })
+        })?;
+        if unread > 0 {
+            self.audit(&Occurrence::Degraded {
+                kind: Kind::Failed,
+                counter: Counter::LiveIngestFailed,
+                operation: "mcp",
+                detail: "a long transcript line's structure could not be read, so it gave no tool-use ids",
+            });
+        }
+
+        Ok(())
     }
 
     /// Audits, once until it reads again, a transcript whose tool-use ids

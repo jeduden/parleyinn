@@ -9,6 +9,7 @@ use testkit::TempDir;
 use super::*;
 
 mod roots;
+mod unscanned;
 
 const SESSION: &str = "5e55a0de-0000-4000-8000-0000000000d1";
 pub(super) const HARNESS: u32 = 77;

@@ -8,10 +8,15 @@
 //!   command output marker the whole held, so a cut never raises a class
 //!   (PRV-08).
 //! - The bound is past the longest hook input, so a prompt that could
-//!   match a prompt commitment is never cut.
-//! - Whitespace between values is one space; everything else stays.
+//!   match a prompt commitment is not cut, unless the strings before it
+//!   on its line already passed [`BUDGET`]; a prompt line that could
+//!   match holds only text there, so that takes a line its harness did
+//!   not write, and it is recorded as an `unmatched` prompt match.
+//! - Whitespace between values is one space, which changes no value: a
+//!   line of any length is compared by its values (REC-04, REC-07).
 //! - A line that is no JSON, or whose structure is past what a skeleton
-//!   holds, has none: it is recorded as `unparsed`, whole (REC-05).
+//!   holds, has none: it is recorded as `unparsed`, whole (REC-05), and
+//!   the live ingest's scan for tool-use ids counts it.
 
 use std::io::{self, Read};
 use std::path::Path;

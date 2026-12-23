@@ -536,6 +536,9 @@ fn uuids(path: &Path, bound: bool, found: &mut Siblings) -> std::io::Result<()> 
             }
         }
     })
+    // A line with no skeleton holds no `uuid` to find, and is counted
+    // `unparsed` where it is recorded.
+    .map(drop)
 }
 
 /// The line's `uuid`, kept beside its place only when redaction leaves
