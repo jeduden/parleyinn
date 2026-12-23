@@ -524,8 +524,9 @@ audited (I6).
 A sealed range another node or a paired phone made MUST be covered through its
 head by a long-term seal (REC-30), or it is rejected the same way.
 A line of the device key list (ENG-42) MUST carry both public keys, each naming
-its algorithm, and `parinn result-receipt check` (ENG-44) MUST refuse a receipt,
-token certificate or line that is Ed25519-only, counting and naming it.
+its algorithm, and `parinn result-receipt check` (ENG-44) MUST refuse an
+Ed25519-only receipt or token certificate, and a line without its ML-DSA-87 key,
+counting and naming it.
 This requirement MUST pass a recorded I2 security review before it ships.
 [ADR-2612220801](../adr/ADR-2612220801-reject-ed25519-only-objects.md)
 records the decision.

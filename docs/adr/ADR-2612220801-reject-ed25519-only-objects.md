@@ -76,7 +76,8 @@ these changed since:
 - a sentence in ENG-29 and in PRV-19 that points to this record;
 - ENG-42 and its scenario now define the device key list's lines;
 - ENG-43's scenario names that list;
-- PRV-19 and its scenario say "sandbox signer";
+- PRV-19 and its scenario say "sandbox signer", and no longer call a line
+  of that list Ed25519-only but one without its ML-DSA-87 key;
 - the domain model words the composite seat key's exception inside the
   definition of a composite, and shortens that page's summary.
 
