@@ -374,3 +374,16 @@ fn a_source_that_cannot_be_read_again_is_an_error_not_a_rewrite() {
     assert!(matches!(gone, Err(IngestError::Read { .. })), "{gone:?}");
     assert!(!behind(&source, 10, &dir.path().join("none")).unwrap());
 }
+
+#[test]
+fn an_append_and_a_recording_that_both_fail_are_both_said() {
+    let failed =
+        |what: &str| IngestError::Store(store::StoreError::Io(std::io::Error::other(what)));
+
+    let both = settled::<()>(Err(failed("append")), Err(failed("record"))).unwrap_err();
+
+    let said = both.to_string();
+    assert!(said.contains("append") && said.contains("record"), "{said}");
+    let cause = std::error::Error::source(&both).map(ToString::to_string);
+    assert_eq!(cause, Some(failed("append").to_string()));
+}
