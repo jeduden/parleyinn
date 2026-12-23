@@ -3,6 +3,33 @@
 use super::*;
 use record::digest::RecordDigest;
 
+/// [`Store::holds_event`] on `conn`.
+pub(crate) fn holds(
+    conn: &Connection,
+    writer: WriterId,
+    kind: EventKind,
+    same: &dyn Fn(&Value) -> bool,
+) -> Result<bool, StoreError> {
+    let mut statement = conn.prepare(
+        "SELECT content FROM events
+         WHERE writer = ?1 AND kind = ?2 AND content IS NOT NULL",
+    )?;
+    let mut rows = statement.query(params![writer.to_string(), kind.as_str()])?;
+    let mut found = false;
+    while let Some(row) = rows.next()? {
+        let content: String = row.get(0)?;
+        // A row that does not parse may be the event looked for, so it
+        // is an error and is not passed over (I6).
+        let held = serde_json::from_str(&content).map_err(|_| StoreError::Corrupt {
+            address: None,
+            what: format!("content of a {} event of writer {writer}", kind.as_str()),
+        })?;
+        found |= same(&held);
+    }
+
+    Ok(found)
+}
+
 impl Store {
     /// Derives the search index again from the record alone, in one
     /// transaction, and returns how many events it read (I10).
@@ -524,6 +551,21 @@ impl Store {
         self.append_closing(writer, new_events, false)
     }
 
+    /// Whether `writer`'s log holds an event of `kind` whose content
+    /// `same` takes.
+    ///
+    /// # Errors
+    ///
+    /// Fails when SQLite does or a held row does not parse.
+    pub fn holds_event(
+        &self,
+        writer: WriterId,
+        kind: EventKind,
+        same: &dyn Fn(&Value) -> bool,
+    ) -> Result<bool, StoreError> {
+        holds(&self.conn, writer, kind, same)
+    }
+
     /// Appends `new` to `writer`'s log unless an event of its kind there
     /// already holds content `same` takes, in one transaction, so two
     /// processes never append it twice. Returns its address when it did.
@@ -544,28 +586,7 @@ impl Store {
         let tx = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let found = {
-            let mut statement = tx.prepare(
-                "SELECT content FROM events
-                 WHERE writer = ?1 AND kind = ?2 AND content IS NOT NULL",
-            )?;
-            let mut rows = statement.query(params![writer.to_string(), new.kind.as_str()])?;
-            let mut found = false;
-            while let Some(row) = rows.next()? {
-                let content: String = row.get(0)?;
-                // A row that does not parse may be the event looked for,
-                // so it fails the append and is not passed over (I6).
-                let held = serde_json::from_str(&content).map_err(|_| StoreError::Corrupt {
-                    address: None,
-                    what: format!(
-                        "content of a {} event of writer {writer}",
-                        new.kind.as_str()
-                    ),
-                })?;
-                found |= same(&held);
-            }
-            found
-        };
+        let found = holds(&tx, writer, new.kind, same)?;
         if found {
             return Ok(None);
         }

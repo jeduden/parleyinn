@@ -628,6 +628,15 @@ fn refused_rows(w: &mut World) -> Result<Vec<String>, String> {
             rows.push(row.map_err(|e| e.to_string())?);
         }
     }
+    // The store keeps a segment's events in no file of its own; the
+    // payload files its events may name are compared too.
+    let payloads = home(w)?.root().join("payloads");
+    if payloads.exists() {
+        let mut files = Vec::new();
+        crate::security_redaction::home_files(&payloads, &mut files)?;
+        files.sort();
+        rows.extend(files.iter().map(|f| format!("{f:?}")));
+    }
     Ok(rows)
 }
 

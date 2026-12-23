@@ -809,7 +809,9 @@ fn sql_size(size: u64) -> i64 {
 }
 
 /// Refuses `writer` when it holds a segment of an unsupported format
-/// version (ADM-05, REC-21).
+/// version (ADM-05, REC-21). The refusal event is not appended here, as
+/// the store holds no key: every node start and hook handler that opens
+/// the store appends it first.
 fn refuse_unsupported(conn: &Connection, writer: WriterId) -> Result<(), StoreError> {
     match segment::unsupported(conn, writer)? {
         None => Ok(()),

@@ -863,3 +863,13 @@ fn an_append_once_fails_on_a_held_row_that_does_not_parse() {
 
     assert!(matches!(err, StoreError::Corrupt { .. }), "{err}");
 }
+
+#[test]
+fn a_look_for_a_held_event_fails_on_a_store_that_cannot_be_read() {
+    let empty = rusqlite::Connection::open_in_memory().unwrap();
+
+    let err = crate::index_and_seats::holds(&empty, writer(1), EventKind::UnparsedLine, &|_| true)
+        .unwrap_err();
+
+    assert!(matches!(err, StoreError::Sqlite(_)), "{err}");
+}

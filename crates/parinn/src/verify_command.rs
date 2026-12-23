@@ -111,18 +111,26 @@ fn completeness(
     if refused.is_empty() {
         return sources::verified(ctx, home, store).map_err(|e| failed("verify", &e, stderr));
     }
-    record_refused(home, store, stderr);
+    record_refused(ctx, home, store, stderr);
 
     Ok(sources::Completeness::default())
 }
 
-/// Records each refused segment in the node's device seat, naming
-/// on `stderr` why it could not (REC-21).
-fn record_refused(home: &Home, store: &mut Store, stderr: &mut dyn Write) {
-    let recorded = Node::find(home, store)
-        .and_then(|node| refused_segment::record(store, &node, &mut OsEntropy));
-    if let Err(e) = recorded {
-        let _ = writeln!(stderr, "parinn verify: record the refusal: {e}");
+/// Records each refused segment in the node's device seat, auditing and
+/// naming on `stderr` why it could not (REC-21, I6).
+fn record_refused(ctx: &Context, home: &Home, store: &mut Store, stderr: &mut dyn Write) {
+    let Err(e) = refused_segment::record_in(home, store, &mut OsEntropy) else {
+        return;
+    };
+    let _ = writeln!(stderr, "parinn verify: record the refusal: {e}");
+    let unrecorded = Occurrence::Degraded {
+        kind: Kind::Failed,
+        counter: Counter::SegmentRefused,
+        operation: "verify",
+        detail: "a segment refusal could not be recorded",
+    };
+    if let Err(e) = ctx.audit(&unrecorded) {
+        let _ = writeln!(stderr, "parinn verify: audit the refusal: {e}");
     }
 }
 

@@ -45,6 +45,7 @@ use store::{Observation, PromptCommitment, Store, WorktreeDigest, WorktreeMatch}
 use crate::{Context, EXIT_OK, settings};
 
 mod held_beside;
+mod settle;
 mod tool_call;
 
 /// How long a `SessionStart` hook observation's session binding waits
@@ -423,15 +424,7 @@ impl<'j> Recording<'j> {
         let redact = counting(&redactor, &limited);
         self.audit_drift(decoded, &redactor);
         if let Some(store) = opened.as_mut() {
-            let expired = self.intake_expiry();
-            held_beside::take_until(self.home, store, &|o| self.audit(o), &expired);
-            // A `SessionStart` or `SessionEnd` handler waits for no other
-            // process here: its wait is left for holding its observation.
-            if matches!(self.job.hook, Hook::SessionStart | Hook::SessionEnd) {
-                // Unset, the handler is stopped at its hook budget.
-                let _ = store.wait_at_most(Duration::ZERO);
-            }
-            count_untaken(store, self.job.now, &|o| self.audit(o));
+            self.settle(store);
         }
         let roots = settings.texts("transcript.roots");
         if call.is_some() || self.job.hook == Hook::SessionEnd {

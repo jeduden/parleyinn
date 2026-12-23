@@ -81,5 +81,42 @@ fn a_refusal_that_cannot_be_recorded_fails() {
         )
         .unwrap();
 
-    assert!(record(&mut store, &node, &mut OsEntropy).is_err());
+    let err = record(&mut store, &node, &mut OsEntropy).unwrap_err();
+
+    assert!(
+        matches!(
+            err,
+            AdminError::Store(store::StoreError::UnsupportedSegment(_))
+        ),
+        "{err}"
+    );
+}
+
+#[test]
+fn each_writer_s_refusal_is_recorded() {
+    let dir = TempDir::new().unwrap();
+    let (home, mut store, node, _) = refused_home(&dir);
+    let new = NewEvent {
+        kind: EventKind::UnparsedLine,
+        provenance: Provenance::Unparsed,
+        content: json!({"line": 1, "text": "another"}),
+        commitment_key: CommitmentKey::from_bytes([2; 32]),
+        transcript_timestamp: None,
+    };
+    let held = store.log(node.device_writer()).unwrap().len();
+    record(&mut store, &node, &mut OsEntropy).unwrap();
+    let other = WriterId::derive(&[8; 32]);
+    store.append(other, &[new]).unwrap();
+    rusqlite::Connection::open(home.store())
+        .unwrap()
+        .execute(
+            "UPDATE segments SET format_version = 99 WHERE writer = ?1",
+            [other.to_string()],
+        )
+        .unwrap();
+
+    record_in(&home, &mut store, &mut OsEntropy).unwrap();
+
+    let log = store.log(node.device_writer()).unwrap();
+    assert_eq!(log.len(), held + 2);
 }

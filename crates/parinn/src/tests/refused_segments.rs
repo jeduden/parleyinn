@@ -85,3 +85,52 @@ fn verify_fails_on_a_segment_row_that_does_not_parse() {
     assert_ne!(code, 0, "{err}");
     assert!(err.contains("the store is corrupt"), "{err}");
 }
+
+/// A process whose store holds a transcript segment of format version
+/// 99, and a second when `device_too` names the device seat's segments.
+fn unsupported(device_too: bool) -> Process {
+    let p = Process::new();
+    p.invoke(&["ingest", "--path", &p.transcript(CLEAN_LINE)], &DEV);
+    let which = if device_too {
+        "1"
+    } else {
+        "writer IN (SELECT writer FROM events WHERE kind = 'transcript_line')"
+    };
+    store_sql(
+        &p,
+        &format!("UPDATE segments SET format_version = 99 WHERE {which}"),
+    );
+    p
+}
+
+#[test]
+fn a_hook_handler_records_a_refusal() {
+    let mut p = unsupported(false);
+    p.lines = vec![r#"{"session_id":"s","transcript_path":"/w/t.jsonl","cwd":"/w","hook_event_name":"SessionStart","source":"startup"}"#.to_owned()];
+
+    assert_eq!(p.invoke(&["hook", "SessionStart"], &DEV).0, EXIT_OK);
+
+    let refusals: i64 = rusqlite::Connection::open(p.parinn_home().join("store.db"))
+        .unwrap()
+        .query_row(
+            "SELECT count(*) FROM events WHERE kind = 'segment_refusal'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(refusals, 1);
+}
+
+#[test]
+fn a_hook_handler_that_cannot_record_a_refusal_audits_it() {
+    let mut p = unsupported(true);
+    p.lines = vec![r#"{"session_id":"s","transcript_path":"/w/t.jsonl","cwd":"/w","hook_event_name":"SessionStart","source":"startup"}"#.to_owned()];
+
+    assert_eq!(p.invoke(&["hook", "SessionStart"], &DEV).0, EXIT_OK);
+
+    assert!(
+        audited(&p)
+            .iter()
+            .any(|e| e.detail == "a segment refusal could not be recorded")
+    );
+}
