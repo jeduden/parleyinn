@@ -14,6 +14,7 @@ use crate::run::RunKey;
 use crate::run_end::RunEnd;
 
 /// What one writer's log says, in seq order.
+#[cfg(test)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Log {
     pub writer: WriterId,
@@ -246,9 +247,10 @@ impl Spans {
 }
 
 /// The spans of every run the `logs` hold, closed where `ends` or a
-/// later span say, in run order and then the order of their lines.
-#[must_use]
-pub fn derive(logs: &[Log], ends: &[RunEnd]) -> Vec<Span> {
+/// later span say, in run order and then the order of their lines: what
+/// reading the store page by page must come to.
+#[cfg(test)]
+pub(crate) fn derive(logs: &[Log], ends: &[RunEnd]) -> Vec<Span> {
     let mut spans = Spans::new(ends);
     for (_, marks) in logs.iter().flat_map(|log| &log.events) {
         spans.note(marks);

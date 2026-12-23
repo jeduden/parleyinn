@@ -165,10 +165,9 @@ impl Index {
             }
             return;
         };
-        if let Some(was) = was.filter(|was| *was != run)
-            && let Some(graph) = self.sessions.get_mut(&was.harness_session)
-        {
-            graph.leave(&was, writer);
+        if let Some(was) = was.filter(|was| *was != run) {
+            let session = was.harness_session.clone();
+            self.sessions.entry(session).or_default().leave(&was, writer);
         }
         let graph = self
             .sessions
