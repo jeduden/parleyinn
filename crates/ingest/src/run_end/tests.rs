@@ -312,3 +312,16 @@ fn a_device_seat_whose_log_does_not_read_fails_the_read_of_run_ends() {
 fn a_writer_whose_lines_name_no_run_ends_nothing() {
     assert_eq!(due(&[log(1, vec![observed(false)])], &[]), []);
 }
+
+#[test]
+fn a_run_ends_at_the_writer_holding_its_latest_line_whatever_the_writers_order() {
+    let logs = [
+        log(1, vec![line(None, 2), observed(false)]),
+        log(2, vec![line(None, 1)]),
+    ];
+
+    assert_eq!(
+        due(&logs, &[]),
+        [end(at(1, 2), Cause::HarnessSessionEnd, None)]
+    );
+}
