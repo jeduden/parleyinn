@@ -75,5 +75,22 @@ fn a_segment_grows_while_open_and_contiguous_and_opens_anew_otherwise() {
         .map(|s| (s.first.get(), s.last.get(), s.closed))
         .collect();
     assert_eq!(ranges, [(1, 4, true), (5, 5, true), (9, 9, true)]);
-    assert_eq!(newer(&conn, writer()).unwrap(), None);
+    assert_eq!(unsupported(&conn, writer()).unwrap(), None);
+}
+
+#[test]
+fn segments_are_cut_before_the_first_unsupported_one() {
+    let segment = |first: u64, version: u32| Segment {
+        writer: writer(),
+        first: Seq::new(first).unwrap(),
+        last: Seq::new(first).unwrap(),
+        format_version: version,
+        closed: true,
+    };
+    let mut segments = vec![segment(1, 1), segment(2, 99), segment(3, 1)];
+
+    assert_eq!(cut_unsupported(&mut segments), Some(segment(2, 99)));
+    assert_eq!(segments, [segment(1, 1)]);
+    assert_eq!(cut_unsupported(&mut segments), None);
+    assert_eq!(segments, [segment(1, 1)]);
 }

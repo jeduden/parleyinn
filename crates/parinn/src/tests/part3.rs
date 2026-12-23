@@ -372,7 +372,7 @@ fn status_shows_the_home_the_store_the_audit_log_and_the_counters() {
             },
             "node_identity": identity_json(),
             "fork_detection": fork_detection_json(),
-            "segments": {"open": [], "newer": []},
+            "segments": {"open": [], "unsupported": []},
             "transcript_sources": {"held": [], "lost": []},
         })
     );

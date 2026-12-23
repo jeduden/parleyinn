@@ -3,8 +3,8 @@
 //! the record, not a storage layout: no address, commitment or chain
 //! head changes with it (REC-25). Each append extends its writer's open
 //! segment, or opens one at its first new `seq`; closing it ends the
-//! range. A segment of a newer format version than this parinn's is
-//! refused, never rewritten.
+//! range. A segment of a format version this parinn does not support is
+//! refused, never rewritten (REC-21).
 
 use std::fmt;
 
@@ -50,6 +50,19 @@ impl fmt::Display for Segment {
     }
 }
 
+/// Cuts one writer's `segments`, in seq order, before the first of a
+/// format version this parinn does not support; returns that one
+/// (REC-21).
+pub fn cut_unsupported(segments: &mut Vec<Segment>) -> Option<Segment> {
+    let first = segments
+        .iter()
+        .position(|s| s.format_version != SEGMENT_VERSION)?;
+    let refused = segments.swap_remove(first);
+    segments.truncate(first);
+
+    Some(refused)
+}
+
 /// A segment row that does not parse: what of it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct BadRow(pub String);
@@ -93,14 +106,15 @@ pub(crate) fn select(
     rows.map(|row| row.map(parse)).collect()
 }
 
-/// `writer`'s first segment of a newer format version, if it holds one.
-pub(crate) fn newer(
+/// `writer`'s first segment of a format version this parinn does not
+/// support, if it holds one.
+pub(crate) fn unsupported(
     conn: &Connection,
     writer: WriterId,
 ) -> rusqlite::Result<Option<Result<Segment, BadRow>>> {
     Ok(select(
         conn,
-        "WHERE writer = ?1 AND format_version > ?2",
+        "WHERE writer = ?1 AND format_version != ?2",
         &writer.to_string(),
     )?
     .into_iter()

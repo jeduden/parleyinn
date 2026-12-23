@@ -245,7 +245,7 @@ fn status_reports_each_writer_chain_ended_without_a_closed_segment() {
         v["segments"],
         serde_json::json!({
             "open": [{"writer": writer.to_string(), "first": 1, "last": 2}],
-            "newer": [],
+            "unsupported": [],
         })
     );
 }
@@ -331,7 +331,7 @@ fn status_and_verify_exit_3_naming_a_newer_store_and_leave_it_unchanged() {
 }
 
 #[test]
-fn status_and_verify_exit_3_naming_a_newer_segment() {
+fn status_and_verify_exit_3_naming_an_unsupported_segment() {
     let p = Process::new();
     p.invoke(&["ingest", "--path", &p.transcript(CLEAN_LINE)], &DEV);
     store_sql(
@@ -339,12 +339,12 @@ fn status_and_verify_exit_3_naming_a_newer_segment() {
         "UPDATE segments SET format_version = 2 WHERE writer IN \
          (SELECT writer FROM events WHERE kind = 'transcript_line')",
     );
-    let newer = Store::open(&p.parinn_home().join("store.db"))
+    let refused = Store::open(&p.parinn_home().join("store.db"))
         .unwrap()
-        .newer_segments()
+        .unsupported_segments()
         .unwrap();
-    assert_eq!(newer.len(), 1);
-    let named = store::StoreError::NewerSegment(newer[0].clone()).to_string();
+    assert_eq!(refused.len(), 1);
+    let named = store::StoreError::UnsupportedSegment(refused[0].clone()).to_string();
 
     let (code, out, err) = p.invoke(&["status"], &DEV);
     assert_eq!((code, err.as_str()), (EXIT_INTEGRITY, ""));
@@ -352,15 +352,15 @@ fn status_and_verify_exit_3_naming_a_newer_segment() {
     let (code, out, _) = p.invoke(&["status", "--json"], &DEV);
     assert_eq!(code, EXIT_INTEGRITY);
     let v: serde_json::Value = serde_json::from_str(&out).unwrap();
-    assert_eq!(v["segments"]["newer"][0]["format_version"], 2);
+    assert_eq!(v["segments"]["unsupported"][0]["format_version"], 2);
 
     let (code, _, err) = p.invoke(&["verify"], &DEV);
-    assert_eq!(
-        (code, err),
-        (
-            EXIT_INTEGRITY,
-            format!("parinn verify: hash chain: {named}\n")
-        )
+    assert_eq!(code, EXIT_INTEGRITY);
+    assert!(
+        err.starts_with(&format!(
+            "parinn verify: hash chain: {named}; the chains of the "
+        )),
+        "{err}"
     );
 }
 
