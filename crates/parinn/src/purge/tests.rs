@@ -53,7 +53,7 @@ fn the_command_line_wants_a_range_and_knows_only_a_reason_and_json() {
     for (args, why) in [
         (
             &["purge"][..],
-            "parinn purge: want --range, such as A1:30-40\n",
+            "parinn purge: want one of --range, --run, --writer, --before or --provenance\n",
         ),
         (
             &["purge", "--range"],
@@ -64,8 +64,24 @@ fn the_command_line_wants_a_range_and_knows_only_a_reason_and_json() {
             "parinn purge: --reason wants a value\n",
         ),
         (
-            &["purge", "--run", "r-1"],
-            "parinn purge: unknown flag \"--run\"; M1 purges an address range alone: --range\n",
+            &["purge", "--room", "r"],
+            "parinn purge: unknown flag \"--room\"; want --range, --run, --writer, --before or --provenance\n",
+        ),
+        (
+            &["purge", "--run", "r-1", "--writer", "A1"],
+            "parinn purge: want one scope\n",
+        ),
+        (
+            &["purge", "--run", "a b"],
+            "parinn purge: a run name is letters, digits and - _ . / :\n",
+        ),
+        (
+            &["purge", "--before", "yesterday"],
+            "parinn purge: a time is RFC 3339, such as 2026-01-01T00:00:00Z\n",
+        ),
+        (
+            &["purge", "--provenance", "gossip"],
+            "parinn purge: not a provenance class\n",
         ),
         (&["purge", "A1:1"], "parinn purge: unexpected \"A1:1\"\n"),
     ] {
@@ -129,7 +145,7 @@ fn a_purge_erases_the_range_records_its_act_and_tombstone_and_the_record_still_v
 
     assert_eq!((code, err.as_str()), (EXIT_OK, ""));
     assert!(
-        out.starts_with(&format!("purged 2 events of {writer}:2-3; tombstone ")),
+        out.starts_with(&format!("purged 2 events of {writer}:2-3; tombstones ")),
         "{out}"
     );
     let (_, store) = open(&p);
@@ -361,9 +377,10 @@ fn a_range_written_by_label_is_purged_and_json_names_what_it_did() {
     assert_eq!((code, err.as_str()), (EXIT_OK, ""));
     let got: Value = serde_json::from_str(&out).unwrap();
     assert_eq!(got["purged"], 1);
-    assert_eq!(got["range"], format!("{writer}:4-4"));
+    assert_eq!(got["ranges"], serde_json::json!([format!("{writer}:4-4")]));
     assert!(got["act"].as_str().unwrap().contains(':'));
-    assert!(got["tombstone"].as_str().unwrap().contains(':'));
+    assert!(got["tombstones"][0].as_str().unwrap().contains(':'));
+    assert_eq!((&got["kept"], &got["undated"]), (&0.into(), &0.into()));
 }
 
 #[test]
@@ -963,34 +980,4 @@ fn a_full_address_of_the_writer_s_own_room_is_purged_and_each_kind_kept_is_audit
     assert_eq!(counted(&p, "purge_refused").len(), 1);
 }
 
-#[test]
-fn ingest_refuses_a_repeated_line_naming_a_purged_event_and_audits_each_refusal() {
-    let p = Process::new();
-    let line = |n: u32| format!("{{\"type\":\"x\",\"uuid\":\"u{n}\",\"t\":\"secret {n}\"}}\n");
-    let parent: String = (1..=3).map(line).collect();
-    transcript_in(&p, "-w-a", "parent.jsonl", parent.as_bytes());
-    assert_eq!(p.invoke(&["ingest", "--all"], &DEV).0, EXIT_OK);
-    assert_eq!(p.invoke(&["risk-acceptance", "record"], &DEV).0, EXIT_OK);
-    let home = Home::locate(Some(p.parinn_home().as_os_str()), None).unwrap();
-    let writer = Store::open(&home.store()).unwrap().ingested_runs().unwrap()[0].writer;
-    let (code, _, err) = p.invoke(&["purge", "--range", &format!("{writer}:1-3")], &DEV);
-    assert_eq!(code, EXIT_OK, "{err}");
-    let late = format!("{}{}", parent, line(9));
-    transcript_in(&p, "-w-a", "late-fork.jsonl", late.as_bytes());
-
-    let (code, _, err) = p.invoke(&["ingest", "--all"], &DEV);
-
-    assert_eq!((code, err.as_str()), (EXIT_OK, ""));
-    let audit = audit_text(&p);
-    assert_eq!(
-        audit
-            .matches("refused a repeated line whose `uuid` names a purged event, in late-fork")
-            .count(),
-        3,
-        "{audit}"
-    );
-    let (_, out, _) = p.invoke(&["status", "--json"], &DEV);
-    let v: serde_json::Value = serde_json::from_str(&out).unwrap();
-    assert_eq!(v["counters"]["repeat_of_purged_refused"]["total"], 3);
-    assert!(!audit.contains("secret"), "{audit}");
-}
+mod scopes;

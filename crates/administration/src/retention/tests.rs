@@ -218,7 +218,14 @@ fn a_purge_may_not_erase_what_it_keeps_nor_an_erased_event_again() {
     let crate::purge::Planned::Ready(plan) = planned else {
         panic!("refused");
     };
-    crate::purge::carry_out(&mut f.store, &f.node, &plan, None, &mut OsEntropy).unwrap();
+    crate::purge::carry_out(
+        &mut f.store,
+        &f.node,
+        std::slice::from_ref(&plan),
+        None,
+        &mut OsEntropy,
+    )
+    .unwrap();
 
     assert_eq!(
         f.aged(&policies, now).len(),
@@ -291,7 +298,7 @@ fn applying_marks_the_time_then_purges_what_a_window_has_passed_naming_the_polic
     let (range, done) = &later.purged[0];
     assert_eq!((range.first.get(), range.last.get()), (1, 1));
     assert_eq!(done.act, None);
-    let tombstone = f.store.event(done.tombstone).unwrap().unwrap();
+    let tombstone = f.store.event(done.tombstones[0]).unwrap().unwrap();
     let tombstone = crate::purge::Tombstone::from_value(&tombstone.content.unwrap()).unwrap();
     assert_eq!(tombstone.reason, "retention");
     assert_eq!(tombstone.policy.as_deref(), Some("retention_policy.*.web"));
