@@ -951,6 +951,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "kept-passes"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+ "testkit",
+]
+
+[[package]]
 name = "key"
 version = "0.0.0"
 dependencies = [
