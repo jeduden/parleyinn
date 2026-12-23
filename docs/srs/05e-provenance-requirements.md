@@ -505,9 +505,9 @@ countersignature of its seat certificate, which proves possession only; trust
 in a seat key MUST rest on the certifying device or token key's hybrid signature
 on its seat certificate.
 A seat key that makes any other signature MUST be a composite, and its seat
-certificate, or a seat-key rotation carrying both signatures of the certified
-composite it replaces, MUST cover both its public keys; no declaration the seat
-key alone signs adds one.
+certificate, or a seat-key rotation carrying the replaced seat key's own Ed25519
+and post-quantum signatures beside the new key's (SEC-27), MUST cover both its
+public keys; no declaration the seat key alone signs adds one.
 A signature of a third party's format, such as the pull-request author's commit
 signature on a commit or an authenticator's presence proof, is not one ParleyInn
 defines, and neither is the commit-signing signature on LANE-15's binding
@@ -523,8 +523,7 @@ A rejected object MUST take no effect, and each rejection MUST be counted and
 audited (I6).
 A sealed range another node or a paired phone made MUST be covered through its
 head by a long-term seal (REC-30), or it is rejected the same way.
-A line of the default branch's list of the device keys that may sign result
-receipts (ENG-42) MUST carry both public keys, each naming its algorithm, and
-`parinn result-receipt check` (ENG-44) MUST refuse a receipt, token certificate
-or line that is Ed25519-only, counting and naming it.
+A line of the device key list (ENG-42) MUST carry both public keys, each naming
+its algorithm, and `parinn result-receipt check` (ENG-44) MUST refuse a receipt,
+token certificate or line that is Ed25519-only, counting and naming it.
 This requirement MUST pass a recorded I2 security review before it ships.

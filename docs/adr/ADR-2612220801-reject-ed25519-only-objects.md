@@ -1,5 +1,5 @@
 ---
-id: ADR-2612220800
+id: ADR-2612220801
 title: "A node rejects Ed25519-only objects from the start"
 status: proposed
 summary: >-
@@ -9,7 +9,7 @@ summary: >-
   Ed25519-only object with no setting to accept one (PRV-19, guarded by
   ENG-29). Awaits its named security reviewer's approval.
 ---
-# ADR-2612220800: a node rejects Ed25519-only objects
+# ADR-2612220801: a node rejects Ed25519-only objects
 
 Proposed on 22 December 2026. It records the stakeholder's ruling of 8
 December 2026 that a node requires hybrid signatures from the start. It

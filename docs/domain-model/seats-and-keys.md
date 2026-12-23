@@ -120,7 +120,7 @@ summary: >-
 - **Hybrid signature**: An Ed25519 and a post-quantum signature over the same
   bytes, each naming its algorithm, the bytes naming the algorithm set. A
   **composite** key is the pair of keys that makes one; device keys, principal
-  keys, token keys, recovery keys, confirmation keys, sandbox signer keys and CI
+  keys, token keys, recovery keys, confirmation keys, sandbox signers and CI
   keys are composites, and so is every other key that makes one; **Seat key**
   says when a seat key is one. Every signature whose format
   ParleyInn defines is hybrid but a short-term seal and a seat key's
