@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 use crate::files::{Read, remove, write};
 use crate::kept::{self, Entries, Pass};
-use crate::log::{self, Counted, Event, NotKept, Reason, Refusal, Stop};
+use crate::log::{self, Counted, Event, NotKept, Refusal, Stop};
 use crate::{Digest, Error, InputList, Tree};
 
 /// A check, by its entry digest and whether its entry declares that its
@@ -32,7 +32,7 @@ pub struct Run {
     pub list: InputList,
     pub outcome: Outcome,
     /// What the watch program found not to store.
-    pub reasons: Vec<Reason>,
+    pub reasons: Vec<String>,
     /// Whether a restricted check of `list` passed. A restricted check
     /// that fails is no answer and is not told to the store.
     pub restricted_passed: bool,
@@ -162,7 +162,7 @@ impl Entry<'_> {
 
     fn not_kept(&self, reasons: Vec<NotKept>) -> Result<Keeping, Error> {
         for reason in &reasons {
-            self.count(Event::NotKept(*reason))?;
+            self.count(Event::NotKept(reason.clone()))?;
         }
         Ok(Keeping::NotKept(reasons))
     }
@@ -249,7 +249,7 @@ impl Entry<'_> {
     /// writes the failure before looking for a pass: of two processes,
     /// at least one then sees both.
     fn passed(&self, run: &Run, tree: &dyn Tree) -> Result<Keeping, Error> {
-        let mut reasons: Vec<_> = run.reasons.iter().copied().map(NotKept::Watch).collect();
+        let mut reasons: Vec<_> = run.reasons.iter().cloned().map(NotKept::Watch).collect();
         if !run.restricted_passed {
             reasons.push(NotKept::NoRestrictedPass);
         }
@@ -300,7 +300,7 @@ impl Entry<'_> {
                 return Ok(Keeping::Stopped(Stop::FailureAfterPass));
             }
         }
-        let watched = run.reasons.iter().copied().map(NotKept::Watch);
+        let watched = run.reasons.iter().cloned().map(NotKept::Watch);
         self.not_kept([NotKept::Failed].into_iter().chain(watched).collect())
     }
 }

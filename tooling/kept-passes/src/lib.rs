@@ -20,5 +20,5 @@ pub use digest::Digest;
 pub use error::Error;
 pub use facts::{ABSENT, Fact, InputList, Kind, Names, Tree};
 pub use kept::Pass;
-pub use log::{Counted, Event, NotKept, Reason, Refusal, Stop};
+pub use log::{Counted, Event, NotKept, Refusal, Stop};
 pub use store::{Check, Keeping, Lookup, Outcome, Run, Store};

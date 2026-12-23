@@ -11,7 +11,7 @@ fn each_count_is_appended_with_its_entry_and_reason() {
     let counts = [
         Counted {
             entry: Digest::of(b"one"),
-            event: Event::NotKept(NotKept::Watch(Reason::TimedOut)),
+            event: Event::NotKept(NotKept::Watch("earlier-build".to_owned())),
         },
         Counted {
             entry: Digest::of(b"two"),

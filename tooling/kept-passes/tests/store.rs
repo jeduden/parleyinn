@@ -77,7 +77,7 @@ fn a_pass_answers_across_processes_until_the_check_stops() {
     assert_eq!(lookup, Lookup::Watched(Refusal::Stopped));
 
     let counted: Vec<_> = first.counts().unwrap().into_iter().flatten().collect();
-    let events: Vec<_> = counted.iter().map(|c| c.event).collect();
+    let events: Vec<_> = counted.iter().map(|c| c.event.clone()).collect();
     let want = [
         Event::Refused(Refusal::ContentsDiffer),
         Event::Stopped(Stop::FailureAfterPass),

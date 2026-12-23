@@ -141,7 +141,10 @@ fn anything_else_that_differs_is_run_watched() {
             .lookup(&check(), &FakeTree::new(&borrowed(&now)));
         assert_eq!(lookup.unwrap(), Lookup::Watched(Refusal::FactsDiffer));
     }
-    assert_eq!(world.events(), [Event::Refused(Refusal::FactsDiffer); 3]);
+    assert_eq!(
+        world.events(),
+        vec![Event::Refused(Refusal::FactsDiffer); 3]
+    );
 }
 
 #[test]
@@ -172,13 +175,13 @@ fn a_check_that_declares_no_reuse_keeps_and_reuses_nothing() {
 fn a_pass_with_a_reason_or_no_restricted_pass_is_not_kept() {
     let world = World::new();
     let run = Run {
-        reasons: vec![Reason::LeftProcess, Reason::RanNoTest],
+        reasons: vec!["process-left-behind".to_owned(), "ran-no-test".to_owned()],
         restricted_passed: false,
         ..passed(input("1"))
     };
     let why = vec![
-        NotKept::Watch(Reason::LeftProcess),
-        NotKept::Watch(Reason::RanNoTest),
+        watched("process-left-behind"),
+        watched("ran-no-test"),
         NotKept::NoRestrictedPass,
     ];
     let keeping = world.store.keep(&check(), &run, &tree("1")).unwrap();
@@ -192,12 +195,16 @@ fn a_pass_with_a_reason_or_no_restricted_pass_is_not_kept() {
 fn a_failed_check_is_not_kept() {
     let world = World::new();
     let run = Run {
-        reasons: vec![Reason::Killed],
+        reasons: vec!["killed".to_owned()],
         ..failed(input("1"))
     };
     let keeping = world.store.keep(&check(), &run, &tree("1")).unwrap();
-    let why = vec![NotKept::Failed, NotKept::Watch(Reason::Killed)];
+    let why = vec![NotKept::Failed, watched("killed")];
     assert_eq!(keeping, Keeping::NotKept(why));
+}
+
+fn watched(name: &str) -> NotKept {
+    NotKept::Watch(name.to_owned())
 }
 
 fn assert_stopped(world: &World) {
@@ -224,7 +231,7 @@ fn a_pass_that_would_not_be_kept_still_stops_the_check() {
     let world = World::new();
     world.fail("1");
     let run = Run {
-        reasons: vec![Reason::NeededRetry],
+        reasons: vec!["needed-retry".to_owned()],
         ..passed(input("1"))
     };
     let keeping = world.store.keep(&check(), &run, &tree("1")).unwrap();
@@ -336,11 +343,11 @@ fn a_failure_that_cannot_be_read_lets_nothing_be_reused_or_kept() {
         "a pass reported as not kept stays off disk"
     );
     let run = Run {
-        reasons: vec![Reason::Killed],
+        reasons: vec!["killed".to_owned()],
         ..passed(input("2"))
     };
     let keeping = world.store.keep(&check(), &run, &tree("2")).unwrap();
-    let why = vec![NotKept::Watch(Reason::Killed), NotKept::Corrupt];
+    let why = vec![watched("killed"), NotKept::Corrupt];
     assert_eq!(keeping, Keeping::NotKept(why));
 }
 

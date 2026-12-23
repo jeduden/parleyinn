@@ -9,25 +9,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::{Digest, Error};
 
-/// A reason the watch program found not to store a pass.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Reason {
-    TimedOut,
-    Killed,
-    NeededRetry,
-    /// A test check that ran no test.
-    RanNoTest,
-    InputChanged,
-    HandedOpenFile,
-    LeftProcess,
-    /// Another checkout was read, or a build folder shared with one.
-    SharedCheckout,
-    /// Tracking cannot be shown complete.
-    TrackingIncomplete,
-}
-
 /// Why a pass was not kept.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum NotKept {
     /// The check entry declares no reuse.
     Undeclared,
@@ -35,7 +18,9 @@ pub enum NotKept {
     Stopped,
     /// The check failed.
     Failed,
-    Watch(Reason),
+    /// A reason the watch program found not to store, by the name its
+    /// report gives it, so that none is lost or renamed.
+    Watch(String),
     /// No restricted check of the input list passed.
     NoRestrictedPass,
     /// A remembered failure cannot be read.
@@ -68,7 +53,7 @@ pub enum Stop {
 }
 
 /// One thing the store counts.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Event {
     NotKept(NotKept),
     Refused(Refusal),
@@ -78,7 +63,7 @@ pub enum Event {
 }
 
 /// An event and the entry digest of the check it is about.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Counted {
     pub entry: Digest,
     pub event: Event,
