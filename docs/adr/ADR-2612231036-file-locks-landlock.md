@@ -1,13 +1,13 @@
 ---
 id: ADR-2612231036
 title: "Locking a check to its files: Linux Landlock through landlock"
-status: proposed
+status: accepted
 scope: dependencies
 summary: >-
   A tool in the repository's tooling runs a planned check able to open
   only the files recorded for it, through Linux Landlock and the
   landlock crate. Tooling only: nothing links into a shipped
-  executable. Proposed until a manifest requires the crate.
+  executable.
 ---
 # ADR-2612231036: File locks through landlock
 
@@ -78,6 +78,5 @@ test that such an open is refused.
   default, there is no locked run.
 - The lock covers opening files. A name looked up and found absent, a
   folder listed and a file only `stat`-ed are recorded apart from it.
-- The change that adds the crate to a manifest marks this ADR
-  accepted; an accepted one with no manifest entry fails ENG-18's
-  check.
+- The watch program is the one manifest that requires the crate, for
+  Linux only.

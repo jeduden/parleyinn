@@ -58,6 +58,8 @@
 
 mod descriptors;
 mod inspect;
+mod list;
+mod lock;
 mod observe;
 mod options;
 mod program;
