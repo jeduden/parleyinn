@@ -172,3 +172,16 @@ fn a_later_read_neither_reopens_the_store_nor_finds_the_node_again() {
     assert_eq!(f.counted(), before);
     assert!(!f.home.store().exists());
 }
+
+#[test]
+fn starting_reads_no_run_ends_and_the_first_poll_records_them() {
+    let f = Fixture::new();
+    bound_report(&f);
+    let capture = f.running(Some(HARNESS), None).capture;
+
+    let mut running = capture.start();
+
+    assert_eq!(held(&f).ends.len(), 0, "{:?}", f.counted());
+    running.poll();
+    assert_eq!(held(&f).ends.len(), 1, "{:?}", f.counted());
+}

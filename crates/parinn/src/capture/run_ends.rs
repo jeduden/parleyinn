@@ -19,6 +19,10 @@ use super::Running;
 pub(super) struct RunEnds {
     tracker: Tracker,
     open: Option<(Store, Node)>,
+    /// Whether a read gained lines since run ends were last recorded;
+    /// every transcript is read first, as a subagent's is after its
+    /// parent's line that reports it.
+    pub(super) due: bool,
 }
 
 impl Running {
@@ -31,6 +35,7 @@ impl Running {
             .iter()
             .map(|b| Defaults::of(&b.main).own().harness_session)
             .collect();
+        self.ends.due = false;
         let recorded = self.try_run_ends(&harness_sessions);
         for _ in 0..self.ends.tracker.take_unread() {
             self.audit(&Occurrence::Degraded {

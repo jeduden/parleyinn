@@ -212,7 +212,9 @@ impl Capture {
             close_every: SEGMENT_EVERY,
         };
         running.bind();
-        running.poll();
+        // Run ends wait for the first poll after the server answers: the
+        // first record reads what the record already holds (NFR-03).
+        running.read_transcripts();
 
         running
     }
@@ -374,9 +376,22 @@ impl Running {
         found
     }
 
+    /// Ingests what each transcript gained, and records the run ends
+    /// that calls for.
+    fn poll(&mut self) {
+        self.read_transcripts();
+        if self.ends.due {
+            self.record_run_ends();
+        }
+        if self.closed.elapsed() >= self.close_every {
+            self.close_segments();
+            self.closed = now_instant();
+        }
+    }
+
     /// Ingests what each transcript gained, and reads the tool-use ids
     /// of the lines it read.
-    fn poll(&mut self) {
+    fn read_transcripts(&mut self) {
         let transcripts = self.transcripts();
         let new = transcripts
             .iter()
@@ -395,7 +410,6 @@ impl Running {
             served: served_elsewhere(&self.capture.home, &transcripts),
             ..self.capture.inputs.clone()
         };
-        let mut gained = false;
         for path in transcripts {
             let read = ingest_live(
                 &self.capture.home,
@@ -411,22 +425,13 @@ impl Running {
             }
             match read {
                 Ok(Some(ingested)) => {
-                    gained = true;
+                    self.ends.due = true;
                     self.audit_ingested(&ingested);
                 }
                 Ok(None) => {}
                 Err(e) => self.failed(&path, &e),
             }
             self.read_line_fields(&path);
-        }
-        // After every transcript: a subagent's is read after its
-        // parent's line that reports it.
-        if gained {
-            self.record_run_ends();
-        }
-        if self.closed.elapsed() >= self.close_every {
-            self.close_segments();
-            self.closed = now_instant();
         }
     }
 
