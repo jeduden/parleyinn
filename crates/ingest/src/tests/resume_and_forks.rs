@@ -736,6 +736,9 @@ fn a_changed_source_is_said_by_its_path() {
         err.to_string(),
         "the transcript /t/run.jsonl changed while it was read"
     );
+    let err = IngestError::Spool(std::io::Error::other("disk full"));
+    assert_eq!(err.to_string(), "spool a long transcript line: disk full");
+    assert!(std::error::Error::source(&err).is_some());
 }
 
 #[test]

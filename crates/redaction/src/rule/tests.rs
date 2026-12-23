@@ -109,3 +109,12 @@ fn a_literal_rule_ignores_case() {
         [(0, 18)]
     );
 }
+
+#[test]
+fn a_pattern_the_anchor_cannot_compile_is_searched_as_it_is() {
+    let rule = RedactionRule::new("ACME", "ACME-[0-9]").unwrap();
+    rule.anchored.set(None).unwrap();
+
+    assert_eq!(rule.span_at_start("ACME-1 ACME-2"), Some(6));
+    assert_eq!(rule.span_at_start("x ACME-1"), None);
+}

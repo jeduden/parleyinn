@@ -229,3 +229,76 @@ fn drawn_lines_are_redacted_as_redact_line_redacts_them() {
         same(&r, &drawn(seed), 48);
     }
 }
+
+/// Longer than a read, so a piece's later bytes reach it apart.
+const LONG: usize = 200_000;
+
+#[test]
+fn a_line_of_many_reads_is_redacted_as_redact_line_redacts_it() {
+    let r = redactor(&[]);
+    let filler = "é ".repeat(LONG / 3);
+    let chunking = Chunking {
+        chunk: 1000,
+        overlap: OVERLAP,
+        cap: 1 << 20,
+    };
+    for line in [
+        // A read ends inside a character.
+        format!("{{\"a\":\"x{filler}{AWS} {filler}\"}}"),
+        format!("{{\"a\":\"xx{filler}{AWS}\"}}"),
+        // No JSON string, found before the last read.
+        format!("\"\\q{filler}{AWS} {filler}\""),
+    ] {
+        let whole = r.redact_line(&line);
+        let (text, out) = streamed(&r, &line, chunking);
+        assert!(text == whole.text, "{}", &line[..8]);
+        assert_eq!(out.rules, whole.rules);
+    }
+}
+
+#[test]
+fn a_string_past_the_cap_is_the_marker_however_much_follows() {
+    let r = redactor(&[]);
+    let chunking = Chunking {
+        chunk: 16,
+        overlap: OVERLAP,
+        cap: 1000,
+    };
+    let body = format!("-----BEGIN PRIVATE KEY----- {}", "k".repeat(LONG));
+    for literal in [format!("\"{body}\""), format!("\"\\q{body}\"")] {
+        let (text, out) = streamed(&r, &literal, chunking);
+
+        assert_eq!(text, format!("\"{SCAN_LIMIT_MARKER}\""));
+        assert!(out.limited);
+    }
+}
+
+#[test]
+fn a_long_line_that_is_not_utf8_is_an_error() {
+    let mut line = "x ".repeat(LONG).into_bytes();
+    line[1000] = 0xff;
+    let chunking = Chunking {
+        chunk: 16,
+        overlap: OVERLAP,
+        cap: 1000,
+    };
+
+    let err = redactor(&[])
+        .redact_stream(
+            &mut Cursor::new(line),
+            &mut Cursor::new(Vec::new()),
+            chunking,
+        )
+        .unwrap_err();
+
+    assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
+}
+
+#[test]
+fn a_production_buffer_keeps_a_megabyte_in_sight_past_a_match() {
+    let chunking = Chunking::default();
+
+    assert!(chunking.overlap >= 1 << 20);
+    assert!(chunking.chunk >= chunking.overlap);
+    assert!(chunking.cap > chunking.whole());
+}

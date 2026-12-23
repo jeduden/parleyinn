@@ -108,3 +108,22 @@ fn bytes_that_are_no_utf8_are_found_wherever_a_read_splits_them() {
     assert!(!Skeleton::read(&mut &line[..]).unwrap().utf8);
     assert!(!Skeleton::read(&mut &b"\xc3"[..]).unwrap().utf8);
 }
+
+#[test]
+fn a_cut_string_ends_before_a_character_the_cut_would_split() {
+    for pad in ["", "x"] {
+        let line = format!("{{\"a\":\"{pad}{}\"}}", "é".repeat(BOUND));
+
+        let got = value(&line);
+
+        assert!(got["a"].as_str().is_some_and(|a| a.starts_with(pad)));
+    }
+}
+
+#[test]
+fn bytes_past_the_first_that_is_not_utf8_change_nothing() {
+    let mut line = vec![b'x'; 200_000];
+    line[0] = 0xff;
+
+    assert!(!Skeleton::read(&mut line.as_slice()).unwrap().utf8);
+}

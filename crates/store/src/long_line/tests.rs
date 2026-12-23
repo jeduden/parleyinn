@@ -147,3 +147,16 @@ fn text_that_is_no_utf8_is_refused() {
         assert_eq!(err.kind(), io::ErrorKind::InvalidData);
     }
 }
+
+#[test]
+fn a_line_read_again_with_a_provenance_the_store_does_not_know_is_corrupt() {
+    let (_dir, store) = appended("text", None, 1 << 30);
+    store
+        .conn
+        .execute("UPDATE events SET provenance = 'nobody'", [])
+        .unwrap();
+
+    let err = store.held_line(address()).err().unwrap();
+
+    assert!(matches!(err, StoreError::Corrupt { .. }), "{err}");
+}

@@ -158,3 +158,27 @@ fn a_long_line_that_is_not_utf8_fails_the_survey() {
         Err(IngestError::NotUtf8(_))
     ));
 }
+
+#[test]
+fn a_long_line_that_cannot_be_read_again_is_an_error() {
+    let dir = TempDir::new().unwrap();
+    let survey = surveyed(&dir, "{\"a\":\"abcdefgh\"}\n", 4);
+    let path = dir.path().join("t.jsonl");
+    std::fs::remove_file(&path).unwrap();
+    let long = Long {
+        offset: 0,
+        length: 17,
+        digest: Digest::of(&[b"other"]),
+        terminated: true,
+    };
+
+    let chunk = survey.chunk(Piece::Long(long)).err().unwrap();
+    let hashed = hash_long(&path, &long, (0, 17), &mut Zeroed::new(&[])).unwrap_err();
+
+    assert!(matches!(chunk, IngestError::Read { .. }), "{chunk}");
+    assert!(matches!(hashed, IngestError::Read { .. }), "{hashed}");
+
+    std::fs::write(&path, "{\"a\":\"ABCDEFGH\"}\n").unwrap();
+    let changed = survey.chunk(Piece::Long(long)).err().unwrap();
+    assert!(matches!(changed, IngestError::Changed { .. }), "{changed}");
+}

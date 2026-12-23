@@ -62,3 +62,30 @@ fn a_line_that_changed_or_a_spool_that_cannot_be_made_fails() {
     assert!(matches!(unspooled, Err(IngestError::Spool(_))));
     assert!(matches!(unread, Err(IngestError::Read { .. })));
 }
+
+#[test]
+fn a_head_that_would_cut_a_character_ends_before_it() {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("t.jsonl");
+    for pad in ["", "x"] {
+        let line = format!("{{\"a\":\"{pad}{}\"}}", "é".repeat(HEAD));
+        std::fs::write(&path, format!("{line}\n")).unwrap();
+
+        let (_, head) = LongText::redact(&path, dir.path(), &long(&line), &redactor()).unwrap();
+
+        assert!(line.starts_with(&head.text) && head.text.len() > DEFAULT_CAP);
+    }
+}
+
+#[test]
+fn a_spool_takes_a_name_no_file_holds_and_gives_up_past_its_names() {
+    let dir = TempDir::new().unwrap();
+    for n in 0..NAMES {
+        let name = format!(".spool-{}-{n}", std::process::id());
+        std::fs::write(dir.path().join(name), "").unwrap();
+    }
+
+    let err = spool(dir.path()).unwrap_err();
+
+    assert_eq!(err.kind(), io::ErrorKind::AlreadyExists);
+}
