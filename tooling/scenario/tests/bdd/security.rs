@@ -279,13 +279,18 @@ const LINE_SESSION: &str = "sec05-long";
 /// what it takes to hold the line.
 const ADDRESS_SPACE_KIB: usize = 256 * 1024;
 
+/// A redaction pattern the principal defined, whose match in the long
+/// line starts and ends further apart than any chunk.
+const FAR_PATTERN: &str = r"vault-open[\s\S]*?vault-close";
+
 /// The text the long transcript line's tool result holds: past 64 MiB,
 /// many windows and far past the payload threshold, with an access key
-/// every 64 KiB and, halfway, a private key of 8 MiB, longer than any
-/// chunk, so it straddles their boundaries.
+/// every 64 KiB and, each longer than any chunk, so it straddles their
+/// boundaries, a private key, a JSON web token and a match of
+/// [`FAR_PATTERN`].
 fn long_output() -> String {
     let piece = FILLER.repeat(FILLERS / 1024);
-    let mut text = String::with_capacity(73 << 20);
+    let mut text = String::with_capacity(85 << 20);
     for n in 0..1024 {
         text.push_str(&piece);
         text.push_str(ACCESS_KEY);
@@ -295,6 +300,16 @@ fn long_output() -> String {
             text.push_str(&KEY_BODY.repeat((8 << 20) / KEY_BODY.len()));
             text.push_str(concat!("-----END ", "PRIVATE KEY-----\n"));
         }
+        if n == 256 {
+            text.push_str("eyJhbGciOiJ9.eyJ");
+            text.push_str(&KEY_BODY.trim_end().repeat((6 << 20) / KEY_BODY.len()));
+            text.push_str(".KEYMATERIALSIGNATURE ");
+        }
+        if n == 768 {
+            text.push_str("vault-open KEYMATERIAL ");
+            text.push_str(&"between ".repeat((6 << 20) / 8));
+            text.push_str("KEYMATERIAL vault-close ");
+        }
     }
     text
 }
@@ -303,6 +318,8 @@ fn long_output() -> String {
 /// is longer than the payload threshold; returns the hook input naming
 /// it.
 fn long_line_input(w: &mut World, hook: &str) -> Result<Vec<u8>, String> {
+    let patterns = format!("[redaction]\nextra_patterns = [{FAR_PATTERN:?}]\n");
+    crate::administration::configure(w, &patterns)?;
     let (mut call, mut result) = recorded_call("Bash")?;
     call["sessionId"] = json!(LINE_SESSION);
     result["sessionId"] = json!(LINE_SESSION);
