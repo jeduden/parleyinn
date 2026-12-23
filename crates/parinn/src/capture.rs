@@ -30,7 +30,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use crate::index_gaps;
+use crate::{index_gaps, merge};
 use administration::home::Home;
 use allowed_root::{Access, AllowedRoots};
 use audit::entry::{Counter, Kind, Occurrence};
@@ -466,12 +466,17 @@ impl Running {
         }
     }
 
-    /// Closes each run seat's open segment (REC-19).
+    /// Closes each run seat's open segment (REC-19), and merges what has
+    /// closed (REC-25).
     fn close_segments(&self) {
-        if let Ok(mut store) = Store::open(&self.capture.home.store()) {
-            for (_, writer) in self.seats.runs() {
-                let _ = store.close_segment(writer);
+        match Store::open(&self.capture.home.store()) {
+            Ok(mut store) => {
+                for (_, writer) in self.seats.runs() {
+                    let _ = store.close_segment(writer);
+                }
+                merge::merge(&mut store, "mcp", &|o| self.audit(o));
             }
+            Err(e) => merge::failed(&e, "mcp", &|o| self.audit(o)),
         }
     }
 

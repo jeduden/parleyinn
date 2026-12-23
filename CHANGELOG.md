@@ -108,6 +108,7 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
   long as the last acceptance declared that text under the same slot and
   the last pin added with it has the declared pin type and pin priority
   (PIN-01).
+- `parinn ingest` and the MCP server now merge closed segments (REC-25).
 
 ## v0.2.0, 5 December 2026
 
@@ -125,32 +126,31 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
   which takes each harness session's session binding, for a newly
   recorded planned check's result to bind; without them such a result
   stays a `claim`.
-- A result receipt's results are taken from the record of every run
-  its node recorded (ENG-42, ENG-44). `plan --checks LIST --script PATH
+- A result receipt's results are taken from the record of every run its
+  node recorded (ENG-42, ENG-44). `plan --checks LIST --script PATH
   --program PATH [--os-user NAME]` prints each check's planned command,
   one Bash tool call; `make` finds each one's calls in those runs, byte
   for byte, each with its tool result's `is_error`, and signs the one
   that stands: bound to the receipt's tree before unbound, a failure
-  before a pass, then by writer id and seq. An earlier receipt it
-  cannot reuse stops no receipt and counts under
-  `result_receipt_not_reused`. Each result holds its name, entry
-  digest, whether it passed, its tree, its evidence class and whether
-  it was reused, and names no writer or event of the record. Each
-  result stays `claim` while its tree is unbound: `make` names each
-  one on stderr by its check's name with why, to run again, and never
-  prints its command, which `plan` gives, and
+  before a pass, then by writer id and seq. An earlier receipt it cannot
+  reuse stops no receipt and counts under `result_receipt_not_reused`.
+  Each result holds its name, entry digest, whether it passed, its tree,
+  its evidence class and whether it was reused, and names no writer or
+  event of the record. Each result stays `claim` while its tree is
+  unbound: `make` names each one on stderr by its check's name with why,
+  to run again, and never prints its command, which `plan` gives, and
   counts it under `result_receipt_unbound`. `make` first ingests every
   transcript, as `parinn ingest --all` does, and reads the record as one
-  snapshot; a transcript that fails to ingest, or a hook observation
-  not yet in the record, leaves every result unbound. A result binds
-  as an `own check` only when exactly one worktree match before its
-  call and one after both say `matches` for the receipt's commit and
-  tree (REC-27), and the record's structural links show that no other
-  tool call of any run in that worktree ran between them, none in the
-  background still runs, and no continued subagent is involved
-  (REC-28, REC-29); no timestamp orders anything. `check` refuses an own
-  check off the receipt's tree, compares an earlier receipt on every
-  entry, and counts each refusal and gap in the audit log under
+  snapshot; a transcript that fails to ingest, or a hook observation not
+  yet in the record, leaves every result unbound. A result binds as an
+  `own check` only when exactly one worktree match before its call and
+  one after both say `matches` for the receipt's commit and tree
+  (REC-27), and the record's structural links show that no other tool
+  call of any run in that worktree ran between them, none in the
+  background still runs, and no continued subagent is involved (REC-28,
+  REC-29); no timestamp orders anything. `check` refuses an own check
+  off the receipt's tree, compares an earlier receipt on every entry,
+  and counts each refusal and gap in the audit log under
   `result_receipt_refused` and `result_receipt_gap`. Upgrade notes: the
   receipt is format 2, which v0.1.0's `check` cannot read, nor this one
   v0.1.0's receipts; `make --results` is gone; copy

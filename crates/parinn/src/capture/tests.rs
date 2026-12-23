@@ -596,6 +596,12 @@ fn a_run_seat_s_open_segment_closes_every_30_s_while_live_ingest_appends() {
     running.poll();
 
     assert!(!open());
+    // Closed, the two merge into one, outside every hook budget (REC-25).
+    let segments = Store::open(&f.home.store())
+        .unwrap()
+        .segments(writer)
+        .unwrap();
+    assert_eq!(segments.len(), 1, "{segments:?}");
 }
 
 #[test]
@@ -616,7 +622,7 @@ fn a_transcript_in_the_run_s_worktree_is_read() {
 }
 
 #[test]
-fn a_store_that_cannot_open_takes_no_binding_and_stops_without_an_audit() {
+fn a_store_that_cannot_open_takes_no_binding_and_stops_auditing_no_remainder() {
     let f = Fixture::new();
     std::fs::write(f.main(), line(1, None)).unwrap();
     let store = f.home.store();
@@ -631,7 +637,9 @@ fn a_store_that_cannot_open_takes_no_binding_and_stops_without_an_audit() {
 
     running.transcripts.insert(f.main(), 0);
     running.stop();
-    assert!(f.counted().is_empty(), "no remainder it could not read");
+    // No remainder it could not read; the merge it could not run is
+    // counted (REC-25, I6).
+    assert_eq!(f.counted(), ["segment_merge_failed"]);
 }
 
 #[test]
@@ -980,4 +988,20 @@ fn run_ends_that_cannot_be_recorded_are_audited() {
     running.record_run_ends();
 
     assert_eq!(f.counted(), ["live_ingest_failed"]);
+}
+
+#[test]
+fn a_store_that_cannot_open_as_segments_close_is_counted() {
+    let f = Fixture::new();
+    let running = f.running(Some(HARNESS), None);
+    std::fs::write(f.home.store(), "no database").unwrap();
+
+    running.close_segments();
+
+    let entries = Log::new(f.home.audit()).entries().unwrap();
+    let audited: Vec<_> = entries
+        .iter()
+        .map(|e| (e.counter.as_deref(), e.operation.as_str()))
+        .collect();
+    assert_eq!(audited, [(Some("segment_merge_failed"), "mcp")]);
 }
