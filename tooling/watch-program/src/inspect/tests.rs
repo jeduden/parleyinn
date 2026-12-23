@@ -473,3 +473,12 @@ fn a_listed_folder_of_another_checkout_is_refused() {
 
     assert_eq!(reasons(&report), [Reason::OtherCheckout]);
 }
+
+#[test]
+fn the_running_systems_file_is_nothing_the_check_made() {
+    let tree = Tree::new();
+    let report = tree.inspect(unsure("/dev/null"));
+
+    assert_eq!(reasons(&report), []);
+    assert_eq!(report.names["/dev/null"].kind, Kind::Other);
+}
