@@ -459,6 +459,8 @@ pub enum Occurrence<'a> {
         reason: &'static str,
         by: &'static str,
         behind: &'a str,
+        /// What chose the range, when it was not named itself.
+        selected: Option<&'a str>,
         counter: Option<Counter>,
     },
 }
@@ -475,6 +477,23 @@ pub const INJECTION: &str = "injection";
 
 /// The kind of an entry noting a purge.
 pub const PURGE: &str = "purge";
+
+/// What chose a purge's ranges, as an entry says it: never text a
+/// selector cannot spell.
+fn selecting(scope: &str) -> String {
+    let plain = !scope.is_empty()
+        && scope.len() <= 220
+        && scope
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || " _.:*-/+".contains(c));
+    let scope = if plain {
+        scope
+    } else {
+        "a scope no selector spells"
+    };
+
+    format!(", selected by {scope}")
+}
 
 /// `key` as an entry may hold it: as it is when it holds only the
 /// characters a settings key or a provenance class can, else a fixed
@@ -558,15 +577,17 @@ impl Entry {
                 reason,
                 by,
                 behind,
+                selected,
                 counter,
             } => (
                 PURGE,
                 counter.map(Counter::as_str),
                 "purge",
                 format!(
-                    "purge of {} ({reason}) by {by} {}",
+                    "purge of {} ({reason}) by {by} {}{}",
                     shown(scope),
-                    shown(behind)
+                    shown(behind),
+                    selected.map(selecting).unwrap_or_default()
                 ),
             ),
         };

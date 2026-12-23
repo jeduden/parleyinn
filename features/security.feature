@@ -91,7 +91,7 @@ Feature: Security (SEC)
     And it names the offending file and line
     And the check also fails when the `restore_block` crate builds a TrustedText from anything but qualifying pins, sanitized structural fields and fixed text ParleyInn ships
 
-  @SEC-08 @P0 @I1 @pending
+  @SEC-08 @P0 @I1
   Scenario: secrets are redacted before anything is written
     Given an isolated ParleyInn home
     And a redaction pattern the person defined "ACME-[0-9]{8}"
@@ -196,7 +196,7 @@ Feature: Security (SEC)
     And a run of a harness session whose harness process a Bash tool call of "r-1" started carries recall taint from its first event
     And a run "r-2" carries recall taint once the tool result of its Bash tool call that started a harness session whose run carries recall taint reaches it
 
-  @SEC-14 @P0 @I5 @pending
+  @SEC-14 @P0 @I5
   Scenario: purged content is not recoverable from the storage the purge freed
     Given an isolated ParleyInn home
     And a run "r-1" with events containing the marker "zebra-purge-7" and payload files
