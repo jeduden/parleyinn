@@ -9,7 +9,6 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
 
 ## Unreleased
 
-- `parinn landmark list` lists each run's spans; runs now record their end.
 Unreleased entries are one file each under `docs/changelog`. At a release,
 join them into the section of the version:
 
