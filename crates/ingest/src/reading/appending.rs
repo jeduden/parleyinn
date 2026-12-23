@@ -8,6 +8,7 @@ use std::path::Path;
 use administration::node::Node;
 use key::random::Entropy;
 use provenance::Classifier;
+use record::event::EventKind;
 use record::id::{Address, WriterId};
 use store::source::{Span, Zeroed};
 use store::{Position, Source, Store};
@@ -55,6 +56,11 @@ pub(super) struct Appending<'s> {
     prompts: Vec<(Address, String, Outcome)>,
     /// Each background-end line's address, with the tool-use id.
     completions: Vec<(Address, String)>,
+    /// Each (owner, repeating) pair of writers a repeat reference that
+    /// landed chose an owner for.
+    chosen: BTreeSet<(WriterId, WriterId)>,
+    /// Whether every window was appended.
+    whole: bool,
 }
 
 impl<'s> Appending<'s> {
@@ -75,6 +81,8 @@ impl<'s> Appending<'s> {
             open: BTreeSet::new(),
             prompts: Vec::new(),
             completions: Vec::new(),
+            chosen: BTreeSet::new(),
+            whole: false,
         }
     }
 
@@ -125,7 +133,10 @@ impl<'s> Appending<'s> {
             store.close_segment(*writer)?;
         }
         store.advance(self.source.id, &self.position)?;
-        observing.flush(store, Some(self.position.offset), entropy)
+        observing.flush(store, Some(self.position.offset), entropy)?;
+        self.whole = true;
+
+        Ok(())
     }
 
     /// Appends what `plan` holds of the window `chunk` of the source at
@@ -151,8 +162,45 @@ impl<'s> Appending<'s> {
                 length: place.length,
             });
         }
-        let closes: Vec<bool> = plan.ends.iter().map(|(_, end, _)| *end).collect();
         let mut addresses = Vec::with_capacity(plan.events.len());
+        let appended = self.append(
+            store,
+            (chunk, path),
+            plan,
+            &mut addresses,
+            observing,
+            entropy,
+        );
+        // What landed says what it says, though a later line failed.
+        self.keep(plan, &addresses);
+        appended?;
+        // A refusal no recorded line follows still moves the position, or
+        // the next read would refuse it again.
+        let tail = self.position.offset;
+        if let Some((line, end)) = plan.refused_to.filter(|(_, end)| *end > tail) {
+            self.consume(chunk, path, end, line)?;
+            let refused = refused_from(&plan.refused_places, tail, u64::MAX);
+            store.advance_refusing(self.source.id, &self.position, refused)?;
+        }
+        plan.clear();
+        let rest = chunk.newline_after(self.position.offset);
+        self.carry.extend_from_slice(rest.unwrap_or_default());
+
+        Ok(())
+    }
+
+    /// Appends the events `plan` holds of the window `chunk`, pushing the
+    /// address of each that landed to `addresses`.
+    fn append(
+        &mut self,
+        store: &mut Store,
+        (chunk, path): (&Chunk, &Path),
+        plan: &mut Plan,
+        addresses: &mut Vec<Address>,
+        observing: &mut Observing<'_>,
+        entropy: &mut dyn Entropy,
+    ) -> Result<(), IngestError> {
+        let closes: Vec<bool> = plan.ends.iter().map(|(_, end, _)| *end).collect();
         let mut starts = observing.breaks(&plan.places);
         // A long line's event goes in a transaction of its own.
         starts.extend(plan.long.keys().flat_map(|&i| [i, i + 1]));
@@ -198,17 +246,6 @@ impl<'s> Appending<'s> {
                 self.open.insert(writer);
             }
         }
-        // A refusal no recorded line follows still moves the position, or
-        // the next read would refuse it again.
-        let tail = self.position.offset;
-        if let Some((line, end)) = plan.refused_to.filter(|(_, end)| *end > tail) {
-            self.consume(chunk, path, end, line)?;
-            let refused = refused_from(&plan.refused_places, tail, u64::MAX);
-            store.advance_refusing(self.source.id, &self.position, refused)?;
-        }
-        self.keep(plan, &addresses);
-        let rest = chunk.newline_after(self.position.offset);
-        self.carry.extend_from_slice(rest.unwrap_or_default());
 
         Ok(())
     }
@@ -235,8 +272,8 @@ impl<'s> Appending<'s> {
         Ok(())
     }
 
-    /// Takes the appended lines out of `plan`, keeping by address what
-    /// they say in the device seat.
+    /// Keeps, by address, what the lines of `plan` that landed at
+    /// `addresses` say in the device seat.
     fn keep(&mut self, plan: &mut Plan, addresses: &[Address]) {
         let at = |index: usize| addresses.get(index).copied();
         self.prompts.extend(
@@ -249,16 +286,20 @@ impl<'s> Appending<'s> {
                 .drain(..)
                 .filter_map(|(i, id)| Some((at(i)?, id))),
         );
-        plan.events.clear();
-        plan.places.clear();
-        plan.ends.clear();
-        plan.refused_places.clear();
-        plan.refused_to = None;
-        plan.long.clear();
+        let landed = plan.events.iter().zip(&plan.ends).zip(addresses);
+        for ((event, (repeating, ..)), _) in landed {
+            let owner = event.content["repeats"]
+                .as_str()
+                .filter(|_| event.kind == EventKind::RepeatReference)
+                .and_then(|a| Address::parse(a).ok());
+            let pair = owner.map(|(owner, _)| (owner.writer, *repeating));
+            self.chosen
+                .extend(pair.filter(|pair| plan.chosen.contains(pair)));
+        }
     }
 
-    /// Marks the hold `plan` left, and records in the device seat what the
-    /// appended lines say; whether a hold began, how many repeat owners
+    /// Marks the hold `plan` left, once every window was appended, and
+    /// records in the device seat what the appended lines say; whether a hold began, how many repeat owners
     /// were chosen, and what else was recorded.
     pub(super) fn say(
         &self,
@@ -269,8 +310,10 @@ impl<'s> Appending<'s> {
         inputs: &Inputs,
         entropy: &mut dyn Entropy,
     ) -> Result<(bool, usize, Recorded), IngestError> {
-        let hold_started = hold(store, self.source, plan.hold, inputs.now_ms)?;
-        let owners_chosen = choose_owners(store, node, &plan.chosen, entropy)?;
+        // A window that failed leaves the hold as it was: the line its
+        // plan held follows lines that never landed.
+        let hold_started = self.whole && hold(store, self.source, plan.hold, inputs.now_ms)?;
+        let owners_chosen = choose_owners(store, node, &self.chosen, entropy)?;
         let recorded =
             record_observed(store, node, seen, &self.prompts, &self.completions, entropy)?;
 

@@ -92,6 +92,16 @@ pub(super) struct Plan {
 }
 
 impl Plan {
+    /// Takes out the lines it planned, once they are appended or refused.
+    pub(super) fn clear(&mut self) {
+        self.events.clear();
+        self.places.clear();
+        self.ends.clear();
+        self.refused_places.clear();
+        self.refused_to = None;
+        self.long.clear();
+    }
+
     /// Notes what the parsed line `parsed`, just added as its own event,
     /// ends when it is a background-end line: the call whose tool-use id
     /// its opening field names, or, when its opening fields do not read,

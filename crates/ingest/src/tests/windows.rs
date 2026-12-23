@@ -273,3 +273,106 @@ fn a_rewritten_source_is_compared_with_what_a_wider_window_recorded() {
 
     assert_eq!((again.generation, again.events), (2, 1));
 }
+
+/// Refuses, in the store of `home`, the append of each event `when`.
+fn refuse(home: &Home, when: &str) {
+    rusqlite::Connection::open(home.store())
+        .unwrap()
+        .execute_batch(&format!(
+            "CREATE TRIGGER refuse BEFORE INSERT ON events WHEN {when} \
+             BEGIN SELECT RAISE(ABORT, 'refused'); END"
+        ))
+        .unwrap();
+}
+
+/// How many events of `kind` the device seat of `home` holds.
+fn said(home: &Home, kind: EventKind) -> usize {
+    let store = Store::open(&home.store()).unwrap();
+    let node = administration::node::Node::find(home, &store).unwrap();
+    let log = store.log(node.device_writer()).unwrap();
+    log.iter().filter(|e| e.link.header.kind == kind).count()
+}
+
+/// Inputs naming the harness session `s2` a fork.
+fn forking() -> Inputs {
+    Inputs {
+        forks: ["s2".to_owned()].into(),
+        now_ms: 1_000,
+        ..Inputs::default()
+    }
+}
+
+/// A user line of the harness session `session` with the uuid `uuid`.
+fn uuid_line(session: &str, uuid: &str) -> String {
+    format!("{}\n", json!({"uuid": uuid, "sessionId": session}))
+}
+
+#[test]
+fn a_line_that_landed_before_its_window_failed_keeps_what_it_says() {
+    let dir = TempDir::new().unwrap();
+    let home = home(&dir);
+    ingest_path(&home, &transcript(&dir, "x\n"), &redactor(), &mut OsEntropy).unwrap();
+    refuse(&home, "NEW.content LIKE '%boom%'");
+    let ended = text(4).lines().last().unwrap().to_owned();
+    let boom = json!({"agentId": "sub", "text": "boom"});
+    let path = dir.path().join("t2.jsonl");
+    std::fs::write(&path, format!("{ended}\n{boom}\n")).unwrap();
+
+    let err = ingest_path(&home, &path, &redactor(), &mut OsEntropy).unwrap_err();
+
+    assert!(matches!(err, IngestError::Partial { .. }), "{err}");
+    assert_eq!(said(&home, EventKind::CompletionEvent), 1);
+}
+
+#[test]
+fn a_repeat_owner_is_chosen_only_for_a_repeat_that_landed() {
+    for (refused, chosen) in [(false, 1), (true, 0)] {
+        let dir = TempDir::new().unwrap();
+        let home = home(&dir);
+        let owner = dir.path().join("s1.jsonl");
+        std::fs::write(&owner, uuid_line("s1", "u1")).unwrap();
+        ingest_with(
+            &home,
+            &owner,
+            &redactor(),
+            &Inputs::default(),
+            &mut OsEntropy,
+        )
+        .unwrap();
+        if refused {
+            refuse(&home, "NEW.kind = 'repeat_reference'");
+        }
+        let fork = dir.path().join("s2.jsonl");
+        std::fs::write(&fork, uuid_line("s2", "u1")).unwrap();
+
+        let got = ingest_with(
+            &home,
+            &fork,
+            &redactor(),
+            &Inputs::default(),
+            &mut OsEntropy,
+        );
+
+        assert_eq!(got.is_err(), refused);
+        assert_eq!(said(&home, EventKind::RepeatOwner), chosen, "{refused}");
+    }
+}
+
+#[test]
+fn a_hold_is_not_started_by_a_window_that_failed() {
+    let dir = TempDir::new().unwrap();
+    let home = home(&dir);
+    let owner = dir.path().join("s1.jsonl");
+    std::fs::write(&owner, uuid_line("s1", "u1")).unwrap();
+    ingest_path(&home, &transcript(&dir, "x\n"), &redactor(), &mut OsEntropy).unwrap();
+    refuse(&home, "NEW.kind = 'transcript_line'");
+    let fork = dir.path().join("s2.jsonl");
+    let text = format!("{{\"type\":\"mode\"}}\n{}", uuid_line("s2", "u1"));
+    std::fs::write(&fork, text).unwrap();
+
+    ingest_with(&home, &fork, &redactor(), &forking(), &mut OsEntropy).unwrap_err();
+
+    let store = Store::open(&home.store()).unwrap();
+    let source = store.source(&fork.to_string_lossy()).unwrap().unwrap();
+    assert_eq!(source.held_since, None);
+}
