@@ -455,6 +455,20 @@ impl Store {
             .pop())
     }
 
+    /// How many seats the store holds: a reader that keeps what it
+    /// learned of them asks again only when this grows.
+    ///
+    /// # Errors
+    ///
+    /// Fails when SQLite does.
+    pub fn seat_count(&self) -> Result<u64, StoreError> {
+        let count: i64 = self
+            .conn
+            .query_row("SELECT count(*) FROM seats", [], |r| r.get(0))?;
+
+        Ok(u64::try_from(count).unwrap_or(0))
+    }
+
     /// Every seat, by writer id.
     ///
     /// # Errors

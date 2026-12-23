@@ -24,11 +24,12 @@ use record::commitment::CommitmentKey;
 use record::event::{EventKind, Provenance};
 use record::id::{Address, Seq, WriterId};
 use serde_json::{Value, json};
-use store::{NewEvent, Store, StoreError};
+use store::{NewEvent, Store, StoreError, Stored};
 
 use crate::IngestError;
-use crate::event_marks::{Answer, Marks};
+use crate::event_marks::Marks;
 use crate::run::RunKey;
+use crate::run_graph::{Graph, Held};
 use crate::spans::Log;
 
 /// Why a run ended.
@@ -95,259 +96,168 @@ impl RunEnd {
                 .map(|(address, _)| address)
         };
 
+        let ended_by = match content.get("ended_by") {
+            Some(_) => Some(address("ended_by")?),
+            None => None,
+        };
+
         Some(Self {
             last: address("last")?,
             cause: Cause::parse(content["cause"].as_str()?)?,
-            ended_by: address("ended_by"),
+            ended_by,
         })
     }
 }
 
-/// A line of a parent's run that reports a subagent's run, or continues
-/// it.
-struct Mention<'l> {
-    address: Address,
-    marks: &'l Marks,
+/// What one writer's log has said so far.
+#[derive(Debug, Default)]
+struct ReadLog {
+    /// The seq of the last event taken in.
+    read: u64,
+    /// The run its latest line naming a run names.
+    run: Option<RunKey>,
+    /// Its events before the first line that names a run, which are that
+    /// run's.
+    unnamed: Vec<(Address, Marks)>,
+    /// Its latest line number and session observation.
+    latest: u64,
+    observed: Option<bool>,
 }
 
-impl<'l> Mention<'l> {
-    fn order(&self) -> (Option<&'l str>, Option<u64>, Address) {
-        (self.marks.at.as_deref(), self.marks.line, self.address)
+impl ReadLog {
+    /// Whether its lines name a harness session not among `wanted`, as
+    /// far as it was read. It is read no further until that one is asked
+    /// for.
+    fn skipped(&self, wanted: Option<&BTreeSet<String>>) -> bool {
+        self.run
+            .as_ref()
+            .zip(wanted)
+            .is_some_and(|(run, wanted)| !wanted.contains(&run.harness_session))
     }
 }
 
-/// What the logs say of each run.
-#[derive(Default)]
-struct Runs<'l> {
-    /// Each run's last event: that of its writer holding its latest
-    /// line.
-    lasts: BTreeMap<RunKey, (u64, Address)>,
-    /// The harness sessions whose main run's latest session observation
-    /// is an end observation.
-    ended_harness_sessions: BTreeSet<String>,
-    /// The run each call that started or continued a subagent names, and
-    /// whether it continued it.
-    called: BTreeMap<&'l str, (RunKey, bool)>,
-    /// `called` by the subagent's run, so each run finds its own calls.
-    calls_of: BTreeMap<RunKey, Vec<(&'l str, bool)>>,
-    /// The calls whose tool results claim each subagent's run by its
-    /// agent id (REC-02).
-    claims: BTreeMap<RunKey, BTreeSet<&'l str>>,
-    /// Each run's calls run in the background, with when each was
-    /// answered.
-    background: BTreeMap<RunKey, Vec<(&'l str, Option<&'l str>)>>,
-    /// Each run's subagent runs.
-    subagent_runs: BTreeMap<RunKey, BTreeSet<RunKey>>,
-    /// Each background-end line, by the call it ends.
-    completions: BTreeMap<&'l str, Vec<Mention<'l>>>,
-    /// Each foreground report of a subagent's run.
-    reports: BTreeMap<RunKey, Vec<Mention<'l>>>,
-    /// Each continuation of a subagent's run.
-    continuations: BTreeMap<RunKey, Vec<Mention<'l>>>,
+/// The runs of each harness session, and what each writer's log said.
+#[derive(Debug, Default)]
+struct Index {
+    writers: BTreeMap<WriterId, ReadLog>,
+    sessions: BTreeMap<String, Graph>,
 }
 
-impl<'l> Runs<'l> {
-    fn of(logs: &'l [Log]) -> Self {
-        let mut runs = Self::default();
-        for log in logs {
-            runs.writer(log);
-        }
-        for (call, (subagent, continued)) in &runs.called {
-            runs.calls_of
-                .entry(subagent.clone())
-                .or_default()
-                .push((call, *continued));
-        }
-
-        runs
-    }
-
-    fn writer(&mut self, log: &'l Log) {
-        let named = log.events.iter().find_map(|(_, f)| f.run.clone());
-        let (Some(mut run), Some((seq, _))) = (named, log.events.last()) else {
+impl Index {
+    /// Takes in the next event of `writer`'s log.
+    fn take(&mut self, writer: WriterId, seq: Seq, marks: Marks) {
+        let log = self.writers.entry(writer).or_default();
+        let address = Address::new(writer, seq);
+        log.read = seq.get();
+        log.latest = log.latest.max(marks.line.unwrap_or(0));
+        log.observed = marks.harness_session_observed.or(log.observed);
+        let was = log.run.clone();
+        let Some(run) = marks.run.clone().or_else(|| was.clone()) else {
+            log.unnamed.push((address, marks));
             return;
         };
-        let last = Address::new(log.writer, *seq);
-        let (mut latest, mut observed) = (0, None);
-        for (seq, marks) in &log.events {
-            if let Some(named) = &marks.run {
-                run = named.clone();
-            }
-            latest = latest.max(marks.line.unwrap_or(0));
-            observed = marks.harness_session_observed.or(observed);
-            self.event(&run, Address::new(log.writer, *seq), marks);
+        if let Some(was) = was.filter(|was| *was != run)
+            && let Some(graph) = self.sessions.get_mut(&was.harness_session)
+        {
+            graph.leave(&was, writer);
         }
-        let newer = self
-            .lasts
-            .get(&run)
-            .is_none_or(|(line, at)| (*line, *at) < (latest, last));
-        if !newer {
-            return;
+        let graph = self.sessions.entry(run.harness_session.clone()).or_default();
+        for (address, marks) in log.unnamed.drain(..) {
+            graph.event(&run, address, &marks);
         }
-        self.lasts.insert(run.clone(), (latest, last));
-        if run.agent_id.is_none() {
-            if observed == Some(false) {
-                self.ended_harness_sessions.insert(run.harness_session);
-            } else {
-                self.ended_harness_sessions.remove(&run.harness_session);
-            }
-        }
-    }
-
-    fn event(&mut self, run: &RunKey, address: Address, marks: &'l Marks) {
-        let mention = Mention { address, marks };
-        if let Some(call) = &marks.ended_call {
-            self.completions.entry(call).or_default().push(mention);
-        }
-        let subagent = |agent: &str| RunKey {
-            agent_id: Some(agent.to_owned()),
-            harness_session: run.harness_session.clone(),
+        graph.event(&run, address, &marks);
+        let held = Held {
+            latest: log.latest,
+            last: address,
+            observed: log.observed,
         };
-        let mention = Mention { address, marks };
-        match &marks.answer {
-            Some(Answer::Report { call, agent }) => {
-                let subagent = subagent(agent);
-                self.claims
-                    .entry(subagent.clone())
-                    .or_default()
-                    .insert(call);
-                self.subagent_runs
-                    .entry(run.clone())
-                    .or_default()
-                    .insert(subagent.clone());
-                self.reports.entry(subagent).or_default().push(mention);
-            }
-            Some(Answer::Started {
-                call,
-                agent,
-                continued,
-            }) => {
-                let subagent = subagent(agent);
-                self.subagent_runs
-                    .entry(run.clone())
-                    .or_default()
-                    .insert(subagent.clone());
-                self.called.insert(call, (subagent.clone(), *continued));
-                self.background
-                    .entry(run.clone())
-                    .or_default()
-                    .push((call, marks.at.as_deref()));
-                if *continued {
-                    self.continuations
-                        .entry(subagent)
-                        .or_default()
-                        .push(mention);
-                } else {
-                    self.claims.entry(subagent).or_default().insert(call);
-                }
-            }
-            Some(Answer::Background { call }) => self
-                .background
-                .entry(run.clone())
-                .or_default()
-                .push((call, marks.at.as_deref())),
-            None => {}
-        }
+        graph.hold(&run, writer, held);
+        log.run = Some(run);
     }
 
-    /// Whether `run`, or a run below it, ran a call in the background at
-    /// `at`. A run is seen once, however the record links them.
-    fn running(&self, run: &RunKey, at: Option<&str>, seen: &mut BTreeSet<RunKey>) -> bool {
-        if !seen.insert(run.clone()) {
-            return false;
+    /// The run ends the noted runs of the harness sessions `wanted`, or
+    /// of all, call for and `closed` and `used` hold none of, in run
+    /// order, and how many runs were looked at.
+    fn due(
+        &self,
+        wanted: Option<&BTreeSet<String>>,
+        recorded: &Ends,
+    ) -> (Vec<RunEnd>, usize) {
+        let mut runs: Vec<(&RunKey, &Graph)> = self
+            .sessions
+            .iter()
+            .filter(|(session, _)| wanted.is_none_or(|w| w.contains(*session)))
+            .flat_map(|(_, graph)| graph.changed().map(move |run| (run, graph)))
+            .collect();
+        runs.sort_by_key(|(run, _)| *run);
+        let mut closed = BTreeSet::new();
+        let mut due = Vec::new();
+        for (run, graph) in &runs {
+            let Some(last) = graph.last(run) else {
+                continue;
+            };
+            let ending = run
+                .agent_id
+                .is_some()
+                .then(|| graph.ended_by(run))
+                .flatten()
+                .filter(|(at, _)| !recorded.used.contains(at));
+            let (cause, ended_by) = match ending {
+                Some((at, cause)) => (cause, Some(at)),
+                None if graph.ended(run) => (Cause::HarnessSessionEnd, None),
+                None => continue,
+            };
+            if !recorded.closed.contains(&last) && closed.insert(last) {
+                due.push(RunEnd {
+                    last,
+                    cause,
+                    ended_by,
+                });
+            }
         }
-        let open = self
-            .background
-            .get(run)
-            .into_iter()
-            .flatten()
-            .any(|(call, made)| {
-                *made <= at
-                    && !self
-                        .completions
-                        .get(call)
-                        .into_iter()
-                        .flatten()
-                        .any(|end| end.marks.at.as_deref() <= at)
-            });
 
-        open || self
-            .subagent_runs
-            .get(run)
-            .into_iter()
-            .flatten()
-            .any(|subagent| self.running(subagent, at, seen))
+        (due, runs.len())
     }
 
-    /// The line that ends the subagent's run `run`, the latest one that
-    /// ends it and that no continuation follows, and why. When two calls
-    /// claim its agent id, neither one's result or background-end line
-    /// ends it, as which run each names cannot be told (REC-02); a
-    /// continuation's still does.
-    fn ended_by(&self, run: &RunKey) -> Option<(Address, Cause)> {
-        let continued = self
-            .continuations
-            .get(run)
-            .into_iter()
-            .flatten()
-            .map(Mention::order)
-            .max();
-        let claimed_twice = self.claims.get(run).is_some_and(|c| c.len() > 1);
-        let foreground = self
-            .reports
-            .get(run)
-            .into_iter()
-            .flatten()
-            .filter(|_| !claimed_twice)
-            .map(|m| (m.order(), Cause::SubagentResult));
-        let background = self
-            .calls_of
-            .get(run)
-            .into_iter()
-            .flatten()
-            .filter(|(_, continued)| *continued || !claimed_twice)
-            .flat_map(|(call, _)| self.completions.get(call).into_iter().flatten())
-            .filter(|m| !self.running(run, m.marks.at.as_deref(), &mut BTreeSet::new()))
-            .map(|m| (m.order(), Cause::BackgroundEnd));
+    /// Forgets what was noted of the harness sessions `wanted`.
+    fn settle(&mut self, wanted: &BTreeSet<String>) {
+        for (session, graph) in &mut self.sessions {
+            if wanted.contains(session) {
+                graph.settle();
+            }
+        }
+    }
+}
 
-        foreground
-            .chain(background)
-            .filter(|(order, _)| continued.is_none_or(|c| c < *order))
-            .max_by_key(|(order, _)| *order)
-            .map(|((_, _, address), cause)| (address, cause))
+/// What the recorded run ends name.
+#[derive(Debug, Default)]
+struct Ends {
+    /// Each run's last event they close.
+    closed: BTreeSet<Address>,
+    /// Each line they name as having ended a run.
+    used: BTreeSet<Address>,
+}
+
+impl Ends {
+    fn add(&mut self, ends: &[RunEnd]) {
+        self.closed.extend(ends.iter().map(|e| e.last));
+        self.used.extend(ends.iter().filter_map(|e| e.ended_by));
     }
 }
 
 /// The run ends the `logs` call for that `recorded` holds none of.
 #[must_use]
 pub fn due(logs: &[Log], recorded: &[RunEnd]) -> Vec<RunEnd> {
-    let runs = Runs::of(logs);
-    let mut closed: BTreeSet<Address> = recorded.iter().map(|e| e.last).collect();
-    let used: BTreeSet<Address> = recorded.iter().filter_map(|e| e.ended_by).collect();
-    let mut due = Vec::new();
-    for (run, (_, last)) in &runs.lasts {
-        let ending = run
-            .agent_id
-            .is_some()
-            .then(|| runs.ended_by(run))
-            .flatten()
-            .filter(|(at, _)| !used.contains(at));
-        let ended = runs.ended_harness_sessions.contains(&run.harness_session);
-        let (cause, ended_by) = match ending {
-            Some((at, cause)) => (cause, Some(at)),
-            None if ended => (Cause::HarnessSessionEnd, None),
-            None => continue,
-        };
-        if closed.insert(*last) {
-            due.push(RunEnd {
-                last: *last,
-                cause,
-                ended_by,
-            });
+    let mut index = Index::default();
+    for log in logs {
+        for (seq, marks) in &log.events {
+            index.take(log.writer, *seq, marks.clone());
         }
     }
+    let mut ends = Ends::default();
+    ends.add(recorded);
 
-    due
+    index.due(None, &ends).0
 }
 
 /// What a device seat holds of run ends.
@@ -385,84 +295,138 @@ pub fn recorded(store: &Store, device: WriterId) -> Result<Recorded, StoreError>
 ///
 /// Fails when the store cannot be read.
 pub fn logs(store: &Store, node_key: &PublicKey) -> Result<Vec<Log>, StoreError> {
-    let mut tracked = Tracker::default();
-    tracked.read(store, node_key, None)?;
-
-    Ok(tracked.logs(None))
-}
-
-/// One writer's log as far as it was read.
-#[derive(Debug, Default)]
-struct ReadLog {
-    events: Vec<(Seq, Marks)>,
-    /// The harness session its latest line naming a run names.
-    harness_session: Option<String>,
-}
-
-impl ReadLog {
-    /// Whether its lines name a harness session not among `wanted`, as
-    /// far as it was read. It is read no further until that one is asked
-    /// for.
-    fn skipped(&self, wanted: Option<&BTreeSet<String>>) -> bool {
-        self.harness_session
-            .as_ref()
-            .zip(wanted)
-            .is_some_and(|(session, wanted)| !wanted.contains(session))
+    let mut logs = Vec::new();
+    for writer in own_runs(store, node_key)? {
+        let mut log = Log {
+            writer,
+            events: Vec::new(),
+        };
+        let mut read = 0;
+        loop {
+            let events = store.events_after(writer, read, CHUNK)?;
+            let Some(last) = events.last() else { break };
+            read = last.link.header.address.seq.get();
+            log.events.extend(events.iter().map(marked));
+        }
+        logs.push(log);
     }
+
+    Ok(logs)
 }
 
-/// What the MCP server has read of the record to record run ends, so
-/// each event is read once.
+/// How many events one read of a writer's log takes.
+const CHUNK: u32 = 256;
+
+/// The writers of this node's own runs, by writer id; a peer's is none
+/// (I8).
+fn own_runs(store: &Store, node_key: &PublicKey) -> Result<Vec<WriterId>, StoreError> {
+    let keys = KeySet::load(store, node_key)?;
+
+    Ok(store
+        .seats()?
+        .iter()
+        .filter(|s| keys.is_own_run(s))
+        .map(|s| s.writer)
+        .collect())
+}
+
+/// What the stored event says, at its seq.
+fn marked(event: &Stored) -> (Seq, Marks) {
+    let header = &event.link.header;
+
+    (
+        header.address.seq,
+        Marks::of(header.kind, event.content.as_ref()),
+    )
+}
+
+/// What the MCP server keeps of the record to record run ends, so each
+/// event is read once and only what it can change is looked at again.
 #[derive(Debug, Default)]
 pub struct Tracker {
-    writers: BTreeMap<WriterId, ReadLog>,
-    recorded: Option<Vec<RunEnd>>,
+    index: Index,
+    /// The writers of this node's own runs, and how many seats the store
+    /// held when they were found.
+    writers: Option<(u64, Vec<WriterId>)>,
+    recorded: Option<Ends>,
     /// The recorded run ends that did not read, until taken.
     unread: usize,
+    cost: Cost,
+}
+
+/// What the tracker has done so far, which bounds what a poll costs
+/// (NFR-01, NFR-05): never time, so a test can count it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Cost {
+    /// Events read from the logs of runs.
+    pub events_read: usize,
+    /// Times the node's key set was loaded.
+    pub key_loads: usize,
+    /// Runs looked at for an end.
+    pub runs_weighed: usize,
 }
 
 impl Tracker {
-    /// Reads what each writer of this node's own runs gained: all of
+    /// Takes in what each writer of this node's own runs gained: all of
     /// them, or those whose lines name a harness session of
-    /// `harness_sessions`. A peer's writer is never read (I8).
+    /// `harness_sessions`. The node's key set is loaded again only once
+    /// the store holds another seat.
     fn read(
         &mut self,
         store: &Store,
         node_key: &PublicKey,
         harness_sessions: Option<&BTreeSet<String>>,
     ) -> Result<(), StoreError> {
-        let keys = KeySet::load(store, node_key)?;
-        for seat in store.seats()?.iter().filter(|s| keys.is_own_run(s)) {
-            let read_log = self.writers.entry(seat.writer).or_default();
-            while let Some(next) = read_log
-                .events
-                .last()
-                .map_or(Some(Seq::FIRST), |(s, _)| s.next())
-                .filter(|_| !read_log.skipped(harness_sessions))
-            {
-                let Some(event) = store.event(Address::new(seat.writer, next))? else {
-                    break;
-                };
-                let marks = Marks::of(event.link.header.kind, event.content.as_ref());
-                if let Some(run) = &marks.run {
-                    read_log.harness_session = Some(run.harness_session.clone());
-                }
-                read_log.events.push((next, marks));
+        let seats = store.seat_count()?;
+        let writers = match self.writers.take() {
+            Some((held, writers)) if held == seats => writers,
+            _ => {
+                self.cost.key_loads += 1;
+                own_runs(store, node_key)?
             }
+        };
+        for writer in &writers {
+            self.read_writer(store, *writer, harness_sessions)?;
         }
+        self.writers = Some((seats, writers));
 
         Ok(())
     }
 
-    fn logs(&self, harness_sessions: Option<&BTreeSet<String>>) -> Vec<Log> {
-        self.writers
-            .iter()
-            .filter(|(_, c)| !c.skipped(harness_sessions))
-            .map(|(writer, c)| Log {
-                writer: *writer,
-                events: c.events.clone(),
-            })
-            .collect()
+    fn read_writer(
+        &mut self,
+        store: &Store,
+        writer: WriterId,
+        harness_sessions: Option<&BTreeSet<String>>,
+    ) -> Result<(), StoreError> {
+        loop {
+            let log = self.index.writers.entry(writer).or_default();
+            if log.skipped(harness_sessions) {
+                return Ok(());
+            }
+            // One at a time until a line names its harness session, so a
+            // writer of another's is read no further than it must be.
+            let limit = if log.run.is_none() { 1 } else { CHUNK };
+            let events = store.events_after(writer, log.read, limit)?;
+            if events.is_empty() {
+                return Ok(());
+            }
+            for event in &events {
+                let (seq, marks) = marked(event);
+                self.cost.events_read += 1;
+                self.index.take(writer, seq, marks);
+                let log = self.index.writers.entry(writer).or_default();
+                if log.skipped(harness_sessions) {
+                    return Ok(());
+                }
+            }
+        }
+    }
+
+    /// What the tracker has done so far.
+    #[must_use]
+    pub fn cost(&self) -> Cost {
+        self.cost
     }
 
     /// How many recorded run ends did not read since the last call, for
@@ -492,31 +456,34 @@ impl Tracker {
             None => {
                 let held = recorded(store, device)?;
                 self.unread += held.unread;
-                held.ends
+                let mut ends = Ends::default();
+                ends.add(&held.ends);
+                ends
             }
         };
-        let logs = self.logs(Some(harness_sessions));
         let held = self.recorded.insert(held);
-        let ends = due(&logs, held);
-        if ends.is_empty() {
-            return Ok(0);
-        }
-        let events = ends
-            .iter()
-            .map(|end| {
-                Ok(NewEvent {
-                    kind: EventKind::RunEnd,
-                    provenance: Provenance::Structural,
-                    content: end.content(),
-                    commitment_key: CommitmentKey::from_bytes(
-                        draw(entropy).map_err(IngestError::Key)?,
-                    ),
-                    transcript_timestamp: None,
+        let (ends, weighed) = self.index.due(Some(harness_sessions), held);
+        self.cost.runs_weighed += weighed;
+        if !ends.is_empty() {
+            let events = ends
+                .iter()
+                .map(|end| {
+                    Ok(NewEvent {
+                        kind: EventKind::RunEnd,
+                        provenance: Provenance::Structural,
+                        content: end.content(),
+                        commitment_key: CommitmentKey::from_bytes(
+                            draw(entropy).map_err(IngestError::Key)?,
+                        ),
+                        transcript_timestamp: None,
+                    })
                 })
-            })
-            .collect::<Result<Vec<_>, IngestError>>()?;
-        store.append(device, &events)?;
-        held.extend(&ends);
+                .collect::<Result<Vec<_>, IngestError>>()?;
+            store.append(device, &events)?;
+            held.add(&ends);
+        }
+        // Only now, so a failed record looks at them again.
+        self.index.settle(harness_sessions);
 
         Ok(ends.len())
     }

@@ -533,6 +533,23 @@ impl Store {
         self.rows(writer, "AND ?2 = ?2", 0)
     }
 
+    /// At most `limit` events of `writer`'s log after seq `after`, 0 for
+    /// its start, in seq order: what a reader that keeps its place reads.
+    ///
+    /// # Errors
+    ///
+    /// Fails when SQLite does or a row does not parse.
+    pub fn events_after(
+        &self,
+        writer: WriterId,
+        after: u64,
+        limit: u32,
+    ) -> Result<Vec<Stored>, StoreError> {
+        let after = i64::try_from(after).unwrap_or(i64::MAX);
+
+        self.rows_limited(writer, "AND seq > ?2", after, i64::from(limit))
+    }
+
     /// `writer`'s log up to its first segment of an unsupported format
     /// version, the whole log when it has none (REC-21).
     ///

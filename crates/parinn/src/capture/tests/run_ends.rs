@@ -73,7 +73,7 @@ fn a_recorded_run_end_that_does_not_read_is_audited() {
 
     let counted = f.counted();
     assert!(
-        counted.contains(&"live_ingest_failed".to_owned()),
+        counted.contains(&"run_end_unread".to_owned()),
         "{counted:?}"
     );
 }
@@ -151,4 +151,21 @@ fn a_run_end_that_cannot_be_recorded_is_logged_as_the_error_with_its_cause() {
         .map(ToString::to_string)
         .unwrap_or_default();
     assert!(error.contains("Admin("), "{lines:?}");
+}
+
+#[test]
+fn a_later_read_neither_reopens_the_store_nor_finds_the_node_again() {
+    let f = Fixture::new();
+    bound_report(&f);
+    let mut running = f.running(Some(HARNESS), None);
+    running.bind();
+    running.poll();
+    // With its key gone, finding the node again would fail, and be
+    // audited.
+    std::fs::remove_dir_all(f.home.keys()).unwrap();
+    let before = f.counted();
+
+    running.record_run_ends();
+
+    assert_eq!(f.counted(), before);
 }

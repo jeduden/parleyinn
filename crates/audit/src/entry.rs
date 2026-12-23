@@ -316,8 +316,8 @@ pub enum Counter {
     /// which it leaves out so it can only leave a result unbound or a gap
     /// (ENG-42, REC-29, I6).
     ResultReceiptRecordUnread,
-    /// `parinn landmark list` left out a recorded run end that does not
-    /// read, so it closes no span (LMK-01, I6).
+    /// `parinn landmark list` or an MCP server left out a recorded run
+    /// end that does not read, so it closes no span (LMK-01, I6).
     RunEndUnread,
 }
 

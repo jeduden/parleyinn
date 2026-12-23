@@ -43,6 +43,7 @@ mod reading;
 pub mod repeat;
 pub mod run;
 pub mod run_end;
+mod run_graph;
 pub mod spans;
 
 /// The harness's bookkeeping lines, as the transcript parser tells them

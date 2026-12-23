@@ -291,6 +291,37 @@ fn seats_are_kept_by_writer() {
 }
 
 #[test]
+fn a_reader_that_keeps_its_place_reads_only_what_follows_it() {
+    let dir = TempDir::new().unwrap();
+    let mut store = open(&dir);
+    store.append(writer(1), &new_events(3)).unwrap();
+    let seqs = |after, limit| {
+        let events = store.events_after(writer(1), after, limit).unwrap();
+        events
+            .iter()
+            .map(|e| e.link.header.address.seq.get())
+            .collect::<Vec<_>>()
+    };
+
+    assert_eq!(seqs(0, 2), [1, 2]);
+    assert_eq!(seqs(2, 2), [3]);
+    assert_eq!(seqs(3, 2), Vec::<u64>::new());
+    assert_eq!(seqs(u64::MAX, 2), Vec::<u64>::new());
+}
+
+#[test]
+fn the_seats_are_counted() {
+    let dir = TempDir::new().unwrap();
+    let mut store = open(&dir);
+    let room = RoomId::derive(&[1; 32], &[2; 16]);
+
+    assert_eq!(store.seat_count().unwrap(), 0);
+    store.add_seat(&seat_in(room, 1)).unwrap();
+
+    assert_eq!(store.seat_count().unwrap(), 1);
+}
+
+#[test]
 fn writers_lists_every_writer_with_an_event_or_a_seat() {
     let dir = TempDir::new().unwrap();
     let mut store = open(&dir);

@@ -37,7 +37,6 @@ use audit::entry::{Counter, Kind, Occurrence};
 use audit::log::Log;
 use ingest::live::{RunSeats, ingest_live};
 use ingest::run::{Defaults, RunKey};
-use ingest::run_end::Tracker;
 use ingest::{IngestError, Ingested};
 use key::random::{OsEntropy, draw};
 use redaction::Redactor;
@@ -186,7 +185,7 @@ pub(crate) struct Running {
     /// audited once until it is ingested again (REC-07).
     waiting: BTreeSet<PathBuf>,
     /// What it has read of the record to record run ends (LMK-01).
-    ends: Tracker,
+    ends: run_ends::RunEnds,
     marker: Option<StartMarker>,
     /// When its run seats' open segments last closed, and how often
     /// they close while it appends (REC-19).
@@ -207,7 +206,7 @@ impl Capture {
             refused: BTreeSet::new(),
             unscanned: BTreeSet::new(),
             waiting: BTreeSet::new(),
-            ends: Tracker::default(),
+            ends: run_ends::RunEnds::default(),
             marker: None,
             closed: now_instant(),
             close_every: SEGMENT_EVERY,
@@ -428,44 +427,6 @@ impl Running {
         if self.closed.elapsed() >= self.close_every {
             self.close_segments();
             self.closed = now_instant();
-        }
-    }
-
-    /// Records each run end the bound harness sessions' runs call for
-    /// (LMK-01). A failure is audited, and the next read that gains
-    /// anything tries again.
-    fn record_run_ends(&mut self) {
-        let harness_sessions: BTreeSet<String> = self
-            .sessions
-            .iter()
-            .map(|b| Defaults::of(&b.main).own().harness_session)
-            .collect();
-        let home = &self.capture.home;
-        let recorded = Store::open(&home.store())
-            .map_err(IngestError::Store)
-            .and_then(|mut store| {
-                let node =
-                    administration::node::Node::find(home, &store).map_err(IngestError::Admin)?;
-                self.ends
-                    .record(&mut store, &node, &harness_sessions, &mut OsEntropy)
-            });
-        if self.ends.take_unread() > 0 {
-            self.audit(&Occurrence::Degraded {
-                kind: Kind::Failed,
-                counter: Counter::LiveIngestFailed,
-                operation: "mcp",
-                detail: "a recorded run end does not read and closes no span",
-            });
-        }
-        if let Err(e) = recorded {
-            // Debug keeps the typed error and its causes (ENG-04).
-            tracing::warn!(error = ?e, "record run ends");
-            self.audit(&Occurrence::Degraded {
-                kind: Kind::Failed,
-                counter: Counter::LiveIngestFailed,
-                operation: "mcp",
-                detail: "a run end could not be recorded; the next read tries again",
-            });
         }
     }
 
@@ -951,6 +912,8 @@ pub(crate) fn served_by(markers: &dyn Markers) -> Vec<PathBuf> {
         .flat_map(|named| named.lines().map(PathBuf::from).collect::<Vec<_>>())
         .collect()
 }
+
+mod run_ends;
 
 #[cfg(test)]
 #[path = "capture/failure/tests.rs"]

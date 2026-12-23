@@ -4,6 +4,7 @@ use administration::home::Home;
 use administration::node::Node;
 use key::KeyError;
 use key::random::{Entropy, OsEntropy};
+use key::signing::SeatKey;
 use serde_json::json;
 use store::{NewEvent, Store, StoreError};
 
@@ -80,6 +81,7 @@ fn a_run_end_reads_back_what_it_records() {
     }
     for unread in [
         json!({}),
+        json!({"last": at(1, 1).to_string(), "cause": "background_end", "ended_by": "x"}),
         json!({"last": "x", "cause": "background_end"}),
         json!({"last": at(1, 1).to_string(), "cause": "x"}),
         json!({"last": at(1, 1).to_string()}),
@@ -468,8 +470,62 @@ fn a_writer_keeps_its_harness_session_past_an_event_that_names_no_run() {
     let key = held.node.device().public();
     tracker.read(&held.store, &key, Some(&asked)).unwrap();
 
-    assert_eq!(tracker.logs(Some(&asked)).len(), 2);
-    assert_eq!(tracker.logs(Some(&other)), []);
+    let log = &tracker.index.writers[&writer];
+    assert!(!log.skipped(Some(&asked)));
+    assert!(log.skipped(Some(&other)));
+}
+
+#[test]
+fn a_poll_costs_what_it_gained_not_what_the_record_holds() {
+    let mut held = Held::reported();
+    let mut tracker = Tracker::default();
+    held.record(&mut tracker, "s", &mut OsEntropy).unwrap();
+    let first = tracker.cost();
+    held.record(&mut tracker, "s", &mut OsEntropy).unwrap();
+
+    assert_eq!(tracker.cost(), first, "nothing gained, nothing done");
+
+    let writer = held.logs()[0].writer;
+    let plain = NewEvent {
+        kind: EventKind::TranscriptLine,
+        provenance: Provenance::Structural,
+        content: json!({"line": 9, "text": "{}"}),
+        commitment_key: CommitmentKey::from_bytes([1; 32]),
+        transcript_timestamp: None,
+    };
+    held.store.append(writer, &[plain]).unwrap();
+    held.record(&mut tracker, "s", &mut OsEntropy).unwrap();
+
+    let after = tracker.cost();
+    assert_eq!(after.events_read, first.events_read + 1);
+    assert_eq!(after.key_loads, first.key_loads);
+    assert_eq!(after.runs_weighed, first.runs_weighed + 1);
+}
+
+#[test]
+fn a_new_seat_has_the_key_set_loaded_again_and_its_log_read() {
+    let mut held = Held::reported();
+    let mut tracker = Tracker::default();
+    held.record(&mut tracker, "s", &mut OsEntropy).unwrap();
+    let first = tracker.cost();
+
+    let key = SeatKey::mint(&mut OsEntropy).unwrap();
+    let seat = held
+        .node
+        .certify_run_seat(&mut held.store, &key, &mut OsEntropy)
+        .unwrap();
+    let line = NewEvent {
+        kind: EventKind::TranscriptLine,
+        provenance: Provenance::Structural,
+        content: json!({"line": 1, "text": "{\"sessionId\":\"s\"}"}),
+        commitment_key: CommitmentKey::from_bytes([1; 32]),
+        transcript_timestamp: None,
+    };
+    held.store.append(seat.writer, &[line]).unwrap();
+    held.record(&mut tracker, "s", &mut OsEntropy).unwrap();
+
+    assert_eq!(tracker.cost().key_loads, first.key_loads + 1);
+    assert_eq!(tracker.cost().events_read, first.events_read + 1);
 }
 
 #[test]
@@ -590,6 +646,132 @@ fn subagent_claims_that_form_a_cycle_are_looked_at_once() {
 
     let due = due(&logs, &[]);
 
+    // `b`'s own report, in `a`'s log, ends it: one end for each run.
     let a = end(at(2, 1), Cause::BackgroundEnd, Some(at(1, 2)));
-    assert!(due.contains(&a), "{due:?}");
+    let b = end(at(3, 2), Cause::SubagentResult, Some(at(2, 1)));
+    assert_eq!(due, [a, b]);
+}
+
+/// Logs with every way a run ends, in two harness sessions.
+fn every_way() -> Vec<Log> {
+    let started = |number, call: &str, agent: &str, continued| {
+        answer(
+            number,
+            Answer::Started {
+                call: call.to_owned(),
+                agent: agent.to_owned(),
+                continued,
+            },
+        )
+    };
+    let report = |number, call: &str, agent: &str| {
+        answer(
+            number,
+            Answer::Report {
+                call: call.to_owned(),
+                agent: agent.to_owned(),
+            },
+        )
+    };
+    let background = |agent: &str, number, call: &str| Marks {
+        answer: Some(Answer::Background {
+            call: call.to_owned(),
+        }),
+        ..line(Some(agent), number)
+    };
+    let other = |number| Marks {
+        run: Some(RunKey {
+            agent_id: None,
+            harness_session: "t".to_owned(),
+        }),
+        ..line(None, number)
+    };
+    let parent = vec![
+        observed(true),
+        report(2, "r", "f"),
+        started(3, "c", "b", false),
+        ends(None, 5, "c"),
+        ends(None, 9, "c"),
+        started(10, "m", "f", true),
+        ends(None, 11, "m"),
+        ends(None, 15, "m"),
+        report(16, "x", "d"),
+        report(17, "y", "d"),
+        observed(false),
+        line(None, 30),
+    ];
+    let child = vec![
+        line(Some("b"), 4),
+        background("b", 4, "bash"),
+        ends(Some("b"), 7, "bash"),
+        line(Some("b"), 8),
+    ];
+    let continued = vec![
+        line(Some("f"), 1),
+        background("f", 10, "tail"),
+        ends(Some("f"), 13, "tail"),
+        started(14, "g", "e", false),
+    ];
+    let grandchild = vec![line(Some("e"), 14), ends(Some("e"), 18, "g")];
+
+    vec![
+        log(1, parent),
+        log(2, child),
+        log(3, continued),
+        log(4, grandchild),
+        log(5, vec![line(Some("d"), 12)]),
+        log(6, vec![other(1), observed(false)]),
+        // A writer whose lines move from one run to another.
+        log(7, vec![line(Some("m1"), 1), line(Some("m2"), 2), other(3)]),
+    ]
+}
+
+#[test]
+fn taking_events_in_as_they_arrive_ends_what_a_read_from_scratch_ends() {
+    let logs = every_way();
+    let mut ended = 0;
+    // A small generator, so each arrival order is the same on every run.
+    let mut state = 7_u64;
+    let mut next = move |n: usize| {
+        state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+        usize::try_from(state >> 33).unwrap() % n
+    };
+    for order in 0..300 {
+        let mut index = Index::default();
+        let mut ends = Ends::default();
+        let mut recorded = Vec::new();
+        let mut held: Vec<Log> = logs
+            .iter()
+            .map(|l| Log {
+                writer: l.writer,
+                events: Vec::new(),
+            })
+            .collect();
+        loop {
+            let left: Vec<usize> = (0..logs.len())
+                .filter(|&i| held[i].events.len() < logs[i].events.len())
+                .collect();
+            if left.is_empty() {
+                break;
+            }
+            // Some polls gain one event, others several.
+            for _ in 0..=next(3) {
+                let i = left[next(left.len())];
+                if let Some((seq, marks)) = logs[i].events.get(held[i].events.len()) {
+                    held[i].events.push((*seq, marks.clone()));
+                    index.take(logs[i].writer, *seq, marks.clone());
+                }
+            }
+
+            let got = index.due(None, &ends).0;
+
+            assert_eq!(got, due(&held, &recorded), "order {order}: {held:?}");
+            ends.add(&got);
+            recorded.extend(&got);
+            index.settle(&BTreeSet::from(["s".to_owned(), "t".to_owned()]));
+        }
+        ended += recorded.len();
+    }
+
+    assert!(ended > 1_000, "{ended}");
 }
