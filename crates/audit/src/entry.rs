@@ -420,7 +420,8 @@ impl Counter {
     }
 }
 
-/// What one entry reports. Every field is text ParleyInn ships, or a
+/// What one entry reports. Every field but a backup's
+/// destination is text ParleyInn ships, or a
 /// settings key's name, so no record content or secret can reach the
 /// log.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
