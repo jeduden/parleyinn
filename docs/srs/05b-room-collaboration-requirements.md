@@ -550,7 +550,7 @@ MUST be withheld, counted, audited and shown. The feed stage MUST sign a
 manifest of included and withheld ranges and a feed bundle as SEC-26 does, keeping
 the chained header of each withheld or redacted event, and MUST audit each run; SEC-26's
 per-export review step is the feed subscription, which MUST show the principal
-the withheld classes before it is recorded.
+the included and the withheld classes before it is recorded.
 A feed is not an export, yet SEC-26's publish-only redaction MUST always apply
 to it.
 The review room MUST receive a feed bundle only as LANE-41's file. Import MUST
@@ -617,19 +617,20 @@ One feed contract, its feed subscription, feed classes, feed position and
 bundle, MUST serve the one way a feed bundle travels, a file. The feed stage
 MUST write the feed bundle to a file in the review room's home, inside a
 sandbox or not, with no network (B0), which works only when both homes belong
-to the OS user running the feed stage (I8). The two homes MAY be of different
-principals, as a reviewing service account's is, so a bundle carrying erasure
-or quarantine requests reaches another principal's review room by the same
-file; the stage MUST remove that file once the review room's home has imported
-it, and a purge of a fed event MUST at once remove its content from every such
-file still on disk, not yet imported or left by a failed removal, and the stage
-MUST retry that removal until it succeeds (SEC-31). No other route is part of
-this contract: a feed bundle is no peer segment under PEER-02, so a route
-between nodes needs its own requirement, and a central or third-party relay
-MUST NOT carry one (I4). Each refused import or route, and each failed removal
-of that file, MUST be counted, audited and shown (I6). A review room on a node
-inside the agent's sandbox leaves R3, R5 and R8 open for its own runs, so that
-node MUST NOT trust a `user` event (R3 or R8 alone suffices, PRV-08), and that
-MUST be shown beside the feed, with each gap in the review room's events
-counted and shown. A widening act in such a review room is accepted only as
-OWN-22 permits, with the open risks accepted.
+to the OS user running the feed stage (I8). The stage MUST write nothing into a
+home of another OS user, each refusal counted, audited and shown. The two homes
+MAY be of different principals, as a reviewing service account's is, so a
+bundle carrying erasure or quarantine requests reaches another principal's
+review room by the same file; the stage MUST remove that file once the review
+room's home has imported it, and a purge of a fed event MUST at once remove its
+content from every such file still on disk, not yet imported or left by a
+failed removal, and the stage MUST retry that removal until it succeeds
+(SEC-31). No other route is part of this contract: a feed bundle is no peer
+segment under PEER-02, so a route between nodes needs its own requirement, and
+a central or third-party relay MUST NOT carry one (I4). Each refused import or
+route, and each failed removal of that file, MUST be counted, audited and shown
+(I6). A review room on a node inside the agent's sandbox leaves R3, R5 and R8
+open for its own runs, so that node MUST NOT trust a `user` event (R3 or R8
+alone suffices, PRV-08), and that MUST be shown beside the feed, with each gap
+in the review room's events counted and shown. A widening act in such a review
+room is accepted only as OWN-22 permits, with the open risks accepted.

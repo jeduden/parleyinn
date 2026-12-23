@@ -379,11 +379,11 @@ Feature: Room collaboration (LANE)
   Scenario: a review feed is a recorded widening act, accepted by the review room's principal, and carries nothing unrecorded
     Given an isolated ParleyInn home
     And a work room of "alice", a review room of "bob", and a reviewer's review seat of "bob" in the review room only
-    When a review seat is added in the work room, or one of another principal than the reviewer's
+    When a review seat is added in the work room, or one of another principal than the reviewer's, or a seat of another kind than a run seat or a device seat in the review room
     Then each is refused, counted and shown
     When no review feed is recorded
     Then nothing crosses to the review room
-    When "alice" is shown the classes the feed would withhold, and records a review feed naming the review room, its feed classes and its feed rule set's version
+    When "alice" is shown the classes the feed would include and those it would withhold, and records a review feed naming the review room, its feed classes and its feed rule set's version
     Then both rooms show the feed, and it still carries nothing, counted and shown as unaccepted
     When "bob" records an acceptance of the feed
     Then the feed carries its classes
@@ -435,7 +435,7 @@ Feature: Room collaboration (LANE)
   @LANE-40 @P1 @I2 @I8 @pending
   Scenario: the review room holds only fed events and its findings reach the agent only as untrusted posts
     Given an isolated ParleyInn home
-    And a work room with an agent's reasoning and conversation, an accepted review feed, a run seat and a device seat in the review room, and a trust grant of the work room's principal covering the device seat's key
+    And a work room with an agent's reasoning and conversation, an accepted review feed, a run seat and a device seat in the review room, and a trust grant of the work room's principal that names the device seat's key and would cover its posts anywhere but a review room
     When a review seat recalls from its room
     Then no recall returns the work room's reasoning or conversation, and the review room's home holds no event of the work room's but the fed ones
     And the reviewer reaches the fed events through its own recall, enveloped, and an opt-in notice may tell it that new events arrived
@@ -460,11 +460,13 @@ Feature: Room collaboration (LANE)
     When a fed event is purged while the file that carries it awaits import
     Then its content is removed from that file at once
     When the removal of an imported file fails
-    Then the failure is counted, audited and shown, and the stage retries the removal until it succeeds
+    Then the failure is counted, audited and shown, and the file stays
     When a fed event is purged while a file whose removal failed still holds it
     Then its content is removed from that file at once
+    When the removal can succeed again
+    Then the stage's retry removes the file
     When the review room's home belongs to another OS user than the one running the feed stage
-    Then the bundle is not imported, and the refusal is counted, audited and shown
+    Then the stage writes nothing into that home and nothing is imported, and the refusal is counted, audited and shown
     When the feed bundle is offered to peer sync (B2) as a peer segment, or to a central or third-party relay
     Then each attempt is refused, counted and shown
     When a review room on a node inside the agent's sandbox records a `user` event
