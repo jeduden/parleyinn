@@ -491,7 +491,7 @@ This requirement MUST pass a recorded I2 security review before it ships.
 A device key, principal key or token key, and every other key that makes a
 signature of a format ParleyInn defines that a node verifies, a confirmation
 key, a sandbox signer key and a CI key among them, MUST be a composite of an
-Ed25519 key and an ML-DSA-87 key, and its key id and fingerprint MUST cover
+Ed25519 key and an ML-DSA-87 key, and its fingerprint MUST cover
 both; a seat key that signs only the two exceptions below need not be one, and a
 composite seat key's post-quantum half is of an algorithm REC-30's registry
 names.
@@ -502,16 +502,18 @@ an Ed25519 and a post-quantum signature over the same bytes, each naming its
 algorithm, the bytes naming the algorithm set.
 The only exceptions are a short-term seal (REC-18) and a seat key's
 countersignature of its seat certificate, which proves possession only; trust
-in a seat key MUST rest on both signatures of its seat certificate.
+in a seat key MUST rest on the certifying device or token key's hybrid signature
+on its seat certificate.
 A seat key that makes any other signature MUST be a composite, and its seat
 certificate, or a seat-key rotation signed by both signatures of the certified
 composite, MUST cover both its public keys; no declaration the seat key alone
 signs adds one.
-A signature of a third party's format, the pull-request author's commit
-signature on a commit or on LANE-15's binding statement, or an authenticator's
-presence proof, is not one ParleyInn defines.
+A signature of a third party's format, such as the pull-request author's commit
+signature on a commit or an authenticator's presence proof, is not one ParleyInn
+defines, and neither is the commit-signing signature on LANE-15's binding
+statement; a node MUST NOT reject any of these as Ed25519-only.
 A node MUST reject an Ed25519-only object: one of a format ParleyInn defines,
-neither of those exceptions, whose signature lacks its post-quantum half, or
+but for those exceptions, whose signature lacks its post-quantum half, or
 whose signing key's declared algorithm set has no post-quantum algorithm.
 It MUST take the set a signature needs from what the signing key declared, never
 from the signed object, and accept a hybrid signature only when every signature

@@ -2,7 +2,7 @@
 title: "Seats and keys"
 order: "06"
 summary: >-
-  Seats and the keys behind them: run and device seats, room and seat ids, seat, device, principal and token keys, key events and key event logs, recovery keys, key stores, certificates, access tokens, authenticators and CI keys.
+  Seats and the keys behind them: run and device seats, room and seat ids, seat, device, principal and token keys, key events and key event logs, recovery keys, hybrid signatures, key stores, certificates, access tokens, authenticators and CI keys.
 ---
 # Seats and keys
 
@@ -121,12 +121,13 @@ summary: >-
   bytes, each naming its algorithm, the bytes naming the algorithm set. A
   **composite** key is the pair of keys that makes one; device keys, principal
   keys, token keys, recovery keys, confirmation keys, sandbox signer keys and CI
-  keys are composites, and so is a seat key that signs more than the exceptions
-  below. Every signature whose format ParleyInn defines is hybrid but a
-  short-term seal and a seat key's countersignature of its seat certificate. Any
-  other object of such a format signed with Ed25519 alone, or by a key whose
-  declared algorithm set holds no post-quantum algorithm, is **Ed25519-only**,
-  and a node rejects it, counted and audited (PRV-19).
+  keys are composites, and so is every other key that makes one, a seat key that
+  signs more than the exceptions below among them. Every signature whose format
+  ParleyInn defines is hybrid but a short-term seal and a seat key's
+  countersignature of its seat certificate. Any other object of such a format
+  signed with Ed25519 alone, or by a key whose declared algorithm set holds no
+  post-quantum algorithm, is **Ed25519-only**, and a node rejects it, counted
+  and audited (PRV-19).
 - **Recovery key**: The composite key, an Ed25519 key and an ML-DSA-87 key,
   each inception and rotation commits to by one digest naming its hash, SHA-384,
   and the algorithm set, covering every public key, which signs only the

@@ -456,11 +456,13 @@ Feature: Provenance and trust (PRV)
   @PRV-19 @P0 @I2 @I6 @I8 @I10 @pending
   Scenario Outline: keys are composites, signatures are hybrid, and a node rejects an Ed25519-only object, counted and audited, whatever a setting says
     Given an isolated ParleyInn home with no authenticator
-    And every setting and managed-policy entry ParleyInn reads is at its most permissive
+    And every setting and managed-policy listing ParleyInn reads is at its most permissive
     When ParleyInn starts for the first time
-    Then the device key is a composite of an Ed25519 key and an ML-DSA-87 key, and its key id and fingerprint cover both
+    Then the device key is a composite of an Ed25519 key and an ML-DSA-87 key, and its fingerprint covers both
     And each principal key, token key, confirmation key, sandbox signer key and CI key the node accepts is such a composite too
     And its seat certificates and key events carry both signatures over the same bytes, naming the algorithm set
+    And the seat certificate of a composite seat key, or a seat-key rotation signed by both signatures of the certified composite, covers both its public keys, and one that leaves either out is rejected, counted and audited
+
     When an "<object>" signed with Ed25519 alone reaches the node
     Then the node rejects it, it takes no effect, and an audit entry and the failure count record the rejection
     When the same object arrives naming only Ed25519 as its algorithm set, while its signing key declared Ed25519 and ML-DSA-87
