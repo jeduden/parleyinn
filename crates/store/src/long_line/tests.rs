@@ -142,7 +142,7 @@ fn a_line_read_again_after_a_purge_is_erased_and_one_never_appended_none() {
 fn text_that_is_no_utf8_is_refused() {
     let mut pieces = |_: &str| Ok(());
     for bytes in [&b"a\xff"[..], b"a\xc3"] {
-        let err = encoded("{", &mut Cursor::new(bytes), &mut pieces).unwrap_err();
+        let err = encoded(("{", "}"), &mut Cursor::new(bytes), &mut pieces).unwrap_err();
 
         assert_eq!(err.kind(), io::ErrorKind::InvalidData);
     }
@@ -159,4 +159,100 @@ fn a_line_read_again_with_a_provenance_the_store_does_not_know_is_corrupt() {
     let err = store.held_line(address()).err().unwrap();
 
     assert!(matches!(err, StoreError::Corrupt { .. }), "{err}");
+}
+
+#[test]
+fn a_content_with_members_past_its_text_is_stored_as_it_is_held_whole() {
+    // Canonical order puts `uuid` after `text`.
+    for members in [
+        json!({"line": 1, "text": "", "uuid": "u", "tool": {"text": ""}}),
+        json!({"text": ""}),
+    ] {
+        let text = "needle \"\n ".repeat(100);
+        let mut new = event("");
+        new.content = members;
+        new.content["text"] = json!(text);
+        let dir = TempDir::new().unwrap();
+        let store = Store::open(&dir.path().join("store.db"))
+            .unwrap()
+            .with_payload_threshold(1 << 30);
+        let whole = record::canonical::encode(&new.content).unwrap();
+
+        let out = Out {
+            payloads: &store.payloads,
+            threshold: 1 << 30,
+        };
+        let (commitment, body) = out
+            .long_body(address(), &new, &mut Cursor::new(text.as_bytes()))
+            .unwrap();
+
+        assert!(matches!(&body, Body::Inline(b) if *b == whole), "{whole}");
+        assert_eq!(
+            commitment,
+            record::commitment::commit(&new.commitment_key, &new.content).unwrap()
+        );
+    }
+}
+
+/// A text that cannot be read.
+struct Unreadable;
+
+impl Read for Unreadable {
+    fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+        Err(io::Error::other("unreadable"))
+    }
+}
+
+impl Seek for Unreadable {
+    fn seek(&mut self, _: SeekFrom) -> io::Result<u64> {
+        Ok(0)
+    }
+}
+
+#[test]
+fn a_long_line_whose_text_cannot_be_read_appends_nothing() {
+    let (_dir, mut store) = appended("text", None, 1 << 30);
+    let source = store.source("t").unwrap().unwrap();
+    let place = Place {
+        line: 2,
+        offset: 4,
+        length: 4,
+        uuid: None,
+    };
+
+    let err = store
+        .append_long_line(
+            writer(),
+            &event("x"),
+            &mut Unreadable,
+            &place,
+            true,
+            source.id,
+            &source.position,
+            &[],
+        )
+        .unwrap_err();
+
+    assert!(matches!(err, StoreError::Payload { .. }), "{err}");
+    assert_eq!(store.log(writer()).unwrap().len(), 1);
+}
+
+#[test]
+fn a_line_whose_payload_is_gone_or_has_no_size_is_refused_when_read_again() {
+    let (dir, store) = appended(&"long ".repeat(100), None, 16);
+    store
+        .conn
+        .execute("UPDATE events SET payload_size = NULL", [])
+        .unwrap();
+
+    let sizeless = store.held_line(address()).err().unwrap();
+    std::fs::remove_dir_all(dir.path().join("payloads")).unwrap();
+    store
+        .conn
+        .execute("UPDATE events SET payload_size = 1", [])
+        .unwrap();
+    let gone = store.held_line(address()).err().unwrap();
+
+    assert!(matches!(sizeless, StoreError::Corrupt { .. }), "{sizeless}");
+    assert!(matches!(gone, StoreError::Payload { .. }), "{gone}");
 }

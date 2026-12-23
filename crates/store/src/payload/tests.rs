@@ -302,10 +302,15 @@ fn a_payload_written_and_read_a_piece_at_a_time_takes_the_same_steps() {
             .unwrap();
         assert_eq!(read, b"content");
         assert!(payloads.open("no").is_err());
+        let gone = payloads.open(&"0".repeat(64)).err().unwrap();
+        assert_eq!(gone.kind(), io::ErrorKind::NotFound);
     }
     assert_eq!(ops.0.lock().unwrap()[0], format!("write+sync .tmp-{name}"));
-    assert!(
-        real.write_with(&name, &mut |_| Err(io::Error::other("no")))
-            .is_err()
+    let failed = real
+        .write_with(&name, &mut |_| Err(io::Error::other("no")))
+        .unwrap_err();
+    assert_eq!(
+        (failed.kind(), failed.to_string()),
+        (io::ErrorKind::Other, "no".to_owned())
     );
 }

@@ -6,6 +6,7 @@
 //! takes come from the head the event carries. And what a later ingest
 //! reads of a line it recorded, without reading it whole.
 
+use std::cmp::Ordering;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 
 use record::canonical;
@@ -13,6 +14,7 @@ use record::commitment::{Commitment, Committing};
 use record::event::Provenance;
 use record::id::{Address, WriterId};
 use rusqlite::{OptionalExtension, params};
+use serde_json::{Map, Value};
 
 use crate::source::{Place, Position};
 use crate::{
@@ -76,14 +78,17 @@ impl Store {
         let Some((provenance, content, name, size)) = row else {
             return Ok(None);
         };
-        let provenance = Provenance::parse(&provenance).ok_or_else(|| StoreError::Corrupt {
+        let corrupt = |what: &str| StoreError::Corrupt {
             address: Some(address),
-            what: "provenance".to_owned(),
-        })?;
+            what: what.to_owned(),
+        };
+        let provenance = Provenance::parse(&provenance).ok_or_else(|| corrupt("provenance"))?;
         let content = match (content, name) {
             (Some(text), _) => HeldContent::Inline(text),
             (None, Some(name)) => HeldContent::Payload {
-                size: size.and_then(|s| u64::try_from(s).ok()).unwrap_or(0),
+                size: size
+                    .and_then(|s| u64::try_from(s).ok())
+                    .ok_or_else(|| corrupt("payload_size"))?,
                 bytes: self
                     .payloads
                     .open(&name)
@@ -145,16 +150,10 @@ impl Out<'_> {
         text: &mut dyn LongText,
     ) -> Result<(Commitment, Body), StoreError> {
         let failed = |source| StoreError::Payload { address, source };
-        let mut rest = new.content.clone();
-        if let Some(fields) = rest.as_object_mut() {
-            fields.remove("text");
-        }
-        let mut opening = canonical::encode(&rest).map_err(StoreError::Encoding)?;
-        opening.pop();
-        opening.push_str(r#","text":""#);
+        let (opening, closing) = around(&new.content).map_err(StoreError::Encoding)?;
         let mut committing = Committing::new(&new.commitment_key);
         let mut size = 0;
-        encoded(&opening, text, &mut |piece| {
+        encoded((&opening, &closing), text, &mut |piece| {
             committing.update(piece);
             size += piece.len();
             Ok(())
@@ -163,7 +162,7 @@ impl Out<'_> {
         let commitment = committing.finish();
         if size <= self.threshold {
             let mut whole = String::with_capacity(size);
-            encoded(&opening, text, &mut |piece| {
+            encoded((&opening, &closing), text, &mut |piece| {
                 whole.push_str(piece);
                 Ok(())
             })
@@ -177,7 +176,7 @@ impl Out<'_> {
         };
         self.payloads
             .write_with(&reference.name, &mut |file: &mut dyn Write| {
-                encoded(&opening, text, &mut |piece| {
+                encoded((&opening, &closing), text, &mut |piece| {
                     file.write_all(piece.as_bytes())
                 })
             })
@@ -187,10 +186,39 @@ impl Out<'_> {
     }
 }
 
-/// Hands `take` the canonical encoding that opens with `opening` and
-/// holds the text of `text`, a piece at a time.
+/// The member the text of a long line is.
+const TEXT: &str = "text";
+
+/// What `content`'s canonical encoding holds before the value of its
+/// `text` and after it: the members that sort before it and those that
+/// sort after, as the encoding orders them.
+fn around(content: &Value) -> Result<(String, String), canonical::Error> {
+    let order = |name: &str| name.encode_utf16().cmp(TEXT.encode_utf16());
+    let members = |side: Ordering| -> Result<String, canonical::Error> {
+        let kept: Map<String, Value> = content
+            .as_object()
+            .into_iter()
+            .flatten()
+            .filter(|(name, _)| order(name) == side)
+            .map(|(name, value)| (name.clone(), value.clone()))
+            .collect();
+        let encoded = canonical::encode(&Value::Object(kept))?;
+
+        Ok(encoded[1..encoded.len() - 1].to_owned())
+    };
+    let (before, after) = (members(Ordering::Less)?, members(Ordering::Greater)?);
+    let comma = |side: &str| if side.is_empty() { "" } else { "," };
+
+    Ok((
+        format!("{{{before}{}\"{TEXT}\":\"", comma(&before)),
+        format!("\"{}{after}}}", comma(&after)),
+    ))
+}
+
+/// Hands `take` the canonical encoding that opens with `opening`, holds
+/// the text of `text` and ends with `closing`, a piece at a time.
 fn encoded(
-    opening: &str,
+    (opening, closing): (&str, &str),
     text: &mut dyn LongText,
     take: &mut dyn FnMut(&str) -> io::Result<()>,
 ) -> io::Result<()> {
@@ -219,7 +247,7 @@ fn encoded(
         }
     }
 
-    take(r#""}"#)
+    take(closing)
 }
 
 #[cfg(test)]
