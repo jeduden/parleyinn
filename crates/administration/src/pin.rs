@@ -1,7 +1,7 @@
 //! Pins (PIN-01, PIN-03, PIN-04, PIN-06): verbatim text a principal's
 //! act adds to a room. A pin is read from the `pin_add`, `pin_edit`,
 //! `pin_unpin` and `verdict_unpin` acts of this node's
-//! device seat alone, so nothing a harness skill, an agent or a
+//! device seats alone, so nothing a harness skill, an agent or a
 //! repository's configuration writes is ever one (I2). The pins, and
 //! which of them qualify, are a function of those acts (I10).
 
@@ -11,7 +11,7 @@ use serde_json::Value;
 use store::Store;
 
 use crate::AdminError;
-use crate::act::Recorded;
+use crate::act::{self, Recorded};
 use crate::node::Node;
 
 /// The act's name in the record.
@@ -208,6 +208,22 @@ pub fn declared(settings: &serde_json::Value) -> Vec<Declared> {
             })
         })
         .collect()
+}
+
+/// The principal acts of every device seat this node holds, each
+/// writer's in seq order, the personal room's first: a pin's acts are in
+/// the writer of its room's device seat.
+///
+/// # Errors
+///
+/// Fails when the store does.
+pub fn acts(store: &Store, node: &Node) -> Result<Vec<Recorded>, AdminError> {
+    let mut found = Vec::new();
+    for (_, writer) in node.device_seats(store)? {
+        found.extend(act::acts_in(store, writer)?);
+    }
+
+    Ok(found)
 }
 
 /// The pins the acts `acts`, each writer's in seq order, add and do not

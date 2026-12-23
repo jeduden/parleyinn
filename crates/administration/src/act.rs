@@ -1,6 +1,7 @@
 //! Principal acts at the CLI (OWN-02, OWN-11, OWN-12, OWN-22): each an
-//! `operator` event in this node's device seat's writer, in its
-//! personal room, naming its class and its principal surface.
+//! `operator` event in this node's device seat's writer in the room it
+//! acts on, or in its personal room, naming its class and its principal
+//! surface.
 //!
 //! - Every verb that writes one refuses unless its standard input and
 //!   output are a terminal, before any other check (OWN-12).
@@ -333,7 +334,16 @@ pub struct Recorded {
 ///
 /// Fails when the store does.
 pub fn acts(store: &Store, node: &Node) -> Result<Vec<Recorded>, AdminError> {
-    let log = store.log(node.device_writer())?;
+    acts_in(store, node.device_writer())
+}
+
+/// The principal acts in `writer`, in seq order.
+///
+/// # Errors
+///
+/// Fails when the store does.
+pub fn acts_in(store: &Store, writer: WriterId) -> Result<Vec<Recorded>, AdminError> {
+    let log = store.log(writer)?;
 
     Ok(log
         .into_iter()
@@ -565,7 +575,7 @@ pub fn event(act: &Act, entropy: &mut dyn Entropy) -> Result<NewEvent, AdminErro
     })
 }
 
-/// Records `act` in `node`'s device seat's writer.
+/// Records `act` in `node`'s device seat's writer, its personal room's.
 ///
 /// # Errors
 ///
@@ -576,8 +586,23 @@ pub fn record(
     act: &Act,
     entropy: &mut dyn Entropy,
 ) -> Result<Address, AdminError> {
+    record_in(store, node.device_writer(), act, entropy)
+}
+
+/// Records `act` in `writer`, this node's device seat in the room the act
+/// acts on (OWN-02).
+///
+/// # Errors
+///
+/// As [`record`].
+pub fn record_in(
+    store: &mut Store,
+    writer: WriterId,
+    act: &Act,
+    entropy: &mut dyn Entropy,
+) -> Result<Address, AdminError> {
     let event = event(act, entropy)?;
-    let addresses = store.append(node.device_writer(), &[event])?;
+    let addresses = store.append(writer, &[event])?;
 
     addresses
         .into_iter()

@@ -2,7 +2,7 @@
 //! `parinn configuration accept` and `parinn risk-acceptance`. Each
 //! refuses without a terminal before any other check (OWN-12), audits
 //! and counts every refusal (OWN-02, I6), and records the act in this
-//! node's device seat (OWN-02).
+//! node's device seat in the room it acts on (OWN-02).
 
 use std::collections::BTreeSet;
 use std::io::Write;
@@ -17,7 +17,7 @@ use audit::entry::{Counter, Kind, Occurrence};
 use audit::log::Log;
 use key::random::OsEntropy;
 use record::digest::Digest;
-use record::id::Address;
+use record::id::{Address, WriterId};
 use serde_json::{Value, json};
 use store::Store;
 
@@ -106,8 +106,23 @@ impl Taking {
         act: &Act,
         stderr: &mut dyn Write,
     ) -> Result<Address, u8> {
+        let writer = self.node.device_writer();
+
+        self.take_in(ctx, operation, writer, act, stderr)
+    }
+
+    /// [`take`](Self::take), recording the act in `writer`, this node's
+    /// device seat in the room the act acts on (OWN-02).
+    pub(crate) fn take_in(
+        &mut self,
+        ctx: &Context,
+        operation: &'static str,
+        writer: WriterId,
+        act: &Act,
+        stderr: &mut dyn Write,
+    ) -> Result<Address, u8> {
         self.permit(ctx, operation, act, stderr)?;
-        act::record(&mut self.store, &self.node, act, &mut OsEntropy)
+        act::record_in(&mut self.store, writer, act, &mut OsEntropy)
             .map_err(|e| failed(operation, &e, stderr))
     }
 }
