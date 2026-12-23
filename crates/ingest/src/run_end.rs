@@ -17,7 +17,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use administration::node::Node;
-use administration::origin::KeySet;
+use administration::origin::{KeySet, is_device_seat};
 use key::random::{Entropy, draw};
 use key::signing::PublicKey;
 use record::commitment::CommitmentKey;
@@ -188,11 +188,13 @@ impl Index {
     /// of all, call for and `closed` and `used` hold none of, in run
     /// order, and how many runs were looked at.
     fn due(&self, wanted: Option<&BTreeSet<String>>, recorded: &Ends) -> (Vec<RunEnd>, usize) {
-        let mut runs: Vec<(&RunKey, &Graph)> = self
-            .sessions
-            .iter()
-            .filter(|(session, _)| wanted.is_none_or(|w| w.contains(*session)))
-            .flat_map(|(_, graph)| graph.changed().map(move |run| (run, graph)))
+        let graphs: Vec<&Graph> = match wanted {
+            Some(wanted) => wanted.iter().filter_map(|s| self.sessions.get(s)).collect(),
+            None => self.sessions.values().collect(),
+        };
+        let mut runs: Vec<(&RunKey, &Graph)> = graphs
+            .into_iter()
+            .flat_map(|graph| graph.changed().map(move |run| (run, graph)))
             .collect();
         runs.sort_by_key(|(run, _)| *run);
         let mut closed = BTreeSet::new();
@@ -226,8 +228,8 @@ impl Index {
 
     /// Forgets what was noted of the harness sessions `wanted`.
     fn settle(&mut self, wanted: &BTreeSet<String>) {
-        for (session, graph) in &mut self.sessions {
-            if wanted.contains(session) {
+        for session in wanted {
+            if let Some(graph) = self.sessions.get_mut(session) {
                 graph.settle();
             }
         }
@@ -372,18 +374,23 @@ fn marked(event: &Stored) -> (Seq, Marks) {
 
     (
         header.address.seq,
-        Marks::of(header.kind, event.content.as_ref()),
+        Marks::of(header.kind, event.content.as_ref()).under(&header.provenance),
     )
 }
 
 /// What the MCP server keeps of the record to record run ends, so each
-/// event is read once and only what it can change is looked at again.
+/// event is read once, a read asks the store only for the writers that
+/// gained, and only the runs a gain can end are looked at again.
 #[derive(Debug, Default)]
 pub struct Tracker {
     index: Index,
-    /// The writers of this node's own runs, and how many seats the store
-    /// held when they were found.
-    writers: Option<(u64, Vec<WriterId>)>,
+    keys: Option<KeySet>,
+    /// Whether each writer seen to gain is of a run of this node's own.
+    own: BTreeMap<WriterId, bool>,
+    /// The writers left unread until their harness session is asked for.
+    parked: BTreeMap<String, BTreeSet<WriterId>>,
+    /// The store read up to, as [`Store::writers_since`] tells it.
+    cursor: u64,
     recorded: Option<Ends>,
     /// The recorded run ends that did not read, until taken.
     unread: usize,
@@ -394,6 +401,8 @@ pub struct Tracker {
 /// (NFR-01, NFR-05): never time, so a test can count it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Cost {
+    /// Writers whose logs were asked for.
+    pub writers_read: usize,
     /// Events read from the logs of runs.
     pub events_read: usize,
     /// Times the node's key set was loaded.
@@ -403,28 +412,70 @@ pub struct Cost {
 }
 
 impl Tracker {
-    /// Takes in what each writer of this node's own runs gained: all of
-    /// them, or those whose lines name a harness session of
-    /// `harness_sessions`. The node's key set is loaded again only once
-    /// the store holds another seat.
+    /// Takes in what each writer of this node's own runs gained whose
+    /// lines name a harness session of `harness_sessions`, and what one
+    /// left unread for them holds. A peer's writer is never read (I8).
     fn read(
         &mut self,
         store: &Store,
         node_key: &PublicKey,
-        harness_sessions: Option<&BTreeSet<String>>,
+        harness_sessions: &BTreeSet<String>,
     ) -> Result<(), StoreError> {
-        let seats = store.seat_count()?;
-        let writers = match self.writers.take() {
-            Some((held, writers)) if held == seats => writers,
+        let (grown, cursor) = store.writers_since(self.cursor)?;
+        self.classify(store, node_key, &grown)?;
+        let mut writers: BTreeSet<WriterId> = grown
+            .into_iter()
+            .filter(|w| self.own.get(w) == Some(&true))
+            .collect();
+        for session in harness_sessions {
+            writers.extend(self.parked.get(session).into_iter().flatten());
+        }
+        for writer in writers {
+            self.read_writer(store, writer, harness_sessions)?;
+        }
+        for session in harness_sessions {
+            self.parked.remove(session);
+        }
+        // Only now, so a failed read asks for the same writers again.
+        self.cursor = cursor;
+
+        Ok(())
+    }
+
+    /// Finds out which writers of `grown` not seen before are of this
+    /// node's own runs. The key set is loaded once, then only reads what
+    /// its device seat gained, unless a device seat is new.
+    fn classify(
+        &mut self,
+        store: &Store,
+        node_key: &PublicKey,
+        grown: &[WriterId],
+    ) -> Result<(), StoreError> {
+        let mut seats = Vec::new();
+        for writer in grown.iter().filter(|w| !self.own.contains_key(w)) {
+            seats.push((*writer, store.seat(*writer)?));
+        }
+        if seats.is_empty() {
+            return Ok(());
+        }
+        let new_device = seats
+            .iter()
+            .any(|(_, s)| s.as_ref().is_some_and(is_device_seat));
+        let keys = match self.keys.take() {
+            Some(mut keys) if !new_device => {
+                keys.refresh(store)?;
+                keys
+            }
             _ => {
                 self.cost.key_loads += 1;
-                own_runs(store, node_key)?
+                KeySet::load(store, node_key)?
             }
         };
-        for writer in &writers {
-            self.read_writer(store, *writer, harness_sessions)?;
+        for (writer, seat) in seats {
+            let own = seat.is_some_and(|s| keys.is_own_run(&s));
+            self.own.insert(writer, own);
         }
-        self.writers = Some((seats, writers));
+        self.keys = Some(keys);
 
         Ok(())
     }
@@ -433,11 +484,18 @@ impl Tracker {
         &mut self,
         store: &Store,
         writer: WriterId,
-        harness_sessions: Option<&BTreeSet<String>>,
+        harness_sessions: &BTreeSet<String>,
     ) -> Result<(), StoreError> {
+        self.cost.writers_read += 1;
         loop {
             let log = self.index.writers.entry(writer).or_default();
-            if log.skipped(harness_sessions) {
+            if let Some(run) = log
+                .run
+                .as_ref()
+                .filter(|_| log.skipped(Some(harness_sessions)))
+            {
+                let session = run.harness_session.clone();
+                self.parked.entry(session).or_default().insert(writer);
                 return Ok(());
             }
             let events = store.events_after(writer, log.read, CHUNK)?;
@@ -449,8 +507,8 @@ impl Tracker {
                 self.cost.events_read += 1;
                 self.index.take(writer, seq, marks);
                 let log = self.index.writers.entry(writer).or_default();
-                if log.skipped(harness_sessions) {
-                    return Ok(());
+                if log.skipped(Some(harness_sessions)) {
+                    break;
                 }
             }
         }
@@ -483,7 +541,7 @@ impl Tracker {
         entropy: &mut dyn Entropy,
     ) -> Result<usize, IngestError> {
         let device = node.device_writer();
-        self.read(store, &node.device().public(), Some(harness_sessions))?;
+        self.read(store, &node.device().public(), harness_sessions)?;
         let held = match self.recorded.take() {
             Some(held) => held,
             None => {
@@ -497,7 +555,9 @@ impl Tracker {
         let held = self.recorded.insert(held);
         let (ends, weighed) = self.index.due(Some(harness_sessions), held);
         self.cost.runs_weighed += weighed;
-        if !ends.is_empty() {
+        // The store appends a hundred events to a transaction, so each
+        // hundred is taken as recorded once it is in.
+        for ends in ends.chunks(100) {
             let events = ends
                 .iter()
                 .map(|end| {
@@ -513,7 +573,7 @@ impl Tracker {
                 })
                 .collect::<Result<Vec<_>, IngestError>>()?;
             store.append(device, &events)?;
-            held.add(&ends);
+            held.add(ends);
         }
         // Only now, so a failed record looks at them again.
         self.index.settle(harness_sessions);

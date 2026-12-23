@@ -339,3 +339,25 @@ fn only_a_run_seat_of_this_node_s_is_a_run_of_its_own() {
     assert!(!keys.is_own_run(&seat(node.device_writer())));
     assert!(!KeySet::default().is_own_run(&seat(ingest.writer)));
 }
+
+#[test]
+fn a_loaded_key_set_refreshed_knows_a_run_seat_certified_since() {
+    let dir = TempDir::new().unwrap();
+    let home = home(&dir);
+    let mut store = Store::open(&home.store()).unwrap();
+    let node = Node::open(&home, &mut store, &mut OsEntropy).unwrap();
+    let mut keys = KeySet::load(&store, &node.device().public()).unwrap();
+    let key = SeatKey::mint(&mut OsEntropy).unwrap();
+    let run = node
+        .certify_run_seat(&mut store, &key, &mut OsEntropy)
+        .unwrap();
+    assert_eq!(keys.origin_of(&run), Origin::Peer);
+
+    keys.refresh(&store).unwrap();
+
+    assert_eq!(keys, KeySet::load(&store, &node.device().public()).unwrap());
+    assert_eq!(keys.origin_of(&run), Origin::Witnessed);
+    let mut none = KeySet::default();
+    none.refresh(&store).unwrap();
+    assert_eq!(none, KeySet::default());
+}

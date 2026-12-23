@@ -3,7 +3,7 @@
 //! It reads the line's structural fields alone, never to carry its text
 //! anywhere. Nothing here reads a file, a clock or randomness.
 
-use record::event::EventKind;
+use record::event::{EventKind, Provenance};
 use serde_json::{Map, Value};
 
 use crate::completion::Ending;
@@ -85,6 +85,19 @@ impl Marks {
             },
             _ => Self::default(),
         }
+    }
+
+    /// These marks of the event the record classifies as `provenance`: a
+    /// typed line it does not call the user's, such as a nested harness
+    /// session's prompt, starts a tool turn, never a user turn (LMK-01,
+    /// PRV-15).
+    #[must_use]
+    pub fn under(mut self, provenance: &Provenance) -> Self {
+        if self.turn == Some(Turn::User) && *provenance != Provenance::User {
+            self.turn = Some(Turn::Tool);
+        }
+
+        self
     }
 
     fn line(content: &Value) -> Self {

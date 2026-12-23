@@ -7,6 +7,11 @@ use super::*;
 const SEGMENT_HASHES: &str =
     "SELECT hash FROM events WHERE writer = ?1 AND seq BETWEEN ?2 AND ?3 ORDER BY seq";
 
+/// `NOT INDEXED` keeps the read to the rows past the cursor, where the
+/// index by writer would be walked whole.
+pub(crate) const WRITERS_SINCE: &str = "SELECT writer, max(rowid) FROM events NOT INDEXED
+    WHERE rowid > ?1 GROUP BY writer ORDER BY writer";
+
 impl Store {
     /// Every writer's kept origin, by writer: a derived artifact (PRV-13,
     /// I10) that decides nothing, kept so `parinn verify` can compare it
@@ -548,6 +553,34 @@ impl Store {
         let after = i64::try_from(after).unwrap_or(i64::MAX);
 
         self.rows_limited(writer, "AND seq > ?2", after, i64::from(limit))
+    }
+
+    /// The writers that gained an event after `cursor`, by writer id, and
+    /// the cursor past what they gained, from 0 for the store's start. It
+    /// reads what was gained alone: the cursor is the events table's row
+    /// id, which only grows, as no event's row is ever deleted.
+    ///
+    /// # Errors
+    ///
+    /// Fails when SQLite does or a writer id does not parse.
+    pub fn writers_since(&self, cursor: u64) -> Result<(Vec<WriterId>, u64), StoreError> {
+        let mut statement = self.conn.prepare(WRITERS_SINCE)?;
+        let after = i64::try_from(cursor).unwrap_or(i64::MAX);
+        let rows = statement.query_map([after], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
+        })?;
+        let mut writers = Vec::new();
+        let mut next = cursor;
+        for row in rows {
+            let (text, row) = row?;
+            writers.push(WriterId::parse(&text).map_err(|_| StoreError::Corrupt {
+                address: None,
+                what: format!("writer id {text:?}"),
+            })?);
+            next = next.max(row.unsigned_abs());
+        }
+
+        Ok((writers, next))
     }
 
     /// `writer`'s log up to its first segment of an unsupported format

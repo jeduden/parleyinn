@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use record::event::EventKind;
+use record::event::{EventKind, Provenance};
 use serde_json::{Value, json};
 use store::Store;
 use testkit::boundary::{Component, Confinement};
@@ -177,6 +177,25 @@ fn store_sources(home: &Path) -> Vec<String> {
     .collect()
 }
 
+/// What starts a span at a typed line of the served session. The record
+/// calls such a line the user's unless the harness session is nested, as
+/// this test's is when a harness runs it (PRV-15).
+fn typed_start(home: &Path) -> &'static str {
+    let store = open(home).unwrap();
+    let mut user = false;
+    for seat in store.seats().unwrap() {
+        store
+            .visit_log(
+                seat.writer,
+                &|_, provenance| *provenance == Provenance::User,
+                &mut |_| user = true,
+            )
+            .unwrap();
+    }
+
+    if user { "user_turn" } else { "tool_turn" }
+}
+
 /// The causes of the run ends the record holds.
 fn causes(home: &Path) -> Vec<String> {
     let store = open(home).unwrap();
@@ -200,6 +219,7 @@ fn a_served_harness_session_is_split_into_spans_and_each_run_s_end_closes_its_la
     served_and_ended(home.path());
 
     let got = spans(home.path());
+    let typed = typed_start(home.path());
 
     let main =
         |from, to, start: &str| (HARNESS_SESSION.to_owned(), from, to, start.to_owned(), true);
@@ -210,12 +230,12 @@ fn a_served_harness_session_is_split_into_spans_and_each_run_s_end_closes_its_la
     assert_eq!(
         got,
         [
-            main(1, 4, "user_turn"),
-            main(5, 5, "user_turn"),
+            main(1, 4, typed),
+            main(5, 5, typed),
             main(6, 6, "subagent_start"),
             main(7, 8, "subagent_end"),
             main(9, 10, "compaction"),
-            main(11, 11, "user_turn"),
+            main(11, 11, typed),
             main(12, 16, "subagent_start"),
             main(17, 18, "subagent_end"),
             // The call that continues `afg` starts its subagent, and its

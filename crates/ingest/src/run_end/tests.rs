@@ -9,7 +9,7 @@ use serde_json::json;
 use store::{NewEvent, Store, StoreError};
 
 use super::*;
-use crate::event_marks::Answer;
+use crate::event_marks::{Answer, Turn};
 use crate::spans::tests::{log, run, writer};
 
 fn at(n: u8, seq: u64) -> Address {
@@ -380,6 +380,58 @@ fn a_run_end_whose_key_cannot_be_drawn_is_not_recorded() {
     assert_eq!(held.record(&mut tracker, "s", &mut OsEntropy).unwrap(), 1);
 }
 
+/// A node whose store holds `subagents` foreground subagents' reports.
+fn many_reported(subagents: usize) -> Held {
+    let held = Held::new();
+    let projects = held._dir.path().join("s");
+    std::fs::create_dir_all(projects.join("subagents")).unwrap();
+    let redactor = redaction::Redactor::new(&[]).unwrap().0;
+    let mut reports = String::new();
+    let mut paths = Vec::new();
+    for n in 0..subagents {
+        let report = json!({"type": "user", "sessionId": "s",
+            "toolUseResult": {"status": "completed", "agentId": format!("a{n}")},
+            "message": {"content": [{"type": "tool_result", "tool_use_id": format!("c{n}")}]}});
+        reports.push_str(&format!("{report}\n"));
+        let child = json!({"type": "assistant", "sessionId": "s", "agentId": format!("a{n}"),
+            "message": {"content": []}});
+        let path = projects.join(format!("subagents/agent-a{n}.jsonl"));
+        std::fs::write(&path, format!("{child}\n")).unwrap();
+        paths.push(path);
+    }
+    let main = held._dir.path().join("s.jsonl");
+    std::fs::write(&main, reports).unwrap();
+    paths.push(main);
+    for path in &paths {
+        crate::ingest_path(&held.home, path, &redactor, &mut OsEntropy).unwrap();
+    }
+    held
+}
+
+#[test]
+fn run_ends_a_store_refuses_are_not_taken_as_recorded() {
+    let mut held = many_reported(150);
+    let store = rusqlite::Connection::open(held.home.store()).unwrap();
+    // The append fails part way: after the first hundred are in.
+    store
+        .execute_batch(
+            "CREATE TRIGGER refuse BEFORE INSERT ON events WHEN NEW.kind = 'run_end' \
+             AND (SELECT count(*) FROM events WHERE kind = 'run_end') >= 100 \
+             BEGIN SELECT RAISE(ABORT, 'refused'); END;",
+        )
+        .unwrap();
+    let mut tracker = Tracker::default();
+
+    let failed = held.record(&mut tracker, "s", &mut OsEntropy);
+
+    assert!(matches!(failed, Err(IngestError::Store(_))), "{failed:?}");
+    assert_eq!(held.ends().len(), 100);
+    store.execute_batch("DROP TRIGGER refuse").unwrap();
+    assert_eq!(held.record(&mut tracker, "s", &mut OsEntropy).unwrap(), 50);
+    let closed: BTreeSet<Address> = held.ends().iter().map(|e| e.last).collect();
+    assert_eq!((held.ends().len(), closed.len()), (150, 150));
+}
+
 #[test]
 fn a_resumed_harness_session_is_not_ended() {
     let logs = [
@@ -533,7 +585,7 @@ fn a_writer_keeps_its_harness_session_past_an_event_that_names_no_run() {
     let other = BTreeSet::from(["other".to_owned()]);
 
     let key = held.node.device().public();
-    tracker.read(&held.store, &key, Some(&asked)).unwrap();
+    tracker.read(&held.store, &key, &asked).unwrap();
 
     let log = &tracker.index.writers[&writer];
     assert!(!log.skipped(Some(&asked)));
@@ -564,6 +616,11 @@ fn a_poll_costs_what_it_gained_not_what_the_record_holds() {
     let after = tracker.cost();
     assert_eq!(after.events_read, first.events_read + 1);
     assert_eq!(after.key_loads, first.key_loads);
+    assert_eq!(
+        after.writers_read,
+        first.writers_read + 1,
+        "one writer grew"
+    );
     assert_eq!(after.runs_weighed, first.runs_weighed + 1);
 }
 
@@ -625,7 +682,7 @@ fn spans_read_page_by_page_are_those_of_the_whole_logs() {
 }
 
 #[test]
-fn a_new_seat_has_the_key_set_loaded_again_and_its_log_read() {
+fn a_new_run_seat_s_log_is_read_without_loading_the_key_set_again() {
     let mut held = Held::reported();
     let mut tracker = Tracker::default();
     held.record(&mut tracker, "s", &mut OsEntropy).unwrap();
@@ -646,8 +703,22 @@ fn a_new_seat_has_the_key_set_loaded_again_and_its_log_read() {
     held.store.append(seat.writer, &[line]).unwrap();
     held.record(&mut tracker, "s", &mut OsEntropy).unwrap();
 
-    assert_eq!(tracker.cost().key_loads, first.key_loads + 1);
+    assert_eq!(tracker.cost().key_loads, first.key_loads);
     assert_eq!(tracker.cost().events_read, first.events_read + 1);
+}
+
+#[test]
+fn a_new_device_seat_has_the_key_set_loaded_again() {
+    let mut held = Held::reported();
+    let mut tracker = Tracker::default();
+    held.record(&mut tracker, "s", &mut OsEntropy).unwrap();
+    let first = tracker.cost();
+
+    held.take(&Held::new());
+    held.record(&mut tracker, "s", &mut OsEntropy).unwrap();
+
+    assert_eq!(tracker.cost().key_loads, first.key_loads + 1);
+    assert_eq!(tracker.cost().events_read, first.events_read);
 }
 
 #[test]
@@ -917,4 +988,34 @@ fn taking_events_in_as_they_arrive_ends_what_a_read_from_scratch_ends() {
     }
 
     assert!(ended > 1_000, "{ended}");
+}
+
+#[test]
+fn a_typed_line_the_record_does_not_call_the_user_s_starts_a_tool_turn() {
+    let line = json!({"type": "user", "sessionId": "s", "promptSource": "sdk",
+        "message": {"content": "hi"}});
+    let content = json!({"line": 1, "text": line.to_string()});
+    for (provenance, turn) in [
+        (Provenance::User, Turn::User),
+        (Provenance::HarnessText, Turn::Tool),
+    ] {
+        let mut held = Held::reported();
+        let writer = held.logs()[0].writer;
+        let event = NewEvent {
+            kind: EventKind::TranscriptLine,
+            provenance,
+            content: content.clone(),
+            commitment_key: CommitmentKey::from_bytes([1; 32]),
+            transcript_timestamp: None,
+        };
+        held.store.append(writer, &[event]).unwrap();
+
+        let log = held
+            .logs()
+            .into_iter()
+            .find(|l| l.writer == writer)
+            .unwrap();
+
+        assert_eq!(log.events.last().unwrap().1.turn, Some(turn));
+    }
 }

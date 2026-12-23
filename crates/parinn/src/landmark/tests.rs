@@ -69,7 +69,9 @@ fn an_ingested_transcript_s_spans_are_listed() {
     let (code, out, err) = process.invoke(&["landmark", "list"], &DEV);
 
     assert_eq!(code, crate::EXIT_OK, "{err}");
-    assert!(out.ends_with("user_turn open\n"), "{out}");
+    // With no observation of its harness session's process ancestry, the
+    // record does not call the line the user's (PRV-15).
+    assert!(out.ends_with("tool_turn open\n"), "{out}");
 }
 
 #[test]
@@ -167,6 +169,6 @@ fn a_run_s_log_that_does_not_read_fails_the_list() {
 
     let (code, out, err) = process.invoke(&["landmark", "list"], &DEV);
 
-    assert_ne!(code, crate::EXIT_OK, "{out}");
+    assert_eq!(code, crate::EXIT_FAILURE, "{out}");
     assert!(err.starts_with("parinn landmark list: "), "{err}");
 }

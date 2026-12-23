@@ -310,15 +310,47 @@ fn a_reader_that_keeps_its_place_reads_only_what_follows_it() {
 }
 
 #[test]
-fn the_seats_are_counted() {
+fn the_writers_that_gained_are_told_without_reading_the_rest() {
     let dir = TempDir::new().unwrap();
     let mut store = open(&dir);
-    let room = RoomId::derive(&[1; 32], &[2; 16]);
+    store.append(writer(2), &new_events(3)).unwrap();
+    store.append(writer(1), &new_events(1)).unwrap();
 
-    assert_eq!(store.seat_count().unwrap(), 0);
-    store.add_seat(&seat_in(room, 1)).unwrap();
+    let (all, cursor) = store.writers_since(0).unwrap();
+    let (none, same) = store.writers_since(cursor).unwrap();
+    store.append(writer(2), &new_events(1)).unwrap();
+    let (grown, after) = store.writers_since(cursor).unwrap();
 
-    assert_eq!(store.seat_count().unwrap(), 1);
+    let mut both = vec![writer(1), writer(2)];
+    both.sort();
+    assert_eq!(all, both);
+    assert_eq!((none, same), (Vec::new(), cursor));
+    assert_eq!((grown, after), (vec![writer(2)], cursor + 1));
+    let plan: String = store
+        .conn
+        .query_row(
+            &format!("EXPLAIN QUERY PLAN {}", sources_and_previews::WRITERS_SINCE),
+            [0],
+            |r| r.get(3),
+        )
+        .unwrap();
+    assert!(plan.contains("INTEGER PRIMARY KEY (rowid>?)"), "{plan}");
+}
+
+#[test]
+fn a_writer_id_that_does_not_parse_fails_the_read_of_gains() {
+    let dir = TempDir::new().unwrap();
+    let mut store = open(&dir);
+    store.append(writer(1), &new_events(1)).unwrap();
+    store
+        .conn
+        .execute("UPDATE events SET writer = 'x'", [])
+        .unwrap();
+
+    assert!(matches!(
+        store.writers_since(0),
+        Err(StoreError::Corrupt { .. })
+    ));
 }
 
 #[test]
