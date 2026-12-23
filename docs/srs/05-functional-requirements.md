@@ -193,6 +193,7 @@ Within one transcript source, events MUST be appended in transcript order.
 Transcript timestamps MUST be preserved as metadata; `seq` alone defines order.
 A line without a transcript timestamp MUST be stored without one, never with
 ingestion time.
+The one exception to `seq` order is how LMK-01 closes a run's spans.
 
 ### REC-13
 
