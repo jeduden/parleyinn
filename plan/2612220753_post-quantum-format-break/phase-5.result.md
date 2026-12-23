@@ -36,5 +36,5 @@ stack sized for it: a debug build overflows the 1 MiB main thread of a
 Windows program. The advisories check and the `unsafe` scan are in the
 ADR.
 
-The crate is the eleventh shipped direct dependency. ENG-18's target of
-13 comes from pull request #292, not from this phase.
+The crate is the thirteenth shipped direct dependency, at ENG-18's target
+of 13. Pull request #292 set that target, not this phase.

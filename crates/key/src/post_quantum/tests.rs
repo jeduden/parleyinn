@@ -9,7 +9,9 @@ const VECTORS: &str = include_str!("../../../../testdata/nist-acvp/ml-dsa-87.jso
 
 fn cases(mode: &str) -> Vec<Value> {
     let vectors: Value = serde_json::from_str(VECTORS).unwrap();
-    vectors[mode].as_array().unwrap().clone()
+    let cases = vectors[mode].as_array().unwrap().clone();
+    assert!(!cases.is_empty(), "no published {mode} cases");
+    cases
 }
 
 fn bytes(case: &Value, field: &str) -> Vec<u8> {
