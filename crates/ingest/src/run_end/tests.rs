@@ -394,6 +394,17 @@ fn the_tracker_records_each_run_end_once_for_the_harness_sessions_asked_for() {
 }
 
 #[test]
+fn a_tracker_reads_on_once_a_writer_s_harness_session_is_asked_for() {
+    let mut held = Held::reported();
+    let mut tracker = Tracker::default();
+
+    let before = held.record(&mut tracker, "other", &mut OsEntropy).unwrap();
+    let after = held.record(&mut tracker, "s", &mut OsEntropy).unwrap();
+
+    assert_eq!((before, after), (0, 1));
+}
+
+#[test]
 fn a_peer_s_runs_and_run_ends_are_no_part_of_this_node_s() {
     let mut peer = Held::reported();
     peer.record(&mut Tracker::default(), "s", &mut OsEntropy)

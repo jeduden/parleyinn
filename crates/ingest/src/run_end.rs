@@ -360,15 +360,27 @@ pub fn logs(store: &Store, node_key: &PublicKey) -> Result<Vec<Log>, StoreError>
     let mut tracked = Tracker::default();
     tracked.read(store, node_key, None)?;
 
-    Ok(tracked.logs())
+    Ok(tracked.logs(None))
 }
 
 /// One writer's log as far as it was read.
 #[derive(Debug, Default)]
 struct ReadLog {
     events: Vec<(Seq, Marks)>,
-    /// Its lines name a harness session not asked for.
-    skipped: bool,
+    /// The harness session its latest line naming a run names.
+    harness_session: Option<String>,
+}
+
+impl ReadLog {
+    /// Whether its lines name a harness session not among `wanted`, as
+    /// far as it was read. It is read no further until that one is asked
+    /// for.
+    fn skipped(&self, wanted: Option<&BTreeSet<String>>) -> bool {
+        self.harness_session
+            .as_ref()
+            .zip(wanted)
+            .is_some_and(|(session, wanted)| !wanted.contains(session))
+    }
 }
 
 /// What the MCP server has read of the record to record run ends, so
@@ -396,17 +408,14 @@ impl Tracker {
                 .events
                 .last()
                 .map_or(Some(Seq::FIRST), |(s, _)| s.next())
-                .filter(|_| !read_log.skipped)
+                .filter(|_| !read_log.skipped(harness_sessions))
             {
                 let Some(event) = store.event(Address::new(seat.writer, next))? else {
                     break;
                 };
                 let marks = Marks::of(event.link.header.kind, event.content.as_ref());
-                read_log.skipped = marks
-                    .run
-                    .as_ref()
-                    .zip(harness_sessions)
-                    .is_some_and(|(run, wanted)| !wanted.contains(&run.harness_session));
+                read_log.harness_session =
+                    marks.run.as_ref().map(|run| run.harness_session.clone());
                 read_log.events.push((next, marks));
             }
         }
@@ -414,10 +423,10 @@ impl Tracker {
         Ok(())
     }
 
-    fn logs(&self) -> Vec<Log> {
+    fn logs(&self, harness_sessions: Option<&BTreeSet<String>>) -> Vec<Log> {
         self.writers
             .iter()
-            .filter(|(_, c)| !c.skipped)
+            .filter(|(_, c)| !c.skipped(harness_sessions))
             .map(|(writer, c)| Log {
                 writer: *writer,
                 events: c.events.clone(),
@@ -445,7 +454,7 @@ impl Tracker {
             Some(held) => held,
             None => recorded(store, device)?,
         };
-        let logs = self.logs();
+        let logs = self.logs(Some(harness_sessions));
         let held = self.recorded.insert(held);
         let ends = due(&logs, held);
         if ends.is_empty() {
