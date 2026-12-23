@@ -1,7 +1,8 @@
 ---
 id: ADR-2610161200
 title: "Redaction's patterns: the regex crate"
-status: accepted
+status: superseded
+superseded-by: ADR-2612232245
 scope: dependencies
 summary: >-
   The redaction rule set and the principal's redaction patterns

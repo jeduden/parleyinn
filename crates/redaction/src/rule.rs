@@ -3,15 +3,15 @@
 //! a redaction ran under. A change to a pattern, or a rule added or
 //! taken away, raises [`REDACTION_RULE_SET_VERSION`].
 
-use std::sync::OnceLock;
+use regex_automata::meta::Regex;
+use regex_automata::{Anchored, Input};
 
-use regex::{Regex, RegexBuilder};
+use crate::PatternError;
 
 /// The version of [`RULE_SET`].
 pub const REDACTION_RULE_SET_VERSION: u32 = 1;
 
-/// The most a pattern may compile to, in bytes: `regex`'s own default,
-/// stated so a principal's redaction pattern can never raise it.
+/// The most a pattern may compile to, in bytes, stated so a principal's redaction pattern can never raise it.
 const SIZE_LIMIT: usize = 10 * (1 << 20);
 
 /// The rule set: each rule's name, which its marker carries, and its
@@ -46,9 +46,6 @@ pub const RULE_SET: [(&str, &str); 9] = [
 pub struct RedactionRule {
     name: String,
     regex: Regex,
-    /// The pattern held to the start of a text, built when a chunked
-    /// scan first asks.
-    anchored: OnceLock<Option<Regex>>,
 }
 
 impl RedactionRule {
@@ -57,13 +54,18 @@ impl RedactionRule {
     /// # Errors
     ///
     /// Fails when `pattern` does not compile or exceeds the limit.
-    pub fn new(name: &str, pattern: &str) -> Result<Self, regex::Error> {
-        let regex = compile(pattern)?;
+    pub fn new(name: &str, pattern: &str) -> Result<Self, PatternError> {
+        let config = Regex::config()
+            .nfa_size_limit(Some(SIZE_LIMIT))
+            .hybrid_cache_capacity(SIZE_LIMIT);
+        let regex = Regex::builder()
+            .configure(config)
+            .build(pattern)
+            .map_err(Box::new)?;
 
         Ok(Self {
             name: name.to_owned(),
             regex,
-            anchored: OnceLock::new(),
         })
     }
 
@@ -72,8 +74,8 @@ impl RedactionRule {
     /// # Errors
     ///
     /// Fails when the escaped literal exceeds the size limit.
-    pub fn literal(name: &str, literal: &str) -> Result<Self, regex::Error> {
-        Self::new(name, &format!("(?i){}", regex::escape(literal)))
+    pub fn literal(name: &str, literal: &str) -> Result<Self, PatternError> {
+        Self::new(name, &format!("(?i){}", escaped(literal)))
     }
 
     /// Its name, which its marker carries.
@@ -101,7 +103,8 @@ impl RedactionRule {
     /// The first non-empty match in `text` from `from`.
     pub(crate) fn next_span(&self, text: &str, mut from: usize) -> Option<(usize, usize)> {
         loop {
-            let found = self.regex.find_at(text, from)?;
+            let ahead = Input::new(text).span(from..text.len());
+            let found = self.regex.search(&ahead)?;
             if !found.is_empty() {
                 return Some((found.start(), found.end()));
             }
@@ -111,27 +114,28 @@ impl RedactionRule {
 
     /// The end of the non-empty match `text` starts with, if it has one.
     pub(crate) fn span_at_start(&self, text: &str) -> Option<usize> {
-        let anchored = self
-            .anchored
-            .get_or_init(|| compile(&format!(r"\A(?:{})", self.regex.as_str())).ok());
-        match anchored {
-            Some(regex) => regex.find(text).map(|m| m.end()).filter(|end| *end > 0),
-            // A pattern the anchor puts past the size limit is searched
-            // as it is.
-            None => self
-                .next_span(text, 0)
-                .filter(|(start, _)| *start == 0)
-                .map(|(_, end)| end),
-        }
+        let start = Input::new(text).anchored(Anchored::Yes);
+
+        self.regex
+            .search(&start)
+            .map(|found| found.end())
+            .filter(|end| *end > 0)
     }
 }
 
-/// `pattern` compiled within the size limit.
-fn compile(pattern: &str) -> Result<Regex, regex::Error> {
-    RegexBuilder::new(pattern)
-        .size_limit(SIZE_LIMIT)
-        .dfa_size_limit(SIZE_LIMIT)
-        .build()
+/// The pattern that matches `literal` alone: each ASCII punctuation
+/// character escaped, but `<` and `>`, which mean themselves and are word
+/// boundaries escaped.
+fn escaped(literal: &str) -> String {
+    let mut out = String::with_capacity(literal.len());
+    for c in literal.chars() {
+        if c.is_ascii_punctuation() && !matches!(c, '<' | '>') {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+
+    out
 }
 
 /// The rule set, compiled.
@@ -139,7 +143,7 @@ fn compile(pattern: &str) -> Result<Regex, regex::Error> {
 /// # Errors
 ///
 /// Fails when a rule does not compile, which its unit test rules out.
-pub fn rule_set() -> Result<Vec<RedactionRule>, regex::Error> {
+pub fn rule_set() -> Result<Vec<RedactionRule>, PatternError> {
     RULE_SET
         .iter()
         .map(|(name, pattern)| RedactionRule::new(name, pattern))

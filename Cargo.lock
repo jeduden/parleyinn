@@ -1271,7 +1271,7 @@ dependencies = [
 name = "redaction"
 version = "0.0.0"
 dependencies = [
- "regex",
+ "regex-automata",
  "serde_json",
  "testkit",
 ]

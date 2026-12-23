@@ -36,9 +36,10 @@ serde_json = "1.0.151"
 sha2 = "0.11.1"
 # DPAPI, the last error and the registry, for the platform shim alone (ADR-2610171300, ADR-2610171301).
 windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_System_Registry"] }
-# Linear-time matching, Unicode classes and the literal fast paths
-# kept, nothing else (ADR-2610161200).
-regex = { version = "1.13.1", default-features = false, features = ["std", "unicode", "perf"] }
+# The engine under the regex crate, whose automaton a long line's
+# patterns are walked over (ADR-2612232245): one pattern's search, its
+# Unicode classes and the literal and lazy-DFA fast paths; no full DFA.
+regex-automata = { version = "0.4.18", default-features = false, features = ["std", "unicode", "meta", "hybrid", "nfa-backtrack", "dfa-onepass", "perf-inline", "perf-literal"] }
 # The events and their macros only: no proc-macro attributes, no log
 # bridge (ADR-2610161201).
 tracing = { version = "0.1.44", default-features = false, features = ["std"] }

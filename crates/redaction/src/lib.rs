@@ -9,6 +9,7 @@
 
 use std::fmt;
 
+use regex_automata::meta::BuildError;
 use serde_json::Value;
 
 pub mod account;
@@ -20,7 +21,7 @@ use account::HarnessAccountIdentifiers;
 use rule::{RedactionRule, rule_set};
 
 /// Why a pattern does not compile, or compiles past the size limit.
-pub type PatternError = regex::Error;
+pub type PatternError = Box<BuildError>;
 
 /// The rule name of the principal's `n`th redaction pattern, from 1.
 #[must_use]
@@ -34,7 +35,7 @@ pub fn extra_pattern(n: usize) -> String {
 pub struct PatternRefused {
     /// The rule name it would have had.
     pub rule: String,
-    pub source: regex::Error,
+    pub source: PatternError,
 }
 
 impl fmt::Display for PatternRefused {
@@ -107,7 +108,7 @@ impl Redactor {
     ///
     /// Fails when the rule set does not compile, which its unit test
     /// rules out.
-    pub fn new(extra_patterns: &[String]) -> Result<(Self, Vec<PatternRefused>), regex::Error> {
+    pub fn new(extra_patterns: &[String]) -> Result<(Self, Vec<PatternRefused>), PatternError> {
         let mut rules = rule_set()?;
         let mut refused = Vec::new();
         for (n, pattern) in (1..).zip(extra_patterns) {
@@ -127,7 +128,7 @@ impl Redactor {
     /// # Errors
     ///
     /// Fails when an identifier is too long to compile.
-    pub fn with_identifiers(&self, ids: &HarnessAccountIdentifiers) -> Result<Self, regex::Error> {
+    pub fn with_identifiers(&self, ids: &HarnessAccountIdentifiers) -> Result<Self, PatternError> {
         let set = rule::RULE_SET.len().min(self.rules.len());
         let mut rules = self.rules[..set].to_vec();
         rules.extend(ids.rules()?);

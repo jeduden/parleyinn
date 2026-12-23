@@ -111,9 +111,19 @@ fn a_literal_rule_ignores_case() {
 }
 
 #[test]
-fn a_pattern_the_anchor_cannot_compile_is_searched_as_it_is() {
+fn a_literal_rule_takes_every_character_as_itself() {
+    let every: String = (' '..='~').chain("\n\té😀".chars()).collect();
+    let rule = RedactionRule::literal("organization_id", &every).unwrap();
+
+    let text = format!("x{every}y");
+    let spans: Vec<_> = rule.spans(&text, 0).collect();
+
+    assert_eq!(spans, [(1, every.len() + 1)]);
+}
+
+#[test]
+fn a_start_is_matched_only_where_the_text_starts() {
     let rule = RedactionRule::new("ACME", "ACME-[0-9]").unwrap();
-    rule.anchored.set(None).unwrap();
 
     assert_eq!(rule.span_at_start("ACME-1 ACME-2"), Some(6));
     assert_eq!(rule.span_at_start("x ACME-1"), None);

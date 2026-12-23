@@ -23,7 +23,7 @@ use serde_json::Value;
 /// its reach when it joined (plan 2609292012, phase 1). `cargo
 /// metadata` resolves every platform and unifies features across the
 /// workspace, so the list holds a few crates a given build leaves out.
-const REACHABLE: [&str; 89] = [
+const REACHABLE: [&str; 88] = [
     // The core's own library crates, each with the same clippy bans.
     "administration",
     "allowed_root",
@@ -116,9 +116,8 @@ const REACHABLE: [&str; 89] = [
     "itoa",
     "memchr",
     "zmij",
-    // Redaction's patterns (ADR-2610161200): compiling patterns and
-    // matching text in memory, in linear time.
-    "regex",
+    // Redaction's patterns (ADR-2612232245): compiling patterns and
+    // matching text in memory.
     "regex-automata",
     "regex-syntax",
     "aho-corasick",
