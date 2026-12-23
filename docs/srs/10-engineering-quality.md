@@ -634,6 +634,8 @@ No B1, B2 or B3 component MAY be built past a prototype before that ADR is
 accepted.
 Prototype code MUST be provably absent from release artifacts and from every
 tagged release.
+[ADR-2612220801](../adr/ADR-2612220801-reject-ed25519-only-objects.md)
+records PRV-19's place in this list.
 
 ### ENG-34
 

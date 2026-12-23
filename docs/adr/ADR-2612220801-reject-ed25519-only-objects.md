@@ -68,5 +68,6 @@ approved this record on 23 December 2026, in a [PR comment][ok]. They
 also consented there to the change of ENG-29. That change is in
 docs/srs/10-engineering-quality.md. The comment names ADR-2612220800.
 That was this record's id then. Another record on main now has it.
+The text approved is that of commit 669a5e1a.
 
 [ok]: https://github.com/jeduden/parleyinn/pull/286#issuecomment-8006947720
