@@ -21,6 +21,9 @@
 //!   holding that inception holds its certificate record, as each
 //!   certificate record there names a seat that key certified;
 //! - trusted provenance only in device seats;
+//! - each create room act's room id, which derives from its seat's key
+//!   and the nonce it records, one that does not being shown void
+//!   (LANE-35);
 //! - every origin the store keeps against a fresh derivation (PRV-13);
 //! - every writer's segments, which tile its log, only its newest open,
 //!   none of a newer format version (REC-19, ADM-05); every payload.
@@ -68,6 +71,11 @@ pub struct Report {
     /// Each writer's open segment: a writer chain that ended without a
     /// closed segment, unless its writer still appends (REC-19).
     pub open_segments: Vec<Segment>,
+    /// Each create room act whose room id does not derive from its
+    /// seat's key and the nonce it records, or is not its seat's room:
+    /// void and shown, never a failure (LANE-35). The personal room's
+    /// genesis act fails verification instead, as the node's own.
+    pub void_create_room_acts: Vec<Address>,
 }
 
 /// A seat as `parinn verify` reports it: everything but its writer read
@@ -486,7 +494,32 @@ pub fn verify(store: &Store, node_key: &PublicKey) -> Result<Report, VerifyError
         rooms: certs.iter().map(|(w, c)| (*w, c.room)).collect(),
         seats: certs.iter().map(|(w, c)| seat_report(*w, c)).collect(),
         open_segments,
+        void_create_room_acts: void_create_room_acts(&certs, &held),
     })
+}
+
+/// The create room acts that name a room their seat does not derive.
+fn void_create_room_acts(
+    certs: &BTreeMap<WriterId, SeatCertificate>,
+    held: &BTreeMap<WriterId, Vec<Stored>>,
+) -> Vec<Address> {
+    let mut void = Vec::new();
+    for (writer, log) in held {
+        let acts = log
+            .iter()
+            .filter(|s| s.link.header.kind == EventKind::CreateRoom);
+        for stored in acts {
+            let derived = certs
+                .get(writer)
+                .zip(stored.content.as_ref())
+                .is_some_and(|(cert, act)| derived_room(&cert.seat_key, act) == Some(cert.room));
+            if !derived {
+                void.push(stored.link.header.address);
+            }
+        }
+    }
+
+    void
 }
 
 /// The ranges the tombstones of the record cover, each checked against
