@@ -39,7 +39,7 @@ Not landed:
   event or a result receipt hybrid. Phase 6, pull request #286, writes
   PRV-19 for that.
 - Phase 5 linked `ml-dsa` and accepted its ADR, ADR-2612081000.
-  Nothing in the core calls it yet.
+  Phase 7's recovery key is its first caller in the core.
 
 Reused: the `sha2` crate already in the core, the key and record crates,
 the golden home's `regenerate` test, and the store's refusal of an
@@ -116,22 +116,23 @@ footer: |
 
 ?>
 
-| #   | Status | Phase                                                                                                                                                                                                                                      |
-| --- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 1   | ✅     | [The commitment is SHA-384 and names its hash](phase-1.md)                                                                                                                                                                                 |
-|     | ↳      | The commitment is HMAC-SHA-384 and reads `sha384:`. The record crate has a record digest type whose text names its hash. Merged in pull request #287.                                                                                      |
-| 2   | ✅     | [The hash chain is SHA-384 and an unknown hash is refused](phase-2.md)                                                                                                                                                                     |
-|     | ↳      | Each writer's hash chain is SHA-384 and names its hash. A digest of another hash, and a store of an older encoding, are refused, counted, audited and exit 3.                                                                              |
-| 3   | ✅     | [Canonical digests are SHA-384](phase-3.md)                                                                                                                                                                                                |
-|     | ↳      | The search index's canonical digest and a tombstone's commitments digest are SHA-384. `parinn verify` refuses a tombstone digest of another hash, counted, audited and exit 3.                                                             |
-| 4   | ✅     | [Every key and signature names its algorithm](phase-4.md)                                                                                                                                                                                  |
-|     | ↳      | Public keys, signatures and key seeds read `ed25519:<hex>`, and a seat certificate and a key event hold a signature list. A refused one is counted as `algorithm_refused`. Result receipts and the key list keep their form until phase 9. |
-| 5   | ✅     | [ML-DSA-87 is linked into the core](phase-5.md)                                                                                                                                                                                            |
-|     | ↳      | ml-dsa 0.1.3 is linked into the key crate and ADR-2612081000 is accepted. Unit tests hold it to NIST's ACVP vectors. A debug build needs more than 1 MiB of stack to sign, so its first caller in the core needs a thread sized for it.    |
-| 6   | 🔳     | [The hybrid requirements are in the SRS](phase-6.md)                                                                                                                                                                                       |
-| 7   | 🔲     | [The recovery key is a composite](phase-7.md)                                                                                                                                                                                              |
-| 8   | 🔲     | [Device keys, certificates and key events are hybrid](phase-8.md)                                                                                                                                                                          |
-| 9   | 🔲     | [Result receipts are hybrid](phase-9.md)                                                                                                                                                                                                   |
+| #   | Status | Phase                                                                                                                                                                                                                                                                   |
+| --- | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | ✅     | [The commitment is SHA-384 and names its hash](phase-1.md)                                                                                                                                                                                                              |
+|     | ↳      | The commitment is HMAC-SHA-384 and reads `sha384:`. The record crate has a record digest type whose text names its hash. Merged in pull request #287.                                                                                                                   |
+| 2   | ✅     | [The hash chain is SHA-384 and an unknown hash is refused](phase-2.md)                                                                                                                                                                                                  |
+|     | ↳      | Each writer's hash chain is SHA-384 and names its hash. A digest of another hash, and a store of an older encoding, are refused, counted, audited and exit 3.                                                                                                           |
+| 3   | ✅     | [Canonical digests are SHA-384](phase-3.md)                                                                                                                                                                                                                             |
+|     | ↳      | The search index's canonical digest and a tombstone's commitments digest are SHA-384. `parinn verify` refuses a tombstone digest of another hash, counted, audited and exit 3.                                                                                          |
+| 4   | ✅     | [Every key and signature names its algorithm](phase-4.md)                                                                                                                                                                                                               |
+|     | ↳      | Public keys, signatures and key seeds read `ed25519:<hex>`, and a seat certificate and a key event hold a signature list. A refused one is counted as `algorithm_refused`. Result receipts and the key list keep their form until phase 9.                              |
+| 5   | ✅     | [ML-DSA-87 is linked into the core](phase-5.md)                                                                                                                                                                                                                         |
+|     | ↳      | ml-dsa 0.1.3 is linked into the key crate and ADR-2612081000 is accepted. Unit tests hold it to NIST's ACVP vectors. A debug build needs more than 1 MiB of stack to sign, so its first caller in the core needs a thread sized for it.                                 |
+| 6   | 🔳     | [The hybrid requirements are in the SRS](phase-6.md)                                                                                                                                                                                                                    |
+| 7   | ✅     | [The recovery key is a composite](phase-7.md)                                                                                                                                                                                                                           |
+|     | ↳      | A node mints an Ed25519 and an ML-DSA-87 key as its recovery key, and `minted` commits to both by one `sha384:` digest that names the algorithm set. A classical-only commitment or key store entry is refused, counted as `algorithm_refused`, and says to regenerate. |
+| 8   | 🔲     | [Device keys, certificates and key events are hybrid](phase-8.md)                                                                                                                                                                                                       |
+| 9   | 🔲     | [Result receipts are hybrid](phase-9.md)                                                                                                                                                                                                                                |
 <?/catalog?>
 
 ## Acceptance Criteria

@@ -1,7 +1,7 @@
 ---
 n: 7
 title: "The recovery key is a composite"
-status: "🔲"
+status: "✅"
 result: false
 ---
 # Phase 7: the recovery key is a composite
