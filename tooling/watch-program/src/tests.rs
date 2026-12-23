@@ -452,3 +452,14 @@ fn a_scratch_folder_that_cannot_be_removed_is_an_error() {
 
     assert_eq!(error.kind(), io::ErrorKind::NotFound);
 }
+
+#[test]
+fn a_check_not_restricted_ends_as_not_run_and_keeps_its_cause() {
+    use std::error::Error as _;
+    let cause = lock::RestrictError::NotStarted(io::Error::other("gone"));
+    let error = Error::Restrict(cause);
+
+    assert_eq!(error.to_string(), "cannot start the restricted check");
+    assert_eq!(error.source().unwrap().to_string(), "gone");
+    assert_eq!(error.status(), 125);
+}

@@ -210,3 +210,33 @@ fn a_program_the_input_list_does_not_name_is_a_failed_check() {
     assert_eq!(status, NOT_STARTED);
     assert_eq!(reasons(&report), [Reason::Failed]);
 }
+
+#[test]
+fn a_check_that_cannot_start_for_another_reason_is_an_error() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = TempDir::new().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let script = root.join("script").display().to_string();
+    fs::write(&script, "#!/nonexistent\n").unwrap();
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+    let earlier = root.join("earlier.json");
+    let text = format!(
+        r#"{{"complete":true,"opened":{{}},
+            "programs":{{{script:?}:{{"interpreter":null,"loader":null}}}}}}"#
+    );
+    fs::write(&earlier, text).unwrap();
+    fs::create_dir_all(root.join("proc/fd")).unwrap();
+    let checkout = root.display().to_string();
+    let args = ["--checkout", &checkout, "--report", "r", "--", &script];
+    let options = Options::parse(args.map(str::to_owned)).unwrap();
+    let temp = root.as_os_str().to_owned();
+    let host = Host {
+        var: move |name: &str| (name == "TMPDIR").then(|| temp.clone()),
+        run: (),
+        process: &root.join("proc"),
+    };
+
+    let error = run(&options, &earlier, &checkout, &host).unwrap_err();
+
+    assert_eq!(error.to_string(), "cannot start the restricted check");
+}

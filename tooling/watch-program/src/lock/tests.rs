@@ -124,3 +124,17 @@ fn a_rule_that_cannot_be_made_starts_nothing() {
     assert!(std::error::Error::source(&error).is_some());
     assert!(std::error::Error::source(&RestrictError::NotRestricted(None)).is_none());
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_lock_the_kernel_took_only_in_part_is_none() {
+    use landlock::RulesetStatus;
+    assert!(enforced(RulesetStatus::FullyEnforced).is_ok());
+    for status in [RulesetStatus::PartiallyEnforced, RulesetStatus::NotEnforced] {
+        let error = enforced(status).unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "cannot restrict the check to its input list"
+        );
+    }
+}

@@ -114,7 +114,7 @@ pub fn spawn(allowed: &Allowed, command: &mut Command) -> Result<Child, Restrict
 fn restrict(allowed: &Allowed) -> Result<(), RestrictError> {
     use landlock::{
         AccessFs, BitFlags, CompatLevel, Compatible, PathBeneath, PathFd, Ruleset, RulesetAttr,
-        RulesetCreated, RulesetCreatedAttr, RulesetStatus,
+        RulesetCreated, RulesetCreatedAttr,
     };
 
     fn not_restricted(e: impl std::error::Error + Send + Sync + 'static) -> RestrictError {
@@ -142,10 +142,9 @@ fn restrict(allowed: &Allowed) -> Result<(), RestrictError> {
     // `Refer` on the root keeps a rename from one folder to another
     // working: the kernel refuses one that would gain a right.
     ruleset = add(ruleset, Path::new("/"), AccessFs::Refer.into())?;
-    for path in DEVICES.iter().chain(SYSTEM).map(Path::new) {
-        if path.exists() {
-            ruleset = add(ruleset, path, read)?;
-        }
+    let system = DEVICES.iter().chain(SYSTEM).map(Path::new);
+    for path in system.filter(|path| path.exists()) {
+        ruleset = add(ruleset, path, read)?;
     }
     for path in &allowed.read {
         ruleset = add(ruleset, path, read)?;
@@ -154,7 +153,13 @@ fn restrict(allowed: &Allowed) -> Result<(), RestrictError> {
         ruleset = add(ruleset, path, run)?;
     }
     let status = ruleset.restrict_self().map_err(not_restricted)?;
-    if status.ruleset == RulesetStatus::FullyEnforced {
+    enforced(status.ruleset)
+}
+
+/// Only a lock the kernel took whole is one.
+#[cfg(target_os = "linux")]
+fn enforced(status: landlock::RulesetStatus) -> Result<(), RestrictError> {
+    if status == landlock::RulesetStatus::FullyEnforced {
         Ok(())
     } else {
         Err(RestrictError::NotRestricted(None))
