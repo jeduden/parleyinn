@@ -583,6 +583,23 @@ fn a_writer_that_names_no_run_keeps_only_what_bears_on_an_end() {
 }
 
 #[test]
+fn what_a_line_before_the_first_naming_one_says_is_of_the_run_it_names() {
+    let report = Marks {
+        run: None,
+        ..reports(1, "c")
+    };
+    let logs = [
+        log(1, vec![report, line(None, 2)]),
+        log(2, vec![line(Some("a"), 1)]),
+    ];
+
+    assert_eq!(
+        due(&logs, &[]),
+        [end(at(2, 1), Cause::SubagentResult, Some(at(1, 1)))]
+    );
+}
+
+#[test]
 fn spans_read_page_by_page_are_those_of_the_whole_logs() {
     let mut held = Held::reported();
     let writer = held.logs()[0].writer;
