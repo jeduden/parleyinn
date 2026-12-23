@@ -402,7 +402,7 @@ Feature: Record (REC)
       | the home is part of a cloned runner image on macOS, whose hardware UUID differs |
       | the home is a copied volume on Windows, whose MachineGuid differs               |
 
-  @REC-25 @P1 @I1 @I10 @pending
+  @REC-25 @P1 @I1 @I10
   Scenario: closed segments are merged later, outside every hook budget, so a writer has at most 48 segments a day
     Given an isolated ParleyInn home
     And a writer that closed 200 segments during one day of activity

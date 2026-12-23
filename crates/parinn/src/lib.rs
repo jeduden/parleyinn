@@ -926,6 +926,7 @@ mod installed;
 mod licenses;
 mod log_destination;
 pub use log_destination::command_structured_log;
+mod merge;
 mod pin;
 mod purge;
 mod quarantine;
