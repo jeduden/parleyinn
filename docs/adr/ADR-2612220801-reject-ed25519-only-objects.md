@@ -68,6 +68,16 @@ approved this record on 23 December 2026, in a [PR comment][ok]. They
 also consented there to the change of ENG-29. That change is in
 docs/srs/10-engineering-quality.md. The comment names ADR-2612220800.
 That was this record's id then. Another record on main now has it.
-The text approved is that of commit 669a5e1a.
+The text approved is that of commit
+669a5e1aeeffeaff0a4a679631f7ebbbf33caff1. Apart from merges of main,
+these changed since:
+
+- this record's status, its summary and this section;
+- a sentence in ENG-29 and in PRV-19 that points to this record;
+- ENG-42 and its scenario now define the device key list's lines;
+- ENG-43's scenario names that list;
+- PRV-19 and its scenario say "sandbox signer";
+- the domain model words the composite seat key's exception inside the
+  definition of a composite, and shortens that page's summary.
 
 [ok]: https://github.com/jeduden/parleyinn/pull/286#issuecomment-8006947720

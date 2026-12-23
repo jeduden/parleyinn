@@ -2,7 +2,7 @@
 title: "Seats and keys"
 order: "06"
 summary: >-
-  Seats and the keys behind them: run and device seats, room and seat ids, seat, device, principal and token keys, key events and key event logs, recovery keys, key stores, certificates, access tokens, authenticators and CI keys.
+  Seats and their keys: run and device seats, room and seat ids, seat, device, principal and token keys, key events and key event logs, recovery keys, hybrid signatures, key stores, certificates, access tokens, authenticators and CI keys.
 ---
 # Seats and keys
 
@@ -130,9 +130,9 @@ summary: >-
   bytes, each naming its algorithm, the bytes naming the algorithm set. A node
   takes the set a signature needs from what the signing key declared, never from
   the signed object, and accepts the signature only when every signature of that
-  set verifies. A **composite** key is an Ed25519 key paired with an ML-DSA-87
-  key, with one fingerprint covering both; only a composite seat key's
-  post-quantum half may be of another algorithm REC-30's registry names. Every
+  set verifies. A **composite** key is an Ed25519 key paired with a post-quantum
+  key, ML-DSA-87 except for a seat key, whose post-quantum half is of an
+  algorithm REC-30's registry names; one fingerprint covers both. Every
   signature whose format ParleyInn defines is hybrid but a short-term seal and
   a seat key's countersignature of its seat certificate, so every key that
   makes one is a composite: device keys, principal keys, token keys, recovery

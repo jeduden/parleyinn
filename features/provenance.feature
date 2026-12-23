@@ -459,7 +459,7 @@ Feature: Provenance and trust (PRV)
     And every setting and managed-policy listing ParleyInn reads is at its most permissive
     When ParleyInn starts for the first time
     Then the device key is a composite of an Ed25519 key and an ML-DSA-87 key, and its fingerprint covers both
-    And each principal key, token key, confirmation key, sandbox signer key and CI key the node accepts is such a composite too
+    And each principal key, token key, confirmation key, sandbox signer and CI key the node accepts is such a composite too
     And its seat certificates and key events carry both signatures over the same bytes, naming the algorithm set
     And the seat certificate of a composite seat key, or a seat-key rotation carrying the replaced seat key's own Ed25519 and post-quantum signatures beside the new key's, covers both its public keys
     And a seat certificate or seat-key rotation that leaves either public key out is rejected, counted and audited
