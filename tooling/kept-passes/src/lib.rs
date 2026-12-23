@@ -7,9 +7,12 @@
 //! running the check watched.
 
 mod digest;
+mod error;
 mod facts;
+mod files;
 #[cfg(test)]
 mod testing;
 
 pub use digest::Digest;
+pub use error::Error;
 pub use facts::{ABSENT, Fact, InputList, Kind, Names, Tree};

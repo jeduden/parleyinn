@@ -130,7 +130,7 @@ impl InputList {
     /// Whether `now` differs from this list, and only in the contents of
     /// files that are there in both.
     #[must_use]
-    pub fn differs_in_contents_only(&self, now: &Self) -> bool {
+    pub(crate) fn differs_in_contents_only(&self, now: &Self) -> bool {
         let contents = |was: &Fact, is: &Fact| {
             was.kind == Kind::File && was.value != ABSENT && is.value != ABSENT
         };
