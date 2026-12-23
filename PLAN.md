@@ -36,6 +36,7 @@ empty: |
 | 2611280904 | opus   | [Checks and review on the editing node, verified on GitHub](plan/2611280904_review-receipts/plan.md)                                 |
 | 2612141057 | opus   | [Sandbox slice: ParleyInn beside the agent in its own sandbox](plan/2612141057_sandbox-buddy-slice/plan.md)                          |
 | 2612220753 | opus   | [The post-quantum format break](plan/2612220753_post-quantum-format-break/plan.md)                                                   |
+| 2612220757 | opus   | [The record is encoded as MessagePack](plan/2612220757_messagepack-record-encoding/plan.md)                                          |
 <?/catalog?>
 
 ## All plans
@@ -98,5 +99,5 @@ empty: |
 | 2612141057 | 🔳     | opus   | [Sandbox slice: ParleyInn beside the agent in its own sandbox](plan/2612141057_sandbox-buddy-slice/plan.md)                          |
 | 2612210710 | 🔲     | opus   | [Move agent instructions into skills the review loads](plan/2612210710_review-agents-load-skills.md)                                 |
 | 2612220753 | 🔳     | opus   | [The post-quantum format break](plan/2612220753_post-quantum-format-break/plan.md)                                                   |
-| 2612220757 | 🔲     | opus   | [The record is encoded as MessagePack](plan/2612220757_messagepack-record-encoding/plan.md)                                          |
+| 2612220757 | 🔳     | opus   | [The record is encoded as MessagePack](plan/2612220757_messagepack-record-encoding/plan.md)                                          |
 <?/catalog?>
