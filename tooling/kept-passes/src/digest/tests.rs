@@ -23,6 +23,9 @@ fn text_that_is_no_digest_does_not_parse() {
 fn serde_writes_and_reads_the_hex() {
     let json = serde_json::to_string(&Digest::of(b"abc")).unwrap();
     assert_eq!(json, format!("\"{ABC}\""));
-    assert_eq!(serde_json::from_str::<Digest>(&json).unwrap(), Digest::of(b"abc"));
+    assert_eq!(
+        serde_json::from_str::<Digest>(&json).unwrap(),
+        Digest::of(b"abc")
+    );
     assert!(serde_json::from_str::<Digest>("\"zz\"").is_err());
 }

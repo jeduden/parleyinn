@@ -55,7 +55,10 @@ fn entries_are_sorted_and_leave_temporaries_out() {
     }
     let want = [dir.path().join("a"), dir.path().join("b")];
     assert_eq!(entries(dir.path()).unwrap(), want);
-    assert_eq!(entries(&dir.path().join("none")).unwrap(), Vec::<PathBuf>::new());
+    assert_eq!(
+        entries(&dir.path().join("none")).unwrap(),
+        Vec::<PathBuf>::new()
+    );
     assert!(entries(&dir.path().join("a")).is_err());
 }
 
@@ -67,4 +70,11 @@ fn a_file_already_removed_is_removed() {
     remove(&path).unwrap();
     remove(&path).unwrap();
     assert!(remove(dir.path()).is_err());
+}
+
+#[test]
+fn a_temporary_in_a_folder_that_is_gone_is_an_error() {
+    let dir = TempDir::new().unwrap();
+    let error = create_temporary(&dir.path().join("none")).unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::NotFound);
 }

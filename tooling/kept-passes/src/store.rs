@@ -188,8 +188,7 @@ impl Entry<'_> {
     /// Whether `tree` holds every fact of a remembered failure, and
     /// whether one could not be read.
     fn failure_on(&self, tree: &dyn Tree) -> Result<(bool, bool), Error> {
-        let (failures, corrupt) =
-            self.readable(kept::read_failures(&self.path("failures"))?)?;
+        let (failures, corrupt) = self.readable(kept::read_failures(&self.path("failures"))?)?;
         for failure in failures {
             if failure.holds(tree).map_err(Error::Tree)? {
                 return Ok((true, corrupt));

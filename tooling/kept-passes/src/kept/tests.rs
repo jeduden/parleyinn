@@ -115,3 +115,13 @@ fn a_folder_that_cannot_be_used_is_an_error() {
     assert!(write_failure(&plain, &named(1)).is_err());
     assert!(read_failures(&plain).is_err());
 }
+
+/// A link to nothing lists like an entry another process has removed.
+#[cfg(unix)]
+#[test]
+fn an_entry_removed_since_it_was_listed_is_not_corrupt() {
+    let dir = TempDir::new().unwrap();
+    std::os::unix::fs::symlink(dir.path().join("none"), dir.path().join("gone")).unwrap();
+    let failures = read_failures(dir.path()).unwrap();
+    assert_eq!((failures.found.len(), failures.corrupt), (0, 0));
+}

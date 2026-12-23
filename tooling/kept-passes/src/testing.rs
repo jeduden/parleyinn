@@ -36,7 +36,10 @@ impl FakeTree {
 
 impl Tree for FakeTree {
     fn found(&self, kind: Kind, name: &str) -> io::Result<String> {
-        let held = self.0.as_ref().ok_or_else(|| io::Error::other("unreadable"))?;
+        let held = self
+            .0
+            .as_ref()
+            .ok_or_else(|| io::Error::other("unreadable"))?;
         let found = held.get(&(kind, name.to_owned()));
         Ok(found.map_or(ABSENT, String::as_str).to_owned())
     }

@@ -136,7 +136,9 @@ fn anything_else_that_differs_is_run_watched() {
         facts("2", "file", "C"),
         facts("1", ABSENT, "en"),
     ] {
-        let lookup = world.store.lookup(&check(), &FakeTree::new(&borrowed(&now)));
+        let lookup = world
+            .store
+            .lookup(&check(), &FakeTree::new(&borrowed(&now)));
         assert_eq!(lookup.unwrap(), Lookup::Watched(Refusal::FactsDiffer));
     }
     assert_eq!(world.events(), [Event::Refused(Refusal::FactsDiffer); 3]);
@@ -209,7 +211,11 @@ fn a_pass_after_a_failure_on_the_same_facts_stops_the_check() {
     let world = World::new();
     assert_eq!(world.fail("1"), Keeping::NotKept(vec![NotKept::Failed]));
     assert_eq!(world.keep("1"), Keeping::Stopped(Stop::PassAfterFailure));
-    assert!(world.events().contains(&Event::Stopped(Stop::PassAfterFailure)));
+    assert!(
+        world
+            .events()
+            .contains(&Event::Stopped(Stop::PassAfterFailure))
+    );
     assert_stopped(&world);
 }
 
@@ -250,7 +256,10 @@ fn a_tree_that_holds_a_kept_pass_and_a_failure_stops_the_check() {
     world.keep("1");
     let other = list(&[(Kind::Folder, "tests", "a b")]);
     let elsewhere = FakeTree::new(&[(Kind::Folder, "tests", "a b")]);
-    world.store.keep(&check(), &failed(other), &elsewhere).unwrap();
+    world
+        .store
+        .keep(&check(), &failed(other), &elsewhere)
+        .unwrap();
     let source = facts("1", ABSENT, "C");
     let mut both = borrowed(&source);
     both.push((Kind::Folder, "tests", "a b"));
@@ -264,13 +273,14 @@ fn a_tree_that_holds_a_kept_pass_and_a_failure_stops_the_check() {
 fn a_dropped_set_of_names_keeps_its_passes_for_its_return() {
     let world = World::new();
     let named = |n: usize| list(&[(Kind::File, &format!("f{n}"), "1")]);
-    let all: Vec<_> = (0..9)
-        .map(|n| (Kind::File, format!("f{n}"), "1"))
-        .collect();
+    let all: Vec<_> = (0..9).map(|n| (Kind::File, format!("f{n}"), "1")).collect();
     let all: Vec<_> = all.iter().map(|(k, n, v)| (*k, n.as_str(), *v)).collect();
     let here = FakeTree::new(&all);
     for n in 0..9 {
-        world.store.keep(&check(), &passed(named(n)), &here).unwrap();
+        world
+            .store
+            .keep(&check(), &passed(named(n)), &here)
+            .unwrap();
     }
     let only_first = FakeTree::new(&[(Kind::File, "f0", "1")]);
     let lookup = |tree: &FakeTree| world.store.lookup(&check(), tree).unwrap();
@@ -301,7 +311,9 @@ fn a_corrupt_pass_answers_nothing_and_is_counted() {
 fn a_corrupt_input_list_answers_nothing_and_is_counted() {
     let world = World::new();
     world.keep("1");
-    let slot = world.folder("lists").join(input("1").names().digest().to_string());
+    let slot = world
+        .folder("lists")
+        .join(input("1").names().digest().to_string());
     fs::write(slot, "{").unwrap();
     assert_eq!(world.lookup("1"), Lookup::Watched(Refusal::Corrupt));
     assert_eq!(world.events()[0], Event::Corrupt);
@@ -312,7 +324,9 @@ fn a_failure_that_cannot_be_read_lets_nothing_be_reused_or_kept() {
     let world = World::new();
     world.keep("1");
     world.fail("3");
-    let failure = world.folder("failures").join(input("3").digest().to_string());
+    let failure = world
+        .folder("failures")
+        .join(input("3").digest().to_string());
     fs::write(failure, "{").unwrap();
     assert_eq!(world.lookup("1"), Lookup::Watched(Refusal::Corrupt));
     assert_eq!(world.keep("2"), Keeping::NotKept(vec![NotKept::Corrupt]));
@@ -342,6 +356,10 @@ fn a_tree_or_a_store_that_cannot_be_used_is_an_error() {
     fs::write(&plain, "").unwrap();
     let store = Store::new(plain);
     assert!(store.lookup(&check(), &tree("1")).is_err());
-    assert!(store.keep(&check(), &passed(input("1")), &tree("1")).is_err());
+    assert!(
+        store
+            .keep(&check(), &passed(input("1")), &tree("1"))
+            .is_err()
+    );
     assert!(store.counts().is_err());
 }

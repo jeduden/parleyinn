@@ -87,9 +87,8 @@ pub struct Counted {
 /// Appends `counted` to the log at `path` in one write, so the lines of
 /// two processes do not mix.
 pub(crate) fn append(path: &Path, counted: &Counted) -> Result<(), Error> {
-    if let Some(folder) = path.parent() {
-        fs::create_dir_all(folder).map_err(Error::at(folder))?;
-    }
+    let folder = path.parent().unwrap_or(Path::new("."));
+    fs::create_dir_all(folder).map_err(Error::at(folder))?;
     let mut line = serde_json::to_vec(counted)
         .map_err(io::Error::from)
         .map_err(Error::at(path))?;
