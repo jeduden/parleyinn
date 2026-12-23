@@ -454,9 +454,8 @@ summary: >-
   PRV-13
 - **3.1-draft**, 2026-12-22: ENG-27: CI injects every drift on each push to
   main and, on a pull request, at least every drift the change can affect
-- **3.2-draft**, 2026-12-22: SEC-05: a transcript is read at most 64 MiB of
-  whole lines at a time, and a long line may be kept whole in memory while it is
-  redacted and classified, on the stakeholder's ruling
+- **3.2-draft**, 2026-12-22: SEC-05: a long transcript line may be kept whole in
+  memory while it is redacted and classified, whatever its length
 
 ## How to read this document
 

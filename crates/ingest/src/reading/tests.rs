@@ -313,3 +313,29 @@ fn refused_copies_are_cut_to_the_offsets_a_transaction_covers() {
     assert_eq!(super::refused_from(&refused, 10, 30), &refused[1..]);
     assert!(super::refused_from(&refused, 21, u64::MAX).is_empty());
 }
+
+#[test]
+fn a_failed_recording_after_a_failed_append_is_said_beside_it() {
+    let failed = |name: &str| crate::IngestError::Waits {
+        name: name.to_owned(),
+    };
+
+    let ok: Result<u8, _> = super::settled(Ok(()), Ok(1));
+    let append = super::settled(Err(failed("a")), Ok(1)).unwrap_err();
+    let say = super::settled::<u8>(Ok(()), Err(failed("b"))).unwrap_err();
+    let both = super::settled::<u8>(Err(failed("a")), Err(failed("b"))).unwrap_err();
+
+    assert_eq!(ok.unwrap(), 1);
+    assert_eq!(append.to_string(), failed("a").to_string());
+    assert_eq!(say.to_string(), failed("b").to_string());
+    assert_eq!(
+        both.to_string(),
+        format!(
+            "{}; and what the recorded lines say was not recorded: {}",
+            failed("a"),
+            failed("b")
+        )
+    );
+    assert!(std::error::Error::source(&both).is_some());
+    assert!(!both.position_moved(), "a retry would read neither again");
+}

@@ -76,10 +76,9 @@ s).
 - Traces: I9
 
 ParleyInn MUST enforce input limits: hook stdin ≤ 1 MiB and JSON nesting depth ≤
-64. It MUST read a transcript at most 64 MiB of whole lines at a time, reading a
-longer line alone. A transcript line MAY be kept whole in memory while it is
-redacted and classified; content above the payload threshold MUST go to the
-payload store.
+64. A transcript line MAY be kept whole in memory while it is redacted and
+classified, whatever its length, so that no line is lost (I1); content above the
+payload threshold MUST go to the payload store.
 
 ### SEC-06
 

@@ -211,6 +211,13 @@ pub enum IngestError {
         lines: usize,
         source: StoreError,
     },
+    /// An append failed, and then what the lines already recorded say
+    /// could not be recorded in the device seat either. No ingest reads
+    /// those lines again, so it is not retried.
+    Unrecorded {
+        appending: Box<IngestError>,
+        recording: Box<IngestError>,
+    },
     /// A live ingest left the rewritten transcript source shown as
     /// `name` waiting for `parinn ingest`: a purge erased a line of it
     /// that kept no `uuid`, which a new transcript generation cannot
@@ -247,6 +254,13 @@ impl fmt::Display for IngestError {
                 f,
                 "writer {writer} recorded {landed} of {lines} lines before the store failed: {source}"
             ),
+            Self::Unrecorded {
+                appending,
+                recording,
+            } => write!(
+                f,
+                "{appending}; and what the recorded lines say was not recorded: {recording}"
+            ),
             Self::Waits { name } => write!(
                 f,
                 "the rewritten transcript {name} waits for `parinn ingest`: a purged line of it keeps no `uuid`"
@@ -263,6 +277,7 @@ impl std::error::Error for IngestError {
             Self::Key(e) => Some(e),
             Self::Admin(e) => Some(e),
             Self::Store(e) | Self::Partial { source: e, .. } => Some(e),
+            Self::Unrecorded { appending, .. } => Some(appending.as_ref()),
             Self::NotUtf8(_) | Self::Empty(_) | Self::Changed { .. } | Self::Waits { .. } => None,
         }
     }

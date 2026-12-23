@@ -207,9 +207,9 @@ OWN-22 and PRV-08 carry it. A state loosens nothing before PRV-10.
   node leaves R3 or R8 open, OQ-40), PIN-09, REC-14..15, SEC-09, SEC-13,
   OPS-04..05, ADM-12, ENG-13, ENG-25, MEM-02), NFR-04 met and NFR-05's target on
   the reference hardware, SEC-05's transcript rows, an
-  ingest of a resumed source whose cost is linear in what is new, SEC-26 in
-  part (the trusted-only export as a widening principal act with its review
-  step), SEC-12's flag row (with PRV-07), SEC-17's recorded review and release
+  ingest of a resumed source whose cost is linear in what is new (NFR-05),
+  SEC-26 in part (the trusted-only export as a widening principal act with its
+  review step), SEC-12's flag row (with PRV-07), SEC-17's recorded review and release
   gate, the rest of ENG-22, ENG-23's migration tests, ENG-15's NFR-05 target on
   the reference hardware, full §11, external review, pilot; 2.0 adds the
   remaining P1 rows of the 2.0 change, LANE-20 included, but not LANE-17,

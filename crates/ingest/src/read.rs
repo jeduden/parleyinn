@@ -16,6 +16,9 @@ use store::source::{Span, Zeroed};
 /// longer than this, which is read whole and recorded (I1).
 pub const WINDOW_BYTES: usize = 64 << 20;
 
+/// How many bytes of a source one read asks the file system for.
+const BUFFER_BYTES: usize = 1 << 20;
+
 /// Some consecutive whole lines of a source.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Window {
@@ -113,7 +116,7 @@ pub fn windows(
     file.seek(SeekFrom::Start(from))?;
 
     Ok(Windows::new(
-        BufReader::new(file.take(to.saturating_sub(from))),
+        BufReader::with_capacity(BUFFER_BYTES, file.take(to.saturating_sub(from))),
         from,
         limit,
     ))
@@ -127,7 +130,10 @@ pub fn windows(
 ///
 /// Fails when the file cannot be opened or read.
 pub fn complete_end(path: &Path, limit: Option<usize>) -> io::Result<u64> {
-    complete_end_of(BufReader::new(regular_file(path)?), limit)
+    complete_end_of(
+        BufReader::with_capacity(BUFFER_BYTES, regular_file(path)?),
+        limit,
+    )
 }
 
 /// [`complete_end`] of `reader`'s bytes.
@@ -158,7 +164,7 @@ fn complete_end_of(mut reader: impl BufRead, limit: Option<usize>) -> io::Result
 ///
 /// Fails when the file cannot be opened or read.
 pub fn prefix_digest(path: &Path, offset: u64, spans: &[Span]) -> io::Result<Option<Digest>> {
-    let mut reader = BufReader::new(regular_file(path)?.take(offset));
+    let mut reader = BufReader::with_capacity(BUFFER_BYTES, regular_file(path)?.take(offset));
     let mut hash = Zeroed::new(spans);
     let mut read = 0u64;
     loop {

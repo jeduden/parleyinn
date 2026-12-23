@@ -4,7 +4,7 @@
 //! opens any store file. `@SEC-05` is bound: a hook input past 1 MiB or
 //! nested past depth 64 is refused and audited, and a transcript line
 //! longer than the payload threshold is recorded whole, its content in
-//! the payload store. The 64 MiB window bound is `ingest`'s unit tests'.
+//! the payload store.
 //!
 //! A path goes to another OS user directly when the scenarios run as
 //! root, else through `sudo -n`, as CI's runner allows; each is given

@@ -186,13 +186,30 @@ fn record(
     // What the recorded lines say goes with them, though a later window
     // failed: no ingest reads them again.
     let said = appending.say(store, read.node, seen, &plan, inputs, entropy);
-    appended?;
+    let said = settled(appended, said)?;
 
     Ok(Recording {
-        said: said?,
+        said,
         observed_live: observing.appended,
         plan,
     })
+}
+
+/// What the device seat took once every window was `appended`; the
+/// append's failure, and the recording's beside it when both failed, so
+/// neither goes unseen (I6).
+fn settled<T>(
+    appended: Result<(), IngestError>,
+    said: Result<T, IngestError>,
+) -> Result<T, IngestError> {
+    match (appended, said) {
+        (Ok(()), said) => said,
+        (Err(appending), Ok(_)) => Err(appending),
+        (Err(appending), Err(recording)) => Err(IngestError::Unrecorded {
+            appending: Box::new(appending),
+            recording: Box::new(recording),
+        }),
+    }
 }
 
 /// The gaps a lookup found, or none and why it failed: the events are
