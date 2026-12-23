@@ -1,11 +1,52 @@
 //! What `parinn status` and `parinn verify` say of the store's segments
 //! (REC-19, ADM-05): each writer chain that ended without a closed
-//! segment, and each segment refused as newer than this parinn's format
-//! version.
+//! segment, and each segment refused as of a format
+//! version this parinn does not support; and the refusal of such a
+//! segment, audited each time (REC-21); a node start records it.
+
+use std::io::Write;
 
 use administration::home::Home;
+use audit::entry::{Counter, Kind, Occurrence};
 use serde_json::{Value, json};
 use store::{Segment, Store, StoreError};
+
+use crate::Context;
+
+/// Refuses each segment of `store` whose format version this parinn
+/// does not support, for `operation`: each is audited and counted (I6),
+/// naming its format version, and named on `stderr`. No segment is
+/// rewritten. Returns the refused segments.
+///
+/// # Errors
+///
+/// Fails when the store cannot be read.
+pub(crate) fn refuse(
+    ctx: &Context,
+    store: &Store,
+    operation: &'static str,
+    stderr: &mut dyn Write,
+) -> Result<Vec<Segment>, StoreError> {
+    let refused = store.unsupported_segments()?;
+    for s in &refused {
+        let key = format!(
+            "{}:{}-{}:format-{}",
+            s.writer, s.first, s.last, s.format_version
+        );
+        let occurrence = Occurrence::Keyed {
+            kind: Kind::Rejected,
+            counter: Counter::SegmentRefused,
+            operation,
+            detail: "refused a segment of an unsupported format version",
+            key: &key,
+        };
+        if let Err(e) = ctx.audit(&occurrence) {
+            let _ = writeln!(stderr, "parinn {operation}: audit the refusal: {e}");
+        }
+    }
+
+    Ok(refused)
+}
 
 /// The segments `parinn status` reports.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -14,8 +55,8 @@ pub(crate) struct SegmentsStatus {
     pub(crate) schema_version: u32,
     /// Each writer's open segment.
     pub(crate) open: Vec<Segment>,
-    /// Each segment of a newer format version, refused.
-    pub(crate) newer: Vec<Segment>,
+    /// Each segment of an unsupported format version, refused.
+    pub(crate) unsupported: Vec<Segment>,
 }
 
 /// The segments of the store in `home`, read without changing it; none
@@ -38,15 +79,15 @@ pub(crate) fn read(home: &Home) -> Result<Option<SegmentsStatus>, StoreError> {
     Ok(Some(SegmentsStatus {
         schema_version: store.schema_version()?,
         open: store.open_segments()?,
-        newer: store.newer_segments()?,
+        unsupported: store.unsupported_segments()?,
     }))
 }
 
 impl SegmentsStatus {
     /// The segments as `parinn status --json` shows them.
     pub(crate) fn json(&self) -> Value {
-        let newer: Vec<Value> = self
-            .newer
+        let unsupported: Vec<Value> = self
+            .unsupported
             .iter()
             .map(|s| {
                 let mut v = range_json(s);
@@ -55,11 +96,11 @@ impl SegmentsStatus {
             })
             .collect();
 
-        json!({"open": open_json(&self.open), "newer": newer})
+        json!({"open": open_json(&self.open), "unsupported": unsupported})
     }
 
     /// The lines `parinn status` shows: none while every segment closed
-    /// and none is newer.
+    /// and none is unsupported.
     pub(crate) fn lines(&self) -> Vec<String> {
         let mut lines = Vec::new();
         if !self.open.is_empty() {
@@ -69,9 +110,9 @@ impl SegmentsStatus {
             ));
         }
         lines.extend(
-            self.newer
+            self.unsupported
                 .iter()
-                .map(|s| format!("refused: {}", StoreError::NewerSegment(s.clone()))),
+                .map(|s| format!("refused: {}", StoreError::UnsupportedSegment(s.clone()))),
         );
 
         lines

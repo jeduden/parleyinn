@@ -161,6 +161,7 @@ fn each_counter_of_the_mcp_server_has_its_name() {
         (Counter::VerifyTimedOut, "verify_timed_out"),
         (Counter::DigestRefused, "digest_refused"),
         (Counter::StoreFormatRefused, "store_format_refused"),
+        (Counter::SegmentRefused, "segment_refused"),
         (
             Counter::SearchIndexWriterUnindexed,
             "search_index_writer_unindexed",
