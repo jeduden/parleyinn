@@ -320,6 +320,11 @@ background-end lines is later, and whether a call run in the background still
 ran at a background-end line, MUST be read from those lines' transcript
 timestamps, a line stored without one ordering before every line that has one;
 this decides only where a span closes.
+Of two such lines with equal timestamps, the later MUST be the one with the
+later line number, then address.
+A typed line the record does not classify `user` (PRV-15) MUST start its span
+as a tool turn, never as a user turn.
+Listing the spans MUST NOT hold a whole writer's log in memory.
 Span boundaries MUST be a deterministic function of the record.
 
 ### LMK-02

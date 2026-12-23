@@ -48,7 +48,8 @@ It changes only harness configuration, under I7.
   **transcript line** is one JSON value, recorded as one event. Its event keeps
   the line's well-formed `timestamp` as its **transcript timestamp**, a field
   outside the chained header that is no structural field and never trusted;
-  `seq` alone orders events (REC-12), and time marks alone age them (REC-15). A
+  `seq` alone orders events (REC-12), save that where a span closes is read
+  from these stamps (LMK-01), and time marks alone age them (REC-15). A
   harness version's **recorded shape** is, per line
   type (an attachment by its type, a `system` line by its subtype), the keys its
   recorded lines all carry and those any carries, generated from that version's
@@ -114,7 +115,8 @@ It changes only harness configuration, under I7.
 - **Turn**: One exchange between the harness and the model, from an input to
   the model reply that ends it. A **tool turn** is a turn whose input a run's
   tool call supplied (PRV-15); a nested harness session's prompt is one,
-  though its line may not tell, so its span can read as a user turn. A **turn
+  and, whatever its line tells, its span starts as a tool turn, as does that
+  of any typed line the record does not classify `user` (LMK-01). A **turn
   end** is that reply: one that stops for no tool call and no harness pause. A
   **subagent end** is a subagent's `subagent_result` event (REC-19) or, for one
   run in the background, the completion event of the background-end line naming
@@ -131,8 +133,7 @@ It changes only harness configuration, under I7.
   model's input is `harness_text`, never `user` and never trusted, unless it is
   a turn's model reply, a tool result, a file's or an MCP server's text or a
   subagent's report (PRV-08, PRV-15, PRV-03). A nested harness session's
-  prompt, which a run's tool call supplied, is never a user turn, though its
-  span can read as one.
+  prompt, which a run's tool call supplied, is never a user turn.
 - **Compaction**: The harness replacing earlier context with a compaction
   summary when the context window fills or when asked. ParleyInn neither
   performs
