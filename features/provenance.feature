@@ -13,10 +13,11 @@ Feature: Provenance and trust (PRV)
     And a principal act, a pin written from a device seat, a pin a run seat wrote, a post from another seat and a room act of the run's seat are recorded in the run's room, and a retention purge's tombstone naming that room's content on the recording device's seat there
     And the Bash tool call of "every-kind" was ingested by an earlier ingest than its tool result
     And the person ran "parinn canary" and "parinn backup create" on this node
+    And an MCP server recorded on this node the run end of an earlier run of its own
     When the person runs "parinn ingest --all"
     Then every event carries its writer and exactly one provenance class
     And the Bash tool result carries provenance "tool_result:Bash"
-    And the principal act and the device-seat pin carry provenance "operator", the post carries "post", the run-seat pin and the run seat's room act carry "assistant", and the tombstone, the canary event, the backup event, the device key's "minted" key event and the completion event of the background-end line carry "structural"
+    And the principal act and the device-seat pin carry provenance "operator", the post carries "post", the run-seat pin and the run seat's room act carry "assistant", and the tombstone, the canary event, the backup event, the device key's "minted" key event, the completion event of the background-end line and the run end carry "structural"
     And every provenance class is one of:
       | user               |
       | assistant          |
