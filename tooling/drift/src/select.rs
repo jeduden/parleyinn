@@ -1,19 +1,20 @@
-//! Which cases a change can affect (ENG-27). On a pull request CI
-//! injects only these, by each case's read list; a push to main injects
-//! every case, which also catches what a list misses.
+//! Which cases a pull request's run injects (ENG-27): those whose
+//! injected file it changes, those whose own test, step, scenario or
+//! script file it changes, and those a changed case file holds. A
+//! change that weakens a check through any other file is caught by the
+//! push to main, which injects every case.
 
-mod manifests;
-mod reads;
+mod sources;
+mod steps;
 
 use std::fmt;
 use std::io;
 use std::path::Path;
 
 use crate::{Case, Check};
-use reads::EVERYTHING;
-pub use reads::{Tree, entry_matches};
+use sources::Sources;
 
-/// Changed paths under these select every case.
+/// Changed paths under these select every case, case files aside.
 const GLOBAL_DIRS: [&str; 3] = ["tooling/drift/", ".cargo/", ".github/actions/"];
 
 /// Changing one of these selects every case.
@@ -29,19 +30,12 @@ const GLOBAL_FILES: [&str; 9] = [
     ".github/workflows/ci.yml",
 ];
 
-/// The package whose tests are the scenarios.
-pub(super) const SCENARIOS: &str = "scenario";
-
-/// The package of the core the scenarios start, which their package
-/// does not depend on in its manifest.
-const CORE: &str = "parinn";
-
 /// What selecting cases can fail with.
 #[derive(Debug)]
 pub enum SelectError {
-    /// A manifest or a features file could not be read.
+    /// A source file could not be read.
     Io { file: String, source: io::Error },
-    /// A manifest line or a package could not be resolved.
+    /// The changed paths could not be named.
     Unresolved(String),
 }
 
@@ -64,63 +58,49 @@ impl std::error::Error for SelectError {
 }
 
 /// The cases of `cases` that the changed `paths` of the checkout at
-/// `root` can affect, in their order: those whose read list holds a
-/// changed path. A global path, or one no list holds, selects every
-/// case.
+/// `root` select, in their order. A global path selects every case. A
+/// case whose check's source is not found is selected by any change.
 ///
 /// # Errors
 ///
-/// Fails when a manifest, a package a case checks or a features file
-/// cannot be read or resolved, so a case is never left out for want of
-/// an answer.
+/// Fails when a features, step or test file cannot be read, so a case
+/// is never left out for want of an answer.
 pub fn affected(root: &Path, cases: Vec<Case>, paths: &[String]) -> Result<Vec<Case>, SelectError> {
+    if paths.is_empty() {
+        return Ok(Vec::new());
+    }
     if paths.iter().any(|p| is_global(p)) {
         return Ok(cases);
     }
-    let tree = Tree::read(root, paths)?;
-    let lists = cases
-        .iter()
-        .map(|c| tree.reads(c))
-        .collect::<Result<Vec<_>, _>>()?;
-    let holds = |list: &[String], path: &str| list.iter().any(|e| entry_matches(e, path));
-    let known = |path: &String| {
-        lists.iter().any(|list| {
-            list.iter()
-                .any(|e| e != EVERYTHING && entry_matches(e, path))
-        })
-    };
-    if !paths.iter().all(known) {
-        return Ok(cases);
+    let sources = Sources::read(root)?;
+    let mut selected = Vec::new();
+    for case in cases {
+        let named = [case.injection.file, case.injection.edited(), case.case_file];
+        let hit = |own: &[String]| {
+            paths
+                .iter()
+                .any(|p| named.contains(&p.as_str()) || own.contains(p))
+        };
+        if sources.of(&case.check)?.is_none_or(|own| hit(&own)) {
+            selected.push(case);
+        }
     }
-    Ok(cases
-        .into_iter()
-        .zip(&lists)
-        .filter(|(_, list)| paths.iter().any(|p| holds(list, p)))
-        .map(|(c, _)| c)
-        .collect())
+    Ok(selected)
+}
+
+fn is_case_file(path: &str) -> bool {
+    path == "tooling/drift/src/cases.rs" || path.starts_with("tooling/drift/src/cases/")
 }
 
 fn is_global(path: &str) -> bool {
-    GLOBAL_FILES.contains(&path) || GLOBAL_DIRS.iter().any(|d| path.starts_with(d))
+    GLOBAL_FILES.contains(&path)
+        || (!is_case_file(path) && GLOBAL_DIRS.iter().any(|d| path.starts_with(d)))
 }
 
-/// The tags on the tag lines of a features file.
-fn tags(body: &str) -> impl Iterator<Item = String> {
-    body.lines()
-        .map(str::trim)
-        .filter(|l| l.starts_with('@'))
-        .flat_map(str::split_whitespace)
-        .map(str::to_owned)
-}
-
-/// The tag a scenario check runs.
-fn scenario_tag(check: &Check) -> Option<&str> {
-    check
-        .args
-        .iter()
-        .skip_while(|a| *a != "--tags")
-        .nth(1)
-        .map(String::as_str)
+/// The argument of `check` after `flag`.
+fn after<'a>(check: &'a Check, flag: &str) -> Option<&'a str> {
+    let mut args = check.args.iter().skip_while(|a| *a != flag);
+    args.nth(1).map(String::as_str)
 }
 
 #[cfg(test)]

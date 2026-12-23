@@ -1,5 +1,5 @@
 //! ENG-27: CI injects every drift on a push to main and, on a pull
-//! request, at least those the change can affect. The `drift-plan` job
+//! request, at least those whose files the change touches. The `drift-plan` job
 //! selects the cases and sizes the matrix, the `drift` job injects
 //! them, and both name a base to select against on a pull request
 //! alone.

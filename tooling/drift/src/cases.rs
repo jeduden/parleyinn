@@ -209,6 +209,7 @@ fn late_cases() -> Vec<Case> {
     .concat()
 }
 
+#[track_caller]
 fn case(
     name: &'static str,
     guards: &'static str,
@@ -219,6 +220,7 @@ fn case(
     Case {
         name,
         guards,
+        case_file: std::panic::Location::caller().file(),
         injection,
         check,
         want,
