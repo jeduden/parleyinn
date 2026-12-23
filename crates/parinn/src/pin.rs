@@ -256,7 +256,7 @@ fn held(
     let pins = act::acts(&taking.store, &taking.node)
         .map_err(|e| failed(operation, &e, stderr))
         .map(|acts| pin::pins(&acts))?;
-    let found = pin::find(&pins, taking.node.device_writer(), address).map(|p| p.pin_type.clone());
+    let found = pin::find(&pins, address).map(|p| p.pin_type.clone());
     let Some(pin_type) = found else {
         return Err(rejected(
             ctx,

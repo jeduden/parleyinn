@@ -127,7 +127,7 @@ fn declared_reads_each_slot_with_its_defaults_in_slot_order() {
 }
 
 fn address(seq: u64) -> String {
-    let writer = record::id::WriterId::derive(&[1; 32]);
+    let writer = record::id::WriterId::derive(&[0; 32]);
 
     Address::new(writer, Seq::new(seq).unwrap()).to_string()
 }
@@ -190,13 +190,36 @@ fn an_edit_or_unpin_that_names_no_pin_changes_nothing() {
 #[test]
 fn a_pin_is_found_by_its_address_in_the_writer_of_its_acts() {
     let found = pins(&[add(3, "constraint")]);
-    let writer = record::id::WriterId::derive(&[1; 32]);
+    let writer = record::id::WriterId::derive(&[0; 32]);
     let other = record::id::WriterId::derive(&[2; 32]);
     let at = |w, seq| Address::new(w, Seq::new(seq).unwrap());
 
-    assert_eq!(find(&found, writer, at(writer, 3)), Some(&found[0]));
-    assert_eq!(find(&found, writer, at(other, 3)), None);
-    assert_eq!(find(&found, writer, at(writer, 4)), None);
+    assert_eq!(find(&found, at(writer, 3)), Some(&found[0]));
+    assert_eq!(find(&found, at(other, 3)), None);
+    assert_eq!(find(&found, at(writer, 4)), None);
+}
+
+#[test]
+fn an_edit_or_unpin_takes_only_the_pin_of_the_writer_it_names() {
+    let elsewhere = record::id::WriterId::derive(&[2; 32]);
+    let in_other = |act: Recorded| Recorded {
+        writer: elsewhere,
+        ..act
+    };
+    let acts = [
+        add(1, "constraint"),
+        in_other(add(1, "constraint")),
+        edit_of(2, 1, "edited"),
+    ];
+
+    let edited = pins(&acts);
+
+    assert_eq!(
+        edited.iter().map(|p| p.text.as_str()).collect::<Vec<_>>(),
+        ["edited", "Never push to main"]
+    );
+    let left = pins(&[acts[0].clone(), acts[1].clone(), unpin_of(2, 1)]);
+    assert_eq!(left.iter().map(|p| p.writer).collect::<Vec<_>>(), [elsewhere]);
 }
 
 #[test]
