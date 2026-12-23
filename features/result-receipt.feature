@@ -11,6 +11,7 @@ Feature: Engineering quality: result receipts (ENG)
   Scenario: the editing node signs a result receipt of the own checks it recorded for a commit
     Given an isolated ParleyInn home on an ephemeral node with a token key and its token certificate
     And a repository whose default branch lists the checks "fmt" and "unit" and the device key that certified the token key
+    And each line of that device key list is one device key and carries its public keys, each naming its algorithm
     And the entry of "fmt" declares what ENG-42 asks for reuse
     And an earlier passing own check of "fmt" whose tool result holds the digest of its input list
     When the agent runs "parinn result-receipt plan" on a commit
@@ -31,9 +32,9 @@ Feature: Engineering quality: result receipts (ENG)
   @ENG-43 @P1 @pending
   Scenario: the GitHub action is a stable interface that runs nothing the pull request supplies
     Given a parinn release with its GitHub action, both signed through Sigstore with provenance
-    And a pull request whose tree carries its own list of checks, its own keys and its own parinn executable
+    And a pull request whose tree carries its own list of checks, its own device key list and its own parinn executable
     When the default branch's workflow runs the action on the pull request's head
-    Then the action runs the executable, the list of checks, the keys and what each key may answer of the default branch, never those of the pull request
+    Then the action runs the executable, the list of checks, the device key list and what each of its keys may answer of the default branch, never those of the pull request
     And it refuses an executable whose digest the default branch does not lock or whose Sigstore identity is not the release workflow's
     And it holds no model credential and no permission to write, and posts no forge approval
     And its inputs, outputs and exit statuses are those its documentation names, and a release that changes one follows semantic versioning and keeps a deprecated one for at least one minor release
