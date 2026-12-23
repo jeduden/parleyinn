@@ -10,8 +10,9 @@ Requirements. PIN-08: the pins that fit the pin budget are injected in
 order, those of rooms the run has a seat in first, then intents, pin
 priority and creating address. A pin that does not fit is omitted whole,
 later ones that fit are still taken (OQ-50 gap (k)), and the restore
-block names each omitted pin by id and room id with their count,
-audited. Invariants I2, I3 and I6 hold them.
+block names each omitted pin by id with their count, audited.
+It also names each one's room id, which PIN-10 asks for. Invariants
+I2, I3 and I6 hold them.
 
 Design. `pin_lines` takes the pin budget and costs each pin by the
 estimate of its text (§8.4). The omission lines are `TrustedText` of fixed

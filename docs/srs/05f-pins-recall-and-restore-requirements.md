@@ -95,9 +95,9 @@ has had a seat in during the run, its personal room included, then those of
 rooms only its agent's earlier runs had a seat in (PIN-10, REC-02), each with
 intents first (LANE-20), then by pin priority, then by their creating events'
 addresses (writer, then `seq`), MUST NOT truncate text within a pin, MUST omit
-whole each pin that does not fit what is left of the pin budget and still take
-each later one that fits, MUST name the omitted pins in the restore block by id
-and count, audited.
+whole each pin that does not fit what is left of the pin budget and still take,
+in that order, each later one that fits, MUST name the omitted pins in the
+restore block by id and count, audited.
 
 ### PIN-09
 

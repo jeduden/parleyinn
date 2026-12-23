@@ -303,3 +303,17 @@ fn every_room_the_run_has_had_a_seat_in_goes_ahead_of_the_others_as_one_group() 
         ]
     );
 }
+
+#[test]
+fn pins_that_differ_only_in_seq_go_by_seq_whichever_arrives_first() {
+    let first = placed(1, personal(), "constraint", 1, "first");
+    let second = placed(2, personal(), "constraint", 1, "second");
+
+    let forward = lines(&[first.clone(), second.clone()]);
+    let backward = lines(&[second, first]);
+
+    assert_eq!(forward, backward);
+    let texts = texts(&forward.lines);
+    assert!(texts[0].contains("first"), "{texts:?}");
+    assert!(texts[1].contains("second"), "{texts:?}");
+}
