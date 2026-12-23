@@ -119,15 +119,16 @@ summary: >-
   resolves (PRV-12, PRV-16).
 - **Hybrid signature**: An Ed25519 and a post-quantum signature over the same
   bytes, each naming its algorithm, the bytes naming the algorithm set. A
-  **composite** key is the pair of keys that makes one; device keys, principal
-  keys, token keys, recovery keys, confirmation keys, sandbox signers and CI
-  keys are composites, and so is every other key that makes one; **Seat key**
-  says when a seat key is one. Every signature whose format
-  ParleyInn defines is hybrid but a short-term seal and a seat key's
-  countersignature of its seat certificate. Any other object of such a format
-  signed with Ed25519 alone, or by a key whose declared algorithm set holds no
-  post-quantum algorithm, is **Ed25519-only**, and a node rejects it, counted
-  and audited (PRV-19).
+  **composite** key is an Ed25519 key paired with a post-quantum one, ML-DSA-87
+  or another that REC-30's registry names, with one fingerprint covering both.
+  Every signature whose format ParleyInn defines is hybrid but a short-term
+  seal and a seat key's countersignature of its seat certificate, so every key
+  that makes one is a composite: device keys, principal keys, token keys,
+  recovery keys, confirmation keys, sandbox signers and CI keys among them, and
+  a seat key as **Seat key** says. Any other object of such a format signed with
+  Ed25519 alone, or by a key whose declared algorithm set holds no post-quantum
+  algorithm, is **Ed25519-only**, and a node rejects it, counted and audited
+  (PRV-19).
 - **Recovery key**: The composite key, an Ed25519 key and an ML-DSA-87 key,
   each inception and rotation commits to by one digest naming its hash, SHA-384,
   and the algorithm set, covering every public key, which signs only the
