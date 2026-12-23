@@ -46,10 +46,10 @@ row: "- [{title}]({filename}) — {summary}"
 - [Places](places.md) — Where ParleyInn's state lives and is shared: homes, nodes, devices and paired phones, sandboxes, rooms and their kinds, visibility, peers and blind peers.
 - [Record](record.md) — The record and what derives from it: writers, events, addresses, segments, seals, provenance and origin, spans and landmarks, quarantine and purge, receipts, backups, bundles and exports.
 - [Pins and context](pins-and-context.md) — What may reach a model: pins and their versions, types and budget, the intent, stakes, posts, room summaries, envelopes, restore blocks, opt-in notices and held requests.
-- [Seats and keys](seats-and-keys.md) — Seats and the keys behind them: run and device seats, room and seat ids, seat, device, principal and token keys, key events and key event logs, recovery keys, hybrid signatures, key stores, certificates, access tokens, authenticators and CI keys.
+- [Seats and keys](seats-and-keys.md) — Seats and the keys behind them: run and device seats, room and seat ids, seat, device, principal and token keys, key events and key event logs, recovery keys, key stores, certificates, access tokens, authenticators and CI keys.
 - [Acts and roles](acts-and-roles.md) — The three act kinds and what they may do: room acts, principal acts and their classes, expire acts, roles, appointments, joins, moderation, handover, stamps and the room merge.
 - [Git and forge](git-and-forge.md) — Repositories, branches and commits, the forge, results with their evidence and proof classes, qualified links, comparisons, outcomes and verdicts.
-- [Trust and flow](trust-and-flow.md) — Trust and how content reaches an agent: trust levels and sources, provenance class families, recall, endorsement, trust grants, delegation, rule levels, away policies, fixed templates, sandbox state and risk acceptance, quotas and spend, counters, canary and stats, run status and room status, the Needs you queue and focus set, overlap, forks, presence hints and petnames.
+- [Trust and flow](trust-and-flow.md) — Trust and how content reaches an agent: trust levels and sources, provenance class families, recall, endorsement, trust grants, delegation, rule levels, away policies, fixed templates, review feeds, sandbox state, risk acceptance, quotas, counters, canary and stats, run and room status, the Needs you queue and focus set, overlap, forks, presence hints and petnames.
 - [Components and surfaces](components-and-surfaces.md) — ParleyInn's components inside their network boundaries, the room view's surfaces and the outcome window.
 <?/catalog?>
 
@@ -70,7 +70,7 @@ row: "- [{title}]({filename}) — {summary}"
   and REC-19 route each (open: OQ-41).
 - A run's history spans its seats' writers, tied together by the run; a room
   contains only the events routed to its seats and shows others by address
-  (LANE-01).
+  (LANE-01; feed copies, LANE-40).
 - A purge destroys content, never an act's effect: its tombstone keeps the
   fields ADM-07 names, so every derived artifact derives as before but for the
   purged content (ADM-07, REC-17; open: OQ-44).
