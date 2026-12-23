@@ -7,5 +7,9 @@
 //! running the check watched.
 
 mod digest;
+mod facts;
+#[cfg(test)]
+mod testing;
 
 pub use digest::Digest;
+pub use facts::{ABSENT, Fact, InputList, Kind, Names, Tree};
