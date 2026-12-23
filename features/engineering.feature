@@ -298,6 +298,7 @@ Feature: Engineering quality (ENG)
     When the drift cases are read
     Then the CI workflow runs the drift suite with "cargo test --locked -p drift --test suite -- --ignored"
     And the CI workflow runs each gate of "scripts/ci-gates.txt" through "scripts/ci-gate.sh", with no gate's command written inline
+    And the CI workflow injects every drift on a push to main and, on a pull request, at least those the change can affect
     And every drift case's edit applies to the checkout
     And every non-pending scenario that inspects the repository checkout has a drift case guarding its id
     And the requirement-scenario gate, the Appendix B check and the persona gates each have a drift case

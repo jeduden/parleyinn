@@ -1,11 +1,16 @@
 //! The steps of SRS §5.8's install rows. `@ADM-03`: the harness's
 //! managed settings are detected and never written, and ParleyInn's
 //! first start through the hook handlers creates the personal room as
-//! its device seat's first act. `@ADM-17`, the row that runs
-//! `parinn install --yes`: the commands install registers name the core
-//! executable on `PATH` and carry no home path, secret or record text.
+//! its device seat's first act. `@ADM-17`: by `parinn install --yes`,
+//! by the plugin and by the managed install path, the installed commands
+//! name the core executable through the plugin's root variable or on
+//! `PATH`, carry no home path, secret or record text, and
+//! `parinn doctor` reports the executable each resolves to and fails on
+//! another.
 
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
 
 use ::record::event::EventKind;
 use cucumber::{given, then, when};
@@ -18,7 +23,11 @@ use crate::record::{home, last_run, person_command, run_core, run_core_at_termin
 /// What the install steps track: the managed settings the scenario wrote.
 #[derive(Debug, Default)]
 pub struct InstallSteps {
-    managed: Option<(std::path::PathBuf, Vec<u8>)>,
+    managed: Option<(PathBuf, Vec<u8>)>,
+    /// The files that register the installed commands of an `@ADM-17` row.
+    registered: Vec<PathBuf>,
+    /// The `PATH` the harness would search, the installed executable on it.
+    search_path: Option<PathBuf>,
 }
 
 fn inst(w: &mut World) -> &mut InstallSteps {
@@ -123,27 +132,110 @@ fn record_with_pins(w: &mut World) -> Result<(), String> {
         .ok_or_else(|| "parinn pin add failed".to_owned())
 }
 
+/// The directory of the installed executable, which `PATH` names.
+fn core_dir() -> Result<PathBuf, String> {
+    let core = testkit::core_executable()?;
+    let dir = core.parent().map(Path::to_owned);
+    dir.ok_or_else(|| "the core executable is in no directory".to_owned())
+}
+
+/// Puts `first` before the runner's own `PATH`, which the confinement
+/// that starts the core needs, for the commands from here on.
+fn search_first(w: &mut World, first: &[&Path]) -> Result<(), String> {
+    let inherited = std::env::var_os("PATH").unwrap_or_default();
+    let dirs = first.iter().map(|d| d.to_path_buf());
+    let joined = std::env::join_paths(dirs.chain(std::env::split_paths(&inherited)))
+        .map_err(|e| e.to_string())?;
+    set_env(w, "PATH", &joined.to_string_lossy());
+    Ok(())
+}
+
+/// Records where the row's commands are registered and what `PATH` the
+/// harness would give them.
+fn installed(w: &mut World, registered: Vec<PathBuf>) -> Result<(), String> {
+    let dir = core_dir()?;
+    search_first(w, &[&dir])?;
+    let steps = inst(w);
+    steps.registered = registered;
+    steps.search_path = Some(dir);
+    Ok(())
+}
+
 #[when(regex = r#"^ParleyInn is installed by running "parinn install --yes"$"#)]
 fn installed_by_install(w: &mut World) -> Result<(), String> {
     person_command(w, "install --yes")?;
     let out = last_run(w)?;
-    if out.status.success() {
-        return Ok(());
+    if !out.status.success() {
+        return Err(format!(
+            "parinn install exited {}: {}",
+            out.status,
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
     }
-    Err(format!(
-        "parinn install exited {}: {}",
-        out.status,
-        String::from_utf8_lossy(&out.stderr).trim()
-    ))
+    let files = [".claude/settings.json", ".claude.json"].map(|rel| w.home.join(rel));
+    installed(w, files.to_vec())
 }
 
-/// What install wrote: the user settings and the MCP registration.
-fn registrations(w: &World) -> Result<Vec<Value>, String> {
-    [".claude/settings.json", ".claude.json"]
+fn write_json(path: &Path, value: &Value) -> Result<(), String> {
+    let written = path
+        .parent()
+        .map_or(Ok(()), fs::create_dir_all)
+        .and_then(|()| fs::write(path, value.to_string()));
+    written.map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// The plugin, built and listed as installed the way Claude Code 2.1.355
+/// lists one in its `installed_plugins.json`.
+#[when(regex = r"^ParleyInn is installed by the Claude Code plugin$")]
+fn installed_by_plugin(w: &mut World) -> Result<(), String> {
+    crate::administration_plugin::build_bundle(w)?;
+    let root = crate::administration_plugin::plugin(w)?;
+    write_json(
+        &w.home.join(".claude/plugins/installed_plugins.json"),
+        &json!({"version": 2, "plugins": {"parinn@local": [{"scope": "user", "installPath": root}]}}),
+    )?;
+    let files = vec![root.join("hooks/hooks.json"), root.join(".mcp.json")];
+    installed(w, files)
+}
+
+/// The registrations docs/security/managed-install.md has an
+/// administrator add: the hooks to the managed settings, the MCP server
+/// to the managed MCP file beside them.
+#[when(regex = r"^ParleyInn is installed by the managed install path$")]
+fn installed_by_managed_path(w: &mut World) -> Result<(), String> {
+    let settings = w.home.join("managed/managed-settings.json");
+    let servers = settings.with_file_name("managed-mcp.json");
+    let hooks: serde_json::Map<String, Value> = crate::administration_plugin::HOOK_CONTRACT
         .iter()
-        .map(|rel| {
-            let path = w.home.join(rel);
-            let text = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        .map(|(hook, matcher, _)| {
+            let command = json!({"type": "command", "command": format!("parinn hook {hook}")});
+            let mut entry = json!({"hooks": [command]});
+            if let Some(matcher) = matcher {
+                entry["matcher"] = json!(matcher);
+            }
+            ((*hook).to_owned(), json!([entry]))
+        })
+        .collect();
+    write_json(&settings, &json!({ "hooks": hooks }))?;
+    write_json(
+        &servers,
+        &json!({"mcpServers": {"parinn": {"command": "parinn", "args": ["mcp"]}}}),
+    )?;
+    set_env(
+        w,
+        "PARINN_TEST_HARNESS_MANAGED",
+        &settings.display().to_string(),
+    );
+    installed(w, vec![settings, servers])
+}
+
+/// What the row's install wrote.
+fn registrations(w: &mut World) -> Result<Vec<Value>, String> {
+    inst(w)
+        .registered
+        .iter()
+        .map(|path| {
+            let text = fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
             serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))
         })
         .collect()
@@ -179,7 +271,10 @@ fn commands_name_the_core_on_path(w: &mut World) -> Result<(), String> {
     let bad: Vec<&String> = found
         .iter()
         .filter(|c| {
-            c.starts_with('"') && !c.starts_with("\"parinn\"") && !c.starts_with("\"parinn ")
+            c.starts_with('"')
+                && !c.starts_with("\"parinn\"")
+                && !c.starts_with("\"parinn ")
+                && !c.starts_with("\"${CLAUDE_PLUGIN_ROOT}/")
         })
         .collect();
     if found.is_empty() || !bad.is_empty() {
@@ -208,4 +303,67 @@ fn no_record_text(w: &mut World) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// Runs `parinn doctor --json` and gives its `commands`.
+fn diagnosed(w: &mut World) -> Result<Vec<Value>, String> {
+    person_command(w, "doctor --json")?;
+    let out = last_run(w)?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    let value: Value = serde_json::from_str(&text).map_err(|e| {
+        let err = String::from_utf8_lossy(&out.stderr);
+        format!("{e}: {text}{err}")
+    })?;
+    let commands = value["commands"].as_array().cloned();
+    commands.ok_or_else(|| format!("no commands in {text}"))
+}
+
+#[then(regex = r#"^"parinn doctor" reports the executable each of them resolves to$"#)]
+fn doctor_reports_each(w: &mut World) -> Result<(), String> {
+    let commands = diagnosed(w)?;
+    // Each hook and the MCP server.
+    let all = crate::administration_plugin::HOOK_CONTRACT.len() + 1;
+    let resolved = |c: &&Value| c["executable"].is_string() && c["installed"] == true;
+    let found = commands.iter().filter(resolved).count();
+    let out = last_run(w)?;
+    if found != all || commands.len() != all || !out.status.success() {
+        return Err(format!(
+            "{found} of {all} commands resolve, {}: {commands:?}: {}",
+            out.status,
+            String::from_utf8_lossy(&out.stderr)
+        ));
+    }
+    Ok(())
+}
+
+/// Puts another executable where the row's commands resolve: over the
+/// plugin's own for this platform, else first on `PATH`.
+fn replace_executable(w: &mut World) -> Result<(), String> {
+    let plugin = crate::administration_plugin::plugin(w);
+    let platform = crate::administration_plugin::host().replace("parinn-", "");
+    let other = match plugin {
+        Ok(root) => root.join("core").join(platform).join("parinn"),
+        Err(_) => w.home.join("other/parinn"),
+    };
+    let dir = other.parent().map(Path::to_owned).unwrap_or_default();
+    fs::create_dir_all(&dir)
+        .and_then(|()| fs::write(&other, "#!/bin/sh\n"))
+        .and_then(|()| fs::set_permissions(&other, fs::Permissions::from_mode(0o755)))
+        .map_err(|e| format!("{}: {e}", other.display()))?;
+    let installed = inst(w).search_path.clone().ok_or("nothing is installed")?;
+    search_first(w, &[&dir, &installed])
+}
+
+#[then(regex = r#"^"parinn doctor" fails when one of them is not the installed one$"#)]
+fn doctor_fails_on_another(w: &mut World) -> Result<(), String> {
+    replace_executable(w)?;
+    let commands = diagnosed(w)?;
+    let out = last_run(w)?;
+    let err = String::from_utf8_lossy(&out.stderr).into_owned();
+    let failed = out.status.code() == Some(1)
+        && err.contains("do not resolve to the installed executable")
+        && commands.iter().any(|c| c["installed"] == false);
+    failed
+        .then_some(())
+        .ok_or_else(|| format!("doctor exited {}: {commands:?}: {err}", out.status))
 }
