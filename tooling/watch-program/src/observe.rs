@@ -323,9 +323,20 @@ impl Accesses {
             return self.saw(&path, call);
         }
         self.changed.insert(holder(&path).to_owned());
-        if self.names.get(&path) != Some(&Some(true)) {
-            self.outputs.insert(path);
+        if self.names.get(&path) == Some(&Some(true)) {
+            return;
         }
+        // Some calls succeed only where nothing had the name, which a
+        // tree that has it would answer differently.
+        let only_new = match call.name.as_str() {
+            "creat" | "rename" | "renameat" | "renameat2" => false,
+            "open" | "openat" | "openat2" => call.args.iter().any(|a| a.contains("O_EXCL")),
+            _ => true,
+        };
+        if only_new {
+            self.names.entry(path.clone()).or_insert(Some(false));
+        }
+        self.outputs.insert(path);
     }
 
     fn remove(&mut self, path: &str, call: &Call) {
