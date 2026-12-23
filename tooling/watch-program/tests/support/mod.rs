@@ -8,8 +8,10 @@
 // Each test target uses its own part of the world.
 #![allow(dead_code)]
 
+use std::collections::BTreeMap;
+use std::ffi::OsString;
 use std::os::unix::fs::{PermissionsExt, symlink};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use serde_json::Value;
@@ -90,48 +92,70 @@ impl World {
         program.display().to_string()
     }
 
-    /// The watch program behind a shell that first closes every
-    /// descriptor the test runner handed down, then applies `redirect`.
-    pub fn command(&self, redirect: &str, options: &[&str], check: &[&str]) -> Command {
-        // A CI runner hands descriptors far above 9 down.
-        let script = format!(
-            "for f in /proc/$$/fd/*; do n=${{f##*/}}; [ \"$n\" -gt 2 ] && eval \"exec $n>&-\"; done\n\
-             exec \"$0\" \"$@\" {redirect}"
-        );
-        let mut command = Command::new("bash");
-        command
-            .arg("-c")
-            .arg(script)
-            .arg(env!("CARGO_BIN_EXE_watch-program"))
-            .args(["--checkout", &self.checkout().display().to_string()])
-            .args(["--report", &self.path("report.json")])
-            .args(options)
-            .arg("--")
-            .args(check);
-        testkit::isolate(&mut command, &self.dir.path().join("home"));
-        command.current_dir(self.checkout());
-        command.env_remove("CARGO_TARGET_DIR");
-        command.env("TMPDIR", self.path("tmp"));
-        command
+    /// The variables a run is given: a home and a temporary folder of
+    /// this world, and this process's `PATH`.
+    fn variables(&self, more: &[(&str, &str)]) -> BTreeMap<String, OsString> {
+        let mut variables: BTreeMap<String, OsString> = BTreeMap::from([
+            ("HOME".to_owned(), self.path("home").into()),
+            ("TMPDIR".to_owned(), self.path("tmp").into()),
+        ]);
+        variables.extend(std::env::var_os("PATH").map(|path| ("PATH".to_owned(), path)));
+        variables.extend(more.iter().map(|&(k, v)| (k.to_owned(), v.into())));
+        variables
     }
 
-    pub fn run(&self, mut command: Command) -> Watched {
-        let output = command.output().unwrap();
+    /// The watch program's arguments for `check` in this checkout.
+    pub fn args(&self, options: &[&str], check: &[&str]) -> Vec<String> {
+        let checkout = self.checkout().display().to_string();
+        let report = self.path("report.json");
+        let fixed = ["--checkout", &checkout, "--report", &report];
+        fixed
+            .iter()
+            .chain(options)
+            .chain(&["--"])
+            .chain(check)
+            .map(|&a| a.to_owned())
+            .collect()
+    }
+
+    /// What a run that ended with `status` left.
+    pub fn watched(&self, status: Option<i32>, stderr: String) -> Watched {
         let report = std::fs::read(self.path("report.json")).unwrap_or_default();
         Watched {
             report: serde_json::from_slice(&report).unwrap_or(Value::Null),
-            status: output.status.code(),
-            stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+            status,
+            stderr,
             root: self.checkout().display().to_string(),
         }
     }
 
-    pub fn watch(&self, check: &[&str]) -> Watched {
-        self.run(self.command("", &[], check))
+    /// Runs the watch program in this process, handed no descriptor:
+    /// this process's own belong to the test runner.
+    pub fn run(&self, options: &[&str], check: &[&str], more: &[(&str, &str)]) -> Watched {
+        let process = self.path("tmp/proc");
+        std::fs::create_dir_all(format!("{process}/fd")).unwrap();
+        let variables = self.variables(more);
+        let mut terminal = Vec::new();
+        let ran = watch_program::main_with(
+            self.args(options, check),
+            &self.checkout(),
+            |name| variables.get(name).cloned(),
+            Path::new(&process),
+            &mut terminal,
+        );
+        let mut stderr = String::from_utf8_lossy(&terminal).into_owned();
+        let status = match ran {
+            Ok(status) => status,
+            Err(e) => {
+                stderr = e.to_string();
+                e.status()
+            }
+        };
+        self.watched(Some(i32::from(status)), stderr)
     }
 
-    pub fn watch_with_descriptor_3(&self, file: &str, check: &[&str]) -> Watched {
-        self.run(self.command(&format!("3<{file}"), &[], check))
+    pub fn watch(&self, check: &[&str]) -> Watched {
+        self.run(&[], check, &[])
     }
 }
 

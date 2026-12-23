@@ -12,7 +12,9 @@ fn main() -> ExitCode {
     };
     let args = std::env::args().skip(1);
     let var = |name: &str| std::env::var_os(name);
-    match watch_program::main_with(args, &start, var, &mut std::io::stderr()) {
+    let process = std::path::Path::new("/proc/self");
+    let mut terminal = std::io::stderr();
+    match watch_program::main_with(args, &start, var, process, &mut terminal) {
         Ok(status) => ExitCode::from(status),
         Err(e) => {
             eprintln!("watch-program: {e}");

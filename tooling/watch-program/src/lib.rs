@@ -266,7 +266,8 @@ where
     let mut check = options.command.clone();
     check[0].clone_from(&program);
     let trace = scratch.0.join("trace");
-    let command = run::strace(&check, &report.environment, &trace);
+    let mut command = run::strace(&check, &report.environment, &trace);
+    command.current_dir(start);
     let ended = (host.run)(command, &trace, options.timeout)
         .map_err(io_error("run the check under strace"))?;
     let events =
@@ -299,17 +300,20 @@ where
 
 /// Runs the watch program with `args`, from the folder `start`: watches
 /// the check, writes the report, names each reason no pass may be
-/// stored on `terminal`, and returns the check's exit status.
+/// stored on `terminal`, and returns the check's exit status. `process`
+/// is this process's folder under `/proc`, whose descriptors the check
+/// would be handed.
 pub fn main_with(
     args: impl IntoIterator<Item = String>,
     start: &Path,
     var: impl Fn(&str) -> Option<OsString>,
+    process: &Path,
     terminal: &mut impl Write,
 ) -> Result<u8, Error> {
     let host = Host {
         var,
         run: run::supervise,
-        process: Path::new("/proc/self"),
+        process,
     };
     main_on(args, start, &host, terminal)
 }

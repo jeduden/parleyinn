@@ -236,8 +236,20 @@ fn a_bad_command_line_or_a_missing_checkout_is_an_error() {
     let args = ["--checkout", "/nonexistent", "--report", "r", "--", "true"].map(str::to_owned);
     let mut terminal = Vec::new();
 
-    let missing = main_with(args, Path::new("/"), |_| None, &mut terminal);
-    let usage = main_with(Vec::new(), Path::new("/"), |_| None, &mut terminal);
+    let missing = main_with(
+        args,
+        Path::new("/"),
+        |_| None,
+        Path::new("/proc/self"),
+        &mut terminal,
+    );
+    let usage = main_with(
+        Vec::new(),
+        Path::new("/"),
+        |_| None,
+        Path::new("/proc/self"),
+        &mut terminal,
+    );
 
     assert!(matches!(missing, Err(Error::Io("open the checkout", _))));
     assert!(matches!(usage, Err(Error::Usage(_))));
@@ -253,4 +265,16 @@ fn a_name_tried_on_the_path_and_missed_is_in_the_report() {
 
     assert_eq!(status.unwrap(), 0);
     assert_eq!(report["names"]["/nonexistent/true"]["kind"], "absent");
+}
+
+#[test]
+fn a_file_on_the_path_that_cannot_run_is_passed_over() {
+    let dir = TempDir::new().unwrap();
+    fs::write(dir.path().join("sh"), "").unwrap();
+    let first = dir.path().display().to_string();
+
+    let (program, missed) = find("sh", &format!("{first}:/bin"), "/w").unwrap();
+
+    assert_eq!(program, "/bin/sh");
+    assert_eq!(missed, [format!("{first}/sh")]);
 }

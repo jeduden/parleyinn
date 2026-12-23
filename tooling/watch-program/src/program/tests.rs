@@ -70,3 +70,25 @@ fn a_program_it_cannot_read_is_an_error() {
     }
     assert!(needs("/nonexistent").is_err());
 }
+
+/// A 64 bit ELF file with a null header and then `PT_INTERP`.
+fn elf64(name: &[u8]) -> Vec<u8> {
+    let mut bytes = vec![0; 64 + 2 * 56];
+    bytes[..6].copy_from_slice(b"\x7fELF\x02\x01");
+    bytes[32] = 64;
+    bytes[54] = 56;
+    bytes[56] = 2;
+    bytes[120] = 3;
+    let at = u64::try_from(bytes.len()).unwrap().to_le_bytes();
+    bytes[128..136].copy_from_slice(&at);
+    bytes[152] = u8::try_from(name.len()).unwrap();
+    bytes.extend_from_slice(name);
+    bytes
+}
+
+#[test]
+fn a_wide_elf_program_names_its_loader() {
+    let needs = needs_of(&elf64(b"/lib64/ld.so\0")).unwrap();
+
+    assert_eq!(needs, Needs::Loader("/lib64/ld.so".to_owned()));
+}

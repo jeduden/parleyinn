@@ -109,6 +109,15 @@ fn digest(path: &str) -> io::Result<String> {
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 
+/// Fails unless `path` leads to a file: reading a pipe may never end.
+fn regular(path: &str) -> io::Result<()> {
+    if fs::metadata(path)?.is_file() {
+        Ok(())
+    } else {
+        Err(io::Error::other("not a file"))
+    }
+}
+
 /// The nearest folder above `path`, or `path` itself, that holds a
 /// `.git`.
 fn repository(path: &str) -> Option<&Path> {
@@ -220,10 +229,7 @@ impl Inspector<'_> {
             (true, _) => None,
             (false, false) => return,
             (false, true) => (self.digest)(path)
-                .map_err(|e| {
-                    self.report
-                        .refuse(Reason::TraceUnreadable, format!("{path}: {e}"))
-                })
+                .map_err(|e| self.unreadable(path, &e))
                 .ok(),
         };
         self.report.opened.insert(path.to_owned(), sum);
@@ -279,12 +285,15 @@ impl Inspector<'_> {
         if !self.made(&path) {
             self.belongs(&path);
             self.built_earlier(&path);
-            program.sha256 = digest(&path).ok();
+            program.sha256 = regular(&path)
+                .and_then(|()| (self.digest)(&path))
+                .map_err(|e| self.unreadable(&path, &e))
+                .ok();
         }
         let mut next = path.clone();
         // The kernel follows at most four interpreters.
         for _ in 0..5 {
-            match needs(&next) {
+            match regular(&next).and_then(|()| needs(&next)) {
                 Ok(Needs::Interpreter(name)) => {
                     next = self.needed(&name);
                     program.interpreter.get_or_insert_with(|| next.clone());
@@ -295,13 +304,17 @@ impl Inspector<'_> {
                 }
                 Ok(Needs::Nothing) => break,
                 Err(e) => {
-                    self.report
-                        .refuse(Reason::TraceUnreadable, format!("{next}: {e}"));
+                    self.unreadable(&next, &e);
                     break;
                 }
             }
         }
         self.report.programs.insert(path, program);
+    }
+
+    fn unreadable(&mut self, path: &str, error: &io::Error) {
+        self.report
+            .refuse(Reason::TraceUnreadable, format!("{path}: {error}"));
     }
 
     /// Notes an interpreter or loader as an input of its own.

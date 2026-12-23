@@ -208,3 +208,72 @@ fn a_name_is_made_absolute_and_has_a_holder() {
     assert_eq!(holder("/a"), "/");
     assert_eq!(holder("/"), "/");
 }
+
+#[test]
+fn a_child_stands_where_its_parent_stood_at_the_clone() {
+    let seen = observe(&[
+        format!("1 chdir({}) = 0", x("/p")),
+        "1 fork() = 2".to_owned(),
+        // The parent moves on before the child's first line.
+        format!("1 chdir({}) = 0", x("/q")),
+        format!("2 stat({}, {{}}) = 0", x("f")),
+    ]);
+
+    assert!(seen.names.contains_key("/p/f"), "{seen:?}");
+    assert!(!seen.names.contains_key("/q/f"), "{seen:?}");
+}
+
+#[test]
+fn each_two_path_call_reads_each_name_in_its_own_folder() {
+    let (a, b) = (fd("/a"), fd("/b"));
+    for (line, seen_names, outputs) in [
+        (
+            format!("1 renameat(3{a}, {}, 4{b}, {}) = 0", x("f"), x("g")),
+            &["/a/f"][..],
+            &["/b/g"][..],
+        ),
+        (
+            format!("1 renameat2(3{a}, {}, 4{b}, {}, 0) = 0", x("f"), x("g")),
+            &["/a/f"],
+            &["/b/g"],
+        ),
+        (
+            format!("1 linkat(3{a}, {}, 4{b}, {}, 0) = 0", x("f"), x("g")),
+            &["/a/f", "/b/g"],
+            &["/b/g"],
+        ),
+        (
+            format!("1 link({}, {}) = 0", x("/a/f"), x("/b/g")),
+            &["/a/f", "/b/g"],
+            &["/b/g"],
+        ),
+        (
+            format!("1 symlinkat({}, 4{b}, {}) = 0", x("t"), x("g")),
+            &["/b/g"],
+            &["/b/g"],
+        ),
+        (
+            format!("1 symlink({}, {}) = 0", x("t"), x("/b/g")),
+            &["/b/g"],
+            &["/b/g"],
+        ),
+    ] {
+        let seen = observe(std::slice::from_ref(&line));
+
+        assert_eq!(seen.names.keys().collect::<Vec<_>>(), seen_names, "{line}");
+        assert_eq!(seen.outputs.iter().collect::<Vec<_>>(), outputs, "{line}");
+    }
+}
+
+#[test]
+fn the_first_use_of_a_name_says_whether_it_was_there() {
+    let seen = observe(&[
+        format!("1 stat({}, 0x1) = -1 ENOENT (no)", x("late")),
+        format!("1 stat({}, {{}}) = 0", x("late")),
+        format!("1 stat({}, {{}}) = 0", x("gone")),
+        format!("1 stat({}, 0x1) = -1 ENOENT (no)", x("gone")),
+    ]);
+
+    assert_eq!(seen.names["/w/late"], Some(false));
+    assert_eq!(seen.names["/w/gone"], Some(true));
+}

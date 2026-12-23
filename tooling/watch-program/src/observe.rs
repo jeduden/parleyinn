@@ -196,7 +196,13 @@ impl Accesses {
     fn call(&mut self, call: &Call, folders: &mut Folders) {
         let folder = folders.index(call.pid);
         match call.name.as_str() {
-            name if CLONES.contains(&name) => {}
+            // The child stands where its parent stands now, however
+            // late its first call is seen.
+            name if CLONES.contains(&name) => {
+                if let Some(child) = call.value() {
+                    folders.index(child);
+                }
+            }
             name if NAMELESS.contains(&name) => {}
             "connect" | "sendto" | "sendmsg" | "sendmmsg" => self.send(call),
             "ptrace" => self.refuse(Reason::TracedItself, call),

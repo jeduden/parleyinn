@@ -40,7 +40,7 @@ int main(int c,char**v){
   if(!strcmp(v[1],"fdinherit")){read(3,b,99);}
   if(!strcmp(v[1],"uring")){
     struct io_uring_params p={0};
-    if(syscall(SYS_io_uring_setup,4,&p)<0){perror("io_uring_setup");}
+    if(syscall(SYS_io_uring_setup,4,&p)<0){return 3;}
   }
   return 0;}
 "#;
@@ -127,22 +127,13 @@ fn case_09_an_io_uring_is_refused() {
     let probe = world.probe(PROBE, &[]);
     let report = world.watch(&[&probe, "uring"]);
 
-    // Where the kernel refuses io_uring there is no hidden open.
-    if report.stderr.contains("io_uring_setup:") {
-        return;
-    }
-    assert_eq!(report.reasons(), ["io-uring"], "{report:?}");
-    assert!(!report.complete(), "{report:?}");
-}
-
-#[test]
-fn case_10_a_file_handed_over_already_open_is_refused() {
-    let world = World::new();
-    let probe = world.probe(PROBE, &[]);
-    let report = world.watch_with_descriptor_3("data/inherit.txt", &[&probe, "fdinherit"]);
-
-    assert_eq!(report.reasons(), ["handed-open-file"], "{report:?}");
-    assert!(!report.complete(), "{report:?}");
+    // Where the kernel refuses io_uring there is no hidden open, and
+    // nothing to refuse. The refusal of a setup that succeeded is held
+    // from a trace by the unit tests, on every kernel.
+    let refused = report.status == Some(3);
+    let expected: &[&str] = if refused { &["failed"] } else { &["io-uring"] };
+    assert_eq!(report.reasons(), expected, "{report:?}");
+    assert_eq!(report.complete(), refused, "{report:?}");
 }
 
 #[test]

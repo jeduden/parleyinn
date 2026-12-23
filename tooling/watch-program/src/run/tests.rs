@@ -12,8 +12,26 @@ fn the_check_runs_under_strace_with_only_the_named_variables() {
 
     let args: Vec<_> = command.get_args().collect();
     assert_eq!(command.get_program(), "strace");
-    assert_eq!(args.last().unwrap().to_str(), Some("true"));
-    assert!(args.iter().any(|a| *a == "--kill-on-exit"));
+    let text: Vec<_> = args.iter().filter_map(|a| a.to_str()).collect();
+    assert_eq!(
+        text,
+        [
+            "-f",
+            "-q",
+            "-xx",
+            "-y",
+            "-s",
+            "65536",
+            "--seccomp-bpf",
+            "--kill-on-exit",
+            "-e",
+            "trace=%file,%process,%network,getdents64,fchdir,io_uring_setup,ptrace,open_by_handle_at",
+            "-o",
+            "/t",
+            "--",
+            "true",
+        ]
+    );
     let set: Vec<_> = command.get_envs().collect();
     assert_eq!(set, [("A".as_ref(), Some("1".as_ref()))]);
 }

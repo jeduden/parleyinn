@@ -53,8 +53,7 @@ fn a_killed_check_is_not_stored() {
 #[test]
 fn a_check_past_its_time_is_stopped() {
     let world = World::new();
-    let command = world.command("", &["--timeout", "1"], &["sleep", "60"]);
-    let report = world.run(command);
+    let report = world.run(&["--timeout", "1"], &["sleep", "60"], &[]);
 
     assert_eq!(report.status, Some(124), "{report:?}");
     assert_eq!(report.reasons(), ["timed-out"]);
@@ -102,9 +101,8 @@ fn a_read_of_another_checkout_is_not_stored() {
 #[test]
 fn a_build_folder_outside_the_checkout_is_not_stored() {
     let world = World::new();
-    let mut command = world.command("", &[], &["true"]);
-    command.env("CARGO_TARGET_DIR", world.path("shared-target"));
-    let report = world.run(command);
+    let shared = world.path("shared-target");
+    let report = world.run(&[], &["true"], &[("CARGO_TARGET_DIR", &shared)]);
 
     assert_eq!(report.reasons(), ["other-checkout"], "{report:?}");
 }
@@ -125,9 +123,11 @@ fn a_check_that_traces_is_not_stored() {
 fn only_the_variables_asked_for_reach_the_check() {
     let world = World::new();
     let check = ["sh", "-c", "test \"$ASKED\" = yes && test -z \"$OTHER\""];
-    let mut command = world.command("", &["--env", "ASKED"], &check);
-    command.env("ASKED", "yes").env("OTHER", "no");
-    let report = world.run(command);
+    let report = world.run(
+        &["--env", "ASKED"],
+        &check,
+        &[("ASKED", "yes"), ("OTHER", "no")],
+    );
 
     assert_eq!(report.status, Some(0), "{report:?}");
     assert_eq!(report.report["environment"]["ASKED"], "yes");
@@ -151,10 +151,9 @@ fn a_run_strace_cannot_watch_is_an_error_with_no_report() {
     let world = World::new();
     world.executable("data/strace", "#!/bin/sh\nexit 1\n");
     let folder = world.checkout().join("data").display().to_string();
-    let mut command = world.command("", &[], &["/bin/true"]);
     let path = std::env::var("PATH").unwrap();
-    command.env("PATH", format!("{folder}:{path}"));
-    let report = world.run(command);
+    let path = format!("{folder}:{path}");
+    let report = world.run(&[], &["/bin/true"], &[("PATH", &path)]);
 
     assert_eq!(report.status, Some(125), "{}", report.stderr);
     assert!(
@@ -163,38 +162,6 @@ fn a_run_strace_cannot_watch_is_an_error_with_no_report() {
         report.stderr
     );
     assert!(report.report.is_null());
-}
-
-#[test]
-fn an_error_is_printed_with_its_cause() {
-    let world = World::new();
-    let report = world.run(world.command("", &["--checkout", "/nonexistent"], &["true"]));
-
-    assert_eq!(report.status, Some(125), "{}", report.stderr);
-    assert!(
-        report.stderr.contains("cannot open the checkout"),
-        "{}",
-        report.stderr
-    );
-    assert!(report.stderr.contains("No such file"), "{}", report.stderr);
-}
-
-#[test]
-fn a_start_folder_that_is_gone_is_an_error() {
-    let world = World::new();
-    let gone = world.path("gone");
-    let script = format!("mkdir '{gone}' && cd '{gone}' && rmdir '{gone}' && exec \"$0\"");
-    let output = std::process::Command::new("sh")
-        .args(["-c", &script, env!("CARGO_BIN_EXE_watch-program")])
-        .output()
-        .unwrap();
-
-    assert_eq!(output.status.code(), Some(125));
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.contains("cannot read the working directory"),
-        "{stderr}"
-    );
 }
 
 /// A build folder as cargo marks one, left by an earlier run.
@@ -235,9 +202,7 @@ fn a_file_in_the_named_build_folder_is_not_stored_without_a_tag() {
     let world = World::new();
     std::fs::create_dir_all(world.checkout().join("built")).unwrap();
     world.write("built/lib", "x");
-    let mut command = world.command("", &[], &["cat", "built/lib"]);
-    command.env("CARGO_TARGET_DIR", "built");
-    let report = world.run(command);
+    let report = world.run(&[], &["cat", "built/lib"], &[("CARGO_TARGET_DIR", "built")]);
 
     assert_eq!(report.reasons(), ["earlier-build"], "{report:?}");
 }

@@ -296,3 +296,104 @@ fn a_tag_outside_the_checkout_marks_no_build_folder() {
 
     assert_eq!(reasons(&tree.inspect(accesses)), []);
 }
+
+#[test]
+fn a_started_program_has_its_digest() {
+    let tree = Tree::new();
+    let script = tree.write("w/s", "#!/bin/sh\n");
+    let mut accesses = Accesses::default();
+    accesses.programs.insert(script.clone());
+
+    let report = tree.inspect(accesses);
+
+    assert_eq!(report.programs[&script].sha256, digest(&script).ok());
+    assert!(report.programs[&script].sha256.is_some());
+}
+
+/// A pipe no one writes: opening it to read would never return.
+fn pipe(path: &str) {
+    let made = std::process::Command::new("mkfifo").arg(path).status();
+    assert!(made.unwrap().success());
+}
+
+#[test]
+fn a_program_that_is_no_file_is_refused_and_never_opened() {
+    let tree = Tree::new();
+    let fifo = tree.at("w/p");
+    pipe(&fifo);
+    for program in [fifo.clone(), tree.write("w/s", &format!("#!{fifo}\n"))] {
+        let mut accesses = Accesses::default();
+        accesses.programs.insert(program);
+
+        let report = tree.inspect(accesses);
+
+        assert_eq!(reasons(&report), [Reason::TraceUnreadable]);
+    }
+}
+
+#[test]
+fn a_program_whose_digest_fails_is_refused() {
+    let tree = Tree::new();
+    let script = tree.write("w/s", "data");
+    let checkout = tree.at("w");
+    let mut report = FileAccessReport::default();
+    let mut inspector = Inspector {
+        report: &mut report,
+        checkout: &checkout,
+        start: "/",
+        since: (i64::MAX, 0),
+        outputs: BTreeSet::new(),
+        changed: BTreeSet::new(),
+        digest: |_| Err(io::Error::other("unreadable")),
+        build: None,
+    };
+
+    inspector.program(&script);
+
+    assert_eq!(reasons(&report), [Reason::TraceUnreadable]);
+}
+
+#[test]
+fn a_file_of_the_named_build_folder_is_an_earlier_runs() {
+    let tree = Tree::new();
+    let built = tree.write("out/lib", "x");
+    let mut accesses = Accesses::default();
+    accesses.opened.insert(built);
+    let mut report = FileAccessReport::default();
+    report
+        .environment
+        .insert("CARGO_TARGET_DIR".to_owned(), Some(tree.at("out")));
+
+    inspect(
+        &mut report,
+        accesses,
+        &tree.at("w"),
+        &tree.at("w"),
+        (i64::MAX, 0),
+    );
+
+    assert_eq!(reasons(&report), [Reason::EarlierBuild]);
+}
+
+#[test]
+fn a_probed_name_still_missing_is_recorded_absent() {
+    let tree = Tree::new();
+    let gone = tree.at("w/gone");
+
+    let report = tree.inspect(names(&[(&gone, Some(false))]));
+
+    assert_eq!(report.names[&gone].kind, Kind::Absent);
+    assert_eq!(reasons(&report), []);
+}
+
+#[test]
+fn a_listed_folder_of_another_checkout_is_refused() {
+    let tree = Tree::new();
+    fs::create_dir_all(tree.at("other/.git")).unwrap();
+    let mut accesses = Accesses::default();
+    accesses.listed.insert(tree.at("other"));
+
+    let report = tree.inspect(accesses);
+
+    assert_eq!(reasons(&report), [Reason::OtherCheckout]);
+}
