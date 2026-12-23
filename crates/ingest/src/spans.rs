@@ -72,35 +72,63 @@ struct Open {
     lined: bool,
 }
 
-/// What the logs say that a single line does not.
-struct Across {
+/// One writer's log as its spans are read off it, an event at a time.
+pub(crate) struct WriterSpans {
+    writer: WriterId,
+    run: RunKey,
+    done: Vec<(u64, Span)>,
+    open: Option<Open>,
+    line: Option<u64>,
+    ended: bool,
+}
+
+impl WriterSpans {
+    /// Of `writer`, whose first line naming a run names `run`.
+    pub(crate) fn new(writer: WriterId, run: RunKey) -> Self {
+        Self {
+            writer,
+            run,
+            done: Vec::new(),
+            open: None,
+            line: None,
+            ended: false,
+        }
+    }
+}
+
+/// The spans of the writers taken so far, and what their logs say that a
+/// single line does not.
+pub(crate) struct Spans {
     /// The calls that continued a subagent.
     continuing: BTreeSet<String>,
     /// The lines a run end names as having ended a subagent's run.
     ended_by: BTreeSet<Address>,
     /// The events a run end names as a run's last.
     lasts: BTreeSet<Address>,
+    /// Each span with the first line number its writer holds of its run.
+    spans: Vec<(u64, Span)>,
 }
 
-impl Across {
-    fn of(logs: &[Log], ends: &[RunEnd]) -> Self {
-        let continuing = logs
-            .iter()
-            .flat_map(|log| &log.events)
-            .filter_map(|(_, marks)| match &marks.answer {
-                Some(Answer::Started {
-                    call,
-                    continued: true,
-                    ..
-                }) => Some(call.clone()),
-                _ => None,
-            })
-            .collect();
-
+impl Spans {
+    pub(crate) fn new(ends: &[RunEnd]) -> Self {
         Self {
-            continuing,
+            continuing: BTreeSet::new(),
             ended_by: ends.iter().filter_map(|e| e.ended_by).collect(),
             lasts: ends.iter().map(|e| e.last).collect(),
+            spans: Vec::new(),
+        }
+    }
+
+    /// Takes in what one event says of other writers' spans; every
+    /// writer's, before any is [taken](Self::take).
+    pub(crate) fn note(&mut self, marks: &Marks) {
+        if let Some(Answer::Started {
+            call,
+            continued: true,
+            ..
+        }) = &marks.answer
+        {
+            self.continuing.insert(call.clone());
         }
     }
 
@@ -125,67 +153,88 @@ impl Across {
         }
     }
 
-    /// The spans of one writer's log, each run's first line number with
-    /// each; none for a writer whose lines name no run.
-    fn writer(&self, log: &Log) -> Vec<(u64, Span)> {
-        let Some(mut run) = log.events.iter().find_map(|(_, f)| f.run.clone()) else {
-            return Vec::new();
-        };
-        let mut done = Vec::new();
-        let mut open: Option<Open> = None;
-        let (mut line, mut ended) = (None, false);
-        for (seq, marks) in &log.events {
-            let address = Address::new(log.writer, *seq);
-            let moved = marks.run.as_ref().is_some_and(|r| *r != run);
-            if let Some(named) = &marks.run {
-                run = named.clone();
-            }
-            let again = marks.line.zip(line).is_some_and(|(now, last)| now <= last);
-            let start = if moved {
-                Some(Start::Writer)
-            } else if ended {
-                Some(Start::AfterRunEnd)
-            } else if again {
-                Some(Start::Generation)
-            } else {
-                self.starts(address, marks)
-            };
-            line = marks.line.or(line);
-            ended = self.lasts.contains(&address);
-            // A span with no line yet takes the start of its first.
-            let split = match (&mut open, start) {
-                (None, _) => true,
-                (Some(o), Some(start)) if o.lined || moved => start != Start::Writer || moved,
-                (Some(o), Some(start)) => {
-                    o.span.start = start;
-                    false
-                }
-                (Some(_), None) => false,
-            };
-            if split {
-                done.extend(open.take().map(|o| (o.first_line, o.span)));
-            }
-            let o = open.get_or_insert_with(|| Open {
-                span: Span {
-                    run: run.clone(),
-                    writer: log.writer,
-                    from: *seq,
-                    to: *seq,
-                    start: start.unwrap_or(Start::Writer),
-                    closed: false,
-                },
-                first_line: 0,
-                lined: false,
-            });
-            o.span.to = *seq;
-            o.lined |= marks.line.is_some();
-            if o.first_line == 0 {
-                o.first_line = marks.line.unwrap_or(0);
-            }
+    /// Takes in the next event of the writer `read` reads.
+    pub(crate) fn take(&self, read: &mut WriterSpans, seq: Seq, marks: &Marks) {
+        let address = Address::new(read.writer, seq);
+        let moved = marks.run.as_ref().is_some_and(|r| *r != read.run);
+        if let Some(named) = &marks.run {
+            read.run = named.clone();
         }
-        done.extend(open.map(|o| (o.first_line, o.span)));
+        let again = marks
+            .line
+            .zip(read.line)
+            .is_some_and(|(now, last)| now <= last);
+        let start = if moved {
+            Some(Start::Writer)
+        } else if read.ended {
+            Some(Start::AfterRunEnd)
+        } else if again {
+            Some(Start::Generation)
+        } else {
+            self.starts(address, marks)
+        };
+        read.line = marks.line.or(read.line);
+        read.ended = self.lasts.contains(&address);
+        // A span with no line yet takes the start of its first.
+        let split = match (&mut read.open, start) {
+            (None, _) => true,
+            (Some(o), Some(start)) if o.lined || moved => start != Start::Writer || moved,
+            (Some(o), Some(start)) => {
+                o.span.start = start;
+                false
+            }
+            (Some(_), None) => false,
+        };
+        if split {
+            read.done.extend(read.open.take().map(|o| (o.first_line, o.span)));
+        }
+        let o = read.open.get_or_insert_with(|| Open {
+            span: Span {
+                run: read.run.clone(),
+                writer: read.writer,
+                from: seq,
+                to: seq,
+                start: start.unwrap_or(Start::Writer),
+                closed: false,
+            },
+            first_line: 0,
+            lined: false,
+        });
+        o.span.to = seq;
+        o.lined |= marks.line.is_some();
+        if o.first_line == 0 {
+            o.first_line = marks.line.unwrap_or(0);
+        }
+    }
 
-        done
+    /// Keeps the spans of a writer read to its end.
+    pub(crate) fn finish(&mut self, read: WriterSpans) {
+        self.spans.extend(read.done);
+        self.spans
+            .extend(read.open.map(|o| (o.first_line, o.span)));
+    }
+
+    /// Every span, closed where a run end or a later span says, in run
+    /// order and then the order of their lines.
+    pub(crate) fn arranged(mut self) -> Vec<Span> {
+        self.spans.sort_by(|(a_line, a), (b_line, b)| {
+            (&a.run, a_line, a.writer, a.from).cmp(&(&b.run, b_line, b.writer, b.from))
+        });
+        let mut last_of_run: BTreeMap<RunKey, usize> = BTreeMap::new();
+        for (i, (_, span)) in self.spans.iter().enumerate() {
+            last_of_run.insert(span.run.clone(), i);
+        }
+
+        let lasts = self.lasts;
+        self.spans
+            .into_iter()
+            .enumerate()
+            .map(|(i, (_, mut span))| {
+                span.closed = last_of_run.get(&span.run) != Some(&i)
+                    || lasts.contains(&Address::new(span.writer, span.to));
+                span
+            })
+            .collect()
     }
 }
 
@@ -193,25 +242,22 @@ impl Across {
 /// later span say, in run order and then the order of their lines.
 #[must_use]
 pub fn derive(logs: &[Log], ends: &[RunEnd]) -> Vec<Span> {
-    let across = Across::of(logs, ends);
-    let mut spans: Vec<(u64, Span)> = logs.iter().flat_map(|log| across.writer(log)).collect();
-    spans.sort_by(|(a_line, a), (b_line, b)| {
-        (&a.run, a_line, a.writer, a.from).cmp(&(&b.run, b_line, b.writer, b.from))
-    });
-    let mut last_of_run: BTreeMap<RunKey, usize> = BTreeMap::new();
-    for (i, (_, span)) in spans.iter().enumerate() {
-        last_of_run.insert(span.run.clone(), i);
+    let mut spans = Spans::new(ends);
+    for (_, marks) in logs.iter().flat_map(|log| &log.events) {
+        spans.note(marks);
+    }
+    for log in logs {
+        let Some(run) = log.events.iter().find_map(|(_, m)| m.run.clone()) else {
+            continue;
+        };
+        let mut read = WriterSpans::new(log.writer, run);
+        for (seq, marks) in &log.events {
+            spans.take(&mut read, *seq, marks);
+        }
+        spans.finish(read);
     }
 
-    spans
-        .into_iter()
-        .enumerate()
-        .map(|(i, (_, mut span))| {
-            span.closed = last_of_run.get(&span.run) != Some(&i)
-                || across.lasts.contains(&Address::new(span.writer, span.to));
-            span
-        })
-        .collect()
+    spans.arranged()
 }
 
 #[cfg(test)]

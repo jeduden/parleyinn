@@ -30,6 +30,8 @@ use crate::IngestError;
 use crate::event_marks::Marks;
 use crate::run::RunKey;
 use crate::run_graph::{Graph, Held};
+use crate::spans::{Span, Spans, WriterSpans};
+#[cfg(test)]
 use crate::spans::Log;
 
 /// Why a run ended.
@@ -153,7 +155,11 @@ impl Index {
         log.observed = marks.harness_session_observed.or(log.observed);
         let was = log.run.clone();
         let Some(run) = marks.run.clone().or_else(|| was.clone()) else {
-            log.unnamed.push((address, marks));
+            // Its line number and observation are kept above; the rest
+            // of it matters only if it bears on an end.
+            if marks.answer.is_some() || marks.ended_call.is_some() {
+                log.unnamed.push((address, marks));
+            }
             return;
         };
         if let Some(was) = was.filter(|was| *was != run)
@@ -244,6 +250,7 @@ impl Ends {
     }
 }
 
+#[cfg(test)]
 /// The run ends the `logs` call for that `recorded` holds none of.
 #[must_use]
 pub fn due(logs: &[Log], recorded: &[RunEnd]) -> Vec<RunEnd> {
@@ -287,30 +294,60 @@ pub fn recorded(store: &Store, device: WriterId) -> Result<Recorded, StoreError>
     Ok(held)
 }
 
-/// The log of each writer of this node's own runs in `store`, for the
-/// node whose device key is `node_key`.
+/// The spans of the runs of this node's own in `store`, closed where
+/// `ends` or a later span say, for the node whose device key is
+/// `node_key`. It holds one page of one writer's log at a time, and what
+/// it keeps is the spans (NFR-05).
 ///
 /// # Errors
 ///
 /// Fails when the store cannot be read.
-pub fn logs(store: &Store, node_key: &PublicKey) -> Result<Vec<Log>, StoreError> {
-    let mut logs = Vec::new();
+pub fn spans(
+    store: &Store,
+    node_key: &PublicKey,
+    ends: &[RunEnd],
+) -> Result<Vec<Span>, StoreError> {
+    let mut spans = Spans::new(ends);
+    let mut named = Vec::new();
+    // What one writer's line says bears on another's spans, and a
+    // writer's first lines are of the run its first naming line names.
     for writer in own_runs(store, node_key)? {
-        let mut log = Log {
-            writer,
-            events: Vec::new(),
-        };
-        let mut read = 0;
-        loop {
-            let events = store.events_after(writer, read, CHUNK)?;
-            let Some(last) = events.last() else { break };
-            read = last.link.header.address.seq.get();
-            log.events.extend(events.iter().map(marked));
-        }
-        logs.push(log);
+        let mut first = None;
+        visit(store, writer, &mut |_, marks| {
+            spans.note(&marks);
+            first = first.take().or(marks.run);
+        })?;
+        named.extend(first.map(|run| (writer, run)));
+    }
+    for (writer, run) in named {
+        let mut read = WriterSpans::new(writer, run);
+        visit(store, writer, &mut |seq, marks| {
+            spans.take(&mut read, seq, &marks);
+        })?;
+        spans.finish(read);
     }
 
-    Ok(logs)
+    Ok(spans.arranged())
+}
+
+/// Hands each event of `writer`'s log to `take`, in seq order.
+fn visit(
+    store: &Store,
+    writer: WriterId,
+    take: &mut dyn FnMut(Seq, Marks),
+) -> Result<(), StoreError> {
+    let mut read = 0;
+    loop {
+        let events = store.events_after(writer, read, CHUNK)?;
+        let Some(last) = events.last() else {
+            return Ok(());
+        };
+        read = last.link.header.address.seq.get();
+        for event in &events {
+            let (seq, marks) = marked(event);
+            take(seq, marks);
+        }
+    }
 }
 
 /// How many events one read of a writer's log takes.
@@ -403,10 +440,7 @@ impl Tracker {
             if log.skipped(harness_sessions) {
                 return Ok(());
             }
-            // One at a time until a line names its harness session, so a
-            // writer of another's is read no further than it must be.
-            let limit = if log.run.is_none() { 1 } else { CHUNK };
-            let events = store.events_after(writer, log.read, limit)?;
+            let events = store.events_after(writer, log.read, CHUNK)?;
             if events.is_empty() {
                 return Ok(());
             }

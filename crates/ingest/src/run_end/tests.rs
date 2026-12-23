@@ -230,17 +230,21 @@ fn an_agent_id_two_calls_claim_is_ended_by_neither() {
     ];
     let foreground = [
         log(1, vec![reports(2, "c"), reports(3, "d")]),
-        log(2, child.clone()),
-    ];
-    // One call's result read twice, as a rewritten transcript holds it,
-    // is one claim.
-    let rewritten = [
-        log(1, vec![reports(2, "c"), reports(3, "c")]),
         log(2, child),
     ];
 
     assert_eq!(due(&background, &[]), []);
     assert_eq!(due(&foreground, &[]), []);
+}
+
+#[test]
+fn one_call_s_result_read_twice_is_one_claim() {
+    // As a rewritten transcript holds it.
+    let rewritten = [
+        log(1, vec![reports(2, "c"), reports(3, "c")]),
+        log(2, vec![line(Some("a"), 1)]),
+    ];
+
     assert_eq!(
         due(&rewritten, &[]),
         [end(at(2, 1), Cause::SubagentResult, Some(at(1, 2)))]
@@ -277,6 +281,56 @@ fn a_line_that_ended_a_run_does_not_end_it_again_once_the_run_gains_a_line() {
     assert_eq!(recorded.len(), 1);
 
     assert_eq!(due(&after, &recorded), []);
+}
+
+#[test]
+fn a_writer_that_leaves_a_main_run_ended_elsewhere_ends_its_harness_session_s_runs() {
+    let mut index = Index::default();
+    let feed = |index: &mut Index, log: Log| {
+        for (seq, marks) in log.events {
+            index.take(log.writer, seq, marks);
+        }
+    };
+    feed(&mut index, log(1, vec![line(None, 1), observed(false)]));
+    feed(&mut index, log(2, vec![line(None, 2)]));
+    feed(&mut index, log(3, vec![line(Some("r"), 1)]));
+    assert_eq!(index.due(None, &Ends::default()).0, []);
+    index.settle(&BTreeSet::from(["s".to_owned()]));
+
+    let elsewhere = Marks {
+        run: Some(run(Some("z"))),
+        ..line(None, 3)
+    };
+    index.take(writer(2), Seq::new(2).unwrap(), elsewhere);
+
+    let ended: Vec<Address> = index
+        .due(None, &Ends::default())
+        .0
+        .iter()
+        .map(|e| e.last)
+        .collect();
+    assert_eq!(ended, [at(1, 2), at(3, 1), at(2, 2)]);
+}
+
+#[test]
+fn a_continuing_call_keeps_no_run_from_ending() {
+    let continues = Marks {
+        answer: Some(Answer::Started {
+            call: "m".to_owned(),
+            agent: "y".to_owned(),
+            continued: true,
+        }),
+        ..line(Some("a"), 2)
+    };
+    let logs = [
+        log(1, vec![started(1, "c", false), ends(None, 5, "c")]),
+        log(2, vec![continues]),
+    ];
+
+    assert_eq!(
+        due(&logs, &[]),
+        [end(at(2, 1), Cause::BackgroundEnd, Some(at(1, 2)))]
+    );
 }
 
 #[test]
@@ -318,7 +372,10 @@ fn a_run_end_whose_key_cannot_be_drawn_is_not_recorded() {
 
     let failed = held.record(&mut tracker, "s", &mut Dry);
 
-    assert!(matches!(failed, Err(IngestError::Key(_))), "{failed:?}");
+    assert!(
+        matches!(&failed, Err(IngestError::Key(KeyError::Entropy(why))) if why == "dry"),
+        "{failed:?}"
+    );
     assert_eq!(held.ends(), []);
     assert_eq!(held.record(&mut tracker, "s", &mut OsEntropy).unwrap(), 1);
 }
@@ -397,7 +454,15 @@ impl Held {
     }
 
     fn logs(&self) -> Vec<Log> {
-        logs(&self.store, &self.node.device().public()).unwrap()
+        let key = self.node.device().public();
+        own_runs(&self.store, &key)
+            .unwrap()
+            .into_iter()
+            .map(|writer| Log {
+                writer,
+                events: self.store.log(writer).unwrap().iter().map(marked).collect(),
+            })
+            .collect()
     }
 
     /// Holds every writer's log of `other`, as a peer's arrive.
@@ -500,6 +565,46 @@ fn a_poll_costs_what_it_gained_not_what_the_record_holds() {
     assert_eq!(after.events_read, first.events_read + 1);
     assert_eq!(after.key_loads, first.key_loads);
     assert_eq!(after.runs_weighed, first.runs_weighed + 1);
+}
+
+#[test]
+fn a_writer_that_names_no_run_keeps_only_what_bears_on_an_end() {
+    let mut index = Index::default();
+    let report = Marks {
+        run: None,
+        ..reports(2, "c")
+    };
+
+    for (seq, marks) in [(1, observed(false)), (2, Marks::default()), (3, report)] {
+        index.take(writer(1), Seq::new(seq).unwrap(), marks);
+    }
+
+    assert_eq!(index.writers[&writer(1)].unnamed.len(), 1);
+}
+
+#[test]
+fn spans_read_page_by_page_are_those_of_the_whole_logs() {
+    let mut held = Held::reported();
+    let writer = held.logs()[0].writer;
+    let lines: Vec<NewEvent> = (2..600)
+        .map(|n| NewEvent {
+            kind: EventKind::TranscriptLine,
+            provenance: Provenance::Structural,
+            content: json!({"line": n, "text": r#"{"sessionId":"s","type":"system","subtype":"compact_boundary"}"#}),
+            commitment_key: CommitmentKey::from_bytes([1; 32]),
+            transcript_timestamp: None,
+        })
+        .collect();
+    held.store.append(writer, &lines).unwrap();
+    held.record(&mut Tracker::default(), "s", &mut OsEntropy)
+        .unwrap();
+    let key = held.node.device().public();
+    let ends = held.ends();
+
+    let spans = spans(&held.store, &key, &ends).unwrap();
+
+    assert!(spans.len() > 500, "{}", spans.len());
+    assert_eq!(spans, crate::spans::derive(&held.logs(), &ends));
 }
 
 #[test]
@@ -652,7 +757,18 @@ fn subagent_claims_that_form_a_cycle_are_looked_at_once() {
     assert_eq!(due, [a, b]);
 }
 
-/// Logs with every way a run ends, in two harness sessions.
+/// A line of the harness session `session`.
+fn of(session: &str, agent: Option<&str>, number: u64) -> Marks {
+    Marks {
+        run: Some(RunKey {
+            agent_id: agent.map(str::to_owned),
+            harness_session: session.to_owned(),
+        }),
+        ..line(None, number)
+    }
+}
+
+/// Logs with every way a run ends, in three harness sessions.
 fn every_way() -> Vec<Log> {
     let started = |number, call: &str, agent: &str, continued| {
         answer(
@@ -723,6 +839,11 @@ fn every_way() -> Vec<Log> {
         log(6, vec![other(1), observed(false)]),
         // A writer whose lines move from one run to another.
         log(7, vec![line(Some("m1"), 1), line(Some("m2"), 2), other(3)]),
+        // A main run whose ended writer is shadowed by one that moves
+        // away, which ends its harness session and each run of it.
+        log(8, vec![of("u", None, 1), observed(false)]),
+        log(9, vec![of("u", None, 2), of("u", Some("z"), 3)]),
+        log(10, vec![of("u", Some("r"), 1)]),
     ]
 }
 
@@ -759,10 +880,13 @@ fn taking_events_in_as_they_arrive_ends_what_a_read_from_scratch_ends() {
             // Some polls gain one event, others several.
             for _ in 0..=next(3) {
                 let i = left[next(left.len())];
-                if let Some((seq, marks)) = logs[i].events.get(held[i].events.len()) {
-                    held[i].events.push((*seq, marks.clone()));
-                    index.take(logs[i].writer, *seq, marks.clone());
-                }
+                // A writer drawn again may have no event left.
+                let Some((seq, marks)) = logs[i].events.get(held[i].events.len()) else {
+                    assert_eq!(held[i].events.len(), logs[i].events.len());
+                    continue;
+                };
+                held[i].events.push((*seq, marks.clone()));
+                index.take(logs[i].writer, *seq, marks.clone());
             }
 
             let got = index.due(None, &ends).0;
@@ -770,7 +894,7 @@ fn taking_events_in_as_they_arrive_ends_what_a_read_from_scratch_ends() {
             assert_eq!(got, due(&held, &recorded), "order {order}: {held:?}");
             ends.add(&got);
             recorded.extend(&got);
-            index.settle(&BTreeSet::from(["s".to_owned(), "t".to_owned()]));
+            index.settle(&["s", "t", "u"].map(str::to_owned).into());
         }
         ended += recorded.len();
     }

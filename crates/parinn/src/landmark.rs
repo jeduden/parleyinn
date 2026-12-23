@@ -9,7 +9,7 @@ use std::io::Write;
 use administration::node::Node;
 use audit::entry::{Counter, Kind, Occurrence};
 use ingest::run_end;
-use ingest::spans::{Span, derive};
+use ingest::spans::Span;
 use record::id::Address;
 use serde_json::json;
 use store::{Store, StoreError};
@@ -74,10 +74,10 @@ pub(crate) fn landmark(
 /// The spans of the runs `node` records itself, and how many of its run
 /// ends do not read.
 fn spans(store: &Store, node: &Node) -> Result<(Vec<Span>, usize), StoreError> {
-    let logs = run_end::logs(store, &node.device().public())?;
     let held = run_end::recorded(store, node.device_writer())?;
+    let spans = run_end::spans(store, &node.device().public(), &held.ends)?;
 
-    Ok((derive(&logs, &held.ends), held.unread))
+    Ok((spans, held.unread))
 }
 
 /// The list as printed: one object, or a line for each span.
