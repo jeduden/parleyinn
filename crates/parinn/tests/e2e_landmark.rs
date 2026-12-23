@@ -1,7 +1,8 @@
 //! `parinn landmark list` end to end (LMK-01): a harness session served
 //! by its MCP server, its transcripts holding user turns, a compaction,
 //! a subagent run in the foreground and one in the background with an
-//! interim background-end line. It guards what `@LMK-01` asks while
+//! interim background-end line, and the foreground one continued, with
+//! an interim line of its own. It guards what `@LMK-01` asks while
 //! that scenario waits for `parinn run join`.
 
 #![allow(
@@ -80,26 +81,51 @@ fn served_and_ended(home: &Path) -> PathBuf {
     harness
         .hook("SessionStart", &hook("SessionStart", ("source", "startup")))
         .unwrap();
-    for agent in ["afg", "abg"] {
-        let name = format!("subagents/agent-{agent}.jsonl");
-        fs::write(
-            subagents.join(format!("agent-{agent}.jsonl")),
-            fixture(&name),
-        )
+    // The continuation is written once the runs before it have ended, so
+    // the server reads the foreground subagent's report on its own.
+    let afg = subagents.join("agent-afg.jsonl");
+    let (main_first, main_then) = split(&fixture("main.jsonl"), 18);
+    let (afg_first, afg_then) = split(&fixture("subagents/agent-afg.jsonl"), 2);
+    let (main_interim, main_last) = split(&main_then, 4);
+    let (afg_running, afg_done) = split(&afg_then, 3);
+    fs::write(&afg, &afg_first).unwrap();
+    fs::write(
+        subagents.join("agent-abg.jsonl"),
+        fixture("subagents/agent-abg.jsonl"),
+    )
+    .unwrap();
+    fs::write(&main, &main_first).unwrap();
+    let ended = |count: usize| {
+        wait_until("the run ends to be recorded", || {
+            Ok(open(home).is_some() && causes(home).len() == count)
+        })
         .unwrap();
-    }
-    let text = fixture("main.jsonl");
-    fs::write(&main, &text).unwrap();
-    wait_until("the main transcript to be read", || {
-        Ok(lines_read(home, &main) == text.lines().count() as u64)
+    };
+    ended(2);
+    // The interim line, read while the continued run's call still runs.
+    fs::write(&afg, afg_first.clone() + &afg_running).unwrap();
+    fs::write(&main, main_first.clone() + &main_interim).unwrap();
+    wait_until("the interim line to be read", || {
+        Ok(lines_read(home, &main) == 22)
     })
     .unwrap();
+    fs::write(&afg, afg_first + &afg_running + &afg_done).unwrap();
+    fs::write(&main, main_first + &main_interim + &main_last).unwrap();
+    ended(3);
     harness
         .hook("SessionEnd", &hook("SessionEnd", ("reason", "other")))
         .unwrap();
     harness.stop().unwrap();
 
     main
+}
+
+/// `text` after its first `lines` lines, and those lines.
+fn split(text: &str, lines: usize) -> (String, String) {
+    let mut all = text.split_inclusive('\n');
+    let first = all.by_ref().take(lines).collect();
+
+    (first, all.collect())
 }
 
 /// Each span as its run, the first and last line it holds, what started
@@ -177,9 +203,9 @@ fn a_served_harness_session_is_split_into_spans_and_each_run_s_end_closes_its_la
 
     let main =
         |from, to, start: &str| (HARNESS_SESSION.to_owned(), from, to, start.to_owned(), true);
-    let sub = |agent: &str, to| {
+    let sub = |agent: &str, from, to, start: &str| {
         let run = format!("{HARNESS_SESSION}/{agent}");
-        (run, 1, to, "writer_start".to_owned(), true)
+        (run, from, to, start.to_owned(), true)
     };
     assert_eq!(
         got,
@@ -192,13 +218,24 @@ fn a_served_harness_session_is_split_into_spans_and_each_run_s_end_closes_its_la
             main(11, 11, "user_turn"),
             main(12, 16, "subagent_start"),
             main(17, 18, "subagent_end"),
-            sub("abg", 6),
-            sub("afg", 2),
+            // The call that continues `afg` starts its subagent, and its
+            // interim background-end line at 21 splits nothing.
+            main(19, 22, "subagent_start"),
+            main(23, 24, "subagent_end"),
+            sub("abg", 1, 6, "writer_start"),
+            sub("afg", 1, 2, "writer_start"),
+            // Reopened, and closed once more at the second line.
+            sub("afg", 3, 7, "after_run_end"),
         ]
     );
     assert_eq!(
         causes(home.path()),
-        ["background_end", "harness_session_end", "subagent_result"]
+        [
+            "background_end",
+            "background_end",
+            "harness_session_end",
+            "subagent_result"
+        ]
     );
     parinn(home.path(), &["rebuild"]);
     assert_eq!(spans(home.path()), got);
