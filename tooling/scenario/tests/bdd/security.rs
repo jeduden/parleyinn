@@ -3,8 +3,8 @@
 //! can reach or owns, and a home bound to another home id, before it
 //! opens any store file. `@SEC-05` is bound: a hook input past 1 MiB or
 //! nested past depth 64 is refused and audited, and a transcript line
-//! longer than the payload threshold is recorded whole, its content in
-//! the payload store.
+//! larger than the payload threshold is streamed to the payload store
+//! without being kept whole in memory.
 //!
 //! A path goes to another OS user directly when the scenarios run as
 //! root, else through `sudo -n`, as CI's runner allows; each is given
@@ -22,7 +22,7 @@ use record::digest::Digest;
 use serde_json::json;
 
 use crate::World;
-use crate::record::{first_start, home, last_run, run_core, set_env};
+use crate::record::{first_start, home, last_run, run_core, run_program_with, set_env};
 use crate::record_transcript::{recorded_call, transcript_events};
 
 /// What the security steps track.
@@ -257,10 +257,39 @@ fn hook_input_of(bytes: usize) -> Vec<u8> {
     input
 }
 
-/// The text the long transcript line's tool result holds: past the
-/// payload threshold of 8 KiB.
+/// An access key, as the long line holds it many times over.
+const ACCESS_KEY: &str = "AKIAIOSFODNN7EXAMPLE";
+
+/// A line of the long private key's body.
+const KEY_BODY: &str = "KEYMATERIALKEYMATERIAL\n";
+
+/// What the long line's filler repeats, and how often.
+const FILLER: &str = "a-long-line ";
+const FILLERS: usize = 1024 * 5461;
+
+/// The address space, in KiB, `parinn ingest` gets for the long line:
+/// 256 MiB, a few times what it takes a chunk at a time and well under
+/// what it takes to hold the line.
+const ADDRESS_SPACE_KIB: usize = 256 * 1024;
+
+/// The text the long transcript line's tool result holds: past 64 MiB,
+/// many windows and far past the payload threshold, with an access key
+/// every 64 KiB and, halfway, a private key of 8 MiB, longer than any
+/// chunk, so it straddles their boundaries.
 fn long_output() -> String {
-    "a-long-line ".repeat(4096)
+    let piece = FILLER.repeat(FILLERS / 1024);
+    let mut text = String::with_capacity(73 << 20);
+    for n in 0..1024 {
+        text.push_str(&piece);
+        text.push_str(ACCESS_KEY);
+        text.push(' ');
+        if n == 512 {
+            text.push_str(concat!("\n-----BEGIN ", "PRIVATE KEY-----\n"));
+            text.push_str(&KEY_BODY.repeat((8 << 20) / KEY_BODY.len()));
+            text.push_str(concat!("-----END ", "PRIVATE KEY-----\n"));
+        }
+    }
+    text
 }
 
 /// Writes a session transcript whose second line, a Bash tool result,
@@ -286,7 +315,7 @@ fn long_line_input(w: &mut World, hook: &str) -> Result<Vec<u8>, String> {
 /// `@SEC-05`: the hook runs with an oversized or deeply nested hook
 /// input, or one naming a transcript with a long line.
 #[when(
-    regex = r#"^the hook "([A-Za-z]+)" runs with (stdin of 1 MiB plus one byte|a JSON object nested 65 levels deep|a transcript holding a line longer than the payload threshold)$"#
+    regex = r#"^the hook "([A-Za-z]+)" runs with (stdin of 1 MiB plus one byte|a JSON object nested 65 levels deep|a transcript line larger than the payload threshold)$"#
 )]
 fn hook_runs_with(w: &mut World, hook: String, input: String) -> Result<(), String> {
     let input = if input.starts_with("stdin") {
@@ -299,24 +328,47 @@ fn hook_runs_with(w: &mut World, hook: String, input: String) -> Result<(), Stri
     run_core(w, &["hook", &hook], Some(&input))
 }
 
-#[then(regex = r#"^"parinn ingest" records the line whole, its content in the payload store$"#)]
-fn long_line_recorded_whole(w: &mut World) -> Result<(), String> {
+/// `@SEC-05`: `parinn ingest` records the long line with too little
+/// address space to hold it, so it fails unless the line is streamed.
+/// The release build runs, whose memory is what users' is.
+#[then(regex = r"^the line is streamed to the payload store without being kept whole in memory$")]
+fn long_line_streamed(w: &mut World) -> Result<(), String> {
     let path = sec(w)
         .long
         .clone()
         .ok_or("no step wrote a long line")?
         .display()
         .to_string();
-    run_core(w, &["ingest", "--path", &path], None)?;
-    let whole = long_output();
-    let held = transcript_events(w)?.into_iter().any(|(_, e)| {
+    let core = testkit::release_core_executable()?.display().to_string();
+    let limited =
+        format!("ulimit -v {ADDRESS_SPACE_KIB} || exit 125; exec \"$0\" ingest --path \"$1\"");
+    run_program_with(
+        w,
+        Path::new("/bin/sh"),
+        &["-c", &limited, &core, &path],
+        None,
+        &[],
+    )?;
+    let out = last_run(w)?;
+    if !out.status.success() {
+        return Err(format!(
+            "ingest within {ADDRESS_SPACE_KIB} KiB of address space exited {}: {}",
+            out.status,
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
+    }
+    let secrets = [ACCESS_KEY.as_bytes().to_vec(), b"KEYMATERIAL".to_vec()];
+    if let Some(found) = crate::security_redaction::found_in_home(w, &secrets)? {
+        return Err(found);
+    }
+    let whole = transcript_events(w)?.into_iter().any(|(_, e)| {
         e.payload.is_some()
             && e.content
                 .as_ref()
                 .and_then(|c| c["text"].as_str())
-                .is_some_and(|t| t.contains(&whole))
+                .is_some_and(|t| t.matches(FILLER).count() == FILLERS)
     });
-    if held {
+    if whole {
         return Ok(());
     }
     Err("no event holds the whole line through the payload store".to_owned())
