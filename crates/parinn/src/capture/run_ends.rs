@@ -54,10 +54,7 @@ impl Running {
 
     /// Records them through the store and node an earlier read opened, or
     /// opens them; both are dropped after a failure, to be opened again.
-    fn try_run_ends(
-        &mut self,
-        harness_sessions: &BTreeSet<String>,
-    ) -> Result<usize, IngestError> {
+    fn try_run_ends(&mut self, harness_sessions: &BTreeSet<String>) -> Result<usize, IngestError> {
         let (mut store, node) = match self.ends.open.take() {
             Some(open) => open,
             None => {

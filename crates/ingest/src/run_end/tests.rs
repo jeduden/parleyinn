@@ -733,7 +733,9 @@ fn taking_events_in_as_they_arrive_ends_what_a_read_from_scratch_ends() {
     // A small generator, so each arrival order is the same on every run.
     let mut state = 7_u64;
     let mut next = move |n: usize| {
-        state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+        state = state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1);
         usize::try_from(state >> 33).unwrap() % n
     };
     for order in 0..300 {

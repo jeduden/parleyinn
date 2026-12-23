@@ -161,7 +161,10 @@ impl Index {
         {
             graph.leave(&was, writer);
         }
-        let graph = self.sessions.entry(run.harness_session.clone()).or_default();
+        let graph = self
+            .sessions
+            .entry(run.harness_session.clone())
+            .or_default();
         for (address, marks) in log.unnamed.drain(..) {
             graph.event(&run, address, &marks);
         }
@@ -178,11 +181,7 @@ impl Index {
     /// The run ends the noted runs of the harness sessions `wanted`, or
     /// of all, call for and `closed` and `used` hold none of, in run
     /// order, and how many runs were looked at.
-    fn due(
-        &self,
-        wanted: Option<&BTreeSet<String>>,
-        recorded: &Ends,
-    ) -> (Vec<RunEnd>, usize) {
+    fn due(&self, wanted: Option<&BTreeSet<String>>, recorded: &Ends) -> (Vec<RunEnd>, usize) {
         let mut runs: Vec<(&RunKey, &Graph)> = self
             .sessions
             .iter()
