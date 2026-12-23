@@ -9,13 +9,6 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
 
 ## Unreleased
 
-- After a node identity change, `parinn result-receipt make` reads the
-  runs recorded under the new device key again, though their events
-  still read origin `peer`, and counts the tool calls recorded under a
-  replaced key against a check; it never takes a result from them, and
-  names and counts a check only such a run ran. An
-  `unbound` result now names each other run that blocks it, also beside
-  a call of the check's own run.
 - Each structured log line has `time`, `level` and `msg` at its top
   level; the message is no longer `fields.message`. The new settings key
   `structured_log.destination` (`file`, the default, or `stderr`) sends
