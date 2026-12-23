@@ -95,9 +95,9 @@ summary: >-
   command and, where it has one, its declaration for reuse (ENG-42). A check
   entry's digest, its **entry digest**, is the SHA-256 of that line's bytes
   without its line feed, so a result binds to the exact check entry it ran under
-  and a changed command is another check entry (ENG-42). The **device key list**
-  is the default branch's list of the device keys that may sign result receipts
-  (ENG-42).
+  and a changed command is another check entry (ENG-42).
+- **Device key list**: The default branch's list of the device keys that may
+  sign result receipts (ENG-42).
 - **Result**: What a room's seats established: a check passing or failing on a
   **tree** (git's snapshot of a commit's files), or a claim stated in text. It
   names the intent version and carries one evidence class; it is derived from

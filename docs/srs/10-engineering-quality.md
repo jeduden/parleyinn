@@ -408,9 +408,9 @@ interface other projects rely on: its inputs, outputs and exit statuses MUST be
 documented, and a change to any of them MUST follow semantic versioning and
 ENG-23's deprecation rule.
 The action MUST run nothing the pull request supplies: it MUST take the `parinn`
-executable, the list of checks, the keys that may sign and what each may answer
-from the default branch, never from the pull request's tree, and MUST refuse an
-executable whose digest is not one the default branch locks or whose Sigstore
+executable, the list of checks, the device key list and what each of its keys may
+answer from the default branch, never from the pull request's tree, and MUST
+refuse an executable whose digest is not one the default branch locks or whose Sigstore
 identity is not the release workflow's (ENG-20).
 It MUST hold no model credential and no permission to write, and MUST report its
 decision without posting a forge approval: the workflow that uses it decides
