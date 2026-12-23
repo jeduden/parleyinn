@@ -192,7 +192,7 @@ fn retry(
     let (mut calls, mut pauses) = (0, 0);
     let took = retried(
         attempts,
-        || pauses += 1,
+        |_| pauses += 1,
         || {
             calls += 1;
             match &outcomes[calls - 1] {
@@ -237,9 +237,19 @@ fn a_handler_that_overruns_every_time_is_an_error_after_the_last_attempt() {
 fn settling_waits_at_least_the_settle_time() {
     let start = std::time::Instant::now();
 
-    settle();
+    settle(SETTLE);
 
     assert!(start.elapsed() >= SETTLE);
+}
+
+#[test]
+fn each_pause_after_an_overrun_is_twice_the_one_before() {
+    let mut pauses = Vec::new();
+
+    let took = retried(ATTEMPTS, |p| pauses.push(p.as_millis()), overran);
+
+    assert_eq!(took, Err("overran".to_owned()));
+    assert_eq!(pauses, [300, 600, 1200, 2400, 4800]);
 }
 
 #[test]
