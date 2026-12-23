@@ -151,3 +151,21 @@ fn a_room_reports_a_home_it_cannot_open() {
     assert_eq!(code, EXIT_FAILURE);
     assert!(err.contains("mode 0750 lets other OS users in"), "{err}");
 }
+
+#[test]
+fn a_store_that_takes_no_room_fails_the_command_and_records_nothing() {
+    let p = Process::new();
+    p.invoke(&["pin", "list"], &DEV);
+    let conn = rusqlite::Connection::open(p.parinn_home().join("store.db")).unwrap();
+    conn.execute_batch(
+        "CREATE TRIGGER refuse BEFORE INSERT ON events WHEN NEW.kind = 'create_room' \
+         BEGIN SELECT RAISE(ABORT, 'refused by the test'); END;",
+    )
+    .unwrap();
+
+    let (code, out, err) = p.invoke(&["room", "create", "r"], &DEV);
+
+    assert_eq!((code, out.as_str()), (EXIT_FAILURE, ""), "{err}");
+    assert!(err.contains("refused by the test"), "{err}");
+    assert!(rooms(&p).is_empty());
+}
