@@ -217,23 +217,18 @@ fn no_correlation_index(w: &mut World) -> Result<(), String> {
     no_correlating_table(w)
 }
 
-/// Fails when the store holds a table or index made to correlate.
+/// Fails when the store or its search index holds any table or index
+/// this build does not ship, under whatever name: ParleyInn ships none
+/// that correlates.
 fn no_correlating_table(w: &mut World) -> Result<(), String> {
-    let store = home(w)?.store();
-    let db =
-        rusqlite::Connection::open_with_flags(&store, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
-            .map_err(|e| e.to_string())?;
-    let found: i64 = db
-        .query_row(
-            "SELECT count(*) FROM sqlite_master WHERE name LIKE '%correlat%'",
-            [],
-            |row| row.get(0),
-        )
-        .map_err(|e| e.to_string())?;
-    if found == 0 {
+    let store = store::Store::open_read_only(&home(w)?.store()).map_err(|e| e.to_string())?;
+    let foreign = store.foreign_schema_objects().map_err(|e| e.to_string())?;
+    if foreign.is_empty() {
         return Ok(());
     }
-    Err("the store holds a correlation index".to_owned())
+    Err(format!(
+        "the store holds objects it does not ship: {foreign:?}"
+    ))
 }
 
 /// Appends a line whose message says `text` to the run `name`.
@@ -292,19 +287,40 @@ fn purged_uncorrelated(w: &mut World) -> Result<(), String> {
             String::from_utf8_lossy(&out.stderr).trim()
         ));
     }
-    let store = home(w)?.store();
-    let db =
-        rusqlite::Connection::open_with_flags(&store, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
-            .map_err(|e| e.to_string())?;
-    let tombstoned: i64 = db
-        .query_row(
-            "SELECT count(*) FROM events WHERE kind = 'tombstone'",
-            [],
-            |row| row.get(0),
-        )
-        .map_err(|e| e.to_string())?;
-    if tombstoned == 0 {
+    let db = rusqlite::Connection::open_with_flags(
+        home(w)?.store(),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .map_err(|e| e.to_string())?;
+    // Each event the tombstones cover lost all that could be matched.
+    let count = |sql: &str| -> Result<i64, String> {
+        db.query_row(sql, [], |row| row.get(0))
+            .map_err(|e| e.to_string())
+    };
+    if count("SELECT count(*) FROM events WHERE kind = 'tombstone'")? == 0 {
         return Err("the purge recorded no tombstone".to_owned());
+    }
+    let left = count(
+        "SELECT count(*) FROM events WHERE kind IN ('transcript_line', 'unparsed_line')
+         AND coalesce(content, commitment_key, preview, payload) IS NOT NULL",
+    )?;
+    if left != 0 {
+        return Err(format!("{left} purged events still hold content or a key"));
+    }
+    drop(db);
+    none_in_home(
+        w,
+        &["[REDACTED:aws_access_key]", "[REDACTED:extra_pattern_1]"],
+    )?;
+    run_core(w, &["event", "search", "redacted"], None)?;
+    let out = last_run(w)?;
+    let reply: serde_json::Value =
+        serde_json::from_slice(&out.stdout).map_err(|e| e.to_string())?;
+    if reply["items"]
+        .as_array()
+        .is_none_or(|items| !items.is_empty())
+    {
+        return Err(format!("a search still matches purged events: {reply}"));
     }
     no_correlating_table(w)
 }

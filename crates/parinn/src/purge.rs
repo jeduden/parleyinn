@@ -223,6 +223,7 @@ fn carry(ctx: &Context, asked: &Asked, stderr: &mut dyn Write) -> Result<String,
         ctx.audit(&said).map_err(unnoted)?;
     }
     audit_refusals(ctx, &selection.kept);
+    audit_undated(ctx, selection.undated);
     audit_unconfirmed(ctx, store);
     if !done.finished.vacuumed {
         return Err(Failure::Residue);
@@ -371,6 +372,25 @@ pub(crate) fn audit_refusals(ctx: &Context, refusals: &[Refusal]) {
         };
         crate::logged("audit a purge's refusal", ctx.audit(&occurrence));
     }
+}
+
+/// Audits and counts that a time window left events it could not date
+/// (ADM-07, I6).
+fn audit_undated(ctx: &Context, undated: u64) {
+    if undated == 0 {
+        return;
+    }
+    let occurrence = Occurrence::Keyed {
+        kind: Kind::Rejected,
+        counter: Counter::PurgeRefused,
+        operation: OP,
+        detail: "kept: events with no transcript timestamp, which a time window cannot date",
+        key: "before",
+    };
+    crate::logged(
+        "audit the undated events a purge kept",
+        ctx.audit(&occurrence),
+    );
 }
 
 /// How many causes a refusal names on the terminal; every one is audited.

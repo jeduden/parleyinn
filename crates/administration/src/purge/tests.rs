@@ -641,3 +641,19 @@ fn a_writer_with_no_events_holds_nothing_to_select() {
 
     assert_eq!(got, Selected::Refused(vec![Refusal::NothingSelected]));
 }
+
+#[test]
+fn a_pin_candidate_is_purged_and_a_repeat_reference_beside_it_kept() {
+    let mut f = fixture();
+    f.store
+        .append(f.ingest.writer, &[line(5, EventKind::PinCandidate)])
+        .unwrap();
+
+    let got = selected(&f, &Scope::Writer(f.ingest.writer));
+    carry_out(&mut f.store, &f.node, &got.plans, None, &mut OsEntropy).unwrap();
+
+    assert_eq!(ranges(&got), [(1, 2), (4, 5)]);
+    let log = f.store.log(f.ingest.writer).unwrap();
+    let held: Vec<bool> = log.iter().map(|e| e.content.is_some()).collect();
+    assert_eq!(held, [false, false, true, false, false]);
+}

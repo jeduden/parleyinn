@@ -81,6 +81,15 @@ fn a_time_window_purges_what_is_dated_before_it_and_says_what_it_could_not_date(
         "{out}"
     );
     assert_eq!(held(&p, writer), [false, true, true]);
+    assert_eq!(
+        counted(&p, "purge_refused"),
+        ["kept: events with no transcript timestamp, which a time window cannot date before"]
+    );
+    let (code, out, err) = p.invoke(&["purge", "--before", "2027-01-01", "--json"], &DEV);
+    assert_eq!((code, err.as_str()), (EXIT_OK, ""), "{out}");
+    let got: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!((&got["purged"], &got["undated"]), (&1.into(), &1.into()));
+    assert_eq!(held(&p, writer), [false, false, true]);
 }
 
 #[test]
