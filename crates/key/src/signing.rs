@@ -39,13 +39,22 @@ pub enum KeyError {
     /// A stored key or signature names an algorithm the registry lacks.
     UnknownAlgorithm(String),
     /// A stored key or signature names a registered algorithm this
-    /// parinn does not implement.
+    /// parinn does not implement for it.
     UnimplementedAlgorithm(SignatureAlgorithm),
+    /// A composite key, or the algorithm set its digest names, lacks an
+    /// algorithm of its set, as one of an older format does.
+    MissingAlgorithm {
+        what: &'static str,
+        algorithm: SignatureAlgorithm,
+    },
     /// A signature list lacks an algorithm its key's set names.
     MissingSignature {
         kind: SignatureKind,
         algorithm: SignatureAlgorithm,
     },
+    /// A post-quantum key was not expanded from its seed: its thread did
+    /// not start, or gave no key in time.
+    Expansion(std::io::Error),
     /// A field of a certificate or key event was refused.
     Field {
         field: &'static str,
@@ -84,6 +93,7 @@ impl KeyError {
             Self::Untagged(_)
             | Self::UnknownAlgorithm(_)
             | Self::UnimplementedAlgorithm(_)
+            | Self::MissingAlgorithm { .. }
             | Self::MissingSignature { .. } => true,
             Self::Field { source, .. } => source.is_algorithm_refusal(),
             _ => false,
@@ -142,6 +152,12 @@ impl fmt::Display for KeyError {
                 kind.as_str(),
                 algorithm.as_str()
             ),
+            Self::MissingAlgorithm { what, algorithm } => write!(
+                f,
+                "a {what} lacks {}, as one of an older format does; regenerate the store",
+                algorithm.as_str()
+            ),
+            Self::Expansion(source) => write!(f, "expand a post-quantum key: {source}"),
             Self::Field { field, source } => write!(f, "{field}: {source}"),
             Self::File { path, source } => write!(f, "key file {}: {source}", path.display()),
             Self::Permissions { path, mode } => write!(
@@ -164,7 +180,7 @@ impl std::error::Error for KeyError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Encoding(e) => Some(e),
-            Self::File { source, .. } => Some(source),
+            Self::Expansion(source) | Self::File { source, .. } => Some(source),
             Self::Field { source, .. } => Some(source.as_ref()),
             _ => None,
         }
