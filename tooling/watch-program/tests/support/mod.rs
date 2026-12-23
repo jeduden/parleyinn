@@ -93,8 +93,11 @@ impl World {
     /// The watch program behind a shell that first closes every
     /// descriptor the test runner handed down, then applies `redirect`.
     pub fn command(&self, redirect: &str, options: &[&str], check: &[&str]) -> Command {
-        let script =
-            format!("exec 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-\nexec \"$0\" \"$@\" {redirect}");
+        // A CI runner hands descriptors far above 9 down.
+        let script = format!(
+            "for f in /proc/$$/fd/*; do n=${{f##*/}}; [ \"$n\" -gt 2 ] && eval \"exec $n>&-\"; done\n\
+             exec \"$0\" \"$@\" {redirect}"
+        );
         let mut command = Command::new("bash");
         command
             .arg("-c")
