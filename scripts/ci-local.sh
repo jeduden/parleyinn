@@ -39,7 +39,10 @@ export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$repo/target/ci-local}"
 min_gb="${PARINN_CI_MIN_FREE_GB:-8}"
 logs="$CARGO_TARGET_DIR/logs"
 mkdir -p "$logs"
-export TMPDIR="$CARGO_TARGET_DIR/tmp"; mkdir -p "$TMPDIR"
+# Temporary files stay outside the checkout, as on a CI runner: a test
+# of a directory in no repository would otherwise find this one.
+TMPDIR=$(mktemp -d "${TMPDIR:-/tmp}/ci-local.XXXXXX"); export TMPDIR
+trap 'rm -rf "$TMPDIR"' EXIT
 
 run() { if command -v mise > /dev/null; then mise exec -- "$@"; else "$@"; fi; }
 rows() { grep -vE '^(#|$)' "$gates"; }
@@ -100,6 +103,9 @@ size_check() {
 execute() {
   local start=$SECONDS
   echo "ci-local: running $1 ..."
+  # The tests look under target/release for the release builds, not here.
+  [ ! -x "$CARGO_TARGET_DIR/release/parinn" ] || export PARINN_RELEASE_CORE="$CARGO_TARGET_DIR/release/parinn"
+  [ ! -x "$CARGO_TARGET_DIR/release/calibrate" ] || export PARINN_CALIBRATE="$CARGO_TARGET_DIR/release/calibrate"
   if [ "$2" = @size ]; then size_check > "$logs/$1.log" 2>&1; else run bash -c "$2" < /dev/null > "$logs/$1.log" 2>&1; fi && { note "$1" ran "$((SECONDS - start)) s $(awk '/^TOTAL/ { print "lines " $10 }' "$logs/$1.log")"; grep '^  nit:' "$logs/$1.log" || true; return 0; }
   tail -n 40 "$logs/$1.log"; note "$1" FAILED "see $logs/$1.log"; failed=1
 }
