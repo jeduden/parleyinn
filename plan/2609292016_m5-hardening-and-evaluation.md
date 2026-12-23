@@ -70,9 +70,9 @@ ENG-25, the §11 evaluation, the external review and the pilot.
 ## Acceptance Criteria
 
 - [ ] The §11.2 definition of done holds
-- [x] `@SEC-05` is off `@pending` and passing: a transcript line past the
-  payload threshold is streamed to the payload store, no event is lost to a
-  long line (I1), and a source is read in bounded windows
+- [x] `@SEC-05` is off `@pending` and passing: a transcript line longer than a
+  window (8 MiB) is streamed to the payload store, no event is lost to a long
+  line (I1), and a source is read in bounded windows
 - [ ] Recall never waits on a transcript poll, and the ingest of a resumed
   source costs no more than the bytes it adds, within NFR-01 and NFR-05
 - [ ] `@PRV-14` is off `@pending` and passing with no settle in its binding
