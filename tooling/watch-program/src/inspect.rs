@@ -6,6 +6,7 @@ use std::fs;
 use std::io::{self, Read};
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
+use std::time::UNIX_EPOCH;
 
 use sha2::{Digest, Sha256};
 
@@ -70,13 +71,18 @@ fn resolve(path: &str) -> Resolved {
     Resolved { links, path: at }
 }
 
+/// What a name nothing had led to.
+fn absent() -> Found {
+    Found {
+        kind: Kind::Absent,
+        mode: None,
+        target: None,
+    }
+}
+
 fn found(path: &str) -> Found {
     let Ok(meta) = fs::symlink_metadata(path) else {
-        return Found {
-            kind: Kind::Absent,
-            mode: None,
-            target: None,
-        };
+        return absent();
     };
     let kind = if meta.is_file() {
         Kind::File
@@ -116,6 +122,28 @@ fn regular(path: &str) -> io::Result<()> {
     } else {
         Err(io::Error::other("not a file"))
     }
+}
+
+/// Devices whose reads hold no file of the machine's, and the names of
+/// the check's own descriptors.
+fn harmless(path: &str) -> bool {
+    let own = ["/dev/fd", "/dev/stdin", "/dev/stdout", "/dev/stderr"];
+    let device = ["null", "zero", "full", "urandom", "random", "tty"];
+    ["/proc", "/sys"]
+        .iter()
+        .chain(&own)
+        .any(|root| Path::new(path).starts_with(root))
+        || path
+            .strip_prefix("/dev/")
+            .is_some_and(|name| device.contains(&name))
+}
+
+/// When `path` was born, as the file system stamps it.
+fn birth(path: &str) -> io::Result<Stamp> {
+    let born = fs::symlink_metadata(path)?.created()?;
+    let age = born.duration_since(UNIX_EPOCH).map_err(io::Error::other)?;
+    let seconds = i64::try_from(age.as_secs()).map_err(io::Error::other)?;
+    Ok((seconds, i64::from(age.subsec_nanos())))
 }
 
 /// The nearest folder above `path`, or `path` itself, that holds a
@@ -208,11 +236,7 @@ impl Inspector<'_> {
             if there != Some(false) {
                 return;
             }
-            now = Found {
-                kind: Kind::Absent,
-                mode: None,
-                target: None,
-            };
+            now = absent();
         } else {
             if there.is_some_and(|there| there == (now.kind == Kind::Absent)) {
                 self.report.refuse(Reason::InputChanged, path.as_str());
@@ -222,9 +246,31 @@ impl Inspector<'_> {
         self.report.names.insert(path, now);
     }
 
+    /// Tells whether the check made the file at `path`, which it opened
+    /// so that it may have.
+    fn born(&mut self, path: &str) {
+        let path = resolve(path).path;
+        if volatile(&path) {
+            return;
+        }
+        match birth(&path) {
+            Ok(born) if born > self.since => {
+                self.report.names.insert(path.clone(), absent());
+                self.outputs.insert(path);
+            }
+            Ok(_) => {}
+            Err(e) => self.unreadable(&path, &e),
+        }
+    }
+
     /// Notes a file whose contents are an input.
     fn file(&mut self, path: &str) {
-        let regular = fs::metadata(path).is_ok_and(|m| m.is_file());
+        let meta = fs::metadata(path);
+        let regular = meta.as_ref().is_ok_and(fs::Metadata::is_file);
+        let special = meta.is_ok_and(|m| !m.is_file() && !m.is_dir());
+        if special && !harmless(path) {
+            return self.report.refuse(Reason::SpecialFile, path);
+        }
         let sum = match (volatile(path), regular) {
             (true, _) => None,
             (false, false) => return,
@@ -352,6 +398,7 @@ pub fn inspect(
         since,
         digest,
     };
+    accesses.unsure.iter().for_each(|p| inspector.born(p));
     for (name, there) in &accesses.names {
         inspector.name(name, *there);
     }

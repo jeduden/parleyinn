@@ -18,6 +18,9 @@ pub struct Accesses {
     pub programs: BTreeSet<String>,
     /// Names the check made before it could have read them.
     pub outputs: BTreeSet<String>,
+    /// Names opened so that they may have been made, not looked up
+    /// before: only what is there after the run can tell.
+    pub unsure: BTreeSet<String>,
     /// Folders in which the check made or removed an entry.
     pub changed: BTreeSet<String>,
     pub not_stored: BTreeSet<NotStored>,
@@ -296,7 +299,10 @@ impl Accesses {
             missing.then_some(false)
         };
         let seen = self.names.entry(path.to_owned()).or_default();
-        *seen = seen.or(there);
+        // What a later use finds may be what the check made.
+        if !self.unsure.contains(path) {
+            *seen = seen.or(there);
+        }
     }
 
     fn open(&mut self, path: &str, call: &Call, at: usize) {
@@ -308,10 +314,21 @@ impl Accesses {
         if call.succeeded() && creates {
             return self.make(path.to_owned(), call);
         }
-        self.saw(path, call);
         let reads = !["O_WRONLY", "O_DIRECTORY", "O_PATH"]
             .iter()
             .any(|f| flags.contains(f));
+        let found = self.names.get(path).copied().flatten();
+        if call.succeeded() && flags.contains("O_CREAT") && found != Some(true) {
+            if found == Some(false) {
+                self.make(path.to_owned(), call);
+            } else {
+                self.names.entry(path.to_owned()).or_default();
+                self.unsure.insert(path.to_owned());
+                self.changed.insert(holder(path).to_owned());
+            }
+        } else {
+            self.saw(path, call);
+        }
         if call.succeeded() && reads {
             self.opened.insert(path.to_owned());
         }
@@ -329,6 +346,7 @@ impl Accesses {
             return self.saw(&path, call);
         }
         self.changed.insert(holder(&path).to_owned());
+        self.replaced(&path, call);
         if self.names.get(&path) == Some(&Some(true)) {
             return;
         }
@@ -349,6 +367,15 @@ impl Accesses {
         self.saw(path, call);
         if call.succeeded() {
             self.changed.insert(holder(path).to_owned());
+            self.replaced(path, call);
+        }
+    }
+
+    /// Refuses the loss of a name before it was told whether the check
+    /// made it.
+    fn replaced(&mut self, path: &str, call: &Call) {
+        if self.unsure.contains(path) {
+            self.refuse(Reason::TraceUnreadable, call);
         }
     }
 }

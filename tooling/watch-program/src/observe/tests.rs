@@ -277,3 +277,54 @@ fn the_first_use_of_a_name_says_whether_it_was_there() {
     assert_eq!(seen.names["/w/late"], Some(false));
     assert_eq!(seen.names["/w/gone"], Some(true));
 }
+
+#[test]
+fn an_open_that_may_create_says_nothing_of_what_it_found() {
+    let seen = observe(&[
+        format!(
+            "1 openat(AT_FDCWD{}, {}, O_RDWR|O_CREAT, 0666) = 3",
+            fd("/w"),
+            x("new")
+        ),
+        format!("1 stat({}, {{}}) = 0", x("new")),
+        format!("1 stat({}, {{}}) = 0", x("known")),
+        format!(
+            "1 openat(AT_FDCWD{}, {}, O_WRONLY|O_CREAT, 0666) = 4",
+            fd("/w"),
+            x("known")
+        ),
+        format!("1 stat({}, {{}}) = -1 ENOENT (no)", x("absent")),
+        format!(
+            "1 openat(AT_FDCWD{}, {}, O_RDWR|O_CREAT, 0666) = 5",
+            fd("/w"),
+            x("absent")
+        ),
+    ]);
+
+    assert_eq!(seen.names["/w/new"], None, "{seen:?}");
+    assert!(seen.unsure.contains("/w/new"));
+    assert!(seen.opened.contains("/w/new"));
+    assert_eq!(seen.names["/w/known"], Some(true));
+    assert!(!seen.unsure.contains("/w/known"));
+    assert!(seen.outputs.contains("/w/absent"));
+    assert!(!seen.unsure.contains("/w/absent"));
+}
+
+#[test]
+fn a_name_that_may_have_been_made_and_is_then_removed_or_replaced_is_refused() {
+    for after in [
+        format!("1 unlink({}) = 0", x("new")),
+        format!("1 rename({}, {}) = 0", x("other"), x("new")),
+    ] {
+        let seen = observe(&[
+            format!(
+                "1 openat(AT_FDCWD{}, {}, O_RDWR|O_CREAT, 0666) = 3",
+                fd("/w"),
+                x("new")
+            ),
+            after.clone(),
+        ]);
+
+        assert_eq!(reasons(&seen), [Reason::TraceUnreadable], "{after}");
+    }
+}

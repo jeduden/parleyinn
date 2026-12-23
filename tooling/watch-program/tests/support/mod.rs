@@ -5,8 +5,7 @@
     clippy::expect_used,
     reason = "a test's helpers unwrap: a failure is the assertion"
 )]
-// Each test target uses its own part of the world.
-#![allow(dead_code)]
+#![allow(dead_code, reason = "each test target uses its own part of the world")]
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;

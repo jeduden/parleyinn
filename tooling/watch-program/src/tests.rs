@@ -188,9 +188,22 @@ fn what_the_machine_shows_is_named_on_the_terminal() {
 
     assert_eq!(status.unwrap(), 2);
     assert_eq!(report["complete"], false);
-    for reason in ["failed", "handed-open-file", "other-checkout"] {
-        assert!(terminal.contains(reason), "{reason}: {terminal}");
-    }
+    let named: Vec<_> = terminal
+        .lines()
+        .map(|line| {
+            let rest = line.strip_prefix("watch-program: pass not stored, ");
+            rest.and_then(|r| r.split_once(": ")).map(|(name, _)| name)
+        })
+        .collect();
+    assert_eq!(
+        named,
+        [
+            Some("failed"),
+            Some("handed-open-file"),
+            Some("other-checkout")
+        ],
+        "{terminal}"
+    );
 }
 
 #[test]

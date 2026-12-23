@@ -90,6 +90,7 @@ fn a_line_it_cannot_read_is_an_error() {
         "1 <... open resumed>) = 0",
         "1 +++ exited with x +++",
         "1 +++ something else +++",
+        "1 +++ superseded by execve in pid 9 +++",
         "1 open(\"\\x61) = 0",
         "1 open()",
         "1 open(}) = 0",
@@ -114,4 +115,25 @@ fn a_string_that_is_not_whole_hex_is_refused() {
     ] {
         assert_eq!(string(arg), None, "{arg}");
     }
+}
+
+#[test]
+fn a_line_that_completes_no_call_is_no_event() {
+    let mut parser = Parser::default();
+    for line in [
+        "7 --- SIGCHLD {si_signo=SIGCHLD} ---",
+        "9 execve( <unfinished ...>",
+        "7 +++ superseded by execve in pid 9 +++",
+        "8 wait4(9,  <unfinished ...>",
+    ] {
+        assert_eq!(parser.line(line), Ok(None), "{line}");
+    }
+}
+
+#[test]
+fn a_call_that_never_returned_has_not_succeeded() {
+    let call = only_call(&["1 exit_group(0) = ?"]);
+
+    assert!(!call.succeeded());
+    assert_eq!(call.value(), None);
 }

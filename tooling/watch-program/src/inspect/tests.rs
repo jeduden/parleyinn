@@ -310,25 +310,101 @@ fn a_started_program_has_its_digest() {
     assert!(report.programs[&script].sha256.is_some());
 }
 
-/// A pipe no one writes: opening it to read would never return.
-fn pipe(path: &str) {
-    let made = std::process::Command::new("mkfifo").arg(path).status();
-    assert!(made.unwrap().success());
+/// A socket: a name that is no file, and no pipe a test must start a
+/// process to make.
+fn socket(path: &str) -> std::os::unix::net::UnixListener {
+    std::os::unix::net::UnixListener::bind(path).unwrap()
 }
 
 #[test]
 fn a_program_that_is_no_file_is_refused_and_never_opened() {
     let tree = Tree::new();
-    let fifo = tree.at("w/p");
-    pipe(&fifo);
-    for program in [fifo.clone(), tree.write("w/s", &format!("#!{fifo}\n"))] {
+    let special = tree.at("w/p");
+    let _listener = socket(&special);
+    let script = tree.write("w/s", &format!("#!{special}\n"));
+    // As an interpreter it is an input too.
+    let both = vec![Reason::SpecialFile, Reason::TraceUnreadable];
+    for (program, refused) in [(special, vec![Reason::TraceUnreadable]), (script, both)] {
         let mut accesses = Accesses::default();
         accesses.programs.insert(program);
 
         let report = tree.inspect(accesses);
 
-        assert_eq!(reasons(&report), [Reason::TraceUnreadable]);
+        assert_eq!(reasons(&report), refused);
     }
+}
+
+fn opened(path: &str) -> Accesses {
+    let mut accesses = Accesses::default();
+    accesses.opened.insert(path.to_owned());
+    accesses
+}
+
+#[test]
+fn a_read_of_what_is_no_file_is_refused_unless_it_is_harmless_or_the_checks_own() {
+    let tree = Tree::new();
+    let special = tree.at("w/p");
+    let _listener = socket(&special);
+    fs::create_dir_all(tree.at("w/d")).unwrap();
+
+    let report = tree.inspect(opened(&special));
+    assert_eq!(reasons(&report), [Reason::SpecialFile]);
+    assert!(!report.opened.contains_key(&special));
+
+    let device = tree.inspect(opened("/dev/kmsg"));
+    assert_eq!(reasons(&device), [Reason::SpecialFile]);
+
+    for harmless in ["/dev/null", "/dev/urandom", "/dev/fd/0", "/proc/version"] {
+        let report = tree.inspect(opened(harmless));
+        assert_eq!(reasons(&report), [], "{harmless}");
+        assert_eq!(report.opened[harmless], None, "{harmless}");
+    }
+
+    let mut own = opened(&special);
+    own.outputs.insert(special.clone());
+    assert_eq!(reasons(&tree.inspect(own)), []);
+    assert_eq!(reasons(&tree.inspect(opened(&tree.at("w/d")))), []);
+}
+
+/// A check that opened `path` with `O_CREAT` and had not looked it up.
+fn unsure(path: &str) -> Accesses {
+    let mut accesses = opened(path);
+    accesses.names.insert(path.to_owned(), None);
+    accesses.unsure.insert(path.to_owned());
+    accesses
+}
+
+#[test]
+fn a_file_born_after_the_start_was_made_by_the_check() {
+    let tree = Tree::new();
+    let new = tree.write("w/new", "x");
+
+    let report = tree.inspect_since(unsure(&new), (0, 0));
+
+    assert_eq!(reasons(&report), []);
+    assert_eq!(report.names[&new].kind, Kind::Absent);
+    assert!(!report.opened.contains_key(&new));
+}
+
+#[test]
+fn a_file_born_before_the_start_was_there() {
+    let tree = Tree::new();
+    let old = tree.write("w/old", "x");
+
+    let report = tree.inspect(unsure(&old));
+
+    assert_eq!(reasons(&report), []);
+    assert_eq!(report.names[&old].kind, Kind::File);
+    assert!(report.opened.contains_key(&old));
+}
+
+#[test]
+fn a_file_that_is_gone_cannot_be_told_made_or_found() {
+    let tree = Tree::new();
+
+    let report = tree.inspect(unsure(&tree.at("w/gone")));
+
+    assert_eq!(reasons(&report), [Reason::TraceUnreadable]);
 }
 
 #[test]

@@ -1,6 +1,6 @@
 use super::*;
 
-const ALL: [Reason; 13] = [
+const ALL: [Reason; 14] = [
     Reason::Failed,
     Reason::Killed,
     Reason::TimedOut,
@@ -9,6 +9,7 @@ const ALL: [Reason; 13] = [
     Reason::ServiceCall,
     Reason::IoUring,
     Reason::HandleOpen,
+    Reason::SpecialFile,
     Reason::TracedItself,
     Reason::InputChanged,
     Reason::EarlierBuild,
@@ -41,4 +42,16 @@ fn a_hidden_open_leaves_the_tracking_incomplete() {
     report.finish();
 
     assert!(!report.complete);
+}
+
+#[test]
+fn only_a_failed_run_a_changed_input_and_another_checkout_are_completely_tracked() {
+    for reason in ALL {
+        let complete = matches!(
+            reason,
+            Reason::Failed | Reason::InputChanged | Reason::OtherCheckout
+        );
+
+        assert_eq!(reason.breaks_tracking(), !complete, "{}", reason.name());
+    }
 }

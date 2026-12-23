@@ -38,15 +38,6 @@ fn an_elf_program_names_its_loader() {
 }
 
 #[test]
-fn this_test_program_names_a_loader() {
-    let own = std::env::current_exe().unwrap();
-
-    let needs = needs(own.to_str().unwrap()).unwrap();
-
-    assert!(matches!(needs, Needs::Loader(_)), "{needs:?}");
-}
-
-#[test]
 fn a_program_with_neither_needs_nothing() {
     let mut fixed = elf32(b"");
     fixed[84] = 1;

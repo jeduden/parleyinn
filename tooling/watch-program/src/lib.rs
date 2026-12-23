@@ -21,9 +21,13 @@
 //!
 //! It refuses on doubt: a run that failed, was killed or timed out, left
 //! a process behind, was handed a descriptor above 2, called an address,
-//! used `io_uring`, traced itself, changed one of its inputs, read
-//! another checkout or built outside this one, or made a call the program
-//! does not know. It does not tell whether a test check ran a test.
+//! used `io_uring`, read a pipe, socket or device that is not its own,
+//! traced itself, changed one of its inputs, read another checkout or
+//! built outside this one, or made a call the program does not know.
+//!
+//! It runs one execution and stores nothing. Whether a test check ran no
+//! test, or needed a retry, is for the program that stores passes to
+//! decide and count (ENG-48).
 //!
 //! A GitHub runner hands its steps descriptors above 2, so a caller there
 //! closes them before it starts the watch program.

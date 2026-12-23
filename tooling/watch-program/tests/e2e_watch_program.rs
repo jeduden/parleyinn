@@ -17,9 +17,16 @@ use support::World;
 /// Runs `script` in a shell that names the built executable `$0`, with
 /// `arguments` after it, in this world's home.
 fn through_a_shell(world: &World, script: &str, arguments: &[String]) -> Output {
-    let mut command = Command::new("bash");
+    // A hung watch program fails the test, it does not stall it.
+    let mut command = Command::new("timeout");
     command
-        .args(["-c", script, env!("CARGO_BIN_EXE_watch-program")])
+        .args([
+            "60",
+            "bash",
+            "-c",
+            script,
+            env!("CARGO_BIN_EXE_watch-program"),
+        ])
         .args(arguments);
     testkit::isolate(&mut command, Path::new(&world.path("home")));
     command.current_dir(world.checkout());
@@ -75,4 +82,25 @@ fn a_start_folder_that_is_gone_is_an_error() {
         stderr.contains("cannot read the working directory"),
         "{stderr}"
     );
+}
+
+#[test]
+fn a_check_that_passes_ends_with_status_0() {
+    let world = World::new();
+    let script = format!("{CLOSE}exec \"$0\" \"$@\"");
+    let output = through_a_shell(&world, &script, &world.args(&[], &["true"]));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+
+    assert_eq!(output.status.code(), Some(0), "{stderr}");
+    assert_eq!(stderr, "");
+}
+
+#[test]
+fn a_wrong_command_line_ends_with_status_2() {
+    let world = World::new();
+    let output = through_a_shell(&world, "exec \"$0\"", &[]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+
+    assert_eq!(output.status.code(), Some(2), "{stderr}");
+    assert!(stderr.contains("usage: watch-program"), "{stderr}");
 }
