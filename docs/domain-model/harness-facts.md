@@ -130,7 +130,9 @@ It changes only harness configuration, under I7.
   or R8 open (PRV-08). Other free text the harness writes or adds to the
   model's input is `harness_text`, never `user` and never trusted, unless it is
   a turn's model reply, a tool result, a file's or an MCP server's text or a
-  subagent's report (PRV-08, PRV-15, PRV-03).
+  subagent's report (PRV-08, PRV-15, PRV-03). A **nested** harness session's
+  prompt, which a run's tool call supplied, is never a **user turn**, though its
+  span can read as one.
 - **Compaction**: The harness replacing earlier context with a compaction
   summary when the context window fills or when asked. ParleyInn neither
   performs
