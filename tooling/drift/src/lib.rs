@@ -7,7 +7,10 @@
 //! and never links into a shipped executable.
 
 mod cases;
+mod plan;
+mod select;
 mod shards;
+mod since;
 
 use std::fmt;
 use std::fs;
@@ -15,7 +18,10 @@ use std::io;
 use std::path::Path;
 
 pub use cases::cases;
-pub use shards::shard;
+pub use plan::run_plan;
+pub use select::{SelectError, Tree, affected, entry_matches};
+pub use shards::{SHARDS, shard, shard_count};
+pub use since::select_since;
 
 /// What an [`Injection`] does to its file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
