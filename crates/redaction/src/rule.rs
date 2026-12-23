@@ -3,6 +3,8 @@
 //! a redaction ran under. A change to a pattern, or a rule added or
 //! taken away, raises [`REDACTION_RULE_SET_VERSION`].
 
+use std::sync::OnceLock;
+
 use regex::{Regex, RegexBuilder};
 
 /// The version of [`RULE_SET`].
@@ -44,6 +46,9 @@ pub const RULE_SET: [(&str, &str); 9] = [
 pub struct RedactionRule {
     name: String,
     regex: Regex,
+    /// The pattern held to the start of a text, built when a chunked
+    /// scan first asks.
+    anchored: OnceLock<Option<Regex>>,
 }
 
 impl RedactionRule {
@@ -53,14 +58,12 @@ impl RedactionRule {
     ///
     /// Fails when `pattern` does not compile or exceeds the limit.
     pub fn new(name: &str, pattern: &str) -> Result<Self, regex::Error> {
-        let regex = RegexBuilder::new(pattern)
-            .size_limit(SIZE_LIMIT)
-            .dfa_size_limit(SIZE_LIMIT)
-            .build()?;
+        let regex = compile(pattern)?;
 
         Ok(Self {
             name: name.to_owned(),
             regex,
+            anchored: OnceLock::new(),
         })
     }
 
@@ -79,13 +82,56 @@ impl RedactionRule {
         &self.name
     }
 
-    /// The byte ranges it matches in `text`, empty matches left out.
-    pub(crate) fn spans<'a>(&'a self, text: &'a str) -> impl Iterator<Item = (usize, usize)> + 'a {
-        self.regex
-            .find_iter(text)
-            .filter(|m| !m.is_empty())
-            .map(|m| (m.start(), m.end()))
+    /// The byte ranges it matches in `text` from `from`, in order, the
+    /// text before `from` read only as what stands before them; empty
+    /// matches left out.
+    pub(crate) fn spans<'a>(
+        &'a self,
+        text: &'a str,
+        from: usize,
+    ) -> impl Iterator<Item = (usize, usize)> + 'a {
+        let mut at = from;
+        std::iter::from_fn(move || {
+            let (start, end) = self.next_span(text, at)?;
+            at = end;
+            Some((start, end))
+        })
     }
+
+    /// The first non-empty match in `text` from `from`.
+    pub(crate) fn next_span(&self, text: &str, mut from: usize) -> Option<(usize, usize)> {
+        loop {
+            let found = self.regex.find_at(text, from)?;
+            if !found.is_empty() {
+                return Some((found.start(), found.end()));
+            }
+            from = found.end() + text.get(found.end()..)?.chars().next()?.len_utf8();
+        }
+    }
+
+    /// The end of the non-empty match `text` starts with, if it has one.
+    pub(crate) fn span_at_start(&self, text: &str) -> Option<usize> {
+        let anchored = self
+            .anchored
+            .get_or_init(|| compile(&format!(r"\A(?:{})", self.regex.as_str())).ok());
+        match anchored {
+            Some(regex) => regex.find(text).map(|m| m.end()).filter(|end| *end > 0),
+            // A pattern the anchor puts past the size limit is searched
+            // as it is.
+            None => self
+                .next_span(text, 0)
+                .filter(|(start, _)| *start == 0)
+                .map(|(_, end)| end),
+        }
+    }
+}
+
+/// `pattern` compiled within the size limit.
+fn compile(pattern: &str) -> Result<Regex, regex::Error> {
+    RegexBuilder::new(pattern)
+        .size_limit(SIZE_LIMIT)
+        .dfa_size_limit(SIZE_LIMIT)
+        .build()
 }
 
 /// The rule set, compiled.

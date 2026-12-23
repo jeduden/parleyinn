@@ -5,7 +5,7 @@ fn matched(name: &str, text: &str) -> Vec<String> {
     let rules = rule_set().unwrap();
     let rule = rules.iter().find(|r| r.name() == name).unwrap();
 
-    rule.spans(text)
+    rule.spans(text, 0)
         .map(|(s, e)| text[s..e].to_owned())
         .collect()
 }
@@ -89,14 +89,14 @@ fn a_literal_rule_matches_its_text_exactly() {
     let rule = RedactionRule::literal("account_email", "a.b+c@example.com").unwrap();
     assert_eq!(rule.name(), "account_email");
     let text = "to a.b+c@example.com and aXb+c@example.com";
-    let spans: Vec<_> = rule.spans(text).collect();
+    let spans: Vec<_> = rule.spans(text, 0).collect();
     assert_eq!(spans, [(3, 20)]);
 }
 
 #[test]
 fn a_rule_skips_empty_matches_and_refuses_a_bad_or_huge_pattern() {
     let rule = RedactionRule::new("extra_pattern_1", "x*").unwrap();
-    assert_eq!(rule.spans("axxb").collect::<Vec<_>>(), [(1, 3)]);
+    assert_eq!(rule.spans("axxb", 0).collect::<Vec<_>>(), [(1, 3)]);
     assert!(RedactionRule::new("extra_pattern_1", "(").is_err());
     assert!(RedactionRule::new("extra_pattern_1", r"\w{1000}{1000}").is_err());
 }
@@ -105,7 +105,7 @@ fn a_rule_skips_empty_matches_and_refuses_a_bad_or_huge_pattern() {
 fn a_literal_rule_ignores_case() {
     let rule = RedactionRule::literal("account_email", "Person@Example.com").unwrap();
     assert_eq!(
-        rule.spans("person@EXAMPLE.COM").collect::<Vec<_>>(),
+        rule.spans("person@EXAMPLE.COM", 0).collect::<Vec<_>>(),
         [(0, 18)]
     );
 }

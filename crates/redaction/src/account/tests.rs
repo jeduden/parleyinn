@@ -21,8 +21,8 @@ fn learn_reads_the_harness_fields_only() {
     let names: Vec<&str> = rules.iter().map(|r| r.name()).collect();
     assert_eq!(names, [ACCOUNT_EMAIL, ORGANIZATION_ID]);
     let text = "user@example.com 0f0e0d0c-0000-0000-0000-000000000001";
-    assert_eq!(rules[0].spans(text).collect::<Vec<_>>(), [(0, 16)]);
-    assert_eq!(rules[1].spans(text).collect::<Vec<_>>(), [(17, 53)]);
+    assert_eq!(rules[0].spans(text, 0).collect::<Vec<_>>(), [(0, 16)]);
+    assert_eq!(rules[1].spans(text, 0).collect::<Vec<_>>(), [(17, 53)]);
 }
 
 #[test]

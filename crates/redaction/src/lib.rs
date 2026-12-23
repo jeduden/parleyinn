@@ -4,14 +4,17 @@
 //! (`redaction.extra_patterns`). Every byte range one of them matches
 //! is replaced by `[REDACTED:<rule>]`, which names the rule and carries
 //! nothing derived from the secret. Ranges that overlap merge into one
-//! marker, so no part of a secret two rules both match survives.
+//! marker, so no part of a secret two rules both match survives. A line
+//! too long to hold is redacted a piece at a time ([`stream`], SEC-05).
 
 use std::fmt;
 
 use serde_json::Value;
 
 pub mod account;
+pub mod json_string;
 pub mod rule;
+pub mod stream;
 
 use account::HarnessAccountIdentifiers;
 use rule::{RedactionRule, rule_set};
@@ -84,7 +87,9 @@ fn limited() -> Redacted {
 /// One step of [`Redactor::redact_text`]: text to scan, or the marker
 /// of the rule that matched.
 enum Work<'a> {
-    Scan(&'a str),
+    /// A text to scan from an offset; what stands before the offset is
+    /// read only as what precedes it.
+    Scan(&'a str, usize),
     Marker(usize),
 }
 
@@ -156,23 +161,32 @@ impl Redactor {
     /// [`Self::redact_text`] and how many bytes its scans read, at most
     /// `SCAN_LIMIT_FACTOR` times the text.
     fn redact_measured(&self, text: &str) -> (Redacted, usize) {
+        self.redact_from(text, 0)
+    }
+
+    /// [`Self::redact_measured`] of `text` from the byte `from`, what
+    /// stands before it read as the text that precedes it, so a word
+    /// boundary sees it; only what follows is returned.
+    fn redact_from(&self, text: &str, from: usize) -> (Redacted, usize) {
         let mut out = Redacted {
-            text: String::with_capacity(text.len()),
+            text: String::with_capacity(text.len() - from),
             rules: Vec::new(),
             limited: false,
         };
-        let mut allowance = text.len().saturating_mul(SCAN_LIMIT_FACTOR);
+        let mut allowance = (text.len() - from).saturating_mul(SCAN_LIMIT_FACTOR);
         let mut read = 0;
-        let mut work = vec![Work::Scan(text)];
+        let mut work = vec![Work::Scan(text, from)];
         while let Some(item) = work.pop() {
             match item {
                 Work::Marker(rule) => self.marker(rule, &mut out),
-                Work::Scan("") => {}
-                Work::Scan(piece) if piece.len() > allowance => return (limited(), read),
-                Work::Scan(piece) => {
-                    allowance -= piece.len();
-                    read += piece.len();
-                    self.scan(piece, &mut out, &mut work);
+                Work::Scan(piece, from) if piece.len() == from => {}
+                Work::Scan(piece, from) if piece.len() - from > allowance => {
+                    return (limited(), read);
+                }
+                Work::Scan(piece, from) => {
+                    allowance -= piece.len() - from;
+                    read += piece.len() - from;
+                    self.scan(piece, from, &mut out, &mut work);
                 }
             }
         }
@@ -187,13 +201,13 @@ impl Redactor {
         out.rules.push(name.to_owned());
     }
 
-    /// The merged matches of every rule in `piece`, in order.
-    fn matches(&self, piece: &str) -> Vec<(usize, usize, usize)> {
+    /// The merged matches of every rule in `piece` from `from`, in order.
+    fn matches(&self, piece: &str, from: usize) -> Vec<(usize, usize, usize)> {
         let mut spans: Vec<(usize, usize, usize)> = self
             .rules
             .iter()
             .enumerate()
-            .flat_map(|(i, r)| r.spans(piece).map(move |(s, e)| (s, e, i)))
+            .flat_map(|(i, r)| r.spans(piece, from).map(move |(s, e)| (s, e, i)))
             .collect();
         spans.sort_unstable_by_key(|&(start, _, rule)| (start, rule));
 
@@ -202,19 +216,19 @@ impl Redactor {
 
     /// One scan of `piece`: written out when nothing matches, else its
     /// stretches and markers queued in reverse on `work`.
-    fn scan<'a>(&self, piece: &'a str, out: &mut Redacted, work: &mut Vec<Work<'a>>) {
-        let spans = self.matches(piece);
+    fn scan<'a>(&self, piece: &'a str, from: usize, out: &mut Redacted, work: &mut Vec<Work<'a>>) {
+        let spans = self.matches(piece, from);
         if spans.is_empty() {
-            out.text.push_str(piece);
+            out.text.push_str(&piece[from..]);
             return;
         }
         let mut at = piece.len();
         for (start, end, rule) in spans.into_iter().rev() {
-            work.push(Work::Scan(&piece[end..at]));
+            work.push(Work::Scan(&piece[end..at], 0));
             work.push(Work::Marker(rule));
             at = start;
         }
-        work.push(Work::Scan(&piece[..at]));
+        work.push(Work::Scan(&piece[..at], from));
     }
 
     /// A transcript line or hook input redacted. Each JSON string in

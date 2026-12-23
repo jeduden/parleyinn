@@ -266,7 +266,7 @@ fn redact_line_replaces_only_the_string_that_reached_the_scan_limit() {
 fn scan_writes_out_a_piece_nothing_matches() {
     let r = redactor(&[]);
     let (mut out, mut work) = (blank(), Vec::new());
-    r.scan("nothing here", &mut out, &mut work);
+    r.scan("nothing here", 0, &mut out, &mut work);
     assert_eq!(out.text, "nothing here");
     assert!(work.is_empty());
 }
@@ -276,13 +276,13 @@ fn scan_queues_the_stretches_and_markers_in_reverse() {
     let r = redactor(&[]);
     let piece = format!("a {AWS} b");
     let (mut out, mut work) = (blank(), Vec::new());
-    r.scan(&piece, &mut out, &mut work);
+    r.scan(&piece, 0, &mut out, &mut work);
     assert!(out.text.is_empty());
     let order: Vec<String> = work
         .iter()
         .rev()
         .map(|w| match w {
-            Work::Scan(text) => format!("scan {text:?}"),
+            Work::Scan(text, _) => format!("scan {text:?}"),
             Work::Marker(rule) => format!("marker {rule}"),
         })
         .collect();
@@ -310,9 +310,9 @@ fn marker_writes_the_rules_marker_and_counts_it() {
 fn matches_lists_the_merged_spans_of_every_rule_in_order() {
     let r = redactor(&["ACME-[0-9]{8}"]);
     let piece = format!("x ACME-11111111 {AWS} y");
-    let spans = r.matches(&piece);
+    let spans = r.matches(&piece, 0);
     assert_eq!(spans, [(2, 15, 9), (16, 36, 1)]);
-    assert!(r.matches("nothing").is_empty());
+    assert!(r.matches("nothing", 0).is_empty());
 }
 
 #[test]
