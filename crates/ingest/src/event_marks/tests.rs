@@ -186,3 +186,11 @@ fn an_empty_id_names_no_run_and_no_subagent() {
         assert_eq!(of(&result(&said)).answer, None, "{said}");
     }
 }
+
+#[test]
+fn a_line_of_another_type_names_its_run_and_nothing_else() {
+    let marks = of(&json!({"type": "attachment", "sessionId": "s"}));
+
+    assert_eq!(marks.run.unwrap().name(), "s");
+    assert_eq!((marks.turn, marks.answer), (None, None));
+}
