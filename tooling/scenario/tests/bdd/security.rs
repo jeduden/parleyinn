@@ -22,7 +22,11 @@ use record::digest::Digest;
 use serde_json::json;
 
 use crate::World;
-use crate::record::{first_start, home, last_run, run_core, run_program_with, set_env};
+use crate::live;
+use crate::record::{
+    environment, first_start, home, last_run, run_core, run_program_with, set_env,
+};
+use crate::record_hooks::{session_path, session_start};
 use crate::record_transcript::{recorded_call, transcript_events};
 
 /// What the security steps track.
@@ -267,6 +271,9 @@ const KEY_BODY: &str = "KEYMATERIALKEYMATERIAL\n";
 const FILLER: &str = "a-long-line ";
 const FILLERS: usize = 1024 * 5461;
 
+/// The harness session the long line's transcript names.
+const LINE_SESSION: &str = "sec05-long";
+
 /// The address space, in KiB, `parinn ingest` gets for the long line:
 /// 256 MiB, a few times what it takes a chunk at a time and well under
 /// what it takes to hold the line.
@@ -296,7 +303,9 @@ fn long_output() -> String {
 /// is longer than the payload threshold; returns the hook input naming
 /// it.
 fn long_line_input(w: &mut World, hook: &str) -> Result<Vec<u8>, String> {
-    let (call, mut result) = recorded_call("Bash")?;
+    let (mut call, mut result) = recorded_call("Bash")?;
+    call["sessionId"] = json!(LINE_SESSION);
+    result["sessionId"] = json!(LINE_SESSION);
     result["message"]["content"][0]["content"] = json!(long_output());
     let dir = w.home.join(".claude").join("projects").join("-w-long");
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -328,9 +337,45 @@ fn hook_runs_with(w: &mut World, hook: String, input: String) -> Result<(), Stri
     run_core(w, &["hook", &hook], Some(&input))
 }
 
-/// `@SEC-05`: `parinn ingest` records the long line with too little
-/// address space to hold it, so it fails unless the line is streamed.
-/// The release build runs, whose memory is what users' is.
+/// The release build of the core as a program that starts it with the
+/// long line's address space, its allocator held to one arena, so a
+/// server's threads reserve none of it for arenas of their own.
+fn limited_core(w: &World) -> Result<PathBuf, String> {
+    use std::os::unix::fs::PermissionsExt;
+
+    let core = testkit::release_core_executable()?;
+    let path = w.home.join("limited-core");
+    let script = format!(
+        "#!/bin/sh\nulimit -v {ADDRESS_SPACE_KIB} || exit 125\nMALLOC_ARENA_MAX=1 exec '{}' \"$@\"\n",
+        core.display()
+    );
+    fs::write(&path, script).map_err(|e| e.to_string())?;
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())?;
+    Ok(path)
+}
+
+/// Has the MCP server of a harness session, with too little address
+/// space to hold the long line, record it as it follows the session's
+/// transcript, which holds what `long` does.
+fn captured_live(w: &mut World, core: &Path, long: &Path) -> Result<(), String> {
+    let session = "long-live";
+    let text = fs::read_to_string(long).map_err(|e| e.to_string())?;
+    let path = session_path(w, session)?;
+    fs::write(&path, text.replace(LINE_SESSION, session)).map_err(|e| e.to_string())?;
+    let env = environment(w);
+    let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+    let mut harness = live::Harness::start(&w.home, core, true, &env)?;
+    harness.hook("SessionStart", &session_start(w, session, "startup")?)?;
+    live::wait_until("the MCP server to record the long line", || {
+        Ok(home(w)?.store().exists() && live::lines_read(w, &path)? == 2)
+    })?;
+    harness.stop()
+}
+
+/// `@SEC-05`: the MCP server's live capture, then `parinn ingest`, each
+/// record the long line with too little address space to hold it, so
+/// each fails unless the line is streamed. The release build runs, whose
+/// memory is what users' is.
 #[then(regex = r"^the line is streamed to the payload store without being kept whole in memory$")]
 fn long_line_streamed(w: &mut World) -> Result<(), String> {
     let path = sec(w)
@@ -339,16 +384,9 @@ fn long_line_streamed(w: &mut World) -> Result<(), String> {
         .ok_or("no step wrote a long line")?
         .display()
         .to_string();
-    let core = testkit::release_core_executable()?.display().to_string();
-    let limited =
-        format!("ulimit -v {ADDRESS_SPACE_KIB} || exit 125; exec \"$0\" ingest --path \"$1\"");
-    run_program_with(
-        w,
-        Path::new("/bin/sh"),
-        &["-c", &limited, &core, &path],
-        None,
-        &[],
-    )?;
+    let limited = limited_core(w)?;
+    captured_live(w, &limited, Path::new(&path))?;
+    run_program_with(w, &limited, &["ingest", "--path", &path], None, &[])?;
     let out = last_run(w)?;
     if !out.status.success() {
         return Err(format!(
@@ -361,17 +399,22 @@ fn long_line_streamed(w: &mut World) -> Result<(), String> {
     if let Some(found) = crate::security_redaction::found_in_home(w, &secrets)? {
         return Err(found);
     }
-    let whole = transcript_events(w)?.into_iter().any(|(_, e)| {
-        e.payload.is_some()
-            && e.content
-                .as_ref()
-                .and_then(|c| c["text"].as_str())
-                .is_some_and(|t| t.matches(FILLER).count() == FILLERS)
-    });
-    if whole {
+    let whole = transcript_events(w)?
+        .into_iter()
+        .filter(|(_, e)| {
+            e.payload.is_some()
+                && e.content
+                    .as_ref()
+                    .and_then(|c| c["text"].as_str())
+                    .is_some_and(|t| t.matches(FILLER).count() == FILLERS)
+        })
+        .count();
+    if whole == 2 {
         return Ok(());
     }
-    Err("no event holds the whole line through the payload store".to_owned())
+    Err(format!(
+        "{whole} events hold the whole line through the payload store, not the live one and the ingested one"
+    ))
 }
 
 #[then(regex = r"^the hook handler exits 0 with no injection$")]
