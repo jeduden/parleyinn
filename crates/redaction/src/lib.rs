@@ -16,6 +16,8 @@ pub mod account;
 pub mod json_string;
 pub mod rule;
 pub mod stream;
+#[cfg_attr(not(test), expect(dead_code, reason = "a long line is walked next"))]
+mod walk;
 
 use account::HarnessAccountIdentifiers;
 use rule::{RedactionRule, rule_set};

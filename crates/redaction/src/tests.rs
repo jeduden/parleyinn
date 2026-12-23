@@ -337,3 +337,26 @@ fn redact_measured_reads_at_most_the_scan_limit_times_the_text() {
     }
     assert_eq!(r.redact_measured("").1, 0);
 }
+
+/// What the tests draw at random, the same from the same seed.
+pub(crate) struct Draw(u64);
+
+impl Draw {
+    pub(crate) fn new(seed: u64) -> Self {
+        Self(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1)
+    }
+
+    /// A number below `n`.
+    pub(crate) fn below(&mut self, n: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+
+        usize::try_from(self.0 % n as u64).unwrap()
+    }
+
+    /// One of `of`.
+    pub(crate) fn of<'a, T>(&mut self, of: &'a [T]) -> &'a T {
+        &of[self.below(of.len())]
+    }
+}
