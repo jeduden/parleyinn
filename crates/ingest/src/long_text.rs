@@ -8,7 +8,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::Path;
 
-use redaction::stream::Chunking;
+use redaction::stream::{Chunking, StreamError};
 use redaction::{Redacted, Redactor};
 use store::search_index::DEFAULT_CAP;
 
@@ -102,12 +102,12 @@ impl LongText {
 /// Why the line of the transcript at `path` was not redacted: it
 /// `changed` while it was read, which fails that read, or the read or the
 /// spool failed with `e`.
-fn unread(path: &Path, changed: bool, e: io::Error) -> IngestError {
+fn unread(path: &Path, changed: bool, e: StreamError) -> IngestError {
     let path = path.to_path_buf();
-    if changed {
-        IngestError::Changed { path }
-    } else {
-        IngestError::Read { path, source: e }
+    match e {
+        _ if changed => IngestError::Changed { path },
+        StreamError::Read(source) => IngestError::Read { path, source },
+        StreamError::Write(e) => IngestError::Spool(e),
     }
 }
 

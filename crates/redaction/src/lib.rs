@@ -13,11 +13,13 @@ use regex_automata::meta::BuildError;
 use serde_json::Value;
 
 pub mod account;
+mod far;
 pub mod json_string;
 pub mod rule;
 pub mod stream;
-#[cfg_attr(not(test), expect(dead_code, reason = "a long line is walked next"))]
+mod stretch;
 mod walk;
+mod windows;
 
 use account::HarnessAccountIdentifiers;
 use rule::{RedactionRule, rule_set};
@@ -96,6 +98,15 @@ enum Work<'a> {
     Marker(usize),
 }
 
+/// What [`Redactor::redact_from`] found.
+struct Settled {
+    redacted: Redacted,
+    /// How much of the text each scan of its start left before the first
+    /// match it found, each less than the one before: that match was the
+    /// next one's end.
+    cuts: Vec<usize>,
+}
+
 /// The rules redaction applies.
 #[derive(Debug, Clone)]
 pub struct Redactor {
@@ -158,43 +169,45 @@ impl Redactor {
     /// names, so the record's rule names still say which rules ran.
     #[must_use]
     pub fn redact_text(&self, text: &str) -> Redacted {
-        self.redact_measured(text).0
+        self.redact_from(text, 0).redacted
     }
 
-    /// [`Self::redact_text`] and how many bytes its scans read, at most
-    /// `SCAN_LIMIT_FACTOR` times the text.
-    fn redact_measured(&self, text: &str) -> (Redacted, usize) {
-        self.redact_from(text, 0)
-    }
-
-    /// [`Self::redact_measured`] of `text` from the byte `from`, what
-    /// stands before it read as the text that precedes it, so a word
-    /// boundary sees it; only what follows is returned.
-    fn redact_from(&self, text: &str, from: usize) -> (Redacted, usize) {
+    /// [`Self::redact_text`] of `text` from the byte `from`, what stands
+    /// before it read as the text that precedes it, so a word boundary
+    /// sees it; only what follows is returned.
+    fn redact_from(&self, text: &str, from: usize) -> Settled {
         let mut out = Redacted {
             text: String::with_capacity(text.len() - from),
             rules: Vec::new(),
             limited: false,
         };
         let mut allowance = (text.len() - from).saturating_mul(SCAN_LIMIT_FACTOR);
-        let mut read = 0;
+        let mut cuts = Vec::new();
         let mut work = vec![Work::Scan(text, from)];
         while let Some(item) = work.pop() {
             match item {
-                Work::Marker(rule) => self.marker(rule, &mut out),
+                Work::Marker(rule) => {
+                    self.marker(rule, &mut out);
+                }
                 Work::Scan(piece, from) if piece.len() == from => {}
                 Work::Scan(piece, from) if piece.len() - from > allowance => {
-                    return (limited(), read);
+                    return Settled {
+                        redacted: limited(),
+                        cuts,
+                    };
                 }
                 Work::Scan(piece, from) => {
                     allowance -= piece.len() - from;
-                    read += piece.len() - from;
-                    self.scan(piece, from, &mut out, &mut work);
+                    let first = self.scan(piece, from, &mut out, &mut work);
+                    cuts.extend(first.filter(|_| out.rules.is_empty()).map(|at| at - from));
                 }
             }
         }
 
-        (out, read)
+        Settled {
+            redacted: out,
+            cuts,
+        }
     }
 
     /// The marker of `rule` written to `out`.
@@ -218,12 +231,19 @@ impl Redactor {
     }
 
     /// One scan of `piece`: written out when nothing matches, else its
-    /// stretches and markers queued in reverse on `work`.
-    fn scan<'a>(&self, piece: &'a str, from: usize, out: &mut Redacted, work: &mut Vec<Work<'a>>) {
+    /// stretches and markers queued in reverse on `work`. Returns where
+    /// the first match starts.
+    fn scan<'a>(
+        &self,
+        piece: &'a str,
+        from: usize,
+        out: &mut Redacted,
+        work: &mut Vec<Work<'a>>,
+    ) -> Option<usize> {
         let spans = self.matches(piece, from);
         if spans.is_empty() {
             out.text.push_str(&piece[from..]);
-            return;
+            return None;
         }
         let mut at = piece.len();
         for (start, end, rule) in spans.into_iter().rev() {
@@ -232,6 +252,8 @@ impl Redactor {
             at = start;
         }
         work.push(Work::Scan(&piece[..at], from));
+
+        Some(at)
     }
 
     /// A transcript line or hook input redacted. Each JSON string in

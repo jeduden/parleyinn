@@ -1,6 +1,8 @@
+use std::error::Error;
 use std::io::{Cursor, Read, Seek, SeekFrom, Write};
 
 use super::*;
+use crate::tests::Draw;
 
 const AWS: &str = "AKIAIOSFODNN7EXAMPLE";
 
@@ -49,11 +51,7 @@ fn streamed(r: &Redactor, line: &str, chunking: Chunking) -> (String, Scrubbed) 
 fn same(r: &Redactor, line: &str, overlap: usize) {
     let whole = r.redact_line(line);
     for chunk in [1, 2, 3, 7, 16, 61] {
-        let chunking = Chunking {
-            chunk,
-            overlap,
-            cap: 1 << 20,
-        };
+        let chunking = Chunking { chunk, overlap };
         let (text, out) = streamed(r, line, chunking);
         assert_eq!(text, whole.text, "chunk {chunk}: {line:?}");
         assert_eq!(out.rules, whole.rules, "chunk {chunk}: {line:?}");
@@ -80,7 +78,6 @@ fn a_secret_is_redacted_wherever_a_chunk_splits_it() {
             let chunking = Chunking {
                 chunk: 16,
                 overlap: OVERLAP,
-                cap: 1 << 20,
             };
             assert_eq!(streamed(&r, &line, chunking).0, whole.text, "{at}");
         }
@@ -121,7 +118,6 @@ fn a_string_no_rule_matches_stays_byte_for_byte() {
     let chunking = Chunking {
         chunk: 5,
         overlap: 8,
-        cap: 64,
     };
 
     assert_eq!(
@@ -145,7 +141,6 @@ fn a_private_key_longer_than_the_overlap_grows_the_buffer_and_is_one_marker() {
         Chunking {
             chunk: 16,
             overlap: 40,
-            cap: 1 << 20,
         },
     );
 
@@ -153,29 +148,97 @@ fn a_private_key_longer_than_the_overlap_grows_the_buffer_and_is_one_marker() {
     assert_eq!(out.rules, ["private_key"]);
 }
 
+/// Buffers far smaller than what the tests below put between the ends of
+/// a match.
+const SMALL: Chunking = Chunking {
+    chunk: 16,
+    overlap: OVERLAP,
+};
+
 #[test]
-fn a_match_past_the_cap_leaves_only_the_scan_limit_marker_of_its_string() {
+fn a_private_key_longer_than_any_buffer_is_one_marker_and_the_rest_stays() {
     let r = redactor(&[]);
-    let line = format!(
-        "{{\"a\":\"ok\",\"b\":\"x -----BEGIN PRIVATE KEY-----{}\",\"c\":\"z\"}}",
-        "secret ".repeat(100)
-    );
+    let body = "k".repeat(LONG);
+    let key = format!("-----BEGIN PRIVATE KEY----- {body}-----END PRIVATE KEY-----");
+    for (literal, before) in [("", "x "), ("\\q", "x "), ("", "")] {
+        let line = format!("{{\"a\":\"ok\",\"b\":\"{literal}{before}{key} rest\",\"c\":\"z\"}}");
 
-    let (text, out) = streamed(
-        &r,
-        &line,
-        Chunking {
-            chunk: 16,
-            overlap: 40,
-            cap: 200,
-        },
-    );
+        let (text, out) = streamed(&r, &line, SMALL);
 
-    assert_eq!(
-        text,
-        "{\"a\":\"ok\",\"b\":\"[REDACTED:redaction_scan_limit]\",\"c\":\"z\"}"
-    );
+        assert!(text.contains("[REDACTED:private_key] rest"), "{text}");
+        assert_eq!(text, r.redact_line(&line).text);
+        assert_eq!(out.rules, ["private_key"]);
+        assert!(!out.limited);
+    }
+}
+
+#[test]
+fn a_match_whose_ends_no_buffer_holds_together_is_one_marker() {
+    let far = "abc def ".repeat(100);
+    let jwt = format!("eyJhbGciOiJ9.eyJ{}.SECRETSIGNATURE", "A".repeat(900));
+    let lazy = r"BEGIN[\s\S]*?END";
+    for (pattern, text, after) in [
+        (lazy, format!("BEGIN {far} SECRET {far} END"), " z"),
+        // An END in sight, and the last one far past it.
+        (
+            r"BEGIN[\s\S]*END",
+            format!("BEGIN x END {far} SECRET {far} END"),
+            " z",
+        ),
+        // A second BEGIN whose END is in sight.
+        (lazy, format!("BEGIN SECRET {far} BEGIN x END"), " z"),
+        ("ACME", jwt, " z"),
+        // A match that ends with the string.
+        (r"(?s)BEGIN.+", format!("BEGIN {far} SECRET {far}"), ""),
+    ] {
+        let r = redactor(&[pattern]);
+        for before in [0, 1, 20] {
+            let line = format!("{{\"a\":\"{}{text}{after}\"}}", far.repeat(before));
+            assert!(!r.redact_line(&line).text.contains("SECRET"));
+
+            for chunk in [1, 16, 500] {
+                let chunking = Chunking {
+                    chunk,
+                    overlap: OVERLAP,
+                };
+                let (got, out) = streamed(&r, &line, chunking);
+
+                assert_eq!(got, r.redact_line(&line).text, "{pattern} {chunk}");
+                assert_eq!(out.rules.len(), 1);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_rule_that_cannot_be_walked_leaves_only_the_scan_limit_marker() {
+    let mut r = redactor(&[]);
+    r.rules.push(crate::rule::tests::unwalkable());
+
+    let (text, out) = streamed(&r, &format!("[\"{}\"]", "word ".repeat(100)), SMALL);
+
+    assert_eq!(text, format!("[\"{SCAN_LIMIT_MARKER}\"]"));
     assert!(out.limited);
+}
+
+/// A pattern that looks for its far end from every `q`, and matches the
+/// `q` alone when it finds none: each search reads all that is left.
+const FAR_END: &str = r"q(?:[\s\S]*zzz)?";
+
+#[test]
+fn a_string_whose_searches_reach_the_scan_limit_is_the_marker() {
+    let r = redactor(&[FAR_END]);
+    let body = "q".repeat(3000);
+    for literal in [format!("\"{body}\""), format!("\"\\q{body}\"")] {
+        let line = format!("[{literal},\"after\"]");
+
+        let (text, out) = streamed(&r, &line, SMALL);
+
+        assert_eq!(text, format!("[\"{SCAN_LIMIT_MARKER}\",\"after\"]"));
+        assert!(out.limited && out.rules.is_empty());
+    }
+    let (text, _) = streamed(&r, &format!("1 {body} 2"), SMALL);
+    assert_eq!(text, SCAN_LIMIT_MARKER, "text between strings");
 }
 
 #[test]
@@ -186,12 +249,10 @@ fn a_stretch_past_the_scan_limit_leaves_only_its_marker() {
     let chunking = Chunking {
         chunk: 4000,
         overlap: 8,
-        cap: 1 << 20,
     };
     let small = Chunking {
         chunk: 16,
         overlap: 8,
-        cap: 1 << 20,
     };
 
     assert!(r.redact_line(&line).limited);
@@ -267,7 +328,6 @@ fn a_line_of_many_reads_is_redacted_as_redact_line_redacts_it() {
     let chunking = Chunking {
         chunk: 1000,
         overlap: OVERLAP,
-        cap: 1 << 20,
     };
     for line in [
         // A read ends inside a character.
@@ -284,30 +344,12 @@ fn a_line_of_many_reads_is_redacted_as_redact_line_redacts_it() {
 }
 
 #[test]
-fn a_string_past_the_cap_is_the_marker_however_much_follows() {
-    let r = redactor(&[]);
-    let chunking = Chunking {
-        chunk: 16,
-        overlap: OVERLAP,
-        cap: 1000,
-    };
-    let body = format!("-----BEGIN PRIVATE KEY----- {}", "k".repeat(LONG));
-    for literal in [format!("\"{body}\""), format!("\"\\q{body}\"")] {
-        let (text, out) = streamed(&r, &literal, chunking);
-
-        assert_eq!(text, format!("\"{SCAN_LIMIT_MARKER}\""));
-        assert!(out.limited);
-    }
-}
-
-#[test]
 fn a_long_line_that_is_not_utf8_is_an_error() {
     let mut line = "x ".repeat(LONG).into_bytes();
     line[1000] = 0xff;
     let chunking = Chunking {
         chunk: 16,
         overlap: OVERLAP,
-        cap: 1000,
     };
 
     let err = redactor(&[])
@@ -318,7 +360,10 @@ fn a_long_line_that_is_not_utf8_is_an_error() {
         )
         .unwrap_err();
 
-    assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
+    assert!(
+        matches!(&err, StreamError::Read(e) if e.kind() == std::io::ErrorKind::InvalidData),
+        "{err:?}"
+    );
 }
 
 #[test]
@@ -327,7 +372,6 @@ fn a_production_buffer_keeps_a_megabyte_in_sight_past_a_match() {
 
     assert!(chunking.overlap >= 1 << 20);
     assert!(chunking.chunk >= chunking.overlap);
-    assert!(chunking.cap > chunking.whole());
 }
 
 #[test]
@@ -337,15 +381,11 @@ fn a_chunking_of_nothing_still_moves_on() {
     let chunking = Chunking {
         chunk: 0,
         overlap: 0,
-        cap: 0,
     };
 
-    let mut sink = Cursor::new(Vec::new());
-    r.redact_stream(&mut Cursor::new(line.as_bytes()), &mut sink, chunking)
-        .unwrap();
-    let text = String::from_utf8(sink.into_inner()).unwrap();
+    let (text, _) = streamed(&r, &line, chunking);
 
-    assert!(!text.contains(AWS), "{text}");
+    assert_eq!(text, r.redact_line(&line).text);
 }
 
 #[test]
@@ -358,7 +398,10 @@ fn a_short_line_that_is_not_utf8_is_an_error() {
         )
         .unwrap_err();
 
-    assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
+    assert!(
+        matches!(&err, StreamError::Read(e) if e.kind() == std::io::ErrorKind::InvalidData),
+        "{err:?}"
+    );
 }
 
 /// A source and sink that fail at the named step.
@@ -409,7 +452,8 @@ fn a_failed_seek_read_or_write_is_the_redaction_s_error() {
         let err = r
             .redact_stream(&mut Failing(step), &mut Failing(""), Chunking::default())
             .unwrap_err();
-        assert_eq!(err.to_string(), step);
+        assert_eq!(err.source().unwrap().to_string(), step);
+        assert_eq!(err.to_string(), "read the line to redact");
     }
     let err = r
         .redact_stream(
@@ -418,5 +462,186 @@ fn a_failed_seek_read_or_write_is_the_redaction_s_error() {
             Chunking::default(),
         )
         .unwrap_err();
-    assert_eq!(err.to_string(), "write");
+    assert_eq!(err.source().unwrap().to_string(), "write");
+    assert_eq!(err.to_string(), "write the redacted line");
+}
+
+#[test]
+fn a_chain_of_matches_each_uncovering_another_is_redacted() {
+    const TOKEN: &str = "xoxb-1234567890";
+    let words = " word word word word word word word word word word word ";
+    let key = "-----BEGIN PRIVATE KEY-----";
+    let end = "-----END PRIVATE KEY-----";
+    let to_the_end = r"x[^_]*\z";
+    let sets: [(&[&str], String); 7] = [
+        // The key ends where the match after it starts, too far from the
+        // marker that ends both to be in sight by then.
+        (&[to_the_end], format!("{AWS}{TOKEN}{end}{TOKEN}_{words}")),
+        // What follows a match only its stretch holds is still that
+        // stretch's, and so is the name of its marker.
+        (&[to_the_end], format!("{words}{AWS}{TOKEN}{key}_")),
+        (
+            &["ACME-[0-9]{8}", to_the_end],
+            format!("{words}{AWS}{TOKEN}{words}{words}ACME-12345678_"),
+        ),
+        // One match starts at a cut, and one that ends at the next
+        // overlaps it.
+        (
+            &["ACME-[0-9]{8}", r"\bBEGIN[\s\S]*END", to_the_end],
+            format!(
+                "ACME-12345678BEGIN{words}AKIA{TOKEN}{end}{TOKEN}{words}_{}",
+                words.repeat(8)
+            ),
+        ),
+        // What starts at one cut is cut itself, and still overlapped by
+        // what ends at the next.
+        (
+            &["ACME-[0-9]{8}", to_the_end],
+            format!(
+                "ACME-12345678{end}xé{words}ACME-12345678{TOKEN}é{words}{TOKEN}_{TOKEN}{TOKEN}"
+            ),
+        ),
+        (
+            &["ACME-[0-9]{8}", r"\bBEGIN[\s\S]*END", to_the_end],
+            format!("AKIAACME-12345678BEGIN{TOKEN}{end}{TOKEN}_{words}"),
+        ),
+        // A long match ends where a match in sight starts.
+        (
+            &[r"q{9,}[^_]*\bz\b"],
+            format!("{words}qqqqqqqqq{words}{words}z{AWS} _{words}{words}{words}"),
+        ),
+    ];
+    for (patterns, text) in sets {
+        let r = redactor(patterns);
+        same(&r, &format!("\"{text}\""), 48);
+        // Left open, it is redacted as it stands.
+        same(&r, &format!("\"{text}"), 48);
+    }
+}
+
+#[test]
+fn a_long_match_the_second_of_two_cuts_uncovers_is_redacted() {
+    let words = " word".repeat(12);
+    let token = "xoxb-1234567890";
+    let text = format!(
+        "xAKIA{words}é{token}-----END PRIVATE KEY-----_{token}-----BEGIN PRIVATE KEY-----{words} "
+    );
+    let r = redactor(&[r"x[^_]*\b_?\z"]);
+
+    let (text, _) = streamed(
+        &r,
+        &format!("\"{text}\""),
+        Chunking {
+            chunk: 16,
+            overlap: 48,
+        },
+    );
+
+    // The token's own rule may name the second marker.
+    assert_eq!(text.matches("[REDACTED:").count(), 3, "{text}");
+    assert!(!text.contains("word") && !text.contains("KEY"), "{text}");
+}
+
+/// How many lines are drawn for each set of patterns.
+const DRAWN: usize = 400;
+
+/// What reads differently streamed than whole, of lines drawn from
+/// `parts` and redacted under `patterns`.
+fn differing(patterns: &[&str], seed: u64, lines: usize) -> Vec<String> {
+    const PARTS: [&str; 24] = [
+        AWS,
+        "AKIA",
+        "IOSFODNN7EXAMPLE",
+        "ACME-12345678",
+        "ACME-12345678",
+        "xoxb-1234567890",
+        "sk-ant-",
+        "eyJhbGciOiJ9.eyJ",
+        ".sigsigsig",
+        "BEGIN",
+        "END",
+        "-----BEGIN PRIVATE KEY-----",
+        "-----END PRIVATE KEY-----",
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        " word word word word word word word word word word word ",
+        " ",
+        " ",
+        "x",
+        "_",
+        "é",
+        "\\n",
+        "\\\"",
+        "\\u0041",
+        "\"",
+    ];
+    let r = redactor(patterns);
+    let mut draw = Draw::new(seed);
+    let mut out = Vec::new();
+    for _ in 0..lines {
+        let mut line = String::from("\"");
+        for _ in 0..draw.below(50) + 10 {
+            // Few of the parts that end a string or run to a line's end.
+            let part = *draw.of(&PARTS);
+            let rare = part == "\"" || part.starts_with("---") || part.starts_with("BEGIN");
+            line.push_str(if rare && draw.below(4) > 0 {
+                "w "
+            } else {
+                part
+            });
+        }
+        let whole = r.redact_line(&line);
+        for chunk in [5, 40] {
+            let chunking = Chunking { chunk, overlap: 48 };
+            let (text, scrubbed) = streamed(&r, &line, chunking);
+            if (&text, &scrubbed.rules, scrubbed.limited)
+                != (&whole.text, &whole.rules, whole.limited)
+            {
+                out.push(format!(
+                    "{line}\n  whole {}\n  chunk {chunk} {text}",
+                    whole.text
+                ));
+            }
+        }
+    }
+
+    out
+}
+
+#[test]
+fn matches_of_any_length_are_redacted_as_redact_line_redacts_them() {
+    let sets: [&[&str]; 5] = [
+        &[],
+        &[r"BEGIN[\s\S]*?END", "ACME-[0-9]{8}"],
+        &[r"BEGIN[\s\S]*END", "ACME-[0-9]{8}"],
+        &[r"(?s)AKIA.*?x_", "BEGIN[^é]*END", r"a+[\s\S]*?\n"],
+        &["ACME-[0-9]{8}", r"\w+[\s\S]*?_"],
+    ];
+    for (seed, patterns) in (1..).zip(sets) {
+        let differ = differing(patterns, seed, DRAWN);
+        assert!(
+            differ.is_empty(),
+            "{patterns:?}: {} differ, {}",
+            differ.len(),
+            differ[0]
+        );
+    }
+}
+
+#[test]
+fn a_match_a_cut_uncovers_is_redacted_however_long() {
+    let sets: [&[&str]; 4] = [
+        &["ACME-[0-9]{8}", r"\bBEGIN[\s\S]*?END\b"],
+        &["ACME-[0-9]{8}", r"(?m)^x[\s\S]*?_$"],
+        &["ACME-[0-9]{8}", r"BEGIN[\s\S]*\bEND$"],
+        &["ACME-[0-9]{8}", r"\bBEGIN[\s\S]*END", r"x[^_]*\z"],
+    ];
+    for (seed, patterns) in (11..).zip(sets) {
+        let differ = differing(patterns, seed, DRAWN);
+        assert!(
+            differ.is_empty(),
+            "{patterns:?}: {} differ, {}",
+            differ.len(),
+            differ[0]
+        );
+    }
 }

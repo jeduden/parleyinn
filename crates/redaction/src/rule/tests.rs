@@ -125,14 +125,42 @@ fn a_literal_rule_takes_every_character_as_itself() {
 fn a_start_is_matched_only_where_the_text_starts() {
     let rule = RedactionRule::new("ACME", "ACME-[0-9]").unwrap();
 
-    assert_eq!(rule.span_at_start("ACME-1 ACME-2"), Some(6));
-    assert_eq!(rule.span_at_start("x ACME-1"), None);
+    assert_eq!(rule.span_at_start("ACME-1 ACME-2", 13), Some(6));
+    assert_eq!(rule.span_at_start("x ACME-1", 8), None);
 }
 
 #[test]
 fn an_empty_match_at_a_start_is_no_match() {
     let rule = RedactionRule::new("x", "x*").unwrap();
 
-    assert_eq!(rule.span_at_start("ab"), None);
-    assert_eq!(rule.span_at_start("xxb"), Some(2));
+    assert_eq!(rule.span_at_start("ab", 2), None);
+    assert_eq!(rule.span_at_start("xxb", 3), Some(2));
+}
+
+/// A rule that matches, but that a long text cannot be walked with.
+pub(crate) fn unwalkable() -> RedactionRule {
+    let mut rule = RedactionRule::new("unwalkable", "secret").unwrap();
+    rule.program = std::sync::OnceLock::from(None);
+
+    rule
+}
+
+#[test]
+fn a_rule_is_walked_with_the_pattern_it_matches() {
+    let rule = RedactionRule::new("x", "x{3}").unwrap();
+
+    assert!(
+        rule.program()
+            .is_some_and(|p| p.exceeds(2) && !p.exceeds(3))
+    );
+    assert!(unwalkable().program().is_none());
+}
+
+#[test]
+fn a_search_reads_what_lies_past_its_end_only_as_what_follows() {
+    let rule = RedactionRule::new("x", r"x+\b").unwrap();
+
+    assert_eq!(rule.next_span("a xxx b", 0, 5), Some((2, 5)));
+    assert_eq!(rule.next_span("a xxx b", 0, 4), None);
+    assert_eq!(rule.next_span("a xxx b", 3, 5), Some((3, 5)));
 }

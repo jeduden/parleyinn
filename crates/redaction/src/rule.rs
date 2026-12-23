@@ -3,10 +3,13 @@
 //! a redaction ran under. A change to a pattern, or a rule added or
 //! taken away, raises [`REDACTION_RULE_SET_VERSION`].
 
+use std::sync::OnceLock;
+
 use regex_automata::meta::Regex;
 use regex_automata::{Anchored, Input};
 
 use crate::PatternError;
+use crate::walk::Program;
 
 /// The version of [`RULE_SET`].
 pub const REDACTION_RULE_SET_VERSION: u32 = 1;
@@ -45,7 +48,11 @@ pub const RULE_SET: [(&str, &str); 9] = [
 #[derive(Debug, Clone)]
 pub struct RedactionRule {
     name: String,
+    pattern: String,
     regex: Regex,
+    /// What a long text is walked with, compiled when one first asks;
+    /// none when it does not compile, though the pattern did.
+    program: OnceLock<Option<Program>>,
 }
 
 impl RedactionRule {
@@ -65,7 +72,9 @@ impl RedactionRule {
 
         Ok(Self {
             name: name.to_owned(),
+            pattern: pattern.to_owned(),
             regex,
+            program: OnceLock::new(),
         })
     }
 
@@ -84,6 +93,13 @@ impl RedactionRule {
         &self.name
     }
 
+    /// What a long text is walked with for it.
+    pub(crate) fn program(&self) -> Option<&Program> {
+        self.program
+            .get_or_init(|| Program::new(&self.pattern, SIZE_LIMIT))
+            .as_ref()
+    }
+
     /// The byte ranges it matches in `text` from `from`, in order, the
     /// text before `from` read only as what stands before them; empty
     /// matches left out.
@@ -94,27 +110,36 @@ impl RedactionRule {
     ) -> impl Iterator<Item = (usize, usize)> + 'a {
         let mut at = from;
         std::iter::from_fn(move || {
-            let (start, end) = self.next_span(text, at)?;
+            let (start, end) = self.next_span(text, at, text.len())?;
             at = end;
             Some((start, end))
         })
     }
 
-    /// The first non-empty match in `text` from `from`.
-    pub(crate) fn next_span(&self, text: &str, mut from: usize) -> Option<(usize, usize)> {
-        loop {
-            let ahead = Input::new(text).span(from..text.len());
+    /// The first non-empty match in `text` from `from` that ends by `to`,
+    /// what lies past `to` read only as what follows it.
+    pub(crate) fn next_span(
+        &self,
+        text: &str,
+        mut from: usize,
+        to: usize,
+    ) -> Option<(usize, usize)> {
+        while from <= to {
+            let ahead = Input::new(text).span(from..to);
             let found = self.regex.search(&ahead)?;
             if !found.is_empty() {
                 return Some((found.start(), found.end()));
             }
             from = found.end() + text.get(found.end()..)?.chars().next()?.len_utf8();
         }
+
+        None
     }
 
-    /// The end of the non-empty match `text` starts with, if it has one.
-    pub(crate) fn span_at_start(&self, text: &str) -> Option<usize> {
-        let start = Input::new(text).anchored(Anchored::Yes);
+    /// The end of the non-empty match `text` starts with, if it has one
+    /// that ends by `to`.
+    pub(crate) fn span_at_start(&self, text: &str, to: usize) -> Option<usize> {
+        let start = Input::new(text).span(0..to).anchored(Anchored::Yes);
 
         self.regex
             .search(&start)
@@ -151,4 +176,4 @@ pub fn rule_set() -> Result<Vec<RedactionRule>, PatternError> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

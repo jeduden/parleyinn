@@ -107,8 +107,8 @@ fn a_spool_whose_first_name_is_taken_takes_the_next() {
 }
 
 #[test]
-fn a_read_that_found_other_bytes_is_said_as_a_change() {
-    let failed = || io::Error::other("no");
+fn a_line_not_redacted_is_said_as_the_change_read_or_spool_that_failed() {
+    let failed = || StreamError::Read(io::Error::other("no"));
     let path = Path::new("t.jsonl");
 
     assert!(matches!(
@@ -118,5 +118,10 @@ fn a_read_that_found_other_bytes_is_said_as_a_change() {
     assert!(matches!(
         unread(path, false, failed()),
         IngestError::Read { .. }
+    ));
+    let full = StreamError::Write(io::Error::other("full"));
+    assert!(matches!(
+        unread(path, false, full),
+        IngestError::Spool(e) if e.to_string() == "full"
     ));
 }

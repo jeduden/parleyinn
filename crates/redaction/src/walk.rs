@@ -215,6 +215,11 @@ impl<'p> Walk<'p> {
         }
     }
 
+    /// Whether it matches only where the text starts.
+    pub(crate) fn anchored(&self) -> bool {
+        self.anchored
+    }
+
     /// The offset it goes on from.
     pub(crate) fn at(&self) -> u64 {
         self.at

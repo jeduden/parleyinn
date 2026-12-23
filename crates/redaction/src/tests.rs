@@ -1,7 +1,7 @@
 use super::account::HarnessAccountIdentifiers;
 use super::{
-    PatternRefused, Piece, Redacted, Redactor, SCAN_LIMIT_FACTOR, SCAN_LIMIT_MARKER, Work,
-    extra_pattern, literal_end, merged, pieces,
+    PatternRefused, Piece, Redacted, Redactor, SCAN_LIMIT_MARKER, Work, extra_pattern, literal_end,
+    merged, pieces,
 };
 
 const AWS: &str = "AKIAIOSFODNN7EXAMPLE";
@@ -316,7 +316,7 @@ fn matches_lists_the_merged_spans_of_every_rule_in_order() {
 }
 
 #[test]
-fn redact_measured_reads_at_most_the_scan_limit_times_the_text() {
+fn a_text_whose_scans_pass_the_scan_limit_is_its_marker() {
     let r = redactor(&["ACME-[0-9]{8}"]);
     let key = format!("AIza{}", "a".repeat(35));
     for text in [
@@ -325,17 +325,27 @@ fn redact_measured_reads_at_most_the_scan_limit_times_the_text() {
         format!("{} tail", key.repeat(9)),
         "nothing here".to_owned(),
     ] {
-        let (out, read) = r.redact_measured(&text);
-        assert!(
-            read <= SCAN_LIMIT_FACTOR * text.len(),
-            "{read} of {}",
-            text.len()
-        );
-        assert!(read >= text.len());
+        let out = r.redact_text(&text);
         assert_eq!(out.limited, text.starts_with("AIza") && text.len() > 400);
         assert_eq!(out.text == SCAN_LIMIT_MARKER, out.limited);
     }
-    assert_eq!(r.redact_measured("").1, 0);
+}
+
+#[test]
+fn a_text_redacted_from_a_place_names_where_each_scan_cut_its_start() {
+    let r = redactor(&["ACME"]);
+    let text = format!("one two {AWS}ACME {AWS}");
+
+    let settled = r.redact_from(&text, 4);
+
+    let key = "[REDACTED:aws_access_key]";
+    assert_eq!(
+        settled.redacted.text,
+        format!("two {key}[REDACTED:extra_pattern_1] {key}")
+    );
+    // The key matches once the pattern after it was cut.
+    assert_eq!(settled.cuts, [24, 4]);
+    assert!(r.redact_from("one two", 4).cuts.is_empty());
 }
 
 /// What the tests draw at random, the same from the same seed.

@@ -1,7 +1,7 @@
 use std::io::Cursor;
 
 use redaction::Redactor;
-use redaction::stream::Chunking;
+use redaction::stream::{Chunking, StreamError};
 
 use super::*;
 
@@ -41,11 +41,10 @@ fn digest(line: &[u8]) -> Digest {
     Digest::of(&[line, b"\n"])
 }
 
-fn redacted<R: Read + Seek>(source: &mut R) -> (io::Result<()>, Vec<u8>) {
+fn redacted<R: Read + Seek>(source: &mut R) -> (Result<(), StreamError>, Vec<u8>) {
     let chunking = Chunking {
         chunk: 16,
         overlap: 96,
-        cap: 1 << 20,
     };
     let mut sink = Cursor::new(Vec::new());
     let done = Redactor::new(&[])
