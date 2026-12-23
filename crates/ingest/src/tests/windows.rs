@@ -182,3 +182,62 @@ fn the_newline_written_after_a_line_was_read_stays_in_the_consumed_prefix() {
     let again = read();
     assert_eq!((again.events, again.new_generation), (0, false));
 }
+
+/// What a harness fork's transcript records after its owner's, the owner
+/// read with `first` bytes a window and the fork with `then`: how many
+/// repeat references and conflicts.
+fn forked(first: usize, then: usize, changed: bool) -> (usize, usize) {
+    let dir = TempDir::new().unwrap();
+    let home = home(&dir);
+    let line = |session: &str, text: &str| {
+        json!({"uuid": "u1", "sessionId": session, "type": "assistant",
+            "message": {"content": text}})
+    };
+    let mut text = "é and \"quoted\" ".repeat(400);
+    let inputs = |window: usize| Inputs {
+        payload: PayloadSettings {
+            payload_threshold: 100,
+        },
+        forks: ["s2".to_owned()].into(),
+        ..windowed(window)
+    };
+    let owner = dir.path().join("s1.jsonl");
+    std::fs::write(&owner, format!("{}\n", line("s1", &text))).unwrap();
+    ingest_with(&home, &owner, &redactor(), &inputs(first), &mut OsEntropy).unwrap();
+    text.push_str(if changed { "other" } else { "" });
+    let fork = dir.path().join("s2.jsonl");
+    std::fs::write(&fork, format!("{}\n", line("s2", &text))).unwrap();
+
+    let got = ingest_with(&home, &fork, &redactor(), &inputs(then), &mut OsEntropy).unwrap();
+
+    (got.references, got.conflicts)
+}
+
+#[test]
+fn a_repeat_of_a_long_line_is_told_as_a_repeat_of_a_short_one_is() {
+    for (first, then) in [
+        (usize::MAX, usize::MAX),
+        (64, 64),
+        (usize::MAX, 64),
+        (64, usize::MAX),
+    ] {
+        assert_eq!(forked(first, then, false), (1, 0), "{first} {then}");
+        assert_eq!(forked(first, then, true), (0, 1), "{first} {then}");
+    }
+}
+
+#[test]
+fn a_long_line_still_being_written_is_recorded_once_its_newline_comes_nowhere_twice() {
+    let dir = TempDir::new().unwrap();
+    let home = home(&dir);
+    let long = json!({"text": "x".repeat(600)}).to_string();
+    let path = transcript(&dir, &long);
+    let read = || ingest_with(&home, &path, &redactor(), &windowed(100), &mut OsEntropy).unwrap();
+    assert_eq!(read().events, 1);
+
+    std::fs::write(&path, format!("{long}\n{long}\n")).unwrap();
+    assert_eq!(read().events, 1);
+
+    let again = read();
+    assert_eq!((again.events, again.new_generation), (0, false));
+}

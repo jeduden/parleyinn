@@ -60,36 +60,22 @@ pub(crate) fn ingest(
     let redactor = redactor
         .with_identifiers(&survey.identifiers)
         .map_err(IngestError::Redaction)?;
-    home.create().map_err(IngestError::Admin)?;
-    let mut store = open_store(home, inputs)?;
-    let node = Node::open(home, &mut store, entropy).map_err(IngestError::Admin)?;
+    let (mut store, node) = started(home, inputs, entropy)?;
     let observed = Observed::load(&store)?;
     let mut inputs = inputs.clone();
     inputs.forks.extend(observed.forks());
     let inputs = &inputs;
     let named = Named::of(path, &redactor);
     let live = matches!(recorder, Recorder::Live(_));
-    let spools = home.store();
-    let spools = spools.parent().unwrap_or_else(|| Path::new("."));
-    let resume = Resume::find(
-        &mut store,
-        &named,
-        survey,
-        &redactor,
-        live,
-        (spools, inputs.longest()),
-    )?;
+    let spools = &home.store().with_file_name("");
+    let long = (spools.as_path(), inputs.longest());
+    let resume = Resume::find(&mut store, &named, survey, &redactor, live, long)?;
     let defaults = Defaults::of(path);
     let mut runs = Runs::load(&store, &named.path, recorder)?;
     let own = runs.ensure(&mut store, &node, home, &defaults.own(), entropy)?;
     let main = defaults.own().agent_id.is_none().then_some(own);
-    let seen = Seen {
-        observed: &observed,
-        session: &defaults.own().harness_session,
-        main,
-        interactive: inputs.interactive,
-        live: live_observations(&observed, &defaults, main, runs.live()),
-    };
+    let session = defaults.own().harness_session;
+    let seen = Seen::of(&observed, &defaults, &session, main, (inputs, runs.live()));
     let read = Read {
         node: &node,
         home,
@@ -100,6 +86,7 @@ pub(crate) fn ingest(
         spools,
     };
     let mut appending = Appending::new(&resume, survey);
+    let into = (&mut runs, &mut appending);
     let Recording {
         plan,
         said: (hold_started, owners_chosen, observations),
@@ -110,8 +97,7 @@ pub(crate) fn ingest(
         &named,
         &read,
         (&seen, inputs),
-        &mut runs,
-        &mut appending,
+        into,
         entropy,
     )?;
 
@@ -163,18 +149,13 @@ struct Recording {
 
 /// Plans and appends every window of `survey`, then records in the device
 /// seat what the appended lines say.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "what one ingest set up before it reads its first window"
-)]
 fn record(
     store: &mut Store,
     survey: &Survey,
     named: &Named,
     read: &Read<'_>,
     (seen, inputs): (&Seen<'_>, &Inputs),
-    runs: &mut Runs<'_>,
-    appending: &mut Appending<'_>,
+    (runs, appending): (&mut Runs<'_>, &mut Appending<'_>),
     entropy: &mut dyn Entropy,
 ) -> Result<Recording, IngestError> {
     let shapes = Shapes::supported();
@@ -286,6 +267,19 @@ fn open_store(home: &Home, inputs: &Inputs) -> Result<Store, IngestError> {
     Ok(Store::open(&home.store())?
         .with_payload_threshold(inputs.payload.payload_threshold)
         .with_marker_time(inputs.now_ms))
+}
+
+/// The store in `home` and its node, started first when it never has.
+fn started(
+    home: &Home,
+    inputs: &Inputs,
+    entropy: &mut dyn Entropy,
+) -> Result<(Store, Node), IngestError> {
+    home.create().map_err(IngestError::Admin)?;
+    let mut store = open_store(home, inputs)?;
+    let node = Node::open(home, &mut store, entropy).map_err(IngestError::Admin)?;
+
+    Ok((store, node))
 }
 
 /// Where an ingest resumes its transcript source.
@@ -714,6 +708,26 @@ struct Seen<'s> {
     /// Live, the hook observations the main run's run seat takes; none
     /// when `parinn ingest` reads, which puts them in the device seat.
     live: Option<Vec<&'s Held>>,
+}
+
+impl<'s> Seen<'s> {
+    /// What the hook handlers observed of the harness session `session`,
+    /// that of the transcript whose main run is `main`.
+    fn of(
+        observed: &'s Observed,
+        defaults: &Defaults,
+        session: &'s str,
+        main: Option<WriterId>,
+        (inputs, live): (&Inputs, bool),
+    ) -> Self {
+        Self {
+            observed,
+            session,
+            main,
+            interactive: inputs.interactive,
+            live: live_observations(observed, defaults, main, live),
+        }
+    }
 }
 
 /// The hook observations a live ingest of the transcript whose main run
