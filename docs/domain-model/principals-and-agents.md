@@ -73,8 +73,9 @@ summary: >-
   namespace (CMP-02) and spans (LMK-01). As a noun, "run" has no other meaning.
 - **Run end**: The structural event the MCP server records in the device seat
   naming the address at which a run's last span so far closes (a continued run
-  has later spans), and why: its **subagent end** (harness facts), or the end
-  of its harness session (LMK-01).
+  has later spans), why: its subagent end (harness facts), or the end of its
+  harness session, and, for a subagent end, the address of the line that ended
+  it (LMK-01).
 - **Subagent**: An agent the harness started for another agent. It has its own
   run, tied to its parent's run by a parent link, with its own seats and
   writers, among them a seat in each room its parent's run seat is a member of

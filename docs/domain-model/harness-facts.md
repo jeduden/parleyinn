@@ -113,7 +113,7 @@ It changes only harness configuration, under I7.
   (REC-28).
 - **Turn**: One exchange between the harness and the model, from an input to
   the model reply that ends it. A **tool turn** is a turn whose input a run's
-  tool call supplied (PRV-15); a **nested** harness session's prompt is one,
+  tool call supplied (PRV-15); a nested harness session's prompt is one,
   though its line may not tell, so its span can read as a user turn. A **turn
   end** is that reply: one that stops for no tool call and no harness pause. A
   **subagent end** is a subagent's `subagent_result` event (REC-19) or, for one
@@ -130,8 +130,8 @@ It changes only harness configuration, under I7.
   or R8 open (PRV-08). Other free text the harness writes or adds to the
   model's input is `harness_text`, never `user` and never trusted, unless it is
   a turn's model reply, a tool result, a file's or an MCP server's text or a
-  subagent's report (PRV-08, PRV-15, PRV-03). A **nested** harness session's
-  prompt, which a run's tool call supplied, is never a **user turn**, though its
+  subagent's report (PRV-08, PRV-15, PRV-03). A nested harness session's
+  prompt, which a run's tool call supplied, is never a user turn, though its
   span can read as one.
 - **Compaction**: The harness replacing earlier context with a compaction
   summary when the context window fills or when asked. ParleyInn neither

@@ -8,7 +8,7 @@
 //! Which report, continuation or background-end line of a run is later,
 //! and whether a call still ran when a background-end line was written,
 //! is read from the lines' timestamps (LMK-01), so it does not depend on
-//! which read saw them. REC-12 orders events by `seq` alone, and no `seq` order
+//! which read saw them; a line with none orders first. REC-12 orders events by `seq` alone, and no `seq` order
 //! spans the writers of a subagent and its parent, so the stamps are the
 //! only order between them. They decide only where a span closes, and
 //! nothing trusted follows from it: a wrong stamp closes a run early, or
