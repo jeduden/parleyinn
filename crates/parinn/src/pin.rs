@@ -177,36 +177,45 @@ fn check_pin_text(
             stderr,
         ));
     }
+    if holds_secret(taking, ctx, operation, text, stderr)? {
+        return Err(rejected(
+            ctx,
+            operation,
+            "pin text holds a secret",
+            EXIT_USAGE,
+            stderr,
+        ));
+    }
+
+    Ok(())
+}
+
+/// Whether the redaction patterns in force would change `text`, which is
+/// then stored neither verbatim with a secret nor altered (SEC-08,
+/// PIN-03). Errs, with the exit code reported, while the principal's
+/// configuration fails or the patterns do not compile.
+pub(crate) fn holds_secret(
+    taking: &Taking,
+    ctx: &Context,
+    operation: &'static str,
+    text: &str,
+    stderr: &mut dyn Write,
+) -> Result<bool, u8> {
     // While the principal's configuration fails, its redaction patterns
     // are unknown, so no text is checked against them (SEC-08).
     let loaded = &taking.settings.loaded;
     if loaded.principal_layer_failed() {
         return Err(crate::invalid_layers(operation, loaded, stderr));
     }
-    // A pin's text is stored verbatim, so text a redaction would change
-    // is refused, never stored altered or with its secret (SEC-08, PIN-03).
     let redactor = crate::ingest_command::redactor(ctx, &taking.settings.resolved.settings, stderr);
-    let unchanged = |r: Redactor| {
+    let changed = |r: Redactor| {
         let redacted = r.redact_text(text);
-        redacted.text == text && !redacted.limited
+        redacted.text != text || redacted.limited
     };
-    let clean = redactor
-        .map(unchanged)
-        .map_err(|e| failed(operation, &e, stderr));
-    if clean != Ok(true) {
-        let mut secret = || {
-            rejected(
-                ctx,
-                operation,
-                "pin text holds a secret",
-                EXIT_USAGE,
-                stderr,
-            )
-        };
-        return Err(clean.map_or_else(|code| code, |_| secret()));
-    }
 
-    Ok(())
+    redactor
+        .map(changed)
+        .map_err(|e| failed(operation, &e, stderr))
 }
 
 /// Reads the arguments of `parinn pin edit` and `unpin`: the pin's

@@ -45,6 +45,7 @@ fn each_counter_of_the_hooks_and_settings_has_its_name() {
         ),
         (Counter::ManagedPolicyInvalid, "managed_policy_invalid"),
         (Counter::PrincipalActRefused, "principal_act_refused"),
+        (Counter::RoomActRefused, "room_act_refused"),
         (Counter::Redacted, "redactions"),
         (
             Counter::RedactionPatternRefused,
