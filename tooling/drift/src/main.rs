@@ -1,6 +1,6 @@
 //! `drift-plan` prints the shards of CI's drift job: every case on a
 //! run with no `DRIFT_SINCE`, else those the change since that revision
-//! can affect (ENG-27). It reads the checkout it runs in. It is
+//! selects (ENG-27). It reads the checkout it runs in. It is
 //! repository tooling and never ships.
 
 use std::io;

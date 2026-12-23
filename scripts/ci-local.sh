@@ -44,6 +44,18 @@ mkdir -p "$logs"
 TMPDIR=$(mktemp -d "${TMPDIR:-/tmp}/ci-local.XXXXXX"); export TMPDIR
 trap 'rm -rf "$TMPDIR"' EXIT
 
+# The core takes a harness process above it for its own harness session
+# (PRV-15), so under an agent harness the transcript scenarios would see
+# that one. Each gate gets a process tree of its own, with none above it.
+# Root needs no user namespace, and in one it could not give a file to
+# another user, which some scenarios do.
+tree=(unshare --pid --fork --mount-proc --kill-child)
+[ "$(id -u)" -eq 0 ] || tree+=(--map-current-user)
+"${tree[@]}" true 2> /dev/null || {
+  tree=()
+  echo "ci-local: no process tree of their own for the gates (needs unshare and user namespaces): under an agent harness, transcript scenarios fail" >&2
+}
+
 run() { if command -v mise > /dev/null; then mise exec -- "$@"; else "$@"; fi; }
 rows() { grep -vE '^(#|$)' "$gates"; }
 for g in ${only[@]+"${only[@]}"}; do
@@ -106,7 +118,7 @@ execute() {
   # The tests look under target/release for the release builds, not here.
   [ ! -x "$CARGO_TARGET_DIR/release/parinn" ] || export PARINN_RELEASE_CORE="$CARGO_TARGET_DIR/release/parinn"
   [ ! -x "$CARGO_TARGET_DIR/release/calibrate" ] || export PARINN_CALIBRATE="$CARGO_TARGET_DIR/release/calibrate"
-  if [ "$2" = @size ]; then size_check > "$logs/$1.log" 2>&1; else run bash -c "$2" < /dev/null > "$logs/$1.log" 2>&1; fi && { note "$1" ran "$((SECONDS - start)) s $(awk '/^TOTAL/ { print "lines " $10 }' "$logs/$1.log")"; grep '^  nit:' "$logs/$1.log" || true; return 0; }
+  if [ "$2" = @size ]; then size_check > "$logs/$1.log" 2>&1; else run ${tree[@]+"${tree[@]}"} bash -c "$2" < /dev/null > "$logs/$1.log" 2>&1; fi && { note "$1" ran "$((SECONDS - start)) s $(awk '/^TOTAL/ { print "lines " $10 }' "$logs/$1.log")"; grep '^  nit:' "$logs/$1.log" || true; return 0; }
   tail -n 40 "$logs/$1.log"; note "$1" FAILED "see $logs/$1.log"; failed=1
 }
 

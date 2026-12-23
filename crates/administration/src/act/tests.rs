@@ -153,6 +153,7 @@ fn record_appends_an_operator_event_to_the_device_seat() {
     let acts = acts(&s.store, &s.node).unwrap();
     assert_eq!(acts.len(), 1);
     assert_eq!(acts[0].seq, address.seq);
+    assert_eq!(acts[0].writer, address.writer);
     assert_eq!(
         (acts[0].name.as_str(), acts[0].class),
         ("counter_ack", Class::Neutral)

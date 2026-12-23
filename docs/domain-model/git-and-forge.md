@@ -85,17 +85,19 @@ summary: >-
 - **Pull request**: The forge's review object for a branch.
 - **Check**: A command executed, or expected to execute because one of the
   intent's criteria names it (LANE-20), on a tree, with whether it passed once
-  it ends: its exit status, or, run as a tool call, its tool result's
-  `is_error` (LANE-05); its **check state** is one of §9.7.2's. A check the
-  forge reports, one of its **required checks** included, is a forge report,
-  not a result. A **planned check** is one `parinn result-receipt plan` names
-  for a commit's result receipt, run as its own tool call of the editing run
-  (ENG-42). The **list of checks** is the file on the default branch that names
-  each check a result receipt answers, one **check entry** to a line: the
-  check's name and its command. A check entry's digest, its **entry digest**,
-  is the SHA-256 of that line's bytes without its line feed, so a result binds
-  to the exact check entry it ran under and a changed command is another check
-  entry (ENG-42).
+  it ends: its exit status, or, run as a tool call, its tool result's `is_error`
+  (LANE-05); its **check state** is one of §9.7.2's. A check the forge reports,
+  one of its **required checks** included, is a forge report, not a result. A
+  **planned check** is one `parinn result-receipt plan` names to run for a
+  commit's result receipt, run as its own tool call of the editing run (ENG-42).
+  The **list of checks** is the file on the default branch that names each check
+  a result receipt answers, one **check entry** to a line: the check's name, its
+  command and, where it has one, its declaration for reuse: that the check's
+  answer turns on no service, local or remote, and on no clock or chance
+  (ENG-42). A check
+  entry's digest, its **entry digest**, is the SHA-256 of that line's bytes
+  without its line feed, so a result binds to the exact check entry it ran under
+  and a changed command is another check entry (ENG-42).
 - **Result**: What a room's seats established: a check passing or failing on a
   **tree** (git's snapshot of a commit's files), or a claim stated in text. It
   names the intent version and carries one evidence class; it is derived from
@@ -117,6 +119,27 @@ summary: >-
   tool call ran between them, as REC-29 decides, or one in the background may
   still run; for any other own check, the edits since its worktree checkpoint
   are not fully recorded. It counts as a `claim` (LANE-05).
+- **File-access report**: What one execution of a check opened, looked up,
+  probed and listed, the programs it started, and whether that tracking was
+  complete (ENG-48). The watch program writes it; the core only reads it (I4).
+  A check run so that its report is written is **watched**.
+- **Watch program**: The repository's program that runs one check watched and
+  writes its file-access report (ENG-48). It is no component and ships in no
+  release (ADR-2612231100).
+- **Input list**: The facts a passing check's pass rests on, taken from its
+  file-access report: each file it opened and each program it started with a
+  digest of its contents, each name it looked up or probed with what it found,
+  each folder it listed with the names in it, its command and the environment it
+  was given (ENG-48). The record holds its digest, not the list; a result
+  receipt carries the list.
+- **Restricted check**: A check run so that it can open only the files of one
+  input list (ENG-48).
+- **Reused pass**: A check's earlier pass answering for a tree it did not run
+  on, because every fact of its input list holds there and its check entry
+  declares what ENG-42 asks for reuse, always marked as reused (ENG-48). On a
+  node it answers with the result of an earlier own check of that node; on the
+  forge's CI it is an earlier CI run's pass, a forge report and no result.
+  Reuse never raises an evidence class (§1.2).
 - **Witness check**: A check re-run through the launcher, outside any agent
   context, on a fresh checkout of the exact commit, by a node whose **git
   identity** (the author and commit-signing identities its git configuration
@@ -130,8 +153,10 @@ summary: >-
   ENG-28 writes, unchanged, and the digest of the executable that signed it. The
   node's device key signs it or, on an ephemeral node, the token key its access
   token carries, with its token certificate, under a domain tag no principal
-  act, post, pin or other receipt carries. No CI key signs it, so it is no CI
-  attestation; `parinn result-receipt check` checks it with no network (ENG-44).
+  act, post, pin or other receipt carries. It also holds, marked as reused, each
+  earlier own-check result that answers a check for that commit, with its input
+  list (ENG-48). No CI key signs it, so it is no CI attestation; `parinn
+  result-receipt check` checks it with no network (ENG-44).
 - **Landing**: Git or the forge merging commits into the repository's default
   branch or a branch the forge protects; a landing is never a verdict. A branch
   lands when its head lands.

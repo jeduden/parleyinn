@@ -14,7 +14,7 @@
 //! changed files one path a line, keeps the cases that inject one of
 //! them, which is how `scripts/ci-local.sh` runs the suite.
 //! `DRIFT_SINCE`, a git revision, keeps before sharding the cases the
-//! change since it can affect, which is how a pull request's jobs run
+//! change since it selects, which is how a pull request's jobs run
 //! it; unset or empty keeps every case.
 //! `DRIFT_TARGET_DIR` names a directory the build target lives in
 //! instead of the work directory's sibling, so CI restores it between
@@ -152,7 +152,7 @@ fn this_run(spec: Option<&str>) -> Result<Vec<Case>, String> {
         && registry.is_empty()
     {
         return Err(format!(
-            "no drift case can be affected by the change since {since}"
+            "no drift case is selected by the change since {since}"
         ));
     }
     let selected = touching(shard(registry, spec).unwrap(), files.as_deref());
