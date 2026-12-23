@@ -104,7 +104,8 @@ Feature: Engineering quality: result receipts (ENG)
     Then the check runs watched
     When its command, a program it started or its environment differs
     Then the pass does not answer it
-    And at most eight input lists are kept for the check
+    When a ninth input list that names other things is kept for the check
+    Then only the eight used last answer it
     When the check gives a pass and a failure for the same facts
     Then it is not reused again under that check entry, and the stop is counted and named with its reason
     When a watched check is one where <doubt>

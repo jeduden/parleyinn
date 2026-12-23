@@ -480,8 +480,9 @@ whose outcome is the check's.
 Where a name or a listed folder differs, the check MUST run watched.
 A new input list counts only after a restricted check of it passes.
 The check's tool result MUST hold its input list's digest, so the record does.
-Passes MUST be kept by the contents of the files they rest on, with at most
-eight input lists kept for a check.
+Passes MUST be kept by the contents of the files they rest on.
+A check MUST be answered through at most eight input lists that differ in what
+they name, the eight used last.
 A check that gave a pass and a failure for the same facts MUST NOT be reused
 again under that check entry.
 For a check a reused pass answers on a node, `plan` MUST compare the facts of
