@@ -101,6 +101,9 @@ impl WriterSpans {
 pub(crate) struct Spans {
     /// The calls that continued a subagent.
     continuing: BTreeSet<String>,
+    /// The calls an `Agent` tool call made: only their results report a
+    /// subagent (REC-02).
+    agent_calls: BTreeSet<String>,
     /// The lines a run end names as having ended a subagent's run.
     ended_by: BTreeSet<Address>,
     /// The events a run end names as a run's last.
@@ -113,6 +116,7 @@ impl Spans {
     pub(crate) fn new(ends: &[RunEnd]) -> Self {
         Self {
             continuing: BTreeSet::new(),
+            agent_calls: BTreeSet::new(),
             ended_by: ends.iter().filter_map(|e| e.ended_by).collect(),
             lasts: ends.iter().map(|e| e.last).collect(),
             spans: Vec::new(),
@@ -122,6 +126,8 @@ impl Spans {
     /// Takes in what one event says of other writers' spans; every
     /// writer's, before any is [taken](Self::take).
     pub(crate) fn note(&mut self, marks: &Marks) {
+        self.agent_calls
+            .extend(marks.subagent_calls.iter().cloned());
         if let Some(Answer::Started {
             call,
             continued: true,
@@ -144,7 +150,8 @@ impl Spans {
             Some(Turn::Tool) => Some(Start::ToolTurn),
             None if marks.compaction => Some(Start::Compaction),
             None if continues || !marks.subagent_calls.is_empty() => Some(Start::SubagentStart),
-            None if matches!(marks.answer, Some(Answer::Report { .. }))
+            None if matches!(&marks.answer, Some(Answer::Report { call, .. })
+                    if self.agent_calls.contains(call))
                 || self.ended_by.contains(&address) =>
             {
                 Some(Start::SubagentEnd)

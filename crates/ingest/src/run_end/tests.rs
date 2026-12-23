@@ -22,10 +22,27 @@ fn line(agent: Option<&str>, number: u64) -> Marks {
 }
 
 fn answer(number: u64, answer: Answer) -> Marks {
-    Marks {
+    made(Marks {
         answer: Some(answer),
         ..line(None, number)
+    })
+}
+
+/// `marks` with the call its result answers made by an `Agent` tool
+/// call, unless it continues the subagent (REC-02).
+fn made(mut marks: Marks) -> Marks {
+    if let Some(
+        Answer::Report { call, .. }
+        | Answer::Started {
+            call,
+            continued: false,
+            ..
+        },
+    ) = &marks.answer
+    {
+        marks.subagent_calls.push(call.clone());
     }
+    marks
 }
 
 fn started(number: u64, call: &str, continued: bool) -> Marks {
@@ -146,14 +163,14 @@ fn an_interim_background_end_line_ends_nothing() {
 
 #[test]
 fn a_call_still_run_by_a_run_below_keeps_the_run_open() {
-    let grandchild = Marks {
+    let grandchild = made(Marks {
         answer: Some(Answer::Started {
             call: "g".to_owned(),
             agent: "b".to_owned(),
             continued: false,
         }),
         ..line(Some("a"), 3)
-    };
+    });
     let logs = [
         log(1, vec![started(1, "c", false), ends(None, 5, "c")]),
         log(2, vec![line(Some("a"), 2), grandchild]),
@@ -410,13 +427,13 @@ fn a_run_ends_at_the_writer_holding_its_latest_line_whatever_the_writers_order()
 #[test]
 fn subagent_claims_that_form_a_cycle_are_looked_at_once() {
     // `a` reports `b`, whose log holds a continuation of `a` that ended.
-    let report = Marks {
+    let report = made(Marks {
         answer: Some(Answer::Report {
             call: "r".to_owned(),
             agent: "b".to_owned(),
         }),
         ..line(Some("a"), 1)
-    };
+    });
     let back = Marks {
         answer: Some(Answer::Started {
             call: "m".to_owned(),
@@ -582,4 +599,63 @@ fn taking_events_in_as_they_arrive_ends_what_a_read_from_scratch_ends() {
     }
 
     assert!(ended > 1_000, "{ended}");
+}
+
+/// The line at `number` that makes the `Agent` calls `calls`.
+fn calls(number: u64, calls: &[&str]) -> Marks {
+    Marks {
+        subagent_calls: calls.iter().map(|c| (*c).to_owned()).collect(),
+        ..line(None, number)
+    }
+}
+
+#[test]
+fn only_an_agent_call_s_result_reports_or_starts_a_subagent() {
+    let report = || Marks {
+        answer: Some(Answer::Report {
+            call: "r".to_owned(),
+            agent: "a".to_owned(),
+        }),
+        ..line(None, 2)
+    };
+    let child = || log(2, vec![line(Some("a"), 1)]);
+    // Another tool's result naming the agent id says nothing of it.
+    assert_eq!(due(&[log(1, vec![report()]), child()], &[]), []);
+    let other = Marks {
+        answer: Some(Answer::Started {
+            call: "c".to_owned(),
+            agent: "a".to_owned(),
+            continued: false,
+        }),
+        ..line(None, 2)
+    };
+    let started_by_other = log(1, vec![other, ends(None, 3, "c")]);
+    assert_eq!(due(&[started_by_other, child()], &[]), []);
+    // Nor is it a second claim on a real one.
+    let real = log(1, vec![calls(1, &["c"]), started(3, "c", false), report()]);
+    let real = [real, log(3, vec![ends(None, 4, "c")]), child()];
+    let want = end(at(2, 1), Cause::BackgroundEnd, Some(at(3, 1)));
+    assert_eq!(due(&real, &[]), [want]);
+}
+
+#[test]
+fn a_call_line_read_after_its_result_still_makes_it_a_report() {
+    let report = Marks {
+        answer: Some(Answer::Report {
+            call: "r".to_owned(),
+            agent: "a".to_owned(),
+        }),
+        ..line(None, 2)
+    };
+    // The result's writer is read first, as a writer's id may order.
+    let logs = [
+        log(1, vec![report]),
+        log(2, vec![line(Some("a"), 1)]),
+        log(3, vec![calls(1, &["r"])]),
+    ];
+
+    assert_eq!(
+        due(&logs, &[]),
+        [end(at(2, 1), Cause::SubagentResult, Some(at(1, 1)))]
+    );
 }

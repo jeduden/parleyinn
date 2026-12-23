@@ -36,13 +36,24 @@ fn a_run_end_whose_key_cannot_be_drawn_is_not_recorded() {
     assert_eq!(held.record(&mut tracker, "s", &mut OsEntropy).unwrap(), 1);
 }
 
+/// The transcript line making the `Agent` calls `ids`.
+fn agent_calls(ids: &[&str]) -> serde_json::Value {
+    let calls: Vec<_> = ids
+        .iter()
+        .map(|id| json!({"type": "tool_use", "id": id, "name": "Agent"}))
+        .collect();
+    json!({"type": "assistant", "sessionId": "s", "message": {"content": calls}})
+}
+
 /// A node whose store holds `subagents` foreground subagents' reports.
 fn many_reported(subagents: usize) -> Held {
     let held = Held::new();
     let projects = held._dir.path().join("s");
     std::fs::create_dir_all(projects.join("subagents")).unwrap();
     let redactor = redaction::Redactor::new(&[]).unwrap().0;
-    let mut reports = String::new();
+    let ids: Vec<String> = (0..subagents).map(|n| format!("c{n}")).collect();
+    let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+    let mut reports = format!("{}\n", agent_calls(&ids));
     let mut paths = Vec::new();
     for n in 0..subagents {
         let report = json!({"type": "user", "sessionId": "s",
@@ -134,9 +145,10 @@ impl Held {
             "message": {"content": [{"type": "tool_result", "tool_use_id": "c"}]}});
         let child = json!({"type": "assistant", "sessionId": "s", "agentId": "a",
             "message": {"content": []}});
+        let call = agent_calls(&["c"]);
         let main = held._dir.path().join("s.jsonl");
         let sub = projects.join("subagents/agent-a.jsonl");
-        std::fs::write(&main, format!("{report}\n")).unwrap();
+        std::fs::write(&main, format!("{call}\n{report}\n")).unwrap();
         std::fs::write(&sub, format!("{child}\n")).unwrap();
         let redactor = redaction::Redactor::new(&[]).unwrap().0;
         for path in [&main, &sub] {
@@ -218,7 +230,8 @@ fn the_tracker_records_each_run_end_once_for_the_harness_sessions_asked_for() {
     assert_eq!(
         shown,
         [
-            (None, 1, 1, Start::SubagentEnd, false),
+            (None, 1, 1, Start::SubagentStart, true),
+            (None, 2, 2, Start::SubagentEnd, false),
             (Some("a".to_owned()), 1, 1, Start::Writer, true),
         ]
     );
@@ -456,14 +469,14 @@ fn a_peer_s_runs_and_run_ends_are_no_part_of_this_node_s() {
 
 #[test]
 fn a_run_that_reports_itself_is_looked_at_once() {
-    let own = Marks {
+    let own = made(Marks {
         answer: Some(Answer::Started {
             call: "c".to_owned(),
             agent: "a".to_owned(),
             continued: false,
         }),
         ..line(Some("a"), 1)
-    };
+    });
     let logs = [log(1, vec![own, ends(Some("a"), 2, "c")])];
 
     let due = due(&logs, &[]);

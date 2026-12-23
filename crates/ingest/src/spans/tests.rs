@@ -88,7 +88,7 @@ fn a_subagent_start_and_each_report_start_a_span() {
     };
     let report = Marks {
         answer: Some(Answer::Report {
-            call: "r".to_owned(),
+            call: "c".to_owned(),
             agent: "a".to_owned(),
         }),
         ..line(3)
@@ -234,4 +234,23 @@ fn the_order_the_logs_arrive_in_changes_nothing() {
     logs.reverse();
 
     assert_eq!(derive(&logs, &[]), spans);
+}
+
+#[test]
+fn another_tool_s_result_naming_an_agent_id_ends_no_subagent() {
+    let report = |call: &str| Marks {
+        answer: Some(Answer::Report {
+            call: call.to_owned(),
+            agent: "a".to_owned(),
+        }),
+        ..line(3)
+    };
+    let made = Marks {
+        subagent_calls: vec!["c".to_owned()],
+        ..line(2)
+    };
+    let logs = |call| [log(1, vec![line(1), made.clone(), report(call)])];
+
+    assert_eq!(derive(&logs("c"), &[]).len(), 3);
+    assert_eq!(derive(&logs("x"), &[]).len(), 2);
 }

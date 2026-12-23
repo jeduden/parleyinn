@@ -157,7 +157,10 @@ impl Index {
         let Some(run) = marks.run.clone().or_else(|| was.clone()) else {
             // Its line number and observation are kept above; the rest
             // of it matters only if it bears on an end.
-            if marks.answer.is_some() || marks.ended_call.is_some() {
+            if marks.answer.is_some()
+                || marks.ended_call.is_some()
+                || !marks.subagent_calls.is_empty()
+            {
                 log.unnamed.push((address, marks));
             }
             return;

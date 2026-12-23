@@ -27,6 +27,14 @@ impl Mention {
     }
 }
 
+/// What a tool result of the run `run` says of its call.
+#[derive(Debug)]
+struct Said {
+    run: RunKey,
+    mention: Mention,
+    answer: Answer,
+}
+
 /// What one writer holds of the run its log ends in.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Held {
@@ -46,6 +54,12 @@ pub(crate) struct Graph {
     /// The calls that started or continued each subagent's run, and
     /// whether each continued it.
     calls_of: BTreeMap<RunKey, BTreeSet<(String, bool)>>,
+    /// The calls an `Agent` tool call made (REC-02).
+    agent_calls: BTreeSet<String>,
+    /// The results naming a subagent's agent id whose call no line read
+    /// yet shows to be an `Agent` call, by call: no other tool's result
+    /// says anything of a subagent but that the harness continued it.
+    unmade: BTreeMap<String, Vec<Said>>,
     /// The subagent runs each call started or continued.
     called: BTreeMap<String, BTreeSet<RunKey>>,
     /// The calls whose tool results claim each subagent's run by its
@@ -120,28 +134,61 @@ impl Graph {
                 self.change_up(holder);
             }
         }
-        let subagent = |agent: &str| RunKey {
-            agent_id: Some(agent.to_owned()),
+        for call in &marks.subagent_calls {
+            self.agent_calls.insert(call.clone());
+            for said in self.unmade.remove(call).into_iter().flatten() {
+                self.answered(said);
+            }
+        }
+        let Some(answer) = &marks.answer else {
+            return;
+        };
+        let said = Said {
+            run: run.clone(),
+            mention: mention(),
+            answer: answer.clone(),
+        };
+        match answer {
+            Answer::Report { call, .. }
+            | Answer::Started {
+                call,
+                continued: false,
+                ..
+            } if !self.agent_calls.contains(call) => {
+                self.unmade.entry(call.clone()).or_default().push(said);
+            }
+            _ => self.answered(said),
+        }
+    }
+
+    fn answered(&mut self, said: Said) {
+        let Said {
+            run,
+            mention,
+            answer,
+        } = said;
+        let subagent = |agent: String| RunKey {
+            agent_id: Some(agent),
             harness_session: run.harness_session.clone(),
         };
-        match &marks.answer {
-            Some(Answer::Report { call, agent }) => {
+        match answer {
+            Answer::Report { call, agent } => {
                 let subagent = subagent(agent);
-                self.claim(&subagent, call);
-                self.below(run, &subagent);
-                self.reports.entry(subagent).or_default().push(mention());
+                self.claim(&subagent, &call);
+                self.below(&run, &subagent);
+                self.reports.entry(subagent).or_default().push(mention);
             }
-            Some(Answer::Started {
+            Answer::Started {
                 call,
                 agent,
                 continued,
-            }) => {
+            } => {
                 let subagent = subagent(agent);
-                self.below(run, &subagent);
+                self.below(&run, &subagent);
                 self.calls_of
                     .entry(subagent.clone())
                     .or_default()
-                    .insert((call.clone(), *continued));
+                    .insert((call.clone(), continued));
                 self.called
                     .entry(call.clone())
                     .or_default()
@@ -149,20 +196,19 @@ impl Graph {
                 // It is a claim on the agent id too (REC-02). A
                 // continuing call orders nothing (LMK-01), so it keeps
                 // no run from ending.
-                self.claim(&subagent, call);
-                if *continued {
+                self.claim(&subagent, &call);
+                if continued {
                     self.continuations
                         .entry(subagent)
                         .or_default()
-                        .push(mention());
+                        .push(mention);
                 } else {
-                    self.in_background(run, call, marks.at.as_ref());
+                    self.in_background(&run, &call, mention.at.as_ref());
                 }
             }
-            Some(Answer::Background { call }) => {
-                self.in_background(run, call, marks.at.as_ref());
+            Answer::Background { call } => {
+                self.in_background(&run, &call, mention.at.as_ref());
             }
-            None => {}
         }
     }
 

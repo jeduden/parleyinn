@@ -36,7 +36,9 @@ fn bound_report(f: &Fixture) {
         "message": {"content": [{"type": "tool_result", "tool_use_id": "c"}]}});
     let child = json!({"type": "assistant", "sessionId": SESSION, "agentId": "a",
         "message": {"content": []}});
-    std::fs::write(f.main(), format!("{report}\n")).unwrap();
+    let call = json!({"type": "assistant", "sessionId": SESSION,
+        "message": {"content": [{"type": "tool_use", "id": "c", "name": "Agent"}]}});
+    std::fs::write(f.main(), format!("{call}\n{report}\n")).unwrap();
     std::fs::write(f.subagent("a"), format!("{child}\n")).unwrap();
     let mut store = Store::open(&f.home.store()).unwrap();
     Node::open(&f.home, &mut store, &mut OsEntropy).unwrap();
