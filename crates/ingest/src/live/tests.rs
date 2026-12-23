@@ -465,7 +465,7 @@ fn a_purged_line_of_a_served_transcript_does_not_read_as_a_rewrite() {
     let first = ingest(&home, &path, &mut seats, None).unwrap();
     let mut store = Store::open(&home.store())
         .unwrap()
-        .with_transcripts(crate::read::transcript);
+        .with_transcripts(crate::read::prefix_digests);
     let device = administration::node::Node::find(&home, &store)
         .unwrap()
         .device_writer();
@@ -520,7 +520,7 @@ fn an_ingest_reports_the_sibling_transcript_it_could_not_read() {
 fn purge_event(home: &Home, writer: WriterId, seq: u64) {
     let mut store = Store::open(&home.store())
         .unwrap()
-        .with_transcripts(crate::read::transcript);
+        .with_transcripts(crate::read::prefix_digests);
     let device = administration::node::Node::find(home, &store)
         .unwrap()
         .device_writer();

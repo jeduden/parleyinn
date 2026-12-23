@@ -41,14 +41,19 @@ fn a_last_line_without_its_newline_waits_unless_it_parses() {
 }
 
 #[test]
-fn a_regular_file_is_read_whole() {
+fn a_regular_file_is_opened_and_a_missing_one_is_not() {
     let dir = TempDir::new().unwrap();
     let path = dir.path().join("t.jsonl");
     std::fs::write(&path, "x\n").unwrap();
 
-    assert_eq!(transcript(&path).unwrap(), b"x\n");
+    let mut held = String::new();
+    regular_file(&path)
+        .unwrap()
+        .read_to_string(&mut held)
+        .unwrap();
+    assert_eq!(held, "x\n");
     assert_eq!(
-        transcript(&dir.path().join("none")).unwrap_err().kind(),
+        regular_file(&dir.path().join("none")).unwrap_err().kind(),
         io::ErrorKind::NotFound
     );
 }
@@ -57,7 +62,7 @@ fn a_regular_file_is_read_whole() {
 fn a_directory_or_link_is_refused_before_it_is_opened() {
     let dir = TempDir::new().unwrap();
 
-    let err = transcript(dir.path()).unwrap_err();
+    let err = regular_file(dir.path()).unwrap_err();
     assert_eq!(err.to_string(), "not a regular file");
 
     #[cfg(unix)]
@@ -67,7 +72,7 @@ fn a_directory_or_link_is_refused_before_it_is_opened() {
         let link = dir.path().join("link.jsonl");
         std::os::unix::fs::symlink(&target, &link).unwrap();
         assert_eq!(
-            transcript(&link).unwrap_err().to_string(),
+            regular_file(&link).unwrap_err().to_string(),
             "not a regular file"
         );
     }
@@ -103,7 +108,7 @@ fn a_fifo_is_refused_without_blocking() {
     mkfifo(&fifo);
 
     assert_eq!(
-        transcript(&fifo).unwrap_err().to_string(),
+        regular_file(&fifo).unwrap_err().to_string(),
         "not a regular file"
     );
     // Opened anyway, as a swap after the look would open it, it does not
@@ -291,6 +296,11 @@ fn a_transcript_s_prefix_hashes_as_its_bytes_do() {
 
     assert_eq!(got, store::source::prefix_digest(b"abcdef", 4, &spans));
     assert_eq!(prefix_digest(&path, 7, &[]).unwrap(), None);
+    let both = prefix_digests(&path, 4, [&[], &spans]).unwrap().unwrap();
+    assert_eq!(
+        both,
+        [prefix_digest(&path, 4, &[]).unwrap().unwrap(), got.unwrap()]
+    );
     assert!(prefix_digest(&dir.path().join("none"), 0, &[]).is_err());
 }
 

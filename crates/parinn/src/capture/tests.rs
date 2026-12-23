@@ -925,7 +925,7 @@ fn a_rewritten_transcript_left_waiting_for_parinn_ingest_is_audited_once_per_wai
     let (_, writer) = running.seats.runs().remove(0);
     let mut store = Store::open(&f.home.store())
         .unwrap()
-        .with_transcripts(ingest::read::transcript);
+        .with_transcripts(ingest::read::prefix_digests);
     let device = administration::node::Node::find(&f.home, &store)
         .unwrap()
         .device_writer();

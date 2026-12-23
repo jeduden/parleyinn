@@ -27,11 +27,16 @@ fn range(writer: WriterId, first: u64, last: u64) -> Erase {
     }
 }
 
-fn read(path: &Path) -> io::Result<Vec<u8>> {
-    std::fs::read(path)
+fn read(path: &Path, offset: u64, spans: [&[Span]; 2]) -> io::Result<Option<[Digest; 2]>> {
+    let bytes = std::fs::read(path)?;
+    let digest = |spans| crate::source::prefix_digest(&bytes, offset, spans);
+
+    Ok(digest(spans[0])
+        .zip(digest(spans[1]))
+        .map(<[Digest; 2]>::from))
 }
 
-fn unreadable(_: &Path) -> io::Result<Vec<u8>> {
+fn unreadable(_: &Path, _: u64, _: [&[Span]; 2]) -> io::Result<Option<[Digest; 2]>> {
     Err(io::Error::other("unreadable"))
 }
 

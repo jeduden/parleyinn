@@ -13,14 +13,16 @@ use std::path::Path;
 use record::digest::Digest;
 use rusqlite::{Connection, Transaction, params};
 
-use super::{Source, Span, count, prefix_digest, select, unconfirmable};
+use super::{Source, Span, count, select, unconfirmable};
 use crate::purge::Erase;
 use crate::{Store, StoreError, sql};
 
-/// How a purge reads a transcript's bytes: the guarded read the harness's
-/// transcripts get (SEC-18, ENG-03), injected by the program that links
-/// it.
-pub type Transcripts = fn(&Path) -> io::Result<Vec<u8>>;
+/// How a purge reads a transcript: the consumed-prefix hash of its first
+/// bytes, with each of two sets of spans zeroed, from the guarded read
+/// the harness's transcripts get (SEC-18, ENG-03), which holds a buffer
+/// of it at a time (SEC-05); none when it holds fewer bytes. The program
+/// that links the store injects it.
+pub type Transcripts = fn(&Path, u64, [&[Span]; 2]) -> io::Result<Option<[Digest; 2]>>;
 
 impl Store {
     /// This store, a purge reading the transcripts it recomputes the
@@ -103,12 +105,11 @@ fn recomputed(
     };
     let path = Path::new(&source.path);
     let offset = source.position.offset;
-    let bytes = read(path)?;
+    let digests = read(path, offset, [&source.purged, spans])?;
 
-    Ok(prefix_digest(&bytes, offset, &source.purged)
-        .filter(|held| *held == source.position.prefix)
-        .and_then(|_| prefix_digest(&bytes, offset, spans))
-        .map_or_else(|| (unconfirmable(), true), |new| (new, false)))
+    Ok(digests
+        .filter(|[held, _]| *held == source.position.prefix)
+        .map_or_else(|| (unconfirmable(), true), |[_, new]| (new, false)))
 }
 
 /// The recomputed hash of each source the purge of `ranges` takes lines

@@ -343,15 +343,31 @@ fn complete_end_of(mut reader: impl BufRead, limit: Option<usize>) -> io::Result
 ///
 /// Fails when the file cannot be opened or read.
 pub fn prefix_digest(path: &Path, offset: u64, spans: &[Span]) -> io::Result<Option<Digest>> {
+    Ok(prefix_digests(path, offset, [spans])?.map(|[digest]| digest))
+}
+
+/// [`prefix_digest`] once per set of `spans`, the transcript read once,
+/// a buffer at a time: how a purge reads it ([`store::source::Transcripts`]).
+///
+/// # Errors
+///
+/// Fails when the file cannot be opened or read.
+pub fn prefix_digests<const N: usize>(
+    path: &Path,
+    offset: u64,
+    spans: [&[Span]; N],
+) -> io::Result<Option<[Digest; N]>> {
     let mut reader = BufReader::with_capacity(BUFFER_BYTES, regular_file(path)?.take(offset));
-    let mut hash = Zeroed::new(spans);
+    let mut hashes = spans.map(Zeroed::new);
     let mut read = 0u64;
     loop {
         let chunk = reader.fill_buf()?;
         if chunk.is_empty() {
-            return Ok((read == offset).then(|| hash.digest()));
+            return Ok((read == offset).then(|| hashes.map(|h| h.digest())));
         }
-        hash.update(chunk);
+        for hash in &mut hashes {
+            hash.update(chunk);
+        }
         let taken = chunk.len();
         read += taken as u64;
         reader.consume(taken);
@@ -372,25 +388,8 @@ pub struct Line<'a> {
     pub long: Option<Long>,
 }
 
-/// The bytes of the transcript at `path`, a path already resolved
-/// within the allowed roots. It is opened only when it is a regular
-/// file, without blocking should it become a FIFO, and read only when
-/// the file opened is the one looked at: a link or other file swapped in
-/// between is refused.
-///
-/// # Errors
-///
-/// Fails when the path is not a regular file, cannot be opened or read,
-/// or changed between the look and the open.
-pub fn transcript(path: &Path) -> io::Result<Vec<u8>> {
-    let mut file = regular_file(path)?;
-    let mut bytes = Vec::new();
-    file.read_to_end(&mut bytes)?;
-
-    Ok(bytes)
-}
-
-/// The regular file at `path`, opened for reading: refused unless it is
+/// The regular file at `path`, a path already resolved within the
+/// allowed roots, opened for reading: refused unless it is
 /// a regular file, opened without blocking should it become a FIFO, and
 /// refused unless the file opened is the one looked at, so a link or
 /// other file swapped in between is refused, not followed (SEC-18,
