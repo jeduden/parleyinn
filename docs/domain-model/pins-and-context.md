@@ -137,12 +137,13 @@ LANE-30
   policy, if one is on, answers the agent (OWN-06, OWN-07). A **reply** answers
   a held request that is a question, with principal-typed text.
 - **Qualified requests**: A permission request (the harness's, recorded as a
-  held request), a role request (a viewer's room act asking for a wider role), a
-  join request (a room act of a run's personal-room seat naming the room,
-  LANE-23), an erasure request (a node's purge sent to its peers, PEER-11), a
-  purge request (a neutral principal act asking the room's owner to purge what
-  its seats wrote, SEC-30), a quarantine request (to peers) and a summary
-  request (to the facilitator). "Request" never stands alone.
+  held request), a role request (a viewer's room act asking for a wider role),
+  a join request (a room act of a run's personal-room seat naming the room,
+  LANE-23), an erasure request (a node's purge sent to its peers, PEER-11, or
+  written into a feed bundle, LANE-38), a purge request (a neutral principal
+  act asking the room's owner to purge what its seats wrote, SEC-30), a
+  quarantine request (to peers) and a summary request (to the facilitator).
+  "Request" never stands alone.
 - **Notification**: A signal to a person: in-page, desktop or terminal on the
   same device, or through the notification bridge to a service the node's
   principal names. It carries no room text and never reaches a model (VIEW-17,

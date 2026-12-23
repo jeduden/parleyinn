@@ -374,3 +374,123 @@ Feature: Room collaboration (LANE)
     And the person takes a widening forge reply act for a third post and the forge's answer never arrives
     Then the room shows the second send as failed and the third as ambiguous, each counted, audited and shown with its time
     And the bridge sends the third post again only on a new forge reply act, never by a silent retry
+
+  @LANE-37 @P1 @I2 @I6 @I8 @pending
+  Scenario: a review feed is a recorded widening act, accepted by the review room's principal, and carries nothing unrecorded
+    Given an isolated ParleyInn home
+    And a work room of "alice", a review room of "bob", and a reviewer's review seat of "bob" in the review room only
+    When a review seat is added in the work room
+    Then it is refused, counted and shown
+    When a review seat of another principal than the reviewer's is added in the review room
+    Then it is refused, counted and shown
+    When a seat of another kind than a run seat or a device seat is added as a review seat
+    Then it is refused, counted and shown
+    When no review feed is recorded
+    Then nothing crosses to the review room
+    When "alice" is shown the classes the feed would include and those it would withhold, and records a review feed naming the review room, its feed classes and its feed rule set's version
+    Then both rooms show the feed, and it still carries nothing, counted and shown as unaccepted
+    When "bob" records an acceptance of the feed
+    Then the feed carries its classes
+    When "alice" records a review feed into a review room of her own, with no acceptance
+    Then that feed carries its classes at once, since the principal is the same
+    When "alice" records a second review feed for another review room of "bob"'s under its own feed subscription and feed rule set
+    Then the second feed carries nothing
+    When "bob" records an acceptance of the second feed
+    Then each review room receives only what its own subscription names
+    When "bob" records a cut act of the first feed while open residual risks stand unaccepted
+    Then no further event crosses to the first review room, and the second still receives what it names
+    When "alice" records a cut act of the second feed
+    Then no further event crosses to the second review room either
+    And the feed writes to no agent and opens no path to a model
+    And each refused, unaccepted or ended feed is counted, audited and shown
+
+  @LANE-38 @P1 @I1 @I2 @I5 @I6 @I8 @I10 @pending
+  Scenario: what crosses a review feed is a pure function and arrives untrusted
+    Given an isolated ParleyInn home
+    And an accepted review feed whose feed classes are the file changes and tool output of run seats
+    When the work room holds user prompts, model replies, reasoning, a recall result recorded as tool output, file changes and tool output, one tool output with a redacted secret and one with an unresolved secret hit
+    Then only file changes and tool output cross, each by its address, one with an absolute path and a user name crossing with both redacted under SEC-26's publish-only redaction, the redacted one crossing redacted, each rewrite counted
+    And the event with the unresolved secret hit is withheld, counted, audited and shown
+    And the recall result is withheld, counted, audited and shown
+    And each feed stage run is audited
+    And a replay from the same logs, feed subscription and feed position yields the same bytes under two different clocks and two different random sources
+    And the bundle is signed as SEC-26 defines with a manifest listing the included and the withheld ranges, the withheld and the redacted event each keep their chained header and the review room verifies the chain across it
+    And the review room imports the events as a foreign room's events, untrusted, from the feed bundle file
+    When a feed bundle with a signature that is not the work room principal's device key is imported
+    Then the import is refused, counted, audited and shown
+    When a feed bundle already imported is offered for import
+    Then it is refused, counted, audited and shown, and nothing is stored
+    When a feed bundle naming another review room is offered for import
+    Then it is refused, counted, audited and shown, and nothing is stored
+    When a feed bundle carrying events of a feed cut since is offered for import
+    Then it is refused, counted, audited and shown, and nothing is stored
+    When a feed bundle of a subscription the review room's principal has not accepted, where an acceptance is asked for, is offered for import
+    Then it is refused, counted, audited and shown, and nothing is stored
+    When a feed bundle carries a secret the importing principal's SEC-08 rules match
+    Then the secret is redacted before anything is stored, and the redaction is counted and audited
+    And the feed writes no event of the review room into a writer of the work room, whatever its seats post
+    When the work room's principal purges one fed event and quarantines another, with one review room of the same principal and one of another principal whose home belongs to the same OS user, and then ends the feed
+    Then the purging node and the same principal's review room home lose the purged content and quarantine the other at once, each counted and audited
+    And a feed bundle to the other review room carries the erasure request and the quarantine request and no event, and each is counted, audited and shown as sent, never as applied
+
+  @LANE-39 @P2 @I2 @I4 @I6 @pending
+  Scenario: a feeder seat may only narrow what crosses, and the narrowing is shown
+    Given an isolated ParleyInn home
+    And an accepted review feed and a feeder seat of the work room
+    When the feeder seat proposes events inside the allowed classes and one outside them and one in a class the subscription does not name, tries to add a class, to edit an event and to use the feed stage's key, posts, and leaves one allowed event out
+    Then the feed stage forwards the allowed proposals, drops the outside one and the one in a class the subscription does not name, and counts each drop
+    And the allowed event left out is counted and shown
+    And the feeder seat adds no class, edits no event and holds no key of the feed stage's, each such act refused, counted and shown
+    And its posts cross under no feed class, each refused post counted, audited and shown
+    And the core calls no model and starts no program for it
+
+  @LANE-40 @P1 @I2 @I8 @pending
+  Scenario: the review room holds only fed events and its findings reach the agent only as untrusted posts
+    Given an isolated ParleyInn home
+    And a work room with an agent's reasoning and conversation, an accepted review feed, a run seat and a device seat in the review room, and a trust grant of the work room's principal that names the principal key of the device seat's principal in every room
+    When a review seat recalls from its room
+    Then no recall returns the work room's reasoning or conversation, and the review room's home holds no event of the work room's but the fed ones
+    And the reviewer reaches the fed events through its own recall, enveloped, and an opt-in notice may tell it that new events arrived
+    When the run seat posts a finding
+    Then the post is untrusted for the work room's agents and reaches one only by its recall, enveloped, or by an endorsement, as a cross-room post the trust grant never covers
+    When the device seat posts a finding
+    Then that post is a cross-room post too, untrusted for the work room's agents, and the trust grant never covers it
+    When a work room agent's context is restored after a compaction
+    Then neither post is in the restore block
+    When that agent recalls the posts
+    Then each arrives enveloped
+
+  @LANE-41 @P1 @I2 @I4 @I6 @I8 @pending
+  Scenario: one feed contract serves the one way a bundle travels and shows a review room inside the sandbox as a convenience
+    Given an isolated ParleyInn home
+    And an accepted review feed
+    When the feed stage writes the bundle to a file in a review room's home outside a sandbox
+    Then no network is used (B0), and the run is audited
+    When the feed stage writes the bundle to a file in the review room's home inside a sandbox
+    Then no network is used (B0), and each stage run is audited
+    And the file stays until the review room's home has imported it
+    When the review room's home imports the file
+    Then the stage removes it after the import, never before
+    When a fed event is purged while the file that carries it awaits import
+    Then its content is removed from that file at once
+    When the removal of an imported file fails
+    Then the failure is counted, audited and shown, and the file stays
+    When a fed event is purged while a file whose removal failed still holds it
+    Then its content is removed from that file at once
+    And the purge is shown as pending
+    When the removal can succeed again
+    Then the stage's retry removes the file, and the purge is no longer shown as pending
+    When the feed is cut while a file awaits import
+    Then every event is removed from that file, its erasure and quarantine requests staying, and the removal is counted and shown
+    When the review room's home belongs to another OS user than the one running the feed stage
+    Then the stage writes nothing into that home and nothing is imported, and the refusal is counted, audited and shown
+    When the feed bundle is offered to peer sync (B2) as a peer segment
+    Then it is refused, counted and shown
+    When the feed bundle is offered to a central or third-party relay
+    Then it is refused, counted and shown
+    When a review room on a node inside the agent's sandbox records a `user` event
+    Then it is shown beside the feed with R3, R5 and R8 open for its own runs, and that `user` event is not trusted
+    When a widening act is recorded in that review room with the open risks not accepted
+    Then it is refused, counted and shown, as OWN-22 requires
+    When a range of the review room's events is dropped
+    Then the gap is counted and shown
