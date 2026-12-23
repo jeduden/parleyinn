@@ -1,10 +1,9 @@
 Feature: Engineering quality (ENG)
 
-  The scenarios for SRS §10, one per requirement, tagged with its id and
-  priority; the engineering requirements carry no Traces field. A scenario still
-  tagged @pending is declared but not yet written: its steps are bound when the
-  plan that implements the requirement lands. The scenarios without @pending
-  inspect the repository itself and run on every `cargo test --workspace`.
+  The scenarios for SRS §10, one per requirement, tagged with its id and priority; the engineering
+  requirements carry no Traces field. A scenario still tagged @pending is declared but not yet
+  written: its steps are bound when the plan that implements the requirement lands. The scenarios
+  without @pending inspect the repository itself and run on every `cargo test --workspace`.
 
   @ENG-01 @P0
   Scenario: the toolchain is pinned and release builds are static, trimmed and stamped
