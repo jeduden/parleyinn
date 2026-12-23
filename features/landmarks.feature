@@ -5,6 +5,8 @@ Feature: Landmarks (LMK)
   declared but not yet written: its steps are bound when the plan that
   implements the requirement lands.
 
+  # While this is pending, crates/parinn/tests/e2e_landmark.rs guards the
+  # continued run's reopening and its interim line, but not the room.
   @LMK-01 @P0 @I10 @pending
   Scenario: spans start at every user turn, compaction, subagent start or end, and change of writer
     Given an isolated ParleyInn home
