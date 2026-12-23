@@ -19,6 +19,7 @@ fn component(kind: Kind, name: &str) -> Component {
         max_turns: 20,
         tools: Vec::new(),
         strict_lines: true,
+        skills: Vec::new(),
     }
 }
 
@@ -553,4 +554,22 @@ fn every_agent_loads_no_skills_and_no_developer_memory() {
         assert!(args.contains(&"--disable-slash-commands"), "{kind:?}");
         assert!(SETTINGS.contains(r#""claudeMdExcludes":["**/CLAUDE.md"]"#));
     }
+}
+
+#[test]
+fn a_command_hands_the_run_the_text_of_the_skills_the_component_names() {
+    let w = world("standard");
+    let mut c = component(Kind::Specialist, "lang-rust");
+    let appended = |c: &Component| {
+        let cmd = command(c, &w, None, Path::new("log.jsonl"), Duration::from_secs(1));
+        let at = cmd.args.iter().position(|a| a == "--append-system-prompt");
+        at.map(|i| cmd.args[i + 1].clone())
+    };
+    assert_eq!(appended(&c), None);
+    c.skills = vec![crate::skill::Skill {
+        name: "checks".to_owned(),
+        text: "Check it.\n".to_owned(),
+    }];
+
+    assert_eq!(appended(&c), crate::skill::prompt(&c.skills));
 }

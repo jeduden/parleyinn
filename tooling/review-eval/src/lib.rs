@@ -34,6 +34,7 @@ pub mod requirements;
 pub mod runner;
 pub mod score;
 pub mod secret;
+pub mod skill;
 pub mod world;
 
 /// Where the written cases live, relative to the checkout.
