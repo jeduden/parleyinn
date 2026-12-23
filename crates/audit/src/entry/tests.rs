@@ -157,6 +157,7 @@ fn each_counter_of_the_mcp_server_has_its_name() {
         ),
         (Counter::RetentionPurged, "retention_purged"),
         (Counter::RetentionFailed, "retention_failed"),
+        (Counter::SegmentMergeFailed, "segment_merge_failed"),
         (Counter::VerifyTimedOut, "verify_timed_out"),
         (Counter::DigestRefused, "digest_refused"),
         (Counter::StoreFormatRefused, "store_format_refused"),
@@ -414,6 +415,7 @@ fn a_purge_entry_names_its_range_reason_and_the_act_or_policy_behind_it() {
         reason: "purged",
         by: "principal act",
         behind: "w2:9",
+        selected: None,
         counter: None,
     };
     let by_policy = Occurrence::Purged {
@@ -421,6 +423,7 @@ fn a_purge_entry_names_its_range_reason_and_the_act_or_policy_behind_it() {
         reason: "retention",
         by: "retention policy",
         behind: "retention_policy.*.web",
+        selected: None,
         counter: Some(Counter::RetentionPurged),
     };
 
@@ -447,6 +450,7 @@ fn a_purge_entry_never_holds_text_no_range_or_policy_could_spell() {
         reason: "purged",
         by: "principal act",
         behind: "x\ny",
+        selected: None,
         counter: None,
     };
 
@@ -487,4 +491,28 @@ fn a_counted_entry_names_its_count_before_the_detail_and_feeds_its_counter() {
     assert_eq!(e.operation, "hook SessionStart");
     assert_eq!(e.detail, "2 pins omitted over the pin budget");
     assert_eq!(Entry::parse(&e.line().unwrap()), Ok(e));
+}
+
+#[test]
+fn a_purge_entry_names_the_scope_that_selected_and_no_text_no_selector_spells() {
+    let entry = |selected| {
+        let said = Occurrence::Purged {
+            scope: "w1:1-4",
+            reason: "purged",
+            by: "principal act",
+            behind: "w2:9",
+            selected: Some(selected),
+            counter: None,
+        };
+        Entry::next(&said, 1, 5, Digest::ZERO).unwrap().detail
+    };
+
+    assert_eq!(
+        entry("before 2026-01-01T00:00:00+01:00"),
+        "purge of w1:1-4 (purged) by principal act w2:9, selected by before 2026-01-01T00:00:00+01:00"
+    );
+    assert_eq!(
+        entry("x\ny"),
+        "purge of w1:1-4 (purged) by principal act w2:9, selected by a scope no selector spells"
+    );
 }

@@ -268,6 +268,9 @@ pub enum Counter {
     /// Applying the retention policies failed: the store or the random
     /// source did; the next ingest tries again (SEC-22, I6).
     RetentionFailed,
+    /// The deferred merge of closed segments failed: the store did; the
+    /// next merge tries again (REC-25, I6).
+    SegmentMergeFailed,
     /// `parinn verify` ran out of time deriving the search index again:
     /// the index was left unchecked, neither passed nor failed (ADM-09,
     /// ENG-03, I6).
@@ -394,6 +397,7 @@ impl Counter {
             Self::IngestSourceUnread => "ingest_source_unread",
             Self::RetentionPurged => "retention_purged",
             Self::RetentionFailed => "retention_failed",
+            Self::SegmentMergeFailed => "segment_merge_failed",
             Self::VerifyTimedOut => "verify_timed_out",
             Self::DigestRefused => "digest_refused",
             Self::StoreFormatRefused => "store_format_refused",
@@ -468,6 +472,8 @@ pub enum Occurrence<'a> {
         reason: &'static str,
         by: &'static str,
         behind: &'a str,
+        /// What chose the range, when it was not named itself.
+        selected: Option<&'a str>,
         counter: Option<Counter>,
     },
 }
@@ -484,6 +490,23 @@ pub const INJECTION: &str = "injection";
 
 /// The kind of an entry noting a purge.
 pub const PURGE: &str = "purge";
+
+/// What chose a purge's ranges, as an entry says it: never text a
+/// selector cannot spell.
+fn selecting(scope: &str) -> String {
+    let plain = !scope.is_empty()
+        && scope.len() <= 220
+        && scope
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || " _.:*-/+".contains(c));
+    let scope = if plain {
+        scope
+    } else {
+        "a scope no selector spells"
+    };
+
+    format!(", selected by {scope}")
+}
 
 /// `key` as an entry may hold it: as it is when it holds only the
 /// characters a settings key or a provenance class can, else a fixed
@@ -579,15 +602,17 @@ impl Entry {
                 reason,
                 by,
                 behind,
+                selected,
                 counter,
             } => (
                 PURGE,
                 counter.map(Counter::as_str),
                 "purge",
                 format!(
-                    "purge of {} ({reason}) by {by} {}",
+                    "purge of {} ({reason}) by {by} {}{}",
                     shown(scope),
-                    shown(behind)
+                    shown(behind),
+                    selected.map(selecting).unwrap_or_default()
                 ),
             ),
         };

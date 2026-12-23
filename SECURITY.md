@@ -39,6 +39,13 @@ ParleyInn has not shipped a release yet. From the first release on,
 security fixes are backported to the latest minor release. Older
 minor releases get no fixes; upgrade to the latest.
 
+## Purged content
+
+`parinn purge` removes content from the store and its payload files and
+overwrites the storage it frees (SEC-14). On an SSD that is no guarantee of
+physical erasure: the drive may keep old blocks. Without encryption at rest,
+physical erasure on SSDs is not guaranteed.
+
 ## Verifying a release
 
 Each release attaches a `checksums.txt` signed keylessly with

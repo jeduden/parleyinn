@@ -1,7 +1,7 @@
 ---
 id: 2609292014
 title: "M3: landmarks and lifecycle"
-status: "🔲"
+status: "🔳"
 summary: >-
   Structural landmarks with tiered roll-up, backup and restore,
   purge with tombstones, and a rebuild identical in content.
@@ -11,7 +11,7 @@ depends-on: [2609292013, 2610031222]
 phases:
   - n: 1
     title: "Purge by run, writer, time window and provenance"
-    status: "🔲"
+    status: "✅"
   - n: 2
     title: "Purge by room and author"
     status: "🔲"
@@ -35,7 +35,7 @@ phases:
     status: "🔲"
   - n: 9
     title: "Merge closed segments"
-    status: "🔲"
+    status: "✅"
   - n: 10
     title: "Backup create, verify and reinstate"
     status: "🔲"
@@ -135,6 +135,13 @@ scopes. Vacuum leaves nothing in freed storage, and the correlation
 index loses the purged entries. ADM-07 in part, SEC-14, SEC-08's `parinn
 purge --run` row.
 
+Done: `@SEC-08` and `@SEC-14` run and pass. ParleyInn keeps no
+correlation index, so SEC-08's row holds by there being none. `--before`
+dates an event by its transcript timestamp, as quarantine's `--since`
+does, and keeps and counts the undated. A run scope takes that run's
+writers alone, not its subagent runs'. A scope other than a range keeps
+the events of kinds a purge keeps, and names, audits and counts them.
+
 ## Phase 2: Purge by room and author
 
 The room and author scopes. A tombstone keeps the structural fields,
@@ -183,6 +190,10 @@ REC-21, PEER-10 in part, ADM-05's refusals.
 A writer keeps at most 48 segments a day, merged outside every hook
 budget, with no address, commitment or chain head changed. REC-25, and
 freezes the 48.
+
+Done: `parinn ingest` and the MCP server's live ingest merge each writer's
+adjacent closed segments into one, so a writer holds far fewer than 48.
+`@REC-25` passes under cucumber.
 
 ## Phase 10: Backup create, verify and reinstate
 
