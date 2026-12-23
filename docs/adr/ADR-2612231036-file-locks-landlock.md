@@ -5,7 +5,7 @@ status: accepted
 scope: dependencies
 summary: >-
   A tool in the repository's tooling runs a planned check able to open
-  only the files recorded for it, through Linux Landlock and the
+  only the files of its input list, through Linux Landlock and the
   landlock crate. Tooling only: nothing links into a shipped
   executable.
 ---
@@ -29,14 +29,14 @@ one small library for the lock.
 
 ## Decision
 
-| Module     | Purpose                                                                                                             | License           | Maintenance                                                                                                                 |
-| ---------- | ------------------------------------------------------------------------------------------------------------------- | ----------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `landlock` | Restricts the process that starts a planned check to the files recorded for it, on Linux, in the repository tooling | MIT OR Apache-2.0 | 0.4.8 of 20 November 2026, four releases in 2026; from the Landlock project; its one crates.io owner maintains Landlock too |
+| Module     | Purpose                                                                                                               | License           | Maintenance                                                                                                                 |
+| ---------- | --------------------------------------------------------------------------------------------------------------------- | ----------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `landlock` | Restricts the process that starts a planned check to the files of its input list, on Linux, in the repository tooling | MIT OR Apache-2.0 | 0.4.8 of 20 November 2026, four releases in 2026; from the Landlock project; its one crates.io owner maintains Landlock too |
 
 The crate's default is best effort: on a kernel without a right, it
 drops the right and goes on. The tooling instead requires each right it
 asks for (`CompatLevel::HardRequirement`) and treats a lock that is not
-fully enforced as no lock: such a run proves nothing about the list.
+fully enforced as no lock: such a run proves nothing about the input list.
 
 ## What it brings
 
@@ -53,7 +53,7 @@ for ParleyInn's own. It asks for Rust 1.77, and the workspace pins
 `thiserror` on 23 December 2026.
 
 No independent audit of `landlock` was found. A fault in it could let a
-locked run open an unlisted file, so the change that adds it keeps a
+restricted check open an unlisted file, so the change that adds it keeps a
 test that such an open is refused.
 
 ## Alternatives
@@ -75,7 +75,7 @@ test that such an open is refused.
 - Only the repository tooling may use it. No crate under `crates/`
   links it, so it does not count toward ENG-18's thirteen.
 - Where the kernel has no Landlock, as on macOS, Windows and gVisor by
-  default, there is no locked run.
+  default, there is no restricted check.
 - The lock covers opening files. A name looked up and found absent, a
   folder listed and a file only `stat`-ed are recorded apart from it.
 - The watch program is the one manifest that requires the crate, for

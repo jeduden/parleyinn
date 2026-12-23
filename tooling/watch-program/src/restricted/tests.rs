@@ -115,9 +115,9 @@ fn a_listed_file_changed_or_gone_after_the_start_is_refused() {
     assert_eq!(details, names);
 }
 
-/// A report that names the shell, its loader and the libraries this
+/// A file-access report that names the shell, its loader and the libraries this
 /// test itself has mapped.
-fn shell_list(folder: &Path, more: &[&Path]) -> PathBuf {
+fn shell_report(folder: &Path, more: &[&Path]) -> PathBuf {
     let shell = fs::canonicalize("/bin/sh").unwrap().display().to_string();
     let crate::program::Needs::Loader(loader) = crate::program::needs(&shell).unwrap() else {
         panic!("the shell names no loader")
@@ -135,13 +135,13 @@ fn shell_list(folder: &Path, more: &[&Path]) -> PathBuf {
             "programs":{{{shell:?}:{{"interpreter":null,"loader":{loader:?}}}}}}}"#,
         opened.join(",")
     );
-    let list = folder.join("list.json");
-    fs::write(&list, text).unwrap();
-    list
+    let report = folder.join("earlier.json");
+    fs::write(&report, text).unwrap();
+    report
 }
 
-/// Runs `script` restricted to `list`, in a checkout `folder`.
-fn restricted(folder: &Path, list: &Path, script: &str) -> Result<(FileAccessReport, u8), Error> {
+/// Runs `script` restricted to the report `from`, in a checkout `folder`.
+fn restricted(folder: &Path, from: &Path, script: &str) -> Result<(FileAccessReport, u8), Error> {
     let process = folder.join("proc");
     fs::create_dir_all(process.join("fd")).unwrap();
     let checkout = folder.display().to_string();
@@ -162,50 +162,50 @@ fn restricted(folder: &Path, list: &Path, script: &str) -> Result<(FileAccessRep
         run: (),
         process: &process,
     };
-    run(&options, list, &checkout, &host)
+    run(&options, from, &checkout, &host)
 }
 
 #[test]
-fn a_restricted_check_runs_locked_and_reports_its_end() {
+fn a_restricted_check_runs_and_reports_its_end() {
     let dir = TempDir::new().unwrap();
     let root = dir.path().canonicalize().unwrap();
     let data = root.join("data");
     fs::write(&data, "d\n").unwrap();
-    let list = shell_list(&root, &[&data]);
+    let earlier = shell_report(&root, &[&data]);
     let other = root.join("other");
     fs::write(&other, "o\n").unwrap();
 
     let read = format!("read x < {}", data.display());
-    let (report, status) = restricted(&root, &list, &read).unwrap();
+    let (report, status) = restricted(&root, &earlier, &read).unwrap();
     assert_eq!((status, reasons(&report)), (0, vec![]), "{report:?}");
     assert!(report.complete);
 
     let read = format!("read x < {}", other.display());
-    let (report, status) = restricted(&root, &list, &read).unwrap();
+    let (report, status) = restricted(&root, &earlier, &read).unwrap();
     assert_ne!(status, 0);
     assert_eq!(reasons(&report), [Reason::Failed]);
 }
 
 #[test]
-fn no_check_runs_without_its_list_or_its_lock() {
+fn no_check_runs_without_an_earlier_report() {
     let dir = TempDir::new().unwrap();
     let root = dir.path().canonicalize().unwrap();
     let gone = root.join("gone");
 
     let error = restricted(&root, &gone, "true").unwrap_err();
 
-    assert_eq!(error.to_string(), "cannot read the list of files");
+    assert_eq!(error.to_string(), "cannot read the file-access report");
     assert_eq!(error.status(), 125);
 }
 
 #[test]
-fn a_program_the_list_does_not_name_is_a_failed_check() {
+fn a_program_the_input_list_does_not_name_is_a_failed_check() {
     let dir = TempDir::new().unwrap();
     let root = dir.path().canonicalize().unwrap();
-    let list = root.join("list.json");
-    fs::write(&list, r#"{"complete":true,"opened":{},"programs":{}}"#).unwrap();
+    let earlier = root.join("earlier.json");
+    fs::write(&earlier, r#"{"complete":true,"opened":{},"programs":{}}"#).unwrap();
 
-    let (report, status) = restricted(&root, &list, "true").unwrap();
+    let (report, status) = restricted(&root, &earlier, "true").unwrap();
 
     assert_eq!(status, NOT_STARTED);
     assert_eq!(reasons(&report), [Reason::Failed]);

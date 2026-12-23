@@ -87,7 +87,7 @@ fn a_restricted_checks_report_names_no_file() {
     report.opened.insert("/a".to_owned(), None);
     report.finish();
 
-    let json = serde_json::to_value(RestrictedReport::of(&report)).unwrap();
+    let json = serde_json::to_value(RestrictedCheckReport::of(&report)).unwrap();
 
     let keys: Vec<&String> = json.as_object().unwrap().keys().collect();
     assert_eq!(keys, ["command", "complete", "environment", "not_stored"]);

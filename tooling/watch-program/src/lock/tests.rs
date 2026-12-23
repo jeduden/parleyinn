@@ -1,23 +1,23 @@
 use super::*;
-use crate::list;
+use crate::reported;
 use std::process::Stdio;
 use testkit::TempDir;
 
-/// A report that names `opened` and one `program` with what it needs.
-fn list(dir: &Path, opened: &[&str], program: &str, loader: &str) -> List {
+/// A file-access report that names `opened` and one `program` with what it needs.
+fn files(dir: &Path, opened: &[&str], program: &str, loader: &str) -> ReportedFiles {
     let opened: Vec<String> = opened.iter().map(|p| format!("{p:?}:null")).collect();
     let text = format!(
         r#"{{"complete":true,"opened":{{{}}},
             "programs":{{{program:?}:{{"interpreter":null,"loader":{loader:?}}}}}}}"#,
         opened.join(",")
     );
-    let path = dir.join("list.json");
+    let path = dir.join("report.json");
     fs::write(&path, text).unwrap();
-    list::read(&path).unwrap()
+    reported::read(&path).unwrap()
 }
 
 #[test]
-fn only_files_of_the_list_that_are_there_are_allowed() {
+fn only_files_of_the_input_list_that_are_there_are_allowed() {
     let dir = TempDir::new().unwrap();
     let root = dir.path().canonicalize().unwrap();
     let data = root.join("data");
@@ -31,12 +31,15 @@ fn only_files_of_the_list_that_are_there_are_allowed() {
     ];
     let opened: Vec<&str> = opened.iter().map(String::as_str).collect();
     let program = name(data.clone());
-    let list = list(&root, &opened, &program, "/nonexistent");
+    let files = files(&root, &opened, &program, "/nonexistent");
 
-    let allowed = Allowed::of(&list, [root.clone()]);
+    let allowed = Allowed::of(&files, [root.clone()]);
 
     let one = BTreeSet::from([data.clone()]);
-    assert_eq!(allowed.read, one, "a folder is never opened by the list");
+    assert_eq!(
+        allowed.read, one,
+        "a folder is never opened by the input list"
+    );
     assert_eq!(allowed.run, one);
     assert_eq!(allowed.own, BTreeSet::from([root]));
     assert_eq!(allowed.files().collect::<Vec<_>>(), [data.as_path()]);
@@ -104,7 +107,7 @@ fn a_program_not_allowed_does_not_start() {
     let mut command = Command::new("/bin/sh");
     let error = spawn(&Allowed::default(), &mut command).unwrap_err();
 
-    assert_eq!(error.to_string(), "cannot start the locked check");
+    assert_eq!(error.to_string(), "cannot start the restricted check");
     assert!(std::error::Error::source(&error).is_some());
 }
 
@@ -114,7 +117,10 @@ fn a_rule_that_cannot_be_made_starts_nothing() {
     allowed.read.insert(PathBuf::from("/nonexistent"));
     let error = spawn(&allowed, &mut Command::new("/bin/sh")).unwrap_err();
 
-    assert_eq!(error.to_string(), "cannot lock the check to its files");
+    assert_eq!(
+        error.to_string(),
+        "cannot restrict the check to its input list"
+    );
     assert!(std::error::Error::source(&error).is_some());
-    assert!(std::error::Error::source(&LockError::NotLocked(None)).is_none());
+    assert!(std::error::Error::source(&RestrictError::NotRestricted(None)).is_none());
 }

@@ -1,5 +1,5 @@
-//! Restricted checks (ENG-48): a check locked to the files an earlier
-//! watched run of it opened.
+//! Restricted checks (ENG-48): a check that can open only the files of the
+//! input list of an earlier watched run of it.
 
 #![allow(
     clippy::unwrap_used,
@@ -14,24 +14,24 @@ use std::fs;
 use serde_json::Value;
 use support::{Watched, World};
 
-/// Watches `script`, keeps its report as the list and removes it.
+/// Watches `script`, keeps its file-access report to restrict to and removes it.
 fn listed(world: &World, script: &str) -> Value {
     let watched = world.watch(&["sh", "-c", script]);
     assert_eq!(watched.status, Some(0), "{watched:?}");
-    fs::write(world.path("list.json"), watched.report.to_string()).unwrap();
+    fs::write(world.path("earlier.json"), watched.report.to_string()).unwrap();
     fs::remove_file(world.path("report.json")).unwrap();
     watched.report
 }
 
 fn restricted(world: &World, script: &str) -> Watched {
-    let list = world.path("list.json");
-    world.run(&["--restrict-to", &list], &["sh", "-c", script], &[])
+    let earlier = world.path("earlier.json");
+    world.run(&["--restrict-to", &earlier], &["sh", "-c", script], &[])
 }
 
 const BOTH: &str = "cat data/open.txt data/raw.txt >/dev/null";
 
 #[test]
-fn a_check_passes_locked_to_what_it_opened() {
+fn a_check_passes_restricted_to_what_it_opened() {
     let world = World::new();
     listed(&world, BOTH);
 
@@ -57,16 +57,16 @@ fn an_unlisted_file_is_refused() {
 #[test]
 fn leaving_out_any_file_of_the_checkout_fails_the_check() {
     let world = World::new();
-    let list = listed(&world, BOTH);
+    let watched = listed(&world, BOTH);
     let checkout = world.checkout().display().to_string();
-    let opened = list["opened"].as_object().unwrap();
+    let opened = watched["opened"].as_object().unwrap();
     let inside: Vec<&String> = opened.keys().filter(|p| p.starts_with(&checkout)).collect();
     assert_eq!(inside.len(), 2, "{inside:?}");
 
     for left_out in inside {
-        let mut short = list.clone();
+        let mut short = watched.clone();
         short["opened"].as_object_mut().unwrap().remove(left_out);
-        fs::write(world.path("list.json"), short.to_string()).unwrap();
+        fs::write(world.path("earlier.json"), short.to_string()).unwrap();
 
         let report = restricted(&world, BOTH);
 
@@ -75,13 +75,13 @@ fn leaving_out_any_file_of_the_checkout_fails_the_check() {
 }
 
 #[test]
-fn a_program_the_list_does_not_name_does_not_start() {
+fn a_program_the_input_list_does_not_name_does_not_start() {
     let world = World::new();
     listed(&world, ":");
     let script = world.executable("data/tool.sh", "#!/bin/sh\n");
 
-    let list = world.path("list.json");
-    let report = world.run(&["--restrict-to", &list], &[&script], &[]);
+    let earlier = world.path("earlier.json");
+    let report = world.run(&["--restrict-to", &earlier], &[&script], &[]);
 
     assert_eq!(report.status, Some(126), "{report:?}");
     assert_eq!(report.reasons(), ["failed"]);
@@ -109,7 +109,7 @@ fn a_check_has_a_temporary_folder_of_its_own() {
 fn a_process_left_behind_is_stopped_and_not_stored() {
     let world = World::new();
     let script = "sleep 60 >/dev/null 2>&1 & exit 0";
-    // A list that can start `sleep`.
+    // An input list that can start `sleep`.
     listed(&world, "sleep 0");
 
     let report = restricted(&world, script);
@@ -119,12 +119,12 @@ fn a_process_left_behind_is_stopped_and_not_stored() {
 }
 
 #[test]
-fn a_locked_check_past_its_time_is_stopped() {
+fn a_restricted_check_past_its_time_is_stopped() {
     let world = World::new();
     listed(&world, "sleep 0");
-    let list = world.path("list.json");
+    let earlier = world.path("earlier.json");
 
-    let options = ["--restrict-to", &list, "--timeout", "1"];
+    let options = ["--restrict-to", &earlier, "--timeout", "1"];
     let report = world.run(&options, &["sh", "-c", "sleep 60"], &[]);
 
     assert_eq!(report.status, Some(124), "{report:?}");
@@ -132,14 +132,14 @@ fn a_locked_check_past_its_time_is_stopped() {
 }
 
 #[test]
-fn a_list_that_cannot_be_read_runs_nothing() {
+fn a_report_that_cannot_be_read_runs_nothing() {
     let world = World::new();
 
     let report = restricted(&world, "echo ran > data/ran");
 
     assert_eq!(report.status, Some(125), "{report:?}");
     assert!(
-        report.stderr.contains("cannot read the list of files"),
+        report.stderr.contains("cannot read the file-access report"),
         "{report:?}"
     );
     assert!(!world.checkout().join("data/ran").exists());

@@ -141,14 +141,14 @@ impl FileAccessReport {
 /// What a restricted check's report holds: it names no file, so no
 /// input list can be taken from it.
 #[derive(Debug, Serialize)]
-pub struct RestrictedReport<'a> {
+pub struct RestrictedCheckReport<'a> {
     command: &'a [String],
     environment: &'a BTreeMap<String, Option<String>>,
     complete: bool,
     not_stored: &'a BTreeSet<NotStored>,
 }
 
-impl<'a> RestrictedReport<'a> {
+impl<'a> RestrictedCheckReport<'a> {
     pub fn of(report: &'a FileAccessReport) -> Self {
         Self {
             command: &report.command,

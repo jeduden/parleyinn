@@ -9,11 +9,11 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use crate::inspect::{self, Stamp};
-use crate::list;
-use crate::lock::{self, Allowed, LockError};
+use crate::lock::{self, Allowed, RestrictError};
 use crate::observe::absolute;
 use crate::options::Options;
 use crate::report::{FileAccessReport, Reason};
+use crate::reported;
 use crate::run::{self, Ended};
 use crate::{Error, Host, Prepared, Scratch, TIMED_OUT, io_error, passed_on, prepare, temporary};
 
@@ -23,18 +23,19 @@ const TAG: &str = "Signature: 8a477f597d28d172789f06886806bc55\n";
 /// The exit status when the lock kept the check's program from starting.
 const NOT_STARTED: u8 = 126;
 
-/// Runs the check `options` names locked to the files of the report at
-/// `list`. It never runs a check unlocked.
+/// Runs the check `options` names as a restricted check of the input
+/// list of the file-access report at `from`. It never runs it
+/// unrestricted.
 pub fn run<V, R>(
     options: &Options,
-    list: &Path,
+    from: &Path,
     start: &str,
     host: &Host<'_, V, R>,
 ) -> Result<(FileAccessReport, u8), Error>
 where
     V: Fn(&str) -> Option<OsString>,
 {
-    let list = list::read(list).map_err(io_error("read the list of files"))?;
+    let files = reported::read(from).map_err(io_error("read the file-access report"))?;
     let Prepared {
         checkout,
         mut report,
@@ -48,7 +49,7 @@ where
     fs::create_dir(&own).map_err(io_error("make a temporary folder"))?;
     let build =
         build_folder(&mut report, &checkout, start).map_err(io_error("make the build folder"))?;
-    let allowed = Allowed::of(&list, build.into_iter().chain([own.clone()]));
+    let allowed = Allowed::of(&files, build.into_iter().chain([own.clone()]));
     let since = mark(&scratch.0).map_err(io_error("mark the start"))?;
 
     let mut command = command(options, &report, &program, &own);
@@ -59,12 +60,12 @@ where
                 .map_err(io_error("wait for the check"))?;
             judge(&mut report, &ended, &options.command[0])
         }
-        // A program the list does not name is a check that fails.
-        Err(LockError::NotStarted(e)) if e.kind() == io::ErrorKind::PermissionDenied => {
+        // A program the input list does not name is a check that fails.
+        Err(RestrictError::NotStarted(e)) if e.kind() == io::ErrorKind::PermissionDenied => {
             report.refuse(Reason::Failed, format!("cannot start: {e}"));
             NOT_STARTED
         }
-        Err(e) => return Err(Error::Lock(e)),
+        Err(e) => return Err(Error::Restrict(e)),
     };
     changed(&mut report, &allowed, since);
     report.finish();
@@ -172,7 +173,7 @@ fn judge(report: &mut FileAccessReport, ended: &Ended, command: &str) -> u8 {
     }
 }
 
-/// Refuses a file of the list that changed, or went, while the check
+/// Refuses a file of the input list that changed, or went, while the check
 /// ran.
 fn changed(report: &mut FileAccessReport, allowed: &Allowed, since: Stamp) {
     for path in allowed.files() {

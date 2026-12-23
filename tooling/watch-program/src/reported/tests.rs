@@ -1,7 +1,7 @@
 use super::*;
 use testkit::TempDir;
 
-fn read_text(text: &str) -> io::Result<List> {
+fn read_text(text: &str) -> io::Result<ReportedFiles> {
     let dir = TempDir::new().unwrap();
     let path = dir.path().join("report.json");
     fs::write(&path, text).unwrap();
@@ -10,15 +10,15 @@ fn read_text(text: &str) -> io::Result<List> {
 
 #[test]
 fn a_complete_report_names_its_files_and_programs() {
-    let list = read_text(
+    let files = read_text(
         r#"{"complete":true,"opened":{"/a":"00"},
             "programs":{"/p":{"sha256":null,"interpreter":"/i","loader":null}}}"#,
     )
     .unwrap();
 
-    assert!(list.opened.contains_key("/a"));
-    assert_eq!(list.programs["/p"].interpreter.as_deref(), Some("/i"));
-    assert_eq!(list.programs["/p"].loader, None);
+    assert!(files.opened.contains_key("/a"));
+    assert_eq!(files.programs["/p"].interpreter.as_deref(), Some("/i"));
+    assert_eq!(files.programs["/p"].loader, None);
 }
 
 #[test]

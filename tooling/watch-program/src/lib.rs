@@ -45,22 +45,25 @@
 //! A GitHub runner hands its steps descriptors above 2, so a caller there
 //! closes them before it starts the watch program.
 //!
-//! `--restrict-to REPORT` runs a restricted check instead, untraced: it
-//! can open only the files and start only the programs that report of an
-//! earlier watched run names, through Linux Landlock (ADR-2612231036),
-//! and read `/proc`, `/sys`, the harmless devices, its build folder and
-//! a temporary folder of its own, given as `TMPDIR`. The build folder is
-//! `CARGO_TARGET_DIR`, or `target` in the checkout, and is made when
-//! absent. Every right is required: where the kernel does not take the
-//! whole lock the check does not run, and no check runs on a report that
-//! is missing, unreadable or not `complete`. The report it writes holds
-//! `command`, `environment`, `complete` and `not_stored`, and no file.
-//! It is not stored when it failed, was killed or timed out, was handed
-//! a descriptor above 2, left a process of its group behind (one that
-//! left the group is not seen), when a file of the list changed while it
-//! ran, or when the build folder held a build. A program the list does
-//! not name ends it with 126. The lock refuses no name looked up, folder
-//! listed or file only `stat`-ed: those are compared apart from it.
+//! `--restrict-to REPORT` runs a restricted check instead, untraced.
+//! `REPORT` is the file-access report of an earlier passing watched
+//! check. A failed check's report is not refused: the caller must pass a
+//! passing one. The check can open, of the machine's files, only those of
+//! that report's input list, and start only its programs, through Linux
+//! Landlock (ADR-2612231036). It may also read `/proc`, `/sys`, the
+//! harmless devices, its build folder and a temporary folder of its own,
+//! given as `TMPDIR`. The build folder is `CARGO_TARGET_DIR`, or
+//! `target` in the checkout, and is made when absent. Every right is
+//! required: where the kernel does not take the whole lock the check does
+//! not run, and no check runs on a report that is missing, unreadable or
+//! not `complete`. The report it writes holds `command`, `environment`,
+//! `complete` and `not_stored`, and no file. No pass of it is stored when
+//! it failed, was killed or timed out, was handed a descriptor above 2,
+//! left a process of its group behind (one that left the group is not
+//! seen), when a file of the input list changed while it ran, or when the
+//! build folder held a build. A program the input list does not name ends
+//! it with 126. The lock refuses no name looked up, folder listed or file
+//! only `stat`-ed: those are compared apart from it.
 //!
 //! `earlier-build`: the run opened or started a file that it did not make
 //! and that lies under `CARGO_TARGET_DIR`, or under a folder of the
@@ -76,12 +79,12 @@
 
 mod descriptors;
 mod inspect;
-mod list;
 mod lock;
 mod observe;
 mod options;
 mod program;
 pub mod report;
+mod reported;
 mod restricted;
 mod run;
 mod trace;
@@ -98,7 +101,7 @@ use std::time::Duration;
 
 use observe::{Accesses, absolute};
 use options::Options;
-use report::{FileAccessReport, Reason, RestrictedReport};
+use report::{FileAccessReport, Reason, RestrictedCheckReport};
 use run::Ended;
 use trace::{Event, Parser};
 
@@ -126,8 +129,8 @@ pub enum Error {
     Io(&'static str, io::Error),
     /// `strace` ended without running the check.
     NotWatched,
-    /// The check was not started locked.
-    Lock(lock::LockError),
+    /// The restricted check was not started.
+    Restrict(lock::RestrictError),
 }
 
 impl Error {
@@ -136,7 +139,7 @@ impl Error {
         match self {
             Self::Usage(_) => 2,
             Self::NotFound(_) => 127,
-            Self::Io(..) | Self::NotWatched | Self::Lock(_) => NOT_RUN,
+            Self::Io(..) | Self::NotWatched | Self::Restrict(_) => NOT_RUN,
         }
     }
 }
@@ -148,7 +151,7 @@ impl fmt::Display for Error {
             Self::NotFound(command) => write!(f, "command not found: {command}"),
             Self::Io(what, _) => write!(f, "cannot {what}"),
             Self::NotWatched => write!(f, "strace did not run the check"),
-            Self::Lock(error) => error.fmt(f),
+            Self::Restrict(error) => error.fmt(f),
         }
     }
 }
@@ -158,7 +161,7 @@ impl std::error::Error for Error {
         match self {
             Self::Usage(error) => error.source(),
             Self::Io(_, source) => Some(source),
-            Self::Lock(error) => error.source(),
+            Self::Restrict(error) => error.source(),
             _ => None,
         }
     }
@@ -447,9 +450,9 @@ where
 {
     let options = Options::parse(args).map_err(Error::Usage)?;
     let start = start.display().to_string();
-    let (report, status, json) = if let Some(list) = &options.restrict_to {
-        let (report, status) = restricted::run(&options, list, &start, host)?;
-        let json = serde_json::to_vec(&RestrictedReport::of(&report));
+    let (report, status, json) = if let Some(report) = &options.restrict_to {
+        let (report, status) = restricted::run(&options, report, &start, host)?;
+        let json = serde_json::to_vec(&RestrictedCheckReport::of(&report));
         (report, status, json)
     } else {
         let (report, status) = watch(&options, &start, host)?;
