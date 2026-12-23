@@ -363,6 +363,7 @@ pub(crate) fn start_node(
         e.to_string()
     })?;
     open_node(ctx, home, &mut store, stderr)?;
+    segments::refuse(ctx, &store, "start", stderr).map_err(|e| e.to_string())?;
 
     Ok(store)
 }

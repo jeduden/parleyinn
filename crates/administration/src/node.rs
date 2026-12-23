@@ -69,7 +69,8 @@ impl Node {
     /// The node in `home`, its keys in the home's key store: started for
     /// the first time when the home holds no device key and the store no
     /// seat, moved to new keys when the node identity changed, and
-    /// finished when a start was interrupted.
+    /// finished when a start was interrupted. Each start records the first
+    /// refusal of a writer's segment (REC-21).
     ///
     /// # Errors
     ///
@@ -105,6 +106,7 @@ impl Node {
         };
         let mut node = Self::find_in(keys, store)?;
         node.change = change;
+        crate::refused_segment::record(store, &node, entropy)?;
 
         Ok(node)
     }

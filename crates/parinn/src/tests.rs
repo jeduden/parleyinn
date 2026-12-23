@@ -982,6 +982,8 @@ mod part5;
 mod part6;
 #[cfg(unix)]
 mod part7;
+#[cfg(unix)]
+mod refused_segments;
 
 pub(crate) use part2::{audited, junk_store, owner_only_dirs};
 pub(crate) use part3::{log_with, logged_lines, recorded};

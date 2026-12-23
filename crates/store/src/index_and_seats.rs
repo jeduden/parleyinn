@@ -3,6 +3,33 @@
 use super::*;
 use record::digest::RecordDigest;
 
+/// [`Store::holds_event`] on `conn`.
+pub(crate) fn holds(
+    conn: &Connection,
+    writer: WriterId,
+    kind: EventKind,
+    same: &dyn Fn(&Value) -> bool,
+) -> Result<bool, StoreError> {
+    let mut statement = conn.prepare(
+        "SELECT content FROM events
+         WHERE writer = ?1 AND kind = ?2 AND content IS NOT NULL",
+    )?;
+    let mut rows = statement.query(params![writer.to_string(), kind.as_str()])?;
+    let mut found = false;
+    while let Some(row) = rows.next()? {
+        let content: String = row.get(0)?;
+        // A row that does not parse may be the event looked for, so it
+        // is an error and is not passed over (I6).
+        let held = serde_json::from_str(&content).map_err(|_| StoreError::Corrupt {
+            address: None,
+            what: format!("content of a {} event of writer {writer}", kind.as_str()),
+        })?;
+        found |= same(&held);
+    }
+
+    Ok(found)
+}
+
 impl Store {
     /// Derives the search index again from the record alone, in one
     /// transaction, and returns how many events it read (I10).
@@ -47,7 +74,7 @@ impl Store {
                     return Err(StoreError::Cancelled);
                 }
                 let chunk =
-                    self.rows_limited(writer, "AND seq > ?2", after, search_index::CHUNK)?;
+                    self.supported_rows(writer, "AND seq > ?2", after, search_index::CHUNK)?;
                 let Some(last) = chunk.last() else { break };
                 after = sql(last.link.header.address.seq);
                 let open = match indexing.as_mut() {
@@ -498,7 +525,7 @@ impl Store {
     ///
     /// Fails when SQLite does, when a new event's content has no canonical
     /// encoding, when a payload cannot be written, when the writer runs
-    /// out of seqs, or when it holds a segment of a newer format version.
+    /// out of seqs, or when it holds a segment of an unsupported version.
     /// The transaction the failure falls in is rolled back; those before
     /// it stay.
     pub fn append(
@@ -522,6 +549,51 @@ impl Store {
         new_events: &[NewEvent],
     ) -> Result<Vec<Address>, StoreError> {
         self.append_closing(writer, new_events, false)
+    }
+
+    /// Whether `writer`'s log holds an event of `kind` whose content
+    /// `same` takes.
+    ///
+    /// # Errors
+    ///
+    /// Fails when SQLite does or a held row does not parse.
+    pub fn holds_event(
+        &self,
+        writer: WriterId,
+        kind: EventKind,
+        same: &dyn Fn(&Value) -> bool,
+    ) -> Result<bool, StoreError> {
+        holds(&self.conn, writer, kind, same)
+    }
+
+    /// Appends `new` to `writer`'s log unless an event of its kind there
+    /// already holds content `same` takes, in one transaction, so two
+    /// processes never append it twice. Returns its address when it did.
+    ///
+    /// # Errors
+    ///
+    /// As [`append`](Self::append).
+    pub fn append_once(
+        &mut self,
+        writer: WriterId,
+        new: NewEvent,
+        same: &dyn Fn(&Value) -> bool,
+    ) -> Result<Option<Address>, StoreError> {
+        let to = Out {
+            payloads: &self.payloads,
+            threshold: self.threshold,
+        };
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let found = holds(&tx, writer, new.kind, same)?;
+        if found {
+            return Ok(None);
+        }
+        let added = to.append_chunk(&tx, writer, &[new], true)?;
+        tx.commit()?;
+
+        Ok(added.first().copied())
     }
 
     fn append_closing(
@@ -557,7 +629,7 @@ impl Store {
     ///
     /// # Errors
     ///
-    /// Fails when SQLite does, a held writer holds a segment of a newer
+    /// Fails when SQLite does, a held writer holds a segment of an unsupported
     /// format version, or a held row does not parse.
     pub fn refuse_forks(&mut self, offered: &[Link]) -> Result<Vec<Fork>, StoreError> {
         let mut writers: Vec<WriterId> = offered.iter().map(|l| l.header.address.writer).collect();
