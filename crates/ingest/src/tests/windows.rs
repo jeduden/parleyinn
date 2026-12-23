@@ -183,6 +183,10 @@ fn the_newline_written_after_a_line_was_read_stays_in_the_consumed_prefix() {
     assert_eq!((again.events, again.new_generation), (0, false));
 }
 
+/// A window that just holds the fork's line, and not the content an
+/// event records of it.
+const SNUG: usize = 1;
+
 /// What a harness fork's transcript records after its owner's, the owner
 /// read with `first` bytes a window and the fork with `then`: how many
 /// repeat references and conflicts.
@@ -206,7 +210,9 @@ fn forked(first: usize, then: usize, changed: bool) -> (usize, usize) {
     ingest_with(&home, &owner, &redactor(), &inputs(first), &mut OsEntropy).unwrap();
     text.push_str(if changed { "other" } else { "" });
     let fork = dir.path().join("s2.jsonl");
-    std::fs::write(&fork, format!("{}\n", line("s2", &text))).unwrap();
+    let forked = format!("{}\n", line("s2", &text));
+    std::fs::write(&fork, &forked).unwrap();
+    let then = if then == SNUG { forked.len() } else { then };
 
     let got = ingest_with(&home, &fork, &redactor(), &inputs(then), &mut OsEntropy).unwrap();
 
@@ -220,6 +226,7 @@ fn a_repeat_of_a_long_line_is_told_as_a_repeat_of_a_short_one_is() {
         (64, 64),
         (usize::MAX, 64),
         (64, usize::MAX),
+        (usize::MAX, SNUG),
     ] {
         assert_eq!(forked(first, then, false), (1, 0), "{first} {then}");
         assert_eq!(forked(first, then, true), (0, 1), "{first} {then}");
@@ -240,4 +247,29 @@ fn a_long_line_still_being_written_is_recorded_once_its_newline_comes_nowhere_tw
 
     let again = read();
     assert_eq!((again.events, again.new_generation), (0, false));
+}
+
+#[test]
+fn a_rewritten_source_is_compared_with_what_a_wider_window_recorded() {
+    let dir = TempDir::new().unwrap();
+    let home = home(&dir);
+    let long = "é and \"quoted\" ".repeat(400);
+    let line = |session: &str, n: u64| {
+        format!("{}\n", json!({"sessionId": session, "n": n, "text": long}))
+    };
+    let path = transcript(&dir, &[line("a", 1), line("a", 2)].concat());
+    let inputs = |window| Inputs {
+        payload: PayloadSettings {
+            payload_threshold: 100,
+        },
+        ..windowed(window)
+    };
+    let read =
+        |window| ingest_with(&home, &path, &redactor(), &inputs(window), &mut OsEntropy).unwrap();
+    assert_eq!(read(usize::MAX).events, 2);
+    std::fs::write(&path, [1, 2, 3].map(|n| line("b", n)).concat()).unwrap();
+
+    let again = read(line("b", 1).len());
+
+    assert_eq!((again.generation, again.events), (2, 1));
 }

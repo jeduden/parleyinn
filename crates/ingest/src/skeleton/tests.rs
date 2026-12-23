@@ -127,3 +127,21 @@ fn bytes_past_the_first_that_is_not_utf8_change_nothing() {
 
     assert!(!Skeleton::read(&mut line.as_slice()).unwrap().utf8);
 }
+
+#[test]
+fn a_step_with_no_string_open_or_none_cut_does_nothing() {
+    let mut builder = Builder::default();
+    assert_eq!(builder.inside(b"ab"), b"ab");
+    builder.close();
+    assert_eq!(builder.finish(), None);
+
+    let mut text = Text {
+        decoder: StringDecoder::default(),
+        raw: Vec::new(),
+        decoded: b"x".to_vec(),
+        cut: None,
+        markers: Default::default(),
+    };
+    text.mark(0);
+    assert!(text.cut.is_none() && !text.markers.contains(&true));
+}

@@ -388,13 +388,16 @@ impl<'a> Planner<'a> {
         if !self.others {
             return Ok(None);
         }
-        let Some(address) = store.line_owner(&named.directory, uuid, &named.path)? else {
-            return Ok(None);
-        };
         // An event a place names is an ingested run's, and holds its
         // line until purge removes it.
-        let fork = self.forked.get(&address.writer).copied();
-        let (Some(fork), Some(line)) = (fork, store.held_line(address)?) else {
+        let found = store
+            .line_owner(&named.directory, uuid, &named.path)?
+            .map(|address| {
+                let fork = self.forked.get(&address.writer).copied();
+                store.held_line(address).map(|line| (address, fork, line))
+            })
+            .transpose()?;
+        let Some((address, Some(fork), Some(line))) = found else {
             return Ok(None);
         };
         let text = held::text(address, line.content, self.inputs.longest())?;

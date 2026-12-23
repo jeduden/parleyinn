@@ -339,3 +339,25 @@ fn a_failed_recording_after_a_failed_append_is_said_beside_it() {
     assert!(std::error::Error::source(&both).is_some());
     assert!(!both.position_moved(), "a retry would read neither again");
 }
+
+#[test]
+fn an_event_the_store_does_not_hold_reads_as_an_empty_line() {
+    let dir = TempDir::new().unwrap();
+    let store = Store::open(&dir.path().join("store.db")).unwrap();
+    for kind in [EventKind::TranscriptLine, EventKind::RepeatReference] {
+        let placed = Placed {
+            place: store::Place {
+                line: 1,
+                offset: 0,
+                length: 1,
+                uuid: None,
+            },
+            address: Address::new(writer(1), record::id::Seq::FIRST),
+            kind,
+        };
+
+        let got = text_of(&store, &placed, usize::MAX).unwrap();
+
+        assert_eq!((got.text.as_str(), got.skeletal), ("", false));
+    }
+}
