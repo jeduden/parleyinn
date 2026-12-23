@@ -135,6 +135,8 @@ fn a_session_observation_says_start_or_end_and_other_events_say_nothing() {
     assert_eq!(Marks::of(EventKind::TranscriptLine, None), Marks::default());
     let repeat = Marks::of(EventKind::RepeatReference, Some(&json!({"line": 3})));
     assert_eq!(repeat.line, Some(3));
+    let unparsed = Marks::of(EventKind::UnparsedLine, Some(&json!({"line": 5})));
+    assert_eq!(unparsed.line, Some(5));
     let recall = Marks::of(EventKind::Recall, Some(&json!({"line": 3})));
     assert_eq!(recall, Marks::default());
 }

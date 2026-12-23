@@ -516,13 +516,43 @@ fn a_writer_whose_lines_name_no_run_ends_nothing() {
 
 #[test]
 fn a_run_ends_at_the_writer_holding_its_latest_line_whatever_the_writers_order() {
-    let logs = [
+    let mut logs = [
         log(1, vec![line(None, 2), observed(false)]),
         log(2, vec![line(None, 1)]),
     ];
+    let want = [end(at(1, 2), Cause::HarnessSessionEnd, None)];
 
-    assert_eq!(
-        due(&logs, &[]),
-        [end(at(1, 2), Cause::HarnessSessionEnd, None)]
-    );
+    assert_eq!(due(&logs, &[]), want);
+    logs.reverse();
+    assert_eq!(due(&logs, &[]), want);
+}
+
+#[test]
+fn subagent_claims_that_form_a_cycle_are_looked_at_once() {
+    // `a` reports `b`, whose log holds a continuation of `a` that ended.
+    let report = Marks {
+        answer: Some(Answer::Report {
+            call: "r".to_owned(),
+            agent: "b".to_owned(),
+        }),
+        ..line(Some("a"), 1)
+    };
+    let back = Marks {
+        answer: Some(Answer::Started {
+            call: "m".to_owned(),
+            agent: "a".to_owned(),
+            continued: true,
+        }),
+        ..line(Some("b"), 2)
+    };
+    let logs = [
+        log(1, vec![started(1, "c", false), ends(None, 5, "c")]),
+        log(2, vec![report]),
+        log(3, vec![back, ends(Some("b"), 3, "m")]),
+    ];
+
+    let due = due(&logs, &[]);
+
+    let a = end(at(2, 1), Cause::BackgroundEnd, Some(at(1, 2)));
+    assert!(due.contains(&a), "{due:?}");
 }

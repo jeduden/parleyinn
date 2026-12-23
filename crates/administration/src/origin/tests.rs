@@ -161,6 +161,13 @@ fn only_a_run_seat_of_this_node_s_is_a_run_of_its_own() {
     let seat = |writer| store.seat(writer).unwrap().unwrap();
 
     assert!(keys.is_own_run(&seat(ingest.writer)));
+    let key = SeatKey::mint(&mut OsEntropy).unwrap();
+    let run = node
+        .certify_run_seat(&mut store, &key, &mut OsEntropy)
+        .unwrap();
+    let keys = KeySet::load(&store, &node.device().public()).unwrap();
+    let seat = |writer| store.seat(writer).unwrap().unwrap();
+    assert!(keys.is_own_run(&seat(run.writer)));
     assert!(!keys.is_own_run(&seat(node.device_writer())));
     assert!(!KeySet::default().is_own_run(&seat(ingest.writer)));
 }
