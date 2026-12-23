@@ -51,11 +51,11 @@ summary: >-
   The **open segment** is a writer's newest, still growing, closing as REC-19
   says; peers exchange its sealed prefix. A closed segment or an open segment's
   sealed prefix is a **sealed range**. A refused segment is recorded as a
-  structural event in this node's personal room (REC-21). Each segment carries
-  a **format version** (REC-21), and the store a **schema version** (ADM-05,
-  ADM-11). A node refuses to open a store or segment newer than it supports
-  (ADM-05), and refuses and audits a segment of any version it does not support
-  (REC-21).
+  structural event in this node's device seat, the **segment refusal event**,
+  once per writer and reason (REC-21). Each segment has a **format version**
+  (REC-21), the store a **schema version** (ADM-05, ADM-11). A node refuses a
+  newer store or segment (ADM-05), and refuses and audits any unsupported
+  segment version (REC-21).
 - **Seal**: A seat key's signature, two for a long-term seal, over its
   writer id, a seq and the chain head there (REC-18), made where that key
   lives (REC-19). Newer events are unsigned.
@@ -185,7 +185,7 @@ from
   home and checked with no network. Always qualified: a **head receipt** lists
   every writer's chain head at a moment (VIEW-10, SEC-27); a **purge
   receipt**, what a purge erased and what it could not (SEC-33); a **result
-  receipt**, a commit's own-check results (Git and forge).
+  receipt**, a commit's check results (Git and forge).
 - **Backup**: A copy of a home's store and audit log, with none of its keys
   (`parinn backup create`, ADM-06, SEC-10); reading it back is a backup
   restore (Node). Creating one records no principal act, only an audited event

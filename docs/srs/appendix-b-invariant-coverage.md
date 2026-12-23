@@ -77,6 +77,6 @@ source, [§1.3](invariants.md).
 | Priority | Functional and security (§5–§6) | Engineering (§10, §10.5) |
 | -------- | ------------------------------- | ------------------------ |
 | P0       | 99                              | 38                       |
-| P1       | 117                             | 7                        |
+| P1       | 117                             | 9                        |
 | P2       | 41                              | 0                        |
 | —        | Non-functional (§7): 15         |                          |

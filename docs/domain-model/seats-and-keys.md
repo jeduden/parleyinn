@@ -50,6 +50,11 @@ summary: >-
   ceiling, and its posts never cross a review feed (LANE-39).
 - **Seat id**: A seat's id, derived from the room id and the seat's first key.
   Nobody chooses it.
+- **Algorithm set**: The signature algorithms a key or a composite of
+  keys signs with, each named `ed25519` or `ml-dsa-87`; `slh-dsa-128s` is a
+  reserved name that nothing implements. Every public key, signature and seal
+  names its signature algorithm, and the signed bytes name the algorithm set,
+  so that no signature can be stripped (ADR-2612061900).
 - **Seat key**: A seat's one current key. It signs the seat's room acts and
   seals its writer. A **seat-key rotation**, signed by the old and the new key,
   keeps the seat's id and writer (SEC-27). Any other key minted in its place
@@ -137,7 +142,8 @@ summary: >-
   user can read, which `parinn status` names. A key missing from its key store
   entry is told apart from a key store that is locked or cannot be read, which
   never counts as a missing key (SEC-10, PRV-17).
-- **Seat certificate**: A device key's or token key's signature over a seat key,
+- **Seat certificate**: A device key's or token key's signatures, one for each
+  signature algorithm of its algorithm set, over a seat key,
   scoped to the seat's room and naming its seat kind and whether it is an ingest
   seat, that the seat key countersigns (PRV-10, PRV-11). Its **certificate
   record**, the structural event holding its digest in the device seat that

@@ -171,7 +171,12 @@ impl<'r> Index<'r> {
             });
         }
         if let Some(id) = self.continued_above(check.run) {
-            return Err(blocked(&id));
+            // The check's own run is not another run: where one that
+            // runs beside it blocks it too, that run is named.
+            let other = (id == *check.run)
+                .then(|| self.first_beside(check))
+                .flatten();
+            return Err(blocked(other.unwrap_or(&id)));
         }
         let own = self.record.runs.get(check.run);
         if own.is_some_and(|run| run.calls.keys().any(|w| *w != check.writer)) {
@@ -183,6 +188,20 @@ impl<'r> Index<'r> {
             .filter(|(id, run)| *id != check.run && run.calls.values().any(|c| !c.is_empty()))
             .find(|(id, _)| !self.apart(id, check))
             .map_or(Ok(()), |(id, _)| Err(blocked(id)))
+    }
+
+    /// The first run other than the check's, in run order, holding a call
+    /// that neither (a) nor (b) shows apart from `check`: what a
+    /// continued check run is blocked by, as (c) shows it apart from
+    /// none.
+    fn first_beside(&self, check: &Check<'_>) -> Option<&'r RunId> {
+        let record = self.record;
+        record
+            .runs
+            .iter()
+            .filter(|(id, run)| *id != check.run && run.calls.values().any(|c| !c.is_empty()))
+            .map(|(id, _)| id)
+            .find(|id| !self.elsewhere(&id.0, check) && !self.not_running(&id.0, check))
     }
 
     /// The first run, from `id` up its parent links naming a tool call,

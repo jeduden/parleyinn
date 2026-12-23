@@ -198,7 +198,7 @@ fn ingest_fails_on_a_store_the_node_cannot_be_found_in_and_audits_no_key_failure
 }
 
 /// Runs `statement` on the store in `p`'s home.
-fn store_sql(p: &Process, statement: &str) {
+pub(super) fn store_sql(p: &Process, statement: &str) {
     rusqlite::Connection::open(p.parinn_home().join("store.db"))
         .unwrap()
         .execute_batch(statement)
@@ -245,7 +245,7 @@ fn status_reports_each_writer_chain_ended_without_a_closed_segment() {
         v["segments"],
         serde_json::json!({
             "open": [{"writer": writer.to_string(), "first": 1, "last": 2}],
-            "newer": [],
+            "unsupported": [],
         })
     );
 }
@@ -331,7 +331,7 @@ fn status_and_verify_exit_3_naming_a_newer_store_and_leave_it_unchanged() {
 }
 
 #[test]
-fn status_and_verify_exit_3_naming_a_newer_segment() {
+fn status_and_verify_exit_3_naming_an_unsupported_segment() {
     let p = Process::new();
     p.invoke(&["ingest", "--path", &p.transcript(CLEAN_LINE)], &DEV);
     store_sql(
@@ -339,12 +339,12 @@ fn status_and_verify_exit_3_naming_a_newer_segment() {
         "UPDATE segments SET format_version = 2 WHERE writer IN \
          (SELECT writer FROM events WHERE kind = 'transcript_line')",
     );
-    let newer = Store::open(&p.parinn_home().join("store.db"))
+    let refused = Store::open(&p.parinn_home().join("store.db"))
         .unwrap()
-        .newer_segments()
+        .unsupported_segments()
         .unwrap();
-    assert_eq!(newer.len(), 1);
-    let named = store::StoreError::NewerSegment(newer[0].clone()).to_string();
+    assert_eq!(refused.len(), 1);
+    let named = store::StoreError::UnsupportedSegment(refused[0].clone()).to_string();
 
     let (code, out, err) = p.invoke(&["status"], &DEV);
     assert_eq!((code, err.as_str()), (EXIT_INTEGRITY, ""));
@@ -352,15 +352,15 @@ fn status_and_verify_exit_3_naming_a_newer_segment() {
     let (code, out, _) = p.invoke(&["status", "--json"], &DEV);
     assert_eq!(code, EXIT_INTEGRITY);
     let v: serde_json::Value = serde_json::from_str(&out).unwrap();
-    assert_eq!(v["segments"]["newer"][0]["format_version"], 2);
+    assert_eq!(v["segments"]["unsupported"][0]["format_version"], 2);
 
     let (code, _, err) = p.invoke(&["verify"], &DEV);
-    assert_eq!(
-        (code, err),
-        (
-            EXIT_INTEGRITY,
-            format!("parinn verify: hash chain: {named}\n")
-        )
+    assert_eq!(code, EXIT_INTEGRITY);
+    assert!(
+        err.starts_with(&format!(
+            "parinn verify: hash chain: {named}; the chains of the "
+        )),
+        "{err}"
     );
 }
 
@@ -626,6 +626,8 @@ fn ingest_counts_and_says_a_lookup_of_the_search_index_gaps_that_failed() {
         working_dir: None,
         managed_policy: std::path::PathBuf::from("/nonexistent/managed_policy.toml"),
         harness_managed: std::path::PathBuf::from("/nonexistent/managed-settings.json"),
+        search_path: None,
+        executable: None,
         node_identity: None,
         os_user: OsUser::Known(u32::MAX),
         input: &input,
@@ -686,6 +688,8 @@ fn ingest_says_a_search_index_gap_it_cannot_audit_when_the_home_cannot_be_found(
         working_dir: None,
         managed_policy: std::path::PathBuf::from("/nonexistent/managed_policy.toml"),
         harness_managed: std::path::PathBuf::from("/nonexistent/managed-settings.json"),
+        search_path: None,
+        executable: None,
         node_identity: None,
         os_user: OsUser::Known(u32::MAX),
         input: &input,

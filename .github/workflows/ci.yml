@@ -523,20 +523,48 @@ jobs:
       # pull request that adds it.
       - run: scripts/ci-gate.sh license-check
 
+  # ENG-27: which drift cases this run injects, and so how many shards
+  # the drift job takes: every case on a push to main or a manual run,
+  # and on a pull request those the change since its merge commit's
+  # first parent, main, touches (tooling/drift/src/select.rs).
+  drift-plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      shards: ${{ steps.plan.outputs.shards }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The head and its first parent, the base.
+          fetch-depth: 2
+      - name: Install pinned tools with mise
+        uses: ./.github/actions/setup-mise
+        with:
+          tools: "rust"
+          cache: true
+      - name: Select the drift cases and size the matrix
+        id: plan
+        env:
+          DRIFT_SINCE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
+        run: cargo run --locked --quiet -p drift --bin drift-plan >> "$GITHUB_OUTPUT"
+
   # ENG-27: every check that keeps the specification, its scenarios
   # and the repository's records in step is proven here. The suite
-  # injects each registered drift into a copy of the checkout and fails
+  # injects each selected drift into a copy of the checkout and fails
   # when the check it names lets the drift through. It needs mdsmith and
   # taplo on PATH, so it runs here rather than in `cargo test --workspace`.
   drift:
     name: drift (shard ${{ matrix.shard }})
+    needs: drift-plan
     runs-on: ubuntu-latest
     timeout-minutes: 5
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23]
+        shard: ${{ fromJSON(needs.drift-plan.outputs.shards) }}
     env:
+      DRIFT_SINCE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
       # The shard's share of the cases (tooling/drift/src/shards.rs); the
       # copy at one path, so rustc reuses the cached incremental build.
       DRIFT_SHARD: ${{ strategy.job-index }}/${{ strategy.job-total }}
@@ -546,6 +574,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The head and its first parent, which DRIFT_SINCE names.
+          fetch-depth: 2
       - name: Install pinned tools with mise
         uses: ./.github/actions/setup-mise
         with:
@@ -885,7 +915,7 @@ jobs:
   ci:
     name: CI
     if: ${{ always() }}
-    needs: [test, coverage, lint, supply-chain, drift, benchmark, build, markdown, toml, workflows, miri, scenarios, release-core, coverage-layer, coverage-e2e, benchmark-suites, benchmark-rounds, eval]
+    needs: [test, coverage, lint, supply-chain, drift-plan, drift, benchmark, build, markdown, toml, workflows, miri, scenarios, release-core, coverage-layer, coverage-e2e, benchmark-suites, benchmark-rounds, eval]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     # actions: read lets the timings step list this run's jobs.

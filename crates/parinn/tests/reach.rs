@@ -23,7 +23,7 @@ use serde_json::Value;
 /// its reach when it joined (plan 2609292012, phase 1). `cargo
 /// metadata` resolves every platform and unifies features across the
 /// workspace, so the list holds a few crates a given build leaves out.
-const REACHABLE: [&str; 79] = [
+const REACHABLE: [&str; 89] = [
     // The core's own library crates, each with the same clippy bans.
     "administration",
     "allowed_root",
@@ -67,6 +67,22 @@ const REACHABLE: [&str; 79] = [
     "fiat-crypto",
     "subtle",
     "zeroize",
+    // ML-DSA-87 (ADR-2612081000): lattice arithmetic, encoding and
+    // signatures over bytes in memory, pure computation; no file,
+    // socket, program or random source of its own. SHAKE and its
+    // Keccak permutation with the cursor that absorbs into it, and the
+    // CPU probe for Keccak's aarch64 SHA-3 intrinsics. ctutils and
+    // cmov compare and select in constant time, cmov in inline
+    // assembly on x86 and Arm; num-traits is numeric traits. Their
+    // unsafe code is in cmov, keccak, sponge-cursor and num-traits.
+    "ml-dsa",
+    "module-lattice",
+    "shake",
+    "keccak",
+    "sponge-cursor",
+    "ctutils",
+    "cmov",
+    "num-traits",
     // The OS's random source (ADR-2610142220): the getrandom system
     // call, or its platform's equivalent, through libc's declarations;
     // r-efi only on UEFI targets.
@@ -94,7 +110,7 @@ const REACHABLE: [&str; 79] = [
     "smallvec",
     "fallible-iterator",
     "fallible-streaming-iterator",
-    // JSON (ADR-2610142221): parsing and writing text in memory.
+    // JSON (ADR-2612221800): parsing and writing text in memory.
     "serde_json",
     "serde_core",
     "itoa",
@@ -126,9 +142,14 @@ const REACHABLE: [&str; 79] = [
     "indexmap",
     "hashbrown",
     "equivalent",
-    // serde with its derive, which the workspace's feature unification
-    // turns on for serde_json, and the proc-macro crates every derive
-    // needs; they run only at build time.
+    // MessagePack (ADR-2612220800): encoding and decoding bytes in
+    // memory, for the record crate's strict codec; rmp's numeric
+    // conversions use num-traits, listed above.
+    "rmp",
+    "rmp-serde",
+    // serde with its derive, the record codec's traits
+    // (ADR-2612221800), and the proc-macro crates every derive needs;
+    // they run only at build time.
     "serde",
     "serde_derive",
     "proc-macro2",

@@ -94,6 +94,7 @@ pub(crate) fn ingest(
     let held: Vec<&Path> = held.iter().map(PathBuf::as_path).collect();
     failures += ingest_all(ctx, &home, &held, &redactor, &inputs, stderr).1;
     apply_retention(ctx, &home, settings, stderr);
+    merge::after_ingest(ctx, &home);
     if target == IngestTarget::All {
         sources::audit_lost(ctx, &home, &redactor, stderr);
     }
@@ -362,6 +363,7 @@ pub(crate) fn start_node(
         e.to_string()
     })?;
     open_node(ctx, home, &mut store, stderr)?;
+    segments::refuse(ctx, &store, "start", stderr).map_err(|e| e.to_string())?;
 
     Ok(store)
 }
@@ -397,6 +399,9 @@ pub(crate) fn open_node(
                 operation: "start",
                 detail: "key store locked or unreadable",
             })
+        }
+        Err(administration::AdminError::Key(e)) if e.is_algorithm_refusal() => {
+            Some(algorithm_refused("start"))
         }
         Err(_) => None,
     };

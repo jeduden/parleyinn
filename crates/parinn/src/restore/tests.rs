@@ -5,17 +5,26 @@ use administration::home::Home;
 use std::error::Error;
 
 use super::*;
+use administration::act;
 
 #[test]
 fn the_answer_is_the_harness_s_session_start_output_carrying_the_block() {
+    let room = record::id::RoomId::derive(&[1; 32], &[0; 16]);
     let pin = administration::pin::Pin {
+        writer: record::id::WriterId::derive(&[0; 32]),
+        earlier: Vec::new(),
+        current: record::id::Seq::new(1).unwrap(),
         seq: record::id::Seq::new(1).unwrap(),
-        room: "r".to_owned(),
+        room: room.to_string(),
         pin_type: "constraint".to_owned(),
         priority: 1,
         text: "b".to_owned(),
     };
-    let block = block(&pin_lines(&[pin]).lines);
+    let budget = PinBudget {
+        seated: &[room],
+        max_model_tokens: 1_000,
+    };
+    let block = block(&pin_lines(&[pin], &budget).lines, &[]);
     let answer: Value = serde_json::from_str(&answer(At::Compaction, &block)).unwrap();
 
     assert_eq!(
@@ -37,7 +46,7 @@ fn a_record_that_does_not_read_gives_no_block_and_is_audited_and_counted() {
     // A store that holds no node.
     drop(Store::open(&home.store()).unwrap());
 
-    assert_eq!(of(&home, At::Compaction, 7), "");
+    assert_eq!(of(&home, &sources(dir.path()), At::Compaction, 7), "");
 
     let entries = Log::new(home.audit()).entries().unwrap();
     assert_eq!(entries.len(), 1);
@@ -46,11 +55,19 @@ fn a_record_that_does_not_read_gives_no_block_and_is_audited_and_counted() {
     assert_eq!(entries[0].detail, "node not found");
 }
 
-fn noted(built: Result<Built, RestoreError>) -> (String, Vec<(Counter, Kind, &'static str)>) {
+/// Settings layers under `dir`, where no file is yet.
+fn sources(dir: &std::path::Path) -> configuration::Sources {
+    configuration::Sources {
+        configuration: dir.join("config.toml"),
+        repository: None,
+        managed: dir.join("managed.toml"),
+        running: configuration::source::OsUser::Known(0),
+    }
+}
+
+fn noted(built: Result<Built, RestoreError>) -> (String, Vec<Note>) {
     let seen = std::cell::RefCell::new(Vec::new());
-    let answer = report(built, &|counter, kind, detail| {
-        seen.borrow_mut().push((counter, kind, detail));
-    });
+    let answer = report(built, &|note| seen.borrow_mut().push(note));
 
     (answer, seen.into_inner())
 }
@@ -60,15 +77,13 @@ fn each_pin_left_out_is_noted_and_the_answer_is_kept() {
     let built = Built {
         answer: "a".to_owned(),
         refused: 2,
+        omitted: 0,
     };
     let (answer, seen) = noted(Ok(built));
 
     assert_eq!(answer, "a");
     assert_eq!(seen.len(), 2);
-    assert!(
-        seen.iter()
-            .all(|(c, k, _)| *c == Counter::RestorePinRefused && *k == Kind::Rejected)
-    );
+    assert!(seen.iter().all(|n| *n == Note::Refused));
 }
 
 #[test]
@@ -76,6 +91,7 @@ fn a_block_with_nothing_refused_notes_nothing_and_a_failure_is_noted_once() {
     let clean = Built {
         answer: "a".to_owned(),
         refused: 0,
+        omitted: 0,
     };
 
     assert_eq!(noted(Ok(clean)), ("a".to_owned(), Vec::new()));
@@ -83,10 +99,7 @@ fn a_block_with_nothing_refused_notes_nothing_and_a_failure_is_noted_once() {
         noted(Err(RestoreError::Store(StoreError::Permissions {
             mode: 0o644
         }))),
-        (
-            String::new(),
-            vec![(Counter::RestoreFailed, Kind::Failed, "store not read")]
-        )
+        (String::new(), vec![Note::Failed("store not read")])
     );
 }
 
@@ -112,7 +125,7 @@ fn a_start_in_a_home_with_no_node_returns_nothing_and_notes_nothing() {
     home.create().unwrap();
 
     for at in [At::Start, At::Prompt] {
-        assert_eq!(of(&home, at, 7), "");
+        assert_eq!(of(&home, &sources(dir.path()), at, 7), "");
     }
 
     assert!(Log::new(home.audit()).entries().unwrap().is_empty());
@@ -133,12 +146,76 @@ fn a_restore_that_fails_on_a_prompt_is_audited_under_the_prompt_s_hook() {
     std::fs::remove_file(home.store()).unwrap();
     crate::tests::owner_only_dirs(&home.store());
 
-    assert_eq!(of(&home, At::Prompt, 7), "");
+    assert_eq!(of(&home, &sources(dir.path()), At::Prompt, 7), "");
 
     let entries = Log::new(home.audit()).entries().unwrap();
     assert_eq!(entries.len(), 1);
     assert_eq!(entries[0].operation, "hook UserPromptSubmit");
     assert_eq!(entries[0].detail, "store not read");
+}
+
+#[test]
+fn pins_omitted_over_the_budget_are_noted_once_with_their_count() {
+    let built = Built {
+        answer: "a".to_owned(),
+        refused: 0,
+        omitted: 3,
+    };
+    let seen = std::cell::RefCell::new(Vec::new());
+
+    let answer = report(Ok(built), &|note| seen.borrow_mut().push(note));
+
+    assert_eq!(answer, "a");
+    assert_eq!(seen.into_inner(), [Note::Omitted(3)]);
+}
+
+#[test]
+fn the_pin_budget_is_the_setting_in_force() {
+    let dir = testkit::TempDir::new().unwrap();
+    let mut sources = sources(dir.path());
+    assert_eq!(pin_budget(&sources, &[]), 1_000);
+
+    sources.configuration = dir.path().join("lower.toml");
+    std::fs::write(
+        &sources.configuration,
+        "[pin_budget]\nmax_model_tokens = 7000\n",
+    )
+    .unwrap();
+    let owner_only = std::os::unix::fs::PermissionsExt::from_mode(0o600);
+    std::fs::set_permissions(&sources.configuration, owner_only).unwrap();
+    let meta = std::fs::metadata(&sources.configuration).unwrap();
+    let uid = std::os::unix::fs::MetadataExt::uid(&meta);
+    sources.running = configuration::source::OsUser::Known(uid);
+    assert_eq!(pin_budget(&sources, &[]), 7_000);
+
+    // Lowering it awaits the principal's acceptance (ADM-04).
+    std::fs::write(
+        &sources.configuration,
+        "[pin_budget]\nmax_model_tokens = 7\n",
+    )
+    .unwrap();
+    assert_eq!(pin_budget(&sources, &[]), 1_000);
+}
+
+#[test]
+fn a_refused_pin_is_counted_as_rejected() {
+    assert_eq!(
+        Note::Refused.occurrence("hook SessionStart"),
+        Occurrence::Degraded {
+            kind: Kind::Rejected,
+            counter: Counter::RestorePinRefused,
+            operation: "hook SessionStart",
+            detail: "pin text no longer passes the pin bounds",
+        }
+    );
+}
+
+#[test]
+fn a_setting_that_is_no_count_gives_no_tokens() {
+    assert_eq!(tokens(Some(&configuration::Value::Integer(7))), 7);
+    assert_eq!(tokens(Some(&configuration::Value::Bool(true))), 0);
+    assert_eq!(tokens(Some(&configuration::Value::Integer(-7))), 0);
+    assert_eq!(tokens(None), 0);
 }
 
 /// What `emit` wrote and what it asked the audit log to take, the log
@@ -248,10 +325,17 @@ fn a_node_with_nothing_to_restore_gets_the_hint_after_a_compaction_and_no_block_
     let mut store = Store::open(&home.store()).unwrap();
     let node = Node::open(&home, &mut store, &mut key::random::OsEntropy).unwrap();
 
-    assert_eq!(build(&store, &node, At::Start).unwrap().answer, "");
     assert_eq!(
-        build(&store, &node, At::Compaction).unwrap().answer,
-        answer(At::Compaction, &block(&[]))
+        build(&store, &node, &sources(dir.path()), At::Start)
+            .unwrap()
+            .answer,
+        ""
+    );
+    assert_eq!(
+        build(&store, &node, &sources(dir.path()), At::Compaction)
+            .unwrap()
+            .answer,
+        answer(At::Compaction, &block(&[], &[]))
     );
 }
 
@@ -267,18 +351,33 @@ fn a_prompt_with_no_block_is_neither_audited_nor_counted() {
 #[test]
 fn a_block_holds_the_hint_only_with_history_and_is_none_with_neither() {
     let pin = administration::pin::Pin {
+        writer: record::id::WriterId::derive(&[0; 32]),
+        earlier: Vec::new(),
+        current: record::id::Seq::new(1).unwrap(),
         seq: record::id::Seq::new(1).unwrap(),
         room: "r".to_owned(),
         pin_type: "constraint".to_owned(),
         priority: 1,
         text: "b".to_owned(),
     };
-    let lines = pin_lines(&[pin]).lines;
+    let budget = PinBudget {
+        seated: &[],
+        max_model_tokens: 1_000,
+    };
+    let pins = pin_lines(std::slice::from_ref(&pin), &budget);
+    let none = pin_lines(&[], &budget);
+    let tight = PinBudget {
+        max_model_tokens: 1,
+        ..budget
+    };
+    let omitted = pin_lines(&[pin], &tight);
+    let (lines, named) = (&pins.lines, &omitted.omitted);
 
-    assert_eq!(block_of(&lines, true), Some(block(&lines)));
-    assert_eq!(block_of(&lines, false), Some(pins_block(&lines)));
-    assert_eq!(block_of(&[], true), Some(block(&[])));
-    assert_eq!(block_of(&[], false), None);
+    assert_eq!(block_of(&pins, true), Some(block(lines, &[])));
+    assert_eq!(block_of(&pins, false), Some(pins_block(lines, &[])));
+    assert_eq!(block_of(&omitted, false), Some(pins_block(&[], named)));
+    assert_eq!(block_of(&none, true), Some(block(&[], &[])));
+    assert_eq!(block_of(&none, false), None);
 }
 
 #[test]
@@ -324,4 +423,69 @@ fn each_hook_and_source_has_its_restore_point_or_none() {
     assert_eq!(at_of(Hook::UserPromptSubmit, None, true), Some(At::Prompt));
     assert_eq!(at_of(Hook::UserPromptSubmit, None, false), None);
     assert_eq!(at_of(Hook::SessionEnd, Some("startup"), true), None);
+}
+
+#[test]
+fn omitted_pins_are_counted_as_dropped() {
+    assert_eq!(
+        Note::Omitted(2).occurrence("hook SessionStart"),
+        Occurrence::Counted {
+            kind: Kind::Dropped,
+            counter: Counter::RestorePinOmitted,
+            operation: "hook SessionStart",
+            count: 2,
+            detail: "pins omitted over the pin budget",
+        }
+    );
+}
+
+#[test]
+fn a_build_counts_the_pins_the_budget_in_force_omits() {
+    let dir = testkit::TempDir::new().unwrap();
+    let home = Home::locate(Some(dir.path().join(".parinn").as_os_str()), None).unwrap();
+    home.create().unwrap();
+    let mut store = Store::open(&home.store()).unwrap();
+    let mut entropy = key::random::OsEntropy;
+    let node = Node::open(&home, &mut store, &mut entropy).unwrap();
+    let long = "?".repeat(600);
+    for text in [long.as_str(), long.as_str()] {
+        let pin = administration::act::Act::PinAdd {
+            room: node.personal_room().to_string(),
+            pin_type: "constraint".to_owned(),
+            priority: 1,
+            text: text.to_owned(),
+        };
+        act::record(&mut store, &node, &pin, &mut entropy).unwrap();
+    }
+    let sources = sources(dir.path());
+
+    let built = build(&store, &node, &sources, At::Compaction).unwrap();
+
+    // The default budget of 1,000 model tokens holds one of the two.
+    assert_eq!((built.omitted, built.refused), (1, 0));
+}
+
+#[test]
+fn a_restore_block_carries_a_pin_s_current_version_and_no_unpinned_pin() {
+    let p = crate::tests::Process::new();
+    let dev = crate::tests::DEV;
+    let add = |text: &str| {
+        let (_, out, _) = p.invoke(&["pin", "add", text], &dev);
+        out.trim().strip_prefix("pinned at ").unwrap().to_owned()
+    };
+    let (edited, gone) = (add("first words"), add("unpinned words"));
+    p.invoke(&["pin", "edit", &edited, "second words"], &dev);
+    p.invoke(&["pin", "unpin", &gone], &dev);
+    let home = Home::locate(Some(p.parinn_home().as_os_str()), None).unwrap();
+    let (store, node) = open(&home, At::Compaction).unwrap().unwrap();
+
+    let sources = sources(p.parinn_home().as_path());
+
+    let block = build(&store, &node, &sources, At::Compaction)
+        .unwrap()
+        .answer;
+
+    assert!(block.contains("- [constraint] second words"), "{block}");
+    assert!(!block.contains("first words"), "{block}");
+    assert!(!block.contains("unpinned words"), "{block}");
 }

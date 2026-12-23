@@ -1,8 +1,9 @@
-//! The steps of SRS §5.10, observability (OPS). `@OPS-02` and
-//! `@OPS-03` are bound: the audit log's chain across a rotation, and
+//! The steps of SRS §5.10, observability (OPS). `@OPS-02`, `@OPS-03`
+//! and `@OPS-05` are bound: the audit log's chain across a rotation,
 //! `parinn doctor` failing while a counter rose since the counters were
-//! last acknowledged. A hook a step runs is the built core's `parinn
-//! hook`, confined, with the hook input on its stdin.
+//! last acknowledged, and where the structured log's lines go. A hook a
+//! step runs is the built core's `parinn hook`, confined, with the hook
+//! input on its stdin.
 
 use std::fs;
 use std::io::Write as _;
@@ -250,4 +251,120 @@ fn ingests_a_secret(w: &mut World) -> Result<(), String> {
     append(w, "run-a", &line)?;
     let path = transcript(w, "run-a")?;
     ingest(w, &path)
+}
+
+/// Where `logging is configured to` sends the structured log.
+#[derive(Debug, Default)]
+struct LogDestination {
+    stderr: bool,
+}
+
+/// The home's log file.
+fn log_file(w: &World) -> Result<PathBuf, String> {
+    Ok(home(w)?.root().join("logs").join("parinn.jsonl"))
+}
+
+#[given(regex = r#"^logging is configured to (the file "logs/parinn\.jsonl"|stderr)$"#)]
+fn logging_configured(w: &mut World, target: String) -> Result<(), String> {
+    use std::os::unix::fs::OpenOptionsExt;
+
+    let stderr = target == "stderr";
+    w.section::<LogDestination>().stderr = stderr;
+    let home = first_start(w)?;
+    let setting = if stderr { "stderr" } else { "file" };
+    fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(home.root().join("config.toml"))
+        .and_then(|mut f| writeln!(f, "structured_log.destination = \"{setting}\""))
+        .map_err(|e| e.to_string())?;
+    // A transcript for `parinn ingest --all` to log.
+    let transcript = session_path(w, "ops-log")?;
+    fs::write(transcript, "{\"type\":\"user\"}\n").map_err(|e| e.to_string())
+}
+
+/// Fails unless `line` is a JSON object with "time", "level" and "msg".
+fn log_object(line: &str) -> Result<Value, String> {
+    let value: Value = serde_json::from_str(line).map_err(|e| format!("{line}: {e}"))?;
+    if value["time"].is_u64() && value["level"].is_string() && value["msg"].is_string() {
+        return Ok(value);
+    }
+    Err(format!(
+        r#"no object with "time", "level" and "msg": {line}"#
+    ))
+}
+
+#[then(
+    regex = r#"^every line written to (?:the file "logs/parinn\.jsonl"|stderr) is a JSON object with "time", "level" and "msg"$"#
+)]
+fn every_line_is_an_object(w: &mut World) -> Result<(), String> {
+    let stderr = w.section::<LogDestination>().stderr;
+    let file = log_file(w)?;
+    let out = last_run(w)?;
+    if !out.status.success() {
+        return Err(format!("parinn ingest exited {}", out.status));
+    }
+    let said = String::from_utf8_lossy(&out.stderr).into_owned();
+    // Nowhere else: the other of the two holds nothing.
+    let written = if stderr {
+        if file.exists() {
+            return Err(format!("{} was written too", file.display()));
+        }
+        said.lines().map(str::to_owned).collect()
+    } else {
+        if !said.is_empty() {
+            return Err(format!("stderr was written too: {said}"));
+        }
+        lines(&file)?
+    };
+    for line in &written {
+        log_object(line)?;
+    }
+    if written.iter().any(|l| l.contains("\"ingested\"")) {
+        return Ok(());
+    }
+    Err(format!("no line says ingested among {written:?}"))
+}
+
+#[then(regex = r"^the process opened no network connection$")]
+fn no_connection(w: &mut World) -> Result<(), String> {
+    // `run_core` starts the core confined to no network and fails the
+    // step on any socket it, or anything it starts, tries to open.
+    last_run(w).map(|_| ())
+}
+
+#[then(regex = r"^the hook handler writes nothing to stderr and opens no network connection$")]
+fn hook_is_silent(w: &mut World) -> Result<(), String> {
+    let out = last_run(w)?;
+    if out.status.success() && out.stderr.is_empty() {
+        return Ok(());
+    }
+    Err(format!(
+        "the hook handler exited {} saying {:?}",
+        out.status,
+        String::from_utf8_lossy(&out.stderr)
+    ))
+}
+
+#[then(
+    regex = r#"^the home's log file records the failure as a JSON object with "time", "level" and "msg"$"#
+)]
+fn failure_is_logged(w: &mut World) -> Result<(), String> {
+    let written = lines(&log_file(w)?)?;
+    let objects = written
+        .iter()
+        .map(|l| log_object(l))
+        .collect::<Result<Vec<_>, _>>()?;
+    let recorded = objects.iter().any(|o| {
+        o["msg"] == "hook failed"
+            && o["fields"]["operation"] == "hook SessionStart"
+            && o["fields"]["detail"] == "transcript path could not be read"
+    });
+    if recorded {
+        return Ok(());
+    }
+    Err(format!(
+        "no line records the hook's failure among {written:?}"
+    ))
 }

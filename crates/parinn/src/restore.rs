@@ -3,7 +3,7 @@
 //! a prompt while `restore_block.on_prompt` is on (INJ-04). Built by the `restore_block` crate from trusted
 //! text alone: nothing a stored event says reaches it (I2).
 
-use administration::act;
+use administration::act::{self, Recorded};
 use administration::home::Home;
 use administration::node::Node;
 use administration::origin::is_device_seat;
@@ -16,7 +16,7 @@ use key::KeyError;
 use key::key_store::Entry;
 use key::signing::DeviceKey;
 use record::id::{Address, RoomId, Seq};
-use restore_block::{TrustedText, block, pin_lines, pins_block};
+use restore_block::{PinBudget, PinLines, TrustedText, block, pin_lines, pins_block};
 use std::fmt;
 use std::io::Write;
 use std::panic::{self, AssertUnwindSafe};
@@ -112,35 +112,113 @@ impl std::error::Error for RestoreError {
 }
 
 /// What a restore block's build gives: the hook answer carrying the
-/// block, and how many pins it left out.
+/// block, how many pins it left out for the pin bounds, and how many
+/// the pin budget omitted and it names.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Built {
     pub answer: String,
     pub refused: usize,
+    pub omitted: usize,
 }
 
-/// The answer at `at`: a restore block of the node's qualifying pins and
-/// the recall hint. After a compaction the hint stands even without any
+/// What a restore notes in the audit log.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Note {
+    /// The block was not built, for this reason.
+    Failed(&'static str),
+    /// A pin's text no longer passes the pin bounds.
+    Refused,
+    /// The pin budget omitted this many pins (PIN-08).
+    Omitted(usize),
+}
+
+impl Note {
+    /// Its audit entry under `operation`.
+    fn occurrence(self, operation: &'static str) -> Occurrence<'static> {
+        let (kind, counter, detail) = match self {
+            Self::Failed(detail) => (Kind::Failed, Counter::RestoreFailed, detail),
+            Self::Refused => (
+                Kind::Rejected,
+                Counter::RestorePinRefused,
+                "pin text no longer passes the pin bounds",
+            ),
+            Self::Omitted(count) => {
+                return Occurrence::Counted {
+                    kind: Kind::Dropped,
+                    counter: Counter::RestorePinOmitted,
+                    operation,
+                    count,
+                    detail: "pins omitted over the pin budget",
+                };
+            }
+        };
+
+        Occurrence::Degraded {
+            kind,
+            counter,
+            operation,
+            detail,
+        }
+    }
+}
+
+/// `pin_budget.max_model_tokens` as in force (PIN-08). The setting
+/// always has a default, so a value that is no count never occurs; it
+/// would omit every pin, by name.
+fn pin_budget(sources: &Sources, acts: &[Recorded]) -> u64 {
+    let in_force = settings::in_force_from(sources, acts);
+    tokens(
+        in_force
+            .resolved
+            .settings
+            .get("pin_budget.max_model_tokens"),
+    )
+}
+
+/// The model tokens `value` counts: none for a value that is no count.
+fn tokens(value: Option<&configuration::Value>) -> u64 {
+    match value {
+        Some(configuration::Value::Integer(n)) => u64::try_from(*n).unwrap_or_default(),
+        _ => 0,
+    }
+}
+
+/// The answer at `at`: a restore block of the node's qualifying pins
+/// within the pin budget `sources` and the acts set, and the recall
+/// hint. After a compaction the hint stands even without any
 /// pin (INJ-01); at a start or on a prompt only once the personal room
 /// has history, and with neither there is no block (INJ-02). A record
 /// that does not read is an error naming what failed.
-pub(crate) fn build(store: &Store, node: &Node, at: At) -> Result<Built, RestoreError> {
+pub(crate) fn build(
+    store: &Store,
+    node: &Node,
+    sources: &Sources,
+    at: At,
+) -> Result<Built, RestoreError> {
     let acts = act::acts(store, node).map_err(RestoreError::Acts)?;
-    let pins = pin_lines(&pin::pins(&acts));
+    // Until room joins ship, a run has a seat in its personal room alone.
+    let seated = [node.personal_room()];
+    let budget = PinBudget {
+        seated: &seated,
+        max_model_tokens: pin_budget(sources, &acts),
+    };
+    let pins = pin_lines(&pin::pins(&acts), &budget);
     let hint = at == At::Compaction || has_history(store, node).map_err(RestoreError::Store)?;
 
     Ok(Built {
-        answer: block_of(&pins.lines, hint).map_or_else(String::new, |b| answer(at, &b)),
+        answer: block_of(&pins, hint).map_or_else(String::new, |b| answer(at, &b)),
         refused: pins.refused,
+        omitted: pins.omitted_count,
     })
 }
 
-/// The block of `lines`, with the recall hint when `hint`; none with
-/// neither.
-fn block_of(lines: &[TrustedText], hint: bool) -> Option<TrustedText> {
-    match (hint, lines.is_empty()) {
-        (true, _) => Some(block(lines)),
-        (false, false) => Some(pins_block(lines)),
+/// The block of `pins`, with the recall hint when `hint`; none with
+/// neither a pin, held or omitted, nor the hint.
+fn block_of(pins: &PinLines, hint: bool) -> Option<TrustedText> {
+    let none = pins.lines.is_empty() && pins.omitted.is_empty();
+    match (hint, none) {
+        (true, _) => Some(block(&pins.lines, &pins.omitted)),
+        (false, false) => Some(pins_block(&pins.lines, &pins.omitted)),
         (false, true) => None,
     }
 }
@@ -179,7 +257,7 @@ pub(crate) fn returned(
 ) -> String {
     let on_prompt = hook == Hook::UserPromptSubmit && on_prompt(sources);
 
-    at_of(hook, source, on_prompt).map_or_else(String::new, |at| of(home, at, now))
+    at_of(hook, source, on_prompt).map_or_else(String::new, |at| of(home, sources, at, now))
 }
 
 /// Where `hook` returns a restore block, for a `SessionStart` that began
@@ -244,20 +322,14 @@ pub(crate) fn emit(
 /// The answer of the hook at `at` in `home`, empty when there is no
 /// block. The hook fails open (I9), and each failure and each pin left
 /// out is audited and counted (I6).
-pub(crate) fn of(home: &Home, at: At, now: u64) -> String {
+pub(crate) fn of(home: &Home, sources: &Sources, at: At, now: u64) -> String {
     let log = Log::new(home.audit());
-    let note = |counter, kind, detail| {
-        let occurrence = Occurrence::Degraded {
-            kind,
-            counter,
-            operation: at.operation(),
-            detail,
-        };
-        let audited = log.append(&occurrence, now);
+    let note = |note: Note| {
+        let audited = log.append(&note.occurrence(at.operation()), now);
         let _ = audited.map_err(|e| tracing::warn!(error = %e, "audit a restore refusal"));
     };
     let built = match open(home, at) {
-        Ok(Some((store, node))) => build(&store, &node, at),
+        Ok(Some((store, node))) => build(&store, &node, sources, at),
         Ok(None) => return String::new(),
         Err(error) => Err(error),
     };
@@ -265,25 +337,22 @@ pub(crate) fn of(home: &Home, at: At, now: u64) -> String {
     report(built, &note)
 }
 
-/// The answer `built` gives, each failure and each pin left out noted.
-fn report(
-    built: Result<Built, RestoreError>,
-    note: &dyn Fn(Counter, Kind, &'static str),
-) -> String {
+/// The answer `built` gives, each failure, each pin left out and the
+/// pins omitted noted.
+fn report(built: Result<Built, RestoreError>, note: &dyn Fn(Note)) -> String {
     match built {
         Ok(built) => {
             for _ in 0..built.refused {
-                note(
-                    Counter::RestorePinRefused,
-                    Kind::Rejected,
-                    "pin text no longer passes the pin bounds",
-                );
+                note(Note::Refused);
+            }
+            if built.omitted > 0 {
+                note(Note::Omitted(built.omitted));
             }
             built.answer
         }
         Err(error) => {
             tracing::warn!(error = %error, "build the restore block");
-            note(Counter::RestoreFailed, Kind::Failed, error.detail());
+            note(Note::Failed(error.detail()));
             String::new()
         }
     }

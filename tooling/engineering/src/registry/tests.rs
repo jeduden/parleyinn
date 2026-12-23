@@ -6,6 +6,7 @@ fn guarding(guards: &'static str, injection: Injection) -> Case {
     Case {
         name: "c",
         guards,
+        case_file: "",
         injection,
         check: drift::mdsmith(),
         want: "w",

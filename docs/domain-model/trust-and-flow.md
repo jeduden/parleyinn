@@ -158,7 +158,7 @@ agent
   it (OWN-22).
 - **Probe**: A test program that tries each residual risk as the agent would,
   once per sandbox setup, in a throwaway sandbox instance, never beside live
-  work. Its output is evidence, not proof (ADR-2612141100).
+  work. Its output is evidence, not proof (ADR-2612221930).
 - **Risk acceptance**: The principal's act accepting the residual risks a run
   leaves open (OWN-22).
 - **Hand-off, hand-back**: An agent passes control to its principal as a held
@@ -184,7 +184,8 @@ version
   (`parinn counter ack`, I6, OPS-03). The audit log also records every purge
   (ADM-07).
 - **Structured log**: A line for each operation ParleyInn's components perform,
-  one JSON object a line in `logs/parinn.jsonl` or on stderr, a hook handler's
+  one JSON object a line in `logs/parinn.jsonl` or, where the
+  `structured_log.destination` settings key says so, on stderr, a hook handler's
   only in the file, every field redacted first (ENG-05, OPS-05). It is
   neither the audit log nor a writer log: it holds no counter and no hash
   chain, and nothing derived is built from it.

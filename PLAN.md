@@ -26,6 +26,8 @@ empty: |
 | ---------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------ |
 | 2609292011 | sonnet | [The remaining engineering gates in CI](plan/2609292011_ci-engineering-gates/plan.md)                                                |
 | 2609292013 | opus   | [M2: pins and restore](plan/2609292013_m2-pins-and-restore/plan.md)                                                                  |
+| 2609292014 | opus   | [M3: landmarks and lifecycle](plan/2609292014_m3-landmarks-and-lifecycle.md)                                                         |
+| 2609292016 | opus   | [M5: hardening and evaluation](plan/2609292016_m5-hardening-and-evaluation.md)                                                       |
 | 2609292156 | sonnet | [The repository's knowledge follows ParleyInn's layers](plan/2609292156_knowledge-follows-parinn-layers/plan.md)                     |
 | 2610031222 | opus   | [Sandboxed agents: the boundary ParleyInn's owner acts rest on](plan/2610031222_agent-sandboxing/plan.md)                            |
 | 2610282358 | opus   | [Reviewer evaluation: every reviewer component against its cases](plan/2610282358_reviewer-evaluation/plan.md)                       |
@@ -34,6 +36,7 @@ empty: |
 | 2611280904 | opus   | [Checks and review on the editing node, verified on GitHub](plan/2611280904_review-receipts/plan.md)                                 |
 | 2612141057 | opus   | [Sandbox slice: ParleyInn beside the agent in its own sandbox](plan/2612141057_sandbox-buddy-slice/plan.md)                          |
 | 2612220753 | opus   | [The post-quantum format break](plan/2612220753_post-quantum-format-break/plan.md)                                                   |
+| 2612220757 | opus   | [The record is encoded as MessagePack](plan/2612220757_messagepack-record-encoding/plan.md)                                          |
 <?/catalog?>
 
 ## All plans
@@ -71,9 +74,9 @@ empty: |
 | 2609292011 | 🔳     | sonnet | [The remaining engineering gates in CI](plan/2609292011_ci-engineering-gates/plan.md)                                                |
 | 2609292012 | ✅     | opus   | [M1: record and recall](plan/2609292012_m1-record-and-recall/plan.md)                                                                |
 | 2609292013 | 🔳     | opus   | [M2: pins and restore](plan/2609292013_m2-pins-and-restore/plan.md)                                                                  |
-| 2609292014 | 🔲     | opus   | [M3: landmarks and lifecycle](plan/2609292014_m3-landmarks-and-lifecycle.md)                                                         |
+| 2609292014 | 🔳     | opus   | [M3: landmarks and lifecycle](plan/2609292014_m3-landmarks-and-lifecycle.md)                                                         |
 | 2609292015 | 🔲     | opus   | [M4: the hermetic compute kernel](plan/2609292015_m4-compute-kernel.md)                                                              |
-| 2609292016 | 🔲     | opus   | [M5: hardening and evaluation](plan/2609292016_m5-hardening-and-evaluation.md)                                                       |
+| 2609292016 | 🔳     | opus   | [M5: hardening and evaluation](plan/2609292016_m5-hardening-and-evaluation.md)                                                       |
 | 2609292156 | 🔳     | sonnet | [The repository's knowledge follows ParleyInn's layers](plan/2609292156_knowledge-follows-parinn-layers/plan.md)                     |
 | 2609301942 | ✅     | sonnet | [Agent review through the reviewer app](plan/2609301942_agent-review-app/plan.md)                                                    |
 | 2610012322 | ✅     | opus   | [Scope ParleyInn for agent fleets: shared, real-time, public sessions](plan/2610012322_parinn-for-agent-fleets/plan.md)              |
@@ -96,5 +99,5 @@ empty: |
 | 2612141057 | 🔳     | opus   | [Sandbox slice: ParleyInn beside the agent in its own sandbox](plan/2612141057_sandbox-buddy-slice/plan.md)                          |
 | 2612210710 | 🔲     | opus   | [Move agent instructions into skills the review loads](plan/2612210710_review-agents-load-skills.md)                                 |
 | 2612220753 | 🔳     | opus   | [The post-quantum format break](plan/2612220753_post-quantum-format-break/plan.md)                                                   |
-| 2612220757 | 🔲     | opus   | [The record is encoded as MessagePack](plan/2612220757_messagepack-record-encoding/plan.md)                                          |
+| 2612220757 | 🔳     | opus   | [The record is encoded as MessagePack](plan/2612220757_messagepack-record-encoding/plan.md)                                          |
 <?/catalog?>

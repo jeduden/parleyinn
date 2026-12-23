@@ -339,7 +339,14 @@ fn retention_purged(w: &mut World, range: String) -> Result<(), String> {
     let Planned::Ready(plan) = planned else {
         return Err("the retention purge was refused".to_owned());
     };
-    purge::carry_out(&mut store, &node, &plan, None, &mut OsEntropy).map_err(|e| e.to_string())?;
+    purge::carry_out(
+        &mut store,
+        &node,
+        std::slice::from_ref(&plan),
+        None,
+        &mut OsEntropy,
+    )
+    .map_err(|e| e.to_string())?;
     er(w).retained = Some((parsed.from.get(), parsed.to.get()));
 
     Ok(())

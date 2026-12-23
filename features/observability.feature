@@ -56,7 +56,7 @@ Feature: Observability (OPS)
     When the person runs "parinn canary"
     Then the command exits 1
 
-  @OPS-05 @P1 @I2 @I4 @pending
+  @OPS-05 @P1 @I2 @I4
   Scenario Outline: structured JSON logs go to a local file or stderr and nowhere else, and a hook handler logs only to the home's log file
     Given an isolated ParleyInn home
     And logging is configured to <target>
@@ -69,7 +69,7 @@ Feature: Observability (OPS)
 
     Examples:
       | target                    |
-      | the file "logs/parinn.log" |
+      | the file "logs/parinn.jsonl" |
       | stderr                    |
 
   @OPS-06 @P1 @I6 @pending

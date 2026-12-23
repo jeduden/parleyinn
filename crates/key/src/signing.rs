@@ -1,7 +1,9 @@
 //! Ed25519 keys of each kind, and the signatures they make. Every
-//! signature names its kind (PRV-12): it signs a label, the kind's name
-//! and the body's canonical encoding, so a signature of one kind never
-//! verifies as another.
+//! signature names its kind (PRV-12): it signs a label, the algorithm
+//! set of its key, the kind's name and the body's canonical encoding,
+//! so a signature of one kind never verifies as another and none can be
+//! stripped from a set (ADR-2612061900). A result receipt keeps its
+//! earlier form until the plan's last phase makes it hybrid.
 
 use std::fmt;
 
@@ -10,11 +12,14 @@ use record::canonical;
 use record::digest::{Digest, hex, hmac_sha256, unhex};
 use serde_json::Value;
 
+use crate::algorithm::{SignatureAlgorithm, tag, untag};
 use crate::key_store::{Entry, KeyStore};
 use crate::random::{Entropy, draw};
 
 /// The label every signed message starts with.
-const LABEL: &[u8] = b"parinn signature v1\0";
+const LABEL: &[u8] = b"parinn signature v2\0";
+/// The label a result receipt's signed message starts with.
+const RECEIPT_LABEL: &[u8] = b"parinn signature v1\0";
 /// The label a key's fingerprint is derived under.
 const FINGERPRINT: &[u8] = b"parinn key fingerprint v1\0";
 
@@ -29,6 +34,23 @@ pub enum KeyError {
     Signature(SignatureKind),
     /// A key, signature, certificate or key event is not well formed.
     Malformed(String),
+    /// A stored key or signature names no algorithm.
+    Untagged(&'static str),
+    /// A stored key or signature names an algorithm the registry lacks.
+    UnknownAlgorithm(String),
+    /// A stored key or signature names a registered algorithm this
+    /// parinn does not implement.
+    UnimplementedAlgorithm(SignatureAlgorithm),
+    /// A signature list lacks an algorithm its key's set names.
+    MissingSignature {
+        kind: SignatureKind,
+        algorithm: SignatureAlgorithm,
+    },
+    /// A field of a certificate or key event was refused.
+    Field {
+        field: &'static str,
+        source: Box<KeyError>,
+    },
     /// A key file cannot be written or read.
     File {
         path: std::path::PathBuf,
@@ -54,6 +76,37 @@ impl KeyError {
         matches!(self, Self::Missing { .. })
     }
 
+    /// Whether a key or a signature was refused for the algorithm it
+    /// names, or for one it lacks (ADR-2612061900).
+    #[must_use]
+    pub fn is_algorithm_refusal(&self) -> bool {
+        match self {
+            Self::Untagged(_)
+            | Self::UnknownAlgorithm(_)
+            | Self::UnimplementedAlgorithm(_)
+            | Self::MissingSignature { .. } => true,
+            Self::Field { source, .. } => source.is_algorithm_refusal(),
+            _ => false,
+        }
+    }
+
+    /// `self`, naming `field` when it is an algorithm refusal, and
+    /// otherwise `otherwise`.
+    pub(crate) fn in_field(
+        self,
+        field: &'static str,
+        otherwise: impl FnOnce(Self) -> Self,
+    ) -> Self {
+        if self.is_algorithm_refusal() {
+            Self::Field {
+                field,
+                source: Box::new(self),
+            }
+        } else {
+            otherwise(self)
+        }
+    }
+
     /// Whether the key store is locked or cannot be read: a key file that
     /// cannot be read, or that others can read, included (PRV-17).
     #[must_use]
@@ -72,6 +125,24 @@ impl fmt::Display for KeyError {
             Self::Encoding(e) => write!(f, "{e}"),
             Self::Signature(kind) => write!(f, "a {} signature does not verify", kind.as_str()),
             Self::Malformed(what) => write!(f, "malformed {what}"),
+            Self::Untagged(what) => write!(
+                f,
+                "untagged {what}: it names no signature algorithm, as an older format does not; \
+                 regenerate the store"
+            ),
+            Self::UnknownAlgorithm(name) => write!(f, "unknown signature algorithm {name:?}"),
+            Self::UnimplementedAlgorithm(algorithm) => write!(
+                f,
+                "signature algorithm {} is not implemented",
+                algorithm.as_str()
+            ),
+            Self::MissingSignature { kind, algorithm } => write!(
+                f,
+                "a {} signature list lacks {}",
+                kind.as_str(),
+                algorithm.as_str()
+            ),
+            Self::Field { field, source } => write!(f, "{field}: {source}"),
             Self::File { path, source } => write!(f, "key file {}: {source}", path.display()),
             Self::Permissions { path, mode } => write!(
                 f,
@@ -94,6 +165,7 @@ impl std::error::Error for KeyError {
         match self {
             Self::Encoding(e) => Some(e),
             Self::File { source, .. } => Some(source),
+            Self::Field { source, .. } => Some(source.as_ref()),
             _ => None,
         }
     }
@@ -141,10 +213,17 @@ impl PublicKey {
         &self.0
     }
 
-    /// Its fingerprint: SHA-256 over a label of its own and the key.
+    /// The algorithm it signs with.
+    #[must_use]
+    pub fn algorithm(&self) -> SignatureAlgorithm {
+        SignatureAlgorithm::Ed25519
+    }
+
+    /// Its fingerprint: SHA-256 over a label of its own and the key in
+    /// its tagged form.
     #[must_use]
     pub fn fingerprint(&self) -> Digest {
-        Digest::of(&[FINGERPRINT, &self.0])
+        Digest::of(&[FINGERPRINT, self.to_string().as_bytes()])
     }
 
     /// Its digest: SHA-256 over the key's bytes, which an inception and
@@ -152,6 +231,24 @@ impl PublicKey {
     #[must_use]
     pub fn digest(&self) -> Digest {
         Digest::of(&[&self.0])
+    }
+
+    /// Its bytes as hex with no tag: the form of a result receipt and
+    /// the key list, which name no algorithm until the plan's last
+    /// phase.
+    #[must_use]
+    pub fn to_hex(&self) -> String {
+        hex(&self.0)
+    }
+
+    /// The public key `<algorithm>:<hex>` spells, as it is stored.
+    ///
+    /// # Errors
+    ///
+    /// Fails on an untagged, unknown or unimplemented algorithm, and on
+    /// any other text.
+    pub fn parse(text: &str) -> Result<Self, KeyError> {
+        Self::from_hex(untag("public key", text)?)
     }
 
     /// The public key 64 lowercase hex digits spell.
@@ -167,8 +264,9 @@ impl PublicKey {
 }
 
 impl fmt::Display for PublicKey {
+    /// Its stored form, `<algorithm>:<hex>`.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&hex(&self.0))
+        f.write_str(&tag(self.algorithm(), &self.to_hex()))
     }
 }
 
@@ -183,6 +281,28 @@ impl fmt::Debug for PublicKey {
 pub struct Signature([u8; 64]);
 
 impl Signature {
+    /// The algorithm that made it.
+    #[must_use]
+    pub fn algorithm(&self) -> SignatureAlgorithm {
+        SignatureAlgorithm::Ed25519
+    }
+
+    /// Its bytes as hex with no tag: a result receipt's form.
+    #[must_use]
+    pub fn to_hex(&self) -> String {
+        hex(&self.0)
+    }
+
+    /// The signature `<algorithm>:<hex>` spells, as it is stored.
+    ///
+    /// # Errors
+    ///
+    /// Fails on an untagged, unknown or unimplemented algorithm, and on
+    /// any other text.
+    pub fn parse(text: &str) -> Result<Self, KeyError> {
+        Self::from_hex(untag("signature", text)?)
+    }
+
     /// The signature 128 lowercase hex digits spell.
     ///
     /// # Errors
@@ -210,8 +330,9 @@ impl Signature {
 }
 
 impl fmt::Display for Signature {
+    /// Its stored form, `<algorithm>:<hex>`.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&hex(&self.0))
+        f.write_str(&tag(self.algorithm(), &self.to_hex()))
     }
 }
 
@@ -221,10 +342,23 @@ impl fmt::Debug for Signature {
     }
 }
 
-/// The message a signature of `kind` over `body` signs.
-fn message(kind: SignatureKind, body: &Value) -> Result<Vec<u8>, KeyError> {
+/// The message a signature of `kind` over `body` signs, by a key whose
+/// algorithm set is `set`.
+fn message(
+    set: &[SignatureAlgorithm],
+    kind: SignatureKind,
+    body: &Value,
+) -> Result<Vec<u8>, KeyError> {
     let canonical = canonical::encode(body).map_err(KeyError::Encoding)?;
-    let mut out = LABEL.to_vec();
+    let mut out = if kind == SignatureKind::ResultReceipt {
+        RECEIPT_LABEL.to_vec()
+    } else {
+        let names: Vec<&str> = set.iter().map(|a| a.as_str()).collect();
+        let mut out = LABEL.to_vec();
+        out.extend_from_slice(names.join(",").as_bytes());
+        out.push(0);
+        out
+    };
     out.extend_from_slice(kind.as_str().as_bytes());
     out.push(0);
     out.extend_from_slice(canonical.as_bytes());
@@ -232,19 +366,34 @@ fn message(kind: SignatureKind, body: &Value) -> Result<Vec<u8>, KeyError> {
     Ok(out)
 }
 
-/// Checks that `signature` is `public`'s signature of `kind` over
-/// `body`.
+/// Checks that `signatures` is `public`'s signature list of `kind` over
+/// `body`: one signature for each algorithm of the key's set, which is
+/// read from the key, never from a signature.
 ///
 /// # Errors
 ///
-/// Fails when it is not, or when `body` has no canonical encoding.
+/// Fails when the list lacks an algorithm of the set or holds more, when
+/// a signature does not verify, or when `body` has no canonical
+/// encoding.
 pub fn verify(
     public: &PublicKey,
     kind: SignatureKind,
     body: &Value,
-    signature: &Signature,
+    signatures: &[Signature],
 ) -> Result<(), KeyError> {
-    let message = message(kind, body)?;
+    let algorithm = public.algorithm();
+    let message = message(&[algorithm], kind, body)?;
+    let signature = match signatures {
+        [signature] if signature.algorithm() == algorithm => signature,
+        _ if signatures.iter().all(|s| s.algorithm() != algorithm) => {
+            return Err(KeyError::MissingSignature { kind, algorithm });
+        }
+        _ => {
+            return Err(KeyError::Malformed(
+                "signature list: more signatures than its key's set names".to_owned(),
+            ));
+        }
+    };
     let key = VerifyingKey::from_bytes(&public.0).map_err(|_| KeyError::Signature(kind))?;
     key.verify_strict(
         &message,
@@ -268,20 +417,22 @@ macro_rules! signing_key {
                 Ok(Self(SigningKey::from_bytes(&draw(entropy)?)))
             }
 
-            /// The key whose seed 64 lowercase hex digits spell.
+            /// The key whose seed `<algorithm>:<hex>` spells, as its key
+            /// store entry holds it.
             ///
             /// # Errors
             ///
-            /// Fails on any other text.
+            /// Fails on an untagged, unknown or unimplemented
+            /// algorithm, and on any other text.
             pub fn from_seed(text: &str) -> Result<Self, KeyError> {
-                unhex(text)
+                unhex(untag("key seed", text)?)
                     .map(|seed| Self(SigningKey::from_bytes(&seed)))
                     .map_err(|e| KeyError::Malformed(format!("key seed: {e}")))
             }
 
-            /// Its seed as hex, for its key file alone.
-            pub(crate) fn seed_hex(&self) -> String {
-                hex(&self.0.to_bytes())
+            /// Its seed in its stored form, for its key file alone.
+            pub(crate) fn seed_text(&self) -> String {
+                tag(SignatureAlgorithm::Ed25519, &hex(&self.0.to_bytes()))
             }
 
             /// A secret only this key's holder knows, named by `label`:
@@ -306,7 +457,8 @@ macro_rules! signing_key {
             ///
             /// Fails when `body` has no canonical encoding.
             pub fn sign(&self, kind: SignatureKind, body: &Value) -> Result<Signature, KeyError> {
-                Ok(Signature(self.0.sign(&message(kind, body)?).to_bytes()))
+                let set = [self.public().algorithm()];
+                Ok(Signature(self.0.sign(&message(&set, kind, body)?).to_bytes()))
             }
 
             /// Keeps it in `entry` of `store`, which must hold no key
@@ -317,7 +469,7 @@ macro_rules! signing_key {
             /// Fails when the entry holds a key or the key store cannot
             /// be written.
             pub fn keep(&self, store: &dyn KeyStore, entry: &Entry) -> Result<(), KeyError> {
-                store.put(entry, &self.seed_hex())
+                store.put(entry, &self.seed_text())
             }
 
             /// Reads it from `entry` of `store`.

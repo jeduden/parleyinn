@@ -32,6 +32,8 @@
 //! The first failure is named by the event's full address, or by the
 //! writer. A record that passes yields its causal order.
 
+mod algorithms;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
@@ -44,7 +46,7 @@ use record::digest::{Digest, RecordDigest, unhex};
 use record::event::{EventKind, Provenance};
 use record::id::{Address, RoomId, SeatId, WriterId};
 use serde_json::Value;
-use store::{Segment, Store, StoreError, Stored, StoredSeat};
+use store::{Segment, Store, StoreError, Stored, StoredSeat, cut_unsupported};
 
 use crate::AdminError;
 use crate::node::{Node, begins_genesis};
@@ -108,6 +110,16 @@ pub enum VerifyError {
     Tombstone { address: String, reason: String },
     /// The key event at this address does not check.
     KeyEvent { address: String, reason: String },
+    /// A seat certificate or key event was refused for the signature
+    /// algorithm it names, or for one it lacks (ADR-2612061900).
+    Algorithm {
+        /// The class of what was refused: `seat` or `key_event`.
+        class: &'static str,
+        /// The key event's address, or the writer whose certificate it
+        /// is.
+        at: String,
+        source: key::KeyError,
+    },
     /// The certificate record at this address names no seat the store
     /// holds.
     Record { address: String },
@@ -131,9 +143,9 @@ pub enum VerifyError {
     /// The search index differs from what the record derives, or from
     /// the ranking a new one has (ADM-09, I10).
     Index { reason: &'static str },
-    /// A segment is of a newer format version than this parinn's: it is
-    /// refused and left as it is (ADM-05).
-    NewerSegment(Segment),
+    /// A segment is of a format version this parinn does not support: it is
+    /// refused and left as it is (REC-21).
+    UnsupportedSegment(Segment, usize),
     /// A writer's segments do not tile its log.
     Segments { writer: WriterId, reason: String },
     /// The payload of the event at this address cannot be read.
@@ -160,6 +172,7 @@ impl VerifyError {
             Self::Content { .. } => "content",
             Self::Tombstone { .. } => "tombstone",
             Self::KeyEvent { .. } => "key_event",
+            Self::Algorithm { class, .. } => class,
             Self::Record { .. } => "certificate_record",
             Self::Provenance { .. } => "provenance",
             Self::Seat { .. } => "seat",
@@ -168,7 +181,7 @@ impl VerifyError {
             | Self::DerivedWorktree { .. }
             | Self::Unshipped { .. }
             | Self::Index { .. } => "derived_artifact_consistency",
-            Self::NewerSegment(_) => "newer_segment",
+            Self::UnsupportedSegment(..) => "unsupported_segment",
             Self::Segments { .. } => "segment",
             Self::Payload { .. } => "payload",
             Self::Corrupt(_) => "corrupt",
@@ -184,12 +197,13 @@ impl VerifyError {
             Self::Broken { .. }
             | Self::Tombstone { .. }
             | Self::KeyEvent { .. }
+            | Self::Algorithm { .. }
             | Self::Record { .. }
             | Self::Provenance { .. }
             | Self::Seat { .. }
             | Self::Genesis(_)
             | Self::Segments { .. }
-            | Self::NewerSegment(_)
+            | Self::UnsupportedSegment(..)
             | Self::Digest { .. } => "hash chain",
             Self::Content { .. } | Self::Payload { .. } => "payload integrity",
             Self::Derived { .. }
@@ -212,6 +226,7 @@ impl VerifyError {
             | Self::Record { address }
             | Self::Provenance { address, .. }
             | Self::Payload { address, .. } => Some(address),
+            Self::Algorithm { class, at, .. } => (*class == "key_event").then_some(at.as_str()),
             Self::Digest { address, .. } => address.as_deref(),
             Self::Seat { .. }
             | Self::Genesis(_)
@@ -219,7 +234,7 @@ impl VerifyError {
             | Self::DerivedWorktree { .. }
             | Self::Unshipped { .. }
             | Self::Index { .. }
-            | Self::NewerSegment(_)
+            | Self::UnsupportedSegment(..)
             | Self::Segments { .. }
             | Self::Corrupt(_)
             | Self::Store(_) => None,
@@ -248,6 +263,14 @@ impl fmt::Display for VerifyError {
             Self::KeyEvent { address, reason } => {
                 write!(f, "the key event at {address} does not check: {reason}")
             }
+            Self::Algorithm {
+                class: "key_event",
+                at,
+                source,
+            } => write!(f, "the key event at {at} is refused: {source}"),
+            Self::Algorithm { at, source, .. } => {
+                write!(f, "writer {at}: its seat certificate is refused: {source}")
+            }
             Self::Record { address } => write!(
                 f,
                 "the certificate record at {address} names a seat this node does not hold"
@@ -262,7 +285,12 @@ impl fmt::Display for VerifyError {
             Self::Seat { writer, reason } | Self::Segments { writer, reason } => {
                 write!(f, "writer {writer}: {reason}")
             }
-            Self::NewerSegment(s) => write!(f, "{}", StoreError::NewerSegment(s.clone())),
+            Self::UnsupportedSegment(s, read) => write!(
+                f,
+                "{}; the chains of the {read} events in supported segments hold, and no \
+                 check across writers ran",
+                StoreError::UnsupportedSegment(s.clone())
+            ),
             Self::Payload { address, reason } => {
                 write!(f, "the payload of {address} cannot be read: {reason}")
             }
@@ -298,6 +326,7 @@ impl std::error::Error for VerifyError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Corrupt(e) | Self::Store(e) => Some(e),
+            Self::Algorithm { source, .. } => Some(source),
             _ => None,
         }
     }
@@ -386,7 +415,7 @@ pub fn verify(store: &Store, node_key: &PublicKey) -> Result<Report, VerifyError
         let writers = s.writers()?;
         let logs: Logs = writers
             .iter()
-            .map(|w| (*w, s.log(*w), s.segments(*w)))
+            .map(|w| (*w, s.supported_log(*w), s.segments(*w)))
             .collect();
         Ok((seats, writers, logs))
     })?;
@@ -402,14 +431,22 @@ pub fn verify(store: &Store, node_key: &PublicKey) -> Result<Report, VerifyError
     };
     let mut held = BTreeMap::new();
     let mut open_segments = Vec::new();
+    let mut refused = None;
     for (writer, log, segments) in logs {
         let log = log.map_err(|e| unread(e, &full))?;
-        let segments = segments?;
+        let mut segments = segments?;
+        refused = refused.or(cut_unsupported(&mut segments));
         tile(writer, &segments, log.len() as u64)?;
         open_segments.extend(segments.last().filter(|s| !s.closed).cloned());
         let links: Vec<Link> = log.iter().map(|s| s.link.clone()).collect();
         chain::check_writer(writer, &links).map_err(broken)?;
         held.insert(writer, log);
+    }
+    // A refused segment's events are not read, so what another writer
+    // names in it cannot be checked (REC-21).
+    if let Some(segment) = refused {
+        let read = held.values().map(Vec::len).sum();
+        return Err(VerifyError::UnsupportedSegment(segment, read));
     }
     let purged = tombstones(&held, &full)?;
     for log in held.values() {
@@ -426,6 +463,7 @@ pub fn verify(store: &Store, node_key: &PublicKey) -> Result<Report, VerifyError
         .collect();
     chain::check_heads(&record).map_err(broken)?;
     let certs = certificates(&writers, &seats)?;
+    algorithms::key_events(&certs, &held, &full)?;
     let inceptions = inceptions(&certs, &held, &full)?;
     genesis(node_key, &certs, &held, &inceptions)?;
     let recorded = certificate_records(&held, &certs, &inceptions, &full)?;
@@ -600,7 +638,6 @@ fn unread(e: StoreError, full: &dyn Fn(Address) -> String) -> VerifyError {
             address: address.map(full),
             reason: error.to_string(),
         },
-        StoreError::NewerSegment(s) => VerifyError::NewerSegment(s),
         StoreError::Payload { address, source } => VerifyError::Payload {
             address: full(address),
             reason: source.to_string(),
@@ -712,7 +749,17 @@ fn certificates(
             .ok_or_else(|| seat_error("no seat certificate names it".to_owned()))?;
         let cert = SeatCertificate::from_value(&seat.certificate)
             .and_then(|c| c.check().map(|()| c))
-            .map_err(|e| seat_error(format!("its seat certificate: {e}")))?;
+            .map_err(|e| {
+                if e.is_algorithm_refusal() {
+                    VerifyError::Algorithm {
+                        class: "seat",
+                        at: writer.to_string(),
+                        source: e,
+                    }
+                } else {
+                    seat_error(format!("its seat certificate: {e}"))
+                }
+            })?;
         if cert.writer_id() != *writer || cert.seat_id() != seat.seat || cert.room != seat.room {
             return Err(seat_error(
                 "its seat certificate names another seat".to_owned(),

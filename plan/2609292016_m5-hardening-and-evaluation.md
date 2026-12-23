@@ -1,7 +1,7 @@
 ---
 id: 2609292016
 title: "M5: hardening and evaluation"
-status: "🔲"
+status: "🔳"
 summary: >-
   The remaining P1 requirements, the full §11 evaluation, an
   external security review and a two-week pilot.
@@ -35,6 +35,7 @@ ENG-25, the §11 evaluation, the external review and the pilot.
    stakeholder accepted CodeQL's cleartext-storage alert on
    jeduden/parleyinn#48 until this task closes it
 5. Canary, structured logs, trusted-only export: OPS-04, OPS-05, ADM-12
+   (OPS-05 done)
 6. Mutation testing and the maintainer runbook: ENG-13, ENG-25
 7. Run the §11.1 evaluation and publish it, with ENG-15's NFR-05
    benchmark against its target on the reference hardware
@@ -43,7 +44,9 @@ ENG-25, the §11 evaluation, the external review and the pilot.
 8. External security review and the two-week pilot; SEC-17's recorded
    review and release gate, the rest of ENG-22 (every statement cites a
    passing test) and ENG-23's migration tests from every previous minor version,
-   which M1 left
+   which M1 left. ENG-22's statements about what is built now cite a test;
+   `@ENG-22` stays `@pending` while statements about unbuilt components have
+   none to cite
 9. M5's initial targets (§12.3): freeze §11's evaluation targets from
    the evaluation's results, removing their † and their §12.3 row
 10. Windowed ingest and SEC-05's transcript rows (4 MiB line, 64 MiB window

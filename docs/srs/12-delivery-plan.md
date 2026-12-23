@@ -39,7 +39,7 @@ delivers the minimal part of OWN-11 and OWN-12: the three principal-act
 classes (cut, neutral, widening), and widening acts made only through
 the CLI at a terminal, with OWN-22's precondition applied (the run's
 sandbox state and a risk acceptance made there). No sandbox state is recorded
-until the sandbox slice (below) ships what ADR-2612141100 accepts. So under M1
+until the sandbox slice (below) ships what ADR-2612221930 accepts. So under M1
 to M5 alone every run counts as unsandboxed, as OWN-22 says, and each widening
 act waits for the risk acceptance the node's principal records at the
 controlling terminal. The other principal surfaces (OWN-02) and presence proofs
@@ -158,7 +158,7 @@ back ASM-23 to ASM-25, the `SessionEnd` hook's empty answer among them
 ### The sandbox slice — a node beside its agent in any sandbox
 
 The slice's place in the order is the stakeholder's planning ruling of
-14 December 2026, in force now. ADR-2612141100 is accepted (ENG-29) and
+14 December 2026, in force now. ADR-2612221930 is accepted (ENG-29) and
 OWN-22 and PRV-08 carry it. A state loosens nothing before PRV-10.
 
 - Plans: 2612141057 (the node beside its agent in a sandbox, and how its record
@@ -169,7 +169,7 @@ OWN-22 and PRV-08 carry it. A state loosens nothing before PRV-10.
 - First step: a review in a sandbox, recorded in the sandbox's home. It needs
   none of the pulled-forward requirements below. Binding its results to their
   tree waits for plan 2611280904's phases 10 and 11, which also close M1.
-- Scope: OQ-40's sandbox part, as ADR-2612141100 accepts it (ENG-29): the
+- Scope: OQ-40's sandbox part, as ADR-2612221930 accepts it (ENG-29): the
   signing and verification of a sandbox state (OWN-22), the signed-state rows M1
   left (PRV-01, PRV-02, PRV-04..06, PRV-08 and PRV-15 in part), and the
   conformance probe over at least two sandbox technologies. ParleyInn runs and
@@ -321,7 +321,7 @@ removes its row and its †.
 | PIN-08's 1,000-model-token pin budget and INJ-07's 2,000-model-token restore block limit                          | M2, with OQ-56                                                                          |
 | PIN-03's 1,000 characters per pin (OQ-56)                                                                         | M2                                                                                      |
 | LMK-03's 80-character structural field (S8 saw an 85-character file path in a real run)                           | M3                                                                                      |
-| LMK-05's tier size k = 8 and REC-25's 48 segments per day                                                         | M3                                                                                      |
+| LMK-05's tier size k = 8                                                                                          | M3                                                                                      |
 | CMP-05's 10 s and 512 MiB kernel limits; CMP-06's 8,000-model-token output cap                                    | M4                                                                                      |
 | §11's 95% of planted values recalled exactly, 0.9 flagging precision, recall tools called in 80% of tasks         | M5's evaluation                                                                         |
 | REC-19's 2 s seal, 30 s to take the session binding and 30 s segment close; OQ-20's 30 s cadence                  | M7, with seals (REC-18) and worktree checkpoints                                        |

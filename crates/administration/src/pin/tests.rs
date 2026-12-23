@@ -6,6 +6,7 @@ use crate::act::{Class, Recorded};
 
 fn recorded(seq: u64, name: &str, content: serde_json::Value) -> Recorded {
     Recorded {
+        writer: record::id::WriterId::derive(&[0; 32]),
         seq: Seq::new(seq).unwrap(),
         name: name.to_owned(),
         class: Class::Widening,
@@ -40,6 +41,7 @@ fn a_pin_act_reads_as_a_pin_with_its_text_verbatim() {
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].text, "Never push to main");
     assert_eq!(found[0].seq, Seq::new(3).unwrap());
+    assert_eq!(found[0].writer, record::id::WriterId::derive(&[0; 32]));
     assert!(found[0].qualifies());
 }
 
@@ -122,4 +124,116 @@ fn declared_reads_each_slot_with_its_defaults_in_slot_order() {
         ("intent", 3)
     );
     assert!(declared(&json!([])).is_empty());
+}
+
+fn address(seq: u64) -> String {
+    let writer = record::id::WriterId::derive(&[1; 32]);
+
+    Address::new(writer, Seq::new(seq).unwrap()).to_string()
+}
+
+fn edit_of(seq: u64, pin: u64, text: &str) -> Recorded {
+    recorded(seq, EDIT, json!({"pin": address(pin), "text": text}))
+}
+
+fn unpin_of(seq: u64, pin: u64) -> Recorded {
+    recorded(seq, UNPIN, json!({"pin": address(pin)}))
+}
+
+#[test]
+fn each_edit_adds_a_version_and_keeps_every_earlier_one() {
+    let acts = [add(3, "fact"), edit_of(4, 3, "two"), edit_of(5, 3, "three")];
+    let found = pins(&acts);
+
+    assert_eq!(found.len(), 1);
+    assert_eq!(
+        found[0].versions().collect::<Vec<_>>(),
+        ["Never push to main", "two", "three"]
+    );
+    assert_eq!((found[0].version(), found[0].text.as_str()), (3, "three"));
+    assert_eq!(found[0].seq, Seq::new(3).unwrap());
+    assert_eq!((found[0].pin_type.as_str(), found[0].priority), ("fact", 1));
+}
+
+#[test]
+fn an_unpinned_pin_is_gone_and_a_later_edit_does_not_bring_it_back() {
+    let acts = [
+        add(1, "constraint"),
+        add(2, "constraint"),
+        unpin_of(3, 1),
+        edit_of(4, 1, "back"),
+    ];
+    let found = pins(&acts);
+
+    assert_eq!(found.len(), 1);
+    assert_eq!(
+        (found[0].seq, found[0].version()),
+        (Seq::new(2).unwrap(), 1)
+    );
+}
+
+#[test]
+fn an_edit_or_unpin_that_names_no_pin_changes_nothing() {
+    let acts = [
+        add(1, "constraint"),
+        edit_of(2, 9, "other"),
+        unpin_of(3, 9),
+        recorded(4, EDIT, json!({"text": "other"})),
+        recorded(5, EDIT, json!({"pin": "nowhere", "text": "other"})),
+        recorded(6, EDIT, json!({"pin": address(1)})),
+        recorded(7, UNPIN, json!({})),
+    ];
+
+    assert_eq!(pins(&acts), pins(&[add(1, "constraint")]));
+}
+
+#[test]
+fn a_pin_is_found_by_its_address_in_the_writer_of_its_acts() {
+    let found = pins(&[add(3, "constraint")]);
+    let writer = record::id::WriterId::derive(&[1; 32]);
+    let other = record::id::WriterId::derive(&[2; 32]);
+    let at = |w, seq| Address::new(w, Seq::new(seq).unwrap());
+
+    assert_eq!(find(&found, writer, at(writer, 3)), Some(&found[0]));
+    assert_eq!(find(&found, writer, at(other, 3)), None);
+    assert_eq!(find(&found, writer, at(writer, 4)), None);
+}
+
+#[test]
+fn a_verdict_unpin_takes_its_pin_off() {
+    let gone = recorded(2, UNPIN_VERDICT, json!({"pin": address(1)}));
+
+    assert!(pins(&[add(1, "verdict"), gone]).is_empty());
+}
+
+#[test]
+fn an_unpin_act_takes_off_only_a_pin_of_its_own_kind() {
+    let wrong_verdict = recorded(2, UNPIN_VERDICT, json!({"pin": address(1)}));
+
+    assert_eq!(pins(&[add(1, "constraint"), wrong_verdict]).len(), 1);
+    assert_eq!(pins(&[add(1, "verdict"), unpin_of(2, 1)]).len(), 1);
+}
+
+#[test]
+fn a_version_of_an_unpinned_pin_keeps_its_type_and_priority() {
+    let acts = [add(1, "fact"), edit_of(2, 1, "two"), unpin_of(3, 1)];
+
+    assert!(last_pinned_as(&acts, "Never push to main", "fact", 1));
+    assert!(last_pinned_as(&acts, "two", "fact", 1));
+    assert!(!last_pinned_as(&acts, "three", "fact", 1));
+    assert!(!last_pinned_as(&acts, "two", "intent", 1));
+    assert!(!last_pinned_as(&acts, "two", "fact", 2));
+}
+
+#[test]
+fn the_most_recently_added_pin_with_a_text_decides_its_type_and_priority() {
+    let acts = [
+        add(1, "fact"),
+        unpin_of(2, 1),
+        add(3, "intent"),
+        unpin_of(4, 3),
+    ];
+
+    assert!(last_pinned_as(&acts, "Never push to main", "intent", 1));
+    assert!(!last_pinned_as(&acts, "Never push to main", "fact", 1));
 }

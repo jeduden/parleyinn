@@ -1,13 +1,56 @@
 ---
 id: 2609292014
 title: "M3: landmarks and lifecycle"
-status: "🔲"
+status: "🔳"
 summary: >-
   Structural landmarks with tiered roll-up, backup and restore,
   purge with tombstones, and a rebuild identical in content.
 milestone-order: 3
 model: opus
 depends-on: [2609292013, 2610031222]
+phases:
+  - n: 1
+    title: "Purge by run, writer, time window and provenance"
+    status: "✅"
+  - n: 2
+    title: "Purge by room and author"
+    status: "🔲"
+  - n: 3
+    title: "Purge erases every copy"
+    status: "🔲"
+  - n: 4
+    title: "Spans"
+    status: "🔲"
+  - n: 5
+    title: "Sanitized landmarks"
+    status: "🔲"
+  - n: 6
+    title: "Tiered roll-up"
+    status: "🔲"
+  - n: 7
+    title: "The landmark index in the restore block"
+    status: "🔲"
+  - n: 8
+    title: "Refused segments are recorded"
+    status: "🔲"
+  - n: 9
+    title: "Merge closed segments"
+    status: "✅"
+  - n: 10
+    title: "Backup create, verify and reinstate"
+    status: "🔲"
+  - n: 11
+    title: "Backup restore keeps every later removal"
+    status: "🔲"
+  - n: 12
+    title: "Uninstall offers purge"
+    status: "🔲"
+  - n: 13
+    title: "Rebuild and the crash test"
+    status: "🔲"
+  - n: 14
+    title: "Exit: recall at 10 compactions"
+    status: "🔲"
 ---
 # M3: landmarks and lifecycle
 
@@ -18,27 +61,173 @@ and purge. Rebuild must reproduce all derived state exactly.
 
 ## Context
 
-Milestone M3. Scope: LMK P0, ADM-06 to ADM-08 and SEC-14, and three
-rows M1 left: ADM-09's landmark row, ENG-06's migration kills and
-SEC-08's `parinn purge --run` row.
+Milestone M3. Its scope is [§12.2](../docs/srs/12-delivery-plan.md)'s:
+LMK P0, ADM-06 to ADM-08 and SEC-14; the 2.0 changes to ADM-02 and
+ADM-05 to ADM-08; ADM-14, REC-21, REC-25, SEC-31 and PEER-10's local
+scan; PRV-09's refusal of a backup restore's events; and three rows M1
+left: ADM-09's landmark row, ENG-06's migration kills and SEC-08's
+`parinn purge --run` row. LMK-06 is P2 and out.
+
+### Rows M3 cannot close whole
+
+Reading the scenarios against the milestone order, these rows reach past
+M3. Each lands in part, its scenario stays `@pending`, and a phase that
+finds another one raises it.
+
+| Row     | What waits                                          | For    |
+| ------- | --------------------------------------------------- | ------ |
+| LMK-04  | the flagged event (flags come with PRV-07)          | M5     |
+| PRV-09  | a peer's events                                     | M8     |
+| PEER-10 | the `equivocated` mark and the check between peers  | M7, M8 |
+| ADM-05  | the migration row: no migration exists before 1.0.0 | 1.0.0  |
+| ENG-06  | the migration kills, for the same reason            | 1.0.0  |
+
+Three more may not close: ADM-06's confirm of a `minted anew` (confirms
+are M7's), ADM-07's range received from a peer (M8's) and ADM-14's
+`--principal` (grouping seats by principal is PRV-10, M7's). Phase 11
+settles each.
 
 ## Tasks
 
-1. Spans and structural landmarks with sanitized fields: LMK-01 to
-   LMK-04
-2. Tiered roll-up bounded to O(k log n) blocks: LMK-05
-3. Backup and restore: ADM-06; PRV-09's refusal of a backup restore's
-   events, which M1 left
-4. Purge with tombstones and secure delete: ADM-07, SEC-14; SEC-08's
-   `parinn purge --run` row
-5. Rebuild: ADM-08; ENG-06's kills of migration; ADM-09's landmark row
-   (`parinn verify` checks the landmark index)
-6. M3's initial targets (§12.3): freeze LMK-03's field length,
-   LMK-05's tier size and REC-25's segments per day, each with its
-   evidence, removing its † and its §12.3 row
+1. Purge with tombstones, secure delete and every copy erased: phases 1
+   to 3
+2. Spans, sanitized landmarks, tiered roll-up and the landmark index:
+   phases 4 to 7
+3. Refused and merged segments: phases 8 and 9
+4. Backup and restore: phases 10 and 11
+5. Uninstall, rebuild, the crash test and the exit: phases 12 to 14
+
+M3 freezes three §12.3 targets: LMK-03's field length, LMK-05's tier
+size and REC-25's segments per day. The phase that builds each one freezes
+it, with its evidence, and removes its † and its §12.3 row.
+
+## Execution
+
+"Needs" names phases of this plan that merge first. Phases 1, 4, 8 and 9
+need none, so they can run side by side. The plan's `depends-on` still
+names M2 and the sandboxing plan: M3 closes after them. Of their open
+work, only phase 4's join row was found to need any. A phase that changes
+a stored format follows the rules of the
+[post-quantum](2612220753_post-quantum-format-break/plan.md) and
+[MessagePack](2612220757_messagepack-record-encoding/plan.md) plans.
+
+| Phase | Model  | Needs                                           | Gate                                                                                            |
+| ----- | ------ | ----------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| 1     | opus   | none                                            | `@SEC-08` and `@SEC-14` pass under cucumber                                                     |
+| 2     | opus   | 1                                               | A named end-to-end test: room state and the key set are unchanged by a room purge               |
+| 3     | opus   | 1                                               | Named end-to-end tests: no canary token remains, and a killed purge finishes                    |
+| 4     | opus   | none; the join row needs M2's `parinn run join` | `@LMK-01` passes under cucumber                                                                 |
+| 5     | opus   | 4                                               | `@LMK-02` and `@LMK-03` pass; LMK-04's quarantine steps pass                                    |
+| 6     | opus   | 5                                               | `@LMK-05` and `@ADM-09` pass under cucumber                                                     |
+| 7     | opus   | 6                                               | `@INJ-02` passes under cucumber; the golden files match                                         |
+| 8     | sonnet | none                                            | `@REC-21` passes under cucumber; ADM-05's refusal rows and PEER-10's `parinn verify` steps pass |
+| 9     | sonnet | none                                            | `@REC-25` passes under cucumber                                                                 |
+| 10    | opus   | 8                                               | Named end-to-end tests: a round trip recalls every event identically, and no key is in the copy |
+| 11    | opus   | 2, 3, 10                                        | `@SEC-31`, `@ADM-06`, `@ADM-07` and `@ADM-14` pass, or each step that cannot is raised          |
+| 12    | sonnet | 2                                               | `@ADM-02` passes under cucumber                                                                 |
+| 13    | opus   | 6, 11                                           | `@ADM-08` passes under cucumber; the nightly crash job verifies after each kill                 |
+| 14    | opus   | 1 to 13                                         | The recall target of §11.1 is met and recorded                                                  |
+
+## Phase 1: Purge by run, writer, time window and provenance
+
+`parinn purge` takes the run, writer, `--before` and `--provenance`
+scopes. Vacuum leaves nothing in freed storage, and the correlation
+index loses the purged entries. ADM-07 in part, SEC-14, SEC-08's `parinn
+purge --run` row.
+
+Done: `@SEC-08` and `@SEC-14` run and pass. ParleyInn keeps no
+correlation index, so SEC-08's row holds by there being none. `--before`
+dates an event by its transcript timestamp, as quarantine's `--since`
+does, and keeps and counts the undated. A run scope takes that run's
+writers alone, not its subagent runs'. A scope other than a range keeps
+the events of kinds a purge keeps, and names, audits and counts them.
+
+## Phase 2: Purge by room and author
+
+The room and author scopes. A tombstone keeps the structural fields,
+provenance and recorder of each purged act and key set event, so room
+state and the key set derive as before. ADM-07 in part.
+
+## Phase 3: Purge erases every copy
+
+Copies found by address or commitment (recall results, payloads, index
+entries), prompt commitments, the purge receipt's residue, and a killed
+purge finished by the next command. SEC-31 in part; its backup clauses
+are phase 11's.
+
+## Phase 4: Spans
+
+Split each run into spans and record the run's end. `parinn landmark
+list`. LMK-01.
+
+## Phase 5: Sanitized landmarks
+
+One landmark per closed span, structural fields only, sanitized;
+quarantined events count but give no text; the `landmark_list` tool.
+LMK-02 to LMK-04. Freezes LMK-03's field length.
+
+## Phase 6: Tiered roll-up
+
+Roll landmarks into tiers bounded to O(k log n) blocks, and have `parinn
+verify` check the landmark index. LMK-05, ADM-09's landmark row. Freezes
+the tier size.
+
+## Phase 7: The landmark index in the restore block
+
+A fresh start returns the landmark index when
+`restore_block.landmarks_on_start` is on, and a restore block after
+compaction carries it. INJ-02, which M2 left open for it, and INJ-01's
+index.
+
+## Phase 8: Refused segments are recorded
+
+A segment of an unsupported version, or with a second event at one
+(writer, seq), is refused, audited, recorded once and left unchanged.
+REC-21, PEER-10 in part, ADM-05's refusals.
+
+## Phase 9: Merge closed segments
+
+A writer keeps at most 48 segments a day, merged outside every hook
+budget, with no address, commitment or chain head changed. REC-25, and
+freezes the 48.
+
+Done: `parinn ingest` and the MCP server's live ingest merge each writer's
+adjacent closed segments into one, so a writer holds far fewer than 48.
+`@REC-25` passes under cucumber.
+
+## Phase 10: Backup create, verify and reinstate
+
+`parinn backup create` without keys, and `parinn backup restore` as a
+widening principal act that verifies the copy, then reinstates it as
+received events. It refuses a claimed writer of this node and a second
+event at one seq. ADM-06 in part, PRV-09's and PEER-10's restore
+refusals, SEC-10's backup clause.
+
+## Phase 11: Backup restore keeps every later removal
+
+Reapply purges, quarantines, unpins and tightenings, start new seats and
+writers, keep the copy's audit log read-only and record the arrival and
+`minted anew` events. ADM-06, the rest of ADM-07 and SEC-31, ADM-14.
+
+## Phase 12: Uninstall offers purge
+
+`parinn uninstall` lists every artifact and offers purge as the only
+removal of the store's content. ADM-02.
+
+## Phase 13: Rebuild and the crash test
+
+`parinn rebuild` finishes a pending purge, then reproduces every derived
+artifact, landmarks included, whatever the arrival order. ADM-08, and
+ENG-06's purge and rebuild kills.
+
+## Phase 14: Exit: recall at 10 compactions
+
+`parinn-eval` measures recall at 10 compactions and compares rebuild
+digests on every evaluation store.
 
 ## Acceptance Criteria
 
-- [ ] Every scenario in scope passes; none of them is still @pending
+- [ ] Every scenario in scope passes; none of them is still @pending,
+  but the rows listed above as waiting
 - [ ] Recall target met at 10 compactions
 - [ ] Rebuild is identical in content on every evaluation store
