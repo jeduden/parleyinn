@@ -15,7 +15,7 @@ use store::search_index::DEFAULT_CAP;
 use crate::IngestError;
 use crate::read::{self, Long};
 use crate::skeleton::{Skeleton, comparable};
-use crate::survey;
+use crate::stable::Stable;
 
 /// The bytes of the redacted text an event carries beside its spool: the
 /// indexing cap, and a character past it, so the index cuts it where it
@@ -46,12 +46,22 @@ impl LongText {
             path: path.to_path_buf(),
             source,
         };
-        let mut source = read::range(path, long.offset, long.text_length()).map_err(failed)?;
+        let range = read::range(path, long.offset, long.text_length()).map_err(failed)?;
+        // What is redacted and copied is one reading of the line, and
+        // that reading is the line surveyed.
+        let mut source = Stable::new(range, long.text_length());
         let mut file = spool(dir).map_err(IngestError::Spool)?;
-        let found = redactor
-            .redact_stream(&mut source, &mut file, Chunking::default())
-            .map_err(failed)?;
-        survey::unchanged(path, long)?;
+        let changed = || IngestError::Changed {
+            path: path.to_path_buf(),
+        };
+        let found = redactor.redact_stream(&mut source, &mut file, Chunking::default());
+        if source.changed() {
+            return Err(changed());
+        }
+        let found = found.map_err(failed)?;
+        if !source.is(long.terminated, long.digest) {
+            return Err(changed());
+        }
         let mut text = Self { spool: file };
         let head = text.head().map_err(IngestError::Spool)?;
         let redacted = Redacted {
