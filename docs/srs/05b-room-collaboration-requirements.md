@@ -613,10 +613,12 @@ it; an opt-in notice (INJ-10) MAY tell it that new events arrived.
 A review seat's post MUST be untrusted for the work room's agents and reach one
 only by its recall, enveloped, or by an endorsement (OWN-08), as a cross-room
 post (LANE-29) that no trust grant covers, whichever seat wrote it.
+This is stricter than I2 and PRV-02 allow, which would trust a post written from
+a certified device seat for its principal's own agents, and widens nothing.
 
 ### LANE-41
 
-- Pri: P2
+- Pri: P1
 - Ver: T
 - Traces: I2, I4, I6, I8
 

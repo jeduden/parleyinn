@@ -460,7 +460,7 @@ Feature: Room collaboration (LANE)
     When that agent recalls the posts
     Then each arrives enveloped
 
-  @LANE-41 @P2 @I2 @I4 @I6 @I8 @pending
+  @LANE-41 @P1 @I2 @I4 @I6 @I8 @pending
   Scenario: one feed contract serves the one way a bundle travels and shows a review room inside the sandbox as a convenience
     Given an isolated ParleyInn home
     And an accepted review feed

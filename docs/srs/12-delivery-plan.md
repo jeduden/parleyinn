@@ -120,9 +120,10 @@ back ASM-23 to ASM-25, the `SessionEnd` hook's empty answer among them
   derives); LANE-31 in part (the rule for two branch links naming one branch);
   SEC-27 in part (the new seat and writer a key minted in place of a seat's key
   starts); 2.7 adds PRV-11; 3.0 adds PRV-13 in part (arrival events wait for
-  backup restore in M3, peers in M8 and bundles in M9) and PRV-12 and PRV-16..18
-  in part (their Needs you, Catch up and restore-block clauses wait for VIEW-05,
-  VIEW-08 and PIN-10, backup restore for M3, token keys for M8, confirmation
+  backup restore in M3, peers in M8 and bundles in M9, a feed bundle's in M5)
+  and PRV-12 and PRV-16..18 in part (their Needs you, Catch up and restore-block
+  clauses wait for VIEW-05, VIEW-08 and PIN-10, backup restore for M3, token
+  keys for M8, confirmation
   from another device for PRV-10, and rotation, recovery, their confirms, choose
   and reject, their surfacing and authenticator-supplied recovery keys for M7,
   ADR-2611211400); on the stakeholder's ruling of 14 October 2026, ADM-07 in
@@ -215,9 +216,24 @@ OWN-22 and PRV-08 carry it. A state loosens nothing before PRV-10.
   remaining P1 rows of the 2.0 change, LANE-20 included, but not LANE-17,
   LANE-19, LANE-21, VIEW-20 and VIEW-21, which need the room view, results or
   worktree checkpoints and come in M7 (a planned check's result, bound by
-  REC-27's worktree matches, excepted: it comes in M1)
+  REC-27's worktree matches, excepted: it comes in M1); the review feed,
+  LANE-37..41 (LANE-39, P2, with it), and what it needs of later milestones:
+  SEC-26 in part (the publish-only rule set, and the signed manifest and chained
+  headers a feed bundle takes), PEER-11 in part (a principal's application of an
+  erasure or quarantine request a feed bundle carries), PEER-10 in part (a feed
+  bundle import's refusal of a forking chain), and PRV-02's, PRV-09's and
+  PRV-13's (arrival event) rows as they apply to a feed bundle's events. A review
+  seat's post reaches a work room's agent only by its recall until OWN-08's
+  endorsement ships in M8
 - Exit criteria: Definition of done (§11.2); §11.2 pilot: two weeks of many
-  concurrent agents
+  concurrent agents; on one OS user, a review feed carries a work room's file
+  changes and tool output as a file into a review room of the same principal and
+  one of another principal; no recall in a review room returns the work room's
+  reasoning or conversation, save recalled text copied into a file change or tool
+  output; a review seat's post reaches a work room's agent only enveloped, by its
+  recall; a purge of a fed event removes it from every review room home of the
+  same principal that the purging node can write, and sends the other principal
+  an erasure request that principal applies; a cut ends the feed
 
 ### M6 — Extensions
 
@@ -287,8 +303,7 @@ OWN-22 and PRV-08 carry it. A state loosens nothing before PRV-10.
 
 ### M9 — Review, publishing, bridges
 
-- Scope: LANE-08, LANE-34, LANE-36, LANE-37, LANE-38, LANE-39, LANE-40,
-  LANE-41, LANE-11, LANE-15, VIEW-13, VIEW-19, REC-23,
+- Scope: LANE-08, LANE-34, LANE-36, LANE-11, LANE-15, VIEW-13, VIEW-19, REC-23,
   the rest of SEC-26, SEC-28 (REC-23's import also applies PEER-10's refusal)
 - Exit criteria: Each item lands through its own proposal and ADR; forge
   approvals and pull-request state show as `asserted` beside the room's branch
