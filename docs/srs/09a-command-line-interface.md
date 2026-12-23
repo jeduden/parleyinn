@@ -20,7 +20,8 @@ summary: >-
 - `parinn status [--line]`: Health, store locations and counters; `--line`
   prints the harness strip's status line (§6.3)
 - `parinn stat list`: Stats, as `stat_list` reports them
-- `parinn doctor [--fix]`: Read-only diagnosis; `--fix` shows each change before
+- `parinn doctor [--fix]`: Read-only diagnosis, reporting the executable each
+  installed command resolves to (ADM-17); `--fix` shows each change before
   applying it
 - `parinn licenses`: Print the third-party license texts embedded in the core
   executable for its release target (ENG-31); read-only, opens no store

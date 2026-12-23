@@ -80,6 +80,35 @@ fn weight(check: &Check, path: &str) -> usize {
     2 * cost.run + if compiled(path) { cost.rebuild } else { 0 }
 }
 
+/// How many shards CI gives a full run.
+pub const SHARDS: usize = 24;
+
+/// How many shards the `selected` cases of the registry `all` need: the
+/// full run's [`SHARDS`] in proportion to their weight, the builds of
+/// their targets with them, at least one and no more than one a case.
+#[must_use]
+pub fn shard_count(selected: &[Case], all: &[Case]) -> usize {
+    (SHARDS * load(selected))
+        .div_ceil(load(all).max(1))
+        .clamp(1, SHARDS)
+        .min(selected.len().max(1))
+}
+
+/// What `cases` cost one shard that held them all: each case's weight,
+/// and once the build of each target among them.
+fn load(cases: &[Case]) -> usize {
+    let builds: BTreeMap<String, usize> = cases
+        .iter()
+        .map(|c| {
+            let target = target(&c.check);
+            let build = cost_of(&target).build;
+            (target, build)
+        })
+        .collect();
+    let weights = cases.iter().map(|c| weight(&c.check, c.injection.edited()));
+    weights.sum::<usize>() + builds.values().sum::<usize>()
+}
+
 /// The cases shard `spec`, of the form `i/n`, holds, in the order it
 /// runs them; `None` holds them all, in the order one shard would run
 /// them. The `n` shards together hold every case once. A target whose

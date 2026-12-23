@@ -23,7 +23,7 @@ use serde_json::Value;
 /// its reach when it joined (plan 2609292012, phase 1). `cargo
 /// metadata` resolves every platform and unifies features across the
 /// workspace, so the list holds a few crates a given build leaves out.
-const REACHABLE: [&str; 87] = [
+const REACHABLE: [&str; 90] = [
     // The core's own library crates, each with the same clippy bans.
     "administration",
     "allowed_root",
@@ -110,7 +110,7 @@ const REACHABLE: [&str; 87] = [
     "smallvec",
     "fallible-iterator",
     "fallible-streaming-iterator",
-    // JSON (ADR-2610142221): parsing and writing text in memory.
+    // JSON (ADR-2612221800): parsing and writing text in memory.
     "serde_json",
     "serde_core",
     "itoa",
@@ -142,9 +142,15 @@ const REACHABLE: [&str; 87] = [
     "indexmap",
     "hashbrown",
     "equivalent",
-    // serde with its derive, which the workspace's feature unification
-    // turns on for serde_json, and the proc-macro crates every derive
-    // needs; they run only at build time.
+    // MessagePack (ADR-2612220800): encoding and decoding bytes in
+    // memory, for the record crate's strict codec; num-traits is rmp's
+    // numeric conversions.
+    "rmp",
+    "rmp-serde",
+    "num-traits",
+    // serde with its derive, the record codec's traits
+    // (ADR-2612221800), and the proc-macro crates every derive needs;
+    // they run only at build time.
     "serde",
     "serde_derive",
     "proc-macro2",

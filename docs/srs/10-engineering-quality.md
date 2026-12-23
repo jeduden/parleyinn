@@ -241,9 +241,11 @@ Every direct dependency MUST be justified by an accepted ADR (ENG-26) that
 states its purpose, license, maintenance status and the alternatives considered,
 and `DEPENDENCIES.md` MUST list those ADRs.
 Licenses MUST be on an allow-list (Apache-2.0, MIT, BSD, ISC).
-The target is ≤ 10 direct dependencies linked into a shipped executable; a
+The target is ≤ 13 direct dependencies linked into a shipped executable; a
 dependency only tests, fuzz targets or the repository tooling use still needs
 its ADR and an allowed license, but does not count toward it.
+[ADR-2612221801](../adr/ADR-2612221801-thirteen-shipped-dependencies.md)
+records the target.
 Updates MUST go through reviewed pull requests.
 
 ### ENG-20
@@ -532,8 +534,9 @@ MUST be marked superseded and name the ADR that supersedes it.
 
 Every check that keeps the specification, its scenarios and the repository's
 records in step MUST have a registered drift case.
-CI MUST inject each drift into a copy of the repository and fail when the check
-does not catch it.
+CI MUST inject every drift into a copy of the repository on each push to main
+and, on a pull request, at least every drift the change can affect, and MUST fail
+when the check does not catch one it injects.
 
 ### ENG-29
 
