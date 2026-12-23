@@ -55,10 +55,14 @@ impl LongText {
             path: path.to_path_buf(),
         };
         let found = redactor.redact_stream(&mut source, &mut file, Chunking::default());
-        if source.changed() {
-            return Err(changed());
-        }
-        let found = found.map_err(failed)?;
+        // Other bytes than were there before fail the read they are in.
+        let found = found.map_err(|e| {
+            if source.changed() {
+                changed()
+            } else {
+                failed(e)
+            }
+        })?;
         if !source.is(long.terminated, long.digest) {
             return Err(changed());
         }

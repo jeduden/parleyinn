@@ -108,3 +108,19 @@ fn a_line_cut_short_since_it_was_surveyed_is_changed() {
 
     assert!(source.changed(), "{err}");
 }
+
+#[test]
+fn a_read_from_anywhere_gives_the_line_s_bytes_there() {
+    let line = clean();
+    let mut source = Stable::new(Cursor::new(line.clone()), line.len() as u64);
+    let mut got = [0; 3];
+
+    // Past blocks not read yet, which are read first, then within one.
+    source.seek(SeekFrom::End(-8)).unwrap();
+    source.read_exact(&mut got).unwrap();
+    assert_eq!(got, line[line.len() - 8..][..3]);
+    source.seek(SeekFrom::Current(2)).unwrap();
+    source.read_exact(&mut got).unwrap();
+    assert_eq!(got, line[line.len() - 3..]);
+    assert!(source.is(true, digest(&line)));
+}
