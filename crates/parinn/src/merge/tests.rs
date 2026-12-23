@@ -91,9 +91,7 @@ fn a_store_that_cannot_open_after_an_ingest_is_counted() {
 
     p.with_context(&DEV, |ctx| after_ingest(ctx, &home));
 
-    assert!(
-        audited(&p)
-            .iter()
-            .any(|e| e.counter.as_deref() == Some("segment_merge_failed"))
-    );
+    assert!(audited(&p).iter().any(|e| {
+        e.counter.as_deref() == Some("segment_merge_failed") && e.operation == "ingest"
+    }));
 }

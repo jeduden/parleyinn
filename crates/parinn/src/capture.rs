@@ -424,11 +424,14 @@ impl Running {
     /// Closes each run seat's open segment (REC-19), and merges what has
     /// closed (REC-25).
     fn close_segments(&self) {
-        if let Ok(mut store) = Store::open(&self.capture.home.store()) {
-            for (_, writer) in self.seats.runs() {
-                let _ = store.close_segment(writer);
+        match Store::open(&self.capture.home.store()) {
+            Ok(mut store) => {
+                for (_, writer) in self.seats.runs() {
+                    let _ = store.close_segment(writer);
+                }
+                merge::merge(&mut store, "mcp", &|o| self.audit(o));
             }
-            merge::merge(&mut store, "mcp", &|o| self.audit(o));
+            Err(e) => merge::failed(&e, "mcp", &|o| self.audit(o)),
         }
     }
 

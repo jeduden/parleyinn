@@ -621,7 +621,7 @@ fn a_transcript_in_the_run_s_worktree_is_read() {
 }
 
 #[test]
-fn a_store_that_cannot_open_takes_no_binding_and_stops_without_an_audit() {
+fn a_store_that_cannot_open_takes_no_binding_and_stops_auditing_no_remainder() {
     let f = Fixture::new();
     std::fs::write(f.main(), line(1, None)).unwrap();
     let store = f.home.store();
@@ -636,7 +636,9 @@ fn a_store_that_cannot_open_takes_no_binding_and_stops_without_an_audit() {
 
     running.transcripts.insert(f.main(), 0);
     running.stop();
-    assert!(f.counted().is_empty(), "no remainder it could not read");
+    // No remainder it could not read; the merge it could not run is
+    // counted (REC-25, I6).
+    assert_eq!(f.counted(), ["segment_merge_failed"]);
 }
 
 #[test]
@@ -973,4 +975,20 @@ fn a_rewritten_transcript_left_waiting_for_parinn_ingest_is_audited_once_per_wai
     std::fs::write(f.main(), format!("{}{}", line(8, None), line(1, None))).unwrap();
     running.poll();
     assert_eq!(waits(), 2, "a rewrite after that waits again");
+}
+
+#[test]
+fn a_store_that_cannot_open_as_segments_close_is_counted() {
+    let f = Fixture::new();
+    let running = f.running(Some(HARNESS), None);
+    std::fs::write(f.home.store(), "no database").unwrap();
+
+    running.close_segments();
+
+    let entries = Log::new(f.home.audit()).entries().unwrap();
+    let audited: Vec<_> = entries
+        .iter()
+        .map(|e| (e.counter.as_deref(), e.operation.as_str()))
+        .collect();
+    assert_eq!(audited, [(Some("segment_merge_failed"), "mcp")]);
 }
