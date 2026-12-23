@@ -9,7 +9,7 @@ summary: >-
 | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | **Product**                 | ParleyInn — lossless, security-first context layer for long-running Claude agents                                             |
 | **Document**                | Software Requirements Specification (SRS)                                                                                     |
-| **Version**                 | 3.1-draft                                                                                                                     |
+| **Version**                 | 3.2-draft                                                                                                                     |
 | **Status**                  | Draft; the invariants (§1.3) are approved in [ADR-2610112004](../adr/ADR-2610112004-derived-artifacts-by-content.md) (ENG-29) |
 | **Date**                    | 2026-12-22                                                                                                                    |
 | **Implementation language** | Rust; TypeScript for the UI page ([ADR-2610050528](../adr/ADR-2610050528-language-rust-typescript.md))                        |
@@ -454,8 +454,10 @@ summary: >-
   PRV-13
 - **3.1-draft**, 2026-12-22: ENG-27: CI injects every drift on each push to
   main and, on a pull request, at least every drift the change can affect
-- **3.2-draft**, 2026-12-23: ENG-48 and ENG-49 reuse a check's earlier pass,
-  with ENG-16, ENG-42, ENG-44 and §1.2
+- **3.2-draft**, 2026-12-23: ENG-27: a pull request injects at least each drift
+  whose edited file, check source (test, step, scenario or script) or case file
+  it touches; each push to main injects every drift
+- **3.3-draft**, 2026-12-23: ENG-48, ENG-49
   ([ADR-2612231100](../adr/ADR-2612231100-watch-program-in-the-repository.md))
 
 ## How to read this document

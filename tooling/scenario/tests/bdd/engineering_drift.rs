@@ -36,9 +36,9 @@ fn ci_runs_each_gate_from_the_list(
 }
 
 #[then(
-    regex = r"^the CI workflow injects every drift on a push to main and, on a pull request, at least those the change can affect$"
+    regex = r"^the CI workflow injects every drift on a push to main and, on a pull request, at least those whose edited file, check source or case file the change touches$"
 )]
-fn ci_injects_what_a_change_can_affect(w: &mut World) -> Result<(), String> {
+fn ci_injects_what_a_change_touches(w: &mut World) -> Result<(), String> {
     outcome(drift_selection::check(eng(w).checkout()?)?)
 }
 
