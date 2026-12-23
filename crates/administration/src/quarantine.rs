@@ -36,6 +36,7 @@ use store::Store;
 
 use crate::AdminError;
 use crate::origin::is_device_seat;
+use crate::purge::kept;
 
 /// The longest run name, flag or time a selector holds.
 const LONGEST: usize = 200;
@@ -400,7 +401,13 @@ impl QuarantineSet {
     pub fn load(store: &Store, devices: &[WriterId]) -> Result<Self, AdminError> {
         let mut active: Vec<Active> = Vec::new();
         for device in devices {
-            for (seq, act) in store.contents(*device, EventKind::PrincipalAct)? {
+            for stored in kept::log(store, devices, *device)? {
+                if stored.link.header.kind != EventKind::PrincipalAct {
+                    continue;
+                }
+                let (seq, Some(act)) = (stored.link.header.address.seq, stored.content) else {
+                    continue;
+                };
                 let Some(selector) = Selector::from_value(&act["selector"]) else {
                     continue;
                 };

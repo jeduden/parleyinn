@@ -565,6 +565,15 @@ fn tombstones(
                 "an event it names still keeps its content or its key",
             ));
         }
+        let kept_other = tombstone.acts.iter().any(|act| {
+            !covered.iter().any(|s| {
+                s.link.header.address.seq == act.seq
+                    && s.link.header.kind == EventKind::PrincipalAct
+            })
+        });
+        if kept_other {
+            return Err(wrong("it keeps an act that is no principal act it names"));
+        }
         out.push(tombstone);
     }
 

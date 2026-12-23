@@ -29,6 +29,7 @@ use store::{NewEvent, Store};
 
 use crate::AdminError;
 use crate::node::Node;
+use crate::purge::kept;
 use crate::quarantine::{self, Selector};
 
 /// The principal surface every act here is taken at: the CLI at a
@@ -333,7 +334,8 @@ pub struct Recorded {
 ///
 /// Fails when the store does.
 pub fn acts(store: &Store, node: &Node) -> Result<Vec<Recorded>, AdminError> {
-    let log = store.log(node.device_writer())?;
+    let devices = quarantine::device_writers(store, node.personal_room())?;
+    let log = kept::log(store, &devices, node.device_writer())?;
 
     Ok(log
         .into_iter()

@@ -14,7 +14,7 @@ phases:
     status: "✅"
   - n: 2
     title: "Purge by room and author"
-    status: "🔲"
+    status: "✅"
   - n: 3
     title: "Purge erases every copy"
     status: "🔲"
@@ -147,6 +147,16 @@ the events of kinds a purge keeps, and names, audits and counts them.
 The room and author scopes. A tombstone keeps the structural fields,
 provenance and recorder of each purged act and key set event, so room
 state and the key set derive as before. ADM-07 in part.
+
+Done: `a_room_purge_leaves_room_state_and_the_key_set_as_they_were`
+passes. A room and an author scope erase principal acts and keep their
+structural fields and provenance; an accepted configuration keeps its
+settings but each configuration pin's text. The record keeps no
+recorder of an event, so no tombstone holds one. The other scopes and
+retention still keep principal acts; phase 11 settles that with the
+rest of ADM-07. A create room act holds no text and stays in place.
+`--author` takes a seat's own writer, not the ingest seat beside it,
+as quarantine's does.
 
 ## Phase 3: Purge erases every copy
 
