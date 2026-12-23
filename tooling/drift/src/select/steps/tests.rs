@@ -42,6 +42,7 @@ fn a_literal_and_an_expression_definition_match_whole_steps() {
     assert!(matches(expr, "3 things left"));
     assert!(matches(expr, "1 thing left"));
     assert!(!matches(expr, "3 things gone"));
+    assert!(matches("#[given(expr = \"a/b\")]", "b"));
 }
 
 #[test]
