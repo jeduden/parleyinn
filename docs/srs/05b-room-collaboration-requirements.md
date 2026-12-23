@@ -632,8 +632,10 @@ review room by the same file; the stage MUST remove that file once the review
 room's home has imported it, and a purge of a fed event MUST at once remove its
 content from every such file still on disk, not yet imported or left by a
 failed removal, and the stage MUST retry that removal until it succeeds, the
-purge staying shown as pending until then (SEC-31). No other route is part of
-this contract: a feed bundle is no peer segment under PEER-02, so a route
+purge staying shown as pending until then (SEC-31). A cut MUST also remove
+every event from each feed bundle file not yet imported, keeping its erasure
+and quarantine requests, each removal counted and shown. No other route is part
+of this contract: a feed bundle is no peer segment under PEER-02, so a route
 between nodes needs its own requirement, and a central or third-party relay
 MUST NOT carry one (I4). Each refused import or route, and each failed removal
 of that file, MUST be counted, audited and shown (I6). A review room on a node
