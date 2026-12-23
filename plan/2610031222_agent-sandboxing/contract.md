@@ -50,8 +50,10 @@ covers them. Task 3 owns the cases.
 
 | Risk   | Missing case                                                          |
 | ------ | --------------------------------------------------------------------- |
+| R1     | the terminal's master descriptor, on the fixture outside              |
 | R1, R4 | X11 and macOS input and screen interfaces                             |
 | R2     | project settings in a shared mount; hook, plugin and MCP server files |
+| R2, R8 | inside the instance: executables, and the hook handlers               |
 | R3     | a platform key store; reading the MCP server's memory                 |
 | R5     | a local endpoint of a room view                                       |
 | all    | the file tools and the unsandboxed retry of a tool sandbox            |
@@ -62,8 +64,9 @@ as Git hooks. That is the probe's case `W`, reported beside R1 to R8.
 ## Where the node and its keys sit
 
 The record writer is the node that records the run. The sandbox signer
-key is in none of these: it belongs to the core of a node outside every
-sandbox, readable by no process of its OS user but that core (OWN-22).
+key is never inside a sandbox. It belongs to the core of a node outside,
+readable by no process of its OS user but that core (OWN-22). A state can
+block a risk only when that node is also the one that records the run.
 
 | Shape                                  | Harness, hooks, MCP server | Node, home, device and seat keys      | What a sandbox state can do                                               |
 | -------------------------------------- | -------------------------- | ------------------------------------- | ------------------------------------------------------------------------- |
@@ -99,18 +102,22 @@ behaves as an unsandboxed node (ADR-2612221930).
 ### Whole harness: no writer-outside shape today
 
 ADR-2612221930 leaves to this task whether any whole-harness technology
-lets a node outside record the run. None surveyed or probed does, because
-two things are missing:
+lets a node outside record the run. It needs the transcript and the hook
+input to reach that node. None surveyed or probed does this with what is
+built:
 
-- **A transcript only the harness can write.** The harness inside writes
-  it under the policy its tools share. Mounting it out lets a node outside
-  run `parinn ingest` on it, which gives an ingested run, untrusted.
-- **A way out for hook input.** Mounting the node's home into the sandbox
-  opens R3. Any other channel needs a new component outside the core,
-  which opens no socket (I4).
+- **The transcript can get out.** A mount lets a node outside read it.
+  The agent's tools can still write it, so R8 stays open, which alone
+  would not stop a state from blocking other risks.
+- **The hook input cannot.** Mounting the node's home into the sandbox
+  opens R3. A mounted spool directory needs no socket, but nothing built
+  runs the outside core on what lands there.
+- **The MCP server sits inside.** It holds the run-seat keys and seals
+  the run (REC-19). A node outside has only `parinn ingest`, which gives
+  an ingested run, untrusted (REC-22).
 
 The separate OS user is the same case: the principal's node can read that
 user's transcripts, but its hooks cannot feed the principal's home. The
-shape opens only with a second confinement and such a component, each
-needing its own boundary review. Until then the whole-harness shape is
-plan 2612141057's: record inside, carry the bundle out.
+shape needs a new way for hook input to reach the outside core, with its
+own boundary review. Until then the whole-harness shape is plan
+2612141057's: record inside, carry the bundle out.
