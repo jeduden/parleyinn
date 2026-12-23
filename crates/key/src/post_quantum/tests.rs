@@ -104,7 +104,7 @@ fn verification_accepts_and_refuses_as_the_published_cases_say() {
 
 /// The published signing cases give an expanded secret key, which
 /// `ParleyInn` never keeps, so they hold the crate's deterministic
-/// signing and our verification of what it makes.
+/// signing alone.
 #[test]
 fn deterministic_signing_makes_the_published_signatures() {
     for case in cases("sigGen") {

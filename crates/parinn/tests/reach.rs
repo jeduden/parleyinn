@@ -23,7 +23,7 @@ use serde_json::Value;
 /// its reach when it joined (plan 2609292012, phase 1). `cargo
 /// metadata` resolves every platform and unifies features across the
 /// workspace, so the list holds a few crates a given build leaves out.
-const REACHABLE: [&str; 90] = [
+const REACHABLE: [&str; 89] = [
     // The core's own library crates, each with the same clippy bans.
     "administration",
     "allowed_root",
@@ -143,11 +143,10 @@ const REACHABLE: [&str; 90] = [
     "hashbrown",
     "equivalent",
     // MessagePack (ADR-2612220800): encoding and decoding bytes in
-    // memory, for the record crate's strict codec; num-traits is rmp's
-    // numeric conversions.
+    // memory, for the record crate's strict codec; rmp's numeric
+    // conversions use num-traits, listed above.
     "rmp",
     "rmp-serde",
-    "num-traits",
     // serde with its derive, the record codec's traits
     // (ADR-2612221800), and the proc-macro crates every derive needs;
     // they run only at build time.

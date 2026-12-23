@@ -74,7 +74,7 @@ footer: |
 | [ADR-2612221800](docs/adr/ADR-2612221800-json-and-serde-in-the-core.md) | accepted   | The scenarios run through cucumber-rs. serde_json reads and writes JSON in the tooling and the core executable. serde derives in the tooling and, for the record's MessagePack codec, links into the core.                                                                                                                                                                                                      |
 <?/catalog?>
 
-Fourteen direct dependencies. Thirteen link into the shipped `parinn`
+Fifteen direct dependencies. Thirteen link into the shipped `parinn`
 executable, at the target of thirteen: `sha2`, `ed25519-dalek`,
 `ml-dsa`, `getrandom`, `rusqlite`, `rmp-serde`, `serde`, `serde_json`,
 `toml`, `regex` and `tracing`, with `security-framework` on macOS and
