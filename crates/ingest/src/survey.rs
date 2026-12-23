@@ -124,6 +124,12 @@ fn as_index(n: u64) -> usize {
     usize::try_from(n).unwrap_or(usize::MAX)
 }
 
+/// Refuses the long line `line` of the transcript at `path` unless it is
+/// what it was.
+pub(crate) fn unchanged(path: &Path, line: &Long) -> Result<(), IngestError> {
+    hash_long(path, line, (0, 0), &mut Zeroed::new(&[]))
+}
+
 /// [`Chunk::hash`] of the long line `line`, the whole of which is read
 /// again and refused unless it is what it was.
 fn hash_long(

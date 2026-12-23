@@ -3,6 +3,7 @@
 //! consumed-prefix hash with it, before the next window is read.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 
 use administration::node::Node;
 use key::random::Entropy;
@@ -17,8 +18,7 @@ use super::{
     refused_from, transactions,
 };
 use crate::prompt::Outcome;
-use crate::read;
-use crate::survey::Survey;
+use crate::survey::{Chunk, Survey};
 use crate::{IngestError, Inputs};
 
 /// What plans each window's lines, keeping what it learnt of the windows
@@ -90,12 +90,11 @@ impl<'s> Appending<'s> {
         observing: &mut Observing<'_>,
         entropy: &mut dyn Entropy,
     ) -> Result<(), IngestError> {
-        for window in survey.windows()? {
-            let (base, text) = window?;
-            let lines = read::lines_at(&text, base);
+        for chunk in survey.windows()? {
+            let chunk = chunk?;
+            let lines = chunk.lines();
             let consumed = lines.partition_point(|l| l.offset < self.from);
-            let prefix = as_index(self.from.saturating_sub(base)).min(text.len());
-            self.hash.update(&text.as_bytes()[..prefix]);
+            chunk.hash(survey.path(), (chunk.base, self.from), &mut self.hash)?;
             // The lines read before, replayed, so a result finds its call.
             for line in &lines[..consumed] {
                 planning.classifier.line(line.text);
@@ -113,7 +112,7 @@ impl<'s> Appending<'s> {
             self.number += lines.len() as u64;
             self.window(
                 store,
-                (base, text.as_bytes()),
+                (&chunk, survey.path()),
                 planning.plan,
                 observing,
                 entropy,
@@ -129,8 +128,8 @@ impl<'s> Appending<'s> {
         observing.flush(store, Some(self.position.offset), entropy)
     }
 
-    /// Appends what `plan` holds of the window `bytes`, which start at
-    /// `base`, to its writers a transaction at a time, each moving the
+    /// Appends what `plan` holds of the window `chunk` of the source at
+    /// `path` to its writers a transaction at a time, each moving the
     /// source's position past the lines it covers, and takes the events
     /// out of the plan. A transaction holds one writer's run of
     /// consecutive lines, at most a batch. Live, each hook observation
@@ -139,7 +138,7 @@ impl<'s> Appending<'s> {
     fn window(
         &mut self,
         store: &mut Store,
-        (base, bytes): (u64, &[u8]),
+        (chunk, path): (&Chunk, &Path),
         plan: &mut Plan,
         observing: &mut Observing<'_>,
         entropy: &mut dyn Entropy,
@@ -154,22 +153,37 @@ impl<'s> Appending<'s> {
         }
         let closes: Vec<bool> = plan.ends.iter().map(|(_, end, _)| *end).collect();
         let mut addresses = Vec::with_capacity(plan.events.len());
-        let starts = observing.breaks(&plan.places);
+        let mut starts = observing.breaks(&plan.places);
+        // A long line's event goes in a transaction of its own.
+        starts.extend(plan.long.keys().flat_map(|&i| [i, i + 1]));
         for range in transactions(&plan.ends, &starts) {
             let (writer, end_of_segment, end) = plan.ends[range.end - 1];
             let first = plan.places[range.start].offset;
             let from = self.position.offset;
             observing.flush(store, Some(first), entropy)?;
-            self.consume(base, bytes, end, plan.places[range.end - 1].line);
-            let appended = store.append_lines_refusing(
-                writer,
-                &plan.events[range.clone()],
-                &plan.places[range.clone()],
-                &closes[range.clone()],
-                self.source.id,
-                &self.position,
-                refused_from(&plan.refused_places, from, end),
-            );
+            self.consume(chunk, path, end, plan.places[range.end - 1].line)?;
+            let refused = refused_from(&plan.refused_places, from, end);
+            let appended = match plan.long.get_mut(&range.start) {
+                Some(text) => store.append_long_line(
+                    writer,
+                    &plan.events[range.start],
+                    text.file(),
+                    &plan.places[range.start],
+                    closes[range.start],
+                    self.source.id,
+                    &self.position,
+                    refused,
+                ),
+                None => store.append_lines_refusing(
+                    writer,
+                    &plan.events[range.clone()],
+                    &plan.places[range.clone()],
+                    &closes[range.clone()],
+                    self.source.id,
+                    &self.position,
+                    refused,
+                ),
+            };
             addresses.extend(appended.map_err(|source| IngestError::Partial {
                 writer,
                 landed: self.landed,
@@ -188,31 +202,37 @@ impl<'s> Appending<'s> {
         // the next read would refuse it again.
         let tail = self.position.offset;
         if let Some((line, end)) = plan.refused_to.filter(|(_, end)| *end > tail) {
-            self.consume(base, bytes, end, line);
+            self.consume(chunk, path, end, line)?;
             let refused = refused_from(&plan.refused_places, tail, u64::MAX);
             store.advance_refusing(self.source.id, &self.position, refused)?;
         }
         self.keep(plan, &addresses);
-        let rest = as_index(self.position.offset.saturating_sub(base));
-        self.carry
-            .extend_from_slice(bytes.get(rest..).unwrap_or_default());
+        let rest = chunk.newline_after(self.position.offset);
+        self.carry.extend_from_slice(rest.unwrap_or_default());
 
         Ok(())
     }
 
     /// Moves the position to `end`, just past line `line` of the window
-    /// `bytes` at `base`: from the position, so a line refused before is
-    /// part of the prefix.
-    fn consume(&mut self, base: u64, bytes: &[u8], end: u64, line: u64) {
+    /// `chunk` of the source at `path`: from the position, so a line
+    /// refused before is part of the prefix.
+    fn consume(
+        &mut self,
+        chunk: &Chunk,
+        path: &Path,
+        end: u64,
+        line: u64,
+    ) -> Result<(), IngestError> {
         self.hash.update(&std::mem::take(&mut self.carry));
-        let range = as_index(self.position.offset.saturating_sub(base))..as_index(end - base);
-        self.hash.update(bytes.get(range).unwrap_or_default());
+        chunk.hash(path, (self.position.offset, end), &mut self.hash)?;
         self.position = Position {
             offset: end,
             prefix: self.hash.digest(),
             lines: line,
             seen: self.position.seen,
         };
+
+        Ok(())
     }
 
     /// Takes the appended lines out of `plan`, keeping by address what
@@ -234,6 +254,7 @@ impl<'s> Appending<'s> {
         plan.ends.clear();
         plan.refused_places.clear();
         plan.refused_to = None;
+        plan.long.clear();
     }
 
     /// Marks the hold `plan` left, and records in the device seat what the

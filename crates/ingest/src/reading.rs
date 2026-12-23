@@ -20,7 +20,9 @@ use store::source::Zeroed;
 use store::{Held, IngestedRun, NewEvent, Place, Placed, Position, Source, Store};
 use transcript::shape::Shapes;
 
+use crate::held::{self, Text};
 use crate::live::RunSeats;
+use crate::long_text::LongText;
 use crate::observed::{self, Observed};
 use crate::prompt::Outcome;
 use crate::read;
@@ -67,7 +69,16 @@ pub(crate) fn ingest(
     let inputs = &inputs;
     let named = Named::of(path, &redactor);
     let live = matches!(recorder, Recorder::Live(_));
-    let resume = Resume::find(&mut store, &named, survey, &redactor, live)?;
+    let spools = home.store();
+    let spools = spools.parent().unwrap_or_else(|| Path::new("."));
+    let resume = Resume::find(
+        &mut store,
+        &named,
+        survey,
+        &redactor,
+        live,
+        (spools, inputs.longest()),
+    )?;
     let defaults = Defaults::of(path);
     let mut runs = Runs::load(&store, &named.path, recorder)?;
     let own = runs.ensure(&mut store, &node, home, &defaults.own(), entropy)?;
@@ -85,6 +96,8 @@ pub(crate) fn ingest(
         defaults: &defaults,
         redactor: &redactor,
         last_of_run: &survey.last_of_run,
+        path,
+        spools,
     };
     let mut appending = Appending::new(&resume, survey);
     let Recording {
@@ -297,6 +310,7 @@ impl Resume {
         survey: &Survey,
         redactor: &Redactor,
         live: bool,
+        spools: (&Path, usize),
     ) -> Result<Self, IngestError> {
         let Some(source) = store.source(&named.path)? else {
             let source = store.start_generation(&named.path, &named.directory)?;
@@ -326,7 +340,7 @@ impl Resume {
                 name: named.name.clone(),
             });
         }
-        let position = same_as_before(store, &named.path, survey, redactor)?;
+        let position = same_as_before(store, named, survey, redactor, spools)?;
         let source = store.start_generation(&named.path, &named.directory)?;
 
         Ok(Self {
@@ -351,12 +365,12 @@ fn continues(source: &Source, survey: &Survey) -> Result<bool, IngestError> {
         return Ok(false);
     }
     let mut hash = Zeroed::new(&source.purged);
-    for window in survey.windows()? {
-        let (base, text) = window?;
-        if base >= offset {
+    for chunk in survey.windows()? {
+        let chunk = chunk?;
+        if chunk.base >= offset {
             break;
         }
-        hash.update(&text.as_bytes()[..as_index(offset - base).min(text.len())]);
+        chunk.hash(survey.path(), (chunk.base, offset), &mut hash)?;
     }
 
     Ok(hash.digest() == source.position.prefix)
@@ -376,29 +390,47 @@ fn behind(source: &Source, len: u64, path: &Path) -> bool {
 }
 
 /// The position past the lines of `survey`'s source that are equal by
-/// content, redacted, to those the newest generation of the source at
-/// `path` ingested (REC-07).
+/// content, redacted, to those the newest generation of the source
+/// `named` ingested (REC-07).
 fn same_as_before(
     store: &Store,
-    path: &str,
+    named: &Named,
     survey: &Survey,
     redactor: &Redactor,
+    (spools, longest): (&Path, usize),
 ) -> Result<Position, IngestError> {
-    let mut earlier = earlier_places(store, path)?.into_iter();
+    let mut earlier = earlier_places(store, &named.path)?.into_iter();
     let mut hash = Zeroed::new(&[]);
     let mut position = Position::start();
-    for window in survey.windows()? {
-        let (base, text) = window?;
-        for line in read::lines_at(&text, base) {
+    for chunk in survey.windows()? {
+        let chunk = chunk?;
+        for line in chunk.lines() {
             let Some(placed) = earlier.next() else {
                 return Ok(position);
             };
-            let was = text_of(store, &placed)?;
-            if !repeat::same_content(&redactor.redact_line(line.text).text, &was) {
+            let was = text_of(store, &placed, longest)?;
+            let same = match line.long {
+                Some(long) => {
+                    let (mut text, _) = LongText::redact(survey.path(), spools, &long, redactor)?;
+                    repeat::same_content(&text.comparable()?, &was.comparable()?)
+                }
+                None => {
+                    let now = redactor.redact_line(line.text).text;
+                    if was.skeletal {
+                        let now = Text {
+                            text: now,
+                            skeletal: false,
+                        };
+                        repeat::same_content(&now.comparable()?, &was.text)
+                    } else {
+                        repeat::same_content(&now, &was.text)
+                    }
+                }
+            };
+            if !same {
                 return Ok(position);
             }
-            let range = as_index(line.offset - base)..as_index(line.end - base);
-            hash.update(text.as_bytes().get(range).unwrap_or_default());
+            chunk.hash(survey.path(), (line.offset, line.end), &mut hash)?;
             position = Position {
                 offset: line.end,
                 prefix: hash.digest(),
@@ -430,15 +462,19 @@ fn earlier_places(store: &Store, path: &str) -> Result<Vec<Placed>, IngestError>
 
 /// The redacted line the event `placed` holds, or, for a repeat
 /// reference, the event it refers to; empty where purge removed it.
-fn text_of(store: &Store, placed: &Placed) -> Result<String, IngestError> {
-    let text = |address: Address| -> Result<Option<String>, IngestError> {
-        Ok(store
-            .event(address)?
-            .and_then(|e| e.content)
-            .and_then(|c| c["text"].as_str().map(str::to_owned)))
+fn text_of(store: &Store, placed: &Placed, longest: usize) -> Result<Text, IngestError> {
+    let empty = || Text {
+        text: String::new(),
+        skeletal: false,
+    };
+    let text = |address: Address| -> Result<Option<Text>, IngestError> {
+        match store.held_line(address)? {
+            Some(line) => Ok(held::text(address, line.content, longest)?),
+            None => Ok(None),
+        }
     };
     if placed.kind != EventKind::RepeatReference {
-        return Ok(text(placed.address)?.unwrap_or_default());
+        return Ok(text(placed.address)?.unwrap_or_else(empty));
     }
     let referred = store
         .event(placed.address)?
@@ -451,7 +487,7 @@ fn text_of(store: &Store, placed: &Placed) -> Result<String, IngestError> {
         .map(text)
         .transpose()?
         .flatten()
-        .unwrap_or_default())
+        .unwrap_or_else(empty))
 }
 
 /// The ingested runs of one transcript source, by the harness's agent

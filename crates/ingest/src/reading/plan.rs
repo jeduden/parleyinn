@@ -15,10 +15,12 @@ use record::event::{EventKind, Provenance};
 use record::id::WriterId;
 use redaction::Redactor;
 use serde_json::{Value, json};
-use store::{NewEvent, Place, Source, Store};
+use store::{HeldContent, NewEvent, Place, Source, Store};
 
 use super::{Named, Runs, with_causes};
 use crate::completion::{self, Ending};
+use crate::held::{self, Text};
+use crate::long_text::LongText;
 use crate::prompt::{self, Outcome, PromptLine};
 use crate::read::{self, Line};
 use crate::repeat::{self, Decision, Facts, Owner, Rule};
@@ -33,6 +35,9 @@ pub(super) struct Read<'r> {
     pub(super) redactor: &'r Redactor,
     /// The offset of each run's last line in the source.
     pub(super) last_of_run: &'r BTreeMap<RunKey, u64>,
+    /// The source's path, and where its long lines are spooled.
+    pub(super) path: &'r Path,
+    pub(super) spools: &'r Path,
 }
 
 /// What an ingest will append, line by line, with what reading found.
@@ -82,6 +87,8 @@ pub(super) struct Plan {
     /// The transcripts of the directory that could not be read to learn
     /// the `uuid`s they hold, by redacted name, with why (I6).
     pub(super) unread: Vec<crate::UnreadSource>,
+    /// The redacted text of each long line's event, by its index.
+    pub(super) long: BTreeMap<usize, LongText>,
 }
 
 impl Plan {
@@ -184,8 +191,15 @@ impl<'a> Planner<'a> {
             self.forked
                 .insert(writer, self.inputs.forks.contains(&key.harness_session));
             let classified = classifier.line(line.text);
-            let redacted = read.redactor.redact_line(line.text);
-            let decision = self.decide(store, &parsed, &key, &redacted.text)?;
+            let (mut long, redacted) = match &line.long {
+                Some(long) => {
+                    let (text, head) =
+                        LongText::redact(read.path, read.spools, long, read.redactor)?;
+                    (Some(text), head)
+                }
+                None => (None, read.redactor.redact_line(line.text)),
+            };
+            let decision = self.decide(store, &parsed, &key, (&redacted.text, long.as_mut()))?;
             if decision == Decision::Hold {
                 plan.hold = true;
                 break;
@@ -214,6 +228,9 @@ impl<'a> Planner<'a> {
                 parsed: &parsed,
             };
             plan.add(at, classified, redacted, decision, read.redactor, entropy)?;
+            if let Some(text) = long.filter(|_| !referenced) {
+                plan.long.insert(plan.events.len() - 1, text);
+            }
             if let Some((prompt_id, outcome)) = prompt {
                 plan.prompts
                     .push((plan.events.len() - 1, prompt_id, outcome));
@@ -264,13 +281,14 @@ impl<'a> Planner<'a> {
     }
 
     /// What becomes of the parsed line `line` of the run `key`, whose
-    /// redacted text is `redacted` (REC-04).
+    /// redacted text is `redacted`, or, for a long line, in `long`
+    /// (REC-04).
     fn decide(
         &mut self,
         store: &Store,
         line: &Value,
         key: &RunKey,
-        redacted: &str,
+        (redacted, long): (&str, Option<&mut LongText>),
     ) -> Result<Decision, IngestError> {
         let Some(uuid) = line["uuid"].as_str() else {
             return Ok(Decision::Own);
@@ -279,9 +297,20 @@ impl<'a> Planner<'a> {
             return Ok(Decision::Refused);
         }
         if self.live {
-            return self.decide_witnessed(store, uuid, key, redacted);
+            return self.decide_witnessed(store, uuid, key);
         }
-        let owner = self.owner(store, uuid)?;
+        let mut owner = self.owner(store, uuid)?;
+        // What the two are compared by, when either is too long to hold.
+        let mut compared = redacted.to_owned();
+        if let Some((owner, skeletal)) = owner.as_mut() {
+            if let Some(long) = long {
+                compared = long.comparable()?;
+                owner.text = comparable(&owner.text, *skeletal)?;
+            } else if *skeletal {
+                compared = comparable(redacted, false)?;
+            }
+        }
+        let owner = owner.map(|(owner, _)| owner);
         let fork = self.inputs.forks.contains(&key.harness_session);
         let in_other_transcript = fork && owner.is_none() && self.siblings().all.contains(uuid);
         let facts = Facts {
@@ -292,7 +321,7 @@ impl<'a> Planner<'a> {
             now: self.inputs.now_ms,
         };
 
-        Ok(repeat::decide(&facts, redacted))
+        Ok(repeat::decide(&facts, &compared))
     }
 
     /// Whether the recorded line `line`, parsed as `parsed`, may repeat a
@@ -316,7 +345,6 @@ impl<'a> Planner<'a> {
         store: &Store,
         uuid: &str,
         key: &RunKey,
-        redacted: &str,
     ) -> Result<Decision, IngestError> {
         let named = self.named;
         let held = if self.others {
@@ -325,7 +353,9 @@ impl<'a> Planner<'a> {
             None
         };
         if let Some(address) = held {
-            let purged = store.event(address)?.is_some_and(|e| e.content.is_none());
+            let purged = store
+                .held_line(address)?
+                .is_some_and(|line| matches!(line.content, HeldContent::Erased));
             if purged {
                 return Ok(Decision::Refused);
             }
@@ -341,7 +371,8 @@ impl<'a> Planner<'a> {
             held_since: self.held_since,
             now: self.inputs.now_ms,
         };
-        let decision = repeat::decide(&facts, redacted);
+        // No event owns it, so no text is compared.
+        let decision = repeat::decide(&facts, "");
         // A fork's line recorded at once, though another transcript
         // holds its `uuid`, is counted for the caller to audit.
         self.witnessed_repeats += usize::from(repeated && decision == Decision::Own);
@@ -350,8 +381,9 @@ impl<'a> Planner<'a> {
     }
 
     /// The event of another transcript of the directory that first
-    /// recorded the line `uuid` names, if an ingested run holds one.
-    fn owner(&self, store: &Store, uuid: &str) -> Result<Option<Owner>, IngestError> {
+    /// recorded the line `uuid` names, if an ingested run holds one, and
+    /// whether its text is what a long line is compared by.
+    fn owner(&self, store: &Store, uuid: &str) -> Result<Option<(Owner, bool)>, IngestError> {
         let named = self.named;
         if !self.others {
             return Ok(None);
@@ -362,20 +394,23 @@ impl<'a> Planner<'a> {
         // An event a place names is an ingested run's, and holds its
         // line until purge removes it.
         let fork = self.forked.get(&address.writer).copied();
-        let event = store.event(address)?;
+        let (Some(fork), Some(line)) = (fork, store.held_line(address)?) else {
+            return Ok(None);
+        };
+        let text = held::text(address, line.content, self.inputs.longest())?;
+        let purged = text.is_none();
+        let (text, skeletal) = text.map_or_else(Default::default, |t| (t.text, t.skeletal));
 
-        Ok(fork.zip(event).map(|(fork, event)| Owner {
-            purged: event.content.is_none(),
-            address,
-            provenance: event.link.header.provenance.clone(),
-            text: event
-                .content
-                .as_ref()
-                .and_then(|c| c["text"].as_str())
-                .unwrap_or_default()
-                .to_owned(),
-            harness_fork: fork,
-        }))
+        Ok(Some((
+            Owner {
+                purged,
+                address,
+                provenance: line.provenance,
+                text,
+                harness_fork: fork,
+            },
+            skeletal,
+        )))
     }
 
     /// What the planner could not read of the directory's other
@@ -466,20 +501,28 @@ fn sibling_uuids_of(
     found
 }
 
+/// What `text` is compared by, `skeletal` when it is that already.
+fn comparable(text: &str, skeletal: bool) -> Result<String, IngestError> {
+    let text = Text {
+        text: text.to_owned(),
+        skeletal,
+    };
+
+    Ok(text.comparable()?)
+}
+
 /// Adds to `found` each `uuid` the transcript at `path` holds, a line at a
 /// time; `bound` when an MCP server holds a session binding for it.
 fn uuids(path: &Path, bound: bool, found: &mut Siblings) -> std::io::Result<()> {
-    for line in read::windows(path, 0, u64::MAX, 0)? {
-        let parsed: Value = serde_json::from_slice(&line?.bytes).unwrap_or(Value::Null);
+    read::each_line(path, 0, u64::MAX, &mut |line| {
+        let parsed: Value = serde_json::from_str(line).unwrap_or(Value::Null);
         if let Some(uuid) = parsed["uuid"].as_str() {
             found.all.insert(uuid.to_owned());
             if bound {
                 found.served.insert(uuid.to_owned());
             }
         }
-    }
-
-    Ok(())
+    })
 }
 
 /// The line's `uuid`, kept beside its place only when redaction leaves

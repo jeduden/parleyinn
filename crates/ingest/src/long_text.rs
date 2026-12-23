@@ -1,0 +1,120 @@
+//! A long line redacted (SEC-05, SEC-08): read from the transcript a
+//! chunk at a time and written, redacted, to a spool file, from which its
+//! event is appended. The spool is a file in the store's directory,
+//! readable only by its owner and removed from it as soon as it is open,
+//! so none outlasts the ingest, and it only ever holds redacted text.
+
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Read, Seek, SeekFrom};
+use std::path::Path;
+
+use redaction::stream::Chunking;
+use redaction::{Redacted, Redactor};
+use store::search_index::DEFAULT_CAP;
+
+use crate::IngestError;
+use crate::read::{self, Long};
+use crate::skeleton::{Skeleton, comparable};
+use crate::survey;
+
+/// The bytes of the redacted text an event carries beside its spool: the
+/// indexing cap, and a character past it, so the index cuts it where it
+/// would cut the whole.
+const HEAD: usize = DEFAULT_CAP + 4;
+
+/// A long line's redacted text.
+pub(crate) struct LongText {
+    spool: File,
+}
+
+impl LongText {
+    /// The line `long` of the transcript at `path`, redacted by
+    /// `redactor` into a spool in `dir`, and the head of what was
+    /// written with what redaction found.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the line cannot be read again, is not what it was, or
+    /// the spool cannot be written.
+    pub(crate) fn redact(
+        path: &Path,
+        dir: &Path,
+        long: &Long,
+        redactor: &Redactor,
+    ) -> Result<(Self, Redacted), IngestError> {
+        let failed = |source| IngestError::Read {
+            path: path.to_path_buf(),
+            source,
+        };
+        let mut source = read::range(path, long.offset, long.text_length()).map_err(failed)?;
+        let mut file = spool(dir).map_err(IngestError::Spool)?;
+        let found = redactor
+            .redact_stream(&mut source, &mut file, Chunking::default())
+            .map_err(failed)?;
+        survey::unchanged(path, long)?;
+        let mut text = Self { spool: file };
+        let head = text.head().map_err(IngestError::Spool)?;
+        let redacted = Redacted {
+            text: head,
+            rules: found.rules,
+            limited: found.limited,
+        };
+
+        Ok((text, redacted))
+    }
+
+    /// The first [`HEAD`] bytes, cut at a character boundary.
+    fn head(&mut self) -> io::Result<String> {
+        self.spool.seek(SeekFrom::Start(0))?;
+        let mut bytes = Vec::new();
+        (&mut self.spool)
+            .take(HEAD as u64)
+            .read_to_end(&mut bytes)?;
+        if let Err(e) = std::str::from_utf8(&bytes) {
+            bytes.truncate(e.valid_up_to());
+        }
+
+        String::from_utf8(bytes).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+    }
+
+    /// What it is compared by.
+    pub(crate) fn comparable(&mut self) -> Result<String, IngestError> {
+        self.spool
+            .seek(SeekFrom::Start(0))
+            .and_then(|_| Skeleton::read(&mut self.spool))
+            .map(|s| comparable(&s))
+            .map_err(IngestError::Spool)
+    }
+
+    /// The spool, to append from.
+    pub(crate) fn file(&mut self) -> &mut File {
+        &mut self.spool
+    }
+}
+
+/// How many names a spool tries before giving up.
+const NAMES: u32 = 1000;
+
+/// A new file in `dir`, readable only by its owner, whose name is gone.
+fn spool(dir: &Path) -> io::Result<File> {
+    let mut options = OpenOptions::new();
+    options.read(true).write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    for n in 0..NAMES {
+        let path = dir.join(format!(".spool-{}-{n}", std::process::id()));
+        match options.open(&path) {
+            Ok(file) => {
+                fs::remove_file(&path)?;
+                return Ok(file);
+            }
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e),
+        }
+    }
+
+    Err(io::Error::from(io::ErrorKind::AlreadyExists))
+}
+
+#[cfg(test)]
+mod tests;

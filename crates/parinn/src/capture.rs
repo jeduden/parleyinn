@@ -603,9 +603,8 @@ impl Running {
     /// `from` and `to`, a line at a time.
     fn scan(&mut self, path: &Path, from: u64, to: u64) -> io::Result<()> {
         let defaults = Defaults::of(path);
-        for line in ingest::read::windows(path, from, to, 0)? {
-            let parsed: Value =
-                serde_json::from_str(&String::from_utf8_lossy(&line?.bytes)).unwrap_or(Value::Null);
+        ingest::read::each_line(path, from, to, &mut |line| {
+            let parsed: Value = serde_json::from_str(line).unwrap_or(Value::Null);
             if let Some(cwd) = parsed["cwd"].as_str() {
                 self.resolve(Path::new(cwd));
             }
@@ -613,9 +612,7 @@ impl Running {
             for id in tool_use_ids(&parsed) {
                 self.capture.shared.read(id, run.clone());
             }
-        }
-
-        Ok(())
+        })
     }
 
     /// Audits, once until it reads again, a transcript whose tool-use ids

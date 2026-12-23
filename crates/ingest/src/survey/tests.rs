@@ -139,7 +139,7 @@ fn a_part_of_a_long_line_hashes_as_its_bytes_do_unless_it_changed() {
         chunk.hash(survey.path(), (1, 9), &mut hash).unwrap();
     }
 
-    assert_eq!(hash.digest(), Digest::of(&[b"\n{\"a\":\""]));
+    assert_eq!(hash.digest(), Digest::of(&[b"\n{\"a\":\"0"]));
     std::fs::write(survey.path(), "x\n{\"a\":\"0123456780\"}\n").unwrap();
     let err = chunks[1]
         .hash(survey.path(), (2, 9), &mut hash)

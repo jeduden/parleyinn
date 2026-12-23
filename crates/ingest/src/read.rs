@@ -109,6 +109,7 @@ impl<R: BufRead> Windows<R> {
     /// Reads the next line; none once the reader has ended.
     fn line(&mut self) -> io::Result<Option<Next>> {
         let mut line = Vec::new();
+        let longest = self.longest();
         while !self.ended {
             let chunk = self.reader.fill_buf()?;
             if chunk.is_empty() {
@@ -117,7 +118,7 @@ impl<R: BufRead> Windows<R> {
             }
             let newline = chunk.iter().position(|&b| b == b'\n');
             let taken = newline.map_or(chunk.len(), |i| i + 1);
-            if line.len() + taken > self.longest() {
+            if line.len() + taken > longest {
                 return self.long(&line).map(Some);
             }
             line.extend_from_slice(&chunk[..taken]);

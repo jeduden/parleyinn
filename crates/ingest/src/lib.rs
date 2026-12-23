@@ -36,11 +36,14 @@
 //! A source is never held whole: each pass reads it in windows of whole
 //! lines ([`read::WINDOW_BYTES`]) and records a window before it reads
 //! the next, and what a later pass reads must be what the first read. A
-//! line longer than a window is read whole and recorded (I1); such a
-//! line is held whole while it is redacted and classified (SEC-05).
+//! line longer than a window is never held whole (SEC-05): each pass
+//! reads it a chunk at a time, its structure from its skeleton, its text
+//! redacted a chunk at a time and appended from a spool.
 
 pub mod completion;
+mod held;
 pub mod live;
+mod long_text;
 pub mod observed;
 pub mod prompt;
 pub mod read;
@@ -192,6 +195,9 @@ pub enum IngestError {
     NotUtf8(PathBuf),
     /// The transcript holds no line.
     Empty(PathBuf),
+    /// The file a long line's redacted text waits in cannot be made,
+    /// written or read.
+    Spool(std::io::Error),
     /// The transcript changed while it was read: what a later pass read
     /// is not what the first did, so it is to be read again.
     Changed { path: PathBuf },
@@ -237,6 +243,7 @@ impl fmt::Display for IngestError {
             }
             Self::NotUtf8(path) => write!(f, "the transcript {} is not UTF-8", path.display()),
             Self::Empty(path) => write!(f, "the transcript {} holds no line", path.display()),
+            Self::Spool(e) => write!(f, "spool a long transcript line: {e}"),
             Self::Changed { path } => write!(
                 f,
                 "the transcript {} changed while it was read",
@@ -273,7 +280,9 @@ impl fmt::Display for IngestError {
 impl std::error::Error for IngestError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::Read { source, .. } | Self::List { source, .. } => Some(source),
+            Self::Read { source, .. } | Self::List { source, .. } | Self::Spool(source) => {
+                Some(source)
+            }
             Self::Redaction(e) => Some(e),
             Self::Key(e) => Some(e),
             Self::Admin(e) => Some(e),
@@ -384,6 +393,14 @@ impl Inputs {
     /// The most bytes of a source held at a time.
     fn window(&self) -> usize {
         self.window_bytes.unwrap_or(read::WINDOW_BYTES)
+    }
+
+    /// The longest line held whole.
+    fn longest(&self) -> usize {
+        match self.window() {
+            0 => read::WINDOW_BYTES,
+            window => window,
+        }
     }
 }
 

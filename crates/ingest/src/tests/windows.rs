@@ -129,7 +129,7 @@ fn a_window_at_a_time_records_what_the_whole_source_at_once_does() {
     let dir = TempDir::new().unwrap();
 
     let whole = recorded(&dir, usize::MAX);
-    for window_bytes in [0, 100, 300] {
+    for window_bytes in [0, 1, 100, 300] {
         let got = recorded(&dir, window_bytes);
         assert_eq!(got.1, whole.1, "{window_bytes}");
         assert_eq!(got.0, whole.0, "{window_bytes}");
