@@ -91,7 +91,8 @@ fn main() -> ExitCode {
         }),
     };
 
-    let log = parinn::structured_log(
+    let log = parinn::command_structured_log(
+        args.first().map(String::as_str),
         std::env::var_os("PARINN_HOME"),
         std::env::var_os("HOME"),
         std::env::var_os("PARINN_HOME_ID"),
