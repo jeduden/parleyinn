@@ -6,8 +6,8 @@
 //! other call ran beside it (REC-27).
 //!
 //! It reads only the writers of the run seats and ingest seats this
-//! node's own keys certified, whose origin is `witnessed` or `ingested`
-//! (PRV-13), never a device seat's: a peer's or a bundle's writer is
+//! node's device key certified, or a key a node identity change
+//! replaced, never a device seat's: a peer's or a bundle's writer is
 //! never read, whatever its log holds.
 //!
 //! It reads only structural fields, the tool result's structural
@@ -27,7 +27,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use administration::origin::KeySet;
+use administration::origin::{DeviceKeys, is_device_seat};
 use ingest::Bookkeeping;
 use key::signing::PublicKey;
 use record::event::{EventKind, Provenance};
@@ -145,30 +145,46 @@ pub(crate) struct Line<'a> {
     pub(crate) text: &'a str,
 }
 
-/// The writers of the runs this node recorded itself, in writer-id
-/// order, so what is read of them never depends on the order their logs
-/// arrived in (I10): each writer of a run seat whose origin, derived
-/// from the record and `node_key`, is `witnessed`, as live ingest
-/// appends it, or of an ingest seat whose origin is `ingested`, as
-/// `parinn ingest` appends it (PRV-13, REC-19); never a device seat's.
+/// The writers of the runs this node recorded or ingested, each list in
+/// writer-id order, so what is read of them never depends on the order
+/// their logs arrived in (I10).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct RunWriters {
+    /// Those of the node's device key: they hold a check's candidates.
+    pub(crate) own: Vec<WriterId>,
+    /// Those of a device key a node identity change replaced: their
+    /// calls can only block a check, never answer one (REC-29).
+    pub(crate) replaced_key: Vec<WriterId>,
+}
+
+/// The writers of each run seat and ingest seat this node
+/// keys certified for the node whose device key is `node_key`, as live
+/// ingest and `parinn ingest` append them (PRV-13, REC-19, REC-24);
+/// never a device seat's, a peer's or a bundle's. After a node identity
+/// change the new key's writers read origin `peer` until a confirm, yet
+/// hold what this node recorded (ENG-42). A replaced key's writers are
+/// kept apart: their calls block a check and answer none.
 ///
 /// # Errors
 ///
 /// Fails when the store cannot be read.
-pub(crate) fn own_run_writers(
-    store: &Store,
-    node_key: &PublicKey,
-) -> Result<Vec<WriterId>, StoreError> {
-    let keys = KeySet::load(store, node_key)?;
-    let mut writers: Vec<WriterId> = store
-        .seats()?
-        .iter()
-        .filter(|seat| keys.is_own_run(seat))
-        .map(|seat| seat.writer)
-        .collect();
-    writers.sort_unstable();
+pub(crate) fn run_writers(store: &Store, node_key: &PublicKey) -> Result<RunWriters, StoreError> {
+    let keys = DeviceKeys::load(store, node_key)?;
+    let mut found = RunWriters::default();
+    for seat in store.seats()? {
+        if is_device_seat(&seat) {
+            continue;
+        }
+        if keys.certified(&seat) {
+            found.own.push(seat.writer);
+        } else if keys.certified_by_replaced_key(&seat) {
+            found.replaced_key.push(seat.writer);
+        }
+    }
+    found.own.sort_unstable();
+    found.replaced_key.sort_unstable();
 
-    Ok(writers)
+    Ok(found)
 }
 
 /// The tool calls of `writer`'s log, and the candidates of each of

@@ -149,7 +149,44 @@ fn after_a_node_identity_change_no_writer_reads_witnessed_or_ingested() {
 }
 
 #[test]
-fn only_a_run_seat_of_this_node_s_is_a_run_of_its_own() {
+fn the_device_keys_reach_each_replaced_key_while_origin_reads_peer() {
+    let dir = TempDir::new().unwrap();
+    let home = home(&dir);
+    let mut store = Store::open(&home.store()).unwrap();
+    let mut seats = Vec::new();
+    let mut nodes = Vec::new();
+    for machine in ["first", "second", "third"] {
+        fs::write(dir.path().join("machine-id"), format!("{machine}\n")).unwrap();
+        let node = Node::open(&home, &mut store, &mut OsEntropy).unwrap();
+        let ingest = node
+            .certify_ingest_seat(&home, &mut store, &mut OsEntropy)
+            .unwrap();
+        seats.push(ingest);
+        nodes.push(node);
+    }
+    let [first, second, third] = [&nodes[0], &nodes[1], &nodes[2]];
+
+    let keys = DeviceKeys::load(&store, &third.device().public()).unwrap();
+
+    assert_eq!(keys.device_writer(), Some(third.device_writer()));
+    assert_eq!(
+        keys.replaced_key_device_writers(),
+        [second.device_writer(), first.device_writer()]
+    );
+    assert!(keys.certified(&seats[2]) && !keys.certified_by_replaced_key(&seats[2]));
+    for seat in &seats[..2] {
+        assert!(!keys.certified(seat) && keys.certified_by_replaced_key(seat));
+    }
+    assert!(
+        derive(&store, &third.device().public())
+            .unwrap()
+            .values()
+            .all(|o| *o == Origin::Peer)
+    );
+}
+
+#[test]
+fn another_nodes_key_captured_nothing_here() {
     let dir = TempDir::new().unwrap();
     let home = home(&dir);
     let mut store = Store::open(&home.store()).unwrap();
@@ -157,19 +194,30 @@ fn only_a_run_seat_of_this_node_s_is_a_run_of_its_own() {
     let ingest = node
         .certify_ingest_seat(&home, &mut store, &mut OsEntropy)
         .unwrap();
-    let keys = KeySet::load(&store, &node.device().public()).unwrap();
-    let seat = |writer| store.seat(writer).unwrap().unwrap();
+    let other = key::signing::DeviceKey::mint(&mut OsEntropy).unwrap();
 
-    assert!(keys.is_own_run(&seat(ingest.writer)));
-    let key = SeatKey::mint(&mut OsEntropy).unwrap();
-    let run = node
-        .certify_run_seat(&mut store, &key, &mut OsEntropy)
+    let seat = SeatKey::mint(&mut OsEntropy).unwrap();
+    let cert = SeatCertificate::issue(&other, &seat, node.personal_room(), SeatKind::Device, false)
         .unwrap();
-    let keys = KeySet::load(&store, &node.device().public()).unwrap();
-    let seat = |writer| store.seat(writer).unwrap().unwrap();
-    assert!(keys.is_own_run(&seat(run.writer)));
-    assert!(!keys.is_own_run(&seat(node.device_writer())));
-    assert!(!KeySet::default().is_own_run(&seat(ingest.writer)));
+    store
+        .add_seat(&StoredSeat {
+            writer: cert.writer_id(),
+            seat: cert.seat_id(),
+            room: cert.room,
+            certificate: cert.to_value(),
+        })
+        .unwrap();
+
+    let keys = DeviceKeys::load(&store, &other.public()).unwrap();
+    assert_eq!(
+        keys.device_writer(),
+        None,
+        "a device seat whose log holds no inception is no device key's"
+    );
+
+    assert_eq!(keys.device_writer(), None);
+    assert!(keys.replaced_key_device_writers().is_empty());
+    assert!(!keys.certified(&ingest) && !keys.certified_by_replaced_key(&ingest));
 }
 
 #[test]
@@ -239,4 +287,55 @@ fn a_device_seat_is_told_from_a_run_seat_by_its_certificate() {
         &store.seat(node.device_writer()).unwrap().unwrap()
     ));
     assert!(!is_device_seat(&run));
+}
+
+#[test]
+fn a_forged_device_seat_is_no_device_key_s() {
+    let dir = TempDir::new().unwrap();
+    let home = home(&dir);
+    let mut store = Store::open(&home.store()).unwrap();
+    let node = Node::open(&home, &mut store, &mut OsEntropy).unwrap();
+    let mut certificate = store
+        .seat(node.device_writer())
+        .unwrap()
+        .unwrap()
+        .certificate;
+    certificate["room"] = serde_json::json!(RoomId::derive(&[9; 32], &[9; 16]).to_string());
+    let forged = SeatCertificate::from_value(&certificate).unwrap();
+    assert!(forged.check().is_err(), "its signature no longer holds");
+    rusqlite::Connection::open(home.store())
+        .unwrap()
+        .execute(
+            "UPDATE seats SET certificate = ?1 WHERE writer = ?2",
+            [certificate.to_string(), node.device_writer().to_string()],
+        )
+        .unwrap();
+
+    let keys = DeviceKeys::load(&store, &node.device().public()).unwrap();
+
+    assert_eq!(keys.device_writer(), None);
+}
+
+#[test]
+fn only_a_run_seat_of_this_node_s_is_a_run_of_its_own() {
+    let dir = TempDir::new().unwrap();
+    let home = home(&dir);
+    let mut store = Store::open(&home.store()).unwrap();
+    let node = Node::open(&home, &mut store, &mut OsEntropy).unwrap();
+    let ingest = node
+        .certify_ingest_seat(&home, &mut store, &mut OsEntropy)
+        .unwrap();
+    let keys = KeySet::load(&store, &node.device().public()).unwrap();
+    let seat = |writer| store.seat(writer).unwrap().unwrap();
+
+    assert!(keys.is_own_run(&seat(ingest.writer)));
+    let key = SeatKey::mint(&mut OsEntropy).unwrap();
+    let run = node
+        .certify_run_seat(&mut store, &key, &mut OsEntropy)
+        .unwrap();
+    let keys = KeySet::load(&store, &node.device().public()).unwrap();
+    let seat = |writer| store.seat(writer).unwrap().unwrap();
+    assert!(keys.is_own_run(&seat(run.writer)));
+    assert!(!keys.is_own_run(&seat(node.device_writer())));
+    assert!(!KeySet::default().is_own_run(&seat(ingest.writer)));
 }
