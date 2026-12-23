@@ -269,5 +269,8 @@ fn the_windows_end_where_the_source_first_ended() {
     assert_eq!(bytes, [b"a\n".as_slice(), b"b"]);
 
     let source = Growing(vec![b"a\n", b"", b"c\n"]);
-    assert_eq!(Windows::new(BufReader::new(source), 0, 9).count(), 1);
+    let first: Vec<Vec<u8>> = Windows::new(BufReader::new(source), 0, 9)
+        .map(|w| w.unwrap().bytes)
+        .collect();
+    assert_eq!(first, [b"a\n".to_vec()]);
 }

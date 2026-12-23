@@ -73,12 +73,14 @@ s).
 
 - Pri: P0
 - Ver: T
-- Traces: I9
+- Traces: I1, I9
 
 ParleyInn MUST enforce input limits: hook stdin ≤ 1 MiB and JSON nesting depth ≤
 64. A transcript line MAY be kept whole in memory while it is redacted and
-classified, whatever its length, so that no line is lost (I1); content above the
-payload threshold MUST go to the payload store.
+classified, whatever its length; content above the payload threshold MUST go to
+the payload store. The line has no ceiling by the stakeholder's ruling of 22
+December 2026: redacting it in pieces would risk missing a secret, and refusing
+it would lose it (I1).
 
 ### SEC-06
 
