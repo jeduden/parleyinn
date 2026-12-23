@@ -1,0 +1,223 @@
+use std::fs;
+
+use audit::entry::{BACKUP, Entry};
+use audit::log::Log;
+use serde_json::Value;
+
+use super::*;
+use crate::EXIT_FAILURE;
+use crate::tests::{DEV, Process};
+
+/// A process whose home holds a record: a node with one pin.
+fn recorded() -> Process {
+    let p = Process::new();
+    let (code, _, err) = p.invoke(&["pin", "add", "--type", "fact", "kept"], &DEV);
+    assert_eq!(code, 0, "{err}");
+    p
+}
+
+fn entries(p: &Process) -> Vec<Entry> {
+    Log::new(p.parinn_home().join("audit")).entries().unwrap()
+}
+
+/// The details of the entries counted as a failed backup.
+fn failures(p: &Process) -> Vec<String> {
+    entries(p)
+        .into_iter()
+        .filter(|e| e.counter.as_deref() == Some("backup_failed"))
+        .map(|e| e.detail)
+        .collect()
+}
+
+fn target(p: &Process) -> PathBuf {
+    p.dir.path().join("copy")
+}
+
+fn create_in(p: &Process, dir: &Path, more: &[&str]) -> (u8, String, String) {
+    let mut args = vec!["backup", "create", dir.to_str().unwrap()];
+    args.extend(more);
+    p.invoke(&args, &DEV)
+}
+
+fn words(line: &str) -> impl Iterator<Item = String> + '_ {
+    line.split_whitespace().map(str::to_owned)
+}
+
+#[test]
+fn the_command_line_names_create_and_one_directory() {
+    let asked = parse(words("create /b --json")).unwrap();
+
+    assert_eq!((asked.dir, asked.as_json), (PathBuf::from("/b"), true));
+    for (line, why) in [
+        ("", "want create DIR"),
+        ("create", "want create DIR"),
+        (
+            "restore /b",
+            "unknown subcommand \"restore\"; want create DIR",
+        ),
+        ("create /b /c", "unexpected \"/c\""),
+        ("create --keys /b", "unknown flag \"--keys\""),
+    ] {
+        assert_eq!(parse(words(line)).unwrap_err(), why, "{line}");
+    }
+}
+
+#[test]
+fn a_wrong_command_line_is_a_usage_error() {
+    let (code, _, err) = Process::new().invoke(&["backup", "restore", "x"], &DEV);
+
+    assert_eq!(code, EXIT_USAGE);
+    assert!(
+        err.starts_with("parinn backup: unknown subcommand"),
+        "{err}"
+    );
+}
+
+#[test]
+fn a_backup_is_written_verified_and_named_in_the_audit_log() {
+    let p = recorded();
+
+    let (code, out, err) = create_in(&p, &target(&p), &[]);
+
+    assert_eq!(code, 0, "{err}");
+    let dest = fs::canonicalize(target(&p)).unwrap();
+    assert!(
+        out.ends_with(&format!(" to {}, verified\n", dest.display())),
+        "{out}"
+    );
+    let last = entries(&p).pop().unwrap();
+    assert_eq!((last.kind.as_str(), last.counter), (BACKUP, None));
+    assert_eq!(last.detail, format!("backup written to {}", dest.display()));
+    assert!(Log::new(dest.join("audit")).verify().is_ok());
+}
+
+#[test]
+fn a_backup_says_what_it_holds_as_json() {
+    let p = recorded();
+
+    let (code, out, err) = create_in(&p, &target(&p), &["--json"]);
+
+    assert_eq!(code, 0, "{err}");
+    let said: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(said["writers"], 1);
+    assert!(said["events"].as_u64().unwrap() > 0);
+    assert!(said["backup"].as_str().unwrap().ends_with("copy"));
+}
+
+#[test]
+fn a_secret_in_the_path_is_redacted_in_the_audit_log() {
+    let p = recorded();
+    let secret = format!("ghp_{}", "a1B2c3D4e5".repeat(4));
+
+    let (code, _, err) = create_in(&p, &p.dir.path().join(&secret), &[]);
+
+    assert_eq!(code, 0, "{err}");
+    let last = entries(&p).pop().unwrap();
+    assert!(!last.detail.contains(&secret), "{}", last.detail);
+}
+
+#[test]
+fn a_home_with_no_store_has_nothing_to_back_up() {
+    let p = Process::new();
+
+    let (code, _, err) = create_in(&p, &target(&p), &[]);
+
+    assert_eq!(code, EXIT_FAILURE);
+    assert!(err.contains("no store at"), "{err}");
+    assert!(!target(&p).exists());
+}
+
+#[test]
+fn a_store_with_no_record_has_nothing_to_back_up() {
+    let p = recorded();
+    let home = p.parinn_home();
+    for name in [
+        "store.db",
+        "store.db-wal",
+        "store.db-shm",
+        "search_index",
+        "keys",
+    ] {
+        let path = home.join(name);
+        let _ = fs::remove_file(&path).or_else(|_| fs::remove_dir_all(&path));
+    }
+    Store::open(&home.join("store.db")).unwrap();
+
+    let (code, _, err) = create_in(&p, &target(&p), &[]);
+
+    assert_eq!(code, EXIT_FAILURE);
+    assert!(err.contains("holds no record yet"), "{err}");
+}
+
+#[test]
+fn a_missing_device_key_is_counted_and_nothing_is_written() {
+    let p = recorded();
+    fs::remove_dir_all(p.parinn_home().join("keys")).unwrap();
+
+    let (code, _, err) = create_in(&p, &target(&p), &[]);
+
+    assert_eq!(code, EXIT_FAILURE, "{err}");
+    assert_eq!(failures(&p), ["the device key could not be read"]);
+    assert!(!target(&p).exists());
+}
+
+#[test]
+fn a_refused_directory_is_counted_and_left_as_it_is() {
+    let p = recorded();
+    fs::write(target(&p), "mine").unwrap();
+
+    let (code, _, err) = create_in(&p, &target(&p), &[]);
+
+    assert_eq!(code, EXIT_FAILURE);
+    assert!(err.contains("exists already"), "{err}");
+    assert_eq!(failures(&p), ["the backup's directory was refused"]);
+    assert_eq!(fs::read_to_string(target(&p)).unwrap(), "mine");
+}
+
+#[test]
+fn a_copy_that_cannot_be_written_is_counted_and_removed() {
+    let p = recorded();
+    let db = rusqlite::Connection::open(p.parinn_home().join("store.db")).unwrap();
+    db.execute_batch(
+        "CREATE TABLE IF NOT EXISTS purge_journal (id INTEGER PRIMARY KEY,
+             kind TEXT NOT NULL, target TEXT NOT NULL, UNIQUE (kind, target)) STRICT;
+         INSERT INTO purge_journal (kind, target) VALUES ('payload', 'x')",
+    )
+    .unwrap();
+
+    let (code, _, err) = create_in(&p, &target(&p), &[]);
+
+    assert_eq!(code, EXIT_FAILURE);
+    assert!(err.contains("a purge is pending"), "{err}");
+    assert_eq!(failures(&p), ["the backup could not be written"]);
+    assert!(!target(&p).exists());
+}
+
+#[test]
+fn a_copy_that_does_not_pass_verify_is_kept_counted_and_exits_3() {
+    let p = recorded();
+    let db = rusqlite::Connection::open(p.parinn_home().join("store.db")).unwrap();
+    db.execute("UPDATE events SET content = '{}' WHERE seq = 1", [])
+        .unwrap();
+
+    let (code, _, err) = create_in(&p, &target(&p), &[]);
+
+    assert_eq!(code, EXIT_INTEGRITY, "{err}");
+    assert!(
+        err.contains("was written, but does not pass verify"),
+        "{err}"
+    );
+    assert_eq!(failures(&p), ["the backup does not pass verify"]);
+    assert!(target(&p).join("store.db").exists());
+}
+
+#[test]
+fn removing_what_is_not_there_is_said() {
+    let dir = testkit::TempDir::new().unwrap();
+    let mut err = Vec::new();
+
+    remove(&dir.path().join("gone"), &mut err);
+
+    let err = String::from_utf8(err).unwrap();
+    assert!(err.starts_with("parinn backup create: remove "), "{err}");
+}
