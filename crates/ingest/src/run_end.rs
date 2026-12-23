@@ -128,6 +128,8 @@ struct Runs<'l> {
     /// The run each call that started or continued a subagent names, and
     /// whether it continued it.
     called: BTreeMap<&'l str, (RunKey, bool)>,
+    /// `called` by the subagent's run, so each run finds its own calls.
+    calls_of: BTreeMap<RunKey, Vec<(&'l str, bool)>>,
     /// The calls whose tool results claim each subagent's run by its
     /// agent id (REC-02).
     claims: BTreeMap<RunKey, BTreeSet<&'l str>>,
@@ -149,6 +151,12 @@ impl<'l> Runs<'l> {
         let mut runs = Self::default();
         for log in logs {
             runs.writer(log);
+        }
+        for (call, (subagent, continued)) in &runs.called {
+            runs.calls_of
+                .entry(subagent.clone())
+                .or_default()
+                .push((call, *continued));
         }
 
         runs
@@ -293,9 +301,11 @@ impl<'l> Runs<'l> {
             .filter(|_| !claimed_twice)
             .map(|m| (m.order(), Cause::SubagentResult));
         let background = self
-            .called
-            .iter()
-            .filter(|(_, (subagent, continued))| subagent == run && (*continued || !claimed_twice))
+            .calls_of
+            .get(run)
+            .into_iter()
+            .flatten()
+            .filter(|(_, continued)| *continued || !claimed_twice)
             .flat_map(|(call, _)| self.completions.get(call).into_iter().flatten())
             .filter(|m| !self.running(run, m.marks.at.as_deref(), &mut BTreeSet::new()))
             .map(|m| (m.order(), Cause::BackgroundEnd));
