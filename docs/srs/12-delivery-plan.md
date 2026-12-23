@@ -82,8 +82,7 @@ back ASM-23 to ASM-25, the `SessionEnd` hook's empty answer among them
   key for M8), RCL P0, MEM-01, SEC-01..08, SEC-10 in part (keys kept on the
   node; the backup, at-rest key and launch clauses wait for M3, M5 and M7),
   SEC-08 in part (its `parinn purge --run` row waits for ADM-07's run scope in
-  M3), SEC-05 in part (the hook input limits; its transcript rows wait
-  for M5), SEC-12 in part (quarantine by selector; its flag row
+  M3), SEC-12 in part (quarantine by selector; its flag row
   waits for PRV-07 in M5), SEC-15..18 (SEC-17 in part: the recorded review and
   the release gate wait for M5), OPS-01..03, ADM-04, ADM-05 in part (versioned
   segments and store, an older or newer version refused; the migrations that
@@ -206,16 +205,15 @@ OWN-22 and PRV-08 carry it. A state loosens nothing before PRV-10.
 - Scope: Remaining P1 (PRV-07, PIN-05 (no pin candidates while any run on the
   node leaves R3 or R8 open, OQ-40), PIN-09, REC-14..15, SEC-09, SEC-13,
   OPS-04..05, ADM-12, ENG-13, ENG-25, MEM-02), NFR-04 met and NFR-05's target on
-  the reference hardware, SEC-05's transcript rows, an
-  ingest of a resumed source whose cost is linear in what is new (NFR-05),
-  SEC-26 in part (the trusted-only export as a widening principal act with its
-  review step), SEC-12's flag row (with PRV-07), SEC-17's recorded review and release
-  gate, the rest of ENG-22, ENG-23's migration tests, ENG-15's NFR-05 target on
-  the reference hardware, full §11, external review, pilot; 2.0 adds the
-  remaining P1 rows of the 2.0 change, LANE-20 included, but not LANE-17,
-  LANE-19, LANE-21, VIEW-20 and VIEW-21, which need the room view, results or
-  worktree checkpoints and come in M7 (a planned check's result, bound by
-  REC-27's worktree matches, excepted: it comes in M1)
+  the reference hardware, an ingest of a resumed source whose cost is linear in
+  what is new (NFR-05), SEC-26 in part (the trusted-only export as a widening
+  principal act with its review step), SEC-12's flag row (with PRV-07), SEC-17's
+  recorded review and release gate, the rest of ENG-22, ENG-23's migration
+  tests, ENG-15's NFR-05 target on the reference hardware, full §11, external
+  review, pilot; 2.0 adds the remaining P1 rows of the 2.0 change, LANE-20
+  included, but not LANE-17, LANE-19, LANE-21, VIEW-20 and VIEW-21, which need
+  the room view, results or worktree checkpoints and come in M7 (a planned
+  check's result, bound by REC-27's worktree matches, excepted: it comes in M1)
 - Exit criteria: Definition of done (§11.2); §11.2 pilot: two weeks of many
   concurrent agents
 

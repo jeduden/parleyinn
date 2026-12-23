@@ -49,19 +49,18 @@ ENG-25, the §11 evaluation, the external review and the pilot.
    none to cite
 9. M5's initial targets (§12.3): freeze §11's evaluation targets from
    the evaluation's results, removing their † and their §12.3 row
-10. Windowed ingest and resumed sources, deferred from M1 by the user's final
-    ruling after the review gate's blockers: quadratic cost, capture poll
-    latency. SEC-05 is done: ingest and live capture read a source in windows
-    of whole lines (64 MiB) and record each before they read the next, and by
-    the user's ruling of 22 December 2026 a longer line may be held whole
-    while it is redacted and classified. Still open:
+10. Resumed sources, deferred from M1 by the user's final ruling after the
+    review gate's blockers: quadratic cost, capture poll latency. SEC-05 is
+    done: ingest and live capture read a source in windows of whole lines
+    (8 MiB) and record each before they read the next, and a longer line is
+    redacted and classified a chunk at a time and streamed to the payload
+    store, never held whole. Still open:
 
   - recall latency (NFR-03, I9) never waits on a transcript poll
   - an ingest of a resumed source costs linear in what is new: persist the
       hasher, classifier and identifier state in the store (today it re-hashes
       the consumed prefix, replays the classifier from byte 0 and re-learns
       identifiers on each call), against NFR-01 and NFR-05
-  - the purge reader still reads a source whole
 
 11. PRV-14 stays `@pending` (user's ruling, M1): close its ambiguous-run
     race in code, so a call that arrives before the server read both runs'
@@ -71,8 +70,9 @@ ENG-25, the §11 evaluation, the external review and the pilot.
 ## Acceptance Criteria
 
 - [ ] The §11.2 definition of done holds
-- [x] `@SEC-05` is off `@pending` and passing: a line past the payload
-  threshold is recorded whole, and a source is read in bounded windows
+- [x] `@SEC-05` is off `@pending` and passing: a transcript line past the
+  payload threshold is streamed to the payload store, no event is lost to a
+  long line (I1), and a source is read in bounded windows
 - [ ] Recall never waits on a transcript poll, and the ingest of a resumed
   source costs no more than the bytes it adds, within NFR-01 and NFR-05
 - [ ] `@PRV-14` is off `@pending` and passing with no settle in its binding

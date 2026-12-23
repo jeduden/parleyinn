@@ -73,16 +73,11 @@ s).
 
 - Pri: P0
 - Ver: T
-- Traces: I1, I9
+- Traces: I9
 
-ParleyInn MUST enforce input limits: hook stdin ≤ 1 MiB and JSON nesting depth ≤
-64. A transcript line MAY be kept whole in memory while it is redacted and
-classified, whatever its length; content above the payload threshold MUST go to
-the payload store. The line has no ceiling, because redacting it in pieces would
-risk missing a secret and refusing it would lose it (I1). No hook reads a
-transcript's lines, so a long line adds nothing to a hook budget (I9).
-[ADR-2612230415](../adr/ADR-2612230415-long-transcript-lines-held-whole.md)
-records this decision.
+ParleyInn MUST enforce input limits: hook stdin ≤ 1 MiB, JSON nesting depth ≤
+64, and transcript lines above the payload threshold MUST be streamed to the
+payload store rather than kept in memory.
 
 ### SEC-06
 
