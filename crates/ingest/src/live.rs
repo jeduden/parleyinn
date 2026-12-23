@@ -159,6 +159,11 @@ fn gained(home: &Home, path: &Path, complete: u64) -> Result<bool, IngestError> 
             .pending(&session.harness_session)
             .iter()
             .any(|h| h.observation.offset.is_none_or(|o| o <= complete));
+    // A line past the position is gain enough: the prefix is not read
+    // to say so.
+    if position.offset < complete {
+        return Ok(true);
+    }
     // A position past the complete lines is another ingest's, ahead,
     // unless what it consumed changed: a new transcript generation.
     // The bytes of each purged line count as zeros (SEC-31).
@@ -170,7 +175,7 @@ fn gained(home: &Home, path: &Path, complete: u64) -> Result<bool, IngestError> 
         })?;
     let rewritten = prefix != Some(position.prefix);
 
-    Ok(position.offset < complete || rewritten || (held && position.offset == complete))
+    Ok(rewritten || (held && position.offset == complete))
 }
 
 #[cfg(test)]

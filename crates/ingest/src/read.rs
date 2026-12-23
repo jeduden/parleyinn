@@ -315,10 +315,32 @@ pub fn windows(
 ///
 /// Fails when the file cannot be opened or read.
 pub fn complete_end(path: &Path, limit: Option<usize>) -> io::Result<u64> {
-    complete_end_of(
-        BufReader::with_capacity(BUFFER_BYTES, regular_file(path)?),
-        limit,
-    )
+    let mut file = regular_file(path)?;
+    // With no line to stop at, the last line break is looked for from
+    // the end, so a poll reads only the tail of what it has seen.
+    match limit {
+        None => last_break(&mut file),
+        Some(_) => complete_end_of(BufReader::with_capacity(BUFFER_BYTES, file), limit),
+    }
+}
+
+/// The offset just past the last line break `source` holds, 0 with
+/// none, read back from its end.
+fn last_break(source: &mut (impl Read + Seek)) -> io::Result<u64> {
+    let mut end = source.seek(SeekFrom::End(0))?;
+    let mut buffer = vec![0; BUFFER_BYTES];
+    while end > 0 {
+        let size = usize::try_from(end).map_or(BUFFER_BYTES, |e| e.min(BUFFER_BYTES));
+        let start = end - size as u64;
+        source.seek(SeekFrom::Start(start))?;
+        source.read_exact(&mut buffer[..size])?;
+        if let Some(at) = buffer[..size].iter().rposition(|&b| b == b'\n') {
+            return Ok(start + at as u64 + 1);
+        }
+        end = start;
+    }
+
+    Ok(0)
 }
 
 /// [`complete_end`] of `reader`'s bytes.

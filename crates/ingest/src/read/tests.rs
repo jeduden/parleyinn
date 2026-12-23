@@ -339,3 +339,44 @@ fn the_windows_end_where_the_source_first_ended() {
         .collect();
     assert_eq!(first, [b"a\n".to_vec()]);
 }
+
+#[test]
+fn the_last_line_break_is_found_from_the_end_however_far_back() {
+    for (head, tail) in [(0, 0), (3, 5), (BUFFER_BYTES, BUFFER_BYTES * 2 + 1)] {
+        let mut bytes = vec![b'a'; head];
+        bytes.push(b'\n');
+        bytes.resize(head + 1 + tail, b'b');
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("t");
+        std::fs::write(&path, &bytes).unwrap();
+
+        assert_eq!(complete_end(&path, None).unwrap(), head as u64 + 1);
+        assert_eq!(complete_end(&path, Some(9)).unwrap(), head as u64 + 1);
+        std::fs::write(&path, &bytes[..head]).unwrap();
+        assert_eq!(complete_end(&path, None).unwrap(), 0);
+    }
+}
+
+/// A reader that gives one chunk and then fails.
+struct Breaking(bool);
+
+impl Read for Breaking {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if std::mem::replace(&mut self.0, true) {
+            return Err(io::Error::other("broken"));
+        }
+        buf[..2].copy_from_slice(b"a\n");
+        Ok(2)
+    }
+}
+
+#[test]
+fn a_read_that_fails_is_an_error_never_an_early_end() {
+    let lines = complete_end_of(BufReader::new(Breaking(false)), None);
+    let windows: io::Result<Vec<_>> = Windows::new(BufReader::new(Breaking(false)), 0, 0).collect();
+    let long: io::Result<Vec<_>> = Windows::new(BufReader::new(Breaking(false)), 0, 1).collect();
+
+    assert_eq!(lines.unwrap_err().to_string(), "broken");
+    assert_eq!(windows.unwrap_err().to_string(), "broken");
+    assert_eq!(long.unwrap_err().to_string(), "broken");
+}
