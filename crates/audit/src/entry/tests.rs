@@ -224,6 +224,7 @@ fn each_counter_of_the_result_receipt_check_has_its_name() {
         Counter::ResultReceiptRecordUnread.as_str(),
         "result_receipt_record_unread"
     );
+    assert_eq!(Counter::RunEndUnread.as_str(), "run_end_unread");
 }
 
 #[test]

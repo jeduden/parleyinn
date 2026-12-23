@@ -316,6 +316,9 @@ pub enum Counter {
     /// which it leaves out so it can only leave a result unbound or a gap
     /// (ENG-42, REC-29, I6).
     ResultReceiptRecordUnread,
+    /// `parinn landmark list` left out a recorded run end that does not
+    /// read, so it closes no span (LMK-01, I6).
+    RunEndUnread,
 }
 
 impl Counter {
@@ -408,6 +411,7 @@ impl Counter {
             Self::HookOrderNotTaken => "hook_order_not_taken",
             Self::ResultReceiptOtherTree => "result_receipt_other_tree",
             Self::ResultReceiptRecordUnread => "result_receipt_record_unread",
+            Self::RunEndUnread => "run_end_unread",
         }
     }
 }

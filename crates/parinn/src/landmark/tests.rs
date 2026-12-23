@@ -92,6 +92,22 @@ fn a_run_end_that_does_not_read_is_reported_and_no_device_key_fails() {
     let (code, _, err) = process.invoke(&["landmark", "list"], &DEV);
     assert_eq!(code, crate::EXIT_OK, "{err}");
     assert!(err.contains("1 recorded run ends do not read"), "{err}");
+    let counted: Vec<_> = crate::tests::audited(&process)
+        .into_iter()
+        .filter(|e| e.counter.as_deref() == Some("run_end_unread"))
+        .collect();
+    assert_eq!(counted.len(), 1, "{counted:?}");
+    assert_eq!(counted[0].operation, "landmark list");
+
+    // The list is still printed when the audit log takes no entry (I9).
+    let audit = process.parinn_home().join("audit");
+    std::fs::remove_dir_all(&audit).unwrap();
+    std::fs::write(&audit, "").unwrap();
+    crate::tests::set_mode(&audit, 0o600);
+    let (code, out, err) = process.invoke(&["landmark", "list"], &DEV);
+    assert_eq!(code, crate::EXIT_OK, "{err}");
+    assert!(!out.is_empty(), "{err}");
+    std::fs::remove_file(&audit).unwrap();
 
     rusqlite::Connection::open(process.parinn_home().join("store.db"))
         .unwrap()

@@ -7,6 +7,7 @@
 use std::io::Write;
 
 use administration::node::Node;
+use audit::entry::{Counter, Kind, Occurrence};
 use ingest::run_end;
 use ingest::spans::{Span, derive};
 use record::id::Address;
@@ -49,6 +50,17 @@ pub(crate) fn landmark(
         Ok(read) => read,
         Err(e) => return store_failed(ctx, "landmark list", &e, stderr),
     };
+    for _ in 0..unread {
+        crate::logged(
+            "audit an unread run end",
+            ctx.audit(&Occurrence::Degraded {
+                kind: Kind::Dropped,
+                counter: Counter::RunEndUnread,
+                operation: "landmark list",
+                detail: "a recorded run end does not read and closes no span",
+            }),
+        );
+    }
     if unread > 0 {
         let _ = writeln!(
             stderr,
