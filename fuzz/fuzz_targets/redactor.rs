@@ -1,14 +1,18 @@
 //! ENG-07, SEC-08: the redactor on hostile transcript lines. The input
 //! is redacted as a line and as text, after the harness account
-//! identifiers are learnt from it; the redactor must never panic, and
-//! no AWS access key may survive a line's redaction.
+//! identifiers are learnt from it; the redactor must never panic, no AWS
+//! access key may survive a line's redaction, and a line redacted a few
+//! bytes at a time, as a long one is (SEC-05), must read as it does
+//! redacted whole.
 #![no_main]
 
+use std::io::Cursor;
 use std::sync::OnceLock;
 
 use libfuzzer_sys::fuzz_target;
 use redaction::Redactor;
 use redaction::account::HarnessAccountIdentifiers;
+use redaction::stream::Chunking;
 
 /// The rule set and one principal's pattern, compiled once per process.
 fn base() -> Option<&'static Redactor> {
@@ -20,6 +24,24 @@ fn base() -> Option<&'static Redactor> {
     })
     .as_ref()
 }
+
+/// The rule set and a principal's pattern whose match may be longer than
+/// any buffer, compiled once per process.
+fn far() -> Option<&'static Redactor> {
+    static FAR: OnceLock<Option<Redactor>> = OnceLock::new();
+    FAR.get_or_init(|| {
+        Redactor::new(&[r"BEGIN[\s\S]*?END".to_owned()])
+            .ok()
+            .map(|(r, _)| r)
+    })
+    .as_ref()
+}
+
+/// Buffers so small that most lines are longer.
+const SMALL: Chunking = Chunking {
+    chunk: 16,
+    overlap: 48,
+};
 
 fuzz_target!(|data: &[u8]| {
     let Ok(text) = std::str::from_utf8(data) else {
@@ -41,4 +63,13 @@ fuzz_target!(|data: &[u8]| {
         line.text
     );
     let _ = redactor.redact_text(text);
+    for redactor in [Some(&redactor), far()].into_iter().flatten() {
+        let line = redactor.redact_line(text);
+        let mut sink = Cursor::new(Vec::new());
+        let streamed = redactor.redact_stream(&mut Cursor::new(data), &mut sink, SMALL);
+        assert!(streamed.is_ok(), "a line in memory is read and written");
+        if streamed.is_ok_and(|s| !s.limited) && !line.limited {
+            assert_eq!(String::from_utf8_lossy(sink.get_ref()), line.text);
+        }
+    }
 });
