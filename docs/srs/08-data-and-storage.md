@@ -87,6 +87,19 @@ hook's or an MCP call's value, enters the record as a string, unchanged but for
 redaction, so a float or a large integer in it is kept digit for digit, never as
 a number of the structured value **(N)**.
 
+A decoder reads its bytes as hostile, whoever wrote them. Before it builds the
+value, it MUST refuse arrays and maps nested more than 192 deep, a declared
+length or element count that runs past the bytes that are there, and an
+encoding longer than 64 MiB, the bytes of the strings and byte fields in event
+content not counted, and it MUST NOT reserve memory by a declared length or
+count it has not checked **(N)**. An encoder MUST refuse a value whose encoding
+a decoder would refuse **(N)**. So that no limit loses event content (I1),
+ParleyInn MUST give event content a shape within these limits, whatever its
+source: what it did not write stays a string, as above, however deeply nested
+or long its text **(N)**. A string or byte field of event content that takes
+an encoding past 64 MiB MUST be written, hashed, checked and read in parts,
+never kept whole in memory **(N)**.
+
 The audit chain (OPS-02) MUST use the JSON Canonicalization Scheme (RFC 8785)
 over a documented field set, with SHA-256 **(N)**. Result receipts, which the
 code writes as RFC 8785 JSON today, harness input and MCP stay JSON.
