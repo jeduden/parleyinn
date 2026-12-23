@@ -6,6 +6,8 @@
 //! set and its encoding in `meta` (§8.3), and refuses a store of a
 //! newer version before anything in it changes (ADM-05).
 //!
+//! - [`Store::copy_to`]: a consistent copy of the store for a backup
+//!   (ADM-06).
 //! - [`payload`]: content above the payload threshold, kept in the
 //!   payload store beside `store.db` (REC-09).
 //! - [`hook`]: the hook observations and prompt commitments the hook
@@ -18,6 +20,7 @@
 //! - [`index`]: the search index over event text, kept in the append
 //!   transaction and searched under a deadline (REC-11, RCL-02).
 
+mod copy;
 pub mod hook;
 mod index_and_seats;
 mod integrity;
@@ -179,6 +182,9 @@ pub enum StoreError {
     /// are recorded already: the append is refused whole, for the caller
     /// to read the source again (REC-06, REC-13).
     PositionMoved { source: i64 },
+    /// A purge has steps still to finish, so a copy made now could hold
+    /// what it erases (SEC-31).
+    PurgePending,
     /// The store has no search index: one a parinn that never wrote to
     /// it made.
     NoIndex,
@@ -241,6 +247,9 @@ impl fmt::Display for StoreError {
                 f,
                 "another ingest moved the ingest position of transcript source {source} first"
             ),
+            Self::PurgePending => {
+                f.write_str("a purge is pending: run parinn rebuild to finish it")
+            }
             Self::NoIndex => f.write_str("the store has no search index: open it for writing once"),
             Self::Cancelled => f.write_str("the search ran past its deadline and was cancelled"),
         }
