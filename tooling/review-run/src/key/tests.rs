@@ -338,3 +338,21 @@ fn the_schema_is_the_third_so_no_answer_stored_unchecked_for_coverage_is_reused(
     // is reused, so every stored answer read its whole diff.
     assert_eq!(SCHEMA, "review-run answer key 3");
 }
+
+#[test]
+fn a_changed_skill_changes_the_key_of_the_agent_that_names_it() {
+    let dir = workdir();
+    let agent = ".claude/agents/lang-markdown.md";
+    let named = fs::read_to_string(dir.path().join(agent))
+        .unwrap()
+        .replace("maxTurns: 20\n", "maxTurns: 20\nskills: checks\n");
+    write(dir.path(), agent, &named);
+    write(dir.path(), ".claude/skills/checks/SKILL.md", "v1\n");
+    let before = all(&keys(dir.path()));
+
+    write(dir.path(), ".claude/skills/checks/SKILL.md", "v2\n");
+    let after = all(&keys(dir.path()));
+
+    let changed: Vec<bool> = before.iter().zip(&after).map(|(a, b)| a != b).collect();
+    assert_eq!(changed, [false, false, true, false, true]);
+}

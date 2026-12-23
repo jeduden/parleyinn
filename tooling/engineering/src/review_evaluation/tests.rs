@@ -536,3 +536,30 @@ fn a_severity_word_graded_otherwise_is_named() {
         ]
     );
 }
+
+#[test]
+fn a_named_skill_loads_with_its_component() {
+    let dir = testkit::TempDir::new().unwrap();
+
+    let problems = named_skill_loads(dir.path()).unwrap();
+
+    assert!(problems.is_empty(), "{problems:?}");
+}
+
+#[test]
+fn a_named_skill_check_names_a_tree_it_cannot_write() {
+    let dir = testkit::TempDir::new().unwrap();
+    let blocked = dir.path().join("file");
+    std::fs::write(&blocked, "").unwrap();
+
+    let err = named_skill_loads(&blocked).unwrap_err();
+
+    assert!(err.starts_with("write "), "{err}");
+}
+
+#[test]
+fn unheld_names_each_check_that_does_not_hold() {
+    let held = [(true, "a"), (false, "b"), (false, "c")];
+
+    assert_eq!(unheld(&held), ["b", "c"]);
+}

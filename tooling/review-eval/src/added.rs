@@ -57,7 +57,7 @@ pub fn copy(
 
 /// Whether `rel` names a regular file under `tree` that no link leads
 /// to: each directory on its way there is one, not a link to another.
-fn regular(tree: &Path, rel: &Path) -> bool {
+pub(crate) fn regular(tree: &Path, rel: &Path) -> bool {
     let is = |path: &Path, kind: fn(&fs::Metadata) -> bool| {
         tree.join(path).symlink_metadata().is_ok_and(|m| kind(&m))
     };
