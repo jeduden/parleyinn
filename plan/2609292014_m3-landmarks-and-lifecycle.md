@@ -167,7 +167,17 @@ steps say until then. Whether a call still ran when a background-end
 line was written is read from the lines' timestamps. The envelope and
 limits of `landmark_list` come with phase 5. A typed line the record
 does not classify `user`, such as a nested harness session's, starts a
-tool turn (PRV-15).
+tool turn (PRV-15), and the list leaves out spans holding a quarantined
+event and counts the lines a purge erased.
+
+Left for later phases: the list derives its spans on every call, reading
+the device seat's log and each own run's twice, so phase 5's
+`landmark_list` needs them kept, not re-derived per call (NFR-03). Each
+line's marks are parsed from its text on every read, unbenchmarked
+(NFR-04). `ended_by` walks a run's subagent runs per background-end
+line. A writer whose lines name no harness session holds no span.
+LANE-14's list of turn triggers names no tool call; settle that with
+LANE-14.
 
 ## Phase 5: Sanitized landmarks
 

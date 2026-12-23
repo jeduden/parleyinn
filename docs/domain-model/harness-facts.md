@@ -114,24 +114,26 @@ It changes only harness configuration, under I7.
   (REC-28).
 - **Turn**: One exchange between the harness and the model, from an input to
   the model reply that ends it. A **tool turn** is a turn whose input a run's
-  tool call supplied (PRV-15); a nested harness session's prompt is one,
-  and, whatever its line tells, its span starts as a tool turn, as does that
-  of any typed line the record does not classify `user` (LMK-01). A **turn
-  end** is that reply: one that stops for no tool call and no harness pause. A
-  **subagent end** is a subagent's `subagent_result` event (REC-19) or, for one
-  run in the background, the completion event of the background-end line naming
-  it while neither it nor a run below it runs a call in the background (LMK-01,
-  REC-29). A **user turn** is the turn that text typed at the harness's own
-  input starts (its prompt, or the terminal the launcher hosts): a person's
-  message in `interactive` deployment mode, a pipeline's in `automation`. A
-  line the launcher carried in starts no user turn: the launcher records the
-  carried text's commitment as its **turn trigger** (what started a turn,
-  LANE-14). Only that typed text is `user`, trusted only when matched to the
-  prompt commitment of the text a `UserPromptSubmit` hook got and its hook
-  handler found the attended mark (PRV-04), while no run on the node leaves R3
-  or R8 open (PRV-08). Other free text the harness writes or adds to the
-  model's input is `harness_text`, never `user` and never trusted, unless it is
-  a turn's model reply, a tool result, a file's or an MCP server's text or a
+  tool call supplied (PRV-15); a nested harness session's prompt is one. A span
+  also starts as a tool turn at any typed line the record does not classify
+  `user`, such as a launcher-carried one or one of a harness session whose
+  ancestry is unobserved, which shows only that no user turn is proven, not
+  that a tool call supplied it (LMK-01). A **turn end** is that reply: one that
+  stops for no tool call and no harness pause. A **subagent end** is a
+  subagent's `subagent_result` event (LMK-01) or, for one run in the
+  background, the completion event of the background-end line naming it while
+  neither it nor a run below it runs a call in the background (LMK-01, REC-29).
+  A **user turn** is the turn that text typed at the harness's own input starts
+  (its prompt, or the terminal the launcher hosts): a person's message in
+  `interactive` deployment mode, a pipeline's in `automation`. A line the
+  launcher carried in starts no user turn: the launcher records the carried
+  text's commitment as its **turn trigger** (what started a turn, LANE-14).
+  Only that typed text is `user`, trusted only when matched to the prompt
+  commitment of the text a `UserPromptSubmit` hook got and its hook handler
+  found the attended mark (PRV-04), while no run on the node leaves R3 or R8
+  open (PRV-08). Other free text the harness writes or adds to the model's
+  input is `harness_text`, never `user` and never trusted, unless it is a
+  turn's model reply, a tool result, a file's or an MCP server's text or a
   subagent's report (PRV-08, PRV-15, PRV-03). A nested harness session's
   prompt, which a run's tool call supplied, is never a user turn.
 - **Compaction**: The harness replacing earlier context with a compaction
