@@ -270,19 +270,52 @@ pub fn hmac_sha256(key: &[u8], message: &[&[u8]]) -> Digest {
 /// HMAC-SHA-384 (RFC 2104) of `message`, given in parts, under `key`.
 #[must_use]
 pub fn hmac_sha384(key: &[u8], message: &[&[u8]]) -> RecordDigest {
-    let mut block = [0u8; BLOCK_384];
-    if key.len() > BLOCK_384 {
-        block[..48].copy_from_slice(RecordDigest::of(&[key]).as_bytes());
-    } else {
-        block[..key.len()].copy_from_slice(key);
+    let mut hmac = HmacSha384::new(key);
+    for part in message {
+        hmac.update(part);
     }
-    let pad = |byte: u8| block.map(|k| k ^ byte);
-    let (inner_pad, outer_pad) = (pad(0x36), pad(0x5c));
-    let mut inner: Vec<&[u8]> = vec![&inner_pad];
-    inner.extend_from_slice(message);
-    let inner = RecordDigest::of(&inner);
 
-    RecordDigest::of(&[&outer_pad, inner.as_bytes()])
+    hmac.finish()
+}
+
+/// HMAC-SHA-384 of a message fed a piece at a time: [`hmac_sha384`] of
+/// the pieces joined.
+pub struct HmacSha384 {
+    inner: Sha384,
+    outer_pad: [u8; BLOCK_384],
+}
+
+impl HmacSha384 {
+    /// HMAC under `key` of nothing yet.
+    #[must_use]
+    pub fn new(key: &[u8]) -> Self {
+        let mut block = [0u8; BLOCK_384];
+        if key.len() > BLOCK_384 {
+            block[..48].copy_from_slice(RecordDigest::of(&[key]).as_bytes());
+        } else {
+            block[..key.len()].copy_from_slice(key);
+        }
+        let mut inner = Sha384::new();
+        inner.update(block.map(|k| k ^ 0x36));
+
+        Self {
+            inner,
+            outer_pad: block.map(|k| k ^ 0x5c),
+        }
+    }
+
+    /// Takes the next piece of the message.
+    pub fn update(&mut self, bytes: &[u8]) {
+        self.inner.update(bytes);
+    }
+
+    /// The HMAC of every piece taken.
+    #[must_use]
+    pub fn finish(self) -> RecordDigest {
+        let inner: [u8; 48] = self.inner.finalize().into();
+
+        RecordDigest::of(&[&self.outer_pad, &inner])
+    }
 }
 
 /// SHA-256 over bytes fed a piece at a time, readable after each: the
