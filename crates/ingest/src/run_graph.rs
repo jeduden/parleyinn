@@ -75,22 +75,28 @@ impl Graph {
     /// Takes in what the log of `writer`, which ends in `run`, now holds
     /// of it.
     pub(crate) fn hold(&mut self, run: &RunKey, writer: WriterId, held: Held) {
-        let was_ended = run.agent_id.is_none() && self.ended(run);
-        self.held
-            .entry(run.clone())
-            .or_default()
-            .insert(writer, held);
-        self.changed.insert(run.clone());
-        if run.agent_id.is_none() && !was_ended && self.ended(run) {
-            self.changed.extend(self.held.keys().cloned());
-        }
+        self.rehold(run, |writers| {
+            writers.insert(writer, held);
+        });
     }
 
     /// Drops what the log of `writer` held of `run`, which it no longer
     /// ends in.
     pub(crate) fn leave(&mut self, run: &RunKey, writer: WriterId) {
-        if let Some(writers) = self.held.get_mut(run) {
+        self.rehold(run, |writers| {
             writers.remove(&writer);
+        });
+    }
+
+    /// Changes which writers' logs end in `run`, and so its last event
+    /// and, for a main run, maybe whether its harness session ended,
+    /// which bears on each of its runs.
+    fn rehold(&mut self, run: &RunKey, change: impl FnOnce(&mut BTreeMap<WriterId, Held>)) {
+        let was_ended = run.agent_id.is_none() && self.ended(run);
+        change(self.held.entry(run.clone()).or_default());
+        self.change_up(run);
+        if run.agent_id.is_none() && !was_ended && self.ended(run) {
+            self.changed.extend(self.held.keys().cloned());
         }
     }
 
@@ -139,13 +145,15 @@ impl Graph {
                     .entry(call.clone())
                     .or_default()
                     .insert(subagent.clone());
-                self.in_background(run, call, marks.at.as_ref());
+                // A continuing call orders nothing (LMK-01), so it keeps
+                // no run from ending.
                 if *continued {
                     self.continuations
                         .entry(subagent)
                         .or_default()
                         .push(mention());
                 } else {
+                    self.in_background(run, call, marks.at.as_ref());
                     self.claim(&subagent, call);
                 }
             }
