@@ -92,7 +92,9 @@ summary: >-
   commit's result receipt, run as its own tool call of the editing run (ENG-42).
   The **list of checks** is the file on the default branch that names each check
   a result receipt answers, one **check entry** to a line: the check's name, its
-  command and, where it has one, its declaration for reuse (ENG-42). A check
+  command and, where it has one, its declaration for reuse: that the check's
+  answer turns on no service, local or remote, and on no clock or chance
+  (ENG-42). A check
   entry's digest, its **entry digest**, is the SHA-256 of that line's bytes
   without its line feed, so a result binds to the exact check entry it ran under
   and a changed command is another check entry (ENG-42).
@@ -121,20 +123,25 @@ summary: >-
   are not fully recorded. It counts as a `claim` (LANE-05).
 - **File-access report**: What one execution of a check opened, looked up,
   probed and listed, the programs it started, and whether that tracking was
-  complete (ENG-48). A program the repository owns writes it; the core only
-  reads it (I4). A check run so that its report is written is **watched**.
+  complete (ENG-48). The watch program writes it; the core only reads it (I4).
+  A check run so that its report is written is **watched**.
+- **Watch program**: The repository's program that runs one check watched and
+  writes its file-access report (ENG-48). It is no component and ships in no
+  release (ADR-2612231100).
 - **Input list**: The facts a passing check's pass rests on, taken from its
   file-access report: each file it opened and each program it started with a
   digest of its contents, each name it looked up or probed with what it found,
   each folder it listed with the names in it, its command and the environment it
-  was given (ENG-48). It is no part of the record, which holds its digest.
+  was given (ENG-48). The record holds its digest, not the list; a result
+  receipt carries the list.
 - **Restricted check**: A check run so that it can open only the files of one
   input list (ENG-48).
 - **Reused pass**: A check's earlier pass answering for a tree it did not run
-  on, because every fact of its input list holds there, always marked as reused
-  (ENG-48). On a node it answers with the result of an earlier own check of
-  that node; on the forge's CI it is an earlier CI run's pass, a forge report
-  and no result. Reuse never raises an evidence class (§1.2).
+  on, because every fact of its input list holds there and its check entry
+  declares what ENG-42 asks for reuse, always marked as reused (ENG-48). On a
+  node it answers with the result of an earlier own check of that node; on the
+  forge's CI it is an earlier CI run's pass, a forge report and no result.
+  Reuse never raises an evidence class (§1.2).
 - **Witness check**: A check re-run through the launcher, outside any agent
   context, on a fresh checkout of the exact commit, by a node whose **git
   identity** (the author and commit-signing identities its git configuration
