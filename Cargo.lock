@@ -951,6 +951,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "kept-passes"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+ "testkit",
+]
+
+[[package]]
 name = "key"
 version = "0.0.0"
 dependencies = [
@@ -1985,6 +1995,16 @@ checksum = "29790946404f91d9c5d06f9874efddea1dc06c5efe94541a7d6863108e3a5e4b"
 dependencies = [
  "same-file",
  "winapi-util",
+]
+
+[[package]]
+name = "watch-program"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+ "testkit",
 ]
 
 [[package]]

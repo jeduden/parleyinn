@@ -41,6 +41,15 @@ summary: >-
   random bits its create room act fixes, never chosen; a create room act whose
   seat's first key does not derive the room id it names is void and shown
   (LANE-35).
+- **Review seat**: Not a third seat kind: a run seat or a device seat of a
+  reviewer's principal in a review room only, never in the work room it reads
+  (LANE-37). Its posts stay untrusted for the work room's agents, and no trust
+  grant covers one, whichever seat wrote it (LANE-40, ADR-2612220750). This is
+  stricter than I2 allows, which would trust such a post from a certified device
+  seat for its principal's own agents, and widens nothing.
+- **Feeder seat**: An optional run seat of the work room whose signed room acts
+  and posts only narrow what a review feed forwards; the feed classes are its
+  ceiling, and its posts never cross a review feed (LANE-39).
 - **Seat id**: A seat's id, derived from the room id and the seat's first key.
   Nobody chooses it.
 - **Algorithm set**: The signature algorithms a key or a composite of
