@@ -9,15 +9,16 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
 
 ## Unreleased
 
-- A segment of a format version this `parinn` does not support is
-  refused and never rewritten (REC-21): `parinn verify` checks the
-  supported segments, exits 3, and audits and counts each refusal under
-  `segment_refused`. The first refusal of a writer for
-  a reason is recorded as a segment refusal event in the node's device
-  seat. `parinn rebuild`
-  leaves the refused segment out. `parinn status --json` lists refused
-  segments under `segments.unsupported`, which replaces
-  `segments.newer`.
+- A segment of an unsupported format version is refused, left unchanged
+  and recorded once per writer (REC-21). `parinn status --json` lists it
+  as `segments.unsupported`, no longer `segments.newer`.
+- Each structured log line has `time`, `level` and `msg` at its top
+  level; the message is no longer `fields.message`. The new settings key
+  `structured_log.destination` (`file`, the default, or `stderr`) sends
+  a command's structured log to stderr, except a hook handler's, which
+  goes only to `logs/parinn.jsonl` and now logs the handler's failures
+  to read a transcript. No repository configuration can set it. OPS-05
+  is met.
 - Every stored public key, signature and key seed names its signature
   algorithm, as `ed25519:<hex>`, and a seat certificate and a key event
   hold a signature list (ADR-2612061900). A key or signature that names
@@ -103,6 +104,11 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
   current version.
   `parinn pin list` shows each pin's address and version, and `--json`
   replaces `seq` with `address`, `version` and `versions`.
+- `parinn configuration accept` no longer adds a configuration pin's
+  declared text again after `parinn pin edit` or `parinn pin unpin`, as
+  long as the last acceptance declared that text under the same slot and
+  the last pin added with it has the declared pin type and pin priority
+  (PIN-01).
 
 ## v0.2.0, 5 December 2026
 
@@ -120,32 +126,31 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
   which takes each harness session's session binding, for a newly
   recorded planned check's result to bind; without them such a result
   stays a `claim`.
-- A result receipt's results are taken from the record of every run
-  its node recorded (ENG-42, ENG-44). `plan --checks LIST --script PATH
+- A result receipt's results are taken from the record of every run its
+  node recorded (ENG-42, ENG-44). `plan --checks LIST --script PATH
   --program PATH [--os-user NAME]` prints each check's planned command,
   one Bash tool call; `make` finds each one's calls in those runs, byte
   for byte, each with its tool result's `is_error`, and signs the one
   that stands: bound to the receipt's tree before unbound, a failure
-  before a pass, then by writer id and seq. An earlier receipt it
-  cannot reuse stops no receipt and counts under
-  `result_receipt_not_reused`. Each result holds its name, entry
-  digest, whether it passed, its tree, its evidence class and whether
-  it was reused, and names no writer or event of the record. Each
-  result stays `claim` while its tree is unbound: `make` names each
-  one on stderr by its check's name with why, to run again, and never
-  prints its command, which `plan` gives, and
+  before a pass, then by writer id and seq. An earlier receipt it cannot
+  reuse stops no receipt and counts under `result_receipt_not_reused`.
+  Each result holds its name, entry digest, whether it passed, its tree,
+  its evidence class and whether it was reused, and names no writer or
+  event of the record. Each result stays `claim` while its tree is
+  unbound: `make` names each one on stderr by its check's name with why,
+  to run again, and never prints its command, which `plan` gives, and
   counts it under `result_receipt_unbound`. `make` first ingests every
   transcript, as `parinn ingest --all` does, and reads the record as one
-  snapshot; a transcript that fails to ingest, or a hook observation
-  not yet in the record, leaves every result unbound. A result binds
-  as an `own check` only when exactly one worktree match before its
-  call and one after both say `matches` for the receipt's commit and
-  tree (REC-27), and the record's structural links show that no other
-  tool call of any run in that worktree ran between them, none in the
-  background still runs, and no continued subagent is involved
-  (REC-28, REC-29); no timestamp orders anything. `check` refuses an own
-  check off the receipt's tree, compares an earlier receipt on every
-  entry, and counts each refusal and gap in the audit log under
+  snapshot; a transcript that fails to ingest, or a hook observation not
+  yet in the record, leaves every result unbound. A result binds as an
+  `own check` only when exactly one worktree match before its call and
+  one after both say `matches` for the receipt's commit and tree
+  (REC-27), and the record's structural links show that no other tool
+  call of any run in that worktree ran between them, none in the
+  background still runs, and no continued subagent is involved (REC-28,
+  REC-29); no timestamp orders anything. `check` refuses an own check
+  off the receipt's tree, compares an earlier receipt on every entry,
+  and counts each refusal and gap in the audit log under
   `result_receipt_refused` and `result_receipt_gap`. Upgrade notes: the
   receipt is format 2, which v0.1.0's `check` cannot read, nor this one
   v0.1.0's receipts; `make --results` is gone; copy
@@ -214,12 +219,11 @@ The first release.
   be split, and one that shrank yet stays past its limit must have its
   listed lines lowered, so a regrowth cannot hide; a listed file that
   fits, or is gone, must leave the size list, so it only shrinks
-  (ENG-34). The
-  review bundle's finding for a changed file past its limit stays a
-  nit. The drift registry, the review workflow check, the review
-  workflow and the reviewer evaluation's CLI tests were split under
-  their limits, with no change in behaviour; the review workflow's long
-  `run:` bodies are scripts under `scripts/`, which the ENG-28 and
+  (ENG-34). The review bundle's finding for a changed file past its
+  limit stays a nit. The drift registry, the review workflow check, the
+  review workflow and the reviewer evaluation's CLI tests were split
+  under their limits, with no change in behaviour; the review workflow's
+  long `run:` bodies are scripts under `scripts/`, which the ENG-28 and
   ENG-32 checks read as the steps' own text.
 - A specialist of the review reads only its own diff, or its part's,
   and a small context the review bundle writes for it, its class,
