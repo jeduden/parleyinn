@@ -9,6 +9,7 @@ use testkit::TempDir;
 use super::*;
 
 mod roots;
+mod run_ends;
 
 const SESSION: &str = "5e55a0de-0000-4000-8000-0000000000d1";
 pub(super) const HARNESS: u32 = 77;
@@ -976,18 +977,6 @@ fn a_rewritten_transcript_left_waiting_for_parinn_ingest_is_audited_once_per_wai
     std::fs::write(f.main(), format!("{}{}", line(8, None), line(1, None))).unwrap();
     running.poll();
     assert_eq!(waits(), 2, "a rewrite after that waits again");
-}
-
-#[test]
-fn run_ends_that_cannot_be_recorded_are_audited() {
-    let f = Fixture::new();
-    f.home.create().unwrap();
-    let mut running = f.running(Some(HARNESS), None);
-
-    // A home no node started in has no device seat to record them in.
-    running.record_run_ends();
-
-    assert_eq!(f.counted(), ["live_ingest_failed"]);
 }
 
 #[test]
