@@ -105,3 +105,18 @@ fn a_spool_whose_first_name_is_taken_takes_the_next() {
     let left: Vec<_> = std::fs::read_dir(dir.path()).unwrap().collect();
     assert_eq!(left.len(), 1, "its own name is gone, the other's stays");
 }
+
+#[test]
+fn a_read_that_found_other_bytes_is_said_as_a_change() {
+    let failed = || io::Error::other("no");
+    let path = Path::new("t.jsonl");
+
+    assert!(matches!(
+        unread(path, true, failed()),
+        IngestError::Changed { .. }
+    ));
+    assert!(matches!(
+        unread(path, false, failed()),
+        IngestError::Read { .. }
+    ));
+}

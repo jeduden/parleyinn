@@ -55,14 +55,7 @@ impl LongText {
             path: path.to_path_buf(),
         };
         let found = redactor.redact_stream(&mut source, &mut file, Chunking::default());
-        // Other bytes than were there before fail the read they are in.
-        let found = found.map_err(|e| {
-            if source.changed() {
-                changed()
-            } else {
-                failed(e)
-            }
-        })?;
+        let found = found.map_err(|e| unread(path, source.changed(), e))?;
         if !source.is(long.terminated, long.digest) {
             return Err(changed());
         }
@@ -103,6 +96,18 @@ impl LongText {
     /// The spool, to append from.
     pub(crate) fn file(&mut self) -> &mut File {
         &mut self.spool
+    }
+}
+
+/// Why the line of the transcript at `path` was not redacted: it
+/// `changed` while it was read, which fails that read, or the read or the
+/// spool failed with `e`.
+fn unread(path: &Path, changed: bool, e: io::Error) -> IngestError {
+    let path = path.to_path_buf();
+    if changed {
+        IngestError::Changed { path }
+    } else {
+        IngestError::Read { path, source: e }
     }
 }
 
