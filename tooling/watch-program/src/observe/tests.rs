@@ -339,3 +339,143 @@ fn a_message_to_any_other_family_is_a_service_call() {
     let got = observe(&["1 connect(3, {sa_family=AF_UNSPEC}, 16) = 0".to_owned()]);
     assert!(got.not_stored.is_empty());
 }
+
+fn details(accesses: &Accesses) -> Vec<&str> {
+    accesses
+        .not_stored
+        .iter()
+        .map(|n| n.detail.as_str())
+        .collect()
+}
+
+#[test]
+fn any_address_but_the_kernels_own_is_a_service_call() {
+    let unix = format!("{{sa_family=AF_UNIX, sun_path={}}}", x("/run/s"));
+    for line in [
+        format!("1 bind(3, {unix}, 8) = 0"),
+        "1 bind(3, {sa_family=AF_INET, sin_port=htons(0)}, 16) = 0".to_owned(),
+        format!("1 connect(3, {unix}, 8) = -1 ECONNREFUSED (no)"),
+        "1 connect(3, {sa_family=AF_INET6}, 28) = -1 ENETUNREACH (no)".to_owned(),
+        format!(
+            "1 connect(3, {{sa_family=AF_UNIX, sun_path=@{}}}, 8) = -1 ENOENT (no)",
+            x("a")
+        ),
+    ] {
+        let seen = observe(std::slice::from_ref(&line));
+
+        assert_eq!(reasons(&seen), [Reason::ServiceCall], "{line}");
+    }
+    for line in [
+        "1 bind(3, {sa_family=AF_NETLINK, nl_pid=0}, 12) = 0",
+        "1 connect(3, {sa_family=AF_UNSPEC}, 16) = 0",
+        "1 sendto(3, \"\\x61\", 1, 0, NULL, 0) = 1",
+    ] {
+        assert_eq!(reasons(&observe(&[line.to_owned()])), [], "{line}");
+    }
+    let unread = observe(&["1 connect(3, 0x10, 16) = -1 EFAULT (no)".to_owned()]);
+    assert_eq!(reasons(&unread), [Reason::TraceUnreadable]);
+}
+
+#[test]
+fn a_socket_nothing_has_is_an_absent_name() {
+    let seen = observe(&[format!(
+        "1 connect(3, {{sa_family=AF_UNIX, sun_path={}}}, 8) = -1 ENOENT (no)",
+        x("/run/none")
+    )]);
+
+    assert_eq!(reasons(&seen), []);
+    assert_eq!(seen.names["/run/none"], Some(false));
+}
+
+#[test]
+fn a_refusal_names_the_call_and_the_address_or_path_alone() {
+    let secret = x("secret");
+    let seen = observe(&[
+        format!(
+            "1 sendto(3, {secret}, 6, 0, {{sa_family=AF_UNIX, sun_path={}}}, 8) = 6",
+            x("/run/s")
+        ),
+        format!("1 sendmsg(3, {{msg_name={{sa_family=AF_INET}}, msg_iov=[{secret}]}}, 0) = 6"),
+        format!("1 ptrace(PTRACE_PEEKDATA, 2, {secret}) = 0"),
+        format!("1 newsyscall({secret}) = 0"),
+        format!(
+            "1 openat(AT_FDCWD, {}, O_WRONLY|O_CREAT, 0600) = 3",
+            x("/w/n")
+        ),
+        format!("1 unlink({}) = 0", x("/w/n")),
+    ]);
+
+    assert_eq!(
+        details(&seen),
+        [
+            "sendmsg AF_INET",
+            "sendto AF_UNIX /run/s",
+            "ptrace",
+            "newsyscall",
+            "unlink /w/n",
+        ]
+    );
+}
+
+#[test]
+fn a_descriptor_that_cannot_be_told_is_no_folder() {
+    for base in ["3", "3<\\xzz>", "AT_FDCWD<\\x2>"] {
+        let seen = observe(&[format!("1 openat({base}, {}, O_RDONLY) = 4", x("f"))]);
+
+        assert_eq!(reasons(&seen), [Reason::TraceUnreadable], "{base}");
+        assert!(seen.opened.is_empty(), "{base}");
+    }
+    let bare = observe(&[format!("1 openat(AT_FDCWD, {}, O_RDONLY) = 4", x("f"))]);
+    assert!(bare.opened.contains("/w/f"));
+}
+
+#[test]
+fn a_process_no_call_started_is_refused() {
+    let seen = observe(&[
+        "1 getcwd(\"\", 1) = 1".to_owned(),
+        format!("9 stat({}, {{}}) = 0", x("lost")),
+    ]);
+
+    assert_eq!(reasons(&seen), [Reason::TraceUnreadable]);
+    assert_eq!(details(&seen), ["process 9"]);
+}
+
+#[test]
+fn a_signal_to_a_process_outside_the_check_is_refused() {
+    let own = observe(&[
+        "1 clone3({flags=0}, 88) = 2".to_owned(),
+        "1 kill(2, SIGTERM) = 0".to_owned(),
+        "2 tgkill(2, 2, SIGABRT) = 0".to_owned(),
+        "1 kill(-2, 0) = 0".to_owned(),
+        "1 kill(0, SIGINT) = 0".to_owned(),
+    ]);
+    assert_eq!(reasons(&own), []);
+
+    for line in ["1 kill(77, 0) = -1 ESRCH (no)", "1 kill(-1, SIGTERM) = 0"] {
+        let seen = observe(&[line.to_owned()]);
+
+        assert_eq!(reasons(&seen), [Reason::ServiceCall], "{line}");
+    }
+}
+
+#[test]
+fn a_call_that_names_no_file_is_passed_over() {
+    let seen = observe(&[
+        "1 getcwd(\"\", 1) = 1".to_owned(),
+        "1 umask(022) = 18".to_owned(),
+        "1 exit_group(0) = ?".to_owned(),
+    ]);
+
+    assert_eq!(reasons(&seen), []);
+    assert!(seen.names.is_empty());
+}
+
+#[test]
+fn a_name_already_found_is_no_output_when_renamed_over() {
+    let seen = observe(&[
+        format!("1 stat({}, {{}}) = 0", x("in")),
+        format!("1 rename({}, {}) = 0", x("tmp"), x("in")),
+    ]);
+
+    assert!(!seen.outputs.contains("/w/in"), "{seen:?}");
+}

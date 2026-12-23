@@ -11,7 +11,7 @@ use std::time::UNIX_EPOCH;
 use sha2::{Digest, Sha256};
 
 use crate::observe::{Accesses, absolute, holder};
-use crate::program::{Needs, needs};
+use crate::program::{Needs, needs, open_file};
 use crate::report::{FileAccessReport, Found, Kind, Program, Reason};
 
 /// When the check started, as the file system stamps a change.
@@ -35,7 +35,7 @@ pub struct Resolved {
     /// Each link met, with the target it held.
     links: Vec<(String, String)>,
     pub path: String,
-    /// A link whose target is not text, so the walk is not the kernel's.
+    /// A link the walk could not follow as the kernel would.
     odd: Option<String>,
 }
 
@@ -55,14 +55,19 @@ pub fn resolve(path: &str) -> Resolved {
             continue;
         }
         let next = absolute(&at, &part);
-        // The kernel stops at forty links; so does this walk.
-        let target = (!volatile(&next) && links.len() < 40)
+        let target = (!volatile(&next))
             .then(|| fs::read_link(&next).ok())
             .flatten();
         let Some(target) = target else {
             at = next;
             continue;
         };
+        // The kernel stops at forty links; so does this walk.
+        if links.len() >= 40 {
+            odd = Some(next.clone());
+            at = next;
+            break;
+        }
         let Ok(target) = target.into_os_string().into_string() else {
             odd = Some(next.clone());
             at = next;
@@ -126,7 +131,7 @@ fn holds(folder: &Path, name: &str) -> bool {
 }
 
 fn digest(path: &str) -> io::Result<String> {
-    let mut file = fs::File::open(path)?;
+    let mut file = open_file(path)?;
     let mut hash = Sha256::new();
     let mut block = [0; 8192];
     loop {
@@ -138,15 +143,6 @@ fn digest(path: &str) -> io::Result<String> {
     }
     let bytes = hash.finalize();
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
-}
-
-/// Fails unless `path` leads to a file: reading a pipe may never end.
-fn regular(path: &str) -> io::Result<()> {
-    if fs::metadata(path)?.is_file() {
-        Ok(())
-    } else {
-        Err(io::Error::other("not a file"))
-    }
 }
 
 /// Devices whose reads hold no file of the machine's, and the names of
@@ -229,7 +225,7 @@ impl Inspector<'_> {
     fn follow(&mut self, path: &str) -> String {
         let resolved = resolve(path);
         if let Some(link) = resolved.odd {
-            self.unreadable(&link, &io::Error::other("link target is not text"));
+            self.unreadable(&link, &io::Error::other("link not followed"));
         }
         for (link, target) in resolved.links {
             if self.made(&link) {
@@ -274,7 +270,9 @@ impl Inspector<'_> {
 
     fn name(&mut self, path: &str, there: Option<bool>) {
         let path = self.follow(path);
-        let now = if volatile(&path) {
+        let now = if volatile(&path) && there == Some(false) {
+            absent()
+        } else if volatile(&path) {
             Found {
                 kind: Kind::Other,
                 mode: None,
@@ -321,7 +319,9 @@ impl Inspector<'_> {
     fn file(&mut self, path: &str) {
         let meta = fs::metadata(path);
         let special = meta.as_ref().is_ok_and(|m| !m.is_file() && !m.is_dir());
-        if special && !harmless(path) {
+        // Under /dev only the harmless devices are no file of another's.
+        let device = Path::new(path).starts_with("/dev");
+        if (special || device) && !harmless(path) {
             return self.report.refuse(Reason::SpecialFile, path);
         }
         // The running system's names come and go, and hold no digest.
@@ -354,6 +354,9 @@ impl Inspector<'_> {
         if self.made(&path) {
             return;
         }
+        if Path::new(&path).starts_with("/dev/shm") {
+            return self.report.refuse(Reason::SpecialFile, path);
+        }
         let mut names = BTreeSet::new();
         if !volatile(&path) {
             self.belongs(&path);
@@ -381,22 +384,22 @@ impl Inspector<'_> {
 
     fn program(&mut self, path: &str) {
         let path = self.follow(path);
+        // What runs from there may be any process's, and has no digest.
         if volatile(&path) {
-            return;
+            return self.report.refuse(Reason::SpecialFile, path);
         }
         let mut program = Program::default();
         if !self.made(&path) {
             self.belongs(&path);
             self.built_earlier(&path);
-            program.sha256 = regular(&path)
-                .and_then(|()| (self.digest)(&path))
+            program.sha256 = (self.digest)(&path)
                 .map_err(|e| self.unreadable(&path, &e))
                 .ok();
         }
         let mut next = path.clone();
         // The kernel follows at most four interpreters.
         for _ in 0..5 {
-            match regular(&next).and_then(|()| needs(&next)) {
+            match needs(&next) {
                 Ok(Needs::Interpreter(name)) => {
                     let Some(path) = self.needed(&name) else {
                         break;
@@ -463,7 +466,22 @@ pub fn inspect(
         .map(|n| resolve(n).path)
         .collect();
     let mut outputs = resolved(&accesses.outputs);
-    outputs.retain(|p| !(aliases.contains(p) && birth(p).is_ok_and(|born| born <= since)));
+    let mut untold = Vec::new();
+    outputs.retain(|p| {
+        if !aliases.contains(p) {
+            return true;
+        }
+        match birth(p) {
+            Ok(born) => born > since,
+            Err(e) => {
+                untold.push(format!("{p}: {e}"));
+                true
+            }
+        }
+    });
+    for detail in untold {
+        report.refuse(Reason::TraceUnreadable, detail);
+    }
     let mut inspector = Inspector {
         build: build.map(|folder| resolve(&absolute(start, &folder)).path),
         outputs,

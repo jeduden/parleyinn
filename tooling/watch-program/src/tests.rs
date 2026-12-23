@@ -40,7 +40,8 @@ fn a_variable_is_given_as_text_or_refused() {
     assert_eq!(report.environment["PATH"].as_deref(), Some("/bin"));
     assert_eq!(report.environment["HOME"], None);
     assert_eq!(report.environment["ODD"], None);
-    assert_eq!(report.not_stored.len(), 1);
+    let reasons: Vec<Reason> = report.not_stored.iter().map(|n| n.reason).collect();
+    assert_eq!(reasons, [Reason::EnvironmentUnreadable]);
 }
 
 #[test]
@@ -110,6 +111,7 @@ struct Faked {
     stopped: Option<Reason>,
     env: Vec<(&'static str, String)>,
     command: &'static str,
+    argument: Option<&'static str>,
 }
 
 impl Faked {
@@ -124,13 +126,22 @@ impl Faked {
             stopped: None,
             env: Vec::new(),
             command: "/bin/true",
+            argument: None,
         }
     }
 
     fn run(&self) -> (Result<u8, Error>, serde_json::Value, String) {
+        let mut terminal = Vec::new();
+        let status = self.run_to(&mut terminal);
+        let report = fs::read(self.dir.path().join("report.json")).unwrap_or_default();
+        let report = serde_json::from_slice(&report).unwrap_or_default();
+        (status, report, String::from_utf8(terminal).unwrap())
+    }
+
+    fn run_to(&self, terminal: &mut impl Write) -> Result<u8, Error> {
         let root = self.dir.path().canonicalize().unwrap();
         let report = root.join("report.json");
-        let args = [
+        let mut args = [
             "--checkout",
             root.to_str().unwrap(),
             "--report",
@@ -138,7 +149,9 @@ impl Faked {
             "--",
             self.command,
         ]
-        .map(str::to_owned);
+        .map(str::to_owned)
+        .to_vec();
+        args.extend(self.argument.map(str::to_owned));
         let host = Host {
             var: |name: &str| {
                 let set = self.env.iter().find(|(n, _)| *n == name);
@@ -158,11 +171,7 @@ impl Faked {
             },
             process: &root.join("proc"),
         };
-        let mut terminal = Vec::new();
-        let status = main_on(args, &root, &host, &mut terminal);
-        let report = fs::read(report).unwrap_or_default();
-        let report = serde_json::from_slice(&report).unwrap_or_default();
-        (status, report, String::from_utf8(terminal).unwrap())
+        main_on(args, &root, &host, terminal)
     }
 }
 
@@ -316,4 +325,67 @@ fn a_build_folder_inside_the_checkout_is_not() {
     let (_, _, terminal) = faked.run();
 
     assert_eq!(terminal, "");
+}
+
+#[test]
+fn a_report_that_cannot_be_written_is_an_error() {
+    let mut faked = Faked::new("1 +++ exited with 0 +++\n");
+    fs::create_dir(faked.dir.path().join("report.json")).unwrap();
+    faked.command = "/bin/true";
+
+    let (status, _, _) = faked.run();
+
+    assert!(matches!(status, Err(Error::Io("write the report", _))));
+}
+
+/// A terminal that takes nothing.
+struct Shut;
+
+impl Write for Shut {
+    fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+        Err(io::Error::other("shut"))
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn a_terminal_that_cannot_be_written_to_is_an_error() {
+    let faked = Faked::new("1 +++ exited with 2 +++\n");
+
+    let status = faked.run_to(&mut Shut);
+
+    assert!(matches!(status, Err(Error::Io("write to the terminal", _))));
+}
+
+#[test]
+fn a_stopped_runs_detail_holds_no_argument_and_the_report_is_private() {
+    let mut faked = Faked::new("1 +++ exited with 0 +++\n");
+    faked.stopped = Some(Reason::TimedOut);
+    faked.argument = Some("secret");
+
+    let (_, report, terminal) = faked.run();
+
+    assert!(!terminal.contains("secret"), "{terminal}");
+    assert_eq!(report["command"][1], "secret");
+    let mode = fs::metadata(faked.dir.path().join("report.json"))
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o777, 0o600);
+}
+
+#[test]
+fn the_scratch_folder_is_the_users_alone_and_goes() {
+    let dir = TempDir::new().unwrap();
+
+    let scratch = Scratch::new(dir.path()).unwrap();
+
+    let path = scratch.0.clone();
+    let mode = fs::metadata(&path).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o700);
+    drop(scratch);
+    assert!(!path.exists());
 }

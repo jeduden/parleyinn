@@ -131,8 +131,15 @@ fn case_09_an_io_uring_is_refused() {
     let probe = world.probe(PROBE, &[]);
     let report = world.watch(&[&probe, "uring"]);
 
-    // A kernel that refuses io_uring cannot show this case.
-    assert_eq!(report.status, Some(0), "io_uring_setup refused: {report:?}");
+    // Some hosts refuse io_uring, Docker's default seccomp profile
+    // among them: the probe then ends with 3, and no hidden open exists.
+    // The refusal of a setup that succeeds is proven from a trace.
+    if report.status == Some(3) {
+        eprintln!("skipped: this host refuses io_uring_setup");
+        assert_eq!(report.reasons(), ["failed"], "{report:?}");
+        return;
+    }
+    assert_eq!(report.status, Some(0), "{report:?}");
     assert_eq!(report.reasons(), ["io-uring"], "{report:?}");
     assert!(!report.complete(), "{report:?}");
 }
@@ -149,15 +156,16 @@ fn case_11_a_script_is_seen_as_a_started_program() {
 #[test]
 fn case_12_the_interpreter_and_the_loader_are_seen() {
     let world = World::new();
-    let shell = world.copy("/bin/sh", "data/interp");
-    world.executable("s.sh", &format!("#!{shell}\n:\n"));
+    // A program built here, so it has a loader on any host.
+    let interpreter = world.probe(PROBE, &[]);
+    world.executable("s.sh", &format!("#!{interpreter}\n"));
     let report = world.watch(&["./s.sh"]);
 
-    assert!(report.opened("data/interp"), "{report:?}");
+    assert!(report.opened("probe"), "{report:?}");
     let script = report.program("s.sh");
-    assert_eq!(script["interpreter"], shell.as_str(), "{report:?}");
-    let loader = script["loader"].as_str().unwrap();
-    assert!(loader.contains("ld-"), "{report:?}");
+    assert_eq!(script["interpreter"], interpreter.as_str(), "{report:?}");
+    let loader = script["loader"].as_str().unwrap_or_default();
+    assert!(loader.starts_with('/'), "{report:?}");
     assert!(report.opened(loader), "{report:?}");
 }
 

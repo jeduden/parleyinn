@@ -21,10 +21,18 @@
 //! no input and is left out.
 //!
 //! It refuses on doubt: a run that failed, was killed or timed out, left
-//! a process behind, was handed a descriptor above 2, called an address,
-//! used `io_uring`, read a pipe, socket or device that is not its own,
-//! traced itself, changed one of its inputs, read another checkout or
-//! built outside this one, or made a call the program does not know.
+//! a process behind, was handed a descriptor above 2, bound, reached or
+//! tried to reach an address, signalled a process it did not start, used
+//! `io_uring`, read a pipe, socket or device that is not its own, ran a
+//! program of `/proc`, `/sys` or `/dev`, traced itself, changed one of
+//! its inputs, read another checkout or built outside this one, held a
+//! variable that is not text, or made a call the program does not know.
+//! A unix socket nothing has is only an absent name. A reason's detail
+//! names at most the call and the address or path it used, never what
+//! was sent.
+//!
+//! The report holds the values of the variables the check was given, so
+//! only the user who ran it can read the file.
 //!
 //! It runs one execution and stores nothing. Whether a test check ran no
 //! test, or needed a retry, is for the program that stores passes to
@@ -53,7 +61,7 @@ use std::ffi::OsString;
 use std::fmt;
 use std::fs;
 use std::io::{self, BufRead, BufReader, Write};
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -135,7 +143,7 @@ fn environment(
         let value = var(name).and_then(|value| {
             value
                 .into_string()
-                .map_err(|_| report.refuse(Reason::TraceUnreadable, name))
+                .map_err(|_| report.refuse(Reason::EnvironmentUnreadable, name))
                 .ok()
         });
         report.environment.insert(name.to_owned(), value);
@@ -205,7 +213,8 @@ struct Scratch(PathBuf);
 impl Scratch {
     fn new(temp: &Path) -> io::Result<Self> {
         let path = temp.join(format!("watch-program-{}", std::process::id()));
-        fs::create_dir(&path)?;
+        // The trace holds what the check sent and read.
+        fs::DirBuilder::new().mode(0o700).create(&path)?;
         Ok(Self(path))
     }
 }
@@ -282,7 +291,8 @@ where
     }
     let finished = outcome(&events, &mut report);
     if let Some(reason) = ended.stopped {
-        report.refuse(reason, options.command.join(" "));
+        // The arguments may hold a secret; the report has them.
+        report.refuse(reason, options.command[0].as_str());
     }
     let mut accesses = Accesses::of(&events, start);
     for name in missed {
@@ -301,6 +311,19 @@ where
             .unwrap_or(u8::MAX),
     };
     Ok((report, status))
+}
+
+/// Writes `bytes` to `path`, readable by this user alone: the report
+/// holds the values of the variables the check was given.
+fn write_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(path)?;
+    file.set_permissions(fs::Permissions::from_mode(0o600))?;
+    file.write_all(bytes)
 }
 
 /// Runs the watch program with `args`, from the folder `start`: watches
@@ -336,7 +359,7 @@ where
     let options = Options::parse(args).map_err(Error::Usage)?;
     let (report, status) = watch(&options, &start.display().to_string(), host)?;
     let json = serde_json::to_vec(&report).map_err(|e| Error::Io("write the report", e.into()))?;
-    fs::write(&options.report, json).map_err(io_error("write the report"))?;
+    write_private(&options.report, &json).map_err(io_error("write the report"))?;
     for not_stored in &report.not_stored {
         let (name, detail) = (not_stored.reason.name(), &not_stored.detail);
         writeln!(terminal, "watch-program: pass not stored, {name}: {detail}")

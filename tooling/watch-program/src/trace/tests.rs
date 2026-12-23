@@ -137,3 +137,21 @@ fn a_call_that_never_returned_has_not_succeeded() {
     assert!(!call.succeeded());
     assert_eq!(call.value(), None);
 }
+
+#[test]
+fn a_malformed_line_is_an_error_that_holds_no_argument() {
+    for line in [
+        "1 <... open>) = 0",
+        "1 +++ exited with 0",
+        "1 exit_group",
+        "1 sendto(3, \"secret",
+    ] {
+        let why = Parser::default().line(line).unwrap_err();
+
+        assert!(!why.contains("secret"), "{why}");
+        assert!(
+            why.starts_with("unreadable trace line of process 1"),
+            "{why}"
+        );
+    }
+}

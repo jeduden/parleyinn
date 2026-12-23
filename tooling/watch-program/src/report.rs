@@ -22,6 +22,7 @@ pub enum Reason {
     EarlierBuild,
     OtherCheckout,
     TraceUnreadable,
+    EnvironmentUnreadable,
 }
 
 impl Reason {
@@ -42,6 +43,7 @@ impl Reason {
             Self::EarlierBuild => "earlier-build",
             Self::OtherCheckout => "other-checkout",
             Self::TraceUnreadable => "trace-unreadable",
+            Self::EnvironmentUnreadable => "environment-unreadable",
         }
     }
 

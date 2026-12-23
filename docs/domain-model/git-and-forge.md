@@ -123,7 +123,7 @@ summary: >-
   A check run so that its report is written is **watched**.
 - **Watch program**: The repository's program that runs one check watched and
   writes its file-access report (ENG-48). It is no component and ships in no
-  release.
+  release (ADR-2612231100).
 - **Input list**: The facts a passing check's pass rests on, taken from its
   file-access report: each file it opened and each program it started with a
   digest of its contents, each name it looked up or probed with what it found,

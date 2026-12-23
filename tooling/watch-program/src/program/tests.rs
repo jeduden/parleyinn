@@ -83,3 +83,17 @@ fn a_wide_elf_program_names_its_loader() {
 
     assert_eq!(needs, Needs::Loader("/lib64/ld.so".to_owned()));
 }
+
+#[test]
+fn a_pipe_or_a_device_is_refused_without_waiting_for_a_writer() {
+    let dir = TempDir::new().unwrap();
+    let pipe = dir.path().join("pipe");
+    let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+    assert!(made.unwrap().success());
+
+    for path in [pipe.to_str().unwrap(), "/dev/null"] {
+        let error = open_file(path).unwrap_err();
+
+        assert_eq!(error.to_string(), "not a file", "{path}");
+    }
+}

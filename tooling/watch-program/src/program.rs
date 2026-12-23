@@ -1,8 +1,9 @@
 //! What the kernel opens to start a program and no system call shows:
 //! a script's interpreter and an ELF program's loader.
 
-use std::fs::File;
+use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom};
+use std::os::unix::fs::OpenOptionsExt;
 
 /// What a program's own bytes name.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -15,9 +16,26 @@ pub enum Needs {
 /// The longest interpreter or loader name read.
 const LONGEST: usize = 4096;
 
+/// Linux's flag that keeps an open of a pipe from waiting for a writer.
+const NONBLOCKING: i32 = 0o4000;
+
+/// Opens `path` if it leads to a file: reading a pipe may never end. What
+/// was opened is what is looked at, so the name cannot change between.
+pub fn open_file(path: &str) -> io::Result<File> {
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(NONBLOCKING)
+        .open(path)?;
+    if file.metadata()?.is_file() {
+        Ok(file)
+    } else {
+        Err(io::Error::other("not a file"))
+    }
+}
+
 /// Reads what the program at `path` needs to start.
 pub fn needs(path: &str) -> io::Result<Needs> {
-    let mut file = File::open(path)?;
+    let mut file = open_file(path)?;
     let mut head = [0; 64];
     let read = file.read(&mut head)?;
     let head = &head[..read];

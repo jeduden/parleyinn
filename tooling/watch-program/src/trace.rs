@@ -66,6 +66,19 @@ fn decode(hex: &str) -> Option<String> {
     String::from_utf8(bytes?).ok()
 }
 
+/// Names a line by its process and call alone: its arguments may hold
+/// what the check sent.
+fn unreadable(line: &str) -> String {
+    let (pid, rest) = line.split_once(' ').unwrap_or((line, ""));
+    let pid: String = pid.chars().take_while(char::is_ascii_digit).collect();
+    let call: String = rest
+        .trim_start()
+        .chars()
+        .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+        .collect();
+    format!("unreadable trace line of process {pid}: {call}")
+}
+
 /// Turns lines into events. Holds each unfinished call until its end.
 #[derive(Debug, Default)]
 pub struct Parser {
@@ -76,7 +89,7 @@ impl Parser {
     /// The event `line` completes, `None` for a line that completes
     /// none. A line it cannot read is an error.
     pub fn line(&mut self, line: &str) -> Result<Option<Event>, String> {
-        let unreadable = || format!("unreadable trace line: {line:.200}");
+        let unreadable = || unreadable(line);
         let (pid, rest) = line.split_once(' ').ok_or_else(unreadable)?;
         let pid: u32 = pid.parse().map_err(|_| unreadable())?;
         let rest = rest.trim_start();

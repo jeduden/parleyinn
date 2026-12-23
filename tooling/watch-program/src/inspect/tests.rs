@@ -152,14 +152,12 @@ fn the_running_system_has_names_and_no_digest() {
     let mut accesses = names(&[(&status, Some(true))]);
     accesses.opened.insert(status.clone());
     accesses.listed.insert("/proc".to_owned());
-    accesses.programs.insert("/proc/self/exe".to_owned());
 
     let report = tree.inspect(accesses);
 
     assert_eq!(report.names[&status].kind, Kind::Other);
     assert_eq!(report.opened[&status], None);
     assert!(report.folders["/proc"].is_empty());
-    assert!(report.programs.is_empty());
     assert_eq!(reasons(&report), []);
 }
 
@@ -349,6 +347,9 @@ fn a_program_that_is_no_file_is_refused_and_never_opened() {
         let report = tree.inspect(accesses);
 
         assert_eq!(reasons(&report), refused);
+        assert!(report.opened.is_empty());
+        let special = report.programs.get(&tree.at("w/p"));
+        assert_eq!(special.and_then(|p| p.sha256.as_ref()), None);
     }
 }
 
@@ -574,4 +575,73 @@ fn a_file_read_under_another_spelling_of_a_later_overwrite_stays_an_input() {
     let report = tree.inspect(accesses);
 
     assert!(report.opened.contains_key(&file), "{report:?}");
+}
+
+#[test]
+fn a_name_used_before_and_gone_after_it_was_overwritten_is_refused() {
+    let tree = Tree::new();
+    let output = tree.at("w/f");
+    let spelled = tree.at("w/d/../f");
+    let mut accesses = opened(&spelled);
+    accesses.outputs.insert(output);
+
+    let report = tree.inspect(accesses);
+
+    assert_eq!(reasons(&report), [Reason::TraceUnreadable]);
+}
+
+#[test]
+fn what_is_under_dev_and_no_device_of_no_file_is_refused() {
+    let tree = Tree::new();
+    let none = "/dev/shm/watch-program-none".to_owned();
+    let mut listed = Accesses::default();
+    listed.listed.insert("/dev/shm".to_owned());
+
+    for accesses in [opened(&none), listed] {
+        let report = tree.inspect(accesses);
+
+        assert_eq!(reasons(&report), [Reason::SpecialFile]);
+    }
+}
+
+#[test]
+fn a_program_of_the_running_system_is_refused() {
+    let tree = Tree::new();
+    let mut accesses = Accesses::default();
+    accesses.programs.insert("/proc/self/exe".to_owned());
+
+    let report = tree.inspect(accesses);
+
+    assert_eq!(reasons(&report), [Reason::SpecialFile]);
+}
+
+#[test]
+fn a_name_the_running_system_did_not_have_is_recorded_absent() {
+    let tree = Tree::new();
+    let none = "/proc/watch-program-none".to_owned();
+
+    let report = tree.inspect(names(&[(&none, Some(false))]));
+
+    assert_eq!(report.names[&none].kind, Kind::Absent);
+}
+
+#[test]
+fn a_way_through_too_many_links_is_refused() {
+    let tree = Tree::new();
+    symlink("b", tree.at("w/a")).unwrap();
+    symlink("a", tree.at("w/b")).unwrap();
+    let a = tree.at("w/a");
+
+    let report = tree.inspect(names(&[(&a, None)]));
+
+    assert_eq!(reasons(&report), [Reason::TraceUnreadable]);
+}
+
+#[test]
+fn a_probe_that_fails_for_another_reason_counts_as_held() {
+    let tree = Tree::new();
+    symlink("loop", tree.at("w/loop")).unwrap();
+
+    assert!(holds(Path::new(&tree.at("w/loop")), ".git"));
+    assert!(!holds(Path::new(&tree.at("w/none")), ".git"));
 }

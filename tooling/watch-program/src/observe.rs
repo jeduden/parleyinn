@@ -75,33 +75,53 @@ fn paths(name: &str) -> Option<&'static [Path]> {
 const NAMELESS: &[&str] = &[
     "accept",
     "accept4",
-    "bind",
     "exit",
     "exit_group",
     "getcwd",
     "getpeername",
     "getsockname",
     "getsockopt",
-    "kill",
     "listen",
     "pidfd_send_signal",
     "recvfrom",
     "recvmmsg",
     "recvmsg",
-    "rt_sigqueueinfo",
-    "rt_tgsigqueueinfo",
     "setsockopt",
     "shutdown",
     "socket",
     "socketpair",
-    "tgkill",
-    "tkill",
     "umask",
     "wait4",
     "waitid",
 ];
 
 const CLONES: &[&str] = &["clone", "clone3", "fork", "vfork"];
+
+/// Calls that signal the process their first argument names.
+const SIGNALS: &[&str] = &[
+    "kill",
+    "rt_sigqueueinfo",
+    "rt_tgsigqueueinfo",
+    "tgkill",
+    "tkill",
+];
+
+/// The address a socket call names, as the trace writes it.
+struct Address<'a> {
+    family: &'a str,
+    /// The path of a unix socket that has a name in the file system.
+    path: Option<String>,
+}
+
+fn address(call: &Call) -> Option<Address<'_>> {
+    let (_, from) = call.args.iter().find_map(|a| a.split_once("sa_family="))?;
+    let family = from.split([',', '}']).next().unwrap_or(from);
+    let path = from.split_once("sun_path=").and_then(|(_, p)| {
+        let end = p.strip_prefix('"')?.find('"')?;
+        string(&p[..end + 2])
+    });
+    Some(Address { family, path })
+}
 
 /// The folder each process stands in. Threads share theirs.
 struct Folders {
@@ -113,6 +133,11 @@ struct Folders {
 }
 
 impl Folders {
+    /// Whether `pid` is a process or thread of the check.
+    fn knows(&self, pid: u32) -> bool {
+        self.of.contains_key(&pid) || self.parents.contains_key(&pid)
+    }
+
     fn new(events: &[Event], start: &str) -> Self {
         let mut parents = BTreeMap::new();
         for event in events {
@@ -182,6 +207,10 @@ impl Accesses {
     pub fn of(events: &[Event], start: &str) -> Self {
         let mut folders = Folders::new(events, start);
         let mut accesses = Self::default();
+        // The check's own first process has no call that started it.
+        if let Some(Event::Call(first)) = events.iter().find(|e| matches!(e, Event::Call(_))) {
+            folders.index(first.pid);
+        }
         for event in events {
             if let Event::Call(call) = event {
                 accesses.call(call, &mut folders);
@@ -190,13 +219,24 @@ impl Accesses {
         accesses
     }
 
+    /// Notes a reason with the call's name and, at most, the address
+    /// or path it used: an argument may hold what the check sent.
     fn refuse(&mut self, reason: Reason, call: &Call) {
-        let detail = format!("{}({})", call.name, call.args.join(", "));
-        let detail = detail.chars().take(200).collect::<String>();
-        self.not_stored.insert(NotStored::new(reason, detail));
+        self.refuse_at(reason, call, "");
+    }
+
+    fn refuse_at(&mut self, reason: Reason, call: &Call, at: &str) {
+        let detail = format!("{} {at}", call.name);
+        self.not_stored
+            .insert(NotStored::new(reason, detail.trim_end()));
     }
 
     fn call(&mut self, call: &Call, folders: &mut Folders) {
+        if !folders.knows(call.pid) {
+            let process = format!("process {}", call.pid);
+            self.not_stored
+                .insert(NotStored::new(Reason::TraceUnreadable, process));
+        }
         let folder = folders.index(call.pid);
         match call.name.as_str() {
             // The child stands where its parent stands now, however
@@ -207,7 +247,13 @@ impl Accesses {
                 }
             }
             name if NAMELESS.contains(&name) => {}
-            "connect" | "sendto" | "sendmsg" | "sendmmsg" => self.send(call),
+            name if SIGNALS.contains(&name) => self.signal(call, folders),
+            "bind" | "connect" => self.reach(call, &folders.all[folder]),
+            "sendto" | "sendmsg" | "sendmmsg" => {
+                if address(call).is_some() {
+                    self.reach(call, &folders.all[folder]);
+                }
+            }
             "ptrace" => self.refuse(Reason::TracedItself, call),
             "io_uring_setup" if call.succeeded() => self.refuse(Reason::IoUring, call),
             "open_by_handle_at" if call.succeeded() => self.refuse(Reason::HandleOpen, call),
@@ -225,16 +271,41 @@ impl Accesses {
         }
     }
 
-    /// A message to an address leaves the check, so something outside it
-    /// may answer for a file. A netlink address is the kernel's own, and
-    /// an unspecified one only ends a connection.
-    fn send(&mut self, call: &Call) {
-        let addressed = call.args.iter().any(|a| {
-            a.split("sa_family=")
-                .skip(1)
-                .any(|f| !f.starts_with("AF_NETLINK") && !f.starts_with("AF_UNSPEC"))
+    /// An address leaves the check, so something outside it may answer
+    /// for a file, whether or not the call got through. A netlink
+    /// address is the kernel's own, and an unspecified one only ends a
+    /// connection. A unix socket nothing has is a name like any other.
+    fn reach(&mut self, call: &Call, folder: &str) {
+        let Some(Address { family, path }) = address(call) else {
+            return self.refuse(Reason::TraceUnreadable, call);
+        };
+        if family.starts_with("AF_NETLINK") || family.starts_with("AF_UNSPEC") {
+            return;
+        }
+        let path = path.map(|path| absolute(folder, &path));
+        match &path {
+            Some(path) if call.name != "bind" && call.result.contains("ENOENT") => {
+                self.saw(path, call);
+            }
+            _ => {
+                let at = format!("{family} {}", path.as_deref().unwrap_or(""));
+                self.refuse_at(Reason::ServiceCall, call, &at);
+            }
+        }
+    }
+
+    /// A signal to a process the check did not start asks or changes
+    /// something outside it. Zero is the
+    /// check's own group.
+    fn signal(&mut self, call: &Call, folders: &Folders) {
+        let target = call.args.first().and_then(|a| a.parse::<i64>().ok());
+        let own = target.is_some_and(|pid| {
+            // -1 is every process of the machine.
+            pid == 0
+                || pid != -1
+                    && u32::try_from(pid.unsigned_abs()).is_ok_and(|pid| folders.knows(pid))
         });
-        if addressed && (call.succeeded() || call.result.contains("EINPROGRESS")) {
+        if !own {
             self.refuse(Reason::ServiceCall, call);
         }
     }
@@ -269,9 +340,14 @@ impl Accesses {
         let Some(name) = string(arg) else {
             return self.refuse(Reason::TraceUnreadable, call);
         };
-        let base = dirfd
-            .and_then(|i| annotation(call.args.get(i)?))
-            .unwrap_or_else(|| folders.all[folder].clone());
+        let base = match dirfd.map(|i| call.args.get(i).map(String::as_str)) {
+            // Only the bare word stands for the process's folder.
+            None | Some(Some("AT_FDCWD")) => folders.all[folder].clone(),
+            Some(held) => match held.and_then(annotation) {
+                Some(base) => base,
+                None => return self.refuse(Reason::TraceUnreadable, call),
+            },
+        };
         // A pipe or socket has a descriptor and no name.
         if !base.starts_with('/') {
             return;
@@ -377,7 +453,7 @@ impl Accesses {
     /// made it.
     fn replaced(&mut self, path: &str, call: &Call) {
         if self.unsure.contains(path) {
-            self.refuse(Reason::TraceUnreadable, call);
+            self.refuse_at(Reason::TraceUnreadable, call, path);
         }
     }
 }
