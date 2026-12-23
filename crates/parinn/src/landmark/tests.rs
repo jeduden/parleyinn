@@ -125,3 +125,29 @@ fn a_newer_store_or_a_loose_home_fails_saying_why() {
     assert_eq!(code, crate::EXIT_FAILURE);
     assert!(err.starts_with("parinn landmark list: "), "{err}");
 }
+
+#[test]
+fn a_run_s_log_that_does_not_read_fails_the_list() {
+    let process = Process::new();
+    let path = process.transcript("x\n");
+    let (code, _, err) = process.invoke(&["ingest", "--path", &path], &DEV);
+    assert_eq!(code, crate::EXIT_OK, "{err}");
+    let device = process.with_context(&DEV, |ctx| {
+        let home = ctx.home().unwrap();
+        let store = store::Store::open(&home.store()).unwrap();
+        let node = administration::node::Node::find(&home, &store).unwrap();
+        node.device_writer().to_string()
+    });
+    rusqlite::Connection::open(process.parinn_home().join("store.db"))
+        .unwrap()
+        .execute(
+            "UPDATE events SET provenance = 'x' WHERE writer != ?1",
+            [device],
+        )
+        .unwrap();
+
+    let (code, out, err) = process.invoke(&["landmark", "list"], &DEV);
+
+    assert_ne!(code, crate::EXIT_OK, "{out}");
+    assert!(err.starts_with("parinn landmark list: "), "{err}");
+}
