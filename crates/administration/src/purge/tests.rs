@@ -793,3 +793,20 @@ fn a_room_and_an_author_scope_are_named_in_words() {
         format!("author {}", f.ingest.seat)
     );
 }
+
+#[test]
+fn purged_and_held_acts_are_read_together_in_seq_order() {
+    let mut f = fixture();
+    let first = take(&mut f, &pin_add("r"));
+    let got = selected(&f, &Scope::Room(f.node.personal_room()));
+    carry_out(&mut f.store, &f.node, &got.plans, None, &mut OsEntropy).unwrap();
+    let second = take(&mut f, &pin_add("r"));
+    let device = f.node.device_writer();
+
+    let acts = kept::acts(&f.store, &[device], device).unwrap();
+
+    let seqs: Vec<Seq> = acts.iter().map(|(seq, _)| *seq).collect();
+    assert_eq!(seqs, [first.seq, second.seq]);
+    assert_eq!(acts[0].1.get("text"), None);
+    assert_eq!(acts[1].1["text"], "keep it small");
+}

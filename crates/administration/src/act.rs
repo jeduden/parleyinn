@@ -335,17 +335,15 @@ pub struct Recorded {
 /// Fails when the store does.
 pub fn acts(store: &Store, node: &Node) -> Result<Vec<Recorded>, AdminError> {
     let devices = quarantine::device_writers(store, node.personal_room())?;
-    let log = kept::log(store, &devices, node.device_writer())?;
+    let writer = node.device_writer();
 
-    Ok(log
+    Ok(kept::acts(store, &devices, writer)?
         .into_iter()
-        .filter(|s| s.link.header.kind == EventKind::PrincipalAct)
-        .filter_map(|s| {
-            let content = s.content?;
+        .filter_map(|(seq, content)| {
             let name = content.get("act")?.as_str()?.to_owned();
             Some(Recorded {
-                writer: s.link.header.address.writer,
-                seq: s.link.header.address.seq,
+                writer,
+                seq,
                 class: class_of(&name),
                 name,
                 content,

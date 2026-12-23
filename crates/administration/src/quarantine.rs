@@ -401,13 +401,7 @@ impl QuarantineSet {
     pub fn load(store: &Store, devices: &[WriterId]) -> Result<Self, AdminError> {
         let mut active: Vec<Active> = Vec::new();
         for device in devices {
-            for stored in kept::log(store, devices, *device)? {
-                if stored.link.header.kind != EventKind::PrincipalAct {
-                    continue;
-                }
-                let (seq, Some(act)) = (stored.link.header.address.seq, stored.content) else {
-                    continue;
-                };
+            for (seq, act) in kept::acts(store, devices, *device)? {
                 let Some(selector) = Selector::from_value(&act["selector"]) else {
                     continue;
                 };

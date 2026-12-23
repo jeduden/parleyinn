@@ -125,6 +125,28 @@ fn kept_acts(store: &Store, devices: &[WriterId]) -> Result<BTreeMap<Address, Va
     Ok(out)
 }
 
+/// The content of each principal act of `writer`, in seq order, a
+/// purged one holding what the tombstones of `devices` keep of it. It
+/// reads the acts and the tombstones alone, as every recall does.
+///
+/// # Errors
+///
+/// Fails when the store does.
+pub fn acts(
+    store: &Store,
+    devices: &[WriterId],
+    writer: WriterId,
+) -> Result<Vec<(Seq, Value)>, AdminError> {
+    let mut acts: BTreeMap<Seq, Value> = kept_acts(store, devices)?
+        .into_iter()
+        .filter(|(address, _)| address.writer == writer)
+        .map(|(address, fields)| (address.seq, fields))
+        .collect();
+    acts.extend(store.contents(writer, EventKind::PrincipalAct)?);
+
+    Ok(acts.into_iter().collect())
+}
+
 /// `writer`'s log, each purged principal act holding the structural
 /// fields the tombstones of `devices` keep of it. What it holds is for
 /// deriving from, never for checking against a commitment.
