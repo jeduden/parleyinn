@@ -335,6 +335,13 @@ fn a_failure_that_cannot_be_read_lets_nothing_be_reused_or_kept() {
         !unkept.exists(),
         "a pass reported as not kept stays off disk"
     );
+    let run = Run {
+        reasons: vec![Reason::Killed],
+        ..passed(input("2"))
+    };
+    let keeping = world.store.keep(&check(), &run, &tree("2")).unwrap();
+    let why = vec![NotKept::Watch(Reason::Killed), NotKept::Corrupt];
+    assert_eq!(keeping, Keeping::NotKept(why));
 }
 
 #[test]
