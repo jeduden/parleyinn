@@ -17,13 +17,12 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
   command's structured log to stderr, except a hook handler's, which goes only
   to `logs/parinn.jsonl` and now logs the handler's failures to read a
   transcript. No repository configuration can set it. OPS-05 is met.
-- Every stored public key, signature and key seed names its signature
-  algorithm, as `ed25519:<hex>`, and a seat certificate and a key event
-  hold a signature list (ADR-2612061900). A key or signature that names
-  none, or one that is not implemented, is refused, and counted as
-  `algorithm_refused` by `parinn verify` and at a node's start. Result
-  receipts and the key list are unchanged. A store from an earlier build
-  is not read: regenerate it.
+- Every stored public key, signature and key seed names its signature algorithm,
+  as `ed25519:<hex>`, and a seat certificate and a key event hold a signature
+  list (ADR-2612061900). A key or signature that names none, or one that is not
+  implemented, is refused, and counted as `algorithm_refused` by `parinn verify`
+  and at a node's start. Result receipts and the key list are unchanged. A store
+  from an earlier build is not read: regenerate it.
 - A harness session's start and end observations are no longer lost when
   another process keeps the store locked past the hook budget: each is
   held beside the store with no hook order, so it orders nothing, and is
