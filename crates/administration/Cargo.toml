@@ -24,6 +24,6 @@ workspace = true
 
 # ENG-02: see crates/parinn/Cargo.toml.
 [package.metadata.parinn]
-responsibility = "Administers the home: the node's first start, the seats it certifies, and the record's verification and its backup"
+responsibility = "Administers the home: the node's first start, the seats it certifies, and the record's verification"
 may-depend-on = ["key", "platform", "record", "repository", "store"]
 may-dev-depend-on = ["testkit"]
