@@ -205,6 +205,7 @@ fn late_cases() -> Vec<Case> {
         review_logs::review_deadline_cases(),
         weighings::cases(),
         unformed::cases(),
+        changelog_cases(),
     ]
     .concat()
 }

@@ -1,7 +1,7 @@
 //! The checks' public API against the repository checkout itself: its
 //! files, its SRS and its review workflow.
 
-use engineering::{Checkout, branch_protection, review_workflow, toolchain};
+use engineering::{Checkout, branch_protection, changelog, review_workflow, toolchain};
 
 fn checkout() -> Checkout {
     Checkout::new(&testkit::repo_root())
@@ -270,6 +270,15 @@ fn the_checkout_s_rulesets_each_name_themselves_their_target_and_refs() {
 #[test]
 fn the_checkout_s_languages_each_have_their_specialist() {
     let problems = engineering::review_languages::every_language_has_its_specialist(&checkout());
+
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+/// No changelog entry sits under CHANGELOG.md's unreleased heading, and
+/// each entry file is one a release can join in full.
+#[test]
+fn the_changelog_s_entries_each_sit_in_their_own_file() {
+    let problems = changelog::problems(&checkout());
 
     assert!(problems.is_empty(), "{}", problems.join("\n"));
 }
