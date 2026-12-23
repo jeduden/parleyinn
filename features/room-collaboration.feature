@@ -418,8 +418,14 @@ Feature: Room collaboration (LANE)
     And the review room imports the events as a foreign room's events, untrusted, from the feed bundle file
     When a feed bundle with a signature that is not the work room principal's device key is imported
     Then the import is refused, counted, audited and shown
-    When a feed bundle already imported is offered again, or one naming another review room, or one carrying events of a feed cut since
-    Then each import is refused, counted, audited and shown, and nothing is stored
+    When a feed bundle already imported is offered for import
+    Then it is refused, counted, audited and shown, and nothing is stored
+    When a feed bundle naming another review room is offered for import
+    Then it is refused, counted, audited and shown, and nothing is stored
+    When a feed bundle carrying events of a feed cut since is offered for import
+    Then it is refused, counted, audited and shown, and nothing is stored
+    When a feed bundle of a subscription the review room's principal has not accepted, where an acceptance is asked for, is offered for import
+    Then it is refused, counted, audited and shown, and nothing is stored
     When a feed bundle carries a secret the importing principal's SEC-08 rules match
     Then the secret is redacted before anything is stored, and the redaction is counted and audited
     And the feed writes no event of the review room into a writer of the work room, whatever its seats post
@@ -441,7 +447,7 @@ Feature: Room collaboration (LANE)
   @LANE-40 @P1 @I2 @I8 @pending
   Scenario: the review room holds only fed events and its findings reach the agent only as untrusted posts
     Given an isolated ParleyInn home
-    And a work room with an agent's reasoning and conversation, an accepted review feed, a run seat and a device seat in the review room, and a trust grant of the work room's principal that names the device seat's key and would cover its posts anywhere but a review room
+    And a work room with an agent's reasoning and conversation, an accepted review feed, a run seat and a device seat in the review room, and a trust grant of the work room's principal that names the principal key of the device seat's principal in every room and would cover its posts anywhere but a review room
     When a review seat recalls from its room
     Then no recall returns the work room's reasoning or conversation, and the review room's home holds no event of the work room's but the fed ones
     And the reviewer reaches the fed events through its own recall, enveloped, and an opt-in notice may tell it that new events arrived
@@ -475,8 +481,10 @@ Feature: Room collaboration (LANE)
     Then the stage's retry removes the file
     When the review room's home belongs to another OS user than the one running the feed stage
     Then the stage writes nothing into that home and nothing is imported, and the refusal is counted, audited and shown
-    When the feed bundle is offered to peer sync (B2) as a peer segment, or to a central or third-party relay
-    Then each is refused, counted and shown
+    When the feed bundle is offered to peer sync (B2) as a peer segment
+    Then it is refused, counted and shown
+    When the feed bundle is offered to a central or third-party relay
+    Then it is refused, counted and shown
     When a review room on a node inside the agent's sandbox records a `user` event
     Then it is shown beside the feed with R3, R5 and R8 open for its own runs, and that `user` event is not trusted
     When a widening act is recorded in that review room with the open risks not accepted
