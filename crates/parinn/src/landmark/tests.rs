@@ -133,7 +133,14 @@ fn a_span_holding_a_quarantined_event_is_left_out_and_counted() {
     let writer = run_writer(&process, &device);
     let range = format!("{writer}:1-1");
     let (code, _, err) = process.invoke(
-        &["quarantine", "add", "--range", &range, "--reason", "poisoned"],
+        &[
+            "quarantine",
+            "add",
+            "--range",
+            &range,
+            "--reason",
+            "poisoned",
+        ],
         &DEV,
     );
     assert_eq!(code, crate::EXIT_OK, "{err}");

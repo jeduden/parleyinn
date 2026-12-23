@@ -563,7 +563,10 @@ fn run_ends_that_do_not_read_from_the_device_seat_fail_the_record() {
     let key = held.node.device().public();
     let asked = BTreeSet::from(["s".to_owned()]);
     tracker.read(&held.store, &key, &asked).unwrap();
-    spoil(&held, "UPDATE events SET provenance = 'x' WHERE kind = 'run_end'");
+    spoil(
+        &held,
+        "UPDATE events SET provenance = 'x' WHERE kind = 'run_end'",
+    );
 
     let failed = held.record(&mut tracker, "s", &mut OsEntropy);
 
@@ -615,7 +618,10 @@ fn a_device_seat_that_does_not_read_on_fails_the_key_set_s_refresh() {
     };
     held.store.append(seat.writer, &[line]).unwrap();
     append_end(&mut held);
-    spoil(&held, "UPDATE events SET provenance = 'x' WHERE kind = 'run_end'");
+    spoil(
+        &held,
+        "UPDATE events SET provenance = 'x' WHERE kind = 'run_end'",
+    );
 
     let failed = held.record(&mut tracker, "s", &mut OsEntropy);
 

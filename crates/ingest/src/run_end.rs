@@ -167,7 +167,10 @@ impl Index {
         };
         if let Some(was) = was.filter(|was| *was != run) {
             let session = was.harness_session.clone();
-            self.sessions.entry(session).or_default().leave(&was, writer);
+            self.sessions
+                .entry(session)
+                .or_default()
+                .leave(&was, writer);
         }
         let graph = self
             .sessions

@@ -280,9 +280,6 @@ fn a_message_in_one_writer_starts_a_span_when_another_s_result_continues_its_run
 
     assert_eq!(
         shape(&spans)[..2],
-        [
-            (1, 1, "writer_start", true),
-            (2, 2, "subagent_start", true)
-        ]
+        [(1, 1, "writer_start", true), (2, 2, "subagent_start", true)]
     );
 }

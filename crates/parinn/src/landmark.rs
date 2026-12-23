@@ -7,8 +7,8 @@
 
 use std::io::Write;
 
-use administration::node::Node;
 use administration::AdminError;
+use administration::node::Node;
 use administration::quarantine::Quarantine;
 use audit::entry::{Counter, Kind, Occurrence};
 use ingest::run_end;
@@ -66,9 +66,18 @@ pub(crate) fn landmark(
         );
     }
     for (count, what) in [
-        (listed.unread, "recorded run ends do not read and close no span"),
-        (listed.quarantined, "spans left out, holding quarantined events"),
-        (listed.purged, "purged transcript lines start and name no span"),
+        (
+            listed.unread,
+            "recorded run ends do not read and close no span",
+        ),
+        (
+            listed.quarantined,
+            "spans left out, holding quarantined events",
+        ),
+        (
+            listed.purged,
+            "purged transcript lines start and name no span",
+        ),
     ] {
         if count > 0 {
             let _ = writeln!(stderr, "parinn landmark list: {count} {what}");

@@ -220,10 +220,16 @@ fn a_tool_result_with_no_call_id_or_no_structured_result_says_nothing() {
         .unwrap()
         .remove("tool_use_id");
     let mut unstructured = result(&json!({}));
-    unstructured.as_object_mut().unwrap().remove("toolUseResult");
+    unstructured
+        .as_object_mut()
+        .unwrap()
+        .remove("toolUseResult");
     let mut two = result(&json!({"agentId": "a"}));
     let block = two["message"]["content"][0].clone();
-    two["message"]["content"].as_array_mut().unwrap().push(block);
+    two["message"]["content"]
+        .as_array_mut()
+        .unwrap()
+        .push(block);
 
     for line in [nameless, unstructured, two] {
         assert_eq!(of(&line).answer, None, "{line}");
