@@ -379,8 +379,12 @@ Feature: Room collaboration (LANE)
   Scenario: a review feed is a recorded widening act, accepted by the review room's principal, and carries nothing unrecorded
     Given an isolated ParleyInn home
     And a work room of "alice", a review room of "bob", and a reviewer's review seat of "bob" in the review room only
-    When a review seat is added in the work room, or one of another principal than the reviewer's, or a seat of another kind than a run seat or a device seat in the review room
-    Then each is refused, counted and shown
+    When a review seat is added in the work room
+    Then it is refused, counted and shown
+    When a review seat of another principal than the reviewer's is added in the review room
+    Then it is refused, counted and shown
+    When a seat of another kind than a run seat or a device seat is added as a review seat
+    Then it is refused, counted and shown
     When no review feed is recorded
     Then nothing crosses to the review room
     When "alice" is shown the classes the feed would include and those it would withhold, and records a review feed naming the review room, its feed classes and its feed rule set's version
@@ -414,6 +418,8 @@ Feature: Room collaboration (LANE)
     And the review room imports the events as a foreign room's events, untrusted, from the feed bundle file
     When a feed bundle with a signature that is not the work room principal's device key is imported
     Then the import is refused, counted, audited and shown
+    When a feed bundle already imported is offered again, or one naming another review room, or one carrying events of a feed cut since
+    Then each import is refused, counted, audited and shown, and nothing is stored
     When a feed bundle carries a secret the importing principal's SEC-08 rules match
     Then the secret is redacted before anything is stored, and the redaction is counted and audited
     And the feed writes no event of the review room into a writer of the work room, whatever its seats post
@@ -425,10 +431,10 @@ Feature: Room collaboration (LANE)
   Scenario: a feeder seat may only narrow what crosses, and the narrowing is shown
     Given an isolated ParleyInn home
     And an accepted review feed and a feeder seat of the work room
-    When the feeder seat proposes events inside the allowed classes and one outside them and one in a class the subscription does not name, tries to add a class and to edit an event, posts, and leaves one allowed event out
+    When the feeder seat proposes events inside the allowed classes and one outside them and one in a class the subscription does not name, tries to add a class, to edit an event and to use the feed stage's key, posts, and leaves one allowed event out
     Then the feed stage forwards the allowed proposals, drops the outside one and the one in a class the subscription does not name, and counts each drop
     And the allowed event left out is counted and shown
-    And the feeder seat adds no class, edits no event and holds no key of the feed stage's, each attempt refused, counted and shown
+    And the feeder seat adds no class, edits no event and holds no key of the feed stage's, each such act refused, counted and shown
     And its posts cross under no feed class, each refused post counted, audited and shown
     And the core calls no model and starts no program for it
 
@@ -452,6 +458,8 @@ Feature: Room collaboration (LANE)
   Scenario: one feed contract serves the one way a bundle travels and shows a review room inside the sandbox as a convenience
     Given an isolated ParleyInn home
     And an accepted review feed
+    When the feed stage writes the bundle to a file in a review room's home outside a sandbox
+    Then no network is used (B0), and the run is audited
     When the feed stage writes the bundle to a file in the review room's home inside a sandbox
     Then no network is used (B0), and each stage run is audited
     And the file stays until the review room's home has imported it
@@ -468,7 +476,7 @@ Feature: Room collaboration (LANE)
     When the review room's home belongs to another OS user than the one running the feed stage
     Then the stage writes nothing into that home and nothing is imported, and the refusal is counted, audited and shown
     When the feed bundle is offered to peer sync (B2) as a peer segment, or to a central or third-party relay
-    Then each attempt is refused, counted and shown
+    Then each is refused, counted and shown
     When a review room on a node inside the agent's sandbox records a `user` event
     Then it is shown beside the feed with R3, R5 and R8 open for its own runs, and that `user` event is not trusted
     When a widening act is recorded in that review room with the open risks not accepted
