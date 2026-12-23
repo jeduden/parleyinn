@@ -7,7 +7,11 @@
 //!
 //! Whether a call still ran when a background-end line was written is
 //! read from the two lines' timestamps, so it does not depend on which
-//! read saw them.
+//! read saw them. REC-12 orders events by `seq` alone, and no `seq` order
+//! spans the writers of a subagent and its parent, so the stamps are the
+//! only order between them. They decide only where a span closes, and
+//! nothing trusted follows from it: a wrong stamp closes a run early, or
+//! leaves it open until its harness session ends.
 
 use std::collections::{BTreeMap, BTreeSet};
 

@@ -166,7 +166,8 @@ row uses, so none is bound yet; `e2e_landmark` checks what the other
 steps say until then. Whether a call still ran when a background-end
 line was written is read from the lines' timestamps. The envelope and
 limits of `landmark_list` come with phase 5. A typed line of a nested
-harness session is labelled `user_turn`.
+harness session is labelled `user_turn`: only a span boundary, the line
+itself staying untrusted `harness_text` (PRV-15).
 
 ## Phase 5: Sanitized landmarks
 
