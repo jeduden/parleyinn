@@ -1,14 +1,14 @@
 //! The store of kept passes: whether an earlier pass answers a check,
-//! what of a run is kept, and when a check is stopped (ENG-48). It is
-//! laid out by entry digest, so another check entry starts empty, and
-//! two processes can share it.
+//! what of an execution is kept, and when a check is stopped (ENG-48).
+//! It is laid out by entry digest, so another check entry starts empty,
+//! and two processes can share it.
 
 use std::path::PathBuf;
 
 use crate::files::{Read, remove, write};
 use crate::kept::{self, Entries, Pass};
 use crate::log::{self, Counted, Event, NotKept, Refusal, Stop};
-use crate::{Digest, Error, InputList, Tree};
+use crate::{Digest, Error, Finder, InputList};
 
 /// A check, by its entry digest and whether its entry declares that its
 /// pass may be reused (ENG-42).
@@ -20,7 +20,7 @@ pub struct Check {
 
 /// How a watched check ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Outcome {
+pub enum Answer {
     Passed,
     Failed,
     /// It timed out or was killed (ENG-48 sets those apart from a
@@ -28,12 +28,12 @@ pub enum Outcome {
     NoAnswer,
 }
 
-/// A watched run of a check.
+/// A watched execution of a check.
 #[derive(Debug, Clone)]
-pub struct Run {
-    /// The input list the run's report gives.
+pub struct Execution {
+    /// The input list the execution's report gives.
     pub list: InputList,
-    pub outcome: Outcome,
+    pub answer: Answer,
     /// What the watch program found not to store.
     pub reasons: Vec<String>,
     /// Whether a restricted check of `list` passed. A restricted check
@@ -56,7 +56,7 @@ pub enum Lookup {
     Watched(Refusal),
 }
 
-/// What became of a run handed to the store.
+/// What became of an execution handed to the store.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Keeping {
     Kept,
@@ -85,14 +85,14 @@ impl Store {
         Self { root }
     }
 
-    /// Whether an earlier pass answers `check` on `tree`, and otherwise
-    /// how to run it.
+    /// Whether an earlier pass answers `check` as `finder` finds it,
+    /// and otherwise how to run it.
     ///
     /// # Errors
     ///
-    /// Fails when the store or the tree cannot be used. The check then
+    /// Fails when the store or the finder cannot be used. The check then
     /// runs watched.
-    pub fn lookup(&self, check: &Check, tree: &dyn Tree) -> Result<Lookup, Error> {
+    pub fn lookup(&self, check: &Check, finder: &dyn Finder) -> Result<Lookup, Error> {
         let entry = self.entry(check);
         if !check.declares_reuse {
             return entry.refuse(Refusal::Undeclared);
@@ -100,16 +100,21 @@ impl Store {
         if entry.stopped()? {
             return entry.refuse(Refusal::Stopped);
         }
-        entry.answer(tree)
+        entry.answer(finder)
     }
 
-    /// Keeps what a watched run of `check` on `tree` gave: its pass, or
+    /// Keeps what a watched execution of `check` gave: its pass, or
     /// the memory of its failure.
     ///
     /// # Errors
     ///
-    /// Fails when the store or the tree cannot be used.
-    pub fn keep(&self, check: &Check, run: &Run, tree: &dyn Tree) -> Result<Keeping, Error> {
+    /// Fails when the store or the finder cannot be used.
+    pub fn keep(
+        &self,
+        check: &Check,
+        execution: &Execution,
+        finder: &dyn Finder,
+    ) -> Result<Keeping, Error> {
         let entry = self.entry(check);
         if !check.declares_reuse {
             return entry.not_kept(vec![NotKept::Undeclared]);
@@ -117,10 +122,10 @@ impl Store {
         if entry.stopped()? {
             return entry.not_kept(vec![NotKept::Stopped]);
         }
-        match run.outcome {
-            Outcome::Passed => entry.passed(run, tree),
-            Outcome::Failed => entry.failed(run, tree),
-            Outcome::NoAnswer => entry.no_pass(run, NotKept::NoAnswer),
+        match execution.answer {
+            Answer::Passed => entry.passed(execution, finder),
+            Answer::Failed => entry.failed(execution, finder),
+            Answer::NoAnswer => entry.no_pass(execution, NotKept::NoAnswer),
         }
     }
 
@@ -189,12 +194,12 @@ impl Entry<'_> {
         Ok((entries.found, entries.corrupt > 0))
     }
 
-    /// Whether `tree` holds every fact of a remembered failure, and
+    /// Whether `finder` finds every fact of a remembered failure, and
     /// whether one could not be read.
-    fn failure_on(&self, tree: &dyn Tree) -> Result<(bool, bool), Error> {
+    fn failure_on(&self, finder: &dyn Finder) -> Result<(bool, bool), Error> {
         let (failures, corrupt) = self.readable(kept::read_failures(&self.path("failures"))?)?;
         for failure in failures {
-            if failure.holds(tree).map_err(Error::Tree)? {
+            if failure.holds(finder).map_err(Error::Find)? {
                 return Ok((true, corrupt));
             }
         }
@@ -203,8 +208,8 @@ impl Entry<'_> {
 
     /// Looks through the kept input lists for a pass whose facts hold,
     /// and failing that for a list only file contents differ from.
-    fn answer(&self, tree: &dyn Tree) -> Result<Lookup, Error> {
-        let (held, unread) = self.failure_on(tree)?;
+    fn answer(&self, finder: &dyn Finder) -> Result<Lookup, Error> {
+        let (held, unread) = self.failure_on(finder)?;
         if unread {
             return self.refuse(Refusal::Corrupt);
         }
@@ -213,7 +218,7 @@ impl Entry<'_> {
         let none = slots.is_empty();
         let mut restricted = None;
         for slot in slots.into_iter().take(kept::LISTS) {
-            let now = InputList::found(&slot.list.names(), tree).map_err(Error::Tree)?;
+            let now = InputList::found(&slot.list.names(), finder).map_err(Error::Find)?;
             match kept::read_pass(&self.path("passes"), now.digest()) {
                 Read::Found(pass) => return self.reuse(pass, held),
                 Read::Corrupt => {
@@ -252,21 +257,26 @@ impl Entry<'_> {
     /// Writes the pass before looking for a failure, as [`Self::failed`]
     /// writes the failure before looking for a pass: of two processes,
     /// at least one then sees both.
-    fn passed(&self, run: &Run, tree: &dyn Tree) -> Result<Keeping, Error> {
-        let mut reasons: Vec<_> = run.reasons.iter().cloned().map(NotKept::Watch).collect();
-        if !run.restricted_passed {
+    fn passed(&self, execution: &Execution, finder: &dyn Finder) -> Result<Keeping, Error> {
+        let mut reasons: Vec<_> = execution
+            .reasons
+            .iter()
+            .cloned()
+            .map(NotKept::Watch)
+            .collect();
+        if !execution.restricted_passed {
             reasons.push(NotKept::NoRestrictedPass);
         }
         if reasons.is_empty() {
-            self.write_pass(run)?;
+            self.write_pass(execution)?;
         }
-        let (held, unread) = self.failure_on(tree)?;
+        let (held, unread) = self.failure_on(finder)?;
         if held {
             self.stop(Stop::PassAfterFailure)?;
             return Ok(Keeping::Stopped(Stop::PassAfterFailure));
         }
         if unread {
-            self.withdraw(run, &mut reasons)?;
+            self.withdraw(execution, &mut reasons)?;
         }
         if reasons.is_empty() {
             return Ok(Keeping::Kept);
@@ -276,43 +286,44 @@ impl Entry<'_> {
 
     /// Takes back the pass just written, where a remembered failure
     /// that cannot be read may be about it.
-    fn withdraw(&self, run: &Run, reasons: &mut Vec<NotKept>) -> Result<(), Error> {
+    fn withdraw(&self, execution: &Execution, reasons: &mut Vec<NotKept>) -> Result<(), Error> {
         if reasons.is_empty() {
-            remove(&self.path("passes").join(run.list.digest().to_string()))?;
+            let name = execution.list.digest().to_string();
+            remove(&self.path("passes").join(name))?;
         }
         reasons.push(NotKept::Corrupt);
         Ok(())
     }
 
-    fn write_pass(&self, run: &Run) -> Result<(), Error> {
+    fn write_pass(&self, execution: &Execution) -> Result<(), Error> {
         let pass = Pass {
-            run: run.run.clone(),
-            tree: run.tree.clone(),
-            input_list: run.list.digest(),
-            facts: run.list.clone(),
+            run: execution.run.clone(),
+            tree: execution.tree.clone(),
+            input_list: execution.list.digest(),
+            facts: execution.list.clone(),
         };
         kept::write_pass(&self.path("passes"), &pass)?;
-        kept::use_list(&self.path("lists"), &run.list)
+        kept::use_list(&self.path("lists"), &execution.list)
     }
 
-    fn failed(&self, run: &Run, tree: &dyn Tree) -> Result<Keeping, Error> {
+    fn failed(&self, execution: &Execution, finder: &dyn Finder) -> Result<Keeping, Error> {
         // An empty list holds on every tree, so it remembers nothing.
-        if run.list != InputList::default() {
-            kept::write_failure(&self.path("failures"), &run.list)?;
+        if execution.list != InputList::default() {
+            kept::write_failure(&self.path("failures"), &execution.list)?;
         }
         let (passes, _) = self.readable(kept::read_passes(&self.path("passes"))?)?;
         for pass in passes {
-            if pass.facts.holds(tree).map_err(Error::Tree)? {
+            if pass.facts.holds(finder).map_err(Error::Find)? {
                 self.stop(Stop::FailureAfterPass)?;
                 return Ok(Keeping::Stopped(Stop::FailureAfterPass));
             }
         }
-        self.no_pass(run, NotKept::Failed)
+        self.no_pass(execution, NotKept::Failed)
     }
 
-    /// Counts a run that gave no pass: `why`, then each watch reason.
-    fn no_pass(&self, run: &Run, why: NotKept) -> Result<Keeping, Error> {
-        let watched = run.reasons.iter().cloned().map(NotKept::Watch);
+    /// Counts an execution that gave no pass: `why`, then each watch reason.
+    fn no_pass(&self, execution: &Execution, why: NotKept) -> Result<Keeping, Error> {
+        let watched = execution.reasons.iter().cloned().map(NotKept::Watch);
         self.not_kept([why].into_iter().chain(watched).collect())
     }
 }

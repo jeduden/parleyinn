@@ -1,5 +1,5 @@
-//! Facts, the input lists made of them, and the tree they are read
-//! against.
+//! Facts, the input lists made of them, and the finder that reads
+//! them again.
 
 use std::collections::BTreeSet;
 use std::io;
@@ -37,7 +37,7 @@ pub struct Fact {
 }
 
 /// Answers what is found now where a check found its facts.
-pub trait Tree {
+pub trait Finder {
     /// The value found for `name`, [`ABSENT`] where there is none.
     ///
     /// # Errors
@@ -99,12 +99,12 @@ impl InputList {
         Names(self.0.iter().map(|f| (f.kind, f.name.clone())).collect())
     }
 
-    /// The list `tree` gives now for `names`.
+    /// The list `finder` gives now for `names`.
     ///
     /// # Errors
     ///
-    /// Fails when the tree cannot be read.
-    pub fn found(names: &Names, tree: &dyn Tree) -> io::Result<Self> {
+    /// Fails when what a fact names cannot be read.
+    pub fn found(names: &Names, finder: &dyn Finder) -> io::Result<Self> {
         names
             .0
             .iter()
@@ -112,19 +112,19 @@ impl InputList {
                 Ok(Fact {
                     kind: *kind,
                     name: name.clone(),
-                    value: tree.found(*kind, name)?,
+                    value: finder.found(*kind, name)?,
                 })
             })
             .collect()
     }
 
-    /// Whether every fact holds on `tree`.
+    /// Whether every fact holds as `finder` finds it.
     ///
     /// # Errors
     ///
-    /// Fails when the tree cannot be read.
-    pub fn holds(&self, tree: &dyn Tree) -> io::Result<bool> {
-        Ok(Self::found(&self.names(), tree)? == *self)
+    /// Fails when what a fact names cannot be read.
+    pub fn holds(&self, finder: &dyn Finder) -> io::Result<bool> {
+        Ok(Self::found(&self.names(), finder)? == *self)
     }
 
     /// Whether `now` differs from this list, and only in the contents of

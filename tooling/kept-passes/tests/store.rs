@@ -1,5 +1,5 @@
 //! The store's public API against files in a temporary directory, with
-//! a tree read from real files.
+//! a finder that reads real files.
 
 use std::fs;
 use std::io;
@@ -7,15 +7,15 @@ use std::path::PathBuf;
 use std::thread;
 
 use kept_passes::{
-    ABSENT, Check, Digest, Event, Fact, InputList, Keeping, Kind, Lookup, Outcome, Refusal, Run,
-    Stop, Store, Tree,
+    ABSENT, Answer, Check, Digest, Event, Execution, Fact, Finder, InputList, Keeping, Kind,
+    Lookup, Refusal, Stop, Store,
 };
 use testkit::TempDir;
 
 /// The files under a directory, valued by the digest of their contents.
 struct Files(PathBuf);
 
-impl Tree for Files {
+impl Finder for Files {
     fn found(&self, _: Kind, name: &str) -> io::Result<String> {
         match fs::read(self.0.join(name)) {
             Ok(bytes) => Ok(Digest::of(&bytes).to_string()),
@@ -25,15 +25,15 @@ impl Tree for Files {
     }
 }
 
-fn run(files: &Files, outcome: Outcome) -> io::Result<Run> {
+fn execution(files: &Files, answer: Answer) -> io::Result<Execution> {
     let fact = Fact {
         kind: Kind::File,
         name: "lib.rs".to_owned(),
         value: files.found(Kind::File, "lib.rs")?,
     };
-    Ok(Run {
+    Ok(Execution {
         list: InputList::from_iter([fact]),
-        outcome,
+        answer,
         reasons: Vec::new(),
         restricted_passed: true,
         run: "run-1".to_owned(),
@@ -57,7 +57,7 @@ fn a_pass_answers_across_processes_until_the_check_stops() {
     fs::write(&source, "one").unwrap();
 
     let first = Store::new(root.clone());
-    let passed = run(&files, Outcome::Passed).unwrap();
+    let passed = execution(&files, Answer::Passed).unwrap();
     let keeping = first.keep(&check(), &passed, &files).unwrap();
     assert_eq!(keeping, Keeping::Kept);
 
@@ -70,7 +70,7 @@ fn a_pass_answers_across_processes_until_the_check_stops() {
     assert_eq!(lookup, Lookup::Restricted(passed.list.clone()));
 
     fs::write(&source, "one").unwrap();
-    let failed = run(&files, Outcome::Failed).unwrap();
+    let failed = execution(&files, Answer::Failed).unwrap();
     let keeping = second.keep(&check(), &failed, &files).unwrap();
     assert_eq!(keeping, Keeping::Stopped(Stop::FailureAfterPass));
     let lookup = first.lookup(&check(), &files).unwrap();
@@ -96,7 +96,7 @@ fn writers_sharing_a_store_leave_whole_entries() {
             scope.spawn(|| {
                 let files = Files(dir.path().to_owned());
                 let store = Store::new(root.clone());
-                let passed = run(&files, Outcome::Passed).unwrap();
+                let passed = execution(&files, Answer::Passed).unwrap();
                 for _ in 0..10 {
                     let keeping = store.keep(&check(), &passed, &files).unwrap();
                     assert_eq!(keeping, Keeping::Kept);

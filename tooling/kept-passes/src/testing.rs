@@ -1,9 +1,9 @@
-//! What the unit tests share: facts, input lists and a tree in memory.
+//! What the unit tests share: facts, input lists and a finder in memory.
 
 use std::collections::BTreeMap;
 use std::io;
 
-use crate::{ABSENT, Fact, InputList, Kind, Tree};
+use crate::{ABSENT, Fact, Finder, InputList, Kind};
 
 pub(crate) fn fact(kind: Kind, name: &str, value: &str) -> Fact {
     Fact {
@@ -17,10 +17,10 @@ pub(crate) fn list(facts: &[(Kind, &str, &str)]) -> InputList {
     facts.iter().map(|&(k, n, v)| fact(k, n, v)).collect()
 }
 
-/// A tree in memory: a name it does not hold is absent.
-pub(crate) struct FakeTree(Option<BTreeMap<(Kind, String), String>>);
+/// A finder in memory: a name it does not hold is absent.
+pub(crate) struct FakeFinder(Option<BTreeMap<(Kind, String), String>>);
 
-impl FakeTree {
+impl FakeFinder {
     pub(crate) fn new(facts: &[(Kind, &str, &str)]) -> Self {
         let found = facts
             .iter()
@@ -28,13 +28,13 @@ impl FakeTree {
         Self(Some(found.collect()))
     }
 
-    /// A tree that cannot be read.
+    /// A finder that cannot read.
     pub(crate) fn broken() -> Self {
         Self(None)
     }
 }
 
-impl Tree for FakeTree {
+impl Finder for FakeFinder {
     fn found(&self, kind: Kind, name: &str) -> io::Result<String> {
         let held = self
             .0

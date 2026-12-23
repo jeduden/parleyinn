@@ -1,5 +1,5 @@
 use super::*;
-use crate::testing::{FakeTree, fact, list};
+use crate::testing::{FakeFinder, fact, list};
 
 #[test]
 fn an_input_list_is_a_set_of_facts_in_sorted_order() {
@@ -48,25 +48,25 @@ fn what_a_list_names_leaves_the_values_out() {
 
 #[test]
 fn a_tree_gives_the_value_of_each_name_now() {
-    let tree = FakeTree::new(&[(Kind::File, "a", "2")]);
-    let found = InputList::found(&list(&[(Kind::File, "a", "1")]).names(), &tree).unwrap();
+    let finder = FakeFinder::new(&[(Kind::File, "a", "2")]);
+    let found = InputList::found(&list(&[(Kind::File, "a", "1")]).names(), &finder).unwrap();
     assert_eq!(found, list(&[(Kind::File, "a", "2")]));
 }
 
 #[test]
 fn a_tree_that_cannot_be_read_is_an_error() {
-    let tree = FakeTree::broken();
+    let finder = FakeFinder::broken();
     let kept = list(&[(Kind::File, "a", "1")]);
-    assert!(InputList::found(&kept.names(), &tree).is_err());
-    assert!(kept.holds(&tree).is_err());
+    assert!(InputList::found(&kept.names(), &finder).is_err());
+    assert!(kept.holds(&finder).is_err());
 }
 
 #[test]
 fn a_list_holds_only_when_every_fact_does() {
     let kept = list(&[(Kind::File, "a", "1"), (Kind::Name, "n", ABSENT)]);
-    let tree = FakeTree::new(&[(Kind::File, "a", "1")]);
-    assert!(kept.holds(&tree).unwrap());
-    assert!(!kept.holds(&FakeTree::new(&[])).unwrap());
+    let finder = FakeFinder::new(&[(Kind::File, "a", "1")]);
+    assert!(kept.holds(&finder).unwrap());
+    assert!(!kept.holds(&FakeFinder::new(&[])).unwrap());
 }
 
 #[test]
