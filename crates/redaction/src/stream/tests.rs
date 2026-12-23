@@ -1,4 +1,4 @@
-use std::io::Cursor;
+use std::io::{Cursor, Read, Seek, SeekFrom, Write};
 
 use super::*;
 
@@ -171,7 +171,8 @@ fn a_stretch_past_the_scan_limit_leaves_only_its_marker() {
     assert!(r.redact_line(&line).limited);
     for chunking in [chunking, small] {
         let (text, out) = streamed(&r, &line, chunking);
-        assert!(out.limited || !text.contains(AWS), "{text}");
+        assert_eq!(text, format!("\"{SCAN_LIMIT_MARKER}\""));
+        assert!(out.limited && out.rules.is_empty());
     }
 }
 
@@ -301,4 +302,92 @@ fn a_production_buffer_keeps_a_megabyte_in_sight_past_a_match() {
     assert!(chunking.overlap >= 1 << 20);
     assert!(chunking.chunk >= chunking.overlap);
     assert!(chunking.cap > chunking.whole());
+}
+
+#[test]
+fn a_chunking_of_nothing_still_moves_on() {
+    let r = redactor(&[]);
+    let line = format!("\"{AWS} {}\"", "word ".repeat(30));
+    let chunking = Chunking {
+        chunk: 0,
+        overlap: 0,
+        cap: 0,
+    };
+
+    let (text, _) = streamed(&r, &line, chunking);
+
+    assert!(!text.contains(AWS), "{text}");
+}
+
+#[test]
+fn a_short_line_that_is_not_utf8_is_an_error() {
+    let err = redactor(&[])
+        .redact_stream(
+            &mut Cursor::new(vec![b'"', 0xff, b'"']),
+            &mut Cursor::new(Vec::new()),
+            Chunking::default(),
+        )
+        .unwrap_err();
+
+    assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
+}
+
+/// A source and sink that fail at the named step.
+struct Failing(&'static str);
+
+impl Read for Failing {
+    fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+        match self.0 {
+            "read" => Err(std::io::Error::other("read")),
+            _ => Ok(0),
+        }
+    }
+}
+
+impl Seek for Failing {
+    fn seek(&mut self, _: SeekFrom) -> std::io::Result<u64> {
+        match self.0 {
+            "seek" => Err(std::io::Error::other("seek")),
+            _ => Ok(0),
+        }
+    }
+}
+
+impl Write for Failing {
+    fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+        Err(std::io::Error::other("write"))
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Sink for Failing {
+    fn mark(&mut self) -> std::io::Result<u64> {
+        Ok(0)
+    }
+
+    fn rewind_to(&mut self, _: u64) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn a_failed_seek_read_or_write_is_the_redaction_s_error() {
+    let r = redactor(&[]);
+    for step in ["seek", "read"] {
+        let err = r
+            .redact_stream(&mut Failing(step), &mut Failing(""), Chunking::default())
+            .unwrap_err();
+        assert_eq!(err.to_string(), step);
+    }
+    let err = r
+        .redact_stream(
+            &mut Cursor::new(b"text".to_vec()),
+            &mut Failing(""),
+            Chunking::default(),
+        )
+        .unwrap_err();
+    assert_eq!(err.to_string(), "write");
 }

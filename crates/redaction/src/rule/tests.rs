@@ -118,3 +118,11 @@ fn a_pattern_the_anchor_cannot_compile_is_searched_as_it_is() {
     assert_eq!(rule.span_at_start("ACME-1 ACME-2"), Some(6));
     assert_eq!(rule.span_at_start("x ACME-1"), None);
 }
+
+#[test]
+fn an_empty_match_at_a_start_is_no_match() {
+    let rule = RedactionRule::new("x", "x*").unwrap();
+
+    assert_eq!(rule.span_at_start("ab"), None);
+    assert_eq!(rule.span_at_start("xxb"), Some(2));
+}
