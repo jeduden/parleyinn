@@ -34,6 +34,18 @@ and the `ci-review` skill measures them.
   the benchmark rounds by position. The `test` job's shards each run the
   crates of the package list at their position, and a gate test fails
   when a crate is in no list or in two.
+- A push to main and a manual run inject every drift case. A pull
+  request injects the cases its change can affect (ENG-27). Each case
+  has a list of the paths its check reads, kept as data in
+  [reads.rs](../tooling/drift/src/select/reads.rs) with the crates the
+  check is built from, and a case runs when a changed path is in its
+  list. A change under `tooling/drift/`, `.cargo/` or `.github/actions/`,
+  or to a workspace manifest, lock or tool pin, `clippy.toml`, the gate
+  list or `ci.yml`, selects every case, and so does a changed path no
+  list holds. A check of a kind the tables do not know runs always. A
+  list can still miss a file, which only the push to main then proves.
+  The `drift-plan` job selects and sizes the matrix: the full run's 24
+  shards in proportion to the selected cases' weight, at least one.
 - The drift cases divide by the build target their check builds, so a
   shard compiles few targets. A case weighs the seconds it takes on
   CI's runners: its check's run on the unedited copy and on the case.
@@ -44,8 +56,9 @@ and the `ci-review` skill measures them.
   dealt over them heaviest first; a lighter one goes whole into the
   lightest shard with room. A shard runs the cases that edit no
   compiled source first, so one rebuild serves both a case's edit and
-  the restore of the case before it. Shard 0 runs scenarios, whose
-  runner needs nearly every dependency, and alone saves the build
+  the restore of the case before it. Shard 0 runs scenarios when
+  the run has any, whose runner needs nearly every dependency, and
+  alone saves the build
   cache the other shards restore. Every shard makes its copy of the
   checkout at one path,
   `DRIFT_WORK_DIR`: rustc reuses a cached incremental build only from
@@ -193,6 +206,12 @@ line with a unit test unless a test of another layer takes it.
 Builds go to `target/ci-local` with `CARGO_PROFILE_DEV_DEBUG=0` and
 `CARGO_INCREMENTAL=0`: debug information and the incremental cache are
 most of a checkout's build size, and a sandbox's disk is what runs out.
+Each run makes its own temporary directory under `TMPDIR`, or `/tmp`,
+outside the checkout, and removes it when it ends. Once `release-core`
+has built them there, later gates are pointed at the release core and
+`calibrate` through `PARINN_RELEASE_CORE` and `PARINN_CALIBRATE`.
+Each gate runs in a process tree of its own, so under an agent harness no
+scenario sees that harness's process as its own (PRV-15).
 A build step is refused, and reported skipped, below
 `PARINN_CI_MIN_FREE_GB` of free space. A heavy gate needs 8 GB, a fast one
 half that.

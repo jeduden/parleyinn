@@ -313,6 +313,7 @@ fn each_part_of_the_record_make_could_not_read_is_audited_and_counted() {
     w.p.with_context(&DEV, |ctx| {
         report_left_out(
             ctx,
+            &mut std::io::sink(),
             &Found {
                 unread: vec![why, why],
                 ..Found::default()

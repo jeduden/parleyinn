@@ -238,7 +238,7 @@ fn number(text: Option<&str>) -> Option<i64> {
 /// read as the UTC instant it names: its offset is applied, a fraction
 /// of a second dropped, and a date alone or a time without an offset
 /// read as UTC. `None` for text that is no such instant.
-fn utc_seconds(time: &str) -> Option<i64> {
+pub(crate) fn utc_seconds(time: &str) -> Option<i64> {
     let midnight = date_seconds(time)?;
     let Some(clock) = time.get(10..).filter(|rest| !rest.is_empty()) else {
         return Some(midnight);

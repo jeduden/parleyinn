@@ -16,6 +16,12 @@ See [tooling.md](tooling.md) for setup, tool pins, check commands and
 cache behavior. Its configuration examples are imported from the source
 files; `mdsmith check .` rejects them when they drift.
 
+A change users see adds its changelog entry as its own file,
+`docs/changelog/<YYMMDDHHMM>-<slug>.md` (UTC): a `summary:`, a heading and `- `
+bullets, upgrade notes included, with no relative link. A release joins them:
+`cargo run --locked -p engineering --bin changelog-join -- vX.Y.Z "D Month
+YYYY"`.
+
 ## Static analysis
 
 The workspace's lints in [Cargo.toml](../Cargo.toml) forbid `unsafe`,
@@ -60,23 +66,21 @@ the build-time half of SEC-01. With unsafe code forbidden, the core's
 own code cannot add code that runs as the process starts either. The
 `platform` crate alone only denies it, its tests under Miri (ENG-09).
 
-The gate tests in the `engineering` crate's `static_analysis` target
-hold this in place. CI gates on clippy, rustfmt, cargo-deny,
-cargo-audit and `cargo test` of every crate. Each runs in a job the `CI`
-job needs, and none may fail. Every workspace crate inherits the
-workspace's lints (`[lints] workspace = true`), or forbids unsafe code
-in its own crate roots. The core's bans and reach test are in place.
-`cargo run --locked -p engineering --bin license-check` holds every crate
-a release links to a license text that fits its declared license
-(ENG-30) and each target's `THIRD_PARTY_LICENSES` to equal its
-regeneration (ENG-31); the supply-chain job runs it on every pull request.
-It reads only the sources cargo has fetched, so run `cargo fetch --locked`
-first; `--write` rewrites the committed files after a dependency changes.
-Every product crate's clippy.toml refuses the clocks and the random
-order of the hash collections. These checks are ENG-16's core row,
-each with its drift case. The ENG-16 scenario stays pending until the
-browser room view client (M7), the other components (M7 to M9) and
-TrustedText (plan 2609292013) land.
+The gate tests in the `engineering` crate's `static_analysis` target hold this
+in place. CI gates on clippy, rustfmt, cargo-deny, cargo-audit and `cargo test`
+of every crate. Each runs in a job the `CI` job needs, and none may fail. Every
+workspace crate inherits the workspace's lints (`[lints] workspace = true`), or
+forbids unsafe code in its own crate roots. The core's bans and reach test are
+in place. `cargo run --locked -p engineering --bin license-check` holds every
+crate a release links to a license text that fits its declared license (ENG-30)
+and each target's `THIRD_PARTY_LICENSES` to equal its regeneration (ENG-31); the
+supply-chain job runs it on every pull request. It reads only the sources cargo
+has fetched, so run `cargo fetch --locked` first; `--write` rewrites the
+committed files after a dependency changes. Every product crate's clippy.toml
+refuses the clocks and the random order of the hash collections. These checks
+are ENG-16's core row, each with its drift case. The ENG-16 scenario stays
+pending until the browser room view client (M7), the other components (M7 to M9)
+and TrustedText (plan 2609292013) land.
 
 The run-time half is ENG-12's core row. Every end-to-end test of the
 core starts it through the testkit's `boundary` confinement: in a
@@ -105,16 +109,14 @@ a read of standard input and a wait on a condition variable or a
 barrier are on the list too. A call site that has to block says so
 with an `expect` and a reason, which review reads.
 
-Local file reads and writes are not on that list. The disk bounds
-them, and the hook's time budget (I9) covers them. Nor are
-`std::thread::sleep`, which carries its own bound, and the in-process
-`Mutex` and `RwLock`. The engineering gate test
-`the_product_crates_keep_their_bans` requires every product crate's
-clippy.toml to carry every ban. The ENG-03 scenario reads the same
-bans. The stakeholder accepted the exemptions on 13 October 2026. I/O
-sits behind seams a test injects: the key store, entropy, the host
-identity, the payload disk, the process table, the run lookup, and the
-log sink and clock.
+Local file reads and writes are not on that list. The disk bounds them, and the
+hook's time budget (I9) covers them. Nor are `std::thread::sleep`, which carries
+its own bound, and the in-process `Mutex` and `RwLock`. The engineering gate
+test `the_product_crates_keep_their_bans` requires every product crate's
+clippy.toml to carry every ban. The ENG-03 scenario reads the same bans. The
+stakeholder accepted the exemptions on 13 October 2026. I/O sits behind seams a
+test injects: the key store, entropy, the host identity, the payload disk, the
+process table, the run lookup, and the log sink and clock.
 
 ## CI, nightly and release
 
@@ -151,16 +153,14 @@ writers append 1,000,000 events at once. ENG-17's live test joins later.
 CI's `eval` job runs `parinn-eval recall` (§11.1) and holds its result
 to 95% and to `tooling/eval/recall-v1.txt`.
 
-[build.yml](../.github/workflows/build.yml) is the release build.
-CI runs it on every change, and the release workflow runs it too.
-The workflow defines the targets, builder platforms and exact system
-dependency pins. Linux binaries link statically against musl with the
-rust-lld Rust ships (CON-02).
-`--remap-path-prefix` keeps the builder's paths out. `PARINN_VERSION`
-and `PARINN_COMMIT` stamp the version and the commit (ENG-01). Each
-binary then runs once on its own platform and must report what it
-was stamped with. Each target is built once: the release build is not
-checked for reproducibility.
+[build.yml](../.github/workflows/build.yml) is the release build. CI runs it on
+every change, and the release workflow runs it too. The workflow defines the
+targets, builder platforms and exact system dependency pins. Linux binaries link
+statically against musl with the rust-lld Rust ships (CON-02).
+`--remap-path-prefix` keeps the builder's paths out. `PARINN_VERSION` and
+`PARINN_COMMIT` stamp the version and the commit (ENG-01). Each binary then runs
+once on its own platform and must report what it was stamped with. Each target
+is built once: the release build is not checked for reproducibility.
 
 [review.yml](../.github/workflows/review.yml) reviews each pull request from a
 branch of this repository once its CI passes (ENG-21, ENG-28). It skips drafts,

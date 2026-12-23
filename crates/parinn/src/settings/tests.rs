@@ -13,6 +13,7 @@ use crate::{EXIT_FAILURE, EXIT_OK, EXIT_USAGE};
 
 fn accept(settings: serde_json::Value) -> Recorded {
     Recorded {
+        writer: record::id::WriterId::derive(&[0; 32]),
         seq: Seq::FIRST,
         name: "configuration_accept".to_owned(),
         class: Class::Widening,
@@ -210,6 +211,8 @@ pub(crate) fn ctx_of(p: &Process) -> Context<'static> {
         working_dir: Some(p.dir.path().to_path_buf()),
         managed_policy: p.dir.path().join("managed").join("managed_policy.toml"),
         harness_managed: std::path::PathBuf::from("/nonexistent/managed-settings.json"),
+        search_path: None,
+        executable: None,
         node_identity: None,
         os_user: OsUser::Known(u32::MAX),
         input,

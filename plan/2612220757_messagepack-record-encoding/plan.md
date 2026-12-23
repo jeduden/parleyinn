@@ -1,7 +1,7 @@
 ---
 id: 2612220757
 title: "The record is encoded as MessagePack"
-status: "🔲"
+status: "🔳"
 summary: >-
   Before 1.0.0, the record's canonical encoding moves from RFC 8785 JSON
   to strict MessagePack through rmp-serde: stored content, commitments,
@@ -115,7 +115,7 @@ footer: |
 
 | #   | Status | Phase                                                                      |
 | --- | ------ | -------------------------------------------------------------------------- |
-| 1   | 🔲     | [The record crate has a strict MessagePack codec](phase-1.md)              |
+| 1   | ✅     | [The record crate has a strict MessagePack codec](phase-1.md)              |
 | 2   | 🔲     | [The SRS names MessagePack as the record's canonical encoding](phase-2.md) |
 | 3   | 🔲     | [Event content is committed and stored as MessagePack](phase-3.md)         |
 | 4   | 🔲     | [The hash chain and canonical digests use MessagePack](phase-4.md)         |
@@ -129,4 +129,4 @@ footer: |
 - [ ] Bytes that are not that encoding are refused, counted and audited
 - [ ] A store of the JSON encoding is refused with an error that says to
   regenerate it
-- [ ] `rmp` and `rmp-serde` are listed through an accepted ADR
+- [x] `rmp-serde` is listed through an accepted ADR

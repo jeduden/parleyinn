@@ -6,6 +6,8 @@ use store::{Observation, Side, WorktreeMatchState};
 use super::*;
 use crate::tests::{DEV, HARNESS, Process};
 
+mod identity;
+
 const COMMIT: &str = "1111111111111111111111111111111111111111";
 const TREE: &str = "2222222222222222222222222222222222222222";
 
@@ -270,16 +272,34 @@ fn another_run_that_made_no_tool_call_leaves_the_check_bound() {
 }
 
 #[test]
-fn a_call_beside_the_check_in_its_own_run_is_named_before_another_run() {
-    let record = recorded(
-        both(),
-        vec![call("a", 12, Some(14))],
-        vec![call("s", 1, Some(2))],
+fn a_run_blocking_a_check_is_named_beside_a_call_of_its_own_run() {
+    let beside = vec![call("a", 12, Some(14))];
+    let record = recorded(both(), beside.clone(), vec![call("s", 1, Some(2))]);
+    assert_eq!(
+        tree_of(&record),
+        Err(Unbound::AnotherRun {
+            run: writer(b"sib")
+        })
     );
 
     assert_eq!(
-        tree_of(&record),
-        Err(Unbound::BesideInItsRun { call: moment(12) })
+        tree_of(&recorded(both(), beside, vec![])),
+        Err(Unbound::BesideInItsRun { call: moment(12) }),
+        "with no other run, its own run's call is named"
+    );
+}
+
+#[test]
+fn its_own_run_is_named_while_a_call_it_ran_in_the_background_runs_on() {
+    let mut background = call("q", 3, Some(4));
+    background.background = true;
+    let record = recorded(both(), vec![background], vec![]);
+
+    assert_eq!(
+        tree_of(&named(record, started("there"))),
+        Err(Unbound::StillRunning {
+            run: writer(b"main")
+        })
     );
 }
 
@@ -495,7 +515,10 @@ fn the_record_s_worktree_matches_are_read_from_this_node_s_device_seat() {
         BTreeMap::new(),
         "another node's device seat"
     );
-    let device = KeySet::load(&store, &key).unwrap().device_writer().unwrap();
+    let device = DeviceKeys::load(&store, &key)
+        .unwrap()
+        .device_writer()
+        .unwrap();
     drop(store);
     rusqlite::Connection::open(p.parinn_home().join("store.db"))
         .unwrap()

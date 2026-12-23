@@ -49,7 +49,7 @@ pub(super) fn dependency_cases() -> Vec<Case> {
             "ENG-18",
             Injection::replace(
                 "docs/srs/10-engineering-quality.md",
-                "The target is ≤ 10 direct",
+                "The target is ≤ 13 direct",
                 "The target is ≤ 2 direct",
             ),
             scenario("ENG-18"),
@@ -82,9 +82,9 @@ pub(super) fn decision_cases() -> Vec<Case> {
         case(
             "two ADRs sharing an id",
             "ENG-26",
-            Injection::copy(TEST_STACK, "docs/adr/ADR-2610142221-copy.md"),
+            Injection::copy(TEST_STACK, "docs/adr/ADR-2612221800-copy.md"),
             scenario("ENG-26"),
-            "id ADR-2610142221 already used by",
+            "id ADR-2612221800 already used by",
         ),
         case(
             "an ADR superseded without a successor",
@@ -297,6 +297,36 @@ pub(super) fn repository_cases() -> Vec<Case> {
     ]
 }
 
+/// The drifts the changelog's entry files exist to catch: an entry back
+/// in the file every pull request shares, and one a release cannot join.
+pub(super) fn changelog_cases() -> Vec<Case> {
+    const GATE: &str = "the_changelog_s_entries_each_sit_in_their_own_file";
+    let check = || cargo_test("engineering", "checkout", GATE);
+    vec![
+        case(
+            "a changelog entry under CHANGELOG.md's unreleased heading",
+            GATE,
+            Injection::replace(
+                "CHANGELOG.md",
+                "## Unreleased\n",
+                "## Unreleased\n\n- An entry in the shared file.\n",
+            ),
+            check(),
+            "`## Unreleased` holds an entry",
+        ),
+        case(
+            "a changelog entry file with no bullet for a release to join",
+            GATE,
+            Injection::create(
+                "docs/changelog/2601010000-drifted.md",
+                "---\nsummary: Drifted.\n---\n# Drifted\n",
+            ),
+            check(),
+            "docs/changelog/2601010000-drifted.md: holds no `- ` bullet",
+        ),
+    ]
+}
+
 /// The drifts the step gate catches: a step definition no running row
 /// uses, the list of those drifting from the definitions, and the rows
 /// of an outline that run ([`outline_cases`]).
@@ -474,7 +504,7 @@ pub(super) fn parse_cases() -> Vec<Case> {
         case(
             "a decision record whose front matter no longer reads",
             "decision_records_parse",
-            Injection::replace(TEST_STACK, "id: ADR-2610142221", "id ADR-2610142221"),
+            Injection::replace(TEST_STACK, "id: ADR-2612221800", "id ADR-2612221800"),
             cargo_test("adr", "records", "decision_records_parse"),
             "malformed front matter",
         ),

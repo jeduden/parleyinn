@@ -10,6 +10,7 @@ Rust standard library (MIT OR Apache-2.0)
     Copyright (c) The Rust Project Developers
 itoa 1.0.18 (MIT OR Apache-2.0)
 pin-project-lite 0.2.19 (Apache-2.0 OR MIT)
+serde 1.0.230 (MIT OR Apache-2.0)
 serde_core 1.0.230 (MIT OR Apache-2.0)
 serde_json 1.0.157 (MIT OR Apache-2.0)
 
@@ -231,6 +232,9 @@ hybrid-array 0.4.15 (MIT OR Apache-2.0)
 indexmap 2.14.2 (Apache-2.0 OR MIT)
     Copyright [yyyy] [name of copyright owner]
     Copyright (c) 2016--2017
+num-traits 0.2.19 (MIT OR Apache-2.0)
+    Copyright [yyyy] [name of copyright owner]
+    Copyright (c) 2014 The Rust Project Developers
 once_cell 1.21.4 (MIT OR Apache-2.0)
     Copyright [yyyy] [name of copyright owner]
 regex 1.13.1 (MIT OR Apache-2.0)
@@ -1932,6 +1936,35 @@ limitations under the License.
 ==============================================================================
 License: MIT
 
+rmp 0.8.15 (MIT)
+    Copyright (c) 2017 Evgeny Safronov
+rmp-serde 1.3.1 (MIT)
+    Copyright (c) 2017 Evgeny Safronov
+
+------------------------------------------------------------------------------
+MIT License
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+==============================================================================
+License: MIT
+
 Rust standard library (MIT OR Apache-2.0)
     Copyright (c) The Rust Project Developers
 bitflags 2.13.2 (MIT OR Apache-2.0)
@@ -1984,6 +2017,9 @@ indexmap 2.14.2 (Apache-2.0 OR MIT)
 itoa 1.0.18 (MIT OR Apache-2.0)
 libsqlite3-sys 0.39.1 (MIT)
     Copyright (c) 2014 The rusqlite developers
+num-traits 0.2.19 (MIT OR Apache-2.0)
+    Copyright [yyyy] [name of copyright owner]
+    Copyright (c) 2014 The Rust Project Developers
 once_cell 1.21.4 (MIT OR Apache-2.0)
     Copyright [yyyy] [name of copyright owner]
 pin-project-lite 0.2.19 (Apache-2.0 OR MIT)
@@ -1998,6 +2034,7 @@ regex-syntax 0.8.11 (MIT OR Apache-2.0)
     Copyright (c) 2014 The Rust Project Developers
 rusqlite 0.41.1 (MIT)
     Copyright (c) 2014 The rusqlite developers
+serde 1.0.230 (MIT OR Apache-2.0)
 serde_core 1.0.230 (MIT OR Apache-2.0)
 serde_json 1.0.157 (MIT OR Apache-2.0)
 serde_spanned 1.1.2 (MIT OR Apache-2.0)

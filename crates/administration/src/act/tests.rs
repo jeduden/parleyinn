@@ -153,6 +153,7 @@ fn record_appends_an_operator_event_to_the_device_seat() {
     let acts = acts(&s.store, &s.node).unwrap();
     assert_eq!(acts.len(), 1);
     assert_eq!(acts[0].seq, address.seq);
+    assert_eq!(acts[0].writer, address.writer);
     assert_eq!(
         (acts[0].name.as_str(), acts[0].class),
         ("counter_ack", Class::Neutral)
@@ -432,6 +433,7 @@ fn a_quarantine_is_a_cut_act_and_its_release_and_a_purge_are_widening() {
     };
     let purge = Act::Purge {
         ranges: vec!["w:1-2".to_owned()],
+        scope: None,
         reason: Some("a secret".to_owned()),
     };
 
@@ -453,6 +455,7 @@ fn a_quarantine_is_a_cut_act_and_its_release_and_a_purge_are_widening() {
     assert_eq!(purge.content()["reason"], "a secret");
     let silent = Act::Purge {
         ranges: vec![],
+        scope: None,
         reason: None,
     };
     assert!(silent.content().get("reason").is_none());
@@ -466,6 +469,7 @@ fn a_cut_quarantine_needs_a_terminal_alone_and_a_purge_the_risk_acceptance_too()
     };
     let purge = Act::Purge {
         ranges: vec![],
+        scope: None,
         reason: None,
     };
     let open = Gate {

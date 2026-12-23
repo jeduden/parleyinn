@@ -231,30 +231,38 @@ enum Attempt {
 
 /// How many times a hook sample is taken before its overruns are the
 /// handler's.
-const ATTEMPTS: usize = 4;
+const ATTEMPTS: usize = 6;
 
-/// How long the benchmark waits after an overrun before it takes the
-/// sample again.
+/// How long the benchmark waits after a sample's first overrun before
+/// it takes the sample again; each further wait is twice the one before,
+/// so the attempts together outlast a stall of several seconds.
 const SETTLE: Duration = Duration::from_millis(300);
 
 /// How long the benchmark lets a flush of the disk take before it samples
 /// anyway.
 const FLUSH_DEADLINE: Duration = Duration::from_secs(5);
 
-/// Waits [`SETTLE`] for the disk to calm down.
-fn settle() {
-    thread::sleep(SETTLE);
+/// The wait after a sample's `overruns`-th overrun, counted from one.
+fn pause(overruns: usize) -> Duration {
+    let doublings = u32::try_from(overruns.saturating_sub(1)).unwrap_or(u32::MAX);
+    SETTLE.saturating_mul(2_u32.saturating_pow(doublings))
 }
 
-/// The time `attempt` gives, taken again after `settle` while its
-/// handler overran its hook budget, up to `attempts` times. The handler
+/// Waits `pause` for the disk to calm down.
+fn settle(pause: Duration) {
+    thread::sleep(pause);
+}
+
+/// The time `attempt` gives, taken again after `settle` of the next
+/// [`pause`] while its handler overran its hook budget, up to `attempts`
+/// times. The handler
 /// commits durably (NFR-02), and a disk that stalls its `fsync` past the
 /// budget under one sample passes on a fresh home a moment later; a
 /// handler that overruns every time fails the benchmark. Any other
 /// failure is final.
 fn retried(
     attempts: usize,
-    mut settle: impl FnMut(),
+    mut settle: impl FnMut(Duration),
     mut attempt: impl FnMut() -> Result<Duration, Attempt>,
 ) -> Result<Duration, String> {
     let mut taken = 1;
@@ -264,8 +272,8 @@ fn retried(
             Err(Attempt::Failed(e)) => return Err(e),
             Err(Attempt::Overran(e)) if taken >= attempts => return Err(e),
             Err(Attempt::Overran(_)) => {
+                settle(pause(taken));
                 taken += 1;
-                settle();
             }
         }
     }

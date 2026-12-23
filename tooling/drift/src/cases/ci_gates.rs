@@ -1,6 +1,7 @@
 //! The drifts the list of CI's gates exists to catch (ENG-27): a gate's
 //! command written in `ci.yml` as well as in `scripts/ci-gates.txt`, a
-//! gate with no job, and a call of a gate the list does not define.
+//! gate with no job, a call of a gate the list does not define, and a
+//! push to main that does not inject every drift.
 
 use super::{Case, Injection, case, scenario};
 
@@ -33,6 +34,17 @@ pub(super) fn cases() -> Vec<Case> {
             ),
             scenario("ENG-27"),
             "calls scripts/ci-gate.sh markdwon, which scripts/ci-gates.txt does not define",
+        ),
+        case(
+            "CI injecting on a push to main only what its last commit can affect",
+            "ENG-27",
+            Injection::replace(
+                CI,
+                "DRIFT_SINCE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}",
+                "DRIFT_SINCE: HEAD^1",
+            ),
+            scenario("ENG-27"),
+            "sets DRIFT_SINCE on more than a pull request",
         ),
     ]
 }

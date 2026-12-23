@@ -9,7 +9,7 @@ use std::io::Write;
 
 use administration::act::{
     self, Act, Class, FORGEABLE, Gate, OpenRisks, Recorded, Refusal, ResidualRisk,
-    open_residual_risks, permit, standing_risk_acceptance,
+    accepted_settings, open_residual_risks, permit, standing_risk_acceptance,
 };
 use administration::home::Home;
 use administration::node::Node;
@@ -18,7 +18,7 @@ use audit::log::Log;
 use key::random::OsEntropy;
 use record::digest::Digest;
 use record::id::Address;
-use serde_json::json;
+use serde_json::{Value, json};
 use store::Store;
 
 use crate::settings::{InForce, acts_in, in_force, recorded};
@@ -243,11 +243,17 @@ pub(crate) fn configuration(
     if let Err(code) = crate::pin::vet_declared(&taking, ctx, OP, &declared, stderr) {
         return code;
     }
+    // What the acceptance before this one recorded, read before this one
+    // is.
+    let before = accepted_settings(&taking.acts)
+        .map(|settings| Value::Object(settings.clone()))
+        .unwrap_or_default();
     let address = match taking.take(ctx, OP, &act, stderr) {
         Ok(a) => a,
         Err(code) => return code,
     };
-    let pinned = match crate::pin::place_declared(&mut taking, ctx, OP, &declared, stderr) {
+    let placed = crate::pin::place_declared(&mut taking, ctx, OP, &declared, &before, stderr);
+    let pinned = match placed {
         Ok(n) => n,
         Err(code) => return code,
     };

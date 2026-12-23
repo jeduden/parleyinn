@@ -278,6 +278,7 @@ fn the_documentation_read_holds_the_readme_the_changelog_and_the_actions() {
         ("CHANGELOG.md", "no network"),
         ("DEPENDENCIES.md", "no network"),
         ("docs/actions/a.md", "no network"),
+        ("docs/changelog/2601010000-a.md", "no network"),
         ("docs/srs/a.md", "no network"),
     ];
     let (_dir, c) = checkout(&files);
@@ -291,7 +292,8 @@ fn the_documentation_read_holds_the_readme_the_changelog_and_the_actions() {
             "SECURITY.md",
             "CHANGELOG.md",
             "DEPENDENCIES.md",
-            "docs/actions/a.md"
+            "docs/actions/a.md",
+            "docs/changelog/2601010000-a.md"
         ]
     );
 }

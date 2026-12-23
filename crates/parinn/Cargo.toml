@@ -28,6 +28,7 @@ tracing.workspace = true
 [dev-dependencies]
 rusqlite.workspace = true
 testkit.workspace = true
+envelope.workspace = true
 
 [lints]
 workspace = true
@@ -38,4 +39,4 @@ workspace = true
 [package.metadata.parinn]
 responsibility = "Runs the core executable: the hook handlers, the MCP server and the CLI"
 may-depend-on = ["administration", "allowed_root", "audit", "configuration", "hook", "ingest", "key", "mcp", "record", "redaction", "repository", "restore_block", "store", "structured_log"]
-may-dev-depend-on = ["testkit"]
+may-dev-depend-on = ["envelope", "testkit"]
