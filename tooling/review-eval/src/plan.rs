@@ -1,8 +1,8 @@
 //! What a pull request's evaluation runs: every component whose file,
-//! or whose suite's cases, differ between main's tree and the pull
-//! request's, each with its reason. The shared sections are expanded
-//! into each component's file, so a change to one reaches every
-//! component that includes it.
+//! whose suite's cases, or whose named skills, differ between main's
+//! tree and the pull request's, each with its reason. The shared
+//! sections are expanded into each component's file, so a change to one
+//! reaches every component that includes it.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::CASES;
 use crate::component::{self, file_of, suite_of};
+use crate::skill;
 
 /// Where a tree names the stakeholder's paths.
 const CODEOWNERS: &str = ".github/CODEOWNERS";
@@ -110,6 +111,9 @@ pub fn between(base: &Path, head: &Path) -> Result<Vec<Planned>, String> {
             None if files(&base.join(&cases))? != files(&head.join(&cases))? => {
                 Some("cases changed")
             }
+            None if skills_changed(base, head, after.as_deref())? => {
+                Some("a skill it names changed")
+            }
             None => None,
         };
         match (reason, before, after) {
@@ -138,6 +142,22 @@ pub fn between(base: &Path, head: &Path) -> Result<Vec<Planned>, String> {
     out.sort_by(|a, b| a.component.cmp(&b.component));
 
     Ok(out)
+}
+
+/// Whether a skill the component, whose file reads `text` in `head`,
+/// names holds other files there than in `base`.
+fn skills_changed(base: &Path, head: &Path, text: Option<&str>) -> Result<bool, String> {
+    let named = text
+        .and_then(|t| adr::front_matter(t).ok())
+        .and_then(|(fields, _)| fields.get("skills").map(|v| skill::listed(v)))
+        .unwrap_or_default();
+    for name in named {
+        if skill::files(base, &name)? != skill::files(head, &name)? {
+            return Ok(true);
+        }
+    }
+
+    Ok(false)
 }
 
 /// `planned`, each with the case files of its suite that differ between

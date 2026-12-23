@@ -606,7 +606,7 @@ pub fn evaluate(
                 .model
                 .clone()
                 .unwrap_or_else(|| component.model.clone()),
-            hash: hash(&component.text),
+            hash: hash(&component.definition()),
             cases: Vec::new(),
         });
         jobs.extend(own.into_iter().map(|c| (component.clone(), c.clone())));

@@ -12,6 +12,8 @@ use review_bundle::dispatch::{
 };
 use sha2::{Digest, Sha256};
 
+use crate::skill::{self, Skill};
+
 /// A consultant's turn budget when its front matter names none: the
 /// skills that consult one run it with the session's budget, so the
 /// evaluation holds it to one fixed budget. A generalist and a
@@ -76,6 +78,19 @@ pub struct Component {
     /// Whether its report holds one finding per line in the fixed
     /// shape, which the grader then holds it to.
     pub strict_lines: bool,
+    /// The skills its front matter names, read from the same tree.
+    pub skills: Vec<Skill>,
+}
+
+impl Component {
+    /// Everything the run is told of the component: its file, then the
+    /// text of each skill it names. What a scorecard hashes.
+    #[must_use]
+    pub fn definition(&self) -> String {
+        std::iter::once(self.text.as_str())
+            .chain(self.skills.iter().map(|s| s.text.as_str()))
+            .collect()
+    }
 }
 
 /// Every component's name: the generalists, their
@@ -180,7 +195,7 @@ pub fn hash(text: &str) -> String {
 /// `mcpServers` or `permissionMode`, could start a process or widen the
 /// agent's reach when the harness runs the definition under test with
 /// the review's token, so the harness refuses it before any run (I4).
-pub const AGENT_KEYS: [&str; 7] = [
+pub const AGENT_KEYS: [&str; 8] = [
     "name",
     "description",
     "tools",
@@ -188,17 +203,20 @@ pub const AGENT_KEYS: [&str; 7] = [
     "effort",
     "maxTurns",
     "generalist",
+    "skills",
 ];
 /// The tools a component of any kind may list: every agent of the
 /// review reads and writes nothing; a specialist's report is assembled
 /// from its run log.
 pub const TOOL_SET: [&str; 3] = ["Read", "Grep", "Glob"];
 
-/// Reads component `name` from the tree at `tree`.
+/// Reads component `name`, and each skill it names, from the tree at
+/// `tree`.
 ///
 /// # Errors
 ///
-/// Fails when its file cannot be read, its front matter does not read,
+/// Fails when its file cannot be read, a skill it names does not load
+/// ([`crate::skill::load`]), its front matter does not read,
 /// names a key or a tool the component may not carry, or names no
 /// model or no turn budget while the component is no consultant, or
 /// its turn budget is not a number.
@@ -206,10 +224,6 @@ pub fn load(tree: &Path, name: &str) -> Result<Component, String> {
     let file = file_of(name);
     let text = fs::read_to_string(tree.join(&file)).map_err(|e| format!("read {file}: {e}"))?;
     let kind = kind_of(name);
-    // Every specialist's report is assembled from its log one line per
-    // finding, whatever its wording says; another agent is held so only
-    // where its wording asks for it.
-    let strict_lines = kind == Kind::Specialist || one_finding_per_line(&text);
     let (fields, _) = adr::front_matter(&text).map_err(|e| format!("{file}: {e}"))?;
     allowed_keys(&file, &fields, &AGENT_KEYS)?;
     let field = |key: &str| fields.get(key).map_or("", String::as_str).to_owned();
@@ -218,6 +232,15 @@ pub fn load(tree: &Path, name: &str) -> Result<Component, String> {
         (_, model) if model.is_empty() => return Err(format!("{file}: names no model")),
         (_, model) => model,
     };
+
+    let skills =
+        skill::load(tree, &skill::listed(&field("skills"))).map_err(|e| format!("{file}: {e}"))?;
+    // Every specialist's report is assembled from its log one line per
+    // finding, whatever its wording says; another agent is held so only
+    // where its wording or a skill's asks for it.
+    let strict_lines = kind == Kind::Specialist
+        || one_finding_per_line(&text)
+        || skills.iter().any(|s| one_finding_per_line(&s.text));
 
     let tools: Vec<String> = field("tools")
         .split(',')
@@ -243,6 +266,7 @@ pub fn load(tree: &Path, name: &str) -> Result<Component, String> {
         max_turns,
         tools,
         strict_lines,
+        skills,
     })
 }
 

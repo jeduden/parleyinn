@@ -450,3 +450,34 @@ fn a_planned_component_says_which_version_of_its_sorted_case_files_judges() {
         ]
     );
 }
+
+#[test]
+fn a_changed_skill_plans_every_component_that_names_it() {
+    let (base, head) = (TempDir::new().unwrap(), TempDir::new().unwrap());
+    let naming = "---\nskills: checks\n---\nrust v1\n";
+    for root in [base.path(), head.path()] {
+        tree(root);
+        fs::write(root.join(".claude/agents/lang-rust.md"), naming).unwrap();
+        fs::write(root.join(".claude/agents/review-code.md"), naming).unwrap();
+        fs::create_dir_all(root.join(".claude/skills/checks")).unwrap();
+        fs::write(root.join(".claude/skills/checks/SKILL.md"), "v1\n").unwrap();
+    }
+    assert!(between(base.path(), head.path()).unwrap().is_empty());
+    fs::write(head.path().join(".claude/skills/checks/SKILL.md"), "v2\n").unwrap();
+    fs::write(head.path().join(".claude/skills/review/SKILL.md"), "v2\n").unwrap();
+
+    let got = between(base.path(), head.path()).unwrap();
+
+    let names: Vec<(&str, &str)> = got
+        .iter()
+        .map(|p| (p.component.as_str(), p.reason.as_str()))
+        .collect();
+    // The deep instance includes nothing of the skill: it names none.
+    assert_eq!(
+        names,
+        [
+            ("lang-rust", "a skill it names changed"),
+            ("review-code", "a skill it names changed"),
+        ]
+    );
+}
