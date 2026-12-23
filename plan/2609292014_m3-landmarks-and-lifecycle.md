@@ -38,7 +38,7 @@ phases:
     status: "✅"
   - n: 10
     title: "Backup create, verify and reinstate"
-    status: "🔲"
+    status: "🔳"
   - n: 11
     title: "Backup restore keeps every later removal"
     status: "🔲"
@@ -202,6 +202,13 @@ widening principal act that verifies the copy, then reinstates it as
 received events. It refuses a claimed writer of this node and a second
 event at one seq. ADM-06 in part, PRV-09's and PEER-10's restore
 refusals, SEC-10's backup clause.
+
+So far `parinn backup create DIR` has landed. It writes the store, the
+search index, the payloads and the audit log into a new directory. No
+key goes with them. It checks the copy as `parinn verify` does. Named
+end-to-end tests compare every event and look for keys (SEC-10's backup
+clause). Still open are `parinn backup restore`, the round trip and both
+restore refusals.
 
 ## Phase 11: Backup restore keeps every later removal
 
