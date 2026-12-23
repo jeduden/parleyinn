@@ -2215,7 +2215,7 @@
       "texts": [
         {
           "file": "docs/srs/05f-pins-recall-and-restore-requirements.md",
-          "quote": "MUST omit whole each pin that does not fit what is left of the pin budget and still take each later one that fits"
+          "quote": "MUST omit whole each pin that does not fit what is left of the pin budget and still take, in that order, each later one that fits"
         }
       ]
     },
