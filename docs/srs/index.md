@@ -457,6 +457,8 @@ summary: >-
 - **3.2-draft**, 2026-12-23: ENG-27: a pull request injects at least each drift
   whose edited file, check source (test, step, scenario or script) or case file
   it touches; each push to main injects every drift
+- **3.3-draft**, 2026-12-23: ENG-48, ENG-49
+  ([ADR-2612231100](../adr/ADR-2612231100-watch-program-in-the-repository.md))
 
 ## How to read this document
 
