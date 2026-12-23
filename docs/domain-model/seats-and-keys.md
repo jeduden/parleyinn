@@ -118,14 +118,17 @@ summary: >-
   event log, are a **duplicity**, which only a choose, a reject or a rotation
   resolves (PRV-12, PRV-16).
 - **Hybrid signature**: An Ed25519 and a post-quantum signature over the same
-  bytes, each naming its algorithm, the bytes naming the algorithm set. A
-  **composite** key is an Ed25519 key paired with a post-quantum one, ML-DSA-87
-  or another that REC-30's registry names, with one fingerprint covering both.
-  Every signature whose format ParleyInn defines is hybrid but a short-term
-  seal and a seat key's countersignature of its seat certificate, so every key
-  that makes one is a composite: device keys, principal keys, token keys,
-  recovery keys, confirmation keys, sandbox signers and CI keys among them, and
-  a seat key as **Seat key** says. Any other object of such a format signed with
+  bytes, each naming its algorithm, the bytes naming the algorithm set. A node
+  takes the set a signature needs from what the signing key declared, never from
+  the signed object, and accepts the signature only when every signature of that
+  set verifies. A **composite** key is an Ed25519 key paired with an ML-DSA-87
+  key, with one fingerprint covering both; only a composite seat key's
+  post-quantum half may be of another algorithm REC-30's registry names. Every
+  signature whose format ParleyInn defines is hybrid but a short-term seal and
+  a seat key's countersignature of its seat certificate, so every key that
+  makes one is a composite: device keys, principal keys, token keys, recovery
+  keys, confirmation keys, sandbox signers and CI keys among them, and a seat
+  key as **Seat key** says. Any other object of such a format signed with
   Ed25519 alone, or by a key whose declared algorithm set holds no post-quantum
   algorithm, is **Ed25519-only**, and a node rejects it, counted and audited
   (PRV-19).
