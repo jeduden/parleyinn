@@ -98,7 +98,11 @@ fn a_line_it_cannot_read_is_an_error() {
     ] {
         let read = Parser::default().line(line);
 
-        assert!(read.is_err(), "{line}: {read:?}");
+        let why = read.unwrap_err();
+        assert!(
+            why.starts_with("unreadable trace line of process"),
+            "{line}: {why}"
+        );
     }
 }
 

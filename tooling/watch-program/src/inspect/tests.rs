@@ -357,7 +357,9 @@ fn a_file_that_cannot_be_read_again_is_refused() {
 #[test]
 fn a_path_has_a_stamp() {
     let tree = Tree::new();
-    assert!(stamp(Path::new(&tree.at("w"))).unwrap().0 > 0);
+    let meta = fs::symlink_metadata(tree.at("w")).unwrap();
+    let stamped = stamp(Path::new(&tree.at("w"))).unwrap();
+    assert_eq!(stamped, (meta.ctime(), meta.ctime_nsec()));
     assert!(stamp(Path::new(&tree.at("gone"))).is_err());
 }
 
@@ -483,7 +485,11 @@ fn a_program_that_is_no_file_is_refused_and_never_opened() {
     let script = tree.write("w/s", &format!("#!{special}\n"));
     // As an interpreter it is an input too.
     let both = vec![Reason::SpecialFile, Reason::TraceUnreadable];
-    for (program, refused) in [(special, vec![Reason::TraceUnreadable]), (script, both)] {
+    let cases = [
+        (special.clone(), vec![Reason::TraceUnreadable], None),
+        (script, both, Some(special)),
+    ];
+    for (program, refused, interpreter) in cases {
         let mut accesses = Accesses::default();
         accesses.programs.insert(program);
 
@@ -492,11 +498,7 @@ fn a_program_that_is_no_file_is_refused_and_never_opened() {
         assert_eq!(reasons(&report), refused);
         assert!(report.opened.is_empty());
         let entry = report.programs.values().next().unwrap();
-        let special = tree.at("w/p");
-        match entry.interpreter.as_ref() {
-            None => assert_eq!(entry.sha256, None),
-            Some(interpreter) => assert_eq!(interpreter, &special),
-        }
+        assert_eq!(entry.interpreter, interpreter);
     }
 }
 
@@ -517,13 +519,6 @@ fn a_read_of_what_is_no_file_is_refused_unless_it_is_harmless_or_the_checks_own(
     assert_eq!(reasons(&report), [Reason::SpecialFile]);
     assert!(!report.opened.contains_key(&special));
 
-    // Judged by name alone: the machine's devices are not read.
-    for name in ["/dev/null", "/dev/urandom", "/dev/fd/0", "/proc/version"] {
-        assert!(harmless(name), "{name}");
-    }
-    for name in ["/dev/kmsg", "/dev/sda", "/dev/nullx"] {
-        assert!(!harmless(name), "{name}");
-    }
     let gone = "/proc/0/none";
     let report = tree.inspect(opened(gone));
     assert_eq!(reasons(&report), []);
@@ -860,4 +855,28 @@ fn an_entry_keeps_a_link_at_its_own_name() {
     assert_eq!(entry(&tree.at("w/short/l")), tree.at("w/real/l"));
     assert_eq!(entry(&tree.at("w/short/..")), tree.at("w"));
     assert_eq!(entry("/"), "/");
+}
+
+#[test]
+fn a_file_the_check_read_and_then_wrote_stays_an_input() {
+    let tree = Tree::new();
+    let file = tree.write("w/f", "x");
+    let mut accesses = opened(&file);
+    accesses.written.insert(file.clone());
+
+    let report = tree.inspect(accesses);
+
+    assert!(report.opened.contains_key(&file));
+    assert!(!report.own.opened.contains(&file));
+}
+
+#[test]
+fn only_the_devices_that_hold_no_file_are_harmless() {
+    // Judged by name alone: the machine's devices are not read.
+    for name in ["/dev/null", "/dev/urandom", "/dev/fd/0", "/proc/version"] {
+        assert!(harmless(name), "{name}");
+    }
+    for name in ["/dev/kmsg", "/dev/sda", "/dev/nullx"] {
+        assert!(!harmless(name), "{name}");
+    }
 }

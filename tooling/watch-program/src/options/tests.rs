@@ -1,6 +1,6 @@
 use super::*;
 
-fn parse(line: &str) -> Result<Options, String> {
+fn parse(line: &str) -> Result<Options, UsageError> {
     Options::parse(line.split_whitespace().map(str::to_owned))
 }
 
@@ -24,6 +24,20 @@ fn a_bad_command_line_says_why() {
         ("--report r -- a", "no --checkout"),
         ("--checkout c -- a", "no --report"),
     ] {
-        assert_eq!(parse(line).unwrap_err(), why, "{line}");
+        assert_eq!(parse(line).unwrap_err().to_string(), why, "{line}");
     }
+}
+
+#[test]
+fn a_bad_timeout_keeps_its_cause() {
+    let error = parse("--timeout x -- a").unwrap_err();
+
+    assert!(std::error::Error::source(&error).is_some());
+}
+
+#[test]
+fn a_check_may_run_an_hour_when_no_time_is_given() {
+    let options = parse("--checkout c --report r -- a").unwrap();
+
+    assert_eq!(options.timeout, Duration::from_secs(3600));
 }

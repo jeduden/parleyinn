@@ -100,7 +100,7 @@ const NOT_RUN: u8 = 125;
 
 #[derive(Debug)]
 pub enum Error {
-    Usage(String),
+    Usage(options::UsageError),
     NotFound(String),
     Io(&'static str, io::Error),
     /// `strace` ended without running the check.
@@ -132,6 +132,7 @@ impl fmt::Display for Error {
 impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
+            Self::Usage(error) => error.source(),
             Self::Io(_, source) => Some(source),
             _ => None,
         }
@@ -228,12 +229,17 @@ impl Scratch {
         fs::DirBuilder::new().mode(0o700).create(&path)?;
         Ok(Self(path))
     }
+
+    /// Removes the folder, so that a failure to is told.
+    fn close(&self) -> io::Result<()> {
+        fs::remove_dir_all(&self.0)
+    }
 }
 
 impl Drop for Scratch {
     fn drop(&mut self) {
-        // Best effort: a leftover folder in the temporary directory
-        // changes no report.
+        // Only after an earlier error, which is the one to tell, or
+        // after `close`, when there is nothing left.
         let _ = fs::remove_dir_all(&self.0);
     }
 }
@@ -311,6 +317,9 @@ where
     }
     inspect::inspect(&mut report, accesses, &checkout, start, since);
     report.finish();
+    scratch
+        .close()
+        .map_err(io_error("remove the temporary folder"))?;
     let status = ended.status;
     let status = match ended.stopped {
         Some(Reason::TimedOut) => TIMED_OUT,

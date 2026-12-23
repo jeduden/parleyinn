@@ -106,3 +106,14 @@ fn a_cut_off_elf_program_is_an_error_and_not_taken_to_need_nothing() {
         assert!(needs_of(&whole[..len]).is_err(), "{len}");
     }
 }
+
+#[test]
+fn a_loader_name_too_long_to_read_is_refused() {
+    let mut bytes = elf32(b"a");
+    // The segment's size, too large for the one byte `elf32` writes.
+    bytes[52 + 32 + 16..52 + 32 + 20].copy_from_slice(&4097u32.to_le_bytes());
+
+    let error = needs_of(&bytes).unwrap_err();
+
+    assert_eq!(error.to_string(), "loader name too long");
+}

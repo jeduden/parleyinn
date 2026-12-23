@@ -84,7 +84,6 @@ const NAMELESS: &[&str] = &[
     "getsockname",
     "getsockopt",
     "listen",
-    "pidfd_send_signal",
     "recvfrom",
     "recvmmsg",
     "recvmsg",
@@ -250,6 +249,8 @@ impl Accesses {
             }
             name if NAMELESS.contains(&name) => {}
             name if SIGNALS.contains(&name) => self.signal(call, folders),
+            // A descriptor names the target, and the trace not whose it is.
+            "pidfd_send_signal" => self.refuse(Reason::ServiceCall, call),
             "bind" | "connect" => self.reach(call, &folders.all[folder]),
             "sendto" | "sendmsg" | "sendmmsg" => {
                 if address(call).is_some() {

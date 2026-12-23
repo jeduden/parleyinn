@@ -15,6 +15,19 @@ fn shell(world: &World, script: &str) -> support::Watched {
     world.watch(&["sh", "-c", script])
 }
 
+/// Whether the process `pid` ends soon; one not yet reaped has ended.
+fn gone(pid: &str) -> bool {
+    (0..200).any(|_| {
+        let stat = std::fs::read_to_string(format!("/proc/{pid}/stat"));
+        let ended = stat.is_ok_and(|s| s.contains(") Z "));
+        let ended = ended || !std::path::Path::new(&format!("/proc/{pid}")).exists();
+        if !ended {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        ended
+    })
+}
+
 #[test]
 fn a_clean_pass_has_no_reason_and_names_the_path_search() {
     let world = World::new();
@@ -62,10 +75,12 @@ fn a_check_past_its_time_is_stopped() {
 #[test]
 fn a_check_that_leaves_a_process_behind_is_stopped() {
     let world = World::new();
-    let report = shell(&world, "sleep 60 >/dev/null 2>&1 &");
+    let report = shell(&world, "sleep 60 >/dev/null 2>&1 & echo $! > data/pid");
 
     assert_eq!(report.status, Some(0), "{report:?}");
     assert_eq!(report.reasons(), ["process-left-behind"]);
+    let pid = std::fs::read_to_string(world.checkout().join("data/pid")).unwrap();
+    assert!(gone(pid.trim()), "{pid} still runs");
 }
 
 #[test]

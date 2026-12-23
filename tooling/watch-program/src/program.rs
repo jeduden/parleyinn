@@ -99,7 +99,9 @@ fn loader(file: &mut (impl Read + Seek), head: &[u8]) -> io::Result<Needs> {
         let size = number(header, size_at, word)?;
         file.seek(SeekFrom::Start(number(header, offset_at, word)?))?;
         let mut name = Vec::new();
-        let size = size.min(LONGEST as u64);
+        if size > LONGEST as u64 {
+            return Err(unreadable("loader name too long"));
+        }
         file.take(size).read_to_end(&mut name)?;
         if (name.len() as u64) < size {
             return Err(unreadable("short ELF file"));

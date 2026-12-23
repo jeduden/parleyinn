@@ -19,10 +19,11 @@ fn an_error_names_what_failed_and_keeps_its_cause() {
         "command not found: x"
     );
     assert_eq!(Error::NotFound("x".to_owned()).status(), 127);
-    let usage = Error::Usage("no --report".to_owned());
+    let usage = Error::Usage("no --report".into());
     assert!(usage.to_string().starts_with("no --report\nusage: "));
     assert_eq!(usage.status(), 2);
     assert!(usage.source().is_none());
+    assert!(Error::NotWatched.source().is_none());
 }
 
 #[test]
@@ -381,6 +382,14 @@ fn a_stopped_runs_detail_holds_no_argument_and_the_report_is_private() {
 
     assert!(!terminal.contains("secret"), "{terminal}");
     assert_eq!(report["command"][1], "secret");
+}
+
+#[test]
+fn the_report_is_the_users_alone() {
+    let faked = Faked::new("1 +++ exited with 0 +++\n");
+
+    faked.run().0.unwrap();
+
     let mode = fs::metadata(faked.dir.path().join("report.json"))
         .unwrap()
         .permissions()
@@ -399,4 +408,15 @@ fn the_scratch_folder_is_the_users_alone_and_goes() {
     assert_eq!(mode & 0o777, 0o700);
     drop(scratch);
     assert!(!path.exists());
+}
+
+#[test]
+fn a_scratch_folder_that_cannot_be_removed_is_an_error() {
+    let dir = TempDir::new().unwrap();
+    let scratch = Scratch::new(dir.path()).unwrap();
+    fs::remove_dir(&scratch.0).unwrap();
+
+    let error = scratch.close().unwrap_err();
+
+    assert_eq!(error.kind(), io::ErrorKind::NotFound);
 }

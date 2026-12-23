@@ -65,9 +65,13 @@ fn a_child_stands_where_its_parent_does_and_a_thread_shares_it() {
 
 #[test]
 fn a_call_that_failed_to_clone_adds_no_child() {
-    let seen = observe(&["1 fork() = -1 EAGAIN (no)".to_owned()]);
+    let seen = observe(&[
+        "1 fork() = -1 EAGAIN (no)".to_owned(),
+        format!("2 stat({}, {{}}) = 0", x("f")),
+    ]);
 
-    assert!(seen.not_stored.is_empty());
+    let details: Vec<&str> = seen.not_stored.iter().map(|n| n.detail.as_str()).collect();
+    assert_eq!(details, ["process 2"]);
 }
 
 #[test]
@@ -535,4 +539,12 @@ fn only_a_call_that_needs_a_free_name_says_the_name_was_free() {
         assert!(seen.outputs.contains("/w/f"), "{line}");
         assert_eq!(seen.names.get("/w/f").copied().flatten(), there, "{line}");
     }
+}
+
+#[test]
+fn a_signal_through_a_descriptor_has_no_known_target() {
+    let seen = observe(&["1 pidfd_send_signal(3, SIGTERM, NULL, 0) = 0".to_owned()]);
+
+    let reasons: Vec<Reason> = seen.not_stored.iter().map(|n| n.reason).collect();
+    assert_eq!(reasons, [Reason::ServiceCall]);
 }
