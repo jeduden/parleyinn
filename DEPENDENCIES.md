@@ -79,8 +79,8 @@ Sixteen direct dependencies. Thirteen link into the shipped `parinn`
 executable, at the target of thirteen: `sha2`, `ed25519-dalek`,
 `ml-dsa`, `getrandom`, `rusqlite`, `rmp-serde`, `serde`, `serde_json`,
 `toml`, `regex` and `tracing`, with `security-framework` on macOS and
-`windows-sys` on Windows only. `cucumber` serves tests alone, and `landlock` the watch program alone,
-on Linux.
+`windows-sys` on Windows only. `cucumber` serves tests alone, and
+`landlock` the watch program alone, on Linux.
 `libfuzzer-sys` serves the fuzz targets alone, in `fuzz/`, a cargo
 workspace of its own that the check above reads too, so it counts
 toward no limit. Its NCSA license is admitted for that one crate by an

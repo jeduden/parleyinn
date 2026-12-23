@@ -117,3 +117,49 @@ fn a_real_process_is_waited_for_to_its_end() {
 
     assert_eq!((ended.status.code(), ended.stopped), (Some(0), None));
 }
+
+#[test]
+fn a_process_counts_for_its_group_until_it_ends() {
+    let dir = testkit::TempDir::new().unwrap();
+    let stats = [
+        ("1", "1 (a) b) S 0 7 7"),
+        ("2", "2 (z) Z 0 7 7"),
+        ("3", "3 (o) R 0 8 8"),
+        ("4", "torn"),
+    ];
+    for (pid, stat) in stats {
+        std::fs::create_dir(dir.path().join(pid)).unwrap();
+        std::fs::write(dir.path().join(pid).join("stat"), stat).unwrap();
+    }
+    // Gone since it was listed, and no process at all.
+    std::fs::create_dir(dir.path().join("5")).unwrap();
+    std::fs::create_dir(dir.path().join("self")).unwrap();
+
+    assert_eq!(members(dir.path(), 7).unwrap(), [1]);
+    assert!(members(&dir.path().join("none"), 7).is_err());
+}
+
+fn group(script: &str, timeout: Duration) -> Ended {
+    use std::os::unix::process::CommandExt;
+    let child = Command::new("sh")
+        .args(["-c", script])
+        .process_group(0)
+        .spawn()
+        .unwrap();
+    supervise_group(child, timeout).unwrap()
+}
+
+#[test]
+fn a_group_is_waited_for_and_stopped_when_it_lingers_or_outruns_its_time() {
+    let long = Duration::from_secs(60);
+    let done = group("exit 3", long);
+    assert_eq!((done.status.code(), done.stopped), (Some(3), None));
+    // A process that ends within the grace time is not left behind.
+    assert_eq!(group("sleep 0.1 & exit 0", long).stopped, None);
+
+    let left = group("sleep 60 & exit 0", long);
+    assert_eq!(left.stopped, Some(Reason::ProcessLeftBehind));
+
+    let slow = group("sleep 60", Duration::from_millis(50));
+    assert_eq!(slow.stopped, Some(Reason::TimedOut));
+}

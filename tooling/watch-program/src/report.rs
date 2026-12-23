@@ -138,5 +138,26 @@ impl FileAccessReport {
     }
 }
 
+/// What a restricted check's report holds: it names no file, so no
+/// input list can be taken from it.
+#[derive(Debug, Serialize)]
+pub struct RestrictedReport<'a> {
+    command: &'a [String],
+    environment: &'a BTreeMap<String, Option<String>>,
+    complete: bool,
+    not_stored: &'a BTreeSet<NotStored>,
+}
+
+impl<'a> RestrictedReport<'a> {
+    pub fn of(report: &'a FileAccessReport) -> Self {
+        Self {
+            command: &report.command,
+            environment: &report.environment,
+            complete: report.complete,
+            not_stored: &report.not_stored,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests;

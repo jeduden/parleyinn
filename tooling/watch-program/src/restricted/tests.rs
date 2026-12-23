@@ -1,0 +1,212 @@
+use super::*;
+use std::collections::BTreeSet;
+use std::process::ExitStatus;
+use testkit::TempDir;
+
+fn reasons(report: &FileAccessReport) -> Vec<Reason> {
+    report.not_stored.iter().map(|n| n.reason).collect()
+}
+
+fn with_target(folder: &str) -> FileAccessReport {
+    let mut report = FileAccessReport::default();
+    let value = Some(folder.to_owned());
+    report
+        .environment
+        .insert("CARGO_TARGET_DIR".to_owned(), value);
+    report
+}
+
+#[test]
+fn a_build_folder_is_made_and_one_with_a_build_is_not_stored() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let checkout = root.display().to_string();
+    let mut report = FileAccessReport::default();
+
+    let made = build_folder(&mut report, &checkout, &checkout).unwrap();
+
+    assert_eq!(made, Some(root.join("target")));
+    assert!(root.join("target/CACHEDIR.TAG").is_file());
+    // Its own tag alone is no build.
+    build_folder(&mut report, &checkout, &checkout).unwrap();
+    assert_eq!(reasons(&report), []);
+    fs::write(root.join("target/built"), "").unwrap();
+    build_folder(&mut report, &checkout, &checkout).unwrap();
+    assert_eq!(reasons(&report), [Reason::EarlierBuild]);
+}
+
+#[test]
+fn a_build_folder_that_holds_the_checkout_is_not_opened_to_the_check() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let checkout = root.join("checkout");
+    fs::create_dir(&checkout).unwrap();
+    let checkout = checkout.display().to_string();
+    let mut report = with_target("..");
+
+    let folder = build_folder(&mut report, &checkout, &checkout).unwrap();
+
+    assert_eq!(folder, None);
+    assert_eq!(reasons(&report), [Reason::EarlierBuild]);
+}
+
+#[test]
+fn a_build_folder_that_is_a_file_is_an_error() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    fs::write(root.join("file"), "").unwrap();
+    let checkout = root.display().to_string();
+
+    let mut report = with_target("file");
+
+    assert!(build_folder(&mut report, &checkout, &checkout).is_err());
+}
+
+fn ended(raw: i32, stopped: Option<Reason>) -> Ended {
+    Ended {
+        status: ExitStatus::from_raw(raw),
+        stopped,
+    }
+}
+
+#[test]
+fn each_end_has_its_status_and_reason() {
+    let cases = [
+        (ended(0, None), 0, vec![]),
+        (ended(3 << 8, None), 3, vec![Reason::Failed]),
+        (ended(9, None), 137, vec![Reason::Killed]),
+        (
+            ended(9, Some(Reason::TimedOut)),
+            TIMED_OUT,
+            vec![Reason::TimedOut],
+        ),
+        (
+            ended(0, Some(Reason::ProcessLeftBehind)),
+            0,
+            vec![Reason::ProcessLeftBehind],
+        ),
+    ];
+    for (ended, status, noted) in cases {
+        let mut report = FileAccessReport::default();
+        assert_eq!(judge(&mut report, &ended, "c"), status);
+        assert_eq!(reasons(&report), noted);
+    }
+}
+
+#[test]
+fn a_listed_file_changed_or_gone_after_the_start_is_refused() {
+    let dir = TempDir::new().unwrap();
+    let kept = dir.path().join("kept");
+    let written = dir.path().join("written");
+    fs::write(&kept, "k").unwrap();
+    fs::write(&written, "w").unwrap();
+    let mut allowed = Allowed::default();
+    allowed.read.extend([kept.clone(), written.clone()]);
+    allowed.run.insert(dir.path().join("gone"));
+    let since = mark(dir.path()).unwrap();
+    fs::write(&written, "x").unwrap();
+    let mut report = FileAccessReport::default();
+
+    changed(&mut report, &allowed, since);
+
+    let details: Vec<String> = report.not_stored.iter().map(|n| n.detail.clone()).collect();
+    let names = [dir.path().join("gone"), written];
+    let names: Vec<String> = names.iter().map(|p| p.display().to_string()).collect();
+    assert_eq!(details, names);
+}
+
+/// A report that names the shell, its loader and the libraries this
+/// test itself has mapped.
+fn shell_list(folder: &Path, more: &[&Path]) -> PathBuf {
+    let shell = fs::canonicalize("/bin/sh").unwrap().display().to_string();
+    let crate::program::Needs::Loader(loader) = crate::program::needs(&shell).unwrap() else {
+        panic!("the shell names no loader")
+    };
+    let maps = fs::read_to_string("/proc/self/maps").unwrap();
+    let libraries = maps.lines().filter_map(|l| l.find('/').map(|at| &l[at..]));
+    let opened: BTreeSet<String> = libraries
+        .filter(|path| path.contains(".so"))
+        .map(str::to_owned)
+        .chain(more.iter().map(|p| p.display().to_string()))
+        .collect();
+    let opened: Vec<String> = opened.iter().map(|p| format!("{p:?}:null")).collect();
+    let text = format!(
+        r#"{{"complete":true,"opened":{{{}}},
+            "programs":{{{shell:?}:{{"interpreter":null,"loader":{loader:?}}}}}}}"#,
+        opened.join(",")
+    );
+    let list = folder.join("list.json");
+    fs::write(&list, text).unwrap();
+    list
+}
+
+/// Runs `script` restricted to `list`, in a checkout `folder`.
+fn restricted(folder: &Path, list: &Path, script: &str) -> Result<(FileAccessReport, u8), Error> {
+    let process = folder.join("proc");
+    fs::create_dir_all(process.join("fd")).unwrap();
+    let checkout = folder.display().to_string();
+    let args = [
+        "--checkout",
+        &checkout,
+        "--report",
+        "r",
+        "--",
+        "/bin/sh",
+        "-c",
+        script,
+    ];
+    let options = Options::parse(args.map(str::to_owned)).unwrap();
+    let temp = folder.as_os_str().to_owned();
+    let host = Host {
+        var: move |name: &str| (name == "TMPDIR").then(|| temp.clone()),
+        run: (),
+        process: &process,
+    };
+    run(&options, list, &checkout, &host)
+}
+
+#[test]
+fn a_restricted_check_runs_locked_and_reports_its_end() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let data = root.join("data");
+    fs::write(&data, "d\n").unwrap();
+    let list = shell_list(&root, &[&data]);
+    let other = root.join("other");
+    fs::write(&other, "o\n").unwrap();
+
+    let read = format!("read x < {}", data.display());
+    let (report, status) = restricted(&root, &list, &read).unwrap();
+    assert_eq!((status, reasons(&report)), (0, vec![]), "{report:?}");
+    assert!(report.complete);
+
+    let read = format!("read x < {}", other.display());
+    let (report, status) = restricted(&root, &list, &read).unwrap();
+    assert_ne!(status, 0);
+    assert_eq!(reasons(&report), [Reason::Failed]);
+}
+
+#[test]
+fn no_check_runs_without_its_list_or_its_lock() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let gone = root.join("gone");
+
+    let error = restricted(&root, &gone, "true").unwrap_err();
+
+    assert_eq!(error.to_string(), "cannot read the list of files");
+    assert_eq!(error.status(), 125);
+}
+
+#[test]
+fn a_program_the_list_does_not_name_is_a_failed_check() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let list = root.join("list.json");
+    fs::write(&list, r#"{"complete":true,"opened":{},"programs":{}}"#).unwrap();
+
+    let (report, status) = restricted(&root, &list, "true").unwrap();
+
+    assert_eq!(status, NOT_STARTED);
+    assert_eq!(reasons(&report), [Reason::Failed]);
+}

@@ -80,3 +80,15 @@ fn only_a_failed_run_a_changed_input_and_another_checkout_are_completely_tracked
         assert_eq!(reason.breaks_tracking(), !complete, "{}", reason.name());
     }
 }
+
+#[test]
+fn a_restricted_checks_report_names_no_file() {
+    let mut report = FileAccessReport::default();
+    report.opened.insert("/a".to_owned(), None);
+    report.finish();
+
+    let json = serde_json::to_value(RestrictedReport::of(&report)).unwrap();
+
+    let keys: Vec<&String> = json.as_object().unwrap().keys().collect();
+    assert_eq!(keys, ["command", "complete", "environment", "not_stored"]);
+}

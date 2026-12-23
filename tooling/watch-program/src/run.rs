@@ -139,5 +139,85 @@ fn wait_on(
     })
 }
 
+/// The processes of the group `group` that still run, as the folders
+/// under `proc` tell them.
+pub fn members(proc: &Path, group: u32) -> io::Result<Vec<u32>> {
+    let mut found = Vec::new();
+    for entry in fs::read_dir(proc)? {
+        let name = entry?.file_name();
+        let Some(pid) = name.to_str().and_then(|n| n.parse::<u32>().ok()) else {
+            continue;
+        };
+        // A process that ended since the folder was listed has no file.
+        let Ok(stat) = fs::read_to_string(proc.join(&name).join("stat")) else {
+            continue;
+        };
+        if running_in(&stat, group) {
+            found.push(pid);
+        }
+    }
+    Ok(found)
+}
+
+/// Whether a `stat` line is of a process of `group` that has not ended.
+/// The program's name may hold spaces and brackets, so the fields are
+/// read after its last one.
+fn running_in(stat: &str, group: u32) -> bool {
+    let Some((_, rest)) = stat.rsplit_once(')') else {
+        return false;
+    };
+    let mut fields = rest.split_whitespace();
+    let state = fields.next();
+    let its_group = fields.nth(1).and_then(|f| f.parse::<u32>().ok());
+    !matches!(state, Some("Z" | "X")) && its_group == Some(group)
+}
+
+/// Kills every process of the group `group`. The standard library
+/// signals no group, so `kill` does.
+fn kill_group(group: u32) -> io::Result<()> {
+    Command::new("kill")
+        .args(["-s", "KILL", "--", &format!("-{group}")])
+        // A group that just ended is nothing to report.
+        .stderr(Stdio::null())
+        .status()
+        .map(drop)
+}
+
+/// Waits for `child`, the leader of its own process group, stopping
+/// the group after `timeout`, or when processes outlive the leader. A
+/// process that left the group is not seen.
+pub fn supervise_group(mut child: Child, timeout: Duration) -> io::Result<Ended> {
+    let group = child.id();
+    let started = Instant::now();
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break status;
+        }
+        if started.elapsed() > timeout {
+            kill_group(group)?;
+            return Ok(Ended {
+                status: child.wait()?,
+                stopped: Some(Reason::TimedOut),
+            });
+        }
+        std::thread::sleep(POLL);
+    };
+    let ended = Instant::now();
+    while !members(Path::new("/proc"), group)?.is_empty() {
+        if ended.elapsed() > GRACE {
+            kill_group(group)?;
+            return Ok(Ended {
+                status,
+                stopped: Some(Reason::ProcessLeftBehind),
+            });
+        }
+        std::thread::sleep(POLL);
+    }
+    Ok(Ended {
+        status,
+        stopped: None,
+    })
+}
+
 #[cfg(test)]
 mod tests;
