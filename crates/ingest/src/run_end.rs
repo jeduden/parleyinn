@@ -11,8 +11,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use administration::origin::is_device_seat;
+use administration::node::Node;
+use administration::origin::KeySet;
 use key::random::{Entropy, draw};
+use key::signing::PublicKey;
 use record::commitment::CommitmentKey;
 use record::event::{EventKind, Provenance};
 use record::id::{Address, Seq, WriterId};
@@ -115,7 +117,7 @@ struct Runs<'l> {
     /// Each run's last event: that of its writer holding its latest
     /// line.
     lasts: BTreeMap<RunKey, (u64, Address)>,
-    /// The harness harness_sessions whose main run's latest session observation
+    /// The harness sessions whose main run's latest session observation
     /// is an end observation.
     ended_harness_sessions: BTreeSet<String>,
     /// The run each call that started or continued a subagent names.
@@ -318,33 +320,30 @@ pub fn due(logs: &[Log], recorded: &[RunEnd]) -> Vec<RunEnd> {
     due
 }
 
-/// The run ends the device seats of `store` hold, in writer and seq
-/// order.
+/// The run ends this node's device seat, `device`, holds, in seq
+/// order; no other writer's are this node's (I8).
 ///
 /// # Errors
 ///
 /// Fails when the store cannot be read.
-pub fn recorded(store: &Store) -> Result<Vec<RunEnd>, StoreError> {
+pub fn recorded(store: &Store, device: WriterId) -> Result<Vec<RunEnd>, StoreError> {
     let mut ends = Vec::new();
-    for seat in store.seats()?.iter().filter(|s| is_device_seat(s)) {
-        store.visit_log(
-            seat.writer,
-            &|kind, _| kind == EventKind::RunEnd,
-            &mut |event| ends.extend(event.content.as_ref().and_then(RunEnd::parse)),
-        )?;
-    }
+    store.visit_log(device, &|kind, _| kind == EventKind::RunEnd, &mut |event| {
+        ends.extend(event.content.as_ref().and_then(RunEnd::parse))
+    })?;
 
     Ok(ends)
 }
 
-/// Every run's writer's log in `store`: each seat's but a device seat's.
+/// The log of each writer of this node's own runs in `store`, for the
+/// node whose device key is `node_key`.
 ///
 /// # Errors
 ///
 /// Fails when the store cannot be read.
-pub fn logs(store: &Store) -> Result<Vec<Log>, StoreError> {
+pub fn logs(store: &Store, node_key: &PublicKey) -> Result<Vec<Log>, StoreError> {
     let mut tracked = Tracker::default();
-    tracked.read(store, None)?;
+    tracked.read(store, node_key, None)?;
 
     Ok(tracked.logs())
 }
@@ -366,14 +365,17 @@ pub struct Tracker {
 }
 
 impl Tracker {
-    /// Reads what each run's writer gained: all of them, or those whose
-    /// lines name a harness session of `harness_sessions`.
+    /// Reads what each writer of this node's own runs gained: all of
+    /// them, or those whose lines name a harness session of
+    /// `harness_sessions`. A peer's writer is never read (I8).
     fn read(
         &mut self,
         store: &Store,
+        node_key: &PublicKey,
         harness_sessions: Option<&BTreeSet<String>>,
     ) -> Result<(), StoreError> {
-        for seat in store.seats()?.iter().filter(|s| !is_device_seat(s)) {
+        let keys = KeySet::load(store, node_key)?;
+        for seat in store.seats()?.iter().filter(|s| keys.is_own_run(s)) {
             let read_log = self.writers.entry(seat.writer).or_default();
             while let Some(next) = read_log
                 .events
@@ -408,9 +410,9 @@ impl Tracker {
             .collect()
     }
 
-    /// Records in `device`, the device seat's writer, each run end the
-    /// runs of the harness harness_sessions `harness_sessions` call for and the record
-    /// holds none of; how many it recorded.
+    /// Records in the device seat of `node` each run end the runs of the
+    /// harness sessions `harness_sessions` call for and the record holds
+    /// none of; how many it recorded.
     ///
     /// # Errors
     ///
@@ -418,14 +420,15 @@ impl Tracker {
     pub fn record(
         &mut self,
         store: &mut Store,
-        device: WriterId,
+        node: &Node,
         harness_sessions: &BTreeSet<String>,
         entropy: &mut dyn Entropy,
     ) -> Result<usize, IngestError> {
-        self.read(store, Some(harness_sessions))?;
+        let device = node.device_writer();
+        self.read(store, &node.device().public(), Some(harness_sessions))?;
         let held = match self.recorded.take() {
             Some(held) => held,
-            None => recorded(store)?,
+            None => recorded(store, device)?,
         };
         let logs = self.logs();
         let held = self.recorded.insert(held);

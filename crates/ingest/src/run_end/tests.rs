@@ -1,9 +1,10 @@
 use std::collections::BTreeSet;
 
 use administration::home::Home;
-use key::random::OsEntropy;
+use administration::node::Node;
+use key::random::{Entropy, OsEntropy};
 use serde_json::json;
-use store::Store;
+use store::{NewEvent, Store, StoreError};
 
 use super::*;
 use crate::event_marks::Answer;
@@ -223,56 +224,125 @@ fn a_resumed_harness_session_is_not_ended() {
     assert_eq!(due(&logs, &[]), []);
 }
 
+/// A node in its own home, whose store holds nothing but what it is
+/// given.
+struct Held {
+    _dir: testkit::TempDir,
+    home: Home,
+    store: Store,
+    node: Node,
+}
+
+impl Held {
+    fn new() -> Self {
+        let dir = testkit::TempDir::new().unwrap();
+        let home = Home::locate(Some(dir.path().join(".parinn").as_os_str()), None).unwrap();
+        home.create().unwrap();
+        let mut store = Store::open(&home.store()).unwrap();
+        let node = Node::open(&home, &mut store, &mut OsEntropy).unwrap();
+        Self {
+            _dir: dir,
+            home,
+            store,
+            node,
+        }
+    }
+
+    /// A node that ingested the harness session `s`, whose foreground
+    /// subagent reported.
+    fn reported() -> Self {
+        let held = Self::new();
+        let projects = held._dir.path().join("s");
+        std::fs::create_dir_all(projects.join("subagents")).unwrap();
+        let report = json!({"type": "user", "sessionId": "s",
+            "toolUseResult": {"status": "completed", "agentId": "a"},
+            "message": {"content": [{"type": "tool_result", "tool_use_id": "c"}]}});
+        let child = json!({"type": "assistant", "sessionId": "s", "agentId": "a",
+            "message": {"content": []}});
+        let main = held._dir.path().join("s.jsonl");
+        let sub = projects.join("subagents/agent-a.jsonl");
+        std::fs::write(&main, format!("{report}\n")).unwrap();
+        std::fs::write(&sub, format!("{child}\n")).unwrap();
+        let redactor = redaction::Redactor::new(&[]).unwrap().0;
+        for path in [&main, &sub] {
+            crate::ingest_path(&held.home, path, &redactor, &mut OsEntropy).unwrap();
+        }
+        held
+    }
+
+    fn record(
+        &mut self,
+        tracker: &mut Tracker,
+        session: &str,
+        entropy: &mut dyn Entropy,
+    ) -> Result<usize, IngestError> {
+        let sessions = BTreeSet::from([session.to_owned()]);
+        tracker.record(&mut self.store, &self.node, &sessions, entropy)
+    }
+
+    fn ends(&self) -> Vec<RunEnd> {
+        recorded(&self.store, self.node.device_writer()).unwrap()
+    }
+
+    fn logs(&self) -> Vec<Log> {
+        logs(&self.store, &self.node.device().public()).unwrap()
+    }
+
+    /// Holds every writer's log of `other`, as a peer's arrive.
+    fn take(&mut self, other: &Self) {
+        for seat in other.store.seats().unwrap() {
+            self.store.add_seat(&seat).unwrap();
+            for stored in other.store.log(seat.writer).unwrap() {
+                let event = NewEvent {
+                    kind: stored.link.header.kind,
+                    provenance: stored.link.header.provenance.clone(),
+                    content: stored.content.clone().unwrap(),
+                    commitment_key: stored.commitment_key.clone().unwrap(),
+                    transcript_timestamp: None,
+                };
+                self.store.append(seat.writer, &[event]).unwrap();
+            }
+        }
+    }
+}
+
 #[test]
 fn the_tracker_records_each_run_end_once_for_the_harness_sessions_asked_for() {
-    let dir = testkit::TempDir::new().unwrap();
-    let home = Home::locate(Some(dir.path().join(".parinn").as_os_str()), None).unwrap();
-    let projects = dir.path().join("s");
-    std::fs::create_dir_all(projects.join("subagents")).unwrap();
-    let report = json!({"type": "user", "sessionId": "s",
-        "toolUseResult": {"status": "completed", "agentId": "a"},
-        "message": {"content": [{"type": "tool_result", "tool_use_id": "c"}]}});
-    let child = json!({"type": "assistant", "sessionId": "s", "agentId": "a",
-        "message": {"content": []}});
-    let main = dir.path().join("s.jsonl");
-    let sub = projects.join("subagents/agent-a.jsonl");
-    std::fs::write(&main, format!("{report}\n")).unwrap();
-    std::fs::write(&sub, format!("{child}\n")).unwrap();
-    let redactor = redaction::Redactor::new(&[]).unwrap().0;
-    for path in [&main, &sub] {
-        crate::ingest_path(&home, path, &redactor, &mut OsEntropy).unwrap();
-    }
-    let mut store = Store::open(&home.store()).unwrap();
-    let device = administration::node::Node::find(&home, &store)
-        .unwrap()
-        .device_writer();
-    let harness_sessions = |name: &str| BTreeSet::from([name.to_owned()]);
+    let mut held = Held::reported();
 
-    let other = Tracker::default()
-        .record(
-            &mut store,
-            device,
-            &harness_sessions("other"),
-            &mut OsEntropy,
-        )
+    let other = held
+        .record(&mut Tracker::default(), "other", &mut OsEntropy)
         .unwrap();
     let mut tracker = Tracker::default();
-    let first = tracker
-        .record(&mut store, device, &harness_sessions("s"), &mut OsEntropy)
-        .unwrap();
-    let again = tracker
-        .record(&mut store, device, &harness_sessions("s"), &mut OsEntropy)
-        .unwrap();
-    let restarted = Tracker::default()
-        .record(&mut store, device, &harness_sessions("s"), &mut OsEntropy)
+    let first = held.record(&mut tracker, "s", &mut OsEntropy).unwrap();
+    let again = held.record(&mut tracker, "s", &mut OsEntropy).unwrap();
+    let restarted = held
+        .record(&mut Tracker::default(), "s", &mut OsEntropy)
         .unwrap();
 
     assert_eq!((other, first, again, restarted), (0, 1, 0, 0));
-    let ends = recorded(&store).unwrap();
+    let ends = held.ends();
     assert_eq!(ends[0].cause, Cause::SubagentResult);
-    let logs = logs(&store).unwrap();
+    let logs = held.logs();
     assert_eq!(logs.len(), 2);
     assert!(crate::spans::derive(&logs, &ends).iter().any(|s| s.closed));
+}
+
+#[test]
+fn a_peer_s_runs_and_run_ends_are_no_part_of_this_node_s() {
+    let mut peer = Held::reported();
+    peer.record(&mut Tracker::default(), "s", &mut OsEntropy)
+        .unwrap();
+    let mut held = Held::new();
+    held.take(&peer);
+
+    let count = held
+        .record(&mut Tracker::default(), "s", &mut OsEntropy)
+        .unwrap();
+
+    assert_eq!(count, 0);
+    assert_eq!(held.ends(), []);
+    assert_eq!(held.logs(), []);
 }
 
 #[test]
@@ -299,13 +369,16 @@ fn a_device_seat_whose_log_does_not_read_fails_the_read_of_run_ends() {
     let home = Home::locate(Some(dir.path().join(".parinn").as_os_str()), None).unwrap();
     home.create().unwrap();
     let mut store = Store::open(&home.store()).unwrap();
-    administration::node::Node::open(&home, &mut store, &mut OsEntropy).unwrap();
+    let node = Node::open(&home, &mut store, &mut OsEntropy).unwrap();
     rusqlite::Connection::open(home.store())
         .unwrap()
         .execute("UPDATE events SET provenance = 'x'", [])
         .unwrap();
 
-    assert!(recorded(&store).is_err());
+    assert!(matches!(
+        recorded(&store, node.device_writer()),
+        Err(StoreError::Corrupt { .. })
+    ));
 }
 
 #[test]

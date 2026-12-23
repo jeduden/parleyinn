@@ -110,6 +110,15 @@ impl KeySet {
         self.device
     }
 
+    /// Whether `seat` is one of a run this node recorded itself: a run
+    /// seat whose writer is `witnessed`, or an ingest seat's that is
+    /// `ingested` (PRV-13, REC-19); never a device seat's.
+    #[must_use]
+    pub fn is_own_run(&self, seat: &StoredSeat) -> bool {
+        !is_device_seat(seat)
+            && matches!(self.origin_of(seat), Origin::Witnessed | Origin::Ingested)
+    }
+
     /// The origin of the writer of `seat`.
     #[must_use]
     pub fn origin_of(&self, seat: &StoredSeat) -> Origin {

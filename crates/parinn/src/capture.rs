@@ -447,12 +447,7 @@ impl Running {
                 let node =
                     administration::node::Node::find(home, &store).map_err(|e| e.to_string())?;
                 self.ends
-                    .record(
-                        &mut store,
-                        node.device_writer(),
-                        &harness_sessions,
-                        &mut OsEntropy,
-                    )
+                    .record(&mut store, &node, &harness_sessions, &mut OsEntropy)
                     .map_err(|e| e.to_string())
             });
         if let Err(e) = recorded {

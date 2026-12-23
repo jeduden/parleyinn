@@ -149,6 +149,23 @@ fn after_a_node_identity_change_no_writer_reads_witnessed_or_ingested() {
 }
 
 #[test]
+fn only_a_run_seat_of_this_node_s_is_a_run_of_its_own() {
+    let dir = TempDir::new().unwrap();
+    let home = home(&dir);
+    let mut store = Store::open(&home.store()).unwrap();
+    let node = Node::open(&home, &mut store, &mut OsEntropy).unwrap();
+    let ingest = node
+        .certify_ingest_seat(&home, &mut store, &mut OsEntropy)
+        .unwrap();
+    let keys = KeySet::load(&store, &node.device().public()).unwrap();
+    let seat = |writer| store.seat(writer).unwrap().unwrap();
+
+    assert!(keys.is_own_run(&seat(ingest.writer)));
+    assert!(!keys.is_own_run(&seat(node.device_writer())));
+    assert!(!KeySet::default().is_own_run(&seat(ingest.writer)));
+}
+
+#[test]
 fn the_origins_names_are_fixed() {
     assert_eq!(
         [

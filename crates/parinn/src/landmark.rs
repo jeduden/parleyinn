@@ -6,6 +6,7 @@
 
 use std::io::Write;
 
+use administration::node::Node;
 use ingest::run_end;
 use ingest::spans::{Span, derive};
 use record::id::Address;
@@ -36,7 +37,15 @@ pub(crate) fn landmark(
         let none = format!("no store at {}", home.store().display());
         return failed("landmark list", &none, stderr);
     }
-    let spans = match spans(&home.store()) {
+    let store = match Store::open(&home.store()) {
+        Ok(store) => store,
+        Err(e) => return store_failed(ctx, "landmark list", &e, stderr),
+    };
+    let node = match Node::find(&home, &store) {
+        Ok(node) => node,
+        Err(e) => return failed("landmark list", &e, stderr),
+    };
+    let spans = match spans(&store, &node) {
         Ok(spans) => spans,
         Err(e) => return store_failed(ctx, "landmark list", &e, stderr),
     };
@@ -44,11 +53,12 @@ pub(crate) fn landmark(
     written(writeln!(stdout, "{}", shown(&spans, as_json)), stderr)
 }
 
-/// The spans of the store at `path`.
-fn spans(path: &std::path::Path) -> Result<Vec<Span>, StoreError> {
-    let store = Store::open(path)?;
-
-    Ok(derive(&run_end::logs(&store)?, &run_end::recorded(&store)?))
+/// The spans of the runs `node` records itself.
+fn spans(store: &Store, node: &Node) -> Result<Vec<Span>, StoreError> {
+    Ok(derive(
+        &run_end::logs(store, &node.device().public())?,
+        &run_end::recorded(store, node.device_writer())?,
+    ))
 }
 
 /// The list as printed: one object, or a line for each span.

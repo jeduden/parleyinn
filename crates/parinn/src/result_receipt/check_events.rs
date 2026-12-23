@@ -27,7 +27,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use administration::origin::{KeySet, Origin, is_device_seat};
+use administration::origin::KeySet;
 use ingest::Bookkeeping;
 use key::signing::PublicKey;
 use record::event::{EventKind, Provenance};
@@ -163,10 +163,7 @@ pub(crate) fn own_run_writers(
     let mut writers: Vec<WriterId> = store
         .seats()?
         .iter()
-        .filter(|seat| {
-            !is_device_seat(seat)
-                && matches!(keys.origin_of(seat), Origin::Witnessed | Origin::Ingested)
-        })
+        .filter(|seat| keys.is_own_run(seat))
         .map(|seat| seat.writer)
         .collect();
     writers.sort_unstable();
