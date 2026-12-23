@@ -282,7 +282,7 @@ Feature: Administration and lifecycle (ADM)
       | status  |
       | doctor  |
 
-  @ADM-17 @P1 @I2 @pending
+  @ADM-17 @P1 @I2
   Scenario Outline: the hook commands ParleyInn installs carry no secret, home path or record content
     Given an isolated ParleyInn home whose path lies under the OS user's home directory
     And a record holding events and pins
@@ -290,13 +290,11 @@ Feature: Administration and lifecycle (ADM)
     Then each hook command and the MCP server command it registers, with their arguments and environment, names the core executable through the plugin's root variable or on "PATH"
     And none of them spells a path under the OS user's home directory, the ParleyInn home's included
     And none of them carries a secret, a key, a token or any text from the record
+    And "parinn doctor" reports the executable each of them resolves to
+    And "parinn doctor" fails when one of them is not the installed one
 
-    @runs
     Examples:
       | path                           |
       | running "parinn install --yes" |
-
-    Examples:
-      | path                     |
-      | the Claude Code plugin   |
-      | the managed install path |
+      | the Claude Code plugin         |
+      | the managed install path       |
