@@ -39,6 +39,17 @@ payload threshold. The stakeholder chose to state 8 MiB.
 
 - A line of 8 MiB or less is held whole, several times over, while it is
   ingested.
-- In a streamed line, a principal's redaction pattern that needs more than
-  1 MiB of text to match can be missed. The built-in rules are not
-  affected.
+- In a streamed line a match is redacted however far apart it starts and
+  ends. Each pattern that can match more than 1 MiB is walked over the whole
+  string before any of it is written
+  ([ADR-2612232245](ADR-2612232245-redaction-regex-automata.md)).
+- A cut may let a pattern match what was written by then, so the string is
+  written anew. One that takes more than a few such rounds reaches the
+  redaction scan limit: only the marker stands for it, counted.
+- One difference from a shorter line is left, and only with a pattern of the
+  principal's that looks around, such as one with `\b` or `$`. A match that
+  starts only because another was cut before it, and one that ends only
+  because another was cut after it, may overlap. When one of them, or of
+  those they uncover, is longer than 1 MiB, a part of the shorter may stay,
+  more may be redacted, or a marker may name another rule. Nothing counts
+  this. In eight million lines drawn to provoke it, text stayed in seven.
