@@ -35,15 +35,15 @@ and the `ci-review` skill measures them.
   crates of the package list at their position, and a gate test fails
   when a crate is in no list or in two.
 - A push to main and a manual run inject every drift case. A pull
-  request injects the cases its change can affect (ENG-27). Each case
-  has a list of the paths its check reads, kept as data in
-  [reads.rs](../tooling/drift/src/select/reads.rs) with the crates the
-  check is built from, and a case runs when a changed path is in its
-  list. A change under `tooling/drift/`, `.cargo/` or `.github/actions/`,
-  or to a workspace manifest, lock or tool pin, `clippy.toml`, the gate
-  list or `ci.yml`, selects every case, and so does a changed path no
-  list holds. A check of a kind the tables do not know runs always. A
-  list can still miss a file, which only the push to main then proves.
+  request injects a case when it changes the file the case edits, the
+  file that holds its check's own test, its scenario, a step the scenario
+  matches or its script, or the case file that registers it (ENG-27).
+  [sources.rs](../tooling/drift/src/select/sources.rs) finds those
+  files, and a case for which it cannot find one of them always runs. Any other
+  change under `tooling/drift/`, `.cargo/` or `.github/actions/`, or to
+  a workspace manifest, lock or tool pin, `clippy.toml`, the gate list or
+  `ci.yml`, selects every case. A change that weakens a check through
+  any other file is caught by the push to main, after it has landed.
   The `drift-plan` job selects and sizes the matrix: the full run's 24
   shards in proportion to the selected cases' weight, at least one.
 - The drift cases divide by the build target their check builds, so a

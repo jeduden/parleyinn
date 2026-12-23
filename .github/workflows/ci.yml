@@ -526,7 +526,7 @@ jobs:
   # ENG-27: which drift cases this run injects, and so how many shards
   # the drift job takes: every case on a push to main or a manual run,
   # and on a pull request those the change since its merge commit's
-  # first parent, main, can affect (tooling/drift/src/select.rs).
+  # first parent, main, touches (tooling/drift/src/select.rs).
   drift-plan:
     runs-on: ubuntu-latest
     timeout-minutes: 5

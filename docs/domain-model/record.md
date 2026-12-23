@@ -185,7 +185,7 @@ from
   home and checked with no network. Always qualified: a **head receipt** lists
   every writer's chain head at a moment (VIEW-10, SEC-27); a **purge
   receipt**, what a purge erased and what it could not (SEC-33); a **result
-  receipt**, a commit's own-check results (Git and forge).
+  receipt**, a commit's check results (Git and forge).
 - **Backup**: A copy of a home's store and audit log, with none of its keys
   (`parinn backup create`, ADM-06, SEC-10); reading it back is a backup
   restore (Node). Creating one records no principal act, only an audited event
