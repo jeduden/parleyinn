@@ -385,8 +385,9 @@ fn spans_read_page_by_page_are_those_of_the_whole_logs() {
 
     let spans = spans(&held.store, &key, &ends).unwrap();
 
-    assert!(spans.len() > 500, "{}", spans.len());
-    assert_eq!(spans, crate::spans::derive(&held.logs(), &ends));
+    assert!(spans.spans.len() > 500, "{}", spans.spans.len());
+    assert_eq!(spans.spans, crate::spans::derive(&held.logs(), &ends));
+    assert_eq!(spans.purged, 0);
 }
 
 #[test]

@@ -8,7 +8,7 @@ use crate::tests::{DEV, Process};
 fn span(closed: bool) -> Span {
     Span {
         run: RunKey {
-            agent_id: Some("a\u{1b}".to_owned()),
+            agent_id: Some("a\u{1b}\n".to_owned()),
             harness_session: "s".to_owned(),
         },
         writer: WriterId::derive(&[1; 32]),
@@ -19,27 +19,50 @@ fn span(closed: bool) -> Span {
     }
 }
 
+fn listed(spans: Vec<Span>) -> Listed {
+    Listed {
+        spans,
+        unread: 0,
+        quarantined: 0,
+        purged: 0,
+    }
+}
+
 #[test]
 fn each_span_is_shown_with_its_range_start_and_state() {
     let writer = WriterId::derive(&[1; 32]);
 
-    let text = shown(&[span(true), span(false)], false);
+    let text = shown(&listed(vec![span(true), span(false)]), false);
 
-    assert!(!text.contains('\u{1b}'), "{text}");
-    let lines: Vec<&str> = text.lines().collect();
-    assert!(
-        lines[0].ends_with(&format!("{writer}:1-3 user_turn closed")),
-        "{text}"
+    assert_eq!(
+        text,
+        format!(
+            "s/a<U+001B><U+000A> {writer}:1-3 user_turn closed\n\
+             s/a<U+001B><U+000A> {writer}:1-3 user_turn open"
+        )
     );
-    assert!(lines[1].ends_with("user_turn open"), "{text}");
-    assert_eq!(shown(&[], false), "no span is recorded");
-    let json: serde_json::Value = serde_json::from_str(&shown(&[span(true)], true)).unwrap();
-    assert_eq!(json["spans"][0]["run"], "s/a\u{1b}");
-    assert_eq!(json["spans"][0]["writer"], writer.to_string());
-    assert_eq!(json["spans"][0]["start"], "user_turn");
-    assert_eq!(json["spans"][0]["from"], format!("{writer}:1"));
-    assert_eq!(json["spans"][0]["to"], format!("{writer}:3"));
-    assert_eq!(json["spans"][0]["closed"], true);
+    assert_eq!(shown(&listed(Vec::new()), false), "no span is recorded");
+    let json: serde_json::Value =
+        serde_json::from_str(&shown(&listed(vec![span(true)]), true)).unwrap();
+    assert_eq!(
+        json,
+        serde_json::json!({"spans": [{
+            "run": "s/a<U+001B><U+000A>",
+            "writer": writer.to_string(),
+            "from": format!("{writer}:1"),
+            "to": format!("{writer}:3"),
+            "start": "user_turn",
+            "closed": true,
+        }], "quarantined": 0, "purged": 0})
+    );
+}
+
+#[test]
+fn spans_left_out_are_not_called_no_span_recorded() {
+    let mut left_out = listed(Vec::new());
+    left_out.quarantined = 2;
+
+    assert_eq!(shown(&left_out, false), "no span is listed");
 }
 
 #[test]
@@ -57,29 +80,116 @@ fn a_wrong_command_line_is_a_usage_error_and_no_store_a_failure() {
     }
 }
 
-#[test]
-fn an_ingested_transcript_s_spans_are_listed() {
+const TYPED: &str = "{\"type\":\"user\",\"sessionId\":\"t\",\"promptSource\":\"sdk\",\"message\":{\"content\":\"hi\"}}\n";
+
+/// A process that ingested `text`, and the device writer of its node.
+fn ingested(text: &str) -> (Process, String) {
     let process = Process::new();
-    let path = process.transcript(
-        "{\"type\":\"user\",\"sessionId\":\"t\",\"promptSource\":\"sdk\",\"message\":{\"content\":\"hi\"}}\n",
-    );
+    let path = process.transcript(text);
     let (code, _, err) = process.invoke(&["ingest", "--path", &path], &DEV);
     assert_eq!(code, crate::EXIT_OK, "{err}");
+    let device = process.with_context(&DEV, |ctx| {
+        let home = ctx.home().unwrap();
+        let store = store::Store::open(&home.store()).unwrap();
+        let node = administration::node::Node::find(&home, &store).unwrap();
+        node.device_writer().to_string()
+    });
+
+    (process, device)
+}
+
+fn database(process: &Process) -> rusqlite::Connection {
+    rusqlite::Connection::open(process.parinn_home().join("store.db")).unwrap()
+}
+
+/// The writer of the one run `process` ingested.
+fn run_writer(process: &Process, device: &str) -> String {
+    database(process)
+        .query_row(
+            "SELECT DISTINCT writer FROM events WHERE writer != ?1",
+            [device],
+            |r| r.get(0),
+        )
+        .unwrap()
+}
+
+#[test]
+fn an_ingested_transcript_s_spans_are_listed() {
+    let (process, device) = ingested(TYPED);
+    let writer = run_writer(&process, &device);
 
     let (code, out, err) = process.invoke(&["landmark", "list"], &DEV);
 
     assert_eq!(code, crate::EXIT_OK, "{err}");
     // With no observation of its harness session's process ancestry, the
     // record does not call the line the user's (PRV-15).
-    assert!(out.ends_with("tool_turn open\n"), "{out}");
+    assert_eq!(out, format!("t {writer}:1-1 tool_turn open\n"));
+    assert_eq!(err, "");
 }
 
 #[test]
-fn a_run_end_that_does_not_read_is_reported_and_no_device_key_fails() {
-    let process = Process::new();
-    let path = process.transcript("x\n");
-    let (code, _, err) = process.invoke(&["ingest", "--path", &path], &DEV);
+fn a_span_holding_a_quarantined_event_is_left_out_and_counted() {
+    let (process, device) = ingested(TYPED);
+    let writer = run_writer(&process, &device);
+    let range = format!("{writer}:1-1");
+    let (code, _, err) = process.invoke(
+        &["quarantine", "add", "--range", &range, "--reason", "poisoned"],
+        &DEV,
+    );
     assert_eq!(code, crate::EXIT_OK, "{err}");
+
+    let (code, out, err) = process.invoke(&["landmark", "list"], &DEV);
+    assert_eq!(code, crate::EXIT_OK, "{err}");
+    assert_eq!(out, "no span is listed\n");
+    assert_eq!(
+        err,
+        "parinn landmark list: 1 spans left out, holding quarantined events\n"
+    );
+    let (_, json, _) = process.invoke(&["landmark", "list", "--json"], &DEV);
+    assert_eq!(json, "{\"purged\":0,\"quarantined\":1,\"spans\":[]}\n");
+}
+
+#[test]
+fn a_quarantine_that_does_not_read_fails_the_list() {
+    let (process, _) = ingested(TYPED);
+    let (code, _, err) = process.invoke(&["quarantine", "add", "--run", "r"], &DEV);
+    assert_eq!(code, crate::EXIT_OK, "{err}");
+    database(&process)
+        .execute(
+            "UPDATE events SET content = 'not json' WHERE kind = 'principal_act'",
+            [],
+        )
+        .unwrap();
+
+    let (code, out, err) = process.invoke(&["landmark", "list"], &DEV);
+
+    assert_eq!((code, out.as_str()), (crate::EXIT_FAILURE, ""), "{err}");
+    assert!(err.starts_with("parinn landmark list: "), "{err}");
+}
+
+#[test]
+fn a_purged_line_s_lost_marks_are_said() {
+    let (process, device) = ingested(TYPED);
+    database(&process)
+        .execute(
+            "UPDATE events SET content = NULL, commitment_key = NULL WHERE writer != ?1",
+            [device],
+        )
+        .unwrap();
+
+    let (code, out, err) = process.invoke(&["landmark", "list"], &DEV);
+
+    assert_eq!(code, crate::EXIT_OK, "{err}");
+    assert_eq!(out, "no span is listed\n");
+    assert_eq!(
+        err,
+        "parinn landmark list: 1 purged transcript lines start and name no span\n"
+    );
+}
+
+/// A node whose device seat holds a run end that does not read.
+fn with_unread_end() -> Process {
+    let (process, _) = ingested("x\n");
     process.with_context(&DEV, |ctx| {
         let home = ctx.home().unwrap();
         let mut store = store::Store::open(&home.store()).unwrap();
@@ -94,7 +204,15 @@ fn a_run_end_that_does_not_read_is_reported_and_no_device_key_fails() {
         store.append(node.device_writer(), &[unread]).unwrap();
     });
 
+    process
+}
+
+#[test]
+fn a_run_end_that_does_not_read_is_reported_and_counted() {
+    let process = with_unread_end();
+
     let (code, _, err) = process.invoke(&["landmark", "list"], &DEV);
+
     assert_eq!(code, crate::EXIT_OK, "{err}");
     assert!(err.contains("1 recorded run ends do not read"), "{err}");
     let counted: Vec<_> = crate::tests::audited(&process)
@@ -103,35 +221,38 @@ fn a_run_end_that_does_not_read_is_reported_and_no_device_key_fails() {
         .collect();
     assert_eq!(counted.len(), 1, "{counted:?}");
     assert_eq!(counted[0].operation, "landmark list");
+}
 
-    // The list is still printed when the audit log takes no entry (I9).
+#[test]
+fn the_list_is_still_printed_when_the_audit_log_takes_no_entry() {
+    let process = with_unread_end();
     let audit = process.parinn_home().join("audit");
     std::fs::remove_dir_all(&audit).unwrap();
     std::fs::write(&audit, "").unwrap();
     crate::tests::set_mode(&audit, 0o600);
-    let (code, out, err) = process.invoke(&["landmark", "list"], &DEV);
-    assert_eq!(code, crate::EXIT_OK, "{err}");
-    assert!(!out.is_empty(), "{err}");
-    std::fs::remove_file(&audit).unwrap();
 
-    rusqlite::Connection::open(process.parinn_home().join("store.db"))
-        .unwrap()
-        .execute("DELETE FROM seats", [])
-        .unwrap();
-    let (code, _, err) = process.invoke(&["landmark", "list"], &DEV);
-    assert_eq!(code, crate::EXIT_FAILURE);
+    let (code, out, err) = process.invoke(&["landmark", "list"], &DEV);
+
+    assert_eq!(code, crate::EXIT_OK, "{err}");
+    assert_eq!(out, "no span is recorded\n", "{err}");
+}
+
+#[test]
+fn a_node_whose_seats_are_gone_fails_the_list() {
+    let (process, _) = ingested("x\n");
+    database(&process).execute("DELETE FROM seats", []).unwrap();
+
+    let (code, out, err) = process.invoke(&["landmark", "list"], &DEV);
+
+    assert_eq!((code, out.as_str()), (crate::EXIT_FAILURE, ""), "{err}");
     assert!(err.starts_with("parinn landmark list: "), "{err}");
 }
 
 #[test]
 fn a_newer_store_or_a_loose_home_fails_saying_why() {
-    let process = Process::new();
-    let path = process.transcript("x\n");
-    let (code, _, err) = process.invoke(&["ingest", "--path", &path], &DEV);
-    assert_eq!(code, crate::EXIT_OK, "{err}");
+    let (process, _) = ingested("x\n");
 
-    rusqlite::Connection::open(process.parinn_home().join("store.db"))
-        .unwrap()
+    database(&process)
         .execute(
             "UPDATE meta SET value = '9' WHERE key = 'schema_version'",
             [],
@@ -144,31 +265,32 @@ fn a_newer_store_or_a_loose_home_fails_saying_why() {
     crate::tests::set_mode(&process.parinn_home(), 0o777);
     let (code, _, err) = process.invoke(&["landmark", "list"], &DEV);
     assert_eq!(code, crate::EXIT_FAILURE);
-    assert!(err.starts_with("parinn landmark list: "), "{err}");
+    assert_eq!(
+        err,
+        format!(
+            "parinn landmark list: {}: mode 0777 lets other OS users in; the home wants \
+             owner-only permissions\n",
+            process.parinn_home().display()
+        )
+    );
 }
 
 #[test]
 fn a_run_s_log_that_does_not_read_fails_the_list() {
-    let process = Process::new();
-    let path = process.transcript("x\n");
-    let (code, _, err) = process.invoke(&["ingest", "--path", &path], &DEV);
-    assert_eq!(code, crate::EXIT_OK, "{err}");
-    let device = process.with_context(&DEV, |ctx| {
-        let home = ctx.home().unwrap();
-        let store = store::Store::open(&home.store()).unwrap();
-        let node = administration::node::Node::find(&home, &store).unwrap();
-        node.device_writer().to_string()
-    });
-    rusqlite::Connection::open(process.parinn_home().join("store.db"))
-        .unwrap()
+    let (process, device) = ingested("x\n");
+    database(&process)
         .execute(
             "UPDATE events SET provenance = 'x' WHERE writer != ?1",
-            [device],
+            [device.clone()],
         )
         .unwrap();
 
     let (code, out, err) = process.invoke(&["landmark", "list"], &DEV);
 
     assert_eq!(code, crate::EXIT_FAILURE, "{out}");
-    assert!(err.starts_with("parinn landmark list: "), "{err}");
+    let writer = run_writer(&process, &device);
+    assert_eq!(
+        err,
+        format!("parinn landmark list: the stored event {writer}:1 is corrupt: provenance\n")
+    );
 }

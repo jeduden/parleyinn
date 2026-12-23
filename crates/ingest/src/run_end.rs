@@ -299,6 +299,15 @@ pub fn recorded(store: &Store, device: WriterId) -> Result<Recorded, StoreError>
     Ok(held)
 }
 
+/// What a read of the record's spans found.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Read {
+    pub spans: Vec<Span>,
+    /// The transcript lines of this node's own runs a purge erased, whose
+    /// marks are gone from the spans (I6).
+    pub purged: usize,
+}
+
 /// The spans of the runs of this node's own in `store`, closed where
 /// `ends` or a later span say, for the node whose device key is
 /// `node_key`. It holds one page of one writer's log at a time, and what
@@ -307,18 +316,19 @@ pub fn recorded(store: &Store, device: WriterId) -> Result<Recorded, StoreError>
 /// # Errors
 ///
 /// Fails when the store cannot be read.
-pub fn spans(
-    store: &Store,
-    node_key: &PublicKey,
-    ends: &[RunEnd],
-) -> Result<Vec<Span>, StoreError> {
+pub fn spans(store: &Store, node_key: &PublicKey, ends: &[RunEnd]) -> Result<Read, StoreError> {
     let mut spans = Spans::new(ends);
     let mut named = Vec::new();
+    let mut purged = 0;
     // What one writer's line says bears on another's spans, and a
     // writer's first lines are of the run its first naming line names.
     for writer in own_runs(store, node_key)? {
         let mut first = None;
-        visit(store, writer, &mut |_, marks| {
+        visit(store, writer, &mut |event| {
+            purged += usize::from(
+                event.content.is_none() && event.link.header.kind == EventKind::TranscriptLine,
+            );
+            let (_, marks) = marked(event);
             spans.note(&marks);
             first = first.take().or(marks.run);
         })?;
@@ -326,21 +336,21 @@ pub fn spans(
     }
     for (writer, run) in named {
         let mut read = WriterSpans::new(writer, run);
-        visit(store, writer, &mut |seq, marks| {
+        visit(store, writer, &mut |event| {
+            let (seq, marks) = marked(event);
             spans.take(&mut read, seq, &marks);
         })?;
         spans.finish(read);
     }
 
-    Ok(spans.arranged())
+    Ok(Read {
+        spans: spans.arranged(),
+        purged,
+    })
 }
 
 /// Hands each event of `writer`'s log to `take`, in seq order.
-fn visit(
-    store: &Store,
-    writer: WriterId,
-    take: &mut dyn FnMut(Seq, Marks),
-) -> Result<(), StoreError> {
+fn visit(store: &Store, writer: WriterId, take: &mut dyn FnMut(&Stored)) -> Result<(), StoreError> {
     let mut read = 0;
     loop {
         let events = store.events_after(writer, read, CHUNK)?;
@@ -348,10 +358,7 @@ fn visit(
             return Ok(());
         };
         read = last.link.header.address.seq.get();
-        for event in &events {
-            let (seq, marks) = marked(event);
-            take(seq, marks);
-        }
+        events.iter().for_each(&mut *take);
     }
 }
 
