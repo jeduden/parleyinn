@@ -10,11 +10,13 @@ mod digest;
 mod error;
 mod facts;
 mod files;
+mod kept;
 mod log;
 #[cfg(test)]
 mod testing;
 
 pub use digest::Digest;
 pub use error::Error;
+pub use kept::Pass;
 pub use facts::{ABSENT, Fact, InputList, Kind, Names, Tree};
 pub use log::{Counted, Event, NotKept, Reason, Refusal, Stop};
