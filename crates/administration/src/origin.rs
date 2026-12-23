@@ -25,7 +25,7 @@ use record::event::EventKind;
 use record::id::{Address, Seq, WriterId};
 use store::{Store, StoreError, Stored, StoredSeat};
 
-use crate::node::begins_genesis;
+use crate::node::{begins_genesis, holds_inception};
 
 /// Where an event came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -86,11 +86,7 @@ impl KeySet {
             if cert.certifying_key == *node_key && begins_genesis(first.as_ref(), node_key) {
                 device = Some(seat.writer);
             }
-            replaced |= first
-                .as_ref()
-                .filter(|s| s.link.header.kind == EventKind::NodeIdentityChange)
-                .and_then(|s| s.content.as_ref())
-                .and_then(|c| NodeIdentityChange::from_value(c).ok())
+            replaced |= identity_change(first.as_ref())
                 .is_some_and(|change| change.replaces == fingerprint);
         }
         let mut records = BTreeMap::new();
@@ -129,6 +125,120 @@ impl KeySet {
             (true, false) => Origin::Witnessed,
         }
     }
+}
+
+/// The seats this node recorded or ingested, told by the key that
+/// certified each: the node's device key, and each device key a node
+/// identity change replaced on the way to it (REC-24). It says nothing
+/// of origin or trust, which [`KeySet`] alone derives: after a node
+/// identity change the new key's writers read `peer` until a confirm,
+/// yet this node recorded them, and what it recorded before the change
+/// still tells what ran (ENG-42, REC-29).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DeviceKeys {
+    current: KeySet,
+    replaced: KeySet,
+    /// The writers of the device seats of the replaced keys.
+    replaced_devices: Vec<WriterId>,
+}
+
+/// A device seat whose log holds its key's inception.
+struct DeviceSeat {
+    writer: WriterId,
+    key: Digest,
+    /// The key its log's node identity change event says it replaced.
+    replaces: Option<Digest>,
+}
+
+impl DeviceKeys {
+    /// The device keys `store` holds for the node whose device key is
+    /// `node_key`. A replaced key is one the chain of node identity
+    /// change events leads to from that key's device seat.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the store does.
+    pub fn load(store: &Store, node_key: &PublicKey) -> Result<Self, StoreError> {
+        let fingerprint = node_key.fingerprint();
+        let seats = device_seats(store)?;
+        let mut found = Self::default();
+        let seat_of = |key| seats.iter().find(|s| s.key == key);
+        let chain =
+            std::iter::successors(seat_of(fingerprint), |seat| seat.replaces.and_then(seat_of));
+        // Each step takes one seat, so a chain that loops ends too.
+        for seat in chain.take(seats.len()) {
+            let records = certificate_records(&store.log(seat.writer)?);
+            if seat.key == fingerprint {
+                found.current.device = Some(seat.writer);
+                found.current.records.insert(seat.key, records);
+            } else {
+                found.replaced_devices.push(seat.writer);
+                found.replaced.records.insert(seat.key, records);
+            }
+        }
+
+        Ok(found)
+    }
+
+    /// The writer of the device seat of the node's device key.
+    #[must_use]
+    pub fn device_writer(&self) -> Option<WriterId> {
+        self.current.device
+    }
+
+    /// The writers of the device seats of the replaced keys.
+    #[must_use]
+    pub fn replaced_key_device_writers(&self) -> &[WriterId] {
+        &self.replaced_devices
+    }
+
+    /// Whether the node's device key certified `seat`, and its device
+    /// seat holds the certificate record.
+    #[must_use]
+    pub fn certified(&self, seat: &StoredSeat) -> bool {
+        self.current.origin_of(seat) != Origin::Peer
+    }
+
+    /// Whether a replaced key certified `seat`, and its device seat
+    /// holds the certificate record.
+    #[must_use]
+    pub fn certified_by_replaced_key(&self, seat: &StoredSeat) -> bool {
+        self.replaced.origin_of(seat) != Origin::Peer
+    }
+}
+
+/// The device seats in `store` whose logs hold their key's inception.
+fn device_seats(store: &Store) -> Result<Vec<DeviceSeat>, StoreError> {
+    let mut found = Vec::new();
+    for seat in store.seats()? {
+        let Some(cert) = SeatCertificate::from_value(&seat.certificate)
+            .ok()
+            .filter(|c| c.seat_kind == SeatKind::Device && c.check().is_ok())
+        else {
+            continue;
+        };
+        let first = store.event(Address::new(seat.writer, Seq::FIRST))?;
+        let second_seq = Seq::FIRST.next().unwrap_or(Seq::FIRST);
+        let second = store.event(Address::new(seat.writer, second_seq))?;
+        if !holds_inception(first.as_ref(), second.as_ref(), &cert.certifying_key) {
+            continue;
+        }
+        found.push(DeviceSeat {
+            writer: seat.writer,
+            key: cert.certifying_key.fingerprint(),
+            replaces: identity_change(first.as_ref()).map(|c| c.replaces),
+        });
+    }
+
+    Ok(found)
+}
+
+/// The node identity change event `event` holds, when it is one.
+fn identity_change(event: Option<&Stored>) -> Option<NodeIdentityChange> {
+    event
+        .filter(|s| s.link.header.kind == EventKind::NodeIdentityChange)
+        .and_then(|s| s.content.as_ref())
+        .and_then(|c| NodeIdentityChange::from_value(c).ok())
 }
 
 /// Whether the certificate of `seat` names a device seat, as opposed to
