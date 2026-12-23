@@ -361,9 +361,8 @@ pub(crate) fn start_node(
         }
         e.to_string()
     })?;
-    let node = open_node(ctx, home, &mut store, stderr)?;
-    let refused = segments::refuse(ctx, &store, "start", stderr).map_err(|e| e.to_string())?;
-    segments::record_refusals(&mut store, &node, &refused, "start", stderr);
+    open_node(ctx, home, &mut store, stderr)?;
+    segments::refuse(ctx, &store, "start", stderr).map_err(|e| e.to_string())?;
 
     Ok(store)
 }

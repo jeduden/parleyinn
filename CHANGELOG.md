@@ -10,7 +10,7 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
 ## Unreleased
 
 - A segment of an unsupported format version is refused, left unchanged
-  and recorded once per writer (REC-21). `parinn status --json` lists it
+  recorded once per writer and reason (REC-21). `parinn status --json` lists it
   as `segments.unsupported`, no longer `segments.newer`.
 - Each structured log line has `time`, `level` and `msg` at its top
   level; the message is no longer `fields.message`. The new settings key

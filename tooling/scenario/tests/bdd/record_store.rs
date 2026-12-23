@@ -612,14 +612,17 @@ fn refused_rows(w: &mut World) -> Result<Vec<String>, String> {
     let conn = rusqlite::Connection::open(home(w)?.store()).map_err(|e| e.to_string())?;
     let mut rows = Vec::new();
     for query in [
-        "SELECT quote(first_seq) || quote(last_seq) || quote(format_version) || quote(closed)
-         FROM segments WHERE writer = ?1 AND first_seq = 2",
-        "SELECT quote(seq) || quote(kind) || quote(hash) || quote(content) || quote(commitment_key)
-         FROM events WHERE writer = ?1 AND seq >= 2 ORDER BY seq",
+        "SELECT * FROM segments WHERE writer = ?1 AND first_seq = 2",
+        "SELECT * FROM events WHERE writer = ?1 AND seq >= 2 ORDER BY seq",
     ] {
         let mut statement = conn.prepare(query).map_err(|e| e.to_string())?;
+        let columns = statement.column_count();
         let found = statement
-            .query_map([writer.to_string()], |r| r.get::<_, String>(0))
+            .query_map([writer.to_string()], |r| {
+                let values: Result<Vec<rusqlite::types::Value>, _> =
+                    (0..columns).map(|i| r.get(i)).collect();
+                Ok(format!("{:?}", values?))
+            })
             .map_err(|e| e.to_string())?;
         for row in found {
             rows.push(row.map_err(|e| e.to_string())?);
@@ -664,17 +667,22 @@ fn verify_twice(w: &mut World) -> Result<(), String> {
 #[then(regex = r"^every segment this node wrote carries a format version$")]
 fn versions_carried(w: &mut World) -> Result<(), String> {
     let conn = rusqlite::Connection::open(home(w)?.store()).map_err(|e| e.to_string())?;
-    let odd: i64 = conn
+    let (all, supported, refused): (i64, i64, i64) = conn
         .query_row(
-            "SELECT count(*) FROM segments WHERE format_version NOT IN (?1, 99)",
+            "SELECT count(*), count(*) FILTER (WHERE format_version = ?1),
+             count(*) FILTER (WHERE format_version = 99) FROM segments",
             [store::SEGMENT_VERSION],
-            |r| r.get(0),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
         .map_err(|e| e.to_string())?;
-    if odd == 0 {
+    // Every segment but the one the fixture marked carries the version
+    // this node writes.
+    if refused == 1 && supported == all - 1 && supported > 0 {
         return Ok(());
     }
-    Err(format!("{odd} segments carry another version"))
+    Err(format!(
+        "of {all} segments, {supported} are of the written version and {refused} of 99"
+    ))
 }
 
 #[then(regex = r"^the supported segment is read$")]

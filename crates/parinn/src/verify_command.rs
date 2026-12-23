@@ -1,6 +1,8 @@
 //! The `parinn verify` command and its report.
 
 use super::*;
+use administration::refused_segment;
+use key::random::OsEntropy;
 
 /// `parinn verify [--json]`: checks the record against this node's
 /// device key, exiting 3 at the first failure, which it names. No log
@@ -109,24 +111,18 @@ fn completeness(
     if refused.is_empty() {
         return sources::verified(ctx, home, store).map_err(|e| failed("verify", &e, stderr));
     }
-    record_refused(home, store, refused, stderr);
+    record_refused(home, store, stderr);
 
     Ok(sources::Completeness::default())
 }
 
-/// Records the refusal of `refused` in the node's device seat, naming
+/// Records each refused segment in the node's device seat, naming
 /// on `stderr` why it could not (REC-21).
-fn record_refused(
-    home: &Home,
-    store: &mut Store,
-    refused: &[store::Segment],
-    stderr: &mut dyn Write,
-) {
-    match Node::find(home, store) {
-        Ok(node) => segments::record_refusals(store, &node, refused, "verify", stderr),
-        Err(e) => {
-            let _ = writeln!(stderr, "parinn verify: record the refusal: {e}");
-        }
+fn record_refused(home: &Home, store: &mut Store, stderr: &mut dyn Write) {
+    let recorded = Node::find(home, store)
+        .and_then(|node| refused_segment::record(store, &node, &mut OsEntropy));
+    if let Err(e) = recorded {
+        let _ = writeln!(stderr, "parinn verify: record the refusal: {e}");
     }
 }
 

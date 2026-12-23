@@ -804,6 +804,12 @@ fn a_segment_digest_covers_its_range_version_and_hashes() {
     let mut other = segments[0].clone();
     other.format_version = 99;
     assert_ne!(store.segment_digest(&other).unwrap(), digest);
+
+    rusqlite::Connection::open(dir.path().join("store.db"))
+        .unwrap()
+        .execute_batch("UPDATE events SET hash = 'sha384:other' WHERE seq = 2")
+        .unwrap();
+    assert_ne!(store.segment_digest(&segments[0]).unwrap(), digest);
 }
 
 #[test]
@@ -838,4 +844,22 @@ fn a_supported_log_and_a_segment_digest_fail_on_what_does_not_read() {
     conn.execute_batch("ALTER TABLE events RENAME TO gone")
         .unwrap();
     assert!(store.segment_digest(&segment).is_err());
+}
+
+#[test]
+fn an_append_once_fails_on_a_held_row_that_does_not_parse() {
+    let dir = TempDir::new().unwrap();
+    let mut store = open(&dir);
+    let event = new_events(1).remove(0);
+    store
+        .append(writer(1), std::slice::from_ref(&event))
+        .unwrap();
+    rusqlite::Connection::open(dir.path().join("store.db"))
+        .unwrap()
+        .execute_batch("UPDATE events SET content = 'not json'")
+        .unwrap();
+
+    let err = store.append_once(writer(1), event, &|_| true).unwrap_err();
+
+    assert!(matches!(err, StoreError::Corrupt { .. }), "{err}");
 }

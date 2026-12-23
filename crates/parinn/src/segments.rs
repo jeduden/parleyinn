@@ -2,24 +2,16 @@
 //! (REC-19, ADM-05): each writer chain that ended without a closed
 //! segment, and each segment refused as of a format
 //! version this parinn does not support; and the refusal of such a
-//! segment, audited each time and recorded once per writer (REC-21).
+//! segment, audited each time (REC-21); a node start records it.
 
 use std::io::Write;
 
 use administration::home::Home;
-use administration::node::Node;
 use audit::entry::{Counter, Kind, Occurrence};
-use key::random::{Entropy, OsEntropy, draw};
-use record::commitment::CommitmentKey;
-use record::event::{EventKind, Provenance};
 use serde_json::{Value, json};
-use store::{NewEvent, Segment, Store, StoreError};
+use store::{Segment, Store, StoreError};
 
 use crate::Context;
-
-/// The typed reason a segment refusal event carries for a segment of an
-/// unsupported format version (REC-21).
-pub(crate) const UNSUPPORTED_VERSION: &str = "unsupported format version";
 
 /// Refuses each segment of `store` whose format version this parinn
 /// does not support, for `operation`: each is audited and counted (I6),
@@ -54,59 +46,6 @@ pub(crate) fn refuse(
     }
 
     Ok(refused)
-}
-
-/// Records in `node`'s device seat a segment refusal event for each
-/// writer of `refused` that has none for this reason yet, carrying the
-/// writer id, the refused seq range, the segment's digest and the typed
-/// reason alone. A refusal that cannot be recorded, as when the device
-/// seat's own segment is refused, is named on `stderr`; its audit entry
-/// stands (I6).
-pub(crate) fn record_refusals(
-    store: &mut Store,
-    node: &Node,
-    refused: &[Segment],
-    operation: &'static str,
-    stderr: &mut dyn Write,
-) {
-    for segment in refused {
-        if let Err(e) = record_refusal(store, node, segment, &mut OsEntropy) {
-            let _ = writeln!(
-                stderr,
-                "parinn {operation}: record the refusal of {segment}: {e}"
-            );
-        }
-    }
-}
-
-/// Appends the segment refusal event of `segment` unless its writer has
-/// one for this reason.
-fn record_refusal(
-    store: &mut Store,
-    node: &Node,
-    segment: &Segment,
-    entropy: &mut dyn Entropy,
-) -> Result<(), Box<dyn std::error::Error>> {
-    let writer = segment.writer.to_string();
-    let content = json!({
-        "writer": writer,
-        "first": segment.first.get(),
-        "last": segment.last.get(),
-        "digest": store.segment_digest(segment)?.to_string(),
-        "reason": UNSUPPORTED_VERSION,
-    });
-    let event = NewEvent {
-        kind: EventKind::SegmentRefusal,
-        provenance: Provenance::Structural,
-        content,
-        commitment_key: CommitmentKey::from_bytes(draw(entropy)?),
-        transcript_timestamp: None,
-    };
-    store.append_once(node.device_writer(), event, &|held| {
-        held["writer"] == writer.as_str() && held["reason"] == UNSUPPORTED_VERSION
-    })?;
-
-    Ok(())
 }
 
 /// The segments `parinn status` reports.

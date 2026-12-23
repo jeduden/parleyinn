@@ -553,7 +553,16 @@ impl Store {
             let mut found = false;
             while let Some(row) = rows.next()? {
                 let content: String = row.get(0)?;
-                found |= serde_json::from_str(&content).is_ok_and(|c| same(&c));
+                // A row that does not parse may be the event looked for,
+                // so it fails the append and is not passed over (I6).
+                let held = serde_json::from_str(&content).map_err(|_| StoreError::Corrupt {
+                    address: None,
+                    what: format!(
+                        "content of a {} event of writer {writer}",
+                        new.kind.as_str()
+                    ),
+                })?;
+                found |= same(&held);
             }
             found
         };
