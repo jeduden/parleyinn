@@ -63,11 +63,16 @@ pub(crate) fn text(
             encoded
         }
     };
-    let content: Value = serde_json::from_str(&encoded).map_err(|e| StoreError::Corrupt {
+    let corrupt = |what: String| StoreError::Corrupt {
         address: Some(address),
-        what: format!("content: {e}"),
-    })?;
-    let text = content["text"].as_str().unwrap_or_default().to_owned();
+        what,
+    };
+    let content: Value =
+        serde_json::from_str(&encoded).map_err(|e| corrupt(format!("content: {e}")))?;
+    let text = content["text"]
+        .as_str()
+        .ok_or_else(|| corrupt("content: no text".to_owned()))?
+        .to_owned();
 
     Ok(Some(Text {
         text,
@@ -81,7 +86,9 @@ const OPENS: &[u8] = br#""text":""#;
 /// How many bytes of a content the text member opens within.
 const OPENS_WITHIN: usize = 128;
 
-/// The text of a line event's canonical content, decoded as it is read.
+/// The text of a line event's canonical content, decoded as it is read:
+/// the content's last member, so what follows it only closes the
+/// content, and one that does not parse so fails as it does held whole.
 struct Member {
     source: Box<dyn Read>,
     decoder: StringDecoder,
@@ -89,6 +96,8 @@ struct Member {
     decoded: Vec<u8>,
     given: usize,
     closed: bool,
+    /// What was read past the text's closing quote.
+    after: Vec<u8>,
 }
 
 impl Member {
@@ -106,13 +115,17 @@ impl Member {
         let at = head
             .windows(OPENS.len())
             .position(|w| w == OPENS)
-            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "no text"))?;
+            .ok_or_else(|| corrupt_content("no text"))?;
+        let mut before = head[..at].to_vec();
+        before.extend_from_slice(br#""text":""}"#);
+        serde_json::from_slice::<Value>(&before).map_err(|_| corrupt_content("not JSON"))?;
         let mut member = Self {
             source,
             decoder: StringDecoder::default(),
             decoded: Vec::new(),
             given: 0,
             closed: false,
+            after: Vec::new(),
         };
         member.decode(&head[at + OPENS.len()..])?;
 
@@ -122,13 +135,31 @@ impl Member {
     fn decode(&mut self, bytes: &[u8]) -> io::Result<()> {
         match self.decoder.feed(bytes, &mut self.decoded) {
             Fed::More => Ok(()),
-            Fed::Closed(_) => {
+            Fed::Closed(n) => {
                 self.closed = true;
+                self.after
+                    .extend_from_slice(bytes.get(n..).unwrap_or_default());
                 Ok(())
             }
-            Fed::Invalid => Err(io::Error::new(io::ErrorKind::InvalidData, "no string")),
+            Fed::Invalid => Err(corrupt_content("no string")),
         }
     }
+
+    /// Refuses the content unless nothing but its close follows the text.
+    fn ends(&mut self) -> io::Result<()> {
+        let mut after = std::mem::take(&mut self.after);
+        (&mut self.source).take(2).read_to_end(&mut after)?;
+        if after != b"}" {
+            return Err(corrupt_content("more after its text"));
+        }
+        self.after = after;
+
+        Ok(())
+    }
+}
+
+fn corrupt_content(what: &str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, format!("content: {what}"))
 }
 
 impl Read for Member {
@@ -142,6 +173,9 @@ impl Read for Member {
                 return Err(io::Error::from(io::ErrorKind::UnexpectedEof));
             }
             self.decode(&read[..n])?;
+        }
+        if self.given == self.decoded.len() {
+            self.ends()?;
         }
         let n = buf.len().min(self.decoded.len() - self.given);
         buf[..n].copy_from_slice(&self.decoded[self.given..self.given + n]);
