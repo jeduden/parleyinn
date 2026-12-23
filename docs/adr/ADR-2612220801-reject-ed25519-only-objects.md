@@ -1,13 +1,13 @@
 ---
 id: ADR-2612220801
 title: "A node rejects Ed25519-only objects from the start"
-status: proposed
+status: accepted
 summary: >-
   Device, principal, token, confirmation and sandbox signer keys are Ed25519 and ML-DSA-87
   composites, every signature ParleyInn defines is hybrid but a short-term
   seal and a seat key's countersignature, and a node rejects an
   Ed25519-only object with no setting to accept one (PRV-19, guarded by
-  ENG-29). Awaits its named security reviewer's approval.
+  ENG-29). Approved by the security reviewer on 23 December 2026.
 ---
 # ADR-2612220801: a node rejects Ed25519-only objects
 
@@ -60,3 +60,13 @@ classical object has to stay readable.
   one succeeds.
 - Signatures grow by about 4.6 KB each (ADR-2612081000).
 - PRV-19's scenario stays `@pending`.
+
+## Approval
+
+`@jeduden` is the stakeholder and the named security reviewer. They
+approved this record on 23 December 2026, in a [PR comment][ok]. They
+also consented there to the change of ENG-29. That change is in
+docs/srs/10-engineering-quality.md. The comment names ADR-2612220800.
+That was this record's id then. Another record on main now has it.
+
+[ok]: https://github.com/jeduden/parleyinn/pull/286#issuecomment-8006947720
