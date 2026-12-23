@@ -10,6 +10,7 @@ its upgrade notes (ENG-23). ParleyInn follows semantic versioning.
 ## Unreleased
 
 - `parinn landmark list` lists each run's spans; runs now record their end.
+- `parinn doctor` checks the installed hook and MCP commands (ADM-17).
 - Each structured log line has `time`, `level` and `msg` at its top
   level; the message is no longer `fields.message`. The new settings key
   `structured_log.destination` (`file`, the default, or `stderr`) sends
@@ -218,12 +219,11 @@ The first release.
   be split, and one that shrank yet stays past its limit must have its
   listed lines lowered, so a regrowth cannot hide; a listed file that
   fits, or is gone, must leave the size list, so it only shrinks
-  (ENG-34). The
-  review bundle's finding for a changed file past its limit stays a
-  nit. The drift registry, the review workflow check, the review
-  workflow and the reviewer evaluation's CLI tests were split under
-  their limits, with no change in behaviour; the review workflow's long
-  `run:` bodies are scripts under `scripts/`, which the ENG-28 and
+  (ENG-34). The review bundle's finding for a changed file past its
+  limit stays a nit. The drift registry, the review workflow check, the
+  review workflow and the reviewer evaluation's CLI tests were split
+  under their limits, with no change in behaviour; the review workflow's
+  long `run:` bodies are scripts under `scripts/`, which the ENG-28 and
   ENG-32 checks read as the steps' own text.
 - A specialist of the review reads only its own diff, or its part's,
   and a small context the review bundle writes for it, its class,
