@@ -197,7 +197,7 @@ fn a_writer_chain_ended_without_a_closed_segment_is_reported_and_verifies() {
 }
 
 #[test]
-fn a_segment_of_a_newer_format_version_is_refused_and_named() {
+fn a_segment_of_an_unsupported_format_version_is_refused_and_named() {
     let f = fixture();
     f.sql(&format!(
         "UPDATE segments SET format_version = 2 WHERE writer = '{}'",
@@ -207,15 +207,17 @@ fn a_segment_of_a_newer_format_version_is_refused_and_named() {
     let err = verify(&f.store, &f.node.device().public()).unwrap_err();
 
     assert!(
-        matches!(&err, VerifyError::NewerSegment(s) if s.writer == f.ingest.writer && s.format_version == 2),
+        matches!(&err, VerifyError::UnsupportedSegment(s, _) if s.writer == f.ingest.writer && s.format_version == 2),
         "{err}"
     );
-    assert_eq!(err.class(), "newer_segment");
+    assert_eq!(err.class(), "unsupported_segment");
     assert_eq!(err.address(), None);
     assert_eq!(
         err.to_string(),
         format!(
-            "the segment of writer {} from seq 1 to 3 is format version 2, newer than this parinn's 1",
+            "the segment of writer {} from seq 1 to 3 is format version 2, which this parinn does not support: it supports 1; \
+             the chains of the 4 events in supported segments hold, and no check across \
+             writers ran",
             f.ingest.writer
         )
     );
@@ -444,7 +446,14 @@ fn purge(f: &mut Fixture, first: u64, last: u64) {
     let Planned::Ready(planned) = planned else {
         panic!("refused");
     };
-    carry_out(&mut f.store, &f.node, &planned, None, &mut OsEntropy).unwrap();
+    carry_out(
+        &mut f.store,
+        &f.node,
+        std::slice::from_ref(&planned),
+        None,
+        &mut OsEntropy,
+    )
+    .unwrap();
 }
 
 #[test]

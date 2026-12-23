@@ -303,7 +303,7 @@ fn a_purge_whose_logs_were_held_open_is_audited_as_residue_too() {
     };
     let done = administration::purge::Done {
         act: None,
-        tombstone: record::id::Address::new(range.writer, range.first),
+        tombstones: vec![record::id::Address::new(range.writer, range.first)],
         erased: 1,
         finished: store::Finished::default(),
     };

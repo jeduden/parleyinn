@@ -109,6 +109,7 @@ fn audit(ctx: &Context, applied: &Applied) {
             reason: "retention",
             by: "retention policy",
             behind: &range.policy,
+            selected: None,
             counter: Some(Counter::RetentionPurged),
         };
         crate::logged("audit a retention purge", ctx.audit(&occurrence));

@@ -16,20 +16,20 @@ fn every_segment_closed_and_none_newer_shows_no_line() {
     let status = SegmentsStatus {
         schema_version: 1,
         open: Vec::new(),
-        newer: Vec::new(),
+        unsupported: Vec::new(),
     };
 
     assert!(status.lines().is_empty());
-    assert_eq!(status.json(), json!({"open": [], "newer": []}));
+    assert_eq!(status.json(), json!({"open": [], "unsupported": []}));
 }
 
 #[test]
-fn open_and_newer_segments_are_each_named() {
+fn open_and_unsupported_segments_are_each_named() {
     let (a, b) = (segment(1, 1, 2, 1), segment(2, 4, 5, 2));
     let status = SegmentsStatus {
         schema_version: 1,
         open: vec![a.clone(), segment(3, 7, 7, 1)],
-        newer: vec![b.clone()],
+        unsupported: vec![b.clone()],
     };
 
     assert_eq!(
@@ -40,11 +40,11 @@ fn open_and_newer_segments_are_each_named() {
                 a.writer,
                 WriterId::derive(&[3; 32])
             ),
-            format!("refused: {}", StoreError::NewerSegment(b.clone())),
+            format!("refused: {}", StoreError::UnsupportedSegment(b.clone())),
         ]
     );
     assert_eq!(
-        status.json()["newer"],
+        status.json()["unsupported"],
         json!([{"writer": b.writer.to_string(), "first": 4, "last": 5, "format_version": 2}])
     );
     assert_eq!(

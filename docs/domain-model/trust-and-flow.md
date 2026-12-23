@@ -4,10 +4,9 @@ order: "09"
 summary: >-
   Trust and how content reaches an agent: trust levels and sources,
   provenance class families, recall, endorsement, trust grants, delegation,
-  rule levels, away policies, fixed templates, sandbox state and risk
-  acceptance, quotas and spend, counters, canary and stats, run status and room
-  status, the Needs you queue and focus set, overlap, forks, presence hints and
-  petnames.
+  rule levels, away policies, fixed templates, review feeds, sandbox state,
+  risk acceptance, quotas, counters, canary and stats, run and room status, the
+  Needs you queue and focus set, overlap, forks, presence hints and petnames.
 ---
 # Trust and flow
 
@@ -32,10 +31,10 @@ summary: >-
 - **Trust mark**: The sign beside an item saying where it came from and whether
   it is trusted, from §9.7.6's closed set (VIEW-07).
 - **Taint**: The trust level a derived artifact, or an output built from events
-  (a recall result, kernel output, an exported bundle, rendering or trusted-only
-  export), inherits: untrusted when any event it derives from is untrusted or
-  it holds a cut or neutral act's free text (OWN-11), except for its sanitized
-  structural fields.
+  (a recall result, kernel output, an exported or feed bundle, rendering or
+  trusted-only export), inherits: untrusted when any event it derives from is
+  untrusted or it holds a cut or neutral act's free text (OWN-11), except for
+  its sanitized structural fields.
 - **Recall taint**: A run's mark after it recalls untrusted content, which
   tightens the rule levels of the action classes SEC-13 configures as
   sensitive (OWN-10). It passes from run to run, whatever agent each belongs
@@ -79,6 +78,23 @@ agent
   pins a leave, kick or bar keeps there (Foreign room). OWN-29 says which
   service accounts it may name and when a recorded one covers nothing (Service
   account).
+- **Review feed**: The one-way copying of named **feed classes** from a work
+  room into a review room, which carries nothing until the review room's
+  principal records the review feed's acceptance, unless that is the work
+  room's own principal. A work room principal's widening act, the **feed
+  subscription** (the feed's record), names it under a **feed rule set**
+  version; either principal's cut act ends it, and it writes to no agent
+  (LANE-37). A **feed stage** decides what crosses as a pure function of the
+  work room's writer logs, the subscription and a **feed position** (how far it
+  has forwarded, not a recall cursor), and writes a signed **feed bundle** on
+  each run: its events are imported untrusted (LANE-38). An event a review feed
+  copied into a review room is a **fed event**. A feed bundle travels only as a
+  file (LANE-41).
+- **Feed class**: A named kind of event a review feed may carry. The first are
+  the file changes and tool output of run seats, without any recall tool
+  result; user prompts, model replies, reasoning and recall results (RCL-07,
+  RCL-11) are none (LANE-38). Its versioned list of classes is the feed rule
+  set, not the redaction rule set (SEC-08).
 - **Delegation**: One agent handing another a delegated task: its subagent, or,
   under a delegation grant, another agent of the same principal, an agent on
   another of its nodes, or another principal's agent (OWN-23 to OWN-26). How
@@ -142,7 +158,7 @@ agent
   it (OWN-22).
 - **Probe**: A test program that tries each residual risk as the agent would,
   once per sandbox setup, in a throwaway sandbox instance, never beside live
-  work. Its output is evidence, not proof (ADR-2612141100).
+  work. Its output is evidence, not proof (ADR-2612221930).
 - **Risk acceptance**: The principal's act accepting the residual risks a run
   leaves open (OWN-22).
 - **Hand-off, hand-back**: An agent passes control to its principal as a held
@@ -168,7 +184,8 @@ version
   (`parinn counter ack`, I6, OPS-03). The audit log also records every purge
   (ADM-07).
 - **Structured log**: A line for each operation ParleyInn's components perform,
-  one JSON object a line in `logs/parinn.jsonl` or on stderr, a hook handler's
+  one JSON object a line in `logs/parinn.jsonl` or, where the
+  `structured_log.destination` settings key says so, on stderr, a hook handler's
   only in the file, every field redacted first (ENG-05, OPS-05). It is
   neither the audit log nor a writer log: it holds no counter and no hash
   chain, and nothing derived is built from it.

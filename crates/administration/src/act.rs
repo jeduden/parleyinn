@@ -175,8 +175,10 @@ pub enum Act {
     QuarantineRelease { selector: Selector },
     /// Purge the content of `ranges`, each `<writer>:<first>-<last>`,
     /// stating `reason` if the principal gave one (ADM-07); widening.
+    /// `scope` names what chose the ranges, when it was no range.
     Purge {
         ranges: Vec<String>,
+        scope: Option<String>,
         reason: Option<String>,
     },
     /// Ingest the transcript the principal named on `parinn ingest
@@ -274,8 +276,15 @@ impl Act {
             Self::QuarantineRelease { selector } => {
                 content.insert("selector".into(), selector.to_value());
             }
-            Self::Purge { ranges, reason } => {
+            Self::Purge {
+                ranges,
+                scope,
+                reason,
+            } => {
                 content.insert("ranges".into(), json!(ranges));
+                if let Some(scope) = scope {
+                    content.insert("scope".into(), json!(scope));
+                }
                 if let Some(reason) = reason {
                     content.insert("reason".into(), json!(reason));
                 }
@@ -310,6 +319,8 @@ impl Act {
 /// A principal act as the record holds it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Recorded {
+    /// The writer that holds it: with `seq`, its address.
+    pub writer: WriterId,
     pub seq: Seq,
     pub name: String,
     pub class: Class,
@@ -331,6 +342,7 @@ pub fn acts(store: &Store, node: &Node) -> Result<Vec<Recorded>, AdminError> {
             let content = s.content?;
             let name = content.get("act")?.as_str()?.to_owned();
             Some(Recorded {
+                writer: s.link.header.address.writer,
                 seq: s.link.header.address.seq,
                 class: class_of(&name),
                 name,

@@ -3,7 +3,7 @@
 //! check the registry itself, so they run without mdsmith.
 
 use cucumber::{then, when};
-use engineering::{ci_gates, outcome, registry};
+use engineering::{ci_gates, drift_selection, outcome, registry};
 
 use crate::World;
 use crate::engineering::eng;
@@ -33,6 +33,13 @@ fn ci_runs_each_gate_from_the_list(
     }
     let checkout = eng(w).checkout()?;
     outcome(ci_gates::check_repository(checkout))
+}
+
+#[then(
+    regex = r"^the CI workflow injects every drift on a push to main and, on a pull request, at least those whose edited file, check source or case file the change touches$"
+)]
+fn ci_injects_what_a_change_touches(w: &mut World) -> Result<(), String> {
+    outcome(drift_selection::check(eng(w).checkout()?)?)
 }
 
 #[then(regex = r"^every drift case's edit applies to the checkout$")]

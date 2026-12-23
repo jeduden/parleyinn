@@ -1,11 +1,14 @@
 //! The `parinn verify` command and its report.
 
 use super::*;
+use administration::refused_segment;
+use key::random::OsEntropy;
 
 /// `parinn verify [--json]`: checks the record against this node's
 /// device key, exiting 3 at the first failure, which it names. No log
 /// is signed yet, so a record that passes is `unsigned` (§9.7.5). It
-/// changes nothing it checks: a purge a kill cut short is reported,
+/// changes nothing it checks, though it records the first refusal of a
+/// writer's segment (REC-21): a purge a kill cut short is reported,
 /// with the search index its residue leaves unchecked, for the next
 /// purge, ingest or rebuild to finish (ADM-09, ENG-06).
 pub(crate) fn verify_command(
@@ -17,13 +20,17 @@ pub(crate) fn verify_command(
     let Some(as_json) = json_flag("verify", args, stderr) else {
         return EXIT_USAGE;
     };
-    let (home, store) = match verified_store(ctx, stderr) {
+    let (home, mut store) = match verified_store(ctx, stderr) {
         Ok(opened) => opened,
         Err(code) => return code,
     };
-    let incomplete = match sources::verified(ctx, &home, &store) {
+    let refused = match segments::refuse(ctx, &store, "verify", stderr) {
+        Ok(refused) => refused,
+        Err(e) => return store_failed(ctx, "verify", &e, stderr),
+    };
+    let incomplete = match completeness(ctx, &home, &mut store, &refused, stderr) {
         Ok(found) => found,
-        Err(e) => return failed("verify", &e, stderr),
+        Err(code) => return code,
     };
     let read = store
         .refused_forks()
@@ -87,6 +94,43 @@ pub(crate) fn verify_command(
     match written(writeln!(stdout, "{line}"), stderr) {
         EXIT_OK => code,
         other => other,
+    }
+}
+
+/// How far the transcript sources are short of their ends, or the exit
+/// code of the failure it reported. With a segment `refused`, its
+/// refusal is recorded and no source is read, as the record's check then
+/// fails (REC-21).
+fn completeness(
+    ctx: &Context,
+    home: &Home,
+    store: &mut Store,
+    refused: &[store::Segment],
+    stderr: &mut dyn Write,
+) -> Result<sources::Completeness, u8> {
+    if refused.is_empty() {
+        return sources::verified(ctx, home, store).map_err(|e| failed("verify", &e, stderr));
+    }
+    record_refused(ctx, home, store, stderr);
+
+    Ok(sources::Completeness::default())
+}
+
+/// Records each refused segment in the node's device seat, auditing and
+/// naming on `stderr` why it could not (REC-21, I6).
+fn record_refused(ctx: &Context, home: &Home, store: &mut Store, stderr: &mut dyn Write) {
+    let Err(e) = refused_segment::record_in(home, store, &mut OsEntropy) else {
+        return;
+    };
+    let _ = writeln!(stderr, "parinn verify: record the refusal: {e}");
+    let unrecorded = Occurrence::Degraded {
+        kind: Kind::Failed,
+        counter: Counter::SegmentRefused,
+        operation: "verify",
+        detail: "a segment refusal could not be recorded",
+    };
+    if let Err(e) = ctx.audit(&unrecorded) {
+        let _ = writeln!(stderr, "parinn verify: audit the refusal: {e}");
     }
 }
 

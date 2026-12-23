@@ -51,9 +51,10 @@ const FILES: [&str; 4] = [
 ];
 /// The file of [`FILES`] a checkout must hold (ENG-24).
 const REQUIRED: &str = "SECURITY.md";
-const DIRECTORIES: [&str; 5] = [
+const DIRECTORIES: [&str; 6] = [
     "docs",
     "docs/actions",
+    "docs/changelog",
     "docs/security",
     "docs/testing",
     "docs/agents",
@@ -100,7 +101,7 @@ pub fn cites(block: &str) -> Vec<String> {
 }
 
 /// Whether `line` starts a list item.
-fn list_item(line: &str) -> bool {
+pub(crate) fn list_item(line: &str) -> bool {
     let line = line.trim_start();
     let numbered = line.trim_start_matches(|c: char| c.is_ascii_digit());
 
