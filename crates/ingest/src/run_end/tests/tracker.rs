@@ -533,3 +533,97 @@ fn a_typed_line_the_record_does_not_call_the_user_s_starts_a_tool_turn() {
         assert_eq!(log.events.last().unwrap().1.turn, Some(turn));
     }
 }
+
+/// Runs `sql` on the store of `held`.
+fn spoil(held: &Held, sql: &str) {
+    rusqlite::Connection::open(held.home.store())
+        .unwrap()
+        .execute(sql, [])
+        .unwrap();
+}
+
+/// A run end that does not read, appended to the device seat of `held`.
+fn append_end(held: &mut Held) {
+    let end = NewEvent {
+        kind: EventKind::RunEnd,
+        provenance: Provenance::Structural,
+        content: json!({}),
+        commitment_key: CommitmentKey::from_bytes([1; 32]),
+        transcript_timestamp: None,
+    };
+    let device = held.node.device_writer();
+    held.store.append(device, &[end]).unwrap();
+}
+
+#[test]
+fn run_ends_that_do_not_read_from_the_device_seat_fail_the_record() {
+    let mut held = Held::reported();
+    append_end(&mut held);
+    let mut tracker = Tracker::default();
+    let key = held.node.device().public();
+    let asked = BTreeSet::from(["s".to_owned()]);
+    tracker.read(&held.store, &key, &asked).unwrap();
+    spoil(&held, "UPDATE events SET provenance = 'x' WHERE kind = 'run_end'");
+
+    let failed = held.record(&mut tracker, "s", &mut OsEntropy);
+
+    assert!(
+        matches!(failed, Err(IngestError::Store(StoreError::Corrupt { .. }))),
+        "{failed:?}"
+    );
+}
+
+#[test]
+fn a_store_that_cannot_list_its_seats_or_writers_fails_the_spans_and_the_record() {
+    for sql in [
+        "UPDATE seats SET certificate = 'x'",
+        "UPDATE events SET writer = 'x' WHERE rowid = (SELECT max(rowid) FROM events)",
+    ] {
+        let mut held = Held::reported();
+        let key = held.node.device().public();
+        spoil(&held, sql);
+        let mut tracker = Tracker::default();
+
+        let failed = held.record(&mut tracker, "s", &mut OsEntropy);
+
+        assert!(
+            matches!(failed, Err(IngestError::Store(_))),
+            "{sql}: {failed:?}"
+        );
+        if sql.contains("seats") {
+            assert!(spans(&held.store, &key, &[]).is_err(), "{sql}");
+        }
+    }
+}
+
+#[test]
+fn a_device_seat_that_does_not_read_on_fails_the_key_set_s_refresh() {
+    let mut held = Held::reported();
+    let mut tracker = Tracker::default();
+    held.record(&mut tracker, "s", &mut OsEntropy).unwrap();
+    let key = SeatKey::mint(&mut OsEntropy).unwrap();
+    let seat = held
+        .node
+        .certify_run_seat(&mut held.store, &key, &mut OsEntropy)
+        .unwrap();
+    let line = NewEvent {
+        kind: EventKind::TranscriptLine,
+        provenance: Provenance::Structural,
+        content: json!({"line": 1, "text": "{}"}),
+        commitment_key: CommitmentKey::from_bytes([1; 32]),
+        transcript_timestamp: None,
+    };
+    held.store.append(seat.writer, &[line]).unwrap();
+    append_end(&mut held);
+    spoil(&held, "UPDATE events SET provenance = 'x' WHERE kind = 'run_end'");
+
+    let failed = held.record(&mut tracker, "s", &mut OsEntropy);
+
+    assert!(
+        matches!(failed, Err(IngestError::Store(StoreError::Corrupt { .. }))),
+        "{failed:?}"
+    );
+    // The key set is loaded again once the log reads.
+    spoil(&held, "DELETE FROM events WHERE provenance = 'x'");
+    assert_eq!(held.record(&mut tracker, "s", &mut OsEntropy).unwrap(), 0);
+}

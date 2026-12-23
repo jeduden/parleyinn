@@ -326,6 +326,9 @@ fn the_writers_that_gained_are_told_without_reading_the_rest() {
     assert_eq!(all, both);
     assert_eq!((none, same), (Vec::new(), cursor));
     assert_eq!((grown, after), (vec![writer(2)], cursor + 1));
+    // A cursor past every row id never wraps back to the start.
+    let past = store.writers_since(u64::MAX).unwrap();
+    assert_eq!(past, (Vec::new(), u64::MAX));
     let plan: String = store
         .conn
         .query_row(

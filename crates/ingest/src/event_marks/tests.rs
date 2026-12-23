@@ -197,3 +197,35 @@ fn a_line_of_another_type_names_its_run_and_nothing_else() {
     assert_eq!(marks.run.unwrap().name(), "s");
     assert_eq!((marks.turn, marks.answer), (None, None));
 }
+
+#[test]
+fn a_typed_line_the_record_does_not_call_the_user_s_starts_a_tool_turn() {
+    let coordinator = json!({"type": "user", "origin": {"kind": "coordinator"}});
+    for (line, provenance, want) in [
+        (typed("hi"), Provenance::User, Turn::User),
+        (typed("hi"), Provenance::HarnessText, Turn::Tool),
+        (coordinator, Provenance::HarnessText, Turn::Tool),
+    ] {
+        assert_eq!(of(&line).under(&provenance).turn, Some(want), "{line}");
+    }
+    let meta = json!({"type": "system"});
+    assert_eq!(of(&meta).under(&Provenance::HarnessText).turn, None);
+}
+
+#[test]
+fn a_tool_result_with_no_call_id_or_no_structured_result_says_nothing() {
+    let mut nameless = result(&json!({"agentId": "a"}));
+    nameless["message"]["content"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("tool_use_id");
+    let mut unstructured = result(&json!({}));
+    unstructured.as_object_mut().unwrap().remove("toolUseResult");
+    let mut two = result(&json!({"agentId": "a"}));
+    let block = two["message"]["content"][0].clone();
+    two["message"]["content"].as_array_mut().unwrap().push(block);
+
+    for line in [nameless, unstructured, two] {
+        assert_eq!(of(&line).answer, None, "{line}");
+    }
+}

@@ -223,8 +223,13 @@ fn no_span_holds_two_writers_or_two_runs_and_only_a_run_s_latest_is_open() {
         ]
     );
     // One writer whose lines move to another run starts that run's span.
-    let moved = [log(1, vec![line(1), other])];
-    assert_eq!(derive(&moved, &[]).len(), 2);
+    let moved = derive(&[log(1, vec![line(1), other])], &[]);
+    assert_eq!(
+        shape(&moved),
+        [(1, 1, "writer_start", false), (2, 2, "writer_start", false)]
+    );
+    let runs: Vec<_> = moved.iter().map(|s| s.run.name()).collect();
+    assert_eq!(runs, ["s", "s/a"]);
 }
 
 #[test]
@@ -253,4 +258,31 @@ fn another_tool_s_result_naming_an_agent_id_ends_no_subagent() {
 
     assert_eq!(derive(&logs("c"), &[]).len(), 3);
     assert_eq!(derive(&logs("x"), &[]).len(), 2);
+}
+
+#[test]
+fn a_message_in_one_writer_starts_a_span_when_another_s_result_continues_its_run() {
+    let message = Marks {
+        message_calls: vec!["m".to_owned()],
+        ..line(2)
+    };
+    let resumed = Marks {
+        answer: Some(Answer::Started {
+            call: "m".to_owned(),
+            agent: "a".to_owned(),
+            continued: true,
+        }),
+        ..line(3)
+    };
+    let logs = [log(1, vec![line(1), message]), log(2, vec![resumed])];
+
+    let spans = derive(&logs, &[]);
+
+    assert_eq!(
+        shape(&spans)[..2],
+        [
+            (1, 1, "writer_start", true),
+            (2, 2, "subagent_start", true)
+        ]
+    );
 }

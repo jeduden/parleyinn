@@ -337,6 +337,9 @@ fn a_typed_line_is_marked_typed_whatever_its_session() {
     let line = typed.as_object().unwrap();
 
     assert!(crate::marked_typed(line, &["hi"]));
+    let mut system = line.clone();
+    system.insert("promptSource".to_owned(), json!("system"));
+    assert!(!crate::marked_typed(&system, &["hi"]));
     assert!(!crate::marked_typed(
         line,
         &["<local-command-stdout>x</local-command-stdout>"]
