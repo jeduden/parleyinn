@@ -52,6 +52,13 @@
 //! ([`Status::Unpaired`]): the gate never falls back to the weaker test
 //! unasked.
 //!
+//! The size is taken per stratum too: each runner's head median over its
+//! base median, and the median of those ratios. A median of every pooled
+//! sample is no size to compare when the runners come in two speeds: it
+//! falls in the gap between them, where one spike moves it by the whole
+//! difference in speed while no runner's own median moves. The report's
+//! median columns stay the pooled ones; its change is this ratio.
+//!
 //! # Benchmarks on one side only
 //!
 //! Nothing fails silently (I6). A benchmark the base sampled and the
@@ -128,6 +135,10 @@ pub struct Delta {
     pub base: Option<u128>,
     /// Twice the head's median, in nanoseconds, when the head sampled it.
     pub head: Option<u128>,
+    /// The head's size against the base's as a fraction, base then
+    /// head: the median over the strata of each one's head median over
+    /// its base median. `None` when no stratum gives one.
+    pub ratio: Option<(u128, u128)>,
     /// The Mann–Whitney z of the head against the base, when both
     /// sides had enough samples to compute it.
     pub z: Option<f64>,
@@ -143,13 +154,11 @@ impl Delta {
         )
     }
 
-    /// The change from the base's median to the head's, in percent.
+    /// The change from the base to the head, in percent: [`Delta::ratio`].
     #[must_use]
     pub fn change_percent(&self) -> Option<f64> {
-        match (self.base, self.head) {
-            (Some(base), Some(head)) if base > 0 => Some((nanos(head) / nanos(base) - 1.0) * 100.0),
-            _ => None,
-        }
+        self.ratio
+            .map(|(base, head)| (nanos(head) / nanos(base) - 1.0) * 100.0)
     }
 
     /// Why this comparison fails, naming its benchmark; `None` when it
@@ -159,7 +168,7 @@ impl Delta {
         let name = &self.benchmark;
         match self.status {
             Status::Regressed => Some(format!(
-                "{name} regressed by {:.1}%: median {} on the base, {} on the head, z = {:.2} above {Z_CRITICAL:.2}",
+                "{name} regressed by {:.1}% on the median runner: median {} on the base, {} on the head over every runner, z = {:.2} above {Z_CRITICAL:.2}",
                 self.change_percent().unwrap_or_default(),
                 micros(self.base),
                 micros(self.head),
@@ -222,6 +231,7 @@ fn compare(
         status: Status::Within,
         base: base.and_then(stats::twice_median),
         head: head.and_then(stats::twice_median),
+        ratio: median_ratio(strata),
         z: None,
     };
     c.status = match (base, head) {
@@ -234,8 +244,7 @@ fn compare(
             let z = stats::stratified_z(strata);
             c.z = Some(z);
             let slower = c
-                .base
-                .zip(c.head)
+                .ratio
                 .is_some_and(|(base, head)| slower_than_threshold(base, head));
             if slower && z > Z_CRITICAL {
                 Status::Regressed
@@ -249,8 +258,8 @@ fn compare(
 }
 
 /// `comparisons` with each regression that a fresh acceptance of its
-/// benchmark covers marked accepted: the head's median no more than the
-/// acceptance's ceiling above the base's.
+/// benchmark covers marked accepted: the head no more than the
+/// acceptance's ceiling above the base, by [`Delta::ratio`].
 #[must_use]
 pub fn accept(comparisons: Vec<Delta>, accepted: &[Acceptance]) -> Vec<Delta> {
     comparisons
@@ -258,7 +267,7 @@ pub fn accept(comparisons: Vec<Delta>, accepted: &[Acceptance]) -> Vec<Delta> {
         .map(|mut c| {
             let covered = accepted.iter().any(|a| {
                 a.benchmark == c.benchmark
-                    && c.base.zip(c.head).is_some_and(|(base, head)| {
+                    && c.ratio.is_some_and(|(base, head)| {
                         head.saturating_mul(100) <= base.saturating_mul(100 + a.up_to_percent)
                     })
             });
@@ -270,8 +279,35 @@ pub fn accept(comparisons: Vec<Delta>, accepted: &[Acceptance]) -> Vec<Delta> {
         .collect()
 }
 
-/// Whether the head's median is more than [`THRESHOLD_PERCENT`] above
-/// the base's, both given as twice their value, in exact integer
+/// The median, over `strata`, of each stratum's head median over its
+/// base median, as a fraction (base, head) in exact integer arithmetic:
+/// an even count's median is the mean of its middle two. A stratum with
+/// an empty side or a zero base median gives no ratio. `None` when none
+/// does.
+fn median_ratio(strata: &[(&[u64], &[u64])]) -> Option<(u128, u128)> {
+    let mut ratios: Vec<(u128, u128)> = strata
+        .iter()
+        .filter_map(|(base, head)| stats::twice_median(base).zip(stats::twice_median(head)))
+        .filter(|(base, _)| *base > 0)
+        .collect();
+    ratios.sort_by(|a, b| a.1.saturating_mul(b.0).cmp(&b.1.saturating_mul(a.0)));
+    let n = ratios.len();
+    let &(low_base, low_head) = ratios.get(n.checked_sub(1)? / 2)?;
+    let &(high_base, high_head) = ratios.get(n / 2)?;
+    if (low_base, low_head) == (high_base, high_head) {
+        return Some((low_base, low_head));
+    }
+
+    Some((
+        low_base.saturating_mul(high_base).saturating_mul(2),
+        low_head
+            .saturating_mul(high_base)
+            .saturating_add(high_head.saturating_mul(low_base)),
+    ))
+}
+
+/// Whether the head is more than [`THRESHOLD_PERCENT`] above the base,
+/// given as two medians or a [`Delta::ratio`], in exact integer
 /// arithmetic.
 fn slower_than_threshold(base: u128, head: u128) -> bool {
     head.saturating_mul(100) > base.saturating_mul(100 + THRESHOLD_PERCENT)
@@ -315,7 +351,8 @@ pub fn report(comparisons: &[Delta]) -> String {
 }
 
 /// Twice a median, in nanoseconds, as the median in nanoseconds. Only
-/// the report and the change it shows read it, rounded to a tenth.
+/// the report and the change it shows read it, or a ratio's terms,
+/// rounded to a tenth.
 fn nanos(twice: u128) -> f64 {
     twice as f64 / 2.0
 }

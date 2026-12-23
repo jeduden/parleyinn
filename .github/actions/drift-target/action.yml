@@ -5,7 +5,7 @@ runs:
   steps:
     # Restored by every shard, saved when the job ends by shard 0 alone
     # if it missed. A shard builds only its own cases' targets, and
-    # shard 0 runs scenarios, whose runner needs nearly every dependency
+    # shard 0 of a full run runs scenarios, whose runner needs nearly every dependency
     # the drift checks build; a shard of lighter targets would save a
     # build that leaves most of them to compile in every other shard.
     # The key names the copy's path (DRIFT_WORK_DIR, set by the job):
