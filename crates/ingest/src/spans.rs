@@ -186,7 +186,8 @@ impl Spans {
             (Some(_), None) => false,
         };
         if split {
-            read.done.extend(read.open.take().map(|o| (o.first_line, o.span)));
+            read.done
+                .extend(read.open.take().map(|o| (o.first_line, o.span)));
         }
         let o = read.open.get_or_insert_with(|| Open {
             span: Span {
@@ -210,8 +211,7 @@ impl Spans {
     /// Keeps the spans of a writer read to its end.
     pub(crate) fn finish(&mut self, read: WriterSpans) {
         self.spans.extend(read.done);
-        self.spans
-            .extend(read.open.map(|o| (o.first_line, o.span)));
+        self.spans.extend(read.open.map(|o| (o.first_line, o.span)));
     }
 
     /// Every span, closed where a run end or a later span says, in run

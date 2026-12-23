@@ -30,9 +30,9 @@ use crate::IngestError;
 use crate::event_marks::Marks;
 use crate::run::RunKey;
 use crate::run_graph::{Graph, Held};
-use crate::spans::{Span, Spans, WriterSpans};
 #[cfg(test)]
 use crate::spans::Log;
+use crate::spans::{Span, Spans, WriterSpans};
 
 /// Why a run ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
