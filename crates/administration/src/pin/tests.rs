@@ -219,7 +219,10 @@ fn an_edit_or_unpin_takes_only_the_pin_of_the_writer_it_names() {
         ["edited", "Never push to main"]
     );
     let left = pins(&[acts[0].clone(), acts[1].clone(), unpin_of(2, 1)]);
-    assert_eq!(left.iter().map(|p| p.writer).collect::<Vec<_>>(), [elsewhere]);
+    assert_eq!(
+        left.iter().map(|p| p.writer).collect::<Vec<_>>(),
+        [elsewhere]
+    );
 }
 
 #[test]

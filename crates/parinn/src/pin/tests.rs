@@ -39,14 +39,7 @@ fn candidate() -> Candidate {
 #[test]
 fn a_listing_marks_each_candidate_assistant_and_untrusted() {
     let mut out = Vec::new();
-    write_listing(
-        "r",
-        &[],
-        &[candidate()],
-        false,
-        &mut out,
-    )
-    .unwrap();
+    write_listing("r", &[], &[candidate()], false, &mut out).unwrap();
     let shown = String::from_utf8(out).unwrap();
 
     assert!(shown.starts_with("candidate "), "{shown}");
@@ -117,14 +110,7 @@ fn add_refuses_what_it_cannot_read() {
 #[test]
 fn a_listing_names_each_pin_and_whether_it_qualifies() {
     let mut out = Vec::new();
-    write_listing(
-        "r",
-        &[pin("constraint"), pin("fact")],
-        &[],
-        false,
-        &mut out,
-    )
-    .unwrap();
+    write_listing("r", &[pin("constraint"), pin("fact")], &[], false, &mut out).unwrap();
     let shown = String::from_utf8(out).unwrap();
 
     assert!(shown.contains("constraint 2 qualifying: Never push to main"));
@@ -134,14 +120,7 @@ fn a_listing_names_each_pin_and_whether_it_qualifies() {
 #[test]
 fn a_json_listing_is_one_array() {
     let mut out = Vec::new();
-    write_listing(
-        "r",
-        &[pin("constraint")],
-        &[candidate()],
-        true,
-        &mut out,
-    )
-    .unwrap();
+    write_listing("r", &[pin("constraint")], &[candidate()], true, &mut out).unwrap();
     let shown: serde_json::Value = serde_json::from_slice(&out).unwrap();
 
     assert_eq!(shown["pins"][0]["text"], "Never push to main");
@@ -568,10 +547,14 @@ fn a_pin_in_a_created_room_is_recorded_by_that_room_s_device_seat() {
     assert_eq!(shown[1]["address"], at.as_str());
     assert_eq!(shown[1]["room"], room.as_str());
     let (_, text, _) = p.invoke(&["pin", "list"], &DEV);
-    assert!(text.contains(&format!("{at} v1 constraint 1 qualifying in room {room}: room pin
-")));
-    assert!(text.contains(&format!("{personal} v1 constraint 1 qualifying: personal pin
-")));
+    assert!(text.contains(&format!(
+        "{at} v1 constraint 1 qualifying in room {room}: room pin
+"
+    )));
+    assert!(text.contains(&format!(
+        "{personal} v1 constraint 1 qualifying: personal pin
+"
+    )));
 }
 
 #[test]
