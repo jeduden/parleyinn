@@ -1,0 +1,25 @@
+[package]
+name = "watch-program"
+version = "0.0.0"
+description = "Runs one check under strace and writes its file-access report (ENG-48); never linked into a shipped executable"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+
+[dev-dependencies]
+testkit.workspace = true
+
+[lints]
+workspace = true
+
+# ENG-02: see crates/parinn/Cargo.toml.
+[package.metadata.parinn]
+responsibility = "Watches one check and writes its file-access report"
+may-depend-on = []
+may-dev-depend-on = ["testkit"]

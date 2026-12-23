@@ -462,7 +462,7 @@ pass, only when every fact of its input list holds: its command, the programs it
 started, the environment it was given and what it found in the files.
 A check MUST NOT be reused unless its check entry on the default branch declares
 what ENG-42 asks for reuse.
-The program that watches a check MUST be one the repository owns, apart from the
+The watch program MUST be one the repository owns, apart from the
 core, which starts no program and only reads its file-access report (I4, ENG-16).
 The report MUST hold each file the check's processes opened, outside the
 repository included, each name they looked up or probed with what they found, its
