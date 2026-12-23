@@ -87,3 +87,48 @@ fn a_read_that_gains_nothing_records_no_run_end() {
 
     assert_eq!(f.counted(), Vec::<String>::new());
 }
+
+#[test]
+fn a_server_stopping_binds_and_reads_before_it_records_run_ends() {
+    let f = Fixture::new();
+    bound_report(&f);
+
+    f.running(Some(HARNESS), None).stop();
+
+    assert_eq!(held(&f).ends.len(), 1, "{:?}", f.counted());
+}
+
+#[test]
+fn a_harness_session_end_observed_with_no_new_line_ends_its_runs_at_stop() {
+    let f = Fixture::new();
+    bound_report(&f);
+    let mut running = f.running(Some(HARNESS), None);
+    running.bind();
+    running.poll();
+    let main = held(&f).ends[0].ended_by.unwrap().writer;
+    let observed = store::NewEvent {
+        kind: record::event::EventKind::HookObservation,
+        provenance: record::event::Provenance::Structural,
+        content: json!({"hook": "SessionEnd", "harness_session": SESSION}),
+        commitment_key: record::commitment::CommitmentKey::from_bytes([1; 32]),
+        transcript_timestamp: None,
+    };
+    let mut store = Store::open(&f.home.store()).unwrap();
+    store.append(main, &[observed]).unwrap();
+
+    running.stop();
+
+    let causes: Vec<_> = held(&f).ends.iter().map(|e| e.cause.as_str()).collect();
+    assert_eq!(causes, ["subagent_result", "harness_session_end"]);
+}
+
+#[test]
+fn a_server_stopping_with_no_harness_session_bound_records_nothing() {
+    // A home no node started in: recording would fail, and be audited.
+    let f = Fixture::new();
+    f.home.create().unwrap();
+
+    f.running(Some(HARNESS), None).stop();
+
+    assert_eq!(f.counted(), Vec::<String>::new());
+}

@@ -688,6 +688,11 @@ impl Running {
         // closed the input: the harness sessions' runs end with them (LMK-01).
         self.bind();
         self.poll();
+        // An end observation adds no transcript line, so the read above
+        // records nothing for it.
+        if !self.sessions.is_empty() {
+            self.record_run_ends();
+        }
         let home = &self.capture.home;
         for name in remainders(home, self.transcripts.keys()) {
             self.audit(&remainder(&name, "mcp"));
