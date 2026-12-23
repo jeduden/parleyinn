@@ -18,6 +18,7 @@ pub mod confinement;
 pub mod coverage_floors;
 pub mod decisions;
 pub mod dependencies;
+pub mod drift_selection;
 pub mod file_sizes;
 pub mod fuzzing;
 pub mod ids;
