@@ -69,6 +69,33 @@ fn an_untagged_device_key_is_refused_and_counted_by_verify_and_ingest() {
 }
 
 #[test]
+fn a_start_on_a_classical_recovery_key_commitment_is_refused_and_counted() {
+    let p = Process::new();
+    let transcript = p.transcript("a\n");
+    p.invoke(&["ingest", "--path", &transcript], &DEV);
+    store_sql(
+        &p,
+        "CREATE TABLE kept AS SELECT writer, seq, content FROM events;
+         UPDATE events SET content = json_set(content, '$.recovery', hex(zeroblob(32)))
+         WHERE kind = 'key_event'",
+    );
+
+    let (code, _, err) = p.invoke(&["ingest", "--path", &transcript], &DEV);
+
+    assert_eq!(code, EXIT_FAILURE, "{err}");
+    assert!(err.contains("regenerate the store"), "{err}");
+    assert!(audit_text(&p).contains("algorithm_refused"));
+    // `status` opens the node, so the key event is put back first.
+    store_sql(
+        &p,
+        "UPDATE events SET content = (SELECT content FROM kept
+             WHERE kept.writer = events.writer AND kept.seq = events.seq);
+         DROP TABLE kept",
+    );
+    assert_eq!(counted(&p), 1);
+}
+
+#[test]
 fn verify_says_when_it_cannot_audit_an_algorithm_refusal() {
     let p = Process::new();
     p.invoke(&["ingest", "--path", &p.transcript("a\n")], &DEV);

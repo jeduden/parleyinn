@@ -121,7 +121,9 @@ impl Node {
     /// # Errors
     ///
     /// Fails when the device key cannot be read, the store fails, or
-    /// the store holds no inception of the device key.
+    /// the store holds no inception of the device key; one refused for
+    /// its signature algorithms, as an older format's is, fails as that
+    /// refusal.
     pub fn find(home: &Home, store: &Store) -> Result<Self, AdminError> {
         Self::find_in(home.key_store().as_ref(), store)
     }
@@ -134,6 +136,7 @@ impl Node {
     pub fn find_in(keys: &dyn KeyStore, store: &Store) -> Result<Self, AdminError> {
         let device = DeviceKey::fetch(keys, &Entry::device())?;
         let key = device.public();
+        let mut refused = None;
         for seat in store.seats()? {
             let Ok(cert) = SeatCertificate::from_value(&seat.certificate) else {
                 continue;
@@ -152,10 +155,14 @@ impl Node {
                     change: None,
                 });
             }
+            refused = refused.or_else(|| refused_inception([first, second], &key));
         }
 
-        Err(AdminError::Node(
-            "the home holds a device key but the store no device seat it certified",
+        Err(refused.map_or(
+            AdminError::Node(
+                "the home holds a device key but the store no device seat it certified",
+            ),
+            AdminError::Key,
         ))
     }
 
@@ -599,6 +606,23 @@ pub(crate) fn begins_genesis(event: Option<&Stored>, key: &PublicKey) -> bool {
         .and_then(|s| s.content.as_ref())
         .and_then(|c| KeyEvent::from_value(c).ok())
         .is_some_and(|e| e.check_minted(key).is_ok())
+}
+
+/// Why the first key event among `events`, a device seat's first two, is
+/// refused as the inception of `key` for a signature algorithm it names
+/// or lacks, as an older format's is; none when it is not.
+fn refused_inception(events: [Option<Stored>; 2], key: &PublicKey) -> Option<KeyError> {
+    events
+        .iter()
+        .flatten()
+        .filter(|s| s.link.header.kind == EventKind::KeyEvent)
+        .filter_map(|s| s.content.as_ref())
+        .filter_map(|c| {
+            KeyEvent::from_value(c)
+                .and_then(|e| e.check_minted(key))
+                .err()
+        })
+        .find(KeyError::is_algorithm_refusal)
 }
 
 /// The store's record of the seat `cert` certifies.

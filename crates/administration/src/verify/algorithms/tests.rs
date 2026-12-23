@@ -106,3 +106,32 @@ fn a_key_event_of_another_key_than_the_seats_device_key_is_not_held_to_it() {
 
     assert!(verify(&f.store, &f.node.device().public()).is_ok());
 }
+
+#[test]
+fn a_minted_key_event_that_commits_to_a_classical_recovery_key_is_refused() {
+    let mut f = fixture();
+    let recovery = RecoveryKey::mint(&mut OsEntropy).unwrap();
+    let mut content = KeyEvent::minted(f.node.device(), recovery.public())
+        .unwrap()
+        .to_value();
+    // An older format's digest: a bare SHA-256 of one public key.
+    content["recovery"] = json!("a".repeat(64));
+    f.store
+        .append(
+            f.node.device_writer(),
+            &[NewEvent {
+                kind: EventKind::KeyEvent,
+                provenance: Provenance::Structural,
+                content,
+                commitment_key: CommitmentKey::from_bytes([1; 32]),
+                transcript_timestamp: None,
+            }],
+        )
+        .unwrap();
+
+    let err = verify(&f.store, &f.node.device().public()).unwrap_err();
+
+    assert_eq!(err.class(), "key_event");
+    assert!(matches!(err, VerifyError::Algorithm { .. }), "{err}");
+    assert!(err.to_string().contains("regenerate the store"), "{err}");
+}
