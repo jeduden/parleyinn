@@ -120,8 +120,12 @@ struct Runs<'l> {
     /// The harness sessions whose main run's latest session observation
     /// is an end observation.
     ended_harness_sessions: BTreeSet<String>,
-    /// The run each call that started or continued a subagent names.
-    called: BTreeMap<&'l str, RunKey>,
+    /// The run each call that started or continued a subagent names, and
+    /// whether it continued it.
+    called: BTreeMap<&'l str, (RunKey, bool)>,
+    /// The calls whose tool results claim each subagent's run by its
+    /// agent id (REC-02).
+    claims: BTreeMap<RunKey, BTreeSet<&'l str>>,
     /// Each run's calls run in the background, with when each was
     /// answered.
     background: BTreeMap<RunKey, Vec<(&'l str, Option<&'l str>)>>,
@@ -188,8 +192,12 @@ impl<'l> Runs<'l> {
         };
         let mention = Mention { address, marks };
         match &marks.answer {
-            Some(Answer::Report { agent }) => {
+            Some(Answer::Report { call, agent }) => {
                 let subagent = subagent(agent);
+                self.claims
+                    .entry(subagent.clone())
+                    .or_default()
+                    .insert(call);
                 self.subagent_runs
                     .entry(run.clone())
                     .or_default()
@@ -206,7 +214,7 @@ impl<'l> Runs<'l> {
                     .entry(run.clone())
                     .or_default()
                     .insert(subagent.clone());
-                self.called.insert(call, subagent.clone());
+                self.called.insert(call, (subagent.clone(), *continued));
                 self.background
                     .entry(run.clone())
                     .or_default()
@@ -216,6 +224,8 @@ impl<'l> Runs<'l> {
                         .entry(subagent)
                         .or_default()
                         .push(mention);
+                } else {
+                    self.claims.entry(subagent).or_default().insert(call);
                 }
             }
             Some(Answer::Background { call }) => self
@@ -257,7 +267,10 @@ impl<'l> Runs<'l> {
     }
 
     /// The line that ends the subagent's run `run`, the latest one that
-    /// ends it and that no continuation follows, and why.
+    /// ends it and that no continuation follows, and why. When two calls
+    /// claim its agent id, neither one's result or background-end line
+    /// ends it, as which run each names cannot be told (REC-02); a
+    /// continuation's still does.
     fn ended_by(&self, run: &RunKey) -> Option<(Address, Cause)> {
         let continued = self
             .continuations
@@ -266,16 +279,18 @@ impl<'l> Runs<'l> {
             .flatten()
             .map(Mention::order)
             .max();
+        let claimed_twice = self.claims.get(run).is_some_and(|c| c.len() > 1);
         let foreground = self
             .reports
             .get(run)
             .into_iter()
             .flatten()
+            .filter(|_| !claimed_twice)
             .map(|m| (m.order(), Cause::SubagentResult));
         let background = self
             .called
             .iter()
-            .filter(|(_, subagent)| *subagent == run)
+            .filter(|(_, (subagent, continued))| subagent == run && (*continued || !claimed_twice))
             .flat_map(|(call, _)| self.completions.get(call).into_iter().flatten())
             .filter(|m| !self.running(run, m.marks.at.as_deref(), &mut BTreeSet::new()))
             .map(|m| (m.order(), Cause::BackgroundEnd));

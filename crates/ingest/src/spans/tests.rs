@@ -88,6 +88,7 @@ fn a_subagent_start_and_each_report_start_a_span() {
     };
     let report = Marks {
         answer: Some(Answer::Report {
+            call: "r".to_owned(),
             agent: "a".to_owned(),
         }),
         ..line(3)

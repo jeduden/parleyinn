@@ -89,6 +89,7 @@ fn a_tool_result_says_whether_it_reports_starts_or_runs_on() {
         (
             json!({"status": "completed", "agentId": "a"}),
             Some(Answer::Report {
+                call: "c1".to_owned(),
                 agent: "a".to_owned(),
             }),
         ),

@@ -92,6 +92,7 @@ fn a_foreground_subagent_s_run_ends_at_its_report_once() {
     let report = answer(
         2,
         Answer::Report {
+            call: "r".to_owned(),
             agent: "a".to_owned(),
         },
     );
@@ -176,6 +177,7 @@ fn a_continued_run_ends_at_the_line_that_ends_its_continuation() {
     let report = answer(
         2,
         Answer::Report {
+            call: "r".to_owned(),
             agent: "a".to_owned(),
         },
     );
@@ -194,6 +196,69 @@ fn a_continued_run_ends_at_the_line_that_ends_its_continuation() {
     assert_eq!(
         due(&done, &[]),
         [end(at(2, 2), Cause::BackgroundEnd, Some(at(1, 3)))]
+    );
+}
+
+/// The report, at `number`, the `Agent` call `call` got of the run `a`.
+fn reports(number: u64, call: &str) -> Marks {
+    answer(
+        number,
+        Answer::Report {
+            call: call.to_owned(),
+            agent: "a".to_owned(),
+        },
+    )
+}
+
+#[test]
+fn an_agent_id_two_calls_claim_is_ended_by_neither() {
+    let child = vec![line(Some("a"), 1)];
+    let background = [
+        log(
+            1,
+            vec![
+                started(2, "c", false),
+                started(3, "d", false),
+                ends(None, 4, "c"),
+                ends(None, 5, "d"),
+            ],
+        ),
+        log(2, child.clone()),
+    ];
+    let foreground = [
+        log(1, vec![reports(2, "c"), reports(3, "d")]),
+        log(2, child.clone()),
+    ];
+    // One call's result read twice, as a rewritten transcript holds it,
+    // is one claim.
+    let rewritten = [
+        log(1, vec![reports(2, "c"), reports(3, "c")]),
+        log(2, child),
+    ];
+
+    assert_eq!(due(&background, &[]), []);
+    assert_eq!(due(&foreground, &[]), []);
+    assert_eq!(due(&rewritten, &[]).len(), 1);
+}
+
+#[test]
+fn a_continuation_ends_a_run_whatever_claimed_its_agent_id() {
+    let logs = [
+        log(
+            1,
+            vec![
+                reports(2, "c"),
+                reports(3, "d"),
+                started(4, "m", true),
+                ends(None, 5, "m"),
+            ],
+        ),
+        log(2, vec![line(Some("a"), 1)]),
+    ];
+
+    assert_eq!(
+        due(&logs, &[]),
+        [end(at(2, 1), Cause::BackgroundEnd, Some(at(1, 4)))]
     );
 }
 

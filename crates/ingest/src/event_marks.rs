@@ -28,7 +28,7 @@ pub enum Turn {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Answer {
     /// The report of a subagent run in the foreground, by its agent id.
-    Report { agent: String },
+    Report { call: String, agent: String },
     /// A subagent's run started in the background, or continued.
     Started {
         call: String,
@@ -195,7 +195,7 @@ fn answer(line: &Map<String, Value>, blocks: &[Value]) -> Option<Answer> {
                 continued: false,
             }
         } else {
-            Answer::Report { agent }
+            Answer::Report { call, agent }
         });
     }
 
