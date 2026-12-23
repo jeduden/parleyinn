@@ -53,6 +53,10 @@ pub(crate) struct Process {
     pub(crate) query_deadline: Option<Duration>,
     /// The working directory, the process directory when none.
     pub(crate) working_dir: Option<std::path::PathBuf>,
+    /// `PATH`, none when unset.
+    pub(crate) search_path: Option<std::ffi::OsString>,
+    /// The executable this process runs, the installed one.
+    pub(crate) executable: Option<std::path::PathBuf>,
 }
 
 /// The harness process the tests' hook handlers and MCP servers run
@@ -101,6 +105,8 @@ impl Process {
             clock_step: 0,
             query_deadline: None,
             working_dir: None,
+            search_path: None,
+            executable: None,
         }
     }
 
@@ -178,6 +184,8 @@ impl Process {
                 .join("harness")
                 .join("managed-settings.json"),
             node_identity: self.node_identity.clone(),
+            search_path: self.search_path.clone(),
+            executable: self.executable.clone(),
             os_user: self.os_user,
             input: &input,
             clock: &clock,
@@ -396,6 +404,8 @@ fn a_failed_write_is_a_failure() {
             managed_policy: std::path::PathBuf::from("/nonexistent/managed_policy.toml"),
             harness_managed: std::path::PathBuf::from("/nonexistent/managed-settings.json"),
             node_identity: None,
+            search_path: None,
+            executable: None,
             os_user: OsUser::Known(u32::MAX),
             input: &input,
             clock: &|| NOW,
@@ -970,6 +980,8 @@ mod part4;
 #[cfg(unix)]
 mod part5;
 mod part6;
+#[cfg(unix)]
+mod part7;
 
 pub(crate) use part2::{audited, junk_store, owner_only_dirs};
 pub(crate) use part3::{log_with, logged_lines, recorded};

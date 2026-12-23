@@ -59,6 +59,7 @@ landed outside the phases and closes `@SEC-11`.
 | 9     | opus   | `@ADM-10` passes under cucumber                                             |
 | 10    | opus   | `@INJ-04` passes under cucumber                                             |
 | 11    | sonnet | `@PIN-04` passes under cucumber                                             |
+| 12    | opus   | `@ADM-17` passes under cucumber                                             |
 
 ## Phases
 
@@ -94,6 +95,7 @@ footer: |
 | 9   | ✅     | [Doctor shows each change before it makes a home owner-only](phase-9.md)              |
 | 10  | ✅     | [A restore block on a fresh start and on a prompt](phase-10.md)                       |
 | 11  | ✅     | [An edit adds a pin version and keeps every earlier one](phase-11.md)                 |
+| 12  | ✅     | [Doctor reports the executable each installed command resolves to](phase-12.md)       |
 <?/catalog?>
 
 ## Acceptance Criteria
