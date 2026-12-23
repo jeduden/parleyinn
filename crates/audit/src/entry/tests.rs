@@ -157,6 +157,7 @@ fn each_counter_of_the_mcp_server_has_its_name() {
         ),
         (Counter::RetentionPurged, "retention_purged"),
         (Counter::RetentionFailed, "retention_failed"),
+        (Counter::SegmentMergeFailed, "segment_merge_failed"),
         (Counter::VerifyTimedOut, "verify_timed_out"),
         (Counter::DigestRefused, "digest_refused"),
         (Counter::StoreFormatRefused, "store_format_refused"),
