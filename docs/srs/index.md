@@ -9,9 +9,9 @@ summary: >-
 | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | **Product**                 | ParleyInn — lossless, security-first context layer for long-running Claude agents                                             |
 | **Document**                | Software Requirements Specification (SRS)                                                                                     |
-| **Version**                 | 3.2-draft                                                                                                                     |
+| **Version**                 | 3.4-draft                                                                                                                     |
 | **Status**                  | Draft; the invariants (§1.3) are approved in [ADR-2610112004](../adr/ADR-2610112004-derived-artifacts-by-content.md) (ENG-29) |
-| **Date**                    | 2026-12-22                                                                                                                    |
+| **Date**                    | 2026-12-23                                                                                                                    |
 | **Implementation language** | Rust; TypeScript for the UI page ([ADR-2610050528](../adr/ADR-2610050528-language-rust-typescript.md))                        |
 | **Stakeholder**             | @jeduden, also the security reviewer                                                                                          |
 
@@ -459,6 +459,7 @@ summary: >-
   it touches; each push to main injects every drift
 - **3.3-draft**, 2026-12-23: ENG-48, ENG-49
   ([ADR-2612231100](../adr/ADR-2612231100-watch-program-in-the-repository.md))
+- **3.4-draft**, 2026-12-23: SEC-05: 8 MiB
 
 ## How to read this document
 

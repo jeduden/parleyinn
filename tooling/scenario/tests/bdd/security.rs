@@ -3,8 +3,8 @@
 //! can reach or owns, and a home bound to another home id, before it
 //! opens any store file. `@SEC-05` is bound: a hook input past 1 MiB or
 //! nested past depth 64 is refused and audited, and a transcript line
-//! larger than the payload threshold is streamed to the payload store
-//! without being kept whole in memory.
+//! longer than 8 MiB is streamed to the payload store without being
+//! kept whole in memory.
 //!
 //! A path goes to another OS user directly when the scenarios run as
 //! root, else through `sudo -n`, as CI's runner allows; each is given
@@ -324,7 +324,7 @@ fn long_line_input(w: &mut World, hook: &str) -> Result<Vec<u8>, String> {
 /// `@SEC-05`: the hook runs with an oversized or deeply nested hook
 /// input, or one naming a transcript with a long line.
 #[when(
-    regex = r#"^the hook "([A-Za-z]+)" runs with (stdin of 1 MiB plus one byte|a JSON object nested 65 levels deep|a transcript line larger than the payload threshold)$"#
+    regex = r#"^the hook "([A-Za-z]+)" runs with (stdin of 1 MiB plus one byte|a JSON object nested 65 levels deep|a transcript line longer than 8 MiB)$"#
 )]
 fn hook_runs_with(w: &mut World, hook: String, input: String) -> Result<(), String> {
     let input = if input.starts_with("stdin") {
