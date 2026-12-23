@@ -63,6 +63,9 @@ pub enum EventKind {
     /// `pin_candidate_propose`, provenance `assistant`, never a pin
     /// and with no pin author (PIN-02).
     PinCandidate,
+    /// A segment refusal event: a writer's segment this node refused,
+    /// recorded once per writer and reason in its device seat (REC-21).
+    SegmentRefusal,
 }
 
 impl EventKind {
@@ -88,6 +91,7 @@ impl EventKind {
             Self::TimeMark => "time_mark",
             Self::CompletionEvent => "completion_event",
             Self::PinCandidate => "pin_candidate",
+            Self::SegmentRefusal => "segment_refusal",
         }
     }
 
@@ -113,6 +117,7 @@ impl EventKind {
             Self::TimeMark,
             Self::CompletionEvent,
             Self::PinCandidate,
+            Self::SegmentRefusal,
         ]
         .into_iter()
         .find(|k| k.as_str() == name)

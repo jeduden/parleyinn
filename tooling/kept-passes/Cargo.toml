@@ -1,0 +1,25 @@
+[package]
+name = "kept-passes"
+version = "0.0.0"
+description = "Keeps a check's passes and decides whether an earlier one answers it (ENG-48)"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+
+[dev-dependencies]
+testkit.workspace = true
+
+[lints]
+workspace = true
+
+# ENG-02: see crates/parinn/Cargo.toml.
+[package.metadata.parinn]
+responsibility = "Keeps a check's passes and decides reuse"
+may-depend-on = []
+may-dev-depend-on = ["testkit"]

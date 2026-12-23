@@ -415,3 +415,36 @@ fn spread_splits_the_first_heaviest_shard_of_two_cases_or_more() {
         ]
     );
 }
+
+#[test]
+fn shard_count_is_the_full_run_s_share_of_the_selected_weight() {
+    let all = cases();
+
+    assert_eq!(shard_count(&all, &all), SHARDS);
+    assert_eq!(shard_count(&[], &all), 1);
+    assert_eq!(shard_count(&all[..1], &all), 1);
+    let half = shard_count(&all[..all.len() / 2], &all);
+    assert!(half > 1 && half < SHARDS, "{half}");
+}
+
+#[test]
+fn shard_count_leaves_no_shard_without_a_case() {
+    let all = cases();
+    let scenarios: Vec<Case> = all
+        .iter()
+        .filter(|c| c.check.to_string().contains("-p scenario"))
+        .take(3)
+        .cloned()
+        .collect();
+
+    let n = shard_count(&scenarios, &scenarios);
+
+    assert_eq!(n, scenarios.len());
+    for i in 0..n {
+        assert!(
+            !shard(scenarios.clone(), Some(&format!("{i}/{n}")))
+                .unwrap()
+                .is_empty()
+        );
+    }
+}

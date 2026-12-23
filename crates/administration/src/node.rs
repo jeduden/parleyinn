@@ -69,7 +69,8 @@ impl Node {
     /// The node in `home`, its keys in the home's key store: started for
     /// the first time when the home holds no device key and the store no
     /// seat, moved to new keys when the node identity changed, and
-    /// finished when a start was interrupted.
+    /// finished when a start was interrupted. Each start records the first
+    /// refusal of a writer's segment (REC-21).
     ///
     /// # Errors
     ///
@@ -105,6 +106,7 @@ impl Node {
         };
         let mut node = Self::find_in(keys, store)?;
         node.change = change;
+        crate::refused_segment::record(store, &node, entropy)?;
 
         Ok(node)
     }
@@ -570,7 +572,11 @@ fn staged_entries() -> [Entry; 3] {
 /// Whether `first` and `second`, a device seat's first two events, hold
 /// the inception of `key`: its `minted` first, as the genesis log's, or
 /// a node identity change event naming it, then its `minted`.
-fn holds_inception(first: Option<&Stored>, second: Option<&Stored>, key: &PublicKey) -> bool {
+pub(crate) fn holds_inception(
+    first: Option<&Stored>,
+    second: Option<&Stored>,
+    key: &PublicKey,
+) -> bool {
     if begins_genesis(first, key) {
         return true;
     }

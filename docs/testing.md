@@ -123,7 +123,8 @@ message it must fail with.
   It proves the unedited copy passes every check, then injects each
   case into a fresh copy and requires its check to fail. It needs
   mdsmith on PATH; CI's `drift (shard N)` jobs each run the shard
-  `DRIFT_SHARD=i/n` names; [ci.md](ci.md) says how the cases divide.
+  `DRIFT_SHARD=i/n` names; [ci.md](ci.md) says how the cases divide,
+  and which of them a pull request injects (`DRIFT_SINCE`).
 - A case the checks miss today is marked `known_gap`. The suite fails
   the day a check starts catching it, so the mark goes with the fix.
 - The ENG-27 scenario runs in plain `cargo test --workspace`. It fails
@@ -131,9 +132,8 @@ message it must fail with.
   non-pending scenario that opens on "the repository checkout" has no
   case guarding its id.
 
-A new check lands with its drift case in the same change. A scenario
-put back on `@pending` skips, so its drift cases go uncaught and the
-suite fails: re-pending shows up here too.
+A new check lands with its drift case in the same change. A scenario put
+back on `@pending` skips, its cases go uncaught and the suite fails.
 
 ## Benchmarks and the regression gate
 
@@ -148,16 +148,16 @@ that fails on a statistically significant regression greater than
   and one of a cost the target's subject pays is only a floor. Each
   NFR id ENG-15 names without a benchmark of real code is declared
   awaiting one, with what it waits on.
-- **Today** the suite times the core executable's start-up, a floor
-  every hook handler pays and not a hook handler. NFR-01..05 await the
-  hook handlers, the MCP tools, ingestion and the store, so the ENG-15
-  scenario stays `@pending`. Its steps are bound; its first fails
-  naming each NFR id and what it awaits.
+- **Today** some of NFR-01..05 still await real code, so the ENG-15
+  scenario stays `@pending`: its first step names each and what it awaits.
 - **The gate** fails a benchmark when the head's median is more than
   10% above the base's and a one-sided Mann–Whitney U test, stratified
   by runner, finds the head slower at α = 0.01. Both must hold:
   significance alone would fail a precise 1% slowdown, the threshold
-  alone medians a noisy runner pushed apart by chance. Ranks, so
+  alone medians a noisy runner pushed apart by chance. The size is each
+  runner's head median over its base median, and the median of those
+  ratios: runners come in different speeds, and a median pooled over
+  them can fall between two speeds and jump. Ranks, so
   a spike counts as one rank, and is closed form, so the decision is a
   pure function of the samples. A benchmark the head stopped sampling
   fails unless the suite retired it, and so does one with fewer than

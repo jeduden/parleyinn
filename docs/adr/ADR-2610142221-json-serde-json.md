@@ -1,7 +1,8 @@
 ---
 id: ADR-2610142221
 title: "The test stack and the core's JSON: cucumber, serde and serde_json"
-status: accepted
+status: superseded
+superseded-by: ADR-2612221800
 scope: dependencies
 summary: >-
   The scenarios run through cucumber-rs and the tooling decodes JSON

@@ -258,6 +258,29 @@ fn the_gate_pairs_each_stratum_s_base_and_head() {
     );
 }
 
+/// Half the runners fast and half slow, as CI's were: the pooled median
+/// falls in the gap between them, so one spike on a fast runner moves it
+/// by a third while no runner's own median moves 2%.
+#[test]
+fn a_median_between_two_runner_speeds_does_not_make_a_regression() {
+    let side = |fast: Vec<u64>, slow: Vec<u64>| {
+        Strata::from([
+            ("0".to_owned(), Samples::from([(NAME.to_owned(), fast)])),
+            ("1".to_owned(), Samples::from([(NAME.to_owned(), slow)])),
+        ])
+    };
+    let base = side(clean(10_000, 30), clean(22_000, 30));
+    let mut spiked = clean(10_100, 29);
+    spiked.push(30_000);
+    let head = side(spiked, clean(22_220, 30));
+
+    let c = decide(&base, &head, &[]).remove(0);
+
+    assert!(c.z.is_some_and(|z| z > Z_CRITICAL), "{c:?}");
+    assert_eq!(c.status, Status::Within, "{c:?}");
+    assert_eq!(format!("{:.1}", c.change_percent().unwrap()), "1.0");
+}
+
 #[test]
 fn a_benchmark_on_no_common_stratum_fails() {
     let on = |stratum: &str| {

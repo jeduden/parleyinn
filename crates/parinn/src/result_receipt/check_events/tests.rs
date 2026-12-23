@@ -555,7 +555,7 @@ fn only_the_writers_of_this_node_s_own_ingested_runs_are_read() {
     });
     let store = Store::open_read_only(&p.parinn_home().join("store.db")).unwrap();
 
-    let writers = own_run_writers(&store, &key).unwrap();
+    let writers = run_writers(&store, &key).unwrap().own;
 
     let runs: Vec<WriterId> = store
         .ingested_runs()
@@ -597,9 +597,9 @@ fn only_the_writers_of_this_node_s_own_ingested_runs_are_read() {
     );
     let peer = key::signing::DeviceKey::from_seed(&format!("ed25519:{}", "09".repeat(32))).unwrap();
     assert_eq!(
-        own_run_writers(&store, &peer.public()).unwrap(),
-        [],
-        "under another node's key the same writers read peer"
+        run_writers(&store, &peer.public()).unwrap(),
+        RunWriters::default(),
+        "another node's key certified none of these writers"
     );
     drop(store);
     rusqlite::Connection::open(p.parinn_home().join("store.db"))
@@ -867,5 +867,44 @@ fn a_tool_call_or_tool_result_line_that_is_no_json_is_counted_as_unread() {
     assert_eq!(
         got.unread, 2,
         "the harness_text or unparsed line is counted where it was stored"
+    );
+}
+
+#[test]
+fn a_replaced_key_s_runs_are_told_from_the_device_key_s_own() {
+    let mut p = Process::new();
+    let id = p.dir.path().join("machine-id");
+    std::fs::write(&id, "first").unwrap();
+    p.node_identity = Some(id.clone());
+    let lines: String = testkit::transcript::pair(1, "ok")
+        .unwrap()
+        .iter()
+        .map(|l| format!("{l}\n"))
+        .collect();
+    let path = p.transcript(&lines);
+    let (code, _, err) = p.invoke(&["ingest", "--path", &path], &DEV);
+    assert_eq!(code, crate::EXIT_OK, "{err}");
+    let store = Store::open_read_only(&p.parinn_home().join("store.db")).unwrap();
+    let before = store.ingested_runs().unwrap()[0].writer;
+    drop(store);
+    std::fs::write(&id, "second").unwrap();
+    let (code, _, err) = p.invoke(&["counter", "ack"], &DEV);
+    assert_eq!(code, crate::EXIT_OK, "{err}");
+    let key = p.with_context(&DEV, |ctx| {
+        let home = ctx.home().unwrap();
+        key::signing::DeviceKey::fetch(home.key_store().as_ref(), &key::key_store::Entry::device())
+            .unwrap()
+            .public()
+    });
+    let store = Store::open_read_only(&p.parinn_home().join("store.db")).unwrap();
+
+    let writers = run_writers(&store, &key).unwrap();
+
+    assert_eq!(
+        writers,
+        RunWriters {
+            own: Vec::new(),
+            replaced_key: vec![before]
+        }
     );
 }

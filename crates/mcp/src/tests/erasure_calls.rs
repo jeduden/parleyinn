@@ -34,7 +34,14 @@ fn purge_for(f: &Fixture, first: u64, last: u64, reason: &Reason) {
     let Planned::Ready(plan) = planned.unwrap() else {
         panic!("refused");
     };
-    purge::carry_out(&mut store, &node, &plan, None, &mut OsEntropy).unwrap();
+    purge::carry_out(
+        &mut store,
+        &node,
+        std::slice::from_ref(&plan),
+        None,
+        &mut OsEntropy,
+    )
+    .unwrap();
 }
 
 /// Quarantines events `first` to `last` of the fixture's run.

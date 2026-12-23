@@ -103,12 +103,3 @@ security_keys.rs no_platform_key_store
 security_keys.rs parent_environment
 security_keys.rs recovery_key_kept_apart
 security_keys.rs status_says_file
-security_redaction.rs bash_result_with_key
-security_redaction.rs no_account_stored
-security_redaction.rs no_correlation_index
-security_redaction.rs no_secret_stored
-security_redaction.rs no_value_confirms_a_guess
-security_redaction.rs person_pattern
-security_redaction.rs replaced_by_markers
-security_redaction.rs repository_pattern_ignored
-security_redaction.rs session_context_with_account

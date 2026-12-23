@@ -5,6 +5,9 @@
 //! kept as metadata, `parinn verify` and `parinn status` report each
 //! writer chain ended without a closed segment, and `parinn status`
 //! exits 3 on a store of a newer schema version, leaving it unchanged.
+//! REC-21's steps: `parinn verify` refuses a segment of an unsupported
+//! format version each time, records it once in the device seat and
+//! leaves it as it was.
 //!
 //! `@REC-12` stays pending: its last step runs `parinn event expand`,
 //! the principal's recall (phase 13). `@REC-19`'s other steps need the
@@ -14,12 +17,15 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use ::record::commitment::commit;
+use ::record::commitment::{CommitmentKey, commit};
 use ::record::digest::{Digest, RecordDigest};
+use ::record::event::{EventKind, Provenance};
 use ::record::id::WriterId;
-use cucumber::{given, then};
+use administration::node::Node;
+use audit::log::Log;
+use cucumber::{given, then, when};
 use key::KeyError;
-use key::random::Entropy;
+use key::random::{Entropy, OsEntropy};
 use serde_json::{Value, json};
 use store::payload::{self, Disk, OsDisk};
 use store::{NewEvent, Store, Stored};
@@ -39,6 +45,13 @@ pub struct StoreSteps {
     before: Option<Vec<u8>>,
     /// The writer a step left with an open segment.
     open: Option<WriterId>,
+    /// REC-21's writer of a supported and a refused segment.
+    refused: Option<WriterId>,
+    /// The refused segment's rows before the runs.
+    refused_rows: Vec<String>,
+    /// Each `parinn verify` run's exit code and stderr, with the device
+    /// seat's refusal events and every event's count after it.
+    runs: Vec<(Option<i32>, String, usize, usize)>,
 }
 
 fn steps(w: &mut World) -> &mut StoreSteps {
@@ -550,4 +563,249 @@ fn expand_in_order(w: &mut World) -> Result<(), String> {
         return Ok(());
     }
     Err(format!("event expand printed lines {printed:?}: {text}"))
+}
+
+#[given(
+    regex = r"^a writer log containing a segment of a format version this node supports and a segment of format version 99$"
+)]
+fn two_segments(w: &mut World) -> Result<(), String> {
+    let home = first_start(w)?;
+    let mut store = Store::open(&home.store()).map_err(|e| e.to_string())?;
+    let node = Node::find(&home, &store).map_err(|e| e.to_string())?;
+    let writer = node
+        .certify_ingest_seat(&home, &mut store, &mut OsEntropy)
+        .map_err(|e| e.to_string())?
+        .writer;
+    for line in 1..=2 {
+        let new = NewEvent {
+            kind: EventKind::UnparsedLine,
+            provenance: Provenance::Unparsed,
+            content: json!({"line": line, "text": "segment-content-marker"}),
+            commitment_key: CommitmentKey::from_bytes(
+                key::random::draw(&mut OsEntropy).map_err(|e| e.to_string())?,
+            ),
+            transcript_timestamp: None,
+        };
+        store.append(writer, &[new]).map_err(|e| e.to_string())?;
+    }
+    drop(store);
+    let conn = rusqlite::Connection::open(home.store()).map_err(|e| e.to_string())?;
+    let changed = conn
+        .execute(
+            "UPDATE segments SET format_version = 99 WHERE writer = ?1 AND first_seq = 2",
+            [writer.to_string()],
+        )
+        .map_err(|e| e.to_string())?;
+    if changed != 1 {
+        return Err(format!("{changed} segments start at seq 2"));
+    }
+    drop(conn);
+    steps(w).refused = Some(writer);
+    steps(w).refused_rows = refused_rows(w)?;
+    Ok(())
+}
+
+/// The refused segment as `store.db` holds it: its segment row and the
+/// rows of its events.
+fn refused_rows(w: &mut World) -> Result<Vec<String>, String> {
+    let writer = steps(w).refused.ok_or("no step made the writer")?;
+    let conn = rusqlite::Connection::open(home(w)?.store()).map_err(|e| e.to_string())?;
+    let mut rows = Vec::new();
+    for query in [
+        "SELECT * FROM segments WHERE writer = ?1 AND first_seq = 2",
+        "SELECT * FROM events WHERE writer = ?1 AND seq >= 2 ORDER BY seq",
+    ] {
+        let mut statement = conn.prepare(query).map_err(|e| e.to_string())?;
+        let columns = statement.column_count();
+        let found = statement
+            .query_map([writer.to_string()], |r| {
+                let values: Result<Vec<rusqlite::types::Value>, _> =
+                    (0..columns).map(|i| r.get(i)).collect();
+                Ok(format!("{:?}", values?))
+            })
+            .map_err(|e| e.to_string())?;
+        for row in found {
+            rows.push(row.map_err(|e| e.to_string())?);
+        }
+    }
+    // The store keeps a segment's events in no file of its own; the
+    // payload files its events may name are compared too.
+    let payloads = home(w)?.root().join("payloads");
+    if payloads.exists() {
+        let mut files = Vec::new();
+        crate::security_redaction::home_files(&payloads, &mut files)?;
+        files.sort();
+        rows.extend(files.iter().map(|f| format!("{f:?}")));
+    }
+    Ok(rows)
+}
+
+/// The device seat's segment refusal events, and how many events the
+/// record holds.
+fn refusal_events(w: &World) -> Result<(Vec<Stored>, usize), String> {
+    let home = home(w)?;
+    let store = Store::open(&home.store()).map_err(|e| e.to_string())?;
+    let node = Node::find(&home, &store).map_err(|e| e.to_string())?;
+    let conn = rusqlite::Connection::open(home.store()).map_err(|e| e.to_string())?;
+    let events: i64 = conn
+        .query_row("SELECT count(*) FROM events", [], |r| r.get(0))
+        .map_err(|e| e.to_string())?;
+    let log = store.log(node.device_writer()).map_err(|e| e.to_string())?;
+    let refusals = log
+        .into_iter()
+        .filter(|s| s.link.header.kind == EventKind::SegmentRefusal)
+        .collect();
+    Ok((refusals, events as usize))
+}
+
+#[when(regex = r#"^the person runs "parinn verify" twice$"#)]
+fn verify_twice(w: &mut World) -> Result<(), String> {
+    for _ in 0..2 {
+        run_core(w, &["verify"], None)?;
+        let out = last_run(w)?;
+        let (code, stderr) = (
+            out.status.code(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        );
+        let (refusals, events) = refusal_events(w)?;
+        steps(w).runs.push((code, stderr, refusals.len(), events));
+    }
+    Ok(())
+}
+
+#[then(regex = r"^every segment this node wrote carries a format version$")]
+fn versions_carried(w: &mut World) -> Result<(), String> {
+    let conn = rusqlite::Connection::open(home(w)?.store()).map_err(|e| e.to_string())?;
+    let (all, supported, refused): (i64, i64, i64) = conn
+        .query_row(
+            "SELECT count(*), count(*) FILTER (WHERE format_version = ?1),
+             count(*) FILTER (WHERE format_version = 99) FROM segments",
+            [store::SEGMENT_VERSION],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .map_err(|e| e.to_string())?;
+    // Every segment but the one the fixture marked carries the version
+    // this node writes.
+    if refused == 1 && supported == all - 1 && supported > 0 {
+        return Ok(());
+    }
+    Err(format!(
+        "of {all} segments, {supported} are of the written version and {refused} of 99"
+    ))
+}
+
+#[then(regex = r"^the supported segment is read$")]
+fn supported_read(w: &mut World) -> Result<(), String> {
+    let (_, events) = refusal_events(w)?;
+    // Every event but the refused segment's one.
+    let read = format!(
+        "the chains of the {} events in supported segments hold",
+        events - 1
+    );
+    match steps(w).runs.last() {
+        Some((_, stderr, _, _)) if stderr.contains(&read) => Ok(()),
+        run => Err(format!("parinn verify did not read {read:?}: {run:?}")),
+    }
+}
+
+#[then(
+    regex = r"^the version 99 segment is refused each time, and an audit entry records each refusal with its unsupported format version$"
+)]
+fn refused_each_time(w: &mut World) -> Result<(), String> {
+    let runs = steps(w).runs.clone();
+    let refused = |(code, stderr, _, _): &(Option<i32>, String, usize, usize)| {
+        *code == Some(3) && stderr.contains("format version 99, which this parinn does not support")
+    };
+    if runs.len() != 2 || !runs.iter().all(refused) {
+        return Err(format!("parinn verify did not refuse each time: {runs:?}"));
+    }
+    let audit = Log::new(home(w)?.audit())
+        .entries()
+        .map_err(|e| e.to_string())?;
+    let entries: Vec<_> = audit
+        .iter()
+        .filter(|e| e.counter.as_deref() == Some("segment_refused"))
+        .collect();
+    if entries.len() == 2 && entries.iter().all(|e| e.detail.contains(":format-99")) {
+        return Ok(());
+    }
+    Err(format!("the audit log holds {entries:?}"))
+}
+
+#[then(
+    regex = r#"^exactly one structural event in this node's device seat in its personal room records the refusal, appended when the segment was first refused, carrying only the writer id, the refused seq range, the segment's digest and the typed reason "unsupported format version", never the segment's content or free text$"#
+)]
+fn recorded_once(w: &mut World) -> Result<(), String> {
+    let writer = steps(w)
+        .refused
+        .ok_or("no step made the writer")?
+        .to_string();
+    let first_run = steps(w).runs.first().map(|r| r.2);
+    let (refusals, _) = refusal_events(w)?;
+    let [refusal] = refusals.as_slice() else {
+        return Err(format!("{} refusal events", refusals.len()));
+    };
+    let content = refusal
+        .content
+        .clone()
+        .ok_or("the refusal holds no content")?;
+    let digest = content["digest"].as_str().unwrap_or_default();
+    let expected = json!({
+        "writer": writer,
+        "first": 2,
+        "last": 2,
+        "digest": digest,
+        "reason": "unsupported format version",
+    });
+    if first_run == Some(1)
+        && refusal.link.header.provenance == Provenance::Structural
+        && RecordDigest::from_text(digest).is_ok()
+        && content == expected
+    {
+        return Ok(());
+    }
+    Err(format!(
+        "the refusal event holds {content}, {first_run:?} after the first run"
+    ))
+}
+
+#[then(
+    regex = r"^the second refusal of that writer for that reason is counted and audited, and appends no event$"
+)]
+fn second_appends_nothing(w: &mut World) -> Result<(), String> {
+    let runs = steps(w).runs.clone();
+    let audited = crate::record_search::audited(w, "segment_refused")?;
+    match runs.as_slice() {
+        [first, second] if first.3 == second.3 && second.2 == 1 && audited == 2 => Ok(()),
+        _ => Err(format!("{audited} entries after {runs:?}")),
+    }
+}
+
+#[then(regex = r"^the rebuild only reads the recorded refusal and appends no event$")]
+fn rebuild_appends_nothing(w: &mut World) -> Result<(), String> {
+    let out = last_run(w)?;
+    if !out.status.success() {
+        return Err(format!(
+            "parinn rebuild failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        ));
+    }
+    let before = steps(w).runs.last().map(|r| r.3);
+    let (refusals, events) = refusal_events(w)?;
+    if refusals.len() == 1 && before == Some(events) {
+        return Ok(());
+    }
+    Err(format!(
+        "{events} events and {} refusals after the rebuild",
+        refusals.len()
+    ))
+}
+
+#[then(regex = r"^the version 99 segment file is byte-identical to before$")]
+fn refused_unchanged(w: &mut World) -> Result<(), String> {
+    let now = refused_rows(w)?;
+    if !now.is_empty() && now == steps(w).refused_rows {
+        return Ok(());
+    }
+    Err(format!("the refused segment changed: {now:?}"))
 }

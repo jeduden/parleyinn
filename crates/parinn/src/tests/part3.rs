@@ -266,11 +266,14 @@ fn doctor_fails_while_a_counter_rose_since_the_last_acknowledgement() {
     );
     let (code, out, _) = p.invoke(&["doctor", "--json"], &DEV);
     assert_eq!(code, EXIT_FAILURE);
-    assert_eq!(out, "{\"risen\":{\"hook_rejected\":2}}\n");
+    assert_eq!(out, "{\"commands\":[],\"risen\":{\"hook_rejected\":2}}\n");
 
     p.invoke(&["counter", "ack"], &DEV);
     let (code, out, _) = p.invoke(&["doctor", "--json"], &DEV);
-    assert_eq!((code, out.as_str()), (EXIT_OK, "{\"risen\":{}}\n"));
+    assert_eq!(
+        (code, out.as_str()),
+        (EXIT_OK, "{\"commands\":[],\"risen\":{}}\n")
+    );
 }
 
 #[test]
@@ -369,7 +372,7 @@ fn status_shows_the_home_the_store_the_audit_log_and_the_counters() {
             },
             "node_identity": identity_json(),
             "fork_detection": fork_detection_json(),
-            "segments": {"open": [], "newer": []},
+            "segments": {"open": [], "unsupported": []},
             "transcript_sources": {"held": [], "lost": []},
         })
     );

@@ -89,7 +89,7 @@ commands:
   counter ack [--json]                   acknowledge the counters (neutral)
   install [--scope user] [--yes]         register the hooks and the MCP server, showing the diff first
   uninstall [--scope user] [--remove NAME|all] [--keep NAME]  remove what install added (widening)
-  doctor [--fix] [--json]                fail while a counter rose or the home lets other OS users in
+  doctor [--fix] [--json]                fail on a risen counter, a loose home or another installed executable
   event search WORDS [--room ID] [--k N] find events by their text, as event_search does
   event expand RANGE [--room ID]         read an address range, as event_expand does; --cursor C continues one
   hook <hook>                            run the hook handler on the hook input on stdin
@@ -100,7 +100,7 @@ commands:
   pin edit PIN TEXT                      add a version to a pin (widening)
   pin unpin PIN                          unpin a pin (widening; a verdict: neutral)
   pin list [--json] [--cursor C]         list the pins
-  purge --range RANGE [--reason TEXT]    erase the content of an address range (widening)
+  purge SCOPE [--reason TEXT] [--json]   erase content, SCOPE one of --range RANGE, --run RUN,\n                                         --writer WRITER, --before TIME, --provenance CLASS (widening)
   quarantine add SELECTOR [--reason T]   hold events out of recall (cut)
   quarantine release SELECTOR            take a quarantine back (widening)
   quarantine list [--json]               show the quarantines in force
@@ -145,6 +145,11 @@ pub struct Context<'a> {
     pub managed_policy: PathBuf,
     /// Where the harness's managed settings are read from (ADM-03).
     pub harness_managed: PathBuf,
+    /// `PATH`, on which `doctor` resolves an installed command (ADM-17).
+    pub search_path: Option<OsString>,
+    /// The executable this process runs: the installed one, as `doctor`
+    /// holds each installed command to (ADM-17).
+    pub executable: Option<PathBuf>,
     /// Where the node identity is read from instead of this OS's source
     /// (REC-24): a development build's seam for the tests, never set in
     /// a release build.
@@ -244,6 +249,8 @@ impl Default for LogSettings {
 /// the maintained redaction rule set and the redaction patterns the
 /// principal's configuration and managed policy name (SEC-08), compiled
 /// at the first event, so a run that logs nothing starts no slower.
+/// It never writes to stderr, as a hook handler's log must not; every
+/// other command's is [`command_structured_log`]'s.
 /// While the principal's configuration fails, its patterns are unknown,
 /// so no line is written; each is counted as dropped.
 #[must_use]
@@ -254,6 +261,20 @@ pub fn structured_log(
     settings: LogSettings,
     clock: fn() -> u64,
 ) -> structured_log::StructuredLog {
+    log_where(parinn_home, home, home_id, settings, clock, false)
+}
+
+/// [`structured_log`], going to stderr instead where `may_use_stderr`
+/// and the settings say so.
+fn log_where(
+    parinn_home: Option<OsString>,
+    home: Option<OsString>,
+    home_id: Option<OsString>,
+    settings: LogSettings,
+    clock: fn() -> u64,
+    may_use_stderr: bool,
+) -> structured_log::StructuredLog {
+    let destination_settings = settings.clone();
     let (compile_home, compile_os_home) = (parinn_home.clone(), home.clone());
     // With no home there are no settings layers to read and nowhere to
     // write: the rule set alone, and the log opens nothing.
@@ -275,6 +296,9 @@ pub fn structured_log(
         }
         if home.check_home_id(home_id.as_deref()).is_err() {
             return Ok(None);
+        }
+        if may_use_stderr && log_destination::set_to_stderr(&home, &destination_settings) {
+            return Ok(Some(Box::new(io::stderr())));
         }
         let file = structured_log::open_log_file(&home.root().join("logs"))?;
         Ok(Some(Box::new(file)))
@@ -898,7 +922,11 @@ mod ingest_command;
 mod ingest_path;
 mod ingest_report;
 mod install;
+mod installed;
 mod licenses;
+mod log_destination;
+pub use log_destination::command_structured_log;
+mod merge;
 mod pin;
 mod purge;
 mod quarantine;

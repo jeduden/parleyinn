@@ -210,15 +210,16 @@ Every rule level change the principal makes MUST be a principal act.
 Every principal act MUST belong to exactly one class, as the [domain
 model](../domain-model/acts-and-roles.md) lists them: cut, neutral or widening.
 Among them, declining a join request, revoking a role assignment, revoking a CI
-key, stopping publishing a room, revoking a service account's certificate,
-tightening a rule level, turning capture on, and turning off a B1–B3 component
-or a bridge are cut; acknowledging counters and dismissing a Q3 or Q4 item other
-than a directed post are neutral; and OWN-12's widening pin acts, asking for a
-device seat's join to a room its principal has no member seat in, setting a room
-setting, changing a retention policy, publishing, accepting configuration,
-enrolling a CI key, rotating a device key, certifying a service account's
-principal key, turning on or changing an away policy other than turning it off,
-loosening a rule level, and answering a hand-off (OWN-20) are widening.
+key, stopping publishing a room, ending a review feed, revoking a service
+account's certificate, tightening a rule level, turning capture on, and turning
+off a B1–B3 component or a bridge are cut; acknowledging counters and
+dismissing a Q3 or Q4 item other than a directed post are neutral; and OWN-12's
+widening pin acts, asking for a device seat's join to a room its principal has
+no member seat in, setting a room setting, changing a retention policy,
+publishing, accepting configuration, enrolling a CI key, rotating a device key,
+certifying a service account's principal key, turning on or changing an away
+policy other than turning it off, loosening a rule level, and answering a
+hand-off (OWN-20) are widening.
 A principal act no requirement names is widening.
 Any principal act that removes a pin from a restore block or stops this node
 recording its own runs' events MUST be widening whatever verb carries it, except
