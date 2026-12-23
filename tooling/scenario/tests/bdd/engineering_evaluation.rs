@@ -36,20 +36,14 @@ fn every_component_has_its_cases(w: &mut World) -> Result<(), String> {
 }
 
 #[then(
-    regex = r"^every case applies to the checkout, and the review bundle dispatches its component for it where it dispatches that component at all$"
+    regex = r"^every case applies to the checkout, and the review bundle dispatches its component for it where it dispatches that component at all, and a component that names a skill runs with that skill's text from the evaluated tree, a change to it planning every component that names it$"
 )]
 fn every_case_applies_and_dispatches(w: &mut World) -> Result<(), String> {
+    let dir = testkit::TempDir::new().map_err(|e| e.to_string())?;
+    outcome(review_evaluation::named_skill_loads(dir.path())?)?;
     outcome(review_evaluation::cases_apply_and_dispatch(
         eng(w).checkout()?,
     ))
-}
-
-#[then(
-    regex = r"^a component that names a skill runs with that skill's text from the evaluated tree, and a change to it plans every component that names it$"
-)]
-fn a_named_skill_loads_with_its_component(_: &mut World) -> Result<(), String> {
-    let dir = testkit::TempDir::new().map_err(|e| e.to_string())?;
-    outcome(review_evaluation::named_skill_loads(dir.path())?)
 }
 
 #[then(
