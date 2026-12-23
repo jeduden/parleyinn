@@ -505,9 +505,9 @@ countersignature of its seat certificate, which proves possession only; trust
 in a seat key MUST rest on the certifying device or token key's hybrid signature
 on its seat certificate.
 A seat key that makes any other signature MUST be a composite, and its seat
-certificate, or a seat-key rotation signed by both signatures of the certified
-composite, MUST cover both its public keys; no declaration the seat key alone
-signs adds one.
+certificate, or a seat-key rotation carrying both signatures of the certified
+composite it replaces, MUST cover both its public keys; no declaration the seat
+key alone signs adds one.
 A signature of a third party's format, such as the pull-request author's commit
 signature on a commit or an authenticator's presence proof, is not one ParleyInn
 defines, and neither is the commit-signing signature on LANE-15's binding
