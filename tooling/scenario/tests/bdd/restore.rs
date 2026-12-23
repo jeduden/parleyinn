@@ -172,8 +172,8 @@ fn builder_takes_trusted_text(w: &mut World) -> Result<(), String> {
         .collect();
     if builders
         == [
-            "block(pin_lines: &[TrustedText]) -> TrustedText",
-            "pins_block(pin_lines: &[TrustedText]) -> TrustedText",
+            "block(pin_lines: &[TrustedText], omitted: &[TrustedText]) -> TrustedText",
+            "pins_block(pin_lines: &[TrustedText], omitted: &[TrustedText]) -> TrustedText",
         ]
     {
         return Ok(());

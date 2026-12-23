@@ -74,6 +74,7 @@ mod record_ingest;
 mod record_keys;
 mod record_live;
 mod record_merge;
+mod record_ordering;
 mod record_purged;
 mod record_search;
 mod record_servers;

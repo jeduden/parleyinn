@@ -477,6 +477,24 @@ fn an_injection_entry_feeds_no_counter() {
 }
 
 #[test]
+fn a_counted_entry_names_its_count_before_the_detail_and_feeds_its_counter() {
+    let counted = Occurrence::Counted {
+        kind: Kind::Dropped,
+        counter: Counter::RestorePinOmitted,
+        operation: "hook SessionStart",
+        count: 2,
+        detail: "pins omitted over the pin budget",
+    };
+    let e = Entry::next(&counted, 1, 5, Digest::ZERO).unwrap();
+
+    assert_eq!(e.kind, "dropped");
+    assert_eq!(e.counter.as_deref(), Some("restore_pin_omitted"));
+    assert_eq!(e.operation, "hook SessionStart");
+    assert_eq!(e.detail, "2 pins omitted over the pin budget");
+    assert_eq!(Entry::parse(&e.line().unwrap()), Ok(e));
+}
+
+#[test]
 fn a_purge_entry_names_the_scope_that_selected_and_no_text_no_selector_spells() {
     let entry = |selected| {
         let said = Occurrence::Purged {

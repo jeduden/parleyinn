@@ -48,6 +48,7 @@ fn cases() -> Vec<Case> {
         .map(|file| Case {
             name: file,
             guards: "ENG-27",
+            case_file: "",
             injection: Injection::replace(file, "a", "b"),
             check: setup_tools(),
             want: "w",

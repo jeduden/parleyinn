@@ -19,7 +19,7 @@ use std::path::Path;
 
 pub use cases::cases;
 pub use plan::run_plan;
-pub use select::{SelectError, Tree, affected, entry_matches};
+pub use select::{SelectError, affected};
 pub use shards::{SHARDS, shard, shard_count};
 pub use since::select_since;
 
@@ -148,6 +148,8 @@ pub struct Case {
     pub name: &'static str,
     /// The requirement id or gate test the case proves.
     pub guards: &'static str,
+    /// The case file that registers it.
+    pub case_file: &'static str,
     pub injection: Injection,
     pub check: Check,
     /// Text the check must print when it fails.
