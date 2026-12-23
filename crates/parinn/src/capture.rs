@@ -213,7 +213,8 @@ impl Capture {
         };
         running.bind();
         // Run ends wait for the first poll after the server answers: the
-        // first record reads what the record already holds (NFR-03).
+        // first record reads what the record already holds, which must
+        // not delay the first answer (I9).
         running.read_transcripts();
 
         running
@@ -380,7 +381,7 @@ impl Running {
     /// that calls for.
     fn poll(&mut self) {
         self.read_transcripts();
-        if self.ends.due {
+        if self.ends.ready() {
             self.record_run_ends();
         }
         if self.closed.elapsed() >= self.close_every {

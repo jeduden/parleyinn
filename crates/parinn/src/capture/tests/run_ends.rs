@@ -199,3 +199,57 @@ fn starting_reads_no_run_ends_and_the_first_poll_records_them() {
     running.poll();
     assert_eq!(held(&f).ends.len(), 1, "{:?}", f.counted());
 }
+
+/// How many failures of live ingest were audited.
+fn failures(f: &Fixture) -> usize {
+    f.counted()
+        .iter()
+        .filter(|c| *c == "live_ingest_failed")
+        .count()
+}
+
+/// A live ingest whose store refuses every run end, until dropped.
+fn refusing(f: &Fixture) -> rusqlite::Connection {
+    let store = rusqlite::Connection::open(f.home.store()).unwrap();
+    store
+        .execute_batch(
+            "CREATE TRIGGER refuse BEFORE INSERT ON events WHEN NEW.kind = 'run_end' \
+             BEGIN SELECT RAISE(ABORT, 'refused'); END;",
+        )
+        .unwrap();
+    store
+}
+
+#[test]
+fn a_failed_record_is_tried_again_though_no_read_gains_anything() {
+    let f = Fixture::new();
+    bound_report(&f);
+    let store = refusing(&f);
+    let mut running = f.running(Some(HARNESS), None);
+    running.ends.retry_after = std::time::Duration::ZERO;
+    running.bind();
+    running.poll();
+    assert_eq!(failures(&f), 1, "{:?}", f.counted());
+
+    store.execute_batch("DROP TRIGGER refuse").unwrap();
+    running.poll();
+
+    assert_eq!(held(&f).ends.len(), 1, "{:?}", f.counted());
+    running.poll();
+    assert_eq!(failures(&f), 1, "{:?}", f.counted());
+}
+
+#[test]
+fn a_failed_record_waits_before_it_is_tried_again() {
+    let f = Fixture::new();
+    bound_report(&f);
+    let _store = refusing(&f);
+    let mut running = f.running(Some(HARNESS), None);
+    running.bind();
+
+    running.poll();
+    running.poll();
+    running.poll();
+
+    assert_eq!(failures(&f), 1, "{:?}", f.counted());
+}
