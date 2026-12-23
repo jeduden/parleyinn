@@ -171,6 +171,7 @@ fn each_counter_of_the_mcp_server_has_its_name() {
             "search_index_seq_beyond_limit",
         ),
         (Counter::ForkConflict, "fork_conflict"),
+        (Counter::BackupFailed, "backup_failed"),
         (
             Counter::SearchIndexGapLookupFailed,
             "search_index_gap_lookup_failed",
@@ -461,6 +462,30 @@ fn a_purge_entry_never_holds_text_no_range_or_policy_could_spell() {
         e.detail,
         "purge of a key no settings key spells (purged) by principal act a key no settings key spells"
     );
+}
+
+#[test]
+fn a_backup_entry_names_its_destination_and_feeds_no_counter() {
+    let made = Occurrence::BackedUp {
+        destination: "/mnt/backups/home one",
+    };
+
+    let e = Entry::next(&made, 4, 5, Digest::ZERO).unwrap();
+
+    assert_eq!(e.kind, BACKUP);
+    assert_eq!(e.counter, None);
+    assert_eq!(e.operation, "backup create");
+    assert_eq!(e.detail, "backup written to /mnt/backups/home one");
+    assert_eq!(Entry::parse(&e.line().unwrap()), Ok(e));
+}
+
+#[test]
+fn a_backup_destination_no_line_should_hold_is_replaced_by_a_fixed_phrase() {
+    for destination in ["", "/a\nb", "/\u{1b}[2J", &"a".repeat(4097)] {
+        let e = Entry::next(&Occurrence::BackedUp { destination }, 1, 5, Digest::ZERO).unwrap();
+
+        assert_eq!(e.detail, "backup written to a path an entry does not hold");
+    }
 }
 
 #[test]

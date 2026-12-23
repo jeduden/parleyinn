@@ -97,6 +97,37 @@ impl Log {
         Ok(entry)
     }
 
+    /// Copies the log's files into `dir`, made `0700`, each `0600`,
+    /// under the lock appends take, so the copy ends at a whole entry.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the lock stays held past its deadline, or a file
+    /// cannot be read or written.
+    pub fn copy_to(&self, dir: &Path) -> Result<(), AuditError> {
+        owner_only_dir().create(dir).map_err(failed(dir))?;
+        if !self.dir.exists() {
+            return Ok(());
+        }
+        let lock = self.lock()?;
+        for n in self.numbers()? {
+            let path = dir.join(name(n));
+            let text = self.read(n)?;
+            owner_only_file()
+                .write(true)
+                .create_new(true)
+                .open(&path)
+                .and_then(|mut file| {
+                    file.write_all(text.as_bytes())?;
+                    file.sync_all()
+                })
+                .map_err(failed(&path))?;
+        }
+        drop(lock);
+
+        Ok(())
+    }
+
     /// Every entry of the log, in order, each checked against the one
     /// before; none when the directory does not exist.
     ///
@@ -294,6 +325,15 @@ fn failed(path: &Path) -> impl FnOnce(io::Error) -> AuditError + '_ {
         path: path.to_path_buf(),
         source,
     }
+}
+
+fn owner_only_file() -> fs::OpenOptions {
+    #[cfg_attr(not(unix), expect(unused_mut, reason = "only Unix sets a mode"))]
+    let mut options = fs::OpenOptions::new();
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+
+    options
 }
 
 fn owner_only_dir() -> fs::DirBuilder {

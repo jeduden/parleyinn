@@ -285,3 +285,44 @@ fn a_lock_that_cannot_be_opened_is_an_io_failure() {
     fs::create_dir_all(log.dir().join("lock")).unwrap();
     assert!(matches!(log.append(&FAILED, 0), Err(AuditError::Io { .. })));
 }
+
+#[test]
+fn a_copy_of_the_log_holds_every_entry_and_verifies() {
+    let dir = TempDir::new().unwrap();
+    let source = log(&dir);
+    source.append(&FAILED, 1).unwrap();
+    source.append(&IGNORED, 2).unwrap();
+    let dest = dir.path().join("copy");
+
+    source.copy_to(&dest).unwrap();
+
+    let copy = Log::new(dest.clone());
+    assert_eq!(copy.entries().unwrap(), source.entries().unwrap());
+    assert_eq!(copy.verify().unwrap().entries, 2);
+    assert!(!dest.join(LOCK).exists());
+    #[cfg(unix)]
+    assert_eq!((mode(&dest), mode(&copy.file(1))), (0o700, 0o600));
+}
+
+#[test]
+fn a_copy_of_a_log_that_was_never_written_is_empty() {
+    let dir = TempDir::new().unwrap();
+    let dest = dir.path().join("copy");
+
+    log(&dir).copy_to(&dest).unwrap();
+
+    assert_eq!(Log::new(dest).verify().unwrap().entries, 0);
+}
+
+#[test]
+fn a_copy_into_a_directory_that_cannot_be_made_names_it() {
+    let dir = TempDir::new().unwrap();
+    let source = log(&dir);
+    source.append(&FAILED, 1).unwrap();
+    let file = dir.path().join("file");
+    fs::write(&file, "").unwrap();
+
+    let e = source.copy_to(&file.join("copy")).unwrap_err();
+
+    assert!(matches!(e, AuditError::Io { .. }), "{e}");
+}

@@ -203,6 +203,9 @@ pub enum Counter {
     /// The search index leaves out the events of a writer from seq 2^28
     /// on (REC-11, I6).
     SearchIndexSeqBeyondLimit,
+    /// A backup could not be written, or what was written does not pass
+    /// `parinn verify` (ADM-06, I6).
+    BackupFailed,
     /// A history held two different events at one (writer, seq): the
     /// later head was refused, the first kept (PEER-10, REC-21).
     ForkConflict,
@@ -403,6 +406,7 @@ impl Counter {
             Self::DigestRefused => "digest_refused",
             Self::StoreFormatRefused => "store_format_refused",
             Self::SegmentRefused => "segment_refused",
+            Self::BackupFailed => "backup_failed",
             Self::ResultReceiptRefused => "result_receipt_refused",
             Self::ResultReceiptGap => "result_receipt_gap",
             Self::ResultReceiptNotReused => "result_receipt_not_reused",
@@ -465,6 +469,11 @@ pub enum Occurrence<'a> {
         operation: &'static str,
         detail: &'static str,
     },
+    /// A backup of the home was written to `destination`, which a purge
+    /// lists as a copy it did not erase (ADM-06, SEC-31); it feeds no
+    /// counter, as nothing degraded. The path is the person's own,
+    /// redacted by the caller.
+    BackedUp { destination: &'a str },
     /// A purge erased the content of the range `scope`, for `reason`,
     /// `by` the principal act or retention policy `behind` it; a
     /// retention policy's purge feeds `counter` (ADM-07, SEC-22). The
@@ -489,6 +498,8 @@ pub const RECALL_EXTENDED: &str = "recall_extended";
 
 /// The kind of an entry noting an injected restore block.
 pub const INJECTION: &str = "injection";
+/// The kind of an entry recording a backup.
+pub const BACKUP: &str = "backup";
 
 /// The kind of an entry noting a purge.
 pub const PURGE: &str = "purge";
@@ -508,6 +519,19 @@ fn selecting(scope: &str) -> String {
     };
 
     format!(", selected by {scope}")
+}
+
+/// A backup entry's detail: `path` as it is when it is a line of no
+/// more than 4096 bytes, else a fixed phrase in its place.
+fn backed_up(path: &str) -> String {
+    let line = !path.is_empty() && path.len() <= 4096 && !path.chars().any(char::is_control);
+    let shown = if line {
+        path
+    } else {
+        "a path an entry does not hold"
+    };
+
+    format!("backup written to {shown}")
 }
 
 /// `key` as an entry may hold it: as it is when it holds only the
@@ -598,6 +622,9 @@ impl Entry {
             }
             Occurrence::Injected { operation, detail } => {
                 (INJECTION, None, operation, detail.to_owned())
+            }
+            Occurrence::BackedUp { destination } => {
+                (BACKUP, None, "backup create", backed_up(destination))
             }
             Occurrence::Purged {
                 scope,
