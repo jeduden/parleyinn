@@ -431,7 +431,7 @@ ship origin stays `peer` after an identity change.
 - Ver: T
 - Traces: I1, I10
 
-Each writer MUST keep at most 48 stored segments per day† of activity: ParleyInn
+Each writer MUST keep at most 48 stored segments per day of activity: ParleyInn
 MUST merge a writer's closed segments later, outside every hook budget, keeping
 every seal verifiable once REC-18 ships.
 Merging MUST NOT change any address, commitment or chain head.
