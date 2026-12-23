@@ -117,6 +117,22 @@ summary: >-
   tool call ran between them, as REC-29 decides, or one in the background may
   still run; for any other own check, the edits since its worktree checkpoint
   are not fully recorded. It counts as a `claim` (LANE-05).
+- **File-access report**: What one tool call of a check opened, looked up and
+  did not find, and listed, the programs it started, and whether that tracking
+  was complete (ENG-48). A program the repository owns writes it; the core only
+  reads it (I4).
+- **Input list**: The facts a passing check's pass rests on, taken from its
+  file-access report: each file it opened with a digest of its contents, each
+  name it looked up and did not find, each folder it listed with the names in
+  it, and its command, tools and the environment it was given (ENG-48). It is no
+  part of the record.
+- **Restricted check**: A check run as a tool call that can open only the files
+  of one input list (ENG-48).
+- **Reused result**: A passing check's earlier pass answering for a tree it did
+  not run on, because every fact of its input list holds there, always marked
+  as reused (ENG-48). On a node it is the result of an earlier own check of
+  that node; on the forge's CI it is an earlier CI run's pass, a forge report
+  and no result. Reuse never raises an evidence class (§1.2).
 - **Witness check**: A check re-run through the launcher, outside any agent
   context, on a fresh checkout of the exact commit, by a node whose **git
   identity** (the author and commit-signing identities its git configuration

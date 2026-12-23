@@ -212,7 +212,9 @@ CI MUST fail when that evidence is missing or shows more reach than the register
 A check of the list CI gates on MAY be answered by a result receipt only where
 `parinn result-receipt check` accepted it (ENG-44) and the default branch says
 that a result receipt may answer that check on the changed paths; every other
-check, and every check on a path `CODEOWNERS` names, MUST run on the forge's CI.
+check, and every check on a path `CODEOWNERS` names, MUST run on the forge's CI,
+where only an earlier pass of the forge's CI that ENG-48 lets it reuse answers a
+check without running it.
 
 ### ENG-17
 
@@ -362,6 +364,11 @@ Each check MUST run as its own tool call of the editing run, so its result is an
 own check (LANE-05); a check script each repository copies and owns MAY start them,
 one per tool call, until the launcher takes the start over under an accepted
 ENG-29 decision record.
+A check entry MUST be able to declare that its check uses no local service, so
+its entry digest covers the declaration; only such a check's pass MAY be reused
+(ENG-48).
+`plan` MUST name apart, and `make` MUST sign as reused, a check a reused result
+answers (ENG-48).
 `parinn result-receipt make` MUST then sign a result receipt holding the commit
 and its tree, every own-check result its node recorded for that commit, each
 bound by digest to its check entry in the default branch's list of checks and keeping
@@ -427,6 +434,13 @@ default branch locks, that its list of checks and reviewer definitions are the
 default branch's, that its commit is the head under check and its tree that
 commit's tree, and that each result's entry digest matches the default branch's
 list of checks.
+For each reused result the receipt carries, it MUST hold that the input list
+matches the digest signed, that the check's entry on the default branch declares
+it uses no local service, and that every fact of the list about the repository's
+files holds on the receipt's tree; a reused result that fails one of these is a
+refusal.
+The facts of an input list about anything outside that tree are the signer's word,
+like the result itself.
 A check the default branch requires for the change that the receipt answers
 with no passing own check, or answers under another entry, MUST count as a gap
 for the forge's CI to run, never as a pass or a failure.
@@ -437,6 +451,55 @@ until the stakeholder rules otherwise under ENG-21.
 It MUST refuse a receipt when an earlier result receipt it names is missing,
 and one that gives another answer for an input an earlier receipt answered.
 Each refusal and each gap MUST be counted and named with its reason (I6).
+
+### ENG-48
+
+- Pri: P1
+- Ver: T
+
+A check's earlier pass MAY answer it for a tree it did not run on, as a reused
+result, only when its command, tools and given environment are the same and every
+fact of its input list holds on that tree; no commit and no branch is part of the
+match.
+A check MUST NOT be reused unless its check entry on the default branch declares
+that it uses no local service (ENG-42).
+The program that watches a check MUST be one the repository owns, apart from the
+core, which starts no program and only reads its file-access report (I4, ENG-16).
+The report MUST hold each file the check's processes opened, the files outside
+the repository included, each name they looked up and did not find, each folder
+they listed with its names, and each program they started with that program's
+interpreter and loader.
+A pass MUST NOT be stored for reuse when the check failed, timed out, was killed,
+needed a retry or ran no test; when an input changed while it ran; when it was
+handed a file already open; when it left a process behind; when it read another
+checkout or shared a build folder with one; or when its tracking cannot be shown
+complete.
+A check whose input list no longer holds MUST run first as a restricted check of
+its old list: a pass stores it, and a failure MUST run the check again watched,
+without restriction, whose outcome is the check's.
+A new input list counts only after a restricted check of it passes.
+Passes MUST be kept by the contents of the files they rest on, with at most
+eight input lists kept for a check.
+A check that gave a pass and a failure for the same facts MUST NOT be reused
+again until a person allows it.
+On the forge's CI, a pull request MAY reuse only a pass of a run on the default
+branch or of that pull request, and a run on the default branch MUST run every
+check.
+CI MUST NOT reuse a pass on a change to a path `CODEOWNERS` names, and MUST run
+at least one in ten of the passes it would reuse all the same; one that then
+fails MUST stop all reuse until a person allows it.
+No workflow that runs with the default branch's rights on a pull request's code
+MAY write where passes are kept.
+For a check a reused result answers on a node, `plan` MUST compare the facts of
+the earlier pass's input list itself, starting nothing, and name the check apart
+from those to run.
+`make` MUST sign that earlier own check's result, as the node's record holds it,
+with the tree it ran on, its input list and that list's digest; an input list
+with no own check in the record behind it MUST answer nothing.
+A reused result MUST be marked as reused wherever it is shown, naming the run it
+came from, and MUST never raise an evidence class (§1.2).
+Each pass not stored, each reuse refused and each stop MUST be counted and named
+with its reason (I6).
 
 ## 10.4 Process
 
