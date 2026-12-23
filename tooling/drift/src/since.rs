@@ -9,7 +9,7 @@ use crate::{Case, SelectError, affected};
 
 /// The cases of `cases` a run of the checkout at `root` injects: every
 /// case when `since` is unset or empty, else those the change between
-/// that revision and `HEAD` can affect.
+/// that revision and `HEAD` selects.
 ///
 /// # Errors
 ///

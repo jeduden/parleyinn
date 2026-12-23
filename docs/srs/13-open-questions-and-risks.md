@@ -456,21 +456,20 @@ summary: >-
   (RCL-04, RCL-07, SEC-13); (i) which of OPS-01's named counters are failure
   counters (ADM-11, OPS-03), REC-13's cut counter being none; (j) the range of
   pin priority and the value recorded when the author gives none, for a
-  confirmed pin candidate too (PIN-03, PIN-05); (k) whether PIN-08 stops at the
-  first ordered pin that does not fit the pin budget left, or skips it and takes
-  later ones that fit; (l) how a configuration names each pin it declares, and
-  what its acceptance compares them with to record each add, edit and unpin
-  (ADM-04, ADM-06); (m) what a restore-building hook handler returns when its
-  hook budget ends before its restore block is complete, never output that
-  depends on timing (INJ-06, NFR-02); (n) where the deployment mode in force is
-  recorded, so trust levels derive only from the record (PRV-02, ADM-04,
-  SEC-22); (o) which managed-policy settings apply while that file is writable
-  by the principal, unparsable or invalid, and whether widening acts wait
-  meanwhile (ADM-04, SEC-22); (p) whether each loosening change ADM-04 does not
-  list, such as raising `pin_budget.max_model_tokens` or SEC-10's opt-in to keys
-  from the environment, waits for the widening acceptance; (q) a scenario step
-  for a device key and a device seat's key lost with the node identity unchanged
-  (SEC-10, SEC-27, REC-24).
+  confirmed pin candidate too (PIN-03, PIN-05); (k) none, as PIN-08 now
+  says; (l) how a configuration names
+  each pin it declares, and what its acceptance compares them with to record
+  each add, edit and unpin (ADM-04, ADM-06); (m) what a restore-building hook
+  handler returns when its hook budget ends before its restore block is
+  complete, never output that depends on timing (INJ-06, NFR-02); (n) where the
+  deployment mode in force is recorded, so trust levels derive only from the
+  record (PRV-02, ADM-04, SEC-22); (o) which managed-policy settings apply while
+  that file is writable by the principal, unparsable or invalid, and whether
+  widening acts wait meanwhile (ADM-04, SEC-22); (p) whether each loosening
+  change ADM-04 does not list, such as raising `pin_budget.max_model_tokens` or
+  SEC-10's opt-in to keys from the environment, waits for the widening
+  acceptance; (q) a scenario step for a device key and a device seat's key lost
+  with the node identity unchanged (SEC-10, SEC-27, REC-24).
   - Resolution path: M1's implementation, each gap in the requirement it names,
     with its scenario, before the milestone that ships it
 - **OQ-51**: Closed by the stakeholder (11 October 2026) on the findings of

@@ -15,6 +15,7 @@ fn args(list: &[&str]) -> impl Iterator<Item = String> {
 
 fn pin(pin_type: &str) -> Pin {
     Pin {
+        writer: record::id::WriterId::derive(&[0; 32]),
         seq: Seq::new(4).unwrap(),
         current: Seq::new(4).unwrap(),
         room: "r".to_owned(),

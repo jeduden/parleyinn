@@ -158,6 +158,9 @@ pub enum Counter {
     /// A pin that restores was left out of a restore block because its
     /// text no longer passes the pin bounds (I3, I6).
     RestorePinRefused,
+    /// The pin budget left pins out of a restore block, which names
+    /// them; once per block (PIN-08, I6).
+    RestorePinOmitted,
     /// A start marker was left behind by a hook handler the harness
     /// stopped before it finished (NFR-02).
     HookUnfinished,
@@ -361,6 +364,7 @@ impl Counter {
             Self::HookFailed => "hook_failed",
             Self::RestoreFailed => "restore_failed",
             Self::RestorePinRefused => "restore_pin_refused",
+            Self::RestorePinOmitted => "restore_pin_omitted",
             Self::HookUnfinished => "hook_unfinished",
             Self::SessionBindingNotTaken => "session_binding_not_taken",
             Self::PromptCommitmentDropped => "prompt_commitment_dropped",
@@ -433,6 +437,15 @@ pub enum Occurrence<'a> {
         operation: &'static str,
         detail: &'static str,
         key: &'a str,
+    },
+    /// An operation degraded over a number of items: its detail is
+    /// `count` followed by `detail`.
+    Counted {
+        kind: Kind,
+        counter: Counter,
+        operation: &'static str,
+        count: usize,
+        detail: &'static str,
     },
     /// A principal act was taken, such as acknowledging the counters;
     /// it feeds no counter.
@@ -564,6 +577,18 @@ impl Entry {
                 Some(counter.as_str()),
                 operation,
                 format!("{detail} {}", shown(key)),
+            ),
+            Occurrence::Counted {
+                kind,
+                counter,
+                operation,
+                count,
+                detail,
+            } => (
+                kind.as_str(),
+                Some(counter.as_str()),
+                operation,
+                format!("{count} {detail}"),
             ),
             Occurrence::PrincipalAct { operation, detail } => {
                 (PRINCIPAL_ACT, None, operation, detail.to_owned())

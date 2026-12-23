@@ -1104,6 +1104,7 @@ dependencies = [
  "allowed_root",
  "audit",
  "configuration",
+ "envelope",
  "hook",
  "ingest",
  "key",
@@ -1325,6 +1326,7 @@ name = "restore_block"
 version = "0.0.0"
 dependencies = [
  "administration",
+ "envelope",
  "record",
 ]
 
