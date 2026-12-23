@@ -361,3 +361,16 @@ fn an_event_the_store_does_not_hold_reads_as_an_empty_line() {
         assert_eq!((got.text.as_str(), got.skeletal), ("", false));
     }
 }
+
+#[test]
+fn a_source_that_cannot_be_read_again_is_an_error_not_a_rewrite() {
+    let dir = TempDir::new().unwrap();
+    let mut store = Store::open(&dir.path().join("store.db")).unwrap();
+    let mut source = store.start_generation("t", "d").unwrap();
+    source.position.offset = 10;
+
+    let gone = behind(&source, 5, &dir.path().join("none"));
+
+    assert!(matches!(gone, Err(IngestError::Read { .. })), "{gone:?}");
+    assert!(!behind(&source, 10, &dir.path().join("none")).unwrap());
+}

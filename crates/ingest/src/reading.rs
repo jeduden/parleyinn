@@ -324,7 +324,7 @@ impl Resume {
         }
         // Bytes read before another ingest moved the position past their
         // end are no rewrite: the source only grew since (REC-06).
-        if behind(&source, survey.len, survey.path()) {
+        if behind(&source, survey.len, survey.path())? {
             return Err(IngestError::Store(store::StoreError::PositionMoved {
                 source: source.id,
             }));
@@ -372,15 +372,21 @@ fn continues(source: &Source, survey: &Survey) -> Result<bool, IngestError> {
 
 /// Whether the `len` bytes read, which end before `source`'s position,
 /// were read before another ingest moved it: the source at `path` now
-/// reads on from the prefix its position consumed. A source that cannot
-/// be read again, or that no longer holds that prefix, was rewritten:
-/// REC-07's.
-fn behind(source: &Source, len: u64, path: &Path) -> bool {
+/// reads on from the prefix its position consumed. A source that no
+/// longer holds that prefix was rewritten: REC-07's. One that cannot be
+/// read again is neither, and fails the ingest (I6).
+fn behind(source: &Source, len: u64, path: &Path) -> Result<bool, IngestError> {
     let offset = source.position.offset;
+    if len >= offset {
+        return Ok(false);
+    }
+    let digest =
+        read::prefix_digest(path, offset, &source.purged).map_err(|e| IngestError::Read {
+            path: path.to_path_buf(),
+            source: e,
+        })?;
 
-    len < offset
-        && read::prefix_digest(path, offset, &source.purged)
-            .is_ok_and(|digest| digest == Some(source.position.prefix))
+    Ok(digest == Some(source.position.prefix))
 }
 
 /// The position past the lines of `survey`'s source that are equal by
