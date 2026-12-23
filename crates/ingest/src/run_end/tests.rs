@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 
 use administration::home::Home;
 use administration::node::Node;
+use key::KeyError;
 use key::random::{Entropy, OsEntropy};
 use serde_json::json;
 use store::{NewEvent, Store, StoreError};
@@ -276,6 +277,34 @@ fn a_harness_session_s_end_ends_each_of_its_runs_still_open() {
             end(at(2, 1), Cause::HarnessSessionEnd, None),
         ]
     );
+}
+
+#[test]
+fn a_recorded_harness_session_end_is_not_recorded_again() {
+    let logs = [log(1, vec![line(None, 1), observed(false)])];
+
+    let due = due(&logs, &[]);
+
+    assert_eq!(due.len(), 1);
+    assert_eq!(super::due(&logs, &due), []);
+}
+
+#[test]
+fn a_run_end_whose_key_cannot_be_drawn_is_not_recorded() {
+    struct Dry;
+    impl Entropy for Dry {
+        fn fill(&mut self, _: &mut [u8]) -> Result<(), KeyError> {
+            Err(KeyError::Entropy("dry".to_owned()))
+        }
+    }
+    let mut held = Held::reported();
+    let mut tracker = Tracker::default();
+
+    let failed = held.record(&mut tracker, "s", &mut Dry);
+
+    assert!(matches!(failed, Err(IngestError::Key(_))), "{failed:?}");
+    assert_eq!(held.ends(), []);
+    assert_eq!(held.record(&mut tracker, "s", &mut OsEntropy).unwrap(), 1);
 }
 
 #[test]

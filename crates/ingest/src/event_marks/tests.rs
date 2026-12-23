@@ -154,3 +154,35 @@ fn a_line_that_is_no_object_keeps_only_its_number() {
         }
     );
 }
+
+#[test]
+fn a_revived_agent_id_alone_continues_its_run() {
+    let want = Answer::Started {
+        call: "c1".to_owned(),
+        agent: "a".to_owned(),
+        continued: true,
+    };
+
+    assert_eq!(
+        of(&result(&json!({"revivedAgentId": "a"}))).answer,
+        Some(want)
+    );
+}
+
+#[test]
+fn an_empty_id_names_no_run_and_no_subagent() {
+    let mut main = typed("hi");
+    main["agentId"] = json!("");
+    let mut nameless = typed("hi");
+    nameless["sessionId"] = json!("");
+
+    assert_eq!(of(&main).run.unwrap().name(), "s");
+    assert_eq!(of(&nameless).run, None);
+    for said in [
+        json!({"agentId": ""}),
+        json!({"resumedAgentId": "", "revivedAgentId": ""}),
+        json!({"backgroundTaskId": ""}),
+    ] {
+        assert_eq!(of(&result(&said)).answer, None, "{said}");
+    }
+}

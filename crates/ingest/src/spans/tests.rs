@@ -164,6 +164,38 @@ fn a_new_generation_starts_a_span() {
 }
 
 #[test]
+fn a_line_number_that_goes_back_starts_a_generation() {
+    let logs = [log(1, vec![line(1), line(2), line(1)])];
+
+    assert_eq!(
+        shape(&derive(&logs, &[])),
+        [
+            (1, 2, "writer_start", true),
+            (3, 3, "transcript_generation", false)
+        ]
+    );
+}
+
+#[test]
+fn a_message_that_starts_a_run_and_continues_none_starts_no_span() {
+    let message = Marks {
+        message_calls: vec!["m".to_owned()],
+        ..line(2)
+    };
+    let started = Marks {
+        answer: Some(Answer::Started {
+            call: "m".to_owned(),
+            agent: "a".to_owned(),
+            continued: false,
+        }),
+        ..line(3)
+    };
+    let logs = [log(1, vec![line(1), message, started])];
+
+    assert_eq!(derive(&logs, &[]).len(), 1);
+}
+
+#[test]
 fn no_span_holds_two_writers_or_two_runs_and_only_a_run_s_latest_is_open() {
     let other = Marks {
         run: Some(run(Some("a"))),
