@@ -106,5 +106,8 @@ fn a_gate_run_under_an_agent_harness_sees_no_harness_process_above_it() {
          p=$(sed 's/.*) . //' /proc/$p/stat); p=${p%% *}; done|=\n",
     );
 
-    ci_local_from(dir.path(), "exec -a claude bash -c 'bash \"$0\" \"$@\"; exit $?' \"$0\" \"$@\"");
+    ci_local_from(
+        dir.path(),
+        "exec -a claude bash -c 'bash \"$0\" \"$@\"; exit $?' \"$0\" \"$@\"",
+    );
 }

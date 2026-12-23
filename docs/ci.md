@@ -210,11 +210,8 @@ Each run makes its own temporary directory under `TMPDIR`, or `/tmp`,
 outside the checkout, and removes it when it ends. Once `release-core`
 has built them there, later gates are pointed at the release core and
 `calibrate` through `PARINN_RELEASE_CORE` and `PARINN_CALIBRATE`.
-Each gate runs in a process tree of its own (`unshare --pid`): the core
-takes a harness process above it for its own harness session (PRV-15),
-so under an agent harness the transcript scenarios would otherwise see
-that one. The scenario gates first run `cargo fetch --locked`, because
-the license scenarios read the sources of every release target.
+Each gate runs in a process tree of its own, so under an agent harness no
+scenario sees that harness's process as its own (PRV-15).
 A build step is refused, and reported skipped, below
 `PARINN_CI_MIN_FREE_GB` of free space. A heavy gate needs 8 GB, a fast one
 half that.
