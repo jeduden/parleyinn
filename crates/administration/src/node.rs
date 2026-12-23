@@ -34,7 +34,8 @@ use key::file::{read_secret, sync_directory, write_secret};
 use key::key_event::{KeyEvent, NodeIdentityChange};
 use key::key_store::{Entry, KeyStore};
 use key::random::{Entropy, draw};
-use key::signing::{DeviceKey, PublicKey, RecoveryKey, SeatKey};
+use key::recovery::RecoveryKey;
+use key::signing::{DeviceKey, PublicKey, SeatKey};
 use record::chain::SeenHead;
 use record::commitment::CommitmentKey;
 use record::digest::{Digest, hex, unhex};
@@ -427,7 +428,7 @@ impl Staged {
         if store.seat(record.writer)?.is_some() {
             return Ok(record);
         }
-        let minted = KeyEvent::minted(&self.device, &self.recovery.public())?;
+        let minted = KeyEvent::minted(&self.device, self.recovery.public())?;
         let room_act = json!({"room": room.to_string(), "nonce": hex(&nonce)});
         let new_events = [
             new_event(
@@ -490,7 +491,7 @@ impl Staged {
         };
         let cert = self.certificate(old.room)?;
         let record = seat_record(&cert);
-        let minted = KeyEvent::minted(&self.device, &self.recovery.public())?;
+        let minted = KeyEvent::minted(&self.device, self.recovery.public())?;
         let new_events = [
             new_event(
                 draw(entropy)?,
@@ -527,8 +528,10 @@ impl Staged {
             Ok(_) => {}
         }
         let recovery = Entry::recovery();
-        if RecoveryKey::fetch(keys, &recovery).map(|k| k.public()).ok()
-            != Some(self.recovery.public())
+        let kept = RecoveryKey::fetch(keys, &recovery);
+        if kept
+            .ok()
+            .is_none_or(|k| k.public() != self.recovery.public())
         {
             replace(keys, &recovery, |e| self.recovery.keep(keys, e))?;
         }

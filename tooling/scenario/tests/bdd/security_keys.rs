@@ -205,7 +205,7 @@ fn minted_carries_only(w: &mut World) -> Result<(), String> {
         .and_then(|s| s.content.clone())
         .ok_or("the device seat holds no event")?;
     let event = KeyEvent::from_value(&content).map_err(|e| e.to_string())?;
-    let recovery = key::signing::RecoveryKey::fetch(home.key_store().as_ref(), &Entry::recovery())
+    let recovery = key::recovery::RecoveryKey::fetch(home.key_store().as_ref(), &Entry::recovery())
         .map_err(|e| e.to_string())?;
     // An inception follows and replaces nothing: those fields stay empty.
     let only = event.kind.as_str() == "minted"

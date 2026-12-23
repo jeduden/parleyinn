@@ -1,5 +1,6 @@
 use key::key_event::KeyEvent;
 use key::random::OsEntropy;
+use key::recovery::RecoveryKey;
 use record::commitment::CommitmentKey;
 use record::event::{EventKind, Provenance};
 use serde_json::json;
@@ -56,8 +57,8 @@ fn an_untagged_key_or_a_stripped_signature_list_in_a_certificate_is_refused() {
 fn a_key_event_with_an_untagged_signature_is_refused_naming_its_address() {
     let mut f = fixture();
     let device = f.node.device_writer();
-    let recovery = key::signing::PublicKey::from_bytes([7; 32]);
-    let event = KeyEvent::minted(f.node.device(), &recovery).unwrap();
+    let recovery = RecoveryKey::mint(&mut OsEntropy).unwrap();
+    let event = KeyEvent::minted(f.node.device(), recovery.public()).unwrap();
     let mut content = event.to_value();
     content["signatures"] = json!([event.signatures[0].to_hex()]);
     f.store
@@ -88,7 +89,8 @@ fn a_key_event_with_an_untagged_signature_is_refused_naming_its_address() {
 fn a_key_event_of_another_key_than_the_seats_device_key_is_not_held_to_it() {
     let mut f = fixture();
     let other = key::signing::DeviceKey::mint(&mut OsEntropy).unwrap();
-    let event = KeyEvent::minted(&other, &other.public()).unwrap();
+    let recovery = RecoveryKey::mint(&mut OsEntropy).unwrap();
+    let event = KeyEvent::minted(&other, recovery.public()).unwrap();
     f.store
         .append(
             f.node.device_writer(),

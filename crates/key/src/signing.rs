@@ -2,7 +2,8 @@
 //! signature names its kind (PRV-12): it signs a label, the algorithm
 //! set of its key, the kind's name and the body's canonical encoding,
 //! so a signature of one kind never verifies as another and none can be
-//! stripped from a set (ADR-2612061900). A result receipt keeps its
+//! stripped from a set (ADR-2612061900). A recovery key, which is a
+//! composite, is [`recovery`](crate::recovery)'s. A result receipt keeps its
 //! earlier form until the plan's last phase makes it hybrid.
 
 use std::fmt;
@@ -240,13 +241,6 @@ impl PublicKey {
     #[must_use]
     pub fn fingerprint(&self) -> Digest {
         Digest::of(&[FINGERPRINT, self.to_string().as_bytes()])
-    }
-
-    /// Its digest: SHA-256 over the key's bytes, which an inception and
-    /// a rotation commit to for their recovery key (PRV-12).
-    #[must_use]
-    pub fn digest(&self) -> Digest {
-        Digest::of(&[&self.0])
     }
 
     /// Its bytes as hex with no tag: the form of a result receipt and
@@ -517,11 +511,6 @@ signing_key!(
     /// A seat's key: it countersigns its seat certificate, and later
     /// signs the seat's room acts and seals its writer.
     SeatKey
-);
-signing_key!(
-    /// The key a key event commits to by its public key's digest,
-    /// which signs only the rotation that follows (PRV-12).
-    RecoveryKey
 );
 
 #[cfg(test)]

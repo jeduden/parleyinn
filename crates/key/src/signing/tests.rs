@@ -8,19 +8,13 @@ fn each_kind_of_key_mints_its_own_key_and_shows_its_public_half() {
     let mut e = Counted::default();
     let device = DeviceKey::mint(&mut e).unwrap();
     let seat = SeatKey::mint(&mut e).unwrap();
-    let recovery = RecoveryKey::mint(&mut e).unwrap();
 
     assert_ne!(device.public(), seat.public());
-    assert_ne!(seat.public(), recovery.public());
     assert_eq!(
         format!("{device:?}"),
         format!("DeviceKey({})", device.public())
     );
     assert_eq!(format!("{seat:?}"), format!("SeatKey({})", seat.public()));
-    assert_eq!(
-        format!("{recovery:?}"),
-        format!("RecoveryKey({})", recovery.public())
-    );
 }
 
 #[test]
@@ -37,14 +31,6 @@ fn a_key_round_trips_through_its_seed() {
     assert!(
         DeviceKey::from_seed(
             &DeviceKey::mint(&mut Counted::default())
-                .unwrap()
-                .seed_text()
-        )
-        .is_ok()
-    );
-    assert!(
-        RecoveryKey::from_seed(
-            &RecoveryKey::mint(&mut Counted::default())
                 .unwrap()
                 .seed_text()
         )

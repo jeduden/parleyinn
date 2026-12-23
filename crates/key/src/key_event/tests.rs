@@ -1,12 +1,12 @@
 use super::*;
 use crate::random::Counted;
-use crate::signing::RecoveryKey;
+use crate::recovery::RecoveryKey;
 
 fn minted() -> (DeviceKey, RecoveryKey, KeyEvent) {
     let mut e = Counted::default();
     let device = DeviceKey::mint(&mut e).unwrap();
     let recovery = RecoveryKey::mint(&mut e).unwrap();
-    let event = KeyEvent::minted(&device, &recovery.public()).unwrap();
+    let event = KeyEvent::minted(&device, recovery.public()).unwrap();
     (device, recovery, event)
 }
 
@@ -18,8 +18,8 @@ fn a_minted_key_event_carries_only_its_kind_fingerprints_and_signature() {
     assert_eq!(event.key, device.public().fingerprint());
     assert_eq!(event.recovery, recovery.public().digest());
     assert_eq!(
-        recovery.public().digest(),
-        record::digest::Digest::of(&[recovery.public().as_bytes()])
+        event.to_value()["recovery"],
+        recovery.public().digest().to_value()
     );
     assert_eq!(event.follows, None);
     assert!(event.replaces.is_empty());
@@ -47,21 +47,23 @@ fn a_minted_key_event_carries_only_its_kind_fingerprints_and_signature() {
 
 #[test]
 fn a_minted_key_event_checks_only_against_its_own_key() {
-    let (_, recovery, event) = minted();
+    let (_, _, event) = minted();
+    let other = DeviceKey::mint(&mut crate::random::OsEntropy).unwrap();
 
     assert!(matches!(
-        event.check_minted(&recovery.public()),
+        event.check_minted(&other.public()),
         Err(KeyError::Malformed(_))
     ));
 }
 
 #[test]
 fn a_changed_minted_key_event_fails_its_check() {
-    let (device, recovery, event) = minted();
+    let (device, _, event) = minted();
     let public = device.public();
+    let another = RecoveryKey::mint(&mut crate::random::OsEntropy).unwrap();
 
     let mut e = event.clone();
-    e.recovery = public.fingerprint();
+    e.recovery = another.public().digest();
     assert!(matches!(
         e.check_minted(&public),
         Err(KeyError::Signature(_))
@@ -79,7 +81,7 @@ fn a_changed_minted_key_event_fails_its_check() {
         Err(KeyError::Malformed(_))
     ));
     let mut e = event.clone();
-    e.replaces = vec![recovery.public().fingerprint()];
+    e.replaces = vec![public.fingerprint()];
     assert!(matches!(
         e.check_minted(&public),
         Err(KeyError::Malformed(_))
@@ -114,7 +116,14 @@ fn a_malformed_key_event_value_is_refused_naming_the_field() {
     for (field, bad) in [
         ("kind", serde_json::json!("born")),
         ("key", serde_json::json!(1)),
-        ("recovery", serde_json::json!("x")),
+        ("recovery", serde_json::json!(1)),
+        (
+            "recovery",
+            serde_json::json!({
+                "algorithm_set": ["ed25519", "ml-dsa-87"],
+                "digest": format!("sha256:{}", "a".repeat(64)),
+            }),
+        ),
         ("follows", serde_json::json!("x")),
         ("replaces", serde_json::json!("x")),
         ("replaces", serde_json::json!(["x"])),
@@ -229,4 +238,30 @@ fn a_key_event_with_a_signature_that_is_no_string_is_malformed() {
 
     assert!(!err.is_algorithm_refusal(), "{err}");
     assert_eq!(err.to_string(), "malformed key event: bad signatures");
+}
+
+#[test]
+fn a_key_event_that_commits_to_a_classical_recovery_key_is_an_algorithm_refusal() {
+    let (_, _, event) = minted();
+    let digest = event.to_value()["recovery"]["digest"].clone();
+    for (recovery, said) in [
+        (
+            json!("a".repeat(64)),
+            "recovery: untagged recovery key digest: it names no signature algorithm, as an older \
+             format does not; regenerate the store",
+        ),
+        (
+            json!({"algorithm_set": ["ed25519"], "digest": digest}),
+            "recovery: a recovery key lacks ml-dsa-87, as one of an older format does; regenerate \
+             the store",
+        ),
+    ] {
+        let mut value = event.to_value();
+        value["recovery"] = recovery;
+
+        let err = KeyEvent::from_value(&value).unwrap_err();
+
+        assert!(err.is_algorithm_refusal(), "{err}");
+        assert_eq!(err.to_string(), said);
+    }
 }
