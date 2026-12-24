@@ -29,9 +29,10 @@ room id and the nonce it derives from. `parinn verify` shows each void
 create room act by its address and fails nothing on it; the personal room's
 create room act still fails verification. A pin's acts are recorded in this
 node's device seat in the pin's room (OWN-02), so an edit or unpin names its
-pin by writer and seq. Restore reads the personal room's acts alone. A
-listing off a terminal is a recall, so it holds the personal room's pins
-alone (RCL-05). `--issue` is not taken.
+pin by writer and seq, and counts only in that writer. Restore reads the
+personal room's acts alone. A listing off a terminal is a recall, which
+extends only to rooms the agent has a seat in (RCL-05): the personal room
+alone, until joins ship. `--issue` is not taken.
 
 BDD coverage decision: `@LANE-35` and `@PIN-10` stay `@pending`, as their
 rows need joins, branch links, rooms an agent creates or other principals.
