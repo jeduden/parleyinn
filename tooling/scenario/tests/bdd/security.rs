@@ -2,9 +2,10 @@
 //! bound: the core refuses a home, or a file in it, that another OS user
 //! can reach or owns, and a home bound to another home id, before it
 //! opens any store file. `@SEC-05` is bound: a hook input past 1 MiB or
-//! nested past depth 64 is refused and audited, and a transcript line
-//! longer than 8 MiB is streamed to the payload store without being
-//! kept whole in memory.
+//! nested past depth 64 is refused and audited, a transcript line longer
+//! than 8 MiB is streamed to the payload store without being kept whole in
+//! memory, and a string in it of more matches than are held is replaced by
+//! the scan limit's marker.
 //!
 //! A path goes to another OS user directly when the scenarios run as
 //! root, else through `sudo -n`, as CI's runner allows; each is given
@@ -19,12 +20,12 @@ use std::time::SystemTime;
 
 use cucumber::{given, then, when};
 use record::digest::Digest;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::World;
 use crate::live;
 use crate::record::{
-    environment, first_start, home, last_run, run_core, run_program_with, set_env,
+    environment, first_start, home, last_run, run_core, run_program_with, run_release_core, set_env,
 };
 use crate::record_hooks::{session_path, session_start};
 use crate::record_transcript::{recorded_call, transcript_events};
@@ -314,16 +315,24 @@ fn long_output() -> String {
     text
 }
 
-/// Writes a session transcript whose second line, a Bash tool result,
-/// is longer than the payload threshold; returns the hook input naming
-/// it.
-fn long_line_input(w: &mut World, hook: &str) -> Result<Vec<u8>, String> {
+/// A string of one secret more than redaction holds the matches of, and
+/// too long to be held whole.
+fn crowded_output() -> String {
+    format!("{ACCESS_KEY} and a word ").repeat(262_145)
+}
+
+/// Writes a session transcript whose second line, a Bash tool result, is
+/// longer than the payload threshold: its content is `output`, and what the
+/// harness keeps of it beside that holds one access key. Returns the hook
+/// input naming it.
+fn long_line_input(w: &mut World, hook: &str, output: &str) -> Result<Vec<u8>, String> {
     let patterns = format!("[redaction]\nextra_patterns = [{FAR_PATTERN:?}]\n");
     crate::administration::configure(w, &patterns)?;
     let (mut call, mut result) = recorded_call("Bash")?;
     call["sessionId"] = json!(LINE_SESSION);
     result["sessionId"] = json!(LINE_SESSION);
-    result["message"]["content"][0]["content"] = json!(long_output());
+    result["message"]["content"][0]["content"] = json!(output);
+    result["toolUseResult"] = json!(format!("Error: {ACCESS_KEY}"));
     let dir = w.home.join(".claude").join("projects").join("-w-long");
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let path = dir.join("long.jsonl");
@@ -341,15 +350,17 @@ fn long_line_input(w: &mut World, hook: &str) -> Result<Vec<u8>, String> {
 /// `@SEC-05`: the hook runs with an oversized or deeply nested hook
 /// input, or one naming a transcript with a long line.
 #[when(
-    regex = r#"^the hook "([A-Za-z]+)" runs with (stdin of 1 MiB plus one byte|a JSON object nested 65 levels deep|a transcript line longer than 8 MiB)$"#
+    regex = r#"^the hook "([A-Za-z]+)" runs with (stdin of 1 MiB plus one byte|a JSON object nested 65 levels deep|a transcript line longer than 8 MiB|a transcript line with a string of 262,145 secrets)$"#
 )]
 fn hook_runs_with(w: &mut World, hook: String, input: String) -> Result<(), String> {
     let input = if input.starts_with("stdin") {
         hook_input_of((1 << 20) + 1)
     } else if input.starts_with("a JSON") {
         format!("{}1{}", "{\"a\":".repeat(65), "}".repeat(65)).into_bytes()
+    } else if input.ends_with("longer than 8 MiB") {
+        long_line_input(w, &hook, &long_output())?
     } else {
-        long_line_input(w, &hook)?
+        long_line_input(w, &hook, &crowded_output())?
     };
     run_core(w, &["hook", &hook], Some(&input))
 }
@@ -432,6 +443,45 @@ fn long_line_streamed(w: &mut World) -> Result<(), String> {
     Err(format!(
         "{whole} events hold the whole line through the payload store, not the live one and the ingested one"
     ))
+}
+
+/// `@SEC-05`: `parinn ingest` records the line with a marker for the string
+/// of more matches than redaction holds, and the rest of it as ever.
+#[then(regex = r#"^the scan limit's marker stands for that string alone, counted as "([^"]+)"$"#)]
+fn crowded_string_replaced(w: &mut World, counter: String) -> Result<(), String> {
+    let path = sec(w).long.clone().ok_or("no step wrote a long line")?;
+    run_release_core(w, &["ingest", "--path", &path.display().to_string()], None)?;
+    let out = last_run(w)?;
+    if !out.status.success() {
+        return Err(format!(
+            "ingest exited {}: {}",
+            out.status,
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
+    }
+    let line = transcript_events(w)?
+        .iter()
+        .filter_map(|(_, e)| serde_json::from_str(e.content.as_ref()?["text"].as_str()?).ok())
+        .find(|line: &Value| line["type"] == "user")
+        .ok_or("no event holds the tool result")?;
+    let (_, mut expected) = recorded_call("Bash")?;
+    expected["sessionId"] = json!(LINE_SESSION);
+    expected["message"]["content"][0]["content"] = json!(redaction::SCAN_LIMIT_MARKER);
+    expected["toolUseResult"] = json!("Error: [REDACTED:aws_access_key]");
+    if line != expected {
+        return Err(format!("the line is recorded as {line}"));
+    }
+    let entries = audit::log::Log::new(home(w)?.audit())
+        .entries()
+        .map_err(|e| e.to_string())?;
+    let counted = entries
+        .iter()
+        .filter(|e| e.counter.as_deref() == Some(counter.as_str()))
+        .count();
+    if counted == 1 {
+        return Ok(());
+    }
+    Err(format!("{counted} audit entries count {counter}"))
 }
 
 #[then(regex = r"^the hook handler exits 0 with no injection$")]

@@ -63,10 +63,11 @@ Feature: Security (SEC)
     And <expected>
 
     Examples:
-      | input                                               | expected                                                                     |
-      | stdin of 1 MiB plus one byte                        | an audit entry records "hook input exceeds 1 MiB"                            |
-      | a JSON object nested 65 levels deep                 | an audit entry records "hook input nesting exceeds depth 64"                 |
-      | a transcript line longer than 8 MiB                 | the line is streamed to the payload store without being kept whole in memory |
+      | input                                              | expected                                                                                  |
+      | stdin of 1 MiB plus one byte                       | an audit entry records "hook input exceeds 1 MiB"                                         |
+      | a JSON object nested 65 levels deep                | an audit entry records "hook input nesting exceeds depth 64"                              |
+      | a transcript line longer than 8 MiB                | the line is streamed to the payload store without being kept whole in memory              |
+      | a transcript line with a string of 262,145 secrets | the scan limit's marker stands for that string alone, counted as "redaction_scan_limited" |
 
   @SEC-06 @P0 @I2
   Scenario: recalled content cannot alter the envelope structure
