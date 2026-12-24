@@ -10,7 +10,7 @@ use record::digest::Digest;
 use record::id::{Address, Seq, WriterId};
 
 use super::*;
-use crate::act::what_it_did;
+use crate::audit_outbox::what_it_did;
 use crate::tests::break_the_audit_log;
 
 /// The operation and detail of each principal act `p`'s audit log notes.

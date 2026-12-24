@@ -474,7 +474,7 @@ fn a_build_counts_the_pins_the_budget_in_force_omits() {
             priority: 1,
             text: text.to_owned(),
         };
-        act::record(&mut store, &node, &pin, &mut entropy).unwrap();
+        act::record(&mut store, &node, &pin, &[], &mut entropy).unwrap();
     }
     let sources = sources(dir.path());
 
