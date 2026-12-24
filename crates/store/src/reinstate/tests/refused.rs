@@ -210,3 +210,44 @@ fn a_payload_file_no_event_names_is_written_over() {
     assert_eq!(home.log(writer(1)).unwrap(), copy.log(writer(1)).unwrap());
     assert_eq!(payload_files(&home), payload_files(&copy));
 }
+
+#[test]
+fn a_writer_held_here_in_an_unsupported_segment_is_refused() {
+    let dir = TempDir::new().unwrap();
+    let copy = copy_with(&dir, "copy", &["one", "two"]);
+    let mut home = home_with(&dir, &["one"]);
+    home.conn
+        .execute(
+            "UPDATE segments SET format_version = 2 WHERE writer = ?1",
+            [writer(1).to_string()],
+        )
+        .unwrap();
+
+    let err = refused(&mut home, &copy, vec![range(writer(1), 2, 2)]);
+
+    assert!(matches!(err, StoreError::UnsupportedSegment(s) if s.writer == writer(1)));
+}
+
+#[test]
+fn an_event_of_the_copy_with_its_key_or_its_content_alone_is_corrupt() {
+    for lost in ["content", "commitment_key"] {
+        let dir = TempDir::new().unwrap();
+        let mut source = open(&dir, "source");
+        source.append(writer(1), &[line("one", 1)]).unwrap();
+        source
+            .conn
+            .execute(&format!("UPDATE events SET {lost} = NULL"), [])
+            .unwrap();
+        let copy = copy_of(&dir, &source, "copy");
+
+        let err = refused(&mut home(&dir), &copy, vec![range(writer(1), 1, 1)]);
+
+        assert_eq!(
+            err.to_string(),
+            format!(
+                "the stored event {} is corrupt: its content and commitment key stand together",
+                Address::new(writer(1), seq(1))
+            )
+        );
+    }
+}

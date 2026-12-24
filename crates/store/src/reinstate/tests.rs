@@ -322,3 +322,33 @@ fn a_reinstated_writer_is_the_copy_s_row_by_row() {
         Some(json!({"act": 91}))
     );
 }
+
+/// The first and last seq of each segment `store` holds of `writer`, all
+/// of them closed.
+fn closed_segments(store: &Store, writer: WriterId) -> Vec<(u64, u64)> {
+    let segments = store.segments(writer).unwrap();
+    assert!(segments.iter().all(|s| s.closed), "{segments:?}");
+
+    segments
+        .iter()
+        .map(|s| (s.first.get(), s.last.get()))
+        .collect()
+}
+
+#[test]
+fn a_writer_held_in_part_is_extended_and_its_open_segment_closed() {
+    let dir = TempDir::new().unwrap();
+    let copy = refused::copy_with(&dir, "copy", &["one", "two", &long("three")]);
+    let mut home = home(&dir);
+    home.append_open(writer(1), &[line("one", 1)]).unwrap();
+    let taken = Reinstated {
+        seats: Vec::new(),
+        ranges: vec![range(writer(1), 2, 3)],
+    };
+
+    home.reinstate(&copy, &taken, device(), &[], fine).unwrap();
+
+    assert_eq!(home.log(writer(1)).unwrap(), copy.log(writer(1)).unwrap());
+    assert_eq!(closed_segments(&home, writer(1)), [(1, 1), (2, 3)]);
+    assert!(home.search_index_is_derived(&|| true).unwrap());
+}

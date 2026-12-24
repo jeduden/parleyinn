@@ -23,7 +23,7 @@ use crate::search_index::{CHUNK, Indexing};
 use crate::segment::{self, Segment};
 use crate::{
     Address, CommitmentKey, NewEvent, Out, Seq, Store, StoreError, Stored, StoredSeat, WriterId,
-    copy, insert_seat, newest, payload, purge, sql,
+    copy, insert_seat, newest, payload, purge, refuse_unsupported, sql,
 };
 
 /// One range of a writer's log a backup restore reinstates from a copy.
@@ -59,7 +59,8 @@ impl Store {
     /// Fails, changing nothing and removing the payloads it wrote, when
     /// `check` or SQLite does, when the copy lacks an event of a range,
     /// when a range does not follow the newest event this store holds of
-    /// its writer, when an event has no canonical encoding, or when a
+    /// its writer or that one lies in a segment of an unsupported format
+    /// version, when an event has no canonical encoding, or when a
     /// payload cannot be read or written or has the name of one held
     /// here. A commit that fails may still have reached `store.db`, as
     /// that of any append: the search index's file commits after it, and
@@ -186,6 +187,7 @@ impl<'t> Reinstating<'t> {
     /// time and each chained to the one before it, and their segments.
     fn range(&mut self, range: &Reinstate) -> Result<(), StoreError> {
         let writer = range.writer;
+        refuse_unsupported(self.tx, writer)?;
         let mut next = newest(self.tx, writer)?;
         let (mut after, last) = (sql(range.first) - 1, sql(range.last));
         while after < last {
@@ -214,8 +216,15 @@ impl<'t> Reinstating<'t> {
     /// a purge erased keeps its header, hash and cited heads alone.
     fn event(&mut self, stored: Stored, indexing: &mut Indexing<'_>) -> Result<(), StoreError> {
         let Link { header, hash } = stored.link;
-        let (Some(content), Some(commitment_key)) = (stored.content, stored.commitment_key) else {
-            return self.inserts.event(&header, hash, None);
+        let (content, commitment_key) = match (stored.content, stored.commitment_key) {
+            (Some(content), Some(key)) => (content, key),
+            (None, None) => return self.inserts.event(&header, hash, None),
+            _ => {
+                return Err(StoreError::Corrupt {
+                    address: Some(header.address),
+                    what: "its content and commitment key stand together".to_owned(),
+                });
+            }
         };
         let new = NewEvent {
             kind: header.kind,
@@ -248,8 +257,10 @@ impl<'t> Reinstating<'t> {
     }
 
     /// Stores the copy's segments of `range`, each cut to it and closed
-    /// (REC-19).
+    /// (REC-19), after closing the one its writer may have open here:
+    /// only a log's newest segment is open.
     fn segments(&self, range: &Reinstate) -> Result<(), StoreError> {
+        segment::close(self.tx, range.writer)?;
         for held in self.copy.segments(range.writer)? {
             let (first, last) = (held.first.max(range.first), held.last.min(range.last));
             if first <= last {
