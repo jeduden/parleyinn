@@ -1,8 +1,8 @@
 ---
 name: specialist-findings
 description: >-
-  How a test-layer specialist writes a finding and answers. An agent
-  names it in its front matter; no session invokes it.
+  How a test-layer specialist writes a finding and answers. Loaded by
+  review agents through their front matter. Do not invoke it directly.
 user-invocable: false
 ---
 # specialist-findings

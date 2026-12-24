@@ -1,8 +1,8 @@
 ---
 name: persona-procedure
 description: >-
-  The review procedure every persona agent follows. An agent names it
-  in its front matter; no session invokes it.
+  The review procedure every persona agent follows. Loaded by review
+  agents through their front matter. Do not invoke it directly.
 user-invocable: false
 ---
 # persona-procedure

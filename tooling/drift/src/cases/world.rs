@@ -5,11 +5,12 @@
 //! beside the agent, a link among them followed, one reached through a
 //! linked directory copied, and a path among them that leaves the tree
 //! written where it points; an agent run without its skills' text, one
-//! that no longer names its skill, and a skill that lost what moved
-//! into it.
+//! that no longer names its skill, a skill that lost what moved into
+//! it, and a skill only agents load that a session may start or that no
+//! agent preloads.
 
 use super::case;
-use crate::{Case, Injection, cargo_lib_test, cargo_test};
+use crate::{Case, Check, Injection, cargo_lib_test, cargo_test};
 
 /// The skills an agent names lost on their way to its run, and the
 /// mutations of the copy of a pull request's added files into a world,
@@ -20,6 +21,8 @@ pub(super) fn review_world_cases() -> Vec<Case> {
         skills_reach_the_run(),
         an_agent_names_its_skill(),
         a_skill_holds_what_moved(),
+        no_session_starts_an_agent_s_skill(),
+        an_agent_s_skill_preloads(),
         case(
             "an evaluation world built without the files the evaluated tree adds",
             "ENG-32",
@@ -144,5 +147,45 @@ fn a_skill_holds_what_moved() -> Case {
             "each_agent_runs_with_the_skills_it_names",
         ),
         ".claude/agents/test-engineer-end-to-end.md: neither it nor a skill it names holds",
+    )
+}
+
+/// A skill only agents load that the settings no longer deny a session.
+fn no_session_starts_an_agent_s_skill() -> Case {
+    case(
+        "a skill only agents load that a session may start",
+        "ENG-32",
+        Injection::replace(
+            ".claude/settings.json",
+            "      \"Skill(specialist-findings)\",\n",
+            "",
+        ),
+        only_agents_load_it(),
+        "an agent names the skill specialist-findings, so deny `Skill(specialist-findings)`",
+    )
+}
+
+/// A skill kept from the sessions by the key that keeps it from its
+/// agents too.
+fn an_agent_s_skill_preloads() -> Case {
+    case(
+        "a skill an agent names that Claude Code preloads into none",
+        "ENG-32",
+        Injection::replace(
+            ".claude/skills/persona-procedure/SKILL.md",
+            "user-invocable: false\n",
+            "disable-model-invocation: true\n",
+        ),
+        only_agents_load_it(),
+        "persona-procedure/SKILL.md: `disable-model-invocation` keeps it from its agents too",
+    )
+}
+
+/// The check that no session starts a skill an agent names.
+fn only_agents_load_it() -> Check {
+    cargo_test(
+        "review-eval",
+        "agent_skills",
+        "no_session_starts_a_skill_only_agents_load",
     )
 }

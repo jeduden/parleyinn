@@ -2,7 +2,8 @@
 name: test-pyramid
 description: >-
   The layers of ParleyInn's test pyramid and the floors held on them.
-  An agent names it in its front matter; no session invokes it.
+  Loaded by review agents through their front matter. Do not invoke it
+  directly.
 user-invocable: false
 ---
 # test-pyramid
