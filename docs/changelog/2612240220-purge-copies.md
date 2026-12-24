@@ -38,4 +38,4 @@ summary: >-
 - `parinn purge` first finishes a purge that is pending.
 - `parinn ingest` no longer fails on a line that carries the `prompt_id`
   of an erased prompt commitment: the line matches no prompt, and is a
-  conflict when that commitment was matched before (PRV-08).
+  conflict when an earlier line had used that commitment up (PRV-08).

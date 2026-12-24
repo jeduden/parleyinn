@@ -476,9 +476,13 @@ enum Copied {
 
 /// What a line of `class` holds of the events a purge erased: `text`, its
 /// redacted text, or the whole of `long`, of which `text` is only the
-/// head. One recall returns at most 8,000 tokens, far less than a long
-/// line, so such a line possibly holds a copy and is no recall result. None when no envelope in it names an erased
-/// event.
+/// head. None when no envelope in it names an erased event.
+///
+/// A long line is one that does not fit in a window of
+/// [`read::WINDOW_BYTES`], 8 MiB, not one past the payload threshold: a
+/// recall result, which holds 8,000 tokens at most (RCL-03), is told
+/// here in full and never comes as `long`. What does possibly holds a
+/// copy, whatever its class.
 fn copied(
     store: &Store,
     class: &Provenance,

@@ -111,7 +111,7 @@ fn a_purge_counted_between_two_transactions_loses_no_line_prompt_match_or_count(
     assert_eq!(held(&home, &[EventKind::PromptMatch]), 1);
 }
 
-/// REC-20, REC-28: what a line's event leads to in the device seat is
+/// REC-28: what a line's event leads to in the device seat is
 /// recorded with the lines that landed, never again with the rest.
 #[test]
 fn a_purge_counted_after_a_repeated_and_a_background_end_line_records_one_event_of_each() {

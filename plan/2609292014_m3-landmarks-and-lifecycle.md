@@ -193,6 +193,9 @@ Still open:
   which no address reaches.
 - OQ-57's source hash, and that of a rewritten transcript's later
   generation, which covers the lines it skipped.
+- A prompt match that fails to be recorded after its line landed (PRV-08):
+  an ingest reports it, and its `user` event stays untrusted, but no later
+  ingest records the match. It was so before this phase.
 
 The signed purge receipt is SEC-33, which §12 names in no milestone.
 

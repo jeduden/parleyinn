@@ -262,6 +262,10 @@ pub(crate) struct Cut {
 
 impl Cut {
     /// What the read `failed` ended recorded, if it began to record.
+    /// `ingest_with` reads again, and so asks this, only where the
+    /// moved position is all that failed
+    /// ([`IngestError::position_moved`]): any other failure is returned
+    /// with what it recorded, and none is dropped here (I6).
     pub(crate) fn of(failed: IngestError) -> Option<Self> {
         match failed {
             IngestError::Partial { report, lines, .. } => Some(Self { report, lines }),

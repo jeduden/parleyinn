@@ -542,21 +542,21 @@ its content this node holds in any writer, found by address or commitment: the
 text an endorsement, steer or hand-back sent, recall results naming its address
 (RCL-07, RCL-11), worktree checkpoints and payloads that contain it, and search
 index entries. Purge and ingest MUST take as such a recall result only what
-ParleyInn's own MCP server returned, as its event's provenance tells, in an
-envelope that itself names the purged event. Any other line naming the event in
-an envelope, a CLI verb's output (OWN-12) included, may quote or forge that
-envelope, or hold a copy: both MUST keep it (I1), audit and count it, and name
-its address, which the principal may purge. Purge MUST also erase, with their
-keys, every prompt commitment whose `prompt_id` a purged event's line carries,
-matched or not, and every one recorded inside the purged scope or time window,
-counted in the purge receipt; a window MUST audit and count each with no time.
+ParleyInn's own MCP server returned, by its event's provenance, in an envelope
+that itself names the purged event or such a copy of it. Any other line naming
+one in an envelope, a CLI verb's output (RCL-04) included, may quote or forge
+it, or hold a copy: both MUST keep it (I1), audit and count it, and name its
+address, which the principal may purge. Purge MUST also erase, with their keys,
+every prompt commitment whose `prompt_id` a purged event's line carries, matched
+or not, and every one recorded inside the purged scope or time window, counted
+in the purge receipt; a window or policy MUST audit and count each undated one.
 However stored content is removed, by purge, under a retention policy, by an
 applied erasure request or by a backup restore that reapplies a purge, no file
 ParleyInn or its storage engine writes, temporary storage included (§8.1), MAY
-afterwards contain, in any encoding, the removed events' content, their
-commitment keys or a search index entry naming their addresses: free pages,
-unused cell space, the write-ahead log and rollback and statement journals
-included.
+afterwards contain outside a line so kept, in any encoding, the removed events'
+content, their commitment keys or a search index entry naming their addresses:
+free pages, unused cell space, the write-ahead log and rollback and statement
+journals included.
 Purge MUST erase the range from every backup ParleyInn made, whose files MUST
 then meet this too, or list each such backup.
 No audit entry or log line MAY carry event content, only addresses, commitments,
@@ -569,8 +569,8 @@ receipt, and while it is pending `parinn doctor` MUST exit non-zero, whatever
 counters were acknowledged, and the Needs you queue and Catch up MUST show it
 (VIEW-05, VIEW-08).
 ParleyInn MUST record each purged line's position and length in its transcript
-source and refuse, with an audit entry, to ingest them again, or a recall result
-naming a purged event, from a harness transcript (OQ-57 names what this misses).
+source and refuse, with an audit entry, to ingest them again, or such a recall
+result, from a harness transcript (OQ-57 names what this misses).
 It MUST recompute the source's consumed-prefix hash with the bytes of each such
 line zeroed, or, where its transcript cannot be read or no longer holds what the
 stored hash covers, store one that confirms nothing, so that ingest starts a new
