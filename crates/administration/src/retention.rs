@@ -25,7 +25,7 @@ use store::{NewEvent, Store};
 
 use crate::AdminError;
 use crate::node::Node;
-use crate::purge::{self, Done, PURGEABLE, Planned, Reason, Refusal};
+use crate::purge::{self, Commitments, Done, PURGEABLE, Planned, Reason, Refusal};
 use crate::quarantine::device_writers;
 
 /// How long, in seconds, a time mark waits for the next.
@@ -220,6 +220,21 @@ pub fn aged(
     Ok(found)
 }
 
+/// The prompt commitments inside the time window `range` aged out of:
+/// for a policy of the `user` class, which is what they commit to,
+/// those recorded longer ago than its window (SEC-31).
+fn window(policies: &[Policy], range: &Aged, now: u64) -> Commitments {
+    let before = policies
+        .iter()
+        .find(|p| p.key == range.policy && p.class == Provenance::User)
+        .map(|p| now.saturating_sub(p.days.saturating_mul(DAY)));
+
+    Commitments {
+        before,
+        ..Commitments::default()
+    }
+}
+
 /// What applying the policies did.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Applied {
@@ -227,6 +242,9 @@ pub struct Applied {
     pub purged: Vec<(Aged, Done)>,
     /// The ranges a purge refused, with the causes (ADM-07).
     pub refused: Vec<(Aged, Vec<Refusal>)>,
+    /// How many events a purge could not read to look for copies and
+    /// prompt ids (SEC-31).
+    pub unread: u64,
 }
 
 /// Applies `policies` at `now`: records a time mark if one is due, then
@@ -254,10 +272,28 @@ pub fn apply(
         let reason = Reason::Retention {
             policy: range.policy.clone(),
         };
+        // Gone already, as the copy of a range purged before it.
+        let events = store.range_events(range.writer, range.first, range.last)?;
+        if events.iter().all(|e| e.erased) {
+            continue;
+        }
         match purge::plan(store, range.writer, range.first, range.last, &reason)? {
             Planned::Ready(plan) => {
-                let done =
-                    purge::carry_out(store, node, std::slice::from_ref(&plan), None, entropy)?;
+                let mut plans = vec![*plan];
+                let copies = purge::copies(store, &plans, &reason)?;
+                plans.extend(copies.plans);
+                let selected = window(policies, &range, now);
+                let done = purge::carry_out(store, node, &plans, None, &selected, entropy)?;
+                applied.unread += copies.unread + done.unread;
+                for copy in plans.iter().skip(1) {
+                    let copied = Aged {
+                        writer: copy.erase.writer,
+                        first: copy.erase.first,
+                        last: copy.erase.last,
+                        policy: range.policy.clone(),
+                    };
+                    applied.purged.push((copied, done.clone()));
+                }
                 applied.purged.push((range, done));
             }
             Planned::Refused(why) => applied.refused.push((range, why)),

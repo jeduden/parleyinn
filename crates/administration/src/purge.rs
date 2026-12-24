@@ -33,6 +33,7 @@ use record::digest::RecordDigest;
 use record::event::{EventKind, Provenance};
 use record::id::{Address, RoomId, SeatId, Seq, WriterId};
 use serde_json::{Value, json};
+pub use store::Commitments;
 use store::{Erase, NewEvent, RangeEvent, Store, StoredSeat};
 
 use crate::AdminError;
@@ -330,22 +331,29 @@ fn planned(writer: WriterId, events: &[RangeEvent], acts: Vec<KeptAct>, reason: 
 /// read or not.
 const COPYING: [EventKind; 2] = [EventKind::TranscriptLine, EventKind::UnparsedLine];
 
+/// The copies a purge leaves behind (SEC-31).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Copies {
+    /// One plan for each contiguous range of them.
+    pub plans: Vec<Plan>,
+    /// How many lines could not be read to look for a recall result.
+    pub unread: u64,
+}
+
 /// The copies `plans` leave behind (SEC-31): the recorded lines, in any
 /// writer, whose recall results name an event the plans purge, and in
 /// turn those naming a copy, one plan under `reason` for each
 /// contiguous range of them. Every line that still holds content is
-/// read, so this is not for a hook's budget.
+/// read, so this is not for a hook's budget; a damaged one is passed
+/// over and counted.
 ///
 /// # Errors
 ///
 /// Fails when the store does.
-pub fn copies(store: &Store, plans: &[Plan], reason: &Reason) -> Result<Vec<Plan>, AdminError> {
-    let planned = |a: Address| {
-        plans
-            .iter()
-            .any(|p| p.tombstone.covers(a))
-    };
+pub fn copies(store: &Store, plans: &[Plan], reason: &Reason) -> Result<Copies, AdminError> {
+    let planned = |a: Address| plans.iter().any(|p| p.tombstone.covers(a));
     let mut lines = Vec::new();
+    let mut unread = 0;
     for writer in store.writers()? {
         let Some(head) = store.head(writer)? else {
             continue;
@@ -355,7 +363,13 @@ pub fn copies(store: &Store, plans: &[Plan], reason: &Reason) -> Result<Vec<Plan
             if event.erased || !COPYING.contains(&event.kind) || planned(address) {
                 continue;
             }
-            let content = store.event(address)?.and_then(|s| s.content);
+            let content = match store.event(address) {
+                Err(e) if e.damaged_event() => {
+                    unread += 1;
+                    None
+                }
+                read => read?.and_then(|s| s.content),
+            };
             let named = content
                 .as_ref()
                 .and_then(|c| c["text"].as_str())
@@ -397,7 +411,7 @@ pub fn copies(store: &Store, plans: &[Plan], reason: &Reason) -> Result<Vec<Plan
         out.push(planned_range(held, &run, reason));
     }
 
-    Ok(out)
+    Ok(Copies { plans: out, unread })
 }
 
 /// What `parinn purge` selects apart from an address range (ADM-07).
@@ -485,6 +499,8 @@ pub struct Selection {
     /// The events a time window could not date: they hold content of a
     /// kind a purge may erase, and no transcript timestamp.
     pub undated: u64,
+    /// The prompt commitments recorded inside the scope (SEC-31).
+    pub commitments: Commitments,
 }
 
 /// The outcome of selecting a scope.
@@ -535,7 +551,10 @@ pub fn select(store: &Store, scope: &Scope) -> Result<Selected, AdminError> {
     if !refusals.is_empty() {
         return Ok(Selected::Refused(refusals));
     }
-    let mut selection = Selection::default();
+    let mut selection = Selection {
+        commitments: commitments(store, scope, &writers)?,
+        ..Selection::default()
+    };
     for writer in writers {
         select_writer(store, writer, scope, &mut selection)?;
     }
@@ -546,6 +565,39 @@ pub fn select(store: &Store, scope: &Scope) -> Result<Selected, AdminError> {
     }
 
     Ok(Selected::Ready(selection))
+}
+
+/// The prompt commitments recorded inside `scope`, whose writers are
+/// `writers` (SEC-31): those of each harness session a main run of them
+/// is, since a prompt is typed to the main run; those before a time
+/// window's end; and all of them for the `user` class, which is what
+/// they commit to.
+fn commitments(
+    store: &Store,
+    scope: &Scope,
+    writers: &[WriterId],
+) -> Result<Commitments, AdminError> {
+    Ok(match scope {
+        Scope::Run(_) | Scope::Writer(_) | Scope::Room(_) | Scope::Author(_) => Commitments {
+            sessions: store
+                .ingested_runs()?
+                .into_iter()
+                .filter(|r| r.agent_id.is_none() && writers.contains(&r.writer))
+                .map(|r| r.harness_session)
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .collect(),
+            ..Commitments::default()
+        },
+        Scope::Before(time) => Commitments {
+            before: utc_seconds(time).and_then(|t| u64::try_from(t).ok()),
+            ..Commitments::default()
+        },
+        Scope::Provenance(class) => Commitments {
+            all: *class == Provenance::User,
+            ..Commitments::default()
+        },
+    })
 }
 
 /// The writers of the seats `wanted` accepts.
@@ -700,6 +752,10 @@ pub struct Done {
     pub tombstones: Vec<Address>,
     /// How many events lost their content.
     pub erased: u64,
+    /// How many prompt commitments lost their key (SEC-31).
+    pub prompts: u64,
+    /// How many purged events could not be read for their `prompt_id`.
+    pub unread: u64,
     /// What finishing the purge did: whether the logs were checkpointed
     /// and both files vacuumed (SEC-14).
     pub finished: store::Finished,
@@ -707,7 +763,8 @@ pub struct Done {
 
 /// Purges the planned ranges: records `act` if there is one, then a
 /// tombstone for each range, in the node's device seat, in the one
-/// transaction that erases their content (ADM-07).
+/// transaction that erases their content and the prompt commitments
+/// they carry and `selected` names (ADM-07, SEC-31).
 ///
 /// # Errors
 ///
@@ -719,6 +776,7 @@ pub fn carry_out(
     node: &Node,
     plans: &[Plan],
     act: Option<NewEvent>,
+    selected: &Commitments,
     entropy: &mut dyn Entropy,
 ) -> Result<Done, AdminError> {
     let acted = act.is_some();
@@ -733,7 +791,7 @@ pub fn carry_out(
         });
     }
     let erase: Vec<Erase> = plans.iter().map(|p| p.erase).collect();
-    let purged = store.purge(node.device_writer(), &record, &erase)?;
+    let purged = store.purge_selecting(node.device_writer(), &record, &erase, selected)?;
     let mut appended = purged.appended.into_iter();
     let act = if acted { appended.next() } else { None };
     let tombstones: Vec<Address> = appended.collect();
@@ -741,6 +799,8 @@ pub fn carry_out(
         act,
         tombstones,
         erased: purged.events,
+        prompts: purged.prompts,
+        unread: purged.unread,
         finished: purged.finished,
     })
 }

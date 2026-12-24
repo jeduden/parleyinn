@@ -1,8 +1,8 @@
 use super::*;
 use crate::{Observation, PromptCommitment, Search, SeatId, StoredSeat};
-use record::commitment::commit;
 use record::chain;
 use record::commitment::CommitmentKey;
+use record::commitment::commit;
 use record::event::{EventKind, Provenance};
 use record::id::RoomId;
 use search::Request;
@@ -930,7 +930,12 @@ fn a_purge_erases_every_commitment_of_a_purged_session_time_window_or_all() {
     ] {
         let dir = TempDir::new().unwrap();
         let mut store = filled(&dir, &["no prompt here"]);
-        for (session, id, at) in [("a", "a1", 1), ("a", "a2", 20), ("b", "b1", 1), ("b", "b2", 20)] {
+        for (session, id, at) in [
+            ("a", "a1", 1),
+            ("a", "a2", 20),
+            ("b", "b1", 1),
+            ("b", "b2", 20),
+        ] {
             prompted(&mut store, session, id, at, false);
         }
 

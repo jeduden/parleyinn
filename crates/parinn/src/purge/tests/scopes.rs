@@ -160,7 +160,22 @@ fn what_a_purge_kept_is_said_and_a_long_list_is_cut_and_counted() {
     };
     let ranges: Vec<String> = (0..SHOWN + 2).map(|n| format!("r{n}")).collect();
 
-    let out = said(3, &ranges, &["t".to_owned()], &selection);
+    let done = Done {
+        act: None,
+        tombstones: Vec::new(),
+        erased: 3,
+        prompts: 2,
+        unread: 0,
+        finished: store::Finished::default(),
+    };
+
+    let out = said(&done, 1, &ranges, &["t".to_owned()], &selection);
+
+    assert!(
+        out.contains("\n1 of them recall results that held a copy of a purged event"),
+        "{out}"
+    );
+    assert!(out.contains("\nerased 2 prompt commitments"), "{out}");
 
     assert!(out.contains("r19 and 2 more; tombstones t"), "{out}");
     assert!(

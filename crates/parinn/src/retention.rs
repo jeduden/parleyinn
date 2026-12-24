@@ -117,6 +117,7 @@ fn audit(ctx: &Context, applied: &Applied) {
             crate::purge::audit_residue(ctx);
         }
     }
+    crate::purge::audit_unread(ctx, applied.unread);
     for (_, refusals) in &applied.refused {
         audit_refusals(ctx, refusals);
     }

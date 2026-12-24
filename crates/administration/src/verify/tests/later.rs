@@ -451,6 +451,7 @@ fn purge(f: &mut Fixture, first: u64, last: u64) {
         &f.node,
         std::slice::from_ref(&planned),
         None,
+        &Default::default(),
         &mut OsEntropy,
     )
     .unwrap();

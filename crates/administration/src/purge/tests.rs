@@ -180,6 +180,7 @@ fn a_range_already_purged_holds_nothing_more() {
         &f.node,
         std::slice::from_ref(&plan),
         None,
+        &Commitments::default(),
         &mut OsEntropy,
     )
     .unwrap();
@@ -367,6 +368,7 @@ fn a_purge_records_its_act_and_tombstone_and_erases_the_content() {
         &f.node,
         std::slice::from_ref(&plan),
         Some(act),
+        &Commitments::default(),
         &mut OsEntropy,
     )
     .unwrap();
@@ -401,6 +403,7 @@ fn a_retention_purge_records_a_tombstone_and_no_act() {
         &f.node,
         std::slice::from_ref(&plan),
         None,
+        &Commitments::default(),
         &mut OsEntropy,
     )
     .unwrap();
@@ -435,6 +438,7 @@ fn a_purge_that_cannot_draw_a_key_changes_nothing() {
             &f.node,
             std::slice::from_ref(&plan),
             None,
+            &Commitments::default(),
             &mut Dry
         )
         .is_err()
@@ -472,6 +476,7 @@ fn the_tombstones_of_the_personal_room_are_read_in_the_order_they_were_recorded(
             &f.node,
             std::slice::from_ref(&plan),
             None,
+            &Commitments::default(),
             &mut OsEntropy,
         )
         .unwrap();
@@ -581,7 +586,15 @@ fn a_scope_with_nothing_left_to_erase_is_refused_naming_what_is_kept() {
     let mut f = fixture();
     let scope = Scope::Writer(f.ingest.writer);
     let first = selected(&f, &scope);
-    carry_out(&mut f.store, &f.node, &first.plans, None, &mut OsEntropy).unwrap();
+    carry_out(
+        &mut f.store,
+        &f.node,
+        &first.plans,
+        None,
+        &Commitments::default(),
+        &mut OsEntropy,
+    )
+    .unwrap();
 
     let Selected::Refused(why) = select(&f.store, &scope).unwrap() else {
         panic!("the scope was selected again");
@@ -597,7 +610,15 @@ fn a_purge_of_several_ranges_records_a_tombstone_for_each() {
     let mut f = fixture();
     let got = selected(&f, &Scope::Writer(f.ingest.writer));
 
-    let done = carry_out(&mut f.store, &f.node, &got.plans, None, &mut OsEntropy).unwrap();
+    let done = carry_out(
+        &mut f.store,
+        &f.node,
+        &got.plans,
+        None,
+        &Commitments::default(),
+        &mut OsEntropy,
+    )
+    .unwrap();
 
     assert_eq!((done.tombstones.len(), done.erased), (2, 3));
     let held = recorded(&f.store, f.node.personal_room()).unwrap();
@@ -650,7 +671,15 @@ fn a_pin_candidate_is_purged_and_a_repeat_reference_beside_it_kept() {
         .unwrap();
 
     let got = selected(&f, &Scope::Writer(f.ingest.writer));
-    carry_out(&mut f.store, &f.node, &got.plans, None, &mut OsEntropy).unwrap();
+    carry_out(
+        &mut f.store,
+        &f.node,
+        &got.plans,
+        None,
+        &Commitments::default(),
+        &mut OsEntropy,
+    )
+    .unwrap();
 
     assert_eq!(ranges(&got), [(1, 2), (4, 5)]);
     let log = f.store.log(f.ingest.writer).unwrap();
@@ -741,7 +770,15 @@ fn a_room_purge_leaves_quarantines_and_acts_standing_without_their_text() {
     let room = f.node.personal_room();
 
     let got = selected(&f, &Scope::Room(room));
-    carry_out(&mut f.store, &f.node, &got.plans, None, &mut OsEntropy).unwrap();
+    carry_out(
+        &mut f.store,
+        &f.node,
+        &got.plans,
+        None,
+        &Commitments::default(),
+        &mut OsEntropy,
+    )
+    .unwrap();
 
     let after = set_of(&f);
     let selectors = |set: &crate::quarantine::QuarantineSet| -> Vec<_> {
@@ -799,7 +836,15 @@ fn purged_and_held_acts_are_read_together_in_seq_order() {
     let mut f = fixture();
     let first = take(&mut f, &pin_add("r"));
     let got = selected(&f, &Scope::Room(f.node.personal_room()));
-    carry_out(&mut f.store, &f.node, &got.plans, None, &mut OsEntropy).unwrap();
+    carry_out(
+        &mut f.store,
+        &f.node,
+        &got.plans,
+        None,
+        &Commitments::default(),
+        &mut OsEntropy,
+    )
+    .unwrap();
     let second = take(&mut f, &pin_add("r"));
     let device = f.node.device_writer();
     let damaged = NewEvent {
@@ -821,7 +866,12 @@ fn purged_and_held_acts_are_read_together_in_seq_order() {
 fn recall_line(n: u8, addresses: &[Address]) -> NewEvent {
     let items: Vec<String> = addresses
         .iter()
-        .map(|a| format!("{{\"address\":\"{}\"}}", a.full(&RoomId::derive(&[1; 32], &[1; 16]))))
+        .map(|a| {
+            format!(
+                "{{\"address\":\"{}\"}}",
+                a.full(&RoomId::derive(&[1; 32], &[1; 16]))
+            )
+        })
         .collect();
     let envelope = format!("{{\"parinn_envelope\":1,\"items\":[{}]}}", items.join(","));
 
@@ -852,6 +902,7 @@ fn a_purge_takes_each_recall_result_naming_a_purged_event_and_each_naming_those(
     let copies = copies(&f.store, std::slice::from_ref(&plan), &Reason::Purged).unwrap();
 
     let ranges: Vec<(u64, u64)> = copies
+        .plans
         .iter()
         .map(|p| (p.erase.first.get(), p.erase.last.get()))
         .collect();
@@ -873,13 +924,22 @@ fn copies_of_one_writer_in_a_row_are_one_range_and_a_planned_or_erased_one_is_no
 
     let found = copies(&f.store, std::slice::from_ref(&plan), &Reason::Purged).unwrap();
 
-    assert_eq!(found.len(), 1);
-    assert_eq!((found[0].erase.first, found[0].erase.last), (seq(5), seq(6)));
+    assert_eq!((found.plans.len(), found.unread), (1, 0));
+    let erase = found.plans[0].erase;
+    assert_eq!((erase.first, erase.last), (seq(5), seq(6)));
     let mut all = vec![plan.clone()];
-    all.extend(found);
-    carry_out(&mut f.store, &f.node, &all, None, &mut OsEntropy).unwrap();
+    all.extend(found.plans);
+    carry_out(
+        &mut f.store,
+        &f.node,
+        &all,
+        None,
+        &Commitments::default(),
+        &mut OsEntropy,
+    )
+    .unwrap();
 
     let again = copies(&f.store, std::slice::from_ref(&plan), &Reason::Purged).unwrap();
 
-    assert_eq!(again, []);
+    assert_eq!(again, Copies::default());
 }

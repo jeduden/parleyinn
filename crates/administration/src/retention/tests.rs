@@ -223,6 +223,7 @@ fn a_purge_may_not_erase_what_it_keeps_nor_an_erased_event_again() {
         &f.node,
         std::slice::from_ref(&plan),
         None,
+        &Default::default(),
         &mut OsEntropy,
     )
     .unwrap();

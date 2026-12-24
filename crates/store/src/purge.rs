@@ -80,6 +80,9 @@ pub struct Purged {
     pub events: u64,
     /// How many prompt commitments lost their key.
     pub prompts: u64,
+    /// How many events of the ranges could not be read, so their
+    /// `prompt_id`s are unknown.
+    pub unread: u64,
     /// What finishing the purge did straight after it.
     pub finished: Finished,
 }
@@ -136,7 +139,7 @@ impl Store {
         ranges: &[Erase],
         selected: &Commitments,
     ) -> Result<Purged, StoreError> {
-        let carried = self.carried_prompts(ranges)?;
+        let (carried, unread) = self.carried_prompts(ranges)?;
         let to = Out {
             payloads: &self.payloads,
             threshold: self.threshold,
@@ -170,6 +173,7 @@ impl Store {
             appended,
             events,
             prompts,
+            unread,
             finished,
         })
     }
@@ -192,15 +196,19 @@ impl Store {
     }
 
     /// The `prompt_id`s the events of `ranges` carry, in their own field
-    /// or in the transcript line they record. A damaged event gives
-    /// none, and is purged all the same.
-    fn carried_prompts(&self, ranges: &[Erase]) -> Result<BTreeSet<String>, StoreError> {
+    /// or in the transcript line they record, and how many could not be
+    /// read: a damaged event gives none, and is purged all the same.
+    fn carried_prompts(&self, ranges: &[Erase]) -> Result<(BTreeSet<String>, u64), StoreError> {
         let mut out = BTreeSet::new();
+        let mut unread = 0;
         for range in ranges {
             let mut seq = Some(range.first);
             while let Some(at) = seq.filter(|s| *s <= range.last) {
                 let event = match self.event(Address::new(range.writer, at)) {
-                    Err(StoreError::Corrupt { .. }) => None,
+                    Err(e) if e.damaged_event() => {
+                        unread += 1;
+                        None
+                    }
                     read => read?,
                 };
                 if let Some(content) = event.and_then(|e| e.content) {
@@ -215,7 +223,7 @@ impl Store {
             }
         }
 
-        Ok(out)
+        Ok((out, unread))
     }
 
     /// Finishes what a purge journalled and a crash may have cut short:

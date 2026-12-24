@@ -381,7 +381,9 @@ fn address_at(text: &str) -> Option<Address> {
         .find(|c: char| !(c.is_ascii_alphanumeric() || c == ':' || c == '/'))
         .unwrap_or(text.len());
 
-    Address::parse(&text[..end]).ok().map(|(address, _)| address)
+    Address::parse(&text[..end])
+        .ok()
+        .map(|(address, _)| address)
 }
 
 #[cfg(test)]

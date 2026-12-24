@@ -302,6 +302,8 @@ fn a_purge_whose_logs_were_held_open_is_audited_as_residue_too() {
         policy: "retention_policy.*.web".to_owned(),
     };
     let done = administration::purge::Done {
+        prompts: 0,
+        unread: 0,
         act: None,
         tombstones: vec![record::id::Address::new(range.writer, range.first)],
         erased: 1,
@@ -310,6 +312,7 @@ fn a_purge_whose_logs_were_held_open_is_audited_as_residue_too() {
     let applied = Applied {
         purged: vec![(range, done)],
         refused: Vec::new(),
+        unread: 0,
     };
 
     p.with_context(&DEV, |ctx| audit(ctx, &applied));

@@ -187,6 +187,16 @@ pub enum StoreError {
 }
 
 impl StoreError {
+    /// Whether it is one event that cannot be read, its row or its
+    /// payload damaged, and not the store: what a purge passes over and
+    /// counts (I6).
+    #[must_use]
+    pub fn damaged_event(&self) -> bool {
+        matches!(self, Self::Corrupt { .. } | Self::Payload { .. })
+    }
+}
+
+impl StoreError {
     /// Whether another process kept the store locked past the wait.
     #[must_use]
     pub fn is_busy(&self) -> bool {
