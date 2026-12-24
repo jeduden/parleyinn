@@ -11,22 +11,7 @@ use administration::act;
 
 #[test]
 fn the_answer_is_the_harness_s_session_start_output_carrying_the_block() {
-    let room = record::id::RoomId::derive(&[1; 32], &[0; 16]);
-    let pin = administration::pin::Pin {
-        writer: record::id::WriterId::derive(&[0; 32]),
-        earlier: Vec::new(),
-        current: record::id::Seq::new(1).unwrap(),
-        seq: record::id::Seq::new(1).unwrap(),
-        room: room.to_string(),
-        pin_type: "constraint".to_owned(),
-        priority: 1,
-        text: "b".to_owned(),
-    };
-    let budget = PinBudget {
-        seated: &[room],
-        max_model_tokens: 1_000,
-    };
-    let block = block(&pin_lines(&[pin], &budget).lines, &[]);
+    let block = block(&[], &[]);
     let answer: Value = serde_json::from_str(&answer(At::Compaction, &block)).unwrap();
 
     assert_eq!(
@@ -381,28 +366,24 @@ fn a_prompt_with_no_block_is_neither_audited_nor_counted() {
 
 #[test]
 fn a_block_holds_the_hint_only_with_history_and_is_none_with_neither() {
-    let pin = administration::pin::Pin {
-        writer: record::id::WriterId::derive(&[0; 32]),
-        earlier: Vec::new(),
-        current: record::id::Seq::new(1).unwrap(),
-        seq: record::id::Seq::new(1).unwrap(),
-        room: "r".to_owned(),
-        pin_type: "constraint".to_owned(),
-        priority: 1,
-        text: "b".to_owned(),
+    let p = Process::new();
+    pinned(&p, "b");
+    let home = Home::locate(Some(p.parinn_home().as_os_str()), None).unwrap();
+    let (store, node) = open(&home, At::Compaction).unwrap().unwrap();
+    let acts = act::acts(&store, &node).unwrap();
+    let qualifying = pin::qualifying(&store, &node, &acts).unwrap();
+    let of = |pins: &pin::QualifyingPins, max_model_tokens| {
+        let budget = PinBudget {
+            seated: &[],
+            max_model_tokens,
+        };
+        pin_lines(pins, &budget)
     };
-    let budget = PinBudget {
-        seated: &[],
-        max_model_tokens: 1_000,
-    };
-    let pins = pin_lines(std::slice::from_ref(&pin), &budget);
-    let none = pin_lines(&[], &budget);
-    let tight = PinBudget {
-        max_model_tokens: 1,
-        ..budget
-    };
-    let omitted = pin_lines(&[pin], &tight);
+    let pins = of(&qualifying, 1_000);
+    let none = of(&pin::QualifyingPins::default(), 1_000);
+    let omitted = of(&qualifying, 0);
     let (lines, named) = (&pins.lines, &omitted.omitted);
+    assert_eq!((lines.len(), omitted.omitted_count), (1, 1));
 
     assert_eq!(block_of(&pins, true), Some(block(lines, &[])));
     assert_eq!(block_of(&pins, false), Some(pins_block(lines, &[])));
