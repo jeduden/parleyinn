@@ -29,6 +29,12 @@ fn reviewed(
     (out, err)
 }
 
+/// The finding handle of the first finding the review in `dir` kept.
+fn handle_in(dir: &Path) -> String {
+    let kept = fs::read_to_string(dir.join(crate::findings::FINDINGS)).unwrap();
+    crate::findings::parse(&kept).unwrap()[0].handle().unwrap()
+}
+
 #[test]
 fn a_review_keeps_its_findings_and_the_next_marks_them() {
     let dir = workdir();
@@ -39,6 +45,7 @@ fn a_review_keeps_its_findings_and_the_next_marks_them() {
     assert_eq!(kept[0]["agent"], "review-code");
     assert_eq!(kept[0]["seen_count"], 1);
     assert_eq!(kept[0]["first_seen_run"], HEAD);
+    let resolved = handle_in(dir.path());
     let previous = TempDir::new().unwrap();
     let first = previous.path().join("findings.json");
     fs::copy(dir.path().join(crate::findings::FINDINGS), &first).unwrap();
@@ -48,14 +55,17 @@ fn a_review_keeps_its_findings_and_the_next_marks_them() {
     let outcome = read(dir.path(), OUTCOME);
     let summary = outcome["summary"].as_str().unwrap();
     assert!(
-        summary.contains(" Since the previous review: 1 new, 0 kept and 1 resolved (src/a.rs:3)."),
+        summary.ends_with(
+            " Since the previous review: 1 new, 0 kept and 1 resolved (src/a.rs:3). To settle a \
+             finding, the stakeholder comments only `ruling: <handle> accepted|rejected — \
+             <reason>`, the handle being the one in brackets: accepted lets the finding stand, \
+             rejected says it is wrong."
+        ),
         "{summary}"
     );
     let notes = fs::read_to_string(dir.path().join(crate::findings::FINDINGS_NOTES)).unwrap();
-    assert!(
-        notes.contains("] `src/a.rs:3` (nit, review-code)"),
-        "{notes}"
-    );
+    let gone = format!("## Resolved\n\n- [{resolved}] `src/a.rs:3` (nit, review-code)");
+    assert!(notes.contains(&gone), "{notes}");
 }
 
 #[test]
@@ -82,12 +92,11 @@ fn a_blocking_finding_kept_three_reviews_on_an_unchanged_file_needs_a_stakeholde
         .iter()
         .map(|f| f["body"].as_str().unwrap())
         .collect();
-    assert!(
-        bodies
-            .iter()
-            .any(|b| b.contains("] stalled: needs a stakeholder ruling: review-code")),
-        "{bodies:?}"
+    let stalled = format!(
+        "[{}] stalled: needs a stakeholder ruling: review-code",
+        handle_in(dir.path())
     );
+    assert!(bodies.iter().any(|b| b.starts_with(&stalled)), "{bodies:?}");
 }
 
 #[test]

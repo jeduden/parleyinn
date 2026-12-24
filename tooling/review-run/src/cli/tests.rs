@@ -196,7 +196,10 @@ fn a_line_set_aside_as_no_finding_is_listed_beside_the_outcome_counted_and_told(
 
     assert_eq!(code, EXIT_OK, "{err}");
     assert!(out.starts_with("verdict=approve\n"), "{out}");
-    assert!(out.contains("\nignored=1\n"), "{out}");
+    assert!(
+        out.ends_with("\nignored=1\nsettled=0\nrulings_ignored=0\n"),
+        "{out}"
+    );
     let ignored: Vec<ReportLine> = serde_json::from_value(read(dir.path(), IGNORED)).unwrap();
     assert_eq!(ignored.len(), 1);
     assert_eq!(ignored[0].agent, "lang-rust");
@@ -234,7 +237,10 @@ fn a_finding_off_its_form_is_read_as_the_finding_it_states_listed_counted_and_to
 
     assert_eq!(code, EXIT_OK, "{err}");
     assert!(out.starts_with("verdict=approve\n"), "{out}");
-    assert!(out.contains("\nignored=1\n"), "{out}");
+    assert!(
+        out.ends_with("\nignored=1\nsettled=0\nrulings_ignored=0\n"),
+        "{out}"
+    );
     let ignored: Vec<ReportLine> = serde_json::from_value(read(dir.path(), IGNORED)).unwrap();
     assert_eq!(ignored[0].text, format!("note: read off its form: {near}"));
     assert!(

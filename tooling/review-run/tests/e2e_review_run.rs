@@ -878,7 +878,10 @@ fn a_mass_failure_of_the_specialists_starts_no_generalist_and_names_the_abort() 
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert_eq!(out.status.code(), Some(0), "{stdout}");
     assert!(stdout.starts_with("verdict=request_changes\n"), "{stdout}");
-    assert!(stdout.contains("\naborted=2\nignored=0\n"), "{stdout}");
+    assert!(
+        stdout.ends_with("\naborted=2\nignored=0\nsettled=0\nrulings_ignored=0\n"),
+        "{stdout}"
+    );
     for name in ["review-code", "review-security"] {
         assert!(
             !dir.join(format!("review/logs/{name}.jsonl")).exists(),
