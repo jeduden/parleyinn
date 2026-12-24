@@ -157,8 +157,6 @@ fn a_group_is_waited_for_and_stopped_when_it_lingers_or_outruns_its_time() {
     let long = Duration::from_secs(60);
     let done = group("exit 3", long);
     assert_eq!((done.status.code(), done.stopped), (Some(3), None));
-    // A process that ends within the grace time is not left behind.
-    assert_eq!(group("sleep 0.1 & exit 0", long).stopped, None);
 
     let left = group("sleep 60 & exit 0", long);
     assert_eq!(left.stopped, Some(Reason::ProcessLeftBehind));
@@ -191,6 +189,35 @@ fn waited(
     };
     let ended = wait_on_group(&mut child, &group, Duration::from_secs(3), clock);
     (ended, child.stopped)
+}
+
+#[test]
+fn a_process_that_ends_within_the_grace_time_is_not_left_behind() {
+    let dir = testkit::TempDir::new().unwrap();
+    a_lingering_group(dir.path());
+    let mut leader = Fake {
+        ends: 2,
+        stopped: false,
+    };
+    let group = Group {
+        id: 7,
+        proc: dir.path(),
+        kill: |_| Err(io::Error::other("killed")),
+    };
+    // Each pause is one grace time long. The leader ends after the
+    // first, its process after the look at the end of the second.
+    let mut pauses = 0;
+    let clock = || {
+        pauses += 1;
+        if pauses == 3 {
+            std::fs::remove_dir_all(dir.path().join("1")).unwrap();
+        }
+        GRACE * pauses
+    };
+
+    let ended = wait_on_group(&mut leader, &group, Duration::from_secs(60), clock).unwrap();
+
+    assert_eq!(ended.stopped, None);
 }
 
 #[test]
