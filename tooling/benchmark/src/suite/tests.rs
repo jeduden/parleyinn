@@ -137,6 +137,39 @@ fn the_session_start_handler_is_timed_building_a_restore_block_too() {
 }
 
 #[test]
+fn both_hook_handlers_are_timed_over_a_home_that_recorded_many_runs() {
+    for (name, hook, requirement, coverage) in [
+        (
+            "hook_session_start_many_runs",
+            "SessionStart",
+            "NFR-02",
+            Coverage::Target,
+        ),
+        (
+            "hook_user_prompt_submit_many_runs",
+            "UserPromptSubmit",
+            "NFR-01",
+            Coverage::Floor,
+        ),
+    ] {
+        let b = SUITE.iter().find(|b| b.name == name).unwrap();
+
+        assert_eq!(
+            (b.requirement, b.coverage, b.args),
+            (requirement, coverage, &["hook", hook][..])
+        );
+        assert_eq!(
+            b.fixture,
+            Fixture::RecordedRuns {
+                hook,
+                runs: RECORDED_RUNS,
+                lines: RECORDED_LINES,
+            }
+        );
+    }
+}
+
+#[test]
 fn a_planned_checks_tool_call_is_timed_over_nfr_01s_generated_worktree_a_floor() {
     for (name, hook) in [
         ("hook_pre_tool_use_planned_check", "PreToolUse"),

@@ -427,7 +427,7 @@ pub const RELEASE: &str = "quarantine_release";
 pub fn device_writers(store: &Store, room: RoomId) -> Result<Vec<WriterId>, AdminError> {
     let mut found = Vec::new();
     let mut replaced = BTreeMap::new();
-    for seat in store.seats()? {
+    for seat in store.device_seats()? {
         if seat.room != room || !is_device_seat(&seat) {
             continue;
         }

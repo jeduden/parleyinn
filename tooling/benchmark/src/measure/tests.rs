@@ -65,11 +65,14 @@ fn time_benchmark_times_each_benchmark_over_its_fixture() {
     let (program, _) = quiet();
     let shared = Shared::default();
     // A planned check's fixture needs a core that plans: see below. A
-    // restore block's needs one that pins: see its own tests.
+    // restore block's needs one that pins: see its own tests. One of
+    // recorded runs needs one that ingests: see below.
     for b in SUITE.iter().filter(|b| {
         !matches!(
             b.fixture,
-            Fixture::PlannedCheck { .. } | Fixture::RestoreBlock { .. }
+            Fixture::PlannedCheck { .. }
+                | Fixture::RestoreBlock { .. }
+                | Fixture::RecordedRuns { .. }
         )
     }) {
         let b = *b;
@@ -320,6 +323,65 @@ pub(super) fn stand_in(dir: &Path, body: &str) -> std::path::PathBuf {
     std::fs::write(&core, format!("#!/bin/sh\n{body}\n")).unwrap();
     std::fs::set_permissions(&core, std::fs::Permissions::from_mode(0o755)).unwrap();
     core
+}
+
+/// The benchmark of the `UserPromptSubmit` handler over many runs, over
+/// 2 runs of 1 line.
+#[cfg(unix)]
+fn small_recorded() -> Benchmark {
+    Benchmark {
+        fixture: Fixture::RecordedRuns {
+            hook: "UserPromptSubmit",
+            runs: 2,
+            lines: 1,
+        },
+        ..*SUITE
+            .iter()
+            .find(|b| b.name == "hook_user_prompt_submit_many_runs")
+            .unwrap()
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_hook_over_many_runs_starts_on_a_copy_of_one_home_that_recorded_them() {
+    let dir = testkit::TempDir::new().unwrap();
+    // The hook exits 0 only over a home as the ingest left it, and
+    // marks its own copy.
+    let core = stand_in(
+        dir.path(),
+        &format!(
+            r#"case "$1" in
+ingest) mkdir "$PARINN_HOME"
+   ls "$HOME"/.claude/projects/*/ | wc -l >> '{0}/ingests'; : > "$PARINN_HOME/recorded" ;;
+hook) test -f "$PARINN_HOME/recorded" && test ! -f "$PARINN_HOME/hooked" || exit 1
+   : > "$PARINN_HOME/hooked" ;;
+esac"#,
+            dir.path().display()
+        ),
+    );
+    let shared = Shared::default();
+
+    for _ in 0..2 {
+        time_benchmark(&core, &small_recorded(), DEADLINE, &shared).unwrap();
+    }
+
+    let ingests = std::fs::read_to_string(dir.path().join("ingests")).unwrap();
+    assert_eq!(ingests.trim(), "2", "one ingest, of 2 transcripts");
+}
+
+#[cfg(unix)]
+#[test]
+fn runs_that_cannot_be_recorded_fail_naming_the_benchmark() {
+    let dir = testkit::TempDir::new().unwrap();
+    let core = stand_in(dir.path(), "exit 3");
+
+    let err = time_benchmark(&core, &small_recorded(), DEADLINE, &Shared::default()).unwrap_err();
+
+    assert!(
+        err.starts_with("prepare the fixture of hook_user_prompt_submit_many_runs: "),
+        "{err}"
+    );
 }
 
 /// A core's stand-in that plans as the core does, `result-receipt
