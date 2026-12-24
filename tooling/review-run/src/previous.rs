@@ -451,10 +451,11 @@ fn settle_of(args: &[String]) -> Result<String, Usage> {
     let settled = Raised::parse(&read(&raised)?)
         .map_err(|e| format!("{raised}: {e}"))?
         .settle(&Rulings::read(&rulings)?);
-    let text = serde_json::to_string_pretty(&settled.outcome)
-        .map_err(|e| format!("encode the outcome: {e}"))?;
     let out = format!("{dir}/outcome.json");
-    fs::write(&out, format!("{text}\n")).map_err(|e| format!("write {out}: {e}"))?;
+    serde_json::to_string_pretty(&settled.outcome)
+        .map_err(std::io::Error::from)
+        .and_then(|text| fs::write(&out, text + "\n"))
+        .map_err(|e| format!("write {out}: {e}"))?;
 
     Ok(format!(
         "verdict={}\n{}",
