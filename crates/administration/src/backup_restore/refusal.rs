@@ -24,8 +24,8 @@ pub enum Refusal {
         writer: WriterId,
         first: Seq,
         last: Seq,
-        /// The writer's seat, when the events hold a principal act: only a
-        /// purge of its room or author erases one.
+        /// The writer's seat, when the events hold a principal act or a
+        /// create room act: only a purge of its room or author erases one.
         author: Option<SeatId>,
     },
     /// The copy holds another seat, room or seat certificate for `writer`
@@ -126,7 +126,7 @@ impl fmt::Display for Refusal {
                 let asked = match author {
                     None => format!("--range {range} first, which cannot be undone"),
                     Some(seat) => format!(
-                        "--author {seat} first, as a principal act is in it, which cannot be \
+                        "--author {seat} first, as an act is in it, which cannot be \
                          undone and erases everything that seat wrote here, pin texts included, \
                          not {range} alone"
                     ),

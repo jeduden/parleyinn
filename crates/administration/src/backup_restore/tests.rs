@@ -12,7 +12,7 @@ use store::{IngestedRun, NewEvent, Reinstate, StoreError, StoredSeat};
 use testkit::TempDir;
 
 use super::*;
-use crate::act::{Act, Class, event, record};
+use crate::act::{Act, Class, event, record, record_in};
 use crate::home::Home;
 use crate::node_identity::IdentitySource;
 use crate::purge::{self, Reason, Scope, Selected};
@@ -185,6 +185,14 @@ impl Fixture {
             priority: 1,
             text: text.to_owned(),
         })
+    }
+
+    /// Creates a room titled `title` here; gives back this node's device
+    /// seat in it.
+    pub(super) fn room(&mut self, title: &str) -> StoredSeat {
+        self.node
+            .create_room(&self.home, &mut self.store, title, &mut OsEntropy)
+            .unwrap()
     }
 
     /// Purges what `scope` holds here, as `parinn purge` does; gives back
@@ -385,6 +393,26 @@ fn the_pins_of_another_node_that_qualify_are_named() {
     a.reinstate(&copy);
     let second = ready(a.plan(&copy));
     assert_eq!(named(&second), named(&first), "held here, and no pin here");
+}
+
+/// PIN-10: no run has a seat in a created room yet, so its pins restore
+/// nowhere, on the copy's node neither.
+#[test]
+fn a_pin_of_a_room_the_copy_s_node_created_is_not_named() {
+    let (a, mut b) = (fixture("a"), fixture("b"));
+    let personal = b.pin("constraint", "never push");
+    let seat = b.room("release");
+    let pin = Act::PinAdd {
+        room: seat.room.to_string(),
+        pin_type: "constraint".to_owned(),
+        priority: 1,
+        text: "of the created room".to_owned(),
+    };
+    record_in(&mut b.store, seat.writer, &pin, &[], &mut OsEntropy).unwrap();
+    let copy = b.copy();
+
+    assert_eq!(named(&ready(a.plan(&copy))), [(personal, "never push")]);
+    assert_eq!(named(&ready(b.plan(&copy))), []);
 }
 
 #[test]

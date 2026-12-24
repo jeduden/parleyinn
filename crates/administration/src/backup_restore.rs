@@ -146,13 +146,12 @@ fn pins_not_restoring(store: &Store, node: &Node, copy: &Store) -> Result<Vec<Pi
     Ok(found)
 }
 
-/// The device seats in `copy` that no other one of their room replaced:
-/// each is its node's own when the copy was taken, and a node restores
-/// the pins of that one alone (PIN-10). One said to be replaced from
+/// The device seats in `copy` that lie in their node's personal room and
+/// that no other one of it replaced: each is its node's own when the copy
+/// was taken, and a node restores the pins of that one alone (PIN-10). One said to be replaced from
 /// another room is not (REC-24).
 fn current_device_seats(copy: &Store) -> Result<Vec<StoredSeat>, AdminError> {
-    let mut seats = copy.seats()?;
-    seats.retain(origin::is_device_seat);
+    let mut seats = origin::personal_device_seats(copy)?;
     let mut replaced = BTreeSet::new();
     for seat in &seats {
         let first = node_identity_change(copy, seat.writer)?;
@@ -164,12 +163,11 @@ fn current_device_seats(copy: &Store) -> Result<Vec<StoredSeat>, AdminError> {
     Ok(seats)
 }
 
-/// The writers of each node's device seats in `copy`: those of one room,
-/// as every device seat a node ever has lies in its personal room.
+/// The writers of each node's device seats in `copy` that lie in its
+/// personal room, whose logs hold its quarantines and tombstones.
 fn nodes(copy: &Store) -> Result<Vec<Vec<WriterId>>, AdminError> {
-    let seats = copy.seats()?;
-    let devices = seats.iter().filter(|s| origin::is_device_seat(s));
-    let rooms: BTreeSet<_> = devices.map(|s| s.room).collect();
+    let seats = origin::personal_device_seats(copy)?;
+    let rooms: BTreeSet<_> = seats.iter().map(|s| s.room).collect();
 
     rooms
         .into_iter()

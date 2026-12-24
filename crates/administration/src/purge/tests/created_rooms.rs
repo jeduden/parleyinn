@@ -78,6 +78,30 @@ fn a_range_a_writer_and_a_class_scope_still_keep_a_created_rooms_act() {
     }
 }
 
+/// ADM-06: a purge erases a created room's title, and nothing of the
+/// personal room's create room act, which holds no text.
+#[test]
+fn a_scope_takes_a_create_room_act_only_where_it_holds_text() {
+    let mut f = fixture();
+    let seat = created(&mut f);
+    let device = f.node.device_writer();
+    // The device seat's log holds the key event, then the act.
+    let act = Reinstate {
+        writer: device,
+        first: seq(2),
+        last: seq(2),
+    };
+    let title = Reinstate {
+        writer: seat.writer,
+        first: Seq::FIRST,
+        last: Seq::FIRST,
+    };
+    let personal = Scope::Room(f.node.personal_room());
+
+    assert!(!takes(&f.store, &personal, &[act]).unwrap());
+    assert!(takes(&f.store, &Scope::Room(seat.room), &[title]).unwrap());
+}
+
 /// A tombstone keeps a create room act beside principal acts, and what
 /// reads principal acts reads none of it.
 #[test]

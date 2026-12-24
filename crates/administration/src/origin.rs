@@ -269,6 +269,17 @@ pub(crate) fn device_keys(store: &Store) -> Result<Vec<PublicKey>, StoreError> {
     Ok(device_seats(store)?.into_iter().map(|s| s.key).collect())
 }
 
+/// The device seats in `store` that lie in their node's personal room, by
+/// writer id: each whose log holds its key's inception. One in a room its
+/// principal created holds none (LANE-35).
+pub(crate) fn personal_device_seats(store: &Store) -> Result<Vec<StoredSeat>, StoreError> {
+    let personal: BTreeSet<WriterId> = device_seats(store)?.iter().map(|s| s.writer).collect();
+    let mut seats = store.device_seats()?;
+    seats.retain(|seat| personal.contains(&seat.writer));
+
+    Ok(seats)
+}
+
 /// The device seats in `store` whose logs hold their key's inception.
 fn device_seats(store: &Store) -> Result<Vec<DeviceSeat>, StoreError> {
     let mut found = Vec::new();

@@ -485,8 +485,8 @@ pub fn select(store: &Store, scope: &Scope) -> Result<Selected, AdminError> {
 }
 
 /// Whether a purge of `scope` in `store` would erase content of an event
-/// in one of `ranges`. A principal act that holds its structural fields
-/// alone has none to erase: its tombstone keeps every one of them.
+/// in one of `ranges`. A principal act or a create room act that holds its
+/// structural fields alone has none to erase.
 ///
 /// # Errors
 ///
@@ -513,16 +513,14 @@ pub(crate) fn takes(
 }
 
 /// Whether a purge of `event` of `writer`, whose content is held, loses
-/// any of it: of a principal act, what is not its structure.
+/// any of it: of an act its tombstone keeps the structure of, its text.
 fn loses_content(store: &Store, writer: WriterId, event: &RangeEvent) -> Result<bool, AdminError> {
-    if event.kind != EventKind::PrincipalAct {
+    if !kept::ACTS.contains(&event.kind) {
         return Ok(true);
     }
-    let act = store.event(Address::new(writer, event.seq))?;
+    let act = content_of(store, writer, event)?;
 
-    Ok(act
-        .and_then(|s| s.content)
-        .is_some_and(|content| kept::structural(&content) != content))
+    Ok(act.is_some_and(|content| kept::holds_text(&content)))
 }
 
 /// The writers `scope` may hold an event of: a time window's and a
