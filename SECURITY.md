@@ -38,9 +38,8 @@ Maintainers handle a report by the
 
 ## Supported versions
 
-ParleyInn has not shipped a release yet. From the first release on,
-security fixes are backported to the latest minor release. Older
-minor releases get no fixes; upgrade to the latest.
+Security fixes are backported to the latest minor release. Older minor
+releases get no fixes; upgrade to the latest.
 
 ## Purged content
 
