@@ -132,7 +132,7 @@ Feature: Peer network (PEER)
     And each peer's state, applied, refused or unreachable, is audited, counted and shown
     And the room view says "b" kept its copy
     And a quarantine request travels to the peers the same way, and a peer's principal applies it by a principal act of the class of the quarantine it applies
-    And a purge by seat or by principal travels to the peers the same way, and each node that applies it records the purge in its audit log with its scope and ranges
+    And a purge by seat or by principal travels to the peers the same way, and each node that applies it records the purge in its audit log in one entry for each range, naming the scope and that range
 
   @PEER-12 @P2 @I4 @I8 @pending
   Scenario: a blind peer stores and serves a room it cannot read

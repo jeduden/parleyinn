@@ -25,7 +25,7 @@ use std::collections::BTreeSet;
 use std::ops::Deref;
 
 use record::id::Seq;
-use store::Store;
+use store::{Store, StoredSeat};
 
 use super::{Pin, Version, change, intents_first, restores};
 use crate::AdminError;
@@ -69,12 +69,27 @@ pub fn qualifying(
     node: &Node,
     acts: &[Recorded],
 ) -> Result<QualifyingPins, AdminError> {
-    let before = replaced_seats_acts(store, node)?;
+    let writer = WriterFacts::of_device_seat(node);
+    let before = replaced_seats_acts(store, &writer)?;
 
-    Ok(QualifyingPins(by_acts(
-        before.iter().chain(acts),
-        &WriterFacts::of_device_seat(node),
-    )))
+    Ok(QualifyingPins(by_acts(before.iter().chain(acts), &writer)))
+}
+
+/// The pins in `copy`, a backup's store, that qualify on the node whose
+/// device seat `seat` is, each as [`qualifying()`] gives it. They are no
+/// [`QualifyingPins`]: another node's pins, or this node's of another
+/// time, go in no restore block here (I2).
+///
+/// # Errors
+///
+/// Fails when the store does.
+pub(crate) fn qualifying_in_copy(copy: &Store, seat: &StoredSeat) -> Result<Vec<Pin>, AdminError> {
+    let writer = WriterFacts::of_seat(seat, None);
+    let before = replaced_seats_acts(copy, &writer)?;
+    let devices = quarantine::device_writers(copy, seat.room)?;
+    let own = acts_in(copy, &devices, seat.writer)?;
+
+    Ok(by_acts(before.iter().chain(&own), &writer))
 }
 
 /// The pins of `qualifying`, whose acts are in `writer`, that restore by a
@@ -93,15 +108,15 @@ pub fn removed_from_restore_block<'a>(
         .collect()
 }
 
-/// The principal acts of each device seat that `node`'s replaced. A node
-/// whose identity never changed has none, which the first event of its
-/// device seat's writer tells.
-fn replaced_seats_acts(store: &Store, node: &Node) -> Result<Vec<Recorded>, AdminError> {
-    let current = node.device_writer();
+/// The principal acts of each device seat that the one `writer` is of
+/// replaced. A node whose identity never changed has none, which the
+/// first event of its device seat's writer tells.
+fn replaced_seats_acts(store: &Store, writer: &WriterFacts) -> Result<Vec<Recorded>, AdminError> {
+    let current = writer.writer;
     if quarantine::node_identity_change(store, current)?.is_none() {
         return Ok(Vec::new());
     }
-    let devices = quarantine::device_writers(store, node.personal_room())?;
+    let devices = quarantine::device_writers(store, writer.room)?;
     let mut acts = Vec::new();
     for replaced in devices.iter().filter(|d| **d != current) {
         acts.extend(acts_in(store, &devices, *replaced)?);

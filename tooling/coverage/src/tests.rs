@@ -1,6 +1,6 @@
 //! A fake [`Host`] the unit tests drive the measurement with.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
 
@@ -8,12 +8,15 @@ use crate::Host;
 
 /// Records every command and file, answers `cargo metadata` and each
 /// `llvm-cov report` from what it was given, and fails the first call
-/// whose words contain `fail_on`.
+/// whose words contain `fail_on`, and one call alone that is
+/// `fail_once`. A captured command prints `stderr`.
 #[derive(Debug, Default)]
 pub(crate) struct FakeHost {
     pub metadata: String,
     pub reports: RefCell<VecDeque<String>>,
     pub fail_on: Option<&'static str>,
+    pub fail_once: Cell<Option<&'static str>>,
+    pub stderr: String,
     pub calls: RefCell<Vec<String>>,
     pub files: RefCell<BTreeMap<PathBuf, String>>,
     pub sources: Vec<(PathBuf, String)>,
@@ -23,6 +26,10 @@ pub(crate) struct FakeHost {
 impl FakeHost {
     fn call(&self, words: String) -> Result<(), String> {
         self.calls.borrow_mut().push(words.clone());
+        if self.fail_once.get() == Some(words.as_str()) {
+            self.fail_once.set(None);
+            return Err(format!("{words}: exit status: 1"));
+        }
         match self.fail_on {
             Some(needle) if words.contains(needle) => Err(format!("{words}: exit status: 1")),
             _ => Ok(()),
@@ -41,6 +48,14 @@ impl Host for FakeHost {
             return Ok(self.metadata.clone());
         }
         Ok(self.reports.borrow_mut().pop_front().unwrap_or_default())
+    }
+
+    fn cargo_captured(&self, args: &[String]) -> Result<(String, String), String> {
+        Ok((self.cargo_output(args)?, self.stderr.clone()))
+    }
+
+    fn warn(&self, text: &str) {
+        self.calls.borrow_mut().push(format!("warn {text}"));
     }
 
     fn write(&self, path: &Path, text: &str) -> Result<(), String> {

@@ -81,6 +81,11 @@ exactly one kind (LANE-31).
   Applying a quarantine request takes the class of the quarantine it applies
   (PEER-11). Every principal act a requirement names is classed here, and
   OWN-11 follows and classes the rest.
+- **Owed audit entry**: An audit entry recorded together with the principal act
+  it names, for the audit log that [Counter](trust-and-flow.md) defines: one for
+  an act, or one for each range a purge purged (ADM-07). It stays owed until it
+  is struck off, once the audit log holds it, flushed to disk; `parinn doctor`
+  fails while there is one (OPS-07).
 - **Forge reply**: A widening principal act of a person, taken after a
   principal surface shows the exact post their own device seat wrote, the
   target forge review or issue item, and the forge account that will send it.

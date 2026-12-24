@@ -38,7 +38,7 @@ use std::collections::BTreeMap;
 use record::event::{EventKind, Provenance};
 use record::id::{Address, RoomId, SeatId, Seq, WriterId};
 use serde_json::{Value, json};
-use store::{Store, Stored};
+use store::{Store, Stored, StoredSeat};
 
 use crate::AdminError;
 use crate::node::Node;
@@ -236,6 +236,18 @@ impl WriterFacts {
             run: None,
         }
     }
+
+    /// What a selector reads of the writer of `seat`, which records
+    /// `run`.
+    #[must_use]
+    pub(crate) fn of_seat(seat: &StoredSeat, run: Option<String>) -> Self {
+        Self {
+            writer: seat.writer,
+            room: seat.room,
+            seat: seat.seat,
+            run,
+        }
+    }
 }
 
 /// What a selector reads of one event.
@@ -389,7 +401,9 @@ impl Selector {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Active {
     pub selector: Selector,
-    /// The seq of the act in the device seat's writer.
+    /// The device seat's writer, whose log holds the act.
+    pub writer: WriterId,
+    /// The seq of the act in that log.
     pub act: Seq,
     pub reason: String,
 }
@@ -414,7 +428,7 @@ pub const RELEASE: &str = "quarantine_release";
 pub fn device_writers(store: &Store, room: RoomId) -> Result<Vec<WriterId>, AdminError> {
     let mut found = Vec::new();
     let mut replaced = BTreeMap::new();
-    for seat in store.seats()? {
+    for seat in store.device_seats()? {
         if seat.room != room || !is_device_seat(&seat) {
             continue;
         }
@@ -476,6 +490,7 @@ impl QuarantineSet {
                 match act["act"].as_str() {
                     Some(ADD) => active.push(Active {
                         selector,
+                        writer: *device,
                         act: seq,
                         reason: act["reason"].as_str().unwrap_or_default().to_owned(),
                     }),
@@ -602,12 +617,9 @@ impl<'s> Quarantine<'s> {
         if let Some(known) = self.writers.borrow().get(&writer) {
             return Ok(known.clone());
         }
-        let facts = self.store.seat(writer)?.map(|seat| WriterFacts {
-            writer,
-            room: seat.room,
-            seat: seat.seat,
-            run: self.runs.get(&writer).cloned(),
-        });
+        let seat = self.store.seat(writer)?;
+        let run = self.runs.get(&writer).cloned();
+        let facts = seat.map(|seat| WriterFacts::of_seat(&seat, run));
         self.writers.borrow_mut().insert(writer, facts.clone());
 
         Ok(facts)

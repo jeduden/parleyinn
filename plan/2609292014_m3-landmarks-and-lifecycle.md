@@ -221,10 +221,10 @@ adjacent closed segments into one, so a writer holds far fewer than 48.
 
 `parinn backup create` without keys, and `parinn backup restore` as a
 widening principal act that verifies the copy, then reinstates it as
-received events. It refuses a claimed writer of this node and a second
-event at one seq, each recorded as a segment refusal event (REC-21).
-ADM-06 in part, PRV-09's and PEER-10's restore refusals, SEC-10's backup
-clause, VIEW-09 in part.
+received events. It refuses a claimed writer of this node, until phase 11,
+and a second event at one seq, each recorded as a segment refusal event
+(REC-21). ADM-06 in part, PRV-09's and PEER-10's restore refusals, SEC-10's
+backup clause, VIEW-09 in part.
 
 So far `parinn backup create DIR` has landed. It writes the store, its
 search index and payloads included, and the audit log into a new
@@ -236,15 +236,56 @@ list clause). At a terminal, the principal's search and expand read any
 room this node holds, as a room the backup restore reinstates will be
 one (VIEW-09 in part, RCL-08). Another node's log replaces no key of
 this node's from a room of its own (REC-24 in part). A second event at
-one seq refused again is audited and counted again (REC-21). Still open
-are the structural backup event PRV-01 names, `parinn backup restore`,
-the round trip and both restore refusals.
+one seq refused again is audited and counted again (REC-21).
+
+The store and administration parts of `parinn backup restore` have landed
+too. Nothing calls them until the command does, so no scenario comes off
+`@pending` with them. One transaction reinstates the events, records the
+principal act and an arrival event for each range, and commits only when
+the home passes `verify`. The arrival event, PRV-13 in part, moves here
+from phase 11.
+
+These causes refuse the whole backup restore:
+
+- a quarantine in force in the copy that this node does not hold, or a
+  run quarantined here by name alone;
+- a tombstone of the copy over content still held here, or a purge act
+  here that covers events of the copy;
+- another seat certificate for a writer held here, or more of this node's
+  personal room;
+- an event that cites one this node would not hold;
+- two writers that share a search index slot.
+
+Two refusals take one segment each: a second event at one seq, and a
+claimed writer of this node. The second is interim. PRV-09 exempts a
+writer a backup restore reinstates.
+
+Still open:
+
+- the command, which records each refused segment and audits and counts
+  every refusal;
+- the copy's audit chain;
+- the structural backup event PRV-01 names;
+- the round trip.
 
 ## Phase 11: Backup restore keeps every later removal
 
 Reapply purges, quarantines, unpins and tightenings, start new seats and
-writers, keep the copy's audit log read-only and record the arrival and
-`minted anew` events. ADM-06, the rest of ADM-07 and SEC-31, ADM-14.
+writers, keep the copy's audit log read-only and record the `minted anew`
+events. ADM-06, the rest of ADM-07 and SEC-31, ADM-14.
+
+It also takes up what phase 10 leaves:
+
+- new seats and writers replace the interim refusals of claimed writers
+  and of this node's personal room, and never reuse a `seq`;
+- cut acts and neutral acts of the copy are kept;
+- the rooms of another node's copy count as foreign (OQ-48, OQ-45);
+- origin is read from arrival events (PRV-13);
+- the run names and the purged transcript line positions of reinstated
+  writers are kept.
+
+Open for the stakeholder: is PRV-09's refusal of a backup restore's events
+(§12.2) meant to last?
 
 ## Phase 12: Uninstall offers purge
 
