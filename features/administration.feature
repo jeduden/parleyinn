@@ -13,7 +13,7 @@ Feature: Administration and lifecycle (ADM)
     And the plugin manifest registers the MCP server "parinn mcp"
     And the bundle carries the parinn core executable for each supported platform
 
-  @ADM-02 @P0 @I7 @I6 @pending
+  @ADM-02 @P0 @I7 @I6 @I1 @pending
   Scenario: install asks before every change, and uninstall needs a terminal, changes nothing when turning capture off is refused, records turning capture off before it removes the hook registrations, and lists, offers and audits every artifact
     Given an isolated ParleyInn home
     And a Claude Code settings file with unrelated user entries
@@ -26,14 +26,17 @@ Feature: Administration and lifecycle (ADM)
     And every run on the node now blocks the residual risks
     When the person runs "parinn uninstall" at a terminal and keeps only the device key
     Then before it made any change, it showed a diff of every harness configuration change and that it turns capture off
-    And before it removed the hook registrations, it recorded the widening principal act turning capture off
-    And from then on the hook handlers and the MCP server of a harness session already running record none of its runs' events, while its restore blocks still hold the qualifying pins
+    And before it removed the hook registrations, it recorded the widening principal act turning capture off, which the audit log notes
+    And from then on the hook handlers and the MCP server of a harness session already running record none of its runs' events, while its restore blocks still hold the qualifying pins and that MCP server still serves each tool call, under no run, and records each recall
     And the output lists the hook, plugin and MCP registrations, seat and device keys and every other file ParleyInn wrote outside the store, each with an offer to remove it, and offers purge as the only removal of the store's content
     And the settings file is byte-identical to the one before install
     And an audit entry names the device key as left in place
     And "parinn status", and "parinn install --scope user --yes" run again, say that capture is off and name "parinn capture on"
     When the person runs "parinn capture on" at a terminal
-    Then the cut principal act turning capture on is recorded, and that MCP server records its runs' events again, from where it stopped
+    Then the cut principal act turning capture on is recorded, which the audit log notes, and that MCP server records its runs' events again, from where it stopped
+    And "parinn ingest --all" records the transcript of a harness session that started while capture was off
+    When the core can no longer read whether capture is on
+    Then a hook handler holds nothing, an MCP server that starts then ingests nothing, one that runs goes by what it read last, and "parinn install" says so, each audited and counted as "capture_unread"
 
   @ADM-03 @P0 @I7
   Scenario: the harness's managed settings are detected and never written, and the managed install path creates the personal room

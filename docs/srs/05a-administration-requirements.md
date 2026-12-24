@@ -22,7 +22,7 @@ handlers and MCP server, together with the core executable.
 
 - Pri: P0
 - Ver: T
-- Traces: I7, I6
+- Traces: I7, I6, I1
 
 `parinn install` MUST display a diff of every harness configuration change and
 require confirmation or `--yes`.
@@ -43,20 +43,29 @@ offer to remove each, reverse exactly the harness configuration changes
 `install` made, and audit what it left.
 It MUST show each of those changes, and that it turns capture off, before it
 makes any.
-Capture is on until a principal act turns it off, and again once a later one
-turns it on; an act turning it off, being widening, has no effect after a node
-identity change or a backup restore until the principal takes it there again
-(ADM-06).
-While it is off, however ParleyInn was installed, this node's hook handlers and
-MCP servers, those already running included, MUST record none of its runs'
-events, whatever REC-13 and REC-19 ask; a hook handler MUST still return its
-restore block, and an MCP server MUST serve each tool call under no run, as
-before it holds a session binding, rather than refuse it under PRV-14.
-What stays unrecorded MUST NOT be audited or counted call by call: `parinn
-status` and `parinn install` MUST say that capture is off and name the command
+Capture is on until a principal act turns it off or pauses it (§9.5), and again
+once a later one turns it on, the audit log noting each; an act turning it off
+or pausing it, being widening, has no effect after a node identity change or a
+backup restore until the principal takes it there again (ADM-06).
+While capture is off, however ParleyInn was installed, this node's hook handlers
+and MCP servers, those already running included, MUST record none of its runs'
+events, whatever REC-13, REC-19 and PRV-08 ask.
+A hook handler MUST still return its restore block, and an MCP server MUST still
+serve each tool call, under no run (PRV-14), and record each recall (RCL-07).
+What an agent sees or produces meanwhile stays in its harness session's
+transcripts, so it is not lost (I1): once capture is on again, live ingest MUST
+record each transcript from its ingest position on, and `parinn ingest` MUST
+record those of a harness session that started meanwhile (REC-22).
+A hook observation, its prompt commitment included, is ParleyInn's own, neither
+seen nor produced by an agent; none is made meanwhile, so no prompt typed then
+counts as matched (PRV-08).
+Not recording is what the act asks for, no dropped operation (OPS-01), so it
+MUST NOT be audited or counted call by call; `parinn install`, and `parinn
+status` even when it fails, MUST say that capture is off and name the command
 that turns it on (I6).
-Once capture is on again, live ingest MUST resume at each ingest position, and
-so record what a harness session wrote meanwhile (I1).
+When ParleyInn cannot read whether capture is on, a hook handler MUST hold
+nothing, an MCP server MUST go by what it read last and ingest nothing before
+its first read, and `parinn install` MUST say so, each audited and counted (I6).
 
 ### ADM-03
 
