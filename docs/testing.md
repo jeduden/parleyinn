@@ -32,12 +32,12 @@ agents' own tests are in [review-evaluation.md](review-evaluation.md).
 ## Coverage and shape
 
 `cargo run -p coverage` measures the pyramid in one run. It runs
-[cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov) once per
-test layer, over one build, and prints line coverage per crate for
-each test layer and for all of them. It counts the tests in each test
-layer too, scenarios included, and writes each layer's lcov to
-`target/coverage/`; `--layer NAME` writes one layer's, and `--merge`
-reads them back. Install `cargo-llvm-cov@0.9.1` first, with cargo.
+[cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov) once per test
+layer, over one build, and prints each crate's line coverage for each layer
+and for all of them, and the tests in each, scenarios included. It writes
+each layer's lcov to `target/coverage/`; `--layer NAME` writes one layer's,
+`--merge` reads them back, and `--crate NAME` holds one crate to its unit
+floor by its own unit tests. Install `cargo-llvm-cov@0.9.1` first, with cargo.
 
 The policy lives in [Cargo.toml](../Cargo.toml) under
 `[workspace.metadata.coverage]`, and the run fails when a crate falls
