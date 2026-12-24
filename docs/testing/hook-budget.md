@@ -110,8 +110,9 @@ The confined row cannot also require that no overrun was counted. The
 confinement alone can reach the core's own 50 ms stop. The absolute
 budget is held on the unconfined release core instead. The benchmark
 suite's hook samples (`hook_session_start`,
-`hook_session_start_restore_block`, `hook_session_end`,
-`hook_user_prompt_submit`, `hook_pre_tool_use_planned_check`,
+`hook_session_start_restore_block`, `hook_session_start_many_runs`,
+`hook_session_end`, `hook_user_prompt_submit`,
+`hook_user_prompt_submit_many_runs`, `hook_pre_tool_use_planned_check`,
 `hook_post_tool_use_planned_check`)
 fail when the handler counted `hook_budget_exceeded` in the sample's
 home (ENG-15). On Linux, a planned check's sample whose handler left
@@ -129,6 +130,9 @@ restore block of 24 pins, each restored by its first version because one
 of the home's 50 quarantines covers its newest. It fails when the answer
 lacks a pin or holds a quarantined version. The suite makes that home
 through the core at a pseudo-terminal, so it needs util-linux `script`.
+`hook_session_start_many_runs` and `hook_user_prompt_submit_many_runs`
+time the two handlers over a home that recorded 300 runs, so a cost each
+recorded run adds to a hook shows.
 
 ## What proves the check
 

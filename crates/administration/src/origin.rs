@@ -82,7 +82,7 @@ impl KeySet {
         let mut device = None;
         // The rooms whose device seats begin with a change from the key.
         let mut replaced_in = BTreeSet::new();
-        for seat in store.seats()? {
+        for seat in store.device_seats()? {
             let Some(cert) = SeatCertificate::from_value(&seat.certificate)
                 .ok()
                 .filter(|c| c.seat_kind == SeatKind::Device && c.check().is_ok())
@@ -272,7 +272,7 @@ pub(crate) fn device_keys(store: &Store) -> Result<Vec<PublicKey>, StoreError> {
 /// The device seats in `store` whose logs hold their key's inception.
 fn device_seats(store: &Store) -> Result<Vec<DeviceSeat>, StoreError> {
     let mut found = Vec::new();
-    for seat in store.seats()? {
+    for seat in store.device_seats()? {
         let Some(cert) = SeatCertificate::from_value(&seat.certificate)
             .ok()
             .filter(|c| c.seat_kind == SeatKind::Device && c.check().is_ok())

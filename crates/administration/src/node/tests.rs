@@ -256,6 +256,16 @@ fn a_run_seat_is_certified_as_a_run_seat_and_no_ingest_seat_and_its_key_is_not_k
         seat.seat,
         SeatId::derive(&node.personal_room(), key.public().as_bytes())
     );
+    // The store tells the two seats apart by their certificates' kind.
+    let devices = store.device_seats().unwrap();
+    assert_eq!(
+        devices.iter().map(|s| s.writer).collect::<Vec<_>>(),
+        [node.device_writer()]
+    );
+    assert_eq!(
+        store.run_seat_writers(node.personal_room()).unwrap(),
+        [seat.writer]
+    );
     assert!(
         SeatKey::fetch(&files(&home), &Entry::seat(seat.seat))
             .unwrap_err()
