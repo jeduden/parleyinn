@@ -250,8 +250,21 @@ struct Edited {
     first: String,
 }
 
-/// Runs `parinn` with `args` at a terminal and fails unless it exits 0.
-fn succeeds(w: &mut World, args: &[&str]) -> Result<String, String> {
+/// Adds `text` as a pin of type `constraint` and returns the pin's
+/// address.
+pub(crate) fn pinned(w: &mut World, text: &str) -> Result<String, String> {
+    let shown = succeeds(w, &["pin", "add", text])?;
+
+    shown
+        .trim()
+        .strip_prefix("pinned at ")
+        .map(str::to_owned)
+        .ok_or_else(|| format!("no address in {shown:?}"))
+}
+
+/// Runs `parinn` with `args` at a terminal, fails unless it exits 0, and
+/// returns what the terminal shows.
+pub(crate) fn succeeds(w: &mut World, args: &[&str]) -> Result<String, String> {
     run_core_at_terminal(w, args)?;
     let out = last_run(w)?;
     if out.status.success() {
@@ -266,12 +279,7 @@ fn succeeds(w: &mut World, args: &[&str]) -> Result<String, String> {
 
 #[given(regex = r#"^a qualifying pin "([^"]*)" created at address A1·10$"#)]
 fn a_qualifying_pin(w: &mut World, text: String) -> Result<(), String> {
-    let shown = succeeds(w, &["pin", "add", &text])?;
-    let address = shown
-        .trim()
-        .strip_prefix("pinned at ")
-        .ok_or_else(|| format!("no address in {shown:?}"))?
-        .to_owned();
+    let address = pinned(w, &text)?;
     let edited = w.section::<Edited>();
     edited.address = address;
     edited.first = text;

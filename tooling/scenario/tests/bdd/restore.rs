@@ -189,7 +189,7 @@ fn builder_takes_trusted_text(w: &mut World) -> Result<(), String> {
 }
 
 /// The restore block of the pin lines `pins`, byte for byte.
-fn expected(pins: &[&str]) -> String {
+pub(crate) fn expected(pins: &[&str]) -> String {
     let mut lines = vec!["<parinn-restore v=\"1\">".to_owned()];
     if !pins.is_empty() {
         lines.push("Pins your principal set, restored verbatim:".to_owned());
@@ -203,7 +203,7 @@ fn expected(pins: &[&str]) -> String {
 
 /// The restore block the `SessionStart` hook returns for a session of
 /// the run that began as `source`.
-fn restore_block_of(w: &mut World, source: &str) -> Result<String, String> {
+pub(crate) fn restore_block_of(w: &mut World, source: &str) -> Result<String, String> {
     let input = session_start(w, RUN, source)?;
     run_hook_in_a_harness(w, "SessionStart", &input)?;
     let out = last_run(w)?;

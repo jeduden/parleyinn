@@ -1,6 +1,8 @@
 //! The steps of SEC-12 and REC-17 that phase 14 of plan 2609292012
 //! carries: the selectors `parinn quarantine` takes, and the second half of
-//! the erasure steps, moved from `erasure.rs` to keep each file in its limit.
+//! the erasure steps, moved from `erasure.rs` to keep each file in its
+//! limit; and, by phase 17 of plan 2609292013, the class of a quarantine
+//! that removes a pin from a restore block (SEC-12).
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -11,13 +13,16 @@ use ::record::commitment::commit;
 use ::record::event::{EventKind, Provenance};
 use ::record::id::WriterId;
 use ::record::range::Range;
+use administration::act::{OpenRisks, open_residual_risks};
 use cucumber::{given, then};
 use serde_json::{Value, json};
 
 use crate::World;
+use crate::pins::{pinned, succeeds};
 use crate::record::{home, last_run, run_core, run_core_at_terminal};
 use crate::record_search::call_tool;
 use crate::record_transcript::ingest;
+use crate::restore::{expected, restore_block_of};
 use crate::security_redaction::{found_in_home, name_transcript};
 
 use crate::erasure::*;
@@ -285,21 +290,94 @@ fn matched_absent(w: &mut World) -> Result<(), String> {
     Ok(())
 }
 
+/// Fails if a landmark is recorded: none is built yet, so none can carry
+/// a quarantined event, nor be removed from a restore block.
+fn no_landmark(w: &mut World) -> Result<(), String> {
+    let landmarks = call_tool(w, "landmark_list", json!({}))?;
+    if !landmarks.is_error && landmarks.items().is_empty() {
+        return Ok(());
+    }
+
+    Err(format!(
+        "landmark_list answered {:?}, though no landmark is built yet",
+        landmarks.text
+    ))
+}
+
+/// The pin the scenario's person adds once its quarantine is recorded.
+const PIN: &str = "Never push directly to main; open a pull request.";
+
+/// Fails unless the restore block after a compaction is the text
+/// ParleyInn ships around `pins`, byte for byte.
+fn restore_block_holds(w: &mut World, pins: &[&str]) -> Result<(), String> {
+    let (block, wanted) = (restore_block_of(w, "compact")?, expected(pins));
+    if block == wanted {
+        return Ok(());
+    }
+
+    Err(format!("the restore block is {block:?}, not {wanted:?}"))
+}
+
+/// Fails unless the last quarantine recorded is an act of `class`.
+fn last_quarantine_is(w: &World, class: &str) -> Result<(), String> {
+    let (_, act) = last_act(w, "quarantine_add")?;
+    if act["class"] == class {
+        return Ok(());
+    }
+
+    Err(format!(
+        "the quarantine of {} is a {} act, not a {class} one",
+        act["selector"], act["class"]
+    ))
+}
+
 #[then(
     regex = r"^a quarantine that would remove a pin, a pin version or a landmark from a restore block takes effect only as a confirmed widening principal act$"
 )]
-fn no_pin_to_remove(w: &mut World) -> Result<(), String> {
-    // M1 records no pin and no landmark, so no quarantine here removes
-    // one from a restore block: the act is a cut act, and its widening
-    // twin (a pin or landmark in a restore block) has nothing to remove.
-    let pins = call_tool(w, "pin_list", json!({}))?;
-    let landmarks = call_tool(w, "landmark_list", json!({}))?;
-    if !pins.items().is_empty() || !landmarks.items().is_empty() {
-        return Err("a pin or a landmark is recorded, which a quarantine could remove".to_owned());
+fn removes_a_pin_only_as_a_widening_act(w: &mut World) -> Result<(), String> {
+    // What the scenario quarantined was in no restore block.
+    last_quarantine_is(w, "cut")?;
+    no_landmark(w)?;
+
+    // The room selector holds this pin too, but as a cut act it leaves a
+    // version recorded after it in the restore block.
+    let pin = pinned(w, PIN)?;
+    restore_block_holds(w, &[PIN])?;
+
+    let add = ["quarantine", "add", "--range", &pin];
+    refused_while_risks_are_open(w, &add)?;
+    restore_block_holds(w, &[PIN])?;
+
+    accept_risks(w)?;
+    succeeds(w, &add)?;
+    last_quarantine_is(w, "widening")?;
+    restore_block_holds(w, &[])?;
+
+    succeeds(w, &["quarantine", "release", "--range", &pin])?;
+    restore_block_holds(w, &[PIN])
+}
+
+/// Withdraws the risk acceptance and fails unless the quarantine `add`
+/// is then refused as a widening act is: it names each open residual risk
+/// and each run that leaves them open (OWN-12), and is not recorded.
+fn refused_while_risks_are_open(w: &mut World, add: &[&str]) -> Result<(), String> {
+    succeeds(w, &["risk-acceptance", "withdraw"])?;
+    er(w).accepted = false;
+    let before = last_act(w, "quarantine_add")?;
+    run_core_at_terminal(w, add)?;
+    let out = last_run(w)?;
+    let shown = String::from_utf8_lossy(&out.stdout).into_owned();
+    if out.status.success() {
+        return Err(format!("parinn {add:?} needed no risk acceptance: {shown}"));
     }
-    let (_, act) = last_act(w, "quarantine_add")?;
-    if act["class"] != "cut" {
-        return Err(format!("the quarantine is a {} act", act["class"]));
+    let OpenRisks { risks, runs } = open_residual_risks(&open(w)?).map_err(|e| e.to_string())?;
+    let risks = risks.iter().map(ToString::to_string);
+    let mut named = risks.chain(runs.iter().map(ToString::to_string));
+    if let Some(unnamed) = named.find(|n| !shown.contains(n)) {
+        return Err(format!("the refusal does not name {unnamed:?}: {shown}"));
+    }
+    if last_act(w, "quarantine_add")? != before {
+        return Err("the refused quarantine is recorded".to_owned());
     }
 
     Ok(())
