@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::error::Error;
+use std::mem::MaybeUninit;
 
 use key::KeyError;
 use key::random::OsEntropy;
@@ -466,7 +467,7 @@ const OTHER_HASH: &str = "UPDATE events AS e SET hash = (SELECT min(hash) FROM e
 struct Changing<'c>(&'c Copy);
 
 impl Entropy for Changing<'_> {
-    fn fill(&mut self, out: &mut [u8]) -> Result<(), KeyError> {
+    fn fill<'b>(&mut self, out: &'b mut [MaybeUninit<u8>]) -> Result<&'b mut [u8], KeyError> {
         self.0.sql(OTHER_HASH);
         OsEntropy.fill(out)
     }
@@ -537,7 +538,7 @@ fn a_store_that_fails_is_told_from_a_home_that_does_not_verify() {
 fn a_backup_restore_that_fails_changes_nothing() {
     struct Dry;
     impl Entropy for Dry {
-        fn fill(&mut self, _: &mut [u8]) -> Result<(), KeyError> {
+        fn fill<'b>(&mut self, _: &'b mut [MaybeUninit<u8>]) -> Result<&'b mut [u8], KeyError> {
             Err(KeyError::Entropy("dry".to_owned()))
         }
     }

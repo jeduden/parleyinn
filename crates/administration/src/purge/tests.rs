@@ -4,6 +4,7 @@ use crate::home::Home;
 use crate::node_identity::IdentitySource;
 use key::random::OsEntropy;
 use serde_json::json;
+use std::mem::MaybeUninit;
 use store::{Position, Reinstate, StoredSeat};
 use testkit::TempDir;
 
@@ -424,7 +425,10 @@ fn a_retention_purge_records_a_tombstone_and_no_act() {
 fn a_purge_that_cannot_draw_a_key_changes_nothing() {
     struct Dry;
     impl Entropy for Dry {
-        fn fill(&mut self, _: &mut [u8]) -> Result<(), key::KeyError> {
+        fn fill<'b>(
+            &mut self,
+            _: &'b mut [MaybeUninit<u8>],
+        ) -> Result<&'b mut [u8], key::KeyError> {
             Err(key::KeyError::Malformed("entropy".into()))
         }
     }

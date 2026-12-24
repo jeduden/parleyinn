@@ -1,4 +1,5 @@
 use std::error::Error as _;
+use std::mem::MaybeUninit;
 
 use super::*;
 use crate::key_store::FileKeyStore;
@@ -31,12 +32,12 @@ fn a_random_source_that_fails_for_either_seed_mints_no_key() {
     /// Supplies the fills left, then none.
     struct Left(u8);
     impl Entropy for Left {
-        fn fill(&mut self, _: &mut [u8]) -> Result<(), KeyError> {
+        fn fill<'b>(&mut self, buf: &'b mut [MaybeUninit<u8>]) -> Result<&'b mut [u8], KeyError> {
             self.0 = self
                 .0
                 .checked_sub(1)
                 .ok_or_else(|| KeyError::Entropy("dry".into()))?;
-            Ok(())
+            Ok(buf.write_copy_of_slice(&vec![self.0; buf.len()]))
         }
     }
 
