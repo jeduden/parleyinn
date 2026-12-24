@@ -17,26 +17,28 @@ use crate::live::{RunSeats, ingest_live};
 use crate::spans::Start;
 use crate::spans::tests::log;
 
-/// The transcript line of `session` making the `Agent` calls `ids`.
-fn agent_calls(session: &str, ids: &[&str]) -> Value {
+/// The transcript line of `harness_session` making the `Agent` calls
+/// `ids`.
+fn agent_calls(harness_session: &str, ids: &[&str]) -> Value {
     let calls: Vec<_> = ids
         .iter()
         .map(|id| json!({"type": "tool_use", "id": id, "name": "Agent"}))
         .collect();
-    json!({"type": "assistant", "sessionId": session, "message": {"content": calls}})
+    json!({"type": "assistant", "sessionId": harness_session, "message": {"content": calls}})
 }
 
-/// The report, in the transcript of `session`, that the call `call` got
-/// of the subagent `agent`.
-fn report(session: &str, call: &str, agent: &str) -> Value {
-    json!({"type": "user", "sessionId": session,
+/// The report, in the transcript of `harness_session`, that the call
+/// `call` got of the subagent `agent`.
+fn report(harness_session: &str, call: &str, agent: &str) -> Value {
+    json!({"type": "user", "sessionId": harness_session,
         "toolUseResult": {"status": "completed", "agentId": agent},
         "message": {"content": [{"type": "tool_result", "tool_use_id": call}]}})
 }
 
-/// A reply of the subagent `agent` of `session`, or of its main agent.
-fn reply(session: &str, agent: Option<&str>) -> Value {
-    json!({"type": "assistant", "sessionId": session, "agentId": agent,
+/// A reply of the subagent `agent` of `harness_session`, or of its main
+/// agent.
+fn reply(harness_session: &str, agent: Option<&str>) -> Value {
+    json!({"type": "assistant", "sessionId": harness_session, "agentId": agent,
         "message": {"content": []}})
 }
 
@@ -61,7 +63,7 @@ fn line_event(number: u64, line: &Value) -> NewEvent {
 
 /// Where the transcript of the subagent `a` of the harness session `s`
 /// lies.
-const CHILD: &str = "s/subagents/agent-a.jsonl";
+const SUBAGENT: &str = "s/subagents/agent-a.jsonl";
 
 /// A node in its own home, whose store holds nothing but what it is
 /// given.
@@ -107,14 +109,17 @@ impl Held {
         held
     }
 
-    /// Ingests the harness session `session`, whose foreground subagent
-    /// `a` reported, two lines of its main run and one of the
-    /// subagent's; the main run's writer.
-    fn ingest_reported(&self, session: &str) -> WriterId {
-        let lines = [agent_calls(session, &["c"]), report(session, "c", "a")];
-        let main = self.ingest(&format!("{session}.jsonl"), &lines);
-        let child = format!("{session}/subagents/agent-a.jsonl");
-        self.ingest(&child, &[reply(session, Some("a"))]);
+    /// Ingests `harness_session`, whose foreground subagent `a` reported,
+    /// two lines of its main run and one of the subagent's; the main
+    /// run's writer.
+    fn ingest_reported(&self, harness_session: &str) -> WriterId {
+        let lines = [
+            agent_calls(harness_session, &["c"]),
+            report(harness_session, "c", "a"),
+        ];
+        let main = self.ingest(&format!("{harness_session}.jsonl"), &lines);
+        let subagent = format!("{harness_session}/subagents/agent-a.jsonl");
+        self.ingest(&subagent, &[reply(harness_session, Some("a"))]);
 
         main
     }
@@ -159,16 +164,16 @@ impl Held {
         path
     }
 
-    /// Has `tracker` look for the run ends of `session` once, as after a
-    /// read of every transcript; whether one waits.
+    /// Has `tracker` look for the run ends of `harness_session` once, as
+    /// after a read of every transcript; whether one waits.
     fn call(
         &mut self,
         tracker: &mut Tracker,
-        session: &str,
+        harness_session: &str,
         entropy: &mut dyn Entropy,
     ) -> Result<bool, IngestError> {
-        let sessions = BTreeSet::from([session.to_owned()]);
-        tracker.record(&mut self.store, &self.node, &sessions, entropy)
+        let harness_sessions = BTreeSet::from([harness_session.to_owned()]);
+        tracker.record(&mut self.store, &self.node, &harness_sessions, entropy)
     }
 
     /// Has it look once, and again if a run end waits, which leaves none
@@ -176,12 +181,15 @@ impl Held {
     fn record(
         &mut self,
         tracker: &mut Tracker,
-        session: &str,
+        harness_session: &str,
         entropy: &mut dyn Entropy,
     ) -> Result<u32, IngestError> {
         let before = self.run_ends();
-        if self.call(tracker, session, entropy)? {
-            assert!(!self.call(tracker, session, entropy)?, "one waits on");
+        if self.call(tracker, harness_session, entropy)? {
+            assert!(
+                !self.call(tracker, harness_session, entropy)?,
+                "one waits on"
+            );
         }
 
         Ok(self.run_ends() - before)
@@ -239,10 +247,11 @@ impl Held {
         }
     }
 
-    /// Appends to `writer`'s log an observation, by `hook`, of the
-    /// harness session `session` whose hook order is `order`.
-    fn observe(&mut self, writer: WriterId, hook: &str, session: &str, order: u64) {
-        let observed = json!({"hook": hook, "harness_session": session, "hook_order": order});
+    /// Appends to `writer`'s log an observation, by `hook`, of
+    /// `harness_session`, whose hook order is `order`.
+    fn observe(&mut self, writer: WriterId, hook: &str, harness_session: &str, order: u64) {
+        let observed =
+            json!({"hook": hook, "harness_session": harness_session, "hook_order": order});
         let observed = event(EventKind::HookObservation, observed);
         self.store.append(writer, &[observed]).unwrap();
     }
@@ -265,8 +274,8 @@ fn many_reported(subagents: usize) -> Held {
     for (n, call) in calls.iter().enumerate() {
         let agent = format!("a{n}");
         lines.push(report("s", call, &agent));
-        let child = format!("s/subagents/agent-{agent}.jsonl");
-        held.ingest(&child, &[reply("s", Some(&agent))]);
+        let subagent = format!("s/subagents/agent-{agent}.jsonl");
+        held.ingest(&subagent, &[reply("s", Some(&agent))]);
     }
     held.ingest("s.jsonl", &lines);
 
@@ -330,7 +339,7 @@ fn a_run_that_gains_a_line_between_two_calls_is_ended_at_it_by_the_next() {
     let mut tracker = Tracker::default();
 
     held.call(&mut tracker, "s", &mut OsEntropy).unwrap();
-    held.ingest(CHILD, &vec![reply("s", Some("a")); 2]);
+    held.ingest(SUBAGENT, &vec![reply("s", Some("a")); 2]);
     held.call(&mut tracker, "s", &mut OsEntropy).unwrap();
     assert_eq!(held.ends(), []);
     held.call(&mut tracker, "s", &mut OsEntropy).unwrap();
@@ -352,7 +361,7 @@ fn a_run_is_not_ended_by_its_report_at_the_message_that_continues_it() {
     held.call(&mut tracker, "s", &mut OsEntropy).unwrap();
     // The message reaches the subagent's transcript before the tool
     // result that says so reaches its parent's.
-    held.ingest(CHILD, &[reply("s", Some("a")), message]);
+    held.ingest(SUBAGENT, &[reply("s", Some("a")), message]);
     held.call(&mut tracker, "s", &mut OsEntropy).unwrap();
     let lines = [agent_calls("s", &["c"]), report("s", "c", "a"), continued];
     held.ingest("s.jsonl", &lines);
@@ -461,15 +470,15 @@ fn a_run_seat_ingest_starts_later_is_read() {
         report("s", "d", "b"),
     ];
     let main = held.ingest_live("s.jsonl", &lines, &mut seats);
-    let child = "s/subagents/agent-b.jsonl";
-    let child = held.ingest_live(child, &[reply("s", Some("b"))], &mut seats);
+    let transcript = "s/subagents/agent-b.jsonl";
+    let subagent = held.ingest_live(transcript, &[reply("s", Some("b"))], &mut seats);
     let count = held.record(&mut tracker, "s", &mut OsEntropy).unwrap();
 
     assert_eq!(count, 1);
     assert_eq!(tracker.cost().events_read, first.events_read + 3);
     let end = held.ends()[1];
     let ended_by = end.ended_by.map(|line| line.writer);
-    assert_eq!((end.last.writer, ended_by), (child, Some(main)));
+    assert_eq!((end.last.writer, ended_by), (subagent, Some(main)));
 }
 
 #[test]
@@ -521,8 +530,8 @@ fn a_harness_session_goes_on_under_the_device_key_that_replaced_another() {
         report("s", "d", "b"),
     ];
     held.ingest_live("s.jsonl", &lines, &mut seats);
-    let child = "s/subagents/agent-b.jsonl";
-    held.ingest_live(child, &[reply("s", Some("b"))], &mut seats);
+    let subagent = "s/subagents/agent-b.jsonl";
+    held.ingest_live(subagent, &[reply("s", Some("b"))], &mut seats);
 
     let reported = held.record(&mut tracker, "s", &mut OsEntropy).unwrap();
     let open: Vec<String> = held
@@ -533,7 +542,7 @@ fn a_harness_session_goes_on_under_the_device_key_that_replaced_another() {
         .filter(|s| !s.closed)
         .map(|s| s.run.name())
         .collect();
-    held.ingest_live(child, &vec![reply("s", Some("b")); 2], &mut seats);
+    held.ingest_live(subagent, &vec![reply("s", Some("b")); 2], &mut seats);
     let again = held.record(&mut tracker, "s", &mut OsEntropy).unwrap();
 
     assert_eq!((reported, held.ends().len()), (1, 2));
@@ -655,16 +664,16 @@ fn run_ends_that_do_not_read_from_the_device_seat_fail_the_record_until_they_do(
     let mut tracker = Tracker::default();
 
     // The first record reads that log by kind, the next one by pages.
-    for session in ["s", "t"] {
+    for harness_session in ["s", "t"] {
         let unread = event(EventKind::RunEnd, json!({}));
         held.store.append(device, &[unread]).unwrap();
         held.sql("UPDATE events SET provenance = provenance || '?' WHERE kind = 'run_end'");
 
-        let failed = held.record(&mut tracker, session, &mut OsEntropy);
+        let failed = held.record(&mut tracker, harness_session, &mut OsEntropy);
 
         assert!(corrupt(&failed), "{failed:?}");
         held.sql("UPDATE events SET provenance = rtrim(provenance, '?')");
-        let recorded = held.record(&mut tracker, session, &mut OsEntropy);
+        let recorded = held.record(&mut tracker, harness_session, &mut OsEntropy);
         assert_eq!(recorded.unwrap(), 1);
     }
     assert_eq!(tracker.take_unread(), 2, "each once");

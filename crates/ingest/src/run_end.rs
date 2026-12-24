@@ -158,7 +158,7 @@ struct ReadLog {
 #[derive(Debug, Default)]
 pub(crate) struct Index {
     writers: BTreeMap<WriterId, ReadLog>,
-    sessions: BTreeMap<String, Graph>,
+    harness_sessions: BTreeMap<String, Graph>,
 }
 
 impl Index {
@@ -188,12 +188,14 @@ impl Index {
 
     /// The lines that end a subagent, as the logs alone tell.
     pub(crate) fn subagent_ends(&self) -> impl Iterator<Item = Address> {
-        self.sessions.values().flat_map(Graph::subagent_ends)
+        self.harness_sessions
+            .values()
+            .flat_map(Graph::subagent_ends)
     }
 
     /// The calls that continued a subagent.
     pub(crate) fn continuing(&self) -> impl Iterator<Item = &String> {
-        self.sessions.values().flat_map(Graph::continuing)
+        self.harness_sessions.values().flat_map(Graph::continuing)
     }
 
     /// Takes in the next event of `writer`'s log.
@@ -205,16 +207,19 @@ impl Index {
         // It is of the harness session it names, whatever run the log's
         // lines name.
         if let Some(observed) = &marks.harness_session_observed {
-            let session = observed.harness_session.clone();
-            self.sessions.entry(session).or_default().observed(observed);
+            let harness_session = observed.harness_session.clone();
+            self.harness_sessions
+                .entry(harness_session)
+                .or_default()
+                .observed(observed);
         }
         let left = log
             .run
             .take_if(|was| marks.run.as_ref().is_some_and(|run| run != was));
         if let Some(left) = left {
             log.turn = None;
-            let session = left.harness_session.clone();
-            let graph = self.sessions.entry(session).or_default();
+            let harness_session = left.harness_session.clone();
+            let graph = self.harness_sessions.entry(harness_session).or_default();
             graph.leave(&left, writer);
         }
         if let Some(over) = marks.turn_end {
@@ -233,7 +238,7 @@ impl Index {
             return;
         };
         let graph = self
-            .sessions
+            .harness_sessions
             .entry(run.harness_session.clone())
             .or_default();
         for (place, marks) in log.unnamed.drain(..) {
@@ -256,7 +261,7 @@ impl Index {
     fn due(&self, wanted: &BTreeSet<String>, recorded: &Ends) -> (Vec<(RunKey, RunEnd)>, usize) {
         let mut runs: Vec<(&RunKey, &Graph)> = wanted
             .iter()
-            .filter_map(|session| self.sessions.get(session))
+            .filter_map(|harness_session| self.harness_sessions.get(harness_session))
             .flat_map(|graph| graph.changed().map(move |run| (run, graph)))
             .collect();
         runs.sort_by_key(|(run, _)| *run);
@@ -293,8 +298,8 @@ impl Index {
     /// Forgets what was noted of the harness sessions `wanted`, but the
     /// runs whose end is among those `waiting`.
     fn settle(&mut self, wanted: &BTreeSet<String>, waiting: &BTreeMap<RunKey, RunEnd>) {
-        for session in wanted {
-            if let Some(graph) = self.sessions.get_mut(session) {
+        for harness_session in wanted {
+            if let Some(graph) = self.harness_sessions.get_mut(harness_session) {
                 graph.settle(|run| waiting.contains_key(run));
             }
         }
@@ -324,7 +329,7 @@ pub fn due(logs: &[Log], recorded: &[RunEnd]) -> Vec<RunEnd> {
     let index = Index::of(logs);
     let mut ends = Ends::default();
     recorded.iter().for_each(|end| ends.add(*end));
-    let all = index.sessions.keys().cloned().collect();
+    let all = index.harness_sessions.keys().cloned().collect();
     let (due, _) = index.due(&all, &ends);
 
     due.into_iter().map(|(_, end)| end).collect()
