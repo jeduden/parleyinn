@@ -428,7 +428,20 @@ derived from it.
 - Traces: I6
 
 The audit log MUST be append-only JSONL with its own hash chain, created `0600`,
-rotated with chain continuation.
+rotated with chain continuation. ParleyInn MUST NOT change or remove a byte it
+wrote to it.
+An audit entry counts as written once its line break is. What an append that was
+cut short, by a crash or a full disk, leaves after a file's last line break is an
+unfinished entry. It MUST stay as it is. The log MUST continue in its next file,
+whose first entry names the file, the length and the SHA-256 of every unfinished
+entry since the last whole one, never their bytes, and increments a counter.
+Until then `parinn doctor` MUST exit non-zero, whatever counters were
+acknowledged, and name the file.
+A check of the audit log MUST fail on an unfinished entry that no entry notes as
+it is, and on a note of one the log does not keep. A whole line MUST NOT be taken
+for an unfinished entry: a check MUST fail on one that is no entry or that breaks
+the chain, and while the last whole line is no entry the log MUST take none.
+The files before a new one MUST be flushed to disk before it is written.
 
 ### OPS-03
 

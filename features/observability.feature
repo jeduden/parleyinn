@@ -29,6 +29,18 @@ Feature: Observability (OPS)
     Then the file "audit/audit-000002.jsonl" is created with mode 0600
     And its first entry's previous hash equals the hash of the last entry in "audit/audit-000001.jsonl"
     And every entry is RFC 8785 canonical JSON whose SHA-256 chain verifies with "parinn verify"
+    When an append to "audit/audit-000002.jsonl" is cut short
+    And the person runs "parinn doctor"
+    Then the command exits 1
+    And it names "audit-000002.jsonl" as ending in an unfinished entry
+    When the person runs "parinn counter ack" at a terminal
+    Then the file "audit/audit-000003.jsonl" is created with mode 0600
+    And its first entry notes the length and SHA-256 of the unfinished entry in "audit/audit-000002.jsonl", whose bytes have not changed
+    When the person runs "parinn verify"
+    Then the command exits 0
+    When a byte of the unfinished entry in "audit/audit-000002.jsonl" is changed
+    And the person runs "parinn verify"
+    Then the command exits 3
 
   @OPS-03 @P0 @I6
   Scenario: doctor fails while a failure counter has risen since the counters were last acknowledged, or the device key's recovery key is not the one to keep

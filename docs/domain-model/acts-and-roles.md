@@ -86,6 +86,9 @@ exactly one kind (LANE-31).
   an act, or one for each range a purge purged (ADM-07). It stays owed until it
   is struck off, once the audit log holds it, flushed to disk; `parinn doctor`
   fails while there is one (OPS-07).
+- **Unfinished entry**: What a file of the audit log keeps after its last line
+  break, as a crash or a full disk leaves it. It stays as it is, outside the
+  hash chain; the next whole entry, first in a new file, names it (OPS-02).
 - **Forge reply**: A widening principal act of a person, taken after a
   principal surface shows the exact post their own device seat wrote, the
   target forge review or issue item, and the forge account that will send it.
