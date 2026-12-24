@@ -19,11 +19,14 @@ Design. The intent is a pin, so its act is `pin_add`, and
 `parinn pin add --type intent` is a usage error that names it. A room that
 has an intent keeps it until an unpin: another is refused, audited and
 counted, whether `parinn intent set` or an accepted configuration brings
-it, and the refusal names `parinn pin edit`, which adds a version. A
-second intent that reached the record all the same is void, so the pin
-list and the restore block never hold two.
+it, and the refusal names `parinn pin edit`, which adds a version. Of two
+set at the same moment the record keeps the first: the later act is void,
+and its command, which reads the pin list again once the act is recorded,
+refuses it the same way. So the pin list and the restore block never hold
+two.
 
-BDD coverage decision: `@PIN-06` leaves `@pending` and runs whole.
+BDD coverage decision: `@PIN-06` leaves `@pending` and runs whole, and
+`@PIN-01` gets a row for `parinn intent set`.
 `@LANE-20` stays `@pending`: criteria with stable ids, a check's command,
 paths, `parinn intent revise` and `show`, an agent's proposal, and the
 version in the restore block's line come in M5.

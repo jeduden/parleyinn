@@ -2,7 +2,8 @@
 //! in a widening act at a terminal (PIN-01, OWN-12), recorded as an
 //! `operator` event in this node's device seat; an edit adds a version and
 //! keeps every earlier one (PIN-04). No other verb, tool or file makes or
-//! changes a pin (I2). `pin list` whose output is not a terminal is a
+//! changes a pin but `parinn intent set`, for a room's intent, and an
+//! accepted configuration (I2). `pin list` whose output is not a terminal is a
 //! recall tool: it writes the events holding each pin's current version and
 //! the pin candidates inside the envelope and records the recall (OWN-12,
 //! RCL-07).
