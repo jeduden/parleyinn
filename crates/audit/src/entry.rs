@@ -625,6 +625,15 @@ fn selector(scope: &str) -> &str {
     }
 }
 
+/// The acts or policies `behind` a purge, then how the purge came to what
+/// it erased.
+fn behind_it(behind: &[&str], chosen: Option<Chosen<'_>>) -> String {
+    let behind: Vec<&str> = behind.iter().map(|key| shown(key)).collect();
+    let chosen = chosen.map(|c| c.to_string()).unwrap_or_default();
+
+    format!("{}{chosen}", behind.join(", "))
+}
+
 /// Whether a backup entry holds the destination `path` as it is: a line
 /// of at most 4096 bytes. An entry shows a fixed phrase in place of any
 /// other, which names no backup a person could find.
@@ -786,20 +795,15 @@ impl Entry {
                 chosen,
                 counter,
                 ..
-            } => {
-                let behind: Vec<&str> = behind.iter().map(|key| shown(key)).collect();
-                let chosen = chosen.map(|c| c.to_string()).unwrap_or_default();
-
-                (
-                    PURGE,
-                    counter.map(Counter::as_str),
-                    "purge",
-                    format!(
-                        "purge of {what} ({reason}) by {by} {}{chosen}",
-                        behind.join(", ")
-                    ),
-                )
-            }
+            } => (
+                PURGE,
+                counter.map(Counter::as_str),
+                "purge",
+                format!(
+                    "purge of {what} ({reason}) by {by} {}",
+                    behind_it(behind, chosen)
+                ),
+            ),
         };
         let mut entry = Self {
             number,
