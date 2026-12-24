@@ -21,24 +21,27 @@ restore read the pin list, never the quarantines, and the act was a cut act
 whatever it removed. This plan's row for `PIN-10` did not say so.
 
 Design. The qualifying pins are derived from the principal's acts, in the
-order they were recorded, and the restore builder gets those alone. The pin
-list is room state and stays as it was. The act states its class, which the
-command takes from what restores as it records it. The derivation holds each
-class to what it may do, whatever was recorded in the same moment: a widening
-quarantine excludes each version its selector holds, recorded before or after
-it, and a cut one never a version that restored. `parinn quarantine add` and
-`release` say by which version each pin they hold restores, with the address
-of that version, as `parinn pin list` shows only the pin's own. That list
-names the version a pin qualifies by, and shows no quarantined text: that is
-for the forensic view (VIEW-11), and a listing off a terminal returned a
-quarantine marker already.
+order they were recorded, and the pin lines of a restore block are built from
+those alone. The pin list is room state and stays as it was. The act states
+its class, which the command takes from what restores as it records it. The
+derivation holds each class to what it may do, whatever was recorded in the
+same moment: a widening quarantine excludes each version its selector matches,
+recorded before or after it, and a cut one never a version that restored.
+After several node identity changes, the replaced device seats' acts are now
+read in the order the seats replaced each other.
+
+`parinn quarantine add` and `release` say by which version each pin they cover
+restores, with the address of that version, as `parinn pin list` shows only the
+pin's own. The verbs that record a pin version say when a quarantine in force
+excludes it. At a terminal, `parinn pin list` names the version a pin restores
+by, and shows no quarantined text: that is for the forensic view (VIEW-11).
 
 BDD coverage decision: `@SEC-12` and `@PIN-10` stay `@pending`, the first for
 its `--flag` row (PRV-07) alone. The step of `@SEC-12` on what a quarantine
-removes from a restore block showed only that no pin was there to remove. In
-each row that runs it now quarantines a pin that restores: refused while
-residual risks are open, then taken as a widening act. PIN-10's earlier
-version is tested end to end.
+removes from a restore block ran where no pin was. In each row that runs it
+now quarantines the newest version of a pin that restores: refused while
+residual risks are open, then taken as a widening act, and the pin restores by
+its earlier version.
 
 RED. Unit tests of the qualifying pins, of the act's class and of the three
 verbs; and the end-to-end test.
@@ -50,13 +53,14 @@ until its release; fmt, clippy and `mdsmith check .` pass.
 
 Still open:
 
-- `parinn pin add`, `pin edit` and `intent set` say nothing of a widening
-  quarantine in force that holds the version they add, such as one by room.
-  `parinn pin list` shows that the pin does not restore.
 - A pin whose versions are all quarantined is not stated in the restore
   block. That is PIN-10's statement of other pins, in the plan's table.
-- SEC-12's rule for a landmark a restore block holds comes with M3's
-  landmarks (LMK-04).
-- For the stakeholder: the domain model has a quarantine exclude an event
-  from every path, and SEC-12 lets a pin version recorded after a cut one
-  restore. The definition could name that exception.
+- Off a terminal, `parinn pin list` does not say by which version a pin
+  restores.
+- The rest of SEC-12 waits for what it covers: landmarks in a restore block
+  (M3), a pin candidate's confirmation, endorsements, trust grants and
+  delegated tasks.
+- No benchmark times the build of a restore block: `hook_session_start` runs
+  in a home with no device key, which returns none (ENG-15).
+- `restore_block::pin_lines` takes any list of pins, so no type keeps a
+  quarantined one out, and that check has no drift case (INJ-03, ENG-27).
