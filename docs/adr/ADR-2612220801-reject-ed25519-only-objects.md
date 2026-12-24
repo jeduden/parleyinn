@@ -81,4 +81,9 @@ these changed since:
 - the domain model words the composite seat key's exception inside the
   definition of a composite, and shortens that page's summary.
 
+ENG-29 lets the merged text land only with the stakeholder's `/consent`
+to the diff of each file that holds it (ENG-21, ADR-2612222200). That
+consent is bound to those diffs, so it approves the final text, these
+changes included.
+
 [ok]: https://github.com/jeduden/parleyinn/pull/286#issuecomment-8006947720
