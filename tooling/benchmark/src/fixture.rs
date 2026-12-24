@@ -301,6 +301,17 @@ impl Home {
         Ok(path)
     }
 
+    /// Copies `from`'s ParleyInn home into this home, which has none
+    /// yet, each directory and file with its mode.
+    ///
+    /// # Errors
+    ///
+    /// Fails when `from` has none, this home has one already, or a file
+    /// cannot be copied.
+    pub fn copy_parinn_home(&self, from: &Self) -> io::Result<()> {
+        copy_directory(&from.root.join(".parinn"), &self.root.join(".parinn"))
+    }
+
     /// Whether this home's audit log holds an entry counting `counter`.
     ///
     /// # Errors
@@ -335,6 +346,25 @@ impl Drop for Home {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.root);
     }
+}
+
+/// Copies the directory `from` and all it holds to `to`, a new
+/// directory, modes kept. A directory takes its mode once it is filled,
+/// so one its owner may not write to is copied too.
+fn copy_directory(from: &Path, to: &Path) -> io::Result<()> {
+    let listing = fs::read_dir(from)?;
+    fs::create_dir(to)?;
+    for entry in listing {
+        let entry = entry?;
+        let (source, copy) = (entry.path(), to.join(entry.file_name()));
+        if entry.file_type()?.is_dir() {
+            copy_directory(&source, &copy)?;
+        } else {
+            fs::copy(&source, &copy)?;
+        }
+    }
+
+    fs::set_permissions(to, fs::metadata(from)?.permissions())
 }
 
 /// `text` as a JSON string.

@@ -64,11 +64,14 @@ fn time_benchmark_times_each_benchmark_over_its_fixture() {
     const QUIET: [&str; 2] = ["--exact", "no_test_has_this_name"];
     let (program, _) = quiet();
     let shared = Shared::default();
-    // A planned check's fixture needs a core that plans: see below.
-    for b in SUITE
-        .iter()
-        .filter(|b| !matches!(b.fixture, Fixture::PlannedCheck { .. }))
-    {
+    // A planned check's fixture needs a core that plans: see below. A
+    // restore block's needs one that pins: see its own tests.
+    for b in SUITE.iter().filter(|b| {
+        !matches!(
+            b.fixture,
+            Fixture::PlannedCheck { .. } | Fixture::RestoreBlock { .. }
+        )
+    }) {
         let b = *b;
         let fixture = match b.fixture {
             Fixture::Search { lines, .. } => Fixture::Search {
@@ -311,7 +314,7 @@ fn a_search_fixture_that_cannot_be_prepared_names_the_benchmark() {
 /// A shell script under `dir` standing in for the core: `body` runs
 /// whatever it is started with.
 #[cfg(unix)]
-fn stand_in(dir: &Path, body: &str) -> std::path::PathBuf {
+pub(super) fn stand_in(dir: &Path, body: &str) -> std::path::PathBuf {
     use std::os::unix::fs::PermissionsExt;
     let core = dir.join("parinn");
     std::fs::write(&core, format!("#!/bin/sh\n{body}\n")).unwrap();
@@ -460,6 +463,28 @@ fn output_of_gives_what_a_program_printed_and_fails_as_time_program_does() {
     );
     let err = output_of(&program, &["--no-such-flag"], &[], DEADLINE).unwrap_err();
     assert!(err.contains(" --no-such-flag exited "), "{err}");
+}
+
+#[cfg(unix)]
+#[test]
+fn time_program_answering_gives_what_a_program_printed_on_its_input() {
+    let dir = testkit::TempDir::new().unwrap();
+    let echo = stand_in(dir.path(), "cat; echo; echo 'done'; exit \"$1\"");
+
+    let (took, printed) =
+        time_program_answering(&echo, &["0"], &[], b"in".to_vec(), DEADLINE).unwrap();
+    let err = time_program_answering(&echo, &["3"], &[], Vec::new(), DEADLINE).unwrap_err();
+
+    assert!(took > Duration::ZERO);
+    assert_eq!(printed, "in\ndone\n");
+    assert!(err.contains(" 3 exited "), "{err}");
+    assert!(err.ends_with(": done"), "{err}");
+}
+
+#[test]
+fn last_line_is_the_last_that_is_not_blank() {
+    assert_eq!(last_line("a\n b \n \n"), Some("b"));
+    assert_eq!(last_line("\n"), None);
 }
 
 #[test]
