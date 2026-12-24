@@ -22,8 +22,9 @@ summary: >-
 - `parinn stat list`: Stats, as `stat_list` reports them
 - `parinn doctor [--fix]`: Read-only diagnosis, reporting the executable each
   installed command resolves to (ADM-17), a recovery key that is missing,
-  cannot be read or does not match (OPS-03) and each principal act still
-  owed its audit entry (OPS-07); `--fix` shows each change before applying it
+  cannot be read or does not match (OPS-03), an audit log that ends in an
+  unfinished entry (OPS-02) and each principal act still owed its audit entry
+  (OPS-07); `--fix` shows each change before applying it
 - `parinn licenses`: Print the third-party license texts embedded in the core
   executable for its release target (ENG-31); read-only, opens no store
 - `parinn counter ack`: Acknowledge counters (OPS-03); neutral

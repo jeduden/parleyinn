@@ -176,6 +176,68 @@ fn every_entry_canonical_and_chained(w: &mut World) -> Result<(), String> {
     ))
 }
 
+/// What the scenario's audit file held once an append to it was cut
+/// short, and how much of it was whole.
+#[derive(Default)]
+struct CutShort {
+    held: Vec<u8>,
+    whole: usize,
+}
+
+#[when(regex = r#"^an append to "(audit/[^"]+)" is cut short$"#)]
+fn append_cut_short(w: &mut World, name: String) -> Result<(), String> {
+    let path = audit_file(w, &name)?;
+    let mut held = fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let whole = held.len();
+    let last = lines(&path)?.pop().ok_or("the audit file holds no entry")?;
+    let last = Entry::parse(&last).map_err(str::to_owned)?;
+    let next = Entry::next(&FILLER, last.number + 1, last.time, last.hash)
+        .and_then(|e| e.line())
+        .map_err(|e| e.to_string())?;
+    held.extend(&next.as_bytes()[..next.len() / 2]);
+    fs::write(&path, &held).map_err(|e| e.to_string())?;
+    *w.section::<CutShort>() = CutShort { held, whole };
+
+    Ok(())
+}
+
+#[then(
+    regex = r#"^its first entry notes the length and SHA-256 of the unfinished entry in "(audit/[^"]+)", whose bytes have not changed$"#
+)]
+fn first_notes_unfinished(w: &mut World, cut: String) -> Result<(), String> {
+    let now = fs::read(audit_file(w, &cut)?).map_err(|e| e.to_string())?;
+    let first = lines(&audit_file(w, "audit/audit-000003.jsonl")?)?
+        .into_iter()
+        .next()
+        .ok_or("the new audit file holds no entry")?;
+    let first = Entry::parse(&first).map_err(str::to_owned)?;
+    let was = w.section::<CutShort>();
+    if now != was.held {
+        return Err(format!("{cut} changed"));
+    }
+    let unfinished = &was.held[was.whole..];
+    let (length, hash) = (unfinished.len(), Digest::of(&[unfinished]).to_hex());
+    let named = ["audit-000002.jsonl", &format!(" {length} bytes"), &hash]
+        .iter()
+        .all(|part| first.detail.contains(part));
+    if named && first.counter.as_deref() == Some("audit_entry_unfinished") {
+        return Ok(());
+    }
+    Err(format!(
+        "the first entry says {:?}, not {length} bytes with SHA-256 {hash}",
+        first.detail
+    ))
+}
+
+#[when(regex = r#"^a byte of the unfinished entry in "(audit/[^"]+)" is changed$"#)]
+fn unfinished_changed(w: &mut World, name: String) -> Result<(), String> {
+    let path = audit_file(w, &name)?;
+    let was = w.section::<CutShort>();
+    was.held[was.whole] ^= 1;
+
+    fs::write(&path, &was.held).map_err(|e| e.to_string())
+}
+
 #[given(
     regex = r#"^the person has acknowledged the counters at a terminal with "parinn counter ack", a neutral principal act$"#
 )]
