@@ -18,11 +18,13 @@
 //! The report holds `command`, `environment`, `opened` and `programs`
 //! with their digests, the `names` looked up with what was found, the
 //! listed `folders`, `own`, `complete`, and `not_stored`: each reason no
-//! pass of the run may be stored, also named on stderr. What the check
+//! pass of the run may be stored, also named on stderr. A name holds the
+//! size of a file whose digest the report does not. What the check
 //! itself made or only wrote is no input of it, so `own` holds it apart:
 //! the files it `opened`, the `names` it looked up, and the entries it
 //! made in the `folders` it listed. Programs it built stay in `programs`,
-//! with no digest.
+//! with no digest. A folder it made or removed an entry in is one of the
+//! `names`.
 //!
 //! It refuses on doubt: a run that failed, was killed or timed out, left
 //! a process behind, was handed a descriptor above 2, bound, reached or
@@ -34,6 +36,13 @@
 //! A unix socket nothing has is only an absent name. A reason's detail
 //! names at most the call and the address or path it used, never what
 //! was sent.
+//!
+//! `/proc` holds links to what a process has open, runs and stands in,
+//! which only the kernel can follow. A name through `/proc/self/cwd` or
+//! `/proc/self/root` is reported as the one it leads to, and what is
+//! opened to be read by a descriptor's own link, as `/dev/fd/3`, under its
+//! real name. Such a link only looked up or written to keeps its own name.
+//! Any other name that goes on past such a link is refused.
 //!
 //! The report holds the values of the variables the check was given, so
 //! only the user who ran it can read the file.
@@ -94,6 +103,7 @@ pub mod report;
 mod reported;
 mod restricted;
 mod run;
+mod system;
 mod trace;
 
 use std::ffi::OsString;

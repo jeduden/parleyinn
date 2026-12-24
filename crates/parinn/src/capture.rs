@@ -439,7 +439,8 @@ impl Running {
 
     /// Audits an ingest that failed: a link swapped in for a transcript
     /// is refused; one another ingest got ahead of, or not written yet,
-    /// is read again next time; a rewritten one that waits for `parinn
+    /// is read again next time, while one that disappeared as it was read
+    /// is a failure (REC-08); a rewritten one that waits for `parinn
     /// ingest` is audited once until it is ingested again (REC-07). What
     /// one stopped part way recorded is audited first, and what could not
     /// follow from it: the next read goes on past it (I6).

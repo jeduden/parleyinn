@@ -643,3 +643,82 @@ fn a_source_gone_before_its_prefix_is_hashed_fails_as_a_read() {
 
     assert!(matches!(err, IngestError::Read { .. }), "{err}");
 }
+
+/// Random bytes, the transcript at the path deleted before those of the
+/// given draw, the first being 1: once the ingest surveyed it.
+struct Deletes(PathBuf, usize);
+
+impl Entropy for Deletes {
+    fn fill(&mut self, buf: &mut [u8]) -> Result<(), key::KeyError> {
+        self.1 = self.1.saturating_sub(1);
+        if self.1 == 0 {
+            let _ = std::fs::remove_file(&self.0);
+        }
+        OsEntropy.fill(buf)
+    }
+}
+
+/// Capture is silent on a transcript not written yet, so one that
+/// disappears while it is read fails as that (REC-08, I6).
+#[test]
+fn a_transcript_that_disappears_while_it_is_read_is_not_one_not_written_yet() {
+    let dir = TempDir::new().unwrap();
+    let home = home(&dir);
+    let path = main_transcript(&dir, &line(1));
+    let read = |entropy: &mut dyn Entropy| {
+        ingest_live(
+            &home,
+            &path,
+            &redactor(),
+            &Inputs::default(),
+            &mut RunSeats::default(),
+            None,
+            entropy,
+        )
+        .unwrap_err()
+    };
+
+    let gone = read(&mut Deletes(path.clone(), 1));
+    let absent = read(&mut OsEntropy);
+
+    let said = format!(
+        "the transcript {} disappeared while it was read: ",
+        path.display()
+    );
+    assert!(gone.to_string().starts_with(&said), "{gone}");
+    assert!(std::error::Error::source(&gone).is_some());
+    assert!(!gone.position_moved(), "read again on its own");
+    assert!(matches!(absent, IngestError::Read { .. }), "{absent}");
+}
+
+/// The same once a window of it is recorded: what that recorded is
+/// reported, and what stopped it is no transcript not written yet.
+#[test]
+fn a_transcript_that_disappears_between_two_windows_is_said_as_gone_too() {
+    let dir = TempDir::new().unwrap();
+    let home = home(&dir);
+    // A line longer than a window is read from the file on its own.
+    let lines: String = (1..=20).map(line).collect();
+    let long = format!("{{\"long\":\"{}\"}}\n", "x".repeat(1000));
+    let path = main_transcript(&dir, &(lines + &long));
+    let inputs = Inputs {
+        window_bytes: Some(200),
+        ..Inputs::default()
+    };
+
+    let read = ingest_live(
+        &home,
+        &path,
+        &redactor(),
+        &inputs,
+        &mut RunSeats::default(),
+        None,
+        &mut Deletes(path.clone(), 16),
+    );
+
+    let Err(IngestError::Partial { report, source, .. }) = read else {
+        panic!("{read:?}");
+    };
+    assert!((1..=20).contains(&report.events), "{report:?}");
+    assert!(matches!(*source, IngestError::Gone { .. }), "{source}");
+}
