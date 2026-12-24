@@ -25,7 +25,7 @@ fn size_list_cases() -> Vec<Case> {
             "ENG-34",
             Injection::replace(SIZE_LIST, ".github/workflows/ci.yml 959\n", ""),
             scenario("ENG-34"),
-            ".github/workflows/ci.yml holds 966 lines, past the limit of 500 for YAML",
+            ".github/workflows/ci.yml holds 959 lines, past the limit of 500 for YAML",
         ),
         case(
             "a listed file grown past its listed size",
@@ -36,7 +36,7 @@ fn size_list_cases() -> Vec<Case> {
                 ".github/workflows/ci.yml 930",
             ),
             scenario("ENG-34"),
-            ".github/workflows/ci.yml grew from its listed 930 lines to 966",
+            ".github/workflows/ci.yml grew from its listed 930 lines to 959",
         ),
         case(
             "a listed file shrunk whose listed lines were not lowered",
@@ -47,7 +47,7 @@ fn size_list_cases() -> Vec<Case> {
                 ".github/workflows/ci.yml 970",
             ),
             scenario("ENG-34"),
-            ".github/workflows/ci.yml holds 966 lines, fewer than its listed 970",
+            ".github/workflows/ci.yml holds 959 lines, fewer than its listed 970",
         ),
         case(
             "a file that fits its limit left in the size list",
