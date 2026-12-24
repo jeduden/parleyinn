@@ -244,9 +244,11 @@ pub fn acts(store: &Store, node: &Node) -> Result<Vec<Recorded>, AdminError> {
 /// unpin, each at the version its last edit made. A pin is named by the
 /// address of its adding act, so writers' seqs never mix. An act that
 /// does not read as a pin, an edit or an unpin is none, and so is one
-/// naming a pin that is not there; an unpin act names only a pin of its
-/// own kind, `verdict_unpin` a verdict and `pin_unpin` any other
-/// (OWN-11). A room's intent is before its other pins (LANE-20).
+/// naming a pin that is not there. An edit or unpin counts only in the
+/// pin's own writer, so one room's device seat never edits or unpins
+/// another room's pin; an unpin act names only a pin of its own kind,
+/// `verdict_unpin` a verdict and `pin_unpin` any other (OWN-11). A
+/// room's intent is before its other pins (LANE-20).
 #[must_use]
 pub fn pins(acts: &[Recorded]) -> Vec<Pin> {
     let mut pins: Vec<Pin> = Vec::new();
@@ -285,11 +287,13 @@ pub fn last_pinned_as(acts: &[Recorded], text: &str, pin_type: &str, priority: u
         .is_some_and(|p| p.pin_type == pin_type && p.priority == priority)
 }
 
-/// The address of the pin an edit or unpin names.
+/// The address of the pin an edit or unpin names; none when that pin is
+/// not in the act's own writer.
 fn named(act: &Recorded) -> Option<Address> {
     let text = act.content.get("pin")?.as_str()?;
+    let (address, _) = Address::parse(text).ok()?;
 
-    Address::parse(text).ok().map(|(address, _)| address)
+    (address.writer == act.writer).then_some(address)
 }
 
 /// Whether `pin` is the one the act at `address` made.

@@ -910,3 +910,18 @@ fn a_purged_create_room_act_is_read_as_no_principal_act() {
     let seqs: Vec<Seq> = acts.iter().map(|(seq, _)| *seq).collect();
     assert_eq!(seqs, [pin.seq]);
 }
+
+/// An event is a principal act by its kind, which a purge leaves in its
+/// chained header, whatever a tombstone keeps of it.
+#[test]
+fn a_kept_act_field_makes_a_create_room_act_no_principal_act() {
+    let mut f = fixture();
+    let seat = created(&mut f);
+    let mut got = selected(&f, &Scope::Room(seat.room));
+    got.plans[0].tombstone.acts[0].fields["act"] = json!("pin_add");
+    carry_out(&mut f.store, &f.node, &got.plans, None, &mut OsEntropy).unwrap();
+
+    let acts = kept::acts(&f.store, &[f.node.device_writer()], seat.writer).unwrap();
+
+    assert!(acts.is_empty(), "{acts:?}");
+}

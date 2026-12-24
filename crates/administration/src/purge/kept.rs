@@ -51,9 +51,6 @@ const STRUCTURAL: [&str; 20] = [
 /// The act field that names a pin.
 const PIN: &str = "pin";
 
-/// The field a principal act names itself in; a create room act has none.
-const ACT: &str = "act";
-
 /// The structural fields of the act `content` holds. An accepted
 /// configuration keeps its settings but the text of each configuration
 /// pin.
@@ -144,8 +141,10 @@ fn kept_acts(store: &Store, devices: &[WriterId]) -> Result<BTreeMap<Address, Va
 
 /// The content of each principal act of `writer`, in seq order, a
 /// purged one holding what the tombstones of `devices` keep of it, and
-/// no create room act. It reads the acts and the tombstones alone, as
-/// every recall does.
+/// no create room act. A purged act's kind, which its chained header
+/// still holds, tells the two apart, whatever a tombstone keeps of it.
+/// It reads the acts, the tombstones and the kind of each purged act
+/// alone, as every recall does.
 ///
 /// # Errors
 ///
@@ -155,14 +154,22 @@ pub fn acts(
     devices: &[WriterId],
     writer: WriterId,
 ) -> Result<Vec<(Seq, Value)>, AdminError> {
-    let mut acts: BTreeMap<Seq, Value> = kept_acts(store, devices)?
-        .into_iter()
-        .filter(|(address, fields)| address.writer == writer && fields.get(ACT).is_some())
-        .map(|(address, fields)| (address.seq, fields))
-        .collect();
+    let mut acts = BTreeMap::new();
+    for (address, fields) in kept_acts(store, devices)? {
+        if address.writer == writer && is_principal_act(store, address)? {
+            acts.insert(address.seq, fields);
+        }
+    }
     acts.extend(store.contents(writer, EventKind::PrincipalAct)?);
 
     Ok(acts.into_iter().collect())
+}
+
+/// Whether the event at `address` is a principal act, by its kind.
+fn is_principal_act(store: &Store, address: Address) -> Result<bool, AdminError> {
+    let facts = store.event_facts(address)?;
+
+    Ok(facts.is_some_and(|f| f.kind == EventKind::PrincipalAct))
 }
 
 /// `writer`'s log, each purged principal act holding the structural

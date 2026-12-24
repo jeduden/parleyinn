@@ -15,6 +15,14 @@ fn with_a_pin() -> (Process, String) {
     (p, room)
 }
 
+/// The id of a room the person creates.
+fn created(p: &Process) -> String {
+    let (code, out, err) = p.invoke(&["room", "create", "Release 0.3"], &DEV);
+    assert_eq!(code, EXIT_OK, "{err}");
+
+    out.trim_end().to_owned()
+}
+
 /// The pins `parinn pin list --json` shows, in its order.
 fn listed(p: &Process) -> Value {
     let (_, out, _) = p.invoke(&["pin", "list", "--json"], &DEV);
@@ -138,6 +146,65 @@ fn a_room_that_has_an_intent_keeps_it_and_the_second_is_audited() {
     assert_eq!(err, format!("parinn intent set: refused: {why}\n"));
     assert_eq!(refusals(&p), [("intent set".to_owned(), why.to_owned())]);
     assert_eq!(listed(&p), before);
+}
+
+#[test]
+fn a_room_the_person_created_takes_an_intent() {
+    let (p, _) = with_a_pin();
+    let room = created(&p);
+
+    let (code, out, err) = p.invoke(&["intent", "set", &room, "Ship CSV export"], &DEV);
+
+    assert_eq!((code, err.as_str()), (EXIT_OK, ""));
+    let shown = listed(&p);
+    assert_eq!(shown.as_array().unwrap().len(), 2, "{shown}");
+    let intent = &shown[0];
+    assert_eq!(
+        (&intent["type"], &intent["room"], &intent["text"]),
+        (&json!("intent"), &json!(room), &json!("Ship CSV export"))
+    );
+    let address = intent["address"].as_str().unwrap();
+    assert_eq!(out, format!("intent set, pinned at {address}\n"));
+    assert_eq!(refusals(&p), []);
+}
+
+#[test]
+fn a_created_room_that_has_an_intent_keeps_it_and_the_second_is_audited() {
+    let (p, _) = with_a_pin();
+    let room = created(&p);
+    let set = |text: &str| p.invoke(&["intent", "set", &room, text], &DEV);
+    assert_eq!(set("Ship CSV export").0, EXIT_OK);
+    let before = listed(&p);
+
+    let said = set("Ship PDF export");
+
+    let why = format!("parinn intent set: refused: {HAS_INTENT}\n");
+    assert_eq!(said, (EXIT_FAILURE, String::new(), why));
+    assert_eq!(
+        refusals(&p),
+        [("intent set".to_owned(), HAS_INTENT.to_owned())]
+    );
+    assert_eq!(listed(&p), before);
+}
+
+#[test]
+fn the_personal_room_takes_an_intent_of_its_own_beside_a_created_room_s() {
+    let (p, personal) = with_a_pin();
+    let room = created(&p);
+    let set = |room: &str, text: &str| p.invoke(&["intent", "set", room, text], &DEV);
+    assert_eq!(set(&room, "Ship CSV export").0, EXIT_OK);
+
+    let (code, _, err) = set(&personal, "Run the tests");
+
+    assert_eq!((code, err.as_str()), (EXIT_OK, ""));
+    let shown = listed(&p);
+    let intent_of = |room: &str| {
+        let mut pins = shown.as_array().unwrap().iter();
+        pins.find(|pin| pin["type"] == "intent" && pin["room"] == room)
+            .map(|pin| pin["text"].clone())
+    };
+    assert_eq!(intent_of(&room), Some(json!("Ship CSV export")));
+    assert_eq!(intent_of(&personal), Some(json!("Run the tests")));
 }
 
 /// Has another command set the room's intent just before the next one

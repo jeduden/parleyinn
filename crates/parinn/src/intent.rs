@@ -6,7 +6,7 @@
 
 use std::io::Write;
 
-use administration::{act, pin};
+use administration::pin;
 use record::id::{Address, RoomId};
 use serde_json::json;
 
@@ -127,7 +127,7 @@ fn held(
     room: &str,
     stderr: &mut dyn Write,
 ) -> Result<Option<Address>, u8> {
-    let acts = act::acts(&taking.store, &taking.node).map_err(|e| failed(operation, &e, stderr))?;
+    let acts = pin::acts(&taking.store, &taking.node).map_err(|e| failed(operation, &e, stderr))?;
 
     Ok(pin::intent_of(&pin::pins(&acts), room).map(|p| Address::new(p.writer, p.seq)))
 }

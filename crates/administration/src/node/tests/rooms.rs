@@ -91,6 +91,39 @@ fn the_node_s_device_seat_in_a_room_is_one_its_device_key_certified() {
     assert!(seats.iter().all(|(_, w)| *w != ingest.writer));
 }
 
+/// The device key certified both seats' keys, but neither certificate
+/// proves a device seat in the room its seat is stored in.
+#[test]
+fn a_seat_its_certificate_does_not_prove_is_none_of_the_node_s_device_seats() {
+    let dir = TempDir::new().unwrap();
+    let home = home(&dir);
+    let mut store = Store::open(&home.store()).unwrap();
+    let node = Node::open(&home, &mut store, &mut OsEntropy).unwrap();
+    let certify = |kind| {
+        let key = SeatKey::mint(&mut OsEntropy).unwrap();
+        let room = RoomId::derive(key.public().as_bytes(), &[1; 16]);
+        SeatCertificate::issue(node.device(), &key, room, kind, false).unwrap()
+    };
+    // A run seat's certificate, altered to name a device seat.
+    let altered = seat_record(&SeatCertificate {
+        seat_kind: SeatKind::Device,
+        ..certify(SeatKind::Run)
+    });
+    // A device seat's certificate, stored in a room it does not name.
+    let misplaced = StoredSeat {
+        room: RoomId::derive(&[9; 32], &[9; 16]),
+        ..seat_record(&certify(SeatKind::Device))
+    };
+    store.add_seat(&altered).unwrap();
+    store.add_seat(&misplaced).unwrap();
+
+    let seats = node.device_seats(&store).unwrap();
+
+    let listed = |seat: &StoredSeat| seats.iter().any(|(_, w)| *w == seat.writer);
+    assert!(!listed(&altered), "the altered certificate's seat");
+    assert!(!listed(&misplaced), "the seat stored in another room");
+}
+
 #[test]
 fn a_room_whose_random_source_fails_records_nothing() {
     let dir = TempDir::new().unwrap();
