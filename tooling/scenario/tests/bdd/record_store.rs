@@ -381,9 +381,7 @@ fn quarantine_act_payload_deleted(w: &mut World) -> Result<(), String> {
 fn unread_quarantine_is_an_error(w: &mut World) -> Result<(), String> {
     let writer = writers_of(w, "main-run")?[0];
     let answer = call_tool(w, "event_get", json!({"address": format!("{writer}:1")}))?;
-    // The act stands in the device seat's log, which recall reads for the
-    // key set before it reads the quarantine set.
-    if !answer.is_error || answer.text != "the record cannot be read: run parinn verify" {
+    if !answer.is_error || answer.text != "the quarantine set cannot be read: run parinn verify" {
         return Err(format!("recall answered {}", answer.text));
     }
     let unread = steps(w).unread.ok_or("no step deleted a payload file")?;
