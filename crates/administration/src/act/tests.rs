@@ -77,6 +77,17 @@ fn each_act_has_its_class_and_an_unnamed_one_is_widening() {
 }
 
 #[test]
+fn turning_capture_on_is_a_cut_act_with_no_field_of_its_own() {
+    assert_eq!(class_of("capture_on"), Class::Cut);
+    assert_eq!(Act::CaptureOn.class(), Class::Cut);
+    assert_eq!(Act::CaptureOn.name(), "capture_on");
+    assert_eq!(
+        Act::CaptureOn.content(),
+        json!({"act": "capture_on", "class": "cut", "principal_surface": "cli"})
+    );
+}
+
+#[test]
 fn residual_risks_have_ids_texts_and_parse_back() {
     for risk in RESIDUAL_RISKS {
         assert_eq!(ResidualRisk::parse(risk.id()), Some(risk));
@@ -225,6 +236,41 @@ fn the_standing_risk_acceptance_is_the_last_unless_withdrawn() {
         Some([ResidualRisk::R3].into())
     );
     assert_eq!(standing_risk_acceptance(&[]), None);
+}
+
+/// ADM-02: capture is on until the act turning it off, which stands
+/// until the act turning it on, whatever other act lies between them.
+#[test]
+fn capture_is_on_unless_the_later_of_its_two_acts_turned_it_off() {
+    let mut s = started();
+    let device = s.node.device_writer();
+    assert!(capture_is_on(&[]));
+    assert!(capture_is_on_in(&s.store, device).unwrap());
+    let mut after = |act: &Act| {
+        record(&mut s.store, &s.node, act, &mut OsEntropy).unwrap();
+        let on = capture_is_on(&acts(&s.store, &s.node).unwrap());
+        assert_eq!(capture_is_on_in(&s.store, device).unwrap(), on, "{act:?}");
+        on
+    };
+
+    assert!(after(&Act::CounterAck { through: None }));
+    assert!(!after(&Act::CaptureOff));
+    assert!(!after(&Act::RiskAcceptanceWithdraw));
+    assert!(!after(&Act::CaptureOff));
+    assert!(after(&Act::CaptureOn));
+    assert!(after(&Act::CounterAck { through: None }));
+    assert!(!after(&Act::CaptureOff));
+}
+
+/// ADM-06: a device seat's acts decide for it alone, so the ones before
+/// a node identity change leave the new seat's capture on.
+#[test]
+fn capture_off_in_one_device_seat_says_nothing_of_another() {
+    let mut s = started();
+    record(&mut s.store, &s.node, &Act::CaptureOff, &mut OsEntropy).unwrap();
+    let another = WriterId::parse(&"0".repeat(64)).unwrap();
+
+    assert!(capture_is_on_in(&s.store, another).unwrap());
 }
 
 #[test]

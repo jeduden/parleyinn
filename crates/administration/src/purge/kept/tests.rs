@@ -56,6 +56,7 @@ fn every_act() -> Vec<Act> {
         Act::PinUnpin { pin },
         Act::VerdictUnpin { pin },
         Act::CaptureOff,
+        Act::CaptureOn,
     ]
 }
 

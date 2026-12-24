@@ -766,6 +766,22 @@ fn a_room_purge_leaves_quarantines_and_acts_standing_without_their_text() {
     );
 }
 
+/// ADM-07: whether capture is on derives as before a purge, from what
+/// the tombstone keeps of the act that turned it off (ADM-02).
+#[test]
+fn a_room_purge_leaves_capture_off() {
+    let mut f = fixture();
+    take(&mut f, &Act::CaptureOff);
+    let got = selected(&f, &Scope::Room(f.node.personal_room()));
+
+    carry_out(&mut f.store, &f.node, &got.plans, None, &mut OsEntropy).unwrap();
+
+    let device = f.node.device_writer();
+    assert!(!crate::act::capture_is_on_in(&f.store, device).unwrap());
+    take(&mut f, &Act::CaptureOn);
+    assert!(crate::act::capture_is_on_in(&f.store, device).unwrap());
+}
+
 #[test]
 fn a_scope_but_room_and_author_still_keeps_principal_acts() {
     let mut f = fixture();
