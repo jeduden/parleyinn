@@ -21,7 +21,7 @@ fn result(result: &Value) -> Value {
 }
 
 #[test]
-fn a_typed_line_names_its_run_and_starts_a_user_turn() {
+fn a_typed_line_names_its_run_and_starts_a_turn() {
     let marks = of(&typed("hi"));
 
     assert_eq!((marks.line, marks.turn), (Some(7), Some(Turn::Typed)));
