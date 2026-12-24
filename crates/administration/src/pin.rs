@@ -176,7 +176,7 @@ impl Pin {
     }
 
     /// The seq of the act of each of its versions, version 1 first.
-    pub fn seqs(&self) -> impl Iterator<Item = Seq> {
+    pub fn seqs(&self) -> impl DoubleEndedIterator<Item = Seq> {
         let earlier = self.earlier.iter().map(|v| v.seq);
 
         earlier.chain(std::iter::once(self.current))

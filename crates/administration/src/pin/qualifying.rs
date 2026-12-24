@@ -19,6 +19,8 @@
 //! each device seat a node identity change replaced, whose quarantines
 //! stay in force.
 
+use std::collections::BTreeSet;
+
 use record::id::Seq;
 use store::Store;
 
@@ -79,7 +81,7 @@ struct InForce {
     selector: Selector,
     /// The versions a cut one excludes; none for a widening one, which
     /// excludes each its selector holds.
-    only: Option<Vec<Seq>>,
+    only: Option<BTreeSet<Seq>>,
 }
 
 impl InForce {
@@ -128,23 +130,32 @@ fn excluded_by_a_cut(
     selector: &Selector,
     in_force: &[InForce],
     seat: &WriterFacts,
-) -> Vec<Seq> {
+) -> BTreeSet<Seq> {
     let held = |version: &Seq| selector.holds_act(seat, *version);
 
     pins.iter()
         .filter(|p| p.seqs().any(|v| held(&v)))
         .flat_map(|p| {
-            let restoring = restored(p.clone(), in_force, seat).map(|p| p.current);
+            let spared = restoring(p, in_force, seat);
 
-            p.seqs().filter(held).filter(move |v| Some(*v) != restoring)
+            p.seqs().filter(held).filter(move |v| Some(*v) != spared)
         })
         .collect()
 }
 
-/// `pin` as it stood at its newest version that none of `in_force`
-/// excludes, the one it restores by; none when they exclude each.
+/// The version `pin` restores by: its newest that none of `in_force`
+/// excludes; none when they exclude each.
+fn restoring(pin: &Pin, in_force: &[InForce], seat: &WriterFacts) -> Option<Seq> {
+    pin.seqs()
+        .rev()
+        .find(|version| !in_force.iter().any(|q| q.excludes(seat, *version)))
+}
+
+/// `pin` as it stood at the version it restores by while `in_force` are,
+/// if it restores.
 fn restored(mut pin: Pin, in_force: &[InForce], seat: &WriterFacts) -> Option<Pin> {
-    while in_force.iter().any(|q| q.excludes(seat, pin.current)) {
+    let version = restoring(&pin, in_force, seat)?;
+    while pin.current != version {
         let Version { seq, text } = pin.earlier.pop()?;
         (pin.current, pin.text) = (seq, text);
     }
