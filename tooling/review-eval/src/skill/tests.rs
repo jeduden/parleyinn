@@ -271,3 +271,16 @@ fn an_empty_name_is_no_skill_name() {
     assert_eq!(err, "names the skill \"\", which is no skill name");
     assert!(into.path().join(dir_of("a")).is_dir());
 }
+
+#[test]
+fn place_keeps_the_skill_there_when_the_new_one_does_not_read() {
+    let (tree, into) = (TempDir::new().unwrap(), TempDir::new().unwrap());
+    write(tree.path(), ".claude/skills/a", "a file\n");
+    write(into.path(), ".claude/skills/a/SKILL.md", "old\n");
+
+    let err = place(tree.path(), "a", into.path()).unwrap_err();
+
+    assert!(err.starts_with("read .claude/skills/a: "), "{err}");
+    let kept = fs::read_to_string(into.path().join(".claude/skills/a/SKILL.md"));
+    assert_eq!(kept.ok().as_deref(), Some("old\n"));
+}
