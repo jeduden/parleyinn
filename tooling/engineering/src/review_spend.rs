@@ -289,9 +289,9 @@ pub(crate) fn listing_problems(code: &str) -> Vec<String> {
 
 /// What is wrong with the `step` that fetches what the earlier reviews
 /// spent: it must pick by origin, read and sum the files it fetched, ask
-/// for the pull request's own name, cut each file one byte past the size
-/// cap, say in the job summary what it carried, and fail on a run it
-/// cannot look up.
+/// for every artifact of the pull request's own name, past the first page
+/// of a hundred, cut each file one byte past the size cap, say in the job
+/// summary what it carried, and fail on a run it cannot look up.
 fn fetch_problems(step: &str) -> Vec<String> {
     let mut problems: Vec<String> = [
         (
@@ -299,8 +299,8 @@ fn fetch_problems(step: &str) -> Vec<String> {
             "reads and sums the file of every earlier review with review-run previous spend",
         ),
         (
-            "actions/artifacts?name=review-spend-pr-$PULL&",
-            "asks GitHub for the artifacts of the pull request's own name",
+            "gh api --paginate \"repos/$REPO/actions/artifacts?name=review-spend-pr-$PULL&",
+            "asks GitHub for every artifact of the pull request's own name, page after page",
         ),
         (
             "head -c 1025",

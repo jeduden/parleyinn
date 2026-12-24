@@ -100,10 +100,10 @@ fn keep_cases() -> Vec<Case> {
 }
 
 /// The drifts of the sum of what each earlier review kept: every artifact
-/// of the repository listed to find it, another pull request's taken with
-/// it, an artifact a paged listing named twice summed twice, a run behind
-/// one that cannot be looked up only warned of, and a file of many left
-/// out.
+/// of the repository listed to find it, the reviews past the listing's
+/// first page left out, another pull request's taken with it, an artifact
+/// a paged listing named twice summed twice, a run behind one that cannot
+/// be looked up only warned of, and a file of many left out.
 fn sum_cases() -> Vec<Case> {
     vec![
         case(
@@ -116,6 +116,13 @@ fn sum_cases() -> Vec<Case> {
             ),
             carry_check(),
             "a review lists every artifact of the repository",
+        ),
+        case(
+            "what earlier reviews spent summed from the listing's first page alone",
+            "ENG-37",
+            Injection::replace(SCRIPT, "gh api --paginate ", "gh api "),
+            carry_check(),
+            "never asks GitHub for every artifact of the pull request's own name",
         ),
         case(
             "previous select --of spend taking another pull request's spend by the start of its name",

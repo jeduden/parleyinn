@@ -255,8 +255,24 @@ fn a_fetch_that_picks_by_no_origin_or_reads_no_file_is_named() {
     assert_eq!(
         other,
         [
-            "the step that fetches what earlier reviews spent never asks GitHub for the artifacts \
-             of the pull request's own name"
+            "the step that fetches what earlier reviews spent never asks GitHub for every artifact \
+             of the pull request's own name, page after page"
+        ]
+    );
+}
+
+#[test]
+fn a_fetch_that_sums_the_first_page_of_earlier_reviews_alone_is_named() {
+    let first_page = workflow_problems(&mutated(
+        "gh api --paginate \"repos/$REPO/actions/artifacts?name=review-spend-pr-",
+        "gh api \"repos/$REPO/actions/artifacts?name=review-spend-pr-",
+    ));
+
+    assert_eq!(
+        first_page,
+        [
+            "the step that fetches what earlier reviews spent never asks GitHub for every artifact \
+             of the pull request's own name, page after page"
         ]
     );
 }
