@@ -361,9 +361,9 @@ fn off_a_terminal_a_refused_search_or_expand_says_fixed_text_and_records_no_reca
     assert_eq!(recalls(&p), Vec::<Value>::new());
 }
 
-/// A gap in the record is the node's failure, whoever asked (OPS-01, I6).
+/// A missing range is the node's failure, whoever asked (OPS-01, I6).
 #[test]
-fn a_gap_in_the_range_asked_for_is_counted_once_at_a_terminal_and_not() {
+fn a_missing_range_is_counted_once_at_a_terminal_and_not() {
     for terminal in [true, false] {
         let mut p = Process::new();
         p.invoke(
@@ -390,8 +390,8 @@ fn a_gap_in_the_range_asked_for_is_counted_once_at_a_terminal_and_not() {
             .filter(|e| e.counter.as_deref() == Some("recall_refused"))
             .map(|e| e.detail)
             .collect();
-        let gap = "a recall call was refused: the record has a gap inside the range asked for";
-        assert_eq!(refused, [gap], "{terminal}");
+        let missing = "a call was refused: the record has a gap inside the range asked for";
+        assert_eq!(refused, [missing], "{terminal}");
     }
 }
 

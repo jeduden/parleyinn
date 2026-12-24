@@ -13,8 +13,8 @@ summary: >-
   `recall_refused` (OPS-01, I6). Before, nothing recorded the failure.
 - `event_search` still leaves out an event whose trust level or quarantine
   cannot be derived (RCL-06). That is now logged, audited and counted under
-  `recall_hit_left_out`, once a search: before, its result was short and
+  `recall_hit_left_out`, once a search: before, its hits fell short and
   nothing said so.
 - `parinn event` at a terminal now audits and counts what failed as well:
   each failure above, writer labels that cannot be read or assigned, and a
-  gap in the record (OPS-01, I6). Before, it recorded none of them.
+  missing range (OPS-01, I6). Before, it recorded none of them.

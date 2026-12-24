@@ -1,6 +1,6 @@
 //! The parinn tests of a principal act whose content cannot be read back
 //! from the payload store: what records goes on without the accepted
-//! configuration, and counts it (I6, I9); a recall is refused, says what
+//! configuration, and counts it (I6, I9); a search is refused, says what
 //! could not be read, and is counted (I6, OPS-01, RCL-04).
 
 use super::*;
@@ -119,14 +119,14 @@ fn an_ingest_says_when_it_cannot_count_acts_it_cannot_read() {
     assert!(err.contains("parinn ingest: audit the settings: "), "{err}");
 }
 
-/// What a recall that cannot read the acts answers: the record failed,
+/// What a search that cannot read the acts answers: the record failed,
 /// not the search index.
 const UNREAD: &str = "the record cannot be read: run parinn verify";
 
 /// The entry a search that cannot read the record leaves under
 /// `recall_refused`: one, whatever it was asked through.
 fn one_failed_search() -> [(String, String); 1] {
-    let detail = "a recall call was refused: the record could not be read";
+    let detail = "a call was refused: the record could not be read";
 
     [("event_search".to_owned(), detail.to_owned())]
 }

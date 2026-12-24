@@ -92,8 +92,8 @@ pub enum Note {
 
 impl Note {
     /// Whether it tells of a failure: something kept the caller from what
-    /// it asked for, be it a read or the writer labels that failed, a gap
-    /// in the record or a hit left out. The node failed whoever asked, so
+    /// it asked for, be it a read or the writer labels that failed, a
+    /// missing range or a hit left out. The node failed whoever asked, so
     /// a failure is audited for the principal's own reading at a terminal
     /// too (OPS-01, I6). Every other note is about an agent's recall
     /// alone: its cap, its scope, its recall event, its redactions or a

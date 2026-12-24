@@ -94,6 +94,7 @@ fn a_call_refused_for_its_scope_a_gap_or_an_unread_record_is_counted_as_refused(
     );
 
     assert_eq!(got.len(), 4);
+    assert!(got.iter().all(|e| e.3.starts_with("a call was refused: ")));
     assert_eq!(got[0].0, "rejected");
     assert_eq!(got[0].1.as_deref(), Some("recall_refused"));
     assert_eq!(got[0].2, "event_get");
@@ -135,19 +136,19 @@ fn a_failed_read_is_counted_as_refused_and_its_detail_says_what_failed() {
         [
             (
                 "event_search",
-                "a recall call was refused: the search index could not be read"
+                "a call was refused: the search index could not be read"
             ),
             (
                 "event_get",
-                "a recall call was refused: the quarantine set could not be read"
+                "a call was refused: the quarantine set could not be read"
             ),
             (
                 "stat_list",
-                "a recall call was refused: the record could not be read"
+                "a call was refused: the record could not be read"
             ),
             (
                 "event_expand",
-                "a recall call was refused: the record could not be read"
+                "a call was refused: the record could not be read"
             ),
         ]
     );

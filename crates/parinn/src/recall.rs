@@ -115,13 +115,13 @@ pub(crate) fn audit_notes(ctx: &Context, notes: &[mcp::Note]) {
                 kind: Kind::Rejected,
                 counter: Counter::RecallRefused,
                 operation: tool,
-                detail: "a recall call was refused: its scope is not one this server serves",
+                detail: "a call was refused: its scope is not one this server serves",
             },
             mcp::Note::RecordGap(tool) => Occurrence::Degraded {
                 kind: Kind::Failed,
                 counter: Counter::RecallRefused,
                 operation: tool,
-                detail: "a recall call was refused: the record has a gap inside the range asked for",
+                detail: "a call was refused: the record has a gap inside the range asked for",
             },
             mcp::Note::LabelsFailed { tool, cause } => {
                 tracing::warn!(tool = *tool, cause = cause.as_str(), "writer labels failed");
@@ -129,7 +129,7 @@ pub(crate) fn audit_notes(ctx: &Context, notes: &[mcp::Note]) {
                     kind: Kind::Failed,
                     counter: Counter::RecallRefused,
                     operation: tool,
-                    detail: "a recall call was refused: the writer labels could not be read or assigned",
+                    detail: "a call was refused: the writer labels could not be read or assigned",
                 }
             }
             mcp::Note::Unread { tool, what, cause } => unread(tool, *what, cause),
@@ -183,14 +183,12 @@ fn unread(tool: &'static str, what: mcp::Unread, cause: &str) -> Occurrence<'sta
         counter: Counter::RecallRefused,
         operation: tool,
         detail: match what {
-            mcp::Unread::SearchIndex => {
-                "a recall call was refused: the search index could not be read"
-            }
+            mcp::Unread::SearchIndex => "a call was refused: the search index could not be read",
             mcp::Unread::QuarantineSet => {
-                "a recall call was refused: the quarantine set could not be read"
+                "a call was refused: the quarantine set could not be read"
             }
             mcp::Unread::Record | mcp::Unread::RecordAtAddress => {
-                "a recall call was refused: the record could not be read"
+                "a call was refused: the record could not be read"
             }
         },
     }

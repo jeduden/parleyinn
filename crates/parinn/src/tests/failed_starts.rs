@@ -108,7 +108,7 @@ fn an_ingest_that_cannot_start_the_node_says_why_and_counts_it_once() {
     }
 }
 
-/// The MCP server, a recall, a principal act and whatever else starts the
+/// The MCP server, a search, a principal act and whatever else starts the
 /// node leave one entry each time it cannot start.
 #[test]
 fn every_command_that_starts_the_node_counts_a_failed_start_once() {

@@ -117,7 +117,7 @@ pub enum Counter {
     AlgorithmRefused,
     /// The node could not start, for a cause with no counter of its own:
     /// its store could not be opened or read, say, or holds no device
-    /// seat the home's device key certified (OPS-01, I6).
+    /// seat the node's device key certified (OPS-01, I6).
     NodeStartFailed,
     /// A transcript source shrank or its consumed prefix changed, and a
     /// new transcript generation started (REC-07).
