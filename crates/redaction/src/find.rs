@@ -10,9 +10,10 @@
 //! after it is known is scanned by [`Redactor::find`] itself.
 //!
 //! Every scan takes what it reads off one allowance, so the redaction scan
-//! limit is reached where it is for a text held whole. Two things more
-//! reach it: a rule whose searches read the same text again and again, and
-//! more matches than are held at a time.
+//! limit is reached where it is for a text held whole. Here alone it is
+//! reached too by a rule whose searches read the same text again and again,
+//! by one that cannot be walked, and by more matches than are held at a
+//! time.
 
 use std::io::{Read, Seek};
 use std::iter::Peekable;
