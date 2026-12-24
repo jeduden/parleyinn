@@ -17,6 +17,7 @@ use crate::home::Home;
 use crate::node_identity::IdentitySource;
 use crate::purge::{self, Reason, Scope, Selected};
 use crate::quarantine::Selector;
+use crate::refused_segment::SegmentRefusalReason;
 
 /// Seeds of two seat keys whose writers share a search index slot, found
 /// by trying seeds from 1 on.
@@ -293,14 +294,14 @@ pub(super) fn range(writer: WriterId, first: u64, last: u64) -> Reinstate {
 pub(super) fn ready(planned: Planned) -> Plan {
     match planned {
         Planned::Ready(plan) => *plan,
-        Planned::Refused(why) => panic!("refused: {why:?}"),
+        Planned::Refused { causes, .. } => panic!("refused: {causes:?}"),
     }
 }
 
 pub(super) fn refused(planned: Planned) -> Vec<Refusal> {
     match planned {
         Planned::Ready(plan) => panic!("ready: {plan:?}"),
-        Planned::Refused(why) => why,
+        Planned::Refused { causes, .. } => causes,
     }
 }
 
@@ -404,17 +405,26 @@ fn a_pin_this_node_restores_is_not_named_and_one_in_a_refused_segment_is() {
 #[test]
 fn a_pin_of_this_node_that_it_quarantined_since_is_named() {
     let mut a = fixture("a");
-    let pin = a.pin("constraint", "quarantined since");
+    let pin = a.pin("constraint", "never push");
+    let edited = a.act(&Act::PinEdit {
+        pin,
+        text: "never push to main".to_owned(),
+    });
     let copy = a.copy();
     assert_eq!(named(&ready(a.plan(&copy))), []);
 
+    // The pin still restores here, by its first version alone.
     a.act(&Act::QuarantineAdd {
-        selector: Selector::Writer(pin.writer),
+        selector: Selector::Range {
+            writer: pin.writer,
+            first: edited.seq,
+            last: edited.seq,
+        },
         reason: String::new(),
         class: Class::Widening,
     });
 
-    assert_eq!(named(&ready(a.plan(&copy))), [(pin, "quarantined since")]);
+    assert_eq!(named(&ready(a.plan(&copy))), [(pin, "never push to main")]);
 }
 
 /// SEC-12: a pin of the copy is named by the version it restored by
@@ -465,4 +475,60 @@ fn a_pin_of_a_device_seat_the_copy_s_node_replaced_is_not_named() {
     );
     // Nor does the pin restore here any more, now that the seat changed.
     assert_eq!(named(&ready(b.plan(&before))), [(first, "never push")]);
+}
+
+#[test]
+fn a_held_pin_whose_newer_version_only_the_copy_has_is_named_with_that_text() {
+    let mut a = fixture("a");
+    let pin = a.pin("constraint", "never push");
+    let mut rolled_back = a.twin("a");
+    let edit = |text: &str| Act::PinEdit {
+        pin,
+        text: text.to_owned(),
+    };
+    a.act(&edit("never push to main"));
+    let copy = a.copy();
+
+    let behind = ready(rolled_back.plan(&copy));
+    a.act(&edit("push at will"));
+    let ahead = ready(a.plan(&copy));
+    rolled_back.act(&edit("edited here otherwise"));
+    let apart = ready(rolled_back.plan(&copy));
+
+    assert_eq!(named(&behind), [(pin, "never push to main")]);
+    assert_eq!(named(&ahead), [], "an earlier version of the pin held here");
+    assert_eq!(named(&apart), [(pin, "never push to main")]);
+}
+
+#[test]
+fn a_refused_plan_still_says_which_segments_it_refuses_and_what_differs() {
+    let (mut a, mut b) = (fixture("a"), fixture("b"));
+    let forked = b.ingest.writer;
+    let mut other = b.twin("b");
+    b.append("held here");
+    a.reinstate(&b.copy());
+    other.append("offered");
+    // This cites the event refused, which refuses the whole.
+    other.pin("fact", "cites it");
+
+    let planned = a.plan(&other.copy());
+
+    let Planned::Refused {
+        causes,
+        refused_segments,
+        offered,
+    } = planned
+    else {
+        panic!("{planned:?}");
+    };
+    assert!(matches!(causes[..], [Refusal::CitesLackingEvent { .. }]));
+    let segments: Vec<_> = refused_segments
+        .iter()
+        .map(|r| (r.segment.writer, r.reason))
+        .collect();
+    let second = SegmentRefusalReason::SecondEventAtOneSeq;
+    assert_eq!(segments, [(forked, second)]);
+    let offered: Vec<_> = offered.iter().map(|l| l.header.address).collect();
+    let whole_log = [1, 2, 3, 4].map(|n| Address::new(forked, Seq::new(n).unwrap()));
+    assert_eq!(offered, whole_log);
 }

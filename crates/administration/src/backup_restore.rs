@@ -6,7 +6,7 @@ mod causes;
 mod per_writer;
 mod refusal;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use record::chain::Link;
 use record::digest::RecordDigest;
@@ -50,7 +50,10 @@ pub struct Plan {
     /// The pins of the copy that qualify on their own node and will not
     /// restore here, those in a refused segment included: a node restores
     /// the pins of its own device seat alone, by a version no quarantine
-    /// excludes (PIN-10, SEC-12).
+    /// excludes (PIN-10, SEC-12). Their texts are the copy's raw words and
+    /// no pins of this node, even where one it holds has the same id:
+    /// whoever shows one to a person or a terminal escapes it first, and
+    /// none goes to an agent (I2).
     pub pins_not_restoring: Vec<Pin>,
 }
 
@@ -81,8 +84,18 @@ fn named(range: &Reinstate) -> String {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Planned {
     Ready(Box<Plan>),
-    /// Every cause that refuses it whole.
-    Refused(Vec<Refusal>),
+    /// It is refused whole: nothing of the copy is reinstated and nothing
+    /// is recorded. The caller audits and counts each of these (I6).
+    Refused {
+        /// Every cause that refuses it.
+        causes: Vec<Refusal>,
+        /// The first refused segment of each writer that is refused, as in
+        /// [`Plan`].
+        refused_segments: Vec<RefusedSegment>,
+        /// The copy's links of the writers refused for a second event at
+        /// one seq, as in [`Plan`]: to name what differs, not to record it.
+        offered: Vec<Link>,
+    },
 }
 
 /// Plans the backup restore of `copy`, which [`verify_copy`] passed, into
@@ -94,10 +107,14 @@ pub enum Planned {
 /// seat or an event in no segment, which no copy that passed does.
 pub fn plan(store: &Store, node: &Node, copy: &Store) -> Result<Planned, AdminError> {
     let sorted = per_writer::sort(store, node, copy)?;
-    let mut refusals = sorted.refusals;
-    refusals.extend(causes::find(store, node, copy, &sorted.plan.reinstated)?);
-    if !refusals.is_empty() {
-        return Ok(Planned::Refused(refusals));
+    let mut causes = sorted.refusals;
+    causes.extend(causes::find(store, node, copy, &sorted.plan.reinstated)?);
+    if !causes.is_empty() {
+        return Ok(Planned::Refused {
+            causes,
+            refused_segments: sorted.plan.refused_segments,
+            offered: sorted.plan.offered,
+        });
     }
 
     let pins_not_restoring = pins_not_restoring(store, node, copy)?;
@@ -109,14 +126,20 @@ pub fn plan(store: &Store, node: &Node, copy: &Store) -> Result<Planned, AdminEr
 }
 
 /// The pins in `copy` that qualify on their own node and that do not
-/// restore here.
+/// restore here, version and text: a pin that restores here by an older
+/// version alone does not restore as the copy has it.
 fn pins_not_restoring(store: &Store, node: &Node, copy: &Store) -> Result<Vec<Pin>, AdminError> {
     let here = pin::qualifying(store, node, &acts(store, node)?)?;
-    let restore: BTreeSet<_> = here.iter().map(|p| (p.writer, p.seq)).collect();
+    let restoring: BTreeMap<_, _> = here.iter().map(|p| ((p.writer, p.seq), p)).collect();
+    let restores = |of_copy: &Pin| {
+        let here = restoring.get(&(of_copy.writer, of_copy.seq));
+
+        here.is_some_and(|p| p.versions().nth(of_copy.version() - 1) == Some(&of_copy.text))
+    };
     let mut found = Vec::new();
     for seat in current_device_seats(copy)? {
         let mut pins = pin::qualifying_in_copy(copy, &seat)?;
-        pins.retain(|p| !restore.contains(&(p.writer, p.seq)));
+        pins.retain(|p| !restores(p));
         found.append(&mut pins);
     }
 
@@ -164,7 +187,8 @@ fn nodes(copy: &Store) -> Result<Vec<Vec<WriterId>>, AdminError> {
 ///
 /// # Errors
 ///
-/// Fails with the first failure under the first key, or as a missing
+/// Fails with the first failure under the first key, which may name
+/// schema objects in the copy's raw words, or as a missing
 /// genesis when no device seat holds an inception.
 pub fn verify_copy(copy: &Store) -> Result<Report, VerifyError> {
     let objects = copy.foreign_schema_objects()?;
