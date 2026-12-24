@@ -9,6 +9,7 @@ use record::id::Address;
 use serde_json::{Map, Value, json};
 
 use crate::AuditError;
+use crate::log;
 
 /// The fields of an entry, the hash included; `counter` only on an
 /// entry that feeds one, `act` only on one that notes a principal act or
@@ -98,6 +99,10 @@ pub enum Counter {
     PathOutsideAllowedRoots,
     /// A structured log line could not be written (ENG-05, I6).
     LogLineDropped,
+    /// An append to the audit log was cut short, by a crash or a full
+    /// disk: the log keeps what was written of the entry and continues in
+    /// its next file (OPS-02, I6).
+    AuditEntryUnfinished,
     /// An ingest was refused while the principal's configuration or the
     /// repository configuration failed, so the redaction patterns it
     /// needs were unknown; the transcript stays for a later ingest
@@ -380,6 +385,7 @@ impl Counter {
             Self::HookInputTooDeep => "hook_input_too_deep",
             Self::PathOutsideAllowedRoots => "path_outside_allowed_roots",
             Self::LogLineDropped => "log_line_dropped",
+            Self::AuditEntryUnfinished => "audit_entry_unfinished",
             Self::IngestRefusedSettingsInvalid => "ingest_refused_settings_invalid",
             Self::EventsUnparsed => "events_unparsed",
             Self::FormatDrift => "format_drift",
@@ -457,6 +463,37 @@ impl Counter {
             Self::ResultReceiptOtherTree => "result_receipt_other_tree",
             Self::ResultReceiptRecordUnread => "result_receipt_record_unread",
         }
+    }
+}
+
+/// What a file of the audit log keeps of an entry whose append was cut
+/// short: every byte after its last line break, which no entry holds
+/// (OPS-02).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UnfinishedEntry {
+    /// The number of the file.
+    pub file: u32,
+    /// How many bytes it keeps, and their SHA-256.
+    pub length: u64,
+    pub hash: Digest,
+}
+
+impl UnfinishedEntry {
+    /// The unfinished entry `bytes` at the end of file `file`; none when
+    /// the file ends in a line break or is empty.
+    #[must_use]
+    pub fn of(file: u32, bytes: &[u8]) -> Option<Self> {
+        (!bytes.is_empty()).then(|| Self {
+            file,
+            length: bytes.len() as u64,
+            hash: Digest::of(&[bytes]),
+        })
+    }
+
+    /// The name of the file that keeps it.
+    #[must_use]
+    pub fn file_name(&self) -> String {
+        log::name(self.file)
     }
 }
 
@@ -545,6 +582,10 @@ pub enum Occurrence<'a> {
         selected: Option<&'a str>,
         counter: Option<Counter>,
     },
+    /// The log continued after the unfinished `entries`, oldest first,
+    /// which it keeps as they are (OPS-02). The detail gives each one's
+    /// file, length and hash, never its bytes.
+    UnfinishedEntries { entries: &'a [UnfinishedEntry] },
 }
 
 impl Occurrence<'_> {
@@ -630,6 +671,31 @@ fn backup_fields(
     };
 
     (BACKUP, None, operation, format!("{said}{shown}"))
+}
+
+/// The kind, the counter, the operation and the detail of an entry that
+/// notes the unfinished `entries` before it.
+fn unfinished_fields(
+    entries: &[UnfinishedEntry],
+) -> (&'static str, Option<&'static str>, &'static str, String) {
+    let kept: Vec<String> = entries
+        .iter()
+        .map(|e| {
+            format!(
+                "{} keeps {} bytes of an unfinished entry, SHA-256 {}",
+                e.file_name(),
+                e.length,
+                e.hash.to_hex()
+            )
+        })
+        .collect();
+
+    (
+        Kind::Failed.as_str(),
+        Some(Counter::AuditEntryUnfinished.as_str()),
+        "audit log",
+        kept.join("; "),
+    )
 }
 
 /// The kind, no counter, the operation and the detail of an entry that
@@ -777,6 +843,7 @@ impl Entry {
                 "purge",
                 purged(scope, reason, (by, behind), selected),
             ),
+            Occurrence::UnfinishedEntries { entries } => unfinished_fields(entries),
         };
         let mut entry = Self {
             number,
@@ -792,6 +859,21 @@ impl Entry {
         entry.hash = entry.digest()?;
 
         Ok(entry)
+    }
+
+    /// Whether it is the entry that notes unfinished entries (OPS-02).
+    #[must_use]
+    pub fn notes_unfinished(&self) -> bool {
+        self.counter.as_deref() == Some(Counter::AuditEntryUnfinished.as_str())
+    }
+
+    /// Whether it notes the unfinished `entries`, all of them and as the
+    /// log keeps them.
+    #[must_use]
+    pub fn notes(&self, entries: &[UnfinishedEntry]) -> bool {
+        let note = Occurrence::UnfinishedEntries { entries };
+
+        Self::next(&note, self.number, self.time, self.prev_hash).is_ok_and(|e| e == *self)
     }
 
     /// The path of the backup this entry records a start at: the

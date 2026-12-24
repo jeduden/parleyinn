@@ -60,6 +60,7 @@ fn each_counter_of_the_hooks_and_settings_has_its_name() {
             "path_outside_allowed_roots",
         ),
         (Counter::LogLineDropped, "log_line_dropped"),
+        (Counter::AuditEntryUnfinished, "audit_entry_unfinished"),
     ];
     for (counter, name) in counters {
         assert_eq!(counter.as_str(), name);
@@ -694,4 +695,64 @@ fn a_principal_act_entry_never_holds_text_no_act_is_noted_with() {
         let fixed = "a text no principal act is noted with";
         assert_eq!((e.operation.as_str(), e.detail.as_str()), (fixed, fixed));
     }
+}
+
+#[test]
+fn a_file_that_ends_in_a_line_break_keeps_no_unfinished_entry() {
+    assert_eq!(UnfinishedEntry::of(1, b""), None);
+
+    let kept = UnfinishedEntry::of(2, b"{\"act").unwrap();
+
+    assert_eq!((kept.file, kept.length), (2, 5));
+    assert_eq!(kept.hash, Digest::of(&[b"{\"act"]));
+    assert_eq!(kept.file_name(), "audit-000002.jsonl");
+}
+
+#[test]
+fn an_unfinished_entry_is_noted_by_file_length_and_hash_never_by_its_bytes() {
+    let kept = [
+        UnfinishedEntry::of(1, b"{\"secret").unwrap(),
+        UnfinishedEntry::of(2, &[0, 255]).unwrap(),
+    ];
+
+    let e = Entry::next(
+        &Occurrence::UnfinishedEntries { entries: &kept },
+        3,
+        5,
+        Digest::ZERO,
+    )
+    .unwrap();
+
+    assert_eq!(e.kind, "failed");
+    assert_eq!(e.counter.as_deref(), Some("audit_entry_unfinished"));
+    assert_eq!(e.operation, "audit log");
+    assert_eq!(
+        e.detail,
+        format!(
+            "audit-000001.jsonl keeps 8 bytes of an unfinished entry, SHA-256 {}; \
+             audit-000002.jsonl keeps 2 bytes of an unfinished entry, SHA-256 {}",
+            kept[0].hash.to_hex(),
+            kept[1].hash.to_hex()
+        )
+    );
+    assert_eq!(Entry::parse(&e.line().unwrap()), Ok(e));
+}
+
+#[test]
+fn an_entry_notes_only_the_very_unfinished_entries_it_names() {
+    let kept = [UnfinishedEntry::of(1, b"{\"act").unwrap()];
+    let more = [kept[0], UnfinishedEntry::of(2, b"{").unwrap()];
+    let shorter = [UnfinishedEntry::of(1, b"{\"ac").unwrap()];
+    let e = Entry::next(
+        &Occurrence::UnfinishedEntries { entries: &kept },
+        3,
+        5,
+        Digest::ZERO,
+    )
+    .unwrap();
+
+    assert!(e.notes_unfinished() && e.notes(&kept));
+    assert!(!e.notes(&more) && !e.notes(&shorter) && !e.notes(&[]));
+    let other = Entry::next(&REJECTED, 3, 5, Digest::ZERO).unwrap();
+    assert!(!other.notes_unfinished() && !other.notes(&kept));
 }
