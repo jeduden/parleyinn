@@ -38,11 +38,20 @@ fn a_checkout_without_the_workflow_or_its_review_job_is_named() {
 
 #[test]
 fn a_job_that_hands_the_rulings_to_no_step_is_named() {
-    assert_eq!(wiring_problems("      - run: true\n").len(), 2);
+    assert_eq!(
+        wiring_problems("      - run: true\n"),
+        [
+            "the review is not given the stakeholder's rulings",
+            "the review outcome as raised is not scrubbed of the Claude token",
+        ]
+    );
     let flow = load(&repo(), WORKFLOW).unwrap();
     let job = flow.jobs.into_iter().find(|j| j.name == JOB).unwrap().text;
     assert_eq!(wiring_problems(&job), Vec::<String>::new());
-    assert_eq!(wiring_problems(&job.replace(RULINGS, "")).len(), 1);
+    assert_eq!(
+        wiring_problems(&job.replace(RULINGS, "")),
+        ["the review is not given the stakeholder's rulings"]
+    );
 }
 
 #[test]
@@ -103,11 +112,25 @@ fn an_outcome_that_hides_a_handle_or_settles_nothing_is_named() {
         ..ReviewOutcome::default()
     };
     let open = of(APPROVE_VERDICT, BLOCKING, "x");
-    assert_eq!(open_problems(&open, &["h".to_owned()]).len(), 2);
-    assert_eq!(open_problems(&open, &[]).len(), 2);
+    for handles in [&["h".to_owned()][..], &[]] {
+        assert_eq!(
+            open_problems(&open, handles),
+            [
+                "a stalled finding no ruling settled does not request changes",
+                "a finding does not show the handle a ruling names it by",
+            ]
+        );
+    }
 
     let stalled = of(REQUEST_CHANGES_VERDICT, BLOCKING, &format!("[h] {RULING}"));
-    assert_eq!(settled_problems("a review", &stalled).len(), 3);
+    assert_eq!(
+        settled_problems("a review", &stalled),
+        [
+            "a review whose every blocking finding a ruling settled does not approve",
+            "a review still names a settled finding stalled",
+            "a review does not list a settled finding as a nit",
+        ]
+    );
     let settled = of(APPROVE_VERDICT, "nit", "[h] settled, accepted: x");
     assert_eq!(settled_problems("a review", &settled), Vec::<String>::new());
 }
