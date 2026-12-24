@@ -21,6 +21,9 @@
 //!   holding that inception holds its certificate record, as each
 //!   certificate record there names a seat that key certified;
 //! - trusted provenance only in device seats;
+//! - each create room act's room id, which derives from its seat's key
+//!   and the nonce it records, one that does not being shown void
+//!   (LANE-35);
 //! - every origin the store keeps against a fresh derivation (PRV-13);
 //! - every writer's segments, which tile its log, only its newest open,
 //!   none of a newer format version (REC-19, ADM-05); every payload.
@@ -33,7 +36,12 @@
 //! writer. A record that passes yields its causal order.
 
 mod algorithms;
+mod rooms;
+mod segments;
 mod tombstones;
+
+use rooms::{derived_room, void_create_room_acts};
+use segments::tile;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -43,7 +51,7 @@ use key::key_event::{KeyEvent, NodeIdentityChange};
 use key::signing::PublicKey;
 use record::chain::{self, ChainError, Link};
 use record::commitment::commit;
-use record::digest::{Digest, unhex};
+use record::digest::Digest;
 use record::event::{EventKind, Provenance};
 use record::id::{Address, RoomId, SeatId, WriterId};
 use serde_json::Value;
@@ -68,6 +76,11 @@ pub struct Report {
     /// Each writer's open segment: a writer chain that ended without a
     /// closed segment, unless its writer still appends (REC-19).
     pub open_segments: Vec<Segment>,
+    /// Each create room act whose room id does not derive from its
+    /// seat's key and the nonce it records, or is not its seat's room:
+    /// void and shown, never a failure (LANE-35). The personal room's
+    /// genesis act fails verification instead, as the node's own.
+    pub void_create_room_acts: Vec<Address>,
 }
 
 /// A seat as `parinn verify` reports it: everything but its writer read
@@ -486,6 +499,7 @@ pub fn verify(store: &Store, node_key: &PublicKey) -> Result<Report, VerifyError
         rooms: certs.iter().map(|(w, c)| (*w, c.room)).collect(),
         seats: certs.iter().map(|(w, c)| seat_report(*w, c)).collect(),
         open_segments,
+        void_create_room_acts: void_create_room_acts(&certs, &held),
     })
 }
 
@@ -562,41 +576,6 @@ fn unread(e: StoreError, full: &dyn Fn(Address) -> String) -> VerifyError {
         },
         e => e.into(),
     }
-}
-
-/// Checks that `writer`'s `segments`, in seq order, tile its log of
-/// `len` events: each starts where the one before it ended, the last
-/// ends at its newest event, and only the last may be open.
-fn tile(writer: WriterId, segments: &[Segment], len: u64) -> Result<(), VerifyError> {
-    let fail = |reason: String| VerifyError::Segments { writer, reason };
-    let mut next = 1;
-    for (i, s) in segments.iter().enumerate() {
-        let first = s.first.get();
-        if first < next {
-            return Err(fail(format!(
-                "the segment from seq {first} overlaps the one before it"
-            )));
-        }
-        if first > next {
-            return Err(fail(format!("no segment holds seq {next}")));
-        }
-        if !s.closed && i + 1 < segments.len() {
-            return Err(fail(format!(
-                "the segment from seq {first} is open, though a later one follows it"
-            )));
-        }
-        if s.last.get() > len {
-            return Err(fail(format!(
-                "a segment runs past its newest event, seq {len}"
-            )));
-        }
-        next = s.last.get() + 1;
-    }
-    if next <= len {
-        return Err(fail(format!("no segment holds seq {next}")));
-    }
-
-    Ok(())
 }
 
 /// Checks that each seat was certified by a key with an inception, and
@@ -829,15 +808,6 @@ fn genesis(
     room.map(|_| inception.writer).ok_or(VerifyError::Genesis(
         "the personal room's id does not derive from its device seat's key and the nonce its create room act records",
     ))
-}
-
-/// The room a create room act names, when its id derives from the seat
-/// key `seat_key` and the nonce the act records.
-fn derived_room(seat_key: &PublicKey, act: &Value) -> Option<RoomId> {
-    let nonce = act["nonce"].as_str().and_then(|n| unhex(n).ok())?;
-    let room = RoomId::derive(seat_key.as_bytes(), &nonce);
-
-    (act["room"].as_str() == Some(room.to_string().as_str())).then_some(room)
 }
 
 /// The writers whose seat certificates the certificate records hold:

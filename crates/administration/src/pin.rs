@@ -1,7 +1,7 @@
 //! Pins (PIN-01, PIN-03, PIN-04, PIN-06): verbatim text a principal's
 //! act adds to a room. A pin is read from the `pin_add`, `pin_edit`,
 //! `pin_unpin` and `verdict_unpin` acts of this node's
-//! device seat alone, so nothing a harness skill, an agent or a
+//! device seats alone, so nothing a harness skill, an agent or a
 //! repository's configuration writes is ever one (I2). The pins, and
 //! which of them qualify, are a function of those acts (I10).
 
@@ -11,8 +11,9 @@ use serde_json::Value;
 use store::Store;
 
 use crate::AdminError;
-use crate::act::Recorded;
+use crate::act::{self, Recorded};
 use crate::node::Node;
+use crate::quarantine;
 
 /// The act's name in the record.
 pub const ADD: &str = "pin_add";
@@ -210,8 +211,27 @@ pub fn declared(settings: &serde_json::Value) -> Vec<Declared> {
         .collect()
 }
 
-/// The pins the acts `acts`, in seq order, add and do not unpin, each at
-/// the version its last edit made. An act that does not read as a pin,
+/// The principal acts of every device seat this node holds, each
+/// writer's in seq order, the personal room's first: a pin's acts are in
+/// the writer of its room's device seat.
+///
+/// # Errors
+///
+/// Fails when the store does.
+pub fn acts(store: &Store, node: &Node) -> Result<Vec<Recorded>, AdminError> {
+    // A purge records its tombstone in the personal room's device seat.
+    let devices = quarantine::device_writers(store, node.personal_room())?;
+    let mut found = Vec::new();
+    for (_, writer) in node.device_seats(store)? {
+        found.extend(act::acts_in(store, &devices, writer)?);
+    }
+
+    Ok(found)
+}
+
+/// The pins the acts `acts`, each writer's in seq order, add and do not
+/// unpin, each at the version its last edit made. A pin is named by the
+/// address of its adding act, so writers' seqs never mix. An act that does not read as a pin,
 /// an edit or an unpin is none, and so is one naming a pin that is not
 /// there; an unpin act names only a pin of its own kind, `verdict_unpin`
 /// a verdict and `pin_unpin` any other (OWN-11).
@@ -259,32 +279,37 @@ fn named(act: &Recorded) -> Option<Address> {
     Address::parse(text).ok().map(|(address, _)| address)
 }
 
+/// Whether `pin` is the one the act at `address` made.
+fn at(pin: &Pin, address: Address) -> bool {
+    (pin.writer, pin.seq) == (address.writer, address.seq)
+}
+
 /// Takes off the pin `act` names, if it is a verdict exactly when
 /// `verdict` is.
 fn unpin(pins: &mut Vec<Pin>, act: &Recorded, verdict: bool) {
-    let seq = named(act).map(|a| a.seq);
-    pins.retain(|p| Some(p.seq) != seq || (p.pin_type == "verdict") != verdict);
+    let Some(address) = named(act) else {
+        return;
+    };
+    pins.retain(|p| !at(p, address) || (p.pin_type == "verdict") != verdict);
 }
 
 /// Adds the version `act` holds to the pin it names.
 fn edit(pins: &mut [Pin], act: &Recorded) {
-    let Some(seq) = named(act).map(|a| a.seq) else {
+    let Some(address) = named(act) else {
         return;
     };
     let text = act.content.get("text").and_then(Value::as_str);
-    if let (Some(pin), Some(text)) = (pins.iter_mut().find(|p| p.seq == seq), text) {
+    if let (Some(pin), Some(text)) = (pins.iter_mut().find(|p| at(p, address)), text) {
         let earlier = std::mem::replace(&mut pin.text, text.to_owned());
         pin.earlier.push(earlier);
         pin.current = act.seq;
     }
 }
 
-/// The pin of `pins` that `address` names, in `writer`, the writer the
-/// pins' acts are in.
+/// The pin of `pins` that `address` names.
 #[must_use]
-pub fn find(pins: &[Pin], writer: WriterId, address: Address) -> Option<&Pin> {
-    pins.iter()
-        .find(|p| address.writer == writer && p.seq == address.seq)
+pub fn find(pins: &[Pin], address: Address) -> Option<&Pin> {
+    pins.iter().find(|p| at(p, address))
 }
 
 fn read(act: &Recorded) -> Option<Pin> {

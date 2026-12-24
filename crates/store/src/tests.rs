@@ -679,6 +679,34 @@ fn a_snapshot_passes_on_its_closure_s_error() {
 }
 
 #[test]
+fn a_seat_and_the_events_of_two_writers_land_in_one_transaction() {
+    let dir = TempDir::new().unwrap();
+    let mut store = open(&dir);
+    let seat = seat_in(RoomId::derive(&[1; 32], &[1; 16]), 1);
+    let mut bad = new_events(1);
+    bad[0].content = json!({"x": 0.5});
+
+    let err = store
+        .add_seat_and_append_each(&seat, &[(writer(8), &new_events(1)), (writer(9), &bad)])
+        .unwrap_err();
+
+    assert!(matches!(err, StoreError::Encoding(_)));
+    assert_eq!(store.seats().unwrap(), []);
+    assert!(store.log(writer(8)).unwrap().is_empty());
+
+    let addresses = store
+        .add_seat_and_append_each(
+            &seat,
+            &[(writer(8), &new_events(1)), (writer(9), &new_events(2))],
+        )
+        .unwrap();
+
+    let writers: Vec<WriterId> = addresses.iter().map(|a| a.writer).collect();
+    assert_eq!(writers, [writer(8), writer(9), writer(9)]);
+    assert_eq!(store.seats().unwrap(), std::slice::from_ref(&seat));
+}
+
+#[test]
 fn a_seat_and_its_writer_s_first_events_land_in_one_transaction() {
     let dir = TempDir::new().unwrap();
     let mut store = open(&dir);

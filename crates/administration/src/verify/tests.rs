@@ -2,6 +2,7 @@ use super::*;
 use crate::home::Home;
 use crate::node::Node;
 use crate::node_identity::IdentitySource;
+use key::certificate::{SeatCertificate, SeatKind};
 use key::key_event::NodeIdentityChange;
 use key::random::OsEntropy;
 use key::signing::{DeviceKey, RecoveryKey, SeatKey};
@@ -512,6 +513,76 @@ fn a_create_room_act_whose_room_does_not_derive_is_named() {
         err.to_string(),
         "the personal room's id does not derive from its device seat's key and the nonce its create room act records"
     );
+}
+
+/// Records another device seat of this node's key in `room`, whose log
+/// begins with a create room act naming `room` and `nonce`, with its
+/// certificate record; returns the act's address.
+fn create_room_act(f: &mut Fixture, seat: &SeatKey, room: RoomId, nonce: [u8; 16]) -> Address {
+    let cert =
+        SeatCertificate::issue(f.node.device(), seat, room, SeatKind::Device, false).unwrap();
+    let record = StoredSeat {
+        writer: cert.writer_id(),
+        seat: cert.seat_id(),
+        room,
+        certificate: cert.to_value(),
+    };
+    let nonce = record::digest::hex(&nonce);
+    let act = [NewEvent {
+        kind: EventKind::CreateRoom,
+        provenance: Provenance::Operator,
+        content: json!({"room": room.to_string(), "nonce": nonce}),
+        commitment_key: CommitmentKey::from_bytes([4; 32]),
+        transcript_timestamp: None,
+    }];
+    let certificate = [NewEvent {
+        kind: EventKind::CertificateRecord,
+        provenance: Provenance::Structural,
+        content: json!({
+            "certificate": cert.digest().to_hex(),
+            "seat": cert.seat_id().to_string(),
+            "writer": cert.writer_id().to_string(),
+        }),
+        commitment_key: CommitmentKey::from_bytes([5; 32]),
+        transcript_timestamp: None,
+    }];
+    let appends = [
+        (record.writer, &act[..]),
+        (f.node.device_writer(), &certificate[..]),
+    ];
+
+    f.store.add_seat_and_append_each(&record, &appends).unwrap()[0]
+}
+
+#[test]
+fn a_create_room_act_naming_a_room_its_seat_does_not_derive_is_shown_void() {
+    let mut f = fixture();
+    let personal = f.node.personal_room();
+    let seat = SeatKey::mint(&mut OsEntropy).unwrap();
+    // Another seat's act names the personal room, and another's a room
+    // that derives from its own key under another nonce.
+    let naming = create_room_act(&mut f, &seat, personal, [7; 16]);
+    let other = SeatKey::mint(&mut OsEntropy).unwrap();
+    let room = RoomId::derive(other.public().as_bytes(), &[8; 16]);
+    let strayed = create_room_act(&mut f, &other, room, [9; 16]);
+
+    let report = verify(&f.store, &f.node.device().public()).unwrap();
+
+    let mut void = [naming, strayed];
+    void.sort();
+    assert_eq!(report.void_create_room_acts, void);
+}
+
+#[test]
+fn a_create_room_act_whose_room_derives_from_its_seat_and_nonce_is_not_void() {
+    let mut f = fixture();
+    let seat = SeatKey::mint(&mut OsEntropy).unwrap();
+    let room = RoomId::derive(seat.public().as_bytes(), &[7; 16]);
+    create_room_act(&mut f, &seat, room, [7; 16]);
+
+    let report = verify(&f.store, &f.node.device().public()).unwrap();
+
+    assert_eq!(report.void_create_room_acts, []);
 }
 
 /// Rewrites `writer`'s chain over the headers the store now holds.

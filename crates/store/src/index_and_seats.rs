@@ -430,6 +430,21 @@ impl Store {
         writer: WriterId,
         new_events: &[NewEvent],
     ) -> Result<Vec<Address>, StoreError> {
+        self.add_seat_and_append_each(seat, &[(writer, new_events)])
+    }
+
+    /// Records `seat` and appends each writer's events of `appends`, in
+    /// that order and in one immediate transaction: all land, or none
+    /// does.
+    ///
+    /// # Errors
+    ///
+    /// As [`add_seat_and_append`](Self::add_seat_and_append).
+    pub fn add_seat_and_append_each(
+        &mut self,
+        seat: &StoredSeat,
+        appends: &[(WriterId, &[NewEvent])],
+    ) -> Result<Vec<Address>, StoreError> {
         let out = Out {
             payloads: &self.payloads,
             threshold: self.threshold,
@@ -438,10 +453,13 @@ impl Store {
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         insert_seat(&tx, seat)?;
-        let out = out.append_chunk(&tx, writer, new_events, true)?;
+        let mut addresses = Vec::new();
+        for (writer, new_events) in appends {
+            addresses.extend(out.append_chunk(&tx, *writer, new_events, true)?);
+        }
         tx.commit()?;
 
-        Ok(out)
+        Ok(addresses)
     }
 
     /// The seat `writer` belongs to.

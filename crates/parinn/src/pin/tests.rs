@@ -39,14 +39,7 @@ fn candidate() -> Candidate {
 #[test]
 fn a_listing_marks_each_candidate_assistant_and_untrusted() {
     let mut out = Vec::new();
-    write_listing(
-        candidate().address.writer,
-        &[],
-        &[candidate()],
-        false,
-        &mut out,
-    )
-    .unwrap();
+    write_listing("r", &[], &[candidate()], false, &mut out).unwrap();
     let shown = String::from_utf8(out).unwrap();
 
     assert!(shown.starts_with("candidate "), "{shown}");
@@ -61,7 +54,7 @@ fn a_listing_shows_a_candidate_text_safe_for_a_terminal() {
     let mut c = candidate();
     c.text = "a\u{1b}[2Jb\nfake line\u{202E}".to_owned();
     let mut out = Vec::new();
-    write_listing(candidate().address.writer, &[], &[c], false, &mut out).unwrap();
+    write_listing("r", &[], &[c], false, &mut out).unwrap();
     let shown = String::from_utf8(out).unwrap();
 
     assert!(
@@ -117,14 +110,7 @@ fn add_refuses_what_it_cannot_read() {
 #[test]
 fn a_listing_names_each_pin_and_whether_it_qualifies() {
     let mut out = Vec::new();
-    write_listing(
-        candidate().address.writer,
-        &[pin("constraint"), pin("fact")],
-        &[],
-        false,
-        &mut out,
-    )
-    .unwrap();
+    write_listing("r", &[pin("constraint"), pin("fact")], &[], false, &mut out).unwrap();
     let shown = String::from_utf8(out).unwrap();
 
     assert!(shown.contains("constraint 2 qualifying: Never push to main"));
@@ -134,14 +120,7 @@ fn a_listing_names_each_pin_and_whether_it_qualifies() {
 #[test]
 fn a_json_listing_is_one_array() {
     let mut out = Vec::new();
-    write_listing(
-        candidate().address.writer,
-        &[pin("constraint")],
-        &[candidate()],
-        true,
-        &mut out,
-    )
-    .unwrap();
+    write_listing("r", &[pin("constraint")], &[candidate()], true, &mut out).unwrap();
     let shown: serde_json::Value = serde_json::from_slice(&out).unwrap();
 
     assert_eq!(shown["pins"][0]["text"], "Never push to main");
@@ -519,6 +498,122 @@ fn added(p: &Process, text: &str) -> String {
     assert_eq!(code, EXIT_OK, "{err}");
 
     out.trim().strip_prefix("pinned at ").unwrap().to_owned()
+}
+
+/// Creates a room of `p` and returns its id.
+fn created(p: &Process) -> String {
+    let (code, out, err) = p.invoke(&["room", "create", "work"], &DEV);
+    assert_eq!(code, EXIT_OK, "{err}");
+
+    out.trim().to_owned()
+}
+
+/// Adds `text` as a pin of the room `room`.
+fn added_in(p: &Process, room: &str, text: &str) -> String {
+    let (code, out, err) = p.invoke(&["pin", "add", "--room", room, text], &DEV);
+    assert_eq!(code, EXIT_OK, "{err}");
+
+    out.trim().strip_prefix("pinned at ").unwrap().to_owned()
+}
+
+/// The names of the principal acts in the writer of `address`.
+fn acts_beside(p: &Process, address: &str) -> Vec<String> {
+    let home = Home::locate(Some(p.parinn_home().as_os_str()), None).unwrap();
+    let store = store::Store::open(&home.store()).unwrap();
+    let (address, _) = record::id::Address::parse(address).unwrap();
+
+    store
+        .log(address.writer)
+        .unwrap()
+        .into_iter()
+        .filter(|s| s.link.header.kind == record::event::EventKind::PrincipalAct)
+        .filter_map(|s| s.content)
+        .map(|c| c["act"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[test]
+fn a_pin_in_a_created_room_is_recorded_by_that_room_s_device_seat() {
+    let p = Process::new();
+    let personal = added(&p, "personal pin");
+    let room = created(&p);
+
+    let at = added_in(&p, &room, "room pin");
+
+    assert_ne!(at.split(':').next(), personal.split(':').next());
+    assert_eq!(acts_beside(&p, &at), ["pin_add"]);
+    let shown = listed(&p);
+    assert_eq!(shown.as_array().unwrap().len(), 2);
+    assert_eq!(shown[1]["address"], at.as_str());
+    assert_eq!(shown[1]["room"], room.as_str());
+    let (_, text, _) = p.invoke(&["pin", "list"], &DEV);
+    assert!(text.contains(&format!(
+        "{at} v1 constraint 1 qualifying in room {room}: room pin
+"
+    )));
+    assert!(text.contains(&format!(
+        "{personal} v1 constraint 1 qualifying: personal pin
+"
+    )));
+}
+
+#[test]
+fn an_edit_and_an_unpin_of_a_room_s_pin_are_that_room_s_acts() {
+    let p = Process::new();
+    let personal = added(&p, "personal pin");
+    let room = created(&p);
+    let at = added_in(&p, &room, "room pin");
+
+    let (code, _, err) = p.invoke(&["pin", "edit", &at, "edited"], &DEV);
+    assert_eq!(code, EXIT_OK, "{err}");
+    let (code, _, err) = p.invoke(&["pin", "unpin", &at], &DEV);
+    assert_eq!(code, EXIT_OK, "{err}");
+
+    assert_eq!(acts_beside(&p, &at), ["pin_add", "pin_edit", "pin_unpin"]);
+    assert_eq!(acts_beside(&p, &personal), ["pin_add"]);
+    let shown = listed(&p);
+    assert_eq!(shown.as_array().unwrap().len(), 1);
+    assert_eq!(shown[0]["address"], personal.as_str());
+}
+
+#[test]
+fn a_pin_in_a_room_this_node_holds_no_device_seat_in_is_refused() {
+    let p = Process::new();
+    created(&p);
+    let unknown = record::id::RoomId::derive(&[9; 32], &[9; 16]).to_string();
+
+    let (code, _, err) = p.invoke(&["pin", "add", "--room", &unknown, "t"], &DEV);
+
+    assert_eq!(code, EXIT_FAILURE);
+    assert!(err.contains("no pin capability in that room"), "{err}");
+    assert_eq!(listed(&p), serde_json::json!([]));
+}
+
+#[test]
+fn off_a_terminal_the_listing_holds_no_pin_of_a_room_no_run_has_a_seat_in() {
+    let mut p = Process::new();
+    added(&p, "personal pin");
+    let room = created(&p);
+    added_in(&p, &room, "room pin");
+    p.terminal = false;
+
+    let (code, out, err) = p.invoke(&["pin", "list"], &DEV);
+
+    assert_eq!((code, err.as_str()), (0, ""));
+    assert!(out.contains("personal pin"), "{out}");
+    assert!(!out.contains("room pin"), "{out}");
+}
+
+#[test]
+fn a_configuration_pin_is_still_added_when_another_room_holds_its_text() {
+    let p = Process::new();
+    let room = created(&p);
+    added_in(&p, &room, "Never push to main");
+    p.configure(DECLARED);
+
+    let out = accepted(&p);
+
+    assert!(out.contains("pinned 2"), "{out}");
 }
 
 fn listed(p: &Process) -> serde_json::Value {

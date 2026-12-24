@@ -22,6 +22,9 @@
 //! began, so the store never names a key the home lost, and a crash
 //! never leaves a home with a device key but no inception.
 //!
+//! A room a principal creates has a device seat of its own, minted with
+//! it, whose writer begins with the create room act (LANE-35).
+//!
 //! A device key missing from the key store is told apart from a key
 //! store that is locked or cannot be read; neither starts a second
 //! genesis (PRV-12, PRV-17).
@@ -219,6 +222,75 @@ impl Node {
     ) -> Result<StoredSeat, AdminError> {
         let cert = SeatCertificate::issue(&self.device, seat, self.room, SeatKind::Run, false)?;
         self.record_seat(store, &cert, entropy)
+    }
+
+    /// Creates a room titled `title` through a new device seat of this
+    /// node (LANE-35): mints the seat's key and 128 random bits, derives
+    /// the room id from both, keeps the key in the home's key store,
+    /// certifies the seat with the device key, and records, in one
+    /// transaction, the create room act as the first event of the seat's
+    /// writer and the certificate record in this node's device seat. The
+    /// seat returned names the room.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the random source fails, the key cannot be kept, or the
+    /// store fails; a key kept before the store failed names no seat.
+    pub fn create_room(
+        &self,
+        home: &Home,
+        store: &mut Store,
+        title: &str,
+        entropy: &mut dyn Entropy,
+    ) -> Result<StoredSeat, AdminError> {
+        let seat = SeatKey::mint(entropy)?;
+        let nonce: [u8; 16] = draw(entropy)?;
+        let room = RoomId::derive(seat.public().as_bytes(), &nonce);
+        let cert = SeatCertificate::issue(&self.device, &seat, room, SeatKind::Device, false)?;
+        let record = seat_record(&cert);
+        let act = [new_event(
+            draw(entropy)?,
+            EventKind::CreateRoom,
+            Provenance::Operator,
+            json!({"room": room.to_string(), "nonce": hex(&nonce), "title": title}),
+        )];
+        let certificate = [new_event(
+            draw(entropy)?,
+            EventKind::CertificateRecord,
+            Provenance::Structural,
+            certificate_record(&cert),
+        )];
+        seat.keep(home.key_store().as_ref(), &Entry::seat(cert.seat_id()))?;
+        let appends = [
+            (record.writer, &act[..]),
+            (self.device_writer, &certificate[..]),
+        ];
+        store.add_seat_and_append_each(&record, &appends)?;
+
+        Ok(record)
+    }
+
+    /// Each room this node holds a device seat in that its device key
+    /// certified, with that seat's writer: the personal room first, then
+    /// the others by writer id.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the store does.
+    pub fn device_seats(&self, store: &Store) -> Result<Vec<(RoomId, WriterId)>, AdminError> {
+        let key = self.device.public();
+        let mut seats = vec![(self.room, self.device_writer)];
+        for seat in store.seats()? {
+            let certified = SeatCertificate::from_value(&seat.certificate)
+                .ok()
+                .filter(|c| c.seat_kind == SeatKind::Device && c.certifying_key == key)
+                .filter(|c| c.check().is_ok() && seat_record(c) == seat);
+            if certified.is_some() && seat.room != self.room {
+                seats.push((seat.room, seat.writer));
+            }
+        }
+
+        Ok(seats)
     }
 
     /// Records the seat `cert` certifies, and its certificate record in

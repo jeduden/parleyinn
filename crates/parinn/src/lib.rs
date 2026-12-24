@@ -2,8 +2,8 @@
 //! handlers, the MCP server and the CLI so far.
 //!
 //! It runs `version`, `ingest`, `mcp`, `verify`, `hook`,
-//! `status`, `doctor`, `purge`, `quarantine`, the first cut of
-//! `result-receipt`, and the principal acts
+//! `status`, `doctor`, `purge`, `quarantine`, `room create`, the first
+//! cut of `result-receipt`, and the principal acts
 //! `counter ack`, `configuration accept` and `risk-acceptance`. Every other
 //! command in the SRS's §9.5 is a pending scenario under features/, and
 //! lands with the plan that makes its scenario pass.
@@ -111,6 +111,7 @@ commands:
   risk-acceptance show [--json]          show the residual risks open on this node
   risk-acceptance record [--json]        accept the open residual risks (widening)
   risk-acceptance withdraw [--json]      withdraw the risk acceptance (cut)
+  room create TITLE [--json]             create a room you own, at a terminal
   status [--json]                        show the home, the store, the settings and the counters
   verify [--json]                        check the record and the audit log
   version [--json]                       print the build version
@@ -384,6 +385,7 @@ pub fn run(
         Some("repository") => repository_identity::repository(args, ctx, stdout, stderr),
         Some("result-receipt") => result_receipt::result_receipt(args, ctx, stdout, stderr),
         Some("risk-acceptance") => act::risk_acceptance(args, ctx, stdout, stderr),
+        Some("room") => room_command::room(args, ctx, stdout, stderr),
         Some("status") => status(args, ctx, stdout, stderr),
         Some("verify") => verify_command(args, ctx, stdout, stderr),
         Some("version") => version(args, ctx.build, stdout, stderr),
@@ -936,6 +938,7 @@ mod repository_identity;
 mod restore;
 mod result_receipt;
 mod retention;
+mod room_command;
 mod segments;
 mod settings;
 mod sources;

@@ -1,6 +1,7 @@
 //! `parinn pin add|edit|unpin|list` (§9.5): a pin is text a principal adds
 //! in a widening act at a terminal (PIN-01, OWN-12), recorded as an
-//! `operator` event in this node's device seat; an edit adds a version and
+//! `operator` event in this node's device seat in the pin's room, one it
+//! created or its personal room; an edit adds a version and
 //! keeps every earlier one (PIN-04). No other verb, tool or file makes or
 //! changes a pin (I2). `pin list` whose output is not a terminal is a
 //! recall tool: it writes the events holding each pin's current version and
@@ -126,7 +127,7 @@ fn checked(
     operation: &'static str,
     parsed: Add,
     stderr: &mut dyn Write,
-) -> Result<Act, u8> {
+) -> Result<(Act, WriterId), u8> {
     if !pin::is_type(&parsed.pin_type) {
         return Err(rejected(
             ctx,
@@ -138,10 +139,16 @@ fn checked(
     }
     check_pin_text(taking, ctx, operation, &parsed.text, stderr)?;
     // This node's device seat holds a seat, and so the pin capability,
-    // in its personal room alone until joins ship (LANE-23, LANE-26).
-    let personal = taking.node.personal_room().to_string();
-    let room = parsed.room.unwrap_or_else(|| personal.clone());
-    if room != personal {
+    // in its personal room and in each room it created, until joins ship
+    // (LANE-23, LANE-26).
+    let seats = taking
+        .node
+        .device_seats(&taking.store)
+        .map_err(|e| failed(operation, &e, stderr))?;
+    let room = parsed
+        .room
+        .unwrap_or_else(|| taking.node.personal_room().to_string());
+    let Some((_, writer)) = seats.into_iter().find(|(r, _)| r.to_string() == room) else {
         return Err(rejected(
             ctx,
             operation,
@@ -149,14 +156,15 @@ fn checked(
             EXIT_FAILURE,
             stderr,
         ));
-    }
-
-    Ok(Act::PinAdd {
+    };
+    let act = Act::PinAdd {
         room,
         pin_type: parsed.pin_type,
         priority: parsed.priority,
         text: parsed.text,
-    })
+    };
+
+    Ok((act, writer))
 }
 
 /// Every check a pin version's `text` passes before an act records it,
@@ -177,36 +185,45 @@ fn check_pin_text(
             stderr,
         ));
     }
+    if holds_secret(taking, ctx, operation, text, stderr)? {
+        return Err(rejected(
+            ctx,
+            operation,
+            "pin text holds a secret",
+            EXIT_USAGE,
+            stderr,
+        ));
+    }
+
+    Ok(())
+}
+
+/// Whether the redaction patterns in force would change `text`, which is
+/// then stored neither verbatim with a secret nor altered (SEC-08,
+/// PIN-03). Errs, with the exit code reported, while the principal's
+/// configuration fails or the patterns do not compile.
+pub(crate) fn holds_secret(
+    taking: &Taking,
+    ctx: &Context,
+    operation: &'static str,
+    text: &str,
+    stderr: &mut dyn Write,
+) -> Result<bool, u8> {
     // While the principal's configuration fails, its redaction patterns
     // are unknown, so no text is checked against them (SEC-08).
     let loaded = &taking.settings.loaded;
     if loaded.principal_layer_failed() {
         return Err(crate::invalid_layers(operation, loaded, stderr));
     }
-    // A pin's text is stored verbatim, so text a redaction would change
-    // is refused, never stored altered or with its secret (SEC-08, PIN-03).
     let redactor = crate::ingest_command::redactor(ctx, &taking.settings.resolved.settings, stderr);
-    let unchanged = |r: Redactor| {
+    let changed = |r: Redactor| {
         let redacted = r.redact_text(text);
-        redacted.text == text && !redacted.limited
+        redacted.text != text || redacted.limited
     };
-    let clean = redactor
-        .map(unchanged)
-        .map_err(|e| failed(operation, &e, stderr));
-    if clean != Ok(true) {
-        let mut secret = || {
-            rejected(
-                ctx,
-                operation,
-                "pin text holds a secret",
-                EXIT_USAGE,
-                stderr,
-            )
-        };
-        return Err(clean.map_or_else(|code| code, |_| secret()));
-    }
 
-    Ok(())
+    redactor
+        .map(changed)
+        .map_err(|e| failed(operation, &e, stderr))
 }
 
 /// Reads the arguments of `parinn pin edit` and `unpin`: the pin's
@@ -235,20 +252,20 @@ fn parse_change(
 }
 
 /// The home opened for an act on the pin at `address`, and that pin's
-/// type. The pin must be pinned here: a pin of no such address, or
+/// type and writer, the writer its acts are in. The pin must be pinned here: a pin of no such address, or
 /// unpinned, is refused, audited and counted.
 fn held(
     ctx: &Context,
     operation: &'static str,
     address: Address,
     stderr: &mut dyn Write,
-) -> Result<(Taking, String), u8> {
+) -> Result<(Taking, String, WriterId), u8> {
     let taking = Taking::open(ctx).map_err(|e| failed(operation, &e, stderr))?;
-    let pins = act::acts(&taking.store, &taking.node)
+    let pins = pin::acts(&taking.store, &taking.node)
         .map_err(|e| failed(operation, &e, stderr))
         .map(|acts| pin::pins(&acts))?;
-    let found = pin::find(&pins, taking.node.device_writer(), address).map(|p| p.pin_type.clone());
-    let Some(pin_type) = found else {
+    let found = pin::find(&pins, address).map(|p| (p.pin_type.clone(), p.writer));
+    let Some((pin_type, writer)) = found else {
         return Err(rejected(
             ctx,
             operation,
@@ -258,7 +275,7 @@ fn held(
         ));
     };
 
-    Ok((taking, pin_type))
+    Ok((taking, pin_type, writer))
 }
 
 fn edit(
@@ -277,13 +294,14 @@ fn edit(
     };
     let taken = at_terminal(ctx, OP, stderr)
         .and_then(|()| held(ctx, OP, address, stderr))
-        .and_then(|(mut taking, pin_type)| {
+        .and_then(|(mut taking, pin_type, writer)| {
             if pin_type == "verdict" {
                 let why = "a verdict is not edited";
                 return Err(rejected(ctx, OP, why, EXIT_FAILURE, stderr));
             }
             check_pin_text(&taking, ctx, OP, &text, stderr)?;
-            taking.take(ctx, OP, &Act::PinEdit { pin: address, text }, stderr)
+            let act = Act::PinEdit { pin: address, text };
+            taking.take_in(ctx, OP, writer, &act, stderr)
         });
 
     match taken {
@@ -308,13 +326,13 @@ fn unpin(
     };
     let taken = at_terminal(ctx, OP, stderr)
         .and_then(|()| held(ctx, OP, address, stderr))
-        .and_then(|(mut taking, pin_type)| {
+        .and_then(|(mut taking, pin_type, writer)| {
             let act = if pin_type == "verdict" {
                 Act::VerdictUnpin { pin: address }
             } else {
                 Act::PinUnpin { pin: address }
             };
-            taking.take(ctx, OP, &act, stderr)
+            taking.take_in(ctx, OP, writer, &act, stderr)
         });
 
     match taken {
@@ -331,9 +349,9 @@ pub(crate) fn place(
     parsed: Add,
     stderr: &mut dyn Write,
 ) -> Result<Address, u8> {
-    let act = checked(taking, ctx, operation, parsed, stderr)?;
+    let (act, writer) = checked(taking, ctx, operation, parsed, stderr)?;
 
-    taking.take(ctx, operation, &act, stderr)
+    taking.take_in(ctx, operation, writer, &act, stderr)
 }
 
 /// The pins the recorded `settings` declare, as adds.
@@ -466,16 +484,21 @@ fn list(
         Ok(t) => t,
         Err(e) => return failed(OP, &e, stderr),
     };
-    let writer = taking.node.device_writer();
+    // A listing off a terminal is a recall, and recall reaches no room
+    // a run has no seat in (RCL-05): the personal room's pins alone.
+    let acts = match ctx.terminal {
+        true => pin::acts(&taking.store, &taking.node),
+        false => act::acts(&taking.store, &taking.node),
+    };
     let read = |e: administration::AdminError| failed(OP, &e, stderr);
-    let acts = act::acts(&taking.store, &taking.node).map(|acts| pin::pins(&acts));
     let candidates = pin::candidates(&taking.store, &taking.node);
-    let both = acts.and_then(|p| candidates.map(|c| (p, c)));
+    let both = acts.and_then(|a| candidates.map(|c| (pin::pins(&a), c)));
+    let personal = taking.node.personal_room().to_string();
 
     both.map_err(read).map_or_else(
         |code| code,
         |(p, c)| match ctx.terminal {
-            true => written(write_listing(writer, &p, &c, as_json, stdout), stderr),
+            true => written(write_listing(&personal, &p, &c, as_json, stdout), stderr),
             false => recall_listing(ctx, taking, &p, &c, cursor.as_deref(), stdout, stderr),
         },
     )
@@ -532,32 +555,38 @@ fn rejected(
     code
 }
 
-/// Writes `pins`, whose acts are in `writer`, then the pin candidates,
-/// one a line, or as one JSON object. A pin is shown by its address and
-/// current version; JSON holds every version (PIN-04). A candidate is shown with provenance `assistant`, marked
-/// untrusted (PIN-02).
+/// Writes `pins`, then the pin candidates, one a line, or as one JSON
+/// object. A pin is shown by its address and current version, with its
+/// room when that is not `personal`, the personal room; JSON holds every
+/// version (PIN-04). A candidate is shown with provenance `assistant`,
+/// marked untrusted (PIN-02).
 fn write_listing(
-    writer: WriterId,
+    personal: &str,
     pins: &[Pin],
     candidates: &[Candidate],
     as_json: bool,
     out: &mut dyn Write,
 ) -> std::io::Result<()> {
     if as_json {
-        let pins: Vec<_> = pins.iter().map(|p| as_value(writer, p)).collect();
+        let pins: Vec<_> = pins.iter().map(as_value).collect();
         let candidates: Vec<_> = candidates.iter().map(candidate_value).collect();
         return writeln!(out, "{}", json!({"pins": pins, "candidates": candidates}));
     }
     for pin in pins {
-        let address = Address::new(writer, pin.seq);
+        let address = Address::new(pin.writer, pin.seq);
         let (version, kind, priority) = (pin.version(), &pin.pin_type, pin.priority);
         let standing = if pin.qualifies() {
             "qualifying"
         } else {
             "not restoring"
         };
+        let room = if pin.room == personal {
+            String::new()
+        } else {
+            format!(" in room {}", pin.room)
+        };
         let line = format!(
-            "{address} v{version} {kind} {priority} {standing}: {}",
+            "{address} v{version} {kind} {priority} {standing}{room}: {}",
             pin.text
         );
         writeln!(out, "{line}")?;
@@ -585,9 +614,9 @@ fn candidate_value(c: &Candidate) -> serde_json::Value {
     })
 }
 
-fn as_value(writer: WriterId, pin: &Pin) -> serde_json::Value {
+fn as_value(pin: &Pin) -> serde_json::Value {
     json!({
-        "address": Address::new(writer, pin.seq).to_string(),
+        "address": Address::new(pin.writer, pin.seq).to_string(),
         "version": pin.version(),
         "versions": pin.versions().collect::<Vec<_>>(),
         "room": pin.room,

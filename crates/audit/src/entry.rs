@@ -72,6 +72,9 @@ pub enum Counter {
     /// A principal act was refused: no terminal (OWN-12), or a widening
     /// act OWN-22 or managed policy does not permit (SEC-22).
     PrincipalActRefused,
+    /// A room act was refused: no terminal (OWN-12), or a room title the
+    /// text bounds or redaction refuse.
+    RoomActRefused,
     /// A secret or harness account identifier was redacted before it
     /// was written, once per redaction (SEC-08).
     Redacted,
@@ -340,6 +343,7 @@ impl Counter {
             Self::ConfigurationKeyIgnored => "configuration_key_ignored",
             Self::ManagedPolicyInvalid => "managed_policy_invalid",
             Self::PrincipalActRefused => "principal_act_refused",
+            Self::RoomActRefused => "room_act_refused",
             Self::Redacted => "redactions",
             Self::RedactionPatternRefused => "redaction_pattern_refused",
             Self::RedactionScanLimited => "redaction_scan_limited",
