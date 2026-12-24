@@ -25,12 +25,19 @@ fn base() -> Option<&'static Redactor> {
     .as_ref()
 }
 
-/// The rule set and a principal's pattern whose match may be longer than
-/// any buffer, compiled once per process.
+/// The rule set and a principal's patterns, compiled once per process: three
+/// whose matches may be longer than any buffer, two of which look around, and
+/// one whose matches leave stretches those match in turn.
 fn far() -> Option<&'static Redactor> {
     static FAR: OnceLock<Option<Redactor>> = OnceLock::new();
     FAR.get_or_init(|| {
-        Redactor::new(&[r"BEGIN[\s\S]*?END".to_owned()])
+        let patterns = [
+            r"BEGIN[\s\S]*?END",
+            r"\bx[^_]*?\b_",
+            r"\W[^x]*\B\z",
+            "ACME-[0-9]{8}",
+        ];
+        Redactor::new(&patterns.map(str::to_owned))
             .ok()
             .map(|(r, _)| r)
     })
@@ -65,11 +72,18 @@ fuzz_target!(|data: &[u8]| {
     let _ = redactor.redact_text(text);
     for redactor in [Some(&redactor), far()].into_iter().flatten() {
         let line = redactor.redact_line(text);
-        let mut sink = Cursor::new(Vec::new());
+        let mut sink = Vec::new();
         let streamed = redactor.redact_stream(&mut Cursor::new(data), &mut sink, SMALL);
-        assert!(streamed.is_ok(), "a line in memory is read and written");
-        if streamed.is_ok_and(|s| !s.limited) && !line.limited {
-            assert_eq!(String::from_utf8_lossy(sink.get_ref()), line.text);
+        let Ok(streamed) = streamed else {
+            panic!("a line in memory is read and written: {streamed:?}");
+        };
+        // Only the search for a match longer than a buffer may reach the
+        // scan limit where that of a line held whole does not.
+        if streamed.limited {
+            continue;
         }
+        assert!(!line.limited, "past the scan limit: {:?}", line.text);
+        assert_eq!(String::from_utf8_lossy(&sink), line.text);
+        assert_eq!(streamed.rules, line.rules);
     }
 });
