@@ -162,19 +162,14 @@ fn shown(listed: &Listed, as_json: bool) -> String {
                     "to": address(s, s.to),
                     "start": s.start.as_str(),
                     "closed": s.closed,
-                    "quarantined": quarantined,
+                    "quarantined_events": quarantined,
                 })
             })
             .collect();
-        return json!({"spans": spans, "purged": listed.purged}).to_string();
+        return json!({"spans": spans, "purged_transcript_lines": listed.purged}).to_string();
     }
     if spans.is_empty() {
-        let none = if listed.purged > 0 {
-            "listed"
-        } else {
-            "recorded"
-        };
-        return format!("no span is {none}");
+        return "no span is listed".to_owned();
     }
 
     spans
@@ -182,7 +177,8 @@ fn shown(listed: &Listed, as_json: bool) -> String {
         .map(|(s, quarantined)| {
             let held = match quarantined {
                 0 => String::new(),
-                n => format!(", {n} quarantined"),
+                1 => ", 1 quarantined event".to_owned(),
+                n => format!(", {n} quarantined events"),
             };
             format!(
                 "{} {}-{} {} {}{held}",

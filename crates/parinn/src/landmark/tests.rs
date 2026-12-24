@@ -41,7 +41,7 @@ fn each_span_is_shown_with_its_range_start_and_state() {
              <field:4107f4f6> {writer}:1-3 user_turn open"
         )
     );
-    assert_eq!(shown(&listed(Vec::new()), false), "no span is recorded");
+    assert_eq!(shown(&listed(Vec::new()), false), "no span is listed");
     let json: serde_json::Value =
         serde_json::from_str(&shown(&listed(vec![(span(true), 0)]), true)).unwrap();
     assert_eq!(
@@ -53,17 +53,17 @@ fn each_span_is_shown_with_its_range_start_and_state() {
             "to": format!("{writer}:3"),
             "start": "user_turn",
             "closed": true,
-            "quarantined": 0,
-        }], "purged": 0})
+            "quarantined_events": 0,
+        }], "purged_transcript_lines": 0})
     );
 }
 
 #[test]
-fn a_span_holding_quarantined_events_says_how_many_and_withholds_its_run_s_name() {
+fn a_span_holding_quarantined_events_says_how_many_and_shows_its_run_as_a_hash() {
     let mut named = span(true);
     named.run.agent_id = None;
     let writer = named.writer;
-    let list = listed(vec![(named.clone(), 0), (named, 2)]);
+    let list = listed(vec![(named.clone(), 0), (named.clone(), 1), (named, 2)]);
 
     let text = shown(&list, false);
 
@@ -71,7 +71,8 @@ fn a_span_holding_quarantined_events_says_how_many_and_withholds_its_run_s_name(
         text,
         format!(
             "s {writer}:1-3 user_turn closed\n\
-             <field:043a7187> {writer}:1-3 user_turn closed, 2 quarantined"
+             <field:043a7187> {writer}:1-3 user_turn closed, 1 quarantined event\n\
+             <field:043a7187> {writer}:1-3 user_turn closed, 2 quarantined events"
         )
     );
     let json: serde_json::Value = serde_json::from_str(&shown(&list, true)).unwrap();
@@ -79,17 +80,13 @@ fn a_span_holding_quarantined_events_says_how_many_and_withholds_its_run_s_name(
         .as_array()
         .unwrap()
         .iter()
-        .map(|s| (s["run"].as_str().unwrap(), s["quarantined"].as_u64()))
+        .map(|s| {
+            let held = s["quarantined_events"].as_u64();
+            (s["run"].as_str().unwrap(), held)
+        })
         .collect();
-    assert_eq!(spans, [("s", Some(0)), ("<field:043a7187>", Some(2))]);
-}
-
-#[test]
-fn a_list_whose_lines_were_purged_does_not_say_no_span_is_recorded() {
-    let mut erased = listed(Vec::new());
-    erased.purged = 2;
-
-    assert_eq!(shown(&erased, false), "no span is listed");
+    let hash = "<field:043a7187>";
+    assert_eq!(spans, [("s", Some(0)), (hash, Some(1)), (hash, Some(2))]);
 }
 
 #[test]
@@ -180,7 +177,7 @@ fn a_quarantine_changes_no_span_and_each_counts_the_events_it_holds() {
         out,
         format!(
             "t {writer}:1-1 turn closed\n\
-             <field:e3b98a4d> {writer}:2-2 turn open, 1 quarantined\n"
+             <field:e3b98a4d> {writer}:2-2 turn open, 1 quarantined event\n"
         )
     );
 }
@@ -291,7 +288,7 @@ fn the_list_is_still_printed_when_the_audit_log_takes_no_entry() {
     let (code, out, err) = process.invoke(&["landmark", "list"], &DEV);
 
     assert_eq!(code, crate::EXIT_OK, "{err}");
-    assert_eq!(out, "no span is recorded\n", "{err}");
+    assert_eq!(out, "no span is listed\n", "{err}");
     assert!(
         err.contains("parinn landmark list: audit an unread run end: "),
         "{err}"
