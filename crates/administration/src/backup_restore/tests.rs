@@ -128,9 +128,12 @@ impl Fixture {
 
     /// Appends a line holding `text` to the ingest seat's log.
     pub(super) fn append(&mut self, text: &str) {
-        self.store
-            .append(self.ingest.writer, &[line(text)])
-            .unwrap();
+        self.write(self.ingest.writer, text);
+    }
+
+    /// Appends a line holding `text` to the log of `writer`.
+    pub(super) fn write(&mut self, writer: WriterId, text: &str) {
+        self.store.append(writer, &[line(text)]).unwrap();
     }
 
     /// Certifies a second ingest seat, which holds no event.

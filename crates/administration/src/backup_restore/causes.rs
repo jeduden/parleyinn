@@ -7,15 +7,16 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use record::event::EventKind;
-use record::id::Address;
-use store::{Reinstated, Store, StoreError};
+use record::id::{Address, WriterId};
+use store::search_index::share_a_slot;
+use store::{Reinstated, Store, StoreError, StoredSeat};
 
 use super::{Refusal, nodes};
 use crate::AdminError;
 use crate::act::{Recorded, acts_in};
 use crate::node::Node;
 use crate::purge::{self, Scope, Tombstone};
-use crate::quarantine::{QuarantineSet, device_writers};
+use crate::quarantine::{QuarantineSet, Selector, device_writers};
 
 /// Every cause that refuses reinstating `taken` of `copy` in `store`, the
 /// store of `node`.
@@ -28,6 +29,8 @@ pub(super) fn find(
     let mut found = quarantines_in_force(store, copy)?;
     found.extend(purged_in_the_copy(store, copy, taken)?);
     found.extend(purged_here(store, node, copy, taken)?);
+    found.extend(quarantined_runs(store, node, copy, taken)?);
+    found.extend(shared_index_slots(store, taken)?);
 
     Ok(found)
 }
@@ -162,6 +165,66 @@ fn purged_here(
             if covers {
                 found.push(Refusal::PurgedHere { act, scope });
             }
+        }
+    }
+
+    Ok(found)
+}
+
+/// The runs quarantined here by name whose writers would be reinstated
+/// with nothing to hold them out: which run a writer records is no part
+/// of the record, so a reinstated writer has no run name (SEC-12).
+fn quarantined_runs(
+    store: &Store,
+    node: &Node,
+    copy: &Store,
+    taken: &Reinstated,
+) -> Result<Vec<Refusal>, AdminError> {
+    let set = QuarantineSet::load(store, &device_writers(store, node.personal_room())?)?;
+    let is_quarantined = |run: &str| {
+        let mut selectors = set.active().iter().map(|a| &a.selector);
+        selectors.any(|s| matches!(s, Selector::Run(name) if name == run))
+    };
+    let seats = taken.seats.iter().map(|s| s.writer);
+    let writers: BTreeSet<_> = seats.chain(taken.ranges.iter().map(|r| r.writer)).collect();
+    let mut found = Vec::new();
+    for ingested in copy.ingested_runs()? {
+        let (writer, run) = (ingested.writer, ingested.run_name());
+        if !writers.contains(&writer) || !is_quarantined(&run) {
+            continue;
+        }
+        let seat = copy.seat(writer)?;
+        if !seat.is_some_and(|seat| holds_writer(&set, &seat)) {
+            found.push(Refusal::QuarantinedRun { run, writer });
+        }
+    }
+
+    Ok(found)
+}
+
+/// Whether `set` holds every event of the writer of `seat`, whatever run
+/// it records: by that writer, its author or its room.
+fn holds_writer(set: &QuarantineSet, seat: &StoredSeat) -> bool {
+    set.active().iter().any(|a| match &a.selector {
+        Selector::Writer(writer) => *writer == seat.writer,
+        Selector::Author(author) => *author == seat.seat,
+        Selector::Room(room) => *room == seat.room,
+        _ => false,
+    })
+}
+
+/// The writers that would be reinstated and share a search index slot
+/// with the writer that holds it here, or with one another: the index
+/// would leave one of the two out, and never evicts a writer for one
+/// reinstated (REC-11).
+fn shared_index_slots(store: &Store, taken: &Reinstated) -> Result<Vec<Refusal>, AdminError> {
+    let writers: Vec<WriterId> = taken.ranges.iter().map(|r| r.writer).collect();
+    let mut found = Vec::new();
+    for (n, writer) in writers.iter().copied().enumerate() {
+        let mut earlier = writers[..n].iter().copied();
+        let shares = earlier.find(|other| share_a_slot(*other, writer));
+        if let Some(with) = store.search_index_slot_holder(writer)?.or(shares) {
+            found.push(Refusal::SharedIndexSlot { writer, with });
         }
     }
 

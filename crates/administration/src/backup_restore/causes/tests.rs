@@ -1,7 +1,7 @@
-use record::id::WriterId;
-use store::Reinstate;
+use record::event::Provenance;
+use store::{IngestedRun, Reinstate};
 
-use super::super::tests::{fixture, range, ready, refused};
+use super::super::tests::{Fixture, fixture, range, ready, refused};
 use super::*;
 use crate::act::{Act, Class};
 use crate::purge::Scope;
@@ -170,7 +170,7 @@ fn purge_of(scope: &str) -> Act {
 #[test]
 fn a_purge_here_whose_scope_covers_what_would_be_reinstated_refuses_the_whole() {
     let (mut a, b) = (fixture("a"), fixture("b"));
-    let scope = Scope::Provenance(record::event::Provenance::Web);
+    let scope = Scope::Provenance(Provenance::Web);
     let act = a.purge(&scope);
     let copy = b.copy();
 
@@ -206,7 +206,7 @@ fn a_purge_here_that_covers_nothing_of_the_copy_refuses_nothing() {
 #[test]
 fn a_purge_here_that_the_copy_holds_the_act_of_refuses_nothing() {
     let (mut a, mut b) = (fixture("a"), fixture("b"));
-    a.purge(&Scope::Provenance(record::event::Provenance::Web));
+    a.purge(&Scope::Provenance(Provenance::Web));
     b.reinstate(&a.copy());
 
     // Taken after the purge, so what it holds is not what was purged.
@@ -243,4 +243,100 @@ fn a_purge_of_a_room_here_lets_a_copy_in_once_the_room_was_purged_there_too() {
     assert_eq!(covered, [covers]);
     b.purge(&scope);
     ready(a.plan(&b.copy()));
+}
+
+/// The copy's run `session-9/agent-1`, ingested into the writer of `b`'s
+/// ingest seat.
+fn ingest_run(b: &mut Fixture) {
+    b.store
+        .add_run(&IngestedRun {
+            writer: b.ingest.writer,
+            path: "/t/session-9/agent-1.jsonl".to_owned(),
+            harness_session: "session-9".to_owned(),
+            agent_id: Some("agent-1".to_owned()),
+        })
+        .unwrap();
+}
+
+#[test]
+fn a_run_quarantined_here_by_name_refuses_the_whole_until_its_writer_is() {
+    let (mut a, mut b) = (fixture("a"), fixture("b"));
+    ingest_run(&mut b);
+    let copy = b.copy();
+    let run = Selector::run("session-9/agent-1").unwrap();
+    a.act(&added(&run));
+    a.act(&added(&Selector::Provenance(Provenance::Web)));
+
+    let by_name = refused(a.plan(&copy));
+
+    let writer = b.ingest.writer;
+    let covered = Refusal::QuarantinedRun {
+        run: "session-9/agent-1".to_owned(),
+        writer,
+    };
+    assert_eq!(by_name, [covered]);
+    for selector in [
+        Selector::Writer(writer),
+        Selector::Author(b.ingest.seat),
+        Selector::Room(b.ingest.room),
+    ] {
+        a.act(&added(&selector));
+        ready(a.plan(&copy));
+        a.act(&released(&selector));
+        assert_eq!(refused(a.plan(&copy)), by_name);
+    }
+    a.act(&released(&run));
+    ready(a.plan(&copy));
+}
+
+#[test]
+fn a_run_quarantined_here_that_the_copy_adds_nothing_to_refuses_nothing() {
+    let (mut a, mut b) = (fixture("a"), fixture("b"));
+    ingest_run(&mut b);
+    a.reinstate(&b.copy());
+    a.act(&added(&Selector::run("session-9/agent-1").unwrap()));
+
+    ready(a.plan(&b.copy()));
+
+    b.append("a fourth line");
+    assert_eq!(refused(a.plan(&b.copy())).len(), 1);
+}
+
+/// Seeds of two seat keys whose writers share a search index slot, found
+/// by trying seeds from 1 on.
+const ONE_SLOT: [u64; 2] = [188_811, 236_260];
+
+#[test]
+fn a_writer_that_shares_a_slot_with_one_held_here_refuses_the_whole() {
+    let (mut a, mut b) = (fixture("a"), fixture("b"));
+    let [held, offered] = [a.run_seat(ONE_SLOT[0]), b.run_seat(ONE_SLOT[1])].map(|s| s.writer);
+    assert!(store::search_index::share_a_slot(held, offered));
+
+    // A writer takes a slot with its first event.
+    ready(a.plan(&b.copy()));
+    a.write(held, "held here");
+    ready(a.plan(&b.copy()));
+    b.write(offered, "offered");
+
+    let shared = Refusal::SharedIndexSlot {
+        writer: offered,
+        with: held,
+    };
+    assert_eq!(refused(a.plan(&b.copy())), [shared]);
+}
+
+#[test]
+fn two_writers_of_the_copy_that_share_a_slot_refuse_the_whole() {
+    let (a, mut b) = (fixture("a"), fixture("b"));
+    let mut writers = ONE_SLOT.map(|seed| b.run_seat(seed).writer);
+    writers.sort();
+    b.write(writers[0], "one");
+    ready(a.plan(&b.copy()));
+    b.write(writers[1], "the other");
+
+    let shared = Refusal::SharedIndexSlot {
+        writer: writers[1],
+        with: writers[0],
+    };
+    assert_eq!(refused(a.plan(&b.copy())), [shared]);
 }
