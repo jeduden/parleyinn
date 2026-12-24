@@ -3,12 +3,28 @@
 
 use super::*;
 
+/// What a harness session's start hands its hook handler.
+const START: &str = r#"{"session_id":"s","transcript_path":"/w/t.jsonl","cwd":"/w","hook_event_name":"SessionStart","source":"startup"}"#;
+
 /// Runs `statement` on the store in `p`'s home.
 fn store_sql(p: &Process, statement: &str) {
     rusqlite::Connection::open(p.parinn_home().join("store.db"))
         .unwrap()
         .execute_batch(statement)
         .unwrap();
+}
+
+/// How many segment refusals `p`'s record holds, and how many of them
+/// keep their content in the payload store.
+fn refusals(p: &Process) -> (i64, i64) {
+    rusqlite::Connection::open(p.parinn_home().join("store.db"))
+        .unwrap()
+        .query_row(
+            "SELECT count(*), count(payload) FROM events WHERE kind = 'segment_refusal'",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap()
 }
 
 #[test]
@@ -34,15 +50,7 @@ fn rebuild_and_ingest_leave_an_unsupported_segment_as_it_is() {
     p.invoke(&["ingest", "--path", &transcript], &DEV);
 
     assert_eq!(store.unsupported_segments().unwrap(), segments);
-    let refusals: i64 = rusqlite::Connection::open(p.parinn_home().join("store.db"))
-        .unwrap()
-        .query_row(
-            "SELECT count(*) FROM events WHERE kind = 'segment_refusal'",
-            [],
-            |r| r.get(0),
-        )
-        .unwrap();
-    assert_eq!(refusals, 1, "recorded once");
+    assert_eq!(refusals(&p), (1, 0), "recorded once");
 }
 
 /// A process whose store holds one transcript segment of format version
@@ -106,25 +114,41 @@ fn unsupported(device_too: bool) -> Process {
 #[test]
 fn a_hook_handler_records_a_refusal() {
     let mut p = unsupported(false);
-    p.lines = vec![r#"{"session_id":"s","transcript_path":"/w/t.jsonl","cwd":"/w","hook_event_name":"SessionStart","source":"startup"}"#.to_owned()];
+    p.lines = vec![START.to_owned()];
 
     assert_eq!(p.invoke(&["hook", "SessionStart"], &DEV).0, EXIT_OK);
 
-    let refusals: i64 = rusqlite::Connection::open(p.parinn_home().join("store.db"))
-        .unwrap()
-        .query_row(
-            "SELECT count(*) FROM events WHERE kind = 'segment_refusal'",
-            [],
-            |r| r.get(0),
-        )
-        .unwrap();
-    assert_eq!(refusals, 1);
+    assert_eq!(refusals(&p), (1, 0));
+}
+
+/// REC-09: whichever command finds the segment first, its refusal keeps to
+/// the payload threshold, and no later one records it again.
+#[test]
+fn a_refusal_in_the_payload_store_is_recorded_once() {
+    let commands = [
+        &["hook", "SessionStart"][..],
+        &["verify"],
+        &["ingest", "--all"],
+    ];
+    for first in commands {
+        let mut p = unsupported(false);
+        p.configure("payload.threshold_bytes = 1\n");
+        p.lines = vec![START.to_owned()];
+
+        p.invoke(first, &DEV);
+        assert_eq!(refusals(&p), (1, 1), "{first:?}");
+        for later in commands {
+            p.invoke(later, &DEV);
+        }
+
+        assert_eq!(refusals(&p), (1, 1), "after {first:?}");
+    }
 }
 
 #[test]
 fn a_hook_handler_that_cannot_record_a_refusal_audits_it() {
     let mut p = unsupported(true);
-    p.lines = vec![r#"{"session_id":"s","transcript_path":"/w/t.jsonl","cwd":"/w","hook_event_name":"SessionStart","source":"startup"}"#.to_owned()];
+    p.lines = vec![START.to_owned()];
 
     assert_eq!(p.invoke(&["hook", "SessionStart"], &DEV).0, EXIT_OK);
 
