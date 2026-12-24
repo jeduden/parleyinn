@@ -10,7 +10,9 @@ use std::fmt;
 use serde_json::Value;
 
 use crate::canonical;
-use crate::digest::{HexError, RecordDigest, RecordDigestError, hex, hmac_sha384, unhex};
+use crate::digest::{
+    HexError, HmacSha384, RecordDigest, RecordDigestError, hex, hmac_sha384, unhex,
+};
 
 /// The label every commitment's message starts with.
 const LABEL: &[u8] = b"parinn commitment v1\0";
@@ -108,6 +110,32 @@ pub fn commit(key: &CommitmentKey, content: &Value) -> Result<Commitment, canoni
 #[must_use]
 pub fn commit_encoded(key: &CommitmentKey, canonical: &str) -> Commitment {
     Commitment(hmac_sha384(&key.0, &[LABEL, canonical.as_bytes()]))
+}
+
+/// The commitment to content whose canonical encoding arrives a piece
+/// at a time, for content never held whole (SEC-05): the same as
+/// [`commit_encoded`] of the pieces joined.
+pub struct Committing(HmacSha384);
+
+impl Committing {
+    /// A commitment under `key` of nothing yet.
+    #[must_use]
+    pub fn new(key: &CommitmentKey) -> Self {
+        let mut hmac = HmacSha384::new(&key.0);
+        hmac.update(LABEL);
+        Self(hmac)
+    }
+
+    /// Takes the next piece of the canonical encoding.
+    pub fn update(&mut self, canonical: &str) {
+        self.0.update(canonical.as_bytes());
+    }
+
+    /// The commitment to every piece taken.
+    #[must_use]
+    pub fn finish(self) -> Commitment {
+        Commitment(self.0.finish())
+    }
 }
 
 #[cfg(test)]

@@ -36,10 +36,33 @@ pub fn listed(value: &str) -> Vec<String> {
     names
 }
 
+/// The names the agent file `text` lists under `skills` in its front
+/// matter; none when it lists none or its front matter does not read,
+/// which its [`crate::component::load`] refuses.
+#[must_use]
+pub fn named(text: &str) -> Vec<String> {
+    adr::front_matter(text)
+        .ok()
+        .and_then(|(fields, _)| fields.get("skills").map(|v| listed(v)))
+        .unwrap_or_default()
+}
+
 /// The directory of skill `name`, relative to the tree.
 #[must_use]
 pub fn dir_of(name: &str) -> String {
     format!("{DIR}/{name}")
+}
+
+/// Refuses a `name` that is no skill's, before it becomes a path: an
+/// agent file comes from the evaluated tree, and one naming `../x` would
+/// have a caller read, remove or write outside the skills.
+fn plain(name: &str) -> Result<(), String> {
+    let allowed = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-';
+    if name.is_empty() || !name.chars().all(allowed) {
+        return Err(format!("names the skill {name:?}, which is no skill name"));
+    }
+
+    Ok(())
 }
 
 /// Reads each of `names` from the tree at `tree`.
@@ -66,10 +89,7 @@ pub fn load(tree: &Path, names: &[String]) -> Result<Vec<Skill>, String> {
 /// Reads skill `name`. Its `SKILL.md` must be a regular file that no
 /// link leads to: a link could hand a run any file of the machine.
 fn one(tree: &Path, name: &str) -> Result<Skill, String> {
-    let plain = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-';
-    if !name.chars().all(plain) {
-        return Err(format!("names the skill {name:?}, which is no skill name"));
-    }
+    plain(name)?;
     let rel = format!("{}/SKILL.md", dir_of(name));
     if !crate::added::regular(tree, Path::new(&rel)) {
         return Err(format!(
@@ -120,8 +140,10 @@ pub fn prompt(skills: &[Skill]) -> Option<String> {
 ///
 /// # Errors
 ///
-/// Fails when a directory or a file of the skill cannot be read.
+/// Fails on a name that is no skill's, or when a directory or a file of
+/// the skill cannot be read.
 pub fn files(tree: &Path, name: &str) -> Result<Vec<(String, Vec<u8>)>, String> {
+    plain(name)?;
     let mut out = Vec::new();
     let mut stack = vec![dir_of(name)];
     while let Some(dir) = stack.pop() {
@@ -145,6 +167,48 @@ pub fn files(tree: &Path, name: &str) -> Result<Vec<(String, Vec<u8>)>, String> 
     out.sort();
 
     Ok(out)
+}
+
+/// Puts skill `name` of the tree at `tree` into the one at `into`, in
+/// place of what that one holds of it, so an agent run there reads this
+/// one. It reads the skill first, which refuses a name that is no
+/// skill's: one that does not read replaces none.
+///
+/// # Errors
+///
+/// Fails on a name that is no skill's, before it removes anything, or
+/// when what is there cannot be removed, or a file of the skill cannot be
+/// read or copied.
+pub fn place(tree: &Path, name: &str, into: &Path) -> Result<(), String> {
+    let found = files(tree, name)?;
+    let dir = into.join(dir_of(name));
+    match std::fs::remove_dir_all(&dir) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+            return Err(format!("remove {}: {e}", dir.display()));
+        }
+        _ => {}
+    }
+    for (rel, bytes) in found {
+        let to = into.join(&rel);
+        to.parent()
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .and_then(|()| std::fs::write(&to, bytes))
+            .map_err(|e| format!("copy {rel} to {}: {e}", into.display()))?;
+    }
+
+    Ok(())
+}
+
+/// [`place`]s each skill the agent file `text` names: an agent whose file
+/// is copied to another tree runs there only with its skills beside it.
+///
+/// # Errors
+///
+/// Fails as [`place`] does.
+pub fn place_named(tree: &Path, text: &str, into: &Path) -> Result<(), String> {
+    named(text)
+        .iter()
+        .try_for_each(|name| place(tree, name, into))
 }
 
 #[cfg(test)]

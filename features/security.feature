@@ -55,22 +55,21 @@ Feature: Security (SEC)
       | *prefix                   | rejected: leading wildcard                         |
       | a query running past 2 s  | cancelled at the 2 s deadline and audited          |
 
-  @SEC-05 @P0 @I9 @pending
+  @SEC-05 @P0 @I1 @I9
   Scenario Outline: oversized or deeply nested hook input is refused and large transcript lines stream
     Given an isolated ParleyInn home
     When the hook "UserPromptSubmit" runs with <input>
     Then the hook handler exits 0 with no injection
     And <expected>
 
-    @runs
     Examples:
-      | input                                               | expected                                                                     |
-      | stdin of 1 MiB plus one byte                        | an audit entry records "hook input exceeds 1 MiB"                            |
-      | a JSON object nested 65 levels deep                 | an audit entry records "hook input nesting exceeds depth 64"                 |
-
-    Examples:
-      | input                                               | expected                                                                     |
-      | a transcript line larger than the payload threshold | the line is streamed to the payload store without being kept whole in memory |
+      | input                                                                                                                                     | expected                                                                                                             |
+      | stdin of 1 MiB plus one byte                                                                                                              | an audit entry records "hook input exceeds 1 MiB"                                                                    |
+      | a JSON object nested 65 levels deep                                                                                                       | an audit entry records "hook input nesting exceeds depth 64"                                                         |
+      | the path of a transcript with a line of 8 MiB plus one byte, its newline included                                                         | live ingest and `parinn ingest` each stream the line to the payload store without keeping it whole in memory         |
+      | the path of a transcript with a line longer than 8 MiB                                                                                    | live ingest and `parinn ingest` each stream the line to the payload store without keeping it whole in memory         |
+      | the path of a transcript with a line longer than 8 MiB that holds a string longer than 6 MiB of 262,145 secrets                           | `parinn ingest` records the redaction scan limit's marker for that string alone, counted as "redaction_scan_limited" |
+      | the path of a transcript with a line longer than 8 MiB that holds a string longer than 6 MiB that a redaction rule reads again nine times | `parinn ingest` records the redaction scan limit's marker for that string alone, counted as "redaction_scan_limited" |
 
   @SEC-06 @P0 @I2
   Scenario: recalled content cannot alter the envelope structure

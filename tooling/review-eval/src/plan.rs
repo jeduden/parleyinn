@@ -143,11 +143,7 @@ pub fn between(base: &Path, head: &Path) -> Result<Vec<Planned>, String> {
 /// Whether a skill the component, whose file reads `text` in `head`,
 /// names holds other files there than in `base`.
 fn skills_changed(base: &Path, head: &Path, text: Option<&str>) -> Result<bool, String> {
-    let named = text
-        .and_then(|t| adr::front_matter(t).ok())
-        .and_then(|(fields, _)| fields.get("skills").map(|v| skill::listed(v)))
-        .unwrap_or_default();
-    for name in named {
+    for name in text.map(skill::named).unwrap_or_default() {
         if skill::files(base, &name)? != skill::files(head, &name)? {
             return Ok(true);
         }

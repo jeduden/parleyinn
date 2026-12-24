@@ -664,24 +664,32 @@ pub fn shared_section_plans_one_per_set_and_model(
 
 /// `text` with [`SHARED_EDIT`] added to the expanded text of its
 /// include of `section`, and every section it includes, sorted; `None`
-/// when it does not include `section`.
+/// when it does not include `section`. An include inside another's
+/// expanded text names its file from the `source-dir` mdsmith gives it.
 fn edit_section(text: &str, section: &str) -> Option<(String, Vec<String>)> {
     let (mut out, mut sections) = (String::new(), BTreeSet::new());
-    let (mut header, mut hit, mut edited) = (false, false, false);
+    let (mut header, mut edited) = (false, false);
+    let (mut dir, mut file) = ("", "");
     for line in text.split_inclusive('\n') {
         let trimmed = line.trim();
         out.push_str(line);
         if trimmed.starts_with("<?include") {
             header = true;
+            (dir, file) = ("", "");
         } else if header && trimmed == "?>" {
             header = false;
-            if hit {
+            let is = |path: &str| path == section || path.ends_with(&format!("/{section}"));
+            if is(file) || is(&format!("{dir}/{file}")) {
                 out.push_str(&format!("{SHARED_EDIT}\n"));
-                (hit, edited) = (false, true);
+                edited = true;
             }
-        } else if let Some(file) = header.then(|| trimmed.strip_prefix("file:")).flatten() {
-            let file = file.trim();
-            hit = file == section || file.ends_with(&format!("/{section}"));
+        } else if let Some(from) = header
+            .then(|| trimmed.strip_prefix("source-dir:"))
+            .flatten()
+        {
+            dir = from.trim().trim_matches('"');
+        } else if let Some(named) = header.then(|| trimmed.strip_prefix("file:")).flatten() {
+            file = named.trim();
             sections.insert(file.to_owned());
         }
     }
