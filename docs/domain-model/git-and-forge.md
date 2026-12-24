@@ -46,10 +46,8 @@ summary: >-
   and branch protection, and approves and lands; its **forge reports** count
   as `asserted` (LANE-08). A **forge import grant** is the credential owner's
   widening principal act authorizing one named room to receive observations
-  of one exact linked issue or branch. A branch is identified by repository
-  identity, remote URL and branch name; its grant includes the associated
-  pull request,
-  reviews, branch protection and checks for that branch. The principal sees
+  of one exact linked issue or branch. A branch's grant includes its pull
+  request, reviews, branch protection and checks. The principal sees
   the target, room, forge account and current and future member scope before
   granting it. The grant binds a nonsecret credential handle to that account,
   target and room; the bridge resolves it to the exact credential it uses.
@@ -152,7 +150,7 @@ summary: >-
 - **Result receipt**: The receipt (Record) of the own-check results the editing
   run's node recorded for one commit, each bound by digest to its check entry in
   the default branch's list of checks and keeping its evidence class, at most
-  `own check` (ENG-42; the classes are LANE-05's), with the review outcome
+  `own check` (ENG-42, LANE-05), with the review outcome
   ENG-28 writes, unchanged, and the digest of the executable that signed it. The
   node's device key signs it or, on an ephemeral node, the token key its access
   token carries, with its token certificate, under a domain tag no principal
