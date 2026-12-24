@@ -149,7 +149,7 @@ fn verify_audited(
             kind: Kind::Rejected,
             counter: Counter::KeyEventVoid,
             operation: "verify",
-            detail: "a key event or node identity change event is void",
+            detail: "a key event is void, or a node identity change event does not check",
         }),
         Err(administration::AdminError::Key(e)) if e.is_algorithm_refusal() => {
             Some(algorithm_refused("verify"))

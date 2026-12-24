@@ -115,8 +115,8 @@ pub enum Counter {
     /// algorithm, or one not registered or not implemented, or its
     /// signature list lacks one (ADR-2612061900, I6).
     AlgorithmRefused,
-    /// A key event or node identity change event in the record breaks
-    /// PRV-12's rules, so it is void (PRV-18, I6).
+    /// A key event in the record is void, or a node identity change
+    /// event does not check (PRV-12, PRV-18, I6).
     KeyEventVoid,
     /// A transcript source shrank or its consumed prefix changed, and a
     /// new transcript generation started (REC-07).

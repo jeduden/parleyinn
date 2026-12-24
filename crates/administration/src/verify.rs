@@ -14,7 +14,7 @@
 //!   or with a node identity change event naming it and then its
 //!   `minted` (REC-24), the event's chain head naming an event of its
 //!   writer and the key it replaces having an inception too; any other
-//!   key event is void, as no rotation or revocation has shipped;
+//!   key event is void, as no kind but `minted` has shipped;
 //! - the node's genesis: following this node's device key back through
 //!   the node identity changes leads to the device seat that created the
 //!   personal room, whose create room act records the nonce the room's
@@ -886,7 +886,8 @@ fn certificate_records(
     Ok(out)
 }
 
-/// Checks each event of one writer's `log`: no key event is void, a node
+/// Checks each event of one writer's `log`: no key event is void, which
+/// is checked first, so that one in any seat is counted as void, a node
 /// identity change event's content is one, and trusted provenance
 /// appears only with a `device_key`, the key that certified the writer's
 /// device seat, or, for structural provenance alone, when `witnessed`,
@@ -899,13 +900,6 @@ fn events(
 ) -> Result<(), VerifyError> {
     for (i, stored) in log.iter().enumerate() {
         let header = &stored.link.header;
-        let structural = witnessed && header.provenance == Provenance::Structural;
-        if device_key.is_none() && !structural && TRUSTED.contains(&header.provenance) {
-            return Err(VerifyError::Provenance {
-                address: full(header.address),
-                provenance: header.provenance.name(),
-            });
-        }
         // Content that is not there failed the commitment already.
         let content = stored.content.as_ref().unwrap_or(&Value::Null);
         let checked = match header.kind {
@@ -919,6 +913,13 @@ fn events(
             address: full(header.address),
             reason,
         })?;
+        let structural = witnessed && header.provenance == Provenance::Structural;
+        if device_key.is_none() && !structural && TRUSTED.contains(&header.provenance) {
+            return Err(VerifyError::Provenance {
+                address: full(header.address),
+                provenance: header.provenance.name(),
+            });
+        }
     }
 
     Ok(())
@@ -944,7 +945,10 @@ fn key_event(
         _ => false,
     };
     if !begins {
-        return Err("an inception begins its device seat, and this one does not".to_owned());
+        return Err(
+            "it neither begins its device seat nor follows the node identity change event that does"
+                .to_owned(),
+        );
     }
 
     Ok(())

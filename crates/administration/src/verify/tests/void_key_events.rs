@@ -71,7 +71,10 @@ fn a_key_event_of_a_kind_that_has_not_shipped_is_named() {
         content["kind"] = json!(kind);
         let device = f.node.device_writer();
 
-        assert_void(refused(&mut f, device, content), "not an inception");
+        assert_void(
+            refused(&mut f, device, content),
+            "not a `minted` that follows and replaces nothing",
+        );
     }
 }
 
@@ -83,7 +86,7 @@ fn a_copy_of_the_inception_later_in_its_device_seat_is_named() {
 
     assert_void(
         refused(&mut f, device, first),
-        "an inception begins its device seat",
+        "it neither begins its device seat nor follows",
     );
 }
 
@@ -97,17 +100,32 @@ fn a_copy_of_the_inception_right_after_it_is_void() {
     assert_eq!(key_event(content, &[], Some(&key)), Ok(()));
     assert_eq!(
         key_event(content, &log[..1], Some(&key)),
-        Err("an inception begins its device seat, and this one does not".to_owned())
+        Err(
+            "it neither begins its device seat nor follows the node identity change event that does"
+                .to_owned()
+        )
     );
 }
 
 #[test]
-fn a_key_event_outside_a_device_seat_is_void() {
-    let f = fixture();
+fn a_key_event_outside_a_device_seat_is_named_as_void_whatever_that_seat_is() {
+    let mut f = fixture();
     let content = minted(f.node.device()).to_value();
+    let ingest = f.ingest.writer;
+    assert_void(
+        refused(&mut f, ingest, content),
+        "it stands outside a device seat",
+    );
 
-    assert_eq!(
-        key_event(&content, &[], None),
-        Err("it stands outside a device seat".to_owned())
+    let mut f = fixture();
+    let content = minted(f.node.device()).to_value();
+    let key = SeatKey::mint(&mut OsEntropy).unwrap();
+    let run = f
+        .node
+        .certify_run_seat(&mut f.store, &key, &mut OsEntropy)
+        .unwrap();
+    assert_void(
+        refused(&mut f, run.writer, content),
+        "it stands outside a device seat",
     );
 }
