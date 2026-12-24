@@ -90,7 +90,7 @@ impl Taking {
     }
 
     /// Checks that the gate permits `act`: audits and reports the refusal
-    /// when it does not.
+    /// when it does not, and when what it decides from cannot be read.
     pub(crate) fn permit(
         &self,
         ctx: &Context,
@@ -98,9 +98,10 @@ impl Taking {
         act: &Act,
         stderr: &mut dyn Write,
     ) -> Result<(), u8> {
+        const UNREAD: &str = "refused: the open residual risks could not be read";
         let gate = self
             .gate(ctx, act)
-            .map_err(|e| failed(operation, &e, stderr))?;
+            .map_err(|e| refused(ctx, operation, UNREAD, &e, stderr))?;
         permit(act, &gate).map_err(|refusal| refuse(ctx, operation, &refusal, stderr))
     }
 

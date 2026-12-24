@@ -560,6 +560,23 @@ fn cut_and_neutral_acts_need_no_open_residual_risks() {
 }
 
 #[test]
+fn a_widening_act_is_refused_and_counted_when_the_open_risks_cannot_be_read() {
+    let p = with_a_run();
+    let conn = rusqlite::Connection::open(p.parinn_home().join("store.db")).unwrap();
+    let run = "UPDATE seats SET certificate = '{}' WHERE certificate NOT LIKE '%\"device\"%'";
+    conn.execute(run, []).unwrap();
+    drop(conn);
+
+    let (code, _, err) = p.invoke(&["pin", "add", "text"], &DEV);
+
+    assert_eq!(code, EXIT_FAILURE);
+    assert_eq!(err.lines().count(), 1, "{err}");
+    let detail = "refused: the open residual risks could not be read";
+    let refused = ("pin add".to_owned(), detail.to_owned());
+    assert_eq!(refusals(&p), [refused]);
+}
+
+#[test]
 fn a_refusal_the_audit_log_cannot_take_is_still_reported() {
     let mut p = Process::new();
     p.terminal = false;
