@@ -5,6 +5,7 @@ use administration::home::Home;
 use std::error::Error;
 
 use super::*;
+use crate::tests::unread_acts::{counted, with_an_unread_act_of_a_replaced_seat};
 use crate::tests::{DEV, Process};
 use administration::act;
 
@@ -54,6 +55,25 @@ fn a_record_that_does_not_read_gives_no_block_and_is_audited_and_counted() {
     assert_eq!(entries[0].counter.as_deref(), Some("restore_failed"));
     assert_eq!(entries[0].operation, "hook SessionStart");
     assert_eq!(entries[0].detail, "node not found");
+}
+
+/// SEC-12, I6: a quarantine of a replaced device seat may exclude a pin
+/// version, so no block is built without reading it.
+#[test]
+fn an_act_of_a_replaced_device_seat_that_does_not_read_gives_no_block_and_is_audited() {
+    let (p, _) = with_an_unread_act_of_a_replaced_seat();
+    let home = Home::locate(Some(p.parinn_home().as_os_str()), None).unwrap();
+    let store = Store::open(&home.store()).unwrap();
+    let node = Node::find(&home, &store).unwrap();
+    let own = act::acts(&store, &node).unwrap();
+    assert_eq!(pin::pins(&own).len(), 1, "the node's own acts read");
+    drop(store);
+
+    let answer = of(&home, &sources(p.dir.path()), At::Compaction, 7);
+
+    assert_eq!(answer, "");
+    let failure = ("hook SessionStart".to_owned(), "acts not read".to_owned());
+    assert_eq!(counted(&p, "restore_failed"), [failure]);
 }
 
 /// Settings layers under `dir`, where no file is yet.

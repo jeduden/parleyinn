@@ -4,7 +4,9 @@ use serde_json::Value;
 use store::Store;
 
 use super::*;
-use crate::tests::unread_acts::{lose_payloads, with_a_large_act};
+use crate::tests::unread_acts::{
+    lose_payloads, with_a_large_act, with_an_unread_act_of_a_replaced_seat,
+};
 use crate::tests::{DEV, Process, audited, break_the_audit_log};
 use crate::{EXIT_FAILURE, EXIT_OK, EXIT_USAGE};
 
@@ -536,4 +538,21 @@ fn whether_a_selector_is_in_force_fails_when_an_act_cannot_be_read() {
     let held = holds(&taking, &selector);
 
     assert!(matches!(held, Err(AdminError::Store(_))), "{held:?}");
+}
+
+/// SEC-12, I6: its class cannot be told, so the act is not taken.
+#[test]
+fn a_quarantine_is_not_taken_while_an_act_of_a_replaced_device_seat_does_not_read() {
+    let (p, pin) = with_an_unread_act_of_a_replaced_seat();
+
+    let (code, out, err) = p.invoke(&["quarantine", "add", "--range", &pin], &DEV);
+
+    assert_eq!((code, out.as_str()), (EXIT_FAILURE, ""));
+    let (own_writer, _) = pin.split_once(':').unwrap();
+    assert!(
+        err.starts_with("parinn quarantine add: the payload of "),
+        "{err}"
+    );
+    assert!(!err.contains(own_writer), "of the replaced seat's: {err}");
+    assert!(classes(&p).is_empty(), "the node's own seat holds none");
 }
