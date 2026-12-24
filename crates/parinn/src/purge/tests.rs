@@ -989,5 +989,6 @@ fn a_full_address_of_the_writer_s_own_room_is_purged_and_each_kind_kept_is_audit
     assert_eq!(counted(&p, "purge_refused").len(), 1);
 }
 
+mod copies;
 mod prompt_commitments;
 mod scopes;

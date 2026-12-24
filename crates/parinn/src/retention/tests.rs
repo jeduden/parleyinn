@@ -5,6 +5,7 @@ use record::event::Provenance;
 use store::Store;
 
 use super::*;
+use crate::hook_handlers::tests::{hook, user_prompt_submit};
 use crate::purge::erased::tests::{done, plan, writer};
 use crate::purge::tests::counted;
 use crate::tests::{DEV, NOW, Process, audited, transcript_in};
@@ -355,4 +356,28 @@ fn a_store_that_would_not_open_is_audited_as_a_retention_failure() {
     });
 
     assert_eq!(counted(&p, "retention_failed").len(), 1);
+}
+
+/// SEC-31: a prompt the harness never wrote to a transcript ages like any
+/// other, and its commitment goes with its key.
+#[test]
+fn ingest_erases_an_aged_prompt_commitment_and_audits_the_policy_behind_it() {
+    let mut p = Process::new();
+    p.manage("[retention_policy.\"*\"]\nuser = 30\n");
+    hook(&mut p, "UserPromptSubmit", |p| {
+        user_prompt_submit(p, "s1", "p1", "hello")
+    });
+    p.now = NOW + 31 * DAY;
+
+    let (code, _, err) = p.invoke(&["ingest", "--all"], &DEV);
+
+    assert_eq!((code, err.as_str()), (EXIT_OK, ""));
+    assert!(open(&p).1.held_prompt_commitments().unwrap().is_empty());
+    let policy = "retention_policy.*.user";
+    assert_eq!(
+        counted(&p, "retention_purged"),
+        [format!(
+            "purge of 1 prompt commitments (retention) by retention policy {policy}"
+        )]
+    );
 }

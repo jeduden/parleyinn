@@ -1,14 +1,17 @@
 //! ENG-07, REC-13: the transcript parser on hostile transcripts. Each
 //! input is a transcript: every line is checked against the recorded
 //! shapes and classed, as ingest and the MCP server read it, in a
-//! session whose ancestry is observed so the `user` path runs too. The
-//! parser must never panic, and every line gets exactly one outcome.
+//! session whose ancestry is observed so the `user` path runs too, and
+//! is searched for the addresses its recall results name, as ingest and
+//! a purge do (SEC-31). The parser must never panic, and every line gets
+//! exactly one outcome.
 #![no_main]
 
 use std::sync::OnceLock;
 
 use libfuzzer_sys::fuzz_target;
 use provenance::{Classified, Classifier, Session};
+use record::recall_result;
 use redaction::Redactor;
 use transcript::shape::Shapes;
 
@@ -36,6 +39,7 @@ fuzz_target!(|data: &[u8]| {
     };
     let mut classifier = Classifier::new(shapes, session, redactor);
     for line in text.split('\n') {
+        let _ = recall_result::addresses(line);
         match classifier.line(line) {
             Classified::Unparsed(_) | Classified::Line(_, _) => {}
         }

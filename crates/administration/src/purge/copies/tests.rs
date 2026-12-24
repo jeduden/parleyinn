@@ -71,6 +71,7 @@ fn each_line_naming_a_purged_event_is_a_copy_and_so_is_each_naming_that_line() {
     let copies = f.copies(std::slice::from_ref(&plan));
 
     assert_eq!(ranges(&copies), [(5, 6), (9, 9)]);
+    assert!(copies.iter().all(|c| c.copy) && !plan.copy);
     assert_eq!(copies[0].held, 2);
     assert_eq!(copies[0].tombstone.reason, "purged");
 }
@@ -117,6 +118,36 @@ fn a_copy_in_another_writer_goes_in_a_range_of_its_own() {
     let mut want = [(f.ingest.writer, 5, 6), (other, 1, 2)];
     want.sort_unstable();
     assert_eq!(found, want);
+}
+
+/// A pending ingest marker keeps a person from purging a run half read.
+/// It does not keep a copy already recorded there (SEC-31): what the
+/// ingest reads later is refused as it comes.
+#[test]
+fn a_copy_goes_though_its_run_has_a_pending_ingest_marker() {
+    let mut f = fixture();
+    let other = WriterId::derive(&[9; 32]);
+    let copy = result(5, &[f.at(1)]);
+    f.store.append(other, &[copy]).unwrap();
+    f.store
+        .add_run(&store::IngestedRun {
+            writer: other,
+            path: "/t/b.jsonl".to_owned(),
+            harness_session: "b".to_owned(),
+            agent_id: None,
+        })
+        .unwrap();
+    let source = f.store.start_generation("/t/b.jsonl", "/t").unwrap();
+    let mut position = store::Position::start();
+    position.seen = 10;
+    f.store.advance(source.id, &position).unwrap();
+    assert!(crate::purge::pending_ingest(&f.store, other).unwrap());
+    let plan = ready(f.plan(1, 1));
+
+    let copies = f.copies(std::slice::from_ref(&plan));
+
+    assert_eq!(copies.len(), 1);
+    assert_eq!(copies[0].erase.writer, other);
 }
 
 #[test]

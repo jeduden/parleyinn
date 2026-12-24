@@ -4,18 +4,25 @@
 use super::resume_and_forks::{observe_start, typed};
 use super::*;
 
-/// A line holding a recall result whose one item is event `seq` of the
-/// run `owner` recorded.
-fn result(owner: &Ingested, seq: u64) -> String {
-    let at = record::id::Address::new(owner.writer, record::id::Seq::new(seq).unwrap());
-    let items = [serde_json::json!({"address": at.full(&owner.room)})];
-    let result =
-        serde_json::json!({(record::recall_result::ENVELOPE_KEY): 1, "items": items}).to_string();
+/// A line under `uuid` holding a recall result whose items are the
+/// events `seqs` of the run `owner` recorded.
+fn result_of(uuid: &str, owner: &Ingested, seqs: &[u64]) -> String {
+    let item = |seq: &u64| {
+        let at = record::id::Address::new(owner.writer, record::id::Seq::new(*seq).unwrap());
+        json!({"address": at.full(&owner.room)})
+    };
+    let items: Vec<Value> = seqs.iter().map(item).collect();
+    let result = json!({(record::recall_result::ENVELOPE_KEY): 1, "items": items}).to_string();
 
     format!(
         "{}\n",
-        serde_json::json!({"type": "x", "uuid": format!("r{seq}"), "content": result})
+        json!({"type": "x", "uuid": uuid, "content": result})
     )
+}
+
+/// [`result_of`] event `seq` alone, under `r<seq>`.
+fn result(owner: &Ingested, seq: u64) -> String {
+    result_of(&format!("r{seq}"), owner, &[seq])
 }
 
 /// A home whose one run recorded three lines, and that run.
@@ -35,13 +42,14 @@ fn a_recall_result_naming_a_purged_event_is_refused_and_one_naming_a_held_one_re
     let later = dir.path().join("later.jsonl");
     let whole = result(&owner, 1);
     let cut = format!("{}\n", &whole[..whole.len() - 6]);
-    std::fs::write(&later, format!("{whole}{}{cut}", result(&owner, 2))).unwrap();
+    let both = result_of("both", &owner, &[2, 1]);
+    std::fs::write(&later, format!("{whole}{}{cut}{both}", result(&owner, 2))).unwrap();
 
     let read = ingest_path(&home, &later, &redactor(), &mut OsEntropy).unwrap();
 
     assert_eq!(
         (read.recall_results_refused, read.refused, read.events),
-        (2, 0, 1),
+        (3, 0, 1),
         "{read:?}"
     );
     let store = Store::open(&home.store()).unwrap();
@@ -74,7 +82,7 @@ fn a_recall_result_planned_before_a_purge_is_read_again_and_refused() {
     let (home, owner) = recorded(&dir);
     let ingest = |name: &str, entropy: &mut dyn Entropy| {
         let path = dir.path().join(name);
-        std::fs::write(&path, result(&owner, 1)).unwrap();
+        std::fs::write(&path, result_of(name, &owner, &[1])).unwrap();
         ingest_path(&home, &path, &redactor(), entropy).unwrap()
     };
     // As many draws as this ingest makes, the last for the line's event.
