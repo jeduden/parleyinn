@@ -445,7 +445,7 @@ for the forge's CI to run, never as a pass or a failure.
 The review outcome a receipt carries MUST pass the default branch's decision
 code again over the reports beside it (ENG-28), and MUST count as the
 pull-request author's own word, never as a reviewer other than its author,
-until the stakeholder rules otherwise under ENG-21.
+until the stakeholder decides otherwise under ENG-21.
 It MUST refuse a receipt when an earlier result receipt it names is missing,
 and one that gives another answer for an input an earlier receipt answered.
 Each refusal and each gap MUST be counted and named with its reason (I6).
@@ -463,9 +463,9 @@ what ENG-42 asks for reuse.
 The watch program MUST be one the repository owns, apart from the
 core, which starts no program and only reads its file-access report (I4, ENG-16).
 The report MUST hold each file the check's processes opened, outside the
-repository included, each name they looked up or probed with what they found, its
-absence, kind, mode and link target included, each folder they listed with its
-names, and each program they started with its interpreter and loader.
+repository included; each name they looked up or probed with its absence, kind,
+mode, link target and, where no digest tells it, file size; each folder listed
+with its names; and each program they started with its interpreter and loader.
 A pass MUST NOT be stored for reuse when the check failed, timed out, was killed,
 needed a retry or was a test check that ran no test; when an input changed while
 it ran; when it was handed a file already open; when it left a process behind;

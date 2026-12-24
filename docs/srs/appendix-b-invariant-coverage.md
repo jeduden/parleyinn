@@ -16,7 +16,7 @@ source, [§1.3](invariants.md).
   LANE-19, LANE-35, LANE-38, OWN-19, OWN-28, PEER-05, RCL-01, RCL-03, RCL-08, REC-01,
   REC-02, REC-03, REC-04, REC-05, REC-06, REC-07, REC-08, REC-09, REC-13,
   REC-14, REC-15, REC-16, REC-17, REC-19, REC-20, REC-22, REC-24, REC-25,
-  REC-26, REC-31, REC-32, REC-27, REC-28, SEC-08, SEC-31, SEC-33, VIEW-01,
+  REC-26, REC-31, REC-32, REC-27, REC-28, SEC-05, SEC-08, SEC-31, SEC-33, VIEW-01,
   VIEW-11, VIEW-12
 - **I2**: REC-22, REC-23, REC-26, REC-27, REC-28, REC-29, PRV-14, PRV-13,
   PRV-01, PRV-02, PRV-03, PRV-04, PRV-05, PRV-06, PRV-08, PRV-15, PRV-09,
@@ -45,8 +45,8 @@ source, [§1.3](invariants.md).
   PRV-17, PRV-18, PRV-19,
   PIN-08, PIN-11, RCL-07, RCL-09, RCL-11, INJ-10, ADM-02,
   ADM-04, ADM-06, ADM-07, ADM-09, ADM-11, ADM-15, ADM-16, OPS-01, OPS-02,
-  OPS-03, OPS-04, OPS-06, LANE-02, LANE-06, LANE-08, LANE-34, LANE-36, LANE-37,
-  LANE-38, LANE-39, LANE-41, LANE-10, LANE-11, LANE-12, LANE-13, LANE-14,
+  OPS-03, OPS-04, OPS-06, OPS-07, LANE-02, LANE-06, LANE-08, LANE-34, LANE-36,
+  LANE-37, LANE-38, LANE-39, LANE-41, LANE-10, LANE-11, LANE-12, LANE-13, LANE-14,
   LANE-15, LANE-17, LANE-19, LANE-23, LANE-24, LANE-25, LANE-26, LANE-30,
   LANE-31, VIEW-01, VIEW-04, VIEW-05, VIEW-06, VIEW-08, VIEW-09, VIEW-10,
   VIEW-11, VIEW-14, VIEW-16, VIEW-17, VIEW-19, VIEW-20, OWN-02, OWN-05, OWN-06,
@@ -77,7 +77,7 @@ source, [§1.3](invariants.md).
 
 | Priority | Functional and security (§5–§6) | Engineering (§10, §10.5) |
 | -------- | ------------------------------- | ------------------------ |
-| P0       | 100                             | 38                       |
+| P0       | 101                             | 38                       |
 | P1       | 118                             | 9                        |
 | P2       | 40                              | 0                        |
 | —        | Non-functional (§7): 15         |                          |

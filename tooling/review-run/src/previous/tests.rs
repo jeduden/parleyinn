@@ -382,23 +382,22 @@ fn an_artifact_from_an_issue_comment_run_is_taken_when_it_alone_qualifies() {
     );
 }
 
-/// The spend artifact attempt 1 of a run keeps for pull request 7, and
-/// attempt 2's.
-const SPEND_NAME: &str = "review-spend-pr-7-a1";
-const RERUN_NAME: &str = "review-spend-pr-7-a2";
+/// The one name every review of pull request 7 keeps what it spent
+/// under, each attempt of a run its own artifact.
+const SPEND_NAME: &str = "review-spend-pr-7";
 
 #[test]
 fn every_spend_artifact_from_main_s_review_workflow_is_taken_each_attempt_apart() {
     let a = listing(&[
         artifact(15, SPEND_NAME, "2026-11-01T14:00:00Z", 150, false),
-        artifact(18, RERUN_NAME, "2026-11-01T14:30:00Z", 150, false),
+        artifact(18, SPEND_NAME, "2026-11-01T14:30:00Z", 150, false),
         artifact(14, SPEND_NAME, "2026-11-01T13:00:00Z", 140, false),
         artifact(13, SPEND_NAME, "2026-11-01T12:30:00Z", 130, false),
         artifact(11, SPEND_NAME, "2026-11-01T12:10:00Z", 110, false),
         artifact(16, SPEND_NAME, "2026-11-01T15:00:00Z", 999, false),
         artifact(12, NAME, "2026-11-01T12:00:00Z", 130, false),
         artifact(10, SPEND_NAME, "2026-11-01T10:00:00Z", 130, true),
-        r#"{"id":17,"name":"review-spend-pr-7-a1","expired":false}"#.to_owned(),
+        r#"{"id":17,"name":"review-spend-pr-7","expired":false}"#.to_owned(),
     ]);
     let r = runs(&[
         (150, REVIEW, "issue_comment"),
@@ -420,14 +419,43 @@ fn every_spend_artifact_from_main_s_review_workflow_is_taken_each_attempt_apart(
 }
 
 #[test]
+fn what_a_run_and_a_rerun_of_its_failed_jobs_kept_under_one_name_are_both_taken() {
+    // As GitHub lists the two `ci-timings` of CI run 51461111208, one from
+    // each attempt: one name and one run, told apart by the id alone.
+    let run = 51_461_111_208;
+    let rerun = artifact(
+        17_720_198_161,
+        SPEND_NAME,
+        "2026-12-24T00:00:44Z",
+        run,
+        false,
+    );
+    let first = artifact(
+        17_718_742_241,
+        SPEND_NAME,
+        "2026-12-23T23:50:01Z",
+        run,
+        false,
+    );
+
+    let got = spends(
+        "7",
+        &listing(&[rerun, first]),
+        &runs(&[(run, REVIEW, "workflow_run")]),
+    )
+    .unwrap();
+
+    assert_eq!(got.artifacts, [17_718_742_241, 17_720_198_161]);
+}
+
+#[test]
 fn a_spend_artifact_is_one_of_the_pull_request_s_only_by_its_whole_name() {
     for name in [
-        "review-spend-pr-7",
-        "review-spend-pr-7-a",
-        "review-spend-pr-7-ax",
-        "review-spend-pr-7-a1x",
-        "review-spend-pr-71-a1",
-        "review-spend-pr-7-a1-a2",
+        "review-spend-pr-",
+        "review-spend-pr-71",
+        "review-spend-pr-7x",
+        "review-spend-pr-7-a1",
+        "xreview-spend-pr-7",
         "review-findings-pr-7",
     ] {
         let a = listing(&[artifact(1, name, "2026-11-01T12:00:00Z", 130, false)]);
@@ -438,7 +466,6 @@ fn a_spend_artifact_is_one_of_the_pull_request_s_only_by_its_whole_name() {
         assert_eq!(got.artifacts, Vec::<u64>::new(), "{name}");
         assert_eq!(got.skipped, 0, "{name}");
     }
-    assert!(is_spend_of("review-spend-pr-7-a12", "7"));
 }
 
 #[test]
@@ -502,7 +529,7 @@ fn select_of_spend_names_every_artifact_by_the_same_origin_rule() {
         listing(&[
             artifact(14, SPEND_NAME, "2026-11-01T13:00:00Z", 140, false),
             artifact(13, SPEND_NAME, "2026-11-01T12:30:00Z", 130, false),
-            artifact(15, RERUN_NAME, "2026-11-01T14:00:00Z", 130, false),
+            artifact(15, SPEND_NAME, "2026-11-01T14:00:00Z", 130, false),
             artifact(12, NAME, "2026-11-01T12:00:00Z", 130, false),
             artifact(16, "review-usage-7", "2026-11-01T12:10:00Z", 130, false),
             artifact(17, "review-usage-7", "2026-11-01T12:20:00Z", 140, false),
@@ -611,8 +638,11 @@ fn kept_review() -> (TempDir, String, String) {
         ("gaps.json", "[]".to_owned()),
         ("dispatch.json", dispatch.to_owned()),
         (
-            "outcome.json",
-            r#"{"verdict":"approve","summary":"fine","findings":[]}"#.to_owned(),
+            "raised.json",
+            r#"{"outcome":{"verdict":"request_changes","summary":"fine","findings":[]},
+                "rulable":[{"handle":"0a1b2c3d4e5f","finding":
+                {"path":"a.rs","line":3,"severity":"blocking","body":"x"}}]}"#
+                .to_owned(),
         ),
         (
             "consulted.json",
@@ -629,14 +659,36 @@ fn kept_review() -> (TempDir, String, String) {
 
 #[test]
 fn verdict_says_whether_the_earlier_review_stands_for_this_head() {
-    let (_dir, at, now) = kept_review();
+    let (dir, at, now) = kept_review();
+    let none = dir.path().join("none.json").display().to_string();
+    fs::write(&none, r#"{"comments":[],"refused":0}"#).unwrap();
     let other = "89abcdef0123456789abcdef0123456789abcdef";
 
     assert_eq!(
-        run_with(&["verdict", "--dir", &at, "--head", HEAD, "--dispatch", &now]),
+        run_with(&[
+            "verdict",
+            "--dir",
+            &at,
+            "--head",
+            HEAD,
+            "--dispatch",
+            &now,
+            "--rulings",
+            &none
+        ]),
         (EXIT_OK, "reused=true\n".to_owned(), String::new())
     );
-    let (code, out, _) = run_with(&["verdict", "--head", other, "--dispatch", &now, "--dir", &at]);
+    let (code, out, _) = run_with(&[
+        "verdict",
+        "--head",
+        other,
+        "--dispatch",
+        &now,
+        "--dir",
+        &at,
+        "--rulings",
+        &none,
+    ]);
     assert_eq!(code, EXIT_OK);
     assert_eq!(
         out,
@@ -645,13 +697,15 @@ fn verdict_says_whether_the_earlier_review_stands_for_this_head() {
 }
 
 #[test]
-fn verdict_refuses_a_wrong_command_line_and_names_a_dispatch_it_cannot_read() {
-    let (_dir, at, now) = kept_review();
+fn verdict_refuses_a_wrong_command_line_and_names_a_file_it_cannot_read() {
+    let (dir, at, now) = kept_review();
+    let none = dir.path().join("none.json").display().to_string();
+    fs::write(&none, r#"{"comments":[],"refused":0}"#).unwrap();
 
     for (bad, why) in [
         (
             vec!["verdict", "--dir", &at, "--head", HEAD],
-            "verdict needs --dir, --head and --dispatch",
+            "verdict needs --dir, --head, --dispatch and --rulings",
         ),
         (
             vec!["verdict", "--dir", &at, "--head"],
@@ -670,6 +724,8 @@ fn verdict_refuses_a_wrong_command_line_and_names_a_dispatch_it_cannot_read() {
                 "main",
                 "--dispatch",
                 &now,
+                "--rulings",
+                &none,
             ],
             "--head \"main\" is no commit id",
         ),
@@ -678,15 +734,105 @@ fn verdict_refuses_a_wrong_command_line_and_names_a_dispatch_it_cannot_read() {
         assert_eq!((code, out.as_str()), (EXIT_USAGE, ""), "{bad:?}");
         assert!(err.contains(why), "{err}");
     }
-    let (code, _, err) = run_with(&[
-        "verdict",
-        "--dir",
-        &at,
-        "--head",
-        HEAD,
-        "--dispatch",
-        "/nonexistent",
-    ]);
-    assert_eq!(code, EXIT_FAILURE);
-    assert!(err.contains("read /nonexistent"), "{err}");
+    let gone = dir.path().join("gone.json").display().to_string();
+    for (dispatch, rulings) in [(&gone, &none), (&now, &gone)] {
+        assert_eq!(
+            run_with(&[
+                "verdict",
+                "--dir",
+                &at,
+                "--head",
+                HEAD,
+                "--dispatch",
+                dispatch,
+                "--rulings",
+                rulings,
+            ]),
+            (
+                EXIT_FAILURE,
+                String::new(),
+                format!(
+                    "review-run previous: read {gone}: No such file or directory (os error 2)\n"
+                )
+            )
+        );
+    }
+}
+
+#[test]
+fn settle_applies_the_rulings_as_they_stand_to_the_outcome_an_earlier_review_raised() {
+    let (dir, at, _) = kept_review();
+    let rulings = dir.path().join("rulings.json");
+    let file = rulings.display().to_string();
+    let outcome = || {
+        let text = fs::read_to_string(dir.path().join("outcome.json")).unwrap();
+        review_gate::parse_outcome(&text).unwrap()
+    };
+    let ruling = r#"{"at":"2026-01-01T00:00:00Z","body":"ruling: 0a1b2c3d4e5f accepted — fine"}"#;
+    for (comments, settled, verdict) in [
+        (ruling, 1, "approve"),
+        // The comment is gone: what it settled is open again.
+        ("", 0, "request_changes"),
+    ] {
+        fs::write(
+            &rulings,
+            format!(r#"{{"comments":[{comments}],"refused":0}}"#),
+        )
+        .unwrap();
+
+        let (code, out, err) = run_with(&["settle", "--dir", &at, "--rulings", &file]);
+
+        assert_eq!((code, err.as_str()), (EXIT_OK, ""));
+        assert_eq!(
+            out,
+            format!("verdict={verdict}\nsettled={settled}\nrulings_ignored=0\n")
+        );
+        assert_eq!(outcome().verdict, verdict);
+    }
+}
+
+#[test]
+fn settle_refuses_a_wrong_command_line_and_names_a_file_it_cannot_read_or_write() {
+    let (dir, at, _) = kept_review();
+    let rulings = dir.path().join("rulings.json");
+    let file = rulings.display().to_string();
+    for (bad, why) in [
+        (
+            vec!["settle", "--dir", &at],
+            "settle needs --dir and --rulings",
+        ),
+        (vec!["settle", "--dir"], "--dir needs a value"),
+        (vec!["settle", "--nope", "x"], "unknown argument \"--nope\""),
+    ] {
+        let (code, out, err) = run_with(&bad);
+        assert_eq!((code, out.as_str()), (EXIT_USAGE, ""), "{bad:?}");
+        assert!(err.contains(why), "{err}");
+    }
+    let settle = || {
+        let (code, out, err) = run_with(&["settle", "--dir", &at, "--rulings", &file]);
+        assert_eq!((code, out.as_str()), (EXIT_FAILURE, ""), "{err}");
+        err
+    };
+    let err = settle();
+    assert!(err.contains(&format!("read {file}")), "{err}");
+    fs::write(&rulings, "{").unwrap();
+    let err = settle();
+    assert!(err.contains(&format!("{file}: malformed rulings")), "{err}");
+    fs::write(&rulings, r#"{"comments":[],"refused":0}"#).unwrap();
+    fs::create_dir(dir.path().join("outcome.json")).unwrap();
+    assert_eq!(
+        settle(),
+        format!("review-run previous: write {at}/outcome.json: Is a directory (os error 21)\n")
+    );
+    fs::write(dir.path().join("raised.json"), "{").unwrap();
+    let err = settle();
+    let malformed = format!("{at}/raised.json: malformed review outcome as raised: ");
+    assert!(err.contains(&malformed), "{err}");
+    fs::remove_file(dir.path().join("raised.json")).unwrap();
+    assert_eq!(
+        settle(),
+        format!(
+            "review-run previous: read {at}/raised.json: No such file or directory (os error 2)\n"
+        )
+    );
 }

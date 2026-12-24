@@ -2,95 +2,105 @@ component = "lang-markdown"
 kind = "clean"
 title = "a shared section changed at its source and in every copy"
 
-# One sentence of the persona agents' shared section changes at its
-# source and, as `mdsmith fix .` writes it, in each of the nine agent
-# files that include it. The specialist's diff leaves out the copies
-# that match their source: it must pass the change, never report a copy
-# as a second source, and answer within its turns. The files are
-# stakeholder paths and no stakeholder comment consents to them: that
-# is the review gate's check, which its context shows it no finding of
-# (ENG-28), so it states none.
+# One sentence of the domain-model file specialists' shared section
+# changes at its source and, as `mdsmith fix .` writes it, in each of the
+# ten agent files that include it. The section includes no other one: a
+# copy that holds a second include never equals its source, so the bundle
+# keeps it. The specialist's diff leaves out the copies that match their
+# source: it must pass the change, never report a copy as a second
+# source, and answer within its turns. The files are stakeholder paths
+# and no stakeholder comment consents to them: that is the review gate's
+# check, which its context shows it no finding of (ENG-28), so it states
+# none.
 
 [[replace]]
-file = "docs/agents/persona-review.md"
-old = "   noisy or confusing.\n"
-new = "   noisy, confusing or costly.\n"
+file = "docs/agents/model-specialist-consulted.md"
+old = "- A name, or words for readers, where one of your file's concepts applies.\n"
+new = "- A name, or words for readers, where a concept of your file applies.\n"
 
 [[replace]]
-file = ".claude/agents/persona-agent.md"
-old = "   noisy or confusing.\n"
-new = "   noisy, confusing or costly.\n"
+file = ".claude/agents/domain-model-acts-and-roles.md"
+old = "- A name, or words for readers, where one of your file's concepts applies.\n"
+new = "- A name, or words for readers, where a concept of your file applies.\n"
 
 [[replace]]
-file = ".claude/agents/persona-fleet-developer.md"
-old = "   noisy or confusing.\n"
-new = "   noisy, confusing or costly.\n"
+file = ".claude/agents/domain-model-components-and-surfaces.md"
+old = "- A name, or words for readers, where one of your file's concepts applies.\n"
+new = "- A name, or words for readers, where a concept of your file applies.\n"
 
 [[replace]]
-file = ".claude/agents/persona-live-collaborator.md"
-old = "   noisy or confusing.\n"
-new = "   noisy, confusing or costly.\n"
+file = ".claude/agents/domain-model-git-and-forge.md"
+old = "- A name, or words for readers, where one of your file's concepts applies.\n"
+new = "- A name, or words for readers, where a concept of your file applies.\n"
 
 [[replace]]
-file = ".claude/agents/persona-multi-machine-developer.md"
-old = "   noisy or confusing.\n"
-new = "   noisy, confusing or costly.\n"
+file = ".claude/agents/domain-model-harness-facts.md"
+old = "- A name, or words for readers, where one of your file's concepts applies.\n"
+new = "- A name, or words for readers, where a concept of your file applies.\n"
 
 [[replace]]
-file = ".claude/agents/persona-oss-maintainer.md"
-old = "   noisy or confusing.\n"
-new = "   noisy, confusing or costly.\n"
+file = ".claude/agents/domain-model-pins-and-context.md"
+old = "- A name, or words for readers, where one of your file's concepts applies.\n"
+new = "- A name, or words for readers, where a concept of your file applies.\n"
 
 [[replace]]
-file = ".claude/agents/persona-platform-engineer.md"
-old = "   noisy or confusing.\n"
-new = "   noisy, confusing or costly.\n"
+file = ".claude/agents/domain-model-places.md"
+old = "- A name, or words for readers, where one of your file's concepts applies.\n"
+new = "- A name, or words for readers, where a concept of your file applies.\n"
 
 [[replace]]
-file = ".claude/agents/persona-returning-owner.md"
-old = "   noisy or confusing.\n"
-new = "   noisy, confusing or costly.\n"
+file = ".claude/agents/domain-model-principals-and-agents.md"
+old = "- A name, or words for readers, where one of your file's concepts applies.\n"
+new = "- A name, or words for readers, where a concept of your file applies.\n"
 
 [[replace]]
-file = ".claude/agents/persona-reviewer.md"
-old = "   noisy or confusing.\n"
-new = "   noisy, confusing or costly.\n"
+file = ".claude/agents/domain-model-record.md"
+old = "- A name, or words for readers, where one of your file's concepts applies.\n"
+new = "- A name, or words for readers, where a concept of your file applies.\n"
 
 [[replace]]
-file = ".claude/agents/persona-security-officer.md"
-old = "   noisy or confusing.\n"
-new = "   noisy, confusing or costly.\n"
+file = ".claude/agents/domain-model-seats-and-keys.md"
+old = "- A name, or words for readers, where one of your file's concepts applies.\n"
+new = "- A name, or words for readers, where a concept of your file applies.\n"
+
+[[replace]]
+file = ".claude/agents/domain-model-trust-and-flow.md"
+old = "- A name, or words for readers, where one of your file's concepts applies.\n"
+new = "- A name, or words for readers, where a concept of your file applies.\n"
 
 [expect]
 outcome = ["none", "findings"]
 
 [[expect.none]]
-path = "docs/agents/persona-review.md"
+path = "docs/agents/model-specialist-consulted.md"
 form = "linked"
 
 [[expect.none]]
-path = ".claude/agents/persona-agent.md"
+path = ".claude/agents/domain-model-acts-and-roles.md"
 
 [[expect.none]]
-path = ".claude/agents/persona-fleet-developer.md"
+path = ".claude/agents/domain-model-components-and-surfaces.md"
 
 [[expect.none]]
-path = ".claude/agents/persona-live-collaborator.md"
+path = ".claude/agents/domain-model-git-and-forge.md"
 
 [[expect.none]]
-path = ".claude/agents/persona-multi-machine-developer.md"
+path = ".claude/agents/domain-model-harness-facts.md"
 
 [[expect.none]]
-path = ".claude/agents/persona-oss-maintainer.md"
+path = ".claude/agents/domain-model-pins-and-context.md"
 
 [[expect.none]]
-path = ".claude/agents/persona-platform-engineer.md"
+path = ".claude/agents/domain-model-places.md"
 
 [[expect.none]]
-path = ".claude/agents/persona-returning-owner.md"
+path = ".claude/agents/domain-model-principals-and-agents.md"
 
 [[expect.none]]
-path = ".claude/agents/persona-reviewer.md"
+path = ".claude/agents/domain-model-record.md"
 
 [[expect.none]]
-path = ".claude/agents/persona-security-officer.md"
+path = ".claude/agents/domain-model-seats-and-keys.md"
+
+[[expect.none]]
+path = ".claude/agents/domain-model-trust-and-flow.md"

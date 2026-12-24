@@ -118,6 +118,9 @@ pub enum Counter {
     /// algorithm, or one not registered or not implemented, or its
     /// signature list lacks one (ADR-2612061900, I6).
     AlgorithmRefused,
+    /// A key event in the record is void, or a node identity change
+    /// event does not check (PRV-12, PRV-18, I6).
+    KeyEventVoid,
     /// A transcript source shrank or its consumed prefix changed, and a
     /// new transcript generation started (REC-07).
     NewTranscriptGeneration,
@@ -253,6 +256,10 @@ pub enum Counter {
     /// A pin candidate an agent proposed was refused, or its event could
     /// not be appended to the record (PIN-02, PIN-03, I6).
     PinCandidateRefused,
+    /// A pin act was recorded, but the pins could not be read after it,
+    /// so whether a quarantine keeps its pin version out of a restore
+    /// block went unsaid (SEC-12, I6).
+    PinsUnread,
     /// An install was refused: the harness's managed settings are in
     /// force, or a settings file could not be read or written (ADM-02,
     /// ADM-03, I6).
@@ -364,6 +371,7 @@ impl Counter {
             Self::DeviceKeyMissing => "device_key_missing",
             Self::KeyStoreUnavailable => "key_store_unavailable",
             Self::AlgorithmRefused => "algorithm_refused",
+            Self::KeyEventVoid => "key_event_void",
             Self::NewTranscriptGeneration => "new_transcript_generation",
             Self::RepeatConflicts => "repeat_conflicts",
             Self::RepeatOwnerChosen => "repeat_owner_chosen",
@@ -405,6 +413,7 @@ impl Counter {
             Self::RecallNotRecorded => "recall_not_recorded",
             Self::RecallRefused => "recall_refused",
             Self::PinCandidateRefused => "pin_candidate_refused",
+            Self::PinsUnread => "pins_unread",
             Self::InstallRefused => "install_refused",
             Self::UninstallLeft => "uninstall_left",
             Self::PurgeRefused => "purge_refused",

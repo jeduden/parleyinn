@@ -31,7 +31,10 @@ fn tombstone(writer: WriterId, room: &str) -> Tombstone {
 #[test]
 fn what_a_tombstone_keeps_of_an_act_is_found_by_the_acts_address_alone() {
     let writer = |n: u8| WriterId::derive(&[n; 32]);
-    let purged = Purged(vec![tombstone(writer(1), "a"), tombstone(writer(2), "b")]);
+    let purged = Purged(vec![
+        (writer(9), tombstone(writer(1), "a")),
+        (writer(9), tombstone(writer(2), "b")),
+    ]);
     let kept = |n: u8, at: u64| purged.kept(Address::new(writer(n), seq(at)));
 
     assert_eq!(kept(1, 2), Some(&json!({"room": "a"})));

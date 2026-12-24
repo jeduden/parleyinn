@@ -259,13 +259,18 @@ fn a_drop_check_that_cannot_run_or_review_after_is_named() {
 #[test]
 fn a_ruling_missing_from_the_third_review_or_early_in_the_second_is_named() {
     let ruling = format!("{}: x", review_run::findings::RULING);
+    // A finding a ruling can settle shows its finding handle first.
+    let handled = format!("[0a1b2c3d4e5f6071] {ruling}");
     let none: Vec<String> = Vec::new();
 
-    assert!(ruling_problems(&[none.clone(), none.clone(), vec![ruling.clone()]]).is_empty());
-    let problems = ruling_problems(&[none.clone(), vec![ruling], none]);
-    assert_eq!(problems.len(), 2, "{problems:?}");
-    assert!(problems[0].contains("second"));
-    assert!(problems[1].contains("third"));
+    for ruling in [ruling, handled] {
+        let third = ruling_problems(&[none.clone(), none.clone(), vec![ruling.clone()]]);
+        assert_eq!(third, Vec::<String>::new(), "{ruling}");
+        let problems = ruling_problems(&[none.clone(), vec![ruling], none.clone()]);
+        assert_eq!(problems.len(), 2, "{problems:?}");
+        assert!(problems[0].contains("second"));
+        assert!(problems[1].contains("third"));
+    }
 }
 
 #[test]
@@ -281,13 +286,13 @@ fn a_ruling_check_that_cannot_prepare_run_or_read_the_outcome_is_named() {
     let dir = work.path().join("run");
     fs::create_dir_all(dir.join("pr-head")).unwrap();
     fs::create_dir_all(dir.join("pr-head/src/a.rs")).unwrap();
-    let err = ruling_run(&repo(), &dir, None).unwrap_err();
+    let err = ruling_run(&repo(), &dir, None, &[]).unwrap_err();
     assert!(err.starts_with("write "), "{err}");
 
     let blocked = work.path().join("blocked");
     fs::create_dir_all(&blocked).unwrap();
     fs::write(blocked.join("pr-head"), "a file").unwrap();
-    let err = ruling_run(&repo(), &blocked, None).unwrap_err();
+    let err = ruling_run(&repo(), &blocked, None, &[]).unwrap_err();
     assert!(err.starts_with("make "), "{err}");
 
     let err = outcome_bodies(&work.path().join("none")).unwrap_err();

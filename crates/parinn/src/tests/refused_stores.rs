@@ -96,6 +96,7 @@ fn every_command_that_opens_an_older_store_refuses_it_audited_once_and_leaves_it
         assert_eq!(refusals(&p), operations, "{args:?}");
     }
     assert_eq!(stored(&p), before);
+    assert!(!Path::new(&copy).exists(), "no backup is written");
 }
 
 #[test]

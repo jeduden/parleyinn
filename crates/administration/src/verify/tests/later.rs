@@ -480,7 +480,7 @@ fn removed_content_a_tombstone_does_not_cover_is_still_a_loss() {
     assert_eq!(
         err.to_string(),
         format!(
-            "the content at {} was removed, and no tombstone records it",
+            "the content at {} was removed, and no tombstone explains it",
             f.at(3).full(&f.node.personal_room())
         )
     );

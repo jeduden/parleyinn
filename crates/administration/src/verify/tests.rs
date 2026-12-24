@@ -150,7 +150,7 @@ fn content_removed_with_no_tombstone_is_named() {
     assert_eq!(
         err.to_string(),
         format!(
-            "the content at {} was removed, and no tombstone records it",
+            "the content at {} was removed, and no tombstone explains it",
             f.at(3).full(&f.node.personal_room())
         )
     );
@@ -363,7 +363,7 @@ fn a_removed_key_event_is_named_as_lost() {
     assert_eq!(
         err.to_string(),
         format!(
-            "the content at {} was removed, and no tombstone records it",
+            "the content at {} was removed, and no tombstone explains it",
             Address::new(device, Seq::FIRST).full(&f.node.personal_room())
         )
     );
@@ -933,3 +933,5 @@ fn a_refused_digest_says_where_it_lies_when_it_is_known() {
 }
 
 mod later;
+mod void_key_events;
+mod whose_tombstone;

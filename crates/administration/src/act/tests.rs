@@ -1,11 +1,15 @@
 use std::collections::BTreeSet;
 
 use key::KeyError;
+use key::key_event::KeyEvent;
 use key::random::{Entropy, OsEntropy};
+use key::recovery_key::RecoveryKey;
+use key::signing::{DeviceKey, SeatKey};
 use record::digest::Digest;
 use record::event::{EventKind, Provenance};
+use record::id::RoomId;
 use serde_json::json;
-use store::Store;
+use store::{Store, StoredSeat};
 use testkit::TempDir;
 
 use super::*;
@@ -266,6 +270,48 @@ fn no_run_leaves_no_risk_open_and_any_run_leaves_every_risk_open() {
     let open = open_residual_risks(&s.store).unwrap();
     assert_eq!(open.risks, all());
     assert_eq!(open.runs, [seat.writer]);
+}
+
+/// A seat of `kind` in `room` that `device` certified.
+fn seat_of(device: &DeviceKey, room: RoomId, kind: SeatKind) -> StoredSeat {
+    let seat = SeatKey::mint(&mut OsEntropy).unwrap();
+    let cert = SeatCertificate::issue(device, &seat, room, kind, false).unwrap();
+
+    StoredSeat {
+        writer: cert.writer_id(),
+        seat: cert.seat_id(),
+        room,
+        certificate: cert.to_value(),
+    }
+}
+
+/// OWN-22: every run held here leaves every risk open, also one that
+/// another node's device seat shows to be that node's.
+#[test]
+fn a_run_another_node_s_key_certified_leaves_every_risk_open_here_too() {
+    let mut s = started();
+    let other = DeviceKey::mint(&mut OsEntropy).unwrap();
+    let recovery = RecoveryKey::mint(&mut OsEntropy).unwrap();
+    let room = RoomId::derive(&[9; 32], &[9; 16]);
+    let device = seat_of(&other, room, SeatKind::Device);
+    let minted = NewEvent {
+        kind: EventKind::KeyEvent,
+        provenance: Provenance::Structural,
+        content: KeyEvent::minted(&other, recovery.public())
+            .unwrap()
+            .to_value(),
+        commitment_key: CommitmentKey::from_bytes([1; 32]),
+        transcript_timestamp: None,
+    };
+    s.store
+        .add_seat_and_append(&device, device.writer, &[minted])
+        .unwrap();
+    let run = seat_of(&other, room, SeatKind::Run);
+    s.store.add_seat(&run).unwrap();
+
+    let open = open_residual_risks(&s.store).unwrap();
+
+    assert_eq!((open.risks, open.runs), (all(), vec![run.writer]));
 }
 
 #[test]
@@ -623,7 +669,7 @@ fn a_recorded_pin_add_reads_back_as_a_qualifying_pin() {
     let qualifying = crate::pin::qualifying(&s.store, &s.node, &acts).unwrap();
 
     assert_eq!(qualifying.len(), 1);
-    assert_eq!(qualifying, crate::pin::pins(&acts));
+    assert_eq!(*qualifying, *crate::pin::pins(&acts));
 }
 
 #[test]

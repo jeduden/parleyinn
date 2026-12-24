@@ -85,5 +85,6 @@ of the pipeline must hold even when the agent is fooled or wrong.
   and checks read only, so it cannot push.
 - A commit can carry several runs of one check, when a newer CI run
   cancels an older one or a job is re-run. The gate judges each check
-  by its latest run, by start time and then by run id.
+  by its latest run, by start time and then by run id, leaving out what
+  a CI run had cancelled once a newer CI run has its `CI` check.
 - Fork pull requests are not reviewed here.

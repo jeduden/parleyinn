@@ -82,10 +82,10 @@ back ASM-23 to ASM-25, the `SessionEnd` hook's empty answer among them
   key for M8), RCL P0, MEM-01, SEC-01..08, SEC-10 in part (keys kept on the
   node; the backup, at-rest key and launch clauses wait for M3, M5 and M7),
   SEC-08 in part (its `parinn purge --run` row waits for ADM-07's run scope in
-  M3), SEC-05 in part (the hook input limits; its transcript rows, with windowed
-  ingest, wait for M5), SEC-12 in part (quarantine by selector; its flag row
+  M3), SEC-05 whole (its transcript rows, with windowed ingest, included),
+  SEC-12 in part (quarantine by selector; its flag row
   waits for PRV-07 in M5), SEC-15..18 (SEC-17 in part: the recorded review and
-  the release gate wait for M5), OPS-01..03, ADM-04, ADM-05 in part (versioned
+  the release gate wait for M5), OPS-01..03, OPS-07, ADM-04, ADM-05 in part (versioned
   segments and store, an older or newer version refused; the migrations that
   start at 1.0.0 come with ADM-05 changed in M3), ADM-09 in part (its landmark
   row waits for LMK-01 in M3), ADM-11, ENG P0 gates but ENG-23 in part
@@ -126,7 +126,7 @@ back ASM-23 to ASM-25, the `SessionEnd` hook's empty answer among them
   keys for M8, confirmation
   from another device for PRV-10, and rotation, recovery, their confirms, choose
   and reject, their surfacing and authenticator-supplied recovery keys for M7,
-  ADR-2611211400); on the stakeholder's ruling of 14 October 2026, ADM-07 in
+  ADR-2611211400); on the stakeholder's decision of 14 October 2026, ADM-07 in
   part (`parinn purge --range`; its other scopes, SEC-31 and seal rewrites stay
   in M3); on the stakeholder's choice of 29 November 2026 (plan 2611280904),
   REC-27, ENG-42, ENG-44 in part (a receipt checked through a token certificate
@@ -160,7 +160,7 @@ back ASM-23 to ASM-25, the `SessionEnd` hook's empty answer among them
 
 ### The sandbox slice — a node beside its agent in any sandbox
 
-The slice's place in the order is the stakeholder's planning ruling of
+The slice's place in the order is the stakeholder's planning decision of
 14 December 2026, in force now. ADR-2612221930 is accepted (ENG-29) and
 OWN-22 and PRV-08 carry it. A state loosens nothing before PRV-10.
 
@@ -181,7 +181,7 @@ OWN-22 and PRV-08 carry it. A state loosens nothing before PRV-10.
 - Open: how the record leaves a sandbox. Plan 2612141057 names SEC-26's export,
   REC-23's import (P2, M9's), the foreign-room model (M7's) and PEER-10's
   refusal of a forking chain (M8's) as pulled forward, each only on the
-  stakeholder's ruling and its own ENG-29 decision record; until then they stay
+  stakeholder's decision and its own ENG-29 decision record; until then they stay
   where this section puts them.
 - Exit criteria: the probe reports each of R1 to R8 as blocked or open in two
   technologies, reproducibly; an unsandboxed run is still recorded; every
@@ -209,10 +209,10 @@ OWN-22 and PRV-08 carry it. A state loosens nothing before PRV-10.
 - Scope: Remaining P1 (PRV-07, PIN-05 (no pin candidates while any run on the
   node leaves R3 or R8 open, OQ-40), PIN-09, REC-14..15, SEC-09, SEC-13,
   OPS-04..05, ADM-12, ENG-13, ENG-25, MEM-02), NFR-04 met and NFR-05's target on
-  the reference hardware, SEC-05's transcript rows (with windowed ingest and an
-  ingest of a resumed source whose cost is linear in what is new), SEC-26 in
-  part (the trusted-only export as a widening principal act with its review
-  step), SEC-12's flag row (with PRV-07), SEC-17's recorded review and release
+  the reference hardware, an ingest of a resumed source whose cost is linear in
+  what is new, SEC-26 in part (the trusted-only export as a widening principal
+  act with its review step), SEC-12's flag row (with PRV-07), SEC-17's recorded
+  review and release
   gate, the rest of ENG-22, ENG-23's migration tests, ENG-15's NFR-05 target on
   the reference hardware, full §11, external review, pilot; 2.0 adds the
   remaining P1 rows of the 2.0 change, LANE-20 included, but not LANE-17,

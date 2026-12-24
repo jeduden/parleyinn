@@ -18,7 +18,7 @@ use crate::act::{self, Recorded};
 use crate::node::Node;
 use crate::quarantine;
 
-pub use qualifying::{qualifying, removed_from_restore_block};
+pub use qualifying::{QualifyingPins, qualifying, removed_from_restore_block};
 
 /// The act's name in the record.
 pub const ADD: &str = "pin_add";

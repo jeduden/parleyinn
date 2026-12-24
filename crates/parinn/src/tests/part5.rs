@@ -86,7 +86,11 @@ fn doctor_fix_shows_each_change_makes_it_and_goes_on_to_diagnose() {
     let (code, out, err) = p.invoke(&["doctor", "--fix", "--json"], &DEV);
     assert_eq!(
         (code, out.as_str(), err),
-        (EXIT_OK, "{\"commands\":[],\"risen\":{}}\n", shown)
+        (
+            EXIT_OK,
+            "{\"commands\":[],\"recovery_key\":\"kept\",\"risen\":{}}\n",
+            shown
+        )
     );
 }
 

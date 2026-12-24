@@ -51,7 +51,7 @@ impl Pins {
     fn by(taking: &Taking, acts: &[Recorded]) -> Result<Self, AdminError> {
         Ok(Self {
             listed: pin::pins(acts),
-            qualifying: pin::qualifying(&taking.store, &taking.node, acts)?,
+            qualifying: pin::qualifying(&taking.store, &taking.node, acts)?.to_vec(),
         })
     }
 
@@ -155,7 +155,8 @@ fn add(
         Ok(t) => t,
         Err(e) => return failed(OP, &e, stderr),
     };
-    let address = match place(&mut taking, ctx, OP, parsed, stderr) {
+    let placed = place(&mut taking, ctx, OP, parsed, stderr);
+    let address = match placed.and_then(|a| taking.all_noted().map(|()| a)) {
         Ok(a) => a,
         Err(code) => return code,
     };
@@ -347,7 +348,8 @@ fn edit(
             check_pin_text(&taking, ctx, OP, &text, stderr)?;
             let act = Act::PinEdit { pin: address, text };
             let recorded = taking.take_in(ctx, OP, writer, &act, stderr)?;
-            say_if_excluded(&taking, OP, recorded, stderr);
+            say_if_excluded(&taking, ctx, OP, recorded, stderr);
+            taking.all_noted()?;
 
             Ok(recorded)
         });
@@ -380,7 +382,9 @@ fn unpin(
             } else {
                 Act::PinUnpin { pin: address }
             };
-            taking.take_in(ctx, OP, writer, &act, stderr)
+            taking.take_in(ctx, OP, writer, &act, stderr)?;
+
+            taking.all_noted()
         });
 
     match taken {
@@ -389,7 +393,8 @@ fn unpin(
     }
 }
 
-/// Adds the pin `parsed` as the person's pin act, after every check.
+/// Adds the pin `parsed` as the person's pin act, after every check. The
+/// verb asks `Taking::all_noted` once its last pin is placed (OPS-07).
 pub(crate) fn place(
     taking: &mut Taking,
     ctx: &Context,
@@ -399,18 +404,20 @@ pub(crate) fn place(
 ) -> Result<Address, u8> {
     let (act, writer) = checked(taking, ctx, operation, parsed, stderr)?;
     let address = taking.take_in(ctx, operation, writer, &act, stderr)?;
-    say_if_excluded(taking, operation, address, stderr);
+    say_if_excluded(taking, ctx, operation, address, stderr);
 
     Ok(address)
 }
 
 /// Says when a quarantine in force excludes the pin version just recorded
-/// at `address` from a restore block (SEC-12). The act stands whatever is
-/// said, so no exit code changes. Of a pin outside the personal room it says
-/// nothing: that pin restores nowhere yet, which no quarantine causes
+/// at `address` from a restore block (SEC-12); pins that cannot be read
+/// are said so, audited and counted (I6). The act stands whatever is
+/// said, so no exit code changes. Of a pin outside the personal room it
+/// says nothing: that pin restores nowhere yet, which no quarantine causes
 /// (PIN-10). A second intent is on no pin list, and `place_intent` says so.
 fn say_if_excluded(
     taking: &Taking,
+    ctx: &Context,
     operation: &'static str,
     address: Address,
     stderr: &mut dyn Write,
@@ -418,7 +425,13 @@ fn say_if_excluded(
     let pins = match Pins::of(taking) {
         Ok(pins) => pins,
         Err(e) => {
-            let why = format!("the act is recorded, but the pins cannot be read: {e}");
+            let also = also_unaudited(ctx.audit(&Occurrence::Degraded {
+                kind: Kind::Failed,
+                counter: Counter::PinsUnread,
+                operation,
+                detail: "the pins cannot be read after the act was recorded",
+            }));
+            let why = format!("the act is recorded, but the pins cannot be read: {e}{also}");
             let _ = writeln!(stderr, "parinn {operation}: {why}");
             return;
         }
@@ -627,6 +640,14 @@ fn recall_listing(
     }
 }
 
+/// What a message on stderr adds when the audit log did not take the entry
+/// of what it says; nothing when it did.
+fn also_unaudited<T>(audited: Result<T, Box<dyn std::error::Error>>) -> String {
+    let unaudited = audited.err().map(|e| format!("; audit it: {e}"));
+
+    unaudited.unwrap_or_default()
+}
+
 /// Audits and counts a refused pin act as `detail` says, and exits `code`.
 pub(crate) fn rejected(
     ctx: &Context,
@@ -641,10 +662,7 @@ pub(crate) fn rejected(
         operation,
         detail,
     };
-    let audited = ctx
-        .audit(&occurrence)
-        .map_err(|e| format!("; audit it: {e}"));
-    let also = audited.err().unwrap_or_default();
+    let also = also_unaudited(ctx.audit(&occurrence));
     let _ = writeln!(stderr, "parinn {operation}: refused: {detail}{also}");
 
     code

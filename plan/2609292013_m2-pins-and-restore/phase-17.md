@@ -51,6 +51,9 @@ GREEN. The derivation, the restore builder's input, the class and the verbs.
 Gate. A named end-to-end test: a quarantined pin leaves the restore block
 until its release; fmt, clippy and `mdsmith check .` pass.
 
+Closed since: the restore block has its own benchmark (ENG-15). A sealed type
+holds its pins, with drift cases (INJ-03, ENG-27).
+
 Still open:
 
 - A pin whose versions are all quarantined is not stated in the restore
@@ -62,7 +65,3 @@ Still open:
   delegated tasks.
 - A quarantine act whose selector does not read, and a node identity change
   event that names no replaced seat, are passed over uncounted (I6).
-- No benchmark times the build of a restore block (ENG-15):
-  `hook_session_start` runs in a home with no device key.
-- `restore_block::pin_lines` takes any list of pins, so no type keeps a
-  quarantined one out, and that check has no drift case (INJ-03, ENG-27).

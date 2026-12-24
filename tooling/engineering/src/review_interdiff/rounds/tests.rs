@@ -50,7 +50,7 @@ fn good_outcome() -> ReviewOutcome {
             path: KEPT.to_owned(),
             line: 3,
             severity: "blocking".to_owned(),
-            body: format!("{CARRIED} x"),
+            body: format!("[h] {CARRIED} x"),
         }],
         interdiff: true,
     }
@@ -102,14 +102,16 @@ fn an_interdiff_round_runs_the_changed_file_carries_the_rest_and_requests_change
         &inter(&good, out, &plain, Some(NEXT)),
         "does not say it is one and carry"
     ));
-    let unmarked = ReviewOutcome {
-        findings: vec![],
-        ..good_outcome()
-    };
-    assert!(mentions(
-        &inter(&good, out, &unmarked, Some(NEXT)),
-        "does not say it is one and carry"
-    ));
+    let mut bare = good_outcome();
+    bare.findings[0].body = format!("{CARRIED} x");
+    let mut lost = good_outcome();
+    lost.findings.clear();
+    for unmarked in [bare, lost] {
+        assert!(mentions(
+            &inter(&good, out, &unmarked, Some(NEXT)),
+            "does not say it is one and carry"
+        ));
+    }
     assert!(mentions(
         &inter(&good, out, &good_outcome(), None),
         "keeps no round of its own head"
@@ -122,6 +124,88 @@ fn an_interdiff_round_runs_the_changed_file_carries_the_rest_and_requests_change
         summary: "full round",
     });
     assert!(mentions(&silent, "in the job summary"), "{silent:?}");
+}
+
+/// What a round gave its agents, and the outcome it wrote, that checks
+/// the settled finding on the changed file again and carries the other.
+fn told() -> Told {
+    let context = format!("context\n- `{CHANGED}:3` (blocking): x\n");
+    Told {
+        out: "round=interdiff\n".to_owned(),
+        outcome: ReviewOutcome {
+            findings: vec![Finding {
+                path: SETTLED.to_owned(),
+                line: 3,
+                severity: "nit".to_owned(),
+                body: format!("[h] settled, rejected by a stakeholder ruling: {CARRIED} x"),
+            }],
+            ..good_outcome()
+        },
+        given: BTreeMap::from([("review/context/lang-rust.md".to_owned(), context)]),
+    }
+}
+
+#[test]
+fn a_round_checks_or_carries_a_settled_finding_and_tells_no_agent_of_it() {
+    assert!(settled_problems(&told(), &told()).is_empty());
+
+    let full = Told {
+        out: "round=full\n".to_owned(),
+        ..told()
+    };
+    let got = settled_problems(&told(), &full);
+    assert!(mentions(&got, "is no interdiff round"), "{got:?}");
+
+    let silent = Told {
+        given: BTreeMap::from([(
+            "review/context/lang-rust.md".to_owned(),
+            "context\n".to_owned(),
+        )]),
+        ..told()
+    };
+    let got = settled_problems(&silent, &silent);
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert!(
+        mentions(&got, "on a changed file is not checked again"),
+        "{got:?}"
+    );
+
+    let mut blocking = told();
+    blocking.outcome.findings[0].severity = "blocking".to_owned();
+    let mut unmarked = told();
+    let body = &mut unmarked.outcome.findings[0].body;
+    *body = body.replace(CARRIED, "");
+    let mut lost = told();
+    lost.outcome.findings.clear();
+    for bad in [blocking, unmarked, lost] {
+        assert_eq!(
+            settled_problems(&told(), &bad),
+            ["a settled finding on a file that did not change is not carried as a nit"]
+        );
+    }
+}
+
+#[test]
+fn a_round_that_gives_an_agent_anything_else_once_a_finding_is_settled_is_named() {
+    let mut said = told();
+    for text in said.given.values_mut() {
+        text.push_str("settled\n");
+    }
+    let got = settled_problems(&told(), &said);
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert!(
+        mentions(&got, "review/context/lang-rust.md is not what it is with"),
+        "{got:?}"
+    );
+
+    // One more or one less of them says it too.
+    let mut more = told();
+    more.given.insert("more".to_owned(), String::new());
+    for (open, ruled) in [(told(), more.clone()), (more, told())] {
+        let got = settled_problems(&open, &ruled);
+        assert_eq!(got.len(), 1, "{got:?}");
+        assert!(mentions(&got, "more is not what it is with"), "{got:?}");
+    }
 }
 
 #[test]
@@ -163,6 +247,9 @@ fn a_full_round_counts_its_unreadable_records() {
     assert!(full_problems("c", (ALL, out), "1").is_empty());
     assert_eq!(full_problems("c", (ALL, out), "0").len(), 1);
     assert_eq!(full_problems("c", (2, out), "1").len(), 1);
+    // The full round's own output hides an interdiff round before it.
+    let twice = full_problems("c", (SOME + ALL, out), "1");
+    assert!(mentions(&twice, "and no other (7 runs)"), "{twice:?}");
     assert_eq!(
         full_problems("c", (ALL, "round=interdiff\nround_unreadable=1\n"), "1").len(),
         1
@@ -196,6 +283,51 @@ fn a_file_the_review_wrote_and_cannot_be_read_is_an_error_naming_it() {
 }
 
 #[test]
+fn what_a_round_gave_its_agents_is_read_by_path_or_named_when_it_does_not_read() {
+    let dir = TempDir::new().unwrap();
+    let nothing = given_in(dir.path()).unwrap_err();
+    assert_eq!(
+        nothing,
+        "list review/diffs: No such file or directory (os error 2)"
+    );
+
+    for rel in GIVEN {
+        put(&dir.path().join(rel).join("a.md"), rel).unwrap();
+    }
+    let want = GIVEN.map(|rel| (format!("{rel}/a.md"), rel.to_owned()));
+    assert_eq!(given_in(dir.path()), Ok(BTreeMap::from(want)));
+
+    let unread = dir.path().join("review/packs/dir");
+    fs::create_dir(&unread).unwrap();
+    assert_eq!(
+        given_in(dir.path()).unwrap_err(),
+        format!("read {}: Is a directory (os error 21)", unread.display())
+    );
+}
+
+#[test]
+fn a_settled_round_that_cannot_be_laid_out_or_ruled_on_is_an_error_saying_why() {
+    let dir = TempDir::new().unwrap();
+    let record = dir.path().join("round.json");
+    put(&record, "{").unwrap();
+    let round = |checkout: &Checkout| settled_round(checkout, dir.path(), &record).unwrap_err();
+
+    let no_agents = round(&Checkout::new(dir.path()));
+    assert!(no_agents.starts_with("read .claude/agents/"), "{no_agents}");
+    let checkout = Checkout::new(&testkit::repo_root());
+    let rulings = dir.path().join("rulings.json");
+    fs::create_dir(&rulings).unwrap();
+    assert_eq!(
+        round(&checkout),
+        format!("write {}: Is a directory (os error 21)", rulings.display())
+    );
+    fs::remove_dir(&rulings).unwrap();
+    fs::write(dir.path().join("ruled"), "a file").unwrap();
+    let ruled = round(&checkout);
+    assert!(ruled.starts_with("make "), "{ruled}");
+}
+
+#[test]
 fn the_flags_say_the_previous_findings_the_round_and_whether_its_head_is_an_ancestor() {
     let got = flags(Path::new("f.json"), Path::new("r.json"), false);
 
@@ -221,20 +353,22 @@ fn a_dropped_file_s_open_finding_must_be_carried_and_its_path_named_in_the_summa
             path: DROPPED.to_owned(),
             line: 3,
             severity: review_gate::BLOCKING.to_owned(),
-            body: format!("{CARRIED} x"),
+            body: format!("[h] {CARRIED} x"),
         }],
         ..ReviewOutcome::default()
     };
 
     assert!(dropped(out, &outcome, said).is_empty());
-    let lost = ReviewOutcome {
-        findings: vec![],
-        ..outcome.clone()
-    };
-    assert!(mentions(
-        &dropped(out, &lost, said),
-        "loses the open finding"
-    ));
+    let mut bare = outcome.clone();
+    bare.findings[0].body = format!("{CARRIED} x");
+    let mut lost = outcome.clone();
+    lost.findings.clear();
+    for unmarked in [bare, lost] {
+        assert!(mentions(
+            &dropped(out, &unmarked, said),
+            "loses the open finding"
+        ));
+    }
     assert!(mentions(
         &dropped("verdict=approve\nround=interdiff\n", &outcome, said),
         "loses the open finding"

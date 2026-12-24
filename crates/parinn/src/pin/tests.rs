@@ -10,6 +10,7 @@ use administration::home::Home;
 mod created_rooms;
 mod excluded;
 mod listing;
+mod noted;
 
 fn args(list: &[&str]) -> impl Iterator<Item = String> {
     list.iter()
