@@ -50,10 +50,10 @@ fn a_refusal_shows_no_more_than_the_start_of_an_unknown_tag() {
 }
 
 #[test]
-fn an_older_format_says_to_regenerate_the_store() {
+fn an_older_format_says_to_move_the_home_aside() {
     assert_eq!(
         untag("signature", "ab").unwrap_err().to_string(),
         "untagged signature: it names no signature algorithm, as an older format does not; \
-         regenerate the store"
+         move the parinn home aside and regenerate it"
     );
 }

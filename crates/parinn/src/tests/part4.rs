@@ -414,7 +414,8 @@ fn ingest_puts_a_line_above_the_configured_payload_threshold_in_the_payload_stor
 #[test]
 fn verify_of_a_home_whose_first_start_was_cut_short_before_it_recorded_exits_0() {
     use key::key_store::Entry;
-    use key::signing::{DeviceKey, RecoveryKey, SeatKey};
+    use key::recovery_key::RecoveryKey;
+    use key::signing::{DeviceKey, SeatKey};
     let p = Process::new();
     let home = Home::locate(Some(p.parinn_home().as_os_str()), None).unwrap();
     home.create().unwrap();

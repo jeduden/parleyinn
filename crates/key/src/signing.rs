@@ -2,8 +2,10 @@
 //! signature names its kind (PRV-12): it signs a label, the algorithm
 //! set of its key, the kind's name and the body's canonical encoding,
 //! so a signature of one kind never verifies as another and none can be
-//! stripped from a set (ADR-2612061900). A result receipt keeps its
-//! earlier form until the plan's last phase makes it hybrid.
+//! stripped from a set (ADR-2612061900). A recovery key, which is a
+//! composite, is [`recovery_key`](crate::recovery_key)'s. A result
+//! receipt keeps its earlier form until the plan's last phase makes it
+//! hybrid.
 
 use std::fmt;
 
@@ -23,6 +25,11 @@ const RECEIPT_LABEL: &[u8] = b"parinn signature v1\0";
 /// The label a key's fingerprint is derived under.
 const FINGERPRINT: &[u8] = b"parinn key fingerprint v1\0";
 
+/// What to do with a home of an older format, none of which is migrated
+/// before 1.0.0: the whole home, since a store made anew holds no device
+/// seat that the kept device key certified.
+const MOVE_ASIDE: &str = "move the parinn home aside and regenerate it";
+
 /// What can go wrong with a key or a signature.
 #[derive(Debug)]
 pub enum KeyError {
@@ -36,16 +43,28 @@ pub enum KeyError {
     Malformed(String),
     /// A stored key or signature names no algorithm.
     Untagged(&'static str),
+    /// The digest of a composite key names no algorithm set, as an older
+    /// format's does not.
+    NoAlgorithmSet(&'static str),
     /// A stored key or signature names an algorithm the registry lacks.
     UnknownAlgorithm(String),
     /// A stored key or signature names a registered algorithm this
-    /// parinn does not implement.
+    /// parinn does not implement for it.
     UnimplementedAlgorithm(SignatureAlgorithm),
+    /// The algorithm set of a composite key, or the one its digest names,
+    /// lacks an algorithm the key signs with.
+    MissingAlgorithm {
+        what: &'static str,
+        algorithm: SignatureAlgorithm,
+    },
     /// A signature list lacks an algorithm its key's set names.
     MissingSignature {
         kind: SignatureKind,
         algorithm: SignatureAlgorithm,
     },
+    /// A post-quantum key was not expanded from its seed: its thread did
+    /// not start, or gave no key in time.
+    Expansion(std::io::Error),
     /// A field of a certificate or key event was refused.
     Field {
         field: &'static str,
@@ -82,8 +101,10 @@ impl KeyError {
     pub fn is_algorithm_refusal(&self) -> bool {
         match self {
             Self::Untagged(_)
+            | Self::NoAlgorithmSet(_)
             | Self::UnknownAlgorithm(_)
             | Self::UnimplementedAlgorithm(_)
+            | Self::MissingAlgorithm { .. }
             | Self::MissingSignature { .. } => true,
             Self::Field { source, .. } => source.is_algorithm_refusal(),
             _ => false,
@@ -128,7 +149,11 @@ impl fmt::Display for KeyError {
             Self::Untagged(what) => write!(
                 f,
                 "untagged {what}: it names no signature algorithm, as an older format does not; \
-                 regenerate the store"
+                 {MOVE_ASIDE}"
+            ),
+            Self::NoAlgorithmSet(what) => write!(
+                f,
+                "a {what} names no algorithm set, as an older format's does not; {MOVE_ASIDE}"
             ),
             Self::UnknownAlgorithm(name) => write!(f, "unknown signature algorithm {name:?}"),
             Self::UnimplementedAlgorithm(algorithm) => write!(
@@ -142,6 +167,12 @@ impl fmt::Display for KeyError {
                 kind.as_str(),
                 algorithm.as_str()
             ),
+            Self::MissingAlgorithm { what, algorithm } => write!(
+                f,
+                "a {what}'s algorithm set lacks {}; if an older parinn wrote it, {MOVE_ASIDE}",
+                algorithm.as_str()
+            ),
+            Self::Expansion(source) => write!(f, "expand a post-quantum key: {source}"),
             Self::Field { field, source } => write!(f, "{field}: {source}"),
             Self::File { path, source } => write!(f, "key file {}: {source}", path.display()),
             Self::Permissions { path, mode } => write!(
@@ -164,7 +195,7 @@ impl std::error::Error for KeyError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Encoding(e) => Some(e),
-            Self::File { source, .. } => Some(source),
+            Self::Expansion(source) | Self::File { source, .. } => Some(source),
             Self::Field { source, .. } => Some(source.as_ref()),
             _ => None,
         }
@@ -224,13 +255,6 @@ impl PublicKey {
     #[must_use]
     pub fn fingerprint(&self) -> Digest {
         Digest::of(&[FINGERPRINT, self.to_string().as_bytes()])
-    }
-
-    /// Its digest: SHA-256 over the key's bytes, which an inception and
-    /// a rotation commit to for their recovery key (PRV-12).
-    #[must_use]
-    pub fn digest(&self) -> Digest {
-        Digest::of(&[&self.0])
     }
 
     /// Its bytes as hex with no tag: the form of a result receipt and
@@ -501,11 +525,6 @@ signing_key!(
     /// A seat's key: it countersigns its seat certificate, and later
     /// signs the seat's room acts and seals its writer.
     SeatKey
-);
-signing_key!(
-    /// The key a key event commits to by its public key's digest,
-    /// which signs only the rotation that follows (PRV-12).
-    RecoveryKey
 );
 
 #[cfg(test)]
