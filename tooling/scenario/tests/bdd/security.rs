@@ -21,6 +21,7 @@ use std::time::SystemTime;
 use cucumber::{given, then, when};
 use record::digest::Digest;
 use serde_json::{Value, json};
+use testkit::boundary::{Component, Confinement};
 
 use crate::World;
 use crate::live;
@@ -272,12 +273,19 @@ const KEY_BODY: &str = "KEYMATERIALKEYMATERIAL\n";
 const FILLER: &str = "a-long-line ";
 const FILLERS: usize = 1024 * 5461;
 
-/// The harness session the long line's transcript names.
-const LINE_SESSION: &str = "sec05-long";
+/// The harness session the long line's transcript names, and the one its
+/// live copy does: as many bytes, so the copy's line is as long.
+const LINE_HARNESS_SESSION: &str = "sec05-long";
+const LIVE_HARNESS_SESSION: &str = "sec05-live";
+
+/// The longest line, its newline included, the core may hold whole.
+const HELD_WHOLE_BYTES: usize = 8 << 20;
 
 /// The address space, in KiB, `parinn ingest` and the MCP server each get
-/// for the long line: half as much again as they take a chunk at a time,
-/// and less than the line is long, so neither can hold it even once.
+/// for the long line: half as much again as they take a chunk at a time.
+/// It is less than [`long_output`]'s line is long, so neither can hold that
+/// one even once, and less than either takes to record a line of
+/// [`HELD_WHOLE_BYTES`], which it does hold whole.
 const ADDRESS_SPACE_KIB: u64 = 72 * 1024;
 
 /// A redaction pattern the principal defined, whose match in the long
@@ -315,6 +323,16 @@ fn long_output() -> String {
     text
 }
 
+/// The text of the shortest line that is streamed, a byte longer than
+/// [`HELD_WHOLE_BYTES`]: the filler, with an access key every 64 KiB.
+fn shortest_output() -> Result<String, String> {
+    let [_, bare] = long_lines("")?;
+    let piece = format!("{}{ACCESS_KEY} ", FILLER.repeat(FILLERS / 1024));
+    let mut text = piece.repeat(HELD_WHOLE_BYTES / piece.len() + 1);
+    text.truncate(HELD_WHOLE_BYTES + 1 - bare.len());
+    Ok(text)
+}
+
 /// A string too long to be held whole, of one secret more than redaction
 /// holds the matches of.
 fn crowded_output() -> String {
@@ -332,23 +350,28 @@ fn unclosed_output() -> String {
     format!("{}{rest}", "door-open ".repeat(9))
 }
 
-/// Writes a session transcript whose second line, a Bash tool result, is
-/// longer than the payload threshold: its content is `output`, and what the
-/// harness keeps of it beside that holds one access key. Returns the hook
-/// input naming it.
+/// The two lines of the long line's transcript: a Bash tool call, and its
+/// tool result, whose content is `output` and which holds one access key in
+/// what the harness keeps of it beside that.
+fn long_lines(output: &str) -> Result<[String; 2], String> {
+    let (mut call, mut result) = recorded_call("Bash")?;
+    call["sessionId"] = json!(LINE_HARNESS_SESSION);
+    result["sessionId"] = json!(LINE_HARNESS_SESSION);
+    result["message"]["content"][0]["content"] = json!(output);
+    result["toolUseResult"] = json!(format!("Error: {ACCESS_KEY}"));
+    Ok([format!("{call}\n"), format!("{result}\n")])
+}
+
+/// Writes the transcript whose long line's content is `output`. Returns the
+/// hook input naming it.
 fn long_line_input(w: &mut World, hook: &str, output: &str) -> Result<Vec<u8>, String> {
     let patterns =
         format!("[redaction]\nextra_patterns = [{FAR_PATTERN:?}, {UNCLOSED_PATTERN:?}]\n");
     crate::administration::configure(w, &patterns)?;
-    let (mut call, mut result) = recorded_call("Bash")?;
-    call["sessionId"] = json!(LINE_SESSION);
-    result["sessionId"] = json!(LINE_SESSION);
-    result["message"]["content"][0]["content"] = json!(output);
-    result["toolUseResult"] = json!(format!("Error: {ACCESS_KEY}"));
     let dir = w.home.join(".claude").join("projects").join("-w-long");
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let path = dir.join("long.jsonl");
-    fs::write(&path, format!("{call}\n{result}\n")).map_err(|e| e.to_string())?;
+    fs::write(&path, long_lines(output)?.concat()).map_err(|e| e.to_string())?;
     let input = json!({
         "hook_event_name": hook,
         "session_id": "long",
@@ -362,7 +385,7 @@ fn long_line_input(w: &mut World, hook: &str, output: &str) -> Result<Vec<u8>, S
 /// `@SEC-05`: the hook runs with an oversized or deeply nested hook
 /// input, or one naming a transcript with a long line.
 #[when(
-    regex = r#"^the hook "([A-Za-z]+)" runs with (stdin of 1 MiB plus one byte|a JSON object nested 65 levels deep|a transcript line longer than 8 MiB(?: with a string longer than 6 MiB (?:of 262,145 secrets|that a redaction rule reads again nine times))?)$"#
+    regex = r#"^the hook "([A-Za-z]+)" runs with (stdin of 1 MiB plus one byte|a JSON object nested 65 levels deep|a transcript line of 8 MiB plus one byte, its newline included|a transcript line longer than 8 MiB(?: with a string longer than 6 MiB (?:of 262,145 secrets|that a redaction rule reads again nine times))?)$"#
 )]
 fn hook_runs_with(w: &mut World, hook: String, input: String) -> Result<(), String> {
     let input = if input.starts_with("stdin") {
@@ -374,6 +397,8 @@ fn hook_runs_with(w: &mut World, hook: String, input: String) -> Result<(), Stri
             crowded_output()
         } else if input.ends_with("nine times") {
             unclosed_output()
+        } else if input.ends_with("newline included") {
+            shortest_output()?
         } else {
             long_output()
         };
@@ -409,17 +434,17 @@ fn said_by(limited: &Path) -> String {
 }
 
 /// Has the MCP server of a harness session, with too little address
-/// space to hold the long line, record it as it follows the session's
-/// transcript, which holds what `long` does.
-fn captured_live(w: &mut World, core: &Path, long: &Path) -> Result<(), String> {
-    let session = "long-live";
-    let text = fs::read_to_string(long).map_err(|e| e.to_string())?;
-    let path = session_path(w, session)?;
-    fs::write(&path, text.replace(LINE_SESSION, session)).map_err(|e| e.to_string())?;
+/// space to hold the long line, record it as it follows the harness
+/// session's transcript, which holds what `long` does.
+fn captured_live(w: &mut World, core: &Path, long: &str) -> Result<(), String> {
+    let path = session_path(w, LIVE_HARNESS_SESSION)?;
+    let live = long.replace(LINE_HARNESS_SESSION, LIVE_HARNESS_SESSION);
+    fs::write(&path, live).map_err(|e| e.to_string())?;
     let env = environment(w);
     let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
     let mut harness = live::Harness::start(&w.home, core, true, &env)?;
-    harness.hook("SessionStart", &session_start(w, session, "startup")?)?;
+    let started = session_start(w, LIVE_HARNESS_SESSION, "startup")?;
+    harness.hook("SessionStart", &started)?;
     live::wait_until("the MCP server to record the long line", || {
         Ok(home(w)?.store().exists() && live::lines_read(w, &path)? == 2)
     })
@@ -427,19 +452,44 @@ fn captured_live(w: &mut World, core: &Path, long: &Path) -> Result<(), String> 
     harness.stop()
 }
 
+/// Fails unless the core `limited` starts runs out of its address space
+/// over the transcript `long` with its line a byte shorter, in a home of its
+/// own. That line is one the core holds whole, so the address space tells a
+/// line that is streamed from one that is not.
+fn line_held_whole_takes_more(w: &mut World, limited: &Path, long: &str) -> Result<(), String> {
+    let home = w.home.join("held-whole");
+    let dir = home.join(".claude").join("projects").join("-w-long");
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let path = dir.join("long.jsonl");
+    fs::write(&path, long.replacen(FILLER, &FILLER[1..], 1)).map_err(|e| e.to_string())?;
+    let path = path.display().to_string();
+    let env = environment(w);
+    let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+    let core = Confinement::of(Component::Core).map_err(|e| e.to_string())?;
+    let out = core
+        .run_in(limited, &["ingest", "--path", &path], &home, &env, None)
+        .map_err(|e| e.to_string())?;
+    let said = said_by(limited);
+    if !out.status.success() && said.contains("memory allocation") {
+        return Ok(());
+    }
+    Err(format!(
+        "{ADDRESS_SPACE_KIB} KiB of address space do not show whether a line is held whole: \
+         ingest of one of {HELD_WHOLE_BYTES} bytes exited {}: {said}",
+        out.status
+    ))
+}
+
 /// `@SEC-05`: the MCP server's live capture, then `parinn ingest`, each
-/// record the long line with less address space than the line is long, so
-/// each fails unless the line is streamed. The release build runs, whose
+/// record the long line with less address space than holding it whole takes,
+/// so each fails unless the line is streamed. The release build runs, whose
 /// memory is what users' is.
 #[then(regex = r"^the line is streamed to the payload store without being kept whole in memory$")]
 fn long_line_streamed(w: &mut World) -> Result<(), String> {
     let path = sec(w).long.clone().ok_or("no step wrote a long line")?;
-    let length = fs::metadata(&path).map_err(|e| e.to_string())?.len();
-    if length <= ADDRESS_SPACE_KIB * 1024 {
-        return Err(format!("a line of {length} bytes could be held whole"));
-    }
+    let long = fs::read_to_string(&path).map_err(|e| e.to_string())?;
     let limited = limited_core(w)?;
-    captured_live(w, &limited, &path)?;
+    captured_live(w, &limited, &long)?;
     let path = path.display().to_string();
     run_program_with(w, &limited, &["ingest", "--path", &path], None, &[])?;
     let out = last_run(w)?;
@@ -454,6 +504,7 @@ fn long_line_streamed(w: &mut World) -> Result<(), String> {
     if let Some(found) = crate::security_redaction::found_in_home(w, &secrets)? {
         return Err(found);
     }
+    let fillers = long.matches(FILLER).count();
     let whole = transcript_events(w)?
         .into_iter()
         .filter(|(_, e)| {
@@ -461,15 +512,20 @@ fn long_line_streamed(w: &mut World) -> Result<(), String> {
                 && e.content
                     .as_ref()
                     .and_then(|c| c["text"].as_str())
-                    .is_some_and(|t| t.matches(FILLER).count() == FILLERS)
+                    .is_some_and(|t| t.matches(FILLER).count() == fillers)
         })
         .count();
-    if whole == 2 {
-        return Ok(());
+    if whole != 2 {
+        return Err(format!(
+            "{whole} events hold the whole line through the payload store, not the live one and the ingested one"
+        ));
     }
-    Err(format!(
-        "{whole} events hold the whole line through the payload store, not the live one and the ingested one"
-    ))
+    // A line shorter than that address space could be held in it, unless
+    // the core runs out of it holding one whole.
+    if long.len() as u64 <= ADDRESS_SPACE_KIB * 1024 {
+        line_held_whole_takes_more(w, &limited, &long)?;
+    }
+    Ok(())
 }
 
 /// `@SEC-05`: `parinn ingest` records the line with a marker for the string
@@ -494,7 +550,7 @@ fn limited_string_replaced(w: &mut World, counter: String) -> Result<(), String>
         .find(|line: &Value| line["type"] == "user")
         .ok_or("no event holds the tool result")?;
     let (_, mut expected) = recorded_call("Bash")?;
-    expected["sessionId"] = json!(LINE_SESSION);
+    expected["sessionId"] = json!(LINE_HARNESS_SESSION);
     expected["message"]["content"][0]["content"] = json!(redaction::SCAN_LIMIT_MARKER);
     expected["toolUseResult"] = json!("Error: [REDACTED:aws_access_key]");
     if line != expected {

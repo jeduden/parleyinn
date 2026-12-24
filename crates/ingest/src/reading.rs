@@ -375,7 +375,9 @@ fn continues(source: &Source, survey: &Survey) -> Result<bool, IngestError> {
 /// were read before another ingest moved it: the source at `path` now
 /// reads on from the prefix its position consumed. A source that no
 /// longer holds that prefix was rewritten: REC-07's. One that cannot be
-/// read again is neither, and fails the ingest (I6).
+/// read again is neither, and fails the ingest: a live one as
+/// [`IngestError::Gone`] when the source disappeared, which capture
+/// audits and counts (REC-08, I6).
 fn behind(source: &Source, len: u64, path: &Path) -> Result<bool, IngestError> {
     let offset = source.position.offset;
     if len >= offset {
