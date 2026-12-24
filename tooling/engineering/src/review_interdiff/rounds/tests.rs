@@ -172,12 +172,16 @@ fn a_round_checks_or_carries_a_settled_finding_and_tells_no_agent_of_it() {
 
     let mut blocking = told();
     blocking.outcome.findings[0].severity = "blocking".to_owned();
+    let mut unmarked = told();
+    let body = &mut unmarked.outcome.findings[0].body;
+    *body = body.replace(CARRIED, "");
     let mut lost = told();
     lost.outcome.findings.clear();
-    for bad in [blocking, lost] {
-        let got = settled_problems(&told(), &bad);
-        assert_eq!(got.len(), 1, "{got:?}");
-        assert!(mentions(&got, "is not carried as a nit"), "{got:?}");
+    for bad in [blocking, unmarked, lost] {
+        assert_eq!(
+            settled_problems(&told(), &bad),
+            ["a settled finding on a file that did not change is not carried as a nit"]
+        );
     }
 }
 
