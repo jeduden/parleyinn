@@ -30,6 +30,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use crate::purge::erased::addresses;
 use crate::{index_gaps, merge};
 use administration::home::Home;
 use allowed_root::{Access, AllowedRoots};
@@ -234,6 +235,13 @@ impl Running {
 impl Running {
     fn audit(&self, occurrence: &Occurrence) {
         self.audited(occurrence);
+    }
+
+    /// Audits each of `occurrences`, the audit log read once for many
+    /// (NFR-04).
+    fn audit_all(&self, occurrences: &[Occurrence]) {
+        let noted = Log::new(self.capture.home.audit()).append_all(occurrences, self.now());
+        crate::logged("audit the lines a live ingest refused or kept", noted);
     }
 
     /// Whether the audit log took `occurrence`.
@@ -455,7 +463,11 @@ impl Running {
         {
             self.audit_ingested(report);
             stopped = source;
-            for _ in follow_failures {
+            for failure in follow_failures {
+                crate::logged(
+                    "record what follows from transcript lines",
+                    Err::<(), _>(failure),
+                );
                 self.audit(&ingest_failed(
                     "what follows from the transcript lines recorded, such as a prompt match, could not be recorded, and no later ingest records it",
                 ));
@@ -532,9 +544,8 @@ impl Running {
                 &ingested.name,
             ));
         }
-        crate::sourcing::audit_purged_lines(ingested, "mcp", &mut |occurrence| {
-            self.audit(occurrence);
-        });
+        let addresses = addresses(&ingested.possible_copies);
+        self.audit_all(&crate::sourcing::purged_lines(ingested, "mcp", &addresses));
         if ingested.hold_started {
             self.audit(&keyed(
                 Kind::Truncated,

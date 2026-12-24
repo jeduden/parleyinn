@@ -13,17 +13,25 @@ use store::{Beside, Owing};
 use super::{OP, SHOWN, listed, range_of};
 use crate::{Context, audit_outbox};
 
-/// The entry of `operation` for the event at `address`, which names a
-/// purged event in an envelope and is no recall result of it: it may hold
-/// a copy, and was kept (SEC-31, I1, I6).
-pub(crate) fn possible_copy<'a>(operation: &'static str, address: &'a str) -> Occurrence<'a> {
-    Occurrence::Keyed {
+/// The entry of `operation` for the event at each of `addresses`, which
+/// names a purged event in an envelope and is no recall result of it: it
+/// may hold a copy, and was kept (SEC-31, I1, I6).
+pub(crate) fn possible_copies<'a>(
+    operation: &'static str,
+    addresses: &'a [String],
+) -> impl Iterator<Item = Occurrence<'a>> {
+    addresses.iter().map(move |address| Occurrence::Keyed {
         kind: Kind::Failed,
         counter: Counter::PossibleCopyOfPurgedKept,
         operation,
         detail: "kept an event that names a purged event in an envelope and may hold a copy of it, at",
         key: address,
-    }
+    })
+}
+
+/// Each of `events` as the audit log names it.
+pub(crate) fn addresses(events: &[Address]) -> Vec<String> {
+    events.iter().map(ToString::to_string).collect()
 }
 
 /// What a purge erased in no range, by how many, and what the audit log
@@ -119,10 +127,12 @@ pub(crate) fn audit_by_policies(
 /// Audits what the purge `done` left: each event that may hold a copy,
 /// and how many events it could not read (SEC-31, I6).
 pub(crate) fn audit_left(ctx: &Context, done: &Done) {
-    for address in &done.possible_copies {
-        let kept = ctx.audit(&possible_copy(OP, &address.to_string()));
-        crate::logged("audit an event a purge kept that may hold a copy", kept);
-    }
+    let addresses = addresses(&done.possible_copies);
+    let kept: Vec<Occurrence<'_>> = possible_copies(OP, &addresses).collect();
+    crate::logged(
+        "audit the events a purge kept that may hold a copy",
+        ctx.audit_all(&kept),
+    );
     audit_unread(ctx, done.unread);
 }
 

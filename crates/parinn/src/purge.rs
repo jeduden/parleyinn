@@ -226,6 +226,8 @@ fn carry(ctx: &Context, asked: &Asked, stderr: &mut dyn Write) -> Result<String,
     let owes = |plans: &[Plan], beside| erased::owed(&act, scope.as_deref(), plans, beside);
     let (plans, prompts) = (&selection.plans, &selection.prompt_commitments);
     let acted = Some((event, &owes as _));
+    // It fails only before its one transaction commits, so nothing is
+    // erased or owed then; a failure after comes back in `done` (ADM-07).
     let done =
         purge::carry_out(store, node, plans, acted, prompts, &mut OsEntropy).map_err(plain)?;
     let act_at = done.act.map(|a| a.to_string()).unwrap_or_default();
