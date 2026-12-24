@@ -382,7 +382,8 @@ pub(crate) fn place(
 /// Takes the pin act `act` and has the audit log note it as `detail`.
 /// Only once the act is recorded does the log note it, so the log never
 /// notes a pin act the record lacks; an act it takes no note of fails the
-/// verb, which names the act, as it stands (I6).
+/// verb, which names the act, as it stands (I6). An intent the record
+/// makes void is noted too, and `place_intent` audits its refusal after.
 fn take_noted(
     taking: &mut Taking,
     ctx: &Context,

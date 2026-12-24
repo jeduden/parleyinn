@@ -1,5 +1,5 @@
 //! What the audit log holds of each pin act: the act noted once it is
-//! recorded, and a pin list that then could not be read counted (I6).
+//! recorded, or the act named when the log takes no note of it (I6).
 
 use super::*;
 use crate::tests::{audited, break_the_audit_log};

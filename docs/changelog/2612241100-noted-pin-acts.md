@@ -1,7 +1,7 @@
 ---
 summary: >-
-  The audit log notes each pin act, and counts a pin list it could not read
-  after one.
+  The audit log notes each pin act, and counts when the pins could not be
+  read after one.
 ---
 # The audit log notes each pin act
 
