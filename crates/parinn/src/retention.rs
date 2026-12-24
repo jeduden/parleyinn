@@ -106,7 +106,7 @@ pub(crate) fn apply_opened(
         Ok((store, node)) => {
             // A purge recomputes each source's prefix hash over its
             // transcript (SEC-31).
-            let mut store = store.with_transcripts(ingest::read::transcript);
+            let mut store = store.with_transcripts(ingest::read::prefix_digests);
             apply(ctx, &mut store, &node, settings, entropy, stderr);
         }
         Err(e) => failed(ctx, &e),

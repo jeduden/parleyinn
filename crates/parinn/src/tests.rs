@@ -974,6 +974,7 @@ fn ingest_all_with_no_transcript_ingests_nothing() {
     );
 }
 
+mod doctor;
 mod failed_starts;
 mod part2;
 mod part3;
@@ -984,6 +985,7 @@ mod part6;
 #[cfg(unix)]
 mod part7;
 mod payload_threshold;
+mod recovery_key;
 #[cfg(unix)]
 mod refused_segments;
 mod refused_stores;

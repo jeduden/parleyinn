@@ -135,7 +135,11 @@ fn counter_ack_keeps_its_recorded_act_when_the_audit_log_takes_no_note() {
 
     assert_eq!((code, out.as_str()), (EXIT_FAILURE, ""));
     assert!(
-        err.starts_with("parinn counter ack: the acknowledgement is recorded, but the audit log took no note of it: "),
+        err.starts_with("parinn counter ack: the act is recorded at "),
+        "{err}"
+    );
+    assert!(
+        err.contains("but the audit log took no note of it: "),
         "{err}"
     );
     assert_eq!(recorded(&p)[0]["audit_entry"], 1);
@@ -230,53 +234,6 @@ fn counter_ack_reports_an_audit_log_it_cannot_append_to() {
 }
 
 #[test]
-fn doctor_fails_while_a_counter_rose_since_the_last_acknowledgement() {
-    let mut p = Process::new();
-    assert_eq!(
-        p.invoke(&["doctor"], &DEV),
-        (
-            EXIT_OK,
-            format!(
-                "no home at {} yet: nothing to diagnose\n",
-                p.parinn_home().display()
-            ),
-            String::new()
-        )
-    );
-    p.invoke(&["counter", "ack"], &DEV);
-    assert_eq!(
-        p.invoke(&["doctor"], &DEV),
-        (
-            EXIT_OK,
-            "no counter rose since the counters were last acknowledged\n".into(),
-            String::new()
-        )
-    );
-    p.lines = vec!["not json".to_owned()];
-    p.invoke(&["hook", "UserPromptSubmit"], &DEV);
-    p.invoke(&["hook", "UserPromptSubmit"], &DEV);
-
-    assert_eq!(
-        p.invoke(&["doctor"], &DEV),
-        (
-            EXIT_FAILURE,
-            "counter hook_rejected rose by 2 since the counters were last acknowledged\n".into(),
-            String::new()
-        )
-    );
-    let (code, out, _) = p.invoke(&["doctor", "--json"], &DEV);
-    assert_eq!(code, EXIT_FAILURE);
-    assert_eq!(out, "{\"commands\":[],\"risen\":{\"hook_rejected\":2}}\n");
-
-    p.invoke(&["counter", "ack"], &DEV);
-    let (code, out, _) = p.invoke(&["doctor", "--json"], &DEV);
-    assert_eq!(
-        (code, out.as_str()),
-        (EXIT_OK, "{\"commands\":[],\"risen\":{}}\n")
-    );
-}
-
-#[test]
 fn doctor_and_status_exit_3_on_a_broken_audit_log() {
     let mut p = Process::new();
     p.lines = vec!["not json".to_owned()];
@@ -348,7 +305,7 @@ fn status_shows_the_home_the_store_the_audit_log_and_the_counters() {
         out,
         format!(
             "home: {home}\nstore: {home}/store.db ({bytes} bytes, schema version 1)\naudit log: {home}/audit (1 entries)\n\
-             counters: hook_rejected 1 (1 since acknowledged)\ndeployment mode: automation\nkeys: files only this OS user can read; an unsandboxed agent of the same OS user could read them\n{id}"
+             counters: hook_rejected 1 (1 since acknowledged)\ndeployment mode: automation\nkeys: files only this OS user can read; an unsandboxed agent of the same OS user could read them\nrecovery key: kept, as the device key's key event commits to it\n{id}"
         )
     );
     let (code, out, _) = p.invoke(&["status", "--json"], &DEV);
@@ -369,6 +326,7 @@ fn status_shows_the_home_the_store_the_audit_log_and_the_counters() {
                 "store": "file",
                 "readable_by_agents": true,
                 "where": "files only this OS user can read; an unsandboxed agent of the same OS user could read them",
+                "recovery_key": "kept",
             },
             "node_identity": identity_json(),
             "fork_detection": fork_detection_json(),
@@ -398,6 +356,7 @@ fn status_of_a_home_not_made_yet_shows_no_store() {
                 "store": "file",
                 "readable_by_agents": true,
                 "where": "files only this OS user can read; an unsandboxed agent of the same OS user could read them",
+                "recovery_key": null,
             },
             "node_identity": identity_json(),
             "fork_detection": fork_detection_json(),

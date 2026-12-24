@@ -119,6 +119,9 @@ pub enum Counter {
     /// its store could not be opened or read, say, or holds no device
     /// seat the node's device key certified (OPS-01, I6).
     NodeStartFailed,
+    /// A key event in the record is void, or a node identity change
+    /// event does not check (PRV-12, PRV-18, I6).
+    KeyEventVoid,
     /// A transcript source shrank or its consumed prefix changed, and a
     /// new transcript generation started (REC-07).
     NewTranscriptGeneration,
@@ -374,6 +377,7 @@ impl Counter {
             Self::KeyStoreUnavailable => "key_store_unavailable",
             Self::AlgorithmRefused => "algorithm_refused",
             Self::NodeStartFailed => "node_start_failed",
+            Self::KeyEventVoid => "key_event_void",
             Self::NewTranscriptGeneration => "new_transcript_generation",
             Self::RepeatConflicts => "repeat_conflicts",
             Self::RepeatOwnerChosen => "repeat_owner_chosen",

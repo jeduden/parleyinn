@@ -15,7 +15,7 @@ use serde_json::Value;
 
 use super::{HOOKS, changes_by, hook_entry, object};
 use crate::act::{Taking, at_terminal};
-use crate::{Context, EXIT_FAILURE, EXIT_USAGE, failed, written};
+use crate::{Context, EXIT_FAILURE, EXIT_OK, EXIT_USAGE, failed, written};
 
 const OP: &str = "uninstall";
 
@@ -191,11 +191,12 @@ fn run(
     taking
         .take(ctx, OP, &Act::CaptureOff, stderr)
         .map_err(|code| plugin_removal(code, stderr))?;
+    let noted = taking.all_noted().err().unwrap_or(EXIT_OK);
     super::apply_refusing(ctx, OP, &planned, stderr)?;
     let root = taking.home.root().to_path_buf();
     drop(taking);
 
-    Ok(report(ctx, &root, &planned, &choice, stdout, stderr))
+    Ok(report(ctx, &root, &planned, &choice, stdout, stderr).max(noted))
 }
 
 /// Says the usage failure.

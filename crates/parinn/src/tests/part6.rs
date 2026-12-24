@@ -145,3 +145,53 @@ fn verify_says_when_it_cannot_audit_an_algorithm_refusal() {
         "{err}"
     );
 }
+
+#[test]
+fn verify_names_and_counts_a_later_key_event_whose_signature_is_wrong() {
+    let p = Process::new();
+    p.invoke(&["ingest", "--path", &p.transcript("a\n")], &DEV);
+    let mut store = store::Store::open(&p.parinn_home().join("store.db")).unwrap();
+    let minted = store
+        .writers()
+        .unwrap()
+        .into_iter()
+        .map(|w| store.log(w).unwrap().remove(0))
+        .find(|s| s.link.header.kind == record::event::EventKind::KeyEvent)
+        .unwrap();
+    let writer = minted.link.header.address.writer;
+    // The inception with another recovery key's digest under its
+    // signature: what a process without the device key can write.
+    let mut content = minted.content.unwrap();
+    let digest = content["recovery_key"].to_string();
+    let i = digest.find("sha384:").unwrap() + "sha384:".len();
+    let other = if digest[i..].starts_with('0') {
+        "1"
+    } else {
+        "0"
+    };
+    let forged = format!("{}{other}{}", &digest[..i], &digest[i + 1..]);
+    content["recovery_key"] = serde_json::from_str(&forged).unwrap();
+    let event = store::NewEvent {
+        kind: record::event::EventKind::KeyEvent,
+        provenance: record::event::Provenance::Structural,
+        content,
+        commitment_key: record::commitment::CommitmentKey::from_bytes([1; 32]),
+        transcript_timestamp: None,
+    };
+    store.append(writer, &[event]).unwrap();
+    let at = store.log(writer).unwrap().len();
+    drop(store);
+
+    let (code, _, err) = p.invoke(&["verify"], &DEV);
+
+    assert_eq!(code, EXIT_INTEGRITY, "{err}");
+    assert!(
+        err.contains(&format!(
+            "/{at} does not check: a key_event signature does not verify"
+        )),
+        "{err}"
+    );
+    let (_, out, _) = p.invoke(&["status", "--json"], &DEV);
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(v["counters"]["key_event_void"]["total"], 1, "{out}");
+}

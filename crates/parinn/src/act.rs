@@ -1,8 +1,8 @@
 //! The verbs that take a principal act (§9.5): `parinn counter ack`,
 //! `parinn configuration accept` and `parinn risk-acceptance`. Each
 //! refuses without a terminal before any other check (OWN-12), audits
-//! and counts every refusal (OWN-02, I6), and records the act in this
-//! node's device seat (OWN-02).
+//! and counts every refusal (OWN-02, I6), records the act in this node's
+//! device seat (OWN-02) and has the audit log note it (OPS-07).
 
 use std::collections::BTreeSet;
 use std::io::Write;
@@ -22,7 +22,9 @@ use serde_json::{Value, json};
 use store::Store;
 
 use crate::settings::{InForce, acts_in, in_force, recorded};
-use crate::{Context, EXIT_USAGE, appending_store, failed, json_flag, refused_store, written};
+use crate::{
+    Context, EXIT_FAILURE, EXIT_USAGE, appending_store, failed, json_flag, refused_store, written,
+};
 
 /// What an act is taken in: the home, its store and node, the acts it
 /// recorded, and the settings in force.
@@ -32,6 +34,8 @@ pub(crate) struct Taking {
     pub(crate) node: Node,
     acts: Vec<Recorded>,
     pub(crate) settings: InForce,
+    /// Whether the audit log took no note of an act taken here.
+    unnoted: bool,
 }
 
 impl Taking {
@@ -41,7 +45,7 @@ impl Taking {
         let home = ctx.home().map_err(|e| e.to_string())?;
         home.create().map_err(|e| e.to_string())?;
         let mut store = appending_store(ctx, &home)
-            .map(|store| store.with_transcripts(ingest::read::transcript))
+            .map(|store| store.with_transcripts(ingest::read::prefix_digests))
             .map_err(|e| refused_store::start_failure_text(ctx, &e))?;
         let node = crate::open_node(ctx, &home, &mut store, &mut std::io::sink())?;
         let acts = act::acts(&store, &node).map_err(|e| e.to_string())?;
@@ -53,6 +57,7 @@ impl Taking {
             node,
             acts,
             settings,
+            unnoted: false,
         })
     }
 
@@ -98,8 +103,8 @@ impl Taking {
         permit(act, &gate).map_err(|refusal| refuse(ctx, operation, &refusal, stderr))
     }
 
-    /// Takes `act` if the gate permits it: records it, or audits and
-    /// reports the refusal.
+    /// Takes `act` if the gate permits it, as [`Self::record`] does, or
+    /// audits and reports the refusal.
     pub(crate) fn take(
         &mut self,
         ctx: &Context,
@@ -108,8 +113,70 @@ impl Taking {
         stderr: &mut dyn Write,
     ) -> Result<Address, u8> {
         self.permit(ctx, operation, act, stderr)?;
-        act::record(&mut self.store, &self.node, act, &mut OsEntropy)
-            .map_err(|e| failed(operation, &e, stderr))
+        self.record(ctx, operation, act, stderr)
+    }
+
+    /// Records the permitted `act` and has the audit log note it. An act
+    /// the log takes no note of stands and is named on stderr; the verb
+    /// finishes what the act began, then fails by [`Self::all_noted`]
+    /// (OPS-07).
+    pub(crate) fn record(
+        &mut self,
+        ctx: &Context,
+        operation: &'static str,
+        act: &Act,
+        stderr: &mut dyn Write,
+    ) -> Result<Address, u8> {
+        let address = act::record(&mut self.store, &self.node, act, &mut OsEntropy)
+            .map_err(|e| failed(operation, &e, stderr))?;
+        if let Err(e) = note(ctx, operation, act, address) {
+            failed(operation, &e, stderr);
+            self.unnoted = true;
+        }
+
+        Ok(address)
+    }
+
+    /// Fails when the audit log took no note of an act taken here. Every
+    /// verb asks it once its work is done, before it reports success.
+    pub(crate) fn all_noted(&self) -> Result<(), u8> {
+        if self.unnoted {
+            Err(EXIT_FAILURE)
+        } else {
+            Ok(())
+        }
+    }
+}
+
+/// Has the audit log note that `operation` recorded `act` at `address`,
+/// or says why it took no note (OPS-07). Called only once the act is
+/// recorded, so the log never notes an act the record lacks.
+fn note(ctx: &Context, operation: &'static str, act: &Act, address: Address) -> Result<(), String> {
+    let detail = what_it_did(act);
+    ctx.audit(&Occurrence::PrincipalAct { operation, detail })
+        .map(drop)
+        .map_err(|e| {
+            format!("the act is recorded at {address}, but the audit log took no note of it: {e}")
+        })
+}
+
+/// What the audit log says `act` did, in fixed text, never what the act
+/// holds (OPS-07, SEC-31).
+fn what_it_did(act: &Act) -> &'static str {
+    match act {
+        Act::CounterAck { .. } => "counters acknowledged",
+        Act::ConfigurationAccept { .. } => "configuration accepted",
+        Act::RiskAcceptanceRecord { .. } => "residual risks accepted",
+        Act::RiskAcceptanceWithdraw => "risk acceptance withdrawn",
+        Act::RepositoryBind { .. } => "repository identity bound",
+        Act::QuarantineAdd { .. } => "quarantine added",
+        Act::QuarantineRelease { .. } => "quarantine released",
+        Act::Purge { .. } => "content purged",
+        Act::IngestPath { .. } => "transcript path named",
+        Act::PinAdd { .. } => "pin added",
+        Act::PinEdit { .. } => "pin edited",
+        Act::PinUnpin { .. } | Act::VerdictUnpin { .. } => "pin unpinned",
+        Act::CaptureOff => "capture turned off",
     }
 }
 
@@ -161,8 +228,7 @@ pub(crate) fn at_terminal(
 
 /// `parinn counter ack [--json]`: acknowledges the counters through the
 /// audit log's last entry, named by number and hash (OPS-03), a neutral
-/// principal act. Only once the act is recorded does the audit log note
-/// it, so the log never notes an acknowledgement the record lacks.
+/// principal act.
 pub(crate) fn counter(
     mut args: impl Iterator<Item = String>,
     ctx: &Context,
@@ -192,14 +258,8 @@ pub(crate) fn counter(
         Ok(a) => a,
         Err(code) => return code,
     };
-    let noted = ctx.audit(&Occurrence::PrincipalAct {
-        operation: OP,
-        detail: "counters acknowledged",
-    });
-    if let Err(e) = noted {
-        let why =
-            format!("the acknowledgement is recorded, but the audit log took no note of it: {e}");
-        return failed(OP, &why, stderr);
+    if let Err(code) = taking.all_noted() {
+        return code;
     }
     let line = match (as_json, through) {
         (true, _) => {
@@ -253,7 +313,8 @@ pub(crate) fn configuration(
         Ok(a) => a,
         Err(code) => return code,
     };
-    let placed = crate::pin::place_declared(&mut taking, ctx, OP, &declared, &before, stderr);
+    let placed = crate::pin::place_declared(&mut taking, ctx, OP, &declared, &before, stderr)
+        .and_then(|n| taking.all_noted().map(|()| n));
     let pinned = match placed {
         Ok(n) => n,
         Err(code) => return code,
@@ -447,6 +508,9 @@ fn record_acceptance(
         Ok(a) => a,
         Err(code) => return code,
     };
+    if let Err(code) = taking.all_noted() {
+        return code;
+    }
     let text = if as_json {
         json!({"accepted": ids(&risks), "act": address.to_string(), "forgeable": FORGEABLE})
             .to_string()
@@ -479,6 +543,9 @@ fn withdraw(ctx: &Context, as_json: bool, stdout: &mut dyn Write, stderr: &mut d
     } else {
         None
     };
+    if let Err(code) = taking.all_noted() {
+        return code;
+    }
     let line = match (as_json, address) {
         (true, a) => json!({"withdrawn": a.is_some(), "act": a.map(|a| a.to_string())}).to_string(),
         (false, Some(_)) => "withdrew the risk acceptance".to_owned(),

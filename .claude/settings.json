@@ -41,6 +41,11 @@
     "allow": [
       "Bash(frit reply:*)",
       "Skill(plan-reply)"
+    ],
+    "deny": [
+      "Skill(persona-procedure)",
+      "Skill(specialist-findings)",
+      "Skill(test-pyramid)"
     ]
   },
   "hooks": {

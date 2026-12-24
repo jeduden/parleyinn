@@ -52,6 +52,7 @@ mod live;
 mod memory_boundary;
 mod non_functional;
 mod observability;
+mod observability_acts;
 mod pins;
 mod principal_acts;
 mod provenance;

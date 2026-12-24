@@ -78,6 +78,7 @@ fn each_counter_of_ingest_and_repeats_has_its_name() {
         (Counter::KeyStoreUnavailable, "key_store_unavailable"),
         (Counter::AlgorithmRefused, "algorithm_refused"),
         (Counter::NodeStartFailed, "node_start_failed"),
+        (Counter::KeyEventVoid, "key_event_void"),
         (
             Counter::NewTranscriptGeneration,
             "new_transcript_generation",

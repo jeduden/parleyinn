@@ -46,8 +46,6 @@ fn a_transaction_holds_one_writer_s_consecutive_lines() {
     ];
 
     assert_eq!(transactions(&ends, &BTreeSet::new()), [0..3, 3..4, 4..5]);
-    assert_eq!(last_of_each_writer(&ends)[&a], 4);
-    assert_eq!(last_of_each_writer(&ends)[&b], 3);
     assert!(transactions(&[], &BTreeSet::new()).is_empty());
 }
 
@@ -73,6 +71,13 @@ fn a_transaction_holds_at_most_a_batch() {
 
 #[test]
 fn a_source_continues_while_its_consumed_prefix_stands_its_purged_lines_zeroed() {
+    let dir = testkit::TempDir::new().unwrap();
+    // The source holding `text`, surveyed two bytes at a time.
+    let holds = |source: &Source, text: &str| {
+        let path = dir.path().join("a.jsonl");
+        std::fs::write(&path, text).unwrap();
+        continues(source, &Survey::of(&path, 2, u64::MAX).unwrap()).unwrap()
+    };
     let mut source = Source {
         id: 1,
         path: "/t/a.jsonl".to_owned(),
@@ -80,7 +85,7 @@ fn a_source_continues_while_its_consumed_prefix_stands_its_purged_lines_zeroed()
         directory: "/t".to_owned(),
         position: Position {
             offset: 2,
-            prefix: Digest::of(&[b"ab"]),
+            prefix: record::digest::Digest::of(&[b"a\n"]),
             lines: 1,
             seen: 2,
         },
@@ -90,9 +95,9 @@ fn a_source_continues_while_its_consumed_prefix_stands_its_purged_lines_zeroed()
         marked_at: 0,
     };
 
-    assert!(continues(&source, b"abc"));
-    assert!(!continues(&source, b"xbc"));
-    assert!(!continues(&source, b"a"));
+    assert!(holds(&source, "a\nc"));
+    assert!(!holds(&source, "x\nc"));
+    assert!(!holds(&source, "a"));
     assert_eq!(as_index(3), 3);
 
     // A purge zeroed the bytes of the second line: the file still holds
@@ -101,9 +106,9 @@ fn a_source_continues_while_its_consumed_prefix_stands_its_purged_lines_zeroed()
         offset: 1,
         length: 1,
     }];
-    source.position.prefix = Digest::of(&[b"a\0"]);
-    assert!(continues(&source, b"abc"));
-    assert!(!continues(&source, b"xbc"));
+    source.position.prefix = record::digest::Digest::of(&[b"a\0"]);
+    assert!(holds(&source, "a\nc"));
+    assert!(!holds(&source, "x\nc"));
 }
 
 #[test]
@@ -307,4 +312,154 @@ fn refused_copies_are_cut_to_the_offsets_a_transaction_covers() {
     assert_eq!(super::refused_from(&refused, 0, 10), &refused[..1]);
     assert_eq!(super::refused_from(&refused, 10, 30), &refused[1..]);
     assert!(super::refused_from(&refused, 21, u64::MAX).is_empty());
+}
+
+#[test]
+fn a_failed_recording_after_a_failed_append_is_said_beside_it() {
+    let failed = |name: &str| crate::IngestError::Waits {
+        name: name.to_owned(),
+    };
+
+    let ok: Result<u8, _> = super::settled(Ok(()), Ok(1));
+    let append = super::settled(Err(failed("a")), Ok(1)).unwrap_err();
+    let say = super::settled::<u8>(Ok(()), Err(failed("b"))).unwrap_err();
+    let both = super::settled::<u8>(Err(failed("a")), Err(failed("b"))).unwrap_err();
+
+    assert_eq!(ok.unwrap(), 1);
+    assert_eq!(append.to_string(), failed("a").to_string());
+    assert_eq!(say.to_string(), failed("b").to_string());
+    assert_eq!(
+        both.to_string(),
+        format!(
+            "{}; and what the recorded lines say was not recorded: {}",
+            failed("a"),
+            failed("b")
+        )
+    );
+    assert!(std::error::Error::source(&both).is_some());
+    assert!(!both.position_moved(), "a retry would read neither again");
+}
+
+/// The first address of the log of `writer(n)`.
+fn first_of(n: u8) -> Address {
+    Address::new(writer(n), record::id::Seq::FIRST)
+}
+
+/// A store in `dir` whose log of `writer(1)` holds a line, then a repeat
+/// reference with each of `contents`; and the address of each.
+fn repeats(dir: &TempDir, contents: &[Value]) -> (Store, Vec<Address>) {
+    let mut store = Store::open(&dir.path().join("store.db")).unwrap();
+    let event = |kind, content| NewEvent {
+        kind,
+        provenance: Provenance::HarnessText,
+        content,
+        commitment_key: CommitmentKey::from_bytes([7; 32]),
+        transcript_timestamp: None,
+    };
+    let mut events = vec![event(EventKind::TranscriptLine, json!({"text": "a"}))];
+    events.extend(
+        contents
+            .iter()
+            .map(|c| event(EventKind::RepeatReference, c.clone())),
+    );
+    let at = store.append(writer(1), &events).unwrap();
+
+    (store, at)
+}
+
+/// What the line a place names as the event of `kind` at `address` is
+/// compared with.
+fn compared(store: &Store, kind: EventKind, address: Address) -> Result<String, String> {
+    let placed = Placed {
+        place: store::Place {
+            line: 1,
+            offset: 0,
+            length: 1,
+            uuid: None,
+        },
+        address,
+        kind,
+    };
+
+    text_of(store, &placed, usize::MAX)
+        .map(|t| t.text)
+        .map_err(|e| e.to_string())
+}
+
+#[test]
+fn a_line_is_compared_with_what_its_event_or_the_one_it_repeats_holds() {
+    let dir = TempDir::new().unwrap();
+    let (mut store, at) = repeats(&dir, &[json!({"repeats": first_of(1).to_string()})]);
+    let both = |store: &Store| {
+        (
+            compared(store, EventKind::TranscriptLine, at[0]).unwrap(),
+            compared(store, EventKind::RepeatReference, at[1]).unwrap(),
+        )
+    };
+    assert_eq!(both(&store), ("a".to_owned(), "a".to_owned()));
+
+    // A purge of the line, then of its repeat reference too.
+    for last in [1, 2] {
+        let erase = store::Erase {
+            writer: writer(1),
+            first: record::id::Seq::FIRST,
+            last: record::id::Seq::new(last).unwrap(),
+        };
+        store.purge(writer(3), &[], &[erase]).unwrap();
+
+        assert_eq!(both(&store), (String::new(), String::new()), "{last}");
+    }
+}
+
+#[test]
+fn an_event_the_store_does_not_hold_or_that_names_none_is_an_error_not_an_empty_line() {
+    let dir = TempDir::new().unwrap();
+    let missing = first_of(2);
+    let (store, at) = repeats(
+        &dir,
+        &[
+            json!({"repeats": missing.to_string()}),
+            json!({"repeats": "no address"}),
+            json!({}),
+        ],
+    );
+
+    for (kind, address, corrupt) in [
+        (EventKind::TranscriptLine, missing, missing),
+        (EventKind::RepeatReference, missing, missing),
+        (EventKind::RepeatReference, at[1], missing),
+        (EventKind::RepeatReference, at[2], at[2]),
+        (EventKind::RepeatReference, at[3], at[3]),
+    ] {
+        let failed = compared(&store, kind, address).unwrap_err();
+
+        let said = format!("the stored event {corrupt} is corrupt: ");
+        assert!(failed.starts_with(&said), "{failed}");
+    }
+}
+
+#[test]
+fn a_source_that_cannot_be_read_again_is_an_error_not_a_rewrite() {
+    let dir = TempDir::new().unwrap();
+    let mut store = Store::open(&dir.path().join("store.db")).unwrap();
+    let mut source = store.start_generation("t", "d").unwrap();
+    source.position.offset = 10;
+
+    let gone = behind(&source, 5, &dir.path().join("none"));
+
+    assert!(matches!(gone, Err(IngestError::Read { .. })), "{gone:?}");
+    assert!(!behind(&source, 10, &dir.path().join("none")).unwrap());
+}
+
+#[test]
+fn an_append_and_a_recording_that_both_fail_are_both_said() {
+    let failed =
+        |what: &str| IngestError::Store(store::StoreError::Io(std::io::Error::other(what)));
+
+    let both = settled::<()>(Err(failed("append")), Err(failed("record"))).unwrap_err();
+
+    let said = both.to_string();
+    assert!(said.contains("append") && said.contains("record"), "{said}");
+    let cause = std::error::Error::source(&both).map(ToString::to_string);
+    assert_eq!(cause, Some(failed("append").to_string()));
 }

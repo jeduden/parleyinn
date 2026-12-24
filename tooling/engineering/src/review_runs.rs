@@ -424,6 +424,7 @@ pub fn lay_out(checkout: &Checkout, workdir: &Path) -> Result<(), String> {
         let file = format!("{name}.md");
         let text = checkout.read(&format!(".claude/agents/{file}"))?;
         write(".claude/agents", &file, &text)?;
+        review_eval::skill::place_named(&checkout.root, &text, workdir)?;
     }
     Ok(())
 }
