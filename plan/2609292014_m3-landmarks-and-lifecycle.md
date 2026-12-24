@@ -176,16 +176,19 @@ row uses, so none is bound yet; `e2e_landmark` and unit tests in the
 `ingest` and `parinn` crates check what the other steps say until then.
 The envelope and limits of `landmark_list` come with phase 5.
 
-- Whether a call still ran when a background-end line was written is read
-  from the lines' timestamps, and whether a harness session has ended
-  from the hook order of its start and end observations (REC-28).
+- What ends a subagent's run is read from the record's structure alone,
+  never from a transcript timestamp (REC-12). The last tool result naming
+  its agent id decides: the report ends the run, and so does the
+  background-end line naming that result's call, once the run and each
+  run it waits for is at rest. Whether a harness session has ended is
+  read from the hook order of its start and end observations (REC-28).
 - A typed line the record does not classify `user`, such as a nested
   harness session's, and a subagent's delegated task each start a span
   named `turn`, never a user turn (PRV-15).
-- The list shows every span of the runs this node recorded, under a
-  replaced device key too, how many quarantined events each holds and how
-  many lines a purge erased. A span holding a quarantined event shows its
-  run only as a hash (LMK-04).
+- The list shows the spans of every run recorded under this node's device
+  key or one it replaced (REC-24), how many quarantined events each
+  contains and how many lines a purge erased. A span with a quarantined
+  event shows its run only as a hash (SEC-12).
 - To record run ends, the MCP server reads the logs of its own harness
   sessions' runs and of the device seats, each event once (NFR-05,
   NFR-15). It records a run end once two passes over the transcripts in a
@@ -200,11 +203,22 @@ Left for later phases:
   anything is quarantined, so phase 5's `landmark_list` needs them kept,
   not re-derived per call (NFR-03).
 - Each line's marks are parsed from its text on every read, unbenchmarked
-  (NFR-04). `ended_by` walks a run's subagent runs per background-end line.
+  (NFR-04). Whether a run is at rest walks the runs below it each time one
+  of them changes.
 - The first look for run ends of a resumed harness session reads its runs'
   logs whole, and each look reads the list of every ingested run, as each
   ingest does.
 - A writer whose lines name no harness session holds no span.
+- A subagent that ends while its parent is in the middle of a turn gets no
+  background-end line: the harness tells the parent in an attachment line,
+  from which REC-28 records no completion event. Its run ends only with
+  its harness session, as does one that held a call run in the background
+  and stopped in the middle of a turn.
+- A run at rest whose final background-end line is not written yet can get
+  a run end naming the interim one, and then a second naming the final.
+  So can one whose turn a stop hook of the harness resumes.
+- When a purge erases the turn end of a subagent that held a call run in
+  the background, its end no longer starts a span of its parent's run.
 - When the last span of a run closes whose end no MCP server recorded is
   open (OQ-50).
 
