@@ -90,28 +90,28 @@ footer: |
 
 ?>
 
-| #   | Status | Phase                                                                                                                                                                                           |
-| --- | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | ✅     | [Proving slice: a pin only a principal creates, a candidate never](phase-1.md)                                                                                                                  |
-| 2   | ✅     | [A pin candidate an agent proposes never restores](phase-2.md)                                                                                                                                  |
-| 3   | ✅     | [A pin survives one compaction in the restore block](phase-3.md)                                                                                                                                |
-| 4   | ✅     | [A configuration pin restores once accepted](phase-4.md)                                                                                                                                        |
-| 5   | ✅     | [Install shows its diff and never writes managed settings](phase-5.md)                                                                                                                          |
-| 6   | ✅     | [Uninstall turns capture off first and offers every artifact](phase-6.md)                                                                                                                       |
-| 7   | ✅     | [The plugin registers the hooks and the MCP server](phase-7.md)                                                                                                                                 |
-| 8   | ✅     | [The builder takes trusted text, and the block ends with the recall hint](phase-8.md)                                                                                                           |
-| 9   | ✅     | [Doctor shows each change before it makes a home owner-only](phase-9.md)                                                                                                                        |
-| 10  | ✅     | [A restore block on a fresh start and on a prompt](phase-10.md)                                                                                                                                 |
-| 11  | ✅     | [An edit adds a pin version and keeps every earlier one](phase-11.md)                                                                                                                           |
-| 12  | ✅     | [Doctor reports the executable each installed command resolves to](phase-12.md)                                                                                                                 |
-| 13  | ✅     | [Pins over the pin budget are omitted whole and named](phase-13.md)                                                                                                                             |
-| 14  | ✅     | [A block over the restore block limit is audited and counted](phase-14.md)                                                                                                                      |
-| 15  | ✅     | [A principal creates a room and pins in it](phase-15.md)                                                                                                                                        |
-|     | ↳      | `parinn room create` creates a room through a new device seat, `parinn verify` shows a void create room act, and a pin in a created room reaches no restore block; `@LANE-35` stays `@pending`. |
-| 16  | ✅     | [The owner sets a room's intent, and it restores](phase-16.md)                                                                                                                                  |
-| 17  | ✅     | [A quarantined pin version leaves the restore block](phase-17.md)                                                                                                                               |
-| 18  | ✅     | [A run joins a room at its principal's ask, and the room's pins restore to it](phase-18.md)                                                                                                     |
-|     | ↳      | `parinn run join` records the ask and the run's MCP server its join; a restore block holds a joined room's pins, or names them after an ambiguous compaction; five scenarios stay `@pending`.   |
+| #   | Status | Phase                                                                                                                                                                                                              |
+| --- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1   | ✅     | [Proving slice: a pin only a principal creates, a candidate never](phase-1.md)                                                                                                                                     |
+| 2   | ✅     | [A pin candidate an agent proposes never restores](phase-2.md)                                                                                                                                                     |
+| 3   | ✅     | [A pin survives one compaction in the restore block](phase-3.md)                                                                                                                                                   |
+| 4   | ✅     | [A configuration pin restores once accepted](phase-4.md)                                                                                                                                                           |
+| 5   | ✅     | [Install shows its diff and never writes managed settings](phase-5.md)                                                                                                                                             |
+| 6   | ✅     | [Uninstall turns capture off first and offers every artifact](phase-6.md)                                                                                                                                          |
+| 7   | ✅     | [The plugin registers the hooks and the MCP server](phase-7.md)                                                                                                                                                    |
+| 8   | ✅     | [The builder takes trusted text, and the block ends with the recall hint](phase-8.md)                                                                                                                              |
+| 9   | ✅     | [Doctor shows each change before it makes a home owner-only](phase-9.md)                                                                                                                                           |
+| 10  | ✅     | [A restore block on a fresh start and on a prompt](phase-10.md)                                                                                                                                                    |
+| 11  | ✅     | [An edit adds a pin version and keeps every earlier one](phase-11.md)                                                                                                                                              |
+| 12  | ✅     | [Doctor reports the executable each installed command resolves to](phase-12.md)                                                                                                                                    |
+| 13  | ✅     | [Pins over the pin budget are omitted whole and named](phase-13.md)                                                                                                                                                |
+| 14  | ✅     | [A block over the restore block limit is audited and counted](phase-14.md)                                                                                                                                         |
+| 15  | ✅     | [A principal creates a room and pins in it](phase-15.md)                                                                                                                                                           |
+|     | ↳      | `parinn room create` creates a room through a new device seat, `parinn verify` shows a void create room act, and a pin in a created room reaches no restore block; `@LANE-35` stays `@pending`.                    |
+| 16  | ✅     | [The owner sets a room's intent, and it restores](phase-16.md)                                                                                                                                                     |
+| 17  | ✅     | [A quarantined pin version leaves the restore block](phase-17.md)                                                                                                                                                  |
+| 18  | ✅     | [A run joins a room at its principal's ask, and the room's pins restore to it](phase-18.md)                                                                                                                        |
+|     | ↳      | `parinn run join` records the ask and the run's MCP server its join; a restore block holds a joined room's pins, or names them after an ambiguous compaction; `@PIN-10`, `@INJ-05` and `@LANE-23` stay `@pending`. |
 <?/catalog?>
 
 ## Still pending

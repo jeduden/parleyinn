@@ -50,6 +50,10 @@ impl Store {
     /// by writer id, each with that join's content read back. The seats
     /// of `outside`, when given, are left out.
     ///
+    /// This tells what the record says, not whose run joined: a caller
+    /// holds each seat to its certificate before it counts the seat as a
+    /// run's (LANE-23, I8).
+    ///
     /// # Errors
     ///
     /// Fails when SQLite does or a seat's row does not parse.

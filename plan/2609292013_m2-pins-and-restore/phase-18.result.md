@@ -6,7 +6,7 @@ result: true
 summary: >-
   `parinn run join` records the ask and the run's MCP server its join; a
   restore block holds a joined room's pins, or names them after an
-  ambiguous compaction; five scenarios stay `@pending`.
+  ambiguous compaction; `@PIN-10`, `@INJ-05` and `@LANE-23` stay `@pending`.
 ---
 ## Handoff
 

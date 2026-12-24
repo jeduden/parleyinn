@@ -335,7 +335,9 @@ impl std::fmt::Display for LeftOut {
 /// The seats the runs whose run seats in the personal room are `seats`
 /// joined a room with, by writer id. A join adds none that names no ask
 /// of this node's principal for that run and room, or whose seat this
-/// node's device key did not certify as a run seat.
+/// node's device key did not certify as a run seat. What is missing then
+/// is no seat of the run's, so nothing is short here; each build of a
+/// restore block counts and audits such a join (I6).
 ///
 /// # Errors
 ///
