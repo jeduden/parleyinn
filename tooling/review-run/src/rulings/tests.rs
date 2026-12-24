@@ -147,6 +147,19 @@ fn an_outcome_as_raised_reads_back() {
 }
 
 #[test]
+fn an_outcome_as_raised_the_gate_would_refuse_is_refused_in_the_gate_s_words() {
+    let mut kept = raised(vec![rulable(A, BLOCKING)], Vec::new());
+    kept.outcome.verdict = "maybe".to_owned();
+    let text = serde_json::to_string(&kept).unwrap();
+
+    assert_eq!(
+        Raised::parse(&text).unwrap_err(),
+        "malformed review outcome as raised: review: malformed review outcome: verdict \
+         \"maybe\" is neither approve nor request_changes"
+    );
+}
+
+#[test]
 fn an_outcome_no_ruling_names_shows_each_handle_and_how_to_rule() {
     let mut r = rulable(A, BLOCKING);
     r.stalled = Some(finding("a.rs", BLOCKING, "stalled: x"));
