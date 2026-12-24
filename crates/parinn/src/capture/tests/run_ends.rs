@@ -245,6 +245,8 @@ fn a_failed_record_waits_before_it_is_tried_again() {
     bound_report(&f);
     let _store = refusing(&f);
     let mut running = f.running(Some(HARNESS), None);
+    // Longer than any test runs, so no stall of the machine retries it.
+    running.ends.retry_after = std::time::Duration::from_secs(365 * 24 * 60 * 60);
     running.bind();
 
     running.poll();

@@ -207,7 +207,7 @@ fn a_message_that_starts_a_run_and_continues_none_starts_no_span() {
     };
     let logs = [log(1, vec![line(1), message, started])];
 
-    assert_eq!(derive(&logs, &[]).len(), 1);
+    assert_eq!(shape(&derive(&logs, &[])), [(1, 3, "writer_start", false)]);
 }
 
 #[test]
@@ -237,7 +237,23 @@ fn no_span_holds_two_writers_or_two_runs_and_only_a_run_s_latest_is_open() {
             ("s/a".to_owned(), writer(3), false),
         ]
     );
-    // One writer whose lines move to another run starts that run's span.
+    assert_eq!(
+        shape(&spans),
+        [
+            (1, 2, "writer_start", true),
+            (1, 2, "writer_start", false),
+            (1, 1, "writer_start", false),
+        ]
+    );
+}
+
+#[test]
+fn a_writer_whose_lines_move_to_another_run_starts_that_run_s_span() {
+    let other = Marks {
+        run: Some(run(Some("a"))),
+        ..line(1)
+    };
+
     let moved = derive(&[log(1, vec![line(1), other])], &[]);
     assert_eq!(
         shape(&moved),
@@ -271,8 +287,21 @@ fn another_tool_s_result_naming_an_agent_id_ends_no_subagent() {
     };
     let logs = |call| [log(1, vec![line(1), made.clone(), report(call)])];
 
-    assert_eq!(derive(&logs("c"), &[]).len(), 3);
-    assert_eq!(derive(&logs("x"), &[]).len(), 2);
+    assert_eq!(
+        shape(&derive(&logs("c"), &[])),
+        [
+            (1, 1, "writer_start", true),
+            (2, 2, "subagent_start", true),
+            (3, 3, "subagent_end", false),
+        ]
+    );
+    assert_eq!(
+        shape(&derive(&logs("x"), &[])),
+        [
+            (1, 1, "writer_start", true),
+            (2, 3, "subagent_start", false),
+        ]
+    );
 }
 
 #[test]
@@ -294,7 +323,11 @@ fn a_message_in_one_writer_starts_a_span_when_another_s_result_continues_its_run
     let spans = derive(&logs, &[]);
 
     assert_eq!(
-        shape(&spans)[..2],
-        [(1, 1, "writer_start", true), (2, 2, "subagent_start", true)]
+        shape(&spans),
+        [
+            (1, 1, "writer_start", true),
+            (2, 2, "subagent_start", true),
+            (1, 1, "writer_start", false),
+        ]
     );
 }
