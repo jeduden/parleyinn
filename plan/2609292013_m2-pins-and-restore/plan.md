@@ -46,7 +46,8 @@ builds the pin part of INJ-01's block and phase 8 its recall hint; the
 statement of other pins and the landmark index stay open. Task 3 (SEC-11)
 landed outside the phases and closes `@SEC-11`. Phase 15 takes the part of
 LANE-35 the own-principal join needs, and phase 17 that join for a main
-agent's run, with the rooms of PIN-10 and INJ-05's rule for pins.
+agent's run, with the rooms of PIN-10 and INJ-05's rule for pins. Phase 19
+adds the joins of its subagents, under that run's.
 
 | Phase | Model  | Gate                                                                         |
 | ----- | ------ | ---------------------------------------------------------------------------- |
@@ -67,6 +68,7 @@ agent's run, with the rooms of PIN-10 and INJ-05's rule for pins.
 | 15    | sonnet | A named end-to-end test: a created room's pin reaches no restore block       |
 | 16    | opus   | `@PIN-06` passes under cucumber                                              |
 | 17    | opus   | Named end-to-end tests: a joined room's pin restores, or is named            |
+| 19    | opus   | A named end-to-end test: one ask seats a run and its subagents               |
 
 ## Phases
 
@@ -110,6 +112,7 @@ footer: |
 | 16  | ✅     | [The owner sets a room's intent, and it restores](phase-16.md)                                                                                                                                  |
 | 17  | ✅     | [A run joins a room at its principal's ask, and the room's pins restore to it](phase-17.md)                                                                                                     |
 |     | ↳      | `parinn run join` records the ask and the run's MCP server its join; a restore block holds a joined room's pins, or names them after an ambiguous compaction; five scenarios stay `@pending`.   |
+| 19  | 🔳     | [A subagent joins the rooms of its harness session's main run](phase-19.md)                                                                                                                     |
 <?/catalog?>
 
 ## Still pending
