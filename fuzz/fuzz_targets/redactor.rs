@@ -14,34 +14,36 @@ use redaction::Redactor;
 use redaction::account::HarnessAccountIdentifiers;
 use redaction::stream::Chunking;
 
+/// The rule set and `patterns`, each of which must compile: one left out
+/// would go unfuzzed.
+fn compiled(patterns: &[&str]) -> Redactor {
+    let patterns: Vec<String> = patterns.iter().map(|p| (*p).to_owned()).collect();
+    match Redactor::new(&patterns) {
+        Ok((redactor, refused)) if refused.is_empty() => redactor,
+        Ok((_, refused)) => panic!("a pattern does not compile: {refused:?}"),
+        Err(e) => panic!("the rule set does not compile: {e}"),
+    }
+}
+
 /// The rule set and one principal's pattern, compiled once per process.
-fn base() -> Option<&'static Redactor> {
-    static BASE: OnceLock<Option<Redactor>> = OnceLock::new();
-    BASE.get_or_init(|| {
-        Redactor::new(&["ACME-[0-9]{8}".to_owned()])
-            .ok()
-            .map(|(r, _)| r)
-    })
-    .as_ref()
+fn base() -> &'static Redactor {
+    static BASE: OnceLock<Redactor> = OnceLock::new();
+    BASE.get_or_init(|| compiled(&["ACME-[0-9]{8}"]))
 }
 
 /// The rule set and a principal's patterns, compiled once per process: three
 /// whose matches may be longer than any buffer, two of which look around, and
 /// one whose matches leave stretches those match in turn.
-fn far() -> Option<&'static Redactor> {
-    static FAR: OnceLock<Option<Redactor>> = OnceLock::new();
+fn far() -> &'static Redactor {
+    static FAR: OnceLock<Redactor> = OnceLock::new();
     FAR.get_or_init(|| {
-        let patterns = [
+        compiled(&[
             r"BEGIN[\s\S]*?END",
             r"\bx[^_]*?\b_",
             r"\W[^x]*\B\z",
             "ACME-[0-9]{8}",
-        ];
-        Redactor::new(&patterns.map(str::to_owned))
-            .ok()
-            .map(|(r, _)| r)
+        ])
     })
-    .as_ref()
 }
 
 /// Buffers so small that most lines are longer.
@@ -54,12 +56,9 @@ fuzz_target!(|data: &[u8]| {
     let Ok(text) = std::str::from_utf8(data) else {
         return;
     };
-    let Some(base) = base() else {
-        return;
-    };
     let mut ids = HarnessAccountIdentifiers::default();
     ids.learn(text);
-    let Ok(redactor) = base.with_identifiers(&ids) else {
+    let Ok(redactor) = base().with_identifiers(&ids) else {
         return;
     };
     let line = redactor.redact_line(text);
@@ -70,7 +69,7 @@ fuzz_target!(|data: &[u8]| {
         line.text
     );
     let _ = redactor.redact_text(text);
-    for redactor in [Some(&redactor), far()].into_iter().flatten() {
+    for redactor in [&redactor, far()] {
         let line = redactor.redact_line(text);
         let mut sink = Vec::new();
         let streamed = redactor.redact_stream(&mut Cursor::new(data), &mut sink, SMALL);
