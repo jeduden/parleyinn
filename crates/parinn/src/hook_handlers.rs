@@ -42,7 +42,7 @@ use repository::UserGitConfig;
 use serde_json::json;
 use store::{Observation, PromptCommitment, Store, WorktreeDigest, WorktreeMatch};
 
-use crate::{Context, EXIT_OK, settings};
+use crate::{Context, EXIT_OK, payload_settings, settings};
 
 mod held_beside;
 mod settle;
@@ -405,13 +405,15 @@ impl<'j> Recording<'j> {
         // hook budget (NFR-02). A hook that holds nothing creates no
         // store: none holds an act or a binding to count yet.
         let holds_nothing = self.job.hook == Hook::PermissionRequest;
+        let threshold = payload_settings(&guessed.settings).payload_threshold;
         let mut opened = (!holds_nothing || self.home.store().exists())
             .then(|| Store::open(&self.home.store()).and_then(Store::without_checkpoint_on_close))
             .transpose()
-            .map_err(|_| "store could not be opened")?;
+            .map_err(|e| self.unopened(&e))?
+            .map(|store| store.with_payload_threshold(threshold));
         let acts = opened
             .as_ref()
-            .map(|store| settings::acts_in(self.home, store).unwrap_or_default())
+            .map(|store| self.acts(store))
             .unwrap_or_default();
         let in_force = settings::in_force_loaded(loaded, &acts);
         let settings = &in_force.resolved.settings;

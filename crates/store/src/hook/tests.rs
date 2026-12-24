@@ -415,6 +415,26 @@ fn a_harness_sessions_binding_is_its_latest_session_start_an_mcp_server_took() {
     assert_eq!(store.taken_session_start("' OR 1=1 --").unwrap(), None);
 }
 
+/// PRV-08: a rollback journal on disk would hold the keys.
+#[test]
+fn a_copy_s_prompt_commitments_are_erased_with_no_journal_on_disk() {
+    let dir = TempDir::new().unwrap();
+    let copy = Connection::open(dir.path().join("copy.db")).unwrap();
+    copy.execute_batch(SCHEMA).unwrap();
+    copy.execute_batch("INSERT INTO prompt_commitments VALUES ('s', 'p', 'k', 'c', 0)")
+        .unwrap();
+
+    erase_prompt_commitments(&copy).unwrap();
+
+    let left: i64 = copy
+        .query_row("SELECT count(*) FROM prompt_commitments", [], |r| r.get(0))
+        .unwrap();
+    let journal: String = copy
+        .query_row("PRAGMA journal_mode", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!((left, journal.as_str()), (0, "memory"));
+}
+
 fn committed(session: &str, prompt_id: &str, text: &str) -> PromptCommitment {
     let key = CommitmentKey::from_bytes([7; 32]);
     PromptCommitment {

@@ -3,7 +3,8 @@
 //! one. A key is its 32-byte seed. Signing is deterministic, so it
 //! draws no randomness and the same message gets the same signature.
 //! Which bytes a signature covers, and its kind (PRV-12), are the
-//! hybrid formats' to say.
+//! hybrid formats' to say. A recovery key holds one
+//! ([`recovery_key`](crate::recovery_key)).
 
 use ml_dsa::signature::{Keypair as _, Signer as _};
 use ml_dsa::{EncodedSignature, EncodedVerifyingKey, MlDsa87, Signature, SigningKey, VerifyingKey};
@@ -34,6 +35,11 @@ impl PostQuantumKey {
     #[must_use]
     pub fn from_seed(seed: [u8; 32]) -> Self {
         Self(SigningKey::from_seed(&seed.into()))
+    }
+
+    /// Its seed, for its key store entry alone.
+    pub(crate) fn seed(&self) -> &[u8] {
+        self.0.as_seed()
     }
 
     /// Its public half.

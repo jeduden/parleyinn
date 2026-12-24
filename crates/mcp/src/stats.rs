@@ -6,9 +6,10 @@
 
 use envelope::Envelope;
 use serde_json::Value;
+use store::StoreError;
 
 use crate::scope::{self, RecallScope};
-use crate::{Served, Server};
+use crate::{Note, Served, Server};
 
 const BAD_TIER: &str = "the tier is not a short word";
 const UNREADABLE: &str = "the record cannot be read: run parinn verify";
@@ -88,13 +89,18 @@ impl Server {
         if !chosen {
             self.note_extended("stat_list", &scope);
         }
-        let counts = self
-            .store
-            .stats(&scope.reach())
-            .map_err(|_| UNREADABLE.to_owned())?;
+        let unread = |cause: StoreError| {
+            self.notes.borrow_mut().push(Note::RecordUnread {
+                tool: "stat_list",
+                cause: cause.to_string(),
+            });
+
+            UNREADABLE.to_owned()
+        };
+        let counts = self.store.stats(&scope.reach()).map_err(unread)?;
         let runs = match scope.name {
             RecallScope::Run => u64::from(run.is_some()),
-            _ => self.count_runs(&scope)?,
+            _ => self.count_runs(&scope).map_err(unread)?,
         };
 
         Ok(Served {
@@ -112,17 +118,10 @@ impl Server {
     }
 
     /// How many runs ingest recorded in the writers `scope` reaches.
-    fn count_runs(&self, scope: &scope::Scope) -> Result<u64, String> {
-        let runs = self
-            .store
-            .ingested_runs()
-            .map_err(|_| UNREADABLE.to_owned())?;
+    fn count_runs(&self, scope: &scope::Scope) -> Result<u64, StoreError> {
         let mut names = std::collections::BTreeSet::new();
-        for run in runs {
-            let seat = self
-                .store
-                .seat(run.writer)
-                .map_err(|_| UNREADABLE.to_owned())?;
+        for run in self.store.ingested_runs()? {
+            let seat = self.store.seat(run.writer)?;
             if seat.is_some_and(|s| scope.covers(run.writer, s.room)) {
                 names.insert(run.run_name());
             }

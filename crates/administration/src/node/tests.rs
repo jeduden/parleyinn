@@ -88,8 +88,14 @@ fn no_key_reaches_the_store() {
     let keys = fs::read_dir(home.keys()).unwrap();
     for entry in keys {
         let secret = fs::read_to_string(entry.unwrap().path()).unwrap();
-        let found = bytes.windows(secret.len()).any(|w| w == secret.as_bytes());
-        assert!(!found, "a key's seed is in the store");
+        // A recovery key's entry holds two seeds, each after its tag.
+        for seed in secret.split(',').map(|s| s.split_once(':')) {
+            let (_, seed) = seed.expect("a key store entry's seed has no algorithm tag");
+            let seed = seed.as_bytes();
+            assert_eq!(seed.len(), 64);
+            let found = bytes.windows(seed.len()).any(|w| w == seed);
+            assert!(!found, "a key's seed is in the store");
+        }
     }
 }
 
@@ -586,7 +592,7 @@ fn a_changed_node_identity_mints_new_keys_and_a_new_device_seat_in_the_personal_
     let minted = holds_the_change(&store, &old, &node);
     let new_recovery = RecoveryKey::fetch(&keys, &Entry::recovery()).unwrap();
     assert_ne!(new_recovery.public(), old_recovery.public());
-    assert_eq!(minted.recovery, new_recovery.public().digest());
+    assert_eq!(minted.recovery_key, new_recovery.public().digest());
     // Nothing is appended under an old key.
     assert_eq!(
         lengths(&store, &[old.device_writer(), ingest.writer]),
@@ -825,4 +831,80 @@ fn a_device_key_that_cannot_be_read_has_no_verifying_key() {
         matches!(&err, AdminError::Key(e) if e.is_unavailable()),
         "{err}"
     );
+}
+
+/// `minted` as an older format wrote it: its recovery key's digest is a
+/// bare SHA-256 in a field `recovery`, and names no algorithm set.
+fn of_an_older_format(minted: &KeyEvent) -> Value {
+    let mut content = minted.to_value();
+    content.as_object_mut().unwrap().remove("recovery_key");
+    content["recovery"] = json!("a".repeat(64));
+    content
+}
+
+/// Records a device seat that `home`'s device key certified and whose
+/// log is `events`, in a store of its own.
+fn store_of(dir: &TempDir, home: &Home, events: &[(EventKind, Value)]) -> Store {
+    let keys = files(home);
+    let device = DeviceKey::fetch(&keys, &Entry::device()).unwrap();
+    let seat = SeatKey::mint(&mut OsEntropy).unwrap();
+    let room = RoomId::derive(seat.public().as_bytes(), &[0; 16]);
+    let cert = SeatCertificate::issue(&device, &seat, room, SeatKind::Device, false).unwrap();
+    let record = seat_record(&cert);
+    let mut store = Store::open(&dir.path().join("older.db")).unwrap();
+    let events: Vec<NewEvent> = events
+        .iter()
+        .map(|(kind, content)| new_event([1; 32], *kind, Provenance::Structural, content.clone()))
+        .collect();
+    store
+        .add_seat_and_append(&record, record.writer, &events)
+        .unwrap();
+    store
+}
+
+#[test]
+fn a_start_on_a_minted_key_event_of_an_older_format_is_an_algorithm_refusal() {
+    let dir = TempDir::new().unwrap();
+    let home = home(&dir);
+    let mut store = Store::open(&home.store()).unwrap();
+    let node = Node::open(&home, &mut store, &mut OsEntropy).unwrap();
+    let log = store.log(node.device_writer()).unwrap();
+    let minted = KeyEvent::from_value(log[0].content.as_ref().unwrap()).unwrap();
+    let older = (EventKind::KeyEvent, of_an_older_format(&minted));
+    let change = NodeIdentityChange {
+        replaces: minted.key,
+        key: minted.key,
+        chain_head: SeenHead::new(log[0].link.header.address, log[0].link.hash),
+    };
+    let change = (EventKind::NodeIdentityChange, change.to_value());
+
+    for events in [vec![older.clone()], vec![change, older]] {
+        let dir = TempDir::new().unwrap();
+        let mut store = store_of(&dir, &home, &events);
+
+        let err = Node::open(&home, &mut store, &mut OsEntropy).unwrap_err();
+
+        assert!(
+            matches!(&err, AdminError::Key(e) if e.is_algorithm_refusal()),
+            "{err}"
+        );
+        assert_eq!(
+            err.to_string(),
+            "recovery_key: a recovery key digest names no algorithm set, as an older format's does \
+             not; move the parinn home aside and regenerate it"
+        );
+    }
+}
+
+#[test]
+fn a_device_seat_that_begins_with_no_key_event_is_no_algorithm_refusal() {
+    let dir = TempDir::new().unwrap();
+    let home = home(&dir);
+    let mut store = Store::open(&home.store()).unwrap();
+    Node::open(&home, &mut store, &mut OsEntropy).unwrap();
+    let mut store = store_of(&dir, &home, &[(EventKind::CreateRoom, json!({}))]);
+
+    let err = Node::open(&home, &mut store, &mut OsEntropy).unwrap_err();
+
+    assert!(matches!(err, AdminError::Node(_)), "{err}");
 }

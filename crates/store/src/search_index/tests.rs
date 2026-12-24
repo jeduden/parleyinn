@@ -829,15 +829,18 @@ fn a_reader_of_a_store_whose_index_file_is_gone_finds_no_index() {
     ));
 }
 
-#[cfg(unix)]
+// macOS makes no such path.
+#[cfg(target_os = "linux")]
 #[test]
-fn an_index_file_whose_path_is_not_text_cannot_be_attached() {
+fn an_index_file_whose_path_is_not_utf_8_is_attached_at_that_path() {
     use std::os::unix::ffi::OsStrExt;
     let dir = TempDir::new().unwrap();
     let conn = Connection::open_in_memory().unwrap();
     let path = dir.path().join(std::ffi::OsStr::from_bytes(b"idx\xff"));
 
-    assert!(matches!(attach(&conn, &path, true), Err(StoreError::Io(_))));
+    attach(&conn, &path, true).unwrap();
+
+    assert!(path.exists());
 }
 
 #[test]

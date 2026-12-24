@@ -46,7 +46,7 @@ row: "- [{title}]({filename}) — {summary}"
 - [Places](places.md) — Where ParleyInn's state lives and is shared: homes, nodes, devices and paired phones, sandboxes, rooms and their kinds, visibility, peers and blind peers.
 - [Record](record.md) — The record and what derives from it: writers, events, addresses, segments, seals, provenance and origin, spans and landmarks, quarantine and purge, receipts, backups, bundles and exports.
 - [Pins and context](pins-and-context.md) — What may reach a model: pins and their versions, types and budget, the intent, stakes, posts, room summaries, envelopes, restore blocks, opt-in notices and held requests.
-- [Seats and keys](seats-and-keys.md) — Seats and the keys behind them: run and device seats, room and seat ids, seat, device, principal and token keys, key events and key event logs, recovery keys, key stores, certificates, access tokens, authenticators and CI keys.
+- [Seats and keys](seats-and-keys.md) — Seats and their keys: run and device seats, room and seat ids, seat, device, principal and token keys, key events and key event logs, recovery keys, hybrid signatures, key stores, certificates, access tokens, authenticators and CI keys.
 - [Acts and roles](acts-and-roles.md) — The three act kinds and what they may do: room acts, principal acts and their classes, expire acts, roles, appointments, joins, moderation, handover, stamps and the room merge.
 - [Git and forge](git-and-forge.md) — Repositories, branches and commits, the forge, results with their evidence and proof classes, qualified links, comparisons, outcomes and verdicts.
 - [Trust and flow](trust-and-flow.md) — Trust and how content reaches an agent: trust levels and sources, provenance class families, recall, endorsement, trust grants, delegation, rule levels, away policies, fixed templates, review feeds, sandbox state, risk acceptance, quotas, counters, canary and stats, run and room status, the Needs you queue and focus set, overlap, forks, presence hints and petnames.
@@ -190,11 +190,10 @@ one run of a review's agent, a case run one run of a reviewer component on a
 case; neither is a ParleyInn run, and a run-list entry is no span.
 
 Build and packaging words have no ParleyInn meaning: crate, lockfile, release
-build, executable, release target and GitHub action. They are
-engineering-tooling words.
-Requirements may use them in their ordinary sense wherever they name a
-built artifact, as ADM-01 does with "core executable" and the command-line
-section's `licenses` entry.
+build, build folder, executable, release target and GitHub action. They are
+engineering-tooling words. Any text, definitions included, may use them in their
+ordinary sense. ADM-01 does so with "core executable", and §9.5 with its
+`licenses` entry.
 
 ## Changing the model
 

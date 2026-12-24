@@ -2,7 +2,8 @@
 //! in a widening act at a terminal (PIN-01, OWN-12), recorded as an
 //! `operator` event in this node's device seat; an edit adds a version and
 //! keeps every earlier one (PIN-04). No other verb, tool or file makes or
-//! changes a pin (I2). `pin list` whose output is not a terminal is a
+//! changes a pin but `parinn intent set`, for a room's intent, and an
+//! accepted configuration (I2). `pin list` whose output is not a terminal is a
 //! recall tool: it writes the events holding each pin's current version and
 //! the pin candidates inside the envelope and records the recall (OWN-12,
 //! RCL-07).
@@ -18,6 +19,7 @@ use serde_json::json;
 
 use crate::act::{Taking, at_terminal};
 use crate::event::inline;
+use crate::intent::place_intent;
 use crate::{Context, EXIT_FAILURE, EXIT_USAGE, failed, recall, written};
 
 /// The pin type and priority a pin takes when the person names none.
@@ -51,6 +53,9 @@ fn parse_add(args: impl Iterator<Item = String>) -> Result<Add, String> {
                 add.pin_type = args.next().ok_or("--type wants a pin type")?;
                 if !pin::is_type(&add.pin_type) {
                     return Err(format!("{:?} is no pin type", add.pin_type));
+                }
+                if add.pin_type == pin::INTENT {
+                    return Err("an intent is set with parinn intent set".to_owned());
                 }
             }
             "--priority" => {
@@ -378,7 +383,8 @@ pub(crate) fn vet_declared(
 /// most recently added pin that had a version with it has the declared pin
 /// type and pin priority. A pin held already with another pin type
 /// or pin priority is said so: a pin keeps both, and only an unpin then a
-/// new pin changes them (PIN-01, ADM-04, PIN-04).
+/// new pin changes them (PIN-01, ADM-04, PIN-04). So is an intent while
+/// the room has one, which it keeps (LANE-35).
 pub(crate) fn place_declared(
     taking: &mut Taking,
     ctx: &Context,
@@ -394,8 +400,11 @@ pub(crate) fn place_declared(
     let mut placed: Vec<String> = Vec::new();
     for (slot, add) in declared_adds(settings) {
         let declared_before = before.iter().any(|(s, b)| *s == slot && b.text == add.text);
-        match held.iter().find(|p| p.text == add.text) {
-            Some(p) if p.pin_type != add.pin_type || p.priority != add.priority => {
+        let differs = |p: &&Pin| p.pin_type != add.pin_type || p.priority != add.priority;
+        // Of the pins with its text, the declared pin itself comes first.
+        let same_text = held.iter().filter(|p| p.text == add.text);
+        match same_text.min_by_key(differs) {
+            Some(p) if differs(&p) => {
                 // Audited and counted: only an unpin then a new pin changes
                 // either (PIN-04).
                 rejected(
@@ -411,9 +420,16 @@ pub(crate) fn place_declared(
             None if declared_before
                 && pin::last_pinned_as(&acts, &add.text, &add.pin_type, add.priority) => {}
             None => {
-                placed.push(add.text.clone());
-                place(taking, ctx, operation, add, stderr)?;
-                added += 1;
+                let text = add.text.clone();
+                let address = if add.pin_type == pin::INTENT {
+                    place_intent(taking, ctx, operation, add, stderr)?
+                } else {
+                    Some(place(taking, ctx, operation, add, stderr)?)
+                };
+                if address.is_some() {
+                    placed.push(text);
+                    added += 1;
+                }
             }
         }
     }
@@ -510,7 +526,7 @@ fn recall_listing(
 }
 
 /// Audits and counts a refused pin act as `detail` says, and exits `code`.
-fn rejected(
+pub(crate) fn rejected(
     ctx: &Context,
     operation: &'static str,
     detail: &'static str,

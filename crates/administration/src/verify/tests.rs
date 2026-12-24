@@ -4,7 +4,8 @@ use crate::node::Node;
 use crate::node_identity::IdentitySource;
 use key::key_event::NodeIdentityChange;
 use key::random::OsEntropy;
-use key::signing::{DeviceKey, RecoveryKey, SeatKey};
+use key::recovery_key::RecoveryKey;
+use key::signing::{DeviceKey, SeatKey};
 use record::commitment::CommitmentKey;
 use record::event::{EventKind, Provenance};
 use record::id::Seq;
@@ -808,7 +809,7 @@ fn forged_change_of(
         room: cert.room,
         certificate: cert.to_value(),
     };
-    let minted = key::key_event::KeyEvent::minted(&device, &recovery.public()).unwrap();
+    let minted = key::key_event::KeyEvent::minted(&device, recovery.public()).unwrap();
     let events = [
         NewEvent {
             kind: EventKind::NodeIdentityChange,

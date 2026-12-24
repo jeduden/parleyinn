@@ -159,6 +159,17 @@ pub(crate) fn occurrences<'a>(operation: &'static str, f: &'a InForce) -> Vec<Oc
     failed.chain(ignored).collect()
 }
 
+/// The audit entry for an accepted configuration that cannot be read,
+/// under `operation`, as what records goes on without it (I6, I9).
+pub(crate) fn unread(operation: &'static str) -> Occurrence<'static> {
+    Occurrence::Degraded {
+        kind: Kind::Failed,
+        counter: Counter::SettingsLayerInvalid,
+        operation,
+        detail: "accepted configuration not read",
+    }
+}
+
 /// The audit entry for one ignored key.
 fn ignored<'a>(operation: &'static str, i: &'a IgnoredKey) -> Occurrence<'a> {
     let (counter, detail, key) = match (i.reason, i.key.trust_policy()) {

@@ -117,3 +117,166 @@ fn a_real_process_is_waited_for_to_its_end() {
 
     assert_eq!((ended.status.code(), ended.stopped), (Some(0), None));
 }
+
+#[test]
+fn a_process_counts_for_its_group_until_it_ends() {
+    let dir = testkit::TempDir::new().unwrap();
+    let stats: [(&str, &[u8]); 5] = [
+        ("1", b"1 (a) b) S 0 7 7"),
+        ("2", b"2 (z) Z 0 7 7"),
+        ("3", b"3 (o) R 0 8 8"),
+        ("4", b"torn"),
+        ("6", b"6 (\xff) S 0 7 7"),
+    ];
+    for (pid, stat) in stats {
+        std::fs::create_dir(dir.path().join(pid)).unwrap();
+        std::fs::write(dir.path().join(pid).join("stat"), stat).unwrap();
+    }
+    // Gone since it was listed, and no process at all.
+    std::fs::create_dir(dir.path().join("5")).unwrap();
+    std::fs::create_dir(dir.path().join("self")).unwrap();
+
+    let mut found = members(dir.path(), 7).unwrap();
+    found.sort_unstable();
+    assert_eq!(found, [1, 6], "a name need not be text");
+    assert!(members(&dir.path().join("none"), 7).is_err());
+}
+
+fn group(script: &str, timeout: Duration) -> Ended {
+    use std::os::unix::process::CommandExt;
+    let child = Command::new("sh")
+        .args(["-c", script])
+        .process_group(0)
+        .spawn()
+        .unwrap();
+    supervise_group(child, timeout).unwrap()
+}
+
+#[test]
+fn a_group_is_waited_for_and_stopped_when_it_lingers_or_outruns_its_time() {
+    let long = Duration::from_secs(60);
+    let done = group("exit 3", long);
+    assert_eq!((done.status.code(), done.stopped), (Some(3), None));
+
+    let left = group("sleep 60 & exit 0", long);
+    assert_eq!(left.stopped, Some(Reason::ProcessLeftBehind));
+
+    let slow = group("sleep 60", Duration::from_millis(50));
+    assert_eq!(slow.stopped, Some(Reason::TimedOut));
+}
+
+/// A group of one process that stays, under a process table in `proc`.
+fn a_lingering_group(proc: &Path) {
+    std::fs::create_dir(proc.join("1")).unwrap();
+    std::fs::write(proc.join("1/stat"), "1 (a) S 0 7 7").unwrap();
+}
+
+/// Waits for a leader that ends on its `ends`th look, a second a look.
+fn waited(
+    ends: u32,
+    proc: &Path,
+    kill: impl Fn(u32) -> io::Result<()>,
+) -> (io::Result<Ended>, bool) {
+    let mut child = Fake {
+        ends,
+        stopped: false,
+    };
+    let group = Group { id: 7, proc, kill };
+    let mut seconds = 0;
+    let clock = || {
+        seconds += 1;
+        Duration::from_secs(seconds)
+    };
+    let ended = wait_on_group(&mut child, &group, Duration::from_secs(3), clock);
+    (ended, child.stopped)
+}
+
+#[test]
+fn a_process_that_ends_within_the_grace_time_is_not_left_behind() {
+    let dir = testkit::TempDir::new().unwrap();
+    a_lingering_group(dir.path());
+    let mut leader = Fake {
+        ends: 2,
+        stopped: false,
+    };
+    let group = Group {
+        id: 7,
+        proc: dir.path(),
+        kill: |_| Err(io::Error::other("killed")),
+    };
+    // Each pause is one grace time long. The leader ends after the
+    // first, its process after the look at the end of the second.
+    let mut pauses = 0;
+    let clock = || {
+        pauses += 1;
+        if pauses == 3 {
+            std::fs::remove_dir_all(dir.path().join("1")).unwrap();
+        }
+        GRACE * pauses
+    };
+
+    let ended = wait_on_group(&mut leader, &group, Duration::from_secs(60), clock).unwrap();
+
+    assert_eq!(ended.stopped, None);
+}
+
+#[test]
+fn a_group_that_cannot_be_killed_or_read_is_an_error() {
+    let dir = testkit::TempDir::new().unwrap();
+    let none = dir.path().join("none");
+    let cannot: fn(u32) -> io::Result<()> = |_| Err(io::Error::other("no kill"));
+    a_lingering_group(dir.path());
+
+    // A table that cannot be read does not show that the group is gone.
+    for proc in [dir.path(), &none] {
+        let (slow, stopped) = waited(100, proc, cannot);
+        assert_eq!(slow.err().unwrap().to_string(), "no kill");
+        assert!(stopped, "the leader is stopped all the same");
+    }
+    let left = waited(1, dir.path(), cannot).0;
+    assert_eq!(left.err().unwrap().to_string(), "no kill");
+    assert!(waited(1, &none, cannot).0.is_err());
+}
+
+#[test]
+fn a_kill_that_fails_for_a_group_with_nothing_left_is_no_error() {
+    let dir = testkit::TempDir::new().unwrap();
+    // The group's last process ends between the look and the kill.
+    let late = |_| {
+        std::fs::remove_dir_all(dir.path().join("1")).unwrap();
+        Err(io::Error::other("no kill"))
+    };
+    for (ends, stopped) in [(100, Reason::TimedOut), (1, Reason::ProcessLeftBehind)] {
+        a_lingering_group(dir.path());
+
+        let ended = waited(ends, dir.path(), late).0.unwrap();
+
+        assert_eq!(ended.stopped, Some(stopped));
+    }
+}
+
+#[test]
+fn a_kill_that_fails_says_what_kill_printed() {
+    // The kernel gives no process an id this high.
+    let error = kill_group(i32::MAX.unsigned_abs()).unwrap_err().to_string();
+
+    let printed = error.strip_prefix("cannot kill process group 2147483647: ");
+    // Its words follow the host's language; the id in them does not.
+    assert!(
+        printed.is_some_and(|p| p.contains("-2147483647")),
+        "{error}"
+    );
+}
+
+#[test]
+fn a_group_past_its_time_or_outliving_its_leader_is_killed() {
+    let dir = testkit::TempDir::new().unwrap();
+    let kill: fn(u32) -> io::Result<()> = |_| Ok(());
+
+    let (slow, stopped) = waited(100, dir.path(), kill);
+    assert_eq!(slow.unwrap().stopped, Some(Reason::TimedOut));
+    assert!(stopped, "the leader is waited for");
+    a_lingering_group(dir.path());
+    let left = waited(1, dir.path(), kill).0.unwrap();
+    assert_eq!(left.stopped, Some(Reason::ProcessLeftBehind));
+}

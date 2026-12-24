@@ -646,13 +646,8 @@ impl Store {
                 .map_err(|e| corrupt(&format!("commitment: {e}")))?,
         };
         let payload = payload_reference(&mut row).map_err(corrupt)?;
-        let text = match &payload {
-            Some(p) => Some(self.read_payload(address, &p.name)?),
-            None => row.content.take(),
-        };
-        let content = text
-            .map(|text| serde_json::from_str(&text).map_err(|e| corrupt(&format!("content: {e}"))))
-            .transpose()?;
+        let name = payload.as_ref().map(|p| p.name.as_str());
+        let content = self.content(address, row.content.take(), name)?;
         let commitment_key = row
             .commitment_key
             .map(|text| {
@@ -670,6 +665,27 @@ impl Store {
             payload,
             transcript_timestamp: row.transcript_timestamp,
         })
+    }
+
+    /// The content of the event at `address`, whose row holds it `inline`
+    /// or its payload's name; none when a purge erased it.
+    pub(crate) fn content(
+        &self,
+        address: Address,
+        inline: Option<String>,
+        payload_name: Option<&str>,
+    ) -> Result<Option<Value>, StoreError> {
+        let text = match payload_name {
+            Some(name) => Some(self.read_payload(address, name)?),
+            None => inline,
+        };
+
+        text.map(|text| serde_json::from_str(&text))
+            .transpose()
+            .map_err(|e| StoreError::Corrupt {
+                address: Some(address),
+                what: format!("content: {e}"),
+            })
     }
 
     /// The text of the payload `name` of the event at `address`.

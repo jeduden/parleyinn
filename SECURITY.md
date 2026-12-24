@@ -33,11 +33,13 @@ fix ships, or when the 90 days end, whichever comes first. We will
 agree on an earlier or later date with the reporter when the case
 calls for it.
 
+Maintainers handle a report by the
+[incident response runbook](docs/security/incident-response.md).
+
 ## Supported versions
 
-ParleyInn has not shipped a release yet. From the first release on,
-security fixes are backported to the latest minor release. Older
-minor releases get no fixes; upgrade to the latest.
+Security fixes are backported to the latest minor release. Older minor
+releases get no fixes; upgrade to the latest.
 
 ## Purged content
 
@@ -75,3 +77,10 @@ way. Use the `release.yml` identity and
 `--predicate-type https://spdx.dev/Document/v2.3`.
 The result receipt action's archive, `result-receipt-action.tar.gz`,
 verifies like a binary, with the `release-build.yml` identity.
+
+## Post-quantum signatures
+
+Release signing is classical: Sigstore keyless signatures, build
+provenance and the SBOM attestation. ParleyInn adds no post-quantum
+signature of its own to a release, and will use Sigstore's once its
+public services ship it.

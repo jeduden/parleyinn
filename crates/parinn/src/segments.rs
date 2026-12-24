@@ -64,7 +64,7 @@ pub(crate) struct SegmentsStatus {
 ///
 /// # Errors
 ///
-/// Fails when the store cannot be read, or is of a newer schema version.
+/// Fails when the store cannot be read, or is refused (ADM-05).
 pub(crate) fn read(home: &Home) -> Result<Option<SegmentsStatus>, StoreError> {
     let path = home.store();
     if !path.exists() {

@@ -44,7 +44,8 @@ pub(crate) fn home_counts(
 /// it makes it (ADM-10). It reports the executable each installed
 /// command resolves to and exits 1 when one is not the installed one
 /// (ADM-17), and while a counter rose since the counters were last
-/// acknowledged, naming each (OPS-03).
+/// acknowledged, naming each (OPS-03). It exits 3 on a refused store
+/// (ADM-05).
 pub(crate) fn doctor(
     args: impl Iterator<Item = String>,
     ctx: &Context,
@@ -66,12 +67,19 @@ pub(crate) fn doctor(
     if let Err(code) = loose_modes(ctx, fix, as_json, &commands, stdout, stderr) {
         return code;
     }
-    let read = ctx
-        .home()
-        .map_err(|e| e.to_string())
-        .and_then(|home| Ok((settings::recorded_acts(&home)?, home)));
-    let (acts, home) = match read {
-        Ok(read) => read,
+    let home = match ctx.home() {
+        Ok(home) => home,
+        Err(e) => return doctor_failed(&e, stderr),
+    };
+    // A refused store is told from one that cannot be read, as `status`
+    // tells it (ADM-05).
+    if let Err(e) = Store::open_read_only_made(&home.store())
+        && refused_store::is_refusal(&e)
+    {
+        return store_failed(ctx, "doctor", &e, stderr);
+    }
+    let acts = match settings::recorded_acts(&home) {
+        Ok(acts) => acts,
         Err(e) => return doctor_failed(&e, stderr),
     };
     let counts = match home_counts("doctor", &home, &acts, stderr) {
@@ -213,7 +221,7 @@ pub(crate) struct Status {
     keys: KeyStoreKind,
     /// Where the node identity is read from (REC-24).
     identity: IdentitySource,
-    /// The store's open and newer segments, once there is a store.
+    /// The store's open and refused segments, once there is a store.
     segments: Option<segments::SegmentsStatus>,
     /// The transcript sources held or lost, once there is a store.
     sources: Option<sources::SourcesStatus>,
@@ -347,8 +355,8 @@ pub(crate) fn status(
         Ok(home) => home,
         Err(e) => return failed("status", &e, stderr),
     };
-    // The store's version is read first, and nothing in a newer store is
-    // opened for writing (ADM-05).
+    // The store's version is read first, and nothing in a refused store
+    // is opened for writing (ADM-05).
     let segments = match segments::read(&home) {
         Ok(s) => s,
         Err(e) => return store_failed(ctx, "status", &e, stderr),
@@ -394,8 +402,7 @@ pub(crate) fn status(
         status.text()
     };
 
-    // A refused segment of a newer format version is named and exits 3
-    // (ADM-05).
+    // A refused segment is named and exits 3 (ADM-05).
     match written(writeln!(stdout, "{text}"), stderr) {
         EXIT_OK if refused => EXIT_INTEGRITY,
         other => other,

@@ -62,6 +62,7 @@ landed outside the phases and closes `@SEC-11`.
 | 12    | opus   | `@ADM-17` passes under cucumber                                              |
 | 13    | opus   | A named end-to-end test: pins over the budget are omitted, named and counted |
 | 14    | sonnet | A named end-to-end test: a block over its limit is audited and counted       |
+| 16    | opus   | `@PIN-06` passes under cucumber                                              |
 
 ## Phases
 
@@ -100,17 +101,17 @@ footer: |
 | 12  | ✅     | [Doctor reports the executable each installed command resolves to](phase-12.md)       |
 | 13  | ✅     | [Pins over the pin budget are omitted whole and named](phase-13.md)                   |
 | 14  | ✅     | [A block over the restore block limit is audited and counted](phase-14.md)            |
+| 16  | ✅     | [The owner sets a room's intent, and it restores](phase-16.md)                        |
 <?/catalog?>
 
 ## Still pending
 
-The thirteen phases are done, and nine P0 scenarios of the scope are still
+The phases above are done, and eight P0 scenarios of the scope are still
 `@pending`. None can leave it until the work in its row lands.
 
 | Scenario | What blocks it                                                                                                                |
 | -------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | `PIN-03` | the join below, for `--room L1`; OQ-56, for the size bound                                                                    |
-| `PIN-06` | `parinn intent set` (LANE-20); and `parinn pin add --type intent` takes an intent today, where the scenario exits 2           |
 | `PIN-08` | the join below and REC-02's last step: a room only an earlier run had a seat in                                               |
 | `PIN-10` | the join below, room creation, the statement of other pins, and the key states of PRV-10, PRV-16 and PRV-18                   |
 | `INJ-01` | M3's landmark index (phase 7) and PIN-10's statement                                                                          |

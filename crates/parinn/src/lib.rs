@@ -3,7 +3,7 @@
 //!
 //! It runs `version`, `ingest`, `mcp`, `verify`, `hook`,
 //! `status`, `doctor`, `purge`, `quarantine`, the first cut of
-//! `result-receipt`, and the principal acts
+//! `result-receipt`, `backup create` and the principal acts
 //! `counter ack`, `configuration accept` and `risk-acceptance`. Every other
 //! command in the SRS's §9.5 is a pending scenario under features/, and
 //! lands with the plan that makes its scenario pass.
@@ -85,6 +85,7 @@ pub const BUILD: Build<'static> = Build {
 const USAGE: &str = "usage: parinn <command> [flags]
 
 commands:
+  backup create DIR [--json]             copy the home's store and audit log, with none of its keys, into the new directory DIR
   configuration accept [--json]          accept the configuration (widening)
   counter ack [--json]                   acknowledge the counters (neutral)
   install [--scope user] [--yes]         register the hooks and the MCP server, showing the diff first
@@ -94,6 +95,7 @@ commands:
   event expand RANGE [--room ID]         read an address range, as event_expand does; --cursor C continues one
   hook <hook>                            run the hook handler on the hook input on stdin
   ingest --all | --path P [--json]       record every transcript under the roots, or the one at P
+  intent set ROOM TEXT [--json]          set a room's intent, its lead pin (widening)
   licenses                               print the third-party license texts built in
   mcp                                    serve the MCP tools over stdio
   pin add [--room ID] [--type T] [--priority N] TEXT  add a pin (widening)
@@ -367,6 +369,7 @@ pub fn run(
             let _ = stderr.write_all(USAGE.as_bytes());
             EXIT_USAGE
         }
+        Some("backup") => backup::backup(args, ctx, stdout, stderr),
         Some("configuration") => act::configuration(args, ctx, stdout, stderr),
         Some("counter") => act::counter(args, ctx, stdout, stderr),
         Some("doctor") => doctor(args, ctx, stdout, stderr),
@@ -375,6 +378,7 @@ pub fn run(
         Some("ingest") => ingest(args, ctx, stdout, stderr),
         Some("install") => install::install(args, ctx, stdout, stderr),
         Some("uninstall") => install::uninstall(args, ctx, stdout, stderr),
+        Some("intent") => intent::intent(args, ctx, stdout, stderr),
         Some("licenses") => licenses::licenses(args, stdout, stderr),
         Some("mcp") => mcp(args, ctx, stdout, stderr),
         Some("pin") => pin::pin(args, ctx, stdout, stderr),
@@ -460,8 +464,8 @@ pub(crate) fn failed(command: &str, e: &dyn std::fmt::Display, stderr: &mut dyn 
     EXIT_FAILURE
 }
 
-/// Reports a store that failed to open or read: one of a newer schema
-/// version or another format (ADM-05), or holding a digest of a hash it
+/// Reports a store that failed to open or read: one of another schema
+/// version or format (ADM-05), or holding a digest of a hash it
 /// does not record (REC-31), is an integrity failure, refused and named,
 /// exiting 3, audited and counted (I6); any other a failure.
 fn store_failed(
@@ -471,64 +475,34 @@ fn store_failed(
     stderr: &mut dyn Write,
 ) -> u8 {
     let code = failed(command, e, stderr);
-    if matches!(
-        e,
-        store::StoreError::Format { .. } | store::StoreError::Newer { .. }
-    ) {
-        refused_format(ctx, command, stderr);
+    if refused_store::is_refusal(e) {
+        refused(ctx, command, &refused_store::occurrence(command), stderr);
+        return EXIT_INTEGRITY;
     }
     if matches!(e, store::StoreError::Digest { .. }) {
         refused_digest(ctx, command, stderr);
+        return EXIT_INTEGRITY;
     }
-    let refused = matches!(
-        e,
-        store::StoreError::Format { .. }
-            | store::StoreError::Digest { .. }
-            | store::StoreError::Newer { .. }
-    );
-    if refused { EXIT_INTEGRITY } else { code }
-}
 
-/// Audits and counts `command` refusing a store of another format or a
-/// newer schema version.
-pub(crate) fn refused_format(ctx: &Context, command: &'static str, stderr: &mut dyn Write) {
-    refused(
-        ctx,
-        command,
-        Counter::StoreFormatRefused,
-        "the store's schema version or format is not one this parinn opens",
-        stderr,
-    );
+    code
 }
 
 /// Audits and counts `command` refusing a record digest of a hash the
 /// store does not record.
 pub(crate) fn refused_digest(ctx: &Context, command: &'static str, stderr: &mut dyn Write) {
-    refused(
-        ctx,
-        command,
-        Counter::DigestRefused,
-        "a stored digest of the record is of a hash the store does not record",
-        stderr,
-    );
-}
-
-/// Audits and counts a refusal, saying so on `stderr` when the audit
-/// log cannot take it (I6).
-fn refused(
-    ctx: &Context,
-    command: &'static str,
-    counter: Counter,
-    detail: &'static str,
-    stderr: &mut dyn Write,
-) {
     let occurrence = Occurrence::Degraded {
         kind: Kind::Rejected,
-        counter,
+        counter: Counter::DigestRefused,
         operation: command,
-        detail,
+        detail: "a stored digest of the record is of a hash the store does not record",
     };
-    if let Err(e) = ctx.audit(&occurrence) {
+    refused(ctx, command, &occurrence, stderr);
+}
+
+/// Audits and counts `command`'s refusal, saying so on `stderr` when the
+/// audit log cannot take it (I6).
+fn refused(ctx: &Context, command: &str, occurrence: &Occurrence, stderr: &mut dyn Write) {
+    if let Err(e) = ctx.audit(occurrence) {
         let _ = writeln!(stderr, "parinn {command}: audit the refusal: {e}");
     }
 }
@@ -912,6 +886,7 @@ pub(crate) fn invalid_layers(command: &str, loaded: &Loaded, stderr: &mut dyn Wr
 }
 
 mod act;
+mod backup;
 mod capture;
 mod event;
 pub mod forks;
@@ -923,6 +898,7 @@ mod ingest_path;
 mod ingest_report;
 mod install;
 mod installed;
+mod intent;
 mod licenses;
 mod log_destination;
 pub use log_destination::command_structured_log;
@@ -932,6 +908,7 @@ mod purge;
 mod quarantine;
 mod rebuild;
 mod recall;
+mod refused_store;
 mod repository_identity;
 mod restore;
 mod result_receipt;

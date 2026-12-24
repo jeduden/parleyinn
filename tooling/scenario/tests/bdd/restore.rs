@@ -51,6 +51,13 @@ fn steps(w: &mut World) -> &mut RestoreSteps {
     w.section::<RestoreSteps>()
 }
 
+/// The restore block the hook returned last.
+pub(crate) fn last_block(w: &mut World) -> Result<&str, String> {
+    let last = steps(w).blocks.last().map(String::as_str);
+
+    last.ok_or_else(|| "no step ran a hook that returned a restore block".to_owned())
+}
+
 #[given(regex = r"^the `restore_block` crate's code$")]
 fn the_crate_s_code(w: &mut World) -> Result<(), String> {
     let checkout = engineering::Checkout::new(&testkit::repo_root());

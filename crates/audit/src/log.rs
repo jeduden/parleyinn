@@ -7,7 +7,7 @@
 //! chain to the entry before.
 
 use std::fs::{self, File, TryLockError};
-use std::io::{self, Write as _};
+use std::io::{self, Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -39,6 +39,11 @@ pub struct Checked {
     pub files: usize,
     pub entries: u64,
 }
+
+/// How far the log reached at one moment, each file's number and length:
+/// what [`Log::copy_to`] copies of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Extent(Vec<(u32, u64)>);
 
 /// The audit log in its directory.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -95,6 +100,60 @@ impl Log {
         drop(lock);
 
         Ok(entry)
+    }
+
+    /// How far the log reaches now, at a whole entry: appends wait while
+    /// its files' lengths are taken. Nothing is made where there is no
+    /// log yet.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the lock stays held past its deadline, or the files
+    /// cannot be listed.
+    pub fn extent(&self) -> Result<Extent, AuditError> {
+        if !self.dir.exists() {
+            return Ok(Extent(Vec::new()));
+        }
+        let lock = self.lock()?;
+        let lengths = self
+            .numbers()?
+            .into_iter()
+            .map(|n| {
+                let path = self.file(n);
+                let length = fs::metadata(&path).map_err(failed(&path))?.len();
+                Ok((n, length))
+            })
+            .collect::<Result<_, _>>()?;
+        drop(lock);
+
+        Ok(Extent(lengths))
+    }
+
+    /// Copies the log into `dir`, made `0700`, each file `0600`, as far
+    /// as it reached at `extent`. No append waits: a byte once written
+    /// never changes.
+    ///
+    /// # Errors
+    ///
+    /// Fails when a file cannot be read or written, or is in `dir`
+    /// already.
+    pub fn copy_to(&self, dir: &Path, extent: &Extent) -> Result<(), AuditError> {
+        owner_only_dir().create(dir).map_err(failed(dir))?;
+        for &(n, length) in &extent.0 {
+            let (from, to) = (self.file(n), dir.join(name(n)));
+            let mut bytes = File::open(&from).map_err(failed(&from))?.take(length);
+            owner_only_file()
+                .write(true)
+                .create_new(true)
+                .open(&to)
+                .and_then(|mut file| {
+                    io::copy(&mut bytes, &mut file)?;
+                    file.sync_all()
+                })
+                .map_err(failed(&to))?;
+        }
+
+        Ok(())
     }
 
     /// Every entry of the log, in order, each checked against the one
@@ -294,6 +353,15 @@ fn failed(path: &Path) -> impl FnOnce(io::Error) -> AuditError + '_ {
         path: path.to_path_buf(),
         source,
     }
+}
+
+fn owner_only_file() -> fs::OpenOptions {
+    #[cfg_attr(not(unix), expect(unused_mut, reason = "only Unix sets a mode"))]
+    let mut options = fs::OpenOptions::new();
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+
+    options
 }
 
 fn owner_only_dir() -> fs::DirBuilder {

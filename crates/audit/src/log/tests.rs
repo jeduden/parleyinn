@@ -285,3 +285,118 @@ fn a_lock_that_cannot_be_opened_is_an_io_failure() {
     fs::create_dir_all(log.dir().join("lock")).unwrap();
     assert!(matches!(log.append(&FAILED, 0), Err(AuditError::Io { .. })));
 }
+
+#[test]
+fn a_copy_of_the_log_holds_every_entry_and_verifies() {
+    let dir = TempDir::new().unwrap();
+    let source = log(&dir);
+    source.append(&FAILED, 1).unwrap();
+    source.append(&IGNORED, 2).unwrap();
+    let dest = dir.path().join("copy");
+
+    source.copy_to(&dest, &source.extent().unwrap()).unwrap();
+
+    let copy = Log::new(dest.clone());
+    assert_eq!(copy.entries().unwrap(), source.entries().unwrap());
+    assert_eq!(copy.verify().unwrap().entries, 2);
+    assert!(!dest.join(LOCK).exists());
+    #[cfg(unix)]
+    assert_eq!((mode(&dest), mode(&copy.file(1))), (0o700, 0o600));
+}
+
+#[test]
+fn a_copy_of_a_log_that_was_never_written_is_empty() {
+    let dir = TempDir::new().unwrap();
+    let source = log(&dir);
+    let dest = dir.path().join("copy");
+
+    source.copy_to(&dest, &source.extent().unwrap()).unwrap();
+
+    assert_eq!(Log::new(dest).verify().unwrap().entries, 0);
+    assert!(!source.dir().exists());
+}
+
+#[test]
+fn a_copy_into_a_directory_that_cannot_be_made_names_it() {
+    let dir = TempDir::new().unwrap();
+    let source = log(&dir);
+    source.append(&FAILED, 1).unwrap();
+    let extent = source.extent().unwrap();
+    let file = dir.path().join("file");
+    fs::write(&file, "").unwrap();
+
+    let e = source.copy_to(&file.join("copy"), &extent).unwrap_err();
+
+    assert!(matches!(e, AuditError::Io { .. }), "{e}");
+}
+
+#[test]
+fn a_copy_ends_where_the_log_reached_when_its_extent_was_taken() {
+    let dir = TempDir::new().unwrap();
+    let source = log(&dir);
+    source.append(&FAILED, 1).unwrap();
+    source.append(&IGNORED, 2).unwrap();
+    let dest = dir.path().join("copy");
+
+    let extent = source.extent().unwrap();
+    let later = source.append(&FAILED, 3).unwrap();
+    source.copy_to(&dest, &extent).unwrap();
+
+    let copy = Log::new(dest);
+    assert_eq!(later.number, 3);
+    assert_eq!(copy.verify().unwrap().entries, 2);
+}
+
+#[test]
+fn a_copy_holds_every_file_of_a_log_that_rotated() {
+    let dir = TempDir::new().unwrap();
+    let source = log(&dir);
+    source.append(&FAILED, 1).unwrap();
+    // An empty next file takes the next entry, as after a rotation.
+    fs::write(source.file(2), "").unwrap();
+    source.append(&IGNORED, 2).unwrap();
+    let dest = dir.path().join("copy");
+
+    source.copy_to(&dest, &source.extent().unwrap()).unwrap();
+
+    let checked = Log::new(dest).verify().unwrap();
+    assert_eq!((checked.files, checked.entries), (2, 2));
+}
+
+#[test]
+fn a_copy_leaves_a_file_that_is_there_already_and_fails() {
+    let dir = TempDir::new().unwrap();
+    let source = log(&dir);
+    source.append(&FAILED, 1).unwrap();
+    let dest = Log::new(dir.path().join("copy"));
+    fs::create_dir(dest.dir()).unwrap();
+    fs::write(dest.file(1), "mine").unwrap();
+
+    let e = source
+        .copy_to(dest.dir(), &source.extent().unwrap())
+        .unwrap_err();
+
+    assert!(
+        matches!(&e, AuditError::Io { path, .. } if *path == dest.file(1)),
+        "{e}"
+    );
+    assert_eq!(fs::read_to_string(dest.file(1)).unwrap(), "mine");
+}
+
+#[test]
+fn a_log_file_gone_since_the_extent_was_taken_fails_the_copy() {
+    let dir = TempDir::new().unwrap();
+    let source = log(&dir);
+    source.append(&FAILED, 1).unwrap();
+    let extent = source.extent().unwrap();
+    fs::remove_file(source.file(1)).unwrap();
+
+    let e = source
+        .copy_to(&dir.path().join("copy"), &extent)
+        .unwrap_err();
+
+    assert!(
+        matches!(&e, AuditError::Io { path, .. } if *path == source.file(1)),
+        "{e}"
+    );
+}

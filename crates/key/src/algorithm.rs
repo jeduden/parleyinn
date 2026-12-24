@@ -13,7 +13,7 @@ const SHOWN_TAG: usize = 32;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SignatureAlgorithm {
     Ed25519,
-    /// Registered, and linked by a later phase of the plan.
+    /// A recovery key's second half; no other key signs with it yet.
     MlDsa87,
     /// Reserved: nothing implements it.
     SlhDsa128s,
@@ -44,16 +44,28 @@ pub(crate) fn tag(algorithm: SignatureAlgorithm, hex: &str) -> String {
     format!("{}:{hex}", algorithm.as_str())
 }
 
-/// The hex of `text`, a `what`, tagged with an implemented algorithm,
-/// which is Ed25519 alone so far.
-pub(crate) fn untag<'a>(what: &'static str, text: &'a str) -> Result<&'a str, KeyError> {
+/// The registered algorithm `name`, read from stored data, names.
+pub(crate) fn named(name: &str) -> Result<SignatureAlgorithm, KeyError> {
+    SignatureAlgorithm::parse(name)
+        .ok_or_else(|| KeyError::UnknownAlgorithm(name.chars().take(SHOWN_TAG).collect()))
+}
+
+/// The registered algorithm `text`, a `what`, is tagged with, and its hex.
+pub(crate) fn split<'a>(
+    what: &'static str,
+    text: &'a str,
+) -> Result<(SignatureAlgorithm, &'a str), KeyError> {
     let (name, hex) = text.split_once(':').ok_or(KeyError::Untagged(what))?;
-    match SignatureAlgorithm::parse(name) {
-        Some(SignatureAlgorithm::Ed25519) => Ok(hex),
-        Some(other) => Err(KeyError::UnimplementedAlgorithm(other)),
-        None => Err(KeyError::UnknownAlgorithm(
-            name.chars().take(SHOWN_TAG).collect(),
-        )),
+
+    Ok((named(name)?, hex))
+}
+
+/// The hex of `text`, a `what`, tagged with Ed25519: the one algorithm
+/// a key that is no composite has so far.
+pub(crate) fn untag<'a>(what: &'static str, text: &'a str) -> Result<&'a str, KeyError> {
+    match split(what, text)? {
+        (SignatureAlgorithm::Ed25519, hex) => Ok(hex),
+        (other, _) => Err(KeyError::UnimplementedAlgorithm(other)),
     }
 }
 

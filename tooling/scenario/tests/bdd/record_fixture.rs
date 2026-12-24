@@ -65,6 +65,9 @@ pub(crate) struct State {
     /// How long before that budget ends a worktree read stops, when a
     /// row sets one: the time left to hold the match.
     pub(crate) write_margin_ms: Option<u64>,
+    /// How long `strace` holds each stat of a path in a tool call hook,
+    /// when a row needs a read that takes this long a file on any machine.
+    pub(crate) stat_delay_us: Option<u64>,
     pub(crate) hooks: Vec<Ran>,
     pub(crate) make: Option<Ran>,
     /// Transcript line numbers used.
@@ -97,7 +100,7 @@ pub(crate) fn real_home(w: &World) -> Result<PathBuf, String> {
 
 /// Starts the core with `args` under `strace`, in the scenario's home,
 /// `input` on its stdin; `budget_ms` sets the hook budget, and with it
-/// the row's write margin.
+/// the row's write margin and stat delay.
 pub(crate) fn core(
     w: &mut World,
     args: &[&str],
@@ -110,10 +113,13 @@ pub(crate) fn core(
     command
         .args(["-f", "-y", "--seccomp-bpf", "-qq", "-e"])
         .arg("trace=%file,%process,%net,io_uring_setup")
-        .args(["-e", "signal=none", "-o"])
-        .arg(&trace)
-        .arg(&exe)
-        .args(args);
+        .args(["-e", "signal=none"]);
+    if let Some(delay) = budget_ms.and(state(w).stat_delay_us) {
+        // strace's `%%stat` is every stat call, whichever one the core's
+        // libc makes.
+        command.args(["-e", &format!("inject=%%stat:delay_enter={delay}")]);
+    }
+    command.arg("-o").arg(&trace).arg(&exe).args(args);
     testkit::isolate(&mut command, &w.home)
         .env("XDG_CONFIG_HOME", w.home.join(".config"))
         .env("GIT_CONFIG_COUNT", "0");

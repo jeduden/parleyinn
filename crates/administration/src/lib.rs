@@ -7,6 +7,7 @@ use std::fmt;
 use std::path::PathBuf;
 
 pub mod act;
+pub mod backup;
 pub mod home;
 pub mod label;
 pub mod node;

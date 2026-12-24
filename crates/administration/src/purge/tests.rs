@@ -766,6 +766,40 @@ fn a_room_purge_leaves_quarantines_and_acts_standing_without_their_text() {
     );
 }
 
+/// ADM-07, I5: the content of a tombstone that keeps the structural fields
+/// of many acts lies in the payload store (REC-09), and what derives from
+/// those acts stands all the same.
+#[test]
+fn a_room_purge_of_many_acts_leaves_what_derives_from_them_standing() {
+    let mut f = fixture();
+    let quarantine = quarantine(&f);
+    take(&mut f, &quarantine);
+    let risks = Act::RiskAcceptanceRecord {
+        risks: [crate::act::ResidualRisk::R1].into(),
+    };
+    take(&mut f, &risks);
+    let room = f.node.personal_room();
+    for _ in 0..40 {
+        take(&mut f, &pin_add(&room.to_string()));
+    }
+    let got = selected(&f, &Scope::Room(room));
+
+    let done = carry_out(&mut f.store, &f.node, &got.plans, None, &mut OsEntropy).unwrap();
+
+    let in_payload = |at: &Address| f.store.event(*at).unwrap().unwrap().payload.is_some();
+    assert!(done.tombstones.iter().any(in_payload));
+    let set = set_of(&f);
+    let in_force: Vec<&Selector> = set.active().iter().map(|a| &a.selector).collect();
+    assert_eq!(in_force, [&Selector::Writer(f.ingest.writer)]);
+    let acts = crate::act::acts(&f.store, &f.node).unwrap();
+    assert_eq!(
+        crate::act::standing_risk_acceptance(&acts),
+        Some([crate::act::ResidualRisk::R1].into())
+    );
+    let tombstones = recorded(&f.store, room).unwrap();
+    assert_eq!(tombstones.len(), done.tombstones.len());
+}
+
 #[test]
 fn a_scope_but_room_and_author_still_keeps_principal_acts() {
     let mut f = fixture();

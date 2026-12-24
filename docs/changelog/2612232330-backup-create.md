@@ -1,0 +1,20 @@
+---
+summary: >-
+  `parinn backup create` writes a checked copy of the home's store and audit
+  log, with none of its keys.
+---
+# Backup create
+
+- `parinn backup create DIR` writes the store, its search index and payloads
+  included, and the audit log with its chain into a new directory, with none
+  of the home's keys, and checks the copy as `parinn verify` checks the home
+  (ADM-06). Other commands that write wait while the databases are copied,
+  not while most payloads are. `parinn backup restore` comes later.
+- A purge erases nothing from a backup, so `parinn purge` lists each backup
+  the audit log records, in its text and as `backups` in `--json`, or says
+  that the log cannot be read. A `parinn ingest` that purges under a retention
+  policy or finishes a pending purge lists them on stderr, as does a
+  `parinn rebuild` that finishes one (SEC-31).
+- `parinn backup create` refuses a directory whose path the audit log cannot
+  hold as it is, such as one redaction would change, as no purge could list
+  it.

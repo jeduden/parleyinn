@@ -12,7 +12,7 @@ use record::range::Label;
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::Value;
 
-use crate::StoreError;
+use crate::{Store, StoreError, source};
 
 /// The events a recall scope reaches: the writers of some rooms, or
 /// some writers whatever their rooms.
@@ -36,21 +36,13 @@ pub struct Stats {
 /// writer assigned twice keeps its first. An assignment whose content
 /// was removed still takes its rank.
 pub(crate) fn labels(
-    conn: &Connection,
+    store: &Store,
     device: WriterId,
 ) -> Result<BTreeMap<WriterId, Label>, StoreError> {
-    let mut statement =
-        conn.prepare("SELECT content FROM events WHERE writer = ?1 AND kind = ?2 ORDER BY seq")?;
-    let args = [
-        device.to_string(),
-        EventKind::WriterLabel.as_str().to_owned(),
-    ];
-    let rows = statement.query_map(args, |r| r.get::<_, Option<String>>(0))?;
+    let assignments = contents(store, device, EventKind::WriterLabel)?;
     let mut out = BTreeMap::new();
-    for (rank, row) in (1u32..).zip(rows) {
-        let writer = row?
-            .and_then(|content| serde_json::from_str::<Value>(&content).ok())
-            .and_then(|content| WriterId::parse(content["writer"].as_str()?).ok());
+    for (rank, (_, content)) in (1u32..).zip(assignments) {
+        let writer = content.as_ref().and_then(writer_in);
         if let (Some(writer), Some(label)) = (writer, Label::new(rank)) {
             out.entry(writer).or_insert(label);
         }
@@ -61,49 +53,50 @@ pub(crate) fn labels(
 
 /// The writers the certificate records of `device` name, in the order
 /// the device seat recorded them (PRV-11).
-pub(crate) fn certified(conn: &Connection, device: WriterId) -> Result<Vec<WriterId>, StoreError> {
-    let mut statement =
-        conn.prepare("SELECT content FROM events WHERE writer = ?1 AND kind = ?2 ORDER BY seq")?;
-    let args = [
-        device.to_string(),
-        EventKind::CertificateRecord.as_str().to_owned(),
-    ];
-    let rows = statement.query_map(args, |r| r.get::<_, Option<String>>(0))?;
-    let mut out = Vec::new();
-    for row in rows {
-        let writer = row?
-            .and_then(|content| serde_json::from_str::<Value>(&content).ok())
-            .and_then(|content| WriterId::parse(content["writer"].as_str()?).ok());
-        out.extend(writer);
-    }
+pub(crate) fn certified(store: &Store, device: WriterId) -> Result<Vec<WriterId>, StoreError> {
+    let records = store.contents(device, EventKind::CertificateRecord)?;
 
-    Ok(out)
+    Ok(records
+        .iter()
+        .filter_map(|(_, content)| writer_in(content))
+        .collect())
+}
+
+/// The writer `content` names.
+fn writer_in(content: &Value) -> Option<WriterId> {
+    WriterId::parse(content["writer"].as_str()?).ok()
 }
 
 /// The content of each event of kind `kind` in `writer`'s log, in seq
-/// order, with its seq. An event whose content a purge erased, or that
-/// does not parse, is left out.
+/// order, with its seq, read back from the payload store when it lies
+/// there (REC-09); none for one a purge erased. One that cannot be read
+/// back fails the whole read, as a quarantine in force may derive from
+/// it (I5, I6).
 pub(crate) fn contents(
-    conn: &Connection,
+    store: &Store,
     writer: WriterId,
     kind: EventKind,
-) -> Result<Vec<(Seq, Value)>, StoreError> {
-    let mut statement = conn.prepare(CONTENTS)?;
+) -> Result<Vec<(Seq, Option<Value>)>, StoreError> {
+    let mut statement = store.conn.prepare(CONTENTS)?;
     let args = [writer.to_string(), kind.as_str().to_owned()];
-    let rows = statement.query_map(args, |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?;
+    let rows = statement.query_map(args, |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
     let mut out = Vec::new();
     for row in rows {
-        let (seq, content) = row?;
-        let parsed = serde_json::from_str::<Value>(&content).ok();
-        out.extend(crate::seq_of(seq).zip(parsed));
+        let (seq, inline, payload): (i64, Option<String>, Option<String>) = row?;
+        let seq = crate::seq_of(seq).ok_or_else(|| StoreError::Corrupt {
+            address: None,
+            what: format!("seq {seq} of writer {writer}"),
+        })?;
+        let content = store.content(Address::new(writer, seq), inline, payload.as_deref())?;
+        out.push((seq, content));
     }
 
     Ok(out)
 }
 
 /// The statements recall reads the record with, apart from their calls.
-const CONTENTS: &str = "SELECT seq, content FROM events
-    WHERE writer = ?1 AND kind = ?2 AND content IS NOT NULL ORDER BY seq";
+const CONTENTS: &str = "SELECT seq, content, payload FROM events
+    WHERE writer = ?1 AND kind = ?2 ORDER BY seq";
 const RANGE: &str = "SELECT seq, kind, provenance, commitment,
         content IS NULL AND commitment_key IS NULL AND payload IS NULL
     FROM events WHERE writer = ?1 AND seq BETWEEN ?2 AND ?3 ORDER BY seq";
@@ -248,23 +241,34 @@ fn clause(reach: &RecallReach) -> (&'static str, String) {
 }
 
 /// The counts of the events `reach` reaches. A compaction is a `system`
-/// line of subtype `compact_boundary` the harness wrote.
-pub(crate) fn stats(conn: &Connection, reach: &RecallReach) -> Result<Stats, StoreError> {
+/// line of subtype `compact_boundary` the harness wrote, however its JSON
+/// spells that: of the lines kept inline, each that spells the subtype out
+/// or holds a `\u` escape is parsed. One in the payload store is read
+/// whole, as its preview may end before either.
+pub(crate) fn stats(store: &Store, reach: &RecallReach) -> Result<Stats, StoreError> {
     let (filter, argument) = clause(reach);
     let sql = format!(
         "SELECT count(*), coalesce(sum(e.kind = 'recall'), 0)
          FROM events e JOIN seats s ON s.writer = e.writer WHERE {filter}"
     );
     let both = |r: &rusqlite::Row<'_>| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?));
-    let (events, recalls) = conn.query_row(&sql, [&argument], both)?;
-    let mut statement = conn.prepare(&format!(
-        "SELECT e.content FROM events e JOIN seats s ON s.writer = e.writer
-         WHERE {filter} AND e.provenance = 'harness_text' AND e.content LIKE '%compact_boundary%'"
+    let (events, recalls) = store.conn.query_row(&sql, [&argument], both)?;
+    let mut statement = store.conn.prepare(&format!(
+        "SELECT e.writer, e.seq, e.content, e.payload
+         FROM events e JOIN seats s ON s.writer = e.writer
+         WHERE {filter} AND e.provenance = 'harness_text'
+             AND (e.payload IS NOT NULL OR instr(e.content, 'compact_boundary') > 0
+                 OR instr(e.content, '\\u') > 0)"
     ))?;
-    let rows = statement.query_map([&argument], |r| r.get::<_, Option<String>>(0))?;
+    let rows = statement.query_map([&argument], |r| {
+        Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+    })?;
     let mut compactions = 0;
     for row in rows {
-        compactions += u64::from(row?.is_some_and(|content| is_compact_boundary(&content)));
+        let (writer, seq, inline, payload): (String, i64, _, Option<String>) = row?;
+        let address = source::address(&writer, seq)?;
+        let content = store.content(address, inline, payload.as_deref())?;
+        compactions += u64::from(content.as_ref().is_some_and(is_compact_boundary));
     }
 
     Ok(Stats {
@@ -274,13 +278,12 @@ pub(crate) fn stats(conn: &Connection, reach: &RecallReach) -> Result<Stats, Sto
     })
 }
 
-/// Whether a stored line's content is a `system` line of subtype
+/// Whether the content of a line is a `system` line of subtype
 /// `compact_boundary`.
-fn is_compact_boundary(content: &str) -> bool {
-    let line = serde_json::from_str::<Value>(content)
-        .ok()
-        .and_then(|c| c["text"].as_str().map(str::to_owned))
-        .and_then(|text| serde_json::from_str::<Value>(&text).ok());
+fn is_compact_boundary(content: &Value) -> bool {
+    let line = content["text"]
+        .as_str()
+        .and_then(|text| serde_json::from_str::<Value>(text).ok());
 
     line.is_some_and(|l| l["type"] == "system" && l["subtype"] == "compact_boundary")
 }

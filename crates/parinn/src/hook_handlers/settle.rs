@@ -1,16 +1,30 @@
 //! What a hook handler settles in a store it opened, before it holds
-//! its own.
+//! its own, and what it says of one that did not open.
 
 use std::time::Duration;
 
+use administration::act::Recorded;
 use administration::refused_segment;
 use hook::Hook;
 use key::random::OsEntropy;
-use store::Store;
+use store::{Store, StoreError};
 
 use super::{Recording, count_untaken, held_beside};
+use crate::{refused_store, settings};
 
 impl Recording<'_> {
+    /// The principal acts `store` holds. When they cannot be read, the
+    /// handler goes on without the accepted configuration (I9), which is
+    /// audited and counted (I6).
+    pub(super) fn acts(&self, store: &Store) -> Vec<Recorded> {
+        settings::acts_in(self.home, store).unwrap_or_else(|error| {
+            self.failed("acts not read");
+            // After the audit entry, which must not wait on the log.
+            tracing::warn!(%error, "read the principal acts");
+            Vec::new()
+        })
+    }
+
     /// What an opened `store` is owed before this handler holds its own:
     /// held entries past their expiry are taken, untaken ones counted,
     /// and each refused segment recorded in the device seat (REC-21). A
@@ -28,5 +42,15 @@ impl Recording<'_> {
         if refused_segment::record_in(self.home, store, &mut OsEntropy).is_err() {
             self.failed("a segment refusal could not be recorded");
         }
+    }
+
+    /// The handler's failure to open the store, as `e` says. A refused
+    /// store is audited and counted as one too (ADM-05).
+    pub(super) fn unopened(&self, e: &StoreError) -> &'static str {
+        if refused_store::is_refusal(e) {
+            self.audit(&refused_store::occurrence(self.job.hook.operation()));
+        }
+
+        "store could not be opened"
     }
 }

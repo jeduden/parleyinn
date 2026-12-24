@@ -3,7 +3,8 @@
 //! qualifying pin, and a repository's `.parinn.toml` makes none. Its
 //! other rows wait for the configuration pins (ADM-04) and the MCP
 //! tool `pin_candidate_propose` (PIN-02). `@PIN-02` runs whole: an
-//! agent's proposal is a pin candidate, never a pin.
+//! agent's proposal is a pin candidate, never a pin. `@PIN-06` runs
+//! whole too, its intent set by `parinn intent set`.
 
 use std::fs;
 
@@ -13,6 +14,7 @@ use serde_json::{Value, json};
 use crate::World;
 use crate::record::{home, last_run, run_core, run_core_at_terminal};
 use crate::record_search::{call_tool, last_reply};
+use crate::restore::last_block;
 
 /// The store, node and principal acts of this scenario's home.
 fn recorded_acts(
@@ -55,6 +57,23 @@ fn person_adds_a_pin(w: &mut World, text: String) -> Result<(), String> {
         out.status,
         String::from_utf8_lossy(&out.stderr).trim()
     ))
+}
+
+/// Sets the intent of the principal's personal room, the one room a node
+/// has from its start, and returns the room's id.
+fn set_intent(w: &mut World, text: &str) -> Result<String, String> {
+    // Start the node, so its personal room is there to name.
+    run_core_at_terminal(w, &["pin", "list"])?;
+    let (_, node, _) = recorded_acts(w)?;
+    let room = node.personal_room().to_string();
+    succeeds(w, &["intent", "set", &room, text])?;
+
+    Ok(room)
+}
+
+#[when(regex = r#"^the person runs "parinn intent set" with the text "([^"]*)"$"#)]
+fn person_sets_an_intent(w: &mut World, text: String) -> Result<(), String> {
+    set_intent(w, &text).map(drop)
 }
 
 #[when(regex = r#"^the repository's "\.parinn\.toml" declares a pin with the text "([^"]*)"$"#)]
@@ -361,4 +380,76 @@ fn rebuild_reproduces_version_two(w: &mut World, second: String) -> Result<(), S
         return Err(format!("pin list shows {pin}"));
     }
     qualifying_pin_count(w, 1)
+}
+
+/// The pin types a step lists, each quoted.
+fn listed_types(listed: &str) -> Vec<&str> {
+    listed.split('"').skip(1).step_by(2).collect()
+}
+
+/// The text of the one pin of `pin_type` `@PIN-06` adds.
+fn text_of(pin_type: &str) -> String {
+    format!("Keep this {pin_type} for the CSV export; word for word.")
+}
+
+#[given(
+    regex = r#"^one pin of each type (".+"), each written from the device seat of the run's principal$"#
+)]
+fn one_pin_of_each_type(w: &mut World, listed: String) -> Result<(), String> {
+    let types = listed_types(&listed);
+    for pin_type in &types {
+        succeeds(w, &["pin", "add", "--type", pin_type, &text_of(pin_type)])?;
+    }
+    let (_, node, acts) = recorded_acts(w)?;
+    let written: Vec<(String, String)> = administration::pin::pins(&acts)
+        .into_iter()
+        .filter(|p| p.writer == node.device_writer())
+        .map(|p| (p.pin_type, p.text))
+        .collect();
+    let wanted: Vec<(String, String)> = types
+        .iter()
+        .map(|t| ((*t).to_owned(), text_of(t)))
+        .collect();
+    if written == wanted {
+        return Ok(());
+    }
+    Err(format!("the device seat wrote {written:?}"))
+}
+
+/// The room is the principal's personal one, where every run of theirs
+/// has a seat.
+#[given(
+    regex = r#"^a room of the run whose owner set an intent, stored as its pin of type "intent"$"#
+)]
+fn an_intent_its_owner_set(w: &mut World) -> Result<(), String> {
+    let room = set_intent(w, &text_of("intent"))?;
+    match administration::pin::intent_of(&pins(w)?, &room) {
+        Some(intent) if intent.text == text_of("intent") => Ok(()),
+        other => Err(format!("the room's intent is {other:?}")),
+    }
+}
+
+#[then(regex = r#"^the restore block includes the ("[^"]+", "[^"]+" and "[^"]+") pins verbatim$"#)]
+fn restore_block_includes(w: &mut World, listed: String) -> Result<(), String> {
+    let block = last_block(w)?;
+    for pin_type in listed_types(&listed) {
+        let line = format!("\n- [{pin_type}] {}\n", text_of(pin_type));
+        if !block.contains(&line) {
+            return Err(format!("no {pin_type} pin in the restore block {block:?}"));
+        }
+    }
+
+    Ok(())
+}
+
+#[then(regex = r#"^the restore block includes no ("[^"]+", "[^"]+" or "[^"]+") pin$"#)]
+fn restore_block_includes_no(w: &mut World, listed: String) -> Result<(), String> {
+    let block = last_block(w)?;
+    for pin_type in listed_types(&listed) {
+        if block.contains(&text_of(pin_type)) || block.contains(&format!("[{pin_type}]")) {
+            return Err(format!("a {pin_type} pin in the restore block {block:?}"));
+        }
+    }
+
+    Ok(())
 }
