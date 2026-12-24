@@ -77,10 +77,11 @@ generalists weigh. Nor a human gate between stages.
    that name from any other run is skipped and counted.
 2. A stakeholder ruling settles a finding (phase 2): a comment by the
    stakeholder, `ruling: <handle> accepted|rejected — <reason>`, read
-   by code; `findings.md` shows each finding's handle; a later review
-   that keeps a ruled finding lists it as settled, a nit, and raises no
-   stall on it. A fixed finding that returns is reopened, as today,
-   unless a ruling on it still stands (phase-2.md).
+   by code; the posted review and `findings.md` show each finding's
+   handle; a later review that keeps a ruled finding lists it as a
+   settled nit, never stalled, and it makes no interdiff round. A fixed
+   finding that returns is reopened, as today, unless a ruling on it
+   still stands (phase-2.md).
 3. An author's checkable contest (phase 3): a comment by the author,
    `contest: <handle> — <path>#<symbol>|<ADR id>|<requirement id>`,
    read by code, which checks the citation exists on the head and
@@ -124,12 +125,12 @@ footer: |
 
 ?>
 
-| #   | Status | Phase                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| --- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | ✅     | [Keep each pull request's tracked findings between reviews](phase-1.md)                                                                                                                                                                                                                                                                                                                                               |
-|     | ↳      | ENG-28 now has the review carry the previous review's findings: each review uploads them as review-findings-pr-NUMBER, the next one fetches the newest that a run of main's review workflow uploaded and passes it as --previous, and an artifact of that name from any other run is refused and counted. The ENG-28 scenario step, seven drift cases and ADR-2611021000 land with it; the live check waits for main. |
-| 2   | ✅     | [A stakeholder ruling settles a finding](phase-2.md)                                                                                                                                                                                                                                                                                                                                                                  |
-|     | ↳      | ENG-37 now has a code owner's comment, `ruling: <handle> accepted                                                                                                                                                                                                                                                                                                                                                     |
+| #   | Status | Phase                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| --- | ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | ✅     | [Keep each pull request's tracked findings between reviews](phase-1.md)                                                                                                                                                                                                                                                                                                                                                                                                                      |
+|     | ↳      | ENG-28 now has the review carry the previous review's findings: each review uploads them as review-findings-pr-NUMBER, the next one fetches the newest that a run of main's review workflow uploaded and passes it as --previous, and an artifact of that name from any other run is refused and counted. The ENG-28 scenario step, seven drift cases and ADR-2611021000 land with it; the live check waits for main.                                                                        |
+| 2   | ✅     | [A stakeholder ruling settles a finding](phase-2.md)                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+|     | ↳      | ENG-37 now has a code owner's comment, `ruling: <handle> accepted — <reason>` or the same with `rejected`, settle the finding it names: the posted review shows each finding handle, a ruled finding is a settled nit, never stalled, and a review with nothing else blocking approves, a reused review outcome with no agent run. Rulings are read again on every review and never kept. The scenario step, nine drift cases and ADR-2612240130 land with it; a live ruling waits for main. |
 <?/catalog?>
 
 ## Acceptance Criteria

@@ -4,12 +4,12 @@ title: "A stakeholder ruling settles a finding"
 status: "✅"
 result: true
 summary: >-
-  ENG-37 now has a code owner's comment, `ruling: <handle>
-  accepted|rejected — <reason>`, settle the finding it names: the posted
-  review shows each finding's handle, a ruled one is a settled nit that
-  raises no stall, and a review with nothing else blocking approves, a
-  reused outcome with no agent run. Rulings are read again on every
-  review and never kept. Its scenario step, eight drift cases and
+  ENG-37 now has a code owner's comment, `ruling: <handle> accepted —
+  <reason>` or the same with `rejected`, settle the finding it names: the
+  posted review shows each finding handle, a ruled finding is a settled
+  nit, never stalled, and a review with nothing else blocking approves, a
+  reused review outcome with no agent run. Rulings are read again on
+  every review and never kept. The scenario step, nine drift cases and
   ADR-2612240130 land with it; a live ruling waits for main.
 ---
 # Phase 2 handoff

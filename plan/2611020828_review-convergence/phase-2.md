@@ -6,13 +6,13 @@ result: false
 ---
 # Phase 2: a stakeholder ruling settles a finding
 
-Requirements. This phase changes ENG-37, with a clause in ENG-38. A code
-owner's comment `ruling: <handle> accepted|rejected — <reason>` settles
-the finding it names: every later review lists it as a nit, settled, and
-raises no stall on it. No scenario comes off `@pending`; ENG-37's gains
-a step. The first task is phase 1's live check, which passed: the review
-of #327 on 24 December 2026 reported "3 new, 0 still open and 6
-resolved".
+Requirements. This phase changes ENG-37, with a clause each in ENG-38 and
+ENG-47. A code owner's comment `ruling: <handle> accepted|rejected —
+<reason>` settles the finding it names: every later review lists it as a
+settled nit, never stalled. No scenario comes off `@pending`; ENG-37's
+gains a step, and ENG-47's says that a settled finding is not open. The
+first task is phase 1's live check, which passed: the review of #327 on
+24 December 2026 reported "3 new, 0 still open and 6 resolved".
 
 What counts as a ruling. The comments `/consent` counts (ENG-21): a code
 owner's, posted through no app, never edited. A comment that starts as a
@@ -22,6 +22,12 @@ ruling and settles nothing is counted, with why, in the job summary
 What can be ruled on. Only a finding a reviewing agent raised. A finding
 the review raised about itself has no handle, and the review bundle's
 deterministic findings never reach the settling code.
+
+Which round follows. A settled finding is not open, so a review whose
+blocking findings are all ruled on is followed by a full round at once,
+the only kind that may approve. Any other open blocking finding makes an
+interdiff round, which checks the settled one again or carries it with
+the rest: no agent is told of a ruling (ENG-47).
 
 A fixed finding that returns. Rulings are read again from the comments
 on every review, and nothing about them is kept. So a finding that
@@ -39,12 +45,15 @@ RED. Tests for each of these, in order:
   when nothing else blocks and the round is a full one.
 - A reused outcome is settled with no agent run, and one of an interdiff
   round left with nothing blocking is not reused.
+- A previous review whose blocking findings are all settled makes a full
+  round, and one with another open makes an interdiff round.
 - The collecting script keeps the stakeholder's rulings alone and counts
   the others.
 
 GREEN. `review-run` takes the collected comments as `--rulings`, keeps
 its outcome as raised in `review/raised.json` and writes the settled one.
-`review-run previous settle` does the same for a reused outcome.
+`review-run previous settle` does the same for a reused outcome. The
+choice of round (`round::of`) reads the rulings too.
 
-Gate. The ENG-37 scenario passes with its new step, and each of its
-drift cases fails its check.
+Gate. The ENG-37 and ENG-47 scenarios pass with what they gained, and
+each of the nine drift cases fails its check.
