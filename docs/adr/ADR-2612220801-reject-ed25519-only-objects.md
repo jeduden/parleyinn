@@ -67,7 +67,7 @@ classical object has to stay readable.
 approved this record on 23 December 2026 at 20:03 UTC, in a [comment][ok]
 on the pull request that brings it. The text approved is that of commit
 669a5e1aeeffeaff0a4a679631f7ebbbf33caff1, the pull request's head at that
-time.
+time ([the SRS as approved][srs]).
 
 The comment calls this record ADR-2612220800. That was its id until 11:18
 UTC that day, when it gave the id up to a record on MessagePack. That
@@ -75,12 +75,24 @@ record had landed on main at 10:26 UTC, already accepted, and ENG-29 asks
 no approval of it. So the comment, on this pull request, approves this
 record.
 
-Of what ENG-29 guards, this change touches PRV-19 and ENG-29 itself.
-Both land as that commit has them, but for one sentence each that points
-to this record, and for ENG-29's words on consent. Those words came with
-a merge of main. The same reviewer approved them in ADR-2612222200.
+This record, PRV-19 and ENG-29 land word for word as the approved commit
+has them, but for:
 
-What else changed since that commit is text ENG-29 does not guard:
+- this record's status, the last sentence of its summary and this
+  section;
+- the last sentence of PRV-19 and of ENG-29, each of which points to this
+  record;
+- ENG-29's words on consent. They came with a merge of main, and the same
+  reviewer approved them in ADR-2612222200.
+
+PRV-19 names "a sandbox signer key" and refuses an Ed25519-only line of
+the device key list. Both are the approved commit's own words. Commits
+282702d and d9cff19 reworded them after the approval, and commit ef3f5d5
+put the approved words back. So PRV-19 lands with no wording the reviewer
+did not approve but that last sentence.
+
+What else changed since the approved commit is text ENG-29 does not
+guard:
 
 - ENG-42 and ENG-44 say what PRV-19 asks of the device key list and of
   `parinn result-receipt check`, and their scenarios and ENG-43's follow;
@@ -89,4 +101,5 @@ What else changed since that commit is text ENG-29 does not guard:
 - the domain model counts a line of that list without its ML-DSA-87 key
   as Ed25519-only, and words the definition of a composite anew.
 
+[srs]: https://github.com/jeduden/parleyinn/tree/669a5e1a/docs/srs
 [ok]: https://github.com/jeduden/parleyinn/pull/286#issuecomment-8006947720
