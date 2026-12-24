@@ -196,11 +196,11 @@ The tool CI runs measures a touched crate's unit coverage here too, through
 entry points and hold the same floor. Here only the crate's own unit tests
 run; CI also counts the lines another crate's unit tests run.
 
-CI's coverage merge wants every line covered by some test layer, which a unit
-run cannot show. So `scripts/uncovered-added.sh` lists the lines the diff
-adds that the unit layer leaves uncovered, as a `WARNING` in the summary that
-never fails the gate. Cover each with a unit test unless a test of another
-layer takes it.
+CI's coverage merge wants every line covered by some test layer, which the
+unit layer alone cannot show. So `scripts/uncovered-added.sh` lists the lines
+the diff adds that the crate's own unit tests leave uncovered, as a `WARNING`
+in the summary that never fails the gate. Cover each with a unit test unless
+a test of another layer takes it.
 
 Builds go to `target/ci-local` with `CARGO_PROFILE_DEV_DEBUG=0` and
 `CARGO_INCREMENTAL=0`: debug information and the incremental cache are
