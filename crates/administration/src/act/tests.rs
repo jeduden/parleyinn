@@ -203,6 +203,29 @@ fn the_last_acknowledgement_and_accepted_settings_are_read_from_the_record() {
     assert_eq!(accepted_settings(&acts), json!({"b": 2}).as_object());
 }
 
+/// REC-09: an act whose content lies in the payload store has the effect
+/// of any other.
+#[test]
+fn an_accepted_configuration_in_the_payload_store_is_read_from_the_record() {
+    let mut s = started();
+    let text = json!("x".repeat(1000));
+    let settings: Map<String, Value> = (1..=9)
+        .map(|n| (format!("configuration_pin.slot-{n}.text"), text.clone()))
+        .collect();
+    let act = Act::ConfigurationAccept {
+        digest: Digest::ZERO,
+        settings: Value::Object(settings.clone()),
+    };
+
+    let at = record(&mut s.store, &s.node, &act, &mut OsEntropy).unwrap();
+
+    assert!(s.store.event(at).unwrap().unwrap().payload.is_some());
+    let acts = acts(&s.store, &s.node).unwrap();
+    let read = accepted_settings(&acts);
+    assert_eq!(read.map(Map::len), Some(9));
+    assert!(read == Some(&settings), "a setting's value changed");
+}
+
 #[test]
 fn the_standing_risk_acceptance_is_the_last_unless_withdrawn() {
     let mut s = started();
