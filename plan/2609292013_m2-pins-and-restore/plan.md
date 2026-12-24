@@ -100,6 +100,64 @@ footer: |
 | 13  | ✅     | [Pins over the pin budget are omitted whole and named](phase-13.md)                   |
 <?/catalog?>
 
+## Still pending
+
+The thirteen phases are done, and nine P0 scenarios of the scope are still
+`@pending`. None can leave it until the work in its row lands.
+
+| Scenario | What blocks it                                                                                                                |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `PIN-03` | the join below, for `--room L1`; OQ-56, for the size bound                                                                    |
+| `PIN-06` | `parinn intent set` (LANE-20); and `parinn pin add --type intent` takes an intent today, where the scenario exits 2           |
+| `PIN-08` | the join below and REC-02's last step: a room only an earlier run had a seat in                                               |
+| `PIN-10` | the join below, room creation, the statement of other pins, and the key states of PRV-10, PRV-16 and PRV-18                   |
+| `INJ-01` | M3's landmark index (phase 7) and PIN-10's statement                                                                          |
+| `INJ-02` | M3's landmark index, for `restore_block.landmarks_on_start`                                                                   |
+| `INJ-05` | the join below, for rooms `L1` and `L2`; detecting an ambiguous compaction; signed sandbox states (OQ-40); the landmark index |
+| `INJ-07` | M3's landmark index; and `restore_block.max_model_tokens` is read nowhere, so a block over it is neither audited nor counted  |
+| `INJ-08` | a structural field that holds a path, which M3's landmarks bring                                                              |
+
+M2's scope in §12.2 holds LANE-23's own-principal join (`parinn run join`, and
+a subagent's join under its parent's), and no phase above builds it. It comes
+first: `PIN-03`, `PIN-08`, `PIN-10`, `INJ-05`, REC-02's last step and M3's
+`LMK-01` wait for it.
+
+INJ-05 holds today only because every run has a seat in the personal room
+alone and the block has no landmark index. Once a run can join a room, or M3's
+phase 7 adds the index, a compaction needs the ambiguity rule in the same
+change.
+
+No restore block golden file and no constraint-survival measurement exist yet,
+so the second and third criteria below are open too.
+
+## Evidence for the §12.3 limits
+
+Measured on 23 December 2026 with `pin_lines`, `block` and the §8.4 estimator,
+on English pins of one length each, at the default pin budget.
+
+| Pin length (characters) | Pins the 1,000-token budget holds |
+| ----------------------- | --------------------------------- |
+| 70                      | 24                                |
+| 132 (S8's mean)         | 14                                |
+| 300                     | 6                                 |
+| 1,000                   | 1                                 |
+
+- PIN-03: 1,000 characters estimate at 501 model tokens in English, 1,194 in
+  Korean, 1,547 in Chinese and 4,075 in emoji, as S8 found. It stays unfrozen
+  until OQ-56 is answered.
+- INJ-07: each omitted pin's line adds about 143 characters and 150 estimated
+  tokens. The block passes 2,000 estimated tokens at about 6 to 10 omitted
+  pins, all of it text PIN-08 makes it carry.
+- Claude Code caps a hook's `additionalContext` at 10,000 characters and, over
+  it, gives the model a file path and the first 2,000 characters
+  ([hooks reference](https://code.claude.com/docs/en/hooks), read the same day,
+  not yet recorded from a run). The block passes that at about 55 to 65 omitted
+  pins, so pins and omission lines past the preview would not reach the model
+  (I3). No requirement bounds the block's characters.
+
+PIN-08's budget and INJ-07's limit freeze together once OQ-56 is answered. The
+2,000 also needs M3's landmark index to be measured against.
+
 ## Acceptance Criteria
 
 - [ ] Every scenario in scope passes; none of them is still @pending
