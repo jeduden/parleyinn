@@ -157,16 +157,15 @@ fn a_run_is_not_ended_by_its_report_at_the_message_that_continues_it() {
 }
 
 #[test]
-fn a_run_end_waits_while_a_transcript_does_not_read() {
+fn a_run_end_waits_for_the_pass_after_one_that_could_not_read_its_last_line() {
     let f = Fixture::new();
     bound_report(&f);
     let mut running = f.running(Some(HARNESS), None);
     running.bind();
     running.poll();
     let line = std::fs::read(f.subagent("a")).unwrap();
-    std::fs::write(f.subagent("a"), [&line[..], &[0xff, b'\n']].concat()).unwrap();
+    std::fs::write(f.subagent("a"), [&line[..], UNREADABLE].concat()).unwrap();
 
-    running.poll();
     running.poll();
     assert_eq!(held(&f).ends, [], "its last line is not read yet");
     std::fs::write(f.subagent("a"), line.repeat(2)).unwrap();
@@ -174,6 +173,64 @@ fn a_run_end_waits_while_a_transcript_does_not_read() {
     running.poll();
 
     assert_eq!(ended_at(&f), (2, 2));
+}
+
+/// A complete line that no read takes, as it is not UTF-8.
+const UNREADABLE: &[u8] = &[0xff, b'\n'];
+
+#[test]
+fn a_transcript_that_goes_on_failing_holds_run_ends_back_for_one_pass() {
+    let f = Fixture::new();
+    bound_report(&f);
+    let mut running = f.running(Some(HARNESS), None);
+    running.bind();
+    running.poll();
+    std::fs::write(f.subagent("b"), UNREADABLE).unwrap();
+
+    running.poll();
+    assert_eq!(held(&f).ends, [], "the next pass may read it");
+    running.poll();
+
+    assert_eq!(ended_at(&f), (1, 1));
+    assert_eq!(failures(&f), 2, "one for each read of it");
+}
+
+#[test]
+fn a_transcript_that_fails_anew_holds_run_ends_back_again() {
+    let f = Fixture::new();
+    bound_report(&f);
+    std::fs::write(f.subagent("b"), UNREADABLE).unwrap();
+    let mut running = f.running(Some(HARNESS), None);
+    running.bind();
+    running.poll();
+    let line = format!("{}\n", reply(Some("b")));
+    std::fs::write(f.subagent("b"), &line).unwrap();
+    running.poll();
+
+    std::fs::write(f.subagent("b"), [line.as_bytes(), UNREADABLE].concat()).unwrap();
+    running.poll();
+    assert_eq!(held(&f).ends, [], "it was read in between");
+    running.poll();
+
+    assert_eq!(ended_at(&f), (1, 1));
+}
+
+#[test]
+fn a_transcript_that_goes_on_failing_leaves_another_s_first_failure_to_hold_run_ends_back() {
+    let f = Fixture::new();
+    bound_report(&f);
+    std::fs::write(f.subagent("b"), UNREADABLE).unwrap();
+    let mut running = f.running(Some(HARNESS), None);
+    running.bind();
+    running.poll();
+    running.poll();
+
+    std::fs::write(f.subagent("d"), UNREADABLE).unwrap();
+    running.poll();
+    assert_eq!(held(&f).ends, [], "the next pass may read `d`'s");
+    running.poll();
+
+    assert_eq!(ended_at(&f), (1, 1));
 }
 
 /// Live ingest of a harness session whose subagent `b` started the

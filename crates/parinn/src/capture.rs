@@ -184,6 +184,9 @@ pub(crate) struct Running {
     /// The rewritten transcripts left waiting for `parinn ingest`, each
     /// audited once until it is ingested again (REC-07).
     waiting: BTreeSet<PathBuf>,
+    /// The transcripts the last pass failed to read, in a way the next
+    /// read may mend.
+    unread: BTreeSet<PathBuf>,
     /// What it has read of the record to record run ends (LMK-01).
     ends: run_ends::RunEnds,
     marker: Option<StartMarker>,
@@ -206,6 +209,7 @@ impl Capture {
             refused: BTreeSet::new(),
             unscanned: BTreeSet::new(),
             waiting: BTreeSet::new(),
+            unread: BTreeSet::new(),
             ends: run_ends::RunEnds::default(),
             marker: None,
             closed: now_instant(),
@@ -383,11 +387,11 @@ impl Running {
     /// run may write its last lines after this pass read its transcript,
     /// and the line that ends it be read later in the same pass, so a run
     /// end is recorded only when the look after the next pass finds it
-    /// too (LMK-01). No look follows a pass that could not read a
-    /// transcript, which may hold a run's last lines.
+    /// too (LMK-01). No look follows a pass that was the first to fail to
+    /// read a transcript, whose last lines the next pass may read.
     fn poll(&mut self) {
-        let all_read = self.read_transcripts();
-        if all_read && self.ends.ready() {
+        let read = self.read_transcripts();
+        if read && self.ends.ready() {
             self.record_run_ends(run_ends::TRIED_AGAIN);
         }
         if self.closed.elapsed() >= self.close_every {
@@ -397,8 +401,11 @@ impl Running {
     }
 
     /// Ingests what each transcript gained, and reads the tool-use ids
-    /// of the lines it read. Whether each was read: none failed in a way
-    /// the next read may mend.
+    /// of the lines it read. Whether the pass counts as read: each
+    /// transcript that failed in a way the next read may mend had failed
+    /// in the pass before too. One that fails twice in a row holds nothing
+    /// back, or one that never reads would hold back every run end; its
+    /// failures are audited.
     fn read_transcripts(&mut self) -> bool {
         let transcripts = self.transcripts();
         let new = transcripts
@@ -418,7 +425,7 @@ impl Running {
             served: served_elsewhere(&self.capture.home, &transcripts),
             ..self.capture.inputs.clone()
         };
-        let mut all_read = true;
+        let mut unread = BTreeSet::new();
         for path in transcripts {
             let read = ingest_live(
                 &self.capture.home,
@@ -438,12 +445,18 @@ impl Running {
                     self.audit_ingested(&ingested);
                 }
                 Ok(None) => {}
-                Err(e) => all_read &= !self.failed(&path, &e),
+                Err(e) => {
+                    if self.failed(&path, &e) {
+                        unread.insert(path.clone());
+                    }
+                }
             }
             self.read_line_fields(&path);
         }
+        let read = unread.is_subset(&self.unread);
+        self.unread = unread;
 
-        all_read
+        read
     }
 
     /// Closes each run seat's open segment (REC-19), and merges what has
