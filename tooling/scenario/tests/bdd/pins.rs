@@ -59,6 +59,23 @@ fn person_adds_a_pin(w: &mut World, text: String) -> Result<(), String> {
     ))
 }
 
+/// Sets the intent of the principal's personal room, the one room a node
+/// has from its start, and returns the room's id.
+fn set_intent(w: &mut World, text: &str) -> Result<String, String> {
+    // Start the node, so its personal room is there to name.
+    run_core_at_terminal(w, &["pin", "list"])?;
+    let (_, node, _) = recorded_acts(w)?;
+    let room = node.personal_room().to_string();
+    succeeds(w, &["intent", "set", &room, text])?;
+
+    Ok(room)
+}
+
+#[when(regex = r#"^the person runs "parinn intent set" with the text "([^"]*)"$"#)]
+fn person_sets_an_intent(w: &mut World, text: String) -> Result<(), String> {
+    set_intent(w, &text).map(drop)
+}
+
 #[when(regex = r#"^the repository's "\.parinn\.toml" declares a pin with the text "([^"]*)"$"#)]
 fn repository_declares_a_pin(w: &mut World, text: String) -> Result<(), String> {
     let git = w.home.join(".git");
@@ -405,9 +422,7 @@ fn one_pin_of_each_type(w: &mut World, listed: String) -> Result<(), String> {
     regex = r#"^a room of the run whose owner set an intent, stored as its pin of type "intent"$"#
 )]
 fn an_intent_its_owner_set(w: &mut World) -> Result<(), String> {
-    let (_, node, _) = recorded_acts(w)?;
-    let room = node.personal_room().to_string();
-    succeeds(w, &["intent", "set", &room, &text_of("intent")])?;
+    let room = set_intent(w, &text_of("intent"))?;
     match administration::pin::intent_of(&pins(w)?, &room) {
         Some(intent) if intent.text == text_of("intent") => Ok(()),
         other => Err(format!("the room's intent is {other:?}")),

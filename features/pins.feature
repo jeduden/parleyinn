@@ -17,6 +17,7 @@ Feature: Pins (PIN)
       | mode        | action                                                                                     | qualifying |
       | automation  | the person runs "parinn pin add"                                                            | 1          |
       | interactive | the person runs "parinn pin add"                                                            | 1          |
+      | automation  | the person runs "parinn intent set"                                                         | 1          |
       | interactive | the repository's ".parinn.toml" declares a pin                                              | 0          |
       | automation  | a harness skill calls the MCP tool "pin_candidate_propose"                                 | 0          |
       | automation  | the person's configuration declares a pin and a widening principal act recorded its digest | 1          |
