@@ -191,18 +191,18 @@ index.
 
 ## Phase 8: Refused segments are recorded
 
-A segment of an unsupported version, or with a second event at one
-(writer, seq), is refused, audited, recorded once and left unchanged.
-REC-21, PEER-10 in part, ADM-05's refusals.
+A segment of an unsupported version is refused, audited, recorded once
+and left unchanged, and `parinn verify` reports a second event at one
+(writer, seq). REC-21, PEER-10 in part, ADM-05's refusals.
 
-Done: `@REC-21` passes under cucumber. A store of a newer or older schema
-version, and a segment of another format version, are refused, audited,
-counted and left unchanged, by unit tests over every command that opens
-the store and a hook handler. `parinn verify` reports a refused second
-event at one (writer, seq) as `refused` without marking the writer, by
-unit tests. Nothing brings a second history in yet, so the segment
-refusal event of that reason (REC-21) lands with phase 10's restore.
-`@ADM-05` and `@PEER-10` stay `@pending`, waiting as the rows above say.
+Done: `@REC-21` passes under cucumber. Unit tests prove the rest. Every
+command that opens a store of a newer or older schema version, and every
+hook handler, refuses it, audits and counts that, and leaves it unchanged.
+`parinn verify` reports a refused second event at one (writer, seq) as
+`refused` and marks no writer. Nothing brings a second history in before
+phase 10's restore, so recording that refusal as an event (REC-21) moved
+there. `@ADM-05` and `@PEER-10` stay `@pending`, waiting as the rows above
+say.
 
 ## Phase 9: Merge closed segments
 

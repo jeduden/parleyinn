@@ -53,9 +53,9 @@ summary: >-
   sealed prefix is a **sealed range**. A refused segment is recorded as a
   structural event in this node's device seat, the **segment refusal event**,
   once per writer and reason (REC-21). Each segment has a **format version**
-  (REC-21), the store a **schema version** (ADM-05, ADM-11). A node refuses a
-  store of another version (ADM-05), and refuses and audits any unsupported
-  segment version (REC-21).
+  (REC-21), the store a **schema version** (ADM-05, ADM-11). A node refuses
+  and audits a store of another version (ADM-05) and a segment of an
+  unsupported one (REC-21).
 - **Seal**: A seat key's signature, two for a long-term seal, over its
   writer id, a seq and the chain head there (REC-18), made where that key
   lives (REC-19). Newer events are unsigned.
