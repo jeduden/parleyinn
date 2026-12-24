@@ -13,6 +13,7 @@ use store::Store;
 use crate::AdminError;
 use crate::act::{self, Recorded};
 use crate::node::Node;
+use crate::quarantine;
 
 /// The act's name in the record.
 pub const ADD: &str = "pin_add";
@@ -218,9 +219,11 @@ pub fn declared(settings: &serde_json::Value) -> Vec<Declared> {
 ///
 /// Fails when the store does.
 pub fn acts(store: &Store, node: &Node) -> Result<Vec<Recorded>, AdminError> {
+    // A purge records its tombstone in the personal room's device seat.
+    let devices = quarantine::device_writers(store, node.personal_room())?;
     let mut found = Vec::new();
     for (_, writer) in node.device_seats(store)? {
-        found.extend(act::acts_in(store, writer)?);
+        found.extend(act::acts_in(store, &devices, writer)?);
     }
 
     Ok(found)

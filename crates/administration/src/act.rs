@@ -30,6 +30,7 @@ use store::{NewEvent, Store};
 
 use crate::AdminError;
 use crate::node::Node;
+use crate::purge::kept;
 use crate::quarantine::{self, Selector};
 
 /// The principal surface every act here is taken at: the CLI at a
@@ -334,26 +335,29 @@ pub struct Recorded {
 ///
 /// Fails when the store does.
 pub fn acts(store: &Store, node: &Node) -> Result<Vec<Recorded>, AdminError> {
-    acts_in(store, node.device_writer())
+    let devices = quarantine::device_writers(store, node.personal_room())?;
+
+    acts_in(store, &devices, node.device_writer())
 }
 
-/// The principal acts in `writer`, in seq order.
+/// The principal acts in `writer`, in seq order, a purged one holding
+/// what the tombstones of `devices` keep of it (ADM-07).
 ///
 /// # Errors
 ///
 /// Fails when the store does.
-pub fn acts_in(store: &Store, writer: WriterId) -> Result<Vec<Recorded>, AdminError> {
-    let log = store.log(writer)?;
-
-    Ok(log
+pub fn acts_in(
+    store: &Store,
+    devices: &[WriterId],
+    writer: WriterId,
+) -> Result<Vec<Recorded>, AdminError> {
+    Ok(kept::acts(store, devices, writer)?
         .into_iter()
-        .filter(|s| s.link.header.kind == EventKind::PrincipalAct)
-        .filter_map(|s| {
-            let content = s.content?;
+        .filter_map(|(seq, content)| {
             let name = content.get("act")?.as_str()?.to_owned();
             Some(Recorded {
-                writer: s.link.header.address.writer,
-                seq: s.link.header.address.seq,
+                writer,
+                seq,
                 class: class_of(&name),
                 name,
                 content,
