@@ -446,7 +446,7 @@ fn a_join_naming_no_ask_of_this_nodes_principal_for_that_run_and_room_adds_no_ro
 }
 
 #[test]
-fn a_subagents_join_naming_no_seat_its_main_run_joined_that_room_with_adds_none() {
+fn a_subagents_join_naming_no_seat_a_run_joined_that_room_with_on_an_ask_adds_none() {
     let mut f = fixture();
     let other = f
         .node
@@ -481,7 +481,7 @@ fn a_subagents_join_naming_no_seat_its_main_run_joined_that_room_with_adds_none(
     let whole = f.forge(&own(&f), content_under(room, subagent, main.seat));
     let joined = f.joined_by(subagent);
     let joined: Vec<SeatId> = joined.iter().map(|j| j.seat).collect();
-    assert_eq!(joined, [whole], "one naming the main run's seat does");
+    assert_eq!(joined, [whole], "one naming such a seat does");
 }
 
 #[test]
@@ -489,7 +489,8 @@ fn a_join_that_does_not_read_or_names_another_room_adds_none() {
     let mut f = fixture();
     let main = f.join(f.created.clone()).seat;
     let (room, seat) = (f.created.room, f.subagent().seat);
-    // The run could join on either, so a join naming both is refused for that.
+    // An ask for a subagent's run seat is forged, as no command records one:
+    // each join alone then adds a seat, so one naming both is refused for that.
     let ask = f.ask_in(f.created.writer, room, seat);
     let personal = f.node.personal_room();
     let wholes = [content(room, seat, ask), content_under(room, seat, main)];

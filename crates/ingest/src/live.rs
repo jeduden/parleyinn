@@ -107,13 +107,11 @@ impl RunSeats {
     #[must_use]
     pub fn subagents_to_join(&self) -> Vec<(RunKey, RoomId)> {
         let mut found = Vec::new();
-        let of_mains = self.joined.keys().filter(|(run, _)| run.agent_id.is_none());
-        for (main, room) in of_mains {
-            let subagents = self
-                .seats
-                .keys()
-                .filter(|run| run.agent_id.is_some() && run.main_run() == *main);
-            let places = subagents.map(|run| (run.clone(), *room));
+        // No run's main run is a subagent's, and a main run that joined is
+        // among those that have.
+        for (main, room) in self.joined.keys() {
+            let of_main = self.seats.keys().filter(|run| run.main_run() == *main);
+            let places = of_main.map(|run| (run.clone(), *room));
             found.extend(places.filter(|place| !self.joined.contains_key(place)));
         }
 

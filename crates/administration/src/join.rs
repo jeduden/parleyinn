@@ -305,6 +305,11 @@ pub fn joined_seats(
 /// each other join of the record cannot be. No one can tell whose run
 /// joined with it, so a caller that goes on without it counts it (I6).
 ///
+/// A subagent's join adds a seat under any main run's seat in that room
+/// that joined on an ask: the record is not asked whether that run is its
+/// own harness session's main run. The MCP server that records the join
+/// picks that one, through `RunSeats::join_under` of live ingest.
+///
 /// # Errors
 ///
 /// Fails when the store does.
