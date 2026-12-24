@@ -12,6 +12,7 @@
 
 use std::io::Write;
 
+use administration::AdminError;
 use administration::act::Act;
 use administration::quarantine::{QuarantineSet, Selector, device_writers};
 use audit::entry::Occurrence;
@@ -188,7 +189,7 @@ fn changed(
 ) -> Result<String, Failure> {
     let mut taking = Taking::open(ctx).map_err(plain)?;
     let selector = selector_of(&mut taking, wanted).map_err(plain)?;
-    if !add && !holds(&taking, &selector) {
+    if !add && !holds(&taking, &selector).map_err(plain)? {
         return Err(plain("no quarantine holds that selector"));
     }
     let chosen = selector.clone();
@@ -223,12 +224,13 @@ fn unnoted(e: impl std::fmt::Display) -> Failure {
     ))
 }
 
-/// Whether the quarantine set `taking` holds has `selector` in force.
-fn holds(taking: &Taking, selector: &Selector) -> bool {
-    let devices = device_writers(&taking.store, taking.node.personal_room()).unwrap_or_default();
+/// Whether the quarantine set `taking` holds has `selector` in force; an
+/// error when the set cannot be read (I6).
+fn holds(taking: &Taking, selector: &Selector) -> Result<bool, AdminError> {
+    let devices = device_writers(&taking.store, taking.node.personal_room())?;
+    let set = QuarantineSet::load(&taking.store, &devices)?;
 
-    QuarantineSet::load(&taking.store, &devices)
-        .is_ok_and(|set| set.active().iter().any(|a| a.selector == *selector))
+    Ok(set.active().iter().any(|a| a.selector == *selector))
 }
 
 /// The quarantine set the home holds, starting the node when it never
