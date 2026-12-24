@@ -49,10 +49,7 @@ summary: >-
   it, and it is counted, as a dropped operation (I6), as
   `redaction_scan_limited`, not `redactions`. In a transcript line only the
   string that reaches it is replaced; a string of a streamed line too long to
-  be held whole (SEC-05) counts as reaching it too when it has more matches
-  than SEC-05 allows memory for, when one redaction rule reads it again more
-  than eight times over, or when a redaction rule cannot be walked over it
-  (ADR-2612231630). The count
+  be held whole reaches it in three more cases, which SEC-05 names. The count
   covers each text written to the record, the audit log or the log; a text
   only hashed or compared is not counted. I9's defined
   budgets are these named budgets and limits;
