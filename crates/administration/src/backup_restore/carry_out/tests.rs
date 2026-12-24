@@ -268,6 +268,31 @@ fn a_node_that_reinstated_a_backup_is_itself_backed_up_and_reinstated() {
 }
 
 #[test]
+fn a_node_whose_identity_changed_is_reinstated_under_both_its_keys() {
+    let (mut a, mut b) = (fixture("a"), fixture("b"));
+    restored(&mut a, &b.copy());
+    let first = b.node.device_writer();
+    b.moves_to("another machine");
+    let run = b.run_seat(1).writer;
+    b.write(run, "after the change");
+    let copy = b.copy();
+    verify_copy(&copy.store).unwrap();
+
+    let done = restored(&mut a, &copy);
+
+    assert_eq!(
+        done.arrivals.len(),
+        2,
+        "the new device seat's and the run's"
+    );
+    let origins = origin::derive(&a.store, &a.node.device().public()).unwrap();
+    for writer in [first, b.node.device_writer(), b.ingest.writer, run] {
+        assert_eq!(origins[&writer], Origin::Peer);
+    }
+    assert_eq!(origins[&a.ingest.writer], Origin::Ingested);
+}
+
+#[test]
 fn a_home_that_would_not_verify_is_left_as_it_was() {
     let (mut a, b) = (fixture("a"), fixture("b"));
     a.sql(&format!(
