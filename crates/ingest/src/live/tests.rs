@@ -1,8 +1,11 @@
 use std::path::PathBuf;
 
+use administration::act::{Act, record_in};
+use administration::join::{ask_at, joined_seats};
 use key::certificate::SeatCertificate;
 use key::random::OsEntropy;
 use record::event::EventKind;
+use record::id::SeatId;
 use serde_json::{Value, json};
 use testkit::TempDir;
 
@@ -615,4 +618,130 @@ fn a_rewritten_transcript_whose_purged_lines_keep_their_uuid_is_ingested_live() 
 
     assert!(rewritten.new_generation);
     assert_eq!((rewritten.refused, rewritten.events), (1, 1));
+}
+
+/// A node whose MCP server holds the run seat of [`SESSION`]'s main run,
+/// and the seat this node holds in a room its principal created.
+struct Asked {
+    _dir: TempDir,
+    store: Store,
+    node: Node,
+    seats: RunSeats,
+    created: store::StoredSeat,
+}
+
+fn asked() -> Asked {
+    let dir = TempDir::new().unwrap();
+    let home = home(&dir);
+    let path = main_transcript(&dir, &line(1));
+    let mut seats = RunSeats::default();
+    ingest(&home, &path, &mut seats, None).unwrap();
+    let mut store = Store::open(&home.store()).unwrap();
+    let node = Node::find(&home, &store).unwrap();
+    let created = node
+        .create_room(&home, &mut store, "release", &mut OsEntropy)
+        .unwrap();
+
+    Asked {
+        _dir: dir,
+        store,
+        node,
+        seats,
+        created,
+    }
+}
+
+impl Asked {
+    /// The writer and the seat of the run seat held.
+    fn held(&self) -> (WriterId, SeatId) {
+        let [(_, writer)] = &self.seats.runs()[..] else {
+            panic!("one run seat is held");
+        };
+
+        (*writer, self.store.seat(*writer).unwrap().unwrap().seat)
+    }
+
+    /// An ask, recorded, for the run seat `seat` to join the created
+    /// room.
+    fn ask(&mut self, seat: SeatId) -> Ask {
+        let act = Act::JoinAsk {
+            room: self.created.room,
+            personal_room_seat: seat,
+        };
+        let writer = self.created.writer;
+        let at = record_in(&mut self.store, writer, &act, &mut OsEntropy).unwrap();
+
+        ask_at(&self.store, &self.node, at).unwrap().unwrap()
+    }
+
+    fn join(&mut self, ask: &Ask) -> Result<Option<JoinedSeat>, IngestError> {
+        self.seats
+            .join(&mut self.store, &self.node, ask, &mut OsEntropy)
+    }
+}
+
+#[test]
+fn a_run_joins_with_a_new_seat_key_when_its_run_seat_is_held_here() {
+    let mut a = asked();
+    let (run, seat) = a.held();
+    assert!(a.seats.holds(a.node.personal_room(), seat));
+    let ask = a.ask(seat);
+
+    let joined = a.join(&ask).unwrap().unwrap();
+
+    assert_eq!(
+        (joined.room, joined.personal_room_seat),
+        (a.created.room, seat)
+    );
+    assert_ne!(joined.writer, run, "a seat key of its own (LANE-23)");
+    let found = joined_seats(&a.store, &a.node, &[seat].into()).unwrap();
+    assert_eq!(found, [joined]);
+    assert_eq!(a.seats.runs().len(), 1, "it still holds one run");
+    let rows = a.store.ingested_runs().unwrap();
+    assert_eq!(rows.len(), 1, "no table maps the run to the seat");
+}
+
+#[test]
+fn a_run_joins_a_room_once_however_often_it_is_asked() {
+    let mut a = asked();
+    let (_, seat) = a.held();
+    let (first, second) = (a.ask(seat), a.ask(seat));
+    a.join(&first).unwrap().unwrap();
+
+    assert_eq!(a.join(&second).unwrap(), None);
+    assert_eq!(a.join(&first).unwrap(), None);
+    let found = joined_seats(&a.store, &a.node, &[seat].into()).unwrap();
+    assert_eq!(found.len(), 1);
+}
+
+#[test]
+fn an_ask_naming_a_run_seat_not_held_here_joins_no_run() {
+    let mut a = asked();
+    let elsewhere = SeatId::derive(&a.node.personal_room(), &[7; 32]);
+    assert!(!a.seats.holds(a.node.personal_room(), elsewhere));
+    let ask = a.ask(elsewhere);
+    let seats = a.store.seats().unwrap();
+
+    assert_eq!(a.join(&ask).unwrap(), None);
+    assert_eq!(a.store.seats().unwrap(), seats);
+}
+
+struct Dry;
+
+impl Entropy for Dry {
+    fn fill(&mut self, _buf: &mut [u8]) -> Result<(), key::KeyError> {
+        Err(key::KeyError::Entropy("no entropy".to_owned()))
+    }
+}
+
+#[test]
+fn a_join_that_fails_is_returned_and_can_be_tried_again() {
+    let mut a = asked();
+    let (_, seat) = a.held();
+    let ask = a.ask(seat);
+
+    let failed = a.seats.join(&mut a.store, &a.node, &ask, &mut Dry);
+
+    assert!(matches!(failed, Err(IngestError::Key(_))), "{failed:?}");
+    assert!(a.join(&ask).unwrap().is_some());
 }

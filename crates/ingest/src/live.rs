@@ -22,10 +22,11 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use administration::home::Home;
+use administration::join::{self, Ask, JoinedSeat};
 use administration::node::Node;
 use key::random::Entropy;
 use key::signing::SeatKey;
-use record::id::WriterId;
+use record::id::{RoomId, SeatId, WriterId};
 use redaction::Redactor;
 use store::source::prefix_digest;
 use store::{Position, Store};
@@ -34,13 +35,16 @@ use crate::observed::Observed;
 use crate::run::{Defaults, RunKey};
 use crate::{IngestError, Ingested, Inputs, read, reading};
 
-/// The run seats of the runs one MCP server serves, by run, each key
-/// held here alone: never written to the key store, a file, a log or any
-/// output (SEC-10). A key is lost with the server, so a run it serves
-/// again after a restart goes on in a new run seat.
+/// The run seats of the runs one MCP server serves, each key held here
+/// alone: never written to the key store, a file, a log or any output
+/// (SEC-10). A key is lost with the server, so a run it serves again
+/// after a restart goes on in a new run seat.
 #[derive(Default)]
 pub struct RunSeats {
+    /// Each run's seat in the personal room.
     seats: BTreeMap<RunKey, SeatKey>,
+    /// The seat each run joined another room with (LANE-23).
+    joined: BTreeMap<(RunKey, RoomId), SeatKey>,
 }
 
 impl std::fmt::Debug for RunSeats {
@@ -51,6 +55,56 @@ impl std::fmt::Debug for RunSeats {
 }
 
 impl RunSeats {
+    /// Whether a run's seat in the personal room `personal_room` is
+    /// `seat`, its key held here.
+    #[must_use]
+    pub fn holds(&self, personal_room: RoomId, seat: SeatId) -> bool {
+        self.holder(personal_room, seat).is_some()
+    }
+
+    /// The run whose seat in the personal room `personal_room` is `seat`,
+    /// if its key is held here.
+    fn holder(&self, personal_room: RoomId, seat: SeatId) -> Option<&RunKey> {
+        self.seats
+            .iter()
+            .find(|(_, key)| SeatId::derive(&personal_room, key.public().as_bytes()) == seat)
+            .map(|(run, _)| run)
+    }
+
+    /// Joins the run whose run seat `ask` names to the room it names
+    /// (LANE-23): with a new seat key, held here alone from then on, whose
+    /// seat certificate, join request and join `store` records at once.
+    /// None when no run holds that run seat here, or when the run joined
+    /// the room already.
+    ///
+    /// # Errors
+    ///
+    /// Fails, recording nothing, when the key cannot be minted or the
+    /// store fails.
+    pub fn join(
+        &mut self,
+        store: &mut Store,
+        node: &Node,
+        ask: &Ask,
+        entropy: &mut dyn Entropy,
+    ) -> Result<Option<JoinedSeat>, IngestError> {
+        let holder = self.holder(node.personal_room(), ask.personal_room_seat);
+        let Some((run, writer)) = holder.and_then(|run| Some((run.clone(), self.writer(run)?)))
+        else {
+            return Ok(None);
+        };
+        let place = (run, ask.room);
+        if self.joined.contains_key(&place) {
+            return Ok(None);
+        }
+        let key = SeatKey::mint(entropy).map_err(IngestError::Key)?;
+        let joined =
+            join::record(store, node, &key, writer, ask, entropy).map_err(IngestError::Admin)?;
+        self.joined.insert(place, key);
+
+        Ok(Some(joined))
+    }
+
     /// The writer of the run seat `run` holds here, if it holds one.
     #[must_use]
     pub fn writer(&self, run: &RunKey) -> Option<WriterId> {
