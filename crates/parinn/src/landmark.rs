@@ -68,19 +68,12 @@ pub(crate) fn landmark(
             let _ = writeln!(stderr, "parinn landmark list: audit an unread run end: {e}");
         }
     }
-    for (count, what) in [
-        (
-            listed.unread,
-            "recorded run ends do not read and close no span",
-        ),
-        (
-            listed.purged,
-            "purged transcript lines start and name no span",
-        ),
-    ] {
-        if count > 0 {
-            let _ = writeln!(stderr, "parinn landmark list: {count} {what}");
-        }
+    if listed.unread > 0 {
+        let _ = writeln!(
+            stderr,
+            "parinn landmark list: {} recorded run ends do not read and close no span",
+            listed.unread
+        );
     }
 
     written(writeln!(stdout, "{}", shown(&listed, as_json)), stderr)
@@ -145,7 +138,8 @@ fn quarantined(span: &Span, quarantine: &Quarantine<'_>) -> Result<usize, AdminE
     Ok(held)
 }
 
-/// The list as printed: one object, or a line for each span.
+/// The list as printed: one object, or a line for each span and one for
+/// the purged transcript lines, where there are any.
 fn shown(listed: &Listed, as_json: bool) -> String {
     let spans = &listed.spans;
     let address = |span: &Span, seq| Address::new(span.writer, seq).to_string();
@@ -170,11 +164,7 @@ fn shown(listed: &Listed, as_json: bool) -> String {
             .collect();
         return json!({"spans": spans, "purged_transcript_lines": listed.purged}).to_string();
     }
-    if spans.is_empty() {
-        return "no span is listed".to_owned();
-    }
-
-    spans
+    let mut lines: Vec<String> = spans
         .iter()
         .map(|(s, quarantined)| {
             let held = match quarantined {
@@ -191,8 +181,19 @@ fn shown(listed: &Listed, as_json: bool) -> String {
                 if s.closed { "closed" } else { "open" },
             )
         })
-        .collect::<Vec<_>>()
-        .join("\n")
+        .collect();
+    if spans.is_empty() {
+        lines.push("no span is listed".to_owned());
+    }
+    match listed.purged {
+        0 => {}
+        1 => lines.push("1 purged transcript line starts and names no span".to_owned()),
+        n => lines.push(format!(
+            "{n} purged transcript lines start and name no span"
+        )),
+    }
+
+    lines.join("\n")
 }
 
 #[cfg(test)]

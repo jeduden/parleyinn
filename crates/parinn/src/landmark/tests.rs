@@ -42,6 +42,17 @@ fn each_span_is_shown_with_its_range_start_and_state() {
         )
     );
     assert_eq!(shown(&listed(Vec::new()), false), "no span is listed");
+    let purged = Listed {
+        purged: 1,
+        ..listed(vec![(span(true), 0)])
+    };
+    assert_eq!(
+        shown(&purged, false),
+        format!(
+            "<field:4107f4f6> {writer}:1-3 user_turn closed\n\
+             1 purged transcript line starts and names no span"
+        )
+    );
     let json: serde_json::Value =
         serde_json::from_str(&shown(&listed(vec![(span(true), 0)]), true)).unwrap();
     assert_eq!(
@@ -234,11 +245,11 @@ fn a_purged_line_s_lost_marks_are_said() {
     let (code, out, err) = process.invoke(&["landmark", "list"], &DEV);
 
     assert_eq!(code, crate::EXIT_OK, "{err}");
-    assert_eq!(out, "no span is listed\n");
     assert_eq!(
-        err,
-        "parinn landmark list: 2 purged transcript lines start and name no span\n"
+        out,
+        "no span is listed\n2 purged transcript lines start and name no span\n"
     );
+    assert_eq!(err, "");
 }
 
 /// A node whose device seat holds a run end that does not read.
