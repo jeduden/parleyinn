@@ -21,6 +21,23 @@ fn the_counts_of_a_room_hold_the_run_that_joined_it() {
 }
 
 #[test]
+fn the_counts_of_a_room_leave_out_a_run_whose_writer_has_no_seat() {
+    let mut j = Joining::new();
+    let unseated = store::IngestedRun {
+        writer: record::id::WriterId::derive(&[9; 32]),
+        path: "/t/s3.jsonl".to_owned(),
+        harness_session: "s3".to_owned(),
+        agent_id: None,
+    };
+    j.store.add_run(&unseated).unwrap();
+    let mut server = j.server(RUN);
+
+    let personal = bound(&mut server, "stat_list", json!({"scope": "room"}));
+
+    assert_eq!(envelope_of(&personal)["structural"]["runs"], 1);
+}
+
+#[test]
 fn a_request_to_join_a_room_is_served_to_the_run_that_made_the_call() {
     let mut j = Joining::new();
     let mut server = j.server(RUN);
