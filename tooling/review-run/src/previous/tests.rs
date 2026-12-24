@@ -670,7 +670,7 @@ fn verdict_says_whether_the_earlier_review_stands_for_this_head() {
 }
 
 #[test]
-fn verdict_refuses_a_wrong_command_line_and_names_a_dispatch_it_cannot_read() {
+fn verdict_refuses_a_wrong_command_line_and_names_a_file_it_cannot_read() {
     let (dir, at, now) = kept_review();
     let none = dir.path().join("none.json").display().to_string();
     fs::write(&none, r#"{"comments":[],"refused":0}"#).unwrap();
@@ -707,19 +707,29 @@ fn verdict_refuses_a_wrong_command_line_and_names_a_dispatch_it_cannot_read() {
         assert_eq!((code, out.as_str()), (EXIT_USAGE, ""), "{bad:?}");
         assert!(err.contains(why), "{err}");
     }
-    let (code, _, err) = run_with(&[
-        "verdict",
-        "--dir",
-        &at,
-        "--head",
-        HEAD,
-        "--dispatch",
-        "/nonexistent",
-        "--rulings",
-        &none,
-    ]);
-    assert_eq!(code, EXIT_FAILURE);
-    assert!(err.contains("read /nonexistent"), "{err}");
+    let gone = dir.path().join("gone.json").display().to_string();
+    for (dispatch, rulings) in [(&gone, &none), (&now, &gone)] {
+        assert_eq!(
+            run_with(&[
+                "verdict",
+                "--dir",
+                &at,
+                "--head",
+                HEAD,
+                "--dispatch",
+                dispatch,
+                "--rulings",
+                rulings,
+            ]),
+            (
+                EXIT_FAILURE,
+                String::new(),
+                format!(
+                    "review-run previous: read {gone}: No such file or directory (os error 2)\n"
+                )
+            )
+        );
+    }
 }
 
 #[test]
