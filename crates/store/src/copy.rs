@@ -1,14 +1,18 @@
 //! A consistent copy of the store (ADM-06): `store.db`, the search index
 //! and the payloads the copied events name, as they stood at one moment.
-//! Writers wait while it is made. Each database is written afresh by
-//! `VACUUM INTO`, so no freed page, and nothing a purge erased, goes
-//! with it (SEC-31). It holds no key: the store keeps none (SEC-10).
+//! Writers wait while both databases are copied, not while most payloads
+//! are: those held when the copy starts are copied before, and under the
+//! write lock those written since are added and those purged since
+//! removed. Each database is written afresh by `VACUUM INTO`, so no
+//! freed page, and nothing a purge erased, goes with it (SEC-31). It
+//! holds no key: the store keeps none (SEC-10).
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::io;
 use std::path::Path;
 
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OpenFlags, params};
 
 use crate::payload::{OsDisk, Payloads};
 use crate::search_index;
@@ -18,8 +22,7 @@ use crate::{BUSY, Store, StoreError, create_owner_only};
 const STORE: &str = "store.db";
 
 /// Every payload an event names.
-const NAMED: &str =
-    "SELECT DISTINCT payload FROM events WHERE payload IS NOT NULL ORDER BY payload";
+const NAMED: &str = "SELECT payload FROM events WHERE payload IS NOT NULL";
 
 impl Store {
     /// Copies the store into the directory `dir`, which holds none of
@@ -39,31 +42,47 @@ impl Store {
         dir: &Path,
         meanwhile: impl FnOnce() -> Result<(), E>,
     ) -> Result<(), E> {
-        let lock = self.copy_under_lock(dir)?;
+        let payloads = Payloads::new(dir.join("payloads"), Box::new(OsDisk));
+        self.refuse_pending_purge()?;
+        self.copy_payloads(&names(&self.payloads)?, &payloads)?;
+        let lock = self.write_lock()?;
+        self.refuse_pending_purge()?;
+        self.copy_databases(dir)?;
+        self.settle_payloads(&dir.join(STORE), &payloads)?;
         meanwhile()?;
 
         Ok(lock.execute_batch("ROLLBACK").map_err(StoreError::from)?)
     }
 
-    /// Copies the store into `dir`, returning the connection that still
-    /// holds the write lock.
-    fn copy_under_lock(&self, dir: &Path) -> Result<Connection, StoreError> {
-        // Writers wait for this second connection's write lock, so the
-        // store, the index and the payloads are of one moment.
-        let lock = Connection::open(self.conn.path().unwrap_or_default())?;
-        lock.busy_timeout(BUSY)?;
-        lock.execute_batch("BEGIN IMMEDIATE")?;
+    /// Fails while a purge is pending: a file may still hold what it
+    /// erased.
+    fn refuse_pending_purge(&self) -> Result<(), StoreError> {
         if self.purge_pending()? {
             return Err(StoreError::PurgePending);
         }
-        let store = dir.join(STORE);
-        self.vacuum_into("main", &store)?;
+
+        Ok(())
+    }
+
+    /// A second connection holding the store's write lock, which every
+    /// writer waits for until it rolls back or closes.
+    fn write_lock(&self) -> Result<Connection, StoreError> {
+        let lock = Connection::open(self.conn.path().unwrap_or_default())?;
+        lock.busy_timeout(BUSY)?;
+        lock.execute_batch("BEGIN IMMEDIATE")?;
+
+        Ok(lock)
+    }
+
+    /// Copies the store's database into `dir`, and the search index's
+    /// when it is attached.
+    fn copy_databases(&self, dir: &Path) -> Result<(), StoreError> {
+        self.vacuum_into("main", &dir.join(STORE))?;
         if search_index::attached(&self.conn)? {
             self.vacuum_into(search_index::SCHEMA_NAME, &dir.join(search_index::FILE))?;
         }
-        self.copy_payloads(&store, &dir.join("payloads"))?;
 
-        Ok(lock)
+        Ok(())
     }
 
     /// Writes the database `schema` afresh into `file`, readable only
@@ -76,21 +95,42 @@ impl Store {
         self.conn
             .execute(&format!("VACUUM {schema} INTO ?1"), params![text])?;
 
-        fs::File::open(file)
+        // Windows syncs only a file that is open for writing.
+        fs::OpenOptions::new()
+            .write(true)
+            .open(file)
             .and_then(|f| f.sync_all())
             .map_err(StoreError::Io)
     }
 
-    /// Writes into `dir` each payload the store copied to `store` names.
-    fn copy_payloads(&self, store: &Path, dir: &Path) -> Result<(), StoreError> {
-        let copy = Connection::open(store)?;
+    /// Makes `payloads` hold what the events of the copied `store` name:
+    /// copies each one written since `payloads` was filled, and removes
+    /// each one purged since.
+    fn settle_payloads(&self, store: &Path, payloads: &Payloads) -> Result<(), StoreError> {
+        let copy = Connection::open_with_flags(store, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
         let mut statement = copy.prepare(NAMED)?;
-        let names = statement.query_map([], |r| r.get::<_, String>(0))?;
-        let payloads = Payloads::new(dir.to_path_buf(), Box::new(OsDisk));
+        let named: BTreeSet<String> = statement
+            .query_map([], |r| r.get(0))?
+            .collect::<Result<_, _>>()?;
+        let copied = names(payloads)?;
+        self.copy_payloads(named.difference(&copied), payloads)?;
+        for purged in copied.difference(&named) {
+            payloads.remove(purged).map_err(StoreError::Io)?;
+        }
+
+        Ok(())
+    }
+
+    /// Copies each payload of `names` that the store holds into
+    /// `payloads`.
+    fn copy_payloads<'a>(
+        &self,
+        names: impl IntoIterator<Item = &'a String>,
+        payloads: &Payloads,
+    ) -> Result<(), StoreError> {
         for name in names {
-            let name = name?;
-            match self.payloads.read(&name) {
-                Ok(bytes) => payloads.write(&name, &bytes).map_err(StoreError::Io)?,
+            match self.payloads.read(name) {
+                Ok(bytes) => payloads.write(name, &bytes).map_err(StoreError::Io)?,
                 Err(e) if e.kind() == io::ErrorKind::NotFound => {}
                 Err(e) => return Err(StoreError::Io(e)),
             }
@@ -98,6 +138,13 @@ impl Store {
 
         Ok(())
     }
+}
+
+/// The names of the payloads `payloads` holds.
+fn names(payloads: &Payloads) -> Result<BTreeSet<String>, StoreError> {
+    let names = payloads.names().map_err(StoreError::Io)?;
+
+    Ok(names.into_iter().collect())
 }
 
 #[cfg(test)]
