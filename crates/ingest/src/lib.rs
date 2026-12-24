@@ -240,6 +240,9 @@ pub enum IngestError {
     /// that kept no `uuid`, which a new transcript generation cannot
     /// refuse (REC-07).
     Waits { name: String },
+    /// The deadline of a look for run ends passed (ENG-03). What it read
+    /// is kept, and the next look goes on from there.
+    DeadlinePassed,
 }
 
 impl fmt::Display for IngestError {
@@ -288,6 +291,9 @@ impl fmt::Display for IngestError {
                 f,
                 "the rewritten transcript {name} waits for `parinn ingest`: a purged line of it keeps no `uuid`"
             ),
+            Self::DeadlinePassed => {
+                f.write_str("the deadline passed before every run end was looked for and recorded")
+            }
         }
     }
 }
@@ -304,7 +310,11 @@ impl std::error::Error for IngestError {
             Self::Admin(e) => Some(e),
             Self::Store(e) | Self::Partial { source: e, .. } => Some(e),
             Self::Unrecorded { appending, .. } => Some(appending.as_ref()),
-            Self::NotUtf8(_) | Self::Empty(_) | Self::Changed { .. } | Self::Waits { .. } => None,
+            Self::NotUtf8(_)
+            | Self::Empty(_)
+            | Self::Changed { .. }
+            | Self::Waits { .. }
+            | Self::DeadlinePassed => None,
         }
     }
 }

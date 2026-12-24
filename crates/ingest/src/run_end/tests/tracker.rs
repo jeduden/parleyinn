@@ -18,6 +18,8 @@ use crate::live::{RunSeats, ingest_live};
 use crate::spans::Start;
 use crate::spans::tests::log;
 
+mod deadline;
+
 /// The transcript line of `harness_session` making the `Agent` calls
 /// `ids`.
 fn agent_calls(harness_session: &str, ids: &[&str]) -> Value {
@@ -174,7 +176,13 @@ impl Held {
         entropy: &mut dyn Entropy,
     ) -> Result<bool, IngestError> {
         let harness_sessions = BTreeSet::from([harness_session.to_owned()]);
-        tracker.record(&mut self.store, &self.node, &harness_sessions, entropy)
+        tracker.record(
+            &mut self.store,
+            &self.node,
+            &harness_sessions,
+            entropy,
+            &|| false,
+        )
     }
 
     /// Has it look once, and again if a run end waits, which leaves none
@@ -409,7 +417,9 @@ fn a_harness_session_not_asked_for_is_not_ended_from_part_of_its_logs() {
     let part = held.record(&mut tracker, "s", &mut OsEntropy).unwrap();
     let both = BTreeSet::from(["s", "t"].map(str::to_owned));
     let whole = tracker
-        .record(&mut held.store, &held.node, &both, &mut OsEntropy)
+        .record(&mut held.store, &held.node, &both, &mut OsEntropy, &|| {
+            false
+        })
         .unwrap();
 
     assert_eq!((part, whole), (0, false), "none is recorded, none waits");

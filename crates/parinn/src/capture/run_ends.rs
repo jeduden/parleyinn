@@ -109,10 +109,13 @@ impl Running {
                 (store, node)
             }
         };
-        let waits =
-            self.ends
-                .tracker
-                .record(&mut store, &node, harness_sessions, &mut OsEntropy)?;
+        let waits = self.ends.tracker.record(
+            &mut store,
+            &node,
+            harness_sessions,
+            &mut OsEntropy,
+            &|| false,
+        )?;
         self.ends.open = Some((store, node));
 
         Ok(waits)

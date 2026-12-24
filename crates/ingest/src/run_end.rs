@@ -479,6 +479,15 @@ fn marked(event: &Stored) -> (Seq, Marks) {
     )
 }
 
+/// Fails once the deadline has `passed` (ENG-03).
+fn in_time(passed: &dyn Fn() -> bool) -> Result<(), IngestError> {
+    if passed() {
+        return Err(IngestError::DeadlinePassed);
+    }
+
+    Ok(())
+}
+
 /// What the MCP server keeps of the record to record run ends, so each
 /// event of its harness sessions' runs and of the node's device seats is
 /// read once, no other run's is read, and only the runs a gain can end,
@@ -522,24 +531,29 @@ impl Tracker {
         store: &Store,
         node: &Node,
         harness_sessions: &BTreeSet<String>,
-    ) -> Result<(), StoreError> {
+        passed: &dyn Fn() -> bool,
+    ) -> Result<(), IngestError> {
         for run in store.ingested_runs()? {
             if !harness_sessions.contains(&run.harness_session) {
                 continue;
             }
-            self.read_log(store, run.writer, &|_, _| true, &mut |tracker, _| {
-                tracker.cost.events_read += 1;
-            })?;
+            let mut take = |tracker: &mut Self, _: &Stored| tracker.cost.events_read += 1;
+            self.read_log(store, run.writer, &|_, _| true, &mut take, passed)?;
         }
 
-        self.read_devices(store, node)
+        self.read_devices(store, node, passed)
     }
 
     /// Takes in what each device seat of `node` gained: the run ends, and
     /// the start and end observations that `parinn ingest` recorded
     /// (REC-19). Nearly every event of a device seat is neither, and no
     /// other is parsed.
-    fn read_devices(&mut self, store: &Store, node: &Node) -> Result<(), StoreError> {
+    fn read_devices(
+        &mut self,
+        store: &Store,
+        node: &Node,
+        passed: &dyn Fn() -> bool,
+    ) -> Result<(), IngestError> {
         if self.devices.first() != Some(&node.device_writer()) {
             self.devices = device_writers(store, node)?;
         }
@@ -549,6 +563,7 @@ impl Tracker {
                 device,
                 &|kind, _| matches!(kind, EventKind::HookObservation | EventKind::RunEnd),
                 &mut |tracker, event| tracker.take_run_end(event),
+                passed,
             )?;
         }
 
@@ -556,15 +571,19 @@ impl Tracker {
     }
 
     /// Takes in what `writer`'s log gained of the events `keep` takes, a
-    /// page at a time, handing each to `take` too.
+    /// page at a time, handing each to `take` too. The deadline is looked
+    /// at before each page, and the next call goes on from the last one
+    /// taken in.
     fn read_log(
         &mut self,
         store: &Store,
         writer: WriterId,
         keep: &dyn Fn(EventKind, &Provenance) -> bool,
         take: &mut dyn FnMut(&mut Self, &Stored),
-    ) -> Result<(), StoreError> {
+        passed: &dyn Fn() -> bool,
+    ) -> Result<(), IngestError> {
         loop {
+            in_time(passed)?;
             let after = self.index.read(writer);
             let page = store.visit_page(writer, after, PAGE, keep, &mut |event| {
                 let (seq, marks) = marked(&event);
@@ -610,15 +629,17 @@ impl Tracker {
     ///
     /// # Errors
     ///
-    /// Fails when the store does, or no key can be drawn.
+    /// Fails when the store does, no key can be drawn, or the deadline has
+    /// `passed`; the next call goes on from what this one read.
     pub fn record(
         &mut self,
         store: &mut Store,
         node: &Node,
         harness_sessions: &BTreeSet<String>,
         entropy: &mut dyn Entropy,
+        passed: &dyn Fn() -> bool,
     ) -> Result<bool, IngestError> {
-        self.read(store, node, harness_sessions)?;
+        self.read(store, node, harness_sessions, passed)?;
         let (due, weighed) = self.index.due(harness_sessions, &self.recorded);
         self.cost.runs_weighed += weighed;
         let (again, first): (Vec<_>, Vec<_>) = due
@@ -627,6 +648,7 @@ impl Tracker {
         // The store appends a hundred events to a transaction; the next
         // read takes in those that are in.
         for ends in again.chunks(100) {
+            in_time(passed)?;
             let events = ends
                 .iter()
                 .map(|(_, end)| {
