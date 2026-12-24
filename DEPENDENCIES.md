@@ -83,7 +83,7 @@ executable, at the target of thirteen: `sha2`, `ed25519-dalek`,
 `libfuzzer-sys` serves the fuzz targets alone, in `fuzz/`, a cargo
 workspace of its own that the check above reads too, so it counts
 toward no limit. Its NCSA license is admitted for that one crate by an
-exception in [deny.toml](deny.toml), on the stakeholder's ruling of 19
+exception in [deny.toml](deny.toml), on the stakeholder's decision of 19
 October 2026, not by the allow-list. The executable's reach test,
 [crates/parinn/tests/reach.rs](crates/parinn/tests/reach.rs), fails the
 build when a crate links into it that its list does not allow, each

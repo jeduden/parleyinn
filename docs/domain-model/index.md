@@ -166,9 +166,9 @@ The review's words are engineering-tooling words too, described in
 - **Run list**: a review's file with one entry per agent run: its tokens, cost
   and why its answer was not taken.
 - **Run report**: the run list or the run logs as static HTML.
-- **Answer key, answer store**: a content hash of everything one review agent's
-  answer depends on, no ParleyInn, seat or signing key, and the directory of
-  accepted answers filed under such keys.
+- **Answer key, answer store**: a content hash, no ParleyInn, seat or signing
+  key, of everything one review agent's answer depends on, and the directory of
+  accepted answers filed under it.
 - **Stalled**: an agent whose gap came back in the tool's limit of resumes in a
   row, or a blocking finding kept in three reviews in a row on an unchanged
   file; a person acts on it.
@@ -181,8 +181,8 @@ The review's words are engineering-tooling words too, described in
 - **Review outcome**: what a review's agents decided, its verdict, summary and
   findings, each stakeholder ruling applied; **as raised**, before any.
 - **Dispatch**: the agents the review bundle chose for a change.
-- **Specialist report**: a specialist's findings and outcome, no run or forge
-  report.
+- **Specialist report**: a specialist's findings and outcome, no run report or
+  forge report.
 
 The run list's `verdict` and `attempt` are ENG-28 and ENG-32 tool fields under
 the engineering-tooling carve-out above.

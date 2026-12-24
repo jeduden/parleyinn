@@ -447,7 +447,7 @@ for the forge's CI to run, never as a pass or a failure.
 The review outcome a receipt carries MUST pass the default branch's decision
 code again over the reports beside it (ENG-28), and MUST count as the
 pull-request author's own word, never as a reviewer other than its author,
-until the stakeholder rules otherwise under ENG-21.
+until the stakeholder decides otherwise under ENG-21.
 It MUST refuse a receipt when an earlier result receipt it names is missing,
 and one that gives another answer for an input an earlier receipt answered.
 Each refusal and each gap MUST be counted and named with its reason (I6).
