@@ -690,9 +690,9 @@ jobs:
           path: ${{ runner.temp }}/suites/
           if-no-files-found: ${{ matrix.side == 'head' && 'error' || 'ignore' }}
 
-  # The rounds, sharded across runners: each shard interleaves both
-  # sides on its one runner and keeps the global alternation of which
-  # side goes first. Thirty rounds of ten samples a side in all.
+  # Thirty rounds of ten samples a side, sharded across runners: each
+  # shard interleaves both sides on its one runner, in two rounds with
+  # each side first once. Three overran the limit on a slow disk.
   benchmark-rounds:
     name: benchmark (shard ${{ matrix.shard }})
     needs: benchmark-suites
@@ -701,7 +701,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
     env:
       ROUNDS: 30
       SHARDS: ${{ strategy.job-total }}
@@ -739,9 +739,9 @@ jobs:
             exit 1
           fi
           for i in $(seq "$per"); do
-            round=$((SHARD * per + i))
+            # The side first turns each round, and from shard to shard.
             order="base head"
-            [ $((round % 2)) -eq 0 ] && order="head base"
+            [ $(((SHARD + i) % 2)) -eq 0 ] && order="head base"
             for side in $order; do
               bin="$head"
               [ "$side" = base ] && bin="$base"
