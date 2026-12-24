@@ -23,7 +23,7 @@ fn size_list_cases() -> Vec<Case> {
         case(
             "a file past its limit dropped from the size list",
             "ENG-34",
-            Injection::replace(SIZE_LIST, ".github/workflows/ci.yml 966\n", ""),
+            Injection::replace(SIZE_LIST, ".github/workflows/ci.yml 959\n", ""),
             scenario("ENG-34"),
             ".github/workflows/ci.yml holds 966 lines, past the limit of 500 for YAML",
         ),
@@ -32,7 +32,7 @@ fn size_list_cases() -> Vec<Case> {
             "ENG-34",
             Injection::replace(
                 SIZE_LIST,
-                ".github/workflows/ci.yml 966",
+                ".github/workflows/ci.yml 959",
                 ".github/workflows/ci.yml 930",
             ),
             scenario("ENG-34"),
@@ -43,7 +43,7 @@ fn size_list_cases() -> Vec<Case> {
             "ENG-34",
             Injection::replace(
                 SIZE_LIST,
-                ".github/workflows/ci.yml 966",
+                ".github/workflows/ci.yml 959",
                 ".github/workflows/ci.yml 970",
             ),
             scenario("ENG-34"),
@@ -54,8 +54,8 @@ fn size_list_cases() -> Vec<Case> {
             "ENG-34",
             Injection::replace(
                 SIZE_LIST,
-                ".github/workflows/ci.yml 966",
-                ".github/workflows/ci.yml 966\ntooling/drift/src/lib.rs 1200",
+                ".github/workflows/ci.yml 959",
+                ".github/workflows/ci.yml 959\ntooling/drift/src/lib.rs 1200",
             ),
             scenario("ENG-34"),
             "tooling/drift/src/lib.rs now fits its limit",
@@ -65,8 +65,8 @@ fn size_list_cases() -> Vec<Case> {
             "ENG-34",
             Injection::replace(
                 SIZE_LIST,
-                ".github/workflows/ci.yml 966",
-                ".github/workflows/ci.yml 966\ncrates/store/src/gone.rs 1100",
+                ".github/workflows/ci.yml 959",
+                ".github/workflows/ci.yml 959\ncrates/store/src/gone.rs 1100",
             ),
             scenario("ENG-34"),
             "crates/store/src/gone.rs is listed in tooling/engineering/oversize.txt but is gone",
