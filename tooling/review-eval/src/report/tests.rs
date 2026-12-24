@@ -49,6 +49,68 @@ fn a_finding_shaped_line_that_does_not_read_is_unread() {
 }
 
 #[test]
+fn a_finding_that_gives_its_severity_before_its_place_reads_as_the_finding_it_states() {
+    for (line, severity) in [
+        ("blocking — src/a.rs:3 — breaks I2 — lang-rust", BLOCKING),
+        ("- **Nit** — `src/a.rs:3-9` — breaks I2 — lang-rust", NIT),
+        (
+            "**Blocking:** — src/a.rs:3 — breaks I2 — lang-rust",
+            BLOCKING,
+        ),
+    ] {
+        let f = finding(line).unwrap_or_else(|| panic!("{line}"));
+        assert_eq!(
+            (f.path.as_str(), f.line, f.severity.as_str()),
+            ("src/a.rs", 3, severity),
+            "{line}"
+        );
+        assert_eq!(f.text, "breaks I2 — lang-rust", "{line}");
+        assert_eq!(f.raw, line);
+        assert!(!unread(line) && !dropped(line) && strict(line), "{line}");
+        assert_eq!(source_of(line), Some("lang-rust".to_owned()), "{line}");
+    }
+    // Another word there is another severity, as it is after the place.
+    assert!(other_severity("High — src/a.rs:3 — breaks I2 — lang-rust"));
+    // One that says there is no finding, or prose, is no severity.
+    for line in [
+        "read whole — src/a.rs:3 — sound",
+        "Blocking — none beyond src/a.rs:3",
+        "dropped — src/a.rs:3 — not a bug — lang-rust",
+        "none — src/a.rs:3 — nothing to add",
+    ] {
+        assert_eq!(finding(line), None, "{line}");
+    }
+}
+
+#[test]
+fn a_line_that_gives_its_severity_first_and_no_place_that_reads_is_unread() {
+    for line in [
+        "blocking — src/a.rs — no line — lang-rust",
+        "**Nit** — src/a.rs:x — no number",
+        "blocking — the hook panics",
+        "blocking — none of the callers waits — ENG-03",
+        "blocking: src/a.rs:3 — a hook panics — lang-rust",
+        "blocking src/a.rs:3 — a hook panics — lang-rust",
+        "blocking (ENG-03) — src/a.rs:3 — a hook panics",
+        "src/a.rs:3 — blocking: a hook panics — lang-rust",
+        "src/a.rs:3 — **blocking** (ENG-03) — a hook panics",
+    ] {
+        assert_eq!(finding(line), None, "{line}");
+        assert!(unread(line), "{line}");
+    }
+    for line in [
+        "**Blocking**",
+        "Blocking — none.",
+        "nit — **None** — nothing to add",
+        "Nits — two, both in tests",
+        "Nits at `src/a.rs:3` — both in tests",
+        "blocking calls stay off the hook path — sound",
+    ] {
+        assert!(!unread(line), "{line}");
+    }
+}
+
+#[test]
 fn a_line_range_reads_as_its_first_line() {
     let f = finding("- crates/x/src/a.rs:12-20 — blocking — an unwrap — ENG-16").unwrap();
     assert_eq!((f.path.as_str(), f.line), ("crates/x/src/a.rs", 12));
@@ -268,6 +330,12 @@ fn a_place_is_read_from_a_finding_and_from_either_form_of_a_dropped_line() {
 fn a_placed_line_starts_with_a_path_like_word() {
     assert!(placed("a/b.md — blocking — x"));
     assert!(placed("**x.rs** — nit — y"));
+    assert!(placed("blocking — a/b.md — no line"));
+    assert!(placed("blocking: a/b.md:3 — a hook panics"));
+    assert!(placed(".gitignore — nit — y"));
+    assert!(!placed("blocking — the hook panics"));
+    assert!(!placed("Nit — done."));
+    assert!(!placed("nit"));
     assert!(!placed("Severity — nit — y"));
     assert!(!placed("the place — nit — y"));
     assert!(!placed(""));

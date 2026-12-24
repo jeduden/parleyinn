@@ -52,11 +52,12 @@ pub(crate) fn recall_writer(
 
 /// The server a CLI verb reads through. Where its output is not a
 /// terminal, the verb is a recall tool (OWN-12): the device seat's
-/// writer records each recall, as for the MCP server's (RCL-07). SEC-13
-/// sets recall taint only where it is maintained, and ParleyInn
-/// maintains none yet; which run such a recall would taint is open
-/// (OQ-50 (h)).
-/// At a terminal it is the principal's own reading and records none.
+/// writer records each recall, as for the MCP server's (RCL-07), and
+/// the scope `room` is the personal room alone. SEC-13 sets recall
+/// taint only where it is maintained, and ParleyInn maintains none yet;
+/// which run such a recall would taint is open (OQ-50 (h)).
+/// At a terminal it is the principal's own reading: it records none,
+/// and its scope `room` is any room this node holds (VIEW-09).
 pub(crate) fn verb_server(
     ctx: &Context,
     home: &Home,
@@ -71,7 +72,9 @@ pub(crate) fn verb_server(
         node.personal_room(),
     );
     if ctx.terminal {
-        return server.with_labeller(node.device_writer());
+        return server
+            .with_labeller(node.device_writer())
+            .with_any_held_room();
     }
     let in_force = crate::audit_settings(ctx, home, stderr);
     let redactor = redactor(ctx, &in_force, stderr);

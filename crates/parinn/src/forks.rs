@@ -5,10 +5,10 @@
 //! (REC-23) and M8's peer sync call it, so the refusal is the same
 //! wherever the second history comes from. It stores nothing of the
 //! refused history but the writer, the seq range and the two digests
-//! (I1), counts and audits each new refusal as `fork_conflict` (I6), and
-//! marks no writer `equivocated`: until seals ship (REC-18, M7) nothing
-//! authenticates a copy. `parinn verify` reads the refusals back and
-//! reports them as integrity `refused` (VIEW-10).
+//! (I1), counts and audits each refusal, a repeated one too, as
+//! `fork_conflict` (I6), and marks no writer `equivocated`: until seals
+//! ship (REC-18, M7) nothing authenticates a copy. `parinn verify` reads
+//! the refusals back and reports them as integrity `refused` (VIEW-10).
 
 use administration::home::Home;
 use audit::entry::{Counter, Kind, Occurrence};
@@ -20,8 +20,8 @@ use store::{Store, StoreError};
 /// What one [`refuse`] did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Refused {
-    /// The forks that were new: each is in the audit log, unless the log
-    /// refused its entry.
+    /// The forks refused, recorded before or not: each is in the audit
+    /// log, unless the log refused its entry.
     pub forks: Vec<Fork>,
     /// How many of those entries the audit log refused. The fork stays
     /// recorded and `parinn verify` reports it; the caller says on
@@ -42,9 +42,9 @@ fn occurrence<'a>(key: &'a str, operation: &'static str) -> Occurrence<'a> {
 
 /// Refuses what `offered`, a history brought in by `operation`, holds
 /// against the events `home`'s store holds at the same addresses: the
-/// first head seen wins, nothing held is rewritten, and each new fork
-/// is audited through `audit`, which says whether the audit log took
-/// the entry.
+/// first head seen wins, nothing held is rewritten, and each fork is
+/// recorded once and audited every time it is refused (REC-21), through
+/// `audit`, which says whether the audit log took the entry.
 ///
 /// # Errors
 ///

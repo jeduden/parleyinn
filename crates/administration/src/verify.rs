@@ -6,7 +6,9 @@
 //!   a purge erased against the tombstone that holds its commitment
 //!   (ADM-07): a range without content has a tombstone whose count and
 //!   digest of commitments the chained headers confirm, and no tombstoned
-//!   event keeps its content or its key;
+//!   event keeps its content or its key. Whose tombstone counts for
+//!   which writer, [`tombstone_writers`](crate::purge::tombstone_writers)
+//!   says, for this and for the reading of an event (RCL-06);
 //! - the inceptions of the node's device keys (PRV-12): a device seat a
 //!   key certified whose log begins with that key's `minted` key event,
 //!   or with a node identity change event naming it and then its
@@ -104,7 +106,7 @@ pub enum VerifyError {
     /// A writer's chain, or a head it cites, breaks at this event.
     Broken { address: String, reason: String },
     /// This event's stored content does not open its commitment, or was
-    /// removed with no tombstone to record it.
+    /// removed with no tombstone to explain it.
     Content { address: String, removed: bool },
     /// The tombstone at this address does not match the events it names
     /// (ADM-07).
@@ -252,7 +254,7 @@ impl fmt::Display for VerifyError {
                 removed: true,
             } => write!(
                 f,
-                "the content at {address} was removed, and no tombstone records it"
+                "the content at {address} was removed, and no tombstone explains it"
             ),
             Self::Content {
                 address,
@@ -469,6 +471,8 @@ pub fn verify(store: &Store, node_key: &PublicKey) -> Result<Report, VerifyError
     genesis(node_key, &certs, &held, &inceptions)?;
     let recorded = certificate_records(&held, &certs, &inceptions, &full)?;
     seats_counted(&certs, &inceptions, &recorded)?;
+    // Whose tombstone counts is read from the seats, so they check first.
+    purged.explain(store, node_key, &seats, &held, &full)?;
     for (writer, log) in &held {
         let cert = certs.get(writer);
         let device = cert.is_some_and(|c| c.seat_kind == SeatKind::Device);
@@ -530,7 +534,7 @@ pub fn kept_worktrees_agree(store: &Store, node: &Node) -> Result<(), VerifyErro
     Ok(())
 }
 
-/// Why the worktrees' identities could not be derived, as verification
+/// Why something could not be derived from the record, as verification
 /// names it: the store failed, or the record held something it cannot
 /// read.
 fn derive_failed(e: AdminError) -> VerifyError {
