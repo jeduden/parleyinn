@@ -23,6 +23,7 @@
 mod copy;
 pub mod hook;
 mod index_and_seats;
+mod insert;
 mod integrity;
 mod long_line;
 mod merge;
@@ -60,6 +61,7 @@ use serde_json::Value;
 pub use hook::{
     Held, Observation, PromptCommitment, Side, WorktreeDigest, WorktreeMatch, WorktreeMatchState,
 };
+use insert::{Body, Inserts};
 pub use long_line::{HeldContent, HeldLine, LongText};
 pub use payload::{Disk, OsDisk, PayloadReference, Payloads};
 pub use purge::{Erase, Finished, Purged};
@@ -625,10 +627,7 @@ impl Out<'_> {
         let (mut next, mut prev_hash) = newest(tx, writer)?;
         let mut heads = advanced_heads(tx, writer)?;
         let mut out = Vec::with_capacity(new_events.len());
-        let mut inserts = Inserts {
-            event: tx.prepare(INSERT_EVENT)?,
-            head: tx.prepare(INSERT_HEAD)?,
-        };
+        let mut inserts = Inserts::prepare(tx)?;
         // The index opens for the writer's first event: a writer with no
         // events claims no slot, nor evicts the writer holding it (I10).
         let mut indexing = None;
@@ -648,7 +647,7 @@ impl Out<'_> {
                 commitment,
             };
             let hash = header.hash();
-            insert_event(&mut inserts, &header, hash, new, &body)?;
+            inserts.event(&header, hash, new, &body)?;
             let open = match indexing.as_mut() {
                 Some(open) => open,
                 None => indexing.insert(search_index::Indexing::open(tx, writer)?),
@@ -740,82 +739,6 @@ fn payload_reference(row: &mut Row) -> Result<Option<PayloadReference>, &'static
         })),
         _ => Err("payload reference: its name, size and preview stand together"),
     }
-}
-
-/// Where a new event's content goes.
-enum Body {
-    /// Inline in its row: its canonical encoding.
-    Inline(String),
-    /// In the payload store, its row keeping the reference.
-    Payload(PayloadReference),
-}
-
-/// Inserts an event's row.
-const INSERT_EVENT: &str =
-    "INSERT INTO events (writer, seq, kind, provenance, prev_hash, commitment, hash, content,
-                         commitment_key, preview, payload, payload_size, transcript_timestamp)
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)";
-
-/// Inserts one head an event cites.
-const INSERT_HEAD: &str =
-    "INSERT INTO event_heads (writer, seq, other_writer, other_seq, other_hash)
-     VALUES (?1, ?2, ?3, ?4, ?5)";
-
-/// The statements an append transaction inserts its events with,
-/// prepared once for all of them.
-struct Inserts<'t> {
-    event: rusqlite::Statement<'t>,
-    head: rusqlite::Statement<'t>,
-}
-
-/// Inserts the row of the new event `new`, whose header is `header` and
-/// hash `hash`, its content kept as `body`, and the heads it cites.
-fn insert_event(
-    inserts: &mut Inserts<'_>,
-    header: &EventHeader,
-    hash: RecordDigest,
-    new: &NewEvent,
-    body: &Body,
-) -> Result<(), StoreError> {
-    let id = header.address.writer.to_string();
-    let seq = sql(header.address.seq);
-    let (content, reference) = match body {
-        Body::Inline(text) => (Some(text.as_str()), None),
-        Body::Payload(r) => (None, Some(r)),
-    };
-    inserts.event.execute(params![
-        id,
-        seq,
-        header.kind.as_str(),
-        header.provenance.name(),
-        header.prev_hash.to_string(),
-        header.commitment.to_string(),
-        hash.to_string(),
-        content,
-        new.commitment_key.to_hex(),
-        reference.map(|r| r.preview.as_str()),
-        reference.map(|r| r.name.as_str()),
-        reference.map(|r| sql_size(r.size)),
-        new.transcript_timestamp,
-    ])?;
-    for seen in &header.heads {
-        let inserted = inserts.head.execute(params![
-            id,
-            seq,
-            seen.address.writer.to_string(),
-            sql(seen.address.seq),
-            seen.head.to_string()
-        ]);
-        inserted?;
-    }
-
-    Ok(())
-}
-
-/// A payload's size as SQLite stores it: a payload is no longer than a
-/// string in memory, so it fits.
-fn sql_size(size: u64) -> i64 {
-    i64::try_from(size).unwrap_or(i64::MAX)
 }
 
 /// Refuses `writer` when it holds a segment of an unsupported format
