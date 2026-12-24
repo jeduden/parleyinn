@@ -265,5 +265,6 @@ fn a_served_harness_session_is_split_into_spans_and_each_run_s_end_closes_its_la
     assert_eq!(spans(home.path()), got);
     parinn(home.path(), &["verify"]);
     let text = parinn(home.path(), &["landmark", "list"]);
-    assert_eq!(text.lines().count(), got.len(), "{text}");
+    // A line for each span, and one counting the purged lines.
+    assert_eq!(text.lines().count(), got.len() + 1, "{text}");
 }

@@ -38,10 +38,14 @@ fn each_span_is_shown_with_its_range_start_and_state() {
         text,
         format!(
             "<field:4107f4f6> {writer}:1-3 user_turn closed\n\
-             <field:4107f4f6> {writer}:1-3 user_turn open"
+             <field:4107f4f6> {writer}:1-3 user_turn open\n\
+             0 purged transcript lines start and name no span"
         )
     );
-    assert_eq!(shown(&listed(Vec::new()), false), "no span is listed");
+    assert_eq!(
+        shown(&listed(Vec::new()), false),
+        "no span is listed\n0 purged transcript lines start and name no span"
+    );
     let purged = Listed {
         purged: 1,
         ..listed(vec![(span(true), 0)])
@@ -299,7 +303,10 @@ fn the_list_is_still_printed_when_the_audit_log_takes_no_entry() {
     let (code, out, err) = process.invoke(&["landmark", "list"], &DEV);
 
     assert_eq!(code, crate::EXIT_OK, "{err}");
-    assert_eq!(out, "no span is listed\n", "{err}");
+    assert_eq!(
+        out, "no span is listed\n0 purged transcript lines start and name no span\n",
+        "{err}"
+    );
     assert!(
         err.contains("parinn landmark list: audit an unread run end: "),
         "{err}"

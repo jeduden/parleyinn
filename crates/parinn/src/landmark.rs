@@ -139,7 +139,7 @@ fn quarantined(span: &Span, quarantine: &Quarantine<'_>) -> Result<usize, AdminE
 }
 
 /// The list as printed: one object, or a line for each span and one for
-/// the purged transcript lines, where there are any.
+/// the purged transcript lines.
 fn shown(listed: &Listed, as_json: bool) -> String {
     let spans = &listed.spans;
     let address = |span: &Span, seq| Address::new(span.writer, seq).to_string();
@@ -185,13 +185,10 @@ fn shown(listed: &Listed, as_json: bool) -> String {
     if spans.is_empty() {
         lines.push("no span is listed".to_owned());
     }
-    match listed.purged {
-        0 => {}
-        1 => lines.push("1 purged transcript line starts and names no span".to_owned()),
-        n => lines.push(format!(
-            "{n} purged transcript lines start and name no span"
-        )),
-    }
+    lines.push(match listed.purged {
+        1 => "1 purged transcript line starts and names no span".to_owned(),
+        n => format!("{n} purged transcript lines start and name no span"),
+    });
 
     lines.join("\n")
 }
