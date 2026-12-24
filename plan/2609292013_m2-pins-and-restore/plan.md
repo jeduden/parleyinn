@@ -103,7 +103,7 @@ footer: |
 | 13  | ✅     | [Pins over the pin budget are omitted whole and named](phase-13.md)                   |
 | 14  | ✅     | [A block over the restore block limit is audited and counted](phase-14.md)            |
 | 16  | ✅     | [The owner sets a room's intent, and it restores](phase-16.md)                        |
-| 17  | 🔳     | [A quarantined pin version leaves the restore block](phase-17.md)                     |
+| 17  | ✅     | [A quarantined pin version leaves the restore block](phase-17.md)                     |
 <?/catalog?>
 
 ## Still pending
