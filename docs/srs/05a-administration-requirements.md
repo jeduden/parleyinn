@@ -450,7 +450,7 @@ No failure MAY be visible only in a browser.
 - Traces: I6
 
 Once a principal act taken on the node is recorded, the component that took it
-MUST append an entry to the audit log naming the operation and the kind of act,
-never the act's content, which increments no counter; a purge's entry is
-ADM-07's. When the audit log takes no entry, the act stands and the operation
-MUST fail, naming the act's address.
+MUST append an entry to the audit log naming the operation and, in fixed text,
+what the act did, never the act's content. The entry increments no counter; a
+purge's entry is ADM-07's. When the audit log takes no entry, the act stands and
+the operation MUST fail, naming the act's address.

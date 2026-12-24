@@ -152,7 +152,7 @@ impl Taking {
 /// or says why it took no note (OPS-07). Called only once the act is
 /// recorded, so the log never notes an act the record lacks.
 fn note(ctx: &Context, operation: &'static str, act: &Act, address: Address) -> Result<(), String> {
-    let detail = kind_of(act);
+    let detail = what_it_did(act);
     ctx.audit(&Occurrence::PrincipalAct { operation, detail })
         .map(drop)
         .map_err(|e| {
@@ -160,9 +160,9 @@ fn note(ctx: &Context, operation: &'static str, act: &Act, address: Address) -> 
         })
 }
 
-/// What the audit log says `act` did: fixed text for its kind, never what
-/// the act holds (OPS-07, SEC-31).
-fn kind_of(act: &Act) -> &'static str {
+/// What the audit log says `act` did, in fixed text, never what the act
+/// holds (OPS-07, SEC-31).
+fn what_it_did(act: &Act) -> &'static str {
     match act {
         Act::CounterAck { .. } => "counters acknowledged",
         Act::ConfigurationAccept { .. } => "configuration accepted",

@@ -10,7 +10,7 @@ use record::digest::Digest;
 use record::id::{Address, Seq, WriterId};
 
 use super::*;
-use crate::act::kind_of;
+use crate::act::what_it_did;
 use crate::tests::break_the_audit_log;
 
 /// The operation and detail of each principal act `p`'s audit log notes.
@@ -161,7 +161,7 @@ fn an_uninstall_the_audit_log_takes_no_note_of_still_removes_the_registrations()
 }
 
 #[test]
-fn each_kind_of_act_has_its_fixed_text() {
+fn what_each_act_did_is_said_in_fixed_text() {
     let selector = Selector::Run("r-1".into());
     let pin = Address::new(WriterId::derive(&[7; 32]), Seq::FIRST);
     let digest = Digest::ZERO;
@@ -232,6 +232,6 @@ fn each_kind_of_act_has_its_fixed_text() {
     ];
 
     for (act, text) in kinds {
-        assert_eq!(kind_of(&act), text);
+        assert_eq!(what_it_did(&act), text);
     }
 }

@@ -172,11 +172,11 @@ fn new_note(w: &mut World) -> Result<Entry, String> {
 }
 
 #[then(
-    regex = r#"^the audit log holds one new entry of a principal act, which names the operation "([^"]+)" and the kind of act "([^"]+)"$"#
+    regex = r#"^the audit log holds one new entry of a principal act, which names the operation "([^"]+)" and says "([^"]+)"$"#
 )]
-fn new_note_names(w: &mut World, operation: String, kind: String) -> Result<(), String> {
+fn new_note_names(w: &mut World, operation: String, did: String) -> Result<(), String> {
     let note = new_note(w)?;
-    if (note.operation.as_str(), note.detail.as_str()) == (&operation, &kind) {
+    if (note.operation.as_str(), note.detail.as_str()) == (operation.as_str(), did.as_str()) {
         return Ok(());
     }
 

@@ -95,13 +95,13 @@ Feature: Observability (OPS)
     Given an isolated ParleyInn home
     And a node on which every principal act a verb takes is permitted
     When the person takes the principal act of "<verb>" at a terminal
-    Then the audit log holds one new entry of a principal act, which names the operation "<operation>" and the kind of act "<kind of act>"
+    Then the audit log holds one new entry of a principal act, which names the operation "<operation>" and says "<what the act did>"
     And that entry holds none of the act's content and feeds no counter
     When the audit log takes no entry and the person takes the principal act of "<verb>" at a terminal
     Then the verb fails naming the address of the act, which is in the record
 
     Examples:
-      | verb                                  | operation                | kind of act               |
+      | verb                                  | operation                | what the act did          |
       | parinn configuration accept           | configuration accept     | configuration accepted    |
       | parinn risk-acceptance record         | risk-acceptance record   | residual risks accepted   |
       | parinn risk-acceptance withdraw       | risk-acceptance withdraw | risk acceptance withdrawn |
