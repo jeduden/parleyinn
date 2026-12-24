@@ -77,7 +77,7 @@ fn an_unrecorded_recall_and_a_redacted_argument_are_counted() {
 }
 
 #[test]
-fn a_call_refused_for_its_scope_or_a_gap_is_counted_as_refused() {
+fn a_call_refused_for_its_scope_a_gap_or_an_unread_record_is_counted_as_refused() {
     let p = Process::new();
 
     let got = entries(
@@ -89,10 +89,14 @@ fn a_call_refused_for_its_scope_or_a_gap_is_counted_as_refused() {
                 tool: "event_get",
                 cause: "store failed".to_owned(),
             },
+            Note::RecordUnread {
+                tool: "stat_list",
+                cause: "store failed".to_owned(),
+            },
         ],
     );
 
-    assert_eq!(got.len(), 3);
+    assert_eq!(got.len(), 4);
     assert_eq!(got[0].0, "rejected");
     assert_eq!(got[0].1.as_deref(), Some("recall_refused"));
     assert_eq!(got[0].2, "event_get");
@@ -102,6 +106,9 @@ fn a_call_refused_for_its_scope_or_a_gap_is_counted_as_refused() {
     assert_eq!(got[2].0, "failed");
     assert_eq!(got[2].1.as_deref(), Some("recall_refused"));
     assert_eq!(got[2].2, "event_get");
+    assert_eq!(got[3].0, "failed");
+    assert_eq!(got[3].1.as_deref(), Some("recall_refused"));
+    assert_eq!(got[3].2, "stat_list");
 }
 
 #[test]

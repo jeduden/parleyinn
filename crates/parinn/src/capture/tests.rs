@@ -833,18 +833,19 @@ fn a_session_binding_taken_after_the_server_started_binds_the_repository_it_show
     std::fs::write(app.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
     f.bind_in(SESSION, &f.main(), HARNESS, &app);
     let mut running = f.running(Some(HARNESS), None);
+    running.capture.inputs.payload.payload_threshold = 1;
 
     running.bind();
 
     let conn = rusqlite::Connection::open(f.home.store()).unwrap();
-    let binds: i64 = conn
+    let binds: (i64, i64) = conn
         .query_row(
-            "SELECT count(*) FROM events WHERE kind = 'repository_bind'",
+            "SELECT count(*), count(payload) FROM events WHERE kind = 'repository_bind'",
             [],
-            |r| r.get(0),
+            |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .unwrap();
-    assert_eq!(binds, 1);
+    assert_eq!(binds, (1, 1), "in the payload store (REC-09)");
 }
 
 #[test]

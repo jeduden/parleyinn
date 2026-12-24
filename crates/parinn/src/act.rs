@@ -22,7 +22,7 @@ use serde_json::{Value, json};
 use store::Store;
 
 use crate::settings::{InForce, acts_in, in_force, recorded};
-use crate::{Context, EXIT_USAGE, failed, json_flag, refused_store, written};
+use crate::{Context, EXIT_USAGE, appending_store, failed, json_flag, refused_store, written};
 
 /// What an act is taken in: the home, its store and node, the acts it
 /// recorded, and the settings in force.
@@ -40,7 +40,7 @@ impl Taking {
     pub(crate) fn open(ctx: &Context) -> Result<Self, String> {
         let home = ctx.home().map_err(|e| e.to_string())?;
         home.create().map_err(|e| e.to_string())?;
-        let mut store = Store::open(&home.store())
+        let mut store = appending_store(ctx, &home)
             .map(|store| store.with_transcripts(ingest::read::prefix_digests))
             .map_err(|e| refused_store::failure_text(ctx, "start", &e))?;
         let node = crate::open_node(ctx, &home, &mut store, &mut std::io::sink())?;

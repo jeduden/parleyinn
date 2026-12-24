@@ -17,6 +17,17 @@ pub(crate) fn payload_settings(
     }
 }
 
+/// `home`'s store, opened to append events under the payload threshold
+/// the settings layers set (REC-09). A change of that key awaits no
+/// acceptance (ADM-04), so no principal act has to be read from the store
+/// first.
+pub(crate) fn appending_store(ctx: &Context, home: &Home) -> Result<Store, store::StoreError> {
+    let layers = settings::in_force(ctx, home, &[]);
+    let threshold = payload_settings(&layers.resolved.settings).payload_threshold;
+
+    Ok(Store::open(&home.store())?.with_payload_threshold(threshold))
+}
+
 /// What `parinn ingest` reads.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum IngestTarget {
@@ -354,7 +365,7 @@ pub(crate) fn start_node(
 ) -> Result<Store, String> {
     home.create().map_err(|e| e.to_string())?;
     let mut store =
-        Store::open(&home.store()).map_err(|e| refused_store::failure_text(ctx, "start", &e))?;
+        appending_store(ctx, home).map_err(|e| refused_store::failure_text(ctx, "start", &e))?;
     open_node(ctx, home, &mut store, stderr)?;
     segments::refuse(ctx, &store, "start", stderr).map_err(|e| e.to_string())?;
 
