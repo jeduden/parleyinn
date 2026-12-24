@@ -41,6 +41,16 @@ endpoints, seat and device keys, enrollments, every other file ParleyInn wrote
 outside the store, whose content only the purge it offers removes (ADM-07)),
 offer to remove each, reverse exactly the harness configuration changes
 `install` made, and audit what it left.
+It MUST show each of those changes, and that it turns capture off, before it
+makes any.
+Capture is on until a principal act turns it off, and on again after a node
+identity change or a backup restore (ADM-06).
+While it is off, however ParleyInn was installed, this node's hook handlers and
+MCP servers, those already running included, MUST record none of its runs'
+events; a hook handler MUST still return its restore block, and an MCP server
+MUST serve as before it holds its session binding (REC-13).
+`parinn status` and `parinn install` MUST then say that capture is off and name
+the command that turns it on.
 
 ### ADM-03
 

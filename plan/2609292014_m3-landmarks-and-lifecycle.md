@@ -243,6 +243,12 @@ writers, keep the copy's audit log read-only and record the arrival and
 `parinn uninstall` lists every artifact and offers purge as the only
 removal of the store's content. ADM-02.
 
+Two of ADM-02's rules landed ahead of this phase: capture off stops this
+node's hook handlers and MCP servers, however ParleyInn was installed,
+until `parinn capture on`; and uninstall shows each change before it
+makes it. `@ADM-02` has steps for both, which this phase binds with the
+rest.
+
 ## Phase 13: Rebuild and the crash test
 
 `parinn rebuild` finishes a pending purge, then reproduces every derived

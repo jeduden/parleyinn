@@ -25,10 +25,15 @@ Feature: Administration and lifecycle (ADM)
     And "parinn uninstall" run at a terminal while managed policy required an authenticator for widening acts changed nothing, named that policy as the reason, recorded an audit entry of the refusal and pointed to the harness's own plugin removal, and that policy no longer applies
     And every run on the node now blocks the residual risks
     When the person runs "parinn uninstall" at a terminal and keeps only the device key
-    Then before it removed the hook registrations, it recorded the widening principal act turning capture off
+    Then before it made any change, it showed a diff of every harness configuration change and that it turns capture off
+    And before it removed the hook registrations, it recorded the widening principal act turning capture off
+    And from then on the hook handlers and the MCP server of a harness session already running record none of its runs' events, while its restore blocks still hold the qualifying pins
     And the output lists the hook, plugin and MCP registrations, seat and device keys and every other file ParleyInn wrote outside the store, each with an offer to remove it, and offers purge as the only removal of the store's content
     And the settings file is byte-identical to the one before install
     And an audit entry names the device key as left in place
+    And "parinn status", and "parinn install --scope user --yes" run again, say that capture is off and name "parinn capture on"
+    When the person runs "parinn capture on" at a terminal
+    Then the cut principal act turning capture on is recorded, and that MCP server records its runs' events again, from where it stopped
 
   @ADM-03 @P0 @I7
   Scenario: the harness's managed settings are detected and never written, and the managed install path creates the personal room
