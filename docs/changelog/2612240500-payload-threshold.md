@@ -13,7 +13,7 @@ summary: >-
   payload store; before, it left it out (REC-09).
 - When the writer labels cannot be read, the recall is refused and says so,
   audited and counted; before, it blamed the search index or took the label
-  as never assigned, and nothing was counted (RCL-08, I6).
+  as never assigned, and nothing was counted (REC-09, I6).
 - A `stat_list` recall that cannot read the record is refused, audited and
   counted; before, it left out what it could not read, or was refused and
   nothing was counted (I6).
