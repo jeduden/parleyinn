@@ -104,6 +104,19 @@ fn every_event_of_another_node_is_held_as_it_was_and_the_record_verifies() {
 }
 
 #[test]
+fn a_room_another_node_created_is_held_as_it_was_and_the_record_verifies() {
+    let (mut a, mut b) = (fixture("a"), fixture("b"));
+    let seat = b.room("release");
+    let log = b.store.log(seat.writer).unwrap();
+
+    restored(&mut a, &b.copy());
+
+    assert_eq!(a.store.seat(seat.writer).unwrap(), Some(seat.clone()));
+    assert_eq!(a.store.log(seat.writer).unwrap(), log);
+    verify(&a.store, &a.node.device().public()).unwrap();
+}
+
+#[test]
 fn the_act_names_each_range_and_an_arrival_event_says_how_it_came() {
     let (mut a, b) = (fixture("a"), fixture("b"));
     let copy = b.copy();

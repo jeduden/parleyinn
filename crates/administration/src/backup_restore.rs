@@ -188,8 +188,8 @@ fn pins_not_restoring(
 
 /// The device seats in `copy` that lie in their node's personal room and
 /// that no other one of it replaced: each is its node's own when the copy
-/// was taken, and a node restores the pins of that one alone (PIN-10). One said to be replaced from
-/// another room is not (REC-24).
+/// was taken, and a node restores the pins of that one alone (PIN-10).
+/// One said to be replaced from another room is not (REC-24).
 fn current_device_seats(copy: &Store) -> Result<Vec<StoredSeat>, AdminError> {
     let mut seats = origin::personal_device_seats(copy)?;
     let mut replaced = BTreeSet::new();
