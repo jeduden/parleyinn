@@ -735,28 +735,10 @@ impl Store {
     /// The heads the event at `address` cites.
     fn heads(&self, address: Address) -> Result<Vec<SeenHead>, StoreError> {
         let mut statement = self.conn.prepare(CITED)?;
-        let rows =
-            statement.query_map(params![address.writer.to_string(), sql(address.seq)], |r| {
-                Ok((
-                    r.get::<_, String>(0)?,
-                    r.get::<_, i64>(1)?,
-                    r.get::<_, String>(2)?,
-                ))
+        let rows = statement
+            .query_map(params![address.writer.to_string(), sql(address.seq)], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
             })?;
-        rows.map(|row| {
-            let (writer, seq, hash) = row?;
-            let corrupt = |what: &str| StoreError::Corrupt {
-                address: Some(address),
-                what: format!("cited head {what}"),
-            };
-            let writer = WriterId::parse(&writer).map_err(|_| corrupt("writer"))?;
-            let seq = seq_of(seq).ok_or_else(|| corrupt("seq"))?;
-            let head = RecordDigest::from_text(&hash).map_err(|error| StoreError::Digest {
-                address: Some(address),
-                error: Box::new(error),
-            })?;
-            Ok(SeenHead::new(Address::new(writer, seq), head))
-        })
-        .collect()
+        rows.map(|row| recall::seen_head(address, row?)).collect()
     }
 }

@@ -179,6 +179,23 @@ impl Store {
         recall::citations(&self.conn, device, writer)
     }
 
+    /// The heads of other writers the events of `writer` from `first` to
+    /// `last` cite (REC-10), each with the seq of the event citing it, in
+    /// seq order: what a backup restore of that range needs held here
+    /// (ADM-06).
+    ///
+    /// # Errors
+    ///
+    /// Fails when SQLite does or a row does not parse.
+    pub fn cited_heads(
+        &self,
+        writer: WriterId,
+        first: Seq,
+        last: Seq,
+    ) -> Result<Vec<(Seq, SeenHead)>, StoreError> {
+        recall::cited_heads(&self.conn, writer, first, last)
+    }
+
     /// The kind, provenance class and transcript timestamp of the event
     /// at `address`, and whether a purge erased it.
     ///

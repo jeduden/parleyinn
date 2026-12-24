@@ -619,3 +619,63 @@ fn a_hash_whose_row_does_not_parse_names_its_event_and_what() {
         );
     }
 }
+
+#[test]
+fn the_heads_a_range_cites_come_with_the_event_that_cites_each() {
+    let dir = TempDir::new().unwrap();
+    let mut store = open(&dir);
+    for n in [1, 2, 3] {
+        seat(&mut store, writer(n), room(1));
+    }
+    // Writer 1 cites both others, then writer 2 again.
+    for n in [2, 3, 1, 1, 2, 1] {
+        let event = line("text", Provenance::Web);
+        store.append(writer(n), &[event]).unwrap();
+    }
+    let newest = |n: u8, seq: u64| {
+        let at = Address::new(writer(n), Seq::new(seq).unwrap());
+        SeenHead::new(at, store.event(at).unwrap().unwrap().link.hash)
+    };
+    let [one, two, three] = [1, 2, 3].map(|n| Seq::new(n).unwrap());
+
+    let all = store.cited_heads(writer(1), one, three).unwrap();
+    let later = store.cited_heads(writer(1), two, three).unwrap();
+
+    let mut first = [(one, newest(2, 1)), (one, newest(3, 1))];
+    first.sort_by_key(|(_, head)| head.address.writer.to_string());
+    assert_eq!(all[..2], first);
+    assert_eq!(all[2..], [(three, newest(2, 2))]);
+    assert_eq!(later, all[2..]);
+}
+
+#[test]
+fn a_cited_head_that_does_not_parse_names_the_event_citing_it() {
+    let at = Address::new(writer(1), Seq::FIRST);
+    for (column, value, says) in [
+        (
+            "other_writer",
+            "'x'",
+            format!("{at} is corrupt: cited head"),
+        ),
+        ("other_seq", "0", format!("{at} is corrupt: cited head seq")),
+        ("other_hash", "'x'", format!("{at} holds a digest")),
+    ] {
+        let dir = TempDir::new().unwrap();
+        let mut store = open(&dir);
+        for n in [2, 1] {
+            seat(&mut store, writer(n), room(1));
+            let event = line("text", Provenance::Web);
+            store.append(writer(n), &[event]).unwrap();
+        }
+        store
+            .conn
+            .execute(&format!("UPDATE event_heads SET {column} = {value}"), [])
+            .unwrap();
+
+        let err = store
+            .cited_heads(writer(1), Seq::FIRST, Seq::FIRST)
+            .unwrap_err();
+
+        assert!(err.to_string().contains(&says), "{column}: {err}");
+    }
+}
