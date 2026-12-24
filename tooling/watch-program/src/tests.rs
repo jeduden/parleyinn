@@ -46,6 +46,11 @@ fn a_variable_is_given_as_text_or_refused() {
 }
 
 #[test]
+fn without_a_tmpdir_the_systems_temporary_folder_is_used() {
+    assert_eq!(temporary(&|_: &str| None), std::env::temp_dir());
+}
+
+#[test]
 fn a_command_is_searched_on_the_path_and_each_miss_is_named() {
     let (program, missed) = find("sh", "/nonexistent:/bin", "/w").unwrap();
 
