@@ -6,7 +6,7 @@ use serde_json::Value;
 
 use super::*;
 use crate::EXIT_FAILURE;
-use crate::tests::{DEV, Process};
+use crate::tests::{DEV, Process, audit_text, audited, break_audit_chain, junk_store};
 
 /// A process whose home holds a record: a node with one pin.
 fn recorded() -> Process {
@@ -16,13 +16,9 @@ fn recorded() -> Process {
     p
 }
 
-fn entries(p: &Process) -> Vec<Entry> {
-    Log::new(p.parinn_home().join("audit")).entries().unwrap()
-}
-
 /// The details of the entries counted as a failed backup.
 fn failures(p: &Process) -> Vec<String> {
-    entries(p)
+    audited(p)
         .into_iter()
         .filter(|e| e.counter.as_deref() == Some("backup_failed"))
         .map(|e| e.detail)
@@ -85,7 +81,7 @@ fn a_backup_is_written_verified_and_named_in_the_audit_log() {
         out.ends_with(&format!(" to {}, verified\n", dest.display())),
         "{out}"
     );
-    let last = entries(&p).pop().unwrap();
+    let last = audited(&p).pop().unwrap();
     assert_eq!((last.kind.as_str(), last.counter), (BACKUP, None));
     assert_eq!(last.detail, format!("backup started at {}", dest.display()));
     assert!(Log::new(dest.join("audit")).verify().is_ok());
@@ -120,7 +116,7 @@ fn a_backup_whose_index_is_not_derived_in_time_says_so_and_counts_it() {
     assert!(out.ends_with(but), "{out}");
     let said: Value = serde_json::from_str(&as_json).unwrap();
     assert_eq!(said["index_checked"], false);
-    let unchecked: Vec<String> = entries(&p)
+    let unchecked: Vec<String> = audited(&p)
         .into_iter()
         .filter(|e| e.counter.as_deref() == Some("verify_timed_out"))
         .map(|e| e.operation)
@@ -143,7 +139,7 @@ fn a_path_the_audit_log_cannot_hold_as_it_is_is_refused_and_not_recorded() {
     }
 
     assert_eq!(failures(&p), ["the backup could not be written"; 2]);
-    let kept = entries(&p);
+    let kept = audited(&p);
     assert!(kept.iter().all(|e| e.kind != BACKUP), "{kept:?}");
     assert!(kept.iter().all(|e| !e.detail.contains(&secret)));
 }
@@ -165,7 +161,7 @@ fn a_home_that_is_not_there_has_nothing_to_back_up_and_is_not_made() {
 #[test]
 fn a_home_that_is_refused_is_said_and_nothing_is_written_in_it() {
     let p = recorded();
-    let before = entries(&p);
+    let before = audited(&p);
     crate::tests::set_mode(&p.parinn_home(), 0o755);
 
     let (code, _, err) = create_in(&p, &target(&p), &[]);
@@ -176,7 +172,7 @@ fn a_home_that_is_refused_is_said_and_nothing_is_written_in_it() {
         "{err}"
     );
     assert_eq!(err.lines().count(), 1, "{err}");
-    assert_eq!(entries(&p), before);
+    assert_eq!(audited(&p), before);
     assert!(!target(&p).exists());
 }
 
@@ -218,10 +214,7 @@ fn a_home_with_no_record_has_nothing_to_back_up_which_is_counted() {
 fn a_store_that_does_not_open_is_counted_and_nothing_is_written() {
     let p = recorded();
     empty(&p);
-    let store = p.parinn_home().join("store.db");
-    fs::write(&store, "no database").unwrap();
-    #[cfg(unix)]
-    crate::tests::set_mode(&store, 0o600);
+    junk_store(&p);
 
     let (code, _, err) = create_in(&p, &target(&p), &[]);
 
@@ -298,6 +291,24 @@ fn a_copy_that_does_not_pass_verify_is_kept_counted_and_exits_3() {
 }
 
 #[test]
+fn a_copy_whose_audit_chain_is_broken_is_kept_counted_and_exits_3() {
+    let p = recorded();
+    for earlier in ["one", "two"] {
+        create_in(&p, &p.dir.path().join(earlier), &[]);
+    }
+    break_audit_chain(&p);
+
+    let (code, _, err) = create_in(&p, &target(&p), &[]);
+
+    assert_eq!(code, EXIT_INTEGRITY, "{err}");
+    assert!(err.contains("does not pass verify"), "{err}");
+    assert!(target(&p).join("store.db").exists());
+    let log = audit_text(&p);
+    let last = log.lines().last().unwrap();
+    assert!(last.contains("the backup does not pass verify"), "{log}");
+}
+
+#[test]
 fn a_copy_that_was_changed_or_is_missing_does_not_pass() {
     let p = recorded();
     create_in(&p, &target(&p), &[]);
@@ -333,6 +344,39 @@ fn removing_what_is_not_there_is_said() {
     assert!(err.starts_with("parinn backup create: remove "), "{err}");
 }
 
+/// A purge still has to list a backup that stays where it was.
+#[test]
+fn a_failed_backup_that_cannot_be_removed_is_not_recorded_as_removed() {
+    let p = recorded();
+    fs::write(target(&p), "no directory").unwrap();
+    let mut err = Vec::new();
+
+    let code = p.with_context(&DEV, |ctx| {
+        let why = Failure::Unnameable;
+        undone(ctx, &target(&p), Some("/copy"), &why, &mut err)
+    });
+
+    assert_eq!(code, EXIT_FAILURE);
+    assert_eq!(failures(&p), ["the backup could not be written"]);
+    let kept = audited(&p);
+    assert!(kept.iter().all(|e| e.kind != BACKUP), "{kept:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_path_that_is_not_text_is_refused_and_not_recorded() {
+    use std::os::unix::ffi::OsStrExt as _;
+    let p = recorded();
+    let dest = Path::new(std::ffi::OsStr::from_bytes(b"/copy-\xff"));
+
+    let refused = p.with_context(&DEV, |ctx| {
+        noted(ctx, &ctx.home().unwrap(), dest).unwrap_err()
+    });
+
+    assert!(matches!(refused, Failure::Unnameable), "{refused}");
+    assert!(audited(&p).iter().all(|e| e.kind != BACKUP));
+}
+
 #[cfg(unix)]
 #[test]
 fn a_failure_the_audit_log_cannot_take_is_said() {
@@ -366,7 +410,7 @@ fn unknown_redaction_patterns_fail_the_backup_and_record_no_destination() {
     assert_eq!(code, EXIT_FAILURE, "{err}");
     assert!(err.contains("redaction patterns are unknown"), "{err}");
     assert_eq!(failures(&p), ["the backup could not be written"]);
-    assert!(entries(&p).iter().all(|e| e.kind != BACKUP));
+    assert!(audited(&p).iter().all(|e| e.kind != BACKUP));
     assert!(!target(&p).exists());
 }
 
@@ -377,7 +421,7 @@ fn a_backup_that_fails_after_its_entry_is_recorded_as_removed() {
 
     create_in(&p, &target(&p), &[]);
 
-    let kept = entries(&p);
+    let kept = audited(&p);
     let started = kept.iter().filter_map(Entry::started_backup).next();
     assert!(started.unwrap().ends_with("copy"), "{kept:?}");
     assert_eq!(kept.last().unwrap().removed_backup(), started);

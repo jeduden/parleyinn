@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::purge::backups::left;
+use crate::tests::break_audit_chain;
 
 const PURGE: [&str; 3] = ["purge", "--writer", "A1"];
 
@@ -19,13 +20,6 @@ fn backed_up(p: &Process, name: &str) -> String {
     assert_eq!(code, EXIT_OK, "{err}");
 
     fs::canonicalize(dir).unwrap().display().to_string()
-}
-
-/// Breaks the chain before the log's end, which appends still take.
-fn break_audit_log(p: &Process) {
-    let file = p.parinn_home().join("audit/audit-000001.jsonl");
-    let text = fs::read_to_string(&file).unwrap();
-    fs::write(&file, text.replacen("\"entry\":1", "\"entry\":7", 1)).unwrap();
 }
 
 #[test]
@@ -65,7 +59,7 @@ fn a_purge_says_when_the_audit_log_cannot_be_read_for_backups() {
     for more in [&[][..], &["--json"]] {
         let (p, _) = with_a_run();
         backed_up(&p, "one");
-        break_audit_log(&p);
+        break_audit_chain(&p);
 
         let (code, out, err) = p.invoke(&[&PURGE[..], more].concat(), &DEV);
 
