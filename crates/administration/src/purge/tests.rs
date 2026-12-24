@@ -5,7 +5,8 @@ use crate::node_identity::IdentitySource;
 use crate::purge::kept::KeptActs;
 use key::random::OsEntropy;
 use serde_json::json;
-use store::{Position, StoredSeat};
+use std::mem::MaybeUninit;
+use store::{Position, Reinstate, StoredSeat};
 use testkit::TempDir;
 
 fn seq(n: u64) -> Seq {
@@ -425,7 +426,10 @@ fn a_retention_purge_records_a_tombstone_and_no_act() {
 fn a_purge_that_cannot_draw_a_key_changes_nothing() {
     struct Dry;
     impl Entropy for Dry {
-        fn fill(&mut self, _: &mut [u8]) -> Result<(), key::KeyError> {
+        fn fill<'b>(
+            &mut self,
+            _: &'b mut [MaybeUninit<u8>],
+        ) -> Result<&'b mut [u8], key::KeyError> {
             Err(key::KeyError::Malformed("entropy".into()))
         }
     }
@@ -635,6 +639,38 @@ fn a_scope_reads_its_values_as_a_quarantine_selector_does_and_says_them() {
 }
 
 #[test]
+fn a_scope_reads_back_from_its_words() {
+    let f = fixture();
+    let (writer, seat) = (f.ingest.writer, f.ingest.seat);
+    for scope in [
+        Scope::run("0d3f-a1/agent-7").unwrap(),
+        Scope::Writer(writer),
+        Scope::Room(f.node.personal_room()),
+        Scope::Author(seat),
+        Scope::before("2026-01-01T00:30:00+01:00").unwrap(),
+        Scope::provenance("web").unwrap(),
+        Scope::provenance("tool_result:Read the file").unwrap(),
+    ] {
+        assert_eq!(Scope::parse(&scope.describe()), Some(scope));
+    }
+    let short = &writer.to_string()[1..];
+    for text in [
+        "",
+        "run",
+        "run a b",
+        "writer w",
+        &format!("room {short}"),
+        &format!("author {short}"),
+        "before soon",
+        "provenance gossip",
+        "since 2026-01-01",
+        &format!("range {writer}:1-2"),
+    ] {
+        assert_eq!(Scope::parse(text), None, "{text}");
+    }
+}
+
+#[test]
 fn a_writer_with_no_events_holds_nothing_to_select() {
     let f = fixture();
     let nobody = WriterId::parse(&"ab".repeat(32)).unwrap();
@@ -706,58 +742,6 @@ fn a_room_scope_takes_every_writer_of_the_room_acts_included() {
             .iter()
             .any(|p| p.tombstone.covers(act) && p.erase.writer == act.writer)
     );
-}
-
-/// The device seat of a room the fixture's node creates.
-fn created(f: &mut Fixture) -> StoredSeat {
-    f.node
-        .create_room(&f.home, &mut f.store, "the release", &mut OsEntropy)
-        .unwrap()
-}
-
-/// ADM-07, LANE-35: the title is the principal's text and goes; the room
-/// id and the nonce it derives from stay in the tombstone.
-#[test]
-fn a_room_and_an_author_scope_take_a_created_rooms_act_and_keep_its_room_and_nonce() {
-    let mut f = fixture();
-    let seat = created(&mut f);
-    let stored = f.store.event(Address::new(seat.writer, Seq::FIRST));
-    let act = stored.unwrap().unwrap().content.unwrap();
-
-    for scope in [Scope::Room(seat.room), Scope::Author(seat.seat)] {
-        let got = selected(&f, &scope);
-
-        assert_eq!(ranges(&got), [(1, 1)], "{scope:?}");
-        assert!(got.kept.is_empty(), "{scope:?}");
-        let kept = KeptAct {
-            seq: Seq::FIRST,
-            provenance: Provenance::Operator,
-            fields: json!({"room": act["room"], "nonce": act["nonce"]}),
-        };
-        assert_eq!(got.plans[0].tombstone.acts, [kept], "{scope:?}");
-    }
-}
-
-/// The personal room's create room act holds no text, and verification
-/// reads it where it lies.
-#[test]
-fn a_room_and_an_author_scope_leave_the_personal_rooms_create_room_act_in_place() {
-    let mut f = fixture();
-    take(&mut f, &pin_add("r"));
-    let device = f.store.seat(f.node.device_writer()).unwrap().unwrap();
-    let act = Address::new(device.writer, seq(2));
-
-    for scope in [Scope::Room(device.room), Scope::Author(device.seat)] {
-        let got = selected(&f, &scope);
-
-        let kept = Refusal::Kept {
-            address: act,
-            kind: EventKind::CreateRoom,
-        };
-        assert!(got.kept.contains(&kept), "{scope:?}");
-        let covered = got.plans.iter().any(|p| p.tombstone.covers(act));
-        assert!(!covered, "{scope:?}");
-    }
 }
 
 #[test]
@@ -873,26 +857,54 @@ fn a_scope_but_room_and_author_still_keeps_principal_acts() {
 }
 
 #[test]
-fn a_range_a_writer_and_a_class_scope_still_keep_a_created_rooms_act() {
+fn no_scope_erases_an_arrival_event_and_a_range_holding_one_is_refused() {
+    let content = json!({"writer": "w", "first": 1, "last": 2, "headers": "h", "arrived": "peer"});
+
+    keeps(
+        EventKind::Arrival,
+        content,
+        "is an arrival event, which a purge keeps: it says how a range reached this node",
+    );
+}
+
+/// PRV-01, ADM-06: it names no path and no content to erase.
+#[test]
+fn no_scope_erases_a_backup_event_and_a_range_holding_one_is_refused() {
+    keeps(
+        EventKind::Backup,
+        json!({"writers": 2, "events": 9}),
+        "is a backup event, which a purge keeps: it says only how much a backup held",
+    );
+}
+
+/// Asserts that no scope over the device seat erases its event of `kind`
+/// that holds `content`, and that a range of it is refused, saying `why`.
+fn keeps(kind: EventKind, content: serde_json::Value, why: &str) {
     let mut f = fixture();
-    let seat = created(&mut f);
-    let kept = Refusal::Kept {
-        address: Address::new(seat.writer, Seq::FIRST),
-        kind: EventKind::CreateRoom,
+    let device = f.node.device_writer();
+    let event = NewEvent {
+        provenance: Provenance::Structural,
+        content,
+        ..line(9, kind)
     };
+    let at = f.store.append(device, &[event]).unwrap()[0];
+    take(&mut f, &pin_add("r"));
+    let kept = Refusal::Kept { address: at, kind };
+    let seat = f.store.seat(device).unwrap().unwrap().seat;
 
-    let range = plan(&f.store, seat.writer, seq(1), seq(1), &Reason::Purged).unwrap();
+    for scope in [Scope::Room(f.node.personal_room()), Scope::Author(seat)] {
+        let got = selected(&f, &scope);
 
-    assert_eq!(range, Planned::Refused(vec![kept.clone()]));
-    for scope in [
-        Scope::Writer(seat.writer),
-        Scope::Provenance(Provenance::Operator),
-    ] {
-        let Selected::Refused(why) = select(&f.store, &scope).unwrap() else {
-            panic!("{scope:?} took a create room act");
-        };
-        assert!(why.contains(&kept), "{scope:?}");
+        assert!(got.kept.contains(&kept), "{}", scope.describe());
+        assert!(got.plans.iter().all(|p| !p.tombstone.covers(at)));
+        carry_out(&mut f.store, &f.node, &got.plans, None, &mut OsEntropy).unwrap();
+        take(&mut f, &pin_add("r"));
     }
+
+    assert!(f.store.event(at).unwrap().unwrap().content.is_some());
+    let range = plan(&f.store, device, at.seq, at.seq, &Reason::Purged).unwrap();
+    assert_eq!(kept.to_string(), format!("{at} {why}"));
+    assert_eq!(range, Planned::Refused(vec![kept]));
 }
 
 #[test]
@@ -935,60 +947,42 @@ fn purged_and_held_acts_are_read_together_in_seq_order() {
 }
 
 #[test]
-fn the_principal_acts_at_some_addresses_are_read_purged_or_held() {
+fn a_scope_takes_a_range_only_where_it_would_erase_something_of_it() {
     let mut f = fixture();
-    let seat = created(&mut f);
-    let purged = take(&mut f, &pin_add("r"));
-    let got = selected(&f, &Scope::Room(f.node.personal_room()));
-    carry_out(&mut f.store, &f.node, &got.plans, None, &mut OsEntropy).unwrap();
-    let held = take(&mut f, &pin_add("r"));
-    let room_act = Address::new(seat.writer, Seq::FIRST);
-    let unrecorded = Address::new(held.writer, seq(99));
-    let at = |addresses: &[Address]| {
-        kept::principal_acts_at(&f.store, f.node.personal_room(), addresses).unwrap()
+    let device = f.node.device_writer();
+    let text = take(&mut f, &pin_add("r")).seq.get();
+    let structure = take(&mut f, &Act::CaptureOff).seq.get();
+    let room = Scope::Room(f.node.personal_room());
+    let takes = |scope: &Scope, writer, first, last| {
+        let range = Reinstate {
+            writer,
+            first: seq(first),
+            last: seq(last),
+        };
+        takes(&f.store, scope, &[range]).unwrap()
     };
 
-    let found = at(&[held, purged, room_act, unrecorded]);
-
-    assert_eq!(found.keys().copied().collect::<Vec<_>>(), [purged, held]);
-    assert_eq!(found[&held]["text"], "keep it small");
-    assert_eq!(found[&purged].get("text"), None);
-    assert_eq!(found[&purged]["pin_type"], "constraint");
-    assert!(at(&[]).is_empty());
-}
-
-/// A tombstone keeps a create room act beside principal acts, and what
-/// reads principal acts reads none of it.
-#[test]
-fn a_purged_create_room_act_is_read_as_no_principal_act() {
-    let mut f = fixture();
-    let seat = created(&mut f);
-    let act = pin_add(&seat.room.to_string());
-    let (store, node) = (&mut f.store, &f.node);
-    let pin = record_in(store, node, seat.writer, &act, &[], &mut OsEntropy).unwrap();
-    let got = selected(&f, &Scope::Room(seat.room));
-    assert_eq!(got.plans[0].tombstone.acts.len(), 2);
+    let ingest = f.ingest.writer;
+    assert!(takes(&room, ingest, 1, 4) && takes(&room, ingest, 4, 4));
+    assert!(!takes(&room, ingest, 3, 3), "of a kind a purge keeps");
+    assert!(takes(&room, device, text, text), "a pin's text");
+    let kept = "an act of structural fields alone, all of them kept";
+    assert!(!takes(&room, device, structure, structure), "{kept}");
+    let web = Scope::Provenance(Provenance::Web);
+    assert!(takes(&web, ingest, 1, 1) && !takes(&web, device, 1, structure));
+    let elsewhere = Scope::Writer(device);
+    assert!(!takes(&elsewhere, ingest, 1, 4), "another writer");
+    let got = selected(&f, &Scope::Writer(ingest));
     carry_out(&mut f.store, &f.node, &got.plans, None, &mut OsEntropy).unwrap();
-
-    let kept = kept_by(&f.store, f.node.device_writer());
-    let acts = kept.acts(&f.store, seat.writer).unwrap();
-
-    let seqs: Vec<Seq> = acts.iter().map(|(seq, _)| *seq).collect();
-    assert_eq!(seqs, [pin.seq]);
+    let all = Reinstate {
+        writer: ingest,
+        first: seq(1),
+        last: seq(4),
+    };
+    assert!(
+        !super::takes(&f.store, &room, &[all]).unwrap(),
+        "erased already"
+    );
 }
 
-/// An event is a principal act by its kind, which a purge leaves in its
-/// chained header, whatever a tombstone keeps of it.
-#[test]
-fn a_kept_act_field_does_not_make_a_create_room_act_a_principal_act() {
-    let mut f = fixture();
-    let seat = created(&mut f);
-    let mut got = selected(&f, &Scope::Room(seat.room));
-    got.plans[0].tombstone.acts[0].fields["act"] = json!("pin_add");
-    carry_out(&mut f.store, &f.node, &got.plans, None, &mut OsEntropy).unwrap();
-
-    let kept = kept_by(&f.store, f.node.device_writer());
-    let acts = kept.acts(&f.store, seat.writer).unwrap();
-
-    assert!(acts.is_empty(), "{acts:?}");
-}
+mod created_rooms;

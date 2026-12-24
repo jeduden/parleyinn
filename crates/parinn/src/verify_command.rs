@@ -176,6 +176,25 @@ pub(crate) fn algorithm_refused(operation: &'static str) -> Occurrence<'static> 
     }
 }
 
+/// Audits and counts what `operation` found `broken` in a copy, under the
+/// counter `parinn verify` has for it: a digest of a hash the store does
+/// not record (REC-31) or a signature algorithm. Any other failure has no
+/// counter here (I6).
+pub(crate) fn count_refused_algorithm(
+    ctx: &Context,
+    operation: &'static str,
+    broken: &VerifyError,
+    stderr: &mut dyn Write,
+) {
+    match broken {
+        VerifyError::Digest { .. } => refused_digest(ctx, operation, stderr),
+        VerifyError::Algorithm { .. } => {
+            super::refused(ctx, operation, &algorithm_refused(operation), stderr);
+        }
+        _ => {}
+    }
+}
+
 /// Reports the record breaking at `broken`, a refused digest audited
 /// and counted (REC-31, I6).
 fn broken_record(

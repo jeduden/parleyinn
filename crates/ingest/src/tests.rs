@@ -2,6 +2,7 @@ use super::*;
 use key::random::OsEntropy;
 use record::event::{EventKind, Provenance};
 use std::ffi::OsStr;
+use std::mem::MaybeUninit;
 use store::Store;
 use testkit::TempDir;
 
@@ -161,7 +162,7 @@ fn a_store_that_cannot_open_or_a_random_source_that_fails_is_returned() {
 struct Failing;
 
 impl key::random::Entropy for Failing {
-    fn fill(&mut self, _: &mut [u8]) -> Result<(), key::KeyError> {
+    fn fill<'b>(&mut self, _: &'b mut [MaybeUninit<u8>]) -> Result<&'b mut [u8], key::KeyError> {
         Err(key::KeyError::Entropy("none".into()))
     }
 }

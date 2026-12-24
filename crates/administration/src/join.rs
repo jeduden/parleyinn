@@ -160,7 +160,7 @@ pub fn is_asked(
     room: RoomId,
     seat: SeatId,
 ) -> Result<bool, AdminError> {
-    let seats = store.seats()?;
+    let seats = store.device_seats()?;
     let device = seats
         .iter()
         .find(|s| s.room == room && takes_asks(node, s))

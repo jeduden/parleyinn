@@ -10,5 +10,5 @@ summary: >-
   part). `parinn event expand` reads an event in whichever room it lies, by
   every address ParleyInn shows, and goes on there from its cursor (RCL-08).
   Where the output is no terminal, and in the MCP tools, only the rooms they
-  served before are read. A node will hold another node's room once
-  `parinn backup restore` ships.
+  served before are read. A node holds another node's room once
+  `parinn backup restore` reinstated events of it.

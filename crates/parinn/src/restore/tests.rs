@@ -8,6 +8,9 @@ use super::*;
 use crate::tests::unread_acts::{counted, with_an_unread_act_of_a_replaced_seat};
 use crate::tests::{DEV, Process};
 use administration::act;
+use record::event::{EventKind, Provenance};
+use record::id::{RoomId, SeatId, WriterId};
+use store::{CommitmentKey, NewEvent, StoredSeat};
 
 pub(super) mod runs;
 
@@ -42,6 +45,36 @@ fn a_record_that_does_not_read_gives_no_block_and_is_audited_and_counted() {
     assert_eq!(entries[0].counter.as_deref(), Some("restore_failed"));
     assert_eq!(entries[0].operation, "hook SessionStart");
     assert_eq!(entries[0].detail, "node not found");
+}
+
+/// I6: a run seat whose certificate hides its seat kind is not skipped.
+/// Each hook that restores gives no block and counts the failure.
+#[test]
+fn a_run_seat_whose_certificate_does_not_read_gives_no_block_and_is_audited() {
+    let dir = testkit::TempDir::new().unwrap();
+    let home = Home::locate(Some(dir.path().join(".parinn").as_os_str()), None).unwrap();
+    home.create().unwrap();
+    let mut store = Store::open(&home.store()).unwrap();
+    let mut entropy = key::random::OsEntropy;
+    let node = Node::open(&home, &mut store, &mut entropy).unwrap();
+    let run = node
+        .certify_ingest_seat(&home, &mut store, &mut entropy)
+        .unwrap();
+    drop(store);
+    let conn = rusqlite::Connection::open(home.store()).unwrap();
+    let sql = "UPDATE seats SET certificate = '{' WHERE writer = ?1";
+    assert_eq!(conn.execute(sql, [run.writer.to_string()]).unwrap(), 1);
+    drop(conn);
+    let store = Store::open(&home.store()).unwrap();
+    assert!(has_history(&store, &node).is_err());
+
+    for at in [At::Compaction, At::Start, At::Prompt] {
+        assert_eq!(of(&home, &sources(dir.path()), at, None, 7), "", "{at:?}");
+    }
+
+    let entries = Log::new(home.audit()).entries().unwrap();
+    let counters: Vec<_> = entries.iter().map(|e| e.counter.as_deref()).collect();
+    assert_eq!(counters, [Some("restore_failed"); 3]);
 }
 
 /// SEC-12, I6: a quarantine of a replaced device seat may exclude a pin
@@ -437,23 +470,30 @@ fn only_a_run_seat_of_the_personal_room_is_history_and_only_once_it_holds_an_eve
     let run = node
         .certify_ingest_seat(&home, &mut store, &mut entropy)
         .unwrap();
-    let room = node.personal_room();
-    let device = store
-        .seats()
-        .unwrap()
-        .into_iter()
-        .find(|s| s.writer == node.device_writer())
-        .unwrap();
     let elsewhere = StoredSeat {
+        writer: WriterId::derive(&[1; 32]),
+        seat: SeatId::derive(&RoomId::derive(&[0; 32], &[0; 16]), &[1; 32]),
         room: RoomId::derive(&[0; 32], &[0; 16]),
         ..run.clone()
     };
+    store.add_seat(&elsewhere).unwrap();
+    let event = |n: u8| NewEvent {
+        kind: EventKind::UnparsedLine,
+        provenance: Provenance::Unparsed,
+        content: serde_json::json!({"text": "hi"}),
+        commitment_key: CommitmentKey::from_bytes([n; 32]),
+        transcript_timestamp: None,
+    };
 
-    assert!(counts_as_history(&run, room));
-    assert!(!counts_as_history(&device, room));
-    assert!(!counts_as_history(&elsewhere, room));
-    // The run seat holds no event yet.
+    // The device seat holds events, and the run seat none yet.
+    let first = |writer| store.event(Address::new(writer, Seq::FIRST)).unwrap();
+    assert!(first(node.device_writer()).is_some());
+    assert!(first(run.writer).is_none());
     assert!(!has_history(&store, &node).unwrap());
+    store.append(elsewhere.writer, &[event(1)]).unwrap();
+    assert!(!has_history(&store, &node).unwrap());
+    store.append(run.writer, &[event(2)]).unwrap();
+    assert!(has_history(&store, &node).unwrap());
 }
 
 #[test]

@@ -45,7 +45,8 @@ pub(crate) fn recall_writer(
         redact: redactor.map(|redactor| -> mcp::recording::Redact {
             Box::new(move |text| {
                 let redacted = redactor.redact_text(text);
-                (redacted.text, redacted.rules, redacted.limited)
+                let rules = redacted.rules.iter().map(str::to_owned).collect();
+                (redacted.text, rules, redacted.limited)
             })
         }),
     }

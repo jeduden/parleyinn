@@ -8,10 +8,10 @@ fn at(start: u64, end: u64, rule: usize) -> Match {
 
 /// What `pieces` of a text, one after the other, are written as with the
 /// markers of `found`, and the rules of those.
-fn written(pieces: &[&str], decoded: bool, found: &[Match]) -> (String, Vec<String>) {
+fn written(pieces: &[&str], decoded: bool, found: &[Match]) -> (String, RuleNames) {
     let set = rule_set().unwrap();
     let mut markers = Markers::new(&set, found);
-    let (mut out, mut rules) = (String::new(), Vec::new());
+    let (mut out, mut rules) = (String::new(), RuleNames::default());
     let text = pieces.concat();
     while let Some(rest) = text.get(index(markers.at())..).filter(|r| !r.is_empty()) {
         // The piece that holds the place it goes on from, from there on.

@@ -91,6 +91,25 @@ impl ThisNode {
             .filter(|c| c.certifying_key == self.device_key)
             .is_some_and(|c| c.check().is_ok() && seat_record(&c) == *seat)
     }
+
+    /// Each room where this node's device key certified a device seat,
+    /// with that seat's writer: the personal room and `own`, its device
+    /// seat's writer there, first, then the others by writer id. It parses
+    /// no run seat, as a hook handler reads these (NFR-02).
+    pub(crate) fn device_seats(
+        &self,
+        store: &Store,
+        own: WriterId,
+    ) -> Result<Vec<(RoomId, WriterId)>, AdminError> {
+        let mut seats = vec![(self.personal_room, own)];
+        for seat in store.device_seats()? {
+            if self.certified(&seat, SeatKind::Device) && seat.room != self.personal_room {
+                seats.push((seat.room, seat.writer));
+            }
+        }
+
+        Ok(seats)
+    }
 }
 
 impl Node {
@@ -164,11 +183,11 @@ impl Node {
         let device = DeviceKey::fetch(keys, &Entry::device())?;
         let key = device.public();
         let mut refused = None;
-        for seat in store.seats()? {
+        for seat in store.device_seats()? {
             let Ok(cert) = SeatCertificate::from_value(&seat.certificate) else {
                 continue;
             };
-            if cert.seat_kind != SeatKind::Device || cert.certifying_key != key {
+            if cert.certifying_key != key {
                 continue;
             }
             let [first, second] = first_events(store, seat.writer)?;
@@ -324,15 +343,7 @@ impl Node {
     ///
     /// Fails when the store does.
     pub fn device_seats(&self, store: &Store) -> Result<Vec<(RoomId, WriterId)>, AdminError> {
-        let this = self.this();
-        let mut seats = vec![(self.room, self.device_writer)];
-        for seat in store.seats()? {
-            if this.certified(&seat, SeatKind::Device) && seat.room != self.room {
-                seats.push((seat.room, seat.writer));
-            }
-        }
-
-        Ok(seats)
+        self.this().device_seats(store, self.device_writer)
     }
 
     /// Records the seat `cert` certifies, and its certificate record in
@@ -367,7 +378,7 @@ fn prepare(
 ) -> Result<(), AdminError> {
     match keys.get(&Entry::device()) {
         Err(e) if e.is_missing() => {
-            if !store.seats()?.is_empty() {
+            if store.seat_count()? != 0 {
                 return Err(AdminError::DeviceKeyMissing);
             }
             Staged::mint(entropy, true)?.stage(home, keys)
@@ -399,7 +410,7 @@ pub fn verifying_key(home: &Home, store: &Store) -> Result<Option<(PublicKey, bo
         Err(e) if e.is_missing() => e,
         Err(e) => return Err(e.into()),
     };
-    if store.seats()?.is_empty() {
+    if store.seat_count()? == 0 {
         return Ok(None);
     }
     match Staged::load(home, keys.as_ref())? {

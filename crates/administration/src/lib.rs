@@ -8,6 +8,7 @@ use std::path::PathBuf;
 
 pub mod act;
 pub mod backup;
+pub mod backup_restore;
 pub mod home;
 pub mod join;
 pub mod label;

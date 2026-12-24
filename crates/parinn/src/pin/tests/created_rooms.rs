@@ -278,3 +278,39 @@ fn a_configuration_pin_is_still_added_when_another_room_holds_its_text() {
 
     assert!(out.contains("pinned 2"), "{out}");
 }
+
+/// REC-24, I6: a new device key has no device seat in a room created under
+/// the one it replaced, and none of the replaced key's pins restores, so
+/// the list counts what it leaves out.
+#[test]
+fn the_pin_list_counts_the_pins_left_under_a_replaced_device_key() {
+    let mut p = Process::new();
+    let id = p.dir.path().join("machine-id");
+    std::fs::write(&id, "first").unwrap();
+    p.node_identity = Some(id.clone());
+    let room = created(&p);
+    added_in(&p, &room, "of the room");
+    let unpinned = added_in(&p, &room, "unpinned since");
+    quiet(&p, &["pin", "unpin", &unpinned]);
+    quiet(&p, &["pin", "add", "of the personal room"]);
+    let listed = quiet(&p, &["pin", "list"]);
+    assert!(!listed.contains("replaced"), "{listed}");
+
+    std::fs::write(&id, "second").unwrap();
+    quiet(&p, &["pin", "add", "Never push to main"]);
+
+    let listed = quiet(&p, &["pin", "list"]);
+    let [own, left] = listed.lines().collect::<Vec<_>>()[..] else {
+        panic!("{listed}");
+    };
+    assert!(own.ends_with("Never push to main"), "{own}");
+    assert_eq!(
+        left,
+        "not listed: 2 pins recorded under a device key a node identity change replaced, \
+         which do not restore on this node"
+    );
+    let listed: serde_json::Value =
+        serde_json::from_str(&quiet(&p, &["pin", "list", "--json"])).unwrap();
+    assert_eq!(listed["pins"].as_array().unwrap().len(), 1);
+    assert_eq!(listed["pins_before_node_identity_change"], 2);
+}

@@ -206,6 +206,12 @@ fn what_each_act_did_is_said_in_fixed_text() {
             "content purged",
         ),
         (
+            Act::BackupRestore {
+                ranges: vec!["secret".into()],
+            },
+            "backup restore made",
+        ),
+        (
             Act::IngestPath {
                 path_digest: digest,
             },
@@ -230,16 +236,20 @@ fn what_each_act_did_is_said_in_fixed_text() {
         (Act::PinUnpin { pin }, "pin unpinned"),
         (Act::VerdictUnpin { pin }, "pin unpinned"),
         (Act::CaptureOff, "capture turned off"),
-        (
-            Act::JoinAsk {
-                room: RoomId::derive(&[1; 32], &[0; 16]),
-                personal_room_seat: SeatId::derive(&RoomId::derive(&[1; 32], &[0; 16]), &[2; 32]),
-            },
-            "join of a run asked for",
-        ),
     ];
 
     for (act, text) in kinds {
         assert_eq!(what_it_did(&act), text);
     }
+}
+
+#[test]
+fn an_ask_for_a_run_s_join_is_said_in_fixed_text() {
+    let room = RoomId::derive(&[1; 32], &[0; 16]);
+    let ask = Act::JoinAsk {
+        room,
+        personal_room_seat: SeatId::derive(&room, &[2; 32]),
+    };
+
+    assert_eq!(what_it_did(&ask), "join of a run asked for");
 }

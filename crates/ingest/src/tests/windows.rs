@@ -12,12 +12,11 @@ use testkit::TempDir;
 struct Counting(u64);
 
 impl key::random::Entropy for Counting {
-    fn fill(&mut self, buf: &mut [u8]) -> Result<(), key::KeyError> {
+    fn fill<'b>(&mut self, buf: &'b mut [MaybeUninit<u8>]) -> Result<&'b mut [u8], key::KeyError> {
         self.0 += 1;
-        for (byte, count) in buf.iter_mut().zip(self.0.to_le_bytes().iter().cycle()) {
-            *byte = *count;
-        }
-        Ok(())
+        let counts = self.0.to_le_bytes().into_iter().cycle();
+        let bytes: Vec<u8> = counts.take(buf.len()).collect();
+        Ok(buf.write_copy_of_slice(&bytes))
     }
 }
 

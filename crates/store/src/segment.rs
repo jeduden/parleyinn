@@ -131,22 +131,41 @@ pub(crate) fn extend(
     last: Seq,
     close: bool,
 ) -> rusqlite::Result<()> {
-    let id = writer.to_string();
-    let (first, last) = (seq_sql(first), seq_sql(last));
     let grown = conn.execute(
         "UPDATE segments SET last_seq = ?3, closed = ?4
          WHERE writer = ?1 AND closed = 0 AND last_seq = ?2 - 1",
-        params![id, first, last, close],
+        params![writer.to_string(), seq_sql(first), seq_sql(last), close],
     )?;
-    if grown == 0 {
-        conn.execute(
-            "INSERT INTO segments (writer, first_seq, last_seq, format_version, closed)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![id, first, last, SEGMENT_VERSION, close],
-        )?;
+    if grown > 0 {
+        return Ok(());
     }
 
-    Ok(())
+    insert(
+        conn,
+        &Segment {
+            writer,
+            first,
+            last,
+            format_version: SEGMENT_VERSION,
+            closed: close,
+        },
+    )
+}
+
+/// Records `segment`, a range no segment of its writer holds yet.
+pub(crate) fn insert(conn: &Connection, segment: &Segment) -> rusqlite::Result<()> {
+    conn.execute(
+        "INSERT INTO segments (writer, first_seq, last_seq, format_version, closed)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![
+            segment.writer.to_string(),
+            seq_sql(segment.first),
+            seq_sql(segment.last),
+            segment.format_version,
+            segment.closed
+        ],
+    )
+    .map(drop)
 }
 
 /// Closes `writer`'s open segment, if it has one.

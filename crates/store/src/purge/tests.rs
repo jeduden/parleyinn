@@ -400,6 +400,21 @@ fn the_ranges_a_purge_left_unfinished_are_named_until_it_finishes() {
 }
 
 #[test]
+fn the_payloads_a_purge_left_are_named_until_it_removes_them() {
+    let dir = TempDir::new().unwrap();
+    let mut store = filled(&dir, &["one"]);
+    assert_eq!(pending_payloads(&store.conn).unwrap(), Vec::<String>::new());
+    store.conn.execute_batch(SCHEMA).unwrap();
+    let left = "0a".repeat(32);
+    journal(&store.conn, PAYLOAD, &left).unwrap();
+    journal(&store.conn, INDEX, "a range is no payload").unwrap();
+
+    assert_eq!(pending_payloads(&store.conn).unwrap(), [left]);
+    store.finish_purge().unwrap();
+    assert_eq!(pending_payloads(&store.conn).unwrap(), Vec::<String>::new());
+}
+
+#[test]
 fn a_store_that_never_purged_has_nothing_to_finish() {
     let dir = TempDir::new().unwrap();
     let mut store = filled(&dir, &["one"]);

@@ -72,6 +72,15 @@ pub enum EventKind {
     /// A join: the room act that adds a seat to a room, the first event
     /// of that seat's writer (LANE-23).
     Join,
+    /// An arrival event: a range of a writer's events this node accepted
+    /// from elsewhere, by its writer id, its seqs, a digest of its chained
+    /// headers and how it arrived, never its content, recorded in this
+    /// node's device seat (PRV-13).
+    Arrival,
+    /// A backup event: how many writers and events a backup of this home
+    /// held once its copy was written, never where that is, recorded in
+    /// this node's device seat (PRV-01, ADM-06). The copy does not hold it.
+    Backup,
 }
 
 impl EventKind {
@@ -100,6 +109,8 @@ impl EventKind {
             Self::SegmentRefusal => "segment_refusal",
             Self::JoinRequest => "join_request",
             Self::Join => "join",
+            Self::Arrival => "arrival",
+            Self::Backup => "backup",
         }
     }
 
@@ -128,6 +139,8 @@ impl EventKind {
             Self::SegmentRefusal,
             Self::JoinRequest,
             Self::Join,
+            Self::Arrival,
+            Self::Backup,
         ]
         .into_iter()
         .find(|k| k.as_str() == name)

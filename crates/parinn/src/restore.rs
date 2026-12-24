@@ -6,7 +6,6 @@
 use administration::act;
 use administration::home::Home;
 use administration::node::Node;
-use administration::origin::is_device_seat;
 use administration::pin;
 use audit::entry::{Counter, Kind, Occurrence};
 use audit::log::Log;
@@ -15,12 +14,12 @@ use hook::{Hook, HookInput};
 use key::KeyError;
 use key::key_store::Entry;
 use key::signing::DeviceKey;
-use record::id::{Address, RoomId, Seq};
+use record::id::{Address, Seq};
 use restore_block::{PinLines, TrustedText, block, over_limit, pin_lines, pins_block};
 use std::fmt;
 use std::io::Write;
 use std::panic::{self, AssertUnwindSafe};
-use store::{Store, StoreError, StoredSeat};
+use store::{Store, StoreError};
 
 use administration::AdminError;
 
@@ -255,23 +254,13 @@ fn block_of(pins: &PinLines, hint: bool) -> Option<TrustedText> {
     }
 }
 
-/// Whether an event of `seat` is history of the personal room `room`: a
-/// run seat's in it.
-fn counts_as_history(seat: &StoredSeat, room: RoomId) -> bool {
-    seat.room == room && !is_device_seat(seat)
-}
-
 /// Whether the personal room holds an event of a run seat: something an
 /// agent run saw or produced, for recall to reach (INJ-02). It tells for
 /// every room of a run: one that joined another room recorded its join
 /// request in the personal room first.
 fn has_history(store: &Store, node: &Node) -> Result<bool, StoreError> {
-    for seat in store.seats()? {
-        if counts_as_history(&seat, node.personal_room())
-            && store
-                .event(Address::new(seat.writer, Seq::FIRST))?
-                .is_some()
-        {
+    for writer in store.run_seat_writers(node.personal_room())? {
+        if store.event(Address::new(writer, Seq::FIRST))?.is_some() {
             return Ok(true);
         }
     }

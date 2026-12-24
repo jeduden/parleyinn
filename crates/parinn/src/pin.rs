@@ -678,6 +678,9 @@ struct Listed {
     pins: Pins,
     candidates: Vec<Candidate>,
     quarantined: BTreeSet<Address>,
+    /// How many pins were recorded under a device key a node identity
+    /// change replaced, which are not among `pins`.
+    under_replaced_keys: usize,
 }
 
 impl Listed {
@@ -701,6 +704,7 @@ impl Listed {
             pins,
             candidates,
             quarantined,
+            under_replaced_keys: pin::under_replaced_keys(&taking.store, &taking.node)?,
         })
     }
 
@@ -718,17 +722,35 @@ impl Listed {
     /// Writes the pins, then the pin candidates, one a line, or as one
     /// JSON object. JSON holds every version of a pin (PIN-04). A
     /// candidate is shown with provenance `assistant`, marked untrusted
-    /// (PIN-02).
+    /// (PIN-02). It then counts the pins it leaves out (I6).
     fn write(&self, as_json: bool, out: &mut dyn Write) -> std::io::Result<()> {
         let (pins, candidates) = (self.pins.listed.iter(), self.candidates.iter());
         if as_json {
             let pins: Vec<_> = pins.map(|p| self.pin_value(p)).collect();
             let candidates: Vec<_> = candidates.map(|c| self.candidate_value(c)).collect();
-            return writeln!(out, "{}", json!({"pins": pins, "candidates": candidates}));
+            let listed = json!({
+                "pins": pins,
+                "candidates": candidates,
+                "pins_before_node_identity_change": self.under_replaced_keys,
+            });
+
+            return writeln!(out, "{listed}");
         }
         let lines = pins.map(|p| self.pin_line(p));
         for line in lines.chain(candidates.map(|c| self.candidate_line(c))) {
             writeln!(out, "{line}")?;
+        }
+        let left = self.under_replaced_keys;
+        if left > 0 {
+            let (pins, do_not) = match left {
+                1 => ("pin", "does not"),
+                _ => ("pins", "do not"),
+            };
+            writeln!(
+                out,
+                "not listed: {left} {pins} recorded under a device key a node identity change \
+                 replaced, which {do_not} restore on this node"
+            )?;
         }
 
         Ok(())

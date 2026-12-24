@@ -1,16 +1,26 @@
 //! Where random bits come from: the OS's random source through
 //! `getrandom`, behind a trait a test replaces with a counter.
+//!
+//! A draw starts from memory that holds no value yet, and only the bytes
+//! the source hands back as filled become the draw. A buffer of zeros in
+//! their place would be a value to fall back to: a source that reported
+//! success without filling it would give every key, nonce and commitment
+//! key the same known bytes, and nothing would fail.
+
+use std::mem::MaybeUninit;
 
 use crate::KeyError;
 
 /// A source of random bytes.
 pub trait Entropy {
-    /// Fills `buf` with random bytes.
+    /// Fills all of `buf` with random bytes and returns the bytes it
+    /// filled. Until then `buf` holds no value, so there is none to fall
+    /// back to.
     ///
     /// # Errors
     ///
     /// Fails when the source cannot supply them.
-    fn fill(&mut self, buf: &mut [u8]) -> Result<(), KeyError>;
+    fn fill<'b>(&mut self, buf: &'b mut [MaybeUninit<u8>]) -> Result<&'b mut [u8], KeyError>;
 }
 
 /// The OS's random source.
@@ -18,8 +28,8 @@ pub trait Entropy {
 pub struct OsEntropy;
 
 impl Entropy for OsEntropy {
-    fn fill(&mut self, buf: &mut [u8]) -> Result<(), KeyError> {
-        getrandom::fill(buf).map_err(|e| KeyError::Entropy(e.to_string()))
+    fn fill<'b>(&mut self, buf: &'b mut [MaybeUninit<u8>]) -> Result<&'b mut [u8], KeyError> {
+        getrandom::fill_uninit(buf).map_err(|e| KeyError::Entropy(e.to_string()))
     }
 }
 
@@ -27,12 +37,15 @@ impl Entropy for OsEntropy {
 ///
 /// # Errors
 ///
-/// Fails when `entropy` cannot supply them.
+/// Fails when `entropy` cannot supply them, or fills fewer than `N`.
 pub fn draw<const N: usize>(entropy: &mut dyn Entropy) -> Result<[u8; N], KeyError> {
-    let mut out = [0; N];
-    entropy.fill(&mut out)?;
+    let mut buf = [MaybeUninit::uninit(); N];
+    let bytes: &[u8] = entropy.fill(&mut buf)?;
 
-    Ok(out)
+    bytes.try_into().map_err(|_| {
+        let filled = bytes.len();
+        KeyError::Entropy(format!("the source filled {filled} of the {N} bytes asked"))
+    })
 }
 
 /// A deterministic stand-in for a test: each fill writes its own count,
@@ -43,10 +56,9 @@ pub struct Counted(u8);
 
 #[cfg(test)]
 impl Entropy for Counted {
-    fn fill(&mut self, buf: &mut [u8]) -> Result<(), KeyError> {
+    fn fill<'b>(&mut self, buf: &'b mut [MaybeUninit<u8>]) -> Result<&'b mut [u8], KeyError> {
         self.0 = self.0.wrapping_add(1);
-        buf.fill(self.0);
-        Ok(())
+        Ok(buf.write_copy_of_slice(&vec![self.0; buf.len()]))
     }
 }
 

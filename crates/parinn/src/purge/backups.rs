@@ -2,8 +2,9 @@
 //! records, or that the log cannot be read, never an empty list in its
 //! place (I6). A backup is recorded before it is written, so one cut
 //! short is listed too; one that failed and was removed again is not.
-//! One the principal removed or moved since is still listed where it was
-//! written.
+//! The copy a backup restore started from is listed as well, whichever
+//! node made it. One the principal removed or moved since is still
+//! listed at the path its entry names.
 
 use std::collections::BTreeSet;
 use std::io::Write;
@@ -14,10 +15,11 @@ use audit::log::Log;
 use serde_json::{Value, json};
 
 use crate::Context;
+use crate::event::inline;
 
-/// What the audit log says of the backups made.
+/// What the audit log says of the backups it records.
 pub(crate) enum Backups {
-    /// Each destination recorded, once, in the order first recorded.
+    /// The path of each, once, in the order first recorded.
     Listed(Vec<String>),
     /// The log cannot be read: why.
     Unread(String),
@@ -36,28 +38,33 @@ pub(crate) fn recorded(ctx: &Context) -> Backups {
     }
 }
 
-/// Where `entries` record a backup that was not removed after it failed:
-/// each destination once, in the order first recorded. A removal undoes
-/// the latest backup started there alone, as an earlier one may have
-/// been moved away.
+/// Where `entries` record a backup that was not removed after it failed,
+/// or a copy a backup restore started from: each path once, in the order
+/// first recorded. A removal undoes the latest start of its own operation
+/// there, `backup create`, and no other: an earlier backup may have been
+/// moved away, and a backup is written only into a directory it made, so
+/// the one removed was never the copy a backup restore read.
 pub(super) fn left(entries: &[Entry]) -> Vec<String> {
-    let mut left: Vec<&str> = Vec::new();
+    let mut left: Vec<(&str, &str)> = Vec::new();
     for entry in entries {
-        left.extend(entry.started_backup());
-        if let Some(removed) = entry.removed_backup()
-            && let Some(latest) = left.iter().rposition(|dest| *dest == removed)
+        let of_its_operation = |path| (entry.operation.as_str(), path);
+        left.extend(entry.started_backup().map(of_its_operation));
+        if let Some(removed) = entry.removed_backup().map(of_its_operation)
+            && let Some(latest) = left.iter().rposition(|start| *start == removed)
         {
             left.remove(latest);
         }
     }
     let mut seen = BTreeSet::new();
-    left.retain(|dest| seen.insert(*dest));
+    left.retain(|(_, path)| seen.insert(*path));
 
-    left.into_iter().map(str::to_owned).collect()
+    left.into_iter().map(|(_, path)| path.to_owned()).collect()
 }
 
 impl Backups {
-    /// What to tell a person; nothing when none was made.
+    /// What to tell a person; nothing when none is recorded. A path may be
+    /// that of a copy another node made, so none reaches the terminal with
+    /// a character it would act on (SEC-06).
     pub(crate) fn said(&self) -> Option<String> {
         match self {
             Self::Listed(listed) if listed.is_empty() => None,
@@ -67,12 +74,13 @@ impl Backups {
                         .to_owned();
                 for dest in listed {
                     out.push_str("\n  ");
-                    out.push_str(dest);
+                    out.push_str(&inline(dest));
                 }
                 Some(out)
             }
             Self::Unread(why) => Some(format!(
-                "the audit log could not be read, so the backups that may still hold the purged content cannot be listed: {why}"
+                "the audit log could not be read, so the backups that may still hold the purged content cannot be listed: {}",
+                inline(why)
             )),
         }
     }

@@ -38,7 +38,7 @@ phases:
     status: "✅"
   - n: 10
     title: "Backup create, verify and reinstate"
-    status: "🔳"
+    status: "✅"
   - n: 11
     title: "Backup restore keeps every later removal"
     status: "🔲"
@@ -221,30 +221,56 @@ adjacent closed segments into one, so a writer holds far fewer than 48.
 
 `parinn backup create` without keys, and `parinn backup restore` as a
 widening principal act that verifies the copy, then reinstates it as
-received events. It refuses a claimed writer of this node and a second
-event at one seq, each recorded as a segment refusal event (REC-21).
-ADM-06 in part, PRV-09's and PEER-10's restore refusals, SEC-10's backup
-clause, VIEW-09 in part.
+received events. ADM-06 in part, PRV-09's and PEER-10's restore refusals,
+the backup clauses of SEC-10 and PRV-08, VIEW-09 in part.
 
-So far `parinn backup create DIR` has landed. It writes the store, its
-search index and payloads included, and the audit log into a new
-directory. None of the home's keys goes with them. It checks the copy
-as `parinn verify` does. Named end-to-end tests compare every event and
-look for keys (SEC-10's and PRV-08's backup clauses). A purge lists each
-backup the audit log records, as it erases nothing from one (SEC-31's
-list clause). At a terminal, the principal's search and expand read any
-room this node holds, as a room the backup restore reinstates will be
-one (VIEW-09 in part, RCL-08). Another node's log replaces no key of
-this node's from a room of its own (REC-24 in part). A second event at
-one seq refused again is audited and counted again (REC-21). Still open
-are the structural backup event PRV-01 names, `parinn backup restore`,
-the round trip and both restore refusals.
+Done: both commands, and each backup's backup event (PRV-01 in part).
+ADM-06's scenario stays `@pending` until phase 11. The gate's tests are:
+
+- `a_backup_restore_recalls_every_event_identically`
+- `a_backup_holds_no_key_of_the_node`
+
+With them landed the arrival event (PRV-13 in part, moved here from phase
+11), reading any room held here at a terminal (RCL-08), a purge's list of
+backups (SEC-31's list clause) and segment refusal events, each refusal
+counted again (REC-21). Another node's log replaces no key of this node's
+from a room of its own (REC-24 in part).
+
+What refuses a whole backup restore is `Refusal` in the `administration`
+crate. A second event at one seq refuses one segment, as does, until phase
+11, a claimed writer of this node: PRV-09 exempts a writer a backup restore
+reinstates.
+
+Limits the changelog does not name:
+
+- Reinstated events do not age, as no time mark here follows them (REC-15).
+- A line that ingest streams (SEC-05) is held whole in memory to reinstate.
+- If a home set back makes a backup, its first `--yes` can find a second event.
 
 ## Phase 11: Backup restore keeps every later removal
 
 Reapply purges, quarantines, unpins and tightenings, start new seats and
-writers, keep the copy's audit log read-only and record the arrival and
-`minted anew` events. ADM-06, the rest of ADM-07 and SEC-31, ADM-14.
+writers, keep the copy's audit log read-only and record the `minted anew`
+events. ADM-06, the rest of ADM-07 and SEC-31, ADM-14.
+
+It also takes up what phase 10 leaves:
+
+- new seats and writers replace the interim refusals of claimed writers
+  and of this node's personal room, and never reuse a `seq`;
+- cut acts and neutral acts of the copy are kept, so a quarantine in force
+  there stays in force here in place of refusing the whole (SEC-12);
+- the rooms of another node's copy count as foreign (OQ-48, OQ-45);
+- origin is read from arrival events (PRV-13);
+- the run names and the purged transcript line positions of reinstated
+  writers are kept;
+- payloads a failed backup restore could not remove are swept: so far the
+  command names, audits and counts them, and nothing removes them later;
+- an audit entry a copy still owes its own log is neither in that log nor
+  brought over, so its act has no entry anywhere after a backup restore
+  (OPS-07).
+
+Open for the stakeholder: is PRV-09's refusal of a backup restore's events
+(§12.2) meant to last?
 
 ## Phase 12: Uninstall offers purge
 

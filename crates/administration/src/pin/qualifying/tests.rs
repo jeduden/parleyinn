@@ -403,6 +403,15 @@ impl Fixture {
             .map(|p| p.text.clone())
             .collect()
     }
+
+    /// The texts of the pins that qualify, told from the store alone, as
+    /// of a copy.
+    fn texts_in_a_copy(&self) -> Vec<String> {
+        let seat = self.store.seat(self.node.device_writer()).unwrap().unwrap();
+        let pins = qualifying_in_copy(&self.store, &seat).unwrap();
+
+        pins.into_iter().map(|p| p.text).collect()
+    }
 }
 
 #[test]
@@ -426,9 +435,11 @@ fn a_widening_quarantine_from_a_device_seat_since_replaced_stays_in_force() {
     f.pin("Run the tests first");
 
     assert!(f.texts().is_empty());
+    assert!(f.texts_in_a_copy().is_empty());
 
     f.release_the_room();
     assert_eq!(f.texts(), ["Run the tests first"]);
+    assert_eq!(f.texts_in_a_copy(), f.texts());
 }
 
 /// The acts of replaced device seats count in the order the node identity
@@ -563,11 +574,14 @@ impl InRoom {
         });
     }
 
-    /// The texts of the pins of every room that qualify now.
+    /// The texts of the pins of every room that qualify now, which a copy
+    /// of the store tells too.
     fn texts(&self) -> Vec<String> {
         let (store, node) = (&self.f.store, &self.f.node);
         let acts = pin::acts(store, node).unwrap();
         let found = qualifying(store, node, &acts).unwrap();
+        let seat = store.seat(node.device_writer()).unwrap().unwrap();
+        assert_eq!(qualifying_in_copy(store, &seat).unwrap(), found.to_vec());
 
         found.iter().map(|p| p.text.clone()).collect()
     }
@@ -680,4 +694,24 @@ fn a_version_of_a_writer_no_seat_tells_is_matched_by_every_selector() {
 
     assert!(PinWriters::default().matches(&other, pin, pin.current));
     assert!(!writers().matches(&other, pin, pin.current));
+}
+
+/// REC-24: each device key a node identity change replaced leaves its pins
+/// in whichever room, and the device key in use has none of them.
+#[test]
+fn the_pins_under_replaced_device_keys_are_counted_in_every_room() {
+    let mut r = in_room();
+    let left = |r: &InRoom| pin::under_replaced_keys(&r.f.store, &r.f.node).unwrap();
+    r.pin("of the created room");
+    let unpinned = r.pin("unpinned since");
+    r.act(&Act::PinUnpin { pin: unpinned });
+    r.f.pin("of the personal room");
+    assert_eq!(left(&r), 0, "each is a pin of the device key in use");
+
+    r.f.change_node_identity();
+    r.f.pin("under the second device key");
+    assert_eq!(left(&r), 2);
+
+    r.f.change_node_identity();
+    assert_eq!(left(&r), 3);
 }

@@ -25,10 +25,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Deref;
 
-use record::id::{Address, Seq, WriterId};
-use store::Store;
+use record::id::{Address, RoomId, Seq, WriterId};
+use store::{Store, StoredSeat};
 
-use super::{Pin, Version, pins, restores};
+use super::{Pin, Version, acts_in_copy, pins, restores};
 use crate::AdminError;
 use crate::act::{Class, Recorded, acts_in};
 use crate::node::Node;
@@ -71,7 +71,7 @@ pub fn qualifying(
     node: &Node,
     acts: &[Recorded],
 ) -> Result<QualifyingPins, AdminError> {
-    let before = replaced_seats_acts(store, node)?;
+    let before = replaced_seats_acts(store, node.device_writer(), node.personal_room())?;
     let own = acts.iter().filter(|a| a.writer == node.device_writer());
 
     Ok(QualifyingPins(by_acts(
@@ -79,6 +79,27 @@ pub fn qualifying(
         pins(acts),
         &PinWriters::of(store, acts)?,
     )))
+}
+
+/// The pins in `copy`, a backup's store, that qualify on the node whose
+/// device seat in its personal room `seat` is, in each of its rooms, each
+/// as [`qualifying()`] gives it. They are no [`QualifyingPins`]: another
+/// node's pins, or this node's of another time, go in no restore block
+/// here (I2).
+///
+/// # Errors
+///
+/// Fails when the store does.
+pub(crate) fn qualifying_in_copy(copy: &Store, seat: &StoredSeat) -> Result<Vec<Pin>, AdminError> {
+    let before = replaced_seats_acts(copy, seat.writer, seat.room)?;
+    let acts = acts_in_copy(copy, seat)?;
+    let own = acts.iter().filter(|a| a.writer == seat.writer);
+
+    Ok(by_acts(
+        before.iter().chain(own),
+        pins(&acts),
+        &PinWriters::of(copy, &acts)?,
+    ))
 }
 
 /// The seq of the last event of `writer` that the quarantine `act` had
@@ -167,15 +188,18 @@ pub fn seen_elsewhere(
     last.into_iter().map(|(w, s)| Address::new(w, s)).collect()
 }
 
-/// The principal acts of each device seat that `node`'s in its personal
-/// room replaced. A node whose identity never changed has none, which the
-/// first event of its device seat's writer tells.
-fn replaced_seats_acts(store: &Store, node: &Node) -> Result<Vec<Recorded>, AdminError> {
-    let current = node.device_writer();
+/// The principal acts of each device seat that the one of `current`, in
+/// the personal room `personal`, replaced. A node whose node identity never
+/// changed has none, which the first event of `current` tells.
+fn replaced_seats_acts(
+    store: &Store,
+    current: WriterId,
+    personal: RoomId,
+) -> Result<Vec<Recorded>, AdminError> {
     if quarantine::node_identity_change(store, current)?.is_none() {
         return Ok(Vec::new());
     }
-    let devices = quarantine::device_writers(store, node.personal_room())?;
+    let devices = quarantine::device_writers(store, personal)?;
     let kept = KeptActs::read(store, &devices)?;
     let mut acts = Vec::new();
     for replaced in devices.iter().filter(|d| **d != current) {

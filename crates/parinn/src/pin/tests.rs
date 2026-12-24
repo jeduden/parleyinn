@@ -59,6 +59,7 @@ fn unquarantined(listed: Vec<Pin>, qualifying: Vec<Pin>, candidates: Vec<Candida
         },
         candidates,
         quarantined: BTreeSet::new(),
+        under_replaced_keys: 0,
     }
 }
 

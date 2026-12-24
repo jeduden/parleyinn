@@ -59,12 +59,10 @@ fn matches_that_overlap_are_one_of_the_first_whichever_way_they_are_found() {
 /// Every match of `patterns` in `text`, held whole.
 fn held(patterns: &[&str], text: &str) -> Vec<Match> {
     let mut allowance = text.len() as u64 * SCAN_LIMIT_FACTOR;
-    let mut found = Vec::new();
-    let read = redactor(patterns).find(text, 0, &mut allowance, (usize::MAX, &mut found));
-    read.unwrap();
-    found.sort_unstable();
+    let r = redactor(patterns);
+    let found: Result<Vec<_>, _> = Matches::new(&r.rules, text, 0, &mut allowance).collect();
 
-    found
+    found.unwrap()
 }
 
 #[test]

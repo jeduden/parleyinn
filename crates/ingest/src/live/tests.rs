@@ -1,3 +1,4 @@
+use std::mem::MaybeUninit;
 use std::path::PathBuf;
 
 use administration::act::{Act, record_in};
@@ -727,7 +728,7 @@ fn an_ask_naming_a_run_seat_not_held_here_joins_no_run() {
 struct Dry;
 
 impl Entropy for Dry {
-    fn fill(&mut self, _buf: &mut [u8]) -> Result<(), key::KeyError> {
+    fn fill<'b>(&mut self, _: &'b mut [MaybeUninit<u8>]) -> Result<&'b mut [u8], key::KeyError> {
         Err(key::KeyError::Entropy("no entropy".to_owned()))
     }
 }
@@ -758,7 +759,7 @@ fn a_source_gone_before_its_prefix_is_hashed_fails_as_a_read() {
 struct Deletes(PathBuf);
 
 impl Entropy for Deletes {
-    fn fill(&mut self, buf: &mut [u8]) -> Result<(), key::KeyError> {
+    fn fill<'b>(&mut self, buf: &'b mut [MaybeUninit<u8>]) -> Result<&'b mut [u8], key::KeyError> {
         let _ = std::fs::remove_file(&self.0);
         OsEntropy.fill(buf)
     }

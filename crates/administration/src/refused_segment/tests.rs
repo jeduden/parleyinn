@@ -1,3 +1,5 @@
+use std::mem::MaybeUninit;
+
 use key::random::OsEntropy;
 use record::id::WriterId;
 use testkit::TempDir;
@@ -55,6 +57,79 @@ fn a_refusal_is_recorded_once_and_carries_no_content() {
             "reason": "unsupported format version",
         })
     );
+}
+
+#[test]
+fn a_writer_refused_for_two_reasons_has_one_event_for_each() {
+    let dir = TempDir::new().unwrap();
+    let (_home, mut store, node, writer) = refused_home(&dir);
+    record(&mut store, &node, &mut OsEntropy).unwrap();
+    let device = node.device_writer();
+    let held = store.log(device).unwrap().len();
+    let segment = store.segments(writer).unwrap().remove(0);
+    let other = Segment {
+        first: record::id::Seq::new(5).unwrap(),
+        last: record::id::Seq::new(8).unwrap(),
+        ..segment.clone()
+    };
+
+    let mut recorded = Vec::new();
+    for segment in [&segment, &other] {
+        for reason in [
+            SegmentRefusalReason::UnsupportedVersion,
+            SegmentRefusalReason::ClaimsWriterOfThisNode,
+            SegmentRefusalReason::SecondEventAtOneSeq,
+        ] {
+            let refused = RefusedSegment::new(&store, segment.clone(), reason).unwrap();
+            assert_eq!(refused.digest, store.segment_digest(segment).unwrap());
+            recorded.push(record_one(&mut store, device, &refused, &mut OsEntropy).unwrap());
+        }
+    }
+
+    assert_eq!(recorded, [false, true, true, false, false, false]);
+    let log = store.log(device).unwrap();
+    let reasons: Vec<&Value> = log[held..]
+        .iter()
+        .map(|s| {
+            assert_eq!(s.link.header.kind, EventKind::SegmentRefusal);
+            assert_eq!(s.link.header.provenance, Provenance::Structural);
+            let content = s.content.as_ref().unwrap();
+            assert_eq!(
+                (&content["first"], &content["last"]),
+                (&json!(1), &json!(1))
+            );
+            assert_eq!(content.as_object().unwrap().len(), 5);
+            &content["reason"]
+        })
+        .collect();
+    assert_eq!(
+        reasons,
+        ["claims a writer of this node", "second event at one seq"]
+    );
+}
+
+#[test]
+fn a_refusal_with_no_commitment_key_records_nothing() {
+    struct Dry;
+    impl Entropy for Dry {
+        fn fill<'b>(
+            &mut self,
+            _: &'b mut [MaybeUninit<u8>],
+        ) -> Result<&'b mut [u8], key::KeyError> {
+            Err(key::KeyError::Entropy("none".into()))
+        }
+    }
+    let dir = TempDir::new().unwrap();
+    let (_home, mut store, node, writer) = refused_home(&dir);
+    let segment = store.segments(writer).unwrap().remove(0);
+    let reason = SegmentRefusalReason::ClaimsWriterOfThisNode;
+    let refused = RefusedSegment::new(&store, segment, reason).unwrap();
+    let held = store.log(node.device_writer()).unwrap().len();
+
+    let failed = record_one(&mut store, node.device_writer(), &refused, &mut Dry);
+
+    assert!(matches!(failed, Err(AdminError::Key(_))), "{failed:?}");
+    assert_eq!(store.log(node.device_writer()).unwrap().len(), held);
 }
 
 #[test]

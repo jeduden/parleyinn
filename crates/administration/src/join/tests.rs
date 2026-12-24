@@ -1,3 +1,5 @@
+use std::mem::MaybeUninit;
+
 use key::KeyError;
 use key::random::OsEntropy;
 use key::signing::DeviceKey;
@@ -110,7 +112,7 @@ impl Fixture {
 struct Dry;
 
 impl Entropy for Dry {
-    fn fill(&mut self, _buf: &mut [u8]) -> Result<(), KeyError> {
+    fn fill<'b>(&mut self, _: &'b mut [MaybeUninit<u8>]) -> Result<&'b mut [u8], KeyError> {
         Err(KeyError::Entropy("no entropy".to_owned()))
     }
 }
