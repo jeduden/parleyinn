@@ -3,17 +3,19 @@
 //! subagent start and end, each new transcript generation and after a
 //! run end. What its first line itself starts names it, and only where
 //! that is nothing, the boundary it falls on: so a turn has one name
-//! whether or not a run end was recorded before it. A span is open while
-//! its run has no later span and no run end names its last event. Nothing
-//! here reads a file, a clock or randomness.
+//! whether or not a run end was recorded before it. Which lines end a
+//! subagent the logs themselves tell, so a run no MCP server served is
+//! split as one it did serve. A span is open while its run has no later
+//! span and no run end names its last event. Nothing here reads a file, a
+//! clock or randomness.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use record::id::{Address, Seq, WriterId};
 
-use crate::event_marks::{Answer, Marks, Turn};
+use crate::event_marks::{Marks, Turn};
 use crate::run::RunKey;
-use crate::run_end::RunEnd;
+use crate::run_end::{Index, RunEnd};
 
 /// What one writer's log says, in seq order.
 #[cfg(test)]
@@ -113,16 +115,14 @@ impl WriterSpans {
     }
 }
 
-/// The spans of the writers taken so far, and what their logs say that a
+/// The spans of the writers taken so far, and what the logs say that a
 /// single line does not.
 pub(crate) struct Spans {
     /// The calls that continued a subagent.
     continuing: BTreeSet<String>,
-    /// The calls an `Agent` tool call made: only their results report a
-    /// subagent (REC-02).
-    agent_calls: BTreeSet<String>,
-    /// The lines a run end names as having ended a subagent's run.
-    ended_by: BTreeSet<Address>,
+    /// The lines that end a subagent, as the logs tell or a run end
+    /// names them.
+    subagent_ends: BTreeSet<Address>,
     /// The events a run end names as a run's last.
     lasts: BTreeSet<Address>,
     /// Each span with the highest line number its writer had reached when
@@ -132,28 +132,16 @@ pub(crate) struct Spans {
 }
 
 impl Spans {
-    pub(crate) fn new(ends: &[RunEnd]) -> Self {
+    /// Of the logs that `index` took in whole and the recorded run ends
+    /// `ends`, with no writer's spans taken yet.
+    pub(crate) fn new(index: &Index, ends: &[RunEnd]) -> Self {
+        let named = ends.iter().filter_map(|e| e.ended_by);
+
         Self {
-            continuing: BTreeSet::new(),
-            agent_calls: BTreeSet::new(),
-            ended_by: ends.iter().filter_map(|e| e.ended_by).collect(),
+            continuing: index.continuing().cloned().collect(),
+            subagent_ends: index.subagent_ends().chain(named).collect(),
             lasts: ends.iter().map(|e| e.last).collect(),
             spans: Vec::new(),
-        }
-    }
-
-    /// Takes in what one event says of other writers' spans; every
-    /// writer's, before any is [taken](Self::take).
-    pub(crate) fn note(&mut self, marks: &Marks) {
-        self.agent_calls
-            .extend(marks.subagent_calls.iter().cloned());
-        if let Some(Answer::Started {
-            call,
-            continued: true,
-            ..
-        }) = &marks.answer
-        {
-            self.continuing.insert(call.clone());
         }
     }
 
@@ -170,12 +158,7 @@ impl Spans {
             Some(Turn::Typed | Turn::Delegated) => Some(Start::Turn),
             None if marks.compaction => Some(Start::Compaction),
             None if continues || !marks.subagent_calls.is_empty() => Some(Start::SubagentStart),
-            None if matches!(&marks.answer, Some(Answer::Report { call, .. })
-                    if self.agent_calls.contains(call))
-                || self.ended_by.contains(&address) =>
-            {
-                Some(Start::SubagentEnd)
-            }
+            None if self.subagent_ends.contains(&address) => Some(Start::SubagentEnd),
             None => None,
         }
     }
@@ -275,10 +258,7 @@ impl Spans {
 /// reading the store page by page must come to.
 #[cfg(test)]
 pub(crate) fn derive(logs: &[Log], ends: &[RunEnd]) -> Vec<Span> {
-    let mut spans = Spans::new(ends);
-    for (_, marks) in logs.iter().flat_map(|log| &log.events) {
-        spans.note(marks);
-    }
+    let mut spans = Spans::new(&Index::of(logs), ends);
     for log in logs {
         let Some(run) = log.events.iter().find_map(|(_, m)| m.run.clone()) else {
             continue;

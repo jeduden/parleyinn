@@ -147,19 +147,42 @@ struct ReadLog {
 
 /// The runs of each harness session, and what each writer's log said.
 #[derive(Debug, Default)]
-struct Index {
+pub(crate) struct Index {
     writers: BTreeMap<WriterId, ReadLog>,
     sessions: BTreeMap<String, Graph>,
 }
 
 impl Index {
+    /// What the `logs` say.
+    #[cfg(test)]
+    pub(crate) fn of(logs: &[Log]) -> Self {
+        let mut index = Self::default();
+        for log in logs {
+            for (seq, marks) in &log.events {
+                index.take(log.writer, *seq, marks.clone());
+            }
+        }
+
+        index
+    }
+
     /// The seq of the last event taken in of `writer`'s log, 0 for none.
     fn read(&self, writer: WriterId) -> u64 {
         self.writers.get(&writer).map_or(0, |log| log.read)
     }
 
+    /// The lines that end a subagent, as the logs alone tell.
+    pub(crate) fn subagent_ends(&self) -> impl Iterator<Item = Address> {
+        self.sessions.values().flat_map(Graph::subagent_ends)
+    }
+
+    /// The calls that continued a subagent.
+    pub(crate) fn continuing(&self) -> impl Iterator<Item = &String> {
+        self.sessions.values().flat_map(Graph::continuing)
+    }
+
     /// Takes in the next event of `writer`'s log.
-    fn take(&mut self, writer: WriterId, seq: Seq, marks: Marks) {
+    pub(crate) fn take(&mut self, writer: WriterId, seq: Seq, marks: Marks) {
         let log = self.writers.entry(writer).or_default();
         let address = Address::new(writer, seq);
         log.read = seq.get();
@@ -276,12 +299,7 @@ impl Ends {
 /// The run ends the `logs` call for that `recorded` holds none of.
 #[must_use]
 pub fn due(logs: &[Log], recorded: &[RunEnd]) -> Vec<RunEnd> {
-    let mut index = Index::default();
-    for log in logs {
-        for (seq, marks) in &log.events {
-            index.take(log.writer, *seq, marks.clone());
-        }
-    }
+    let index = Index::of(logs);
     let mut ends = Ends::default();
     recorded.iter().for_each(|end| ends.add(*end));
     let all = index.sessions.keys().cloned().collect();
@@ -338,14 +356,15 @@ pub struct Read {
 
 /// The spans of the runs of this node's own in `store`, closed where
 /// `ends` or a later span say, for the node whose device key is
-/// `node_key`. It holds one page of one writer's log at a time, and what
-/// it keeps is the spans (LMK-01).
+/// `node_key`. It holds one page of one writer's log at a time, and
+/// keeps of them only the spans and which runs and calls start, continue
+/// and end one another (LMK-01).
 ///
 /// # Errors
 ///
 /// Fails when the store cannot be read.
 pub fn spans(store: &Store, node_key: &PublicKey, ends: &[RunEnd]) -> Result<Read, StoreError> {
-    let mut spans = Spans::new(ends);
+    let mut index = Index::default();
     let mut named = Vec::new();
     let mut purged = 0;
     // What one writer's line says bears on another's spans, and a
@@ -356,12 +375,14 @@ pub fn spans(store: &Store, node_key: &PublicKey, ends: &[RunEnd]) -> Result<Rea
             purged += usize::from(
                 event.content.is_none() && event.link.header.kind == EventKind::TranscriptLine,
             );
-            let (_, marks) = marked(event);
-            spans.note(&marks);
-            first = first.take().or(marks.run);
+            let (seq, marks) = marked(event);
+            first = first.take().or_else(|| marks.run.clone());
+            index.take(writer, seq, marks);
         })?;
         named.extend(first.map(|run| (writer, run)));
     }
+    let mut spans = Spans::new(&index, ends);
+    drop(index);
     for (writer, run) in named {
         let mut read = WriterSpans::new(writer, run);
         visit(store, writer, 0, &mut |event| {
@@ -548,4 +569,4 @@ impl Tracker {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

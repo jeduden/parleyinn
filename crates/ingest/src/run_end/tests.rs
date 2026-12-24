@@ -13,7 +13,9 @@ fn at(n: u8, seq: u64) -> Address {
     Address::new(writer(n), Seq::new(seq).unwrap())
 }
 
-fn line(agent: Option<&str>, number: u64) -> Marks {
+/// The line `number` of the run of `agent`, stamped that many seconds
+/// into a minute.
+pub(crate) fn line(agent: Option<&str>, number: u64) -> Marks {
     Marks {
         line: Some(number),
         run: Some(run(agent)),
@@ -59,7 +61,7 @@ fn started(number: u64, call: &str, continued: bool) -> Marks {
 
 /// The result, at `number` of the run of `agent`, that says its call
 /// `call` runs in the background.
-fn background(agent: Option<&str>, number: u64, call: &str) -> Marks {
+pub(crate) fn background(agent: Option<&str>, number: u64, call: &str) -> Marks {
     Marks {
         answer: Some(Answer::Background {
             call: call.to_owned(),
@@ -70,7 +72,7 @@ fn background(agent: Option<&str>, number: u64, call: &str) -> Marks {
 
 /// The background-end line, at `number`, of the call `call` in the run
 /// of `agent`.
-fn ends(agent: Option<&str>, number: u64, call: &str) -> Marks {
+pub(crate) fn ends(agent: Option<&str>, number: u64, call: &str) -> Marks {
     Marks {
         ended_call: Some(call.to_owned()),
         ..line(agent, number)
@@ -420,16 +422,11 @@ fn a_line_that_ended_a_run_does_not_end_it_again_once_the_run_gains_a_line() {
 
 #[test]
 fn a_writer_that_leaves_a_run_leaves_its_last_event_to_another() {
-    let mut index = Index::default();
-    for log in [
+    let mut index = Index::of(&[
         log(1, vec![line(None, 1), observed(false, 2)]),
         log(2, vec![line(None, 2)]),
         log(3, vec![line(Some("r"), 1)]),
-    ] {
-        for (seq, marks) in log.events {
-            index.take(log.writer, seq, marks);
-        }
-    }
+    ]);
     let session = BTreeSet::from(["s".to_owned()]);
     let lasts = |index: &Index| -> Vec<Address> {
         let due = index.due(&session, &Ends::default()).0;
@@ -753,7 +750,7 @@ fn taking_events_in_as_they_arrive_ends_what_a_read_from_scratch_ends() {
 }
 
 /// The line at `number` that makes the `Agent` calls `calls`.
-fn calls(number: u64, calls: &[&str]) -> Marks {
+pub(crate) fn calls(number: u64, calls: &[&str]) -> Marks {
     Marks {
         subagent_calls: calls.iter().map(|c| (*c).to_owned()).collect(),
         ..line(None, number)

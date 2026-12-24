@@ -330,6 +330,44 @@ impl Graph {
         false
     }
 
+    /// The background-end lines of the call `call`, which started or
+    /// continued the subagent's run `run`, but the interim ones: those
+    /// at which it or a run below it ran a call in the background.
+    fn background_ends(&self, run: &RunKey, call: &str) -> impl Iterator<Item = &Mention> {
+        self.completions
+            .get(call)
+            .into_iter()
+            .flatten()
+            .filter(|m| !self.running(run, m.order()))
+    }
+
+    /// The lines that end a subagent: each report, and each
+    /// background-end line but the interim ones. Those of two calls that
+    /// claim one agent id do too: only which run each ends cannot be told
+    /// (REC-02), which bears on [`Self::ended_by`] alone.
+    pub(crate) fn subagent_ends(&self) -> impl Iterator<Item = Address> {
+        let background = self.calls_of.iter().flat_map(|(run, calls)| {
+            calls
+                .iter()
+                .flat_map(|(call, _)| self.background_ends(run, call))
+        });
+
+        self.reports
+            .values()
+            .flatten()
+            .chain(background)
+            .map(|m| m.address)
+    }
+
+    /// The calls that continued a subagent.
+    pub(crate) fn continuing(&self) -> impl Iterator<Item = &String> {
+        self.calls_of
+            .values()
+            .flatten()
+            .filter(|(_, continued)| *continued)
+            .map(|(call, _)| call)
+    }
+
     /// The line that ends the subagent's run `run`, the latest one that
     /// ends it and that no continuation follows, and why. When two calls
     /// claim its agent id, neither one's result or background-end line
@@ -357,8 +395,7 @@ impl Graph {
             .into_iter()
             .flatten()
             .filter(|(_, continued)| *continued || !claimed_twice)
-            .flat_map(|(call, _)| self.completions.get(call).into_iter().flatten())
-            .filter(|m| !self.running(run, m.order()))
+            .flat_map(|(call, _)| self.background_ends(run, call))
             .map(|m| (m.order(), Cause::BackgroundEnd));
 
         foreground
