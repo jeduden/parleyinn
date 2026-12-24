@@ -98,6 +98,9 @@ const CLAIM_SLOT: &str = "INSERT INTO search_writers (slot, writer) VALUES (?1, 
 const TAKE_SLOT: &str = "UPDATE search_writers SET writer = ?2 WHERE slot = ?1";
 const DROP_SLOT_ROWS: &str = "DELETE FROM events_fts WHERE (rowid & ?1) = ?2";
 
+/// The writer other than `?2` that holds a slot.
+const OTHER_HOLDER: &str = "SELECT writer FROM search_writers WHERE slot = ?1 AND writer != ?2";
+
 /// Empties the index.
 const CLEAR: &str =
     "INSERT INTO events_fts (events_fts) VALUES ('delete-all'); DELETE FROM search_writers;";
@@ -235,6 +238,33 @@ fn slot_of(writer: WriterId) -> i64 {
         .fold(0_u64, |n, b| (n << 8) | u64::from(*b));
 
     i64::try_from(wide).map_or(0, |n| n & SLOT_MASK)
+}
+
+/// Whether `a` and `b` are two writers that share a slot, of which the
+/// index then holds the smaller writer id's events alone.
+#[must_use]
+pub fn share_a_slot(a: WriterId, b: WriterId) -> bool {
+    a != b && slot_of(a) == slot_of(b)
+}
+
+/// The other writer that holds the slot `writer` would take, if one
+/// does.
+pub(crate) fn slot_holder(
+    conn: &Connection,
+    writer: WriterId,
+) -> Result<Option<WriterId>, StoreError> {
+    let args = params![slot_of(writer), writer.to_string()];
+    let held: Option<String> = conn
+        .query_row(OTHER_HOLDER, args, |r| r.get(0))
+        .optional()?;
+
+    held.map(|text| {
+        WriterId::parse(&text).map_err(|_| StoreError::Corrupt {
+            address: None,
+            what: format!("writer id {text:?}"),
+        })
+    })
+    .transpose()
 }
 
 /// The row id of the event at `seq` of the writer in `slot`.

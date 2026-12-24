@@ -289,6 +289,26 @@ impl Store {
             .collect()
     }
 
+    /// The other writer that holds the search index slot `writer` would
+    /// take: the index holds the events of one of the two alone
+    /// ([`search_index::share_a_slot`]). None while no writer, or
+    /// `writer` itself, holds the slot.
+    ///
+    /// # Errors
+    ///
+    /// Fails when SQLite does, when the id that holds it does not parse
+    /// or when the store has no search index.
+    pub fn search_index_slot_holder(
+        &self,
+        writer: WriterId,
+    ) -> Result<Option<WriterId>, StoreError> {
+        if !search_index::exists(&self.conn)? {
+            return Err(StoreError::NoIndex);
+        }
+
+        search_index::slot_holder(&self.conn, writer)
+    }
+
     /// The events the search index leaves out (REC-11, I6): a writer
     /// whose slot another holds, and a writer from seq 2^28 on.
     ///
