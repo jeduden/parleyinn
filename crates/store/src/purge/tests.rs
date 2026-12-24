@@ -872,10 +872,18 @@ fn a_store_that_refuses_after_a_purge_records_no_line_planned_before_one() {
     other.purge(writer(2), &[], &[range(1, 1)]).unwrap();
 
     let refused = append(&mut early, 2).unwrap_err();
-    let unmoved = early.advance_refusing(source.id, &to(2), &[place(2)]);
+    let unmoved = [
+        early.advance_refusing(source.id, &to(2), &[place(2)]),
+        early.advance(source.id, &to(2)),
+        early
+            .start_generation_at("/t/a.jsonl", "/t", to(2))
+            .map(drop),
+    ];
 
     assert!(refused.moved(), "{refused}");
-    assert!(matches!(unmoved, Err(StoreError::Overtaken)));
+    for unmoved in unmoved {
+        assert!(matches!(unmoved, Err(StoreError::Overtaken)), "{unmoved:?}");
+    }
     assert_eq!(early.log(writer(3)).unwrap().len(), 1);
     let now = early.source("/t/a.jsonl").unwrap().unwrap();
     assert_eq!(now.position, to(1));

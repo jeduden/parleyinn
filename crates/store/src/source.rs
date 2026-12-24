@@ -447,14 +447,15 @@ pub(crate) const SUPERSEDED: &str = "WHERE generation < (SELECT max(generation)
      FROM transcript_sources t WHERE t.path = transcript_sources.path)";
 
 /// Starts the next generation of the source at `path`, in `directory`,
-/// nothing read of it, its ingest marker left at `at`.
+/// its position standing at `position` and its ingest marker left at
+/// `at`.
 pub(crate) fn start(
     conn: &Connection,
     path: &str,
     directory: &str,
+    position: Position,
     at: u64,
 ) -> Result<Source, StoreError> {
-    let position = Position::start();
     let next = "SELECT ifnull(max(generation), 0) + 1 FROM transcript_sources WHERE path = ?1";
     let generation: Result<i64, _> = conn.query_row(next, [path], |r| r.get(0));
     let generation = generation?;
@@ -462,12 +463,15 @@ pub(crate) fn start(
         "INSERT INTO transcript_sources
              (path, generation, directory, byte_offset, prefix_hash, lines, seen, held_since, lost,
               marked_at)
-         VALUES (?1, ?2, ?3, 0, ?4, 0, 0, NULL, 0, ?5)",
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, NULL, 0, ?8)",
         params![
             path,
             generation,
             directory,
+            sql_count(position.offset),
             position.prefix.to_hex(),
+            sql_count(position.lines),
+            sql_count(position.seen),
             sql_count(at)
         ],
     );

@@ -282,9 +282,36 @@ impl Store {
     ///
     /// # Errors
     ///
-    /// Fails when SQLite does.
+    /// As [`start_generation_at`](Self::start_generation_at).
     pub fn start_generation(&mut self, path: &str, directory: &str) -> Result<Source, StoreError> {
-        source::start(&self.conn, path, directory, self.marker_time)
+        self.start_generation_at(path, directory, Position::start())
+    }
+
+    /// [`start_generation`](Self::start_generation), its position
+    /// standing at `position`: past the lines it holds alike with the
+    /// generation before, so that a read cut short before it appends a
+    /// line never takes those as new (REC-07).
+    ///
+    /// # Errors
+    ///
+    /// Fails when SQLite does, and with [`StoreError::Overtaken`],
+    /// starting none, once another command purged and this store refuses
+    /// after that
+    /// ([`refusing_after_a_purge`](Self::refusing_after_a_purge)).
+    pub fn start_generation_at(
+        &mut self,
+        path: &str,
+        directory: &str,
+        position: Position,
+    ) -> Result<Source, StoreError> {
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        purge::since(&tx, self.purges)?;
+        let source = source::start(&tx, path, directory, position, self.marker_time)?;
+        tx.commit()?;
+
+        Ok(source)
     }
 
     /// Moves the position of the transcript source generation `id` to
@@ -293,9 +320,16 @@ impl Store {
     ///
     /// # Errors
     ///
-    /// Fails when SQLite does.
+    /// As [`start_generation_at`](Self::start_generation_at), moving
+    /// nothing.
     pub fn advance(&mut self, id: i64, position: &Position) -> Result<(), StoreError> {
-        source::advance(&self.conn, id, position, self.marker_time)
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        purge::since(&tx, self.purges)?;
+        source::advance(&tx, id, position, self.marker_time)?;
+
+        Ok(tx.commit()?)
     }
 
     /// Marks the transcript source generation `id` held at its ingest

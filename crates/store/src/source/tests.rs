@@ -373,6 +373,21 @@ fn an_advance_that_refuses_no_copy_moves_the_source_and_keeps_no_residue() {
     assert!(store.purged_places(source.id).unwrap().is_empty());
 }
 
+/// REC-07: the lines a rewritten transcript holds alike with the
+/// generation before are behind its position from the start.
+#[test]
+fn a_generation_starts_at_the_position_it_is_given() {
+    let dir = TempDir::new().unwrap();
+    let mut store = open(&dir);
+    store.start_generation("/t/a.jsonl", "/t").unwrap();
+
+    let next = store.start_generation_at("/t/a.jsonl", "/t", position(20, 2));
+
+    let next = next.unwrap();
+    assert_eq!((next.generation, &next.position), (2, &position(20, 2)));
+    assert_eq!(store.source("/t/a.jsonl").unwrap(), Some(next));
+}
+
 /// SEC-31: a purge recomputed the hash of the prefix a position stands
 /// at, with the purged bytes zeroed, so an ingest that computed it
 /// before never puts its own back.
