@@ -135,3 +135,30 @@ fn line_fields_of_a_transcript_no_longer_held_are_not_read() {
     assert!(running.transcripts.is_empty());
     assert!(f.counted().is_empty());
 }
+
+/// A transcript not written yet is no failure; one that disappeared
+/// while it was read is, and is audited and counted (REC-08, I6).
+#[test]
+fn a_transcript_that_disappeared_while_it_was_read_is_audited() {
+    let f = Fixture::new();
+    let mut running = f.running(Some(HARNESS), None);
+    let not_found = || io::Error::from(io::ErrorKind::NotFound);
+
+    running.failed(
+        &f.main(),
+        &IngestError::Read {
+            path: f.main(),
+            source: not_found(),
+        },
+    );
+    assert!(f.counted().is_empty(), "not written yet");
+    running.failed(
+        &f.main(),
+        &IngestError::Gone {
+            path: f.main(),
+            source: not_found(),
+        },
+    );
+
+    assert_eq!(f.counted(), ["live_ingest_failed"]);
+}

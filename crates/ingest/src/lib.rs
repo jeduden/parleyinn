@@ -202,6 +202,11 @@ pub enum IngestError {
     /// The transcript changed while it was read: what a later pass read
     /// is not what the first did, so it is to be read again.
     Changed { path: PathBuf },
+    /// The transcript disappeared while a live ingest read it.
+    Gone {
+        path: PathBuf,
+        source: std::io::Error,
+    },
     /// A harness account identifier is too long to redact.
     Redaction(redaction::PatternError),
     /// The random source failed.
@@ -250,6 +255,11 @@ impl fmt::Display for IngestError {
                 "the transcript {} changed while it was read",
                 path.display()
             ),
+            Self::Gone { path, source } => write!(
+                f,
+                "the transcript {} disappeared while it was read: {source}",
+                path.display()
+            ),
             Self::Redaction(e) => write!(f, "redact the transcript: {e}"),
             Self::Key(e) => write!(f, "{e}"),
             Self::Admin(e) => write!(f, "{e}"),
@@ -281,9 +291,10 @@ impl fmt::Display for IngestError {
 impl std::error::Error for IngestError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::Read { source, .. } | Self::List { source, .. } | Self::Spool(source) => {
-                Some(source)
-            }
+            Self::Read { source, .. }
+            | Self::List { source, .. }
+            | Self::Gone { source, .. }
+            | Self::Spool(source) => Some(source),
             Self::Redaction(e) => Some(e),
             Self::Key(e) => Some(e),
             Self::Admin(e) => Some(e),
@@ -419,6 +430,18 @@ impl IngestError {
                     ..
                 }
         )
+    }
+
+    /// This failure of a transcript that was there when the ingest
+    /// began: one no longer found is [`Self::Gone`], so that it is not
+    /// taken for one not written yet (REC-08, I6).
+    fn once_found(self) -> Self {
+        match self {
+            Self::Read { path, source } if source.kind() == std::io::ErrorKind::NotFound => {
+                Self::Gone { path, source }
+            }
+            other => other,
+        }
     }
 }
 

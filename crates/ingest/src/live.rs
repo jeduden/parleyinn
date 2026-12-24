@@ -110,7 +110,9 @@ impl RunSeats {
 /// # Errors
 ///
 /// As [`crate::ingest_with`], and [`IngestError::Partial`] holding
-/// [`store::StoreError::PositionMoved`] when another ingest got ahead.
+/// [`store::StoreError::PositionMoved`] when another ingest got ahead. A
+/// transcript not found at first fails as [`IngestError::Read`], one that
+/// disappears after that as [`IngestError::Gone`].
 pub fn ingest_live(
     home: &Home,
     path: &Path,
@@ -125,6 +127,22 @@ pub fn ingest_live(
         source,
     };
     let complete = read::complete_end(path, limit).map_err(failed)?;
+
+    ingest_gained(home, path, redactor, inputs, seats, complete, entropy)
+        .map_err(IngestError::once_found)
+}
+
+/// [`ingest_live`] of the transcript at `path`, found with `complete`
+/// bytes of complete lines.
+fn ingest_gained(
+    home: &Home,
+    path: &Path,
+    redactor: &Redactor,
+    inputs: &Inputs,
+    seats: &mut RunSeats,
+    complete: u64,
+    entropy: &mut dyn Entropy,
+) -> Result<Option<Ingested>, IngestError> {
     if !gained(home, path, complete)? {
         return Ok(None);
     }

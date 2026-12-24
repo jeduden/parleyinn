@@ -614,3 +614,47 @@ fn a_source_gone_before_its_prefix_is_hashed_fails_as_a_read() {
 
     assert!(matches!(err, IngestError::Read { .. }), "{err}");
 }
+
+/// Random bytes, the transcript at the path deleted before the first are
+/// drawn: once the ingest surveyed it.
+struct Deletes(PathBuf);
+
+impl Entropy for Deletes {
+    fn fill(&mut self, buf: &mut [u8]) -> Result<(), key::KeyError> {
+        let _ = std::fs::remove_file(&self.0);
+        OsEntropy.fill(buf)
+    }
+}
+
+/// Capture is silent on a transcript not written yet, so one that
+/// disappears while it is read fails as that (REC-08, I6).
+#[test]
+fn a_transcript_that_disappears_while_it_is_read_is_not_one_not_written_yet() {
+    let dir = TempDir::new().unwrap();
+    let home = home(&dir);
+    let path = main_transcript(&dir, &line(1));
+    let read = |entropy: &mut dyn Entropy| {
+        ingest_live(
+            &home,
+            &path,
+            &redactor(),
+            &Inputs::default(),
+            &mut RunSeats::default(),
+            None,
+            entropy,
+        )
+        .unwrap_err()
+    };
+
+    let gone = read(&mut Deletes(path.clone()));
+    let absent = read(&mut OsEntropy);
+
+    let said = format!(
+        "the transcript {} disappeared while it was read: ",
+        path.display()
+    );
+    assert!(gone.to_string().starts_with(&said), "{gone}");
+    assert!(std::error::Error::source(&gone).is_some());
+    assert!(!gone.position_moved(), "read again on its own");
+    assert!(matches!(absent, IngestError::Read { .. }), "{absent}");
+}
