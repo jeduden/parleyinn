@@ -10,6 +10,7 @@ use super::*;
 
 mod capture_off;
 mod roots;
+mod rounds;
 
 const SESSION: &str = "5e55a0de-0000-4000-8000-0000000000d1";
 pub(super) const HARNESS: u32 = 77;
@@ -444,18 +445,6 @@ fn a_transcript_not_written_yet_waits_and_one_that_fails_is_audited() {
 }
 
 #[test]
-fn without_a_harness_process_nothing_is_taken() {
-    let f = Fixture::new();
-    f.bind(SESSION, &f.main(), HARNESS);
-    let mut running = f.running(None, None);
-
-    running.bind();
-
-    assert!(running.sessions.is_empty());
-    assert!(!f.shared.serving.load(Ordering::SeqCst));
-}
-
-#[test]
 fn what_live_ingest_found_is_audited_entry_by_entry() {
     let f = Fixture::new();
     std::fs::write(
@@ -622,27 +611,6 @@ fn a_transcript_in_the_run_s_worktree_is_read() {
 
     assert_eq!(running.sessions.len(), 1);
     assert!(f.counted().is_empty());
-}
-
-#[test]
-fn a_store_that_cannot_open_takes_no_binding_and_stops_auditing_no_remainder() {
-    let f = Fixture::new();
-    std::fs::write(f.main(), line(1, None)).unwrap();
-    let store = f.home.store();
-    std::fs::write(&store, "not a database, and longer than its header").unwrap();
-    #[cfg(unix)]
-    std::fs::set_permissions(&store, std::os::unix::fs::PermissionsExt::from_mode(0o600)).unwrap();
-    let mut running = f.running(Some(HARNESS), None);
-
-    running.bind();
-    assert!(running.sessions.is_empty());
-    assert!(!f.shared.serving.load(Ordering::SeqCst));
-
-    running.transcripts.insert(f.main(), 0);
-    running.stop();
-    // No remainder it could not read; the merge it could not run is
-    // counted (REC-25, I6).
-    assert_eq!(f.counted(), ["segment_merge_failed"]);
 }
 
 #[test]

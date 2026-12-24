@@ -7,7 +7,7 @@ use administration::node::Node;
 use record::event::{EventKind, Provenance};
 
 use super::*;
-use crate::tests::{DEV, Process};
+use crate::tests::{DEV, Process, log_with, logged_lines, store_sql};
 
 /// A fixture whose node started, and its server's live ingest, which
 /// reads that node's acts.
@@ -221,6 +221,56 @@ fn a_round_that_cannot_read_whether_capture_is_on_is_audited_once_until_one_can(
         sql(&f, "ALTER TABLE gone RENAME TO events");
         running.look();
     }
+}
+
+/// ADM-02, I6: a round whose store does not open goes by what was read
+/// last, and leaves the session bindings to one whose store does.
+#[test]
+fn a_round_whose_store_does_not_open_leaves_its_bindings_to_the_next() {
+    let (f, _node, mut running) = started();
+    running.look();
+    write_lines(&f, 1..=1);
+    f.bind(SESSION, &f.main(), HARNESS);
+    let (store, aside) = (f.home.store(), f.dir.path().join("aside.db"));
+    std::fs::rename(&store, &aside).unwrap();
+    std::fs::create_dir(&store).unwrap();
+
+    running.look();
+
+    assert!(!f.shared.off.load(Ordering::SeqCst), "on, as read last");
+    assert!(running.sessions.is_empty());
+    assert_eq!(f.counted(), ["capture_unread"]);
+    std::fs::remove_dir(&store).unwrap();
+    std::fs::rename(&aside, &store).unwrap();
+    running.look();
+    assert_eq!(recorded(&f), [1]);
+}
+
+/// ENG-04: the audit entry says that it does not read, the log says why.
+#[test]
+fn an_mcp_server_logs_why_whether_capture_is_on_does_not_read() {
+    let mut p = Process::new();
+    let start = crate::hook_handlers::tests::session_start(&p, SESSION, "startup");
+    p.lines = vec![start];
+    p.invoke(&["hook", "SessionStart"], &DEV);
+    p.invoke(&["uninstall"], &DEV);
+    store_sql(
+        &p,
+        "UPDATE events SET content = '{' WHERE kind = 'principal_act'",
+    );
+    p.lines = Vec::new();
+
+    let mut ran = None;
+    log_with(&p, None, || ran = Some(p.invoke(&["mcp"], &DEV)));
+
+    let logged = logged_lines(&p);
+    let said: Vec<_> = logged
+        .iter()
+        .filter(|line| line["msg"] == "read whether capture is on")
+        .filter_map(|line| line["fields"]["error"].as_str())
+        .collect();
+    assert_eq!(said.len(), 1, "{ran:?}: {logged:?}");
+    assert!(said[0].contains(" is corrupt: content: "), "{said:?}");
 }
 
 /// REC-13: a server that stops while capture is off audits what it left,

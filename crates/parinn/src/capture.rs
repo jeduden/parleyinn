@@ -34,6 +34,7 @@ use std::time::{Duration, Instant};
 
 use crate::settings::capture_unread;
 use crate::{index_gaps, merge};
+use administration::AdminError;
 use administration::home::Home;
 use allowed_root::{Access, AllowedRoots};
 use audit::entry::{Counter, Kind, Occurrence};
@@ -48,7 +49,7 @@ use serde_json::Value;
 use store::Store;
 
 mod state;
-use state::CaptureState;
+use state::{CaptureState, LastRead};
 
 /// How often live ingest reads its transcripts again.
 pub(crate) const POLL: Duration = Duration::from_millis(100);
@@ -250,22 +251,42 @@ impl Running {
     /// capture is off (ADM-02). A server below no harness process takes no
     /// session binding, so it has no run whose capture could be off.
     fn look(&mut self) {
-        if self.capture.harness.is_some() && self.stands_down() {
-            return;
+        if let Some(harness) = self.capture.harness {
+            let (store, read) = self.read_state();
+            if self.stands_down(read) {
+                return;
+            }
+            if let Some(mut store) = store {
+                self.take_bindings(&mut store, harness);
+            }
         }
-        self.bind();
         self.poll();
     }
 
-    /// Whether capture is off. As it turns off the server closes its run
-    /// seats' open segments, which it stops appending to (REC-19). It keeps
-    /// its transcripts and its start marker, so it resumes at each ingest
+    /// Whether capture is on as the store now says, and that store, which
+    /// a round opens once for this and for its session bindings (NFR-01).
+    fn read_state(&self) -> (Option<Store>, Result<LastRead, AdminError>) {
+        match Store::open(&self.capture.home.store()) {
+            Ok(store) => {
+                let read = self.state.read(&store, self.capture.device);
+                (Some(store), read)
+            }
+            Err(e) => (None, Err(e.into())),
+        }
+    }
+
+    /// Whether capture is off, by what the round `read`. Where it could not
+    /// read, that is audited, counted and logged (I6), and what was read
+    /// last stands. As capture turns off the server closes its run seats'
+    /// open segments, which it stops appending to (REC-19). It keeps its
+    /// transcripts and its start marker, so it resumes at each ingest
     /// position once capture is on again, and one that stops before then
     /// audits what it left (REC-13).
-    fn stands_down(&mut self) -> bool {
-        let store = Store::open(&self.capture.home.store());
-        if let Some(why) = self.state.read_again(store.as_ref(), self.capture.device) {
-            self.audit_unread_state(&why);
+    fn stands_down(&mut self, read: Result<LastRead, AdminError>) -> bool {
+        if let Some(error) = self.state.keep(read) {
+            self.audit(&capture_unread("mcp"));
+            // After the audit entry, which must not wait on the log.
+            tracing::warn!(%error, "read whether capture is on");
         }
         let off = self.state.is_off();
         let was_off = self.capture.shared.off.swap(off, Ordering::SeqCst);
@@ -274,13 +295,6 @@ impl Running {
         }
 
         off
-    }
-
-    /// Audits that a round could not read whether capture is on, as `why`
-    /// says; the next one tries again (I6).
-    fn audit_unread_state(&self, why: &str) {
-        self.audit(&capture_unread("mcp"));
-        tracing::warn!(error = why, "read whether capture is on");
     }
 }
 
@@ -306,21 +320,14 @@ impl Running {
         left.unwrap_or_else(|| (self.capture.clock)())
     }
 
-    /// Takes every session binding of its harness process no MCP server
-    /// took, each transcript path resolved within the transcript roots or
-    /// the run's worktree.
-    fn bind(&mut self) {
-        let Some(harness) = self.capture.harness else {
+    /// Takes every session binding `store` holds of `harness`, its harness
+    /// process, that no MCP server took, each transcript path resolved
+    /// within the transcript roots or the run's worktree.
+    fn take_bindings(&mut self, store: &mut Store, harness: u32) {
+        let Ok(taken) = store.take_bindings(harness) else {
             return;
         };
-        let Some((mut store, taken)) = Store::open(&self.capture.home.store())
-            .ok()
-            .and_then(|mut s| Some((s.take_bindings(harness).ok()?, s)))
-            .map(|(taken, s)| (s, taken))
-        else {
-            return;
-        };
-        self.bind_repositories(&mut store, &taken);
+        self.bind_repositories(store, &taken);
         for held in taken {
             self.capture.shared.serving.store(true, Ordering::SeqCst);
             // The run's worktree, from the cwd of the session binding it

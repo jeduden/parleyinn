@@ -6,7 +6,7 @@
 use administration::AdminError;
 use administration::act::capture_is_on_in;
 use record::id::{Seq, WriterId};
-use store::{Store, StoreError};
+use store::Store;
 
 /// What a running MCP server last read of whether capture is on.
 #[derive(Debug, Default)]
@@ -19,7 +19,7 @@ pub(super) struct CaptureState {
 
 /// What a round read.
 #[derive(Debug, Clone, Copy)]
-struct LastRead {
+pub(super) struct LastRead {
     /// The last event the device seat's log held then: a round comes every
     /// 100 ms, so the acts are read again only once that log grew.
     to: Option<Seq>,
@@ -34,32 +34,14 @@ impl CaptureState {
         self.last.is_none_or(|last| last.off)
     }
 
-    /// Reads whether capture is on again, by the acts in `device`'s writer.
-    /// Where `store` does not open or read, what was read last stands, so
-    /// that no failure turns capture on or off, and this gives why, once
-    /// until a round can read it (I6).
-    pub(super) fn read_again(
-        &mut self,
-        store: Result<&Store, &StoreError>,
-        device: WriterId,
-    ) -> Option<String> {
-        let read = store
-            .map_err(ToString::to_string)
-            .and_then(|store| self.read(store, device).map_err(|e| e.to_string()));
-        let told = std::mem::replace(&mut self.unread, read.is_err());
-
-        match read {
-            Ok(read) => {
-                self.last = Some(read);
-                None
-            }
-            Err(why) => (!told).then_some(why),
-        }
-    }
-
-    /// The state by `store`. Its log's end is read before its acts: an act
-    /// taken between the two is read again next time, never missed.
-    fn read(&self, store: &Store, device: WriterId) -> Result<LastRead, AdminError> {
+    /// What a round reads in `store`, by the acts in `device`'s writer. Its
+    /// log's end is read before its acts: an act taken between the two is
+    /// read again next time, never missed.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the log or an act the state needs does not read.
+    pub(super) fn read(&self, store: &Store, device: WriterId) -> Result<LastRead, AdminError> {
         let to = store.head(device)?;
         if let Some(last) = self.last.filter(|last| last.to == to) {
             return Ok(last);
@@ -69,6 +51,21 @@ impl CaptureState {
             to,
             off: !capture_is_on_in(store, device)?,
         })
+    }
+
+    /// Keeps what a round read. Where it could not, what was read last
+    /// stands, so that no failure turns capture on or off, and this gives
+    /// why, once until a round can read it (I6).
+    pub(super) fn keep(&mut self, read: Result<LastRead, AdminError>) -> Option<AdminError> {
+        let told = std::mem::replace(&mut self.unread, read.is_err());
+
+        match read {
+            Ok(read) => {
+                self.last = Some(read);
+                None
+            }
+            Err(error) => (!told).then_some(error),
+        }
     }
 }
 

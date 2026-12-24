@@ -2,6 +2,7 @@ use administration::act::{Act, record};
 use administration::home::Home;
 use administration::node::Node;
 use key::random::OsEntropy;
+use store::StoreError;
 use testkit::TempDir;
 
 use super::*;
@@ -20,17 +21,19 @@ fn started() -> (TempDir, Store, Node) {
 /// Whether capture is off as `state` reads it again in `store`.
 #[track_caller]
 fn off_in(state: &mut CaptureState, store: &Store, device: WriterId) -> bool {
-    assert_eq!(state.read_again(Ok(store), device), None);
+    let read = state.read(store, device);
+    let unread = state.keep(read);
+    assert!(unread.is_none(), "{unread:?}");
 
     state.is_off()
 }
 
 /// Why a store did not open.
-fn unopened() -> StoreError {
-    StoreError::Corrupt {
+fn unopened() -> AdminError {
+    AdminError::Store(StoreError::Corrupt {
         address: None,
         what: "it holds no schema".to_owned(),
-    }
+    })
 }
 
 #[test]
@@ -101,7 +104,7 @@ fn what_was_read_last_stands_while_the_store_does_not_read() {
     assert!(off_in(&mut off, &store, device));
 
     for state in [&mut on, &mut off] {
-        state.read_again(Err(&unopened()), device);
+        state.keep(Err(unopened()));
     }
     assert_eq!(
         (on.is_off(), off.is_off()),
@@ -113,7 +116,9 @@ fn what_was_read_last_stands_while_the_store_does_not_read() {
     conn.execute_batch("ALTER TABLE events RENAME TO gone")
         .unwrap();
     for state in [&mut on, &mut off] {
-        state.read_again(Ok(&store), device);
+        let read = state.read(&store, device);
+        assert!(matches!(read, Err(AdminError::Store(_))), "{read:?}");
+        state.keep(read);
     }
     assert_eq!((on.is_off(), off.is_off()), (false, true), "no events read");
 }
@@ -127,25 +132,29 @@ fn capture_counts_as_off_until_it_is_read_a_first_time() {
     let mut state = CaptureState::default();
     assert!(state.is_off());
 
-    state.read_again(Err(&unopened()), device);
+    state.keep(Err(unopened()));
     assert!(state.is_off(), "no store opened");
 
     assert!(!off_in(&mut state, &store, device), "no act turned it off");
 }
 
 /// I6: a round runs every 100 ms, so why one could not read the state is
-/// given once, and again only after a round that could.
+/// given once, and again only after a round that could. It is given as the
+/// error it is, its cause with it (ENG-04).
 #[test]
 fn why_it_does_not_read_is_given_once_until_it_reads_again() {
     let (_dir, store, node) = started();
     let device = node.device_writer();
     let mut state = CaptureState::default();
-    let unopened = unopened();
 
     for _ in 0..2 {
-        let why = state.read_again(Err(&unopened), device);
-        assert_eq!(why, Some(unopened.to_string()));
-        assert_eq!(state.read_again(Err(&unopened), device), None);
+        let why = state.keep(Err(unopened()));
+        assert!(
+            matches!(why, Some(AdminError::Store(StoreError::Corrupt { .. }))),
+            "{why:?}"
+        );
+        let again = state.keep(Err(unopened()));
+        assert!(again.is_none(), "{again:?}");
         assert!(!off_in(&mut state, &store, device));
     }
 }

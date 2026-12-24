@@ -1,0 +1,48 @@
+//! When a round of live ingest takes no session binding, and the part of
+//! one that takes them, for the tests that run it on its own.
+
+use super::*;
+
+impl Running {
+    /// Takes the session bindings its harness process holds, in a store
+    /// opened for that alone.
+    pub(super) fn bind(&mut self) {
+        let harness = self.capture.harness.unwrap();
+        let mut store = Store::open(&self.capture.home.store()).unwrap();
+
+        self.take_bindings(&mut store, harness);
+    }
+}
+
+#[test]
+fn without_a_harness_process_nothing_is_taken() {
+    let f = Fixture::new();
+    f.bind(SESSION, &f.main(), HARNESS);
+    let mut running = f.running(None, None);
+
+    running.look();
+
+    assert!(running.sessions.is_empty());
+    assert!(!f.shared.serving.load(Ordering::SeqCst));
+}
+
+#[test]
+fn a_store_that_cannot_open_takes_no_binding_and_stops_auditing_no_remainder() {
+    let f = Fixture::new();
+    std::fs::write(f.main(), line(1, None)).unwrap();
+    let store = f.home.store();
+    std::fs::write(&store, "not a database, and longer than its header").unwrap();
+    #[cfg(unix)]
+    std::fs::set_permissions(&store, std::os::unix::fs::PermissionsExt::from_mode(0o600)).unwrap();
+    let mut running = f.running(Some(HARNESS), None);
+
+    running.look();
+    assert!(running.sessions.is_empty());
+    assert!(!f.shared.serving.load(Ordering::SeqCst));
+
+    running.transcripts.insert(f.main(), 0);
+    running.stop();
+    // That it could not read the store is counted for whether capture is
+    // on and for the merge (REC-25, I6), never as a remainder.
+    assert_eq!(f.counted(), ["capture_unread", "segment_merge_failed"]);
+}
