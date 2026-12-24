@@ -13,15 +13,21 @@ use store::Store;
 
 use super::{Running, SEGMENT_EVERY, now_instant};
 
+/// What the audit entry of a failed record says while live ingest reads
+/// on.
+pub(super) const TRIED_AGAIN: &str = "a run end could not be recorded; it is tried again later";
+
+/// What it says once the server stops, when nothing tries again.
+pub(super) const AT_STOP: &str = "a run end could not be recorded before the MCP server stopped";
+
 /// What live ingest keeps between reads to record run ends, so a read
 /// costs what it gained (NFR-01, NFR-05): what it learned of the record,
 /// and the store and node it records through.
 pub(super) struct RunEnds {
     tracker: Tracker,
     open: Option<(Store, Node)>,
-    /// Whether a read gained lines since run ends were last recorded;
-    /// every transcript is read first, as a subagent's is after its
-    /// parent's line that reports it.
+    /// Whether a read gained anything since run ends were last recorded,
+    /// or the last record of them failed.
     pub(super) due: bool,
     /// How long a failed record waits before it is tried again, so a
     /// failure that lasts costs one try and one audit entry each time,
@@ -52,9 +58,10 @@ impl RunEnds {
 
 impl Running {
     /// Records each run end the bound harness sessions' runs call for
-    /// (LMK-01). A failure is audited and tried again after a wait,
-    /// whether or not a read gains anything meanwhile.
-    pub(super) fn record_run_ends(&mut self) {
+    /// (LMK-01). A failure is audited, `failed` saying what comes of it,
+    /// and due again after a wait, whether or not a read gains anything
+    /// meanwhile.
+    pub(super) fn record_run_ends(&mut self, failed: &'static str) {
         let harness_sessions: BTreeSet<String> = self
             .sessions
             .iter()
@@ -80,7 +87,7 @@ impl Running {
                 kind: Kind::Failed,
                 counter: Counter::LiveIngestFailed,
                 operation: "mcp",
-                detail: "a run end could not be recorded; it is tried again later",
+                detail: failed,
             });
         }
     }

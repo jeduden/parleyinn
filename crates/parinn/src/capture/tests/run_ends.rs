@@ -3,6 +3,7 @@
 use administration::node::Node;
 use administration::origin::DeviceKeys;
 
+use super::super::run_ends::{AT_STOP, TRIED_AGAIN};
 use super::*;
 use crate::tests::{Process, log_with, logged_lines};
 
@@ -13,7 +14,7 @@ fn run_ends_that_cannot_be_recorded_are_audited() {
     let mut running = f.running(Some(HARNESS), None);
 
     // A home no node started in has no device seat to record them in.
-    running.record_run_ends();
+    running.record_run_ends(TRIED_AGAIN);
 
     assert_eq!(f.counted(), ["live_ingest_failed"]);
 }
@@ -25,7 +26,7 @@ fn a_store_that_does_not_open_leaves_run_ends_unrecorded_and_audited() {
     std::fs::create_dir_all(f.home.store()).unwrap();
     let mut running = f.running(Some(HARNESS), None);
 
-    running.record_run_ends();
+    running.record_run_ends(TRIED_AGAIN);
 
     assert_eq!(f.counted(), ["live_ingest_failed"]);
 }
@@ -54,17 +55,161 @@ fn held(f: &Fixture) -> ingest::run_end::Recorded {
     ingest::run_end::recorded(&store, &keys).unwrap()
 }
 
+/// The seq of the event that the one run end recorded names as its
+/// run's last, and that of the last one its writer's log holds.
+#[track_caller]
+fn ended_at(f: &Fixture) -> (u64, u64) {
+    let ends = held(f).ends;
+    let [end] = ends.as_slice() else {
+        panic!("not one run end: {ends:?}, {:?}", f.counted());
+    };
+    let store = Store::open(&f.home.store()).unwrap();
+    let head = store.head(end.last.writer).unwrap().unwrap();
+
+    (end.last.seq.get(), head.get())
+}
+
 #[test]
-fn a_read_that_gains_a_report_records_the_run_end() {
+fn a_report_s_run_end_is_recorded_by_the_first_poll_that_gains_nothing() {
     let f = Fixture::new();
     bound_report(&f);
-
     let mut running = f.running(Some(HARNESS), None);
     running.bind();
 
     running.poll();
+    assert_eq!(held(&f).ends, []);
+    running.poll();
 
-    assert_eq!(held(&f).ends.len(), 1, "{:?}", f.counted());
+    assert_eq!(ended_at(&f), (1, 1));
+}
+
+#[test]
+fn a_run_end_waits_while_a_transcript_does_not_read() {
+    let f = Fixture::new();
+    bound_report(&f);
+    let mut running = f.running(Some(HARNESS), None);
+    running.bind();
+    running.poll();
+    let line = std::fs::read(f.subagent("a")).unwrap();
+    std::fs::write(f.subagent("a"), [&line[..], &[0xff, b'\n']].concat()).unwrap();
+
+    running.poll();
+    running.poll();
+    assert_eq!(held(&f).ends, [], "its last line is not read yet");
+    std::fs::write(f.subagent("a"), line.repeat(2)).unwrap();
+    running.poll();
+    running.poll();
+
+    assert_eq!(ended_at(&f), (2, 2));
+}
+
+/// Live ingest of a harness session whose subagent `b` started the
+/// subagent `a`, not yet bound. `a` writes its last line, and `b`'s
+/// transcript its report then, once a read has passed `a`'s transcript
+/// and before it comes to `b`'s.
+fn reported_during_a_read(f: &Fixture) -> Running {
+    let says = |agent: Option<&str>, content: Value| {
+        json!({"type": "assistant", "sessionId": SESSION, "agentId": agent,
+            "message": {"content": content}})
+    };
+    let calls = |id: &str| json!([{"type": "tool_use", "id": id, "name": "Agent"}]);
+    let report = json!({"type": "user", "sessionId": SESSION, "agentId": "b",
+        "toolUseResult": {"status": "completed", "agentId": "a"},
+        "message": {"content": [{"type": "tool_result", "tool_use_id": "d"}]}});
+    let last = says(Some("a"), json!([]));
+    std::fs::write(f.main(), format!("{}\n", says(None, calls("c")))).unwrap();
+    std::fs::write(
+        f.subagent("b"),
+        format!("{}\n", says(Some("b"), calls("d"))),
+    )
+    .unwrap();
+    // Its second line does not parse, so the read of it is audited, which
+    // asks the clock for the time.
+    std::fs::write(f.subagent("a"), format!("{last}\nx\n")).unwrap();
+    let mut store = Store::open(&f.home.store()).unwrap();
+    Node::open(&f.home, &mut store, &mut OsEntropy).unwrap();
+    f.bind(SESSION, &f.main(), HARNESS);
+
+    let (a, b) = (f.subagent("a"), f.subagent("b"));
+    let source = a.canonicalize().unwrap();
+    let written = std::cell::Cell::new(false);
+    let append = |path: &Path, line: &Value| {
+        let mut file = fs::OpenOptions::new().append(true).open(path).unwrap();
+        writeln!(file, "{line}").unwrap();
+    };
+    let mut running = f.running(Some(HARNESS), None);
+    running.capture.clock = Box::new(move || {
+        let read = store.source(&source.to_string_lossy()).unwrap().is_some();
+        if read && !written.replace(true) {
+            append(&a, &last);
+            append(&b, &report);
+        }
+        1_760_000_000
+    });
+
+    running
+}
+
+#[test]
+fn a_run_end_names_a_last_line_written_after_a_read_passed_its_transcript() {
+    let f = Fixture::new();
+    let mut running = reported_during_a_read(&f);
+    running.bind();
+
+    running.poll();
+    running.poll();
+    running.poll();
+
+    assert_eq!(ended_at(&f), (3, 3));
+}
+
+#[test]
+fn a_server_stopping_reads_the_lines_written_while_it_read() {
+    let f = Fixture::new();
+
+    reported_during_a_read(&f).stop();
+
+    assert_eq!(ended_at(&f), (3, 3));
+}
+
+#[test]
+fn a_server_stopping_records_run_ends_though_a_transcript_does_not_read() {
+    let f = Fixture::new();
+    bound_report(&f);
+    std::fs::write(f.subagent("b"), [0xff, b'\n']).unwrap();
+
+    f.running(Some(HARNESS), None).stop();
+
+    assert_eq!(ended_at(&f), (1, 1));
+    assert_eq!(failures(&f), 2, "one for each read of it");
+}
+
+#[test]
+fn only_a_failure_the_next_read_may_mend_leaves_a_read_unfinished() {
+    let f = Fixture::new();
+    let mut running = f.running(Some(HARNESS), None);
+    let path = f.main();
+    let read = |kind: io::ErrorKind| IngestError::Read {
+        path: f.main(),
+        source: kind.into(),
+    };
+    let moved = store::StoreError::PositionMoved { source: 1 };
+
+    for (e, mendable) in [
+        (IngestError::Store(moved), true),
+        (IngestError::NotUtf8(f.main()), true),
+        (read(io::ErrorKind::PermissionDenied), true),
+        (read(io::ErrorKind::NotFound), false),
+        (read(io::ErrorKind::InvalidInput), false),
+        (
+            IngestError::Waits {
+                name: SESSION.to_owned(),
+            },
+            false,
+        ),
+    ] {
+        assert_eq!(running.failed(&path, &e), mendable, "{e:?}");
+    }
 }
 
 #[test]
@@ -85,6 +230,7 @@ fn a_recorded_run_end_that_does_not_read_is_audited() {
     let mut running = f.running(Some(HARNESS), None);
     running.bind();
 
+    running.poll();
     running.poll();
 
     let counted = f.counted();
@@ -121,6 +267,7 @@ fn a_harness_session_end_observed_with_no_new_line_ends_its_runs_at_stop() {
     bound_report(&f);
     let mut running = f.running(Some(HARNESS), None);
     running.bind();
+    running.poll();
     running.poll();
     let main = held(&f).ends[0].ended_by.unwrap().writer;
     let observed = store::NewEvent {
@@ -159,7 +306,7 @@ fn a_run_end_that_cannot_be_recorded_is_logged_as_the_error_with_its_cause() {
     let p = Process::new();
     p.configure("");
 
-    log_with(&p, None, || running.record_run_ends());
+    log_with(&p, None, || running.record_run_ends(TRIED_AGAIN));
 
     let lines = logged_lines(&p);
     let error = lines
@@ -177,6 +324,7 @@ fn a_later_read_neither_reopens_the_store_nor_finds_the_node_again() {
     let mut running = f.running(Some(HARNESS), None);
     running.bind();
     running.poll();
+    running.poll();
     // With its key gone, finding the node again would fail, and be
     // audited; with its file gone, opening the store again would make an
     // empty one.
@@ -184,7 +332,7 @@ fn a_later_read_neither_reopens_the_store_nor_finds_the_node_again() {
     std::fs::remove_file(f.home.store()).unwrap();
     let before = f.counted();
 
-    running.record_run_ends();
+    running.record_run_ends(TRIED_AGAIN);
 
     assert_eq!(f.counted(), before);
     assert!(!f.home.store().exists());
@@ -232,6 +380,7 @@ fn a_failed_record_is_tried_again_though_no_read_gains_anything() {
     running.ends.retry_after = std::time::Duration::ZERO;
     running.bind();
     running.poll();
+    running.poll();
     assert_eq!(failures(&f), 1, "{:?}", f.counted());
 
     store.execute_batch("DROP TRIGGER refuse").unwrap();
@@ -252,9 +401,30 @@ fn a_failed_record_waits_before_it_is_tried_again() {
     running.ends.retry_after = std::time::Duration::from_secs(365 * 24 * 60 * 60);
     running.bind();
 
-    running.poll();
+    for _ in 0..4 {
+        running.poll();
+    }
+
+    assert_eq!(failures(&f), 1, "{:?}", f.counted());
+}
+
+#[test]
+fn a_run_end_a_stopping_server_could_not_record_is_not_said_to_be_tried_again() {
+    let f = Fixture::new();
+    bound_report(&f);
+    let _store = refusing(&f);
+    let mut running = f.running(Some(HARNESS), None);
+    running.bind();
     running.poll();
     running.poll();
 
-    assert_eq!(failures(&f), 1, "{:?}", f.counted());
+    running.stop();
+
+    let entries = Log::new(f.home.audit()).entries().unwrap();
+    let details: Vec<_> = entries
+        .iter()
+        .filter(|e| e.counter.as_deref() == Some("live_ingest_failed"))
+        .map(|e| e.detail.as_str())
+        .collect();
+    assert_eq!(details, [TRIED_AGAIN, AT_STOP]);
 }

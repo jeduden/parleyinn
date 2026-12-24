@@ -377,12 +377,16 @@ impl Running {
         found
     }
 
-    /// Ingests what each transcript gained, and records the run ends
-    /// that calls for.
+    /// Ingests what each transcript gained, and records the run ends due
+    /// once that was nothing. A run may write its last lines after a pass
+    /// read its transcript, and the line that ends it be read later in
+    /// the same pass, so only a pass that finds nothing left to read
+    /// shows each run's last event. A pass takes milliseconds and a run
+    /// writes a line every second or so, so such a pass comes soon.
     fn poll(&mut self) {
-        self.read_transcripts();
-        if self.ends.ready() {
-            self.record_run_ends();
+        let all_read = self.read_transcripts();
+        if all_read && self.ends.ready() {
+            self.record_run_ends(run_ends::TRIED_AGAIN);
         }
         if self.closed.elapsed() >= self.close_every {
             self.close_segments();
@@ -391,8 +395,9 @@ impl Running {
     }
 
     /// Ingests what each transcript gained, and reads the tool-use ids
-    /// of the lines it read.
-    fn read_transcripts(&mut self) {
+    /// of the lines it read. Whether each was read to its end before: none
+    /// gained anything, and none failed in a way the next read may mend.
+    fn read_transcripts(&mut self) -> bool {
         let transcripts = self.transcripts();
         let new = transcripts
             .iter()
@@ -411,6 +416,7 @@ impl Running {
             served: served_elsewhere(&self.capture.home, &transcripts),
             ..self.capture.inputs.clone()
         };
+        let mut all_read = true;
         for path in transcripts {
             let read = ingest_live(
                 &self.capture.home,
@@ -424,16 +430,19 @@ impl Running {
             if read.is_ok() {
                 self.waiting.remove(&path);
             }
-            match read {
+            all_read &= match read {
                 Ok(Some(ingested)) => {
                     self.ends.due = true;
                     self.audit_ingested(&ingested);
+                    false
                 }
-                Ok(None) => {}
-                Err(e) => self.failed(&path, &e),
-            }
+                Ok(None) => true,
+                Err(e) => !self.failed(&path, &e),
+            };
             self.read_line_fields(&path);
         }
+
+        all_read
     }
 
     /// Closes each run seat's open segment (REC-19), and merges what has
@@ -454,9 +463,11 @@ impl Running {
     /// is refused; one another ingest got ahead of, or not written yet,
     /// is read again next time; a rewritten one that waits for `parinn
     /// ingest` is audited once until it is ingested again (REC-07).
-    fn failed(&mut self, path: &Path, e: &IngestError) {
+    /// Whether it may hold lines that this read missed and the next one
+    /// takes.
+    fn failed(&mut self, path: &Path, e: &IngestError) -> bool {
         match e {
-            e if e.position_moved() => {}
+            e if e.position_moved() => return true,
             IngestError::Read { source, .. } if source.kind() == io::ErrorKind::NotFound => {}
             IngestError::Read { source, .. } if source.kind() == io::ErrorKind::InvalidInput => {
                 self.transcripts.remove(path);
@@ -473,13 +484,18 @@ impl Running {
                     ));
                 }
             }
-            _ => self.audit(&Occurrence::Degraded {
-                kind: Kind::Failed,
-                counter: Counter::LiveIngestFailed,
-                operation: "mcp",
-                detail: "a transcript could not be ingested; the next read tries again",
-            }),
+            _ => {
+                self.audit(&Occurrence::Degraded {
+                    kind: Kind::Failed,
+                    counter: Counter::LiveIngestFailed,
+                    operation: "mcp",
+                    detail: "a transcript could not be ingested; the next read tries again",
+                });
+                return true;
+            }
         }
+
+        false
     }
 
     /// Audits what one live ingest found: each redaction, unparsed line,
@@ -654,11 +670,13 @@ impl Running {
         // What the harness wrote, and its end observation, before it
         // closed the input: the harness sessions' runs end with them (LMK-01).
         self.bind();
-        self.poll();
-        // An end observation adds no transcript line, so the read above
-        // records nothing for it.
+        // Nothing reads after this: the second pass takes in what was
+        // written during the first, and the run ends are recorded
+        // whatever either found.
+        self.read_transcripts();
+        self.read_transcripts();
         if !self.sessions.is_empty() {
-            self.record_run_ends();
+            self.record_run_ends(run_ends::AT_STOP);
         }
         let home = &self.capture.home;
         for name in remainders(home, self.transcripts.keys()) {
