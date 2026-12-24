@@ -98,18 +98,23 @@ pub(crate) fn acts_and_capture(
 }
 
 /// Whether capture is on in `ctx`'s home, read without changing it, for a
-/// verb that needs neither the home nor its store (ADM-02). One that does
-/// not open, or is not there yet, turns nothing off: each verb that needs
-/// it says why it does not open.
-pub(crate) fn capture_is_on_in_home(ctx: &Context) -> bool {
-    let read = || {
-        let home = ctx.home().ok()?;
-        let store = Store::open_read_only_made(&home.store()).ok()??;
+/// verb that needs neither the home nor its store (ADM-02): on before
+/// there is a store, which would hold the act that turned it off.
+///
+/// # Errors
+///
+/// Fails with why when the home, its store or the acts in it do not read,
+/// for the verb to say (I6).
+pub(crate) fn capture_is_on_in_home(ctx: &Context) -> Result<bool, String> {
+    let home = ctx.home().map_err(|e| e.to_string())?;
+    if !home.store().exists() {
+        return Ok(true);
+    }
+    let store = Store::open_read_only_made(&home.store()).map_err(|e| e.to_string())?;
 
-        Some(acts_and_capture(&home, &store).ok()?.1)
-    };
-
-    read().unwrap_or(true)
+    store.map_or(Ok(true), |store| {
+        acts_and_capture(&home, &store).map(|(_, on)| on)
+    })
 }
 
 /// Whether no device seat of `store` last turned capture off. It fails on

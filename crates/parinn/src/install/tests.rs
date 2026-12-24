@@ -2,7 +2,7 @@ use serde_json::json;
 
 use super::*;
 use crate::EXIT_OK;
-use crate::tests::{Closed, DEV, Process, recorded};
+use crate::tests::{Closed, DEV, Process, recorded, store_sql};
 
 /// What uninstall says before it changes anything.
 const TURNING_OFF: &str = "turning capture off: this node's hook handlers and MCP servers will \
@@ -435,6 +435,28 @@ fn an_install_says_nothing_of_capture_while_it_is_on() {
 
     assert!(applied.ends_with("installed\n"), "{applied}");
     assert_eq!(again, "already installed\n");
+}
+
+/// I6: an uninstall may have turned capture off in a store that does not
+/// read, so install says that it does not know, and installs as ever.
+#[test]
+fn an_install_says_when_whether_capture_is_on_does_not_read() {
+    let p = installed();
+    p.invoke(&["uninstall"], &DEV);
+    store_sql(&p, "UPDATE seats SET certificate = '{'");
+
+    let (code, applied, err) = p.invoke(&["install", "--yes"], &DEV);
+    let again = p.invoke(&["install", "--yes"], &DEV);
+
+    assert_eq!(code, EXIT_OK);
+    assert!(applied.ends_with("\ninstalled\n"), "{applied}");
+    let unread = "parinn install: whether capture is on could not be read: \
+                  the store is corrupt: seat certificate\n";
+    assert_eq!(err, unread);
+    assert_eq!(
+        again,
+        (EXIT_OK, "already installed\n".to_owned(), unread.to_owned())
+    );
 }
 
 /// What a home holds that uninstall changes: both settings files, and how

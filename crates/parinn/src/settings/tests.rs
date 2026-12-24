@@ -8,7 +8,7 @@ use record::id::Seq;
 use serde_json::json;
 
 use super::*;
-use crate::tests::{DEV, Process, audited, store_sql};
+use crate::tests::{DEV, Process, audited, junk_store, store_sql};
 use crate::{EXIT_FAILURE, EXIT_OK, EXIT_USAGE};
 
 fn accept(settings: serde_json::Value) -> Recorded {
@@ -321,9 +321,46 @@ fn whether_capture_is_on_is_an_error_where_a_device_seat_s_acts_do_not_read() {
             assert!(!capture_of(&p).unwrap().1);
             store_sql(&p, unreadable);
 
-            let read = capture_of(&p);
+            let read = capture_of(&p).map(|(_, on)| on);
+            let in_home = capture_is_on_in_home(&ctx_of(&p));
 
             assert!(read.is_err(), "{uninstall:?}, {unreadable}: {read:?}");
+            assert_eq!(in_home, read, "{uninstall:?}, {unreadable}");
         }
     }
+}
+
+/// Before there is a store, or a schema in it, no act turned capture off.
+#[test]
+fn capture_is_on_in_a_home_that_holds_no_store_yet() {
+    let p = Process::new();
+    assert_eq!(capture_is_on_in_home(&ctx_of(&p)), Ok(true), "no home");
+    let home = p_home(&p);
+    home.create().unwrap();
+    assert_eq!(capture_is_on_in_home(&ctx_of(&p)), Ok(true), "no store");
+
+    std::fs::write(home.store(), "").unwrap();
+    crate::tests::set_mode(&home.store(), 0o600);
+
+    assert_eq!(capture_is_on_in_home(&ctx_of(&p)), Ok(true), "no schema");
+}
+
+#[test]
+fn whether_capture_is_on_is_an_error_where_the_store_or_the_home_is_refused() {
+    let p = Process::new();
+    p_home(&p).create().unwrap();
+    junk_store(&p);
+
+    let no_store = capture_is_on_in_home(&ctx_of(&p));
+
+    assert!(no_store.is_err(), "{no_store:?}");
+    // Bound to a home id this process is not given (SEC-03).
+    let binding = p.parinn_home().join("home.json");
+    std::fs::write(&binding, r#"{"id":"home-a"}"#).unwrap();
+    crate::tests::set_mode(&binding, 0o600);
+
+    let no_home = capture_is_on_in_home(&ctx_of(&p));
+
+    assert!(no_home.is_err(), "{no_home:?}");
+    assert_ne!(no_home, no_store);
 }

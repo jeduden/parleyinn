@@ -14,6 +14,7 @@ use hook::Hook;
 use serde_json::{Map, Value, json};
 
 use crate::act::CAPTURE_OFF;
+use crate::event::inline;
 use crate::settings::capture_is_on_in_home;
 use crate::{Context, EXIT_FAILURE, EXIT_USAGE, written};
 
@@ -356,14 +357,24 @@ pub(crate) fn install(
 
 /// Says how the install ended, and while capture is off that too:
 /// installing does not turn it on, which is an act of its own (ADM-02,
-/// OWN-11).
+/// OWN-11). An install needs no store, so where whether capture is on does
+/// not read, `stderr` says why and the exit code stays (I6).
 fn finished(ctx: &Context, how: &str, stdout: &mut dyn Write, stderr: &mut dyn Write) -> u8 {
+    let capture_on = capture_is_on_in_home(ctx);
     let mut lines = vec![how];
-    if !capture_is_on_in_home(ctx) {
+    if capture_on == Ok(false) {
         lines.push(CAPTURE_OFF);
     }
+    let code = written(writeln!(stdout, "{}", lines.join("\n")), stderr);
+    if let Err(why) = capture_on {
+        let why = inline(&why);
+        let _ = writeln!(
+            stderr,
+            "parinn {OP}: whether capture is on could not be read: {why}"
+        );
+    }
 
-    written(writeln!(stdout, "{}", lines.join("\n")), stderr)
+    code
 }
 
 mod uninstall;
