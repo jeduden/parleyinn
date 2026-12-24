@@ -258,10 +258,18 @@ fn a_nested_harness_runs_under_another_stand_in_harness_and_serves_alike() {
     let mut served = Harness::start_nested(home.path(), &core, true, &[]).unwrap();
     served.request("tools/list", json!({})).unwrap();
     served.stop().unwrap();
-    let mut nested = Harness::start_nested(home.path(), &ancestry, false, &[]).unwrap();
-    nested.hook("SessionStart", &json!({})).unwrap();
-
-    let above = fs::read_to_string(home.path().join("above")).unwrap();
-    let harnesses = above.lines().filter(|name| *name == "claude").count();
-    assert!(harnesses >= 2, "{above}");
+    // The test may itself run below a harness, so its own are counted
+    // past those above a harness that is not nested.
+    let above = home.path().join("above");
+    let harnesses = |mut harness: Harness| {
+        harness.hook("SessionStart", &json!({})).unwrap();
+        harness.stop().unwrap();
+        let names = fs::read_to_string(&above).unwrap();
+        fs::remove_file(&above).unwrap();
+        names.lines().filter(|name| *name == "claude").count()
+    };
+    let alone = harnesses(Harness::start(home.path(), &ancestry, false, &[]).unwrap());
+    let nested = harnesses(Harness::start_nested(home.path(), &ancestry, false, &[]).unwrap());
+    assert!(alone >= 1);
+    assert_eq!(nested, alone + 1);
 }
