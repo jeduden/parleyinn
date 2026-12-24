@@ -402,7 +402,11 @@ fn applying_purges_all_that_aged_out_at_once_and_the_copies_of_it() {
     let result = json!({"parinn_envelope": 1, "items": [{"address": first}]});
     let copy = NewEvent {
         content: json!({"text": result.to_string()}),
-        ..line(4, Provenance::Assistant, EventKind::TranscriptLine)
+        ..line(
+            4,
+            Provenance::Mcp("parinn".to_owned()),
+            EventKind::TranscriptLine,
+        )
     };
     f.lines(&[Provenance::Web, Provenance::User, Provenance::HarnessText]);
     f.store.append(writer, &[copy]).unwrap();

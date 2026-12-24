@@ -179,7 +179,11 @@ impl<'a> Planner<'a> {
                 .insert(writer, self.inputs.forks.contains(&key.harness_session));
             let classified = classifier.line(line.text);
             let redacted = read.redactor.redact_line(line.text);
-            let decision = self.decide(store, &read.parsed[i], &key, &redacted.text)?;
+            let decision = if recalls_purged(store, &classified, &redacted.text)? {
+                Decision::RecallResultRefused
+            } else {
+                self.decide(store, &read.parsed[i], &key, &redacted.text)?
+            };
             if decision == Decision::Hold {
                 plan.hold = true;
                 break;
@@ -269,9 +273,6 @@ impl<'a> Planner<'a> {
         key: &RunKey,
         redacted: &str,
     ) -> Result<Decision, IngestError> {
-        if copies_purged(store, redacted)? {
-            return Ok(Decision::RecallResultRefused);
-        }
         let Some(uuid) = line["uuid"].as_str() else {
             return Ok(Decision::Own);
         };
@@ -414,9 +415,14 @@ fn refusal(decision: &Decision) -> Option<Found> {
     }
 }
 
-/// Whether the line `text` holds a recall result naming a purged event:
-/// a copy of it, never recorded (SEC-31).
-fn copies_purged(store: &Store, text: &str) -> Result<bool, IngestError> {
+/// Whether the line `text`, classed as `classified`, holds a recall
+/// result naming a purged event: a copy of it, never recorded (SEC-31).
+fn recalls_purged(store: &Store, classified: &Classified, text: &str) -> Result<bool, IngestError> {
+    if let Classified::Line(class, _) = classified
+        && recall_result::QUOTING.contains(class)
+    {
+        return Ok(false);
+    }
     for address in recall_result::addresses(text) {
         if store.event_facts(address)?.is_some_and(|f| f.erased) {
             return Ok(true);

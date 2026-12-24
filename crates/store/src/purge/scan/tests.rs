@@ -7,12 +7,12 @@ use testkit::TempDir;
 use super::Scan;
 use crate::{Erase, NewEvent, Store, StoreError};
 
-const MARKER: &str = "zebra_marker7";
+const NEEDLE: &str = "zebra_needle7";
 const KINDS: [EventKind; 2] = [EventKind::TranscriptLine, EventKind::UnparsedLine];
 
-/// A scan for the test's marker that has read nothing.
+/// A scan for the test's needle that has read nothing.
 fn scan() -> Scan {
-    Scan::new(&KINDS, MARKER)
+    Scan::new(&KINDS, &[], NEEDLE)
 }
 
 fn writer(n: u8) -> WriterId {
@@ -64,16 +64,16 @@ fn found(store: &Store) -> (Vec<(Address, Value)>, u64) {
 }
 
 #[test]
-fn each_event_of_the_kinds_holding_the_marker_is_handed_over_as_recorded_payloads_too() {
+fn each_event_of_the_kinds_holding_the_needle_is_handed_over_as_recorded_payloads_too() {
     let dir = TempDir::new().unwrap();
     let mut store = open(&dir);
-    let long = format!("{MARKER} {}", "x".repeat(300));
+    let long = format!("{NEEDLE} {}", "x".repeat(300));
     let quiet = "y".repeat(300);
     store
         .append(
             writer(2),
             &[
-                event(1, EventKind::UnparsedLine, &format!("a \\\"{MARKER}\\\"")),
+                event(1, EventKind::UnparsedLine, &format!("a \\\"{NEEDLE}\\\"")),
                 event(2, EventKind::TranscriptLine, "nothing here"),
             ],
         )
@@ -84,8 +84,8 @@ fn each_event_of_the_kinds_holding_the_marker_is_handed_over_as_recorded_payload
             &[
                 event(3, EventKind::TranscriptLine, &long),
                 event(4, EventKind::TranscriptLine, &quiet),
-                event(5, EventKind::Recall, MARKER),
-                event(6, EventKind::TranscriptLine, MARKER),
+                event(5, EventKind::Recall, NEEDLE),
+                event(6, EventKind::TranscriptLine, NEEDLE),
             ],
         )
         .unwrap();
@@ -103,7 +103,7 @@ fn an_erased_event_holds_nothing() {
     let dir = TempDir::new().unwrap();
     let mut store = open(&dir);
     store
-        .append(writer(1), &[event(1, EventKind::TranscriptLine, MARKER)])
+        .append(writer(1), &[event(1, EventKind::TranscriptLine, NEEDLE)])
         .unwrap();
     let erase = Erase {
         writer: writer(1),
@@ -119,25 +119,25 @@ fn an_erased_event_holds_nothing() {
 fn an_event_that_cannot_be_read_is_counted_and_passed_over() {
     let dir = TempDir::new().unwrap();
     let mut store = open(&dir);
-    let long = format!("{MARKER} {}", "x".repeat(300));
+    let long = format!("{NEEDLE} {}", "x".repeat(300));
     store
         .append(
             writer(1),
             &[
                 event(1, EventKind::TranscriptLine, &long),
-                event(2, EventKind::TranscriptLine, MARKER),
-                event(3, EventKind::TranscriptLine, MARKER),
+                event(2, EventKind::TranscriptLine, NEEDLE),
+                event(3, EventKind::TranscriptLine, NEEDLE),
             ],
         )
         .unwrap();
     store
-        .append(writer(2), &[event(4, EventKind::TranscriptLine, MARKER)])
+        .append(writer(2), &[event(4, EventKind::TranscriptLine, NEEDLE)])
         .unwrap();
     store
-        .append(writer(3), &[event(5, EventKind::TranscriptLine, MARKER)])
+        .append(writer(3), &[event(5, EventKind::TranscriptLine, NEEDLE)])
         .unwrap();
     store
-        .append(writer(4), &[event(6, EventKind::TranscriptLine, MARKER)])
+        .append(writer(4), &[event(6, EventKind::TranscriptLine, NEEDLE)])
         .unwrap();
     // A payload that is gone, a content that is no JSON, a writer whose
     // id does not parse, and a content that is not text.
@@ -147,7 +147,7 @@ fn an_event_that_cannot_be_read_is_counted_and_passed_over() {
     }
     let conn = &store.conn;
     conn.execute(
-        &format!("UPDATE events SET content = '{MARKER}' WHERE seq = 2"),
+        &format!("UPDATE events SET content = '{NEEDLE}' WHERE seq = 2"),
         [],
     )
     .unwrap();
@@ -172,7 +172,7 @@ fn an_event_that_cannot_be_read_is_counted_and_passed_over() {
 fn a_payload_that_is_not_text_is_counted() {
     let dir = TempDir::new().unwrap();
     let mut store = open(&dir);
-    let long = format!("{MARKER} {}", "x".repeat(300));
+    let long = format!("{NEEDLE} {}", "x".repeat(300));
     store
         .append(writer(1), &[event(1, EventKind::TranscriptLine, &long)])
         .unwrap();
@@ -187,7 +187,7 @@ fn a_payload_that_is_not_text_is_counted() {
 fn the_events_of_a_segment_of_an_unsupported_version_are_counted_not_read() {
     let dir = TempDir::new().unwrap();
     let mut store = open(&dir);
-    let line = || event(1, EventKind::TranscriptLine, MARKER);
+    let line = || event(1, EventKind::TranscriptLine, NEEDLE);
     store.append(writer(1), &[line(), line()]).unwrap();
     store.append(writer(1), &[line()]).unwrap();
     store.append(writer(2), &[line()]).unwrap();
@@ -218,18 +218,18 @@ fn the_events_of_a_segment_of_an_unsupported_version_are_counted_not_read() {
 }
 
 #[test]
-fn a_marker_the_encoding_escapes_is_found_as_it_was_written() {
+fn a_needle_the_encoding_escapes_is_found_as_it_was_written() {
     let dir = TempDir::new().unwrap();
     let mut store = open(&dir);
-    for marker in ["two words", "a quo\"te", "back\\slash", "line\nbreak"] {
-        let text = format!("before {marker} after");
+    for needle in ["two words", "a quo\"te", "back\\slash", "line\nbreak"] {
+        let text = format!("before {needle} after");
         let [address] = store
             .append(writer(1), &[event(1, EventKind::TranscriptLine, &text)])
             .unwrap()[..]
         else {
             panic!("one address");
         };
-        let mut scan = Scan::new(&KINDS, marker);
+        let mut scan = Scan::new(&KINDS, &[], needle);
 
         assert_eq!(addresses(&read_on(&store, &mut scan).0), [address]);
     }
@@ -241,27 +241,56 @@ fn a_scan_reads_on_from_where_it_stopped_and_knows_when_it_was_overtaken() {
     let mut store = open(&dir);
     let line = |n, text| event(n, EventKind::TranscriptLine, text);
     let long = "y".repeat(300);
-    store.append(writer(2), &[line(1, MARKER)]).unwrap();
+    store.append(writer(2), &[line(1, NEEDLE)]).unwrap();
     let mut scan = scan();
-    assert!(scan.overtaken(&store.conn).unwrap(), "it has read nothing");
+    assert!(
+        scan.overtaken(&store.conn, &store.payloads).unwrap(),
+        "it has read nothing"
+    );
     assert_eq!(addresses(&read_on(&store, &mut scan).0), [at(2, 1)]);
-    assert!(!scan.overtaken(&store.conn).unwrap());
+    assert!(!scan.overtaken(&store.conn, &store.payloads).unwrap());
 
-    // Neither another kind nor a line without the marker overtakens it.
-    let recall = event(2, EventKind::Recall, MARKER);
-    store.append(writer(2), &[recall, line(3, "no")]).unwrap();
-    assert!(!scan.overtaken(&store.conn).unwrap());
+    // Neither another kind nor a line without the needle overtakes it,
+    // wherever that line's content is kept.
+    let recall = event(2, EventKind::Recall, NEEDLE);
+    let others = [recall, line(3, "no"), line(4, &long)];
+    store.append(writer(2), &others).unwrap();
+    assert!(!scan.overtaken(&store.conn, &store.payloads).unwrap());
 
-    // A payload is not read to tell, so it does until it is read.
-    store.append(writer(1), &[line(4, &long)]).unwrap();
-    assert!(scan.overtaken(&store.conn).unwrap());
-    assert_eq!(read_on(&store, &mut scan), (Vec::new(), 0));
-    assert!(!scan.overtaken(&store.conn).unwrap());
+    let kept_beside = format!("{NEEDLE} {long}");
+    for (n, text) in [(1, NEEDLE), (2, &kept_beside)] {
+        store.append(writer(1), &[line(5, text)]).unwrap();
+        assert!(scan.overtaken(&store.conn, &store.payloads).unwrap());
+        assert_eq!(addresses(&read_on(&store, &mut scan).0), [at(1, n)]);
+        assert!(!scan.overtaken(&store.conn, &store.payloads).unwrap());
+    }
 
-    store.append(writer(1), &[line(5, MARKER)]).unwrap();
-    assert!(scan.overtaken(&store.conn).unwrap());
-    assert_eq!(addresses(&read_on(&store, &mut scan).0), [at(1, 2)]);
-    assert!(!scan.overtaken(&store.conn).unwrap());
+    // Nor does it pass over one it cannot read.
+    store.append(writer(1), &[line(6, &kept_beside)]).unwrap();
+    for entry in std::fs::read_dir(dir.path().join("payloads")).unwrap() {
+        std::fs::write(entry.unwrap().path(), [0xff]).unwrap();
+    }
+    assert!(scan.overtaken(&store.conn, &store.payloads).unwrap());
+    assert_eq!(read_on(&store, &mut scan), (Vec::new(), 1));
+}
+
+#[test]
+fn an_event_of_a_class_the_scan_passes_over_is_neither_found_nor_overtakes_it() {
+    let dir = TempDir::new().unwrap();
+    let mut store = open(&dir);
+    let of = |provenance| NewEvent {
+        provenance,
+        ..event(1, EventKind::TranscriptLine, NEEDLE)
+    };
+    let mut scan = Scan::new(&KINDS, &[Provenance::User, Provenance::ToolCall], NEEDLE);
+    let passed_over = [of(Provenance::User), of(Provenance::ToolCall)];
+    store.append(writer(1), &passed_over).unwrap();
+
+    assert!(!scan.overtaken(&store.conn, &store.payloads).unwrap());
+    store
+        .append(writer(1), &[of(Provenance::ToolResult("Bash".to_owned()))])
+        .unwrap();
+    assert_eq!(addresses(&read_on(&store, &mut scan).0), [at(1, 3)]);
 }
 
 #[test]
@@ -272,7 +301,7 @@ fn a_purge_planned_on_an_overtaken_scan_changes_nothing_until_it_has_read_on() {
     store.append(writer(1), &[line(1, "to purge")]).unwrap();
     let mut scan = scan();
     read_on(&store, &mut scan);
-    store.append(writer(3), &[line(2, MARKER)]).unwrap();
+    store.append(writer(3), &[line(2, NEEDLE)]).unwrap();
     let erase = [Erase {
         writer: writer(1),
         first: Seq::FIRST,
@@ -302,7 +331,7 @@ fn a_failing_store_is_returned() {
 
     assert!(matches!(failed, Err(StoreError::Sqlite(_))));
     assert!(matches!(
-        scan().overtaken(&store.conn),
+        scan().overtaken(&store.conn, &store.payloads),
         Err(StoreError::Sqlite(_))
     ));
 }

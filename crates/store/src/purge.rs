@@ -31,6 +31,7 @@ use serde_json::Value;
 pub use prompts::{HeldPrompt, PromptName};
 pub use scan::Scan;
 
+use crate::payload::Payloads;
 use crate::{NewEvent, Out, Store, StoreError, search_index, seq_of, source, sql};
 
 /// The journal of what a purge still has to finish.
@@ -144,7 +145,7 @@ impl Store {
         let tx = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        if scan.map_or(Ok(false), |s| s.overtaken(&tx))? {
+        if scan.map_or(Ok(false), |s| s.overtaken(&tx, &self.payloads))? {
             return Err(StoreError::Overtaken);
         }
         tx.execute_batch(SCHEMA)?;
@@ -189,20 +190,6 @@ impl Store {
         self.purges = Some(purges(&self.conn)?);
 
         Ok(self)
-    }
-
-    /// The content of a row whose columns read `content` and `payload`,
-    /// as its encoding, its payload read from disk; none when it is
-    /// damaged.
-    fn text_of(
-        &self,
-        content: rusqlite::Result<Option<String>>,
-        payload: rusqlite::Result<Option<String>>,
-    ) -> Option<String> {
-        match payload.ok()? {
-            Some(name) => String::from_utf8(self.payloads.read(&name).ok()?).ok(),
-            None => Some(content.ok()?.unwrap_or_default()),
-        }
     }
 
     /// Finishes what a purge journalled and a crash may have cut short:
@@ -403,6 +390,20 @@ fn purges(conn: &Connection) -> Result<u64, StoreError> {
             what: format!("count of purges {n:?}"),
         })
     })
+}
+
+/// The content of a row whose columns read `content` and `payload`, as
+/// its encoding, its payload read from `payloads`; none when it is
+/// damaged.
+fn text_of(
+    payloads: &Payloads,
+    content: rusqlite::Result<Option<String>>,
+    payload: rusqlite::Result<Option<String>>,
+) -> Option<String> {
+    match payload.ok()? {
+        Some(name) => String::from_utf8(payloads.read(&name).ok()?).ok(),
+        None => Some(content.ok()?.unwrap_or_default()),
+    }
 }
 
 /// Fails with [`StoreError::Overtaken`] when the store recorded a purge

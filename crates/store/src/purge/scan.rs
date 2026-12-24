@@ -1,70 +1,157 @@
 //! What a purge reads to find the copies of what it erases (SEC-31):
-//! the events of some kinds whose content holds a marker, in every
+//! the events of some kinds whose content holds a needle, in every
 //! writer. A row's content is searched where it lies, so only the events
-//! that hold the marker, and those whose content went to the payload
+//! that hold the needle, and those whose content went to the payload
 //! store, are read whole. A [`Scan`] knows how far it read, so a purge
 //! planned from it can tell, inside its own transaction, whether another
 //! command recorded such an event since.
 
 use std::collections::BTreeMap;
 
-use record::event::EventKind;
+use record::event::{EventKind, Provenance};
 use record::id::{Address, WriterId};
 use rusqlite::{Connection, Row, ToSql};
 use serde_json::Value;
 
+use super::text_of;
+use crate::payload::Payloads;
 use crate::{Store, StoreError, segment, seq_of};
 
-/// A scan for the events of some kinds whose content holds a marker, and
+/// A scan for the events of some kinds whose content holds a needle, and
 /// how far it has read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Scan {
     kinds: Vec<EventKind>,
-    /// The marker as a stored content's encoding writes it.
-    marker: String,
+    /// The provenance classes it passes over.
+    except: Vec<Provenance>,
+    /// The needle as a stored content's encoding writes it.
+    needle: String,
     /// The row id of the newest event the store held when it last read.
     read: i64,
 }
 
 impl Scan {
-    /// A scan for the events of `kinds` whose content holds `marker` in
-    /// a text, that has read nothing yet.
+    /// A scan for the events of `kinds` of any provenance class but those
+    /// in `except` whose content holds `needle` in a text, that has read
+    /// nothing yet.
     #[must_use]
-    pub fn new(kinds: &[EventKind], marker: &str) -> Self {
-        let quoted = Value::from(marker).to_string();
+    pub fn new(kinds: &[EventKind], except: &[Provenance], needle: &str) -> Self {
+        let quoted = Value::from(needle).to_string();
         let encoded = quoted.get(1..quoted.len() - 1).unwrap_or_default();
 
         Self {
             kinds: kinds.to_vec(),
-            marker: encoded.to_owned(),
+            except: except.to_vec(),
+            needle: encoded.to_owned(),
             read: 0,
         }
     }
 
-    /// `select` over the rows it has not read that hold the marker, or
+    /// The query for the rows it has not read that hold the needle, or
     /// whose content went to the payload store, with what it binds.
-    fn query(&self, select: &str) -> (String, Vec<Box<dyn ToSql>>) {
-        let kinds = vec!["?"; self.kinds.len()].join(", ");
+    fn query(&self) -> (String, Vec<Box<dyn ToSql>>) {
+        let marks = |n: usize| vec!["?"; n].join(", ");
         let sql = format!(
-            "{select} FROM events WHERE rowid > ? AND kind IN ({kinds})
-             AND (payload IS NOT NULL OR instr(content, ?) > 0)"
+            "SELECT writer, seq, content, payload FROM events
+             WHERE rowid > ? AND kind IN ({}) AND provenance NOT IN ({})
+             AND (payload IS NOT NULL OR instr(content, ?) > 0) ORDER BY rowid",
+            marks(self.kinds.len()),
+            marks(self.except.len())
         );
         let mut bound: Vec<Box<dyn ToSql>> = vec![Box::new(self.read)];
         for kind in &self.kinds {
             bound.push(Box::new(kind.as_str()));
         }
-        bound.push(Box::new(self.marker.clone()));
+        for class in &self.except {
+            bound.push(Box::new(class.name()));
+        }
+        bound.push(Box::new(self.needle.clone()));
 
         (sql, bound)
     }
 
-    /// Whether the store gained an event it would have to read since it
-    /// last read: one that holds the marker, or whose content went to
-    /// the payload store and so is not searched here.
-    pub(super) fn overtaken(&self, conn: &Connection) -> Result<bool, StoreError> {
-        let (sql, bound) = self.query("SELECT count(*) > 0");
+    /// Hands `visit` each event it looks for past where it last read, as
+    /// [`Store::scan`] does; returns how many it could not read to tell.
+    fn walk(
+        &self,
+        conn: &Connection,
+        payloads: &Payloads,
+        visit: &mut dyn FnMut(Address, &Value),
+    ) -> Result<u64, StoreError> {
+        let (sql, bound) = self.query();
+        let mut statement = conn.prepare(&sql)?;
+        let mut rows = statement.query(rusqlite::params_from_iter(bound))?;
+        let mut ends = BTreeMap::new();
+        let mut unread = 0;
+        while let Some(row) = rows.next()? {
+            match self.found(conn, payloads, row, &mut ends)? {
+                Found::Holds(address, content) => visit(address, &content),
+                Found::Lacks => {}
+                Found::Unread => unread += 1,
+            }
+        }
 
-        Ok(conn.query_row(&sql, rusqlite::params_from_iter(bound), |r| r.get(0))?)
+        Ok(unread)
+    }
+
+    /// Whether the store gained, since it last read, an event it looks
+    /// for or one it cannot read to tell.
+    pub(super) fn overtaken(
+        &self,
+        conn: &Connection,
+        payloads: &Payloads,
+    ) -> Result<bool, StoreError> {
+        let mut gained = false;
+        let unread = self.walk(conn, payloads, &mut |_, _| gained = true)?;
+
+        Ok(gained || unread > 0)
+    }
+
+    /// What the event in `row` holds. `ends` keeps the seq each writer's
+    /// first segment of an unsupported version starts at.
+    fn found(
+        &self,
+        conn: &Connection,
+        payloads: &Payloads,
+        row: &Row<'_>,
+        ends: &mut BTreeMap<WriterId, i64>,
+    ) -> Result<Found, StoreError> {
+        // A column that does not convert is a damaged row, never a
+        // failure of SQLite: that one ends the walk over the rows.
+        let (writer, seq) = (row.get::<_, String>(0), row.get::<_, i64>(1));
+        let Some(address) = writer
+            .ok()
+            .and_then(|w| WriterId::parse(&w).ok())
+            .zip(seq.ok().and_then(seq_of))
+            .map(|(writer, seq)| Address::new(writer, seq))
+        else {
+            return Ok(Found::Unread);
+        };
+        let end = match ends.get(&address.writer) {
+            Some(end) => *end,
+            None => {
+                let end = match segment::unsupported(conn, address.writer)? {
+                    None => i64::MAX,
+                    Some(Ok(segment)) => crate::sql(segment.first),
+                    Some(Err(_)) => 0,
+                };
+                ends.insert(address.writer, end);
+                end
+            }
+        };
+        if crate::sql(address.seq) >= end {
+            return Ok(Found::Unread);
+        }
+        let text = text_of(payloads, row.get(2), row.get(3));
+        if text
+            .as_ref()
+            .is_some_and(|text| !text.contains(&self.needle))
+        {
+            return Ok(Found::Lacks);
+        }
+        let content = text.and_then(|text| serde_json::from_str(&text).ok());
+
+        Ok(content.map_or(Found::Unread, |c| Found::Holds(address, c)))
     }
 }
 
@@ -85,11 +172,11 @@ enum Found {
 
 impl Store {
     /// Reads `scan` on from where it stopped to the newest event there
-    /// is, handing `visit` each event that holds its marker, with its
+    /// is, handing `visit` each event that holds its needle, with its
     /// content, in the order they were recorded; returns how many events
-    /// of its kinds could not be read to tell: one whose row or payload
-    /// is damaged, and each in a segment of an unsupported format
-    /// version (REC-21). An event a purge erased holds nothing.
+    /// it could not read to tell: one whose row or payload is damaged,
+    /// and each in a segment of an unsupported format version (REC-21).
+    /// An event a purge erased holds nothing.
     ///
     /// # Errors
     ///
@@ -100,64 +187,10 @@ impl Store {
         visit: &mut dyn FnMut(Address, &Value),
     ) -> Result<u64, StoreError> {
         let newest = newest(&self.conn)?;
-        let (sql, bound) = scan.query("SELECT writer, seq, content, payload");
-        let mut statement = self.conn.prepare(&format!("{sql} ORDER BY rowid"))?;
-        let mut rows = statement.query(rusqlite::params_from_iter(bound))?;
-        let mut ends = BTreeMap::new();
-        let mut unread = 0;
-        while let Some(row) = rows.next()? {
-            match self.found(row, &scan.marker, &mut ends)? {
-                Found::Holds(address, content) => visit(address, &content),
-                Found::Lacks => {}
-                Found::Unread => unread += 1,
-            }
-        }
+        let unread = scan.walk(&self.conn, &self.payloads, visit)?;
         scan.read = newest;
 
         Ok(unread)
-    }
-
-    /// What the event in `row` holds. `ends` keeps the seq each writer's
-    /// first segment of an unsupported version starts at.
-    fn found(
-        &self,
-        row: &Row<'_>,
-        marker: &str,
-        ends: &mut BTreeMap<WriterId, i64>,
-    ) -> Result<Found, StoreError> {
-        // A column that does not convert is a damaged row, never a
-        // failure of SQLite: that one ends the walk over the rows.
-        let (writer, seq) = (row.get::<_, String>(0), row.get::<_, i64>(1));
-        let Some(address) = writer
-            .ok()
-            .and_then(|w| WriterId::parse(&w).ok())
-            .zip(seq.ok().and_then(seq_of))
-            .map(|(writer, seq)| Address::new(writer, seq))
-        else {
-            return Ok(Found::Unread);
-        };
-        let end = match ends.get(&address.writer) {
-            Some(end) => *end,
-            None => {
-                let end = match segment::unsupported(&self.conn, address.writer)? {
-                    None => i64::MAX,
-                    Some(Ok(segment)) => crate::sql(segment.first),
-                    Some(Err(_)) => 0,
-                };
-                ends.insert(address.writer, end);
-                end
-            }
-        };
-        if crate::sql(address.seq) >= end {
-            return Ok(Found::Unread);
-        }
-        let text = self.text_of(row.get(2), row.get(3));
-        if text.as_ref().is_some_and(|text| !text.contains(marker)) {
-            return Ok(Found::Lacks);
-        }
-        let content = text.and_then(|text| serde_json::from_str(&text).ok());
-
-        Ok(content.map_or(Found::Unread, |c| Found::Holds(address, c)))
     }
 }
 

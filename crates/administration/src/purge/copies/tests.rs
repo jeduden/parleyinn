@@ -2,7 +2,8 @@ use super::super::tests::{Fixture, fixture, line, ready, seq};
 use super::*;
 use crate::purge::{ATTEMPTS, Tombstone, carry_out};
 use key::random::OsEntropy;
-use record::id::RoomId;
+use record::event::Provenance;
+use record::id::{RoomId, WriterId};
 use serde_json::json;
 use store::NewEvent;
 
@@ -14,7 +15,7 @@ fn result_line(n: u8, kind: EventKind, addresses: &[Address]) -> NewEvent {
         .iter()
         .map(|a| json!({"address": a.full(&room)}))
         .collect();
-    let result = json!({(recall_result::MARK): 1, "items": items}).to_string();
+    let result = json!({(recall_result::ENVELOPE_KEY): 1, "items": items}).to_string();
 
     NewEvent {
         content: json!({"line": n, "text": json!({"content": result}).to_string()}),
@@ -72,6 +73,79 @@ fn each_line_naming_a_purged_event_is_a_copy_and_so_is_each_naming_that_line() {
     assert_eq!(ranges(&copies), [(5, 6), (9, 9)]);
     assert_eq!(copies[0].held, 2);
     assert_eq!(copies[0].tombstone.reason, "purged");
+}
+
+/// What a person typed, and what the model wrote or called a tool with,
+/// is their own text even where it quotes a recall result (I1).
+#[test]
+fn a_line_that_can_be_no_tool_s_result_is_no_copy_though_it_quotes_one() {
+    let mut f = fixture();
+    let of = |n, provenance| NewEvent {
+        provenance,
+        ..result(n, &[f.at(1)])
+    };
+    let lines = [
+        of(5, Provenance::User),
+        of(6, Provenance::Assistant),
+        of(7, Provenance::ToolCall),
+        of(8, Provenance::HarnessText),
+        of(9, Provenance::Mcp("parinn".to_owned())),
+    ];
+    f.append(&lines);
+    let plan = ready(f.plan(1, 1));
+
+    assert_eq!(ranges(&f.copies(std::slice::from_ref(&plan))), [(8, 9)]);
+}
+
+#[test]
+fn a_copy_in_another_writer_goes_in_a_range_of_its_own() {
+    let mut f = fixture();
+    let other = WriterId::derive(&[9; 32]);
+    let copies = |f: &Fixture| [result(5, &[f.at(1)]), result(6, &[f.at(1)])];
+    f.append(&copies(&f));
+    let events = copies(&f);
+    f.store.append(other, &events).unwrap();
+    let plan = ready(f.plan(1, 1));
+
+    let mut found: Vec<_> = f
+        .copies(std::slice::from_ref(&plan))
+        .iter()
+        .map(|p| (p.erase.writer, p.erase.first.get(), p.erase.last.get()))
+        .collect();
+    found.sort_unstable();
+
+    let mut want = [(f.ingest.writer, 5, 6), (other, 1, 2)];
+    want.sort_unstable();
+    assert_eq!(found, want);
+}
+
+#[test]
+fn a_range_holds_the_consecutive_lines_of_one_writer_that_go_for_one_reason() {
+    let (a, b) = (WriterId::derive(&[1; 32]), WriterId::derive(&[2; 32]));
+    let retention = Reason::Retention {
+        policy: "p".to_owned(),
+    };
+    let lines = [
+        (a, 1, Reason::Purged),
+        (a, 2, Reason::Purged),
+        (a, 3, retention.clone()),
+        (a, 5, retention.clone()),
+        // The seq after `a`'s last, in another writer.
+        (b, 6, retention.clone()),
+    ]
+    .map(|(writer, n, reason)| (Address::new(writer, seq(n)), reason));
+
+    let mut ranges = contiguous(BTreeMap::from(lines));
+
+    ranges.sort_unstable_by_key(|(first, _, _)| (first.writer != a, first.seq));
+    let at = |writer, n| Address::new(writer, seq(n));
+    let want = [
+        (at(a, 1), seq(2), Reason::Purged),
+        (at(a, 3), seq(3), retention.clone()),
+        (at(a, 5), seq(5), retention.clone()),
+        (at(b, 6), seq(6), retention),
+    ];
+    assert_eq!(ranges, want);
 }
 
 #[test]

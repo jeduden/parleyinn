@@ -20,6 +20,21 @@ fn transcript(dir: &TempDir, text: &str) -> std::path::PathBuf {
     path
 }
 
+/// Erases the content of the first `count` events of `writer`, as a
+/// purge does: the rows and their places stay.
+pub(crate) fn purged(home: &Home, writer: WriterId, count: u64) {
+    let mut store = Store::open(&home.store()).unwrap();
+    let device = administration::node::Node::find(home, &store)
+        .unwrap()
+        .device_writer();
+    let erase = store::Erase {
+        writer,
+        first: record::id::Seq::FIRST,
+        last: record::id::Seq::new(count).unwrap(),
+    };
+    store.purge(device, &[], &[erase]).unwrap();
+}
+
 #[test]
 fn every_line_becomes_one_unparsed_event_of_a_new_ingest_seat() {
     let dir = TempDir::new().unwrap();
@@ -759,4 +774,5 @@ fn a_grown_transcript_source_is_ingested_only_past_its_position() {
 
 mod completions;
 mod cut_short;
+mod recall_results;
 mod resume_and_forks;

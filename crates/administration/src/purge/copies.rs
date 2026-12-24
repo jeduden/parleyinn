@@ -32,7 +32,11 @@ impl RecallResults {
     /// Those of a record not read yet.
     pub(super) fn new() -> Self {
         Self {
-            scan: Scan::new(&COPYING, recall_result::MARK),
+            scan: Scan::new(
+                &COPYING,
+                &recall_result::QUOTING,
+                recall_result::ENVELOPE_KEY,
+            ),
             lines: BTreeMap::new(),
             unread: 0,
         }

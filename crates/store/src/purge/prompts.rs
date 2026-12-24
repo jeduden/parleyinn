@@ -11,7 +11,7 @@ use record::event::EventKind;
 use rusqlite::{Connection, params};
 use serde_json::Value;
 
-use super::{Erase, names};
+use super::{Erase, names, text_of};
 use crate::{Store, StoreError, sql};
 
 /// A prompt commitment by what names it: its harness session and
@@ -79,8 +79,7 @@ impl Store {
             let bound = params![range.writer.to_string(), sql(range.first), sql(range.last)];
             let mut rows = statement.query(bound)?;
             while let Some(row) = rows.next()? {
-                let read = self
-                    .text_of(row.get(0), row.get(1))
+                let read = text_of(&self.payloads, row.get(0), row.get(1))
                     .and_then(|text| serde_json::from_str::<Value>(&text).ok());
                 match read {
                     Some(content) => ids.extend(carried(&content)),

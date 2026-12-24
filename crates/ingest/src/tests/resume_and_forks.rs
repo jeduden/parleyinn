@@ -397,7 +397,7 @@ pub(super) fn observe_prompt(
 }
 
 /// The provenance of each event of `writer`.
-fn classes(home: &Home, writer: WriterId) -> Vec<String> {
+pub(super) fn classes(home: &Home, writer: WriterId) -> Vec<String> {
     let store = Store::open(&home.store()).unwrap();
     store
         .log(writer)
