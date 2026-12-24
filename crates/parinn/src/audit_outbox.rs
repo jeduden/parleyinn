@@ -34,6 +34,7 @@ pub(crate) fn what_it_did(act: &Act) -> &'static str {
         Act::QuarantineAdd { .. } => "quarantine added",
         Act::QuarantineRelease { .. } => "quarantine released",
         Act::Purge { .. } => "content purged",
+        Act::BackupRestore { .. } => "backup restore made",
         Act::IngestPath { .. } => "transcript path named",
         Act::PinAdd { .. } => "pin added",
         Act::PinEdit { .. } => "pin edited",

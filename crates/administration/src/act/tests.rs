@@ -640,6 +640,23 @@ fn an_ingest_of_a_named_path_is_a_widening_act_that_names_the_path_by_digest() {
     );
 }
 
+#[test]
+fn a_backup_restore_is_a_widening_act_that_names_the_ranges_it_reinstates() {
+    let act = Act::BackupRestore {
+        ranges: vec!["w:1-2".to_owned(), "v:3-9".to_owned()],
+    };
+
+    assert_eq!(act.name(), "backup_restore");
+    assert_eq!(act.class(), Class::Widening);
+    assert_eq!(
+        act.content(),
+        json!({
+            "act": "backup_restore", "class": "widening", "principal_surface": "cli",
+            "ranges": ["w:1-2", "v:3-9"],
+        })
+    );
+}
+
 fn pin_add() -> Act {
     Act::PinAdd {
         room: "r".to_owned(),

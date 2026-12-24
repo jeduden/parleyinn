@@ -356,6 +356,17 @@ pub(crate) fn pending_ranges(conn: &Connection) -> Result<Vec<(WriterId, Seq, Se
         .collect())
 }
 
+/// The names of the payloads a purge has still to remove, as `conn`
+/// reads them.
+pub(crate) fn pending_payloads(conn: &Connection) -> Result<Vec<String>, StoreError> {
+    if !has_journal(conn)? {
+        return Ok(Vec::new());
+    }
+    let pending = journalled(conn, PAYLOAD)?;
+
+    Ok(pending.into_iter().map(|(_, name)| name).collect())
+}
+
 /// Whether the store made the journal.
 fn has_journal(conn: &Connection) -> Result<bool, StoreError> {
     Ok(conn.query_row(HAS_JOURNAL, [], |r| r.get::<_, bool>(0))?)

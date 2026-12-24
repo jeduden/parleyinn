@@ -706,6 +706,27 @@ fn a_snapshot_passes_on_its_closure_s_error() {
 }
 
 #[test]
+fn a_snapshot_in_a_transaction_reads_what_it_holds_and_leaves_it_open() {
+    let dir = TempDir::new().unwrap();
+    let mut store = open(&dir);
+    store.conn.execute_batch("BEGIN IMMEDIATE").unwrap();
+    store
+        .add_seat(&seat_in(RoomId::derive(&[1; 32], &[1; 16]), 1))
+        .unwrap();
+
+    let seen = store.snapshot(Store::writers).unwrap();
+    let err = store
+        .snapshot(|_| -> Result<(), StoreError> { Err(StoreError::Full(writer(1))) })
+        .unwrap_err();
+
+    assert_eq!(seen, [writer(1)], "what the transaction wrote is read");
+    assert!(matches!(err, StoreError::Full(_)), "{err}");
+    assert!(!store.conn.is_autocommit(), "neither snapshot ended it");
+    store.conn.execute_batch("ROLLBACK").unwrap();
+    assert!(store.writers().unwrap().is_empty());
+}
+
+#[test]
 fn a_seat_and_its_writer_s_first_events_land_in_one_transaction() {
     let dir = TempDir::new().unwrap();
     let mut store = open(&dir);

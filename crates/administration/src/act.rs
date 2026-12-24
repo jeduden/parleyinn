@@ -29,7 +29,7 @@ use store::{NewEvent, Owing, Store};
 
 use crate::AdminError;
 use crate::node::Node;
-use crate::purge::kept;
+use crate::purge::{self, kept};
 use crate::quarantine::{self, Selector};
 
 /// The principal surface every act here is taken at: the CLI at a
@@ -200,6 +200,10 @@ pub enum Act {
         scope: Option<String>,
         reason: Option<String>,
     },
+    /// Reinstate from a backup's copy the events of `ranges`, each
+    /// `<writer>:<first>-<last>`, which count as received (ADM-06);
+    /// widening.
+    BackupRestore { ranges: Vec<String> },
     /// Ingest the transcript the principal named on `parinn ingest
     /// --path` from outside the transcript roots (REC-22, SEC-18);
     /// widening. It names the resolved path by its digest, never the
@@ -242,7 +246,8 @@ impl Act {
             Self::RepositoryBind { .. } => "repository_bind",
             Self::QuarantineAdd { .. } => quarantine::ADD,
             Self::QuarantineRelease { .. } => quarantine::RELEASE,
-            Self::Purge { .. } => "purge",
+            Self::Purge { .. } => purge::ACT,
+            Self::BackupRestore { .. } => "backup_restore",
             Self::IngestPath { .. } => "ingest_path",
             Self::PinAdd { .. } => crate::pin::ADD,
             Self::PinEdit { .. } => crate::pin::EDIT,
@@ -312,6 +317,9 @@ impl Act {
                 if let Some(reason) = reason {
                     content.insert("reason".into(), json!(reason));
                 }
+            }
+            Self::BackupRestore { ranges } => {
+                content.insert("ranges".into(), json!(ranges));
             }
             Self::IngestPath { path_digest } => {
                 content.insert("path_digest".into(), json!(path_digest.to_hex()));
