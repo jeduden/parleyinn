@@ -3,6 +3,19 @@
 use super::*;
 use record::digest::RecordDigest;
 
+/// Whether a seat's certificate names the device seat kind, or is no JSON
+/// and so may: reading that row then fails, rather than missing it (I6).
+const MAY_BE_DEVICE: &str = "CASE WHEN json_valid(certificate)
+    THEN json_extract(certificate, '$.seat_kind') IS 'device' ELSE 1 END";
+
+/// The writer id a row holds as `text`.
+fn writer_id(text: &str) -> Result<WriterId, StoreError> {
+    WriterId::parse(text).map_err(|_| StoreError::Corrupt {
+        address: None,
+        what: format!("writer id {text:?}"),
+    })
+}
+
 impl Store {
     /// Derives the search index again from the record alone, in one
     /// transaction, and returns how many events it read (I10).
@@ -446,6 +459,17 @@ impl Store {
         self.seat_rows("WHERE ?1 = ?1", "")
     }
 
+    /// How many seats the store holds, with none of them parsed.
+    ///
+    /// # Errors
+    ///
+    /// Fails when SQLite does.
+    pub fn seat_count(&self) -> Result<i64, StoreError> {
+        Ok(self
+            .conn
+            .query_row("SELECT count(*) FROM seats", [], |r| r.get(0))?)
+    }
+
     fn seat_rows(&self, filter: &str, arg: &str) -> Result<Vec<StoredSeat>, StoreError> {
         let mut statement = self.conn.prepare(&format!(
             "SELECT writer, seat, room, certificate FROM seats {filter} ORDER BY writer"
@@ -475,6 +499,33 @@ impl Store {
         .collect()
     }
 
+    /// The device seats, by writer id: each seat whose certificate names
+    /// that seat kind, its signatures unchecked. No run seat is parsed, as
+    /// a hook handler reads these and a store holds a run seat for every
+    /// run (NFR-02).
+    ///
+    /// # Errors
+    ///
+    /// Fails when SQLite does, when a device seat's row does not parse or
+    /// when any seat's certificate is no JSON, which hides its seat kind.
+    pub fn device_seats(&self) -> Result<Vec<StoredSeat>, StoreError> {
+        self.seat_rows(&format!("WHERE {MAY_BE_DEVICE} AND ?1 = ?1"), "")
+    }
+
+    /// The writers of the seats in `room` that are no device seats, by
+    /// writer id, their certificates unread but for the seat kind.
+    ///
+    /// # Errors
+    ///
+    /// Fails when SQLite does or a writer id does not parse.
+    pub fn run_seat_writers(&self, room: RoomId) -> Result<Vec<WriterId>, StoreError> {
+        let mut statement = self.conn.prepare(&format!(
+            "SELECT writer FROM seats WHERE room = ?1 AND NOT {MAY_BE_DEVICE} ORDER BY writer"
+        ))?;
+        let rows = statement.query_map([room.to_string()], |r| r.get::<_, String>(0))?;
+        rows.map(|row| writer_id(&row?)).collect()
+    }
+
     /// Every writer with an event or a seat, by writer id.
     ///
     /// # Errors
@@ -485,14 +536,7 @@ impl Store {
             .conn
             .prepare("SELECT writer FROM events UNION SELECT writer FROM seats ORDER BY 1")?;
         let rows = statement.query_map([], |r| r.get::<_, String>(0))?;
-        rows.map(|row| {
-            let text = row?;
-            WriterId::parse(&text).map_err(|_| StoreError::Corrupt {
-                address: None,
-                what: format!("writer id {text:?}"),
-            })
-        })
-        .collect()
+        rows.map(|row| writer_id(&row?)).collect()
     }
 
     /// Appends `new_events` to `writer`'s log, a hundred to an immediate
