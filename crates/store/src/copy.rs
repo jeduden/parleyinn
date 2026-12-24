@@ -1,19 +1,19 @@
 //! A consistent copy of the store (ADM-06): `store.db`, the search index
 //! and the payloads the copied events name, as they stood at one moment.
-//! Writers wait while both databases are copied, not while most payloads
-//! are: those held when the copy starts are copied before, and under the
-//! write lock those written since are added and those purged since
-//! removed. Each database is written afresh by `VACUUM INTO`, so nothing
-//! a purge erased goes with it (SEC-31). The copy holds each event's
-//! commitment key with its content, and none of the seat, device, token,
-//! recovery or at-rest keys, which the store never holds (SEC-10).
-//! Prompt commitments are erased from it with their keys, which stay on
-//! this node (PRV-08).
+//! Other processes wait to write while both databases are copied, not
+//! while they are synced nor while most payloads are copied: those held
+//! when the copy starts are copied before, and under the write lock those
+//! written since are added and those purged since removed. Each database
+//! is written afresh by `VACUUM INTO`, so nothing a purge erased goes
+//! with it (SEC-31). The copy holds each event's commitment key with its
+//! content, and none of the seat, device, token, recovery or at-rest
+//! keys, which the store never holds (SEC-10). Prompt commitments are
+//! erased from it with their keys, which stay on this node (PRV-08).
 
 use std::collections::BTreeSet;
 use std::fs;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use rusqlite::{Connection, OpenFlags, params};
 
@@ -32,29 +32,34 @@ impl Store {
     /// these files yet: `store.db`, the search index and each payload
     /// an event names, readable only by their owner. A payload that is
     /// missing here is missing there, which `parinn verify` reports on
-    /// the copy as on the store. `meanwhile` then runs while writers
-    /// still wait, for what has to be copied as of the same moment.
+    /// the copy as on the store. Gives back what `meanwhile` takes while
+    /// other processes still wait to write: what has to be of the same
+    /// moment as the copy.
     ///
     /// # Errors
     ///
     /// Fails while a purge is pending, when another process keeps the
     /// store locked past the wait, when a file cannot be written, or
     /// when `meanwhile` fails.
-    pub fn copy_to<E: From<StoreError>>(
+    pub fn copy_to<T, E: From<StoreError>>(
         &self,
         dir: &Path,
-        meanwhile: impl FnOnce() -> Result<(), E>,
-    ) -> Result<(), E> {
+        meanwhile: impl FnOnce() -> Result<T, E>,
+    ) -> Result<T, E> {
         let payloads = Payloads::new(dir.join("payloads"), Box::new(OsDisk));
         self.refuse_pending_purge()?;
         self.copy_payloads(&names(&self.payloads)?, &payloads)?;
         let lock = self.write_lock()?;
         self.refuse_pending_purge()?;
-        self.copy_databases(dir)?;
+        let databases = self.copy_databases(dir)?;
         self.settle_payloads(&dir.join(STORE), &payloads)?;
-        meanwhile()?;
+        let taken = meanwhile()?;
+        lock.execute_batch("ROLLBACK").map_err(StoreError::from)?;
+        for database in &databases {
+            sync(database)?;
+        }
 
-        Ok(lock.execute_batch("ROLLBACK").map_err(StoreError::from)?)
+        Ok(taken)
     }
 
     /// Fails while a purge is pending: a file may still hold what it
@@ -67,8 +72,8 @@ impl Store {
         Ok(())
     }
 
-    /// A second connection holding the store's write lock, which every
-    /// writer waits for until it rolls back or closes.
+    /// A second connection holding the store's write lock, for which
+    /// other processes wait to write until it rolls back or closes.
     fn write_lock(&self) -> Result<Connection, StoreError> {
         // Given no path, SQLite would lock an unnamed temporary database.
         let path = self.conn.path().filter(|p| !p.is_empty());
@@ -80,19 +85,20 @@ impl Store {
     }
 
     /// Copies the store's database into `dir`, but for its prompt
-    /// commitments, and the search index's when it is attached.
-    fn copy_databases(&self, dir: &Path) -> Result<(), StoreError> {
+    /// commitments, and the search index's when it is attached; gives
+    /// back the files, still to be synced.
+    fn copy_databases(&self, dir: &Path) -> Result<Vec<PathBuf>, StoreError> {
         let store = dir.join(STORE);
         self.vacuum_into("main", &store)?;
         hook::erase_prompt_commitments(&Connection::open(&store)?)?;
-        sync(&store)?;
+        let mut written = vec![store];
         if search_index::attached(&self.conn)? {
             let index = dir.join(search_index::FILE);
             self.vacuum_into(search_index::SCHEMA_NAME, &index)?;
-            sync(&index)?;
+            written.push(index);
         }
 
-        Ok(())
+        Ok(written)
     }
 
     /// Writes the database `schema` afresh into `file`, readable only

@@ -40,6 +40,11 @@ pub struct Checked {
     pub entries: u64,
 }
 
+/// How far the log reached at one moment, each file's number and length:
+/// what [`Log::copy_to`] copies of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Extent(Vec<(u32, u64)>);
+
 /// The audit log in its directory.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Log {
@@ -97,26 +102,17 @@ impl Log {
         Ok(entry)
     }
 
-    /// Copies the log's files into `dir`, made `0700`, each `0600`, as
-    /// the log stands when the copy starts, so it ends at a whole entry.
-    /// Appends wait only while the files' lengths are taken: a byte once
-    /// written never changes.
+    /// How far the log reaches now, at a whole entry: appends wait while
+    /// its files' lengths are taken. Nothing is made where there is no
+    /// log yet.
     ///
     /// # Errors
     ///
-    /// Fails when the lock stays held past its deadline, or a file
-    /// cannot be read or written.
-    pub fn copy_to(&self, dir: &Path) -> Result<(), AuditError> {
-        owner_only_dir().create(dir).map_err(failed(dir))?;
-
-        self.copy_first(&self.lengths()?, dir)
-    }
-
-    /// Each file's number and length, taken at one moment under the lock
-    /// appends take; none when the directory does not exist.
-    fn lengths(&self) -> Result<Vec<(u32, u64)>, AuditError> {
+    /// Fails when the lock stays held past its deadline, or the files
+    /// cannot be listed.
+    pub fn extent(&self) -> Result<Extent, AuditError> {
         if !self.dir.exists() {
-            return Ok(Vec::new());
+            return Ok(Extent(Vec::new()));
         }
         let lock = self.lock()?;
         let lengths = self
@@ -127,16 +123,23 @@ impl Log {
                 let length = fs::metadata(&path).map_err(failed(&path))?.len();
                 Ok((n, length))
             })
-            .collect();
+            .collect::<Result<_, _>>()?;
         drop(lock);
 
-        lengths
+        Ok(Extent(lengths))
     }
 
-    /// Copies into `dir` as many first bytes of each file as `lengths`
-    /// gives it.
-    fn copy_first(&self, lengths: &[(u32, u64)], dir: &Path) -> Result<(), AuditError> {
-        for &(n, length) in lengths {
+    /// Copies the log into `dir`, made `0700`, each file `0600`, as far
+    /// as it reached at `extent`. No append waits: a byte once written
+    /// never changes.
+    ///
+    /// # Errors
+    ///
+    /// Fails when a file cannot be read or written, or is in `dir`
+    /// already.
+    pub fn copy_to(&self, dir: &Path, extent: &Extent) -> Result<(), AuditError> {
+        owner_only_dir().create(dir).map_err(failed(dir))?;
+        for &(n, length) in &extent.0 {
             let (from, to) = (self.file(n), dir.join(name(n)));
             let mut bytes = File::open(&from).map_err(failed(&from))?.take(length);
             owner_only_file()

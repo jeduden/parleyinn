@@ -201,12 +201,14 @@ fn source(ctx: &Context, stderr: &mut dyn Write) -> Result<(Home, Store, PublicK
     }
 }
 
-/// Writes the store into `dest`, and the audit log while the store's
-/// write lock is still held.
+/// Writes the store into `dest`, then the audit log as far as it reached
+/// while other processes still waited to write, so that both are of one
+/// moment.
 fn copy(home: &Home, store: &Store, dest: &Path) -> Result<(), Failure> {
-    store.copy_to(dest, || {
-        Ok(Log::new(home.audit()).copy_to(&dest.join("audit"))?)
-    })
+    let log = Log::new(home.audit());
+    let extent = store.copy_to(dest, || Ok::<_, Failure>(log.extent()?))?;
+
+    Ok(log.copy_to(&dest.join("audit"), &extent)?)
 }
 
 /// Records in the audit log that `dest` is to hold a backup, by its

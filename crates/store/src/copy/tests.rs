@@ -304,21 +304,40 @@ fn a_store_opened_with_no_search_index_is_copied_without_one() {
     assert!(!dest.join(search_index::FILE).exists());
 }
 
-#[test]
-fn writers_wait_while_the_caller_copies_what_goes_with_the_store() {
-    let dir = TempDir::new().unwrap();
-    let (store, dest) = filled(&dir);
+/// Another process's connection to the store in `dir`, which waits for
+/// no lock.
+fn other_process(dir: &TempDir) -> Connection {
     let other = Connection::open(dir.path().join("store.db")).unwrap();
     other.busy_timeout(Duration::ZERO).unwrap();
+    other
+}
+
+#[test]
+fn other_processes_wait_while_the_caller_takes_what_goes_with_the_store() {
+    let dir = TempDir::new().unwrap();
+    let (store, dest) = filled(&dir);
+    let other = other_process(&dir);
 
     let e = store
-        .copy_to(&dest, || {
+        .copy_to(&dest, || -> Result<(), StoreError> {
             assert!(other.execute_batch("BEGIN IMMEDIATE").is_err());
             Err(StoreError::PurgePending)
         })
         .unwrap_err();
 
     assert!(matches!(e, StoreError::PurgePending), "{e}");
+    other.execute_batch("BEGIN IMMEDIATE; ROLLBACK").unwrap();
+}
+
+#[test]
+fn a_copy_gives_back_what_the_caller_took_and_lets_other_processes_write() {
+    let dir = TempDir::new().unwrap();
+    let (store, dest) = filled(&dir);
+
+    let taken = store.copy_to(&dest, || Ok::<_, StoreError>("taken"));
+
+    assert_eq!(taken.unwrap(), "taken");
+    let other = other_process(&dir);
     other.execute_batch("BEGIN IMMEDIATE; ROLLBACK").unwrap();
 }
 
