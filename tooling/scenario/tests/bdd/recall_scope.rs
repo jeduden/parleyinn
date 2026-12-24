@@ -5,10 +5,11 @@
 //!
 //! The run is bound: a stand-in harness ([`crate::live`]) runs its MCP
 //! server, which finds the run of each call by the tool-use id of a
-//! line the run's transcript carries (PRV-14). No M1 command joins a
-//! room, so the rooms the scenario names are written into the record as
-//! a join would leave them: seats, the runs' ingest rows and events,
-//! and the writer labels the device seat assigned.
+//! line the run's transcript carries (PRV-14). A run that joined a room
+//! records no transcript line there until the room links branches
+//! (LANE-23), so the rooms the scenario names are a stand-in, written
+//! into the record: seats, each with an ingest row and events, and the
+//! writer labels the device seat assigned.
 
 use std::fs;
 use std::io::Write;

@@ -1,6 +1,6 @@
 ---
 n: 17
-title: "A run joins a room its principal asks for, and restores its pins"
+title: "A run joins a room at its principal's ask, and the room's pins restore to it"
 status: "✅"
 result: true
 summary: >-
@@ -13,25 +13,27 @@ summary: >-
 ### Done
 
 - `parinn run join <run> <room>` (§9.5) records the ask at a terminal and says
-  it covers the branches the room names later. It refuses a subagent's run and
-  a run no MCP server serves, each audited and counted.
+  it covers the branches the room names later. It refuses a subagent's run, and
+  one no running MCP server holds a run seat of, which the server's start marker
+  now names. Each refusal, and a wait with no join, is audited and counted.
 - The run's MCP server records the join request, the join and the seat's
   certificate record together (LANE-23). A run's seats derive from the record,
-  and a join no ask covers adds no room.
+  and a join no ask covers adds no seat.
 - `room_join_request` gives the seat id, or is refused, audited and counted as
   `join_refused`. Recall reaches the rooms a run joined (RCL-05).
-- A restore block names the run's rooms and holds their pins (PIN-10), or names
-  and counts the ones only some candidate run qualifies for, as
+- A restore block names the run's rooms and holds their pins (PIN-10). After a
+  compaction it holds those that qualify for every candidate run, a subagent
+  ingest has not recorded included, and names and counts the others, as
   `restore_run_ambiguous` (INJ-05).
 - `e2e_room` proves the join, the restore and the ambiguous compaction on the
   built core.
 
 ### Next
 
-- A subagent's join under its parent's. Until it ships, a harness session that
-  ran a subagent has a joined room's pins named, never restored, after a
-  compaction. Whether a principal may ask for a subagent's run too is the
-  stakeholder's to rule.
+- A subagent's join under its parent's. Until it ships, once the harness has
+  started a subagent in a harness session, the restore block after a compaction
+  names a joined room's pins and holds none of them. Whether a principal may
+  ask for a subagent's run too is the stakeholder's to rule.
 - REC-02's last step fills `RunRooms::earlier`, the rooms of an agent's
   earlier runs; `PIN-08` waits for it.
 - `parinn purge --run` and `parinn quarantine add --run` reach the writers a

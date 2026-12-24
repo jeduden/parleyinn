@@ -118,9 +118,9 @@ impl std::error::Error for RestoreError {
 
 /// What a restore block's build gives: the hook answer carrying the
 /// block, how many pins it left out for the pin bounds, how many the
-/// pin budget omitted and how many only some candidate run qualifies
-/// for, both named in it, and whether the block is over the restore
-/// block limit.
+/// pin budget omitted and how many qualify for only some candidate runs,
+/// both named in it, and whether the block is over the restore block
+/// limit.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Built {
     pub answer: String,
@@ -139,7 +139,7 @@ enum Note {
     Refused,
     /// The pin budget omitted this many pins (PIN-08).
     Omitted(usize),
-    /// Only some candidate run qualifies for this many pins (INJ-05).
+    /// This many pins qualify for only some candidate runs (INJ-05).
     Ambiguous(usize),
     /// The block is over the restore block limit (INJ-07).
     OverLimit,
@@ -208,9 +208,9 @@ fn tokens(value: Option<&configuration::Value>) -> u64 {
 /// (PIN-10), within the pin budget `sources` and the acts set, and the
 /// recall hint, measured against the restore block limit (INJ-07). After
 /// a compaction the hint stands even without any pin (INJ-01); at a
-/// start or on a prompt only once the run has history, and with neither
-/// there is no block (INJ-02). A record that does not read is an error
-/// naming what failed.
+/// start or on a prompt only once a room the run has had a seat in has
+/// history, and with neither there is no block (INJ-02). A record that
+/// does not read is an error naming what failed.
 pub(crate) fn build(
     store: &Store,
     node: &Node,

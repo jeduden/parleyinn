@@ -173,6 +173,8 @@ fn a_join_is_recorded_as_a_request_the_seats_first_event_and_its_certificate() {
         (cert.seat_kind, cert.ingest_seat, cert.certifying_key),
         (SeatKind::Run, false, f.node.device().public())
     );
+    let open = f.store.open_segments().unwrap();
+    assert!(open.is_empty(), "each segment closes (REC-19): {open:?}");
     crate::verify::verify(&f.store, &f.node.device().public()).unwrap();
 }
 

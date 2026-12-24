@@ -108,7 +108,7 @@ footer: |
 | 15  | ✅     | [A principal creates a room and pins in it](phase-15.md)                                                                                                                                        |
 |     | ↳      | `parinn room create` creates a room through a new device seat, `parinn verify` shows a void create room act, and a pin in a created room reaches no restore block; `@LANE-35` stays `@pending`. |
 | 16  | ✅     | [The owner sets a room's intent, and it restores](phase-16.md)                                                                                                                                  |
-| 17  | ✅     | [A run joins a room its principal asks for, and restores its pins](phase-17.md)                                                                                                                 |
+| 17  | ✅     | [A run joins a room at its principal's ask, and the room's pins restore to it](phase-17.md)                                                                                                     |
 |     | ↳      | `parinn run join` records the ask and the run's MCP server its join; a restore block holds a joined room's pins, or names them after an ambiguous compaction; five scenarios stay `@pending`.   |
 <?/catalog?>
 
@@ -124,7 +124,7 @@ The phases above are done, and eight P0 scenarios of the scope are still
 | `PIN-10` | an agent's `room_create` (LANE-35), REC-02's last step, the statement of other pins, and the key states of PRV-10, PRV-16 and PRV-18 |
 | `INJ-01` | M3's landmark index (phase 7) and PIN-10's statement                                                                                 |
 | `INJ-02` | M3's landmark index, for `restore_block.landmarks_on_start`                                                                          |
-| `INJ-05` | a subagent's seat in a room its parent has none in; signed sandbox states (OQ-40); the landmark index                                |
+| `INJ-05` | a subagent's seat in a room its parent has none in; an ambiguity's end, by signed sandbox states (OQ-40); the landmark index         |
 | `INJ-07` | M3's landmark index                                                                                                                  |
 | `INJ-08` | a structural field that holds a path, which M3's landmarks bring                                                                     |
 
