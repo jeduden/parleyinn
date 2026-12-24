@@ -639,7 +639,7 @@ fn device_writers_follow_the_node_identity_changes_whatever_their_ids() {
 }
 
 #[test]
-fn a_device_seat_whose_node_identity_change_does_not_read_keeps_its_place() {
+fn a_second_device_seat_whose_node_identity_change_does_not_read_keeps_its_place() {
     let mut f = fixture();
     let chain = f.after_changes(2);
     let conn = rusqlite::Connection::open(f.home.store()).unwrap();

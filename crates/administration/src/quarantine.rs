@@ -19,9 +19,9 @@
 //! alone: every device seat the node ever had lies there, those of
 //! another node lie in rooms of their own, and an act of another node
 //! is a request its principal applies, not a quarantine (I8, PEER-11).
-//! Each node identity change gave the node a further device seat: the
-//! genesis seat's acts come first, and each other seat's after those of
-//! the seat it replaced.
+//! Each node identity change gave the node a further device seat. The
+//! acts of the node's first device seat come first, and each other
+//! seat's after those of the seat it replaced.
 //!
 //! The selectors M1 reaches are an address range, a run, an author
 //! seat, a room, a writer, a provenance class, a flag and a time
@@ -403,9 +403,9 @@ pub struct QuarantineSet {
 pub const ADD: &str = "quarantine_add";
 pub const RELEASE: &str = "quarantine_release";
 
-/// The writers of the device seats in `room`, the node's personal room,
-/// the genesis seat's first and each other one after that of the seat it
-/// replaced (see the module's notes).
+/// The writers of the device seats in `room`, the node's personal room:
+/// that of the node's first device seat, then each other one after that
+/// of the seat it replaced (see the module's notes).
 ///
 /// # Errors
 ///
@@ -444,7 +444,7 @@ pub(crate) fn node_identity_change(
 }
 
 /// How many node identity changes lead to the device seat of `writer`: none
-/// to the genesis seat. `replaced` holds, for each other device seat, the
+/// to the node's first device seat. `replaced` holds, for each other one, the
 /// writer of the one it replaced, or none where its event does not read. The
 /// count ends at such an event and at a writer `replaced` does not hold;
 /// events that name each other in a loop count as many as it holds.
