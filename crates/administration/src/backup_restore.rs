@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use record::chain::Link;
 use record::digest::RecordDigest;
-use record::id::{RoomId, WriterId};
+use record::id::{Address, RoomId, WriterId};
 use store::{Reinstate, Reinstated, Store, StoredSeat};
 
 pub use carry_out::{Done, NotCarriedOut, Stopped, carry_out};
@@ -50,11 +50,47 @@ pub struct Plan {
     /// The pins of the copy that qualify on their own node and will not
     /// restore here, those in a refused segment included: a node restores
     /// the pins of its own device seat alone, by a version no quarantine
-    /// excludes (PIN-10, SEC-12). Their texts are the copy's raw words and
-    /// no pins of this node, even where one it holds has the same id:
-    /// whoever shows one to a person or a terminal escapes it first, and
-    /// none goes to an agent (I2).
-    pub pins_not_restoring: Vec<Pin>,
+    /// excludes (PIN-10, SEC-12).
+    pub pins_not_restoring: Vec<PinOfCopy>,
+}
+
+/// A pin of the copy, to name to the principal alone. It is no [`Pin`] of
+/// this node, even where one it holds has the same id, and gives none, so
+/// it goes in nothing built from pins for an agent (I2). Its pin type and
+/// text are the copy's raw words, which it gives only through what makes
+/// them safe where they are shown (SEC-06).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PinOfCopy(Pin);
+
+impl From<Pin> for PinOfCopy {
+    fn from(pin: Pin) -> Self {
+        Self(pin)
+    }
+}
+
+impl PinOfCopy {
+    /// The pin's id: the address of the act that added it.
+    #[must_use]
+    pub fn address(&self) -> Address {
+        Address::new(self.0.writer, self.0.seq)
+    }
+
+    /// The number of the version it stood at in the copy.
+    #[must_use]
+    pub fn version(&self) -> usize {
+        self.0.version()
+    }
+
+    #[must_use]
+    pub fn priority(&self) -> u64 {
+        self.0.priority
+    }
+
+    /// Its pin type and its text, each as `safe` makes it.
+    #[must_use]
+    pub fn words(&self, safe: impl Fn(&str) -> String) -> [String; 2] {
+        [&self.0.pin_type, &self.0.text].map(|words| safe(words))
+    }
 }
 
 impl Plan {
@@ -128,7 +164,11 @@ pub fn plan(store: &Store, node: &Node, copy: &Store) -> Result<Planned, AdminEr
 /// The pins in `copy` that qualify on their own node and that do not
 /// restore here, version and text: a pin that restores here by an older
 /// version alone does not restore as the copy has it.
-fn pins_not_restoring(store: &Store, node: &Node, copy: &Store) -> Result<Vec<Pin>, AdminError> {
+fn pins_not_restoring(
+    store: &Store,
+    node: &Node,
+    copy: &Store,
+) -> Result<Vec<PinOfCopy>, AdminError> {
     let here = pin::qualifying(store, node, &acts(store, node)?)?;
     let restoring: BTreeMap<_, _> = here.iter().map(|p| ((p.writer, p.seq), p)).collect();
     let restores = |of_copy: &Pin| {
@@ -140,7 +180,7 @@ fn pins_not_restoring(store: &Store, node: &Node, copy: &Store) -> Result<Vec<Pi
     for seat in current_device_seats(copy)? {
         let mut pins = pin::qualifying_in_copy(copy, &seat)?;
         pins.retain(|p| !restores(p));
-        found.append(&mut pins);
+        found.extend(pins.into_iter().map(PinOfCopy::from));
     }
 
     Ok(found)

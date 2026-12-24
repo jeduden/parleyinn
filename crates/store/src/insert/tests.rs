@@ -136,3 +136,9 @@ fn a_second_event_at_one_address_is_refused() {
         "the store: UNIQUE constraint failed: events.writer, events.seq"
     );
 }
+
+#[test]
+fn a_size_past_what_sqlite_stores_is_the_largest_it_stores() {
+    assert_eq!(sql_size(5), 5);
+    assert_eq!(sql_size(u64::MAX), i64::MAX);
+}
