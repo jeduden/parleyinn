@@ -34,7 +34,7 @@ use key::file::{read_secret, sync_directory, write_secret};
 use key::key_event::{KeyEvent, NodeIdentityChange};
 use key::key_store::{Entry, KeyStore};
 use key::random::{Entropy, draw};
-use key::recovery::RecoveryKey;
+use key::recovery_key::RecoveryKey;
 use key::signing::{DeviceKey, PublicKey, SeatKey};
 use record::chain::SeenHead;
 use record::commitment::CommitmentKey;

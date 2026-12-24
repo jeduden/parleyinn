@@ -1,6 +1,6 @@
 use key::key_event::KeyEvent;
 use key::random::OsEntropy;
-use key::recovery::RecoveryKey;
+use key::recovery_key::RecoveryKey;
 use record::commitment::CommitmentKey;
 use record::event::{EventKind, Provenance};
 use serde_json::json;

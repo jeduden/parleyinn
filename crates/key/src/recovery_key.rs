@@ -3,7 +3,7 @@
 //! commits to it by one digest that names its hash, SHA-384, and covers
 //! the algorithm set and every public key in the set's order. It signs
 //! only the rotation or revocation that follows, with every key of the
-//! composite; those acts have not shipped, so it signs nothing yet.
+//! composite; neither has shipped, so it signs nothing yet.
 
 use std::fmt;
 use std::io;
@@ -40,7 +40,7 @@ const DEADLINE: Duration = Duration::from_secs(10);
 pub struct RecoveryKey {
     ed25519: SigningKey,
     ml_dsa_87: Box<PostQuantumKey>,
-    public: RecoveryPublicKey,
+    public: RecoveryPublicKeys,
 }
 
 impl RecoveryKey {
@@ -87,7 +87,7 @@ impl RecoveryKey {
             (key, public)
         };
         let (ml_dsa_87, post_quantum) = on_own_stack(DEADLINE, expand, spawn)?;
-        let public = RecoveryPublicKey {
+        let public = RecoveryPublicKeys {
             ed25519: PublicKey::from_bytes(ed25519.verifying_key().to_bytes()),
             ml_dsa_87: post_quantum,
         };
@@ -110,29 +110,29 @@ impl RecoveryKey {
 
     /// Its public keys.
     #[must_use]
-    pub fn public(&self) -> &RecoveryPublicKey {
+    pub fn public(&self) -> &RecoveryPublicKeys {
         &self.public
     }
 
-    /// Keeps it in `entry` of `store`, which must hold no key yet
+    /// Keeps it in `entry` of `key_store`, which must hold no key yet
     /// (SEC-10).
     ///
     /// # Errors
     ///
     /// Fails when the entry holds a key or the key store cannot be
     /// written.
-    pub fn keep(&self, store: &dyn KeyStore, entry: &Entry) -> Result<(), KeyError> {
-        store.put(entry, &self.seeds_text())
+    pub fn keep(&self, key_store: &dyn KeyStore, entry: &Entry) -> Result<(), KeyError> {
+        key_store.put(entry, &self.seeds_text())
     }
 
-    /// Reads it from `entry` of `store`.
+    /// Reads it from `entry` of `key_store`.
     ///
     /// # Errors
     ///
     /// Fails when the entry holds no key or the key store cannot be
     /// read, and as [`from_seeds`](Self::from_seeds) does.
-    pub fn fetch(store: &dyn KeyStore, entry: &Entry) -> Result<Self, KeyError> {
-        Self::from_seeds(&store.get(entry)?)
+    pub fn fetch(key_store: &dyn KeyStore, entry: &Entry) -> Result<Self, KeyError> {
+        Self::from_seeds(&key_store.get(entry)?)
     }
 }
 
@@ -145,19 +145,19 @@ impl fmt::Debug for RecoveryKey {
 
 /// Every public key of a recovery key, which only a rotation reveals.
 #[derive(Clone, PartialEq, Eq)]
-pub struct RecoveryPublicKey {
+pub struct RecoveryPublicKeys {
     ed25519: PublicKey,
     ml_dsa_87: Box<PostQuantumPublicKey>,
 }
 
-impl RecoveryPublicKey {
+impl RecoveryPublicKeys {
     /// The digest a key event commits to it by: SHA-384 over a label of
     /// its own, the algorithm set and each public key in the set's
     /// order.
     #[must_use]
-    pub fn digest(&self) -> RecoveryDigest {
+    pub fn digest(&self) -> RecoveryKeyDigest {
         let set = SET.map(SignatureAlgorithm::as_str).join(",");
-        RecoveryDigest(RecordDigest::of(&[
+        RecoveryKeyDigest(RecordDigest::of(&[
             LABEL,
             set.as_bytes(),
             b"\0",
@@ -167,18 +167,18 @@ impl RecoveryPublicKey {
     }
 }
 
-impl fmt::Debug for RecoveryPublicKey {
+impl fmt::Debug for RecoveryPublicKeys {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "RecoveryPublicKey({})", self.digest().0)
+        write!(f, "RecoveryPublicKeys({})", self.digest().0)
     }
 }
 
 /// The digest of a recovery key, which a key event commits to. It names
 /// its hash and the algorithm set it covers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct RecoveryDigest(RecordDigest);
+pub struct RecoveryKeyDigest(RecordDigest);
 
-impl RecoveryDigest {
+impl RecoveryKeyDigest {
     /// The digest as a key event holds it.
     #[must_use]
     pub fn to_value(&self) -> Value {
@@ -230,7 +230,7 @@ fn check_set(algorithms: &[SignatureAlgorithm]) -> Result<(), KeyError> {
     }
     if algorithms != SET {
         return Err(KeyError::Malformed(
-            "recovery key: its algorithms are not its algorithm set in order".to_owned(),
+            "recovery key: its algorithm set is not ed25519, ml-dsa-87 in that order".to_owned(),
         ));
     }
 
@@ -238,14 +238,14 @@ fn check_set(algorithms: &[SignatureAlgorithm]) -> Result<(), KeyError> {
 }
 
 /// What a thread runs.
-type Work = Box<dyn FnOnce() + Send>;
+type Job = Box<dyn FnOnce() + Send>;
 
-/// Starts `work` on a thread of its own with a stack of [`STACK`] bytes.
-fn spawn(work: Work) -> io::Result<()> {
+/// Starts `job` on a thread of its own with a stack of [`STACK`] bytes.
+fn spawn(job: Job) -> io::Result<()> {
     thread::Builder::new()
         .name("parinn-key-expansion".to_owned())
         .stack_size(STACK)
-        .spawn(work)
+        .spawn(job)
         .map(drop)
 }
 
@@ -253,14 +253,14 @@ fn spawn(work: Work) -> io::Result<()> {
 fn on_own_stack<T: Send + 'static>(
     deadline: Duration,
     expand: impl FnOnce() -> T + Send + 'static,
-    spawn: impl FnOnce(Work) -> io::Result<()>,
+    spawn: impl FnOnce(Job) -> io::Result<()>,
 ) -> Result<T, KeyError> {
     let (done, expanded) = channel();
-    let work = move || {
+    let job = move || {
         // A receiver past its deadline is gone: the key is dropped here.
         let _ = done.send(expand());
     };
-    spawn(Box::new(work)).map_err(KeyError::Expansion)?;
+    spawn(Box::new(job)).map_err(KeyError::Expansion)?;
 
     expanded.recv_timeout(deadline).map_err(|e| {
         KeyError::Expansion(match e {

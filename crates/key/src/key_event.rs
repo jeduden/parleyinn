@@ -17,7 +17,7 @@ use record::digest::{Digest, RecordDigest};
 use record::id::{Address, Seq, WriterId};
 use serde_json::{Value, json};
 
-use crate::recovery::{RecoveryDigest, RecoveryPublicKey};
+use crate::recovery_key::{RecoveryKeyDigest, RecoveryPublicKeys};
 use crate::signing::verify;
 pub use crate::signing::{DeviceKey, KeyError, PublicKey, Signature, SignatureKind};
 
@@ -69,7 +69,7 @@ pub struct KeyEvent {
     /// The key's fingerprint.
     pub key: Digest,
     /// The digest of its recovery key.
-    pub recovery: RecoveryDigest,
+    pub recovery: RecoveryKeyDigest,
     /// The digest of the key event it follows; none for an inception.
     pub follows: Option<Digest>,
     /// The fingerprint of each key it replaces.
@@ -85,7 +85,7 @@ impl KeyEvent {
     ///
     /// Fails only if its body has no canonical encoding, which a key
     /// event's never lacks.
-    pub fn minted(device: &DeviceKey, recovery: &RecoveryPublicKey) -> Result<Self, KeyError> {
+    pub fn minted(device: &DeviceKey, recovery: &RecoveryPublicKeys) -> Result<Self, KeyError> {
         let mut event = Self {
             kind: KeyEventKind::Minted,
             key: device.public().fingerprint(),
@@ -167,7 +167,7 @@ impl KeyEvent {
         Ok(Self {
             kind,
             key: digest("key", &value["key"])?,
-            recovery: RecoveryDigest::from_value(&value["recovery"])
+            recovery: RecoveryKeyDigest::from_value(&value["recovery"])
                 .map_err(|e| e.in_field("recovery", |_| malformed("recovery")))?,
             follows,
             replaces: list("replaces")?

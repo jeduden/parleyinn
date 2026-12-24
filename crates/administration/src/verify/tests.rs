@@ -4,7 +4,7 @@ use crate::node::Node;
 use crate::node_identity::IdentitySource;
 use key::key_event::NodeIdentityChange;
 use key::random::OsEntropy;
-use key::recovery::RecoveryKey;
+use key::recovery_key::RecoveryKey;
 use key::signing::{DeviceKey, SeatKey};
 use record::commitment::CommitmentKey;
 use record::event::{EventKind, Provenance};

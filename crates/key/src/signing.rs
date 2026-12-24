@@ -3,8 +3,9 @@
 //! set of its key, the kind's name and the body's canonical encoding,
 //! so a signature of one kind never verifies as another and none can be
 //! stripped from a set (ADR-2612061900). A recovery key, which is a
-//! composite, is [`recovery`](crate::recovery)'s. A result receipt keeps its
-//! earlier form until the plan's last phase makes it hybrid.
+//! composite, is [`recovery_key`](crate::recovery_key)'s. A result
+//! receipt keeps its earlier form until the plan's last phase makes it
+//! hybrid.
 
 use std::fmt;
 

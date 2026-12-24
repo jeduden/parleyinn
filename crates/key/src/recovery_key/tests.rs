@@ -153,6 +153,18 @@ fn an_entry_whose_seeds_do_not_read_is_malformed_and_shows_no_seed() {
 }
 
 #[test]
+fn an_algorithm_set_out_of_order_is_malformed_and_says_the_order() {
+    let (one, two) = ("01".repeat(32), "02".repeat(32));
+
+    let err = RecoveryKey::from_seeds(&format!("ml-dsa-87:{two},ed25519:{one}")).unwrap_err();
+
+    assert_eq!(
+        err.to_string(),
+        "malformed recovery key: its algorithm set is not ed25519, ml-dsa-87 in that order"
+    );
+}
+
+#[test]
 fn a_recovery_key_shows_only_its_digest() {
     let key = minted();
     let digest = key.public().digest().0;
@@ -160,7 +172,7 @@ fn a_recovery_key_shows_only_its_digest() {
     assert_eq!(format!("{key:?}"), format!("RecoveryKey({digest})"));
     assert_eq!(
         format!("{:?}", key.public()),
-        format!("RecoveryPublicKey({digest})")
+        format!("RecoveryPublicKeys({digest})")
     );
 }
 
@@ -169,7 +181,7 @@ fn a_digest_round_trips_through_its_value() {
     let digest = minted().public().digest();
 
     assert_eq!(
-        RecoveryDigest::from_value(&digest.to_value()).unwrap(),
+        RecoveryKeyDigest::from_value(&digest.to_value()).unwrap(),
         digest
     );
 }
@@ -201,7 +213,7 @@ fn a_digest_of_an_older_format_or_another_algorithm_set_is_an_algorithm_refusal(
             "signature algorithm slh-dsa-128s is not implemented",
         ),
     ] {
-        let err = RecoveryDigest::from_value(&value).unwrap_err();
+        let err = RecoveryKeyDigest::from_value(&value).unwrap_err();
 
         assert!(err.is_algorithm_refusal(), "{value}: {err}");
         assert_eq!(err.to_string(), said, "{value}");
@@ -220,7 +232,7 @@ fn a_digest_of_another_hash_or_shape_is_malformed() {
         json!({"algorithm_set": set, "digest": "a".repeat(96)}),
         json!({"algorithm_set": set, "digest": format!("sha256:{}", "a".repeat(64))}),
     ] {
-        let err = RecoveryDigest::from_value(&value).unwrap_err();
+        let err = RecoveryKeyDigest::from_value(&value).unwrap_err();
 
         assert!(matches!(err, KeyError::Malformed(_)), "{value}: {err}");
     }
@@ -236,7 +248,7 @@ fn kept(failed: Result<u8, KeyError>) -> io::Error {
 
 #[test]
 fn an_expansion_whose_thread_does_not_start_keeps_the_cause() {
-    let refused = |_: Work| Err(io::Error::from(io::ErrorKind::WouldBlock));
+    let refused = |_: Job| Err(io::Error::from(io::ErrorKind::WouldBlock));
 
     let source = kept(on_own_stack(DEADLINE, || 1, refused));
 
@@ -253,8 +265,8 @@ fn an_expansion_whose_thread_does_not_start_keeps_the_cause() {
 #[test]
 fn an_expansion_past_its_deadline_times_out() {
     let mut held = None;
-    let hold = |work: Work| {
-        held = Some(work);
+    let hold = |job: Job| {
+        held = Some(job);
         Ok(())
     };
 
@@ -268,8 +280,8 @@ fn an_expansion_past_its_deadline_times_out() {
 
 #[test]
 fn an_expansion_whose_thread_ends_without_a_key_fails() {
-    let dropped = |work: Work| {
-        drop(work);
+    let dropped = |job: Job| {
+        drop(job);
         Ok(())
     };
 

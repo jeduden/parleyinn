@@ -72,7 +72,7 @@ fn an_untagged_device_key_is_refused_and_counted_by_verify_and_ingest() {
 }
 
 #[test]
-fn a_start_on_a_classical_recovery_key_commitment_is_refused_and_counted() {
+fn a_start_on_a_classical_recovery_key_digest_is_refused_and_counted() {
     let p = Process::new();
     let transcript = p.transcript("a\n");
     p.invoke(&["ingest", "--path", &transcript], &DEV);

@@ -4,7 +4,7 @@
 //! draws no randomness and the same message gets the same signature.
 //! Which bytes a signature covers, and its kind (PRV-12), are the
 //! hybrid formats' to say. A recovery key holds one
-//! ([`recovery`](crate::recovery)).
+//! ([`recovery_key`](crate::recovery_key)).
 
 use ml_dsa::signature::{Keypair as _, Signer as _};
 use ml_dsa::{EncodedSignature, EncodedVerifyingKey, MlDsa87, Signature, SigningKey, VerifyingKey};

@@ -1,6 +1,6 @@
 use super::*;
 use crate::random::Counted;
-use crate::recovery::RecoveryKey;
+use crate::recovery_key::RecoveryKey;
 
 fn minted() -> (DeviceKey, RecoveryKey, KeyEvent) {
     let mut e = Counted::default();

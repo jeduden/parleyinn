@@ -14,7 +14,7 @@ pub mod key_event;
 pub mod key_store;
 pub mod post_quantum;
 pub mod random;
-pub mod recovery;
+pub mod recovery_key;
 pub mod signing;
 
 pub use signing::KeyError;

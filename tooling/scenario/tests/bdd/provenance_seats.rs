@@ -277,7 +277,7 @@ fn genesis_minted(w: &mut World) -> Result<(), String> {
                 .as_ref()
                 .is_some_and(|c| c["room"] == node.personal_room().to_string().as_str())
     });
-    let recovery = key::recovery::RecoveryKey::fetch(
+    let recovery = key::recovery_key::RecoveryKey::fetch(
         home.key_store().as_ref(),
         &key::key_store::Entry::recovery(),
     )
