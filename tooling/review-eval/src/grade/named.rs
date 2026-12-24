@@ -3,7 +3,7 @@
 //! (`review-run`'s weighing): an agent that writes `x.md:3` for
 //! `docs/x.md:3` still names the file.
 
-use crate::report::{bare, dropped, split_dashes};
+use crate::report::{bare, dropped, split_dashes, word_first};
 
 /// Whether `line` names `path`: it holds the path as written, or its
 /// place is a tail of the path, or of a file of `files` under it, at a
@@ -56,11 +56,16 @@ pub(super) fn tail_slips(report: &str, files: &[&str]) -> Vec<String> {
 
 /// Each place `line` may be at, its path and the first and last line
 /// it covers: its first part, and its second when it is a dropped line,
-/// `dropped — path:line — why`, each read from its last word, so the
+/// `dropped — path:line — why`, or gives its severity first, each read
+/// from its last word, so the
 /// word of a `revised:` or `withdrawn:` line before it is left out. A
 /// place in the prose is none.
 fn places(line: &str) -> impl Iterator<Item = (String, usize, usize)> + '_ {
-    let parts = if dropped(line) { 2 } else { 1 };
+    let parts = if dropped(line) || word_first(line) {
+        2
+    } else {
+        1
+    };
     split_dashes(bare(line))
         .into_iter()
         .take(parts)
