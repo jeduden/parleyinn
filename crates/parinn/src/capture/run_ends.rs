@@ -21,8 +21,8 @@ pub(super) const TRIED_AGAIN: &str = "a run end could not be recorded; it is tri
 pub(super) const AT_STOP: &str = "a run end could not be recorded before the MCP server stopped";
 
 /// What live ingest keeps between reads to record run ends, so a read
-/// costs what it gained (NFR-01, NFR-05): what it learned of the record,
-/// and the store and node it records through.
+/// costs what it gained, not what the record holds: what it learned of
+/// the record, and the store and node it records through.
 pub(super) struct RunEnds {
     tracker: Tracker,
     open: Option<(Store, Node)>,

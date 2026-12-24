@@ -518,8 +518,8 @@ pub struct Tracker {
     cost: Cost,
 }
 
-/// What the tracker has done so far, which bounds what a poll costs
-/// (NFR-01, NFR-05): never time, so a test can count it.
+/// What the tracker has done so far, which bounds what a poll costs:
+/// never time, so a test can count it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Cost {
     /// Events read from the logs of runs.
