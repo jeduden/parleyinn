@@ -214,11 +214,12 @@ event at one seq. ADM-06 in part, PRV-09's and PEER-10's restore
 refusals, SEC-10's backup clause.
 
 So far `parinn backup create DIR` has landed. It writes the store, the
-search index, the payloads and the audit log into a new directory. No
-key goes with them. It checks the copy as `parinn verify` does. Named
-end-to-end tests compare every event and look for keys (SEC-10's backup
-clause). A purge lists each backup the audit log records, as it erases
-nothing from one (SEC-31's list clause). Still open are
+search index, the payloads and the audit log into a new directory. None
+of the home's keys goes with them. It checks the copy as `parinn verify`
+does. Named end-to-end tests compare every event and look for keys
+(SEC-10's backup clause). A purge lists each backup the audit log
+records, as it erases nothing from one (SEC-31's list clause). Still
+open are the structural backup event PRV-01 names,
 `parinn backup restore`, the round trip and both restore refusals.
 
 ## Phase 11: Backup restore keeps every later removal

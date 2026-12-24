@@ -85,7 +85,7 @@ pub const BUILD: Build<'static> = Build {
 const USAGE: &str = "usage: parinn <command> [flags]
 
 commands:
-  backup create DIR [--json]             copy the record, with no key, into the new directory DIR
+  backup create DIR [--json]             copy the home's store and audit log, with none of its keys, into the new directory DIR
   configuration accept [--json]          accept the configuration (widening)
   counter ack [--json]                   acknowledge the counters (neutral)
   install [--scope user] [--yes]         register the hooks and the MCP server, showing the diff first

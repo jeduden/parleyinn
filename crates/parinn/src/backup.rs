@@ -1,14 +1,16 @@
 //! `parinn backup create DIR [--json]` (ADM-06): writes the store, its
 //! search index, the payloads and the audit log with its chain into a
-//! new directory, with no key of the node's (SEC-10), then checks the
-//! copy as `parinn verify` checks a record. It records no principal act
-//! (§9.5), only an audit entry naming the copy, written before the copy
-//! is, so that a purge lists every backup (SEC-31): none is written when
-//! the log cannot take the entry with the whole path as it is, which it
-//! cannot when redaction would change it (SEC-08). A backup that fails
-//! is removed, and the log then says so. Every failure is audited and
-//! counted (I6), except where there is no home, as none is made to count
-//! it in, or where the home is refused, as nothing is written in it.
+//! new directory, with none of the home's keys (SEC-10, PRV-08), then
+//! checks the copy as `parinn verify` checks the home. It records no
+//! principal act (§9.5), only an audit entry naming the copy, written
+//! before the copy is, so that a purge lists every backup (SEC-31): none
+//! is written when the log cannot take the entry with the whole path as
+//! it is, which it cannot when redaction would change it (SEC-08). The
+//! structural backup event PRV-01 names is not recorded yet. A backup
+//! that fails is removed, and the log then says so. Every failure is
+//! audited and counted (I6), except where there is no home, as none is
+//! made to count it in, or where the home is refused, as nothing is
+//! written in it.
 
 use std::error::Error;
 use std::fmt;
