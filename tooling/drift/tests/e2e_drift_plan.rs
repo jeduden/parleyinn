@@ -21,9 +21,12 @@ fn drift_plan_prints_every_shard_without_a_base_and_one_for_no_change() {
     let none = drift_plan("HEAD");
 
     assert!(full.status.success());
-    assert!(String::from_utf8_lossy(&full.stdout).ends_with(",23]\n"));
+    assert!(String::from_utf8_lossy(&full.stdout).ends_with(",23]\nfull=true\n"));
     assert!(none.status.success());
-    assert_eq!(String::from_utf8_lossy(&none.stdout), "shards=[0]\n");
+    assert_eq!(
+        String::from_utf8_lossy(&none.stdout),
+        "shards=[0]\nfull=false\n"
+    );
 }
 
 #[test]

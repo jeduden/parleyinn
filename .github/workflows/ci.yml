@@ -532,6 +532,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       shards: ${{ steps.plan.outputs.shards }}
+      full: ${{ steps.plan.outputs.full }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -570,6 +571,9 @@ jobs:
       DRIFT_SHARD: ${{ strategy.job-index }}/${{ strategy.job-total }}
       DRIFT_TARGET_DIR: ${{ github.workspace }}-drift-target
       DRIFT_WORK_DIR: ${{ github.workspace }}-drift-work
+      DRIFT_SAVE: ${{ needs.drift-plan.outputs.full == 'true' && strategy.job-index == 0 }}
+      # No check reads debug information; it doubles the build restored.
+      CARGO_PROFILE_DEV_DEBUG: 0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -581,11 +585,7 @@ jobs:
         with:
           tools: "rust github:jeduden/mdsmith aqua:tamasfe/taplo"
           cache: true
-      # ENG-12: the end-to-end suite starts the core in a user and
-      # network namespace of its own, under strace, and fails on any
-      # socket. The runner's AppArmor refuses unprivileged user
-      # namespaces, and its image may lack strace. A runner that still
-      # cannot confine fails the end-to-end tests, never skips them.
+      # ENG-12: as in the test job, the runner must confine the core.
       - name: Let the end-to-end suite confine the core
         id: confine
         timeout-minutes: 1
