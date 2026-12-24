@@ -22,24 +22,44 @@ fn the_checkout_s_script_keeps_only_the_stakeholder_s_rulings() {
     );
 }
 
-#[test]
-fn a_collect_script_that_keeps_another_comment_is_named() {
+/// The checkout's two scripts, the collecting one with `to` in place of
+/// `from`, in a checkout of their own.
+fn drifted(from: &str, to: &str) -> (testkit::TempDir, Checkout) {
     let root = testkit::repo_root();
     let copy = testkit::TempDir::new().unwrap();
     fs::create_dir_all(copy.path().join("scripts")).unwrap();
-    for script in [POST, COLLECT] {
-        let text = fs::read_to_string(root.join(script)).unwrap();
-        let drifted = text.replace("| select(.app | not)", "");
-        fs::write(copy.path().join(script), drifted).unwrap();
-    }
+    fs::copy(root.join(POST), copy.path().join(POST)).unwrap();
+    let text = fs::read_to_string(root.join(COLLECT)).unwrap();
+    assert!(text.contains(from), "{from}");
+    fs::write(copy.path().join(COLLECT), text.replace(from, to)).unwrap();
+    let checkout = Checkout::new(copy.path());
+
+    (copy, checkout)
+}
+
+/// What the check of the rulings says of the script drifted so.
+fn rulings_with(from: &str, to: &str) -> Vec<String> {
+    let (_copy, checkout) = drifted(from, to);
     let work = testkit::TempDir::new().unwrap();
 
-    let got = collect_problems(&Checkout::new(copy.path()), work.path()).unwrap();
+    ruling_comment_problems(&checkout, work.path()).unwrap()
+}
+
+#[test]
+fn a_collect_script_that_keeps_another_comment_is_named() {
+    let (_copy, checkout) = drifted("| select(.app | not)", "");
+    let work = testkit::TempDir::new().unwrap();
+
+    let got = collect_problems(&checkout, work.path()).unwrap();
 
     assert_eq!(got.len(), 1, "{got:?}");
     assert!(got[0].starts_with(COLLECT), "{got:?}");
-    let work = testkit::TempDir::new().unwrap();
-    let got = ruling_comment_problems(&Checkout::new(copy.path()), work.path()).unwrap();
+}
+
+#[test]
+fn a_collect_script_that_keeps_another_comment_as_a_ruling_is_named() {
+    let got = rulings_with("| select(.app | not)", "");
+
     assert_eq!(got.len(), 1, "{got:?}");
     assert!(got[0].contains("keeps the rulings"), "{got:?}");
 }
