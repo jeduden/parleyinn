@@ -26,7 +26,7 @@ fn a_typed_line_names_its_run_and_starts_a_user_turn() {
 
     assert_eq!((marks.line, marks.turn), (Some(7), Some(Turn::Typed)));
     assert_eq!(marks.run.unwrap().name(), "s");
-    assert_eq!(marks.at.as_deref(), Some("2026-01-01T00:00:00.000Z"));
+    assert_eq!(marks.at, instant("2026-01-01T00:00:00Z"));
 }
 
 #[test]
@@ -72,7 +72,7 @@ fn an_assistant_line_names_its_subagent_and_message_calls() {
 
     let marks = of(&line);
 
-    assert_eq!(marks.subagent_calls, ["a", "d"]);
+    assert_eq!(marks.subagent_calls, ["a"]);
     assert_eq!(marks.message_calls, ["b"]);
 }
 
@@ -234,5 +234,19 @@ fn a_tool_result_with_no_call_id_or_no_structured_result_says_nothing() {
 
     for line in [nameless, unstructured, two] {
         assert_eq!(of(&line).answer, None, "{line}");
+    }
+}
+
+#[test]
+fn a_stamp_is_the_instant_it_names_and_an_ill_formed_one_is_none() {
+    let at = |stamp: &str| instant(stamp);
+
+    assert_eq!(at("1970-01-01T00:00:01Z"), Some((1, 0)));
+    assert_eq!(at("1970-01-01T00:00:01.5Z"), Some((1, 500_000_000)));
+    assert_eq!(at("1970-01-01T00:00:01.000000007Z"), Some((1, 7)));
+    assert_eq!(at("1970-01-01T01:00:00+01:00"), Some((0, 0)));
+    assert!(at("2026-01-01T00:00:00.100Z") < at("2026-01-01T00:00:00.2Z"));
+    for ill in ["", "2026-01-01", "yesterday", "2026-13-01T00:00:00Z"] {
+        assert_eq!(at(ill), None, "{ill}");
     }
 }

@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use record::id::{Address, WriterId};
 
-use crate::event_marks::{Answer, Marks};
+use crate::event_marks::{Answer, Instant, Marks};
 use crate::run::RunKey;
 use crate::run_end::Cause;
 
@@ -17,13 +17,13 @@ use crate::run_end::Cause;
 #[derive(Debug)]
 struct Mention {
     address: Address,
-    at: Option<String>,
+    at: Option<Instant>,
     line: Option<u64>,
 }
 
 impl Mention {
-    fn order(&self) -> (Option<&str>, Option<u64>, Address) {
-        (self.at.as_deref(), self.line, self.address)
+    fn order(&self) -> (Option<Instant>, Option<u64>, Address) {
+        (self.at, self.line, self.address)
     }
 }
 
@@ -67,7 +67,7 @@ pub(crate) struct Graph {
     claims: BTreeMap<RunKey, BTreeSet<String>>,
     /// Each run's calls run in the background, with when each was
     /// answered.
-    background: BTreeMap<RunKey, BTreeSet<(String, Option<String>)>>,
+    background: BTreeMap<RunKey, BTreeSet<(String, Option<Instant>)>>,
     /// The runs each call runs in the background of.
     holders: BTreeMap<String, BTreeSet<RunKey>>,
     /// Each run's subagent runs.
@@ -119,7 +119,7 @@ impl Graph {
     pub(crate) fn event(&mut self, run: &RunKey, address: Address, marks: &Marks) {
         let mention = || Mention {
             address,
-            at: marks.at.clone(),
+            at: marks.at,
             line: marks.line,
         };
         if let Some(call) = &marks.ended_call {
@@ -203,11 +203,11 @@ impl Graph {
                         .or_default()
                         .push(mention);
                 } else {
-                    self.in_background(&run, &call, mention.at.as_ref());
+                    self.in_background(&run, &call, mention.at);
                 }
             }
             Answer::Background { call } => {
-                self.in_background(&run, &call, mention.at.as_ref());
+                self.in_background(&run, &call, mention.at);
             }
         }
     }
@@ -233,11 +233,11 @@ impl Graph {
         self.change_up(run);
     }
 
-    fn in_background(&mut self, run: &RunKey, call: &str, at: Option<&String>) {
+    fn in_background(&mut self, run: &RunKey, call: &str, at: Option<Instant>) {
         self.background
             .entry(run.clone())
             .or_default()
-            .insert((call.to_owned(), at.cloned()));
+            .insert((call.to_owned(), at));
         self.holders
             .entry(call.to_owned())
             .or_default()
@@ -295,7 +295,7 @@ impl Graph {
     /// Whether `run`, or a run below it, ran a call in the background at
     /// `at`. A run is seen once, however the record links them, and no
     /// depth of runs grows the stack.
-    fn running(&self, run: &RunKey, at: Option<&str>) -> bool {
+    fn running(&self, run: &RunKey, at: Option<Instant>) -> bool {
         let mut seen = BTreeSet::new();
         let mut next = vec![run];
         while let Some(run) = next.pop() {
@@ -308,13 +308,13 @@ impl Graph {
                 .into_iter()
                 .flatten()
                 .any(|(call, made)| {
-                    made.as_deref() <= at
+                    *made <= at
                         && !self
                             .completions
                             .get(call)
                             .into_iter()
                             .flatten()
-                            .any(|end| end.at.as_deref() <= at)
+                            .any(|end| end.at <= at)
                 });
             if open {
                 return true;
@@ -353,7 +353,7 @@ impl Graph {
             .flatten()
             .filter(|(_, continued)| *continued || !claimed_twice)
             .flat_map(|(call, _)| self.completions.get(call).into_iter().flatten())
-            .filter(|m| !self.running(run, m.at.as_deref()))
+            .filter(|m| !self.running(run, m.at))
             .map(|m| (m.order(), Cause::BackgroundEnd));
 
         foreground

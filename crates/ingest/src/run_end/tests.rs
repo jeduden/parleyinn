@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use serde_json::json;
 
 use super::*;
-use crate::event_marks::Answer;
+use crate::event_marks::{Answer, instant};
 use crate::spans::tests::{log, run, writer};
 
 mod tracker;
@@ -16,7 +16,7 @@ fn line(agent: Option<&str>, number: u64) -> Marks {
     Marks {
         line: Some(number),
         run: Some(run(agent)),
-        at: Some(format!("2026-01-01T00:00:{number:02}Z")),
+        at: instant(&format!("2026-01-01T00:00:{number:02}Z")),
         ..Marks::default()
     }
 }
@@ -657,5 +657,31 @@ fn a_call_line_read_after_its_result_still_makes_it_a_report() {
     assert_eq!(
         due(&logs, &[]),
         [end(at(2, 1), Cause::SubagentResult, Some(at(1, 1)))]
+    );
+}
+
+#[test]
+fn a_call_s_background_end_is_the_later_instant_whatever_its_stamp_s_form() {
+    // As text `12:00:00+02:00` follows `10:30:00Z`; as instants it
+    // comes half an hour before it.
+    let stamped = |marks: Marks, stamp: &str| Marks {
+        at: instant(stamp),
+        ..marks
+    };
+    let logs = [
+        log(
+            1,
+            vec![
+                started(2, "c", false),
+                stamped(ends(None, 4, "c"), "2026-01-01T10:30:00Z"),
+                stamped(ends(None, 3, "c"), "2026-01-01T12:00:00+02:00"),
+            ],
+        ),
+        log(2, vec![line(Some("a"), 1)]),
+    ];
+
+    assert_eq!(
+        due(&logs, &[]),
+        [end(at(2, 1), Cause::BackgroundEnd, Some(at(1, 2)))]
     );
 }
