@@ -5,13 +5,15 @@
 
 use record::canonical;
 use record::digest::Digest;
+use record::id::Address;
 use serde_json::{Map, Value, json};
 
 use crate::AuditError;
 
 /// The fields of an entry, the hash included; `counter` only on an
-/// entry that feeds one.
-const FIELDS: [&str; 8] = [
+/// entry that feeds one, `act` only on one that notes a principal act.
+const FIELDS: [&str; 9] = [
+    "act",
     "counter",
     "detail",
     "entry",
@@ -468,9 +470,10 @@ pub enum Occurrence<'a> {
         count: usize,
         detail: &'static str,
     },
-    /// A principal act was taken, such as acknowledging the counters;
-    /// it feeds no counter.
+    /// The principal act recorded at `act` was taken, such as
+    /// acknowledging the counters; it feeds no counter (OPS-07).
     PrincipalAct {
+        act: Address,
         operation: &'static str,
         detail: &'static str,
     },
@@ -506,10 +509,23 @@ pub enum Occurrence<'a> {
         reason: &'static str,
         by: &'static str,
         behind: &'a str,
+        /// The address of the principal act behind it, when one is.
+        act: Option<Address>,
         /// What chose the range, when it was not named itself.
         selected: Option<&'a str>,
         counter: Option<Counter>,
     },
+}
+
+impl Occurrence<'_> {
+    /// The principal act it notes; none for any other occurrence.
+    fn act(&self) -> Option<Address> {
+        match *self {
+            Self::PrincipalAct { act, .. } => Some(act),
+            Self::Purged { act, .. } => act,
+            _ => None,
+        }
+    }
 }
 
 /// The kind of an entry noting a principal act.
@@ -590,6 +606,13 @@ fn shown(key: &str) -> &str {
     }
 }
 
+/// The act `text` names, in the one form an entry writes an address in.
+fn act_of(text: &str) -> Option<Address> {
+    let (act, _) = Address::parse(text).ok()?;
+
+    (act.to_string() == text).then_some(act)
+}
+
 /// One entry of the audit log.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
@@ -597,6 +620,8 @@ pub struct Entry {
     pub time: u64,
     pub kind: String,
     pub counter: Option<String>,
+    /// The principal act it notes (OPS-07, ADM-07).
+    pub act: Option<Address>,
     pub operation: String,
     pub detail: String,
     pub prev_hash: Digest,
@@ -653,9 +678,9 @@ impl Entry {
                 operation,
                 format!("{count} {detail}"),
             ),
-            Occurrence::PrincipalAct { operation, detail } => {
-                (PRINCIPAL_ACT, None, operation, detail.to_owned())
-            }
+            Occurrence::PrincipalAct {
+                operation, detail, ..
+            } => (PRINCIPAL_ACT, None, operation, detail.to_owned()),
             Occurrence::RecallExtended { operation, detail } => {
                 (RECALL_EXTENDED, None, operation, detail.to_owned())
             }
@@ -671,6 +696,7 @@ impl Entry {
                 behind,
                 selected,
                 counter,
+                ..
             } => (
                 PURGE,
                 counter.map(Counter::as_str),
@@ -688,6 +714,7 @@ impl Entry {
             time,
             kind: kind.to_owned(),
             counter: counter.map(str::to_owned),
+            act: occurrence.act(),
             operation: operation.to_owned(),
             detail,
             prev_hash,
@@ -762,6 +789,10 @@ impl Entry {
             None => None,
             Some(c) => Some(c.as_str()?.to_owned()),
         };
+        let act = match object.get("act") {
+            None => None,
+            Some(a) => Some(act_of(a.as_str()?)?),
+        };
         let number = object.get("entry")?.as_u64().filter(|n| *n > 0)?;
 
         fields.then_some(Self {
@@ -769,6 +800,7 @@ impl Entry {
             time: object.get("time")?.as_u64()?,
             kind: text("kind")?,
             counter,
+            act,
             operation: text("operation")?,
             detail: text("detail")?,
             prev_hash: digest("prev_hash")?,
@@ -784,6 +816,9 @@ impl Entry {
         body.insert("kind".to_owned(), json!(self.kind));
         if let Some(counter) = &self.counter {
             body.insert("counter".to_owned(), json!(counter));
+        }
+        if let Some(act) = &self.act {
+            body.insert("act".to_owned(), json!(act.to_string()));
         }
         body.insert("operation".to_owned(), json!(self.operation));
         body.insert("detail".to_owned(), json!(self.detail));

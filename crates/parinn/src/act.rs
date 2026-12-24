@@ -153,11 +153,15 @@ impl Taking {
 /// recorded, so the log never notes an act the record lacks.
 fn note(ctx: &Context, operation: &'static str, act: &Act, address: Address) -> Result<(), String> {
     let detail = what_it_did(act);
-    ctx.audit(&Occurrence::PrincipalAct { operation, detail })
-        .map(drop)
-        .map_err(|e| {
-            format!("the act is recorded at {address}, but the audit log took no note of it: {e}")
-        })
+    ctx.audit(&Occurrence::PrincipalAct {
+        act: address,
+        operation,
+        detail,
+    })
+    .map(drop)
+    .map_err(|e| {
+        format!("the act is recorded at {address}, but the audit log took no note of it: {e}")
+    })
 }
 
 /// What the audit log says `act` did, in fixed text, never what the act

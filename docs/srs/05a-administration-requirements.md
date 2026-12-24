@@ -455,7 +455,13 @@ No failure MAY be visible only in a browser.
 - Traces: I6
 
 Once a principal act taken on the node is recorded, the component that took it
-MUST append an entry to the audit log naming the operation and, in fixed text,
-what the act did, never the act's content. The entry increments no counter. A
-purge gets ADM-07's entry instead. When the audit log takes no entry,
+MUST append an entry to the audit log naming the act's address, the operation
+and, in fixed text, what the act did, never the act's content. The entry
+increments no counter. A purge gets ADM-07's entries instead, one for each range
+it purged, each naming the act's address. When the audit log takes no entry,
 the act stands and the operation MUST fail, naming the act's address.
+`parinn doctor` MUST exit non-zero and give the number and the addresses of the
+principal acts this node's device seat recorded that lack an audit entry, as a
+crash between the two leaves them, until the node's principal acknowledges the
+counters (`parinn counter ack`, OPS-03). An acknowledgement covers the acts
+recorded before it, not itself.

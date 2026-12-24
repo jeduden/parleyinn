@@ -230,6 +230,7 @@ fn carry(ctx: &Context, asked: &Asked, stderr: &mut dyn Write) -> Result<String,
             reason: "purged",
             by: "principal act",
             behind: &act_at,
+            act: done.act,
             selected: scope.as_deref(),
             counter: None,
         };
@@ -287,7 +288,7 @@ fn said(erased: u64, ranges: &[String], tombstones: &[String], selection: &Selec
 }
 
 /// The first [`SHOWN`] of `items` in a line, and how many more there are.
-fn listed(items: &[String]) -> String {
+pub(crate) fn listed(items: &[String]) -> String {
     let mut out = items
         .iter()
         .take(SHOWN)

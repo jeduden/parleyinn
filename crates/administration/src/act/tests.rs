@@ -737,3 +737,70 @@ fn a_pin_edit_and_an_unpin_are_widening_acts_naming_the_pin_s_address() {
     assert_eq!(verdict.content()["class"], "neutral");
     assert_eq!(verdict.content()["pin"], pin.to_string());
 }
+
+/// The act of kind `name` at `seq` of one writer, holding `content`.
+fn at(seq: u64, name: &str, content: Value) -> Recorded {
+    Recorded {
+        writer: writer(),
+        seq: Seq::new(seq).unwrap(),
+        name: name.to_owned(),
+        class: class_of(name),
+        content,
+    }
+}
+
+fn writer() -> WriterId {
+    WriterId::derive(&[7; 32])
+}
+
+fn address(seq: u64) -> Address {
+    Address::new(writer(), Seq::new(seq).unwrap())
+}
+
+/// Entries of the acts at `seqs`, one for each time a seq is named.
+fn noting(seqs: &[u64]) -> BTreeMap<Address, usize> {
+    let mut entries = BTreeMap::new();
+    for seq in seqs {
+        *entries.entry(address(*seq)).or_default() += 1;
+    }
+    entries
+}
+
+#[test]
+fn an_act_without_its_audit_entry_is_unnoted() {
+    let acts = [
+        at(1, "pin_add", json!({})),
+        at(2, "pin_unpin", json!({})),
+        at(4, "capture_off", json!({})),
+    ];
+
+    assert_eq!(unnoted(&acts, &noting(&[1, 4])), [address(2)]);
+    assert_eq!(unnoted(&acts, &noting(&[1, 2, 4])), []);
+    assert_eq!(unnoted(&[], &noting(&[])), []);
+}
+
+#[test]
+fn an_acknowledgement_covers_the_acts_before_it_and_not_itself() {
+    let acts = [
+        at(1, "pin_add", json!({})),
+        at(2, "counter_ack", json!({})),
+        at(3, "pin_add", json!({})),
+    ];
+
+    assert_eq!(unnoted(&acts, &noting(&[])), [address(2), address(3)]);
+    assert_eq!(unnoted(&acts, &noting(&[2])), [address(3)]);
+}
+
+#[test]
+fn a_purge_is_unnoted_until_each_range_it_erased_has_its_entry() {
+    let two = json!({"ranges": ["w:1-2", "w:5-6"]});
+    let acts = [
+        at(1, "purge", two.clone()),
+        at(2, "purge", json!({"ranges": []})),
+        at(3, "pin_add", two),
+    ];
+
+    assert_eq!(unnoted(&acts, &noting(&[1, 2, 3])), [address(1)]);
+    assert_eq!(unnoted(&acts, &noting(&[1, 1, 2, 3])), []);
+    assert_eq!(unnoted(&acts, &noting(&[1, 1, 3])), [address(2)]);
+}

@@ -15,7 +15,7 @@
 //! Before PRV-10 ships nothing signs an act: its principal surface
 //! tells it from a room act (OWN-02).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use key::certificate::{SeatCertificate, SeatKind};
@@ -404,6 +404,30 @@ pub fn acknowledged(acts: &[Recorded]) -> Option<(u64, Digest)> {
     let hash = Digest::from_hex(content.get("audit_hash")?.as_str()?).ok()?;
 
     Some((number, hash))
+}
+
+/// The acts among `acts` the audit log lacks an entry for, `entries` of
+/// them for each act it notes: none the principal acknowledged since, but
+/// the acknowledgement itself when it lacks its own. A purge gets an entry
+/// for each range it erased, any other act one (OPS-07, ADM-07).
+#[must_use]
+pub fn unnoted(acts: &[Recorded], entries: &BTreeMap<Address, usize>) -> Vec<Address> {
+    let acknowledged = last(acts, "counter_ack").map(|a| a.seq);
+
+    acts.iter()
+        .filter(|a| acknowledged.is_none_or(|ack| a.seq >= ack))
+        .map(|a| (Address::new(a.writer, a.seq), entries_due(a)))
+        .filter(|(address, due)| entries.get(address).copied().unwrap_or(0) < *due)
+        .map(|(address, _)| address)
+        .collect()
+}
+
+/// How many audit entries `act` gets.
+fn entries_due(act: &Recorded) -> usize {
+    match act.content.get("ranges").and_then(Value::as_array) {
+        Some(ranges) if act.name == "purge" => ranges.len().max(1),
+        _ => 1,
+    }
 }
 
 /// The settings the last accepted configuration set, as recorded.

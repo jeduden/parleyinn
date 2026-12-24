@@ -1,5 +1,6 @@
 use record::canonical;
 use record::digest::Digest;
+use record::id::{Address, RoomId, Seq, WriterId};
 use serde_json::{Value, json};
 
 use super::*;
@@ -287,9 +288,39 @@ fn a_keyed_entry_never_holds_a_key_no_settings_key_spells() {
     assert!(e.detail.ends_with(" trust_policy.mcp:git-hub*"));
 }
 
+/// The address of a principal act.
+fn act_address() -> Address {
+    Address::new(WriterId::derive(&[7; 32]), Seq::FIRST)
+}
+
+#[test]
+fn an_entry_names_the_act_it_notes_and_no_other_entry_names_one() {
+    let act = Occurrence::PrincipalAct {
+        act: act_address(),
+        operation: "pin add",
+        detail: "pin added",
+    };
+    let e = Entry::next(&act, 1, 5, Digest::ZERO).unwrap();
+    let mut value: Value = serde_json::from_str(&e.line().unwrap()).unwrap();
+
+    assert_eq!(e.act, Some(act_address()));
+    assert_eq!(value["act"], json!(act_address().to_string()));
+    let other = Entry::next(&REJECTED, 1, 5, Digest::ZERO).unwrap();
+    assert_eq!(other.act, None);
+    assert!(!other.line().unwrap().contains("\"act\""));
+
+    let full = act_address().full(&RoomId::derive(&[1; 32], &[1; 16]));
+    for wrong in [json!("nowhere"), json!(full), json!(7)] {
+        value["act"] = wrong;
+        let line = canonical::encode(&value).unwrap();
+        assert_eq!(Entry::parse(&line), Err("not an entry"), "{line}");
+    }
+}
+
 #[test]
 fn a_principal_act_entry_feeds_no_counter() {
     let act = Occurrence::PrincipalAct {
+        act: act_address(),
         operation: "counter ack",
         detail: "counters acknowledged",
     };
@@ -419,6 +450,7 @@ fn a_purge_entry_names_its_range_reason_and_the_act_or_policy_behind_it() {
         reason: "purged",
         by: "principal act",
         behind: "w2:9",
+        act: Some(act_address()),
         selected: None,
         counter: None,
     };
@@ -427,6 +459,7 @@ fn a_purge_entry_names_its_range_reason_and_the_act_or_policy_behind_it() {
         reason: "retention",
         by: "retention policy",
         behind: "retention_policy.*.web",
+        act: None,
         selected: None,
         counter: Some(Counter::RetentionPurged),
     };
@@ -439,6 +472,7 @@ fn a_purge_entry_names_its_range_reason_and_the_act_or_policy_behind_it() {
         act.detail,
         "purge of w1:30-40 (purged) by principal act w2:9"
     );
+    assert_eq!((act.act, policy.act), (Some(act_address()), None));
     assert_eq!(policy.counter.as_deref(), Some("retention_purged"));
     assert_eq!(
         policy.detail,
@@ -454,6 +488,7 @@ fn a_purge_entry_never_holds_text_no_range_or_policy_could_spell() {
         reason: "purged",
         by: "principal act",
         behind: "x\ny",
+        act: None,
         selected: None,
         counter: None,
     };
@@ -518,6 +553,7 @@ fn only_a_backup_entry_gives_a_destination() {
         "failed backup removed from /not one",
     ] {
         let act = Occurrence::PrincipalAct {
+            act: act_address(),
             operation: "pin",
             detail,
         };
@@ -567,6 +603,7 @@ fn a_purge_entry_names_the_scope_that_selected_and_no_text_no_selector_spells() 
             reason: "purged",
             by: "principal act",
             behind: "w2:9",
+            act: Some(act_address()),
             selected: Some(selected),
             counter: None,
         };

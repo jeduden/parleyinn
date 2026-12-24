@@ -37,6 +37,7 @@ use configuration::{Loaded, SettingsLayer};
 use hook::Failure;
 use key::key_store::KeyStoreKind;
 use key::random::OsEntropy;
+use record::id::Address;
 use redaction::Redactor;
 use serde_json::{Value, json};
 use store::Store;
