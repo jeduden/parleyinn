@@ -33,6 +33,11 @@ pub const SUITE: &str = "benchmark\" run --core";
 /// The gate's run, in the gate job itself.
 pub const GATE: &str = "benchmark\" gate --base";
 
+/// The gate job's own comparison of the two sides' programs. The shards
+/// sample nothing when they are the same, and the gate passes such a
+/// run only on this whole condition, so one turned round is named too.
+pub const SAME: &str = r#"if [ -d "$base" ] && diff -rq "$head" "$base"; then"#;
+
 /// The ids with `prefix` that `text` names, in order and once each; a
 /// range such as `NFR-01..05` names every id from its first to its last.
 #[must_use]
@@ -133,8 +138,8 @@ fn awaited<'a>(id: &str, awaiting: &'a [Awaiting]) -> Option<&'a Awaiting> {
     awaiting.iter().find(|a| a.requirement == id)
 }
 
-/// Requires `workflow` to have the [`JOB`] that runs the [`GATE`], the
-/// [`SUITE`] to run in it or in a job it needs, and the [`AGGREGATOR`]
+/// Requires `workflow` to have the [`JOB`] that compares the two sides'
+/// programs ([`SAME`]) and runs the [`GATE`], the [`SUITE`] to run in it or in a job it needs, and the [`AGGREGATOR`]
 /// job to need it, so its failure fails `CI`.
 #[must_use]
 pub fn gated(workflow: &Workflow) -> Vec<String> {
@@ -152,8 +157,10 @@ pub fn gated(workflow: &Workflow) -> Vec<String> {
             "job {JOB} does not run {SUITE:?}, nor does a job it needs"
         ));
     }
-    if !gate.text.contains(GATE) {
-        problems.push(format!("job {JOB} does not run {GATE:?}"));
+    for run in [GATE, SAME] {
+        if !gate.text.contains(run) {
+            problems.push(format!("job {JOB} does not run {run:?}"));
+        }
     }
     if !job(AGGREGATOR).is_some_and(|ci| needs(ci).iter().any(|n| n == JOB)) {
         problems.push(format!("job {AGGREGATOR} does not need {JOB}"));

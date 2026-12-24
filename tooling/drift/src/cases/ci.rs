@@ -560,6 +560,26 @@ pub(super) fn release_budget_cases() -> Vec<Case> {
     ]
 }
 
+/// The benchmark job passing a run with no samples, unless it saw the
+/// two sides' programs match.
+fn unsampled_cases() -> Vec<Case> {
+    vec![case(
+        "the benchmark gate passing unsampled without comparing the two sides' programs",
+        "ci_gates_on_the_benchmark_job",
+        Injection::replace(
+            ".github/workflows/ci.yml",
+            "saw the programs match.\n          if [ -d \"$base\" ] && diff -rq \"$head\" \"$base\"; then",
+            "saw the programs match.\n          if true; then",
+        ),
+        cargo_test(
+            "engineering",
+            "benchmark_gate",
+            "ci_gates_on_the_benchmark_job",
+        ),
+        "job benchmark does not run",
+    )]
+}
+
 /// The drifts ENG-15's gate tests exist to catch while its scenario is
 /// pending: an NFR id ENG-15 names dropped from the benchmark suite's
 /// registry, and the benchmark job no longer gating CI.
@@ -571,6 +591,7 @@ pub(super) fn benchmark_cases() -> Vec<Case> {
     [
         release_budget_cases(),
         calibration_cases(),
+        unsampled_cases(),
         vec![
             case(
                 "an NFR id ENG-15 names dropped from the benchmark suite",

@@ -112,6 +112,7 @@ jobs:
     steps:
       - run: |
           \"$bin/benchmark\" run --core \"$bin/parinn\"
+          if [ -d \"$base\" ] && diff -rq \"$head\" \"$base\"; then exit 0; fi
           \"$head/benchmark\" gate --base base --head head
   ci:
     needs: [test, benchmark, build]
@@ -133,7 +134,9 @@ jobs:
   benchmark:
     needs: benchmark-rounds
     steps:
-      - run: \"$head/benchmark\" gate --base base --head head
+      - run: |
+          if [ -d \"$base\" ] && diff -rq \"$head\" \"$base\"; then exit 0; fi
+          \"$head/benchmark\" gate --base base --head head
   ci:
     needs: [test, benchmark, build]
 ",
@@ -150,6 +153,15 @@ fn gated_names_a_suite_no_job_runs() {
         gated(&w),
         [r#"job benchmark does not run "benchmark\" run --core", nor does a job it needs"#]
     );
+}
+
+#[test]
+fn gated_names_a_gate_that_never_compares_the_two_sides_programs() {
+    for run in ["true", "! diff -rq"] {
+        let w = review_workflow::parse(&WORKFLOW.replace("diff -rq", run));
+
+        assert_eq!(gated(&w), [format!("job benchmark does not run {SAME:?}")]);
+    }
 }
 
 #[test]

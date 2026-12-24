@@ -624,6 +624,12 @@ jobs:
   # shard. Each job builds in the checkout of its own side: the head's,
   # or its first parent's, the base. The shards and the gate download
   # both sides' artifacts into one suites/ directory, head/ and base/.
+  #
+  # When both sides build the same programs, byte for byte, neither can
+  # be slower, so nothing is sampled: one shard starts, compares them
+  # and stops, and the gate compares them again before it passes. The
+  # digests only size the matrix: a wrong one costs time, and never
+  # passes a change the gate did not compare.
   benchmark-suites:
     name: benchmark suite (${{ matrix.side }})
     runs-on: ubuntu-latest
@@ -632,6 +638,10 @@ jobs:
       fail-fast: false
       matrix:
         side: [head, base]
+    # Each side sets its own output and leaves the other's unset.
+    outputs:
+      head: ${{ steps.digest.outputs.head }}
+      base: ${{ steps.digest.outputs.base }}
     env:
       SIDE: ${{ matrix.side }}
     steps:
@@ -671,6 +681,7 @@ jobs:
       # This side's release suite and core, for every shard and the
       # gate, so each builds nothing.
       - name: Collect this side's suite and core
+        id: digest
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/suites/$SIDE"
@@ -681,6 +692,11 @@ jobs:
             if [ -x "$base/benchmark" ]; then
               cp "$base/benchmark" "$base/parinn" "$RUNNER_TEMP/suites/base/"
             fi
+          fi
+          cd "$RUNNER_TEMP/suites/$SIDE"
+          if [ -x benchmark ]; then
+            digest="$(sha256sum benchmark parinn | sha256sum | cut -d' ' -f1)"
+            echo "$SIDE=$digest" >> "$GITHUB_OUTPUT"
           fi
       # A base without a suite uploads nothing, which the rounds read as
       # no base; the head always has one.
@@ -701,7 +717,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+        # One shard when both sides built the same programs: it samples
+        # nothing. A base without a suite has no digest, so all start.
+        shard: ${{ fromJSON(needs.benchmark-suites.outputs.head == needs.benchmark-suites.outputs.base && '[0]' || '[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]') }}
     env:
       ROUNDS: 30
       SHARDS: ${{ strategy.job-total }}
@@ -728,6 +746,11 @@ jobs:
           if [ ! -x "$base/benchmark" ]; then
             suite "$head" > "$out/head.samples"
             touch "$out/no-base"
+            exit 0
+          fi
+          if diff -rq "$head" "$base"; then
+            echo "both sides built the same programs: nothing to sample"
+            touch "$out/identical"
             exit 0
           fi
           # Both sides' files read once: a fresh runner's first start of
@@ -804,8 +827,16 @@ jobs:
           set -euo pipefail
           chmod +x "$RUNNER_TEMP"/suites/*/*
           head="$RUNNER_TEMP/suites/head"
+          base="$RUNNER_TEMP/suites/base"
           out="$RUNNER_TEMP/samples"
           mkdir -p "$out"
+          # Compared here again, not read from the shard, so no run
+          # passes unsampled unless this job saw the programs match.
+          if [ -d "$base" ] && diff -rq "$head" "$base"; then
+            echo "the head and the base built the same programs, byte for byte, so no benchmark can have regressed and none was sampled" \
+              | tee "$out/report.md" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           # Each shard's samples under a stratum line naming the shard,
           # which the gate pairs across the two sides.
           pool() {
