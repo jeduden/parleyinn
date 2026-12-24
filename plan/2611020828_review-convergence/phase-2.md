@@ -38,22 +38,22 @@ reopens it.
 
 RED. Tests for each of these, in order:
 
-- A handle is short, stable when a finding moves, and none for what the
-  review raised itself.
+- A handle is short, stable when a finding moves, differs wherever two
+  sentences do, and is none for what the review raised itself.
 - A ruling parses only in its form, and the last one on a finding holds.
-- A ruled finding is a nit, its stall goes, and the outcome approves only
+- A settled finding is a nit, never stalled, and the review approves only
   when nothing else blocks and the round is a full one.
-- A reused outcome is settled with no agent run, and one of an interdiff
-  round left with nothing blocking is not reused.
+- A reused review outcome takes the rulings with no agent run, and one of
+  an interdiff round they leave with nothing blocking is not reused.
 - A previous review whose blocking findings are all settled makes a full
   round, and one with another open makes an interdiff round.
 - The collecting script keeps the stakeholder's rulings alone and counts
-  the others.
+  the others, and each comment that settled nothing is counted with why.
 
 GREEN. `review-run` takes the collected comments as `--rulings`, keeps
-its outcome as raised in `review/raised.json` and writes the settled one.
-`review-run previous settle` does the same for a reused outcome. The
-choice of round (`round::of`) reads the rulings too.
+its review outcome as raised in `review/raised.json` and writes the one
+with the rulings applied. `review-run previous settle` applies them to a
+reused review outcome. The choice of round (`round::of`) reads them too.
 
 Gate. The ENG-37 and ENG-47 scenarios pass with what they gained, and
-each of the nine drift cases fails its check.
+each of the thirteen drift cases fails its check.
