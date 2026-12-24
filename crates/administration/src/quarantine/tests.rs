@@ -607,6 +607,8 @@ fn a_node_identity_change_keeps_the_acts_of_the_device_seat_it_replaced() {
 
     assert_eq!(devices, [old, f.node.device_writer()]);
     assert!(f.quarantine().holds(f.at(2)).unwrap(), "still quarantined");
+    let set = f.quarantine().set().clone();
+    assert_eq!(set.active()[0].writer, old, "the seat that holds the act");
     f.act(&Act::QuarantineRelease { selector });
     assert!(
         !f.quarantine().holds(f.at(2)).unwrap(),

@@ -10,20 +10,23 @@
 use std::fmt;
 
 use regex_automata::meta::BuildError;
-use serde_json::Value;
 
 pub mod account;
 mod find;
+mod held;
 pub mod json_string;
 mod markers;
 pub mod rule;
+pub mod rule_names;
 pub mod stream;
 mod walk;
 mod windows;
 
 use account::HarnessAccountIdentifiers;
-use markers::Markers;
+use held::Matches;
+use markers::{put, put_marker};
 use rule::{RedactionRule, rule_set};
+use rule_names::RuleNames;
 
 /// Why a pattern does not compile, or compiles past the size limit.
 pub type PatternError = Box<BuildError>;
@@ -56,12 +59,12 @@ impl std::error::Error for PatternRefused {
 }
 
 /// Text with its secrets replaced, and the rule of each replacement.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Redacted {
     pub text: String,
     /// One rule name per marker, in the order they appear.
-    pub rules: Vec<String>,
-    /// Whether the redaction scan limit was reached: `text` is then
+    pub rules: RuleNames,
+    /// Whether the redaction scan limit was reached: the text is then
     /// [`SCAN_LIMIT_MARKER`] and nothing of the redacted text, for no
     /// rule matched it. The caller counts it (I6).
     pub limited: bool,
@@ -98,23 +101,6 @@ impl Match {
 /// `at` as an index, past every end when it is none.
 fn index(at: u64) -> usize {
     usize::try_from(at).unwrap_or(usize::MAX)
-}
-
-/// `redacted` with its text written as a JSON string.
-fn quoted(redacted: Redacted) -> Redacted {
-    Redacted {
-        text: Value::String(redacted.text.clone()).to_string(),
-        ..redacted
-    }
-}
-
-/// The result of a text that reached the redaction scan limit.
-fn limited() -> Redacted {
-    Redacted {
-        text: SCAN_LIMIT_MARKER.to_owned(),
-        rules: Vec::new(),
-        limited: true,
-    }
 }
 
 /// The rules redaction applies.
@@ -160,8 +146,9 @@ impl Redactor {
         Ok(Self { rules })
     }
 
-    /// `text` with every match replaced: each that [`Self::find`] finds,
-    /// then written once. The scans together read at most
+    /// `text` with every match replaced: each that [`Matches`] gives, written
+    /// as its marker at once, so what is held beside the result does not grow
+    /// with how many there are. The scans together read at most
     /// `SCAN_LIMIT_FACTOR` times the text, so a chain where every
     /// match uncovers only the next stays linear (I9). Past that limit
     /// nothing of the text is written: the result is
@@ -169,92 +156,52 @@ impl Redactor {
     /// exception is for secrets, so the caller counts what it holds
     /// back, I6).
     ///
-    /// How many matches it holds has no limit: SEC-05 lets a string of up to
-    /// 6 MiB be held whole with every match in it, and limits only a longer
-    /// one, which [`find`] searches. A limit here would replace a text whose
-    /// every secret was found, which SEC-08 lets be written.
-    ///
     /// `REDACTION_RULE_SET_VERSION` stays as it is: it names the
     /// patterns, which this leaves alone, and a text the rescans
     /// change is one the patterns already matched under the same rule
     /// names, so the record's rule names still say which rules ran.
     #[must_use]
     pub fn redact_text(&self, text: &str) -> Redacted {
-        let mut allowance = (text.len() as u64).saturating_mul(SCAN_LIMIT_FACTOR);
-        let mut found = Vec::new();
-        let all = (usize::MAX, &mut found);
-        if self.find(text, 0, &mut allowance, all).is_none() {
-            return limited();
-        }
-        found.sort_unstable();
-        let mut out = Redacted {
-            text: String::with_capacity(text.len()),
-            rules: Vec::new(),
-            limited: false,
-        };
-        Markers::new(&self.rules, &found).write(text, false, &mut out.text, &mut out.rules);
+        let mut out = Redacted::default();
+        self.text_into(text, &mut out);
 
         out
     }
 
-    /// Adds every match in `text`, whose offset is `base`, to `found`, in no
-    /// order. Each stretch between two is scanned again on its own, because
-    /// the match was what kept a secret beside it from matching (a key's
-    /// word boundary hidden by a principal's pattern after it). A match is
-    /// never scanned again, and each rescan is of strictly less text, so
-    /// it settles. Every scan takes the text it reads off `allowance`; none
-    /// when that is not enough, or when `found` would hold more than `most`.
-    ///
-    /// A scan's own matches are held before they are counted. Of a stretch
-    /// between two matches they are few: no rule matched a byte of it in
-    /// the text around it, so each can match only at its two ends.
-    fn find(
-        &self,
-        text: &str,
-        base: u64,
-        allowance: &mut u64,
-        (most, found): (usize, &mut Vec<Match>),
-    ) -> Option<()> {
-        let mut parts = vec![(text, base)];
-        while let Some((part, base)) = parts.pop() {
-            if part.is_empty() {
-                continue;
-            }
-            *allowance = allowance.checked_sub(part.len() as u64)?;
-            let matches = self.matches(part, base);
-            if found.len() + matches.len() > most {
-                return None;
-            }
-            let mut before = part;
-            for m in matches.iter().rev() {
-                parts.push((&before[index(m.end - base)..], m.end));
-                before = &before[..index(m.start - base)];
-            }
-            if !matches.is_empty() {
-                parts.push((before, base));
-            }
-            found.extend(matches);
+    /// Adds `text` redacted to `out`.
+    fn text_into(&self, text: &str, out: &mut Redacted) {
+        match self.marked(text, false, out) {
+            Marked::Nothing => out.text.push_str(text),
+            Marked::Whole => {}
+            Marked::Limited => out.text.push_str(SCAN_LIMIT_MARKER),
         }
-
-        Some(())
     }
 
-    /// One scan of `text`, whose offset is `base`: the matches of every rule,
-    /// merged, in order.
-    fn matches(&self, text: &str, base: u64) -> Vec<Match> {
-        let rules = self.rules.iter().enumerate();
-        let mut matches: Vec<Match> = rules
-            .flat_map(|(rule, r)| {
-                r.spans(text, 0, text.len()).map(move |(start, end)| Match {
-                    start: base + start as u64,
-                    rule,
-                    end: base + end as u64,
-                })
-            })
-            .collect();
-        matches.sort_unstable();
+    /// Adds `text` with every match replaced to `out`, escaped when it is
+    /// `decoded` from a JSON string; nothing when it has none, or past the
+    /// redaction scan limit, which it says in `out`.
+    fn marked(&self, text: &str, decoded: bool, out: &mut Redacted) -> Marked {
+        let mut allowance = (text.len() as u64).saturating_mul(SCAN_LIMIT_FACTOR);
+        let (length, mut rules) = (out.text.len(), RuleNames::default());
+        let mut at = 0;
+        for found in Matches::new(&self.rules, text, 0, &mut allowance) {
+            let Ok(found) = found else {
+                out.text.truncate(length);
+                out.limited = true;
+                return Marked::Limited;
+            };
+            let name = self.rules[found.rule].name();
+            put(&text[at..index(found.start)], decoded, &mut out.text);
+            put_marker(name, &mut out.text, &mut rules);
+            at = index(found.end);
+        }
+        if rules.is_empty() {
+            return Marked::Nothing;
+        }
+        put(&text[at..], decoded, &mut out.text);
+        out.rules.append(rules);
 
-        merged(matches)
+        Marked::Whole
     }
 
     /// A transcript line or hook input redacted. Each JSON string in
@@ -267,42 +214,50 @@ impl Redactor {
     pub fn redact_line(&self, line: &str) -> Redacted {
         let mut out = Redacted {
             text: String::with_capacity(line.len()),
-            rules: Vec::new(),
-            limited: false,
+            ..Redacted::default()
         };
         for piece in pieces(line) {
-            let r = match piece {
-                Piece::Between(text) => self.redact_text(text),
-                Piece::String(literal) => self.redact_literal(literal),
-            };
-            out.text.push_str(&r.text);
-            out.rules.extend(r.rules);
-            out.limited |= r.limited;
+            match piece {
+                Piece::Between(text) => self.text_into(text, &mut out),
+                Piece::String(literal) => self.literal_into(literal, &mut out),
+            }
         }
 
         out
     }
 
-    /// One JSON string literal, quotes included, redacted: decoded when
-    /// it decodes, else as it stands.
-    fn redact_literal(&self, literal: &str) -> Redacted {
-        let Ok(decoded) = serde_json::from_str::<String>(literal) else {
-            let r = self.redact_text(literal);
-            return if r.limited { quoted(r) } else { r };
-        };
-        let r = self.redact_text(&decoded);
-        if r.limited {
-            return quoted(r);
+    /// Adds one JSON string literal, quotes included, redacted to `out`:
+    /// decoded when it decodes, else as it stands.
+    fn literal_into(&self, literal: &str, out: &mut Redacted) {
+        let decoded = serde_json::from_str::<String>(literal).ok();
+        let start = out.text.len();
+        if decoded.is_some() {
+            out.text.push('"');
         }
-        if r.rules.is_empty() {
-            return Redacted {
-                text: literal.to_owned(),
-                ..r
-            };
+        let text = decoded.as_deref().unwrap_or(literal);
+        match self.marked(text, decoded.is_some(), out) {
+            Marked::Nothing => {
+                out.text.truncate(start);
+                out.text.push_str(literal);
+            }
+            Marked::Whole if decoded.is_some() => out.text.push('"'),
+            Marked::Whole => {}
+            Marked::Limited => {
+                out.text.truncate(start);
+                out.text.push_str(&format!("\"{SCAN_LIMIT_MARKER}\""));
+            }
         }
-
-        quoted(r)
     }
+}
+
+/// What [`Redactor::marked`] made of a text.
+enum Marked {
+    /// No rule matched it.
+    Nothing,
+    /// It is written whole, each match as its marker.
+    Whole,
+    /// It reached the redaction scan limit.
+    Limited,
 }
 
 /// A piece of a line: a JSON string literal, quotes included, or the
@@ -315,22 +270,24 @@ enum Piece<'a> {
 
 /// `line` cut into its string literals and the text between them; a
 /// literal left open runs to the end of the line.
-fn pieces(line: &str) -> Vec<Piece<'_>> {
-    let bytes = line.as_bytes();
-    let (mut out, mut at) = (Vec::new(), 0);
-    while let Some(open) = line[at..].find('"').map(|i| at + i) {
-        if open > at {
-            out.push(Piece::Between(&line[at..open]));
-        }
-        let close = literal_end(bytes, open + 1);
-        out.push(Piece::String(&line[open..close]));
-        at = close;
-    }
-    if at < line.len() {
-        out.push(Piece::Between(&line[at..]));
-    }
+fn pieces(line: &str) -> impl Iterator<Item = Piece<'_>> {
+    let mut at = 0;
+    std::iter::from_fn(move || {
+        let rest = line.get(at..).filter(|rest| !rest.is_empty())?;
+        let (piece, end) = match rest.find('"') {
+            Some(0) => {
+                let end = literal_end(line.as_bytes(), at + 1);
+                (Piece::String(&line[at..end]), end)
+            }
+            open => {
+                let end = open.map_or(line.len(), |open| at + open);
+                (Piece::Between(&line[at..end]), end)
+            }
+        };
+        at = end;
 
-    out
+        Some(piece)
+    })
 }
 
 /// The index past the quote that closes the literal whose content
@@ -346,19 +303,6 @@ fn literal_end(bytes: &[u8], from: usize) -> usize {
     }
 
     bytes.len()
-}
-
-/// Sorted matches with each run of overlapping ones merged into the
-/// first, which keeps its rule.
-fn merged(matches: Vec<Match>) -> Vec<Match> {
-    let mut out: Vec<Match> = Vec::with_capacity(matches.len());
-    for next in matches {
-        if !out.last_mut().is_some_and(|last| last.merges(next)) {
-            out.push(next);
-        }
-    }
-
-    out
 }
 
 #[cfg(test)]

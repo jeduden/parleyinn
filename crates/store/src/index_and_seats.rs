@@ -172,6 +172,19 @@ impl Store {
         recall::range_events(&self.conn, writer, first, last)
     }
 
+    /// Each event of `writer`'s log, in seq order: its seq, its record
+    /// hash, its kind and whether a purge erased it, none of its content
+    /// read. Two nodes hold the same event at an address when the hashes
+    /// are the same (REC-10), which is how a backup restore tells what of
+    /// a copy this node holds (ADM-06).
+    ///
+    /// # Errors
+    ///
+    /// Fails when SQLite does or a row does not parse.
+    pub fn hashes(&self, writer: WriterId) -> Result<Vec<HeldHash>, StoreError> {
+        recall::hashes(&self.conn, writer)
+    }
+
     /// The heads of `writer` that events of `device` cited, as pairs of
     /// the citing event's seq and the seq of the cited event of `writer`,
     /// in the order they were cited.
@@ -185,6 +198,23 @@ impl Store {
         writer: WriterId,
     ) -> Result<Vec<(Seq, Seq)>, StoreError> {
         recall::citations(&self.conn, device, writer)
+    }
+
+    /// The heads of other writers the events of `writer` from `first` to
+    /// `last` cite (REC-10), each with the seq of the event citing it, in
+    /// seq order: what a backup restore of that range needs held here
+    /// (ADM-06).
+    ///
+    /// # Errors
+    ///
+    /// Fails when SQLite does or a row does not parse.
+    pub fn cited_heads(
+        &self,
+        writer: WriterId,
+        first: Seq,
+        last: Seq,
+    ) -> Result<Vec<(Seq, SeenHead)>, StoreError> {
+        recall::cited_heads(&self.conn, writer, first, last)
     }
 
     /// The kind, provenance class and transcript timestamp of the event
@@ -297,6 +327,26 @@ impl Store {
             .collect()
     }
 
+    /// The other writer that holds the search index slot `writer` would
+    /// take: the index holds the events of one of the two alone
+    /// ([`search_index::slot_of`]). None while no writer, or
+    /// `writer` itself, holds the slot.
+    ///
+    /// # Errors
+    ///
+    /// Fails when SQLite does, when the id that holds it does not parse
+    /// or when the store has no search index.
+    pub fn search_index_slot_holder(
+        &self,
+        writer: WriterId,
+    ) -> Result<Option<WriterId>, StoreError> {
+        if !search_index::exists(&self.conn)? {
+            return Err(StoreError::NoIndex);
+        }
+
+        search_index::slot_holder(&self.conn, writer)
+    }
+
     /// The events the search index leaves out (REC-11, I6): a writer
     /// whose slot another holds, and a writer from seq 2^28 on.
     ///
@@ -379,7 +429,10 @@ impl Store {
 
     /// Runs `read` on one snapshot of the store: every read it makes
     /// sees the store as it stood when the snapshot began, whatever
-    /// another connection appends meanwhile.
+    /// another connection appends meanwhile. In a transaction this
+    /// connection has open, `read` runs in that one and none is begun
+    /// nor ended: it already fixes what `read` sees, its own writes
+    /// among them, and SQLite nests no transaction.
     ///
     /// # Errors
     ///
@@ -389,6 +442,9 @@ impl Store {
         &self,
         read: impl FnOnce(&Self) -> Result<T, StoreError>,
     ) -> Result<T, StoreError> {
+        if !self.conn.is_autocommit() {
+            return read(self);
+        }
         self.conn.execute_batch("BEGIN DEFERRED")?;
         // The snapshot is fixed by the first read.
         let begun = self.conn.query_row(HAS_META, [], |r| r.get::<_, bool>(0));
@@ -433,6 +489,21 @@ impl Store {
         writer: WriterId,
         new_events: &[NewEvent],
     ) -> Result<Vec<Address>, StoreError> {
+        self.add_seat_and_append_each(seat, &[(writer, new_events)])
+    }
+
+    /// Records `seat` and appends each writer's events of `appends`, in
+    /// that order and in one immediate transaction: all land, or none
+    /// does.
+    ///
+    /// # Errors
+    ///
+    /// As [`add_seat_and_append`](Self::add_seat_and_append).
+    pub fn add_seat_and_append_each(
+        &mut self,
+        seat: &StoredSeat,
+        appends: &[(WriterId, &[NewEvent])],
+    ) -> Result<Vec<Address>, StoreError> {
         let out = Out {
             payloads: &self.payloads,
             threshold: self.threshold,
@@ -441,10 +512,13 @@ impl Store {
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         insert_seat(&tx, seat)?;
-        let out = out.append_chunk(&tx, writer, new_events, true)?;
+        let mut addresses = Vec::new();
+        for (writer, new_events) in appends {
+            addresses.extend(out.append_chunk(&tx, *writer, new_events, true)?);
+        }
         tx.commit()?;
 
-        Ok(out)
+        Ok(addresses)
     }
 
     /// The seat `writer` belongs to.
@@ -507,6 +581,51 @@ impl Store {
         .collect()
     }
 
+    /// The device seats, by writer id: each seat whose certificate names
+    /// that seat kind, its signatures unchecked. No run seat is parsed, as
+    /// a hook handler reads these and a store holds a run seat for every
+    /// run (NFR-02).
+    ///
+    /// # Errors
+    ///
+    /// Fails when SQLite does, when a device seat's row does not parse or
+    /// when any seat's certificate is no JSON, which hides its seat kind.
+    pub fn device_seats(&self) -> Result<Vec<StoredSeat>, StoreError> {
+        self.seat_rows(&format!("WHERE {IS_DEVICE} IS NOT 0 AND ?1 = ?1"), "")
+    }
+
+    /// The writers of the seats in `room` that are no device seats, by
+    /// writer id, their certificates unread but for the seat kind.
+    ///
+    /// # Errors
+    ///
+    /// Fails when SQLite does, when the writer id of a run seat does not
+    /// parse or when the certificate of any seat in `room` is no JSON,
+    /// which hides its seat kind (I6).
+    pub fn run_seat_writers(&self, room: RoomId) -> Result<Vec<WriterId>, StoreError> {
+        let mut statement = self.conn.prepare(&format!(
+            "SELECT writer, {IS_DEVICE} FROM seats WHERE room = ?1 ORDER BY writer"
+        ))?;
+        let rows = statement.query_map([room.to_string()], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, Option<bool>>(1)?))
+        })?;
+        let mut writers = Vec::new();
+        for row in rows {
+            match row? {
+                (writer, Some(false)) => writers.push(writer_id(&writer)?),
+                (_, Some(true)) => {}
+                (_, None) => {
+                    return Err(StoreError::Corrupt {
+                        address: None,
+                        what: "seat certificate".to_owned(),
+                    });
+                }
+            }
+        }
+
+        Ok(writers)
+    }
+
     /// Every writer with an event or a seat, by writer id.
     ///
     /// # Errors
@@ -517,14 +636,7 @@ impl Store {
             .conn
             .prepare("SELECT writer FROM events UNION SELECT writer FROM seats ORDER BY 1")?;
         let rows = statement.query_map([], |r| r.get::<_, String>(0))?;
-        rows.map(|row| {
-            let text = row?;
-            WriterId::parse(&text).map_err(|_| StoreError::Corrupt {
-                address: None,
-                what: format!("writer id {text:?}"),
-            })
-        })
-        .collect()
+        rows.map(|row| writer_id(&row?)).collect()
     }
 
     /// Appends `new_events` to `writer`'s log, a hundred to an immediate
@@ -677,4 +789,18 @@ impl Store {
     pub fn refused_forks(&self) -> Result<Vec<Fork>, StoreError> {
         refusal::all(&self.conn)
     }
+}
+
+/// Whether a seat's certificate names the device seat kind; null when it
+/// is no JSON, which hides the kind. A reader of either kind of seat then
+/// fails on that row, rather than missing it (I6).
+const IS_DEVICE: &str = "CASE WHEN json_valid(certificate)
+    THEN json_extract(certificate, '$.seat_kind') IS 'device' END";
+
+/// The writer id a row holds as `text`.
+fn writer_id(text: &str) -> Result<WriterId, StoreError> {
+    WriterId::parse(text).map_err(|_| StoreError::Corrupt {
+        address: None,
+        what: format!("writer id {text:?}"),
+    })
 }

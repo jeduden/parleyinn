@@ -4,7 +4,8 @@ use crate::home::Home;
 use crate::node_identity::IdentitySource;
 use key::random::OsEntropy;
 use serde_json::json;
-use store::{Position, StoreError, StoredSeat};
+use std::mem::MaybeUninit;
+use store::{Position, Reinstate, StoredSeat};
 use testkit::TempDir;
 
 fn seq(n: u64) -> Seq {
@@ -13,6 +14,7 @@ fn seq(n: u64) -> Seq {
 
 struct Fixture {
     dir: TempDir,
+    home: Home,
     store: Store,
     node: Node,
     ingest: StoredSeat,
@@ -56,6 +58,7 @@ fn fixture() -> Fixture {
 
     Fixture {
         dir,
+        home,
         store,
         node,
         ingest,
@@ -422,7 +425,10 @@ fn a_retention_purge_records_a_tombstone_and_no_act() {
 fn a_purge_that_cannot_draw_a_key_changes_nothing() {
     struct Dry;
     impl Entropy for Dry {
-        fn fill(&mut self, _: &mut [u8]) -> Result<(), key::KeyError> {
+        fn fill<'b>(
+            &mut self,
+            _: &'b mut [MaybeUninit<u8>],
+        ) -> Result<&'b mut [u8], key::KeyError> {
             Err(key::KeyError::Malformed("entropy".into()))
         }
     }
@@ -632,6 +638,38 @@ fn a_scope_reads_its_values_as_a_quarantine_selector_does_and_says_them() {
 }
 
 #[test]
+fn a_scope_reads_back_from_its_words() {
+    let f = fixture();
+    let (writer, seat) = (f.ingest.writer, f.ingest.seat);
+    for scope in [
+        Scope::run("0d3f-a1/agent-7").unwrap(),
+        Scope::Writer(writer),
+        Scope::Room(f.node.personal_room()),
+        Scope::Author(seat),
+        Scope::before("2026-01-01T00:30:00+01:00").unwrap(),
+        Scope::provenance("web").unwrap(),
+        Scope::provenance("tool_result:Read the file").unwrap(),
+    ] {
+        assert_eq!(Scope::parse(&scope.describe()), Some(scope));
+    }
+    let short = &writer.to_string()[1..];
+    for text in [
+        "",
+        "run",
+        "run a b",
+        "writer w",
+        &format!("room {short}"),
+        &format!("author {short}"),
+        "before soon",
+        "provenance gossip",
+        "since 2026-01-01",
+        &format!("range {writer}:1-2"),
+    ] {
+        assert_eq!(Scope::parse(text), None, "{text}");
+    }
+}
+
+#[test]
 fn a_writer_with_no_events_holds_nothing_to_select() {
     let f = fixture();
     let nobody = WriterId::parse(&"ab".repeat(32)).unwrap();
@@ -766,62 +804,6 @@ fn a_room_purge_leaves_quarantines_and_acts_standing_without_their_text() {
     );
 }
 
-/// A fixture whose room was purged after an act turned capture off.
-fn purged_with_capture_off() -> Fixture {
-    let mut f = fixture();
-    take(&mut f, &Act::CaptureOff);
-    let got = selected(&f, &Scope::Room(f.node.personal_room()));
-    carry_out(&mut f.store, &f.node, &got.plans, None, &mut OsEntropy).unwrap();
-    f
-}
-
-/// Whether capture is on by the acts in `f`'s device seat.
-fn capture_is_on(f: &Fixture) -> bool {
-    crate::act::capture_is_on_in(&f.store, f.node.device_writer()).unwrap()
-}
-
-/// ADM-07: whether capture is on derives as before a purge, from what
-/// the tombstone keeps of the act that turned it off (ADM-02).
-#[test]
-fn a_room_purge_leaves_capture_off() {
-    assert!(!capture_is_on(&purged_with_capture_off()));
-}
-
-/// The act that turned capture off keeps its place in the log once purged,
-/// so one after it turns capture on.
-#[test]
-fn capture_turns_on_again_after_a_room_purge_left_it_off() {
-    let mut f = purged_with_capture_off();
-
-    take(&mut f, &Act::CaptureOn);
-
-    assert!(capture_is_on(&f));
-}
-
-/// I6: a tombstone may keep the act that turned capture off, so whether
-/// capture is on does not read once the tombstone's content is lost from
-/// the payload store (REC-09), rather than read as on.
-#[test]
-fn the_lost_content_of_a_tombstone_hides_whether_capture_is_on() {
-    let mut f = fixture();
-    take(&mut f, &Act::CaptureOff);
-    let room = f.node.personal_room();
-    for _ in 0..40 {
-        take(&mut f, &pin_add(&room.to_string()));
-    }
-    let got = selected(&f, &Scope::Room(room));
-    carry_out(&mut f.store, &f.node, &got.plans, None, &mut OsEntropy).unwrap();
-    assert!(!capture_is_on(&f));
-
-    std::fs::remove_dir_all(f.dir.path().join(".parinn/payloads")).unwrap();
-
-    let read = crate::act::capture_is_on_in(&f.store, f.node.device_writer());
-    assert!(
-        matches!(read, Err(AdminError::Store(StoreError::Payload { .. }))),
-        "{read:?}"
-    );
-}
-
 /// ADM-07, I5: the content of a tombstone that keeps the structural fields
 /// of many acts lies in the payload store (REC-09), and what derives from
 /// those acts stands all the same.
@@ -873,6 +855,57 @@ fn a_scope_but_room_and_author_still_keeps_principal_acts() {
 }
 
 #[test]
+fn no_scope_erases_an_arrival_event_and_a_range_holding_one_is_refused() {
+    let content = json!({"writer": "w", "first": 1, "last": 2, "headers": "h", "arrived": "peer"});
+
+    keeps(
+        EventKind::Arrival,
+        content,
+        "is an arrival event, which a purge keeps: it says how a range reached this node",
+    );
+}
+
+/// PRV-01, ADM-06: it names no path and no content to erase.
+#[test]
+fn no_scope_erases_a_backup_event_and_a_range_holding_one_is_refused() {
+    keeps(
+        EventKind::Backup,
+        json!({"writers": 2, "events": 9}),
+        "is a backup event, which a purge keeps: it says only how much a backup held",
+    );
+}
+
+/// Asserts that no scope over the device seat erases its event of `kind`
+/// that holds `content`, and that a range of it is refused, saying `why`.
+fn keeps(kind: EventKind, content: serde_json::Value, why: &str) {
+    let mut f = fixture();
+    let device = f.node.device_writer();
+    let event = NewEvent {
+        provenance: Provenance::Structural,
+        content,
+        ..line(9, kind)
+    };
+    let at = f.store.append(device, &[event]).unwrap()[0];
+    take(&mut f, &pin_add("r"));
+    let kept = Refusal::Kept { address: at, kind };
+    let seat = f.store.seat(device).unwrap().unwrap().seat;
+
+    for scope in [Scope::Room(f.node.personal_room()), Scope::Author(seat)] {
+        let got = selected(&f, &scope);
+
+        assert!(got.kept.contains(&kept), "{}", scope.describe());
+        assert!(got.plans.iter().all(|p| !p.tombstone.covers(at)));
+        carry_out(&mut f.store, &f.node, &got.plans, None, &mut OsEntropy).unwrap();
+        take(&mut f, &pin_add("r"));
+    }
+
+    assert!(f.store.event(at).unwrap().unwrap().content.is_some());
+    let range = plan(&f.store, device, at.seq, at.seq, &Reason::Purged).unwrap();
+    assert_eq!(kept.to_string(), format!("{at} {why}"));
+    assert_eq!(range, Planned::Refused(vec![kept]));
+}
+
+#[test]
 fn a_room_and_an_author_scope_are_named_in_words() {
     let f = fixture();
     let room = f.node.personal_room();
@@ -905,3 +938,45 @@ fn purged_and_held_acts_are_read_together_in_seq_order() {
     assert_eq!(acts[0].1.get("text"), None);
     assert_eq!(acts[1].1["text"], "keep it small");
 }
+
+#[test]
+fn a_scope_takes_a_range_only_where_it_would_erase_something_of_it() {
+    let mut f = fixture();
+    let device = f.node.device_writer();
+    let text = take(&mut f, &pin_add("r")).seq.get();
+    let structure = take(&mut f, &Act::CaptureOff).seq.get();
+    let room = Scope::Room(f.node.personal_room());
+    let takes = |scope: &Scope, writer, first, last| {
+        let range = Reinstate {
+            writer,
+            first: seq(first),
+            last: seq(last),
+        };
+        takes(&f.store, scope, &[range]).unwrap()
+    };
+
+    let ingest = f.ingest.writer;
+    assert!(takes(&room, ingest, 1, 4) && takes(&room, ingest, 4, 4));
+    assert!(!takes(&room, ingest, 3, 3), "of a kind a purge keeps");
+    assert!(takes(&room, device, text, text), "a pin's text");
+    let kept = "an act of structural fields alone, all of them kept";
+    assert!(!takes(&room, device, structure, structure), "{kept}");
+    let web = Scope::Provenance(Provenance::Web);
+    assert!(takes(&web, ingest, 1, 1) && !takes(&web, device, 1, structure));
+    let elsewhere = Scope::Writer(device);
+    assert!(!takes(&elsewhere, ingest, 1, 4), "another writer");
+    let got = selected(&f, &Scope::Writer(ingest));
+    carry_out(&mut f.store, &f.node, &got.plans, None, &mut OsEntropy).unwrap();
+    let all = Reinstate {
+        writer: ingest,
+        first: seq(1),
+        last: seq(4),
+    };
+    assert!(
+        !super::takes(&f.store, &room, &[all]).unwrap(),
+        "erased already"
+    );
+}
+
+mod capture_state;
+mod created_rooms;

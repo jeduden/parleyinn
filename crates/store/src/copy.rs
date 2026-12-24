@@ -117,10 +117,7 @@ impl Store {
     /// each one purged since.
     fn settle_payloads(&self, store: &Path, payloads: &Payloads) -> Result<(), StoreError> {
         let copy = Connection::open_with_flags(store, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-        let mut statement = copy.prepare(NAMED)?;
-        let named: BTreeSet<String> = statement
-            .query_map([], |r| r.get(0))?
-            .collect::<Result<_, _>>()?;
+        let named = named(&copy)?;
         let copied = names(payloads)?;
         self.copy_payloads(named.difference(&copied), payloads)?;
         for purged in copied.difference(&named) {
@@ -147,6 +144,14 @@ impl Store {
 
         Ok(())
     }
+}
+
+/// The names of the payloads the events in `conn` name.
+pub(crate) fn named(conn: &Connection) -> Result<BTreeSet<String>, StoreError> {
+    let mut statement = conn.prepare(NAMED)?;
+    let names = statement.query_map([], |r| r.get(0))?;
+
+    Ok(names.collect::<Result<_, _>>()?)
 }
 
 /// Why SQLite cannot be handed the path of `what`.

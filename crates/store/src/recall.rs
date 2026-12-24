@@ -6,13 +6,14 @@
 use std::collections::BTreeMap;
 
 use record::commitment::Commitment;
+use record::digest::RecordDigest;
 use record::event::{EventKind, Provenance};
 use record::id::{Address, RoomId, Seq, WriterId};
 use record::range::Label;
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
 
-use crate::{Store, StoreError, source};
+use crate::{SeenHead, Store, StoreError, source};
 
 /// The events a recall scope reaches: the writers of some rooms, or
 /// some writers whatever their rooms.
@@ -131,6 +132,11 @@ const RANGE: &str = "SELECT seq, kind, provenance, commitment,
 type RangeRow = (i64, String, String, String, bool);
 const CITATIONS: &str = "SELECT seq, other_seq FROM event_heads
     WHERE writer = ?1 AND other_writer = ?2 ORDER BY seq";
+const CITED_HEADS: &str = "SELECT seq, other_writer, other_seq, other_hash FROM event_heads
+    WHERE writer = ?1 AND seq BETWEEN ?2 AND ?3 ORDER BY seq, other_writer";
+const HASHES: &str = "SELECT seq, hash, kind,
+        content IS NULL AND commitment_key IS NULL AND payload IS NULL
+    FROM events WHERE writer = ?1 ORDER BY seq";
 
 /// What a range of one writer's log shows without its content: each
 /// event's kind, provenance class, commitment and whether a purge erased
@@ -169,6 +175,54 @@ pub(crate) fn range_events(
             kind: EventKind::parse(&kind).ok_or_else(|| corrupt("kind"))?,
             provenance: Provenance::parse(&provenance).ok_or_else(|| corrupt("provenance"))?,
             commitment: Commitment::from_text(&commitment).map_err(|_| corrupt("commitment"))?,
+            erased,
+        })
+    })
+    .collect()
+}
+
+/// What one event of a writer's log is told apart by, without its
+/// content: its seq and record hash, its kind and whether a purge erased
+/// it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HeldHash {
+    pub seq: Seq,
+    /// Its record hash, which covers its header and every event before it.
+    pub hash: RecordDigest,
+    pub kind: EventKind,
+    /// Its content, commitment key and payload are all gone.
+    pub erased: bool,
+}
+
+/// Each event of `writer`'s log, in seq order, by its record hash: none
+/// of their content is read.
+pub(crate) fn hashes(conn: &Connection, writer: WriterId) -> Result<Vec<HeldHash>, StoreError> {
+    let mut statement = conn.prepare(HASHES)?;
+    let rows = statement.query_map([writer.to_string()], |r| {
+        Ok((
+            r.get::<_, i64>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, String>(2)?,
+            r.get::<_, bool>(3)?,
+        ))
+    })?;
+    rows.map(|row| {
+        let (seq, hash, kind, erased) = row?;
+        let seq = crate::seq_of(seq).ok_or_else(|| StoreError::Corrupt {
+            address: None,
+            what: format!("seq {seq} of writer {writer}"),
+        })?;
+        let address = Some(Address::new(writer, seq));
+        Ok(HeldHash {
+            seq,
+            hash: RecordDigest::from_text(&hash).map_err(|error| StoreError::Digest {
+                address,
+                error: Box::new(error),
+            })?,
+            kind: EventKind::parse(&kind).ok_or_else(|| StoreError::Corrupt {
+                address,
+                what: "kind".to_owned(),
+            })?,
             erased,
         })
     })
@@ -242,6 +296,54 @@ pub(crate) fn citations(
     }
 
     Ok(out)
+}
+
+/// The heads the events of `writer` from `first` to `last` cite, each with
+/// the seq of the event citing it, in seq order.
+pub(crate) fn cited_heads(
+    conn: &Connection,
+    writer: WriterId,
+    first: Seq,
+    last: Seq,
+) -> Result<Vec<(Seq, SeenHead)>, StoreError> {
+    let mut statement = conn.prepare(CITED_HEADS)?;
+    let args = params![writer.to_string(), crate::sql(first), crate::sql(last)];
+    let rows = statement.query_map(args, |r| {
+        Ok((r.get::<_, i64>(0)?, (r.get(1)?, r.get(2)?, r.get(3)?)))
+    })?;
+
+    let mut found = Vec::new();
+    for row in rows {
+        let (seq, cited) = row?;
+        // Every number in the range is a seq, so none is passed over.
+        let head = crate::seq_of(seq).map(|seq| {
+            let head = seen_head(Address::new(writer, seq), cited)?;
+            Ok::<_, StoreError>((seq, head))
+        });
+        found.extend(head.transpose()?);
+    }
+
+    Ok(found)
+}
+
+/// The head a row of `event_heads` says the event at `address` cites: its
+/// writer, its seq and its hash.
+pub(crate) fn seen_head(
+    address: Address,
+    (writer, seq, hash): (String, i64, String),
+) -> Result<SeenHead, StoreError> {
+    let corrupt = |what: &str| StoreError::Corrupt {
+        address: Some(address),
+        what: format!("cited head {what}"),
+    };
+    let writer = WriterId::parse(&writer).map_err(|_| corrupt("writer"))?;
+    let seq = crate::seq_of(seq).ok_or_else(|| corrupt("seq"))?;
+    let head = RecordDigest::from_text(&hash).map_err(|error| StoreError::Digest {
+        address: Some(address),
+        error: Box::new(error),
+    })?;
+
+    Ok(SeenHead::new(Address::new(writer, seq), head))
 }
 
 /// The seq of the last event of `writer`'s log; none for an empty log.

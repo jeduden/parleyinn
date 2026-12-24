@@ -1,11 +1,13 @@
 use std::fs;
 
+use administration::node::Node;
 use audit::entry::{BACKUP, Entry};
 use audit::log::Log;
+use record::event::{EventKind, Provenance};
+use record::id::WriterId;
 use serde_json::Value;
 
 use super::*;
-use crate::EXIT_FAILURE;
 use crate::tests::{DEV, Process, audit_text, audited, break_audit_chain, junk_store};
 
 /// A process whose home holds a record: a node with one pin.
@@ -40,19 +42,38 @@ fn words(line: &str) -> impl Iterator<Item = String> + '_ {
 }
 
 #[test]
-fn the_command_line_names_create_and_one_directory() {
-    let asked = parse(words("create /b --json")).unwrap();
-
-    assert_eq!((asked.dir, asked.as_json), (PathBuf::from("/b"), true));
-    for (line, why) in [
-        ("", "want create DIR"),
-        ("create", "want create DIR"),
+fn the_command_line_names_what_to_do_and_one_directory() {
+    let asked = |yes, as_json| Asked {
+        dir: PathBuf::from("/b"),
+        yes,
+        as_json,
+    };
+    for (line, verb, asked) in [
+        ("create /b", Verb::BackupCreate, asked(false, false)),
+        ("create /b --json", Verb::BackupCreate, asked(false, true)),
+        ("restore /b", Verb::BackupRestore, asked(false, false)),
+        ("restore /b --yes", Verb::BackupRestore, asked(true, false)),
         (
-            "restore /b",
-            "unknown subcommand \"restore\"; want create DIR",
+            "restore --json --yes /b",
+            Verb::BackupRestore,
+            asked(true, true),
         ),
+    ] {
+        assert_eq!(parse(words(line)), Ok((verb, asked)), "{line}");
+    }
+    for (line, why) in [
+        ("", "want create DIR or restore DIR"),
+        (
+            "show /b",
+            "unknown subcommand \"show\"; want create DIR or restore DIR",
+        ),
+        ("create", "want create DIR"),
+        ("restore --yes", "want restore DIR"),
         ("create /b /c", "unexpected \"/c\""),
+        ("restore /b /c", "unexpected \"/c\""),
         ("create --keys /b", "unknown flag \"--keys\""),
+        ("restore --force /b", "unknown flag \"--force\""),
+        ("create /b --yes", "unknown flag \"--yes\""),
     ] {
         assert_eq!(parse(words(line)).unwrap_err(), why, "{line}");
     }
@@ -60,13 +81,13 @@ fn the_command_line_names_create_and_one_directory() {
 
 #[test]
 fn a_wrong_command_line_is_a_usage_error() {
-    let (code, _, err) = Process::new().invoke(&["backup", "restore", "x"], &DEV);
+    let p = Process::new();
+
+    let (code, _, err) = p.invoke(&["backup", "restore"], &DEV);
 
     assert_eq!(code, EXIT_USAGE);
-    assert!(
-        err.starts_with("parinn backup: unknown subcommand"),
-        "{err}"
-    );
+    assert_eq!(err, "parinn backup: want restore DIR\n");
+    assert!(!p.parinn_home().exists());
 }
 
 #[test]
@@ -100,6 +121,148 @@ fn a_backup_says_what_it_holds_as_json() {
     assert!(said["backup"].as_str().unwrap().ends_with("copy"));
     assert_eq!(said["index_checked"], true);
 }
+
+/// The store of `p`'s home and the writer of its device seat.
+fn device(p: &Process) -> (Store, WriterId) {
+    let home = Home::locate(Some(p.parinn_home().as_os_str()), None).unwrap();
+    let store = Store::open(&home.store()).unwrap();
+    let writer = Node::find(&home, &store).unwrap().device_writer();
+
+    (store, writer)
+}
+
+/// The events of `kind` in `p`'s device seat, each address with its
+/// provenance and content.
+fn held(p: &Process, kind: EventKind) -> Vec<(String, Provenance, Value)> {
+    let (store, writer) = device(p);
+    let log = store.log(writer).unwrap().into_iter();
+
+    log.filter(|e| e.link.header.kind == kind)
+        .map(|e| {
+            let header = e.link.header;
+            let content = e.content.unwrap();
+            (header.address.to_string(), header.provenance, content)
+        })
+        .collect()
+}
+
+/// PRV-01, ADM-06: the event is recorded once the copy is written, so the
+/// copy holds none, and it never says where the copy is. It is no principal
+/// act, so an open residual risk does not stop it (OWN-22).
+#[test]
+fn a_backup_is_recorded_as_a_structural_event_and_no_principal_act() {
+    let p = recorded();
+    let (code, _, err) = p.invoke(&["ingest", "--path", &p.transcript("one\ntwo\n")], &DEV);
+    assert_eq!(code, 0, "{err}");
+    let acts = held(&p, EventKind::PrincipalAct);
+
+    let (code, out, err) = create_in(&p, &target(&p), &["--json"]);
+
+    assert_eq!((code, err.as_str()), (0, ""));
+    let said: Value = serde_json::from_str(&out).unwrap();
+    let recorded = held(&p, EventKind::Backup);
+    let content = json!({"writers": said["writers"], "events": said["events"]});
+    let at = said["backup_event"].as_str().unwrap().to_owned();
+    assert_eq!(recorded, [(at, Provenance::Structural, content)]);
+    assert_eq!(said["writers"], 2);
+    assert_eq!(held(&p, EventKind::PrincipalAct), acts);
+    let (store, writer) = device(&p);
+    let copy = Store::open_read_only(&target(&p).join("store.db")).unwrap();
+    let (there, here) = (copy.log(writer).unwrap(), store.log(writer).unwrap());
+    assert_eq!(there, here[..here.len() - 1]);
+    assert_eq!(p.invoke(&["verify"], &DEV).0, 0);
+}
+
+/// I6: the backup stands, and what is not recorded is said and counted.
+#[test]
+fn a_backup_whose_event_cannot_be_recorded_is_kept_said_and_counted() {
+    let p = recorded();
+    let home = Home::locate(Some(p.parinn_home().as_os_str()), None).unwrap();
+    fs::write(home.staged(), "no staged start").unwrap();
+    #[cfg(unix)]
+    crate::tests::set_mode(&home.staged(), 0o600);
+
+    let (code, out, err) = create_in(&p, &target(&p), &["--json"]);
+
+    assert_eq!(code, EXIT_FAILURE, "{err}");
+    let said: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(said["backup_event"], Value::Null);
+    let dest = fs::canonicalize(target(&p)).unwrap();
+    let why = format!(
+        "parinn backup create: the copy at {} was written, but its backup event could not be \
+         recorded: ",
+        dest.display()
+    );
+    assert!(err.starts_with(&why), "{err}");
+    assert_eq!(err.lines().count(), 1, "{err}");
+    assert_eq!(failures(&p), [NO_EVENT]);
+    assert!(held(&p, EventKind::Backup).is_empty());
+    assert!(audited(&p).iter().all(|e| e.removed_backup().is_none()));
+}
+
+/// REC-24: the home of a node clone holds the first node's device seat, in
+/// which only the first may record, so its backup starts it as a node.
+#[test]
+fn a_node_clone_records_its_backup_in_a_device_seat_of_its_own() {
+    let mut p = Process::new();
+    let id = p.dir.path().join("machine-id");
+    fs::write(&id, "first").unwrap();
+    p.node_identity = Some(id.clone());
+    p.invoke(&["pin", "add", "kept"], &DEV);
+    let (store, first) = device(&p);
+    let log = store.log(first).unwrap();
+    drop(store);
+    fs::write(&id, "second").unwrap();
+
+    let (code, _, err) = create_in(&p, &target(&p), &[]);
+
+    assert_eq!((code, err.as_str()), (0, ""));
+    let (store, second) = device(&p);
+    assert_ne!(second, first);
+    assert_eq!(store.log(first).unwrap(), log);
+    assert_eq!(held(&p, EventKind::Backup).len(), 1);
+    assert_eq!(p.invoke(&["verify"], &DEV).0, 0);
+}
+
+/// SEC-06: a path may hold what reorders or hides text, so each text shows
+/// it by its code point and the JSON as an escape of the same path.
+#[test]
+fn no_text_shows_a_destination_with_what_a_terminal_would_act_on() {
+    let p = recorded();
+    let dir = p.dir.path().join("\u{202e}ypoc\u{e0041}");
+    let shown = "<U+202E>ypoc<U+E0041>";
+
+    let (_, made, _) = create_in(&p, &dir, &[]);
+    let (_, _, taken) = create_in(&p, &dir, &[]);
+    fs::remove_dir_all(&dir).unwrap();
+    let (_, as_json, _) = create_in(&p, &dir, &["--json"]);
+    fs::remove_dir_all(&dir).unwrap();
+    let mut left = Vec::new();
+    remove(&dir, &mut left);
+    let why = Failure::Patterns(dir.display().to_string());
+    p.with_context(&DEV, |ctx| undone(ctx, &dir, None, &why, &mut left));
+    let db = rusqlite::Connection::open(p.parinn_home().join("store.db")).unwrap();
+    db.execute("UPDATE events SET content = '{}' WHERE seq = 1", [])
+        .unwrap();
+    let (_, _, broken) = create_in(&p, &dir, &[]);
+
+    let left = String::from_utf8(left).unwrap();
+    for (text, times) in [(&made, 1), (&taken, 1), (&left, 3), (&broken, 2)] {
+        assert_eq!(text.matches(shown).count(), times, "{text}");
+        assert!(!text.contains(['\u{202e}', '\u{e0041}']), "{text}");
+    }
+    assert!(as_json.is_ascii(), "{as_json}");
+    let said: Value = serde_json::from_str(&as_json).unwrap();
+    assert!(
+        said["backup"]
+            .as_str()
+            .unwrap()
+            .ends_with("\u{202e}ypoc\u{e0041}")
+    );
+}
+
+/// The detail of a backup whose event could not be recorded.
+const NO_EVENT: &str = "the backup event could not be recorded";
 
 /// ENG-03: a copy's search index is derived again for no longer than
 /// `parinn verify` derives the home's.
@@ -276,18 +439,67 @@ fn a_copy_that_cannot_be_written_is_counted_and_removed() {
 fn a_copy_that_does_not_pass_verify_is_kept_counted_and_exits_3() {
     let p = recorded();
     let db = rusqlite::Connection::open(p.parinn_home().join("store.db")).unwrap();
-    db.execute("UPDATE events SET content = '{}' WHERE seq = 1", [])
-        .unwrap();
+    let changed = "UPDATE events SET content = '{}' WHERE content LIKE '%kept%'";
+    db.execute(changed, []).unwrap();
 
-    let (code, _, err) = create_in(&p, &target(&p), &[]);
+    let (code, out, err) = create_in(&p, &target(&p), &[]);
 
-    assert_eq!(code, EXIT_INTEGRITY, "{err}");
+    assert_eq!((code, out.as_str()), (EXIT_INTEGRITY, ""), "{err}");
     assert!(
         err.contains("was written, but does not pass verify"),
         "{err}"
     );
     assert_eq!(failures(&p), ["the backup does not pass verify"]);
     assert!(target(&p).join("store.db").exists());
+    assert_eq!(held(&p, EventKind::Backup).len(), 1);
+}
+
+/// The check of the copy decides the exit code.
+#[test]
+fn a_copy_that_does_not_pass_verify_exits_3_though_its_event_is_not_recorded() {
+    let p = recorded();
+    let db = rusqlite::Connection::open(p.parinn_home().join("store.db")).unwrap();
+    db.execute("UPDATE events SET content = '{}' WHERE seq = 1", [])
+        .unwrap();
+
+    let (code, _, err) = create_in(&p, &target(&p), &[]);
+
+    assert_eq!(code, EXIT_INTEGRITY, "{err}");
+    assert_eq!(failures(&p), [NO_EVENT, "the backup does not pass verify"]);
+    assert!(target(&p).join("store.db").exists());
+}
+
+/// REC-31, I6: the copy is refused under the counters `parinn verify` has.
+#[test]
+fn a_refused_digest_or_algorithm_of_the_copy_is_counted_as_verify_counts_it() {
+    let untagged = "UPDATE events SET hash = replace(hash, 'sha384:', '')
+                    WHERE content LIKE '%kept%'";
+    let certificate = "UPDATE seats SET certificate = replace(certificate, 'ed25519:', '')
+                       WHERE certificate NOT LIKE '%\"device\"%'";
+    for (counter, changed) in [
+        ("digest_refused", untagged),
+        ("algorithm_refused", certificate),
+    ] {
+        let p = recorded();
+        p.invoke(&["ingest", "--path", &p.transcript("one\n")], &DEV);
+        let db = rusqlite::Connection::open(p.parinn_home().join("store.db")).unwrap();
+        assert_eq!(db.execute(changed, []).unwrap(), 1);
+        drop(db);
+
+        let (verified, _, _) = p.invoke(&["verify"], &DEV);
+        let (code, _, err) = create_in(&p, &target(&p), &[]);
+
+        assert_eq!((verified, code), (EXIT_INTEGRITY, EXIT_INTEGRITY), "{err}");
+        let refused: Vec<_> = audited(&p)
+            .into_iter()
+            .filter(|e| e.counter.as_deref() == Some(counter))
+            .map(|e| (e.operation, e.detail))
+            .collect();
+        let operations: Vec<_> = refused.iter().map(|(by, _)| by.as_str()).collect();
+        assert_eq!(operations, ["verify", OP]);
+        assert_eq!(refused[0].1, refused[1].1);
+        assert!(failures(&p).contains(&"the backup does not pass verify".to_owned()));
+    }
 }
 
 #[test]
@@ -360,6 +572,29 @@ fn a_failed_backup_that_cannot_be_removed_is_not_recorded_as_removed() {
     assert_eq!(failures(&p), ["the backup could not be written"]);
     let kept = audited(&p);
     assert!(kept.iter().all(|e| e.kind != BACKUP), "{kept:?}");
+}
+
+/// SEC-31: a purge names a backup, and the copy of a backup restore, by
+/// the path an entry holds.
+#[test]
+fn the_audit_log_holds_a_path_only_whole_and_as_it_is() {
+    let p = recorded();
+    let secret = format!("/ghp_{}", "a1B2c3D4e5".repeat(4));
+    let held = |path: &str| {
+        p.with_context(&DEV, |ctx| {
+            holdable_path(ctx, &ctx.home().unwrap(), Path::new(path)).map(|p| p.map(str::to_owned))
+        })
+    };
+
+    assert_eq!(held("/copy"), Ok(Some("/copy".to_owned())));
+    assert_eq!(held("/two\nlines"), Ok(None));
+    assert_eq!(held(&secret), Ok(None));
+    p.configure("not toml [");
+    let unknown = held("/copy").unwrap_err();
+    assert!(
+        unknown.contains("redaction patterns are unknown"),
+        "{unknown}"
+    );
 }
 
 #[cfg(unix)]

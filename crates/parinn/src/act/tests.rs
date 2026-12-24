@@ -783,6 +783,51 @@ fn a_status_that_fails_while_capture_is_on_says_nothing_of_it() {
 }
 
 #[test]
+fn a_widening_act_is_refused_and_counted_when_the_open_risks_cannot_be_read() {
+    let p = with_a_run();
+    let conn = rusqlite::Connection::open(p.parinn_home().join("store.db")).unwrap();
+    let run = "UPDATE seats SET certificate = '{}' WHERE certificate NOT LIKE '%\"device\"%'";
+    conn.execute(run, []).unwrap();
+    drop(conn);
+
+    let (code, _, err) = p.invoke(&["pin", "add", "text"], &DEV);
+
+    assert_eq!(code, EXIT_FAILURE);
+    assert_eq!(err.lines().count(), 1, "{err}");
+    let detail = "refused: the open residual risks could not be read";
+    let refused = ("pin add".to_owned(), detail.to_owned());
+    assert_eq!(refusals(&p), [refused]);
+}
+
+/// OWN-22, I6: an act asked for again is decided by the acts of now, or
+/// refused.
+#[test]
+fn a_widening_act_is_refused_and_counted_when_the_acts_cannot_be_read_again() {
+    let p = with_a_run();
+    p.invoke(&["risk-acceptance", "record"], &DEV);
+    let act = super::Act::BackupRestore { ranges: Vec::new() };
+
+    let (code, err) = p.with_context(&DEV, |ctx| {
+        let (mut taking, mut err) = (super::Taking::open(ctx).unwrap(), Vec::new());
+        assert_eq!(taking.permit_again(ctx, "test", &act, &mut err), Ok(()));
+        let conn = rusqlite::Connection::open(p.parinn_home().join("store.db")).unwrap();
+        conn.execute(
+            "UPDATE events SET content = '{' WHERE content LIKE '%risk%'",
+            [],
+        )
+        .unwrap();
+        let again = taking.permit_again(ctx, "test", &act, &mut err);
+        (again, String::from_utf8(err).unwrap())
+    });
+
+    assert_eq!(code, Err(EXIT_FAILURE));
+    assert_eq!(err.lines().count(), 1, "{err}");
+    let detail = "refused: the recorded principal acts could not be read";
+    let refused = ("test".to_owned(), detail.to_owned());
+    assert_eq!(refusals(&p), [refused]);
+}
+
+#[test]
 fn a_refusal_the_audit_log_cannot_take_is_still_reported() {
     let mut p = Process::new();
     p.terminal = false;

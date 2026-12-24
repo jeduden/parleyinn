@@ -210,6 +210,12 @@ fn what_each_act_did_is_said_in_fixed_text() {
             "content purged",
         ),
         (
+            Act::BackupRestore {
+                ranges: vec!["secret".into()],
+            },
+            "backup restore made",
+        ),
+        (
             Act::IngestPath {
                 path_digest: digest,
             },

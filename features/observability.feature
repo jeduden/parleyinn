@@ -117,6 +117,9 @@ Feature: Observability (OPS)
     When the audit log takes entries again and the person runs "parinn rebuild"
     Then the audit log holds one entry of that act
     And "parinn doctor" names no act owed its audit entry
+    When the store still holds that act's entry as owed, as after a kill before it was struck off, and the person runs "parinn ingest"
+    Then the audit log holds one entry of that act
+    And "parinn doctor" names no act owed its audit entry
 
     Examples:
       | verb                                  | operation                | what the act did          |

@@ -152,6 +152,38 @@ fn rebuilt_with_the_log_mended(w: &mut World) -> Result<(), String> {
     Err(format!("parinn rebuild exited {}", out.status))
 }
 
+/// The state a kill leaves between the audit log taking the entry and the
+/// store striking it off, then the next command that settles it.
+#[when(
+    regex = r#"^the store still holds that act's entry as owed, as after a kill before it was struck off, and the person runs "parinn ingest"$"#
+)]
+fn ingested_after_a_kill_before_the_strike_off(w: &mut World) -> Result<(), String> {
+    let act = act_taken(w)?;
+    let held = notes(w)?
+        .into_iter()
+        .find(|e| e.act.is_some_and(|a| a.to_string() == act));
+    let entry = held.ok_or("the audit log holds no entry of the act")?;
+    rusqlite::Connection::open(home(w)?.store())
+        .and_then(|store| {
+            store.execute(
+                "INSERT INTO audit_outbox (act, operation, detail) VALUES (?1, ?2, ?3)",
+                [&act, &entry.operation, &entry.detail],
+            )
+        })
+        .map_err(|e| e.to_string())?;
+    match owed(w)? {
+        (acts, true) if acts == [act.clone()] => {}
+        (acts, _) => return Err(format!("doctor names {acts:?}, not {act}")),
+    }
+    run_core(w, &["ingest", "--all"], None)?;
+    let out = last_run(w)?;
+    if out.status.success() {
+        return Ok(());
+    }
+
+    Err(format!("parinn ingest exited {}", out.status))
+}
+
 #[then(regex = r"^the audit log holds one entry of that act$")]
 fn one_entry_of_the_act(w: &mut World) -> Result<(), String> {
     let act = act_taken(w)?;

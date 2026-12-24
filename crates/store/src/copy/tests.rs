@@ -357,3 +357,20 @@ fn a_store_whose_path_sqlite_does_not_give_is_not_locked() {
         "the store file: the store's path is not text"
     );
 }
+
+#[test]
+fn the_payloads_named_are_those_of_events_that_keep_one() {
+    let dir = TempDir::new().unwrap();
+    let (mut store, _) = filled(&dir);
+    let kept = crate::payload::name(&CommitmentKey::from_bytes([2; 32]));
+    assert_eq!(named(&store.conn).unwrap(), [kept].into());
+    let purged = Erase {
+        writer: writer(),
+        first: Seq::new(2).unwrap(),
+        last: Seq::new(2).unwrap(),
+    };
+
+    store.purge(writer(), &[], &[purged]).unwrap();
+
+    assert_eq!(named(&store.conn).unwrap(), BTreeSet::new());
+}

@@ -11,7 +11,8 @@ use serde_json::{Map, Value, json};
 use crate::AuditError;
 
 /// The fields of an entry, the hash included; `counter` only on an
-/// entry that feeds one, `act` only on one that notes a principal act.
+/// entry that feeds one, `act` only on one that notes a principal act or
+/// a purge.
 const FIELDS: [&str; 9] = [
     "act",
     "counter",
@@ -75,6 +76,9 @@ pub enum Counter {
     /// A principal act was refused: no terminal (OWN-12), or a widening
     /// act OWN-22 or managed policy does not permit (SEC-22).
     PrincipalActRefused,
+    /// A room act was refused: no terminal (OWN-12), or a room title the
+    /// text bounds or redaction refuse.
+    RoomActRefused,
     /// A secret or harness account identifier was redacted before it
     /// was written, once per redaction (SEC-08).
     Redacted,
@@ -224,6 +228,10 @@ pub enum Counter {
     /// A backup could not be written, or what was written does not pass
     /// `parinn verify` (ADM-06, I6).
     BackupFailed,
+    /// A backup restore was refused, once per cause, or failed: the copy
+    /// could not be read or does not pass `parinn verify`, or the home
+    /// would not pass it with the copy reinstated (ADM-06, I6).
+    BackupRestoreFailed,
     /// A history held two different events at one (writer, seq): the
     /// later head was refused, the first kept (PEER-10, REC-21).
     ForkConflict,
@@ -368,6 +376,7 @@ impl Counter {
             Self::ConfigurationKeyIgnored => "configuration_key_ignored",
             Self::ManagedPolicyInvalid => "managed_policy_invalid",
             Self::PrincipalActRefused => "principal_act_refused",
+            Self::RoomActRefused => "room_act_refused",
             Self::Redacted => "redactions",
             Self::RedactionPatternRefused => "redaction_pattern_refused",
             Self::RedactionScanLimited => "redaction_scan_limited",
@@ -442,6 +451,7 @@ impl Counter {
             Self::StoreFormatRefused => "store_format_refused",
             Self::SegmentRefused => "segment_refused",
             Self::BackupFailed => "backup_failed",
+            Self::BackupRestoreFailed => "backup_restore_failed",
             Self::ResultReceiptRefused => "result_receipt_refused",
             Self::ResultReceiptGap => "result_receipt_gap",
             Self::ResultReceiptNotReused => "result_receipt_not_reused",
@@ -456,8 +466,8 @@ impl Counter {
 }
 
 /// What one entry reports. Every field is text ParleyInn ships, a
-/// settings key's name or a backup's destination, so no record content
-/// or secret can reach the log.
+/// settings key's name or a backup's path, so no record content or
+/// secret can reach the log.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Occurrence<'a> {
     Degraded {
@@ -514,9 +524,16 @@ pub enum Occurrence<'a> {
     /// caller refuses one redaction changes or [`holds_path`] does not
     /// take.
     BackupStarted { destination: &'a str },
+    /// A backup restore starts from the copy at `copy`, recorded before
+    /// anything is reinstated, so that a purge lists the copy as a
+    /// backup it did not erase, whichever node made it (ADM-06, SEC-31);
+    /// it feeds no counter, as nothing degraded. The caller refuses a
+    /// path as it does one of [`BackupStarted`](Self::BackupStarted).
+    BackupRestoreStarted { copy: &'a str },
     /// A backup that failed was removed from `destination` again, so a
-    /// purge no longer lists it; its failure has an entry of its own,
-    /// which feeds the counter.
+    /// purge no longer lists it; the entry is of the same operation as
+    /// the start it undoes. Its failure has an entry of its own, which
+    /// feeds the counter.
     BackupRemoved { destination: &'a str },
     /// A purge erased the content of the range `scope`, for `reason`,
     /// `by` the principal act or retention policy `behind` it; a
@@ -556,13 +573,15 @@ pub const RECALL_EXTENDED: &str = "recall_extended";
 /// The kind of an entry noting an injected restore block.
 pub const INJECTION: &str = "injection";
 
-/// The kind of an entry recording a backup, or that a failed one was
-/// removed.
+/// The kind of an entry recording a backup, a backup restore, or that a
+/// failed backup was removed.
 pub const BACKUP: &str = "backup";
 
-/// What a backup entry's detail says before the destination.
-const BACKUP_STARTED: &str = "backup started at ";
-const BACKUP_REMOVED: &str = "failed backup removed from ";
+/// The operation of each backup entry, and what its detail says before
+/// the path it names.
+const BACKUP_STARTED: (&str, &str) = ("backup create", "backup started at ");
+const BACKUP_REMOVED: (&str, &str) = ("backup create", "failed backup removed from ");
+const BACKUP_RESTORE: (&str, &str) = ("backup restore", "backup restore started from ");
 
 /// The kind of an entry noting a purge.
 pub const PURGE: &str = "purge";
@@ -584,18 +603,29 @@ fn selecting(scope: &str) -> String {
     format!(", selected by {scope}")
 }
 
-/// Whether a backup entry holds the destination `path` as it is: a line
-/// of at most 4096 bytes. An entry shows a fixed phrase in place of any
-/// other, which names no backup a person could find.
+/// The detail of a purge's entry: the range `scope`, erased for `reason`
+/// by what stands behind it, and what `selected` it.
+fn purged(scope: &str, reason: &str, (by, behind): (&str, &str), selected: Option<&str>) -> String {
+    format!(
+        "purge of {} ({reason}) by {by} {}{}",
+        shown(scope),
+        shown(behind),
+        selected.map(selecting).unwrap_or_default()
+    )
+}
+
+/// Whether a backup entry holds `path` as it is: a line of at most 4096
+/// bytes. An entry shows a fixed phrase in place of any other, which
+/// names no backup a person could find.
 #[must_use]
 pub fn holds_path(path: &str) -> bool {
     !path.is_empty() && path.len() <= 4096 && !path.chars().any(char::is_control)
 }
 
-/// A backup entry's kind, no counter, its operation and its detail,
-/// which says `said` of the destination `path`.
+/// A backup entry's kind, no counter, its `operation` and its detail,
+/// which says `said` of `path`.
 fn backup_fields(
-    said: &str,
+    (operation, said): (&'static str, &str),
     path: &str,
 ) -> (&'static str, Option<&'static str>, &'static str, String) {
     let shown = if holds_path(path) {
@@ -604,7 +634,7 @@ fn backup_fields(
         "a path an entry does not hold"
     };
 
-    (BACKUP, None, "backup create", format!("{said}{shown}"))
+    (BACKUP, None, operation, format!("{said}{shown}"))
 }
 
 /// The kind, no counter, the operation and the detail of an entry that
@@ -736,6 +766,7 @@ impl Entry {
                 (INJECTION, None, operation, detail.to_owned())
             }
             Occurrence::BackupStarted { destination } => backup_fields(BACKUP_STARTED, destination),
+            Occurrence::BackupRestoreStarted { copy } => backup_fields(BACKUP_RESTORE, copy),
             Occurrence::BackupRemoved { destination } => backup_fields(BACKUP_REMOVED, destination),
             Occurrence::Purged {
                 scope,
@@ -749,12 +780,7 @@ impl Entry {
                 PURGE,
                 counter.map(Counter::as_str),
                 "purge",
-                format!(
-                    "purge of {} ({reason}) by {by} {}{}",
-                    shown(scope),
-                    shown(behind),
-                    selected.map(selecting).unwrap_or_default()
-                ),
+                purged(scope, reason, (by, behind), selected),
             ),
         };
         let mut entry = Self {
@@ -773,11 +799,13 @@ impl Entry {
         Ok(entry)
     }
 
-    /// The destination of the backup this entry records as started;
-    /// none for any other entry.
+    /// The path of the backup this entry records a start at: the
+    /// destination of one that is written, or the copy a backup restore
+    /// started from; none for any other entry.
     #[must_use]
     pub fn started_backup(&self) -> Option<&str> {
         self.backup(BACKUP_STARTED)
+            .or_else(|| self.backup(BACKUP_RESTORE))
     }
 
     /// The destination this entry records a failed backup as removed
@@ -787,8 +815,8 @@ impl Entry {
         self.backup(BACKUP_REMOVED)
     }
 
-    /// The destination a backup entry's detail names after `said`.
-    fn backup(&self, said: &str) -> Option<&str> {
+    /// The path a backup entry's detail names after `said`.
+    fn backup(&self, (_, said): (&str, &str)) -> Option<&str> {
         (self.kind == BACKUP)
             .then(|| self.detail.strip_prefix(said))
             .flatten()
@@ -842,11 +870,13 @@ impl Entry {
             Some(a) => Some(act_of(a.as_str()?)?),
         };
         let number = object.get("entry")?.as_u64().filter(|n| *n > 0)?;
+        let kind = text("kind")?;
+        let names_an_act = act.is_none() || [PRINCIPAL_ACT, PURGE].contains(&kind.as_str());
 
-        fields.then_some(Self {
+        (fields && names_an_act).then_some(Self {
             number,
             time: object.get("time")?.as_u64()?,
-            kind: text("kind")?,
+            kind,
             counter,
             act,
             operation: text("operation")?,

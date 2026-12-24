@@ -57,7 +57,8 @@ fn a_change_slows_a_benchmark(w: &mut World) -> Result<(), String> {
 #[then(regex = r"^the benchmark CI job fails naming the benchmark$")]
 fn the_job_fails_naming_it(w: &mut World) -> Result<(), String> {
     let ci = checkout().read(".github/workflows/ci.yml")?;
-    outcome(benchmarks::gated(&review_workflow::parse(&ci)))?;
+    let script = checkout().read(benchmarks::SCRIPT)?;
+    outcome(benchmarks::gated(&review_workflow::parse(&ci), &script))?;
     let (name, base, head) = state(w)
         .slowed
         .as_ref()

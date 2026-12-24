@@ -708,6 +708,55 @@ fn a_snapshot_passes_on_its_closure_s_error() {
 }
 
 #[test]
+fn a_seat_and_the_events_of_two_writers_land_in_one_transaction() {
+    let dir = TempDir::new().unwrap();
+    let mut store = open(&dir);
+    let seat = seat_in(RoomId::derive(&[1; 32], &[1; 16]), 1);
+    let mut bad = new_events(1);
+    bad[0].content = json!({"x": 0.5});
+
+    let err = store
+        .add_seat_and_append_each(&seat, &[(writer(8), &new_events(1)), (writer(9), &bad)])
+        .unwrap_err();
+
+    assert!(matches!(err, StoreError::Encoding(_)));
+    assert_eq!(store.seats().unwrap(), []);
+    assert!(store.log(writer(8)).unwrap().is_empty());
+
+    let addresses = store
+        .add_seat_and_append_each(
+            &seat,
+            &[(writer(8), &new_events(1)), (writer(9), &new_events(2))],
+        )
+        .unwrap();
+
+    let writers: Vec<WriterId> = addresses.iter().map(|a| a.writer).collect();
+    assert_eq!(writers, [writer(8), writer(9), writer(9)]);
+    assert_eq!(store.seats().unwrap(), std::slice::from_ref(&seat));
+}
+
+#[test]
+fn a_snapshot_in_a_transaction_reads_what_it_holds_and_leaves_it_open() {
+    let dir = TempDir::new().unwrap();
+    let mut store = open(&dir);
+    store.conn.execute_batch("BEGIN IMMEDIATE").unwrap();
+    store
+        .add_seat(&seat_in(RoomId::derive(&[1; 32], &[1; 16]), 1))
+        .unwrap();
+
+    let seen = store.snapshot(Store::writers).unwrap();
+    let err = store
+        .snapshot(|_| -> Result<(), StoreError> { Err(StoreError::Full(writer(1))) })
+        .unwrap_err();
+
+    assert_eq!(seen, [writer(1)], "what the transaction wrote is read");
+    assert!(matches!(err, StoreError::Full(_)), "{err}");
+    assert!(!store.conn.is_autocommit(), "neither snapshot ended it");
+    store.conn.execute_batch("ROLLBACK").unwrap();
+    assert!(store.writers().unwrap().is_empty());
+}
+
+#[test]
 fn a_seat_and_its_writer_s_first_events_land_in_one_transaction() {
     let dir = TempDir::new().unwrap();
     let mut store = open(&dir);
@@ -878,6 +927,7 @@ fn a_payload_goes_through_the_store_s_disk() {
 
 #[cfg(target_os = "linux")]
 mod path_not_utf_8;
+mod seat_kinds;
 mod segments_and_forks;
 
 #[test]

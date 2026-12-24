@@ -11,6 +11,7 @@ pub mod cli;
 mod host;
 pub mod lcov;
 pub mod measure;
+mod partial;
 pub mod plan;
 pub mod report;
 pub mod shape;
@@ -40,6 +41,18 @@ pub trait Host {
     ///
     /// Fails when cargo cannot start or exits unsuccessfully.
     fn cargo_output(&self, args: &[String]) -> Result<String, String>;
+
+    /// Runs cargo with `args` and returns what it prints on stdout and
+    /// on stderr, passing neither through.
+    ///
+    /// # Errors
+    ///
+    /// Fails when cargo cannot start or exits unsuccessfully.
+    fn cargo_captured(&self, args: &[String]) -> Result<(String, String), String>;
+
+    /// Tells whoever runs the measurement of something it got past: on
+    /// stderr, and in GitHub Actions as an annotation of the run.
+    fn warn(&self, text: &str);
 
     /// Writes `text` to `path`, creating its directory.
     ///
