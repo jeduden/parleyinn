@@ -1,6 +1,7 @@
 //! When a round of live ingest takes no session binding, and the part of
 //! one that takes them, for the tests that run it on its own.
 
+use super::capture_off::sql;
 use super::*;
 
 impl Running {
@@ -45,4 +46,20 @@ fn a_store_that_cannot_open_takes_no_binding_and_stops_auditing_no_remainder() {
     // That it could not read the store is counted for whether capture is
     // on and for the merge (REC-25, I6), never as a remainder.
     assert_eq!(f.counted(), ["capture_unread", "segment_merge_failed"]);
+}
+
+#[test]
+fn a_round_that_cannot_take_the_session_bindings_leaves_them_to_the_next() {
+    let f = Fixture::new();
+    std::fs::write(f.main(), line(1, None)).unwrap();
+    f.bind(SESSION, &f.main(), HARNESS);
+    let mut running = f.running(Some(HARNESS), None);
+    sql(&f, "ALTER TABLE hook_observations RENAME TO gone");
+
+    running.look();
+    assert!(running.sessions.is_empty());
+
+    sql(&f, "ALTER TABLE gone RENAME TO hook_observations");
+    running.look();
+    assert_eq!(running.sessions.len(), 1);
 }

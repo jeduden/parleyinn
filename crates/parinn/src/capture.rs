@@ -263,8 +263,8 @@ impl Running {
         self.poll();
     }
 
-    /// Whether capture is on as the store now says, and that store, which
-    /// a round opens once for this and for its session bindings (NFR-01).
+    /// Whether capture is on as the store now says, and that store: a round
+    /// opens it once, for this and for the session bindings it takes.
     fn read_state(&self) -> (Option<Store>, Result<LastRead, AdminError>) {
         match Store::open(&self.capture.home.store()) {
             Ok(store) => {
@@ -322,7 +322,9 @@ impl Running {
 
     /// Takes every session binding `store` holds of `harness`, its harness
     /// process, that no MCP server took, each transcript path resolved
-    /// within the transcript roots or the run's worktree.
+    /// within the transcript roots or the run's worktree. Where that fails
+    /// none is taken, and the next round tries again; one that stays
+    /// untaken is counted (REC-19).
     fn take_bindings(&mut self, store: &mut Store, harness: u32) {
         let Ok(taken) = store.take_bindings(harness) else {
             return;

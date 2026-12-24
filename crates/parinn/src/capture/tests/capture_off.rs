@@ -28,7 +28,7 @@ fn take(f: &Fixture, node: &Node, act: &Act) {
 }
 
 /// Runs `statement` on `f`'s store.
-fn sql(f: &Fixture, statement: &str) {
+pub(super) fn sql(f: &Fixture, statement: &str) {
     let conn = rusqlite::Connection::open(f.home.store()).unwrap();
     conn.execute_batch(statement).unwrap();
 }
