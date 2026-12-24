@@ -1,12 +1,22 @@
 //! Where a backup is written (ADM-06): a new directory of the
-//! principal's, outside the home, that only its owner can read.
+//! principal's, outside the home, that only its owner can read. And the
+//! backup event that records it once it is written (PRV-01).
 
 use std::fmt;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use key::random::{Entropy, draw};
+use record::commitment::CommitmentKey;
+use record::event::{EventKind, Provenance};
+use record::id::Address;
+use serde_json::json;
+use store::{NewEvent, Store};
+
+use crate::AdminError;
 use crate::home::Home;
+use crate::node::Node;
 
 /// Why a backup's directory cannot be made.
 #[derive(Debug)]
@@ -72,6 +82,43 @@ pub fn destination(home: &Home, dest: &Path) -> Result<PathBuf, DestinationError
     })?;
 
     Ok(whole)
+}
+
+/// Records in `node`'s device seat, in its personal room, that `copy` was
+/// written of `store`: a structural event that says how many writers and
+/// events the copy holds and never where it is, which the audit log alone
+/// does (PRV-01, SEC-31). It is no principal act. The copy lacks this
+/// event, which follows all it holds. The counts are read from the copy's
+/// writers and their heads, as each log holds every seq up to its head, so
+/// `parinn verify` of the copy still has to bear them out.
+///
+/// # Errors
+///
+/// Fails, recording nothing, when the copy cannot be read, no commitment
+/// key can be drawn or the store fails.
+pub fn record(
+    store: &mut Store,
+    node: &Node,
+    copy: &Store,
+    entropy: &mut dyn Entropy,
+) -> Result<Address, AdminError> {
+    let writers = copy.writers()?;
+    let mut events = 0;
+    for writer in &writers {
+        events += copy.head(*writer)?.map_or(0, |head| head.get());
+    }
+    let event = NewEvent {
+        kind: EventKind::Backup,
+        provenance: Provenance::Structural,
+        content: json!({"writers": writers.len(), "events": events}),
+        commitment_key: CommitmentKey::from_bytes(draw(entropy)?),
+        transcript_timestamp: None,
+    };
+
+    store
+        .append(node.device_writer(), &[event])?
+        .pop()
+        .ok_or(AdminError::Node("the store recorded no backup event"))
 }
 
 #[cfg(test)]

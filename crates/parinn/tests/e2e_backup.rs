@@ -184,10 +184,17 @@ fn a_backup_holds_every_event_of_the_home_identically_and_its_audit_chain() {
     let (dir, copy) = backed_up();
     let home = dir.path().join(".parinn");
 
+    let mut held = events(&home.join("store.db"));
+    let backups: Vec<_> = held
+        .values_mut()
+        .filter_map(|log| log.pop_if(|e| e.link.header.kind == EventKind::Backup))
+        .collect();
     assert_eq!(
-        events(&copy.join("store.db")),
-        events(&home.join("store.db"))
+        backups.len(),
+        1,
+        "its own event, recorded once it was written"
     );
+    assert_eq!(events(&copy.join("store.db")), held);
     let payloads = files(&copy.join("payloads"));
     assert!(!payloads.is_empty());
     assert_eq!(payloads.len(), files(&home.join("payloads")).len());

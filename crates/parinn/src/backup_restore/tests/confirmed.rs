@@ -127,6 +127,22 @@ fn a_run_it_reinstates_leaves_the_residual_risks_open_here() {
     ran(&p, &["pin", "add", "And its risks are accepted."]);
 }
 
+/// ADM-06: a backup event the copy holds comes in as any event does.
+#[test]
+fn a_backup_event_of_the_copy_is_reinstated_as_a_received_event() {
+    let (other, _) = other();
+    let copy = backed_up(&other, "second");
+    let p = Process::new();
+
+    let (code, _, err) = from(&p, &copy, &["--yes"]);
+
+    assert_eq!((code, err.as_str()), (EXIT_OK, ""));
+    let theirs = opened(&other).1.device_writer();
+    let log = opened(&p).0.log(theirs).unwrap();
+    assert_eq!(log.last().unwrap().link.header.kind, EventKind::Backup);
+    verifies(&p);
+}
+
 /// REC-09: what a payload is follows this node's settings.
 #[test]
 fn a_reinstated_event_goes_where_the_payload_threshold_here_says() {

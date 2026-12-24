@@ -850,19 +850,38 @@ fn a_scope_but_room_and_author_still_keeps_principal_acts() {
 
 #[test]
 fn no_scope_erases_an_arrival_event_and_a_range_holding_one_is_refused() {
+    let content = json!({"writer": "w", "first": 1, "last": 2, "headers": "h", "arrived": "peer"});
+
+    keeps(
+        EventKind::Arrival,
+        content,
+        "is an arrival event, which a purge keeps: it says how a range reached this node",
+    );
+}
+
+/// PRV-01, ADM-06: it names no path and no content to erase.
+#[test]
+fn no_scope_erases_a_backup_event_and_a_range_holding_one_is_refused() {
+    keeps(
+        EventKind::Backup,
+        json!({"writers": 2, "events": 9}),
+        "is a backup event, which a purge keeps: it says only how much a backup held",
+    );
+}
+
+/// Asserts that no scope over the device seat erases its event of `kind`
+/// that holds `content`, and that a range of it is refused, saying `why`.
+fn keeps(kind: EventKind, content: serde_json::Value, why: &str) {
     let mut f = fixture();
     let device = f.node.device_writer();
-    let arrival = NewEvent {
+    let event = NewEvent {
         provenance: Provenance::Structural,
-        content: json!({"writer": "w", "first": 1, "last": 2, "headers": "h", "arrived": "peer"}),
-        ..line(9, EventKind::Arrival)
+        content,
+        ..line(9, kind)
     };
-    let at = f.store.append(device, &[arrival]).unwrap()[0];
+    let at = f.store.append(device, &[event]).unwrap()[0];
     take(&mut f, &pin_add("r"));
-    let kept = Refusal::Kept {
-        address: at,
-        kind: EventKind::Arrival,
-    };
+    let kept = Refusal::Kept { address: at, kind };
     let seat = f.store.seat(device).unwrap().unwrap().seat;
 
     for scope in [Scope::Room(f.node.personal_room()), Scope::Author(seat)] {
@@ -876,12 +895,7 @@ fn no_scope_erases_an_arrival_event_and_a_range_holding_one_is_refused() {
 
     assert!(f.store.event(at).unwrap().unwrap().content.is_some());
     let range = plan(&f.store, device, at.seq, at.seq, &Reason::Purged).unwrap();
-    assert_eq!(
-        kept.to_string(),
-        format!(
-            "{at} is an arrival event, which a purge keeps: it says how a range reached this node"
-        )
-    );
+    assert_eq!(kept.to_string(), format!("{at} {why}"));
     assert_eq!(range, Planned::Refused(vec![kept]));
 }
 

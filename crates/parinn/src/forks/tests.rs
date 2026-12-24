@@ -133,6 +133,8 @@ fn forks_found_are_not_recorded() {
     assert_eq!(at, [(writer(1), 2, 3)]);
     assert!(store.refused_forks().unwrap().is_empty());
     assert!(find(&store, &[]).unwrap().is_empty());
+    let last = find(&store, &copy[2..]).unwrap();
+    assert_eq!((last[0].first, last[0].last), (seq(3), seq(3)));
 }
 
 #[test]

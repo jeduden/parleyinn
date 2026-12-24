@@ -19,7 +19,7 @@ use store::{PayloadsLeft, Reinstate, SCHEMA_VERSION, StoreError};
 use super::{OP, refusals, said};
 use crate::event::inline;
 use crate::refused_store::{is_refusal, occurrence};
-use crate::verify_command::algorithm_refused;
+use crate::verify_command::count_refused_algorithm;
 use crate::{Context, EXIT_FAILURE, EXIT_INTEGRITY, failed, refused, refused_digest};
 
 /// Why a backup restore was not made. Nothing is reinstated after any.
@@ -350,12 +350,8 @@ fn say_left(ctx: &Context, root: &Path, left: &PayloadsLeft, stderr: &mut dyn Wr
 /// or a signature algorithm.
 fn count_refusal(ctx: &Context, why: &Failure, stderr: &mut dyn Write) {
     match why {
-        Failure::Copy(VerifyError::Digest { .. }) | Failure::Opened(StoreError::Digest { .. }) => {
-            refused_digest(ctx, OP, stderr);
-        }
-        Failure::Copy(VerifyError::Algorithm { .. }) => {
-            refused(ctx, OP, &algorithm_refused(OP), stderr);
-        }
+        Failure::Copy(e) => count_refused_algorithm(ctx, OP, e, stderr),
+        Failure::Opened(StoreError::Digest { .. }) => refused_digest(ctx, OP, stderr),
         _ if why.is_refused() => refused(ctx, OP, &occurrence(OP), stderr),
         _ => {}
     }
