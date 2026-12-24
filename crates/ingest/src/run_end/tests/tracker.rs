@@ -543,17 +543,24 @@ fn a_store_that_cannot_list_its_runs_fails_the_record_until_it_can() {
 #[test]
 fn run_ends_that_do_not_read_from_the_device_seat_fail_the_record_until_they_do() {
     let mut held = Held::reported();
+    held.ingest_reported("t");
     let device = held.node.device_writer();
-    let unread = event(EventKind::RunEnd, json!({}));
-    held.store.append(device, &[unread]).unwrap();
-    held.sql("UPDATE events SET provenance = provenance || '?' WHERE kind = 'run_end'");
     let mut tracker = Tracker::default();
 
-    let failed = held.record(&mut tracker, "s", &mut OsEntropy);
+    // The first record reads the device keys from that seat too.
+    for session in ["s", "t"] {
+        let unread = event(EventKind::RunEnd, json!({}));
+        held.store.append(device, &[unread]).unwrap();
+        held.sql("UPDATE events SET provenance = provenance || '?' WHERE kind = 'run_end'");
 
-    assert!(corrupt(&failed), "{failed:?}");
-    held.sql("UPDATE events SET provenance = rtrim(provenance, '?')");
-    assert_eq!(held.record(&mut tracker, "s", &mut OsEntropy).unwrap(), 1);
+        let failed = held.record(&mut tracker, session, &mut OsEntropy);
+
+        assert!(corrupt(&failed), "{failed:?}");
+        held.sql("UPDATE events SET provenance = rtrim(provenance, '?')");
+        let recorded = held.record(&mut tracker, session, &mut OsEntropy);
+        assert_eq!(recorded.unwrap(), 1);
+    }
+    assert_eq!(tracker.take_unread(), 2, "each once");
 }
 
 #[test]
@@ -603,14 +610,19 @@ fn a_recorded_run_end_that_does_not_read_is_counted_once() {
     let mut held = Held::reported();
     let device = held.node.device_writer();
     let unread = event(EventKind::RunEnd, json!({"cause": "background_end"}));
-    held.store.append(device, &[unread]).unwrap();
+    let erased = event(EventKind::RunEnd, json!({}));
+    held.store.append(device, &[unread, erased]).unwrap();
+    held.sql(
+        "UPDATE events SET content = NULL, commitment_key = NULL \
+         WHERE seq = (SELECT max(seq) FROM events WHERE kind = 'run_end') AND kind = 'run_end'",
+    );
     let mut tracker = Tracker::default();
 
     let count = held.record(&mut tracker, "s", &mut OsEntropy).unwrap();
 
     assert_eq!(count, 1);
-    assert_eq!(recorded(&held.store, &held.keys()).unwrap().unread, 1);
-    assert_eq!((tracker.take_unread(), tracker.take_unread()), (1, 0));
+    assert_eq!(recorded(&held.store, &held.keys()).unwrap().unread, 2);
+    assert_eq!((tracker.take_unread(), tracker.take_unread()), (2, 0));
 }
 
 #[test]

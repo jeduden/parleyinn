@@ -225,8 +225,12 @@ fn a_start_or_end_observation_says_its_harness_session_and_hook_order() {
             assert_eq!(observed(unnamed), None);
         }
     }
-    let other = json!({"hook": "PreToolUse", "harness_session": "s", "hook_order": 4});
-    assert_eq!(observed(other), None);
+    for other in [
+        json!({"hook": "PreToolUse", "harness_session": "s", "hook_order": 4}),
+        json!({"harness_session": "s", "hook_order": 4}),
+    ] {
+        assert_eq!(observed(other), None);
+    }
 }
 
 #[test]
