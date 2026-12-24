@@ -46,7 +46,8 @@ drift|fast|-|files|cargo test --locked -p drift --test suite -- --ignored|=
 coverage-unit|fast|-|crate|cargo run --locked -p coverage -- --layer unit|cargo run --locked -p coverage -- --crate {crate}
 coverage-integration|full|disk|ws|cargo run --locked -p coverage -- --layer integration|=
 coverage-e2e-others|no|runner|ws|cargo run --locked -p coverage -- --layer e2e --others|=
-coverage-e2e|no|runner|ws|cargo run --locked -p coverage -- --layer e2e --shard "$((JOB_INDEX + 1))/$JOB_TOTAL"|=
+coverage-e2e-build|no|runner|ws|cargo run --locked -p coverage -- --layer e2e --build|=
+coverage-e2e|no|runner|ws|cargo run --locked -p coverage -- --layer e2e --shard "$((JOB_INDEX + 1))/$JOB_TOTAL" --prebuilt|=
 coverage-merge|full|disk|ws|cargo run --locked -p coverage -- --merge|cargo run --locked -p coverage
 release-core|full|disk|ws|cargo build --release --locked -p parinn -p calibrate -p parinn-eval|=
 eval|full|parinn|ws|@job:eval|cargo run --release --locked -p parinn-eval -- recall --published tooling/eval/recall-v1.txt

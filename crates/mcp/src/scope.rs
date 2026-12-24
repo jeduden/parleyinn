@@ -123,8 +123,8 @@ impl Call<'_> {
 pub enum Refused {
     /// Fixed text for the agent.
     Text(&'static str),
-    /// The record cannot be read.
-    Unreadable,
+    /// The record cannot be read: why, for the log alone.
+    Unreadable(String),
 }
 
 impl From<&'static str> for Refused {
@@ -134,8 +134,8 @@ impl From<&'static str> for Refused {
 }
 
 impl From<store::StoreError> for Refused {
-    fn from(_: store::StoreError) -> Self {
-        Self::Unreadable
+    fn from(e: store::StoreError) -> Self {
+        Self::Unreadable(e.to_string())
     }
 }
 

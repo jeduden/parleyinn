@@ -472,6 +472,37 @@ fn test_runs_with_only_bdd_run_it_alone_in_a_shard() {
 }
 
 #[test]
+fn test_runs_of_a_prebuilt_shard_run_bdd_alone() {
+    let prebuilt = Part::Prebuilt(shard(3, 4));
+
+    assert_eq!(
+        test_runs(&plan(), TestLayer::EndToEnd, prebuilt).unwrap(),
+        [bdd_args(&["--shard", "3/4"])]
+    );
+    assert_eq!(
+        test_runs(&plan(), TestLayer::Integration, prebuilt).unwrap_err(),
+        "no bdd target in the integration test layer to shard"
+    );
+}
+
+#[test]
+fn bdd_args_hand_the_scenario_runner_its_arguments() {
+    assert_eq!(
+        bdd_args(&["--shard", "1/2"]).join(" "),
+        "llvm-cov --no-report --workspace --locked --test bdd -- --shard 1/2"
+    );
+}
+
+#[test]
+fn list_args_build_the_targets_beside_bdd_when_there_are_any() {
+    assert_eq!(
+        list_args(&words(&["a", "b"])).unwrap().join(" "),
+        "llvm-cov --no-report --workspace --locked --test a --test b -- --list"
+    );
+    assert_eq!(list_args(&[]), None);
+}
+
+#[test]
 fn test_runs_of_the_others_run_the_targets_beside_bdd_alone() {
     assert_eq!(
         test_runs(&plan(), TestLayer::EndToEnd, Part::Others).unwrap(),
@@ -544,6 +575,103 @@ fn measure_layer_writes_a_shard_to_its_own_file() {
 }
 
 #[test]
+fn measure_layer_runs_a_prebuilt_shard_on_the_build_it_finds() {
+    let host = host(&["SF:/w/a.rs\nDA:2,3\n"]);
+
+    measure_layer(
+        &host,
+        &plan(),
+        TestLayer::EndToEnd,
+        Part::Prebuilt(shard(2, 4)),
+        Path::new("out"),
+    )
+    .unwrap()
+    .unwrap();
+
+    assert_eq!(
+        *host.calls.borrow(),
+        [
+            "cargo llvm-cov clean --profraw-only",
+            "cargo llvm-cov --no-report --workspace --locked --test bdd -- --shard 2/4",
+            "cargo llvm-cov report --lcov --ignore-filename-regex tests.rs$",
+            "write out/e2e-2-of-4.lcov",
+        ]
+    );
+}
+
+#[test]
+fn build_builds_every_end_to_end_target_and_leaves_no_profile() {
+    let host = host(&[]);
+
+    build(&host, &plan()).unwrap();
+
+    assert_eq!(
+        *host.calls.borrow(),
+        [
+            "cargo llvm-cov clean --workspace",
+            "cargo llvm-cov --no-report --workspace --locked --test e2e_x -- --list",
+            "cargo llvm-cov --no-report --workspace --locked --test bdd -- --tags @no-scenario",
+            "cargo llvm-cov clean --profraw-only",
+        ]
+    );
+}
+
+#[test]
+fn build_with_only_bdd_builds_it_alone() {
+    let plan = Plan {
+        targets: BTreeMap::from([(TestLayer::EndToEnd, vec!["bdd".to_owned()])]),
+        ..Plan::default()
+    };
+
+    assert_eq!(
+        build_runs(&plan).unwrap(),
+        [words(&[
+            "llvm-cov",
+            "--no-report",
+            "--workspace",
+            "--locked",
+            "--test",
+            "bdd",
+            "--",
+            "--tags",
+            "@no-scenario"
+        ])]
+    );
+}
+
+#[test]
+fn build_refuses_a_workspace_without_bdd_before_any_command() {
+    let host = host(&[]);
+
+    assert_eq!(
+        build(&host, &Plan::default()).unwrap_err(),
+        "no bdd target in the e2e test layer to build"
+    );
+    assert!(host.calls.borrow().is_empty());
+}
+
+#[test]
+fn build_stops_at_the_first_failure() {
+    let steps = [
+        "cargo llvm-cov clean --workspace",
+        "cargo llvm-cov --no-report --workspace --locked --test e2e_x -- --list",
+        "cargo llvm-cov --no-report --workspace --locked --test bdd -- --tags @no-scenario",
+        "cargo llvm-cov clean --profraw-only",
+    ];
+    for (step, words) in steps.into_iter().enumerate() {
+        let host = FakeHost {
+            fail_on: Some(words),
+            ..host(&[])
+        };
+
+        let err = build(&host, &plan()).unwrap_err();
+
+        assert_eq!(err, format!("{words}: exit status: 1"));
+        assert_eq!(*host.calls.borrow(), steps[..=step]);
+    }
+}
+
+#[test]
 fn measure_layer_refuses_a_shard_of_another_layer_before_running_it() {
     let host = host(&[]);
 
@@ -592,6 +720,10 @@ fn a_part_names_its_file() {
     assert_eq!(part_file_name(e2e, Part::Whole), "e2e.lcov");
     assert_eq!(
         part_file_name(e2e, Part::Shard(shard(2, 4))),
+        "e2e-2-of-4.lcov"
+    );
+    assert_eq!(
+        part_file_name(e2e, Part::Prebuilt(shard(2, 4))),
         "e2e-2-of-4.lcov"
     );
     assert_eq!(part_file_name(e2e, Part::Others), "e2e-others.lcov");

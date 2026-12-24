@@ -23,7 +23,8 @@ use record::range::Label;
 use serde_json::{Value, json};
 use store::NewEvent;
 
-use crate::{Served, Server};
+use crate::refusal::Refusal;
+use crate::{Served, Server, Unread};
 
 /// Removes secrets from a text (SEC-08): the text with its secrets
 /// replaced, the rule of each replacement, and whether the redaction
@@ -63,9 +64,19 @@ pub enum Note {
     /// or assigned: the store failed, which is no missing label (RCL-08,
     /// I6). The cause is kept for the log.
     LabelsFailed { tool: &'static str, cause: String },
-    /// The call was refused because the record could not be read (I6).
-    /// The cause is kept for the log.
-    RecordUnread { tool: &'static str, cause: String },
+    /// The call was refused because `what` could not be read (OPS-01,
+    /// I6). The cause is kept for the log; the answer never holds it
+    /// (RCL-04).
+    Unread {
+        tool: &'static str,
+        what: Unread,
+        cause: String,
+    },
+    /// A search was served without an event its text matched, whose trust
+    /// level or quarantine could not be derived, so its hits may fall
+    /// short: once a search, with the first cause for the log (RCL-06,
+    /// I6).
+    HitLeftOut { tool: &'static str, cause: String },
     /// A pin candidate was refused for the reason given (PIN-02, I6).
     PinCandidateRefused(&'static str),
     /// A pin candidate's event could not be appended (PIN-02, I6).
@@ -77,6 +88,26 @@ pub enum Note {
     /// arguments, so a marker stands for the text in what was recorded;
     /// once per text (SEC-08, I6).
     RedactionLimited,
+}
+
+impl Note {
+    /// Whether it tells of a failure: something kept the caller from what
+    /// it asked for, be it a read or the writer labels that failed, a
+    /// missing range or a hit left out. The node failed whoever asked, so
+    /// a failure is audited for the principal's own reading at a terminal
+    /// too (OPS-01, I6). Every other note is about an agent's recall
+    /// alone: its cap, its scope, its recall event, its redactions or a
+    /// pin candidate.
+    #[must_use]
+    pub fn is_failure(&self) -> bool {
+        matches!(
+            self,
+            Self::Unread { .. }
+                | Self::HitLeftOut { .. }
+                | Self::LabelsFailed { .. }
+                | Self::RecordGap(_)
+        )
+    }
 }
 
 /// The recall event of `content`, under a key of its own.
@@ -165,7 +196,7 @@ impl Server {
 
     /// The writer labels the device seat assigned (RCL-08), read for
     /// `tool`.
-    pub(crate) fn labels(&self, tool: &'static str) -> Result<BTreeMap<WriterId, Label>, String> {
+    pub(crate) fn labels(&self, tool: &'static str) -> Result<BTreeMap<WriterId, Label>, Refusal> {
         // A server that assigns no label knows none.
         let Some(device) = self.labeller else {
             return Ok(BTreeMap::new());
@@ -178,7 +209,7 @@ impl Server {
 
     /// Assigns a label to each writer that has none, when this server
     /// may.
-    pub(crate) fn assign_labels(&mut self, tool: &'static str) -> Result<(), String> {
+    pub(crate) fn assign_labels(&mut self, tool: &'static str) -> Result<(), Refusal> {
         let Some(device) = self.labeller else {
             return Ok(());
         };
@@ -190,13 +221,13 @@ impl Server {
 
     /// Notes why the labels `tool` needs failed, and answers it as what
     /// it is, never as a label no writer has.
-    fn labels_failed(&self, tool: &'static str, cause: &dyn std::fmt::Display) -> String {
+    fn labels_failed(&self, tool: &'static str, cause: &dyn std::fmt::Display) -> Refusal {
         self.notes.borrow_mut().push(Note::LabelsFailed {
             tool,
             cause: cause.to_string(),
         });
 
-        crate::NO_LABELS.to_owned()
+        crate::NO_LABELS.into()
     }
 }
 
