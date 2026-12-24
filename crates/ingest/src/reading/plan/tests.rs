@@ -293,3 +293,108 @@ fn a_background_end_line_notes_the_call_it_ends_and_one_that_does_not_read_is_dr
     assert_eq!(plan.drifts.len(), 1, "{:?}", plan.drifts);
     assert!(plan.drifts[0].contains("2.1.296"), "{:?}", plan.drifts);
 }
+
+/// A plan with every field filled, its one line a long one in `dir`.
+fn full(dir: &testkit::TempDir) -> Plan {
+    let path = dir.path().join("t.jsonl");
+    std::fs::write(&path, "x\n").unwrap();
+    let long = read::Long {
+        offset: 0,
+        length: 2,
+        digest: record::digest::Digest::of(&[b"x\n"]),
+        terminated: true,
+    };
+    let (text, _) = LongText::redact(&path, dir.path(), &long, &redactor()).unwrap();
+    let writer = WriterId::derive(&[1; 32]);
+    let place = Place {
+        line: 1,
+        offset: 0,
+        length: 2,
+        uuid: None,
+    };
+
+    Plan {
+        events: vec![NewEvent {
+            kind: EventKind::TranscriptLine,
+            provenance: Provenance::HarnessText,
+            content: json!({}),
+            commitment_key: CommitmentKey::from_bytes([7; 32]),
+            transcript_timestamp: None,
+        }],
+        places: vec![place.clone()],
+        ends: vec![(writer, true, 2)],
+        hold: true,
+        released: 1,
+        references: 2,
+        conflicts: 3,
+        refused: 4,
+        refused_places: vec![place],
+        refused_to: Some((1, 2)),
+        unchecked: 5,
+        chosen: BTreeSet::from([(writer, writer)]),
+        redactions: vec!["rule".to_owned()],
+        scan_limited: 6,
+        unparsed: 7,
+        drifts: vec!["drift".to_owned()],
+        prompts: vec![(0, "p1".to_owned(), Outcome::Matched)],
+        completions: vec![(0, "toolu_1".to_owned())],
+        witnessed_repeats: 8,
+        unread: vec![crate::UnreadSource {
+            name: "t2".to_owned(),
+            why: "why".to_owned(),
+        }],
+        long: BTreeMap::from([(0, text)]),
+    }
+}
+
+#[test]
+fn a_cleared_plan_holds_no_line_and_keeps_what_the_whole_ingest_reports() {
+    let dir = testkit::TempDir::new().unwrap();
+    let mut plan = full(&dir);
+
+    plan.clear();
+
+    // Every field is named here, so one added to the plan does not build
+    // until it is said whether `clear` takes it.
+    let Plan {
+        events,
+        places,
+        ends,
+        refused_places,
+        refused_to,
+        long,
+        hold,
+        released,
+        references,
+        conflicts,
+        refused,
+        unchecked,
+        scan_limited,
+        unparsed,
+        witnessed_repeats,
+        redactions,
+        drifts,
+        unread,
+        // What the lines say in the device seat is `keep`'s to take.
+        prompts: _,
+        completions: _,
+        chosen: _,
+    } = plan;
+    assert!(events.is_empty() && places.is_empty() && ends.is_empty());
+    assert!(refused_places.is_empty() && refused_to.is_none() && long.is_empty());
+    assert!(hold);
+    assert_eq!(
+        [
+            released,
+            references,
+            conflicts,
+            refused,
+            unchecked,
+            scan_limited,
+            unparsed,
+            witnessed_repeats
+        ],
+        [1, 2, 3, 4, 5, 6, 7, 8]
+    );
+    assert_eq!([redactions.len(), drifts.len(), unread.len()], [1; 3]);
+}

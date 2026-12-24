@@ -68,6 +68,29 @@ fn a_line_that_changed_or_a_spool_that_cannot_be_made_fails() {
 }
 
 #[test]
+fn a_redaction_that_fails_is_said_as_a_change_only_when_the_line_changed() {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("t.jsonl");
+    // Cut short since it was surveyed.
+    std::fs::write(&path, "ab\n").unwrap();
+    let changed = LongText::redact(&path, dir.path(), &long("abcd"), &redactor());
+    // The bytes surveyed, which are no UTF-8.
+    let bytes = b"ab\xff\n";
+    std::fs::write(&path, bytes).unwrap();
+    let same = Long {
+        digest: Digest::of(&[bytes]),
+        ..long("abc")
+    };
+    let unread = LongText::redact(&path, dir.path(), &same, &redactor());
+
+    assert!(matches!(changed, Err(IngestError::Changed { .. })));
+    assert!(matches!(
+        unread,
+        Err(IngestError::Read { source, .. }) if source.kind() == io::ErrorKind::InvalidData
+    ));
+}
+
+#[test]
 fn a_head_that_would_cut_a_character_ends_before_it() {
     let dir = TempDir::new().unwrap();
     let path = dir.path().join("t.jsonl");

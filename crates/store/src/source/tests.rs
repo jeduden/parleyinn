@@ -938,3 +938,5 @@ fn a_span_zeroed_after_the_hash_began_is_taken_as_zeros() {
 
     assert_eq!(hash.digest(), Digest::of(&[b"a\0\0d\0f"]));
 }
+
+mod zeroed;

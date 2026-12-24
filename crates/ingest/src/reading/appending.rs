@@ -320,3 +320,6 @@ impl<'s> Appending<'s> {
         Ok((hold_started, owners_chosen, recorded))
     }
 }
+
+#[cfg(test)]
+mod tests;

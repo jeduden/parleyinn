@@ -242,6 +242,23 @@ fn each_line_is_handed_over_and_a_long_one_as_its_skeleton() {
 }
 
 #[test]
+fn each_long_line_with_no_skeleton_is_handed_over_empty_and_counted() {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("t");
+    let pad = "x".repeat(WINDOW_BYTES);
+    // Two long lines are no JSON. The long one that is and the short one
+    // that is not are not counted.
+    let text = format!("{pad}x\n{{\"a\":\"{pad}\"}}\nno json\n{pad}x\n");
+    std::fs::write(&path, text).unwrap();
+    let mut empty = Vec::new();
+
+    let unread = each_line(&path, 0, u64::MAX, &mut |text| empty.push(text.is_empty())).unwrap();
+
+    assert_eq!(unread, 2);
+    assert_eq!(empty, [true, false, false, true]);
+}
+
+#[test]
 fn a_window_s_lines_are_numbered_from_where_it_starts() {
     let got = lines_at("ab\n", 10);
 
