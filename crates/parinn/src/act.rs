@@ -12,7 +12,7 @@ use administration::act::{
     accepted_settings, open_residual_risks, permit, standing_risk_acceptance,
 };
 use administration::home::Home;
-use administration::node::{Node, verifying_key};
+use administration::node::Node;
 use audit::entry::{Counter, Kind, Occurrence};
 use audit::log::Log;
 use key::random::OsEntropy;
@@ -58,7 +58,7 @@ impl Taking {
 
     /// The residual risks open on the node.
     fn open_risks(&self) -> Result<OpenRisks, String> {
-        open_residual_risks(&self.store, &self.node.device().public()).map_err(|e| e.to_string())
+        open_residual_risks(&self.store).map_err(|e| e.to_string())
     }
 
     /// What decides whether `act` is permitted here. Only a widening
@@ -367,11 +367,7 @@ fn show(ctx: &Context, as_json: bool, stdout: &mut dyn Write, stderr: &mut dyn W
         let store =
             Store::open(&home.store()).map_err(|e| refused_store::failure_text(ctx, OP, &e))?;
         let acts = acts_in(&home, &store)?;
-        let open = match verifying_key(&home, &store).map_err(|e| e.to_string())? {
-            Some((key, _)) => open_residual_risks(&store, &key).map_err(|e| e.to_string())?,
-            // No start has recorded anything, so no run has either.
-            None => OpenRisks::default(),
-        };
+        let open = open_residual_risks(&store).map_err(|e| e.to_string())?;
         Ok((open, standing_risk_acceptance(&acts)))
     });
     let (open, standing) = match shown {

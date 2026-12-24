@@ -262,16 +262,12 @@ fn the_standing_risk_acceptance_is_the_last_unless_withdrawn() {
 #[test]
 fn no_run_leaves_no_risk_open_and_any_run_leaves_every_risk_open() {
     let mut s = started();
-    let key = s.node.device().public();
-    assert_eq!(
-        open_residual_risks(&s.store, &key).unwrap(),
-        OpenRisks::default()
-    );
+    assert_eq!(open_residual_risks(&s.store).unwrap(), OpenRisks::default());
     let seat = s
         .node
         .certify_ingest_seat(&s.home, &mut s.store, &mut OsEntropy)
         .unwrap();
-    let open = open_residual_risks(&s.store, &key).unwrap();
+    let open = open_residual_risks(&s.store).unwrap();
     assert_eq!(open.risks, all());
     assert_eq!(open.runs, [seat.writer]);
 }
@@ -289,109 +285,33 @@ fn seat_of(device: &DeviceKey, room: RoomId, kind: SeatKind) -> StoredSeat {
     }
 }
 
-/// Adds a run seat in `room` that `device` certified, with no
-/// certificate record.
-fn unrecorded_run(store: &mut Store, device: &DeviceKey, room: RoomId) -> WriterId {
-    let seat = seat_of(device, room, SeatKind::Run);
-    store.add_seat(&seat).unwrap();
-
-    seat.writer
-}
-
-/// Adds the device seat of `device` in `room`, its log beginning with
-/// the key's inception.
-fn started_in(store: &mut Store, device: &DeviceKey, room: RoomId) {
+/// OWN-22: every run held here leaves every risk open, also one that
+/// another node's device seat shows to be that node's.
+#[test]
+fn a_run_another_node_s_key_certified_leaves_every_risk_open_here_too() {
+    let mut s = started();
+    let other = DeviceKey::mint(&mut OsEntropy).unwrap();
     let recovery = RecoveryKey::mint(&mut OsEntropy).unwrap();
+    let room = RoomId::derive(&[9; 32], &[9; 16]);
+    let device = seat_of(&other, room, SeatKind::Device);
     let minted = NewEvent {
         kind: EventKind::KeyEvent,
         provenance: Provenance::Structural,
-        content: KeyEvent::minted(device, recovery.public())
+        content: KeyEvent::minted(&other, recovery.public())
             .unwrap()
             .to_value(),
         commitment_key: CommitmentKey::from_bytes([1; 32]),
         transcript_timestamp: None,
     };
-    let seat = seat_of(device, room, SeatKind::Device);
-    store
-        .add_seat_and_append(&seat, seat.writer, &[minted])
+    s.store
+        .add_seat_and_append(&device, device.writer, &[minted])
         .unwrap();
-}
+    let run = seat_of(&other, room, SeatKind::Run);
+    s.store.add_seat(&run).unwrap();
 
-#[test]
-fn a_run_of_another_node_leaves_no_risk_open_here_once_its_device_seat_says_whose_it_is() {
-    let mut s = started();
-    let other = DeviceKey::mint(&mut OsEntropy).unwrap();
-    let room = RoomId::derive(&[9; 32], &[9; 16]);
-    let run = unrecorded_run(&mut s.store, &other, room);
-    let key = s.node.device().public();
+    let open = open_residual_risks(&s.store).unwrap();
 
-    let unknown = open_residual_risks(&s.store, &key).unwrap();
-    started_in(&mut s.store, &other, room);
-    let known = open_residual_risks(&s.store, &key).unwrap();
-
-    assert_eq!((unknown.risks, unknown.runs), (all(), vec![run]));
-    assert_eq!(known, OpenRisks::default());
-}
-
-#[test]
-fn a_run_seat_this_node_s_key_certified_leaves_every_risk_open_without_its_record() {
-    let mut s = started();
-    let room = s.node.personal_room();
-    let run = unrecorded_run(&mut s.store, s.node.device(), room);
-
-    let open = open_residual_risks(&s.store, &s.node.device().public()).unwrap();
-
-    assert_eq!((open.risks, open.runs), (all(), vec![run]));
-
-    // Nor does it need a device seat that holds the key's inception:
-    // without one, no other node's run is told from this node's either.
-    let unstarted = DeviceKey::mint(&mut OsEntropy).unwrap();
-    let mut runs = vec![run, unrecorded_run(&mut s.store, &unstarted, room)];
-    runs.sort();
-
-    let open = open_residual_risks(&s.store, &unstarted.public()).unwrap();
-
-    assert_eq!((open.risks, open.runs), (all(), runs));
-}
-
-#[test]
-fn a_run_of_a_key_a_node_identity_change_replaced_leaves_every_risk_open() {
-    let dir = TempDir::new().unwrap();
-    let machine = dir.path().join("machine-id");
-    let home = Home::locate(Some(dir.path().join(".parinn").as_os_str()), None)
-        .unwrap()
-        .with_identity(IdentitySource::Files(vec![machine.clone()]));
-    home.create().unwrap();
-    let mut store = Store::open(&home.store()).unwrap();
-    let mut runs = Vec::new();
-    let mut nodes = Vec::new();
-    for name in ["first", "second", "third"] {
-        std::fs::write(&machine, name).unwrap();
-        let node = Node::open(&home, &mut store, &mut OsEntropy).unwrap();
-        runs.push(unrecorded_run(
-            &mut store,
-            node.device(),
-            node.personal_room(),
-        ));
-        nodes.push(node);
-    }
-    runs.sort();
-    let key = nodes[2].device().public();
-
-    let open = open_residual_risks(&store, &key).unwrap();
-
-    assert_eq!((open.risks, &open.runs), (all(), &runs));
-
-    // Also where the store lacks the device seat of the key between them.
-    let gone = nodes[1].device_writer().to_string();
-    rusqlite::Connection::open(home.store())
-        .unwrap()
-        .execute("DELETE FROM seats WHERE writer = ?1", [gone])
-        .unwrap();
-
-    let open = open_residual_risks(&store, &key).unwrap();
-
-    assert_eq!((open.risks, &open.runs), (all(), &runs));
+    assert_eq!((open.risks, open.runs), (all(), vec![run.writer]));
 }
 
 #[test]

@@ -12,5 +12,3 @@ summary: >-
   Where the output is no terminal, and in the MCP tools, only the rooms they
   served before are read. A node will hold another node's room once
   `parinn backup restore` ships.
-- Another node's run held here, a node clone's aside, leaves no residual risk
-  open on this node (OWN-22 in part).
