@@ -127,7 +127,8 @@ fn an_agent_names_its_skill() -> Case {
     )
 }
 
-/// A skill that lost a section its agents report by.
+/// A skill that lost a section its agents report by: every agent that
+/// names it is reported, the last one too.
 fn a_skill_holds_what_moved() -> Case {
     case(
         "a skill without a section that moved into it",
@@ -142,6 +143,6 @@ fn a_skill_holds_what_moved() -> Case {
             "agent_skills",
             "each_agent_runs_with_the_skills_it_names",
         ),
-        ".claude/agents/test-engineer-unit.md: neither it nor a skill it names holds",
+        ".claude/agents/test-engineer-end-to-end.md: neither it nor a skill it names holds",
     )
 }
