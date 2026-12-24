@@ -3,9 +3,12 @@
 //! Writers wait while both databases are copied, not while most payloads
 //! are: those held when the copy starts are copied before, and under the
 //! write lock those written since are added and those purged since
-//! removed. Each database is written afresh by `VACUUM INTO`, so no
-//! freed page, and nothing a purge erased, goes with it (SEC-31). It
-//! holds no key: the store keeps none (SEC-10).
+//! removed. Each database is written afresh by `VACUUM INTO`, so nothing
+//! a purge erased goes with it (SEC-31). The copy holds each event's
+//! commitment key with its content, and none of the seat, device, token,
+//! recovery or at-rest keys, which the store never holds (SEC-10).
+//! Prompt commitments are erased from it with their keys, which stay on
+//! this node (PRV-08).
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -15,8 +18,8 @@ use std::path::Path;
 use rusqlite::{Connection, OpenFlags, params};
 
 use crate::payload::{OsDisk, Payloads};
-use crate::search_index;
 use crate::{BUSY, Store, StoreError, create_owner_only};
+use crate::{hook, search_index};
 
 /// The file the copied store is.
 const STORE: &str = "store.db";
@@ -74,19 +77,24 @@ impl Store {
         Ok(lock)
     }
 
-    /// Copies the store's database into `dir`, and the search index's
-    /// when it is attached.
+    /// Copies the store's database into `dir`, but for its prompt
+    /// commitments, and the search index's when it is attached.
     fn copy_databases(&self, dir: &Path) -> Result<(), StoreError> {
-        self.vacuum_into("main", &dir.join(STORE))?;
+        let store = dir.join(STORE);
+        self.vacuum_into("main", &store)?;
+        hook::erase_prompt_commitments(&Connection::open(&store)?)?;
+        sync(&store)?;
         if search_index::attached(&self.conn)? {
-            self.vacuum_into(search_index::SCHEMA_NAME, &dir.join(search_index::FILE))?;
+            let index = dir.join(search_index::FILE);
+            self.vacuum_into(search_index::SCHEMA_NAME, &index)?;
+            sync(&index)?;
         }
 
         Ok(())
     }
 
     /// Writes the database `schema` afresh into `file`, readable only
-    /// by its owner, and syncs it.
+    /// by its owner.
     fn vacuum_into(&self, schema: &str, file: &Path) -> Result<(), StoreError> {
         create_owner_only(file)?;
         let text = file
@@ -95,12 +103,7 @@ impl Store {
         self.conn
             .execute(&format!("VACUUM {schema} INTO ?1"), params![text])?;
 
-        // Windows syncs only a file that is open for writing.
-        fs::OpenOptions::new()
-            .write(true)
-            .open(file)
-            .and_then(|f| f.sync_all())
-            .map_err(StoreError::Io)
+        Ok(())
     }
 
     /// Makes `payloads` hold what the events of the copied `store` name:
@@ -138,6 +141,15 @@ impl Store {
 
         Ok(())
     }
+}
+
+/// Syncs `file`, opened for writing, as Windows syncs no other.
+fn sync(file: &Path) -> Result<(), StoreError> {
+    fs::OpenOptions::new()
+        .write(true)
+        .open(file)
+        .and_then(|f| f.sync_all())
+        .map_err(StoreError::Io)
 }
 
 /// The names of the payloads `payloads` holds.

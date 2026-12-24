@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::Duration;
 
-use record::commitment::CommitmentKey;
+use record::commitment::{CommitmentKey, commit};
 use record::event::{EventKind, Provenance};
 use record::id::{Seq, WriterId};
 use serde_json::json;
@@ -111,6 +111,62 @@ fn a_copy_holds_every_event_and_payload_of_the_store() {
     assert!(copy.search_index_is_derived(&|| true).unwrap());
     assert_eq!(payloads_in(&dest).len(), 1);
     assert!(dest.join(search_index::FILE).exists());
+}
+
+/// The bytes of every file below `dir`, read as text.
+fn texts_in(dir: &Path) -> Vec<(PathBuf, String)> {
+    let mut out = Vec::new();
+    for entry in fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            out.extend(texts_in(&path));
+        } else {
+            let bytes = fs::read(&path).unwrap();
+            out.push((path, String::from_utf8_lossy(&bytes).into_owned()));
+        }
+    }
+
+    out
+}
+
+/// PRV-08: a prompt commitment's key stays on this node, outside every
+/// backup. Enough of them to fill pages of their own.
+#[test]
+fn a_copy_holds_no_prompt_commitment_and_no_key_of_one() {
+    let dir = TempDir::new().unwrap();
+    let (store, dest) = filled(&dir);
+    store.conn.execute_batch("BEGIN").unwrap();
+    let held: Vec<(String, String)> = (0..300_u16)
+        .map(|n| {
+            let mut bytes = [7; 32];
+            bytes[..2].copy_from_slice(&n.to_be_bytes());
+            let key = CommitmentKey::from_bytes(bytes);
+            let commitment = commit(&key, &json!("continue")).unwrap().to_string();
+            let row = params![n.to_string(), key.to_hex(), commitment];
+            store
+                .conn
+                .execute(
+                    "INSERT INTO prompt_commitments VALUES ('s', ?1, ?2, ?3, 0)",
+                    row,
+                )
+                .unwrap();
+            (key.to_hex(), commitment)
+        })
+        .collect();
+    store.conn.execute_batch("COMMIT").unwrap();
+
+    store.copy_to(&dest, meanwhile).unwrap();
+
+    for (file, text) in texts_in(&dest) {
+        for (key, commitment) in &held {
+            assert!(!text.contains(key), "a key in {}", file.display());
+            assert!(!text.contains(commitment), "one in {}", file.display());
+        }
+    }
+    let copy = Store::open_read_only(&dest.join("store.db")).unwrap();
+    assert_eq!(copy.prompt_commitment("s", "0").unwrap(), None);
+    assert!(copy.foreign_schema_objects().unwrap().is_empty());
+    assert!(store.prompt_commitment("s", "0").unwrap().is_some());
 }
 
 #[cfg(unix)]

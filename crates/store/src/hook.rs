@@ -51,6 +51,14 @@ CREATE TABLE prompt_commitments (
 ) STRICT;
 ";
 
+/// Erases every prompt commitment with its key: the rollback journal
+/// stays in memory, as one on disk would hold the keys, and SQLite
+/// overwrites what it deletes.
+const ERASE_PROMPT_COMMITMENTS: &str = "PRAGMA journal_mode = MEMORY;
+PRAGMA synchronous = OFF;
+PRAGMA secure_delete = ON;
+DELETE FROM prompt_commitments;";
+
 /// The table of worktree matches (REC-27): a tool call's hook
 /// observation, `observation` naming it, is its worktree match, and its
 /// REC-27 fields sit here, in a table of their own made when the first
@@ -308,6 +316,13 @@ pub struct PromptCommitment {
     pub commitment: Commitment,
     /// Whether a line carrying its `prompt_id` used it up.
     pub used: bool,
+}
+
+/// Erases every prompt commitment from `copy`, a copy of the store: its
+/// key is kept only on this node, outside every backup (PRV-08). The
+/// caller syncs the file, which nothing here does.
+pub(crate) fn erase_prompt_commitments(copy: &Connection) -> Result<(), StoreError> {
+    Ok(copy.execute_batch(ERASE_PROMPT_COMMITMENTS)?)
 }
 
 /// A count, offset or time SQLite holds, which is never negative.
