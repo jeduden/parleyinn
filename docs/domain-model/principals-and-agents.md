@@ -71,11 +71,14 @@ summary: >-
   (OQ-43), and until then it is its own agent. It has run seats and carries its
   recall taint (SEC-13), sandbox state (OWN-22), seat keys (SEC-10), kernel
   namespace (CMP-02) and spans (LMK-01). As a noun, "run" has no other meaning.
-- **Run end**: The structural event the MCP server records in the device seat
-  naming the address at which a run's last span so far closes (a continued run
-  has later spans), why: its subagent end (harness facts), or the end of its
-  harness session, and, for a subagent end, the address of the line that ended
-  it (LMK-01).
+- **Run end**: The structural event the MCP server records in the device seat,
+  as an event of no run, naming the address at which a run's last span so far
+  closes (a continued run has later spans) and why: `subagent_result` or
+  `background_end`, its subagent end (harness facts) by a report or by a
+  background-end line, or `harness_session_end`; but for the last, it names the
+  address of the line that ended the run too (LMK-01). It is an event, not the
+  run status Ended, which says that a run is over and its principal has been
+  told.
 - **Subagent**: An agent the harness started for another agent. It has its own
   run, tied to its parent's run by a parent link, with its own seats and
   writers, among them a seat in each room its parent's run seat is a member of

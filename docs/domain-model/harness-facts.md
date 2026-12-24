@@ -48,8 +48,9 @@ It changes only harness configuration, under I7.
   **transcript line** is one JSON value, recorded as one event. Its event keeps
   the line's well-formed `timestamp` as its **transcript timestamp**, a field
   outside the chained header that is no structural field and never trusted;
-  `seq` alone orders events (REC-12), save that where a span closes is read
-  from these stamps (LMK-01), and time marks alone age them (REC-15). A
+  `seq` alone orders events (REC-12), and time marks alone age them (REC-15).
+  Where a span closes is read from these stamps too, and nothing else is
+  (LMK-01). A
   harness version's **recorded shape** is, per line
   type (an attachment by its type, a `system` line by its subtype), the keys its
   recorded lines all carry and those any carries, generated from that version's
@@ -114,12 +115,14 @@ It changes only harness configuration, under I7.
   (REC-28).
 - **Turn**: One exchange between the harness and the model, from an input to
   the model reply that ends it. A **tool turn** is a turn whose input a run's
-  tool call supplied (PRV-15); a nested harness session's prompt is one. A span
-  also starts as a tool turn at any typed line the record does not classify
-  `user`, such as a launcher-carried one or one of a harness session whose
-  ancestry is unobserved, which shows only that no user turn is proven, not
-  that a tool call supplied it (LMK-01). A **turn end** is that reply: one that
-  stops for no tool call and no harness pause. A **subagent end** is a
+  tool call supplied (PRV-15): a coordinator's message to a subagent, a
+  subagent's delegated task or a nested harness session's prompt. A span's
+  start says only what the record shows of its turn: a user turn, a tool turn
+  where the line itself shows the call, and otherwise just a turn (LMK-01). The
+  harness starts a subagent by a tool call (Claude Code: `Agent`, which its
+  init tool list still names `Task`), and only that call's result, or one that
+  continues the subagent, names it (REC-02). A **turn end** is that reply: one
+  that stops for no tool call and no harness pause. A **subagent end** is a
   subagent's `subagent_result` event (LMK-01) or, for one run in the
   background, the completion event of the background-end line naming it while
   neither it nor a run below it runs a call in the background (LMK-01, REC-29).

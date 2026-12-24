@@ -7,9 +7,8 @@ Feature: Landmarks (LMK)
 
   # While this is pending, crates/parinn/tests/e2e_landmark.rs guards the
   # continued run's reopening and its interim line, but not the room, and
-  # unit tests in the ingest and parinn crates the unstamped and equal
-  # stamps, the other tool's result, the quarantine and the purge.
-  @LMK-01 @P0 @I10 @pending
+  # unit tests in the ingest and parinn crates the other steps.
+  @LMK-01 @P0 @I2 @I5 @I6 @I10 @pending
   Scenario: spans start at every user turn, compaction, subagent start or end, and change of writer
     Given an isolated ParleyInn home
     And an agent run with a Claude Code transcript "turns-compaction-subagent"
@@ -19,20 +18,25 @@ Feature: Landmarks (LMK)
     And a later tool call of "turns-compaction-subagent" continues the foreground subagent, and the background-end line naming that call comes after its report, first while a call of the continued run runs in the background, and again after that call's completion event, as only the transcript timestamps of the two transcripts' lines tell
     And a background-end line of the run stored without a transcript timestamp, and two of its lines with equal timestamps
     And another tool's result of "turns-compaction-subagent" names the agent id of the background subagent
+    And two "Agent" results of "turns-compaction-subagent" claim the agent id of a third subagent
+    And the store refuses the first run end the MCP server records, and holds one that does not read
     And the run is served by its harness session's MCP server, and its harness session then ends
     When the person runs "parinn landmark list --json"
     Then a new span starts at each user turn, each compaction, each subagent start and end, and where the run's events move to its seat's writer in "L1"
-    And a typed line the record does not classify "user" starts a span as a tool turn
+    And a typed line the record does not classify "user" starts a span named "turn", never "user_turn", and the message continuing the foreground subagent one named "tool_turn"
+    And no report of the third subagent ends its run
+    And the refused run end is counted, audited and recorded once the store takes it, and the one that does not read is counted, audited and closes no span
+    And each run name the list shows is a sanitized structural field
     And the other tool's result starts no span and ends no subagent's run
     And each run end lies in the node's device seat and names the address its run's last span closes at, its cause and, but for the harness session's end, the line that ended the run
-    And the line stored without a timestamp orders before every line that has one, and of the two with equal timestamps the later line number is the later
+    And the line stored without a timestamp orders before every line that has one, and of the two naming one instant the later line number is the later
     And the foreground subagent's last span closes at its subagent end, where its report reaches the parent's transcript, and the run's last span where its harness session ends, each recorded by the MCP server as a structural event
     And the background subagent's last span closes at the completion event of its second background-end line, not at its first, which is interim
-    And the continued subagent's run reopens, and its last span closes again at the completion event of the second line naming the continuing call, not at its first, which is interim, as the lines' transcript timestamps order it after the report
+    And the continued subagent's run reopens, and its last span closes again at the completion event of the second line naming the continuing call, not at its first, which is interim, as the instants the lines' transcript timestamps name order it after the report
     And no span contains events of two writers
     And neither the isMeta line nor the command output starts a span
     And after the person runs "parinn rebuild" the span boundaries are identical
-    And once the person quarantines an event of a span and purges a transcript line, "parinn landmark list" leaves that span out and says how many it left out and how many lines were purged
+    And once the person quarantines an event of a span and purges a transcript line, "parinn landmark list" leaves that span out and says how many it left out and how many lines were purged, no span starting for a purged line's turn or run
 
   @LMK-02 @P0 @I2 @pending
   Scenario Outline: a closed span yields one landmark of sanitized structural fields only
