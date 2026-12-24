@@ -7,9 +7,9 @@
 //! just before one: the new key's `minted`, in the new device seat.
 //!
 //! A key event carries only its kind, the key's fingerprint, the
-//! digest of its recovery key with the algorithm set that digest covers,
-//! the digest of the key event it follows, the fingerprint of each key it replaces and its
-//! signatures.
+//! digest of its recovery key with the algorithm set that digest
+//! covers, the digest of the key event it follows, the fingerprint of
+//! each key it replaces and its signatures.
 
 use record::canonical;
 use record::chain::SeenHead;
