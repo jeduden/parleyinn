@@ -250,6 +250,10 @@ pub enum Counter {
     /// A pin candidate an agent proposed was refused, or its event could
     /// not be appended to the record (PIN-02, PIN-03, I6).
     PinCandidateRefused,
+    /// A pin act was recorded, but the pins could not be read after it,
+    /// so whether a quarantine keeps its pin version out of a restore
+    /// block went unsaid (SEC-12, I6).
+    PinsUnread,
     /// An install was refused: the harness's managed settings are in
     /// force, or a settings file could not be read or written (ADM-02,
     /// ADM-03, I6).
@@ -401,6 +405,7 @@ impl Counter {
             Self::RecallNotRecorded => "recall_not_recorded",
             Self::RecallRefused => "recall_refused",
             Self::PinCandidateRefused => "pin_candidate_refused",
+            Self::PinsUnread => "pins_unread",
             Self::InstallRefused => "install_refused",
             Self::UninstallLeft => "uninstall_left",
             Self::PurgeRefused => "purge_refused",
