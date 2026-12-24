@@ -176,46 +176,25 @@ row uses, so none is bound yet; `e2e_landmark` and unit tests in the
 `ingest` and `parinn` crates check what the other steps say until then.
 The envelope and limits of `landmark_list` come with phase 5.
 
-- What ends a subagent's run is read from the record's structure alone,
-  never from a transcript timestamp (REC-12). The last tool result
-  naming its agent id decides: a report ends the run, and otherwise the
-  last background-end line naming that result's call does, once no call
-  of the run, or of a run it waits for, still runs in the background and
-  the last turn of each is over. Of two calls that each report or start
-  one agent id, none decides unless a later call continued it. Whether a
-  harness session has ended is read from the hook order of its start and
-  end observations (REC-28).
-- A typed line the record does not classify `user`, such as a nested
-  harness session's, and a subagent's delegated task each start a span
-  named `turn`, never a user turn (PRV-15).
-- The list shows the spans of every run recorded under this node's device
-  key or one it replaced (REC-24), how many quarantined events each
-  contains and how many lines a purge erased. A span with a quarantined
-  event shows its run only as a hash (SEC-12).
-- To record run ends, the MCP server reads the logs of its own harness
-  sessions' runs and of the device seats, each event once. It records a
-  run end once two passes over the transcripts in a row find the very
-  same one, so a subagent's last lines are in even when they are read
-  after its report. The first pass that fails to read a transcript does
-  not count.
+LMK-01 says how spans and run ends are decided. Beyond it:
+
+- A run end is recorded once two passes over the transcripts in a row
+  find the very same one, so a subagent's last lines are in even when
+  read after its report. The first pass that fails to read a transcript
+  does not count.
 - A line's event past its source's first transcript generation says which
-  it is of (§8.2), so a run's lines keep their order when another writer
-  reads on in a rewritten transcript (REC-07).
-- LANE-14 now lists the tool call that supplied a turn's input.
+  it is of (§8.2), so a run's lines keep their order (REC-07).
 
 Left for later phases:
 
-- The list derives its spans on every call, reading the device seat's log
-  and each own run's twice, and asks the store about each event while
-  anything is quarantined, so phase 5's `landmark_list` needs them kept,
-  not re-derived per call. No requirement sets it a budget yet.
-- Each line's marks are parsed from its text on every read; the ingest
-  benchmark does not measure it yet (NFR-04). Whether a background-end
-  line is interim is read by walking the runs below its run each time
-  one of them changes.
+- The list derives its spans on every call and asks the store about each
+  event while anything is quarantined, so phase 5's `landmark_list` needs
+  them kept. No requirement sets it a budget yet.
+- Each line's marks are parsed on every read; the ingest benchmark does
+  not measure it yet (NFR-04).
 - The first look for run ends of a resumed harness session reads its runs'
-  logs whole, and each look reads the list of every ingested run, as each
-  ingest does. The look an MCP server makes as it stops has no deadline.
+  logs whole, and each look reads the list of every ingested run. The
+  look an MCP server makes as it stops has no deadline.
 - A writer whose lines name no harness session holds no span.
 - A subagent that ends while its parent is in the middle of a turn gets no
   background-end line: the harness tells the parent in an attachment line,
@@ -223,17 +202,11 @@ Left for later phases:
   its harness session, as does one that held a call run in the background
   and stopped in the middle of a turn.
 - A run end recorded before the final background-end line is written
-  names the last one written before it, and keeps naming it unless the
-  run gains an event: a second run end then follows, as when a stop hook
-  of the harness makes the run go on past its turn end.
-- A transcript that goes on failing to read holds no run end back. Its
-  run's end then names an earlier event than the run's last, and lines
+  names an earlier one, and keeps naming it unless the run gains an event.
+- A transcript that goes on failing to read holds no run end back; lines
   read later are closed only by a later end.
-- A purged line says nothing of other lines either. Without the turn end
-  of a subagent that held a call run in the background, no span of its
-  parent's run starts at its end; without its final background-end line,
-  one starts at an earlier one; without the line that makes an `Agent`
-  call, none starts at the report.
+- A purged line says nothing of other lines either: a span that starts by
+  one is missing, or starts at an earlier background-end line.
 - When the last span of a run closes whose end no MCP server recorded is
   open (OQ-50).
 
