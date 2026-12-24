@@ -39,8 +39,8 @@ const IGNORED: &str = "rulings_ignored=4 (1 from no code owner, posted through a
                        1 not in the form of one; 1 naming no finding of this review; \
                        1 replaced by a later ruling on the same finding)";
 
-/// What is wrong with how the checkout's review settles what the
-/// stakeholder ruled on, tried under `work`.
+/// What is wrong with how the checkout's review applies the
+/// stakeholder's rulings, tried under `work`.
 ///
 /// # Errors
 ///
