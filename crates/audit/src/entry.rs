@@ -73,8 +73,12 @@ pub enum Counter {
     /// act OWN-22 or managed policy does not permit (SEC-22).
     PrincipalActRefused,
     /// A room act was refused: no terminal (OWN-12), or a room title the
-    /// text bounds or redaction refuse.
+    /// text bounds or redaction refuse. A refused join is counted in
+    /// [`JoinRefused`](Self::JoinRefused) alone.
     RoomActRefused,
+    /// A run's join was refused, as its principal asked for none, or
+    /// could not be recorded (LANE-23, I6).
+    JoinRefused,
     /// A secret or harness account identifier was redacted before it
     /// was written, once per redaction (SEC-08).
     Redacted,
@@ -164,6 +168,10 @@ pub enum Counter {
     /// The pin budget left pins out of a restore block, which names
     /// them; once per block (PIN-08, I6).
     RestorePinOmitted,
+    /// A restore block after an ambiguous compaction names the pins that
+    /// qualify for only some of its candidate runs, restoring none of
+    /// them; once per block (INJ-05, I6).
+    RestoreRunAmbiguous,
     /// A restore block was over its total limit with nothing left that
     /// the limit may remove, and was kept whole; once per block (INJ-07,
     /// I6).
@@ -344,6 +352,7 @@ impl Counter {
             Self::ManagedPolicyInvalid => "managed_policy_invalid",
             Self::PrincipalActRefused => "principal_act_refused",
             Self::RoomActRefused => "room_act_refused",
+            Self::JoinRefused => "join_refused",
             Self::Redacted => "redactions",
             Self::RedactionPatternRefused => "redaction_pattern_refused",
             Self::RedactionScanLimited => "redaction_scan_limited",
@@ -373,6 +382,7 @@ impl Counter {
             Self::RestoreFailed => "restore_failed",
             Self::RestorePinRefused => "restore_pin_refused",
             Self::RestorePinOmitted => "restore_pin_omitted",
+            Self::RestoreRunAmbiguous => "restore_run_ambiguous",
             Self::RestoreOverLimit => "restore_over_limit",
             Self::HookUnfinished => "hook_unfinished",
             Self::SessionBindingNotTaken => "session_binding_not_taken",
