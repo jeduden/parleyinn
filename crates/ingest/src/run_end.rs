@@ -385,7 +385,7 @@ pub struct Read {
 
 /// The spans of the runs recorded in `store` under this node's device key
 /// or one it replaced, `keys` (REC-24), closed where `ends` or a later
-/// span say. It holds one page of one writer's log at a time, and keeps
+/// span say. It holds one event of one writer's log at a time, and keeps
 /// of them only the spans and which runs and calls start, continue and
 /// end one another (LMK-01).
 ///
@@ -400,9 +400,9 @@ pub fn spans(store: &Store, keys: &DeviceKeys, ends: &[RunEnd]) -> Result<Read, 
     // writer's first lines are of the run its first naming line names.
     for writer in run_writers(store, keys)? {
         let mut first = None;
-        visit(store, writer, 0, &mut |event| {
-            purged += usize::from(purged_line(event));
-            let (seq, marks) = marked(event);
+        store.visit_log(writer, &|_, _| true, &mut |event| {
+            purged += usize::from(purged_line(&event));
+            let (seq, marks) = marked(&event);
             first = first.take().or_else(|| marks.run.clone());
             index.take(writer, seq, marks);
         })?;
@@ -412,8 +412,8 @@ pub fn spans(store: &Store, keys: &DeviceKeys, ends: &[RunEnd]) -> Result<Read, 
     drop(index);
     for (writer, run) in named {
         let mut read = WriterSpans::new(writer, run);
-        visit(store, writer, 0, &mut |event| {
-            let (seq, marks) = marked(event);
+        store.visit_log(writer, &|_, _| true, &mut |event| {
+            let (seq, marks) = marked(&event);
             spans.take(&mut read, seq, &marks);
         })?;
         spans.finish(read);
@@ -433,27 +433,8 @@ fn purged_line(event: &Stored) -> bool {
     event.content.is_none() && matches!(kind, EventKind::TranscriptLine | EventKind::UnparsedLine)
 }
 
-/// Hands each event of `writer`'s log after seq `after`, 0 for its
-/// start, to `take`, in seq order, a page at a time.
-fn visit(
-    store: &Store,
-    writer: WriterId,
-    after: u64,
-    take: &mut dyn FnMut(&Stored),
-) -> Result<(), StoreError> {
-    let mut read = after;
-    loop {
-        let events = store.events_after(writer, read, CHUNK)?;
-        let Some(last) = events.last() else {
-            return Ok(());
-        };
-        read = last.link.header.address.seq.get();
-        events.iter().for_each(&mut *take);
-    }
-}
-
 /// How many events one read of a writer's log takes.
-const CHUNK: u32 = 256;
+const PAGE: u32 = 256;
 
 /// The writers of the runs recorded under this node's device key or one
 /// it replaced (REC-24), by writer id; a peer's is none (I8). The spans
@@ -546,16 +527,9 @@ impl Tracker {
             if !harness_sessions.contains(&run.harness_session) {
                 continue;
             }
-            visit(
-                store,
-                run.writer,
-                self.index.read(run.writer),
-                &mut |event| {
-                    let (seq, marks) = marked(event);
-                    self.cost.events_read += 1;
-                    self.index.take(run.writer, seq, marks);
-                },
-            )?;
+            self.read_log(store, run.writer, &|_, _| true, &mut |tracker, _| {
+                tracker.cost.events_read += 1;
+            })?;
         }
 
         self.read_devices(store, node)
@@ -563,40 +537,55 @@ impl Tracker {
 
     /// Takes in what each device seat of `node` gained: the run ends, and
     /// the start and end observations that `parinn ingest` recorded
-    /// (REC-19). Nearly every event of a device seat is neither, so the
-    /// first read, of all it holds, parses no other.
+    /// (REC-19). Nearly every event of a device seat is neither, and no
+    /// other is parsed.
     fn read_devices(&mut self, store: &Store, node: &Node) -> Result<(), StoreError> {
         if self.devices.first() != Some(&node.device_writer()) {
             self.devices = device_writers(store, node)?;
         }
-        for &device in &self.devices {
-            let read = self.index.read(device);
-            let mut take = |event: &Stored| {
-                let (seq, marks) = marked(event);
-                self.index.take(device, seq, marks);
-                if event.link.header.kind == EventKind::RunEnd {
-                    match RunEnd::of(event) {
-                        Ok(end) => self.recorded.add(end),
-                        Err(_) => self.unread += 1,
-                    }
-                }
-            };
-            if read > 0 {
-                visit(store, device, read, &mut take)?;
-                continue;
-            }
-            let head = store.head(device)?;
-            store.visit_log(
+        for device in self.devices.clone() {
+            self.read_log(
+                store,
                 device,
                 &|kind, _| matches!(kind, EventKind::HookObservation | EventKind::RunEnd),
-                &mut |event| take(&event),
+                &mut |tracker, event| tracker.take_run_end(event),
             )?;
-            if let Some(head) = head {
-                self.index.passed(device, head);
-            }
         }
 
         Ok(())
+    }
+
+    /// Takes in what `writer`'s log gained of the events `keep` takes, a
+    /// page at a time, handing each to `take` too.
+    fn read_log(
+        &mut self,
+        store: &Store,
+        writer: WriterId,
+        keep: &dyn Fn(EventKind, &Provenance) -> bool,
+        take: &mut dyn FnMut(&mut Self, &Stored),
+    ) -> Result<(), StoreError> {
+        loop {
+            let after = self.index.read(writer);
+            let page = store.visit_page(writer, after, PAGE, keep, &mut |event| {
+                let (seq, marks) = marked(&event);
+                self.index.take(writer, seq, marks);
+                take(self, &event);
+            })?;
+            let Some(last) = page else {
+                return Ok(());
+            };
+            self.index.passed(writer, last);
+        }
+    }
+
+    /// Takes in what the device seat's `event` names, if it is a run end.
+    fn take_run_end(&mut self, event: &Stored) {
+        if event.link.header.kind == EventKind::RunEnd {
+            match RunEnd::of(event) {
+                Ok(end) => self.recorded.add(end),
+                Err(_) => self.unread += 1,
+            }
+        }
     }
 
     /// What the tracker has done so far.

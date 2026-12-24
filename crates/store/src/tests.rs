@@ -322,18 +322,18 @@ fn a_reader_that_keeps_its_place_reads_only_what_follows_it() {
     let dir = TempDir::new().unwrap();
     let mut store = open(&dir);
     store.append(writer(1), &new_events(3)).unwrap();
-    let seqs = |after, limit| {
-        let events = store.events_after(writer(1), after, limit).unwrap();
-        events
-            .iter()
-            .map(|e| e.link.header.address.seq.get())
-            .collect::<Vec<_>>()
+    let page = |after, kept| {
+        let mut seqs = Vec::new();
+        let mut take = |e: Stored| seqs.push(e.link.header.address.seq.get());
+        let last = store.visit_page(writer(1), after, 2, &|_, _| kept, &mut take);
+        (seqs, last.unwrap().map(Seq::get))
     };
 
-    assert_eq!(seqs(0, 2), [1, 2]);
-    assert_eq!(seqs(2, 2), [3]);
-    assert_eq!(seqs(3, 2), Vec::<u64>::new());
-    assert_eq!(seqs(u64::MAX, 2), Vec::<u64>::new());
+    assert_eq!(page(0, true), (vec![1, 2], Some(2)));
+    assert_eq!(page(2, true), (vec![3], Some(3)));
+    assert_eq!(page(3, true), (vec![], None));
+    assert_eq!(page(u64::MAX, true), (vec![], None));
+    assert_eq!(page(0, false), (vec![], Some(2)), "passed, not read");
 }
 
 #[test]

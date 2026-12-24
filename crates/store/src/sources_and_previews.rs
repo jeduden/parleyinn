@@ -561,23 +561,6 @@ impl Store {
         self.rows(writer, "AND ?2 = ?2", 0)
     }
 
-    /// At most `limit` events of `writer`'s log after seq `after`, 0 for
-    /// its start, in seq order: what a reader that keeps its place reads.
-    ///
-    /// # Errors
-    ///
-    /// Fails when SQLite does or a row does not parse.
-    pub fn events_after(
-        &self,
-        writer: WriterId,
-        after: u64,
-        limit: u32,
-    ) -> Result<Vec<Stored>, StoreError> {
-        let after = i64::try_from(after).unwrap_or(i64::MAX);
-
-        self.rows_limited(writer, "AND seq > ?2", after, i64::from(limit))
-    }
-
     /// `writer`'s log up to its first segment of an unsupported format
     /// version, the whole log when it has none (REC-21).
     ///
@@ -649,12 +632,48 @@ impl Store {
         keep: &dyn Fn(EventKind, &Provenance) -> bool,
         visit: &mut dyn FnMut(Stored),
     ) -> Result<(), StoreError> {
+        self.visit_rows(writer, 0, i64::MAX, keep, visit)?;
+
+        Ok(())
+    }
+
+    /// What [`Store::visit_log`] does, of the `limit` events after seq
+    /// `after`, 0 for the log's start, at most: a page of what a reader
+    /// that keeps its place reads. The seq of the page's last event, kept
+    /// or not; none past the log's end.
+    ///
+    /// # Errors
+    ///
+    /// Fails when SQLite does or a kept row does not parse.
+    pub fn visit_page(
+        &self,
+        writer: WriterId,
+        after: u64,
+        limit: u32,
+        keep: &dyn Fn(EventKind, &Provenance) -> bool,
+        visit: &mut dyn FnMut(Stored),
+    ) -> Result<Option<Seq>, StoreError> {
+        let after = i64::try_from(after).unwrap_or(i64::MAX);
+
+        self.visit_rows(writer, after, i64::from(limit), keep, visit)
+    }
+
+    fn visit_rows(
+        &self,
+        writer: WriterId,
+        after: i64,
+        limit: i64,
+        keep: &dyn Fn(EventKind, &Provenance) -> bool,
+        visit: &mut dyn FnMut(Stored),
+    ) -> Result<Option<Seq>, StoreError> {
         refuse_unsupported(&self.conn, writer)?;
         let mut statement = self.conn.prepare(&format!(
-            "{ROW_COLUMNS} FROM events WHERE writer = ?1 ORDER BY seq"
+            "{ROW_COLUMNS} FROM events WHERE writer = ?1 AND seq > ?2 ORDER BY seq LIMIT ?3"
         ))?;
-        let mut rows = statement.query([writer.to_string()])?;
+        let mut rows = statement.query(params![writer.to_string(), after, limit])?;
+        let mut last = None;
         while let Some(r) = rows.next()? {
+            last = seq_of(r.get(0)?);
             let (kind, provenance): (String, String) = (r.get(1)?, r.get(2)?);
             let class = EventKind::parse(&kind).zip(Provenance::parse(&provenance));
             if class.is_none_or(|(kind, provenance)| keep(kind, &provenance)) {
@@ -662,7 +681,7 @@ impl Store {
             }
         }
 
-        Ok(())
+        Ok(last)
     }
 
     fn stored(&self, writer: WriterId, mut row: Row) -> Result<Stored, StoreError> {

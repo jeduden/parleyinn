@@ -436,22 +436,26 @@ fn an_observation_parinn_ingest_recorded_in_the_device_seat_counts_too() {
 }
 
 #[test]
-fn the_first_record_parses_only_what_bears_on_an_end_of_a_device_seat() {
+fn a_record_parses_only_what_bears_on_an_end_of_a_device_seat() {
     let mut held = Held::reported();
+    held.ingest_reported("t");
     let device = held.node.device_writer();
-    let content = json!({"event": at(1, 1).to_string(), "tool_use_id": "c"});
-    let other = event(EventKind::CompletionEvent, content);
-    held.store.append(device, &[other]).unwrap();
-    held.sql(
-        "UPDATE events SET content = 'x' \
-         WHERE kind IN ('certificate_record', 'completion_event')",
-    );
     let mut tracker = Tracker::default();
 
-    let first = held.record(&mut tracker, "s", &mut OsEntropy);
-    let next = held.record(&mut tracker, "s", &mut OsEntropy);
+    // The first record reads the whole log, the next what it gained.
+    for harness_session in ["s", "t"] {
+        let content = json!({"event": at(1, 1).to_string(), "tool_use_id": "c"});
+        let other = event(EventKind::CompletionEvent, content);
+        held.store.append(device, &[other]).unwrap();
+        held.sql(
+            "UPDATE events SET content = 'x' \
+             WHERE kind IN ('certificate_record', 'completion_event')",
+        );
 
-    assert_eq!((first.unwrap(), next.unwrap()), (1, 0));
+        let count = held.record(&mut tracker, harness_session, &mut OsEntropy);
+
+        assert_eq!(count.unwrap(), 1, "{harness_session}");
+    }
 }
 
 #[test]
@@ -620,7 +624,7 @@ fn a_read_that_fails_part_way_goes_on_from_what_it_took() {
     let failed = held.record(&mut tracker, "s", &mut OsEntropy);
 
     assert!(corrupt(&failed), "{failed:?}");
-    assert_eq!(tracker.cost().events_read, 256, "its first page");
+    assert_eq!(tracker.cost().events_read, 299, "all before it");
     held.sql("UPDATE events SET provenance = rtrim(provenance, '?') WHERE seq = 300");
     assert_eq!(held.record(&mut tracker, "s", &mut OsEntropy).unwrap(), 1);
     assert_eq!(tracker.cost().events_read, 301, "each event once");
