@@ -183,7 +183,9 @@ impl Served {
 
         Ok(named.any(|names| {
             names.lines().any(|line| Path::new(line) == path)
-                && names.lines().any(|line| line.starts_with("run seat "))
+                && names
+                    .lines()
+                    .any(|line| line.starts_with("run-seat writer "))
         }))
     }
 

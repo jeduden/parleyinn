@@ -21,10 +21,10 @@ I2, I3, I6, I8 and I10 hold them.
 Design. The ask is a `join_ask` act in this node's device seat in the
 room (OWN-02). It names the room, the run seat its MCP server holds in
 the personal room, and the role, and covers that run seat alone. A server's
-start marker names the run seats it holds, and a run with none there takes
-no ask. The MCP server looks for new asks beside its live ingest. For one
-naming a run seat it holds, it mints a seat key it keeps in memory. One
-transaction records the join request, the join as the new writer's first
+start marker names the run seats whose keys it holds, and a run with none
+there takes no ask. The MCP server looks for new asks beside its live
+ingest. For one naming such a run seat, it mints a seat key it keeps in
+memory. One transaction records the join request, the join as the new writer's first
 event, and the certificate record. The join names the ask and the run's
 personal-room seat. So a run's seats derive from the record, no table keeps
 them, and a join no ask covers adds no seat. `room_join_request` returns

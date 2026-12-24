@@ -233,8 +233,8 @@ fn ask(ctx: &Context, asked: &Join, wait: &Wait, stderr: &mut dyn Write) -> Resu
 }
 
 /// What `asked` names: a room this node has a device seat in, other than
-/// the personal one, and a main agent's run a running MCP server holds a
-/// run seat of, as only that server can record the join.
+/// the personal one, and a main agent's run with a run seat whose key a
+/// running MCP server holds, as only that server can record the join.
 fn checked(taking: &Taking, asked: &Join) -> Result<Named, No> {
     let (room, device_seat) = room(taking, &asked.room)?;
     let mut rows = taking.store.ingested_runs().map_err(AdminError::from)?;
@@ -253,10 +253,10 @@ fn checked(taking: &Taking, asked: &Join) -> Result<Named, No> {
     }
     let Some(personal_room_seat) = served_run_seat(taking, &rows)? else {
         return Err(No::Refused {
-            detail: "refused: no running MCP server holds a run seat of that run",
+            detail: "refused: no running MCP server holds the key of a run seat of that run",
             why: format!(
-                "no running MCP server holds a run seat of run {}, so none could record its join; \
-                 ask again once the run goes on in its harness session",
+                "no running MCP server holds the key of a run seat of run {}, so none could \
+                 record its join; ask again once the run goes on in its harness session",
                 asked.run
             ),
         });
@@ -290,8 +290,8 @@ fn room(taking: &Taking, id: &str) -> Result<(RoomId, WriterId), No> {
 
 /// The newest run seat, of the run recorded in `rows`, whose key a running
 /// MCP server holds: none when none does. A server that started again
-/// ingests the run's transcript, but holds a run seat of the run only
-/// once it goes on.
+/// ingests the run's transcript, but holds the key of a run seat of it
+/// only once the run goes on.
 fn served_run_seat(taking: &Taking, rows: &[IngestedRun]) -> Result<Option<SeatId>, AdminError> {
     let held = capture::held_run_seats(&taking.home);
     let mut writers: Vec<WriterId> = rows.iter().map(|row| row.writer).collect();

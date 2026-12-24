@@ -620,8 +620,9 @@ fn a_rewritten_transcript_whose_purged_lines_keep_their_uuid_is_ingested_live() 
     assert_eq!((rewritten.refused, rewritten.events), (1, 1));
 }
 
-/// A node whose MCP server holds the run seat of [`SESSION`]'s main run,
-/// and the seat this node holds in a room its principal created.
+/// A node whose MCP server holds the key of the run seat of
+/// [`SESSION`]'s main run, and this node's device seat in a room its
+/// principal created.
 struct Asked {
     _dir: TempDir,
     store: Store,

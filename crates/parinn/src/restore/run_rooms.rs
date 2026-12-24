@@ -8,8 +8,8 @@
 //! ambiguity either once the harness started a subagent (INJ-05, PRV-08).
 //!
 //! A subagent's run may compact before ingest has recorded any of it, as
-//! where the MCP server stopped. Its transcript is there by then, so one
-//! the record holds no run of is a candidate run too.
+//! where the MCP server stopped. Its transcript is there by then, so a
+//! subagent's run the record does not hold is a candidate run too.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::ErrorKind;

@@ -189,6 +189,9 @@ pub(crate) struct Running {
     waiting: BTreeSet<PathBuf>,
     asks: join::Asks,
     marker: Option<StartMarker>,
+    /// Whether the start marker could not be written last: audited once,
+    /// until it is.
+    unmarked: bool,
     /// When its run seats' open segments last closed, and how often
     /// they close while it appends (REC-19).
     closed: Instant,
@@ -210,6 +213,7 @@ impl Capture {
             waiting: BTreeSet::new(),
             asks: join::Asks::default(),
             marker: None,
+            unmarked: false,
             closed: now_instant(),
             close_every: SEGMENT_EVERY,
         };
@@ -384,7 +388,7 @@ impl Running {
         for path in &transcripts {
             self.transcripts.entry(path.clone()).or_insert(0);
         }
-        self.leave_marker(&transcripts);
+        self.leave_start_marker(&transcripts);
         // Each read leaves its ingest marker at the time it reads (ADM-09),
         // and holds a fork's line only for a transcript another server
         // holds a session binding for (REC-04).
@@ -413,7 +417,7 @@ impl Running {
             }
             self.read_line_fields(path);
         }
-        self.leave_marker(&transcripts);
+        self.leave_start_marker(&transcripts);
         self.take_up_asks();
         if self.closed.elapsed() >= self.close_every {
             self.close_segments();
@@ -422,16 +426,31 @@ impl Running {
     }
 
     /// Leaves the start marker anew unless it names each of `transcripts`
-    /// and each run seat whose key this server holds already.
-    fn leave_marker(&mut self, transcripts: &[PathBuf]) {
+    /// and each run seat whose key this server holds already. One that
+    /// cannot be written is audited once until one is (I6).
+    fn leave_start_marker(&mut self, transcripts: &[PathBuf]) {
         let run_seats = self.seats.runs().into_iter().map(|(_, writer)| writer);
         let named = Named {
             transcripts: transcripts.to_vec(),
             run_seats: run_seats.collect(),
         };
         let left = self.marker.as_ref().map(|m| &m.named);
-        if !left.unwrap_or(&Named::default()).names_all_of(&named) {
-            self.marker = StartMarker::leave(&self.capture.home, named, self.marker.take());
+        if left.unwrap_or(&Named::default()).names_all_of(&named) {
+            return;
+        }
+        match StartMarker::leave(&self.capture.home, named, self.marker.take()) {
+            Ok(marker) => {
+                self.marker = Some(marker);
+                self.unmarked = false;
+            }
+            Err(Unwritten { old, why }) => {
+                self.marker = old;
+                if !std::mem::replace(&mut self.unmarked, true) {
+                    let why = why.to_string();
+                    tracing::warn!(error = why.as_str(), "write the start marker");
+                    self.audit(&UNMARKED);
+                }
+            }
         }
     }
 
@@ -743,6 +762,13 @@ fn now_instant() -> Instant {
     Instant::now()
 }
 
+const UNMARKED: Occurrence = Occurrence::Degraded {
+    kind: Kind::Failed,
+    counter: Counter::LiveIngestFailed,
+    operation: "mcp",
+    detail: "the MCP server's start marker could not be written; the next read tries again",
+};
+
 /// The MCP server's start marker: a file of what it names, locked while
 /// the server runs.
 #[derive(Debug)]
@@ -752,13 +778,21 @@ struct StartMarker {
     _file: fs::File,
 }
 
+/// A start marker that could not be written: the one left before, if
+/// any, and why.
+#[derive(Debug)]
+struct Unwritten {
+    old: Option<StartMarker>,
+    why: io::Error,
+}
+
 impl StartMarker {
     /// A start marker in `home` naming `named`, written anew in place of
-    /// `old`; none, with `old` kept, when it cannot be.
-    fn leave(home: &Home, named: Named, old: Option<Self>) -> Option<Self> {
+    /// `old`.
+    fn leave(home: &Home, named: Named, old: Option<Self>) -> Result<Self, Unwritten> {
         let path = match &old {
             Some(marker) => marker.path.clone(),
-            None => new_marker_path(home).ok()?,
+            None => new_marker_path(home).map_err(|why| Unwritten { old: None, why })?,
         };
         let staged = path.with_extension("staged");
         let written = write_owner_only(&staged, &named.text()).and_then(|()| {
@@ -768,14 +802,14 @@ impl StartMarker {
             Ok(file)
         });
         match written {
-            Ok(file) => Some(Self {
+            Ok(file) => Ok(Self {
                 path,
                 named,
                 _file: file,
             }),
-            Err(_) => {
+            Err(why) => {
                 let _ = fs::remove_file(&staged);
-                old
+                Err(Unwritten { old, why })
             }
         }
     }

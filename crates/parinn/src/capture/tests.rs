@@ -69,6 +69,7 @@ impl Fixture {
             waiting: BTreeSet::new(),
             asks: join::Asks::default(),
             marker: None,
+            unmarked: false,
             closed: now_instant(),
             close_every: SEGMENT_EVERY,
         }
@@ -528,9 +529,9 @@ fn a_start_marker_rewritten_keeps_its_path_and_one_it_cannot_write_keeps_the_old
     assert_eq!(std::fs::read_to_string(&path).unwrap().lines().count(), 2);
 
     std::fs::remove_dir_all(f.home.root().join(MARKERS)).unwrap();
-    let kept = StartMarker::leave(&f.home, naming(&[f.main()]), Some(second)).unwrap();
-    assert_eq!(kept.path, path);
-    assert!(StartMarker::leave(&f.home, naming(&[]), None).is_some());
+    let unwritten = StartMarker::leave(&f.home, naming(&[f.main()]), Some(second)).unwrap_err();
+    assert_eq!(unwritten.old.unwrap().path, path);
+    assert!(StartMarker::leave(&f.home, naming(&[]), None).is_ok());
 }
 
 #[test]

@@ -211,7 +211,8 @@ pub enum Counter {
     /// and the call was refused (PRV-14).
     ToolCallRunAmbiguous,
     /// The MCP server failed to ingest a transcript of its harness
-    /// session; the next read tries again (REC-13, I6).
+    /// session, or to write its start marker; the next read tries again
+    /// (REC-13, I6).
     LiveIngestFailed,
     /// A search ran past its deadline and was cancelled (SEC-04).
     QueryCancelled,

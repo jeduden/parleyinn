@@ -559,8 +559,8 @@ fn a_block_over_its_limit_is_noted_once_as_failed_and_the_answer_is_kept() {
 }
 
 /// The restore block of the harness session [`runs::SESSION`] at `at`,
-/// and how many pins it omits as only some candidate run qualifies for
-/// them.
+/// and how many pins it omits as they qualify for only some candidate
+/// runs.
 fn block_at(runs: &runs::Runs, at: At) -> (String, usize) {
     let session = Some(runs::SESSION);
     let built = build(&runs.store, &runs.node, &runs.sources(), at, session).unwrap();
@@ -616,7 +616,7 @@ fn an_ambiguous_compaction_names_the_pins_of_a_room_only_some_run_joined() {
     let (block, ambiguous) = block_at(&runs, At::Start);
     assert!(block.contains("staging") && ambiguous == 0, "{block}");
 
-    // Once every candidate run qualifies for it, it restores again.
+    // Once it qualifies for every candidate run, it restores again.
     runs.join(&subagent, &room);
     let (block, ambiguous) = block_at(&runs, At::Compaction);
     assert!(block.contains("staging") && ambiguous == 0, "{block}");

@@ -10,7 +10,7 @@ use record::id::WriterId;
 
 /// What the line of a run seat begins with, before its writer's id. A
 /// transcript's line is an absolute path, so it never begins so.
-const RUN_SEAT: &str = "run seat ";
+const RUN_SEAT: &str = "run-seat writer ";
 
 /// What a start marker names.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -35,15 +35,14 @@ impl Named {
         named
     }
 
-    /// The text of a start marker naming this.
+    /// The text of a start marker naming this. A transcript whose path
+    /// holds a line break is left out: its lines would name others.
     pub(super) fn text(&self) -> String {
-        let transcripts = self
-            .transcripts
-            .iter()
-            .map(|t| format!("{}\n", t.display()));
-        let run_seats = self.run_seats.iter().map(|w| format!("{RUN_SEAT}{w}\n"));
+        let transcripts = self.transcripts.iter().map(|t| t.display().to_string());
+        let named = transcripts.filter(|path| !path.contains('\n'));
+        let run_seats = self.run_seats.iter().map(|w| format!("{RUN_SEAT}{w}"));
 
-        transcripts.chain(run_seats).collect()
+        named.chain(run_seats).map(|line| line + "\n").collect()
     }
 
     /// Whether this names all that `other` does.

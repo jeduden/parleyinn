@@ -14,17 +14,18 @@ summary: >-
 
 - `parinn run join <run> <room>` (§9.5) records the ask at a terminal and says
   it covers the branches the room names later. It refuses a subagent's run, and
-  one no running MCP server holds a run seat of, which the server's start marker
-  now names. Each refusal, and a wait with no join, is audited and counted.
+  one with no run seat whose key a running MCP server holds, which the server's
+  start marker now names. Each refusal, and a wait with no join, is audited and
+  counted.
 - The run's MCP server records the join request, the join and the seat's
   certificate record together (LANE-23). A run's seats derive from the record,
   and a join no ask covers adds no seat.
 - `room_join_request` gives the seat id, or is refused, audited and counted as
   `join_refused`. Recall reaches the rooms a run joined (RCL-05).
 - A restore block names the run's rooms and holds their pins (PIN-10). After a
-  compaction it holds those that qualify for every candidate run, a subagent
-  ingest has not recorded included, and names and counts the others, as
-  `restore_run_ambiguous` (INJ-05).
+  compaction it holds those that qualify for every candidate run, that of a
+  subagent ingest has not recorded included, and names and counts the others,
+  as `restore_run_ambiguous` (INJ-05).
 - `e2e_room` proves the join, the restore and the ambiguous compaction on the
   built core.
 

@@ -254,7 +254,7 @@ fn a_run_seat_is_named_in_the_start_marker_once_the_server_holds_its_key() {
 }
 
 #[test]
-fn a_start_marker_that_could_not_be_left_is_left_at_the_next_poll() {
+fn a_start_marker_that_could_not_be_written_is_counted_once_and_written_at_a_later_poll() {
     let f = Fixture::new();
     std::fs::write(f.main(), line(1, None)).unwrap();
     f.bind(SESSION, &f.main(), HARNESS);
@@ -263,11 +263,14 @@ fn a_start_marker_that_could_not_be_left_is_left_at_the_next_poll() {
     std::fs::write(&markers, "no directory").unwrap();
     running.bind();
     running.poll();
+    running.poll();
     assert_eq!(held_run_seats(&f.home), []);
+    assert_eq!(f.counted(), ["live_ingest_failed"], "counted once");
 
     std::fs::remove_file(&markers).unwrap();
     running.poll();
 
     assert_eq!(held_run_seats(&f.home), held_by(&running));
     assert_eq!(crate::capture::served(&f.home), [f.main()]);
+    assert_eq!(f.counted().len(), 1);
 }

@@ -23,9 +23,9 @@ const SESSION: &str = "5e55a0de-0000-4000-8000-0000000000e1";
 /// A line of a transcript.
 const LINE: &str = "{\"type\":\"atis-latch\",\"atis\":\"\"}\n";
 
-/// A run whose MCP server is the test itself: it holds the run's run
-/// seat, and the lock of the start marker naming its transcript and that
-/// run seat.
+/// A run whose MCP server is the test itself: it holds the key of the
+/// run's run seat, and the lock of the start marker naming its transcript
+/// and that run seat.
 struct Served {
     p: Process,
     seats: RefCell<RunSeats>,
@@ -59,7 +59,7 @@ fn marker_of(p: &Process) -> PathBuf {
 }
 
 /// Leaves in `p`'s home the start marker of an MCP server that ingests
-/// `path` and holds the run seats `seats`, in place of any left before.
+/// `path` and holds the keys of `seats`, in place of any left before.
 /// The file holds its lock, as a running server's does.
 fn leave_marker(p: &Process, path: &Path, seats: &RunSeats) -> File {
     let marker = marker_of(p);
@@ -69,7 +69,7 @@ fn leave_marker(p: &Process, path: &Path, seats: &RunSeats) -> File {
     let _ = std::fs::remove_file(&marker);
     let mut names = format!("{}\n", path.display());
     for (_, writer) in seats.runs() {
-        names.push_str(&format!("run seat {writer}\n"));
+        names.push_str(&format!("run-seat writer {writer}\n"));
     }
     std::fs::write(&marker, names).unwrap();
     crate::tests::set_mode(&marker, 0o600);
@@ -351,14 +351,14 @@ fn an_ask_for_a_run_no_running_server_holds_a_run_seat_of_is_refused() {
         let (code, _, err) = s.join(&[SESSION, &s.room], true);
         assert_eq!(code, EXIT_FAILURE);
         let why = format!(
-            "no running MCP server holds a run seat of run {SESSION}, so none could record its \
-             join; ask again once the run goes on in its harness session"
+            "no running MCP server holds the key of a run seat of run {SESSION}, so none could \
+             record its join; ask again once the run goes on in its harness session"
         );
         assert!(err.contains(&why), "{err}");
     };
 
-    // A server that started again ingests the transcript, but holds a run
-    // seat of its run only once that run goes on (SEC-10).
+    // A server that started again ingests the transcript, but holds the
+    // key of a run seat only once its run goes on (SEC-10).
     let path = transcript(&s.p.dir, None);
     s.marker = leave_marker(&s.p, &path, &RunSeats::default());
     refused(&s);
@@ -366,7 +366,7 @@ fn an_ask_for_a_run_no_running_server_holds_a_run_seat_of_is_refused() {
     std::fs::remove_file(marker_of(&s.p)).unwrap();
     refused(&s);
 
-    let unserved = "refused: no running MCP server holds a run seat of that run";
+    let unserved = "refused: no running MCP server holds the key of a run seat of that run";
     assert_eq!(refused_details(&s.p), [unserved; 2]);
     assert!(s.asks().is_empty());
 }
@@ -407,7 +407,7 @@ fn an_ask_for_a_run_only_parinn_ingest_recorded_is_refused() {
     let (code, _, err) = s.join(&["other", &s.room], true);
 
     assert_eq!(code, EXIT_FAILURE);
-    assert!(err.contains("holds a run seat of run other,"), "{err}");
+    assert!(err.contains("the key of a run seat of run other,"), "{err}");
     assert!(s.asks().is_empty());
 }
 

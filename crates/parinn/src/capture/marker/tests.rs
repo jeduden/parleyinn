@@ -29,7 +29,7 @@ fn a_start_marker_names_each_transcript_and_run_seat_on_a_line_of_its_own() {
     assert_eq!(
         text,
         format!(
-            "/t/a.jsonl\n/t/b.jsonl\nrun seat {}\nrun seat {}\n",
+            "/t/a.jsonl\n/t/b.jsonl\nrun-seat writer {}\nrun-seat writer {}\n",
             writers[0], writers[1]
         )
     );
@@ -40,9 +40,21 @@ fn a_start_marker_names_each_transcript_and_run_seat_on_a_line_of_its_own() {
 
 #[test]
 fn a_line_that_names_no_run_seat_names_a_transcript() {
-    let read = Named::read("run seat 12\n/t/run seat a.jsonl\n");
+    let lines = ["run-seat writer 12", "/t/run-seat writer a.jsonl"];
 
-    assert_eq!(read, named(&["run seat 12", "/t/run seat a.jsonl"], &[]));
+    let read = Named::read(&lines.join("\n"));
+
+    assert_eq!(read, named(&lines, &[]));
+}
+
+#[test]
+fn a_transcript_whose_path_holds_a_line_break_is_left_out_as_it_would_name_more() {
+    let writer = WriterId::derive(&[1; 32]);
+    let two = format!("/t/a\nrun-seat writer {writer}\n.jsonl");
+
+    let text = named(&[&two, "/t/b.jsonl"], &[]).text();
+
+    assert_eq!(text, "/t/b.jsonl\n");
 }
 
 #[test]
