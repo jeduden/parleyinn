@@ -49,7 +49,7 @@ pub fn check_in(
     keys: &dyn KeyStore,
     store: &Store,
 ) -> Result<Option<KeptRecoveryKey>, AdminError> {
-    if home.staged().exists() || store.seats()?.is_empty() {
+    if home.staged().exists() || store.seat_count()? == 0 {
         return Ok(None);
     }
     let committed = committed(&Node::find_in(keys, store)?, store)?;

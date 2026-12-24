@@ -62,7 +62,7 @@ pub(crate) fn opened_acts(home: &Home) -> Result<(Option<Store>, Vec<Recorded>),
 /// The principal acts `store`, `home`'s open store, holds; none before
 /// the node's first start finished.
 pub(crate) fn acts_in(home: &Home, store: &Store) -> Result<Vec<Recorded>, String> {
-    if home.staged().exists() || store.seats().map_err(|e| e.to_string())?.is_empty() {
+    if home.staged().exists() || store.seat_count().map_err(|e| e.to_string())? == 0 {
         return Ok(Vec::new());
     }
     let node = Node::find(home, store).map_err(|e| e.to_string())?;

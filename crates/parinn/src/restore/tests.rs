@@ -8,6 +8,9 @@ use super::*;
 use crate::tests::unread_acts::{counted, with_an_unread_act_of_a_replaced_seat};
 use crate::tests::{DEV, Process};
 use administration::act;
+use record::event::{EventKind, Provenance};
+use record::id::{RoomId, SeatId, WriterId};
+use store::{CommitmentKey, NewEvent, StoredSeat};
 
 #[test]
 fn the_answer_is_the_harness_s_session_start_output_carrying_the_block() {
@@ -403,23 +406,27 @@ fn only_a_run_seat_of_the_personal_room_is_history_and_only_once_it_holds_an_eve
     let run = node
         .certify_ingest_seat(&home, &mut store, &mut entropy)
         .unwrap();
-    let room = node.personal_room();
-    let device = store
-        .seats()
-        .unwrap()
-        .into_iter()
-        .find(|s| s.writer == node.device_writer())
-        .unwrap();
     let elsewhere = StoredSeat {
+        writer: WriterId::derive(&[1; 32]),
+        seat: SeatId::derive(&RoomId::derive(&[0; 32], &[0; 16]), &[1; 32]),
         room: RoomId::derive(&[0; 32], &[0; 16]),
         ..run.clone()
     };
+    store.add_seat(&elsewhere).unwrap();
+    let event = |n: u8| NewEvent {
+        kind: EventKind::UnparsedLine,
+        provenance: Provenance::Unparsed,
+        content: serde_json::json!({"text": "hi"}),
+        commitment_key: CommitmentKey::from_bytes([n; 32]),
+        transcript_timestamp: None,
+    };
 
-    assert!(counts_as_history(&run, room));
-    assert!(!counts_as_history(&device, room));
-    assert!(!counts_as_history(&elsewhere, room));
-    // The run seat holds no event yet.
+    // The device seat holds events, and the run seat none yet.
     assert!(!has_history(&store, &node).unwrap());
+    store.append(elsewhere.writer, &[event(1)]).unwrap();
+    assert!(!has_history(&store, &node).unwrap());
+    store.append(run.writer, &[event(2)]).unwrap();
+    assert!(has_history(&store, &node).unwrap());
 }
 
 #[test]
