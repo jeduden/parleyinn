@@ -7,7 +7,8 @@
 //! the log cannot take the entry with the whole path as it is, which it
 //! cannot when redaction would change it (SEC-08). A backup that fails
 //! is removed, and the log then says so. Every failure is audited and
-//! counted (I6).
+//! counted (I6), except where there is no home, as none is made to count
+//! it in, or where the home is refused, as nothing is written in it.
 
 use std::error::Error;
 use std::fmt;
@@ -141,8 +142,8 @@ pub(crate) fn backup(
 
 /// Writes the backup `asked` for, checks it and says where it is.
 fn create(ctx: &Context, asked: &Asked, stdout: &mut dyn Write, stderr: &mut dyn Write) -> u8 {
-    let (home, store, key) = match source(ctx, stderr) {
-        Ok(source) => source,
+    let (home, store, key) = match opened(ctx, stderr) {
+        Ok(opened) => opened,
         Err(code) => return code,
     };
     let dest = match backup::destination(&home, &asked.dir) {
@@ -183,16 +184,19 @@ fn create(ctx: &Context, asked: &Asked, stdout: &mut dyn Write, stderr: &mut dyn
 
 /// The home, its store and the device key a copy is checked against, or
 /// the exit code of the failure it reported.
-fn source(ctx: &Context, stderr: &mut dyn Write) -> Result<(Home, Store, PublicKey), u8> {
+fn opened(ctx: &Context, stderr: &mut dyn Write) -> Result<(Home, Store, PublicKey), u8> {
     let home = ctx.home().map_err(|e| failed(OP, &e, stderr))?;
     if !home.store().exists() {
         let missing = format!("no store at {}", home.store().display());
-        return Err(failed(OP, &missing, stderr));
+        return Err(nothing(ctx, &home, &missing, stderr));
     }
-    let store = Store::open(&home.store()).map_err(|e| store_failed(ctx, OP, &e, stderr))?;
+    let store = Store::open(&home.store()).map_err(|e| {
+        count(ctx, Kind::Failed, "the store could not be opened", stderr);
+        store_failed(ctx, OP, &e, stderr)
+    })?;
     match verifying_key(&home, &store) {
         Ok(Some((key, _))) => Ok((home, store, key)),
-        Ok(None) => Err(failed(OP, &"the store holds no record yet", stderr)),
+        Ok(None) => Err(nothing(ctx, &home, "the store holds no record yet", stderr)),
         Err(e) => {
             count(
                 ctx,
@@ -203,6 +207,16 @@ fn source(ctx: &Context, stderr: &mut dyn Write) -> Result<(Home, Store, PublicK
             Err(failed(OP, &e, stderr))
         }
     }
+}
+
+/// Reports, as `why` says it, that `home` has no record to back up,
+/// counted where there is a home: none is made to count it in.
+fn nothing(ctx: &Context, home: &Home, why: &str, stderr: &mut dyn Write) -> u8 {
+    if home.root().exists() {
+        count(ctx, Kind::Rejected, "there is no record to back up", stderr);
+    }
+
+    failed(OP, &why, stderr)
 }
 
 /// Writes the store into `dest`, then the audit log as far as it reached

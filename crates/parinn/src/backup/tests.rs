@@ -149,7 +149,7 @@ fn a_path_the_audit_log_cannot_hold_as_it_is_is_refused_and_not_recorded() {
 }
 
 #[test]
-fn a_home_with_no_store_has_nothing_to_back_up() {
+fn a_home_that_is_not_there_has_nothing_to_back_up_and_is_not_made() {
     let p = Process::new();
 
     let (code, _, err) = create_in(&p, &target(&p), &[]);
@@ -157,12 +157,31 @@ fn a_home_with_no_store_has_nothing_to_back_up() {
     assert_eq!(code, EXIT_FAILURE);
     assert!(err.contains("no store at"), "{err}");
     assert!(!target(&p).exists());
+    assert!(!p.parinn_home().exists());
 }
 
+/// SEC-02: a home others can read is refused, its audit log with it.
+#[cfg(unix)]
 #[test]
-fn a_store_with_no_record_has_nothing_to_back_up() {
+fn a_home_that_is_refused_is_said_and_nothing_is_written_in_it() {
     let p = recorded();
-    let home = p.parinn_home();
+    let before = entries(&p);
+    crate::tests::set_mode(&p.parinn_home(), 0o755);
+
+    let (code, _, err) = create_in(&p, &target(&p), &[]);
+
+    assert_eq!(code, EXIT_FAILURE);
+    assert!(
+        err.contains("the home wants owner-only permissions"),
+        "{err}"
+    );
+    assert_eq!(err.lines().count(), 1, "{err}");
+    assert_eq!(entries(&p), before);
+    assert!(!target(&p).exists());
+}
+
+/// Takes the store and what goes with it out of `p`'s home.
+fn empty(p: &Process) {
     for name in [
         "store.db",
         "store.db-wal",
@@ -170,19 +189,45 @@ fn a_store_with_no_record_has_nothing_to_back_up() {
         "search_index",
         "keys",
     ] {
-        let path = home.join(name);
+        let path = p.parinn_home().join(name);
         if path.is_dir() {
             fs::remove_dir_all(&path).unwrap();
         } else if path.exists() {
             fs::remove_file(&path).unwrap();
         }
     }
-    Store::open(&home.join("store.db")).unwrap();
+}
+
+#[test]
+fn a_home_with_no_record_has_nothing_to_back_up_which_is_counted() {
+    let p = recorded();
+    empty(&p);
+
+    let (no_store, _, first) = create_in(&p, &target(&p), &[]);
+    Store::open(&p.parinn_home().join("store.db")).unwrap();
+    let (no_record, _, second) = create_in(&p, &target(&p), &[]);
+
+    assert_eq!((no_store, no_record), (EXIT_FAILURE, EXIT_FAILURE));
+    assert!(first.contains("no store at"), "{first}");
+    assert!(second.contains("holds no record yet"), "{second}");
+    assert_eq!(failures(&p), ["there is no record to back up"; 2]);
+    assert!(!target(&p).exists());
+}
+
+#[test]
+fn a_store_that_does_not_open_is_counted_and_nothing_is_written() {
+    let p = recorded();
+    empty(&p);
+    let store = p.parinn_home().join("store.db");
+    fs::write(&store, "no database").unwrap();
+    #[cfg(unix)]
+    crate::tests::set_mode(&store, 0o600);
 
     let (code, _, err) = create_in(&p, &target(&p), &[]);
 
-    assert_eq!(code, EXIT_FAILURE);
-    assert!(err.contains("holds no record yet"), "{err}");
+    assert_eq!(code, EXIT_FAILURE, "{err}");
+    assert_eq!(failures(&p), ["the store could not be opened"]);
+    assert!(!target(&p).exists());
 }
 
 #[test]
@@ -262,7 +307,7 @@ fn a_copy_that_was_changed_or_is_missing_does_not_pass() {
     drop(db);
     let refused = |dir: &Path| {
         p.with_context(&DEV, |ctx| {
-            let (_, _, key) = source(ctx, &mut Vec::new()).unwrap();
+            let (_, _, key) = opened(ctx, &mut Vec::new()).unwrap();
             checked(ctx, dir, &key).unwrap_err()
         })
     };
