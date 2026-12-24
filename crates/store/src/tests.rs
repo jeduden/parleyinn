@@ -309,8 +309,10 @@ fn seats_are_kept_by_writer() {
         certificate: json!({"any": "value"}),
     };
 
+    assert_eq!(store.seat_count().unwrap(), 0);
     store.add_seat(&seat).unwrap();
 
+    assert_eq!(store.seat_count().unwrap(), 1);
     assert_eq!(store.seat(writer(1)).unwrap(), Some(seat.clone()));
     assert_eq!(store.seat(writer(2)).unwrap(), None);
     assert_eq!(store.seats().unwrap(), std::slice::from_ref(&seat));

@@ -467,6 +467,17 @@ impl Store {
         self.seat_rows("WHERE ?1 = ?1", "")
     }
 
+    /// How many seats the store holds, with none of them parsed.
+    ///
+    /// # Errors
+    ///
+    /// Fails when SQLite does.
+    pub fn seat_count(&self) -> Result<i64, StoreError> {
+        Ok(self
+            .conn
+            .query_row("SELECT count(*) FROM seats", [], |r| r.get(0))?)
+    }
+
     fn seat_rows(&self, filter: &str, arg: &str) -> Result<Vec<StoredSeat>, StoreError> {
         let mut statement = self.conn.prepare(&format!(
             "SELECT writer, seat, room, certificate FROM seats {filter} ORDER BY writer"

@@ -5,6 +5,8 @@
 
 use administration::AdminError;
 use administration::act::capture_is_on_in;
+use administration::home::Home;
+use administration::node::Node;
 use record::id::{Seq, WriterId};
 use store::Store;
 
@@ -20,6 +22,13 @@ pub(super) struct CaptureState {
 /// What a round read.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct LastRead {
+    /// The writer of the device seat whose acts it read.
+    device: WriterId,
+    /// How many seats the store held then: a node identity change adds a
+    /// device seat (REC-24), so the node is looked for again only once that
+    /// number changed. None while a start was not finished, whose device
+    /// key may not be in place yet.
+    seats: Option<i64>,
     /// The last event the device seat's log held then: a round comes every
     /// 100 ms, so the acts are read again only once that log grew.
     to: Option<Seq>,
@@ -34,23 +43,58 @@ impl CaptureState {
         self.last.is_none_or(|last| last.off)
     }
 
-    /// What a round reads in `store`, by the acts in `device`'s writer. Its
-    /// log's end is read before its acts: an act taken between the two is
-    /// read again next time, never missed.
+    /// What a round reads in `store`, by the acts in the current device
+    /// seat of `home`'s node, whose writer was `started_with` when the
+    /// server started. That log's end is read before its acts: an act taken
+    /// between the two is read again next time, never missed.
     ///
     /// # Errors
     ///
-    /// Fails when the log or an act the state needs does not read.
-    pub(super) fn read(&self, store: &Store, device: WriterId) -> Result<LastRead, AdminError> {
+    /// Fails when the seats, the log or an act the state needs does not
+    /// read.
+    pub(super) fn read(
+        &self,
+        home: &Home,
+        store: &Store,
+        started_with: WriterId,
+    ) -> Result<LastRead, AdminError> {
+        let (device, seats) = self.device(home, store, started_with)?;
         let to = store.head(device)?;
-        if let Some(last) = self.last.filter(|last| last.to == to) {
-            return Ok(last);
-        }
+        let same = |last: &LastRead| last.device == device && last.to == to;
+        let off = match self.last.filter(same) {
+            Some(last) => last.off,
+            None => !capture_is_on_in(store, device)?,
+        };
 
         Ok(LastRead {
+            device,
+            seats,
             to,
-            off: !capture_is_on_in(store, device)?,
+            off,
         })
+    }
+
+    /// The current device seat's writer, and the number of seats it holds
+    /// for. Where the node is not found, as once its device key is gone, the
+    /// writer known last stands. A start records its new device seat before
+    /// it places the device key, so while one is staged the number is left
+    /// out and the next round looks again.
+    fn device(
+        &self,
+        home: &Home,
+        store: &Store,
+        started_with: WriterId,
+    ) -> Result<(WriterId, Option<i64>), AdminError> {
+        let seats = store.seat_count()?;
+        if let Some(last) = self.last.filter(|last| last.seats == Some(seats)) {
+            return Ok((last.device, last.seats));
+        }
+        // Read before the device key: a start clears it once that is placed.
+        let staged = home.staged().exists();
+        let known = self.last.map_or(started_with, |last| last.device);
+        let device = Node::find(home, store).map_or(known, |node| node.device_writer());
+
+        Ok((device, (!staged).then_some(seats)))
     }
 
     /// Keeps what a round read. Where it could not, what was read last

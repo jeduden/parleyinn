@@ -171,8 +171,8 @@ pub(crate) struct Capture {
     pub(crate) inputs: ingest::Inputs,
     /// The server's own harness process, whose session bindings it takes.
     pub(crate) harness: Option<u32>,
-    /// The writer of this node's device seat, whose acts turn capture off
-    /// and on (ADM-02).
+    /// The writer of this node's device seat as the server started: the
+    /// current one's acts turn capture off and on (ADM-02).
     pub(crate) device: WriterId,
     /// The OS user's home directory, above which no repository is looked
     /// for (LANE-02).
@@ -270,7 +270,9 @@ impl Running {
         let threshold = self.capture.inputs.payload.payload_threshold;
         match Store::open(&self.capture.home.store()) {
             Ok(store) => {
-                let read = self.state.read(&store, self.capture.device);
+                let read = self
+                    .state
+                    .read(&self.capture.home, &store, self.capture.device);
                 (Some(store.with_payload_threshold(threshold)), read)
             }
             Err(e) => (None, Err(e.into())),

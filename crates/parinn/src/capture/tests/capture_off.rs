@@ -4,6 +4,7 @@
 
 use administration::act::{Act, record};
 use administration::node::Node;
+use administration::node_identity::IdentitySource;
 use record::event::{EventKind, Provenance};
 
 use super::*;
@@ -12,7 +13,10 @@ use crate::tests::{DEV, Process, log_with, logged_lines, store_sql};
 /// A fixture whose node started, and its server's live ingest, which
 /// reads that node's acts.
 fn started() -> (Fixture, Node, Running) {
-    let f = Fixture::new();
+    let mut f = Fixture::new();
+    let id = f.dir.path().join("machine-id");
+    std::fs::write(&id, "first").unwrap();
+    f.home = f.home.with_identity(IdentitySource::Files(vec![id]));
     let mut store = Store::open(&f.home.store()).unwrap();
     let node = Node::open(&f.home, &mut store, &mut OsEntropy).unwrap();
     let mut running = f.running(Some(HARNESS), None);
@@ -77,6 +81,32 @@ fn once_capture_is_off_a_running_server_records_nothing_more_and_serves_no_run()
         [f.main()],
         "its start marker still says what it resumes (ADM-09)"
     );
+}
+
+/// REC-24: a node identity change starts a new device seat, in which a
+/// later `parinn uninstall` turns capture off; a server that runs since
+/// before the change stops too.
+#[test]
+fn a_server_running_since_before_a_node_identity_change_stops_once_capture_is_off() {
+    let (f, before, mut running) = started();
+    write_lines(&f, 1..=1);
+    f.bind(SESSION, &f.main(), HARNESS);
+    running.look();
+    std::fs::write(f.dir.path().join("machine-id"), "second").unwrap();
+    let mut store = Store::open(&f.home.store()).unwrap();
+    let node = Node::open(&f.home, &mut store, &mut OsEntropy).unwrap();
+    assert_ne!(node.device_writer(), before.device_writer());
+    write_lines(&f, 1..=2);
+    running.look();
+    assert_eq!(recorded(&f), [1, 2], "capture is still on");
+
+    take(&f, &node, &Act::CaptureOff);
+    write_lines(&f, 1..=3);
+    running.look();
+    running.look();
+
+    assert_eq!(recorded(&f), [1, 2]);
+    assert!(!serves_a_run(&f));
 }
 
 #[test]
