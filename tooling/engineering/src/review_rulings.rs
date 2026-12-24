@@ -250,9 +250,9 @@ fn own_outcome_problems(outcome: &ReviewOutcome) -> Vec<String> {
     vec!["a ruling settled the finding on an agent that did not run, which no reviewing agent raised".to_owned()]
 }
 
-/// What is wrong with when the review job of `workflow`, as its file
-/// states it, collects the stakeholder's comments: before it hands the
-/// review the rulings among them.
+/// What is wrong with the order of the review job's steps in `workflow`,
+/// the file as it stands: it must collect the stakeholder's comments
+/// before it hands the review the rulings among them.
 fn collecting_problems(workflow: &str) -> Vec<String> {
     let before = workflow.split(RULINGS).next().unwrap_or_default();
     if before.contains(COLLECTS) {

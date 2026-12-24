@@ -64,8 +64,8 @@ fn review(login: &str, body: &Value, at: u32) -> Value {
 }
 
 /// Runs the script `script` of `checkout` in `work`, also the runner's
-/// temporary directory, with `env` and the programs [`stand_in`] put
-/// there.
+/// temporary directory unless `env` names another, with `env` and the
+/// programs [`stand_in`] put there.
 pub(crate) fn run(
     checkout: &Checkout,
     work: &Path,
