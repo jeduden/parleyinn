@@ -1,0 +1,267 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use record::commitment::CommitmentKey;
+use record::event::{EventKind, Provenance};
+use rusqlite::types::Value as Sql;
+use serde_json::json;
+use testkit::TempDir;
+
+use super::*;
+use crate::{Erase, RoomId, SeatId};
+
+mod long_lines;
+mod refused;
+
+/// The payload threshold of the stores here, unless a test names one.
+const THRESHOLD: usize = 64;
+
+/// The writer of the device seat that records a backup restore.
+fn device() -> WriterId {
+    writer(9)
+}
+
+fn writer(n: u8) -> WriterId {
+    WriterId::derive(&[n; 32])
+}
+
+fn seq(n: u64) -> Seq {
+    Seq::new(n).unwrap()
+}
+
+/// A seat of `writer` in the room of the byte `room`.
+fn seat(writer: WriterId, room: u8) -> StoredSeat {
+    let room = RoomId::derive(&[room; 32], &[room; 16]);
+    StoredSeat {
+        writer,
+        seat: SeatId::derive(&room, writer.digest().as_bytes()),
+        room,
+        certificate: json!({"writer": writer.to_string()}),
+    }
+}
+
+/// A transcript line of `text` under the commitment key of the byte
+/// `key`, which names its payload.
+fn line(text: &str, key: u8) -> NewEvent {
+    NewEvent {
+        kind: EventKind::TranscriptLine,
+        provenance: Provenance::Web,
+        content: json!({"line": key, "text": text}),
+        commitment_key: CommitmentKey::from_bytes([key; 32]),
+        transcript_timestamp: Some(format!("2026-01-01T00:00:{:02}Z", key % 60)),
+    }
+}
+
+/// A text whose line goes to the payload store.
+fn long(word: &str) -> String {
+    format!("{word} ").repeat(THRESHOLD)
+}
+
+/// An event the device seat records of a backup restore.
+fn recorded(key: u8) -> NewEvent {
+    NewEvent {
+        kind: EventKind::PrincipalAct,
+        provenance: Provenance::Structural,
+        content: json!({"act": key}),
+        commitment_key: CommitmentKey::from_bytes([key; 32]),
+        transcript_timestamp: None,
+    }
+}
+
+/// The store in the directory `name` of `dir`, made when missing.
+fn open(dir: &TempDir, name: &str) -> Store {
+    let home = dir.path().join(name);
+    fs::create_dir_all(&home).unwrap();
+
+    Store::open(&home.join("store.db"))
+        .unwrap()
+        .with_payload_threshold(THRESHOLD)
+}
+
+/// A home with its device seat, which has recorded one event.
+fn home(dir: &TempDir) -> Store {
+    let mut store = open(dir, "home");
+    store.add_seat(&seat(device(), 9)).unwrap();
+    store.append(device(), &[recorded(90)]).unwrap();
+    store
+}
+
+/// A copy of `source`, open for reading alone, in the directory `name`
+/// of `dir`.
+fn copy_of(dir: &TempDir, source: &Store, name: &str) -> Store {
+    let dest = dir.path().join(name);
+    fs::create_dir(&dest).unwrap();
+    source.copy_to(&dest, || Ok::<_, StoreError>(())).unwrap();
+
+    Store::open_read_only(&dest.join("store.db")).unwrap()
+}
+
+/// A copy of two writers of one room, which cite each other's heads:
+/// writer 1 has a payload and a purged range, writer 2 the tombstone.
+fn mixed(dir: &TempDir) -> Store {
+    let mut source = open(dir, "source");
+    for n in [1, 2] {
+        source.add_seat(&seat(writer(n), 1)).unwrap();
+    }
+    let lines = [
+        line("alpha", 1),
+        line(&long("beta"), 2),
+        line("gamma", 3),
+        line(&long("delta"), 4),
+    ];
+    source.append(writer(1), &lines).unwrap();
+    source.append(writer(2), &[line("epsilon", 5)]).unwrap();
+    source.append(writer(1), &[line("zeta", 6)]).unwrap();
+    let purged = Erase {
+        writer: writer(1),
+        first: seq(3),
+        last: seq(4),
+    };
+    source.purge(writer(2), &[recorded(7)], &[purged]).unwrap();
+
+    copy_of(dir, &source, "copy")
+}
+
+/// The range of `writer` from `first` to `last`.
+fn range(writer: WriterId, first: u64, last: u64) -> Reinstate {
+    Reinstate {
+        writer,
+        first: seq(first),
+        last: seq(last),
+    }
+}
+
+/// The seats of `writers` and every event the copy holds of them.
+fn all_of(copy: &Store, writers: &[WriterId]) -> Reinstated {
+    let newest = |w: &WriterId| copy.head(*w).unwrap().map(|last| (*w, last));
+
+    Reinstated {
+        seats: writers
+            .iter()
+            .map(|w| copy.seat(*w).unwrap().unwrap())
+            .collect(),
+        ranges: writers
+            .iter()
+            .filter_map(newest)
+            .map(|(w, last)| range(w, 1, last.get()))
+            .collect(),
+    }
+}
+
+/// A check that finds nothing wrong.
+fn fine(_: &Store) -> Result<(), StoreError> {
+    Ok(())
+}
+
+/// Each row of `query`, every column as the store holds it.
+fn rows(store: &Store, query: &str) -> Vec<Vec<Sql>> {
+    let mut statement = store.conn.prepare(query).unwrap();
+    let columns = statement.column_count();
+    let rows = statement
+        .query_map([], |r| (0..columns).map(|i| r.get(i)).collect())
+        .unwrap();
+
+    rows.collect::<Result<_, _>>().unwrap()
+}
+
+/// Every row `table` holds of `writer`.
+fn rows_of(store: &Store, table: &str, writer: WriterId) -> Vec<Vec<Sql>> {
+    rows(
+        store,
+        &format!("SELECT * FROM {table} WHERE writer = '{writer}' ORDER BY 1, 2, 3"),
+    )
+}
+
+/// The name and bytes of each file of the payload store beside `store`.
+fn payload_files(store: &Store) -> Vec<(PathBuf, Vec<u8>)> {
+    let dir = Path::new(store.conn.path().unwrap()).with_file_name("payloads");
+    let mut files: Vec<_> = fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .map(|e| e.unwrap().path())
+        .map(|p| (PathBuf::from(p.file_name().unwrap()), fs::read(&p).unwrap()))
+        .collect();
+    files.sort();
+    files
+}
+
+/// All `store` holds: the rows of its every table, the search index's
+/// digest and writers, and its payload files.
+#[derive(Debug, PartialEq)]
+struct Whole {
+    tables: Vec<(String, Vec<Vec<Sql>>)>,
+    index: String,
+    payloads: Vec<(PathBuf, Vec<u8>)>,
+}
+
+fn whole(store: &Store) -> Whole {
+    let names = rows(
+        store,
+        "SELECT name FROM main.sqlite_master WHERE type = 'table'
+         UNION SELECT 'search_writers' ORDER BY 1",
+    );
+    let tables = names
+        .into_iter()
+        .map(|row| match &row[0] {
+            Sql::Text(name) => {
+                let held = rows(store, &format!("SELECT * FROM {name} ORDER BY 1, 2"));
+                (name.clone(), held)
+            }
+            other => panic!("a table is named {other:?}"),
+        })
+        .collect();
+
+    Whole {
+        tables,
+        index: store.search_index_digest().unwrap().to_string(),
+        payloads: payload_files(store),
+    }
+}
+
+#[test]
+fn a_reinstated_writer_is_the_copy_s_row_by_row() {
+    let dir = TempDir::new().unwrap();
+    let copy = mixed(&dir);
+    let mut home = home(&dir);
+    let writers = [writer(1), writer(2)];
+    let erased: Vec<bool> = copy
+        .hashes(writer(1))
+        .unwrap()
+        .iter()
+        .map(|h| h.erased)
+        .collect();
+    assert_eq!(erased, [false, false, true, true, false]);
+    assert_eq!(payload_files(&copy).len(), 1);
+    assert!(
+        writers
+            .iter()
+            .all(|w| !rows_of(&copy, "event_heads", *w).is_empty())
+    );
+
+    let appended = home
+        .reinstate(
+            &copy,
+            &all_of(&copy, &writers),
+            device(),
+            &[recorded(91)],
+            fine,
+        )
+        .unwrap();
+
+    assert_eq!(appended, [Address::new(device(), seq(2))]);
+    for w in writers {
+        for table in ["seats", "events", "event_heads", "segments"] {
+            assert_eq!(
+                rows_of(&home, table, w),
+                rows_of(&copy, table, w),
+                "{table}"
+            );
+        }
+        assert_eq!(home.log(w).unwrap(), copy.log(w).unwrap());
+    }
+    assert_eq!(payload_files(&home), payload_files(&copy));
+    assert_eq!(
+        home.event(appended[0]).unwrap().unwrap().content,
+        Some(json!({"act": 91}))
+    );
+}

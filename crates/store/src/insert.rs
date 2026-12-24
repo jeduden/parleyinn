@@ -42,21 +42,22 @@ impl<'t> Inserts<'t> {
         })
     }
 
-    /// Inserts the row of the new event `new`, whose header is `header`
-    /// and hash `hash`, its content kept as `body`, and the heads it
-    /// cites.
+    /// Inserts the row of the event whose header is `header` and hash
+    /// `hash`, and the heads it cites. `kept` is the event with where
+    /// its content goes; none for one a purge erased, whose row keeps
+    /// nothing that confirms a guess at the content (REC-17).
     pub(crate) fn event(
         &mut self,
         header: &EventHeader,
         hash: RecordDigest,
-        new: &NewEvent,
-        body: &Body,
+        kept: Option<(&NewEvent, &Body)>,
     ) -> Result<(), StoreError> {
         let id = header.address.writer.to_string();
         let seq = sql(header.address.seq);
-        let (content, reference) = match body {
-            Body::Inline(text) => (Some(text.as_str()), None),
-            Body::Payload(r) => (None, Some(r)),
+        let (content, reference) = match kept {
+            Some((_, Body::Inline(text))) => (Some(text.as_str()), None),
+            Some((_, Body::Payload(r))) => (None, Some(r)),
+            None => (None, None),
         };
         self.event.execute(params![
             id,
@@ -67,11 +68,11 @@ impl<'t> Inserts<'t> {
             header.commitment.to_string(),
             hash.to_string(),
             content,
-            new.commitment_key.to_hex(),
+            kept.map(|(new, _)| new.commitment_key.to_hex()),
             reference.map(|r| r.preview.as_str()),
             reference.map(|r| r.name.as_str()),
             reference.map(|r| sql_size(r.size)),
-            new.transcript_timestamp,
+            kept.and_then(|(new, _)| new.transcript_timestamp.as_deref()),
         ])?;
         for seen in &header.heads {
             let inserted = self.head.execute(params![

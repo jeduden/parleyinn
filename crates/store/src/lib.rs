@@ -6,8 +6,9 @@
 //! set and its encoding in `meta` (§8.3), and refuses a store of a
 //! newer or older version before anything in it changes (ADM-05).
 //!
-//! - [`Store::copy_to`]: a consistent copy of the store for a backup
-//!   (ADM-06).
+//! - [`Store::copy_to`]: a consistent copy of the store for a backup,
+//!   and [`Store::reinstate`]: events a backup restore takes back from
+//!   one (ADM-06).
 //! - [`payload`]: content above the payload threshold, kept in the
 //!   payload store beside `store.db` (REC-09).
 //! - [`hook`]: the hook observations and prompt commitments the hook
@@ -32,6 +33,7 @@ pub mod payload;
 mod purge;
 mod recall;
 mod refusal;
+mod reinstate;
 mod repository;
 pub mod search_index;
 pub mod segment;
@@ -66,6 +68,7 @@ pub use long_line::{HeldContent, HeldLine, LongText};
 pub use payload::{Disk, OsDisk, PayloadReference, Payloads};
 pub use purge::{Erase, Finished, Purged};
 pub use recall::{EventFacts, HeldHash, RangeEvent, RecallReach, Stats};
+pub use reinstate::{Reinstate, Reinstated};
 pub use search::rank::Hit;
 pub use search_index::{GapClass, IndexGap, Search};
 pub use segment::{SEGMENT_VERSION, Segment, cut_unsupported};
@@ -192,6 +195,14 @@ pub enum StoreError {
     /// A purge has steps still to finish, so a copy made now could hold
     /// what it erases (SEC-31).
     PurgePending,
+    /// The copy's event at `address` does not follow the newest event
+    /// this store holds of its writer, by seq and by hash, so a backup
+    /// restore cannot reinstate it (ADM-06, REC-10).
+    NotNext { address: Address },
+    /// The copy lacks the event at `address`, or holds it in a segment
+    /// of an unsupported format version, so a backup restore cannot
+    /// reinstate the range it ends (ADM-06).
+    NotInCopy { address: Address },
     /// The store has no search index: one a parinn that never wrote to
     /// it made.
     NoIndex,
@@ -260,6 +271,16 @@ impl fmt::Display for StoreError {
             ),
             Self::PurgePending => {
                 f.write_str("a purge is pending: run parinn rebuild to finish it")
+            }
+            Self::NotNext { address } => write!(
+                f,
+                "the copy's event {address} does not follow the newest event this store holds of its writer"
+            ),
+            Self::NotInCopy { address } => {
+                write!(
+                    f,
+                    "the copy holds no event {address} in a supported segment"
+                )
             }
             Self::NoIndex => f.write_str("the store has no search index: open it for writing once"),
             Self::Cancelled => f.write_str("the search ran past its deadline and was cancelled"),
@@ -647,7 +668,7 @@ impl Out<'_> {
                 commitment,
             };
             let hash = header.hash();
-            inserts.event(&header, hash, new, &body)?;
+            inserts.event(&header, hash, Some((new, &body)))?;
             let open = match indexing.as_mut() {
                 Some(open) => open,
                 None => indexing.insert(search_index::Indexing::open(tx, writer)?),
@@ -668,13 +689,26 @@ impl Out<'_> {
     }
 
     /// The commitment to the content of the event at `address`, and where
-    /// that content goes: inline, or, above the payload threshold, in the
-    /// payload store, written now, with the row keeping its reference.
+    /// that content goes.
     fn body(&self, address: Address, new: &NewEvent) -> Result<(Commitment, Body), StoreError> {
         let canonical = canonical::encode(&new.content).map_err(StoreError::Encoding)?;
         let commitment = commit_encoded(&new.commitment_key, &canonical);
+
+        Ok((commitment, self.kept(address, new, canonical)?))
+    }
+
+    /// Where the content of the event at `address`, whose canonical
+    /// encoding is `canonical`, goes: inline, or, above the payload
+    /// threshold, in the payload store, written now, with the row keeping
+    /// its reference.
+    fn kept(
+        &self,
+        address: Address,
+        new: &NewEvent,
+        canonical: String,
+    ) -> Result<Body, StoreError> {
         if canonical.len() <= self.threshold {
-            return Ok((commitment, Body::Inline(canonical)));
+            return Ok(Body::Inline(canonical));
         }
         let reference = PayloadReference {
             name: payload::name(&new.commitment_key),
@@ -685,7 +719,7 @@ impl Out<'_> {
             .write(&reference.name, canonical.as_bytes())
             .map_err(|source| StoreError::Payload { address, source })?;
 
-        Ok((commitment, Body::Payload(reference)))
+        Ok(Body::Payload(reference))
     }
 }
 
