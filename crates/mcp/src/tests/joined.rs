@@ -81,7 +81,15 @@ impl Joining {
             personal_room_seat: seat,
         };
         let writer = self.created.writer;
-        let address = record_in(&mut self.store, &self.node, writer, &act, &mut OsEntropy).unwrap();
+        let address = record_in(
+            &mut self.store,
+            &self.node,
+            writer,
+            &act,
+            &[],
+            &mut OsEntropy,
+        )
+        .unwrap();
 
         ask_at(&self.store, self.node.this(), address)
             .unwrap()

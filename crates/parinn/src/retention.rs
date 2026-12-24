@@ -122,6 +122,7 @@ fn audit(ctx: &Context, applied: &Applied) {
             reason: "retention",
             by: "retention policy",
             behind: &range.policy,
+            act: None,
             selected: None,
             counter: Some(Counter::RetentionPurged),
         };

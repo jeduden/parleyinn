@@ -5,13 +5,15 @@
 
 use record::canonical;
 use record::digest::Digest;
+use record::id::Address;
 use serde_json::{Map, Value, json};
 
 use crate::AuditError;
 
 /// The fields of an entry, the hash included; `counter` only on an
-/// entry that feeds one.
-const FIELDS: [&str; 8] = [
+/// entry that feeds one, `act` only on one that notes a principal act.
+const FIELDS: [&str; 9] = [
+    "act",
     "counter",
     "detail",
     "entry",
@@ -502,11 +504,14 @@ pub enum Occurrence<'a> {
         count: usize,
         detail: &'static str,
     },
-    /// A principal act was taken, such as acknowledging the counters;
-    /// it feeds no counter.
+    /// The principal act recorded at `act` was taken, such as
+    /// acknowledging the counters; it feeds no counter (OPS-07). Its
+    /// texts are ones ParleyInn ships, shown only when they hold nothing
+    /// but the characters those do, as they come from the outbox.
     PrincipalAct {
-        operation: &'static str,
-        detail: &'static str,
+        act: Address,
+        operation: &'a str,
+        detail: &'a str,
     },
     /// A recall call whose scope extends past the calling run was served
     /// (RCL-05); it feeds no counter, as nothing degraded.
@@ -540,10 +545,23 @@ pub enum Occurrence<'a> {
         reason: &'static str,
         by: &'static str,
         behind: &'a str,
+        /// The address of the principal act behind it, when one is.
+        act: Option<Address>,
         /// What chose the range, when it was not named itself.
         selected: Option<&'a str>,
         counter: Option<Counter>,
     },
+}
+
+impl Occurrence<'_> {
+    /// The principal act it notes; none for any other occurrence.
+    fn act(&self) -> Option<Address> {
+        match *self {
+            Self::PrincipalAct { act, .. } => Some(act),
+            Self::Purged { act, .. } => act,
+            _ => None,
+        }
+    }
 }
 
 /// The kind of an entry noting a principal act.
@@ -607,6 +625,20 @@ fn backup_fields(
     (BACKUP, None, "backup create", format!("{said}{shown}"))
 }
 
+/// The kind, no counter, the operation and the detail of an entry that
+/// notes a principal act.
+fn act_fields<'a>(
+    operation: &'a str,
+    detail: &str,
+) -> (&'static str, Option<&'static str>, &'a str, String) {
+    (
+        PRINCIPAL_ACT,
+        None,
+        fixed(operation),
+        fixed(detail).to_owned(),
+    )
+}
+
 /// `key` as an entry may hold it: as it is when it holds only the
 /// characters a settings key or a provenance class can, else a fixed
 /// phrase. The audit log owns this filter, so it trusts no caller to
@@ -624,6 +656,29 @@ fn shown(key: &str) -> &str {
     }
 }
 
+/// The act `text` names, in the one form an entry writes an address in.
+fn act_of(text: &str) -> Option<Address> {
+    let (act, _) = Address::parse(text).ok()?;
+
+    (act.to_string() == text).then_some(act)
+}
+
+/// `text` as it is when it can be one ParleyInn ships for a principal act,
+/// else a fixed phrase: letters, spaces and hyphens, as an operation and
+/// what an act did are written.
+fn fixed(text: &str) -> &str {
+    let plain = !text.is_empty()
+        && text.len() <= 80
+        && text
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || " -".contains(c));
+    if plain {
+        text
+    } else {
+        "a text no principal act is noted with"
+    }
+}
+
 /// One entry of the audit log.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
@@ -631,6 +686,8 @@ pub struct Entry {
     pub time: u64,
     pub kind: String,
     pub counter: Option<String>,
+    /// The principal act it notes (OPS-07, ADM-07).
+    pub act: Option<Address>,
     pub operation: String,
     pub detail: String,
     pub prev_hash: Digest,
@@ -687,9 +744,9 @@ impl Entry {
                 operation,
                 format!("{count} {detail}"),
             ),
-            Occurrence::PrincipalAct { operation, detail } => {
-                (PRINCIPAL_ACT, None, operation, detail.to_owned())
-            }
+            Occurrence::PrincipalAct {
+                operation, detail, ..
+            } => act_fields(operation, detail),
             Occurrence::RecallExtended { operation, detail } => {
                 (RECALL_EXTENDED, None, operation, detail.to_owned())
             }
@@ -705,6 +762,7 @@ impl Entry {
                 behind,
                 selected,
                 counter,
+                ..
             } => (
                 PURGE,
                 counter.map(Counter::as_str),
@@ -722,6 +780,7 @@ impl Entry {
             time,
             kind: kind.to_owned(),
             counter: counter.map(str::to_owned),
+            act: occurrence.act(),
             operation: operation.to_owned(),
             detail,
             prev_hash,
@@ -796,6 +855,10 @@ impl Entry {
             None => None,
             Some(c) => Some(c.as_str()?.to_owned()),
         };
+        let act = match object.get("act") {
+            None => None,
+            Some(a) => Some(act_of(a.as_str()?)?),
+        };
         let number = object.get("entry")?.as_u64().filter(|n| *n > 0)?;
 
         fields.then_some(Self {
@@ -803,6 +866,7 @@ impl Entry {
             time: object.get("time")?.as_u64()?,
             kind: text("kind")?,
             counter,
+            act,
             operation: text("operation")?,
             detail: text("detail")?,
             prev_hash: digest("prev_hash")?,
@@ -818,6 +882,9 @@ impl Entry {
         body.insert("kind".to_owned(), json!(self.kind));
         if let Some(counter) = &self.counter {
             body.insert("counter".to_owned(), json!(counter));
+        }
+        if let Some(act) = &self.act {
+            body.insert("act".to_owned(), json!(act.to_string()));
         }
         body.insert("operation".to_owned(), json!(self.operation));
         body.insert("detail".to_owned(), json!(self.detail));

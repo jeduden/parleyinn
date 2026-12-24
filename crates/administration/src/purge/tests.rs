@@ -369,7 +369,7 @@ fn a_purge_records_its_act_and_tombstone_and_erases_the_content() {
         &mut f.store,
         &f.node,
         std::slice::from_ref(&plan),
-        Some(act),
+        Some((act, Vec::new())),
         &mut OsEntropy,
     )
     .unwrap();
@@ -964,7 +964,8 @@ fn a_purged_create_room_act_is_read_as_no_principal_act() {
     let mut f = fixture();
     let seat = created(&mut f);
     let act = pin_add(&seat.room.to_string());
-    let pin = record_in(&mut f.store, &f.node, seat.writer, &act, &mut OsEntropy).unwrap();
+    let (store, node) = (&mut f.store, &f.node);
+    let pin = record_in(store, node, seat.writer, &act, &[], &mut OsEntropy).unwrap();
     let got = selected(&f, &Scope::Room(seat.room));
     assert_eq!(got.plans[0].tombstone.acts.len(), 2);
     carry_out(&mut f.store, &f.node, &got.plans, None, &mut OsEntropy).unwrap();

@@ -128,6 +128,66 @@ fn a_seat_its_certificate_does_not_prove_is_none_of_the_node_s_device_seats() {
     assert!(!listed(&misplaced), "the seat stored in another room");
 }
 
+#[test]
+fn a_seat_whose_certificate_does_not_parse_is_passed_over() {
+    let dir = TempDir::new().unwrap();
+    let home = home(&dir);
+    let mut store = Store::open(&home.store()).unwrap();
+    let node = Node::open(&home, &mut store, &mut OsEntropy).unwrap();
+    let mut create = || {
+        node.create_room(&home, &mut store, "a", &mut OsEntropy)
+            .unwrap()
+    };
+    let (kept, unread) = (create(), create());
+    let conn = rusqlite::Connection::open(home.store()).unwrap();
+    let writer = unread.writer.to_string();
+    let changed = conn.execute(
+        "UPDATE seats SET certificate = '{}' WHERE writer = ?1",
+        [writer],
+    );
+    assert_eq!(changed.unwrap(), 1);
+
+    let seats = node.device_seats(&store).unwrap();
+
+    let personal = (node.personal_room(), node.device_writer());
+    assert_eq!(seats, [personal, (kept.room, kept.writer)]);
+}
+
+#[test]
+fn the_personal_room_s_seat_comes_first_and_the_others_by_writer_id() {
+    let dir = TempDir::new().unwrap();
+    let home = home(&dir);
+    let mut store = Store::open(&home.store()).unwrap();
+    let node = Node::open(&home, &mut store, &mut OsEntropy).unwrap();
+    let mut others = [(); 4].map(|()| {
+        let seat = node
+            .create_room(&home, &mut store, "a", &mut OsEntropy)
+            .unwrap();
+        (seat.room, seat.writer)
+    });
+    others.sort_by_key(|(_, writer)| writer.to_string());
+
+    let seats = node.device_seats(&store).unwrap();
+
+    assert_eq!(seats[0], (node.personal_room(), node.device_writer()));
+    assert_eq!(seats[1..], others);
+}
+
+#[test]
+fn a_store_that_cannot_read_its_seats_fails_the_listing_of_device_seats() {
+    let dir = TempDir::new().unwrap();
+    let home = home(&dir);
+    let mut store = Store::open(&home.store()).unwrap();
+    let node = Node::open(&home, &mut store, &mut OsEntropy).unwrap();
+    let conn = rusqlite::Connection::open(home.store()).unwrap();
+    conn.execute("UPDATE seats SET certificate = '{'", [])
+        .unwrap();
+
+    let listed = node.device_seats(&store);
+
+    assert!(matches!(listed, Err(AdminError::Store(_))));
+}
+
 /// Each file of `home`'s key store, by path, with what it holds.
 fn kept_keys(home: &Home) -> BTreeMap<PathBuf, Vec<u8>> {
     fs::read_dir(home.keys())
@@ -135,6 +195,53 @@ fn kept_keys(home: &Home) -> BTreeMap<PathBuf, Vec<u8>> {
         .map(|entry| entry.unwrap().path())
         .map(|path| (path.clone(), fs::read(path).unwrap()))
         .collect()
+}
+
+#[test]
+fn a_room_whose_key_the_key_store_does_not_keep_records_nothing() {
+    let dir = TempDir::new().unwrap();
+    let home = home(&dir);
+    let mut store = Store::open(&home.store()).unwrap();
+    let node = Node::open(&home, &mut store, &mut OsEntropy).unwrap();
+    let held = |store: &Store| {
+        let log = store.log(node.device_writer()).unwrap();
+        (store.seats().unwrap(), log)
+    };
+    let before = held(&store);
+    // A file where the keys directory was takes no key.
+    fs::remove_dir_all(home.keys()).unwrap();
+    fs::write(home.keys(), "").unwrap();
+
+    let failed = node.create_room(&home, &mut store, "a", &mut OsEntropy);
+
+    assert!(matches!(failed, Err(AdminError::Key(_))));
+    assert_eq!(held(&store), before);
+}
+
+#[test]
+fn a_room_the_store_does_not_take_records_nothing_and_its_key_names_no_seat() {
+    let dir = TempDir::new().unwrap();
+    let home = home(&dir);
+    let mut store = Store::open(&home.store()).unwrap();
+    let node = Node::open(&home, &mut store, &mut OsEntropy).unwrap();
+    let held = |store: &Store| {
+        let log = store.log(node.device_writer()).unwrap();
+        (store.seats().unwrap(), log)
+    };
+    let (before, keys) = (held(&store), kept_keys(&home).len());
+    let conn = rusqlite::Connection::open(home.store()).unwrap();
+    // The room's last event: what the transaction wrote before it goes too.
+    conn.execute_batch(
+        "CREATE TRIGGER refuse BEFORE INSERT ON events WHEN NEW.kind = 'certificate_record' \
+         BEGIN SELECT RAISE(ABORT, 'refused by the test'); END;",
+    )
+    .unwrap();
+
+    let failed = node.create_room(&home, &mut store, "a", &mut OsEntropy);
+
+    assert!(matches!(failed, Err(AdminError::Store(_))));
+    assert_eq!(held(&store), before);
+    assert_eq!(kept_keys(&home).len(), keys + 1);
 }
 
 /// How many draws a room takes: its seat key, its nonce, and the

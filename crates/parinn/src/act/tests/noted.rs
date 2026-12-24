@@ -10,7 +10,7 @@ use record::digest::Digest;
 use record::id::{Address, RoomId, SeatId, Seq, WriterId};
 
 use super::*;
-use crate::act::what_it_did;
+use crate::audit_outbox::what_it_did;
 use crate::tests::break_the_audit_log;
 
 /// The operation and detail of each principal act `p`'s audit log notes.
@@ -235,7 +235,7 @@ fn what_each_act_did_is_said_in_fixed_text() {
                 room: RoomId::derive(&[1; 32], &[0; 16]),
                 personal_room_seat: SeatId::derive(&RoomId::derive(&[1; 32], &[0; 16]), &[2; 32]),
             },
-            "a run's join asked for",
+            "join of a run asked for",
         ),
     ];
 

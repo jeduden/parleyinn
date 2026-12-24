@@ -3,6 +3,7 @@
 
 use super::noted::{note, noted};
 use super::*;
+use crate::tests::{audited, break_the_audit_log, mend_the_audit_log};
 
 /// Creates a room of `p` and returns its id.
 fn created(p: &Process) -> String {
@@ -205,6 +206,37 @@ fn an_added_edited_and_unpinned_pin_of_a_created_room_is_noted_in_the_audit_log(
         note("pin unpin", "pin unpinned"),
     ];
     assert_eq!(noted(&p), expected);
+}
+
+/// OPS-07: an act on a pin of a created room owes its entry under its own
+/// address there until the audit log takes it.
+#[test]
+fn an_act_in_a_created_room_the_audit_log_takes_no_note_of_stays_owed_its_entry() {
+    let p = Process::new();
+    let room = created(&p);
+    let at = added_in(&p, &room, "room pin");
+    let (writer, _) = at.split_once(':').unwrap();
+    let edit = format!("{writer}:3");
+    let entries_of_edit = || {
+        let entries = audited(&p).into_iter();
+        entries
+            .filter(|e| e.act.is_some_and(|act| act.to_string() == edit))
+            .count()
+    };
+    break_the_audit_log(&p);
+
+    let (code, _, err) = p.invoke(&["pin", "edit", &at, "edited"], &DEV);
+
+    assert_eq!(code, EXIT_FAILURE);
+    assert!(err.contains(&format!("recorded at {edit}, but")), "{err}");
+    mend_the_audit_log(&p);
+    let (code, _, err) = p.invoke(&["doctor"], &DEV);
+    assert_eq!(code, EXIT_FAILURE);
+    assert!(err.contains(&format!("writes: {edit}")), "{err}");
+    assert_eq!(entries_of_edit(), 0);
+    quiet(&p, &["pin", "unpin", &at]);
+    assert_eq!(entries_of_edit(), 1);
+    assert_eq!(p.invoke(&["doctor"], &DEV).0, EXIT_OK);
 }
 
 #[test]

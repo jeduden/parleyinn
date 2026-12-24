@@ -213,7 +213,7 @@ fn a_quarantine_of_this_node_holds_back_what_a_held_room_holds() {
         class: Class::Cut,
         seen: Vec::new(),
     };
-    act::record(&mut store, &node, &add, &mut OsEntropy).unwrap();
+    act::record(&mut store, &node, &add, &[], &mut OsEntropy).unwrap();
 
     let found = tool(
         &mut server,

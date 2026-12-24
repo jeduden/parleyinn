@@ -311,7 +311,7 @@ fn an_ask_is_noted_in_the_audit_log() {
         .into_iter()
         .filter(|e| e.kind == audit::entry::PRINCIPAL_ACT);
     let noted: Vec<_> = acts.map(|e| (e.operation, e.detail)).collect();
-    let ask = ("run join".to_owned(), "a run's join asked for".to_owned());
+    let ask = ("run join".to_owned(), "join of a run asked for".to_owned());
     assert_eq!(noted.last(), Some(&ask));
 }
 

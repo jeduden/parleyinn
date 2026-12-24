@@ -123,7 +123,15 @@ impl Runs {
         };
         let writer = self.node.device_writer();
 
-        record_in(&mut self.store, &self.node, writer, &act, &mut OsEntropy).unwrap();
+        record_in(
+            &mut self.store,
+            &self.node,
+            writer,
+            &act,
+            &[],
+            &mut OsEntropy,
+        )
+        .unwrap();
     }
 
     /// Damages the content of each join recorded so far.
@@ -137,7 +145,7 @@ impl Runs {
     fn record(&mut self, device: &StoredSeat, act: &Act) -> Address {
         let (store, node) = (&mut self.store, &self.node);
 
-        record_in(store, node, device.writer, act, &mut OsEntropy).unwrap()
+        record_in(store, node, device.writer, act, &[], &mut OsEntropy).unwrap()
     }
 
     /// Has the run whose run seat in the personal room is `run` join the
