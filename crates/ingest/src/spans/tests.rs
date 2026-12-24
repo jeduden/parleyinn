@@ -435,6 +435,26 @@ fn a_writer_whose_lines_move_to_another_run_starts_that_run_s_span() {
     assert_eq!(runs, ["s", "s/a"]);
 }
 
+#[test]
+fn a_span_with_no_line_yet_takes_in_no_line_of_another_run() {
+    let other = Marks {
+        run: Some(run(Some("a"))),
+        ..line(1)
+    };
+    let end = RunEnd {
+        last: at(1, 1),
+        cause: Cause::HarnessSessionEnd,
+        ended_by: None,
+    };
+
+    // After its run's end the writer holds a start observation alone.
+    let spans = derive(&[log(1, vec![line(1), observed(true, 1), other])], &[end]);
+
+    assert_eq!(placed(&spans), [1, 2, 3].map(|seq| (writer(1), seq, seq)));
+    let runs: Vec<_> = spans.iter().map(|s| s.run.name()).collect();
+    assert_eq!(runs, ["s", "s", "s/a"]);
+}
+
 /// The transcript lines `numbers` of the run of `agent`.
 fn lines(agent: Option<&str>, numbers: &[u64]) -> Vec<Marks> {
     let line = |number: &u64| Marks {
