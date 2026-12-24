@@ -391,7 +391,10 @@ impl Store {
 
     /// Runs `read` on one snapshot of the store: every read it makes
     /// sees the store as it stood when the snapshot began, whatever
-    /// another connection appends meanwhile.
+    /// another connection appends meanwhile. In a transaction this
+    /// connection has open, `read` runs in that one and none is begun
+    /// nor ended: it already fixes what `read` sees, its own writes
+    /// among them, and SQLite nests no transaction.
     ///
     /// # Errors
     ///
@@ -401,6 +404,9 @@ impl Store {
         &self,
         read: impl FnOnce(&Self) -> Result<T, StoreError>,
     ) -> Result<T, StoreError> {
+        if !self.conn.is_autocommit() {
+            return read(self);
+        }
         self.conn.execute_batch("BEGIN DEFERRED")?;
         // The snapshot is fixed by the first read.
         let begun = self.conn.query_row(HAS_META, [], |r| r.get::<_, bool>(0));
