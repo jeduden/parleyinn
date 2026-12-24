@@ -2,18 +2,18 @@
 //! comment brings a review, since consent is a comment, and that review
 //! runs no agent when an earlier review of the same head already took
 //! every dispatched agent's answer. `review-run previous verdict` weighs
-//! what the earlier review kept, its run id, gaps, dispatch, outcome as
-//! raised and consulted agents, against the head and the dispatch of the review
-//! the comment brought: it is reused only when the head is the same
-//! commit, the dispatch names the same agents, the earlier review left
-//! no gap, its outcome and consulted agents read and it is no interdiff
-//! round the rulings leave nothing blocking in. Anything else, a
-//! file that is missing or does not read included, is named and never
-//! reused, so the agents run (I6). The deterministic findings are never
-//! reused: the review bundle states them again, the comment among its
-//! inputs. Nor is what a ruling settled: the outcome kept is the one no
-//! ruling had settled yet, and `review-run previous settle` settles it by
-//! the rulings as they stand now.
+//! what the earlier review kept, its run id, gaps, dispatch, review
+//! outcome as raised and consulted agents, against the head and the
+//! dispatch of the review the comment brought: it is reused only when
+//! the head is the same commit, the dispatch names the same agents, the
+//! earlier review left no gap, its review outcome and consulted agents
+//! read and it is no interdiff round the rulings leave nothing blocking
+//! in. Anything else, a file that is missing or does not read included,
+//! is named and never reused, so the agents run (I6). The deterministic
+//! findings are never reused: the review bundle states them again, the
+//! comment among its inputs. Nor is what a ruling settled: the review
+//! outcome kept is the one no ruling had settled yet, and `review-run
+//! previous settle` settles it by the rulings as they stand now.
 
 use std::fs;
 use std::path::Path;

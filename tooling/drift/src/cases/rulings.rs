@@ -6,8 +6,8 @@ use crate::{Case, Check, Injection, cargo_lib_test};
 
 /// The drifts a ruling's checks exist to rule out (ENG-37, I6): a ruling
 /// anyone may write, one that settles what the review says of itself or
-/// leaves its stall standing, and one the review, or a review that
-/// reuses an outcome, never hears of.
+/// leaves its finding stalled, and one the review, or a review that
+/// reuses a review outcome, never hears of.
 pub(super) fn review_ruling_cases() -> Vec<Case> {
     [comment_cases(), settling_cases(), wiring_cases()].concat()
 }

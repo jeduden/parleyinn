@@ -1,16 +1,17 @@
 //! A stakeholder ruling settles a finding (ENG-37). A stakeholder rules
 //! by a comment of their own, `ruling: <handle> accepted|rejected —
-//! <reason>`: accepted lets the finding stand, rejected says it is
-//! wrong, and either settles it, so the review lists it as a nit and
-//! raises no stall on it. `scripts/review-collect-comments.sh` keeps the
+//! <reason>`, `<handle>` being the finding handle the posted review
+//! shows: accepted lets the finding stand, rejected says it is wrong,
+//! and either settles it, so the review lists it as a settled nit and it
+//! is never stalled. `scripts/review-collect-comments.sh` keeps the
 //! comments that count and how many others look like one, and code alone
 //! reads them here: no word of one reaches an agent, and its reason is
 //! repeated nowhere. The rulings are read from the comments again on
-//! every review, so the review keeps its findings as raised, [`RAISED`],
-//! and never what a ruling made of them: a ruling whose comment is
-//! deleted or edited stops settling. Only a finding with a handle, one a
-//! reviewing agent raised, can be settled. A comment that settles
-//! nothing is counted and the job's summary says why (I6).
+//! every review, so the review keeps its review outcome as raised,
+//! [`RAISED`], and never what a ruling made of it: a ruling whose comment
+//! is deleted or edited stops settling. Only a finding with a finding
+//! handle, one a reviewing agent raised, can be settled. A comment that
+//! settles nothing is counted and the job's summary says why (I6).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -21,8 +22,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::findings::Tracked;
 
-/// Where, under the work directory, the review keeps its outcome as
-/// raised, before any ruling settled a finding of it.
+/// Where, under the work directory, the review keeps its review outcome
+/// as raised, before any ruling settled a finding of it.
 pub const RAISED: &str = "review/raised.json";
 /// How a ruling is written, as the review tells the stakeholder.
 pub const FORM: &str = "ruling: <handle> accepted|rejected — <reason>";
@@ -160,17 +161,17 @@ pub struct Rulable {
     pub stalled: Option<Finding>,
 }
 
-/// A review's outcome as raised, before any ruling.
+/// A review outcome as raised, before any ruling settled a finding of it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Raised {
-    /// The outcome, its findings those no ruling settles alone.
+    /// The review outcome, holding only the findings no ruling can settle.
     pub outcome: ReviewOutcome,
     /// The findings a ruling can settle.
     pub rulable: Vec<Rulable>,
 }
 
-/// A review's outcome once the stakeholder's rulings settled what they
+/// A review outcome once the stakeholder's rulings settled what they
 /// name.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Settled {
@@ -185,9 +186,10 @@ pub struct Settled {
 }
 
 impl Raised {
-    /// `outcome` as raised, each of its findings with its handle in
-    /// `handles`, in their order, one with none no ruling's to settle;
-    /// each of `stalls` stands beside the finding whose handle it has.
+    /// The review outcome `outcome` as raised, each of its findings with
+    /// its finding handle in `handles`, in their order, one with none no
+    /// ruling's to settle; each of `stalls` stands beside the finding
+    /// whose handle it has.
     #[must_use]
     pub fn of(
         mut outcome: ReviewOutcome,
@@ -225,7 +227,7 @@ impl Raised {
         Self { outcome, rulable }
     }
 
-    /// Reads an outcome a review kept as raised.
+    /// Reads the review outcome a review kept as raised.
     ///
     /// # Errors
     ///
@@ -241,11 +243,12 @@ impl Raised {
         Ok(raised)
     }
 
-    /// The outcome after `rulings`: each finding one names is a nit that
-    /// says so and raises no stall, every other one a reviewing agent
-    /// raised shows its handle, and the outcome approves when a ruling
-    /// settled a blocking finding, none is left and it is not that of an
-    /// interdiff round, which approves nothing (ENG-47).
+    /// The review outcome after `rulings`: each finding one names is a
+    /// settled nit that says so and is never stalled, every other one a
+    /// reviewing agent raised shows its finding handle, and the outcome
+    /// approves when a ruling settled a blocking finding, none is left and
+    /// it is not that of an interdiff round, which approves nothing
+    /// (ENG-47).
     #[must_use]
     pub fn settle(&self, rulings: &Rulings) -> Settled {
         let mut outcome = self.outcome.clone();

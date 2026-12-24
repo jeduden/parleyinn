@@ -1,14 +1,14 @@
 //! ENG-37: a stakeholder ruling settles a finding a reviewing agent
 //! raised, and nothing else. The check runs `review-run` three times on
-//! a blocking finding whose file does not change, so it stalls, then
-//! once more with a ruling on each finding: it must approve, with no
-//! stall, each finding a nit that says it is settled. `review-run
-//! previous settle` must come to the same from the outcome the third
-//! review raised, with no agent run. A ruling on what a review says of
-//! itself, an agent that did not run, must settle nothing. And the review
-//! job must hand both the comments `scripts/review-collect-comments.sh`
-//! kept, outside the trees its agents read, and keep and scrub the
-//! outcome as raised.
+//! a blocking finding whose file does not change, so it is stalled, then
+//! once more with a ruling on each finding: it must approve, each finding
+//! a settled nit and none stalled. `review-run previous settle` must come
+//! to the same from the review outcome the third review kept as raised,
+//! with no agent run. A ruling on what a review says of itself, an agent
+//! that did not run, must settle nothing. And the review job must hand
+//! both the comments `scripts/review-collect-comments.sh` kept, outside
+//! the trees its agents read, and keep and scrub the review outcome as
+//! raised.
 
 use std::fs;
 use std::path::Path;
@@ -149,7 +149,7 @@ fn settled_problems(what: &str, outcome: &ReviewOutcome) -> Vec<String> {
         ));
     }
     if outcome.findings.iter().any(|f| f.body.contains(RULING)) {
-        problems.push(format!("{what} still raises a stall on a settled finding"));
+        problems.push(format!("{what} still names a settled finding stalled"));
     }
     if !outcome
         .findings
@@ -221,7 +221,7 @@ pub fn wiring_problems(job: &str) -> Vec<String> {
         ),
         (
             &["review-eval -- scrub", "--path review/raised.json"],
-            "the outcome as raised is not scrubbed of the Claude token",
+            "the review outcome as raised is not scrubbed of the Claude token",
         ),
     ]
     .into_iter()

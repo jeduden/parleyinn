@@ -1,7 +1,7 @@
 //! What a review does with the stakeholder's rulings (ENG-37): it reads
 //! them before any agent runs, tracks its findings beside the previous
-//! review's, keeps its outcome as raised and writes the one the rulings
-//! settled.
+//! review's, keeps its review outcome as raised and writes the one the
+//! rulings settled.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -30,8 +30,9 @@ pub(super) fn read(path: Option<&str>) -> Result<Rulings, String> {
 /// Tracks `outcome`'s findings, `weighings` holding each generalist's,
 /// beside the previous review's when `p` has them: writes them to
 /// [`findings::FINDINGS`] and [`findings::FINDINGS_NOTES`] and adds what
-/// changed to the summary; returns the outcome as raised, a blocking
-/// finding beside each that stalled and needs a stakeholder ruling.
+/// changed to the summary; returns the review outcome as raised, a
+/// blocking finding beside each that stalled and needs a stakeholder
+/// ruling.
 ///
 /// # Errors
 ///

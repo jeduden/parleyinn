@@ -18,8 +18,9 @@
 //! none erases another's. `previous verdict` says whether the verdict an
 //! earlier review kept stands for the review a comment brought
 //! (`verdict`), and `previous settle` settles what the stakeholder ruled
-//! on in the outcome it raised (`rulings`), so a ruling takes effect
-//! with no agent run. The tool decides and the caller's script only fetches.
+//! on in the review outcome it kept as raised (`rulings`), so a ruling
+//! takes effect with no agent run. The tool decides and the caller's
+//! script only fetches.
 
 use std::fs;
 use std::io::Write;
