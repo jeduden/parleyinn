@@ -536,10 +536,10 @@ fn a_selector_holds_an_act_exactly_when_recall_finds_it_quarantined() {
             class: Class::Cut,
         });
 
-        let withheld = f.quarantine().holds(act).unwrap();
+        let quarantined = f.quarantine().holds(act).unwrap();
 
         assert_eq!(
-            withheld,
+            quarantined,
             selector.holds_act(&device, act.seq),
             "{selector:?}"
         );

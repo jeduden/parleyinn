@@ -698,9 +698,9 @@ fn a_listing_names_the_version_a_pin_qualifies_by_and_shows_no_quarantined_text(
 }
 
 /// SEC-12: a version recorded after a cut quarantine that holds it still
-/// restores, though recall withholds it.
+/// restores, though recall leaves it out.
 #[test]
-fn a_listing_says_a_pin_qualifies_by_a_version_recall_withholds() {
+fn a_listing_says_a_pin_qualifies_by_a_version_recall_leaves_out() {
     let p = Process::new();
     let every_act = ["quarantine", "add", "--provenance", "operator"];
     assert_eq!(p.invoke(&every_act, &DEV).0, EXIT_OK);
