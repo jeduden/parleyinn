@@ -10,6 +10,11 @@ use review_gate::Finding;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+/// How many hex digits a finding's handle has: short enough to type,
+/// and too many for a pull request to name a file so that its finding
+/// takes the handle of one already ruled on.
+pub const HANDLE_LEN: usize = 12;
+
 /// One finding's identity.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -34,6 +39,25 @@ impl Fid {
             ids,
             consequence: digest.iter().map(|b| format!("{b:02x}")).collect(),
         }
+    }
+
+    /// Its handle, what a stakeholder ruling names it by (ENG-37): the
+    /// first [`HANDLE_LEN`] hex digits of the SHA-256 of its path, ids
+    /// and consequence, the same on every review that keeps it.
+    #[must_use]
+    pub fn handle(&self) -> String {
+        let text = format!(
+            "{}\n{}\n{}",
+            self.path,
+            self.ids.join(","),
+            self.consequence
+        );
+        let mut hex: String = Sha256::digest(text.as_bytes())
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        hex.truncate(HANDLE_LEN);
+        hex
     }
 }
 

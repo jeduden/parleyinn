@@ -18,7 +18,7 @@ use std::fs;
 use std::path::{Component, Path};
 
 use review_eval::world::PR_HEAD;
-use review_gate::{BLOCKING, Finding};
+use review_gate::{BLOCKING, Finding, REVIEW_PATH};
 use serde::{Deserialize, Serialize};
 
 use crate::outcome;
@@ -118,6 +118,15 @@ pub fn attributed(
 
 /// Who raised a finding no generalist kept: the review itself.
 pub const REVIEW_RUN: &str = "review-run";
+
+/// The handle a stakeholder ruling names the finding `fid` that `agent`
+/// kept by (ENG-37); none for one the review raised about itself, an
+/// agent that did not run, a leak or a stall among them, which no ruling
+/// settles: it is [`REVIEW_RUN`]'s, or on the review's own files.
+#[must_use]
+pub fn handle_of(agent: &str, fid: &Fid) -> Option<String> {
+    (agent != REVIEW_RUN && !fid.path.starts_with(REVIEW_PATH)).then(|| fid.handle())
+}
 
 /// The SHA-256 of the file `path` names in the pull request's tree
 /// under `workdir`; none when it does not read, or `path` is absolute or

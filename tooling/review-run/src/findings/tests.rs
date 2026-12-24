@@ -229,3 +229,17 @@ fn a_cited_file_hashes_inside_the_pull_request_s_tree_alone() {
         assert_eq!(cited(dir.path(), path), None, "{path}");
     }
 }
+
+#[test]
+fn only_a_finding_a_reviewing_agent_raised_has_a_handle() {
+    let (f, _) = finding("a.rs", BLOCKING, "x — I2");
+    let fid = of_finding(&f);
+    assert_eq!(handle_of("review-code", &fid), Some(fid.handle()));
+    assert_eq!(handle_of(REVIEW_RUN, &fid), None);
+
+    // One about the review itself has none, whoever it is attributed to.
+    for path in ["review/", "review/reports/lang-rust.md"] {
+        let own = of_finding(&finding(path, BLOCKING, "lang-rust did not run").0);
+        assert_eq!(handle_of("review-code", &own), None, "{path}");
+    }
+}

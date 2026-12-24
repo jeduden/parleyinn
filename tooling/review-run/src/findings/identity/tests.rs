@@ -55,3 +55,21 @@ fn another_path_ids_or_consequence_is_another_finding() {
         ["I2"]
     );
 }
+
+#[test]
+fn a_finding_s_handle_is_short_stable_and_its_identity_s_alone() {
+    let a = of_finding(&finding("src/a.rs", 3, "x — I2 — lang-rust"));
+    let handle = a.handle();
+
+    assert_eq!(handle.len(), HANDLE_LEN);
+    assert!(handle.bytes().all(|b| b.is_ascii_hexdigit()), "{handle}");
+    let moved = of_finding(&finding("src/a.rs", 90, "X. — I2 — other"));
+    assert_eq!(moved.handle(), handle);
+    for other in [
+        finding("src/b.rs", 3, "x — I2"),
+        finding("src/a.rs", 3, "x — I3"),
+        finding("src/a.rs", 3, "y — I2"),
+    ] {
+        assert_ne!(of_finding(&other).handle(), handle, "{other:?}");
+    }
+}
