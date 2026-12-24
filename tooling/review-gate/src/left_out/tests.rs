@@ -108,5 +108,5 @@ fn listed_names_the_reset_once_a_cost_cap_kept_an_agent_from_starting() {
         listed(&dry),
         format!("lang-rust, review-code ({DRY}); {RESET}")
     );
-    assert!(RESET.contains("review-spend-pr-<N>-a*"));
+    assert!(RESET.contains("deleting its review-spend-pr-<N> artifacts"));
 }
