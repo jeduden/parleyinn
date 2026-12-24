@@ -200,6 +200,30 @@ fn a_backup_whose_event_cannot_be_recorded_is_kept_said_and_counted() {
     assert!(audited(&p).iter().all(|e| e.removed_backup().is_none()));
 }
 
+/// REC-24: the home of a node clone holds the first node's device seat, in
+/// which only the first may record, so its backup starts it as a node.
+#[test]
+fn a_node_clone_records_its_backup_in_a_device_seat_of_its_own() {
+    let mut p = Process::new();
+    let id = p.dir.path().join("machine-id");
+    fs::write(&id, "first").unwrap();
+    p.node_identity = Some(id.clone());
+    p.invoke(&["pin", "add", "kept"], &DEV);
+    let (store, first) = device(&p);
+    let log = store.log(first).unwrap();
+    drop(store);
+    fs::write(&id, "second").unwrap();
+
+    let (code, _, err) = create_in(&p, &target(&p), &[]);
+
+    assert_eq!((code, err.as_str()), (0, ""));
+    let (store, second) = device(&p);
+    assert_ne!(second, first);
+    assert_eq!(store.log(first).unwrap(), log);
+    assert_eq!(held(&p, EventKind::Backup).len(), 1);
+    assert_eq!(p.invoke(&["verify"], &DEV).0, 0);
+}
+
 /// SEC-06: a path may hold what reorders or hides text, so each text shows
 /// it by its code point and the JSON as an escape of the same path.
 #[test]
