@@ -32,12 +32,12 @@ agents' own tests are in [review-evaluation.md](review-evaluation.md).
 ## Coverage and shape
 
 `cargo run -p coverage` measures the pyramid in one run. It runs
-[cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov) once per
-test layer, over one build, and prints line coverage per crate for
-each test layer and for all of them. It counts the tests in each test
-layer too, scenarios included, and writes each layer's lcov to
-`target/coverage/`; `--layer NAME` writes one layer's, and `--merge`
-reads them back. Install `cargo-llvm-cov@0.9.1` first, with cargo.
+[cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov) once per test
+layer, over one build, and prints line coverage per crate, for each layer and
+all of them, and counts the tests in each layer, scenarios included. It writes
+each layer's lcov to `target/coverage/`; `--layer NAME` writes one layer's,
+`--merge` reads them back, and `--crate NAME` holds one crate to its unit
+floor by its own unit tests. Install `cargo-llvm-cov@0.9.1` first, with cargo.
 
 The policy lives in [Cargo.toml](../Cargo.toml) under
 `[workspace.metadata.coverage]`, and the run fails when a crate falls
@@ -98,9 +98,9 @@ They also check that Appendix C gives every requirement a persona, and that
 
 A scenario tagged `@pending` is declared, not written: skipped and
 counted, never a pass, but for an Examples block tagged `@runs`, whose
-rows run. The `bdd` target in
-[tooling/scenario](../tooling/scenario/tests/bdd/main.rs) runs the rest
-through cucumber-rs; a step no binding matches fails. It prints
+rows run. Without `@pending` every row runs, and `@runs` goes. The `bdd`
+target in [tooling/scenario](../tooling/scenario/tests/bdd/main.rs) runs the
+rest through cucumber-rs; a step no binding matches fails. It prints
 `scenarios: N bound, M pending`; CI's `scenarios` jobs summarize it.
 
 The runner reads features with the same gherkin parser as the gate.

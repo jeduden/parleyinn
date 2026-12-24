@@ -42,11 +42,17 @@ fn every_command_that_opens_an_older_store_refuses_it_audited_once_and_leaves_it
     let transcript = p.transcript(CLEAN_LINE);
     let address = format!("{}:1", store::WriterId::derive(&[7; 32]));
     let range = format!("{address}-1");
-    let commands: [(&[&str], u8, &str); 24] = [
+    let copy = p.dir.path().join("copy").display().to_string();
+    let commands: [(&[&str], u8, &str); 25] = [
         (&["status"], EXIT_INTEGRITY, "status"),
         (&["verify"], EXIT_INTEGRITY, "verify"),
         (&["rebuild"], EXIT_INTEGRITY, "rebuild"),
         (&["doctor"], EXIT_INTEGRITY, "doctor"),
+        (
+            &["backup", "create", &copy],
+            EXIT_INTEGRITY,
+            "backup create",
+        ),
         (&["ingest", "--path", &transcript], EXIT_FAILURE, "start"),
         (&["mcp"], EXIT_FAILURE, "start"),
         (&["event", "search", "words"], EXIT_FAILURE, "start"),
@@ -87,6 +93,7 @@ fn every_command_that_opens_an_older_store_refuses_it_audited_once_and_leaves_it
         assert_eq!(refusals(&p), operations, "{args:?}");
     }
     assert_eq!(stored(&p), before);
+    assert!(!Path::new(&copy).exists(), "no backup is written");
 }
 
 #[test]

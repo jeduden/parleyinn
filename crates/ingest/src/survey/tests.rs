@@ -66,6 +66,19 @@ fn a_source_rewritten_or_shortened_since_the_survey_is_refused() {
 }
 
 #[test]
+fn a_long_line_rewritten_or_shortened_since_the_survey_is_refused() {
+    let dir = TempDir::new().unwrap();
+    let survey = surveyed(&dir, "x\n{\"a\":\"0123456789\"}\n", 4);
+    for text in ["x\n{\"a\":\"0123456780\"}\n", "x\n{\"a\":\"01234567\"}\n"] {
+        std::fs::write(survey.path(), text).unwrap();
+
+        let err = read_again(&survey).unwrap_err();
+
+        assert!(matches!(err, IngestError::Changed { .. }), "{err}");
+    }
+}
+
+#[test]
 fn a_window_that_is_not_utf8_fails_the_survey() {
     let dir = TempDir::new().unwrap();
     let path = dir.path().join("t.jsonl");
@@ -124,6 +137,8 @@ fn a_long_line_still_being_written_waits_unless_it_parses() {
 
     let (survey, chunks) = long_line(&dir, "");
     assert_eq!((survey.lines, chunks[1].lines().len()), (2, 1));
+    // Its last byte is no newline to come.
+    assert_eq!(chunks[1].newline_after(19), None);
 
     let (survey, chunks) = long_line(&dir, "[");
     assert_eq!((survey.lines, chunks[1].lines().len()), (1, 0));
@@ -145,6 +160,22 @@ fn a_part_of_a_long_line_hashes_as_its_bytes_do_unless_it_changed() {
         .hash(survey.path(), (2, 9), &mut hash)
         .unwrap_err();
     assert!(matches!(err, IngestError::Changed { .. }), "{err}");
+}
+
+#[test]
+fn a_part_of_a_long_line_past_its_first_read_hashes_without_the_bytes_before() {
+    let dir = TempDir::new().unwrap();
+    let text = format!("{{\"a\":\"{}\"}}\n", "0123456789".repeat(READ / 4));
+    let survey = surveyed(&dir, &text, 4);
+    let part = (READ + 5, 2 * READ + 5);
+    let mut hash = Zeroed::new(&[]);
+
+    let chunk = survey.windows().unwrap().next().unwrap().unwrap();
+    let range = (part.0 as u64, part.1 as u64);
+    chunk.hash(survey.path(), range, &mut hash).unwrap();
+
+    let bytes = &text.as_bytes()[part.0..part.1];
+    assert_eq!(hash.digest(), Digest::of(&[bytes]));
 }
 
 #[test]

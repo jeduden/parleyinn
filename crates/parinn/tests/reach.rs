@@ -117,7 +117,7 @@ const REACHABLE: [&str; 88] = [
     "memchr",
     "zmij",
     // Redaction's patterns (ADR-2612232245): compiling patterns and
-    // matching text in memory.
+    // matching text in memory, in linear time.
     "regex-automata",
     "regex-syntax",
     "aho-corasick",

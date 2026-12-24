@@ -162,3 +162,25 @@ fn a_consultant_s_severity_word_fails_no_run_as_the_review_reads_no_consultant()
 
     assert!(graded.passed(), "{:?}", graded.failures);
 }
+
+#[test]
+fn a_finding_that_gives_its_severity_first_is_graded_at_its_place() {
+    let c = component(Kind::Generalist, "review-code", false);
+    let at = Expected {
+        severity: Some("blocking".into()),
+        line: Some(3),
+        ..wanted("crates/x/src/a.rs")
+    };
+    let wants = Expect {
+        finding: vec![at.clone()],
+        ..Expect::default()
+    };
+    let forbids = Expect {
+        none: vec![at],
+        ..Expect::default()
+    };
+    let log = answered_log("blocking — crates/x/src/a.rs:3 — a hook panics — review-code");
+
+    assert!(grade(&c, &case("review-code", wants), &log).passed());
+    assert!(!grade(&c, &case("review-code", forbids), &log).passed());
+}

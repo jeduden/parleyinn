@@ -93,6 +93,7 @@ commands:
   doctor [--fix] [--json]                fail on a risen counter, a loose home or another installed executable
   event search WORDS [--room ID] [--k N] find events by their text, as event_search does
   event expand RANGE [--room ID]         read an address range, as event_expand does; --cursor C continues one
+                                         (ID is the personal room or, at a terminal, any room this node holds)
   hook <hook>                            run the hook handler on the hook input on stdin
   ingest --all | --path P [--json]       record every transcript under the roots, or the one at P
   intent set ROOM TEXT [--json]          set a room's intent, its lead pin (widening)
@@ -908,6 +909,7 @@ mod purge;
 mod quarantine;
 mod rebuild;
 mod recall;
+mod recovery_key_status;
 mod refused_store;
 mod repository_identity;
 mod restore;

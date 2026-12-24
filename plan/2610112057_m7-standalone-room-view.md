@@ -36,6 +36,11 @@ Scope, by requirement family:
   the rest of REC-24 (the confirm a managed-policy confirmation key
   signs, naming a node identity change's inception; until then origin
   stays `peer`)
+- the rest of PRV-12 and PRV-16 to PRV-18 (rotation, recovery, confirm,
+  choose and reject, their surfacing, and recovery keys an authenticator
+  supplies; ADR-2611211400), and SEC-10's launch clause, which M1 left;
+  `parinn verify` already fails on, audits and counts a void key event, and
+  takes every kind but `minted` for one until that kind ships here
 - SEC-20, SEC-21, SEC-23, SEC-27, SEC-29, SEC-32
 - ADM-15, ADM-16, OPS-06, NFR-01, NFR-09, NFR-15
 - ENG-12 and ENG-16, as changed
@@ -56,12 +61,13 @@ Scope, by requirement family:
    transcript source and ingest position REC-22's first step asks for,
    the envelope item included (M1 left that step)
 3. Principal surfaces, presence proofs and the launcher: OWN rows,
-   SEC-29
+   SEC-29, SEC-10's launch clause
 4. The room model: LANE rows, PRV-10, overlaps and range links
    including LANE-02's branch-link and room-state effects and its complete
    rebinding scenario, whose repository-identity and local-worktree-bind part
    M1 proved
-5. Seals, head receipts and integrity: REC-18, SEC-27, VIEW-10
+5. Seals, head receipts and integrity: REC-18, SEC-27, VIEW-10; the key
+   event logs' rest: PRV-12, PRV-16 to PRV-18
 6. Quotas, budgets and the B1 boundary: ADM-15, ADM-16, NFR rows,
    SEC-20, SEC-21, ENG-12, ENG-16
 7. The initial targets §12.3 gives S9 and M7: freeze each with its

@@ -7,17 +7,19 @@
 //! defines may upload one. `previous check` refuses a findings file
 //! that is too large or does not read, so a broken history is named
 //! and never taken for an empty one (I6). Each review keeps what it
-//! spent alone, under a name of its pull request and its run's attempt,
-//! so `previous select --of spend` names every artifact of the pull
-//! request's spend that a run of main's review workflow uploaded, by the
-//! same origin rule, an earlier attempt of the review's own run
-//! included, and `previous spend` reads each and sums them, refusing a
-//! spend file that is too large or does not read, so it is never taken
-//! for nothing spent. Two reviews of one pull request that run side by
-//! side, one cancelled, or a run and its rerun, each keep their own, so
-//! none erases another's. `previous verdict` says whether the verdict an
-//! earlier review kept stands for the review a comment brought
-//! (`verdict`). The tool decides and the caller's script only fetches.
+//! spent alone, under the pull request's own name, so `previous select
+//! --of spend` names every artifact of that name that a run of main's
+//! review workflow uploaded, by the same origin rule, an earlier attempt
+//! of the review's own run included, and `previous spend` reads each and
+//! sums them, refusing a spend file that is too large or does not read,
+//! so it is never taken for nothing spent. GitHub keeps artifacts of one
+//! name side by side, each under its own id, two attempts of one run
+//! included (`scripts/review-spend.sh` names a run that shows it), so two
+//! reviews of one pull request that run at once, one cancelled, or a run
+//! and a rerun of its failed jobs, each keep their own and none erases
+//! another's. `previous verdict` says whether the verdict an earlier
+//! review kept stands for the review a comment brought (`verdict`). The
+//! tool decides and the caller's script only fetches.
 
 use std::fs;
 use std::io::Write;
@@ -26,13 +28,15 @@ use serde::Deserialize;
 
 use crate::cli::{EXIT_FAILURE, EXIT_OK, EXIT_USAGE};
 use crate::findings;
+use crate::rulings::{Raised, Rulings};
 
 /// How to call it.
 pub const USAGE: &str = "usage: review-run previous select --pull N --artifacts FILE --runs FILE \
 [--of findings|spend|usage]\n\
        review-run previous check FILE\n\
        review-run previous spend FILE...\n\
-       review-run previous verdict --dir DIR --head SHA --dispatch FILE";
+       review-run previous verdict --dir DIR --head SHA --dispatch FILE --rulings FILE\n\
+       review-run previous settle --dir DIR --rulings FILE";
 
 /// The workflow whose runs may upload the findings a review carries.
 pub const WORKFLOW_PATH: &str = ".github/workflows/review.yml";
@@ -49,12 +53,11 @@ pub const FINDINGS: &str = "review-findings-pr-";
 /// kept under starts, its number after it.
 pub const USAGE_REPORT: &str = "review-usage-";
 /// How the name of the artifact what a pull request's reviews spent is
-/// kept under starts, its number after it, then [`ATTEMPT`].
+/// kept under starts, its number after it and nothing more: GitHub looks
+/// an artifact up by its whole name alone, so one whose name held the
+/// run's attempt too would be found only by listing every artifact of the
+/// repository.
 pub const SPEND: &str = "review-spend-pr-";
-/// What comes after the pull request's number in a spend artifact's
-/// name, the run attempt that kept it after it, so a rerun of a run
-/// keeps its own beside its first attempt's and replaces none.
-pub const ATTEMPT: &str = "-a";
 
 /// What the lookup found.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -230,21 +233,10 @@ pub fn select_of(
     })
 }
 
-/// Whether `name` is that of an artifact pull request `pull`'s spend
-/// is kept under: [`SPEND`], the number, [`ATTEMPT`] and the attempt's
-/// number, nothing after it.
-#[must_use]
-pub fn is_spend_of(name: &str, pull: &str) -> bool {
-    name.strip_prefix(SPEND)
-        .and_then(|rest| rest.strip_prefix(pull))
-        .and_then(|rest| rest.strip_prefix(ATTEMPT))
-        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
-}
-
 /// Picks every artifact of the pull request `pull`'s spend to sum:
-/// `artifacts` and `runs` as [`select`] reads them. Each artifact whose
-/// name [`is_spend_of`] the pull request, not expired, is taken when its
-/// run is one of main's review workflow, an earlier attempt of the
+/// `artifacts` and `runs` as [`select`] reads them. Each artifact named
+/// [`SPEND`] and the pull request's number, not expired, is taken when
+/// its run is one of main's review workflow, an earlier attempt of the
 /// review's own run among them, as the review's own attempt has kept
 /// none yet, and otherwise refused and counted, its run unknown
 /// included; sorted by id, each once, though a listing paged while one
@@ -255,7 +247,7 @@ pub fn is_spend_of(name: &str, pull: &str) -> bool {
 /// Fails when either input does not read, `pull` is no number, or more
 /// than [`MAX_SPENDS`] artifacts qualify.
 pub fn spends(pull: &str, artifacts: &str, runs: &str) -> Result<Spends, String> {
-    name_of(SPEND, pull)?;
+    let wanted = name_of(SPEND, pull)?;
     let listing: Listing =
         serde_json::from_str(artifacts).map_err(|e| format!("artifacts do not read: {e}"))?;
     let runs: Vec<Run> =
@@ -267,7 +259,7 @@ pub fn spends(pull: &str, artifacts: &str, runs: &str) -> Result<Spends, String>
     let mut named: Vec<&Artifact> = listing
         .artifacts
         .iter()
-        .filter(|a| is_spend_of(&a.name, pull) && !a.expired)
+        .filter(|a| a.name == wanted && !a.expired)
         .collect();
     named.sort_by_key(|a| a.id);
     named.dedup_by_key(|a| a.id);
@@ -348,8 +340,9 @@ pub fn run(args: &[String], stdout: &mut dyn Write, stderr: &mut dyn Write) -> u
             Ok(String::new())
         }),
         Some("verdict") => verdict_of(&args[1..]),
+        Some("settle") => settle_of(&args[1..]),
         _ => Err(Usage::Wrong(
-            "the commands are select, check, spend and verdict".to_owned(),
+            "the commands are select, check, spend, verdict and settle".to_owned(),
         )),
     };
     match result {
@@ -386,16 +379,17 @@ fn spend_of(paths: &[String]) -> Result<String, Usage> {
 }
 
 /// Whether the verdict the earlier review kept in `--dir` stands for a
-/// review of `--head` under the dispatch `--dispatch` holds, as the
-/// job's outputs take it (`verdict`).
+/// review of `--head` under the dispatch `--dispatch` holds and the
+/// rulings `--rulings` holds, as the job's outputs take it (`verdict`).
 fn verdict_of(args: &[String]) -> Result<String, Usage> {
-    let (mut dir, mut head, mut dispatch) = (None, None, None);
+    let (mut dir, mut head, mut dispatch, mut rulings) = (None, None, None, None);
     let mut args = args.iter();
     while let Some(arg) = args.next() {
         let slot = match arg.as_str() {
             "--dir" => &mut dir,
             "--head" => &mut head,
             "--dispatch" => &mut dispatch,
+            "--rulings" => &mut rulings,
             other => return Err(Usage::Wrong(format!("unknown argument {other:?}"))),
         };
         *slot = Some(
@@ -404,17 +398,60 @@ fn verdict_of(args: &[String]) -> Result<String, Usage> {
                 .ok_or_else(|| Usage::Wrong(format!("{arg} needs a value")))?,
         );
     }
-    let (Some(dir), Some(head), Some(dispatch)) = (dir, head, dispatch) else {
+    let (Some(dir), Some(head), Some(dispatch), Some(rulings)) = (dir, head, dispatch, rulings)
+    else {
         return Err(Usage::Wrong(
-            "verdict needs --dir, --head and --dispatch".to_owned(),
+            "verdict needs --dir, --head, --dispatch and --rulings".to_owned(),
         ));
     };
     if !crate::run_id::is_commit(&head) {
         return Err(Usage::Wrong(format!("--head {head:?} is no commit id")));
     }
     let dispatch = read(&dispatch)?;
+    let rulings = Rulings::read(&rulings)?;
 
-    Ok(crate::verdict::weigh(std::path::Path::new(&dir), &head, &dispatch).lines())
+    Ok(crate::verdict::weigh(std::path::Path::new(&dir), &head, &dispatch, &rulings).lines())
+}
+
+/// `previous settle`: applies the stakeholder's rulings in `--rulings` to
+/// the review outcome the earlier review kept as raised in `--dir`, its
+/// review directory (`rulings`), so a ruling takes effect with no agent
+/// run. It writes the review outcome that gives there and says its
+/// verdict, how many findings a ruling settled and how many comments
+/// settled nothing, with why.
+fn settle_of(args: &[String]) -> Result<String, Usage> {
+    let (mut dir, mut rulings) = (None, None);
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        let slot = match arg.as_str() {
+            "--dir" => &mut dir,
+            "--rulings" => &mut rulings,
+            other => return Err(Usage::Wrong(format!("unknown argument {other:?}"))),
+        };
+        *slot = Some(
+            args.next()
+                .cloned()
+                .ok_or_else(|| Usage::Wrong(format!("{arg} needs a value")))?,
+        );
+    }
+    let (Some(dir), Some(rulings)) = (dir, rulings) else {
+        return Err(Usage::Wrong("settle needs --dir and --rulings".to_owned()));
+    };
+    let raised = format!("{dir}/raised.json");
+    let settled = Raised::parse(&read(&raised)?)
+        .map_err(|e| format!("{raised}: {e}"))?
+        .settle(&Rulings::read(&rulings)?);
+    let out = format!("{dir}/outcome.json");
+    serde_json::to_string_pretty(&settled.outcome)
+        .map_err(std::io::Error::from)
+        .and_then(|text| fs::write(&out, text + "\n"))
+        .map_err(|e| format!("write {out}: {e}"))?;
+
+    Ok(format!(
+        "verdict={}\n{}",
+        settled.outcome.verdict,
+        settled.lines()
+    ))
 }
 
 /// The text of the file at `path`.

@@ -483,7 +483,7 @@ fn a_value_that_is_no_tombstone_is_none_and_one_covers_its_range_alone() {
 }
 
 #[test]
-fn the_tombstones_of_the_personal_room_are_read_in_the_order_they_were_recorded() {
+fn the_tombstones_of_a_device_seat_are_read_in_the_order_they_were_recorded() {
     let mut f = fixture();
     for (first, last) in [(1, 1), (4, 4)] {
         let plan = ready(f.plan(first, last));
@@ -507,15 +507,14 @@ fn the_tombstones_of_the_personal_room_are_read_in_the_order_they_were_recorded(
         )
         .unwrap();
 
-    let found = recorded(&f.store, f.node.personal_room()).unwrap();
+    let found = recorded(&f.store, &[f.node.device_writer()]).unwrap();
 
     let ranges: Vec<(u64, u64)> = found
         .iter()
         .map(|t| (t.first.get(), t.last.get()))
         .collect();
     assert_eq!(ranges, [(1, 1), (4, 4)]);
-    let other = RoomId::derive(&[9; 32], &[9; 16]);
-    assert!(recorded(&f.store, other).unwrap().is_empty());
+    assert!(recorded(&f.store, &[f.ingest.writer]).unwrap().is_empty());
 }
 
 fn selected(f: &Fixture, scope: &Scope) -> Selection {
@@ -629,7 +628,7 @@ fn a_purge_of_several_ranges_records_a_tombstone_for_each() {
     let done = carry_out(&mut f.store, &f.node, &got.plans, None, &[], &mut OsEntropy).unwrap();
 
     assert_eq!((done.tombstones.len(), done.erased), (2, 3));
-    let held = recorded(&f.store, f.node.personal_room()).unwrap();
+    let held = recorded(&f.store, &[f.node.device_writer()]).unwrap();
     assert_eq!(
         held,
         [
@@ -826,7 +825,7 @@ fn a_room_purge_of_many_acts_leaves_what_derives_from_them_standing() {
         crate::act::standing_risk_acceptance(&acts),
         Some([crate::act::ResidualRisk::R1].into())
     );
-    let tombstones = recorded(&f.store, room).unwrap();
+    let tombstones = recorded(&f.store, &[f.node.device_writer()]).unwrap();
     assert_eq!(tombstones.len(), done.tombstones.len());
 }
 

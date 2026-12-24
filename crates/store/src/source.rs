@@ -702,8 +702,8 @@ impl Store {
         )
     }
 
-    /// [`Self::append_lines_refusing`], the text of the one event
-    /// `new_events` holds read from `long` when it is given.
+    /// [`Self::append_lines_refusing`], the text of the first of
+    /// `new_events` read from `long` when it is given.
     #[expect(
         clippy::too_many_arguments,
         reason = "the appended lines and refused copies share one source position transaction"
@@ -743,8 +743,7 @@ impl Store {
             let close = closes.get(i).copied().unwrap_or(false);
             if close || i + 1 == new_events.len() {
                 let chunk = &new_events[start..=i];
-                let text = long.as_mut().map(|t| &mut **t as &mut dyn LongText);
-                out.extend(to.append_with(&tx, writer, chunk, text, close)?);
+                out.extend(to.append_with(&tx, writer, chunk, long.take(), close)?);
                 start = i + 1;
             }
         }

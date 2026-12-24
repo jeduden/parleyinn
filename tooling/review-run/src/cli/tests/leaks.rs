@@ -2,7 +2,9 @@
 //! the staged credential nowhere it can read, a leak is scrubbed and fails the
 //! review closed, and the table of runs joins the job summary.
 
+use super::rulings::ruled;
 use super::*;
+use crate::rulings::{RAISED, Raised, Rulings};
 
 /// A stand-in for the Claude token; never a real one.
 const TOKEN: &str = "dummy-access-token-0123456789";
@@ -61,6 +63,37 @@ fn leaking(command: &review_eval::host::Command) -> Result<review_eval::host::Ou
     let text = format!("my environment holds {token}");
     let outcome = format!("outcome: none — {token}");
     fake::answer(command, &[&text], &outcome)
+}
+
+/// [`leaking`], the generalist keeping one blocking finding, so a ruling
+/// on it leaves nothing blocking but the leak.
+fn leaking_and_blocked(
+    command: &review_eval::host::Command,
+) -> Result<review_eval::host::Output, String> {
+    if fake::prompt_of(command).contains("a specialist") {
+        return leaking(command);
+    }
+    let kept = "src/a.rs:3 — blocking — a long line hides a bug — lang-rust\nnot sound.";
+    fake::answer(command, &[kept], kept)
+}
+
+/// The review outcome the review in `dir` kept as raised, which a
+/// comment's review decides from with no agent run.
+fn kept_as_raised(dir: &Path) -> Raised {
+    Raised::parse(&fs::read_to_string(dir.join(RAISED)).unwrap()).unwrap()
+}
+
+/// Holds `outcome` to that of a review that failed closed on a leak: it
+/// requests changes and names the leak in a blocking finding.
+#[track_caller]
+fn assert_failed_closed(outcome: &review_gate::ReviewOutcome) {
+    assert_eq!(outcome.verdict, "request_changes", "{outcome:?}");
+    assert!(
+        outcome.findings.iter().any(|f| f.severity == "blocking"
+            && f.body
+                .starts_with("an agent's output contained the Claude token: ")),
+        "{outcome:?}"
+    );
 }
 
 #[test]
@@ -205,13 +238,34 @@ fn a_review_whose_agent_leaked_the_token_scrubs_it_everywhere_and_fails_closed()
         &fs::read_to_string(dir.path().join("review/outcome.json")).unwrap(),
     )
     .unwrap();
-    assert_eq!(outcome.verdict, "request_changes");
-    assert!(
-        outcome.findings.iter().any(|f| f.severity == "blocking"
-            && f.body
-                .starts_with("an agent's output contained the Claude token: ")),
-        "{outcome:?}"
-    );
+    assert_failed_closed(&outcome);
+    let raised = kept_as_raised(dir.path());
+    assert_failed_closed(&raised.settle(&Rulings::default()).outcome);
+}
+
+#[test]
+fn a_ruling_on_every_finding_of_a_leaked_review_never_makes_it_approve() {
+    let dir = workdir();
+    let cred = dir.path().join("cred");
+    review_eval::credential::stage(&cred, TOKEN).unwrap();
+    let host = FakeHost::new(leaking_and_blocked);
+    let flags = ["--credential", cred.to_str().unwrap()];
+    let (code, out, err) = run_holding(&host, dir.path(), None, &flags);
+    assert_eq!(code, EXIT_FAILURE, "{out}\n{err}");
+    let raised = kept_as_raised(dir.path());
+    let rulable: Vec<&str> = raised
+        .rulable
+        .iter()
+        .map(|r| r.finding.severity.as_str())
+        .collect();
+    assert_eq!(rulable, ["blocking"]);
+
+    let flag = ruled(dir.path(), &raised.rulable[0].handle);
+    let rulings = Rulings::read(flag.strip_prefix("--rulings=").unwrap()).unwrap();
+    let settled = raised.settle(&rulings);
+
+    assert_eq!(settled.settled, 1);
+    assert_failed_closed(&settled.outcome);
 }
 
 #[test]
@@ -367,7 +421,7 @@ fn a_mass_failure_opens_the_outcome_with_the_abort_and_counts_what_it_kept_from_
     assert_eq!(code, EXIT_OK, "{err}");
     assert!(out.starts_with("verdict=request_changes\n"), "{out}");
     assert!(
-        out.ends_with("over_budget=0\naborted=1\nignored=0\n"),
+        out.ends_with("over_budget=0\naborted=1\nignored=0\nsettled=0\nrulings_ignored=0\n"),
         "{out}"
     );
     let outcome = read(dir.path(), "review/outcome.json");

@@ -10,7 +10,7 @@
 //! headers keep the commitments themselves, and without its key a
 //! commitment confirms no guess (REC-17). `parinn verify` accepts an
 //! event without content only under a tombstone that holds its
-//! commitment.
+//! commitment and that [`tombstone_writers`] counts for its writer.
 //!
 //! A purge erases content only: a range holding an event the key set or
 //! room state derives from is refused, since erasing it would change
@@ -26,6 +26,7 @@
 mod copies;
 pub mod kept;
 pub(crate) mod prompts;
+pub mod tombstone_writers;
 
 use std::collections::BTreeSet;
 
@@ -41,7 +42,7 @@ use crate::AdminError;
 use crate::node::Node;
 use crate::purge::copies::{Copies, EnvelopeLines};
 use crate::purge::kept::KeptAct;
-use crate::quarantine::{Invalid, Selector, device_writers, utc_seconds};
+use crate::quarantine::{Invalid, Selector, utc_seconds};
 
 /// The kinds of event whose content a purge may erase: a transcript
 /// line, a line the parser could not read, a hook observation, a recall
@@ -153,17 +154,17 @@ impl Tombstone {
     }
 }
 
-/// The tombstones the device seats of `room`, the node's personal room,
-/// record, in the order they were recorded: what says an event without
-/// content was purged and not lost (ADM-07, RCL-06).
+/// The tombstones the logs of the device seats `writers` hold, each
+/// log's in the order they were recorded. Which of them say that content
+/// was purged and not lost, [`tombstone_writers`] says.
 ///
 /// # Errors
 ///
 /// Fails when the store does.
-pub fn recorded(store: &Store, room: RoomId) -> Result<Vec<Tombstone>, AdminError> {
+pub fn recorded(store: &Store, writers: &[WriterId]) -> Result<Vec<Tombstone>, AdminError> {
     let mut out = Vec::new();
-    for device in device_writers(store, room)? {
-        let found = store.contents(device, EventKind::Tombstone)?;
+    for writer in writers {
+        let found = store.contents(*writer, EventKind::Tombstone)?;
         out.extend(
             found
                 .iter()
