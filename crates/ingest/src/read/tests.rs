@@ -235,7 +235,10 @@ fn a_range_of_a_file_reads_and_seeks_as_its_own() {
         range.read_to_string(&mut read).unwrap();
         assert_eq!(read, rest);
     }
-    assert!(range.seek(SeekFrom::Current(-9)).is_err());
+    for to in [SeekFrom::Current(-9), SeekFrom::Start(u64::MAX)] {
+        let refused = range.seek(to).unwrap_err();
+        assert_eq!(refused.kind(), io::ErrorKind::InvalidInput);
+    }
 }
 
 #[test]

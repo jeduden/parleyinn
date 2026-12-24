@@ -254,8 +254,9 @@ impl Seek for Range {
             SeekFrom::Current(by) => self.at.checked_add_signed(by),
             SeekFrom::End(by) => self.length.checked_add_signed(by),
         }
-        .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
-        self.file.seek(SeekFrom::Start(self.start + at))?;
+        .and_then(|at| Some((at, self.start.checked_add(at)?)));
+        let (at, in_file) = at.ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
+        self.file.seek(SeekFrom::Start(in_file))?;
         self.at = at;
 
         Ok(at)
