@@ -1,7 +1,7 @@
 use super::account::HarnessAccountIdentifiers;
 use super::{
-    PatternRefused, Piece, Redacted, Redactor, SCAN_LIMIT_MARKER, Work, extra_pattern, literal_end,
-    merged, pieces,
+    Match, PatternRefused, Piece, Redacted, Redactor, SCAN_LIMIT_MARKER, extra_pattern, index,
+    literal_end, merged, pieces,
 };
 
 const AWS: &str = "AKIAIOSFODNN7EXAMPLE";
@@ -44,13 +44,44 @@ fn overlapping_matches_merge_into_the_first_rules_marker() {
     assert_eq!(out.rules, ["aws_access_key"]);
 }
 
+/// The match of the rule `rule` from `start` to `end`.
+fn at(start: u64, end: u64, rule: usize) -> Match {
+    Match { start, rule, end }
+}
+
+#[test]
+fn matches_are_sorted_by_where_they_start_and_then_by_rule() {
+    let mut matches = [at(2, 3, 1), at(0, 9, 4), at(2, 8, 0), at(2, 9, 0)];
+
+    matches.sort_unstable();
+
+    assert_eq!(
+        matches,
+        [at(0, 9, 4), at(2, 8, 0), at(2, 9, 0), at(2, 3, 1)]
+    );
+}
+
+#[test]
+fn a_match_takes_in_one_that_overlaps_it_but_no_neighbour() {
+    let mut first = at(0, 4, 1);
+
+    assert!(first.merges(at(2, 6, 0)) && first == at(0, 6, 1));
+    assert!(first.merges(at(3, 5, 0)) && first == at(0, 6, 1));
+    assert!(!first.merges(at(6, 8, 0)) && first == at(0, 6, 1));
+}
+
 #[test]
 fn merged_joins_overlaps_but_not_neighbours() {
     assert_eq!(
-        merged(vec![(0, 4, 1), (2, 6, 0), (6, 8, 2), (7, 7, 3)]),
-        [(0, 6, 1), (6, 8, 2)]
+        merged(vec![at(0, 4, 1), at(2, 6, 0), at(6, 8, 2), at(7, 7, 3)]),
+        [at(0, 6, 1), at(6, 8, 2)]
     );
     assert!(merged(Vec::new()).is_empty());
+}
+
+#[test]
+fn an_offset_is_an_index() {
+    assert_eq!(index(7), 7);
 }
 
 #[test]
@@ -262,56 +293,54 @@ fn redact_line_replaces_only_the_string_that_reached_the_scan_limit() {
     assert!(!r.redact_line(r#"{"a":"x"}"#).limited);
 }
 
-#[test]
-fn scan_writes_out_a_piece_nothing_matches() {
-    let r = redactor(&[]);
-    let (mut out, mut work) = (blank(), Vec::new());
-    r.scan("nothing here", 0, &mut out, &mut work);
-    assert_eq!(out.text, "nothing here");
-    assert!(work.is_empty());
+/// Every match in `text`, at the offset 100, with `allowance` bytes to
+/// read, in order, and what is left of those.
+fn found(r: &Redactor, text: &str, mut allowance: u64) -> Option<(Vec<Match>, u64)> {
+    let mut found = Vec::new();
+    r.find(text, 100, &mut allowance, &mut found)?;
+    found.sort_unstable();
+
+    Some((found, allowance))
 }
 
 #[test]
-fn scan_queues_the_stretches_and_markers_in_reverse() {
-    let r = redactor(&[]);
-    let piece = format!("a {AWS} b");
-    let (mut out, mut work) = (blank(), Vec::new());
-    r.scan(&piece, 0, &mut out, &mut work);
-    assert!(out.text.is_empty());
-    let order: Vec<String> = work
-        .iter()
-        .rev()
-        .map(|w| match w {
-            Work::Scan(text, _) => format!("scan {text:?}"),
-            Work::Marker(rule) => format!("marker {rule}"),
-        })
-        .collect();
-    assert_eq!(order, ["scan \"a \"", "marker 1", "scan \" b\""]);
-}
+fn find_scans_each_stretch_between_two_matches_on_its_own() {
+    let r = redactor(&["ACME", r"\Ax", r"y\z"]);
 
-fn blank() -> Redacted {
-    Redacted {
-        text: String::new(),
-        rules: Vec::new(),
-        limited: false,
-    }
+    // The scans read all 9 bytes, the 2 and the 1 between two matches, and
+    // the 1 a match in the first of those leaves.
+    assert_eq!(
+        found(&r, "xayACMExy", 100),
+        Some((
+            vec![
+                at(100, 101, 10),
+                at(102, 103, 11),
+                at(103, 107, 9),
+                at(107, 108, 10),
+                at(108, 109, 11)
+            ],
+            100 - 9 - 2 - 1 - 1
+        ))
+    );
+    assert_eq!(found(&r, "", 0), Some((Vec::new(), 0)));
 }
 
 #[test]
-fn marker_writes_the_rules_marker_and_counts_it() {
-    let r = redactor(&[]);
-    let mut out = blank();
-    r.marker(0, &mut out);
-    assert_eq!(out.text, "[REDACTED:private_key]");
-    assert_eq!(out.rules, ["private_key"]);
+fn find_ends_when_its_scans_ask_for_more_than_they_may_read() {
+    let r = redactor(&["ACME"]);
+
+    assert_eq!(found(&r, "a ACME b", 12), Some((vec![at(102, 106, 9)], 0)));
+    assert_eq!(found(&r, "a ACME b", 11), None);
 }
 
 #[test]
 fn matches_lists_the_merged_spans_of_every_rule_in_order() {
-    let r = redactor(&["ACME-[0-9]{8}"]);
+    let r = redactor(&["ACME-[0-9]{8}", "1 AKIA"]);
     let piece = format!("x ACME-11111111 {AWS} y");
-    let spans = r.matches(&piece, 0);
-    assert_eq!(spans, [(2, 15, 9), (16, 36, 1)]);
+    let matches = r.matches(&piece, 40);
+    assert_eq!(matches, [at(42, 76, 9)]);
+    let matches = r.matches(&piece[..15], 0);
+    assert_eq!(matches, [at(2, 15, 9)]);
     assert!(r.matches("nothing", 0).is_empty());
 }
 
@@ -329,23 +358,6 @@ fn a_text_whose_scans_pass_the_scan_limit_is_its_marker() {
         assert_eq!(out.limited, text.starts_with("AIza") && text.len() > 400);
         assert_eq!(out.text == SCAN_LIMIT_MARKER, out.limited);
     }
-}
-
-#[test]
-fn a_text_redacted_from_a_place_names_where_each_scan_cut_its_start() {
-    let r = redactor(&["ACME"]);
-    let text = format!("one two {AWS}ACME {AWS}");
-
-    let settled = r.redact_from(&text, 4);
-
-    let key = "[REDACTED:aws_access_key]";
-    assert_eq!(
-        settled.redacted.text,
-        format!("two {key}[REDACTED:extra_pattern_1] {key}")
-    );
-    // The key matches once the pattern after it was cut.
-    assert_eq!(settled.cuts, [24, 4]);
-    assert!(r.redact_from("one two", 4).cuts.is_empty());
 }
 
 /// What the tests draw at random, the same from the same seed.

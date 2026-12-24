@@ -7,8 +7,8 @@ fn read(windows: &mut Windows<'_, Cursor<Vec<u8>>>) -> Result<String, Halt> {
     let mut text = Vec::new();
     for k in 0.. {
         let window = windows.window(k)?;
-        assert_eq!(window.base + window.carried as u64, text.len() as u64);
-        text.extend_from_slice(&window.bytes[window.carried..]);
+        assert!(window.base <= text.len() as u64);
+        text.extend_from_slice(window.part((text.len() as u64, u64::MAX)));
         assert_eq!(window.past(), text.len() as u64);
         if window.end {
             break;
@@ -91,11 +91,45 @@ fn a_place_is_held_by_the_last_window_with_what_stands_before_it() {
 }
 
 #[test]
+fn a_piece_is_read_to_its_end_for_its_length() {
+    let line = format!("[\"{}\",1]", "\\u0041é".repeat(30));
+    let mut source = source(&line);
+    let mut windows = Windows::new(&mut source, true, 1, 40);
+
+    assert_eq!(windows.length().unwrap(), 90);
+    assert_eq!(windows.past().unwrap(), line.len() as u64 - 3);
+
+    windows.as_it_stands();
+    assert_eq!(windows.length().unwrap(), line.len() as u64 - 4);
+    assert_eq!(windows.past().unwrap(), line.len() as u64 - 3);
+}
+
+#[test]
+fn a_window_holds_what_of_a_part_lies_in_it() {
+    let window = Window {
+        bytes: b"0123456789".to_vec(),
+        base: 10,
+        end: false,
+    };
+
+    for (part, held) in [
+        ((12, 15), "234"),
+        ((5, 12), "01"),
+        ((18, 100), "89"),
+        ((20, 100), ""),
+        ((30, 100), ""),
+        ((2, 10), ""),
+        ((2, 5), ""),
+    ] {
+        assert_eq!(window.part(part), held.as_bytes(), "{part:?}");
+    }
+}
+
+#[test]
 fn a_window_shows_a_part_as_a_text_of_its_own() {
     let window = Window {
         bytes: b"0123456789".to_vec(),
         base: 10,
-        carried: 0,
         end: false,
     };
 

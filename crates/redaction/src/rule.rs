@@ -5,8 +5,8 @@
 
 use std::sync::{Arc, OnceLock};
 
+use regex_automata::Input;
 use regex_automata::meta::Regex;
-use regex_automata::{Anchored, Input};
 
 use crate::PatternError;
 use crate::walk::Program;
@@ -101,17 +101,18 @@ impl RedactionRule {
             .as_ref()
     }
 
-    /// The byte ranges it matches in `text` from `from`, in order, the
-    /// text before `from` read only as what stands before them; empty
-    /// matches left out.
+    /// The byte ranges it matches in `text` from `from` to `to`, in order,
+    /// what lies around them read only as what stands before and after;
+    /// empty matches left out.
     pub(crate) fn spans<'a>(
         &'a self,
         text: &'a str,
         from: usize,
+        to: usize,
     ) -> impl Iterator<Item = (usize, usize)> + 'a {
         let mut at = from;
         std::iter::from_fn(move || {
-            let (start, end) = self.next_span(text, at, text.len())?;
+            let (start, end) = self.next_span(text, at, to)?;
             at = end;
             Some((start, end))
         })
@@ -119,12 +120,7 @@ impl RedactionRule {
 
     /// The first non-empty match in `text` from `from` that ends by `to`,
     /// what lies past `to` read only as what follows it.
-    pub(crate) fn next_span(
-        &self,
-        text: &str,
-        mut from: usize,
-        to: usize,
-    ) -> Option<(usize, usize)> {
+    fn next_span(&self, text: &str, mut from: usize, to: usize) -> Option<(usize, usize)> {
         while from <= to {
             let ahead = Input::new(text).span(from..to);
             let found = self.regex.search(&ahead)?;
@@ -135,17 +131,6 @@ impl RedactionRule {
         }
 
         None
-    }
-
-    /// The end of the non-empty match `text` starts with, if it has one
-    /// that ends by `to`.
-    pub(crate) fn span_at_start(&self, text: &str, to: usize) -> Option<usize> {
-        let start = Input::new(text).span(0..to).anchored(Anchored::Yes);
-
-        self.regex
-            .search(&start)
-            .map(|found| found.end())
-            .filter(|end| *end > 0)
     }
 }
 

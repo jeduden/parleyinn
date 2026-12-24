@@ -186,7 +186,7 @@ impl Threads {
 /// One pattern on its way through a text.
 #[derive(Debug, Clone)]
 pub(crate) struct Walk<'p> {
-    pub(crate) program: &'p Program,
+    program: &'p Program,
     /// Whether a match starts only where the text does.
     anchored: bool,
     /// The threads that wait for the look-arounds at `at`, those past
@@ -213,11 +213,6 @@ impl<'p> Walk<'p> {
             best: None,
             at: 0,
         }
-    }
-
-    /// Whether it matches only where the text starts.
-    pub(crate) fn anchored(&self) -> bool {
-        self.anchored
     }
 
     /// The offset it goes on from.

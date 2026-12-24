@@ -1,47 +1,34 @@
 //! A line redacted a piece at a time, for a line too long to hold
 //! (SEC-05), to what [`Redactor::redact_line`] makes of it: each string
 //! literal and each stretch between two is redacted on its own, one that
-//! fits in a buffer by that very code, a longer one in two passes.
+//! fits in a buffer by that very code.
 //!
-//! The first pass reads the piece a window at a time and finds every
-//! match longer than the overlap, however far apart it starts and ends
-//! ([`far`](crate::far)); the second writes it, redacted, a buffer at a
-//! time ([`stretch`](crate::stretch)). A string's escapes are decoded and
-//! written again as they come; a string no rule matches is copied byte
+//! A longer one is never held. Every match in it is found first, however
+//! far apart it starts and ends ([`every_match`]), and only then is it
+//! written, once, each match as its marker. A string's escapes are decoded
+//! and written again as they come; a string no rule matches is copied byte
 //! for byte, and one that is no JSON string is redacted as it stands. The
 //! piece is read again from where it lies, so nothing of it is written
 //! anywhere before it is redacted.
 //!
-//! Where a cut may have let a pattern match what the second pass had
-//! written by then, that part is walked again on its own, and if it did,
-//! the piece is written anew. Together these readings come to no more
-//! than the redaction scan limit: past it nothing of that string or
-//! stretch is written but the limit's marker, counted (I6).
-//!
-//! Residual difference: a match that only a cut before it lets start, and
-//! one that only a cut after it lets end, may overlap in the same stretch.
-//! When matches they uncover in turn overlap them too, and one of them all
-//! is longer than the overlap, a part of the shorter may stay, more may be
-//! redacted, or a marker may name another rule. It takes a pattern of the
-//! principal's that looks around: a boundary a match of a built-in rule
-//! ends at is there in the whole text too.
+//! Past the redaction scan limit nothing of that string or stretch is
+//! written but the limit's marker, counted (I6).
 
-use std::borrow::Cow;
 use std::fmt;
-use std::io::{self, Cursor, Read, Seek, SeekFrom, Write};
+use std::io::{self, Read, Seek, SeekFrom, Write};
 
-use crate::far::{Doubt, Far};
-use crate::stretch::Stretch;
+use crate::find::every_match;
+use crate::markers::Markers;
 use crate::windows::{Edge, Windows};
-use crate::{Redactor, SCAN_LIMIT_MARKER};
+use crate::{Match, Redactor, SCAN_LIMIT_MARKER};
 
 /// How much of a long piece is held at a time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Chunking {
     /// The bytes each step moves past, at least one.
     pub chunk: usize,
-    /// The bytes kept in sight past a match, at least one: a match longer
-    /// than this is found in a pass of its own.
+    /// The bytes kept in sight past where a match starts, at least one: a
+    /// rule that can match more is walked over the piece on its own.
     pub overlap: usize,
 }
 
@@ -58,48 +45,6 @@ impl Chunking {
     /// The longest piece redacted whole.
     pub(crate) fn whole(self) -> usize {
         self.chunk.saturating_add(self.overlap.saturating_mul(2))
-    }
-}
-
-/// Where a redacted line is written: a writer that can take back what
-/// it wrote past a mark.
-pub trait Sink: Write {
-    /// Where it stands.
-    ///
-    /// # Errors
-    ///
-    /// Fails when it cannot tell.
-    fn mark(&mut self) -> io::Result<u64>;
-
-    /// Takes back everything written past `mark`.
-    ///
-    /// # Errors
-    ///
-    /// Fails when it cannot.
-    fn rewind_to(&mut self, mark: u64) -> io::Result<()>;
-}
-
-impl Sink for Cursor<Vec<u8>> {
-    fn mark(&mut self) -> io::Result<u64> {
-        Ok(self.position())
-    }
-
-    fn rewind_to(&mut self, mark: u64) -> io::Result<()> {
-        self.set_position(mark);
-        self.get_mut()
-            .truncate(usize::try_from(mark).unwrap_or(usize::MAX));
-        Ok(())
-    }
-}
-
-impl Sink for std::fs::File {
-    fn mark(&mut self) -> io::Result<u64> {
-        self.stream_position()
-    }
-
-    fn rewind_to(&mut self, mark: u64) -> io::Result<()> {
-        self.set_len(mark)?;
-        self.seek(SeekFrom::Start(mark)).map(drop)
     }
 }
 
@@ -155,12 +100,20 @@ impl From<StreamError> for Halt {
     }
 }
 
+/// The whole characters of `bytes`, of which the text's next bytes may
+/// complete the last, unless it is the `end` of the text.
+pub(crate) fn characters(bytes: &[u8], end: bool) -> Result<&str, Halt> {
+    match std::str::from_utf8(bytes) {
+        Err(e) if !end && e.error_len().is_none() => {
+            Ok(std::str::from_utf8(&bytes[..e.valid_up_to()]).unwrap_or_default())
+        }
+        text => Ok(text.map_err(not_utf8)?),
+    }
+}
+
 /// The failure of a line that is not UTF-8.
-pub(crate) fn not_utf8(e: std::str::Utf8Error) -> Halt {
-    Halt::Failed(StreamError::Read(io::Error::new(
-        io::ErrorKind::InvalidData,
-        e,
-    )))
+fn not_utf8(e: std::str::Utf8Error) -> StreamError {
+    StreamError::Read(io::Error::new(io::ErrorKind::InvalidData, e))
 }
 
 /// How many bytes of the line one read asks for.
@@ -170,6 +123,10 @@ impl Redactor {
     /// The line `source` holds, from its first byte to its end, redacted
     /// into `sink`, holding about a buffer of `chunking` at a time.
     ///
+    /// `source` must give the same bytes however often they are read: a
+    /// long string or stretch is read to find what to redact in it, and
+    /// again to write it.
+    ///
     /// # Errors
     ///
     /// Fails when `source` cannot be read or sought, `sink` cannot be
@@ -177,7 +134,7 @@ impl Redactor {
     pub fn redact_stream<R: Read + Seek>(
         &self,
         source: &mut R,
-        sink: &mut dyn Sink,
+        sink: &mut dyn Write,
         chunking: Chunking,
     ) -> Result<Scrubbed, StreamError> {
         let mut line = Line {
@@ -233,7 +190,7 @@ impl Piece {
 struct Line<'r, 's> {
     redactor: &'r Redactor,
     chunking: Chunking,
-    sink: &'s mut dyn Sink,
+    sink: &'s mut dyn Write,
     piece: Piece,
     out: Scrubbed,
 }
@@ -270,8 +227,7 @@ impl Line<'_, '_> {
     /// Writes the piece, which is held whole.
     fn close(&mut self) -> Result<(), StreamError> {
         let held = std::mem::take(&mut self.piece.held);
-        let text = std::str::from_utf8(&held)
-            .map_err(|e| StreamError::Read(io::Error::new(io::ErrorKind::InvalidData, e)))?;
+        let text = std::str::from_utf8(&held).map_err(not_utf8)?;
         let redacted = if self.piece.literal {
             self.redactor.redact_literal(text)
         } else {
@@ -280,9 +236,7 @@ impl Line<'_, '_> {
         self.out.rules.extend(redacted.rules);
         self.out.limited |= redacted.limited;
 
-        self.sink
-            .write_all(redacted.text.as_bytes())
-            .map_err(StreamError::Write)
+        self.write(&redacted.text)
     }
 
     /// Writes the piece, too long to hold, from `source`. Returns the
@@ -290,112 +244,67 @@ impl Line<'_, '_> {
     fn long<R: Read + Seek>(&mut self, source: &mut R) -> Result<u64, StreamError> {
         let Piece { literal, start, .. } = self.piece;
         self.piece.held = Vec::new();
-        let mut text = Windows::new(source, literal, start, self.chunking.whole());
-        let mark = self.sink.mark().map_err(StreamError::Write)?;
-        loop {
-            match self.redact(&mut text, mark) {
-                Ok(end) => return Ok(end),
-                Err(Halt::Failed(e)) => return Err(e),
-                // A literal that is no JSON string is redacted as it
-                // stands.
-                Err(_) => text.as_it_stands(),
-            }
+        let mut text = Windows::new(source, literal, start, self.chunking.chunk);
+        let mut redacted = self.redact(&mut text);
+        if matches!(redacted, Err(Halt::NotJson)) {
+            // Redacted as it stands, like one that is held whole.
+            text.as_it_stands();
+            redacted = self.redact(&mut text);
         }
+
+        redacted.map_err(|halt| match halt {
+            Halt::Failed(e) => e,
+            // Read again, it is not what it was.
+            Halt::NotJson | Halt::Limited => StreamError::Read(io::ErrorKind::InvalidData.into()),
+        })
     }
 
-    /// Writes `text` past `mark`, or the scan limit marker in its place.
-    /// Returns the line's offset past it.
-    fn redact<R: Read + Seek>(
-        &mut self,
-        text: &mut Windows<'_, R>,
-        mark: u64,
-    ) -> Result<u64, Halt> {
-        match self.exactly(text, mark) {
+    /// Writes `text`, redacted. Returns the line's offset past it.
+    fn redact<R: Read + Seek>(&mut self, text: &mut Windows<'_, R>) -> Result<u64, Halt> {
+        match every_match(self.redactor, text, self.chunking) {
+            Ok(found) if found.is_empty() => text.copy(|part| self.sink.write_all(part))?,
+            Ok(found) => self.mark(text, &found)?,
             Err(Halt::Limited) => {
-                let end = text.past()?;
-                self.rewind(mark)?;
                 self.out.limited = true;
                 let quote = if self.piece.literal { "\"" } else { "" };
                 self.write(&format!("{quote}{SCAN_LIMIT_MARKER}{quote}"))?;
-                Ok(end)
             }
-            done => done.and_then(|()| text.past()),
+            Err(halt) => return Err(halt),
         }
+
+        text.past()
     }
 
-    /// Writes `text` past `mark`, redacted as if it were held whole.
-    fn exactly<R: Read + Seek>(
+    /// Writes `text` with the marker of each match `found` in its place.
+    fn mark<R: Read + Seek>(
         &mut self,
         text: &mut Windows<'_, R>,
-        mark: u64,
+        found: &[Match],
     ) -> Result<(), Halt> {
-        let redactor = self.redactor;
-        let mut far = Far::new(&redactor.rules, self.chunking.overlap)?;
-        far.find(text)?;
-        loop {
-            self.rewind(mark)?;
-            let (rules, doubts) = self.pass(text, &mut far)?;
-            if far.settle(text, doubts)? {
-                continue;
-            }
-            if rules.is_empty() && text.decoded() {
-                // No rule matched: the literal stays byte for byte.
-                self.rewind(mark)?;
-                return text.copy(|part| self.sink.write_all(part));
-            }
-            self.out.rules.extend(rules);
-            return Ok(());
-        }
-    }
-
-    /// Writes `text`, redacted, with what is known `far` in it. Returns
-    /// the rule of each marker, and what is in doubt.
-    fn pass<R: Read + Seek>(
-        &mut self,
-        text: &mut Windows<'_, R>,
-        far: &mut Far<'_>,
-    ) -> Result<(Vec<String>, Vec<Doubt>), Halt> {
-        far.takes_all()?;
         let decoded = text.decoded();
         let quote = if decoded { "\"" } else { "" };
-        self.write(quote)?;
-        let mut stretch = Stretch::new(self.redactor, far, self.chunking);
-        let emit = &mut |part: &str| self.write(&escaped(part, decoded));
+        let mut markers = Markers::new(&self.redactor.rules, found);
+        let mut out = String::from(quote);
         for k in 0.. {
             let window = text.window(k)?;
-            stretch.push(&window.bytes[window.carried..], emit)?;
+            let rest = characters(window.part((markers.at(), u64::MAX)), window.end)?;
+            markers.write(rest, decoded, &mut out, &mut self.out.rules);
             if window.end {
                 break;
             }
+            self.write(&out)?;
+            out.clear();
         }
-        stretch.finish(emit)?;
-        let Stretch { rules, doubts, .. } = stretch;
-        self.write(quote)?;
+        out.push_str(quote);
 
-        Ok((rules, doubts))
+        Ok(self.write(&out)?)
     }
 
-    fn write(&mut self, text: &str) -> Result<(), Halt> {
-        let written = self.sink.write_all(text.as_bytes());
-
-        Ok(written.map_err(StreamError::Write)?)
+    fn write(&mut self, text: &str) -> Result<(), StreamError> {
+        self.sink
+            .write_all(text.as_bytes())
+            .map_err(StreamError::Write)
     }
-
-    fn rewind(&mut self, mark: u64) -> Result<(), Halt> {
-        Ok(self.sink.rewind_to(mark).map_err(StreamError::Write)?)
-    }
-}
-
-/// `text`, escaped as inside a JSON string when it is `decoded` from one.
-fn escaped(text: &str, decoded: bool) -> Cow<'_, str> {
-    if !decoded {
-        return Cow::Borrowed(text);
-    }
-    let mut quoted = serde_json::Value::from(text).to_string();
-    quoted.pop();
-    quoted.remove(0);
-
-    Cow::Owned(quoted)
 }
 
 #[cfg(test)]

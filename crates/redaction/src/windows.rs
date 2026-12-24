@@ -1,9 +1,10 @@
 //! A long piece of a line read a window at a time from where it lies, and
 //! any window again (SEC-05): what the piece decodes to is never held
-//! whole, and never written before it is redacted.
+//! whole, and never written before every match in it is found.
 
 use std::io::{self, Read, Seek, SeekFrom};
 
+use crate::index;
 use crate::json_string::{Fed, StringDecoder};
 use crate::stream::{Halt, StreamError};
 use crate::walk::{CONTEXT, View};
@@ -95,8 +96,6 @@ pub(crate) struct Window {
     pub(crate) bytes: Vec<u8>,
     /// The text's offset it starts at.
     pub(crate) base: u64,
-    /// How many of its bytes the window before it ends with.
-    pub(crate) carried: usize,
     /// Whether the text ends with it.
     pub(crate) end: bool,
 }
@@ -107,19 +106,22 @@ impl Window {
         self.base + self.bytes.len() as u64
     }
 
+    /// What it holds of the text from `from` to `to`; nothing when that
+    /// starts past it.
+    pub(crate) fn part(&self, (from, to): (u64, u64)) -> &[u8] {
+        let index = |at: u64| index(at.saturating_sub(self.base));
+
+        self.bytes
+            .get(index(from)..index(to.min(self.past())))
+            .unwrap_or_default()
+    }
+
     /// What it holds of the text from `from` to `to`, seen as a text of
     /// its own.
     pub(crate) fn view(&self, (from, to): (u64, u64)) -> View<'_> {
-        let start = self.base.max(from);
-        let index = |at: u64| usize::try_from(at - self.base).unwrap_or(usize::MAX);
-        let past = self.past().min(to);
-
         View {
-            bytes: self
-                .bytes
-                .get(index(start)..index(past))
-                .unwrap_or_default(),
-            base: start - from,
+            bytes: self.part((from, to)),
+            base: self.base.max(from) - from,
             end: self.end || to <= self.past(),
         }
     }
@@ -139,8 +141,9 @@ pub(crate) struct Windows<'s, R> {
     /// Every window found so far, in order, the first that is not read
     /// yet among them.
     marks: Vec<Mark>,
-    /// The line's offset past the piece, once its last window is read.
-    past: Option<u64>,
+    /// Where the piece ends in the line, and where its text does, once
+    /// its last window is read.
+    ends: Option<(u64, u64)>,
 }
 
 impl<'s, R: Read + Seek> Windows<'s, R> {
@@ -153,7 +156,7 @@ impl<'s, R: Read + Seek> Windows<'s, R> {
             start,
             size: size.clamp(LEAST, MOST),
             marks: Vec::new(),
-            past: None,
+            ends: None,
         };
         if literal {
             windows.read_as(start + 1, Reading::Decoded(StringDecoder::default()));
@@ -170,7 +173,7 @@ impl<'s, R: Read + Seek> Windows<'s, R> {
     }
 
     fn read_as(&mut self, line: u64, reading: Reading) {
-        self.past = None;
+        self.ends = None;
         self.marks = vec![Mark {
             line,
             reading,
@@ -203,7 +206,6 @@ impl<'s, R: Read + Seek> Windows<'s, R> {
             .map_err(StreamError::Read)?;
         let mut reading = mark.reading;
         let mut bytes = mark.tail;
-        let carried = bytes.len();
         let (n, ends) = reading.feed(&read, &mut bytes)?;
         let last = read.len() < self.size;
         if last && !ends && matches!(reading, Reading::Decoded(_)) {
@@ -213,7 +215,7 @@ impl<'s, R: Read + Seek> Windows<'s, R> {
         let line = mark.line + n as u64;
         let end = ends || last;
         if end {
-            self.past = Some(line);
+            self.ends = Some((line, mark.base + bytes.len() as u64));
         } else if k + 1 == self.marks.len() {
             let keep = bytes.len().saturating_sub(2 * CONTEXT);
             self.marks.push(Mark {
@@ -227,7 +229,6 @@ impl<'s, R: Read + Seek> Windows<'s, R> {
         Ok(Window {
             bytes,
             base: mark.base,
-            carried,
             end,
         })
     }
@@ -249,9 +250,20 @@ impl<'s, R: Read + Seek> Windows<'s, R> {
 
     /// The line's offset past the piece.
     pub(crate) fn past(&mut self) -> Result<u64, Halt> {
+        Ok(self.ends()?.0)
+    }
+
+    /// How long the text is.
+    pub(crate) fn length(&mut self) -> Result<u64, Halt> {
+        Ok(self.ends()?.1)
+    }
+
+    /// Where the piece and its text end, reading on to there when no window
+    /// has yet.
+    fn ends(&mut self) -> Result<(u64, u64), Halt> {
         loop {
-            if let Some(past) = self.past {
-                return Ok(past);
+            if let Some(ends) = self.ends {
+                return Ok(ends);
             }
             self.window(self.marks.len() - 1)?;
         }

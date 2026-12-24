@@ -263,21 +263,6 @@ fn a_stretch_past_the_scan_limit_leaves_only_its_marker() {
     }
 }
 
-#[test]
-fn a_file_takes_back_what_was_written_past_a_mark() {
-    let dir = testkit::TempDir::new().unwrap();
-    let path = dir.path().join("sink");
-    let mut file = std::fs::File::create(&path).unwrap();
-    file.write_all(b"kept").unwrap();
-    let mark = Sink::mark(&mut file).unwrap();
-    file.write_all(b"gone").unwrap();
-
-    file.rewind_to(mark).unwrap();
-    file.write_all(b"!").unwrap();
-
-    assert_eq!(std::fs::read(&path).unwrap(), b"kept!");
-}
-
 /// Lines drawn from a seed: secrets whole and in halves, boundaries,
 /// escapes and quotes, side by side.
 fn drawn(seed: u64) -> String {
@@ -431,16 +416,6 @@ impl Write for Failing {
     }
 
     fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-
-impl Sink for Failing {
-    fn mark(&mut self) -> std::io::Result<u64> {
-        Ok(0)
-    }
-
-    fn rewind_to(&mut self, _: u64) -> std::io::Result<()> {
         Ok(())
     }
 }
@@ -643,5 +618,65 @@ fn a_match_a_cut_uncovers_is_redacted_however_long() {
             differ.len(),
             differ[0]
         );
+    }
+}
+
+#[test]
+fn matches_that_only_cuts_uncover_are_redacted_as_in_a_text_held_whole() {
+    let a = |n: usize| "a".repeat(n);
+    let words = " word".repeat(9);
+    let sets: [(&[&str], String); 6] = [
+        // The first match uncovers the second to its end, which the third
+        // does: read a buffer at a time, all of it once stayed.
+        (
+            &[r"\B\w[^x]+word$", r"\W\w*AKIA$", "ACME-[0-9]{8}"],
+            format!("w A{}AKIAx-4-8-1-5-1-6-2-3-4-2-wwordACME-12345678", a(65)),
+        ),
+        // A character of a match stayed.
+        (
+            &[r"\B_[^_]*\z", "(?m:^)x[^_]*?word", "ACME-[0-9]{8}"],
+            format!("sigq_w q{}w {words} word word KEY__{}eyJ", a(33), a(6)),
+        ),
+        (
+            &[
+                r"\b{start-half}\W[\s\S]{40,}?[0-9]\b{end}",
+                r"(?-u:\b)(?:(?:[a-z ]|^)\B$){1,3}",
+                "ACME-[0-9]{8}",
+            ],
+            format!("{} q_ACME-12345678sk-ant-{} xoxb-3456780041", a(62), a(90)),
+        ),
+        // Two matches side by side were one.
+        (
+            &[r"\A[\s\S]{50,70}\b", r"\b[\s\S]{50,70}\z", "ACME"],
+            format!(
+                "{}w AIOSFODNN7EXAMPLEAIz{} word wordord{words} éw ENDw IOSFODNN7EXxq_w {}ACME-1t-xACMEk-ant-",
+                a(49),
+                a(37),
+                a(62)
+            ),
+        ),
+        (
+            &[r"\B\W[\s\S]*?\W(?m:$)", "ACME-[0-9]{8}"],
+            format!(
+                "ACME-12345678{AWS}-d word word word -----END PRIVATE KEY-----wordAKIAw w AIza{}1234567041ACME-123456",
+                a(17)
+            ),
+        ),
+        // Text no rule matches was redacted.
+        (
+            &[r"\ba[^_]*\w(?m:$)", "ACME-[0-9]{8}"],
+            format!(
+                "ACME-12345678AIza{}ak-ant-w IOSFODNN7EXAMPLE{}rd word word IOSFODNN7EXAMPLEACME-12345678ACME-12345678-----",
+                a(35),
+                a(12)
+            ),
+        ),
+    ];
+    for (patterns, text) in sets {
+        let r = redactor(patterns);
+        same(&r, &format!("\"{text}\""), 48);
+        // Left open, it is redacted as it stands.
+        same(&r, &format!("\"{text}"), 48);
+        same(&r, &text, 48);
     }
 }

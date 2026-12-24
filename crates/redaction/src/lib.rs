@@ -13,15 +13,16 @@ use regex_automata::meta::BuildError;
 use serde_json::Value;
 
 pub mod account;
-mod far;
+mod find;
 pub mod json_string;
+mod markers;
 pub mod rule;
 pub mod stream;
-mod stretch;
 mod walk;
 mod windows;
 
 use account::HarnessAccountIdentifiers;
+use markers::Markers;
 use rule::{RedactionRule, rule_set};
 
 /// Why a pattern does not compile, or compiles past the size limit.
@@ -70,7 +71,34 @@ pub struct Redacted {
 pub const SCAN_LIMIT_MARKER: &str = "[REDACTED:redaction_scan_limit]";
 
 /// How many times the length of a text its scans may read together.
-const SCAN_LIMIT_FACTOR: usize = 8;
+const SCAN_LIMIT_FACTOR: u64 = 8;
+
+/// A match in a text: where it starts, its rule and where it ends, sorted
+/// by where they start and then by rule.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct Match {
+    start: u64,
+    rule: usize,
+    end: u64,
+}
+
+impl Match {
+    /// Takes in `next`, which is sorted after it, when the two overlap:
+    /// the first keeps its rule. Whether it did.
+    fn merges(&mut self, next: Self) -> bool {
+        let overlaps = next.start < self.end;
+        if overlaps {
+            self.end = self.end.max(next.end);
+        }
+
+        overlaps
+    }
+}
+
+/// `at` as an index, past every end when it is none.
+fn index(at: u64) -> usize {
+    usize::try_from(at).unwrap_or(usize::MAX)
+}
 
 /// `redacted` with its text written as a JSON string.
 fn quoted(redacted: Redacted) -> Redacted {
@@ -87,24 +115,6 @@ fn limited() -> Redacted {
         rules: Vec::new(),
         limited: true,
     }
-}
-
-/// One step of [`Redactor::redact_text`]: text to scan, or the marker
-/// of the rule that matched.
-enum Work<'a> {
-    /// A text to scan from an offset; what stands before the offset is
-    /// read only as what precedes it.
-    Scan(&'a str, usize),
-    Marker(usize),
-}
-
-/// What [`Redactor::redact_from`] found.
-struct Settled {
-    redacted: Redacted,
-    /// How much of the text each scan of its start left before the first
-    /// match it found, each less than the one before: that match was the
-    /// next one's end.
-    cuts: Vec<usize>,
 }
 
 /// The rules redaction applies.
@@ -150,12 +160,8 @@ impl Redactor {
         Ok(Self { rules })
     }
 
-    /// `text` with every match replaced. The text around a match is
-    /// scanned again on its own, because the match was what kept a
-    /// secret beside it from matching (a key's word boundary hidden by
-    /// a principal's pattern after it). A marker is never scanned, so
-    /// no pattern matches inside one, and each rescan is of strictly
-    /// less text, so it settles. The scans together read at most
+    /// `text` with every match replaced: each that [`Self::find`] finds,
+    /// then written once. The scans together read at most
     /// `SCAN_LIMIT_FACTOR` times the text, so a chain where every
     /// match uncovers only the next stays linear (I9). Past that limit
     /// nothing of the text is written: the result is
@@ -169,91 +175,73 @@ impl Redactor {
     /// names, so the record's rule names still say which rules ran.
     #[must_use]
     pub fn redact_text(&self, text: &str) -> Redacted {
-        self.redact_from(text, 0).redacted
-    }
-
-    /// [`Self::redact_text`] of `text` from the byte `from`, what stands
-    /// before it read as the text that precedes it, so a word boundary
-    /// sees it; only what follows is returned.
-    fn redact_from(&self, text: &str, from: usize) -> Settled {
+        let mut allowance = (text.len() as u64).saturating_mul(SCAN_LIMIT_FACTOR);
+        let mut found = Vec::new();
+        if self.find(text, 0, &mut allowance, &mut found).is_none() {
+            return limited();
+        }
+        found.sort_unstable();
         let mut out = Redacted {
-            text: String::with_capacity(text.len() - from),
+            text: String::with_capacity(text.len()),
             rules: Vec::new(),
             limited: false,
         };
-        let mut allowance = (text.len() - from).saturating_mul(SCAN_LIMIT_FACTOR);
-        let mut cuts = Vec::new();
-        let mut work = vec![Work::Scan(text, from)];
-        while let Some(item) = work.pop() {
-            match item {
-                Work::Marker(rule) => {
-                    self.marker(rule, &mut out);
-                }
-                Work::Scan(piece, from) if piece.len() == from => {}
-                Work::Scan(piece, from) if piece.len() - from > allowance => {
-                    return Settled {
-                        redacted: limited(),
-                        cuts,
-                    };
-                }
-                Work::Scan(piece, from) => {
-                    allowance -= piece.len() - from;
-                    let first = self.scan(piece, from, &mut out, &mut work);
-                    cuts.extend(first.filter(|_| out.rules.is_empty()).map(|at| at - from));
-                }
-            }
-        }
+        Markers::new(&self.rules, &found).write(text, false, &mut out.text, &mut out.rules);
 
-        Settled {
-            redacted: out,
-            cuts,
-        }
+        out
     }
 
-    /// The marker of `rule` written to `out`.
-    fn marker(&self, rule: usize, out: &mut Redacted) {
-        let name = self.rules[rule].name();
-        out.text.push_str(&format!("[REDACTED:{name}]"));
-        out.rules.push(name.to_owned());
-    }
-
-    /// The merged matches of every rule in `piece` from `from`, in order.
-    fn matches(&self, piece: &str, from: usize) -> Vec<(usize, usize, usize)> {
-        let mut spans: Vec<(usize, usize, usize)> = self
-            .rules
-            .iter()
-            .enumerate()
-            .flat_map(|(i, r)| r.spans(piece, from).map(move |(s, e)| (s, e, i)))
-            .collect();
-        spans.sort_unstable_by_key(|&(start, _, rule)| (start, rule));
-
-        merged(spans)
-    }
-
-    /// One scan of `piece`: written out when nothing matches, else its
-    /// stretches and markers queued in reverse on `work`. Returns where
-    /// the first match starts.
-    fn scan<'a>(
+    /// Adds every match in `text`, whose offset is `base`, to `found`, in no
+    /// order. Each stretch between two is scanned again on its own, because
+    /// the match was what kept a secret beside it from matching (a key's
+    /// word boundary hidden by a principal's pattern after it). A match is
+    /// never scanned again, and each rescan is of strictly less text, so
+    /// it settles. Every scan takes the text it reads off `allowance`; none
+    /// when that is not enough.
+    fn find(
         &self,
-        piece: &'a str,
-        from: usize,
-        out: &mut Redacted,
-        work: &mut Vec<Work<'a>>,
-    ) -> Option<usize> {
-        let spans = self.matches(piece, from);
-        if spans.is_empty() {
-            out.text.push_str(&piece[from..]);
-            return None;
+        text: &str,
+        base: u64,
+        allowance: &mut u64,
+        found: &mut Vec<Match>,
+    ) -> Option<()> {
+        let mut parts = vec![(text, base)];
+        while let Some((part, base)) = parts.pop() {
+            if part.is_empty() {
+                continue;
+            }
+            *allowance = allowance.checked_sub(part.len() as u64)?;
+            let matches = self.matches(part, base);
+            let mut before = part;
+            for m in matches.iter().rev() {
+                parts.push((&before[index(m.end - base)..], m.end));
+                before = &before[..index(m.start - base)];
+            }
+            if !matches.is_empty() {
+                parts.push((before, base));
+            }
+            found.extend(matches);
         }
-        let mut at = piece.len();
-        for (start, end, rule) in spans.into_iter().rev() {
-            work.push(Work::Scan(&piece[end..at], 0));
-            work.push(Work::Marker(rule));
-            at = start;
-        }
-        work.push(Work::Scan(&piece[..at], from));
 
-        Some(at)
+        Some(())
+    }
+
+    /// One scan of `text`, whose offset is `base`: the matches of every rule,
+    /// merged, in order.
+    fn matches(&self, text: &str, base: u64) -> Vec<Match> {
+        let rules = self.rules.iter().enumerate();
+        let mut matches: Vec<Match> = rules
+            .flat_map(|(rule, r)| {
+                r.spans(text, 0, text.len()).map(move |(start, end)| Match {
+                    start: base + start as u64,
+                    rule,
+                    end: base + end as u64,
+                })
+            })
+            .collect();
+        matches.sort_unstable();
+
+        merged(matches)
     }
 
     /// A transcript line or hook input redacted. Each JSON string in
@@ -347,14 +335,13 @@ fn literal_end(bytes: &[u8], from: usize) -> usize {
     bytes.len()
 }
 
-/// Sorted spans with each run of overlapping ones merged into the
+/// Sorted matches with each run of overlapping ones merged into the
 /// first, which keeps its rule.
-fn merged(spans: Vec<(usize, usize, usize)>) -> Vec<(usize, usize, usize)> {
-    let mut out: Vec<(usize, usize, usize)> = Vec::with_capacity(spans.len());
-    for (start, end, rule) in spans {
-        match out.last_mut() {
-            Some(last) if start < last.1 => last.1 = last.1.max(end),
-            _ => out.push((start, end, rule)),
+fn merged(matches: Vec<Match>) -> Vec<Match> {
+    let mut out: Vec<Match> = Vec::with_capacity(matches.len());
+    for next in matches {
+        if !out.last_mut().is_some_and(|last| last.merges(next)) {
+            out.push(next);
         }
     }
 
