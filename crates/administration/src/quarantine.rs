@@ -9,7 +9,8 @@
 //!
 //! From a restore block a quarantine excludes a pin version by its class
 //! too: a widening one each version its selector holds, a cut one none
-//! that restored when it was recorded or was recorded after it (SEC-12).
+//! that restored when it was recorded or was recorded after it (SEC-12,
+//! [`pin::qualifying()`](crate::pin::qualifying())).
 //!
 //! A quarantine changes no origin, no trust level and no key set: it is
 //! read beside them, never into them (PRV-13).
@@ -413,13 +414,23 @@ pub fn device_writers(store: &Store, room: RoomId) -> Result<Vec<WriterId>, Admi
         if seat.room != room || !is_device_seat(&seat) {
             continue;
         }
-        let first = store.event(Address::new(seat.writer, Seq::FIRST))?;
-        let changed = first.is_some_and(|f| f.link.header.kind == EventKind::NodeIdentityChange);
-        found.push((changed, seat.writer));
+        found.push((replaced_another(store, seat.writer)?, seat.writer));
     }
     found.sort();
 
     Ok(found.into_iter().map(|(_, writer)| writer).collect())
+}
+
+/// Whether the device seat `writer` is of replaced another on a node
+/// identity change, which its log then begins with (REC-24).
+///
+/// # Errors
+///
+/// Fails when the store does.
+pub(crate) fn replaced_another(store: &Store, writer: WriterId) -> Result<bool, AdminError> {
+    let first = store.event(Address::new(writer, Seq::FIRST))?;
+
+    Ok(first.is_some_and(|f| f.link.header.kind == EventKind::NodeIdentityChange))
 }
 
 impl QuarantineSet {

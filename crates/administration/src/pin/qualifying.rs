@@ -1,0 +1,156 @@
+//! Which pins qualify, and by which version (PIN-06, PIN-10): each pin
+//! of a type that restores, by its newest version no quarantine excludes.
+//! What a quarantine excludes from a restore block depends on its class
+//! (SEC-12):
+//!
+//! - A widening one excludes each version its selector holds, those
+//!   recorded after it included.
+//! - A cut one excludes the versions its selector held when it was
+//!   recorded, but for the one each pin restored by. So no cut act removes
+//!   a version that restores, whatever it names and whatever another
+//!   process recorded meanwhile (OWN-11).
+//!
+//! A release takes back every quarantine of its selector. No quarantine
+//! changes the pin list: a room keeps an intent whose versions are all
+//! quarantined, and a second one is void there (LANE-35).
+//!
+//! What qualifies is a function of principal acts alone (I10): those of
+//! this node's device seat, which hold its pins, and before them those of
+//! each device seat a node identity change replaced, whose quarantines
+//! stay in force.
+
+use record::id::Seq;
+use store::Store;
+
+use super::{Pin, Version, intents_first, restores, take};
+use crate::AdminError;
+use crate::act::{Class, Recorded, acts_in};
+use crate::node::Node;
+use crate::quarantine::{self, Selector, WriterFacts};
+
+/// The pins of `node` that qualify, in the pin list's order, each as it
+/// stood at the version it restores by; its `earlier` ones may be
+/// quarantined. `acts` are the principal acts of `node`'s device seat
+/// ([`act::acts`](crate::act::acts)).
+///
+/// # Errors
+///
+/// Fails when the store does.
+pub fn qualifying(store: &Store, node: &Node, acts: &[Recorded]) -> Result<Vec<Pin>, AdminError> {
+    let before = replaced_seats_acts(store, node)?;
+
+    Ok(by_acts(
+        before.iter().chain(acts),
+        &WriterFacts::of_device_seat(node),
+    ))
+}
+
+/// The pins of `qualifying` whose restoring version `selector` holds, in
+/// the writer of `seat`: a quarantine of it removes those versions from a
+/// restore block, so it is a widening act, and one that removes none a cut
+/// act (SEC-12).
+#[must_use]
+pub fn removed<'a>(qualifying: &'a [Pin], selector: &Selector, seat: &WriterFacts) -> Vec<&'a Pin> {
+    qualifying
+        .iter()
+        .filter(|p| selector.holds_act(seat, p.current))
+        .collect()
+}
+
+/// The principal acts of each device seat that `node`'s replaced. A node
+/// whose identity never changed has none, which the first event of its
+/// device seat's writer tells.
+fn replaced_seats_acts(store: &Store, node: &Node) -> Result<Vec<Recorded>, AdminError> {
+    let current = node.device_writer();
+    if !quarantine::replaced_another(store, current)? {
+        return Ok(Vec::new());
+    }
+    let devices = quarantine::device_writers(store, node.personal_room())?;
+    let mut acts = Vec::new();
+    for replaced in devices.iter().filter(|d| **d != current) {
+        acts.extend(acts_in(store, &devices, *replaced)?);
+    }
+
+    Ok(acts)
+}
+
+/// A quarantine in force, as it bears on pin versions.
+struct InForce {
+    selector: Selector,
+    /// The versions a cut one excludes; none for a widening one, which
+    /// excludes each its selector holds.
+    only: Option<Vec<Seq>>,
+}
+
+impl InForce {
+    /// Whether it excludes the version whose act is at `version` in the
+    /// writer of `seat`.
+    fn excludes(&self, seat: &WriterFacts, version: Seq) -> bool {
+        self.only.as_ref().map_or_else(
+            || self.selector.holds_act(seat, version),
+            |only| only.contains(&version),
+        )
+    }
+}
+
+/// The pins that qualify by `acts`, in the order they were recorded. The
+/// writer of `seat` holds the pins' acts; of another writer's, only the
+/// quarantines and their releases count.
+fn by_acts<'a>(acts: impl Iterator<Item = &'a Recorded>, seat: &WriterFacts) -> Vec<Pin> {
+    let mut pins: Vec<Pin> = Vec::new();
+    let mut in_force: Vec<InForce> = Vec::new();
+    for act in acts {
+        let selector = act.content.get("selector").and_then(Selector::from_value);
+        match (act.name.as_str(), selector) {
+            (quarantine::ADD, Some(selector)) => {
+                let only = (act.class != Class::Widening)
+                    .then(|| excluded_by_a_cut(&pins, &selector, &in_force, seat));
+                in_force.push(InForce { selector, only });
+            }
+            (quarantine::RELEASE, Some(selector)) => in_force.retain(|q| q.selector != selector),
+            _ if act.writer == seat.writer => take(&mut pins, act),
+            _ => {}
+        }
+    }
+    intents_first(&mut pins);
+
+    pins.into_iter()
+        .filter(|p| restores(&p.pin_type))
+        .filter_map(|p| restored(p, &in_force, seat))
+        .collect()
+}
+
+/// The versions of `pins` that a cut quarantine of `selector` excludes,
+/// recorded while `in_force` are: each it holds but the one its pin
+/// restores by.
+fn excluded_by_a_cut(
+    pins: &[Pin],
+    selector: &Selector,
+    in_force: &[InForce],
+    seat: &WriterFacts,
+) -> Vec<Seq> {
+    let held = |version: &Seq| selector.holds_act(seat, *version);
+
+    pins.iter()
+        .filter(|p| p.seqs().any(|v| held(&v)))
+        .flat_map(|p| {
+            let restoring = restored(p.clone(), in_force, seat).map(|p| p.current);
+
+            p.seqs().filter(held).filter(move |v| Some(*v) != restoring)
+        })
+        .collect()
+}
+
+/// `pin` as it stood at its newest version that none of `in_force`
+/// excludes, the one it restores by; none when they exclude each.
+fn restored(mut pin: Pin, in_force: &[InForce], seat: &WriterFacts) -> Option<Pin> {
+    while in_force.iter().any(|q| q.excludes(seat, pin.current)) {
+        let Version { seq, text } = pin.earlier.pop()?;
+        (pin.current, pin.text) = (seq, text);
+    }
+
+    Some(pin)
+}
+
+#[cfg(test)]
+mod tests;

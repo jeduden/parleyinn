@@ -591,6 +591,19 @@ fn a_node_identity_change_keeps_the_acts_of_the_device_seat_it_replaced() {
 }
 
 #[test]
+fn a_device_seat_replaced_another_when_its_log_begins_with_a_node_identity_change() {
+    let mut f = fixture();
+    let genesis = f.node.device_writer();
+    std::fs::write(f.dir.path().join("machine-id"), "second").unwrap();
+    f.node = Node::open(&f.home, &mut f.store, &mut OsEntropy).unwrap();
+    let replaced = |writer| replaced_another(&f.store, writer).unwrap();
+
+    assert!(replaced(f.node.device_writer()));
+    assert!(!replaced(genesis));
+    assert!(!replaced(writer(9)), "a writer with no event");
+}
+
+#[test]
 fn a_device_seat_of_another_room_holds_no_quarantine_of_this_node() {
     let f = fixture();
 

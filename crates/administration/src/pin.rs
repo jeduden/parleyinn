@@ -3,7 +3,10 @@
 //! `pin_unpin` and `verdict_unpin` acts of this node's
 //! device seat alone, so nothing a harness skill, an agent or a
 //! repository's configuration writes is ever one (I2). The pins, and
-//! which of them qualify, are a function of those acts (I10).
+//! which of them qualify by which version ([`qualifying()`]), are a
+//! function of principal acts alone (I10).
+
+mod qualifying;
 
 use record::event::EventKind;
 use record::id::{Address, Seq, WriterId};
@@ -13,6 +16,8 @@ use store::Store;
 use crate::AdminError;
 use crate::act::Recorded;
 use crate::node::Node;
+
+pub use qualifying::{qualifying, removed};
 
 /// The act's name in the record.
 pub const ADD: &str = "pin_add";
@@ -237,17 +242,28 @@ pub fn declared(settings: &serde_json::Value) -> Vec<Declared> {
 pub fn pins(acts: &[Recorded]) -> Vec<Pin> {
     let mut pins: Vec<Pin> = Vec::new();
     for act in acts {
-        match act.name.as_str() {
-            ADD => add(&mut pins, act),
-            EDIT => edit(&mut pins, act),
-            UNPIN => unpin(&mut pins, act, false),
-            UNPIN_VERDICT => unpin(&mut pins, act, true),
-            _ => {}
-        }
+        take(&mut pins, act);
     }
-    pins.sort_by_key(|p| p.pin_type != INTENT);
+    intents_first(&mut pins);
 
     pins
+}
+
+/// Changes `pins` as `act` changes the pin list.
+fn take(pins: &mut Vec<Pin>, act: &Recorded) {
+    match act.name.as_str() {
+        ADD => add(pins, act),
+        EDIT => edit(pins, act),
+        UNPIN => unpin(pins, act, false),
+        UNPIN_VERDICT => unpin(pins, act, true),
+        _ => {}
+    }
+}
+
+/// Puts each room's intent before the other pins, which keep their order
+/// (LANE-20).
+fn intents_first(pins: &mut [Pin]) {
+    pins.sort_by_key(|p| p.pin_type != INTENT);
 }
 
 /// Whether, of the pins the acts `acts` added, unpinned since or not,

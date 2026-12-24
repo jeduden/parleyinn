@@ -4,7 +4,7 @@ use serde_json::json;
 use super::*;
 use crate::act::{Class, Recorded};
 
-fn recorded(seq: u64, name: &str, content: serde_json::Value) -> Recorded {
+pub(super) fn recorded(seq: u64, name: &str, content: serde_json::Value) -> Recorded {
     Recorded {
         writer: record::id::WriterId::derive(&[0; 32]),
         seq: Seq::new(seq).unwrap(),
@@ -14,7 +14,7 @@ fn recorded(seq: u64, name: &str, content: serde_json::Value) -> Recorded {
     }
 }
 
-fn add(seq: u64, pin_type: &str) -> Recorded {
+pub(super) fn add(seq: u64, pin_type: &str) -> Recorded {
     recorded(
         seq,
         ADD,
@@ -121,16 +121,16 @@ fn declared_reads_each_slot_with_its_defaults_in_slot_order() {
 }
 
 fn address(seq: u64) -> String {
-    let writer = record::id::WriterId::derive(&[1; 32]);
+    let writer = record::id::WriterId::derive(&[0; 32]);
 
     Address::new(writer, Seq::new(seq).unwrap()).to_string()
 }
 
-fn edit_of(seq: u64, pin: u64, text: &str) -> Recorded {
+pub(super) fn edit_of(seq: u64, pin: u64, text: &str) -> Recorded {
     recorded(seq, EDIT, json!({"pin": address(pin), "text": text}))
 }
 
-fn unpin_of(seq: u64, pin: u64) -> Recorded {
+pub(super) fn unpin_of(seq: u64, pin: u64) -> Recorded {
     recorded(seq, UNPIN, json!({"pin": address(pin)}))
 }
 
@@ -251,7 +251,7 @@ fn the_most_recently_added_pin_with_a_text_decides_its_type_and_priority() {
 }
 
 /// An intent of `room` that says `text`.
-fn intent_in(seq: u64, room: &str, text: &str) -> Recorded {
+pub(super) fn intent_in(seq: u64, room: &str, text: &str) -> Recorded {
     recorded(
         seq,
         ADD,
