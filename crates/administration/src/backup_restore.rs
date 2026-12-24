@@ -1,6 +1,7 @@
 //! A backup restore (ADM-06): what of a copy this node reinstates as
 //! received events, what it refuses, and what it records.
 
+mod carry_out;
 mod causes;
 mod per_writer;
 mod refusal;
@@ -11,6 +12,7 @@ use record::chain::Link;
 use record::id::WriterId;
 use store::{Reinstated, Store, StoredSeat};
 
+pub use carry_out::{Done, carry_out};
 pub use refusal::Refusal;
 
 use crate::act::acts;
@@ -42,6 +44,26 @@ pub struct Plan {
     /// the pins of its own device seat alone, by a version no quarantine
     /// excludes (PIN-10, SEC-12).
     pub pins_not_restoring: Vec<Pin>,
+}
+
+impl Plan {
+    /// Each range of `reinstated` as `<writer>:<first>-<last>`, as the
+    /// principal act and the report name it.
+    #[must_use]
+    pub fn ranges(&self) -> Vec<String> {
+        let ranges = self.reinstated.ranges.iter();
+
+        ranges
+            .map(|r| format!("{}:{}-{}", r.writer, r.first, r.last))
+            .collect()
+    }
+
+    /// Whether this node lacks nothing that the copy would bring: there is
+    /// then nothing to confirm, and no act to take.
+    #[must_use]
+    pub fn reinstates_nothing(&self) -> bool {
+        self.reinstated.seats.is_empty() && self.reinstated.ranges.is_empty()
+    }
 }
 
 /// The outcome of planning a backup restore.

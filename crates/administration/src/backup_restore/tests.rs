@@ -8,7 +8,7 @@ use record::commitment::CommitmentKey;
 use record::event::{EventKind, Provenance};
 use record::id::{Address, Seq, WriterId};
 use serde_json::json;
-use store::{NewEvent, Reinstate, StoreError, StoredSeat};
+use store::{IngestedRun, NewEvent, Reinstate, StoreError, StoredSeat};
 use testkit::TempDir;
 
 use super::*;
@@ -137,6 +137,20 @@ impl Fixture {
         self.store.append(writer, &[line(text)]).unwrap();
     }
 
+    /// Says that the ingest seat's log is of the run `name`: a harness
+    /// session, and the harness's agent id after a slash.
+    pub(super) fn ingest_run(&mut self, name: &str) {
+        let (session, agent) = name.split_once('/').unzip();
+        self.store
+            .add_run(&IngestedRun {
+                writer: self.ingest.writer,
+                path: format!("/t/{name}.jsonl"),
+                harness_session: session.unwrap_or(name).to_owned(),
+                agent_id: agent.map(str::to_owned),
+            })
+            .unwrap();
+    }
+
     /// Certifies a second ingest seat, which holds no event.
     pub(super) fn ingest_seat(&mut self) -> StoredSeat {
         self.node
@@ -159,7 +173,7 @@ impl Fixture {
     }
 
     /// Pins `text` here, with the pin type `pin_type`.
-    fn pin(&mut self, pin_type: &str, text: &str) -> Address {
+    pub(super) fn pin(&mut self, pin_type: &str, text: &str) -> Address {
         self.act(&Act::PinAdd {
             room: self.node.personal_room().to_string(),
             pin_type: pin_type.to_owned(),
@@ -220,6 +234,11 @@ impl Fixture {
     pub(super) fn moves_to(&mut self, machine: &str) {
         fs::write(self.dir.path().join("machine-id"), machine).unwrap();
         self.node = started(&self.home, &mut self.store);
+    }
+
+    /// Runs `statement` in the store behind parinn's back.
+    pub(super) fn sql(&self, statement: &str) {
+        sql(&self.home.store(), statement);
     }
 
     /// What a backup restore of `copy` would do here.

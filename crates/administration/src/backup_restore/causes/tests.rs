@@ -1,7 +1,7 @@
 use record::event::Provenance;
-use store::{IngestedRun, Reinstate};
+use store::Reinstate;
 
-use super::super::tests::{Fixture, fixture, range, ready, refused};
+use super::super::tests::{fixture, range, ready, refused};
 use super::*;
 use crate::act::{Act, Class};
 use crate::purge::Scope;
@@ -245,23 +245,10 @@ fn a_purge_of_a_room_here_lets_a_copy_in_once_the_room_was_purged_there_too() {
     ready(a.plan(&b.copy()));
 }
 
-/// The copy's run `session-9/agent-1`, ingested into the writer of `b`'s
-/// ingest seat.
-fn ingest_run(b: &mut Fixture) {
-    b.store
-        .add_run(&IngestedRun {
-            writer: b.ingest.writer,
-            path: "/t/session-9/agent-1.jsonl".to_owned(),
-            harness_session: "session-9".to_owned(),
-            agent_id: Some("agent-1".to_owned()),
-        })
-        .unwrap();
-}
-
 #[test]
 fn a_run_quarantined_here_by_name_refuses_the_whole_until_its_writer_is() {
     let (mut a, mut b) = (fixture("a"), fixture("b"));
-    ingest_run(&mut b);
+    b.ingest_run("session-9/agent-1");
     let copy = b.copy();
     let run = Selector::run("session-9/agent-1").unwrap();
     a.act(&added(&run));
@@ -292,7 +279,7 @@ fn a_run_quarantined_here_by_name_refuses_the_whole_until_its_writer_is() {
 #[test]
 fn a_run_quarantined_here_that_the_copy_adds_nothing_to_refuses_nothing() {
     let (mut a, mut b) = (fixture("a"), fixture("b"));
-    ingest_run(&mut b);
+    b.ingest_run("session-9/agent-1");
     a.reinstate(&b.copy());
     a.act(&added(&Selector::run("session-9/agent-1").unwrap()));
 

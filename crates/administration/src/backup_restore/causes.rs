@@ -28,9 +28,24 @@ pub(super) fn find(
 ) -> Result<Vec<Refusal>, AdminError> {
     let mut found = quarantines_in_force(store, copy)?;
     found.extend(purged_in_the_copy(store, copy, taken)?);
-    found.extend(purged_here(store, node, copy, taken)?);
-    found.extend(quarantined_runs(store, node, copy, taken)?);
+    found.extend(acts_here(store, node, copy, taken)?);
     found.extend(shared_index_slots(store, taken)?);
+
+    Ok(found)
+}
+
+/// The causes that the purges and the quarantines of this node make. They
+/// read the same with `taken` in `store`, so a backup restore looks for
+/// them again before it commits: the principal may have purged, or
+/// quarantined or released, since it was planned.
+pub(super) fn acts_here(
+    store: &Store,
+    node: &Node,
+    copy: &Store,
+    taken: &Reinstated,
+) -> Result<Vec<Refusal>, AdminError> {
+    let mut found = purged_here(store, node, copy, taken)?;
+    found.extend(quarantined_runs(store, node, copy, taken)?);
 
     Ok(found)
 }
