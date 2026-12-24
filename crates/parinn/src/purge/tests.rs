@@ -7,7 +7,7 @@ use record::id::{Address, Seq, WriterId};
 use serde_json::Value;
 use store::{Position, Store};
 
-use self::residue::with_residue;
+use self::residue::{with_a_stuck_payload, with_residue};
 use super::*;
 use crate::tests::{DEV, Process, audit_text, audited, set_mode, transcript_in};
 use crate::{EXIT_FAILURE, EXIT_OK, EXIT_USAGE};

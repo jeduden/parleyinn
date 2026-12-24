@@ -1,6 +1,6 @@
 //! What a purge erased, as the audit log and the person read it (ADM-07,
 //! SEC-31, I6): each range, a copy's named as one, then how many prompt
-//! commitments and payload files that no range names, the lines that may
+//! commitments and payload files that no range names, the events that may
 //! hold a copy and stay, and how many events it could not read, never
 //! content.
 
@@ -9,7 +9,7 @@ use audit::entry::{Chosen, Counter, Erased, Kind, Occurrence};
 
 use record::id::Address;
 
-use super::{OP, listed, range_of};
+use super::{OP, SHOWN, listed, range_of};
 use crate::Context;
 
 /// What stands behind a purge, as its audit entries name it.
@@ -45,15 +45,15 @@ impl<'a> Behind<'a> {
     }
 }
 
-/// The entry of `operation` for the line at `address`, which names a
-/// purged event and is no recall result of it: it may hold a copy, and
-/// was kept (SEC-31, I1, I6).
+/// The entry of `operation` for the event at `address`, which names a
+/// purged event in an envelope and is no recall result of it: it may hold
+/// a copy, and was kept (SEC-31, I1, I6).
 pub(crate) fn possible_copy<'a>(operation: &'static str, address: &'a str) -> Occurrence<'a> {
     Occurrence::Keyed {
         kind: Kind::Failed,
-        counter: Counter::PossibleCopyKept,
+        counter: Counter::PossibleCopyOfPurgedKept,
         operation,
-        detail: "kept a line that names a purged event and may hold a copy of it, at",
+        detail: "kept an event that names a purged event in an envelope and may hold a copy of it, at",
         key: address,
     }
 }
@@ -62,7 +62,7 @@ pub(crate) fn possible_copy<'a>(operation: &'static str, address: &'a str) -> Oc
 /// the policy its tombstone names if any, then one for the prompt
 /// commitments and one for the payload files no event references, if
 /// there were any. Each is tried whatever became of the one before it.
-/// What it left is audited beside that: each line that may hold a copy,
+/// What it left is audited beside that: each event that may hold a copy,
 /// and how many events it could not read.
 ///
 /// # Errors
@@ -93,7 +93,7 @@ pub(crate) fn audit(
     }
     for address in &done.possible_copies {
         let kept = ctx.audit(&possible_copy(OP, &address.to_string()));
-        crate::logged("audit a line a purge kept that may hold a copy", kept);
+        crate::logged("audit an event a purge kept that may hold a copy", kept);
     }
     audit_unread(ctx, done.unread);
 
@@ -145,18 +145,33 @@ pub(super) fn said(done: &Done, ranges: &str, tombstones: &str) -> String {
     for (count, what) in counts.into_iter().filter(|(count, _)| *count > 0) {
         out.push_str(&format!("\n{count} {what}"));
     }
-    if !done.possible_copies.is_empty() {
-        out.push_str(&format!(
-            "\nkept {} lines that name a purged event and may hold a copy of it; purge each that does by its range: {}",
-            done.possible_copies.len(),
-            listed(&possible_ranges(done))
-        ));
+    if let Some(kept) = possible_said(done) {
+        out.push_str(&format!("\n{kept}"));
     }
 
     out
 }
 
-/// Each line `done` kept that may hold a copy, as the range `parinn
+/// The events `done` kept that may hold a copy, for a person; none when
+/// there are none.
+pub(super) fn possible_said(done: &Done) -> Option<String> {
+    let ranges = possible_ranges(done);
+    let rest = if ranges.len() > SHOWN {
+        ", each named in the audit log"
+    } else {
+        ""
+    };
+
+    (!ranges.is_empty()).then(|| {
+        format!(
+            "kept {} events that name a purged event in an envelope and may hold a copy of it; purge each that does by its range: {}{rest}",
+            ranges.len(),
+            listed(&ranges)
+        )
+    })
+}
+
+/// Each event `done` kept that may hold a copy, as the range `parinn
 /// purge --range` takes.
 pub(super) fn possible_ranges(done: &Done) -> Vec<String> {
     let range = |a: &Address| format!("{}:{}-{}", a.writer, a.seq, a.seq);

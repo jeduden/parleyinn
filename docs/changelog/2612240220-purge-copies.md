@@ -21,12 +21,13 @@ summary: >-
   range. It names the ranges of a purge whose last step failed too.
 - Ingest refuses, audits and counts a recall result that names a purged
   event, so one still in a transcript does not come back.
-- Only what ParleyInn's own MCP server returned is a recall result. A purge
-  and an ingest keep any other line that names a purged event in an
+- A purge and an ingest take as a recall result only what ParleyInn's own MCP
+  server returned. They keep any other event that names a purged one in an
   envelope, such as a shell command's output, a web page or a prompt: it may
-  quote or forge one, or hold a copy. The new counter `possible_copy_kept`
-  rises for each, the audit log gives its address, and `parinn purge` lists
-  its range, in `possible_copies` with `--json`, for you to purge.
+  quote or forge the envelope, or hold a copy. The new counter
+  `possible_copy_of_purged_kept` rises for each, the audit log gives its
+  address, and `parinn purge` lists its range, in `possible_copy_ranges` with
+  `--json`, for you to purge.
 - An ingest that fails partway keeps and reports what it recorded.
 - `parinn purge` first finishes a purge that is pending.
 - `parinn ingest` no longer fails on a line that carries the `prompt_id`

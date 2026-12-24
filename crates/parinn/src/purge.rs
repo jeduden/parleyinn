@@ -242,6 +242,9 @@ fn carry(ctx: &Context, asked: &Asked, stderr: &mut dyn Write) -> Result<String,
     audit_undated(ctx, selection.undated);
     audit_unconfirmed(ctx, store);
     if !done.finished.vacuumed {
+        if let Some(kept) = erased::possible_said(&done) {
+            let _ = writeln!(stderr, "{kept}");
+        }
         return Err(Failure::Residue(done.finish_failure));
     }
     let ranges: Vec<String> = done.plans.iter().map(range_of).collect();
@@ -252,7 +255,7 @@ fn carry(ctx: &Context, asked: &Asked, stderr: &mut dyn Write) -> Result<String,
     Ok(if asked.as_json {
         let mut out = json!({"purged": done.erased, "ranges": ranges, "act": act_at,
                "tombstones": tombstones, "kept": selection.kept.len(),
-               "copies": done.copies, "possible_copies": erased::possible_ranges(&done),
+               "copies": done.copies, "possible_copy_ranges": erased::possible_ranges(&done),
                "prompt_commitments": done.prompt_commitments,
                "unreferenced_payloads": done.unreferenced, "unread": done.unread,
                "undated": selection.undated});

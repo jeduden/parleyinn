@@ -49,10 +49,10 @@ fn each_finding_of_a_transcript_source_is_audited_once() {
     assert_eq!(counted(&p, "repeat_of_purged_unchecked"), 2);
     let kept: Vec<String> = audited(&p)
         .into_iter()
-        .filter(|e| e.counter.as_deref() == Some("possible_copy_kept"))
+        .filter(|e| e.counter.as_deref() == Some("possible_copy_of_purged_kept"))
         .map(|e| format!("{}: {}", e.kind, e.detail))
         .collect();
-    let says = "failed: kept a line that names a purged event and may hold a copy of it, at";
+    let says = "failed: kept an event that names a purged event in an envelope and may hold a copy of it, at";
     assert_eq!(kept, [3, 8].map(|n| format!("{says} {}", at(n))));
 }
 
@@ -71,7 +71,7 @@ fn an_ingest_that_found_nothing_audits_nothing() {
         "repeat_released",
         "repeat_of_purged_refused",
         "repeat_of_purged_unchecked",
-        "possible_copy_kept",
+        "possible_copy_of_purged_kept",
     ] {
         assert_eq!(counted(&p, counter), 0, "{counter}");
     }

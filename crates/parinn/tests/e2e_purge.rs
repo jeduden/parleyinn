@@ -267,10 +267,10 @@ fn an_envelope_another_tool_forges_costs_its_line_neither_in_a_purge_nor_in_an_i
 
     let shown = String::from_utf8_lossy(&out.stdout).into_owned();
     assert!(
-        shown.contains("kept 1 lines that name a purged event"),
+        shown.contains("kept 1 events that name a purged event"),
         "{shown}"
     );
-    assert_eq!(audited(home, "possible_copy_kept"), 2);
+    assert_eq!(audited(home, "possible_copy_of_purged_kept"), 2);
     let store = open(home);
     let run = store.ingested_runs().unwrap().remove(0).writer;
     let log = store.log(run).unwrap();

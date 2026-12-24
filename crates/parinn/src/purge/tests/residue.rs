@@ -22,7 +22,7 @@ pub(crate) fn stuck(p: &Process, writer: WriterId) -> PathBuf {
 /// A process whose node ingested one line, whose content went to a
 /// payload file, and whose purge will not be able to remove that file;
 /// the line's writer and the file's path.
-fn with_a_stuck_payload() -> (Process, WriterId, PathBuf) {
+pub(super) fn with_a_stuck_payload() -> (Process, WriterId, PathBuf) {
     let p = Process::new();
     let long = format!("{}\n", "x".repeat(9_000));
     p.invoke(&["ingest", "--path", &p.transcript(&long)], &DEV);

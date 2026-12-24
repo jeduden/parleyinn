@@ -719,7 +719,7 @@ fn a_refusal_a_hold_and_a_release_of_repeated_lines_are_counted_by_the_live_inge
             "repeat_of_purged_refused",
             "repeat_of_purged_refused",
             "repeat_of_purged_refused",
-            "possible_copy_kept",
+            "possible_copy_of_purged_kept",
             "repeat_held",
             "repeat_released"
         ]

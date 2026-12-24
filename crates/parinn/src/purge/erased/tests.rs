@@ -93,7 +93,7 @@ fn a_range_the_scope_selected_names_it_and_a_copy_s_range_says_it_is_one() {
         ]
     );
     assert!(counted(&p, "purge_event_unread").is_empty());
-    assert!(counted(&p, "possible_copy_kept").is_empty());
+    assert!(counted(&p, "possible_copy_of_purged_kept").is_empty());
 }
 
 /// SEC-31, I6: what a purge erases in no range is audited too, with how
@@ -122,7 +122,7 @@ fn what_lies_in_no_range_is_audited_by_its_count_and_unread_events_are_counted()
     let unread = counted(&p, "purge_event_unread");
     assert_eq!(unread.len(), 1);
     assert!(unread[0].starts_with("4 events "), "{unread:?}");
-    let kept = counted(&p, "possible_copy_kept");
+    let kept = counted(&p, "possible_copy_of_purged_kept");
     assert_eq!(kept.len(), 1);
     assert!(kept[0].ends_with(&format!(", at {}", at(7))), "{kept:?}");
 }
@@ -149,7 +149,7 @@ fn a_person_reads_each_count_a_purge_has_and_none_it_has_not() {
         "2 prompt ",
         "3 payload ",
         "4 events ",
-        "kept 5 lines ",
+        "kept 5 events ",
     ];
     assert_eq!(lines.len(), starts.len());
     for (line, start) in lines.iter().zip(starts) {
@@ -166,5 +166,27 @@ fn a_person_reads_each_count_a_purge_has_and_none_it_has_not() {
     assert_eq!(
         said(&none, "", ""),
         "purged no event: the scope holds none left\n1 prompt commitments erased"
+    );
+}
+
+/// I6: no address is left out in silence, however many there are.
+#[test]
+fn a_person_is_sent_to_the_audit_log_for_the_ranges_not_shown() {
+    let shown = u64::try_from(SHOWN).unwrap();
+    let kept = |n: u64| {
+        let possible_copies = (1..=n).map(at).collect();
+        possible_said(&Done {
+            possible_copies,
+            ..done(Vec::new())
+        })
+    };
+
+    assert_eq!(kept(0), None);
+    let all = kept(shown).unwrap();
+    assert!(all.ends_with(&format!(":{shown}-{shown}")), "{all}");
+    let more = kept(shown + 2).unwrap();
+    assert!(
+        more.ends_with(" and 2 more, each named in the audit log"),
+        "{more}"
     );
 }

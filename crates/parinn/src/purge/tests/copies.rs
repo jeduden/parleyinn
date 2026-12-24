@@ -71,16 +71,22 @@ fn a_recall_result_of_a_purged_event_read_later_is_refused_and_audited() {
     );
 }
 
-/// A process whose node holds a run, its writer, and the lines of a shell
-/// command that printed an envelope naming the run's first event.
-fn with_a_printed_envelope() -> (Process, WriterId) {
-    let (p, writer) = with_a_run();
-    let text = envelope(&json!([{"address": first_of(&p, writer)}]));
+/// Ingests the lines of a shell command that printed an envelope naming
+/// `writer`'s first event.
+fn print_envelope(p: &Process, writer: WriterId) {
+    let text = envelope(&json!([{"address": first_of(p, writer)}]));
     let lines = pair(2, &text).unwrap();
-    let path = transcript_in(&p, "other", "s2.jsonl", written(&lines).as_bytes());
+    let path = transcript_in(p, "other", "s2.jsonl", written(&lines).as_bytes());
     let path = path.display().to_string();
     let (code, _, err) = p.invoke(&["ingest", "--path", &path], &DEV);
     assert_eq!(code, EXIT_OK, "{err}");
+}
+
+/// A process whose node holds a run, its writer, and a printed envelope
+/// naming the run's first event.
+fn with_a_printed_envelope() -> (Process, WriterId) {
+    let (p, writer) = with_a_run();
+    print_envelope(&p, writer);
 
     (p, writer)
 }
@@ -101,19 +107,19 @@ fn a_line_that_may_hold_a_copy_stays_and_is_named_to_be_purged_by_its_range() {
     let done = purge(&range(1));
 
     assert_eq!((&done["purged"], &done["copies"]), (&1.into(), &0.into()));
-    let kept = done["possible_copies"].as_array().unwrap();
+    let kept = done["possible_copy_ranges"].as_array().unwrap();
     assert_eq!(kept.len(), 1, "{done}");
     let kept = kept[0].as_str().unwrap();
-    let audited = counted(&p, "possible_copy_kept");
+    let audited = counted(&p, "possible_copy_of_purged_kept");
     let at = kept.split_once('-').unwrap().0;
     assert_eq!(
         audited,
         [format!(
-            "kept a line that names a purged event and may hold a copy of it, at {at}"
+            "kept an event that names a purged event in an envelope and may hold a copy of it, at {at}"
         )]
     );
     assert_eq!(purge(kept)["purged"], 1);
-    assert_eq!(purge(&range(2))["possible_copies"], json!([]));
+    assert_eq!(purge(&range(2))["possible_copy_ranges"], json!([]));
 }
 
 #[test]
@@ -124,9 +130,24 @@ fn a_person_reads_the_range_of_each_line_kept_that_may_hold_a_copy() {
 
     assert_eq!((code, err.as_str()), (EXIT_OK, ""));
     let kept = out.lines().find(|l| l.starts_with("kept ")).unwrap();
-    let says = "kept 1 lines that name a purged event and may hold a copy of it; \
+    let says = "kept 1 events that name a purged event in an envelope and may hold a copy of it; \
                 purge each that does by its range: ";
     assert!(kept.starts_with(says) && kept.ends_with(":2-2"), "{out}");
+}
+
+/// I6: the erasure stands, and the command that finishes the purge looks
+/// for no copy again, so a purge left pending names those lines itself.
+#[test]
+fn a_purge_left_pending_names_the_lines_that_may_hold_a_copy_too() {
+    let (p, writer, _) = with_a_stuck_payload();
+    print_envelope(&p, writer);
+
+    let (code, out, err) = p.invoke(&["purge", "--range", &format!("{writer}:1-1")], &DEV);
+
+    assert_eq!((code, out.as_str()), (EXIT_FAILURE, ""));
+    assert!(err.contains("pending, not finished"), "{err}");
+    let kept = err.lines().filter(|l| l.starts_with("kept 1 events "));
+    assert_eq!(kept.count(), 1, "{err}");
 }
 
 /// I6: a damaged event may hold a copy no address names, so the purge
