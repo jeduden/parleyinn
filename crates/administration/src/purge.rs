@@ -230,6 +230,13 @@ impl std::fmt::Display for Refusal {
                 f,
                 "{address} is an arrival event, which a purge keeps: it says how a range reached this node"
             ),
+            Self::Kept {
+                address,
+                kind: EventKind::Backup,
+            } => write!(
+                f,
+                "{address} is a backup event, which a purge keeps: it says only how much a backup held"
+            ),
             Self::Kept { address, kind } => write!(
                 f,
                 "{address} is a {} event, which a purge keeps: the key set or room state derives from it",

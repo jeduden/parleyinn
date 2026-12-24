@@ -48,9 +48,8 @@ pub enum Refusal {
     /// The event at `citing`, which would be reinstated, cites the one at
     /// `cited` of the copy, which this node neither holds nor would
     /// reinstate, as its segment is refused. The home would not pass
-    /// [`verify`](crate::verify::verify) with it, as a backup restore has
-    /// to leave it (ADM-06): each head an event cites has to name an event
-    /// held, by its hash.
+    /// [`verify`](crate::verify::verify) with it, which checks that each
+    /// head an event cites names an event held, by its hash.
     CitesLackingEvent { citing: Address, cited: Address },
     /// `writer` shares its search index slot with `with`, and the index
     /// holds the events of one of the two alone. No requirement names this

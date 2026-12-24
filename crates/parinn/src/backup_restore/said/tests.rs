@@ -130,7 +130,7 @@ const SET_BACK: &str = "if this home was set back to an earlier state, do not pa
      verify report the integrity status refused and exit 3";
 
 const COUNTED: &str = "90 events of 2 writers, W1:1-50, W2:1-40, and 1 seat that holds no event: \
-     they count as received, and no principal act among them takes effect here";
+     they count as received, stay untrusted for agents here, and no principal act among them takes effect here";
 
 #[test]
 fn a_preview_says_what_it_would_do_and_how_to_do_it() {
@@ -175,7 +175,7 @@ fn a_confirmed_one_says_what_it_does_and_then_what_it_recorded() {
     );
 }
 
-/// VIEW-09: a search reads this node's personal room, where none of them
+/// `parinn event search` reads this node's personal room, where none of them
 /// lies, unless a person names another.
 #[test]
 fn a_made_one_names_every_room_it_brought_events_to_and_none_without_events() {
@@ -210,7 +210,7 @@ fn a_line_that_would_say_nothing_is_left_out() {
     assert_eq!(
         short(&said(&plan).lines(true)),
         "a backup restore from /copy reinstates 2 events of 1 writer, W1:1-2: \
-         they count as received, and no principal act among them takes effect here"
+         they count as received, stay untrusted for agents here, and no principal act among them takes effect here"
     );
 }
 
@@ -289,7 +289,7 @@ fn one_event_and_one_seat_are_counted_as_one() {
     assert_eq!(
         short(&said(&plan).lines(true)),
         "a backup restore from /copy reinstates 1 event of 1 writer, W1:1-1, and 1 seat that \
-         holds no event: it counts as received, and takes no effect here if it is a principal act\n\
+         holds no event: it counts as received, stays untrusted for agents here, and takes no effect here if it is a principal act\n\
          already held by this node: 1 event; content purged here stays purged"
     );
 }

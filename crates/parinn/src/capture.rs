@@ -474,7 +474,7 @@ impl Running {
     /// format drift, new generation, witnessed repeat, refused or unchecked
     /// repeat of a purged line, hold begun and line released (I6).
     fn audit_ingested(&self, ingested: &Ingested) {
-        for rule in &ingested.redactions {
+        for rule in ingested.redactions.iter() {
             self.audit(&keyed(
                 Kind::Redacted,
                 Counter::Redacted,
