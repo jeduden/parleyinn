@@ -781,7 +781,11 @@ fn settle_refuses_a_wrong_command_line_and_names_a_file_it_cannot_read_or_write(
     fs::create_dir(dir.path().join("outcome.json")).unwrap();
     assert!(settle().2.contains("write "));
     fs::write(dir.path().join("raised.json"), "{").unwrap();
-    assert!(settle().2.contains("raised.json: malformed raised outcome"));
+    assert!(
+        settle()
+            .2
+            .contains("raised.json: malformed review outcome as raised")
+    );
     fs::remove_file(dir.path().join("raised.json")).unwrap();
     assert!(settle().2.contains("read "));
 }

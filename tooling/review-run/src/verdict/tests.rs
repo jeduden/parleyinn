@@ -162,14 +162,14 @@ fn a_kept_file_that_does_not_read_is_named_and_not_reused() {
                 raised: "{".to_owned(),
                 ..kept()
             },
-            "the earlier review's malformed raised outcome: ",
+            "the earlier review's malformed review outcome as raised: ",
         ),
         (
             Kept {
                 raised: RAISED_TEXT.replace("approve", "maybe"),
                 ..kept()
             },
-            "the earlier review's malformed raised outcome: review: malformed review outcome: ",
+            "the earlier review's malformed review outcome as raised: review: malformed review outcome: ",
         ),
         (
             Kept {

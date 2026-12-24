@@ -108,7 +108,10 @@ fn a_file_of_another_shape_is_refused() {
     let err = Rulings::parse("[]").unwrap_err();
     assert!(err.starts_with("malformed rulings: "), "{err}");
     let err = Raised::parse("{}").unwrap_err();
-    assert!(err.starts_with("malformed raised outcome: "), "{err}");
+    assert!(
+        err.starts_with("malformed review outcome as raised: "),
+        "{err}"
+    );
 }
 
 #[test]

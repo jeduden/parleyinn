@@ -257,7 +257,8 @@ impl Raised {
     /// Fails when it does not read as its shape, or holds a value the
     /// review gate takes in no outcome.
     pub fn parse(text: &str) -> Result<Self, String> {
-        let malformed = |e: &dyn std::fmt::Display| format!("malformed raised outcome: {e}");
+        let malformed =
+            |e: &dyn std::fmt::Display| format!("malformed review outcome as raised: {e}");
         let raised: Self = serde_json::from_str(text).map_err(|e| malformed(&e))?;
         let outcome = serde_json::to_string(&raised.settle(&Rulings::default()).outcome)
             .map_err(|e| malformed(&e))?;

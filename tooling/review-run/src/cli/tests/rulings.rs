@@ -144,7 +144,7 @@ fn one_ruling_is_meant_to_settle_and_count_each_finding_of_the_identity_its_hand
 }
 
 #[test]
-fn a_ruled_finding_raises_no_stall() {
+fn a_settled_finding_is_never_stalled() {
     let dir = workdir();
     fs::create_dir_all(dir.path().join("pr-head/src")).unwrap();
     fs::write(dir.path().join("pr-head/src/a.rs"), "fn a() {}\n").unwrap();
