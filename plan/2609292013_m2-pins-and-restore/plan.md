@@ -61,6 +61,7 @@ landed outside the phases and closes `@SEC-11`.
 | 11    | sonnet | `@PIN-04` passes under cucumber                                              |
 | 12    | opus   | `@ADM-17` passes under cucumber                                              |
 | 13    | opus   | A named end-to-end test: pins over the budget are omitted, named and counted |
+| 14    | sonnet | A named end-to-end test: a block over its limit is audited and counted       |
 
 ## Phases
 
@@ -98,6 +99,7 @@ footer: |
 | 11  | ✅     | [An edit adds a pin version and keeps every earlier one](phase-11.md)                 |
 | 12  | ✅     | [Doctor reports the executable each installed command resolves to](phase-12.md)       |
 | 13  | ✅     | [Pins over the pin budget are omitted whole and named](phase-13.md)                   |
+| 14  | ✅     | [A block over the restore block limit is audited and counted](phase-14.md)            |
 <?/catalog?>
 
 ## Still pending
