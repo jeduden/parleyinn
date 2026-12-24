@@ -611,8 +611,8 @@ impl Out<'_> {
         self.append_with(tx, writer, new_events, None, close)
     }
 
-    /// [`Self::append_chunk`], the text of the one event `new_events`
-    /// holds read from `long` when it is given.
+    /// [`Self::append_chunk`], the text of the first of `new_events` read
+    /// from `long` when it is given.
     fn append_with(
         &self,
         tx: &Transaction<'_>,
@@ -635,8 +635,8 @@ impl Out<'_> {
         for new in new_events {
             let seq = Seq::new(next).ok_or(StoreError::Full(writer))?;
             let address = Address::new(writer, seq);
-            let (commitment, body) = match long.as_mut() {
-                Some(text) => self.long_body(address, new, &mut **text)?,
+            let (commitment, body) = match long.take() {
+                Some(text) => self.long_body(address, new, text)?,
                 None => self.body(address, new)?,
             };
             let header = EventHeader {
