@@ -92,6 +92,36 @@ fn different_programs_are_gated_on_their_samples_and_a_regression_is_named() {
 }
 
 #[test]
+fn different_programs_whose_samples_hold_pass_with_the_gate_s_report() {
+    let dir = TempDir::new().expect("temp dir");
+    write(
+        dir.path(),
+        "suites/head/benchmark",
+        "#!/bin/sh\necho \"report $*\"\n",
+    );
+    write(dir.path(), "suites/base/benchmark", "#!/bin/sh\n");
+    for side in ["head", "base"] {
+        write(
+            dir.path(),
+            &format!("shards/benchmark-samples-0/{side}.samples"),
+            "sample\n",
+        );
+    }
+
+    let (passed, _, summary) = gate(dir.path());
+
+    assert!(passed);
+    let accepted = "base/tooling/benchmark/accepted.txt";
+    assert!(
+        summary.contains(&format!(
+            "--accepted-on-base {}",
+            dir.path().join(accepted).display()
+        )),
+        "{summary}"
+    );
+}
+
+#[test]
 fn a_base_with_no_suite_passes_with_a_warning() {
     let dir = TempDir::new().expect("temp dir");
     write(dir.path(), "suites/head/benchmark", REGRESSED);
