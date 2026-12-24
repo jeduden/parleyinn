@@ -419,6 +419,36 @@ fn every_spend_artifact_from_main_s_review_workflow_is_taken_each_attempt_apart(
 }
 
 #[test]
+fn what_a_run_and_a_rerun_of_its_failed_jobs_kept_under_one_name_are_both_taken() {
+    // As GitHub lists the two `ci-timings` of CI run 51461111208, one from
+    // each attempt: one name and one run, told apart by the id alone.
+    let run = 51_461_111_208;
+    let rerun = artifact(
+        17_720_198_161,
+        SPEND_NAME,
+        "2026-12-24T00:00:44Z",
+        run,
+        false,
+    );
+    let first = artifact(
+        17_718_742_241,
+        SPEND_NAME,
+        "2026-12-23T23:50:01Z",
+        run,
+        false,
+    );
+
+    let got = spends(
+        "7",
+        &listing(&[rerun, first]),
+        &runs(&[(run, REVIEW, "workflow_run")]),
+    )
+    .unwrap();
+
+    assert_eq!(got.artifacts, [17_718_742_241, 17_720_198_161]);
+}
+
+#[test]
 fn a_spend_artifact_is_one_of_the_pull_request_s_only_by_its_whole_name() {
     for name in [
         "review-spend-pr-",

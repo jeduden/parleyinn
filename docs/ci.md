@@ -105,22 +105,22 @@ is short, because a finding found late costs a whole round.
   request apart, or one behind main, is reviewed and evaluated on its own
   change alone. A head that does not merge with main is not reviewed, and
   the review names the files that conflict: merge main into the branch.
-- A pull request's reviews share one cost cap, ENG-38's, 5 USD counted
-  over all of them: each review keeps what it spent in a
-  `review-spend-pr-<N>` artifact, and the next looks that name up and sums
-  every one into `review-run --spent-before` (ENG-37), up to 1000 of them,
-  so reviews run side by side, cancelled or rerun by their failed jobs never
-  erase each other's. Rerun no review by all its jobs: GitHub then deletes what
-  the workflow run kept, its spend with it. A run starts only once
+- A pull request's reviews share one cost cap, ENG-38's, 5 USD counted over all
+  of them: each review keeps what it spent in a `review-spend-pr-<N>` artifact,
+  and the next looks that name up and sums every one into
+  `review-run --spent-before` (ENG-37), up to 1000 of them, so reviews run side
+  by side, cancelled or rerun by their failed jobs never erase each other's:
+  GitHub refuses a name twice only within one attempt, as the two `ci-timings`
+  of CI run 51461111208 show. Rerun no review by all its jobs: GitHub then
+  deletes what the workflow run kept, its spend with it. A run starts only once
   its tier's cap, 0.30 USD for a specialist and 1.50 for a generalist, fits
   beside what was spent and the caps of the runs in flight, else it waits. A
-  generalist whose 1.50 can no longer fit starts all the same once 0.75
-  is left, unless the review aborts on a mass failure, capped at what
-  is left, so the pull request's cap holds whatever it costs. A run
-  paid for that left no result, killed at its deadline, crashed or
-  cancelled, is charged the whole cap it was passed, and one whose result
-  reported no cost is charged nothing. A review the cap stopped
-  lists every agent it did not run, `over budget:`, in
+  generalist whose 1.50 can no longer fit starts all the same once 0.75 is left,
+  unless the review aborts on a mass failure, capped at what is left, so the
+  pull request's cap holds whatever it costs. A run paid for that left no
+  result, killed at its deadline, crashed or cancelled, is charged the whole cap
+  it was passed, and one whose result reported no cost is charged nothing. A
+  review the cap stopped lists every agent it did not run, `over budget:`, in
   `review/not-reviewed.md` and requests changes. A run cut off by its
   turn budget or deadline is not a failure and never runs again: its
   log is read as its report, and the `Read` calls in it decide whether

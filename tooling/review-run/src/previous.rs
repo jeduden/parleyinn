@@ -13,12 +13,13 @@
 //! of the review's own run included, and `previous spend` reads each and
 //! sums them, refusing a spend file that is too large or does not read,
 //! so it is never taken for nothing spent. GitHub keeps artifacts of one
-//! name side by side, each under its own id, so two reviews of one pull
-//! request that run at once, one cancelled, or a run and a rerun of its
-//! failed jobs, each keep their own and none erases another's. `previous
-//! verdict` says whether the verdict an earlier review kept stands for
-//! the review a comment brought (`verdict`). The tool decides and the
-//! caller's script only fetches.
+//! name side by side, each under its own id, two attempts of one run
+//! included (`scripts/review-spend.sh` names a run that shows it), so two
+//! reviews of one pull request that run at once, one cancelled, or a run
+//! and a rerun of its failed jobs, each keep their own and none erases
+//! another's. `previous verdict` says whether the verdict an earlier
+//! review kept stands for the review a comment brought (`verdict`). The
+//! tool decides and the caller's script only fetches.
 
 use std::fs;
 use std::io::Write;
