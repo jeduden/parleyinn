@@ -364,6 +364,9 @@ fn refused_while_risks_are_open(w: &mut World, add: &[&str]) -> Result<(), Strin
         return Err(format!("parinn {add:?} needed no risk acceptance: {shown}"));
     }
     let OpenRisks { risks, runs } = open_residual_risks(&open(w)?).map_err(|e| e.to_string())?;
+    if risks.is_empty() || runs.is_empty() {
+        return Err("no run leaves a residual risk open for the refusal to name".to_owned());
+    }
     let risks = risks.iter().map(ToString::to_string);
     let mut named = risks.chain(runs.iter().map(ToString::to_string));
     if let Some(unnamed) = named.find(|n| !shown.contains(n)) {
