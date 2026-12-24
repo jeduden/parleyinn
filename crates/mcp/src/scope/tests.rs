@@ -305,7 +305,7 @@ fn an_unreadable_record_is_a_refusal_of_its_own() {
 }
 
 #[test]
-fn seats_that_cannot_be_read_are_no_room_this_node_does_not_hold() {
+fn seats_that_cannot_be_read_are_refused_as_unreadable() {
     let dir = TempDir::new().unwrap();
     let store = store(&dir);
     rusqlite::Connection::open(dir.path().join("store.db"))
