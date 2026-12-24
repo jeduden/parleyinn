@@ -81,6 +81,15 @@ runs on main had 23 and 25, at the same cost and turns. The
 `agent_skills` test holds each agent to its skills and to the text that
 moved, with its drift cases.
 
+Found in phase 2. No session should start a skill only agents load. In
+Claude Code 2.1.312 and 2.1.358, run against a stand-in API, a
+`Skill(<name>)` deny rule in `.claude/settings.json` refuses the
+session's call and still lets a subagent preload the skill.
+`user-invocable: false` alone refuses a person, not Claude, and
+`disable-model-invocation` and the `off` override stop the preload too.
+So each skill an agent names carries the first two, held by the same
+test.
+
 For phase 3:
 
 - ENG-32's scenario proves one planned run per model by a shared section
