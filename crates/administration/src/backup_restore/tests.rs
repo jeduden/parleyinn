@@ -6,18 +6,20 @@ use key::random::OsEntropy;
 use key::signing::SeatKey;
 use record::commitment::CommitmentKey;
 use record::event::{EventKind, Provenance};
-use record::id::{Seq, WriterId};
+use record::id::{Address, Seq, WriterId};
 use serde_json::json;
 use store::{NewEvent, Reinstate, StoreError, StoredSeat};
 use testkit::TempDir;
 
 use super::*;
+use crate::act::{Act, event, record};
 use crate::home::Home;
 use crate::node_identity::IdentitySource;
+use crate::purge::{self, Reason, Scope, Selected};
 
 /// A node in a home of its own, with an ingest seat holding three lines.
 pub(super) struct Fixture {
-    _dir: TempDir,
+    dir: TempDir,
     home: Home,
     pub(super) store: Store,
     pub(super) node: Node,
@@ -73,7 +75,7 @@ pub(super) fn fixture(machine: &str) -> Fixture {
     store.append(ingest.writer, &lines).unwrap();
 
     Fixture {
-        _dir: dir,
+        dir,
         home,
         store,
         node,
@@ -116,7 +118,7 @@ impl Fixture {
         let node = started(&home, &mut store);
 
         Self {
-            _dir: dir,
+            dir,
             home,
             store,
             node,
@@ -145,6 +147,65 @@ impl Fixture {
         self.node
             .certify_run_seat(&mut self.store, &key, &mut OsEntropy)
             .unwrap()
+    }
+
+    /// Takes the principal act `act` here.
+    pub(super) fn act(&mut self, act: &Act) -> Address {
+        record(&mut self.store, &self.node, act, &mut OsEntropy).unwrap()
+    }
+
+    /// Purges what `scope` holds here, as `parinn purge` does; gives back
+    /// the act's address.
+    pub(super) fn purge(&mut self, scope: &Scope) -> Address {
+        let Selected::Ready(selection) = purge::select(&self.store, scope).unwrap() else {
+            panic!("nothing to purge");
+        };
+
+        self.purge_plans(&selection.plans, Some(scope.describe()))
+    }
+
+    /// Purges the events of `range` here, as `parinn purge --range` does.
+    pub(super) fn purge_range(&mut self, range: Reinstate) -> Address {
+        let Reinstate {
+            writer,
+            first,
+            last,
+        } = range;
+        let planned = purge::plan(&self.store, writer, first, last, &Reason::Purged).unwrap();
+        let purge::Planned::Ready(plan) = planned else {
+            panic!("refused: {planned:?}");
+        };
+
+        self.purge_plans(&[*plan], None)
+    }
+
+    fn purge_plans(&mut self, plans: &[purge::Plan], scope: Option<String>) -> Address {
+        let ranges = plans
+            .iter()
+            .map(|p| format!("{}:{}-{}", p.erase.writer, p.erase.first, p.erase.last))
+            .collect();
+        let act = Act::Purge {
+            ranges,
+            scope,
+            reason: None,
+        };
+        let act = event(&act, &mut OsEntropy).unwrap();
+        let done = purge::carry_out(
+            &mut self.store,
+            &self.node,
+            plans,
+            Some(act),
+            &mut OsEntropy,
+        );
+
+        done.unwrap().act.unwrap()
+    }
+
+    /// Starts the node again on the machine `machine`: another than the
+    /// one it was on changes its node identity.
+    pub(super) fn moves_to(&mut self, machine: &str) {
+        fs::write(self.dir.path().join("machine-id"), machine).unwrap();
+        self.node = started(&self.home, &mut self.store);
     }
 
     /// What a backup restore of `copy` would do here.

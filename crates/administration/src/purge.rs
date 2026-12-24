@@ -34,12 +34,15 @@ use record::digest::RecordDigest;
 use record::event::{EventKind, Provenance};
 use record::id::{Address, RoomId, SeatId, Seq, WriterId};
 use serde_json::{Value, json};
-use store::{Erase, NewEvent, RangeEvent, Store, StoredSeat};
+use store::{Erase, NewEvent, RangeEvent, Reinstate, Store, StoredSeat};
 
 use crate::AdminError;
 use crate::node::Node;
 use crate::purge::kept::KeptAct;
 use crate::quarantine::{Invalid, Selector, utc_seconds};
+
+/// The act's name in the record.
+pub const ACT: &str = "purge";
 
 /// The kinds of event whose content a purge may erase: a transcript
 /// line, a line the parser could not read, a hook observation, a recall
@@ -457,20 +460,7 @@ enum Match {
 ///
 /// Fails when the store does.
 pub fn select(store: &Store, scope: &Scope) -> Result<Selected, AdminError> {
-    let writers: Vec<WriterId> = match scope {
-        Scope::Run(name) => store
-            .ingested_runs()?
-            .into_iter()
-            .filter(|r| r.run_name() == *name)
-            .map(|r| r.writer)
-            .collect::<BTreeSet<_>>()
-            .into_iter()
-            .collect(),
-        Scope::Writer(writer) => vec![*writer],
-        Scope::Room(room) => seat_writers(store, |s| s.room == *room)?,
-        Scope::Author(seat) => seat_writers(store, |s| s.seat == *seat)?,
-        Scope::Before(_) | Scope::Provenance(_) => store.writers()?,
-    };
+    let writers = scope_writers(store, scope)?;
     let mut refusals = Vec::new();
     for writer in &writers {
         if pending_ingest(store, *writer)? {
@@ -491,6 +481,66 @@ pub fn select(store: &Store, scope: &Scope) -> Result<Selected, AdminError> {
     }
 
     Ok(Selected::Ready(selection))
+}
+
+/// Whether a purge of `scope` in `store` would erase content of an event
+/// in one of `ranges`. A principal act that holds its structural fields
+/// alone has none to erase: its tombstone keeps every one of them.
+///
+/// # Errors
+///
+/// Fails when the store does.
+pub(crate) fn takes(
+    store: &Store,
+    scope: &Scope,
+    ranges: &[Reinstate],
+) -> Result<bool, AdminError> {
+    let writers = scope_writers(store, scope)?;
+    for range in ranges.iter().filter(|r| writers.contains(&r.writer)) {
+        for event in store.range_events(range.writer, range.first, range.last)? {
+            if !event.erased
+                && scope.erases(event.kind)
+                && matches(store, range.writer, scope, &event)? == Match::In
+                && loses_content(store, range.writer, &event)?
+            {
+                return Ok(true);
+            }
+        }
+    }
+
+    Ok(false)
+}
+
+/// Whether a purge of `event` of `writer`, whose content is held, loses
+/// any of it: of a principal act, what is not its structure.
+fn loses_content(store: &Store, writer: WriterId, event: &RangeEvent) -> Result<bool, AdminError> {
+    if event.kind != EventKind::PrincipalAct {
+        return Ok(true);
+    }
+    let act = store.event(Address::new(writer, event.seq))?;
+
+    Ok(act
+        .and_then(|s| s.content)
+        .is_some_and(|content| kept::structural(&content) != content))
+}
+
+/// The writers `scope` may hold an event of: a time window's and a
+/// provenance class's are every writer.
+fn scope_writers(store: &Store, scope: &Scope) -> Result<BTreeSet<WriterId>, AdminError> {
+    let writers = match scope {
+        Scope::Run(name) => store
+            .ingested_runs()?
+            .into_iter()
+            .filter(|r| r.run_name() == *name)
+            .map(|r| r.writer)
+            .collect(),
+        Scope::Writer(writer) => vec![*writer],
+        Scope::Room(room) => seat_writers(store, |s| s.room == *room)?,
+        Scope::Author(seat) => seat_writers(store, |s| s.seat == *seat)?,
+        Scope::Before(_) | Scope::Provenance(_) => store.writers()?,
+    };
+
+    Ok(writers.into_iter().collect())
 }
 
 /// The writers of the seats `wanted` accepts.

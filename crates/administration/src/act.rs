@@ -29,7 +29,7 @@ use store::{NewEvent, Store};
 
 use crate::AdminError;
 use crate::node::Node;
-use crate::purge::kept;
+use crate::purge::{self, kept};
 use crate::quarantine::{self, Selector};
 
 /// The principal surface every act here is taken at: the CLI at a
@@ -246,7 +246,7 @@ impl Act {
             Self::RepositoryBind { .. } => "repository_bind",
             Self::QuarantineAdd { .. } => quarantine::ADD,
             Self::QuarantineRelease { .. } => quarantine::RELEASE,
-            Self::Purge { .. } => "purge",
+            Self::Purge { .. } => purge::ACT,
             Self::BackupRestore { .. } => "backup_restore",
             Self::IngestPath { .. } => "ingest_path",
             Self::PinAdd { .. } => crate::pin::ADD,

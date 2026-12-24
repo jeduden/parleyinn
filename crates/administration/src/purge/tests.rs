@@ -4,7 +4,7 @@ use crate::home::Home;
 use crate::node_identity::IdentitySource;
 use key::random::OsEntropy;
 use serde_json::json;
-use store::{Position, StoredSeat};
+use store::{Position, Reinstate, StoredSeat};
 use testkit::TempDir;
 
 fn seq(n: u64) -> Seq {
@@ -917,4 +917,43 @@ fn purged_and_held_acts_are_read_together_in_seq_order() {
     assert_eq!(seqs, [first.seq, second.seq]);
     assert_eq!(acts[0].1.get("text"), None);
     assert_eq!(acts[1].1["text"], "keep it small");
+}
+
+#[test]
+fn a_scope_takes_a_range_only_where_it_would_erase_something_of_it() {
+    let mut f = fixture();
+    let device = f.node.device_writer();
+    let text = take(&mut f, &pin_add("r")).seq.get();
+    let structure = take(&mut f, &Act::CaptureOff).seq.get();
+    let room = Scope::Room(f.node.personal_room());
+    let takes = |scope: &Scope, writer, first, last| {
+        let range = Reinstate {
+            writer,
+            first: seq(first),
+            last: seq(last),
+        };
+        takes(&f.store, scope, &[range]).unwrap()
+    };
+
+    let ingest = f.ingest.writer;
+    assert!(takes(&room, ingest, 1, 4) && takes(&room, ingest, 4, 4));
+    assert!(!takes(&room, ingest, 3, 3), "of a kind a purge keeps");
+    assert!(takes(&room, device, text, text), "a pin's text");
+    let kept = "an act of structural fields alone, all of them kept";
+    assert!(!takes(&room, device, structure, structure), "{kept}");
+    let web = Scope::Provenance(Provenance::Web);
+    assert!(takes(&web, ingest, 1, 1) && !takes(&web, device, 1, structure));
+    let elsewhere = Scope::Writer(device);
+    assert!(!takes(&elsewhere, ingest, 1, 4), "another writer");
+    let got = selected(&f, &Scope::Writer(ingest));
+    carry_out(&mut f.store, &f.node, &got.plans, None, &mut OsEntropy).unwrap();
+    let all = Reinstate {
+        writer: ingest,
+        first: seq(1),
+        last: seq(4),
+    };
+    assert!(
+        !super::takes(&f.store, &room, &[all]).unwrap(),
+        "erased already"
+    );
 }

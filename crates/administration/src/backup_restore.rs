@@ -1,15 +1,20 @@
 //! A backup restore (ADM-06): what of a copy this node reinstates as
 //! received events, what it refuses, and what it records.
 
+mod causes;
 mod per_writer;
 mod refusal;
 
+use std::collections::BTreeSet;
+
 use record::chain::Link;
+use record::id::WriterId;
 use store::{Reinstated, Store};
 
 pub use refusal::Refusal;
 
 use crate::node::Node;
+use crate::quarantine::device_writers;
 use crate::refused_segment::RefusedSegment;
 use crate::verify::{Report, VerifyError, verify};
 use crate::{AdminError, origin, pin};
@@ -53,11 +58,26 @@ pub enum Planned {
 /// seat or an event in no segment, which no copy that passed does.
 pub fn plan(store: &Store, node: &Node, copy: &Store) -> Result<Planned, AdminError> {
     let sorted = per_writer::sort(store, node, copy)?;
-    if !sorted.refusals.is_empty() {
-        return Ok(Planned::Refused(sorted.refusals));
+    let mut refusals = sorted.refusals;
+    refusals.extend(causes::find(store, node, copy, &sorted.plan.reinstated)?);
+    if !refusals.is_empty() {
+        return Ok(Planned::Refused(refusals));
     }
 
     Ok(Planned::Ready(Box::new(sorted.plan)))
+}
+
+/// The writers of each node's device seats in `copy`: those of one room,
+/// as every device seat a node ever has lies in its personal room.
+fn nodes(copy: &Store) -> Result<Vec<Vec<WriterId>>, AdminError> {
+    let seats = copy.seats()?;
+    let devices = seats.iter().filter(|s| origin::is_device_seat(s));
+    let rooms: BTreeSet<_> = devices.map(|s| s.room).collect();
+
+    rooms
+        .into_iter()
+        .map(|room| device_writers(copy, room))
+        .collect()
 }
 
 /// Checks `copy`, a backup's store, before anything else of it is read
