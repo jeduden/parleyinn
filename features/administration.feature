@@ -241,7 +241,7 @@ Feature: Administration and lifecycle (ADM)
     And a node that holds the events that the seat "s-alice" of the principal "alice" wrote
     When the person runs "parinn purge <scope>" on the node
     Then the node holds no event of the selected scope
-    And its audit log records the purge with its scope and ranges
+    And its audit log records the purge in one entry for each range, naming the scope and that range
 
     Examples:
       | scope             |
