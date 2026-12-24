@@ -133,6 +133,17 @@ fn settling_cases() -> Vec<Case> {
 fn wiring_cases() -> Vec<Case> {
     vec![
         case(
+            "a review job that never collects the stakeholder's comments",
+            "ENG-37",
+            Injection::replace(
+                ".github/workflows/review.yml",
+                "        run: scripts/review-collect-comments.sh\n",
+                "        run: true\n",
+            ),
+            settling_check(),
+            "does not collect the stakeholder's comments",
+        ),
+        case(
             "a review never given the stakeholder's rulings",
             "ENG-37",
             Injection::replace(

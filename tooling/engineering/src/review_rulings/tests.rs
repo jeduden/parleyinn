@@ -46,6 +46,21 @@ fn a_job_that_hands_the_rulings_to_no_step_is_named() {
 }
 
 #[test]
+fn a_job_that_collects_the_comments_after_its_review_or_never_is_named() {
+    let workflow = repo().read(WORKFLOW).unwrap();
+    assert_eq!(collecting_problems(&workflow), Vec::<String>::new());
+    let never = workflow.replace(COLLECTS, "\n        run: true\n");
+    let after = format!("{never}{COLLECTS}");
+
+    for drifted in [never, after] {
+        assert_eq!(
+            collecting_problems(&drifted),
+            ["the review job does not collect the stakeholder's comments before its review"]
+        );
+    }
+}
+
+#[test]
 fn an_outcome_that_hides_a_handle_or_settles_nothing_is_named() {
     let of = |verdict: &str, severity: &str, body: &str| ReviewOutcome {
         verdict: verdict.to_owned(),

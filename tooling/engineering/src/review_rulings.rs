@@ -7,8 +7,9 @@
 //! with no agent run (`reuse`). Both must count the comments that start
 //! as a ruling and settled nothing, and say why (I6). A ruling on what a
 //! review says of itself, an agent that did not run, must settle nothing.
-//! And the review job must hand the review the rulings kept in the
-//! runner's temporary directory, and scrub the review outcome as raised.
+//! And the review job must run `scripts/review-collect-comments.sh`,
+//! hand the review the rulings it kept in the runner's temporary
+//! directory, and scrub the review outcome as raised.
 
 use std::fs;
 use std::path::Path;
@@ -36,6 +37,8 @@ const JOB: &str = "review";
 /// The flag that hands the review the collected rulings, in the runner's
 /// own directory, which no agent may read (ENG-28).
 const RULINGS: &str = "--rulings \"$RUNNER_TEMP/rulings.json\"";
+/// How a step of that job runs the script that keeps them there.
+const COLLECTS: &str = "\n        run: scripts/review-collect-comments.sh\n";
 /// What a review says of the comments of [`rule_beside`] that start as a
 /// ruling and settled nothing: how many, and why, one of each kind (I6).
 const IGNORED: &str = "rulings_ignored=4 (1 from no code owner, posted through an app or edited; \
@@ -54,7 +57,8 @@ pub fn review_settles(checkout: &Checkout, work: &Path) -> Result<Vec<String>, S
     let Some(job) = flow.jobs.iter().find(|j| j.name == JOB) else {
         return Ok(vec![format!("{WORKFLOW} has no job {JOB}")]);
     };
-    let mut problems = wiring_problems(&job.text);
+    let mut problems = collecting_problems(&checkout.read(WORKFLOW)?);
+    problems.extend(wiring_problems(&job.text));
     problems.extend(settling_problems(checkout, work)?);
     problems.extend(own_problems(checkout, work)?);
 
@@ -242,6 +246,18 @@ fn own_outcome_problems(outcome: &ReviewOutcome) -> Vec<String> {
     }
 
     vec!["a ruling settled the finding on an agent that did not run, which no reviewing agent raised".to_owned()]
+}
+
+/// What is wrong with when the review job of `workflow`, as its file
+/// states it, collects the stakeholder's comments: before it hands the
+/// review the rulings among them.
+fn collecting_problems(workflow: &str) -> Vec<String> {
+    let before = workflow.split(RULINGS).next().unwrap_or_default();
+    if before.contains(COLLECTS) {
+        return Vec::new();
+    }
+
+    vec!["the review job does not collect the stakeholder's comments before its review".to_owned()]
 }
 
 /// What is wrong with the review job's text `job`, the scripts its steps
