@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use record::digest::RecordDigest;
 use record::event::EventKind;
 use record::id::{Address, Seq, WriterId};
-use store::search_index::share_a_slot;
+use store::search_index::slot_of;
 use store::{Reinstated, SeenHead, Store, StoreError, StoredSeat};
 
 use super::{Refusal, nodes};
@@ -291,13 +291,13 @@ impl<'s> Held<'s> {
 /// The writers that would be reinstated and share a search index slot
 /// with the writer that holds it here, or with one another: the index
 /// would leave one of the two out, and never evicts a writer for one
-/// reinstated (REC-11).
+/// reinstated (REC-11). The store looks again before it writes any.
 fn shared_index_slots(store: &Store, taken: &Reinstated) -> Result<Vec<Refusal>, AdminError> {
-    let writers: Vec<WriterId> = taken.ranges.iter().map(|r| r.writer).collect();
+    let mut slots = BTreeMap::new();
     let mut found = Vec::new();
-    for (n, writer) in writers.iter().copied().enumerate() {
-        let mut earlier = writers[..n].iter().copied();
-        let shares = earlier.find(|other| share_a_slot(*other, writer));
+    for writer in taken.ranges.iter().map(|r| r.writer) {
+        let first = *slots.entry(slot_of(writer)).or_insert(writer);
+        let shares = (first != writer).then_some(first);
         if let Some(with) = store.search_index_slot_holder(writer)?.or(shares) {
             found.push(Refusal::SharedIndexSlot { writer, with });
         }

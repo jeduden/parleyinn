@@ -74,6 +74,8 @@ impl Sorted {
                 if let Some(range) = lacking {
                     self.plan.events += range.last.get() - range.first.get() + 1;
                     self.plan.rooms.insert(seat.room);
+                    let headers = copy.headers_digest(writer, range.first, range.last)?;
+                    self.plan.headers.push(headers);
                     self.plan.reinstated.ranges.push(range);
                 }
                 if held.is_none() {

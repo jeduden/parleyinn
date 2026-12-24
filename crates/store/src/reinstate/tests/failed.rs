@@ -52,7 +52,8 @@ fn a_check_that_fails_rolls_everything_back_with_its_own_error() {
         })
         .unwrap_err();
 
-    assert_eq!(err, Found::Damage);
+    assert_eq!(err.why, Found::Damage);
+    assert!(err.left.is_none());
     assert_eq!(written, 3, "the check sees each payload in place");
     assert_eq!(whole(&home), before);
 }
@@ -73,7 +74,7 @@ fn a_store_error_reaches_the_caller_as_its_own() {
         .unwrap_err();
 
     assert_eq!(
-        err,
+        err.why,
         Found::Store("the store: UNIQUE constraint failed: seats.seat".to_owned())
     );
     assert_eq!(whole(&home), before);
@@ -94,7 +95,7 @@ fn an_event_to_record_without_a_canonical_encoding_leaves_nothing() {
         .reinstate(&copy, &taken, device(), &[long_record(91), odd], fine)
         .unwrap_err();
 
-    assert!(matches!(err, StoreError::Encoding(_)), "{err}");
+    assert!(matches!(err.why, StoreError::Encoding(_)), "{err:?}");
     assert_eq!(whole(&home), before);
 }
 
@@ -116,7 +117,10 @@ fn a_payload_that_cannot_be_written_leaves_nothing_of_any() {
             } else {
                 Address::new(writer(1), seq(key))
             };
-            assert_eq!(err.to_string(), format!("the payload of {failed}: no {op}"));
+            assert_eq!(
+                err.why.to_string(),
+                format!("the payload of {failed}: no {op}")
+            );
             assert_eq!(whole(&home), before, "{op} {nth}");
         }
     }
@@ -136,12 +140,12 @@ fn a_payload_the_copy_lacks_leaves_nothing() {
         .unwrap_err();
 
     let third = Address::new(writer(1), seq(3));
-    assert!(matches!(err, StoreError::Payload { address, .. } if address == third));
+    assert!(matches!(err.why, StoreError::Payload { address, .. } if address == third));
     assert_eq!(whole(&home), before);
 }
 
 #[test]
-fn a_payload_that_cannot_be_removed_keeps_no_other_from_it_nor_hides_the_error() {
+fn a_payload_that_cannot_be_removed_is_told_beside_the_error_and_keeps_no_other() {
     let dir = TempDir::new().unwrap();
     let (copy, taken) = two_payloads(&dir);
     let mut home = home(&dir).with_disk(Broken::at("remove", 1));
@@ -150,10 +154,35 @@ fn a_payload_that_cannot_be_removed_keeps_no_other_from_it_nor_hides_the_error()
         .reinstate(&copy, &taken, device(), &[], |_| Err(Found::Damage))
         .unwrap_err();
 
-    assert_eq!(err, Found::Damage);
-    assert_eq!(payload_files(&home).len(), 1);
+    assert_eq!(err.why, Found::Damage);
+    let left = err.left.unwrap();
+    let held: Vec<PathBuf> = payload_files(&home).into_iter().map(|(n, _)| n).collect();
+    let named: Vec<PathBuf> = left.payloads.iter().map(PathBuf::from).collect();
+    assert_eq!((named.len(), named), (1, held));
+    assert_eq!(left.why.to_string(), "the store file: no remove");
     home.reinstate(&copy, &taken, device(), &[], fine).unwrap();
     assert_eq!(payload_files(&home), payload_files(&copy));
+}
+
+#[test]
+fn payloads_the_store_cannot_be_asked_about_are_told_as_left() {
+    let dir = TempDir::new().unwrap();
+    let (copy, taken) = two_payloads(&dir);
+    let mut home = home(&dir);
+
+    let err = home
+        .reinstate(&copy, &taken, device(), &[], |store| {
+            // Ends the transaction, so that the rename stays.
+            let gone = "ROLLBACK; ALTER TABLE events RENAME TO gone";
+            store.conn.execute_batch(gone).unwrap();
+            Err(Found::Damage)
+        })
+        .unwrap_err();
+
+    assert_eq!(err.why, Found::Damage);
+    let left = err.left.unwrap();
+    assert_eq!(left.payloads.len(), 2);
+    assert_eq!(left.why.to_string(), "the store: no such table: events");
 }
 
 #[test]
@@ -175,7 +204,7 @@ fn a_full_disk_leaves_nothing() {
         .reinstate(&copy, &taken, device(), &[], fine)
         .unwrap_err();
 
-    assert_eq!(err.to_string(), "the store: database or disk is full");
+    assert_eq!(err.why.to_string(), "the store: database or disk is full");
     assert_eq!(whole(&home), before);
 }
 
@@ -204,7 +233,10 @@ fn a_commit_that_fails_leaves_nothing() {
         })
         .unwrap_err();
 
-    assert_eq!(err.to_string(), "the store: FOREIGN KEY constraint failed");
+    assert_eq!(
+        err.why.to_string(),
+        "the store: FOREIGN KEY constraint failed"
+    );
     assert_eq!(whole(&home), before);
 }
 
@@ -217,7 +249,7 @@ fn a_payload_an_event_names_outlives_a_backup_restore_that_failed() {
     let held = payload_files(&home);
     let names = [2, 3].map(|key| name(&CommitmentKey::from_bytes([key; 32])));
 
-    home.remove_unnamed(&names.into()).unwrap();
+    assert!(home.remove_unnamed(&names.into()).is_none());
 
     assert_eq!(payload_files(&home), held);
 }
@@ -236,7 +268,8 @@ fn a_store_another_process_writes_to_is_busy_and_left_alone() {
         .reinstate(&copy, &taken, device(), &[], fine)
         .unwrap_err();
 
-    assert!(err.is_busy(), "{err}");
+    assert!(err.why.is_busy(), "{err:?}");
+    assert!(err.left.is_none(), "it wrote nothing");
     other.conn.execute_batch("ROLLBACK").unwrap();
     assert_eq!(whole(&home), before);
 }

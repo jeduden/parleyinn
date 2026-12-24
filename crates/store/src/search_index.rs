@@ -230,21 +230,17 @@ pub(crate) fn is_current(conn: &Connection, heads: &[(WriterId, u64)]) -> Result
     Ok(known == held.len())
 }
 
-/// The slot a writer takes in row ids: five bytes of its id.
-fn slot_of(writer: WriterId) -> i64 {
+/// The slot a writer takes in row ids: five bytes of its id. Of two
+/// writers that share one, the index holds the events of one alone: the
+/// smaller writer id's of two that append here.
+#[must_use]
+pub fn slot_of(writer: WriterId) -> i64 {
     let bytes = writer.digest().as_bytes();
     let wide = bytes[..5]
         .iter()
         .fold(0_u64, |n, b| (n << 8) | u64::from(*b));
 
     i64::try_from(wide).map_or(0, |n| n & SLOT_MASK)
-}
-
-/// Whether `a` and `b` are two writers that share a slot, of which the
-/// index then holds the smaller writer id's events alone.
-#[must_use]
-pub fn share_a_slot(a: WriterId, b: WriterId) -> bool {
-    a != b && slot_of(a) == slot_of(b)
 }
 
 /// The other writer that holds the slot `writer` would take, if one

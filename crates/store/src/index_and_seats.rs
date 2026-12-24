@@ -308,7 +308,7 @@ impl Store {
 
     /// The other writer that holds the search index slot `writer` would
     /// take: the index holds the events of one of the two alone
-    /// ([`search_index::share_a_slot`]). None while no writer, or
+    /// ([`search_index::slot_of`]). None while no writer, or
     /// `writer` itself, holds the slot.
     ///
     /// # Errors

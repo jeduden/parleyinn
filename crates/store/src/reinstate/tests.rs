@@ -11,11 +11,14 @@ use testkit::TempDir;
 
 use super::*;
 use crate::payload::{Disk, OsDisk, name};
+use crate::search_index::slot_of;
 use crate::{Erase, RoomId, SeatId};
 
 mod failed;
 mod long_lines;
 mod refused;
+
+use refused::refused;
 
 /// The payload threshold of the stores here, unless a test names one.
 const THRESHOLD: usize = 64;
@@ -464,22 +467,50 @@ fn the_search_index_is_the_one_a_rebuild_derives() {
     let taken = all_of(&copy, &[writer(1), writer(2)]);
     home.reinstate(&copy, &taken, device(), &[recorded(91)], fine)
         .unwrap();
-    // The smaller of two writer ids that share a slot is the one
-    // indexed: tail 0 takes the slot over, tail 255 is left out.
-    for (tail, indexed) in [(0, sharing_the_slot(0)), (255, sharing_the_slot(0))] {
-        let other = sharing_the_slot(tail);
-        assert!(crate::search_index::share_a_slot(writer(1), other));
-        let mut source = open(&dir, &format!("source {tail}"));
-        source.append(other, &[line("shared", 40)]).unwrap();
-        let copy = copy_of(&dir, &source, &format!("copy {tail}"));
 
-        take(&mut home, &copy, vec![range(other, 1, 1)]);
+    let kept = home.search_index_digest().unwrap();
+    home.rebuild_search_index().unwrap();
+    assert_eq!(home.search_index_digest().unwrap(), kept);
+}
 
-        let kept = home.search_index_digest().unwrap();
-        home.rebuild_search_index().unwrap();
-        assert_eq!(home.search_index_digest().unwrap(), kept, "{tail}");
-        let left_out = home.search_index_unindexed_writers().unwrap();
-        assert!(!left_out.contains(&indexed) && left_out.contains(&writer(1)));
+/// A copy of a writer that shares its search index slot with writer 1,
+/// the smaller of the two for tail 0 and the greater for tail 255, and of
+/// writer 1.
+fn one_slot(dir: &TempDir, tail: u8) -> (WriterId, Store) {
+    let other = sharing_the_slot(tail);
+    assert_eq!(slot_of(other), slot_of(writer(1)));
+    let mut source = open(dir, &format!("source {tail}"));
+    source.append(other, &[line("shared", 40)]).unwrap();
+    source.append(writer(1), &[line("mine", 41)]).unwrap();
+    let copy = copy_of(dir, &source, &format!("copy {tail}"));
+
+    (other, copy)
+}
+
+#[test]
+fn a_writer_whose_search_index_slot_another_holds_is_refused() {
+    for tail in [0, 255] {
+        let dir = TempDir::new().unwrap();
+        let (other, copy) = one_slot(&dir, tail);
+        for (first, then) in [(writer(1), other), (other, writer(1))] {
+            let mut home = open(&dir, &format!("home {tail} {then}"));
+            home.append(device(), &[recorded(90)]).unwrap();
+            let [first, then_range] = [first, then].map(|w| range(w, 1, 1));
+            // Whether the holder came before or comes with it.
+            let both = refused(&mut home, &copy, vec![first, then_range]);
+            take(&mut home, &copy, vec![first]);
+            let held = refused(&mut home, &copy, vec![then_range]);
+
+            for err in [both, held] {
+                assert_eq!(
+                    err.to_string(),
+                    format!(
+                        "writer {} holds the search index slot of writer {then}, of the copy",
+                        first.writer
+                    )
+                );
+            }
+        }
     }
 }
 

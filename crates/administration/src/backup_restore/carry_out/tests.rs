@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::error::Error;
 
 use key::KeyError;
 use key::random::OsEntropy;
@@ -6,7 +7,7 @@ use record::event::Provenance;
 use record::id::{Seq, WriterId};
 use store::{Stored, StoredSeat};
 
-use super::super::tests::{Copy, Fixture, fixture, range, ready, refused};
+use super::super::tests::{Copy, Fixture, ONE_SLOT, fixture, range, ready, refused};
 use super::super::{Planned, verify_copy};
 use super::*;
 use crate::act::{
@@ -35,15 +36,31 @@ fn carried_out(node: &mut Fixture, copy: &Copy, plan: &Plan) -> Done {
         &mut OsEntropy,
     );
 
-    done.unwrap().unwrap()
+    done.unwrap()
 }
 
-/// Restores `copy` at `node` as the principal does: plans it, then
+/// Reinstates `copy` at `node` as the principal does: plans it, then
 /// carries it out.
 fn restored(node: &mut Fixture, copy: &Copy) -> Done {
     let plan = ready(node.plan(copy));
 
     carried_out(node, copy, &plan)
+}
+
+/// What `verify` found wrong with the home, which stopped `done`.
+fn unverified(done: Result<Done, NotCarriedOut>) -> VerifyError {
+    match done.unwrap_err().why {
+        Stopped::Unverified(e) => e,
+        other => panic!("{other:?}"),
+    }
+}
+
+/// The causes that refused `done` since it was planned.
+fn refused_since(done: Result<Done, NotCarriedOut>) -> Vec<Refusal> {
+    match done.unwrap_err().why {
+        Stopped::Refused(causes) => causes,
+        other => panic!("{other:?}"),
+    }
 }
 
 fn event(store: &Store, address: Address) -> Stored {
@@ -193,7 +210,7 @@ fn a_second_backup_restore_of_a_copy_writes_nothing() {
     assert!(again.reinstates_nothing());
     assert_eq!((again.events, again.already_held), (0, 7));
     assert_eq!(
-        carried.unwrap_err().to_string(),
+        carried.unwrap_err().why.to_string(),
         "the copy holds nothing to reinstate"
     );
     assert_eq!(whole(&a.store), held);
@@ -226,8 +243,9 @@ fn a_range_of_arrival_events_alone_is_recorded_with_none() {
     let c = fixture("c").copy();
     // What a backup restore stopped after its act would leave next.
     let device = b.node.device_writer();
-    let whole_range = ready(b.plan(&c)).reinstated.ranges[0];
-    let arrived = arrival(&c.store, &whole_range, &mut OsEntropy).unwrap();
+    let of_c = ready(b.plan(&c));
+    let (range, headers) = (of_c.reinstated.ranges[0], &of_c.headers[0]);
+    let arrived = arrival(&c.store, &range, headers, &mut OsEntropy).unwrap();
     b.store.append(device, &[arrived.unwrap()]).unwrap();
     let copy = b.copy();
     let plan = ready(a.plan(&copy));
@@ -305,7 +323,7 @@ fn a_home_that_would_not_verify_is_left_as_it_was() {
 
     let failed = carry_out(&mut a.store, &a.node, &copy.store, &plan, &mut OsEntropy);
 
-    let e = failed.unwrap().unwrap_err();
+    let e = unverified(failed);
     assert_eq!(e.class(), "content", "{e}");
     assert_eq!(whole(&a.store), before);
 }
@@ -346,7 +364,7 @@ fn a_seat_whose_certificate_record_is_refused_is_not_reinstated_without_it() {
 
     let failed = carry_out(&mut a.store, &a.node, &copy.store, &plan, &mut OsEntropy);
 
-    let e = failed.unwrap().unwrap_err();
+    let e = unverified(failed);
     assert_eq!(e.class(), "seat", "{e}");
     assert_eq!(whole(&a.store), before);
 }
@@ -374,14 +392,107 @@ fn a_purge_or_a_quarantine_taken_since_the_plan_stops_it() {
 
         let stopped = carry_out(&mut a.store, &a.node, &copy.store, &plan, &mut OsEntropy);
 
-        assert_eq!(
-            stopped.unwrap_err().to_string(),
-            "a purge or quarantine act taken here since it was planned refuses this backup \
-             restore: run parinn backup restore again"
-        );
+        let causes = refused_since(stopped);
+        assert_eq!(causes.len(), 1);
+        assert_eq!(causes, refused(a.plan(&copy)));
         assert_eq!(whole(&a.store), before);
-        assert_eq!(refused(a.plan(&copy)).len(), 1);
     }
+}
+
+#[test]
+fn a_writer_that_took_a_search_index_slot_since_the_plan_stops_it() {
+    let (mut a, mut b) = (fixture("a"), fixture("b"));
+    let [held, offered] = [a.run_seat(ONE_SLOT[0]), b.run_seat(ONE_SLOT[1])].map(|s| s.writer);
+    b.write(offered, "offered");
+    let copy = b.copy();
+    let plan = ready(a.plan(&copy));
+    a.write(held, "written since");
+    let before = whole(&a.store);
+
+    let stopped = carry_out(&mut a.store, &a.node, &copy.store, &plan, &mut OsEntropy);
+
+    let shared = Refusal::SharedIndexSlot {
+        writer: offered,
+        with: held,
+    };
+    assert_eq!(refused_since(stopped), [shared]);
+    assert_eq!(whole(&a.store), before);
+}
+
+/// Changes the record hash of the newest event of each log, which breaks
+/// no chain within it.
+const OTHER_HASH: &str = "UPDATE events AS e SET hash = (SELECT min(hash) FROM events) \
+    WHERE seq = (SELECT max(seq) FROM events WHERE writer = e.writer)";
+
+/// Entropy that changes the copy when it is asked for bytes, which is
+/// after the copy was compared with the plan.
+struct Changing<'c>(&'c Copy);
+
+impl Entropy for Changing<'_> {
+    fn fill(&mut self, out: &mut [u8]) -> Result<(), KeyError> {
+        self.0.sql(OTHER_HASH);
+        OsEntropy.fill(out)
+    }
+}
+
+#[test]
+fn a_copy_changed_since_the_plan_is_refused_whenever_it_changed() {
+    let (mut a, b) = (fixture("a"), fixture("b"));
+    let copy = b.copy();
+    let plan = ready(a.plan(&copy));
+    let before = whole(&a.store);
+
+    let while_carried = carry_out(
+        &mut a.store,
+        &a.node,
+        &copy.store,
+        &plan,
+        &mut Changing(&copy),
+    );
+    let ahead = carry_out(&mut a.store, &a.node, &copy.store, &plan, &mut OsEntropy);
+
+    for done in [while_carried, ahead] {
+        let why = done.unwrap_err().why;
+        let Stopped::CopyChanged(range) = &why else {
+            panic!("{why:?}");
+        };
+        assert!(plan.reinstated.ranges.contains(range));
+        assert_eq!(
+            why.to_string(),
+            format!(
+                "the copy changed since this backup restore was planned, in {}:{}-{}: run \
+                 parinn backup restore again",
+                range.writer, range.first, range.last
+            )
+        );
+        assert!(why.source().is_none());
+    }
+    assert_eq!(whole(&a.store), before);
+}
+
+#[test]
+fn a_store_that_fails_is_told_from_a_home_that_does_not_verify() {
+    let stopped = |e: VerifyError| Stopped::from(e);
+
+    let failed = stopped(VerifyError::Store(StoreError::NoIndex));
+    let genesis = stopped(VerifyError::Genesis("no inception"));
+
+    assert!(matches!(
+        &failed,
+        Stopped::Failed(AdminError::Store(StoreError::NoIndex))
+    ));
+    assert!(matches!(&genesis, Stopped::Unverified(_)));
+    assert_eq!(genesis.to_string(), "no inception");
+    let io = std::io::Error::other("no disk");
+    let caused = Stopped::from(StoreError::Io(io));
+    assert_eq!(caused.to_string(), "the store file: no disk");
+    assert!(caused.source().is_some());
+    assert!(genesis.source().is_none());
+    let refused = Stopped::Refused(vec![Refusal::OtherSeat {
+        writer: WriterId::derive(&[1; 32]),
+    }]);
+    let causes = refused.to_string();
+    assert!(causes.starts_with("refused since it was planned: the copy holds another seat"));
 }
 
 #[test]
@@ -396,17 +507,15 @@ fn a_backup_restore_that_fails_changes_nothing() {
     let copy = b.copy();
     let plan = ready(a.plan(&copy));
     let before = whole(&a.store);
-    let mut past = plan.clone();
-    past.reinstated.ranges[0].last = Seq::new(9).unwrap();
+    let mut unbound = plan.clone();
+    unbound.headers.clear();
 
     let dry = carry_out(&mut a.store, &a.node, &copy.store, &plan, &mut Dry);
-    let lacking = carry_out(&mut a.store, &a.node, &copy.store, &past, &mut OsEntropy);
+    let unbound = carry_out(&mut a.store, &a.node, &copy.store, &unbound, &mut OsEntropy);
 
-    assert!(matches!(dry, Err(AdminError::Key(_))));
-    assert!(matches!(
-        lacking,
-        Err(AdminError::Store(StoreError::NotInCopy { .. }))
-    ));
+    let why = |done: Result<Done, NotCarriedOut>| done.unwrap_err().why;
+    assert!(matches!(why(dry), Stopped::Failed(AdminError::Key(_))));
+    assert!(matches!(why(unbound), Stopped::CopyChanged(_)));
     assert_eq!(whole(&a.store), before);
     assert!(matches!(a.plan(&copy), Planned::Ready(p) if *p == plan));
 }

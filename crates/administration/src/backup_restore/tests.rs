@@ -18,6 +18,10 @@ use crate::node_identity::IdentitySource;
 use crate::purge::{self, Reason, Scope, Selected};
 use crate::quarantine::Selector;
 
+/// Seeds of two seat keys whose writers share a search index slot, found
+/// by trying seeds from 1 on.
+pub(super) const ONE_SLOT: [u64; 2] = [188_811, 236_260];
+
 /// A node in a home of its own, with an ingest seat holding three lines.
 pub(super) struct Fixture {
     dir: TempDir,
@@ -258,9 +262,14 @@ impl Fixture {
 }
 
 impl Copy {
+    /// Runs `statement` in the copy behind parinn's back.
+    pub(super) fn sql(&self, statement: &str) {
+        sql(&self.path, statement);
+    }
+
     /// The copy with `statement` run in it behind parinn's back.
     pub(super) fn changed(self, statement: &str) -> Self {
-        sql(&self.path, statement);
+        self.sql(statement);
 
         self
     }

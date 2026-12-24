@@ -1,7 +1,7 @@
 use record::event::Provenance;
 use store::Reinstate;
 
-use super::super::tests::{fixture, range, ready, refused};
+use super::super::tests::{ONE_SLOT, fixture, range, ready, refused};
 use super::*;
 use crate::act::{Act, Class};
 use crate::purge::Scope;
@@ -320,15 +320,11 @@ fn a_run_quarantined_here_that_the_copy_adds_nothing_to_refuses_nothing() {
     assert_eq!(refused(a.plan(&b.copy())).len(), 1);
 }
 
-/// Seeds of two seat keys whose writers share a search index slot, found
-/// by trying seeds from 1 on.
-const ONE_SLOT: [u64; 2] = [188_811, 236_260];
-
 #[test]
 fn a_writer_that_shares_a_slot_with_one_held_here_refuses_the_whole() {
     let (mut a, mut b) = (fixture("a"), fixture("b"));
     let [held, offered] = [a.run_seat(ONE_SLOT[0]), b.run_seat(ONE_SLOT[1])].map(|s| s.writer);
-    assert!(store::search_index::share_a_slot(held, offered));
+    assert_eq!(slot_of(held), slot_of(offered));
 
     // A writer takes a slot with its first event.
     ready(a.plan(&b.copy()));

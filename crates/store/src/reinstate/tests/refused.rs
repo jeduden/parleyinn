@@ -5,7 +5,7 @@ use super::*;
 
 /// Reinstates `ranges` alone, which has to fail and to leave `home` as
 /// it was; gives back why.
-fn refused(home: &mut Store, copy: &Store, ranges: Vec<Reinstate>) -> StoreError {
+pub(super) fn refused(home: &mut Store, copy: &Store, ranges: Vec<Reinstate>) -> StoreError {
     let taken = Reinstated {
         seats: Vec::new(),
         ranges,
@@ -17,7 +17,8 @@ fn refused(home: &mut Store, copy: &Store, ranges: Vec<Reinstate>) -> StoreError
         .unwrap_err();
 
     assert_eq!(whole(home), before);
-    err
+    assert!(err.left.is_none(), "{err:?}");
+    err.why
 }
 
 /// A home that holds `texts` of writer 1, reinstated from a copy.

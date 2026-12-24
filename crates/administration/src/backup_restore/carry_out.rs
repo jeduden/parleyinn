@@ -1,22 +1,21 @@
 //! What a backup restore writes, and records of what it wrote.
 
+use std::fmt;
+
 use key::random::{Entropy, draw};
 use record::commitment::CommitmentKey;
+use record::digest::RecordDigest;
 use record::event::{EventKind, Provenance};
 use record::id::Address;
 use serde_json::json;
-use store::{NewEvent, Reinstate, Store, StoreError};
+use store::{NewEvent, PayloadsLeft, Reinstate, Store, StoreError};
 
-use super::{Plan, causes};
+use super::{Plan, Refusal, causes, named};
 use crate::AdminError;
 use crate::act::{self, Act};
 use crate::node::Node;
 use crate::origin::Origin;
 use crate::verify::{VerifyError, verify};
-
-/// Why a plan is not carried out that a purge or a quarantine act taken
-/// here since would refuse.
-const ACTED: &str = "a purge or quarantine act taken here since it was planned refuses this backup restore: run parinn backup restore again";
 
 /// What a backup restore recorded.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -28,16 +27,57 @@ pub struct Done {
     pub arrivals: Vec<Address>,
 }
 
-/// Why the transaction of a backup restore was rolled back.
-enum Stopped {
-    Failed(AdminError),
-    /// The home would not pass `verify` with what was reinstated in it.
-    Unverified(VerifyError),
+/// Why a plan was not carried out, and what stayed of it all the same:
+/// nothing of it is in the record.
+#[derive(Debug)]
+pub struct NotCarriedOut {
+    pub why: Stopped,
+    /// Payloads it wrote and could not remove, which hold content of the
+    /// copy in this home.
+    pub payloads_left: Option<Box<PayloadsLeft>>,
 }
 
-impl From<StoreError> for Stopped {
-    fn from(e: StoreError) -> Self {
-        Self::Failed(e.into())
+/// What stopped a backup restore.
+#[derive(Debug)]
+pub enum Stopped {
+    /// The causes that refuse it since it was planned: a purge or a
+    /// quarantine act taken here, or a writer that took a search index
+    /// slot.
+    Refused(Vec<Refusal>),
+    /// The copy does not hold this range as it did when it was planned.
+    CopyChanged(Reinstate),
+    /// The home would not pass `verify` with what was reinstated in it.
+    Unverified(VerifyError),
+    /// The copy or the store failed, or no commitment key was drawn.
+    Failed(AdminError),
+}
+
+impl fmt::Display for Stopped {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Refused(causes) => {
+                let causes: Vec<_> = causes.iter().map(ToString::to_string).collect();
+                write!(f, "refused since it was planned: {}", causes.join("; "))
+            }
+            Self::CopyChanged(range) => write!(
+                f,
+                "the copy changed since this backup restore was planned, in {}: run parinn \
+                 backup restore again",
+                named(range)
+            ),
+            Self::Unverified(e) => write!(f, "{e}"),
+            Self::Failed(e) => write!(f, "{e}"),
+        }
+    }
+}
+
+impl std::error::Error for Stopped {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Refused(_) | Self::CopyChanged(_) => None,
+            Self::Unverified(e) => e.source(),
+            Self::Failed(e) => e.source(),
+        }
     }
 }
 
@@ -47,74 +87,125 @@ impl From<AdminError> for Stopped {
     }
 }
 
+impl From<StoreError> for Stopped {
+    fn from(e: StoreError) -> Self {
+        match e {
+            StoreError::SlotHeld { writer, with } => {
+                Self::Refused(vec![Refusal::SharedIndexSlot { writer, with }])
+            }
+            e => Self::Failed(e.into()),
+        }
+    }
+}
+
+impl From<VerifyError> for Stopped {
+    /// A store that failed while it was verified shows nothing wrong with
+    /// the record in it.
+    fn from(e: VerifyError) -> Self {
+        match e {
+            VerifyError::Store(e) => Self::Failed(e.into()),
+            e => Self::Unverified(e),
+        }
+    }
+}
+
 /// Carries out `plan`, which [`plan`](super::plan) made of `copy` for this
 /// node: the seats and events it reinstates, then the principal act and an
 /// arrival event for each range in `node`'s device seat, in one
 /// transaction that commits only when the home passes `verify` with all
-/// of it in (ADM-06, PRV-13).
+/// of it in (ADM-06, PRV-13). It records no refused segment: the caller
+/// does (REC-21).
 ///
 /// # Errors
 ///
-/// Fails, changing nothing in the record, when `plan` reinstates nothing,
-/// when no commitment key can be drawn, when the copy or the store fails,
-/// when the store holds an event of a range already, or when a purge or
-/// quarantine act taken since `plan` was made refuses it. The inner error
-/// is what `verify` finds wrong with the home, which is then left as it
-/// was too.
+/// Fails, changing nothing in the record, as [`Stopped`] says: when
+/// `plan` reinstates nothing too, and when the store holds an event of a
+/// range already.
 pub fn carry_out(
     store: &mut Store,
     node: &Node,
     copy: &Store,
     plan: &Plan,
     entropy: &mut dyn Entropy,
-) -> Result<Result<Done, VerifyError>, AdminError> {
-    if plan.reinstates_nothing() {
-        return Err(AdminError::Node("the copy holds nothing to reinstate"));
-    }
+) -> Result<Done, NotCarriedOut> {
+    let wrote_nothing = |why| NotCarriedOut {
+        why,
+        payloads_left: None,
+    };
+    let record = to_record(copy, plan, entropy).map_err(wrote_nothing)?;
     let taken = &plan.reinstated;
-    let ranges = plan.ranges();
-    let mut record = vec![act::event(&Act::BackupRestore { ranges }, entropy)?];
-    for range in &taken.ranges {
-        record.extend(arrival(copy, range, entropy)?);
-    }
     let check = |home: &Store| {
-        if !causes::acts_here(home, node, copy, taken)?.is_empty() {
-            return Err(AdminError::Node(ACTED).into());
+        // What was reinstated is what was planned, whatever became of the
+        // copy since it was read above.
+        unchanged(home, plan)?;
+        let causes = causes::acts_here(home, node, copy, taken)?;
+        if !causes.is_empty() {
+            return Err(Stopped::Refused(causes));
         }
-        let verified = verify(home, &node.device().public());
 
-        verified.map(drop).map_err(Stopped::Unverified)
+        Ok(verify(home, &node.device().public()).map(drop)?)
     };
-    let recorded = match store.reinstate(copy, taken, node.device_writer(), &record, check) {
-        Ok(recorded) => recorded,
-        Err(Stopped::Unverified(e)) => return Ok(Err(e)),
-        Err(Stopped::Failed(e)) => return Err(e),
-    };
+    let recorded = store
+        .reinstate(copy, taken, node.device_writer(), &record, check)
+        .map_err(|e| NotCarriedOut {
+            why: e.why,
+            payloads_left: e.left.map(Box::new),
+        })?;
     let mut recorded = recorded.into_iter();
+    let no_act = AdminError::Node("the store recorded no principal act");
     let act = recorded
         .next()
-        .ok_or(AdminError::Node("the store recorded no principal act"))?;
+        .ok_or_else(|| wrote_nothing(no_act.into()))?;
 
-    Ok(Ok(Done {
+    Ok(Done {
         act,
         arrivals: recorded.collect(),
-    }))
+    })
+}
+
+/// What carrying out `plan` records: the principal act, then the arrival
+/// events.
+fn to_record(
+    copy: &Store,
+    plan: &Plan,
+    entropy: &mut dyn Entropy,
+) -> Result<Vec<NewEvent>, Stopped> {
+    if plan.reinstates_nothing() {
+        return Err(AdminError::Node("the copy holds nothing to reinstate").into());
+    }
+    unchanged(copy, plan)?;
+    let ranges = plan.ranges();
+    let mut record = vec![act::event(&Act::BackupRestore { ranges }, entropy)?];
+    for (range, headers) in plan.reinstated.ranges.iter().zip(&plan.headers) {
+        record.extend(arrival(copy, range, headers, entropy)?);
+    }
+
+    Ok(record)
+}
+
+/// Checks that `store` holds each range of `plan` as the copy did when it
+/// was planned, by the digest of its chained headers.
+fn unchanged(store: &Store, plan: &Plan) -> Result<(), Stopped> {
+    for (n, range) in plan.reinstated.ranges.iter().enumerate() {
+        let found = store.headers_digest(range.writer, range.first, range.last)?;
+        if plan.headers.get(n) != Some(&found) {
+            return Err(Stopped::CopyChanged(*range));
+        }
+    }
+
+    Ok(())
 }
 
 /// The arrival event of `range`, reinstated from `copy` (PRV-13): the
-/// range, the digest of its chained headers and the way it came, never
-/// its content. A range of arrival events alone causes none.
+/// range, `headers`, the digest of its chained headers, and the way it
+/// came, never its content. A range of arrival events alone causes none.
 fn arrival(
     copy: &Store,
     range: &Reinstate,
+    headers: &RecordDigest,
     entropy: &mut dyn Entropy,
 ) -> Result<Option<NewEvent>, AdminError> {
-    let Reinstate {
-        writer,
-        first,
-        last,
-    } = *range;
-    let events = copy.range_events(writer, first, last)?;
+    let events = copy.range_events(range.writer, range.first, range.last)?;
     if events.iter().all(|e| e.kind == EventKind::Arrival) {
         return Ok(None);
     }
@@ -123,10 +214,10 @@ fn arrival(
         kind: EventKind::Arrival,
         provenance: Provenance::Structural,
         content: json!({
-            "writer": writer.to_string(),
-            "first": first.get(),
-            "last": last.get(),
-            "headers": copy.headers_digest(writer, first, last)?.to_string(),
+            "writer": range.writer.to_string(),
+            "first": range.first.get(),
+            "last": range.last.get(),
+            "headers": headers.to_string(),
             "arrived": Origin::Peer.as_str(),
         }),
         commitment_key: CommitmentKey::from_bytes(draw(entropy)?),

@@ -19,7 +19,7 @@ use record::digest::RecordDigest;
 use rusqlite::{Transaction, TransactionBehavior};
 
 use crate::insert::Inserts;
-use crate::search_index::{CHUNK, Indexing};
+use crate::search_index::{CHUNK, Indexing, slot_holder};
 use crate::segment::{self, Segment};
 use crate::{
     Address, CommitmentKey, NewEvent, Out, Seq, Store, StoreError, Stored, StoredSeat, WriterId,
@@ -43,6 +43,25 @@ pub struct Reinstated {
     pub ranges: Vec<Reinstate>,
 }
 
+/// Why a backup restore reinstated nothing, and what of it stayed in the
+/// home all the same.
+#[derive(Debug)]
+pub struct NotReinstated<E> {
+    pub why: E,
+    pub left: Option<PayloadsLeft>,
+}
+
+/// Payloads a backup restore wrote that no event may name, as it was
+/// rolled back, and that could not be removed: each holds content of the
+/// copy until a backup restore of the same event writes it again.
+#[derive(Debug)]
+pub struct PayloadsLeft {
+    /// Their names in the payload store, in order.
+    pub payloads: Vec<String>,
+    /// The first failure that kept one.
+    pub why: StoreError,
+}
+
 impl Store {
     /// Reinstates what `taken` names of `copy` and appends `record` to
     /// `device`'s log, in one transaction that commits only when `check`
@@ -56,13 +75,14 @@ impl Store {
     ///
     /// # Errors
     ///
-    /// Fails, changing nothing and removing the payloads it wrote, when
-    /// `check` or SQLite does, when the copy lacks an event of a range,
-    /// when a range does not follow the newest event this store holds of
-    /// its writer or that one lies in a segment of an unsupported format
-    /// version, when an event has no canonical encoding, or when a
-    /// payload cannot be read or written or has the name of one held
-    /// here. A commit that fails may still have reached `store.db`, as
+    /// Fails, changing nothing and removing the payloads it wrote, or
+    /// naming those it cannot remove, when `check` or SQLite does, when the
+    /// copy lacks an event of a range, when a range does not follow the
+    /// newest event this store holds of its writer or that one lies in a
+    /// segment of an unsupported format version, when another writer holds
+    /// the search index slot of a range's writer, when an event has no
+    /// canonical encoding, or when a payload cannot be read or written or
+    /// has the name of one held here. A commit that fails may still have reached `store.db`, as
     /// that of any append: the search index's file commits after it, and
     /// the next opener derives the index again.
     pub fn reinstate<E: From<StoreError>>(
@@ -72,15 +92,14 @@ impl Store {
         device: WriterId,
         record: &[NewEvent],
         check: impl FnOnce(&Self) -> Result<(), E>,
-    ) -> Result<Vec<Address>, E> {
+    ) -> Result<Vec<Address>, NotReinstated<E>> {
         let mut written = BTreeSet::new();
         let done = self.reinstated(copy, taken, device, record, check, &mut written);
-        if done.is_err() {
-            // The first error is the one to tell.
-            let _ = self.remove_unnamed(&written);
-        }
 
-        done
+        done.map_err(|why| NotReinstated {
+            why,
+            left: self.remove_unnamed(&written),
+        })
     }
 
     /// Does what [`reinstate`](Self::reinstate) does, but for clearing
@@ -107,21 +126,50 @@ impl Store {
     }
 
     /// Removes each payload of `written` that no event names, with what
-    /// of it a write cut short left. The events are read again, under
-    /// the write lock: a commit that failed on the search index's file
-    /// may have reached `store.db`, and another process may have
-    /// reinstated the same events since. One that cannot be removed
-    /// stays, as one a crash leaves does, for a later write to replace.
-    fn remove_unnamed(&self, written: &BTreeSet<String>) -> Result<(), StoreError> {
+    /// of it a write cut short left, and gives back those that stay. The
+    /// events are read again, under the write lock: a commit that failed on
+    /// the search index's file may have reached `store.db`, and another
+    /// process may have reinstated the same events since. One that cannot
+    /// be removed keeps no other from it.
+    fn remove_unnamed(&self, written: &BTreeSet<String>) -> Option<PayloadsLeft> {
         if written.is_empty() {
-            return Ok(());
+            return None;
         }
+        self.try_remove_unnamed(written)
+            .unwrap_or_else(|why| self.left_of(written, why))
+    }
+
+    /// Does what [`remove_unnamed`](Self::remove_unnamed) does, failing
+    /// before it removes any when the events cannot be read.
+    fn try_remove_unnamed(
+        &self,
+        written: &BTreeSet<String>,
+    ) -> Result<Option<PayloadsLeft>, StoreError> {
         let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        let mut left: Option<PayloadsLeft> = None;
         for name in written.difference(&copy::named(&tx)?) {
-            let _ = self.payloads.remove(name);
+            if let Err(e) = self.payloads.remove(name) {
+                let new = || PayloadsLeft {
+                    payloads: Vec::new(),
+                    why: StoreError::Io(e),
+                };
+                left.get_or_insert_with(new).payloads.push(name.clone());
+            }
         }
 
-        Ok(tx.rollback()?)
+        Ok(left)
+    }
+
+    /// Those of `written` the payload store holds, none of them removed
+    /// for `why`: an event may name one. All of them, where it cannot be
+    /// listed.
+    fn left_of(&self, written: &BTreeSet<String>, why: StoreError) -> Option<PayloadsLeft> {
+        let held: Option<BTreeSet<String>> =
+            self.payloads.names().ok().map(|n| n.into_iter().collect());
+        let is_left = |name: &&String| held.as_ref().is_none_or(|held| held.contains(*name));
+        let payloads: Vec<String> = written.iter().filter(is_left).cloned().collect();
+
+        (!payloads.is_empty()).then_some(PayloadsLeft { payloads, why })
     }
 }
 
@@ -188,6 +236,10 @@ impl<'t> Reinstating<'t> {
     fn range(&mut self, range: &Reinstate) -> Result<(), StoreError> {
         let writer = range.writer;
         refuse_unsupported(self.tx, writer)?;
+        // Indexed, one of two writers of a slot puts the other out.
+        if let Some(with) = slot_holder(self.tx, writer)? {
+            return Err(StoreError::SlotHeld { writer, with });
+        }
         let mut next = newest(self.tx, writer)?;
         let (mut after, last) = (sql(range.first) - 1, sql(range.last));
         while after < last {

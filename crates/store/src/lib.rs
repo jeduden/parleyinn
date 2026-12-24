@@ -68,7 +68,7 @@ pub use long_line::{HeldContent, HeldLine, LongText};
 pub use payload::{Disk, OsDisk, PayloadReference, Payloads};
 pub use purge::{Erase, Finished, Purged};
 pub use recall::{EventFacts, HeldHash, RangeEvent, RecallReach, Stats};
-pub use reinstate::{Reinstate, Reinstated};
+pub use reinstate::{NotReinstated, PayloadsLeft, Reinstate, Reinstated};
 pub use search::rank::Hit;
 pub use search_index::{GapClass, IndexGap, Search};
 pub use segment::{SEGMENT_VERSION, Segment, cut_unsupported};
@@ -207,6 +207,10 @@ pub enum StoreError {
     /// this store holds, which a backup restore would overwrite: no two
     /// events share a commitment key, which names it (REC-09, ADM-06).
     PayloadHeld { address: Address },
+    /// The search index slot of the copy's writer `writer` is held by
+    /// `with`, whose events a backup restore would drop from the index, or
+    /// else leave `writer`'s out (REC-11, ADM-06).
+    SlotHeld { writer: WriterId, with: WriterId },
     /// The store has no search index: one a parinn that never wrote to
     /// it made.
     NoIndex,
@@ -287,6 +291,10 @@ impl fmt::Display for StoreError {
             Self::PayloadHeld { address } => write!(
                 f,
                 "the payload of the copy's event {address} has the name of one this store already holds"
+            ),
+            Self::SlotHeld { writer, with } => write!(
+                f,
+                "writer {with} holds the search index slot of writer {writer}, of the copy"
             ),
             Self::NoIndex => f.write_str("the store has no search index: open it for writing once"),
             Self::Cancelled => f.write_str("the search ran past its deadline and was cancelled"),

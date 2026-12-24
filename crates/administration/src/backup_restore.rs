@@ -9,10 +9,11 @@ mod refusal;
 use std::collections::BTreeSet;
 
 use record::chain::Link;
+use record::digest::RecordDigest;
 use record::id::{RoomId, WriterId};
-use store::{Reinstated, Store, StoredSeat};
+use store::{Reinstate, Reinstated, Store, StoredSeat};
 
-pub use carry_out::{Done, carry_out};
+pub use carry_out::{Done, NotCarriedOut, Stopped, carry_out};
 pub use refusal::Refusal;
 
 use crate::act::acts;
@@ -30,6 +31,10 @@ pub struct Plan {
     /// The seats this node lacks and the ranges of events after its newest
     /// of each writer.
     pub reinstated: Reinstated,
+    /// The digest of the chained headers of each range of `reinstated`, in
+    /// their order, as the copy held it when this was planned: what binds
+    /// the plan to that copy.
+    pub headers: Vec<RecordDigest>,
     /// How many events the ranges of `reinstated` hold.
     pub events: u64,
     /// The rooms those events lie in, by which a person recalls them, as
@@ -56,9 +61,7 @@ impl Plan {
     pub fn ranges(&self) -> Vec<String> {
         let ranges = self.reinstated.ranges.iter();
 
-        ranges
-            .map(|r| format!("{}:{}-{}", r.writer, r.first, r.last))
-            .collect()
+        ranges.map(named).collect()
     }
 
     /// Whether this node lacks nothing that the copy would bring: there is
@@ -67,6 +70,11 @@ impl Plan {
     pub fn reinstates_nothing(&self) -> bool {
         self.reinstated.seats.is_empty() && self.reinstated.ranges.is_empty()
     }
+}
+
+/// `range` as `<writer>:<first>-<last>`.
+fn named(range: &Reinstate) -> String {
+    format!("{}:{}-{}", range.writer, range.first, range.last)
 }
 
 /// The outcome of planning a backup restore.

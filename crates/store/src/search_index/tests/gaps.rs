@@ -151,13 +151,11 @@ fn each_class_of_gap_has_its_counter_name() {
 }
 
 #[test]
-fn two_writers_share_a_slot_when_their_ids_start_alike_and_none_does_with_itself() {
+fn two_writers_share_a_slot_when_their_ids_start_alike() {
     let (small, large) = colliding();
 
-    assert!(share_a_slot(small, large));
-    assert!(share_a_slot(large, small));
-    assert!(!share_a_slot(small, writer(2)));
-    assert!(!share_a_slot(small, small));
+    assert_eq!(slot_of(small), slot_of(large));
+    assert_ne!(slot_of(small), slot_of(writer(2)));
 }
 
 #[test]
