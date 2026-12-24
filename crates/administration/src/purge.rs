@@ -219,6 +219,13 @@ impl std::fmt::Display for Refusal {
         match self {
             Self::NothingHeld => f.write_str("the writer holds no event in the range"),
             Self::NothingSelected => f.write_str("the scope holds no event left to purge"),
+            Self::Kept {
+                address,
+                kind: EventKind::Arrival,
+            } => write!(
+                f,
+                "{address} is an arrival event, which a purge keeps: it says how a range reached this node"
+            ),
             Self::Kept { address, kind } => write!(
                 f,
                 "{address} is a {} event, which a purge keeps: the key set or room state derives from it",

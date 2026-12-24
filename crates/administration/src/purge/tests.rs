@@ -817,6 +817,43 @@ fn a_scope_but_room_and_author_still_keeps_principal_acts() {
 }
 
 #[test]
+fn no_scope_erases_an_arrival_event_and_a_range_holding_one_is_refused() {
+    let mut f = fixture();
+    let device = f.node.device_writer();
+    let arrival = NewEvent {
+        provenance: Provenance::Structural,
+        content: json!({"writer": "w", "first": 1, "last": 2, "headers": "h", "arrived": "peer"}),
+        ..line(9, EventKind::Arrival)
+    };
+    let at = f.store.append(device, &[arrival]).unwrap()[0];
+    take(&mut f, &pin_add("r"));
+    let kept = Refusal::Kept {
+        address: at,
+        kind: EventKind::Arrival,
+    };
+    let seat = f.store.seat(device).unwrap().unwrap().seat;
+
+    for scope in [Scope::Room(f.node.personal_room()), Scope::Author(seat)] {
+        let got = selected(&f, &scope);
+
+        assert!(got.kept.contains(&kept), "{}", scope.describe());
+        assert!(got.plans.iter().all(|p| !p.tombstone.covers(at)));
+        carry_out(&mut f.store, &f.node, &got.plans, None, &mut OsEntropy).unwrap();
+        take(&mut f, &pin_add("r"));
+    }
+
+    assert!(f.store.event(at).unwrap().unwrap().content.is_some());
+    let range = plan(&f.store, device, at.seq, at.seq, &Reason::Purged).unwrap();
+    assert_eq!(
+        kept.to_string(),
+        format!(
+            "{at} is an arrival event, which a purge keeps: it says how a range reached this node"
+        )
+    );
+    assert_eq!(range, Planned::Refused(vec![kept]));
+}
+
+#[test]
 fn a_room_and_an_author_scope_are_named_in_words() {
     let f = fixture();
     let room = f.node.personal_room();
