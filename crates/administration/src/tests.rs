@@ -1,4 +1,4 @@
-use key::random::Entropy;
+use key::random::{Entropy, OsEntropy};
 
 use super::*;
 
@@ -13,6 +13,19 @@ impl Entropy for CountingFrom {
         out.fill(self.0);
 
         Ok(())
+    }
+}
+
+/// A random source that fails after this many draws.
+pub(crate) struct Draws(pub(crate) u32);
+
+impl Entropy for Draws {
+    fn fill(&mut self, out: &mut [u8]) -> Result<(), key::KeyError> {
+        self.0 = self
+            .0
+            .checked_sub(1)
+            .ok_or_else(|| key::KeyError::Malformed("entropy".into()))?;
+        OsEntropy.fill(out)
     }
 }
 
