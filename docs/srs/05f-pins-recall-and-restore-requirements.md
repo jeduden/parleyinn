@@ -14,8 +14,9 @@ summary: >-
 - Ver: T
 - Traces: I2, I3
 
-Qualifying pins MUST come only from a principal (`parinn pin add` at a principal
-surface, its accepted configuration or its stamp), never a harness skill's call.
+Qualifying pins MUST come only from a principal (`parinn pin add`, or for an
+intent `parinn intent set`, at a principal surface; its accepted configuration;
+or its stamp), never a harness skill's call.
 Adding, editing or unpinning a pin MUST be the act OWN-11 and OWN-12 name for
 its type and author; each but a neutral unpin MUST need its seat's pin
 capability.
