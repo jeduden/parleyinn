@@ -766,20 +766,36 @@ fn a_room_purge_leaves_quarantines_and_acts_standing_without_their_text() {
     );
 }
 
+/// A fixture whose room is purged since an act turned capture off.
+fn purged_with_capture_off() -> Fixture {
+    let mut f = fixture();
+    take(&mut f, &Act::CaptureOff);
+    let got = selected(&f, &Scope::Room(f.node.personal_room()));
+    carry_out(&mut f.store, &f.node, &got.plans, None, &mut OsEntropy).unwrap();
+    f
+}
+
+/// Whether capture is on by the acts in `f`'s device seat.
+fn capture_is_on(f: &Fixture) -> bool {
+    crate::act::capture_is_on_in(&f.store, f.node.device_writer()).unwrap()
+}
+
 /// ADM-07: whether capture is on derives as before a purge, from what
 /// the tombstone keeps of the act that turned it off (ADM-02).
 #[test]
 fn a_room_purge_leaves_capture_off() {
-    let mut f = fixture();
-    take(&mut f, &Act::CaptureOff);
-    let got = selected(&f, &Scope::Room(f.node.personal_room()));
+    assert!(!capture_is_on(&purged_with_capture_off()));
+}
 
-    carry_out(&mut f.store, &f.node, &got.plans, None, &mut OsEntropy).unwrap();
+/// The act that turned capture off keeps its place in the log once purged,
+/// so one after it turns capture on.
+#[test]
+fn capture_turns_on_again_after_a_room_purge_left_it_off() {
+    let mut f = purged_with_capture_off();
 
-    let device = f.node.device_writer();
-    assert!(!crate::act::capture_is_on_in(&f.store, device).unwrap());
     take(&mut f, &Act::CaptureOn);
-    assert!(crate::act::capture_is_on_in(&f.store, device).unwrap());
+
+    assert!(capture_is_on(&f));
 }
 
 #[test]
