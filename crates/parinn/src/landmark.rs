@@ -55,15 +55,15 @@ pub(crate) fn landmark(
         Err(ReadError::Admin(e)) => return failed("landmark list", &e, stderr),
     };
     for _ in 0..listed.unread {
-        crate::logged(
-            "audit an unread run end",
-            ctx.audit(&Occurrence::Degraded {
-                kind: Kind::Dropped,
-                counter: Counter::RunEndUnread,
-                operation: "landmark list",
-                detail: "a recorded run end does not read and closes no span",
-            }),
-        );
+        let audited = ctx.audit(&Occurrence::Degraded {
+            kind: Kind::Dropped,
+            counter: Counter::RunEndUnread,
+            operation: "landmark list",
+            detail: "a recorded run end does not read and closes no span",
+        });
+        if let Err(e) = audited {
+            let _ = writeln!(stderr, "parinn landmark list: audit an unread run end: {e}");
+        }
     }
     for (count, what) in [
         (
@@ -162,7 +162,7 @@ fn shown(listed: &Listed, as_json: bool) -> String {
             .iter()
             .map(|s| {
                 json!({
-                    "run": crate::event::inline(&s.run.name()),
+                    "run": s.run.shown(),
                     "writer": s.writer.to_string(),
                     "from": address(s, s.from),
                     "to": address(s, s.to),
@@ -185,7 +185,7 @@ fn shown(listed: &Listed, as_json: bool) -> String {
         .map(|s| {
             format!(
                 "{} {}-{} {} {}",
-                crate::event::inline(&s.run.name()),
+                s.run.shown(),
                 address(s, s.from),
                 s.to,
                 s.start.as_str(),

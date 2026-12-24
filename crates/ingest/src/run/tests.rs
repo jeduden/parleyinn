@@ -38,3 +38,15 @@ fn only_a_subagents_directory_names_a_subagent() {
     assert_eq!(unnamed.own().agent_id, None);
     assert_eq!(Defaults::of(Path::new("")).own().harness_session, "");
 }
+
+#[test]
+fn a_run_name_is_shown_as_it_is_only_where_it_is_a_structural_field() {
+    let run = |harness_session: &str, agent_id: Option<&str>| RunKey {
+        agent_id: agent_id.map(str::to_owned),
+        harness_session: harness_session.to_owned(),
+    };
+
+    assert_eq!(run("s-1", Some("a2")).shown(), "s-1/a2");
+    assert_eq!(run("s", Some("a\u{1b}\n")).shown(), "<field:4107f4f6>");
+    assert_eq!(run(&"s".repeat(81), None).shown(), "<field:4cfabab2>");
+}

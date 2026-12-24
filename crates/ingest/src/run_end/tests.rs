@@ -89,18 +89,25 @@ fn a_run_end_reads_back_what_it_records() {
     ] {
         for ended_by in [None, Some(at(2, 4))] {
             let recorded = end(at(1, 3), cause, ended_by);
-            assert_eq!(RunEnd::parse(&recorded.content()), Some(recorded));
+            assert_eq!(RunEnd::parse(&recorded.content()), Ok(recorded));
         }
     }
-    for unread in [
-        json!({}),
-        json!({"last": at(1, 1).to_string(), "cause": "background_end", "ended_by": "x"}),
-        json!({"last": "x", "cause": "background_end"}),
-        json!({"last": at(1, 1).to_string(), "cause": "x"}),
-        json!({"last": at(1, 1).to_string()}),
+    for (unread, field) in [
+        (json!({}), "last"),
+        (
+            json!({"last": at(1, 1).to_string(), "cause": "background_end", "ended_by": "x"}),
+            "ended_by",
+        ),
+        (json!({"last": "x", "cause": "background_end"}), "last"),
+        (json!({"last": at(1, 1).to_string(), "cause": "x"}), "cause"),
+        (json!({"last": at(1, 1).to_string()}), "cause"),
     ] {
-        assert_eq!(RunEnd::parse(&unread), None, "{unread}");
+        assert_eq!(RunEnd::parse(&unread), Err(Unread(field)), "{unread}");
     }
+    assert_eq!(
+        Unread("cause").to_string(),
+        "the run end's cause does not read"
+    );
 }
 
 #[test]

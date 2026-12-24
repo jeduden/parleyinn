@@ -30,9 +30,7 @@ pub fn instant(stamp: &str) -> Option<Instant> {
     let fraction = stamp.get(19..).and_then(|rest| rest.strip_prefix('.'));
     let nanos = fraction.map_or(0, |f| {
         let digits = f.bytes().take_while(u8::is_ascii_digit).chain([b'0'; 9]);
-        digits
-            .take(9)
-            .fold(0, |n, d| n * 10 + u32::from(d - b'0'))
+        digits.take(9).fold(0, |n, d| n * 10 + u32::from(d - b'0'))
     });
 
     Some((utc_seconds(stamp)?, nanos))

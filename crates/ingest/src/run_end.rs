@@ -90,8 +90,11 @@ impl RunEnd {
     }
 
     /// The run end `content` records.
-    #[must_use]
-    pub fn parse(content: &Value) -> Option<Self> {
+    ///
+    /// # Errors
+    ///
+    /// Fails on content that is no run end, naming the field.
+    pub fn parse(content: &Value) -> Result<Self, Unread> {
         let address = |key: &str| {
             content[key]
                 .as_str()
@@ -100,17 +103,33 @@ impl RunEnd {
         };
 
         let ended_by = match content.get("ended_by") {
-            Some(_) => Some(address("ended_by")?),
+            Some(_) => Some(address("ended_by").ok_or(Unread("ended_by"))?),
             None => None,
         };
 
-        Some(Self {
-            last: address("last")?,
-            cause: Cause::parse(content["cause"].as_str()?)?,
+        Ok(Self {
+            last: address("last").ok_or(Unread("last"))?,
+            cause: content["cause"]
+                .as_str()
+                .and_then(Cause::parse)
+                .ok_or(Unread("cause"))?,
             ended_by,
         })
     }
 }
+
+/// A recorded run end that does not read, by the part of it that does
+/// not: what [`Counter::RunEndUnread`](audit::entry::Counter) counts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Unread(pub &'static str);
+
+impl std::fmt::Display for Unread {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "the run end's {} does not read", self.0)
+    }
+}
+
+impl std::error::Error for Unread {}
 
 /// What one writer's log has said so far.
 #[derive(Debug, Default)]
@@ -290,14 +309,13 @@ pub struct Recorded {
 /// Fails when the store cannot be read.
 pub fn recorded(store: &Store, device: WriterId) -> Result<Recorded, StoreError> {
     let mut held = Recorded::default();
-    store.visit_log(
-        device,
-        &|kind, _| kind == EventKind::RunEnd,
-        &mut |event| match event.content.as_ref().and_then(RunEnd::parse) {
-            Some(end) => held.ends.push(end),
-            None => held.unread += 1,
-        },
-    )?;
+    store.visit_log(device, &|kind, _| kind == EventKind::RunEnd, &mut |event| {
+        let content = event.content.as_ref().ok_or(Unread("content"));
+        match content.and_then(RunEnd::parse) {
+            Ok(end) => held.ends.push(end),
+            Err(_) => held.unread += 1,
+        }
+    })?;
 
     Ok(held)
 }
@@ -314,7 +332,7 @@ pub struct Read {
 /// The spans of the runs of this node's own in `store`, closed where
 /// `ends` or a later span say, for the node whose device key is
 /// `node_key`. It holds one page of one writer's log at a time, and what
-/// it keeps is the spans (NFR-05).
+/// it keeps is the spans (LMK-01).
 ///
 /// # Errors
 ///
@@ -445,10 +463,8 @@ impl Tracker {
     ) -> Result<(), StoreError> {
         let (grown, cursor) = store.writers_since(self.cursor)?;
         self.classify(store, node_key, &grown)?;
-        let mut writers: BTreeSet<WriterId> = grown
-            .into_iter()
-            .filter(|w| self.own.contains(w))
-            .collect();
+        let mut writers: BTreeSet<WriterId> =
+            grown.into_iter().filter(|w| self.own.contains(w)).collect();
         writers.extend(&self.unread_own);
         for session in harness_sessions {
             writers.extend(self.parked.get(session).into_iter().flatten());

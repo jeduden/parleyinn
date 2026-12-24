@@ -11,6 +11,7 @@
 
 use std::path::Path;
 
+use provenance::structural_field::{DEFAULT_LIMIT, sanitize};
 use serde_json::Value;
 
 /// The run a line belongs to, within its transcript source.
@@ -30,6 +31,13 @@ impl RunKey {
             Some(agent) => format!("{}/{agent}", self.harness_session),
             None => self.harness_session.clone(),
         }
+    }
+
+    /// The name as a view shows it: a transcript sets it, so it is
+    /// sanitized as a structural field (LMK-03).
+    #[must_use]
+    pub fn shown(&self) -> String {
+        sanitize(&self.name(), DEFAULT_LIMIT).as_str().to_owned()
     }
 }
 

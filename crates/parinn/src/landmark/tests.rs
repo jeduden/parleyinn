@@ -37,8 +37,8 @@ fn each_span_is_shown_with_its_range_start_and_state() {
     assert_eq!(
         text,
         format!(
-            "s/a<U+001B><U+000A> {writer}:1-3 user_turn closed\n\
-             s/a<U+001B><U+000A> {writer}:1-3 user_turn open"
+            "<field:4107f4f6> {writer}:1-3 user_turn closed\n\
+             <field:4107f4f6> {writer}:1-3 user_turn open"
         )
     );
     assert_eq!(shown(&listed(Vec::new()), false), "no span is recorded");
@@ -47,7 +47,7 @@ fn each_span_is_shown_with_its_range_start_and_state() {
     assert_eq!(
         json,
         serde_json::json!({"spans": [{
-            "run": "s/a<U+001B><U+000A>",
+            "run": "<field:4107f4f6>",
             "writer": writer.to_string(),
             "from": format!("{writer}:1"),
             "to": format!("{writer}:3"),
@@ -256,6 +256,10 @@ fn the_list_is_still_printed_when_the_audit_log_takes_no_entry() {
 
     assert_eq!(code, crate::EXIT_OK, "{err}");
     assert_eq!(out, "no span is recorded\n", "{err}");
+    assert!(
+        err.contains("parinn landmark list: audit an unread run end: "),
+        "{err}"
+    );
 }
 
 #[test]
