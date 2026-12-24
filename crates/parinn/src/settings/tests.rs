@@ -325,6 +325,34 @@ fn an_older_device_seat_has_no_say_in_whether_capture_is_on_while_the_device_key
     assert_eq!(capture_of(&p), (None, Ok(false)));
 }
 
+/// Without the device key no device seat turns capture on that another
+/// last turned off, whichever of the two the store gives first.
+#[test]
+fn without_the_device_key_no_device_seat_turns_on_what_another_turned_off() {
+    let mut p = Process::new();
+    let id = p.dir.path().join("machine-id");
+    p.node_identity = Some(id.clone());
+    for (identity, act) in [
+        ("first", &["uninstall"][..]),
+        ("second", &["counter", "ack"]),
+    ] {
+        std::fs::write(&id, identity).unwrap();
+        assert_eq!(p.invoke(act, &DEV).0, EXIT_OK, "{act:?}");
+    }
+    std::fs::remove_file(p.parinn_home().join("keys/device.key")).unwrap();
+    assert_eq!(capture_of(&p), (None, Ok(false)));
+
+    // Each of the two seats now holds the act the other one did.
+    store_sql(
+        &p,
+        "UPDATE events SET content = CASE WHEN content LIKE '%capture_off%'
+             THEN replace(content, 'capture_off', 'counter_ack')
+             ELSE replace(content, 'counter_ack', 'capture_off') END
+         WHERE kind = 'principal_act'",
+    );
+    assert_eq!(capture_of(&p), (None, Ok(false)));
+}
+
 /// Statements that each leave a store open, but its device seat's acts
 /// unread: no seat's row reads, no certificate does, or no act does.
 pub(crate) const UNREADABLE_ACTS: [&str; 3] = [
@@ -389,16 +417,14 @@ fn whether_capture_is_on_is_an_error_where_the_store_or_the_home_is_refused() {
     p_home(&p).create().unwrap();
     junk_store(&p);
 
-    let no_store = capture_is_on_in_home(&ctx_of(&p));
+    let no_store = "the store: file is not a database";
+    assert_eq!(capture_is_on_in_home(&ctx_of(&p)), Err(no_store.to_owned()));
 
-    assert!(no_store.is_err(), "{no_store:?}");
     // Bound to a home id this process is not given (SEC-03).
     let binding = p.parinn_home().join("home.json");
     std::fs::write(&binding, r#"{"id":"home-a"}"#).unwrap();
     crate::tests::set_mode(&binding, 0o600);
 
-    let no_home = capture_is_on_in_home(&ctx_of(&p));
-
-    assert!(no_home.is_err(), "{no_home:?}");
-    assert_ne!(no_home, no_store);
+    let no_home = "the home is bound to a home id, and PARINN_HOME_ID supplies none";
+    assert_eq!(capture_is_on_in_home(&ctx_of(&p)), Err(no_home.to_owned()));
 }

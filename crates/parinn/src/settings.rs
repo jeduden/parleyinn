@@ -131,8 +131,11 @@ pub(crate) fn capture_unread(operation: &'static str) -> Occurrence<'static> {
     }
 }
 
-/// Whether no device seat of `store` last turned capture off. It fails on
-/// a seat whose certificate does not read, which may be a device seat's.
+/// Whether no device seat of `store` last turned capture off. Every device
+/// seat counts: without the device key the home does not say which room is
+/// its personal room either, and one of another node could so only keep
+/// capture off, never turn it on. It fails on a seat whose certificate does
+/// not read, which may be a device seat's.
 fn on_by_every_device_seat(store: &Store) -> Result<bool, AdminError> {
     let mut on = true;
     for seat in store.seats()? {
