@@ -126,15 +126,14 @@ impl fmt::Display for IngestError {
                 source,
                 unfollowed,
             } => {
+                let unfollowed = unfollowed.as_ref().map_or_else(String::new, |why| {
+                    format!("; what follows from them was not recorded: {why}")
+                });
                 write!(
                     f,
-                    "writer {} recorded {} of {lines} lines before the ingest stopped: {source}",
+                    "writer {} recorded {} of {lines} lines before the ingest stopped: {source}{unfollowed}",
                     report.writer, report.events
-                )?;
-                match unfollowed {
-                    None => Ok(()),
-                    Some(why) => write!(f, "; what follows from them was not recorded: {why}"),
-                }
+                )
             }
             Self::Waits { name } => write!(
                 f,
