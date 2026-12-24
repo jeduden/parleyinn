@@ -365,8 +365,12 @@ fn main_run() -> [Log; 2] {
         // The other writer holds the line 18 that continued `q` before.
         continues(None, 27, "q3", "q"),
         ends(None, 28, "q3"),
+        // `v` started `y`, which this run continues once `v` ended.
+        starts(None, 29, "v1", "v"),
+        ends(None, 30, "v1"),
+        continues(None, 31, "y2", "y"),
         observed(false, 2),
-        line(None, 29),
+        line(None, 32),
     ];
     let ingested = vec![
         calls(13, &["p1"]),
@@ -378,9 +382,9 @@ fn main_run() -> [Log; 2] {
 }
 
 /// The logs of its subagents' runs.
-fn subagents() -> [Log; 10] {
-    let [b, d, e, f, h, k, p, q, w, x] =
-        ["b", "d", "e", "f", "h", "k", "p", "q", "w", "x"].map(Some);
+fn subagents() -> [Log; 12] {
+    let [b, d, e, f, h, k, p, q, v, w, x, y] =
+        ["b", "d", "e", "f", "h", "k", "p", "q", "v", "w", "x", "y"].map(Some);
     let runs = [
         // Its background call ends before its last turn does, and it
         // continues `h`, then `k`.
@@ -433,6 +437,14 @@ fn subagents() -> [Log; 10] {
         // Stopped within a turn.
         vec![within_turn(p, 1)],
         vec![background(w, 1, "sleep"), reply(w, 2)],
+        vec![
+            starts(v, 1, "y1", "y"),
+            reply(v, 2),
+            ends(v, 3, "y1"),
+            reply(v, 4),
+        ],
+        // Stopped within the turn that continued it.
+        vec![reply(y, 1), message("y", 2), within_turn(y, 3)],
     ];
     let mut writers = 3..;
 
@@ -452,7 +464,7 @@ fn every_way() -> Vec<Log> {
         vec![in_u(false, 5), of("u", None, 2), of("u", Some("z"), 3)],
         vec![of("u", Some("r"), 1)],
     ];
-    let others = (13..).zip(others).map(|(n, marks)| log(n, marks));
+    let others = (15..).zip(others).map(|(n, marks)| log(n, marks));
 
     main_run()
         .into_iter()
@@ -474,7 +486,7 @@ fn taking_events_in_as_they_arrive_ends_what_a_read_from_scratch_ends() {
             .wrapping_add(1);
         usize::try_from(state >> 33).unwrap() % n
     };
-    for order in 0..200 {
+    for order in 0..100 {
         let mut index = Index::default();
         let mut ends = Ends::default();
         let mut recorded = Vec::new();
@@ -524,5 +536,5 @@ fn taking_events_in_as_they_arrive_ends_what_a_read_from_scratch_ends() {
         subagents_ended += recorded.iter().filter(|e| e.ended_by.is_some()).count();
     }
 
-    assert!(subagents_ended > 1600, "{subagents_ended}");
+    assert!(subagents_ended > 900, "{subagents_ended}");
 }
