@@ -38,9 +38,11 @@ and names each other pin by id and room id, with their count, counted as
 `restore_run_ambiguous`. A pin stands under its room's id, in PIN-08's
 order.
 
-Until a ruling, `parinn run join` refuses a subagent's run: Join has a
-subagent join under its parent's alone, while INJ-05's scenario seats one
-in a room its parent has no seat in. LANE-30's seat ids wait for M7.
+`parinn run join` refuses a subagent's run, as a subagent joins under its
+parent's join alone. The stakeholder ruled that a run's join also seats
+the subagents it already started. LANE-23 changes with their join, and so
+does INJ-05's scenario, which seats a subagent in a room its parent has no
+seat in. LANE-30's seat ids wait for M7.
 
 BDD coverage decision: `@LANE-23`, `@PIN-03`, `@PIN-08`, `@PIN-10` and
 `@INJ-05` stay `@pending`. Each has a row this phase cannot run: other

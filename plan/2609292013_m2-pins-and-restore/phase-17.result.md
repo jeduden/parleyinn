@@ -33,10 +33,12 @@ summary: >-
 
 ### Next
 
-- A subagent's join under its parent's. Until it ships, once the harness has
-  started a subagent in a harness session, the restore block after a compaction
-  names a joined room's pins and holds none of them. Whether a principal may
-  ask for a subagent's run too is the stakeholder's to rule.
+- A subagent's join under its parent's. The stakeholder ruled that a run's join
+  also seats the subagents it already started, which the command lists. LANE-23
+  changes with it, and INJ-05's scenario, which seats a subagent in a room its
+  parent has no seat in. Until it ships, once the harness has started a subagent
+  in a harness session, the restore block after a compaction names a joined
+  room's pins and holds none of them.
 - REC-02's last step fills `RunRooms::earlier`, the rooms of an agent's
   earlier runs; `PIN-08` waits for it.
 - `parinn purge --run` and `parinn quarantine add --run` reach the writers a
