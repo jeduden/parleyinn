@@ -43,14 +43,20 @@ offer to remove each, reverse exactly the harness configuration changes
 `install` made, and audit what it left.
 It MUST show each of those changes, and that it turns capture off, before it
 makes any.
-Capture is on until a principal act turns it off, and on again after a node
-identity change or a backup restore (ADM-06).
+Capture is on until a principal act turns it off, and again once a later one
+turns it on; an act turning it off, being widening, has no effect after a node
+identity change or a backup restore until the principal takes it there again
+(ADM-06).
 While it is off, however ParleyInn was installed, this node's hook handlers and
 MCP servers, those already running included, MUST record none of its runs'
-events; a hook handler MUST still return its restore block, and an MCP server
-MUST serve as before it holds its session binding (REC-13).
-`parinn status` and `parinn install` MUST then say that capture is off and name
-the command that turns it on.
+events, whatever REC-13 and REC-19 ask; a hook handler MUST still return its
+restore block, and an MCP server MUST serve each tool call under no run, as
+before it holds a session binding, rather than refuse it under PRV-14.
+What stays unrecorded MUST NOT be audited or counted call by call: `parinn
+status` and `parinn install` MUST say that capture is off and name the command
+that turns it on (I6).
+Once capture is on again, live ingest MUST resume at each ingest position, and
+so record what a harness session wrote meanwhile (I1).
 
 ### ADM-03
 

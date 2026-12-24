@@ -14,6 +14,7 @@ summary: >-
   off, before it changes anything (I7).
 - `parinn capture on`, at a terminal, turns capture on again. Ingest then
   resumes each transcript where it stopped, so it also reads what a harness
-  session wrote while capture was off.
+  session wrote while capture was off. Until then `parinn verify` exits 3 for
+  the transcript of a harness session that ended meanwhile (ADM-09).
 - `parinn status` says whether capture is on, and `parinn install` says so
   while it is off.

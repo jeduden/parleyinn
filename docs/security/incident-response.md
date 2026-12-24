@@ -178,10 +178,11 @@ withdraw`.
    plugin removal, a [managed install](managed-install.md) through its
    administrator, or its entries in the harness's settings. Then end the
    running harness sessions, since their capture goes on until they end.
-   While capture is off, `parinn verify` also exits 3 for a transcript
-   that went on growing, naming it (ADM-09). `parinn capture on` turns
-   capture on again. Ingest then resumes each transcript where it
-   stopped, so first end the harness sessions and delete every
+   Once a harness session that went on has ended, `parinn verify` exits
+   3 and names its transcript, whose last lines the record lacks
+   (ADM-09). `parinn capture on` turns capture on again. Ingest then
+   resumes each transcript where it stopped and reads what was written
+   meanwhile, so first end the harness sessions and delete every
    transcript the record must not hold.
 4. For a secret, first rotate it at its issuer and end the harness
    sessions that hold it. Then `parinn purge <scope> --reason <text>`
