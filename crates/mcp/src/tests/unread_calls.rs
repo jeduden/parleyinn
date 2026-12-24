@@ -8,7 +8,7 @@ use super::erasure_calls::{purge, quarantine, quarantine_what};
 use super::recall_calls::*;
 use super::*;
 use administration::quarantine::Selector;
-use record::id::Seq;
+use record::id::{Address, Seq};
 
 /// The notes the last call left, but the one of its scope.
 fn notes_of(server: &Server) -> Vec<Note> {
@@ -175,6 +175,39 @@ fn a_seat_lost_after_the_key_set_was_read_is_the_record() {
     let said = server.answer("event_search", refused.unwrap_err());
 
     assert_eq!(unread_by(&server, "event_search", &said), Unread::Record);
+}
+
+/// A search returns no hit whose event the record lacks, as its query
+/// joins the two. Were an event gone when its hit is read, that would be a
+/// failed read, to be noted, and no address the caller got wrong.
+#[test]
+fn a_hit_whose_event_the_record_lacks_is_a_failed_read_that_names_it() {
+    let f = fixture_of(&lines(2, 5));
+    let server = f.server();
+    let keys = KeySet::load(&server.store, &server.device_key).unwrap();
+    let quarantine = Quarantine::load(&server.store, server.personal_room).unwrap();
+    let room = json!({"scope": "room"});
+    let scope = server.scope_of(&room, None, "event_search").unwrap();
+    let mut seats = BTreeMap::new();
+    let address = Address::new(f.ingested.writer, Seq::new(2).unwrap());
+    f.sql(&format!(
+        "DELETE FROM events WHERE seq = 2 AND writer = '{}'",
+        address.writer
+    ));
+
+    let hit = store::Hit {
+        address,
+        score: 1.0,
+    };
+    let shown = server.hit_item(&hit, &keys, &scope, &mut seats);
+    let untrusted = Some(Level::Untrusted);
+    let filtered = server.may_return(address, untrusted, &keys, &quarantine, &mut seats);
+
+    for refused in [shown.unwrap_err(), filtered.unwrap_err()] {
+        let cause = format!("the search index names {address}, where the record has no event");
+        let what = Unread::Record;
+        assert_eq!(refused, Refusal::Unread { what, cause });
+    }
 }
 
 /// The addresses a served search returned, and the notes it left but the

@@ -10,6 +10,7 @@ use administration::trust_policy::TrustLevel as Level;
 use envelope::{Continuation, IntegrityStatus, Item, Run, TrustLevel};
 use record::commitment::commit;
 use record::digest::RecordDigest;
+use record::event::{EventKind, Provenance};
 use record::id::{Address, Seq, WriterId};
 use serde_json::Value;
 use store::{Hit, Stored, StoredSeat};
@@ -74,14 +75,23 @@ impl Server {
         keys: &KeySet,
         seats: &mut Seats,
     ) -> Result<TrustLevel, Refusal> {
-        let (kind, provenance) = self
-            .store
-            .kind_and_provenance(address)
-            .map_err(unread(Unread::Record))?
-            .ok_or_else(|| Refusal::Text(format!("no event at {address}")))?;
+        let (kind, provenance) = self.kind_and_provenance(address)?;
         let seated = self.seated(keys, address.writer, seats)?;
 
         Ok(trust_of(&provenance, kind, seated.origin, seated.device))
+    }
+
+    /// The kind and provenance class of the event at `address`, which the
+    /// search index names. That the record has none there is a failed read
+    /// too: the index derives from the record (I10).
+    fn kind_and_provenance(&self, address: Address) -> Result<(EventKind, Provenance), Refusal> {
+        self.store
+            .kind_and_provenance(address)
+            .map_err(unread(Unread::Record))?
+            .ok_or_else(|| Refusal::Unread {
+                what: Unread::Record,
+                cause: format!("the search index names {address}, where the record has no event"),
+            })
     }
 
     /// The item for one hit: the event's closed fields, its score and
@@ -94,11 +104,7 @@ impl Server {
         seats: &mut Seats,
     ) -> Result<Item, Refusal> {
         let address = hit.address;
-        let (kind, provenance) = self
-            .store
-            .kind_and_provenance(address)
-            .map_err(unread(Unread::Record))?
-            .ok_or_else(|| Refusal::Text(format!("no event at {address}")))?;
+        let (kind, provenance) = self.kind_and_provenance(address)?;
         let preview = self
             .store
             .preview(address)
