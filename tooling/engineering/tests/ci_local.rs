@@ -93,13 +93,13 @@ fn scratch_with_touched_crates(gates: &str, touched: &[&str]) -> TempDir {
 }
 
 /// `program`, to run in the scratch repository under `dir` with the
-/// `HOME` beside it, and without the variables by which a git hook points
-/// git at the checkout it runs in (ENG-14).
+/// `HOME` beside it and a `PARINN_HOME` inside that, and without the
+/// variables by which a git hook points git at the checkout it runs in
+/// (ENG-14).
 fn in_scratch(dir: &Path, program: &str) -> Command {
     let mut command = Command::new(program);
-    command
+    testkit::isolate(&mut command, &dir.join("home"))
         .current_dir(dir.join("repo"))
-        .env("HOME", dir.join("home"))
         .env_remove("GIT_DIR")
         .env_remove("GIT_INDEX_FILE")
         .env_remove("GIT_WORK_TREE");
@@ -151,6 +151,17 @@ fn noted<'a>(out: &'a str, name: &str, state: &str) -> Option<&'a str> {
     })
 }
 
+/// Runs the test `name` of this executable in a process of its own, with
+/// `variables` set there, and returns what it prints.
+fn rerun(name: &str, variables: &[(&str, &Path)]) -> String {
+    let out = Command::new(std::env::current_exe().expect("this test executable"))
+        .args(["--exact", name])
+        .envs(variables.iter().copied())
+        .output()
+        .expect("the test runs");
+    String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr)
+}
+
 /// A git hook starts what it runs with variables that point git at the
 /// hook's own checkout, which no test may change (ENG-14). Here a decoy
 /// repository stands in for that checkout, and a test that runs both git
@@ -161,24 +172,42 @@ fn under_a_git_hook_these_tests_leave_its_checkout_alone() {
     let checkout = decoy.path().join("repo");
     fs::create_dir(&checkout).expect("checkout");
     git(decoy.path(), &["init", "--quiet"]);
-    let index = checkout.join(".git/index");
+    let git_dir = checkout.join(".git");
+    let index = git_dir.join("index");
 
-    let out = Command::new(std::env::current_exe().expect("this test executable"))
-        .arg("--exact")
-        .arg("an_added_line_with_no_unit_hits_is_named_in_a_warning_that_fails_nothing")
-        .env("GIT_DIR", checkout.join(".git"))
-        .env("GIT_INDEX_FILE", &index)
-        .env("GIT_WORK_TREE", &checkout)
-        .output()
-        .expect("the test runs");
+    let printed = rerun(
+        "an_added_line_with_no_unit_hits_is_named_in_a_warning_that_fails_nothing",
+        &[
+            ("GIT_DIR", &git_dir),
+            ("GIT_INDEX_FILE", &index),
+            ("GIT_WORK_TREE", &checkout),
+        ],
+    );
 
     assert!(!index.exists(), "git add wrote to the decoy's index");
-    let printed = String::from_utf8_lossy(&out.stdout);
-    assert!(
-        printed.contains("test result: ok. 1 passed"),
-        "{printed}{}",
-        String::from_utf8_lossy(&out.stderr)
+    assert!(printed.contains("test result: ok. 1 passed"), "{printed}");
+}
+
+#[test]
+fn a_gate_gets_a_parinn_home_inside_the_scratch_home() {
+    let dir = scratch("home|fast|-|ws|printf %s \"$PARINN_HOME\" > ../parinn-home|=\n");
+
+    ci_local(dir.path());
+
+    let used = fs::read_to_string(dir.path().join("parinn-home")).expect("the gate ran");
+    assert_eq!(Path::new(&used), dir.path().join("home/.parinn"));
+}
+
+#[test]
+fn a_parinn_home_set_for_these_tests_reaches_no_gate() {
+    let other = TempDir::new().expect("temp dir");
+
+    let printed = rerun(
+        "a_gate_gets_a_parinn_home_inside_the_scratch_home",
+        &[("PARINN_HOME", other.path())],
     );
+
+    assert!(printed.contains("test result: ok. 1 passed"), "{printed}");
 }
 
 #[test]
