@@ -137,8 +137,8 @@ pub struct Case {
     pub name: String,
     pub kind: String,
     pub title: String,
-    /// A stakeholder comment on the pull request, when the case grants
-    /// consent.
+    /// Present when the case grants the stakeholder's `/consent` to its
+    /// whole change; the text says what for.
     pub consent: Option<String>,
     pub edits: Vec<Edit>,
     pub seeds: Vec<Seed>,

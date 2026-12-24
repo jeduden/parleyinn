@@ -79,12 +79,12 @@ fn the_change_waits_on_every_consent_and_the_comment_gives_each() {
     }
     assert!(diff.ends_with("+tooling/x.rs 1001\n"), "{diff}");
 
-    let consents = review_bundle::cli::consents(&comment()).unwrap();
+    let consent = review_bundle::consent::read(&comment()).unwrap();
 
-    assert_eq!(
-        consents,
-        [format!("I consent to docs/agents/ and {SIZE_LIST}.")]
-    );
+    let now = review_bundle::consent::digests(&diff);
+    for path in [OWNED, INVARIANTS, RECORD, SIZE_LIST] {
+        assert!(consent.covers(path, &now), "{path}");
+    }
 }
 
 #[test]
