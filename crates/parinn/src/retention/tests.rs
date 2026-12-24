@@ -192,6 +192,19 @@ impl Entropy for Dry {
     }
 }
 
+/// A random source that fails after this many draws.
+struct Draws(u32);
+
+impl Entropy for Draws {
+    fn fill(&mut self, out: &mut [u8]) -> Result<(), key::KeyError> {
+        if self.0 == 0 {
+            return Dry.fill(out);
+        }
+        self.0 -= 1;
+        OsEntropy.fill(out)
+    }
+}
+
 #[test]
 fn a_failure_to_apply_the_policies_is_audited_and_counted_and_stops_nothing() {
     let mut p = Process::new();
@@ -214,6 +227,41 @@ fn a_failure_to_apply_the_policies_is_audited_and_counted_and_stops_nothing() {
     });
 
     assert_eq!(counted(&p, "retention_failed").len(), 1);
+}
+
+/// ADM-07, SEC-31: a purge that stands is audited, and the backups it
+/// left are listed, though a later range then failed.
+#[test]
+fn a_range_purged_before_the_policies_failed_is_audited_and_lists_the_backups() {
+    let mut p = Process::new();
+    p.manage(EVERY_ROOM);
+    transcript_in(&p, "-w-a", "a.jsonl", b"one\n");
+    transcript_in(&p, "-w-b", "b.jsonl", b"two\n");
+    p.invoke(&["ingest", "--all"], &DEV);
+    let dir = p.dir.path().join("copy");
+    let made = p.invoke(&["backup", "create", dir.to_str().unwrap()], &DEV);
+    assert_eq!(made.0, EXIT_OK, "{}", made.2);
+    let (home, mut store, node) = open(&p);
+    p.now = NOW + 31 * DAY;
+    let mut err = Vec::new();
+
+    p.with_context(&DEV, |ctx| {
+        let in_force = settings::in_force(ctx, &home, &[]);
+        apply(
+            ctx,
+            &mut store,
+            &node,
+            &in_force.resolved.settings,
+            // Enough for the time mark and the first range's tombstone.
+            &mut Draws(2),
+            &mut err,
+        );
+    });
+
+    assert_eq!(counted(&p, "retention_failed").len(), 1);
+    assert_eq!(counted(&p, "retention_purged").len(), 1);
+    let err = String::from_utf8(err).unwrap();
+    assert!(err.contains("backups this purge did not erase"), "{err}");
 }
 
 /// SEC-31, I6: a purge that stands may have left a source it could not

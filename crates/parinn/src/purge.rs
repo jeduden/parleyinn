@@ -435,14 +435,14 @@ fn describe(refusals: &[Refusal], limit: usize) -> String {
     lines.join("\n")
 }
 
-/// Finishes a purge a crash or a busy log cut short, listing on
-/// `stderr` the backups it leaves, when `store`
-/// holds one (ADM-07, SEC-14): the next purge, ingest or rebuild does
-/// it; verify only reports it. The transcript sources a purge could not
-/// confirm, and whose command failed or was killed before it audited
-/// them, are audited and counted here, whether or not the steps finish
-/// (SEC-31). A step that still cannot finish is audited and counted
-/// (I6), and never stops the command that found it (I9).
+/// Finishes a purge a crash or a busy log cut short, when `store`
+/// holds one (ADM-07, SEC-14), and lists on `stderr` the backups it
+/// leaves (SEC-31): the next purge, ingest or rebuild does it; verify
+/// only reports it. The transcript sources a purge could not confirm,
+/// and whose command failed or was killed before it audited them, are
+/// audited and counted here, whether or not the steps finish (SEC-31).
+/// A step that still cannot finish is audited and counted (I6), and
+/// never stops the command that found it (I9).
 pub(crate) fn finish(ctx: &Context, store: &mut Store, stderr: &mut dyn Write) {
     let done = store.finish_purge();
     if !matches!(&done, Ok(done) if done.nothing) {

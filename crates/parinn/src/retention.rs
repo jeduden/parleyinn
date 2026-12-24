@@ -63,15 +63,16 @@ pub(crate) fn apply(
     stderr: &mut dyn Write,
 ) {
     let policies = policies(settings);
-    let applied = retention::apply(store, node, &policies, (ctx.clock)(), entropy);
-    match applied {
-        Ok(applied) => {
-            audit(ctx, &applied);
-            if !applied.purged.is_empty() {
-                crate::purge::backups::warn(ctx, stderr);
-            }
-        }
-        Err(e) => failed(ctx, &e),
+    let mut applied = Applied::default();
+    let outcome = retention::apply(store, node, &policies, (ctx.clock)(), entropy, &mut applied);
+    // Whatever the outcome: a range purged before a failure stays purged
+    // (ADM-07).
+    audit(ctx, &applied);
+    if !applied.purged.is_empty() {
+        crate::purge::backups::warn(ctx, stderr);
+    }
+    if let Err(e) = outcome {
+        failed(ctx, &e);
     }
     // Whatever the outcome: a purge that stands may have left a source
     // it could not confirm (SEC-31).
