@@ -337,9 +337,9 @@ line carries the id within that bound, or lines of two runs carry it, MUST be
 refused with an explicit error, counted per cause, audited and shown by
 `parinn status`, and never served under a guessed run.
 While its ingest serves no run, because the server holds no session binding yet
-(REC-13) or capture is off (ADM-02), it MUST look for no line and serve each
-call under no run: a recall in the scope `run` (RCL-05) is then refused, naming
-the scope `room`.
+(REC-13) or capture is off (ADM-02), it MUST look for no line and serve the call
+under no run; a call that needs one, such as a recall in the scope `run`
+(RCL-05) or a room act, MUST then be refused.
 Each call MUST be logged through redaction (OPS-05) with its tool-use id, the
 run found, the cause it was refused for or that it was served under no run, and
 how long it waited (OQ-54).
