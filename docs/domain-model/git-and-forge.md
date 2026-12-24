@@ -132,9 +132,9 @@ summary: >-
   each folder it listed with the names in it, its command and the environment it
   was given (ENG-48). The record holds its digest, not the list; a result
   receipt carries the list.
-- **Restricted check**: A check run able to open, of the machine's files, only
-  those of one input list, its build folder and its own temporary folder
-  (ENG-48).
+- **Restricted check**: A check run able to read and start only the files of one
+  input list, its build folder and its own temporary folder, beside `/proc`,
+  `/sys` and `/dev` devices that hold no file (ENG-48).
 - **Reused pass**: A check's earlier pass answering for a tree it did not run
   on, because every fact of its input list holds there and its check entry
   declares what ENG-42 asks for reuse, always marked as reused (ENG-48). On a
