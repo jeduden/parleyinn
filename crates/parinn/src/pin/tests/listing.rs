@@ -126,21 +126,6 @@ fn a_listing_says_that_a_quarantined_version_still_restores() {
 
 /// VIEW-11: as a pin's, a candidate's quarantined text is not listed.
 #[test]
-fn a_listing_shows_a_quarantined_candidate_without_its_text() {
-    let mut listed = unquarantined(vec![], vec![], vec![candidate()]);
-    listed.quarantined.insert(candidate().address);
-
-    let line = written_by(&listed, false);
-    let value: serde_json::Value = serde_json::from_str(&written_by(&listed, true)).unwrap();
-
-    assert!(
-        line.ends_with(" constraint assistant untrusted, quarantined\n"),
-        "{line}"
-    );
-    assert_eq!(value["candidates"][0]["text"], serde_json::Value::Null);
-}
-
-#[test]
 fn a_candidate_quarantined_by_its_address_is_listed_without_its_text() {
     let p = Process::new();
     p.invoke(&["pin", "list"], &DEV);
