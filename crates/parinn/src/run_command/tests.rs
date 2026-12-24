@@ -244,6 +244,21 @@ impl Served {
         joined[0].seat
     }
 
+    /// Damages the join of the main run, or of the subagent `agent`, so it
+    /// cannot be read back.
+    pub(super) fn damage_join(&self, agent: Option<&str>) {
+        let writer = self.joined_by(agent).0[0].writer;
+        self.execute(&format!(
+            "UPDATE events SET content = '{{' WHERE writer = '{writer}' AND seq = 1"
+        ));
+    }
+
+    /// Runs `sql` on the store.
+    pub(super) fn execute(&self, sql: &str) {
+        let conn = rusqlite::Connection::open(home(&self.p).store()).unwrap();
+        conn.execute_batch(sql).unwrap();
+    }
+
     pub(super) fn joined_by(&self, agent: Option<&str>) -> (Vec<JoinedSeat>, SeatId) {
         let store = self.store();
         let runs = self.seats.borrow().runs().into_iter();
@@ -258,8 +273,8 @@ impl Served {
 
 /// The last line of an ask that was taken.
 pub(super) const COVERED: &str = "this ask covers every subagent of the run's harness session, later ones \
-                       included, and the branches the room names later by branch links: their \
-                       events on those branches then go to that room";
+     included, and the branches the room names later by branch links: the events of the run and \
+     of its subagents on those branches then go to that room";
 
 /// What a wait that ended with a join missing is audited as.
 pub(super) const WAITED: [&str; 3] = [
@@ -268,6 +283,18 @@ pub(super) const WAITED: [&str; 3] = [
     "the run's MCP server did not record the join of the run and of each subagent whose run-seat \
      key it holds while the ask waited",
 ];
+
+/// What a join that cannot be read back is audited as.
+pub(super) const UNREAD: [&str; 3] = [
+    "failed",
+    "run join",
+    "a join in the record could not be read back, so a run may have a seat the listing leaves out",
+];
+
+/// What a person reads of such a join.
+pub(super) const UNREAD_WARNING: &str = "parinn run join: a join in the record cannot be read \
+                                         back, so a run listed without a seat may have one; run \
+                                         parinn verify\n";
 
 /// The details counted under `principal_act_refused`.
 fn refused_details(p: &Process) -> Vec<String> {
@@ -570,7 +597,12 @@ fn the_first_line_shows_the_run_asked_for_with_placeholders() {
     };
     for (seat, act) in [(Some(seat), None), (Some(seat), Some(act)), (None, None)] {
         let subagents = Vec::new();
-        let found = Found { seat, subagents };
+        let unread = Vec::new();
+        let found = Found {
+            seat,
+            subagents,
+            unread,
+        };
 
         let line = Outcome { act, found }.first_line(&asked);
 
@@ -644,12 +676,10 @@ fn an_ask_reports_a_home_it_cannot_open_and_a_store_that_takes_none() {
     assert!(err.contains("mode 0750 lets other OS users in"), "{err}");
 
     let s = served_run(None);
-    let conn = rusqlite::Connection::open(home(&s.p).store()).unwrap();
-    conn.execute_batch(
+    s.execute(
         "CREATE TRIGGER refuse BEFORE INSERT ON events WHEN NEW.kind = 'principal_act' \
          BEGIN SELECT RAISE(ABORT, 'refused by the test'); END;",
-    )
-    .unwrap();
+    );
     let (code, out, err) = s.join(&[SESSION, &s.room], true);
     assert_eq!((code, out.as_str()), (EXIT_FAILURE, ""));
     assert!(err.contains("refused by the test"), "{err}");
@@ -658,9 +688,7 @@ fn an_ask_reports_a_home_it_cannot_open_and_a_store_that_takes_none() {
 #[test]
 fn an_ask_fails_and_is_not_recorded_when_the_records_runs_cannot_be_read() {
     let s = served_run(None);
-    let conn = rusqlite::Connection::open(home(&s.p).store()).unwrap();
-    conn.execute("UPDATE ingested_runs SET writer = 'x'", [])
-        .unwrap();
+    s.execute("UPDATE ingested_runs SET writer = 'x'");
 
     let (code, out, err) = s.join(&[SESSION, &s.room], true);
 
@@ -668,4 +696,35 @@ fn an_ask_fails_and_is_not_recorded_when_the_records_runs_cannot_be_read() {
     assert!(err.starts_with("parinn run join: "), "{err}");
     assert!(err.contains("the store is corrupt"), "{err}");
     assert_eq!(s.asks(), []);
+}
+
+#[test]
+fn an_ask_warns_once_of_a_main_runs_join_that_cannot_be_read_back() {
+    let s = served_run(None);
+    let pause = || {
+        s.take_up();
+        s.damage_join(None);
+    };
+
+    let (code, out, err) = s.join_pausing(&[SESSION, &s.room], &pause);
+
+    assert_eq!((code, err.as_str()), (EXIT_OK, UNREAD_WARNING));
+    assert!(out.starts_with("your ask is recorded, but run "), "{out}");
+    assert_eq!(joins_refused(&s.p), [WAITED, UNREAD]);
+}
+
+#[test]
+fn a_look_that_fails_after_the_ask_says_that_the_ask_is_recorded() {
+    let s = served_run(None);
+    let pause = || s.execute("UPDATE ingested_runs SET writer = 'x'");
+
+    let (code, out, err) = s.join_pausing(&[SESSION, &s.room], &pause);
+
+    assert_eq!((code, out.as_str()), (EXIT_FAILURE, ""));
+    let recorded = format!(
+        "parinn run join: your ask is recorded, but whether run {SESSION} joined cannot be read: "
+    );
+    assert!(err.starts_with(&recorded), "{err}");
+    assert!(err.contains("the store is corrupt"), "{err}");
+    assert_eq!(s.asks().len(), 1);
 }

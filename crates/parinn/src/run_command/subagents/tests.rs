@@ -23,6 +23,22 @@ fn entry(agent: &str, seat: Option<SeatId>, held: bool) -> Value {
     })
 }
 
+#[test]
+fn a_listing_warns_once_of_a_subagents_join_that_cannot_be_read_back() {
+    let s = served_run(None);
+    s.serve_subagent("a1");
+    s.join(&[SESSION, &s.room], true);
+    s.damage_join(Some("a1"));
+
+    let (code, out, err) = s.join(&[SESSION, &s.room, "--json"], true);
+
+    assert_eq!((code, err.as_str()), (EXIT_OK, UNREAD_WARNING));
+    let listed = as_json(&out);
+    assert_eq!(listed["act"], Value::Null, "the run had a seat");
+    assert_eq!(listed["subagents"], json!([entry("a1", None, true)]));
+    assert_eq!(joins_refused(&s.p), [UNREAD]);
+}
+
 /// What the command printed with `--json`.
 fn as_json(out: &str) -> Value {
     serde_json::from_str(out).unwrap()

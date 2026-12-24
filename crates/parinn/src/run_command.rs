@@ -22,7 +22,7 @@ use administration::join;
 use audit::entry::{Counter, Kind, Occurrence};
 use record::id::{Address, RoomId, WriterId};
 use serde_json::{Value, json};
-use store::{IngestedRun, StoredSeat};
+use store::{IngestedRun, StoreError, StoredSeat};
 
 use crate::act::{Taking, at_terminal, refused};
 use crate::event::inline;
@@ -53,6 +53,16 @@ const TIMED_OUT: Occurrence = Occurrence::Degraded {
     operation: OP,
     detail: "the run's MCP server did not record the join of the run and of each subagent whose \
              run-seat key it holds while the ask waited",
+};
+
+/// Joins the last look could not read back, each of which may be one of
+/// the runs the command lists: audited once, however many (I6).
+const UNREAD: Occurrence = Occurrence::Degraded {
+    kind: Kind::Failed,
+    counter: Counter::JoinRefused,
+    operation: OP,
+    detail: "a join in the record could not be read back, so a run may have a seat the listing \
+             leaves out",
 };
 
 /// What `parinn run join` was asked.
@@ -122,6 +132,7 @@ fn run_with(
 
     match ask(ctx, &parsed, wait, stderr) {
         Ok(outcome) => {
+            report_unread(ctx, &outcome.found.unread, stderr);
             let line = match parsed.as_json {
                 true => outcome.json(&parsed),
                 false => outcome.text(&parsed),
@@ -130,6 +141,24 @@ fn run_with(
         }
         Err(code) => code,
     }
+}
+
+/// Reports the joins that could not be read back, for the reasons `unread`,
+/// if there are any: each to the log, and all of them at once to the audit
+/// log and to the person (I6).
+fn report_unread(ctx: &Context, unread: &[StoreError], stderr: &mut dyn Write) {
+    for why in unread {
+        tracing::warn!(error = %why, "read a run's join");
+    }
+    if unread.is_empty() {
+        return;
+    }
+    logged("audit a join not read", ctx.audit(&UNREAD));
+    let _ = writeln!(
+        stderr,
+        "parinn {OP}: a join in the record cannot be read back, so a run listed without a seat \
+         may have one; run parinn verify"
+    );
 }
 
 /// What the command did, and what its last look found.
@@ -145,7 +174,8 @@ impl Outcome {
     fn text(&self, asked: &Join) -> String {
         let subagents = self.found.subagents.iter().map(Subagent::text);
         let covers = format!(
-            "this ask covers {}: their events on those branches then go to that room",
+            "this ask covers {}: the events of the run and of its subagents on those branches \
+             then go to that room",
             join::COVERS
         );
         let mut lines = vec![self.first_line(asked)];
@@ -226,7 +256,7 @@ fn ask(ctx: &Context, asked: &Join, wait: &Wait, stderr: &mut dyn Write) -> Resu
         No::Failed(e) => failed(OP, &e, stderr),
     })?;
     let look = |taking: &Taking| Found::look(taking, &asked.run, &named);
-    let mut found = look(&taking).map_err(|e| failed(OP, &e, stderr))?;
+    let found = look(&taking).map_err(|e| failed(OP, &e, stderr))?;
     if found.seat.is_some() {
         return Ok(Outcome { act: None, found });
     }
@@ -235,18 +265,34 @@ fn ask(ctx: &Context, asked: &Join, wait: &Wait, stderr: &mut dyn Write) -> Resu
         personal_room_seat: named.run_seat.seat,
     };
     let act = Some(taking.take_in(ctx, OP, named.device_seat, &act, stderr)?);
-    for n in 0..wait.looks {
-        if n > 0 {
-            (wait.pause)();
-        }
-        found = look(&taking).map_err(|e| failed(OP, &e, stderr))?;
-        if found.is_complete() {
-            return Ok(Outcome { act, found });
-        }
+    let found = last_look(wait, &|| look(&taking)).map_err(|e| {
+        let run = inline(&asked.run);
+        let why = format!("your ask is recorded, but whether run {run} joined cannot be read: {e}");
+        failed(OP, &why, stderr)
+    })?;
+    if !found.is_complete() {
+        logged("audit an ask's wait", ctx.audit(&TIMED_OUT));
     }
-    logged("audit an ask's wait", ctx.audit(&TIMED_OUT));
 
     Ok(Outcome { act, found })
+}
+
+/// What the last `look` finds: the first that misses no join, or the last
+/// `wait` allows.
+fn last_look(
+    wait: &Wait,
+    look: &dyn Fn() -> Result<Found, AdminError>,
+) -> Result<Found, AdminError> {
+    let mut found = look()?;
+    for _ in 1..wait.looks {
+        if found.is_complete() {
+            break;
+        }
+        (wait.pause)();
+        found = look()?;
+    }
+
+    Ok(found)
 }
 
 /// What `asked` names: a room this node has a device seat in, other than

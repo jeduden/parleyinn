@@ -9,6 +9,7 @@ use administration::home::Home;
 use administration::join;
 use record::id::{SeatId, WriterId};
 use serde_json::{Value, json};
+use store::StoreError;
 
 use super::Named;
 use crate::act::Taking;
@@ -23,6 +24,9 @@ pub(super) struct Found {
     /// Every subagent the record holds of that harness session, by run
     /// name.
     pub(super) subagents: Vec<Subagent>,
+    /// Why each join of the record that cannot be read back cannot be: it
+    /// may be any of these runs'.
+    pub(super) unread: Vec<StoreError>,
 }
 
 impl Found {
@@ -39,7 +43,7 @@ impl Found {
         let own = named.run_seat.seat;
         let of_subagents = runs.values().flatten().map(|run_seat| run_seat.seat);
         let personal_room_seats = of_subagents.chain([own]).collect();
-        let (joined, _) = join::readable_joined_seats(store, node, &personal_room_seats)?;
+        let (joined, unread) = join::readable_joined_seats(store, node, &personal_room_seats)?;
         let in_room = |seat: SeatId| {
             let mut joined = joined.iter().filter(|j| j.room == named.room);
             joined
@@ -53,6 +57,7 @@ impl Found {
             subagents: subagents
                 .map(|(run, seats)| Subagent::new(run, &seats, &in_room))
                 .collect(),
+            unread,
         })
     }
 
