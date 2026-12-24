@@ -216,41 +216,50 @@ fn a_directory_that_keeps_no_run_id_is_not_reused() {
     }
 }
 
-#[test]
-fn an_interdiff_round_the_rulings_leave_nothing_blocking_is_not_reused_since_its_full_round_is_due()
-{
-    let round = Kept {
-        raised: r#"{"outcome":{"verdict":"request_changes","summary":"s","interdiff":true},
-            "rulable":[{"handle":"0a1b2c3d4e5f","finding":
-            {"path":"a.rs","line":3,"severity":"blocking","body":"x"}}]}"#
-            .to_owned(),
+/// What an earlier review whose one finding blocks kept: an interdiff
+/// round when `interdiff`, and a full round otherwise.
+fn blocked(interdiff: bool) -> Kept {
+    let outcome =
+        format!(r#"{{"verdict":"request_changes","summary":"s","interdiff":{interdiff}}}"#);
+    Kept {
+        raised: format!(
+            r#"{{"outcome":{outcome},"rulable":[{{"handle":"0a1b2c3d4e5f","finding":
+                {{"path":"a.rs","line":3,"severity":"blocking","body":"x"}}}}]}}"#
+        ),
         ..kept()
-    };
-    let ruled = Rulings::parse(
+    }
+}
+
+/// A stakeholder ruling on the finding of [`blocked`].
+fn ruled() -> Rulings {
+    Rulings::parse(
         r#"{"comments":[{"at":"2026-01-01T00:00:00Z",
             "body":"ruling: 0a1b2c3d4e5f accepted — fine"}],"refused":0}"#,
     )
-    .unwrap();
+    .unwrap()
+}
 
+#[test]
+fn an_interdiff_round_the_rulings_leave_nothing_blocking_is_not_reused_since_its_full_round_is_due()
+{
     assert_eq!(
-        weigh_kept(&round, HEAD, DISPATCH_TEXT, &Rulings::default()),
+        weigh_kept(&blocked(true), HEAD, DISPATCH_TEXT, &Rulings::default()),
         Verdict::Reused
     );
     assert_eq!(
-        weigh_kept(&round, HEAD, DISPATCH_TEXT, &ruled),
+        weigh_kept(&blocked(true), HEAD, DISPATCH_TEXT, &ruled()),
         Verdict::Fresh(
             "the rulings leave its interdiff round no open blocking finding, so a full round of \
              the head is due"
                 .to_owned()
         )
     );
-    // A full round's are settled with no agent run.
-    let full = Kept {
-        raised: round.raised.replace("true", "false"),
-        ..round
-    };
+}
+
+#[test]
+fn a_full_round_the_rulings_leave_nothing_blocking_is_reused_with_no_agent_run() {
     assert_eq!(
-        weigh_kept(&full, HEAD, DISPATCH_TEXT, &ruled),
+        weigh_kept(&blocked(false), HEAD, DISPATCH_TEXT, &ruled()),
         Verdict::Reused
     );
 }
