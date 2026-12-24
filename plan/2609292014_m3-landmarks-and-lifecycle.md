@@ -188,8 +188,11 @@ the device seat's log and each own run's twice, so phase 5's
 `landmark_list` needs them kept, not re-derived per call (NFR-03). Each
 line's marks are parsed from its text on every read, unbenchmarked
 (NFR-04). `ended_by` walks a run's subagent runs per background-end
-line. A writer whose lines name no harness session holds no span.
-LANE-14 now lists the tool call that supplied a turn's input.
+line. A writer whose lines name no harness session holds no span. A
+server that first reads a subagent's transcript after the subagent was
+continued records only its latest end, so its parent's earlier
+background-end line starts no span. LANE-14 now lists the tool call that
+supplied a turn's input.
 
 ## Phase 5: Sanitized landmarks
 
