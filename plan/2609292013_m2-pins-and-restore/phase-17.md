@@ -24,11 +24,11 @@ the personal room, and the role, and covers that run seat alone. A server's
 start marker names the run seats whose keys it holds, and a run with none
 there takes no ask. The MCP server looks for new asks beside its live
 ingest. For one naming such a run seat, it mints a seat key it keeps in
-memory. One transaction records the join request, the join as the new writer's first
-event, and the certificate record. The join names the ask and the run's
-personal-room seat. So a run's seats derive from the record, no table keeps
-them, and a join no ask covers adds no seat. `room_join_request` returns
-the seat id once the join takes effect.
+memory. One transaction records the join request, the join as the new
+writer's first event, and the certificate record. The join names the ask
+and the run's personal-room seat. So a run's seats derive from the record,
+no table keeps them, and a join no ask covers adds no seat.
+`room_join_request` returns the seat id once the join takes effect.
 
 A start or a prompt restores for the main run. A compaction may be of any
 run of its harness session in the record, or of a subagent whose transcript
