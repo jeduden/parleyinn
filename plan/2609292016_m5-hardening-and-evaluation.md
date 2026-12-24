@@ -53,10 +53,10 @@ ENG-25, the §11 evaluation, the external review and the pilot.
    the evaluation's results, removing their † and their §12.3 row
 10. Resumed sources, deferred from M1 by the user's final ruling after the
     review gate's blockers: quadratic cost, capture poll latency. SEC-05 is
-    done: ingest and live capture read a source in windows of whole lines
-    (8 MiB) and record each before they read the next, and a longer line is
-    redacted and classified a chunk at a time and streamed to the payload
-    store, never held whole. Still open:
+    done, and whole in M1's scope (§12): ingest and live capture read a
+    source in windows of whole lines (8 MiB) and record each before they read
+    the next, and a longer line is redacted and classified a chunk at a time
+    and streamed to the payload store, never held whole. Still open:
 
   - recall latency (NFR-03, I9) never waits on a transcript poll
   - an ingest of a resumed source costs linear in what is new: persist the
