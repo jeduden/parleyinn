@@ -40,9 +40,10 @@ then nobody covers an absence, the five-day receipt included.
 4. Write the failing test first, then the fix.
 5. Fix it in the advisory's temporary private fork. GitHub runs no
    status check there and, when the advisory merges it, enforces none
-   of `main`'s rules. So before merging, run `scripts/ci-local.sh` and
-   `scripts/review-local.sh` on the fix, and have a second person read
-   it if one can be named in the advisory.
+   of `main`'s rules. So do not merge until `scripts/ci-local.sh` passes
+   on the fix and a reviewer other than its author has approved it
+   (ENG-21): an approving `scripts/review-local.sh` verdict, or a person
+   added to the advisory. With neither, do not merge.
 6. Merge from the advisory page, then watch `CI` pass on `main`. A red
    run stops the release.
 7. A change to an invariant, or to a requirement ENG-29 names, still
