@@ -40,19 +40,38 @@ fn words(line: &str) -> impl Iterator<Item = String> + '_ {
 }
 
 #[test]
-fn the_command_line_names_create_and_one_directory() {
-    let asked = parse(words("create /b --json")).unwrap();
-
-    assert_eq!((asked.dir, asked.as_json), (PathBuf::from("/b"), true));
-    for (line, why) in [
-        ("", "want create DIR"),
-        ("create", "want create DIR"),
+fn the_command_line_names_what_to_do_and_one_directory() {
+    let asked = |yes, as_json| Asked {
+        dir: PathBuf::from("/b"),
+        yes,
+        as_json,
+    };
+    for (line, verb, asked) in [
+        ("create /b", Verb::BackupCreate, asked(false, false)),
+        ("create /b --json", Verb::BackupCreate, asked(false, true)),
+        ("restore /b", Verb::BackupRestore, asked(false, false)),
+        ("restore /b --yes", Verb::BackupRestore, asked(true, false)),
         (
-            "restore /b",
-            "unknown subcommand \"restore\"; want create DIR",
+            "restore --json --yes /b",
+            Verb::BackupRestore,
+            asked(true, true),
         ),
+    ] {
+        assert_eq!(parse(words(line)), Ok((verb, asked)), "{line}");
+    }
+    for (line, why) in [
+        ("", "want create DIR or restore DIR"),
+        (
+            "show /b",
+            "unknown subcommand \"show\"; want create DIR or restore DIR",
+        ),
+        ("create", "want create DIR"),
+        ("restore --yes", "want restore DIR"),
         ("create /b /c", "unexpected \"/c\""),
+        ("restore /b /c", "unexpected \"/c\""),
         ("create --keys /b", "unknown flag \"--keys\""),
+        ("restore --force /b", "unknown flag \"--force\""),
+        ("create /b --yes", "unknown flag \"--yes\""),
     ] {
         assert_eq!(parse(words(line)).unwrap_err(), why, "{line}");
     }
@@ -60,13 +79,13 @@ fn the_command_line_names_create_and_one_directory() {
 
 #[test]
 fn a_wrong_command_line_is_a_usage_error() {
-    let (code, _, err) = Process::new().invoke(&["backup", "restore", "x"], &DEV);
+    let p = Process::new();
+
+    let (code, _, err) = p.invoke(&["backup", "restore"], &DEV);
 
     assert_eq!(code, EXIT_USAGE);
-    assert!(
-        err.starts_with("parinn backup: unknown subcommand"),
-        "{err}"
-    );
+    assert_eq!(err, "parinn backup: want restore DIR\n");
+    assert!(!p.parinn_home().exists());
 }
 
 #[test]

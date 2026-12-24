@@ -13,6 +13,9 @@
 //! is audited and counted (I6), except where there is no home, as none is
 //! made to count it in, or where the home is refused, as nothing is
 //! written in it.
+//!
+//! The command line of `parinn backup restore` is read here too;
+//! [`backup_restore`](mod@crate::backup_restore) does what it asks for.
 
 use std::error::Error;
 use std::fmt;
@@ -31,6 +34,7 @@ use key::signing::PublicKey;
 use serde_json::json;
 use store::{Store, StoreError};
 
+use crate::backup_restore::backup_restore;
 use crate::verify_command::checked_shape;
 use crate::{
     Context, EXIT_INTEGRITY, EXIT_USAGE, LogSettings, failed, log_redactor, store_failed, written,
@@ -100,32 +104,45 @@ impl From<VerifyError> for Failure {
     }
 }
 
+/// What `parinn backup` does with a directory.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Verb {
+    BackupCreate,
+    BackupRestore,
+}
+
 /// What a command line asked for.
 #[derive(Debug, PartialEq, Eq)]
-struct Asked {
-    dir: PathBuf,
-    as_json: bool,
+pub(crate) struct Asked {
+    /// The directory the backup is written into, or that holds the copy.
+    pub(crate) dir: PathBuf,
+    /// Whether the backup restore is confirmed; a backup needs none.
+    pub(crate) yes: bool,
+    pub(crate) as_json: bool,
 }
 
 /// Reads the command line after `backup`.
-fn parse(mut args: impl Iterator<Item = String>) -> Result<Asked, String> {
-    match args.next().as_deref() {
-        Some("create") => {}
-        Some(other) => return Err(format!("unknown subcommand {other:?}; want create DIR")),
-        None => return Err("want create DIR".to_owned()),
-    }
-    let (mut dir, mut as_json) = (None, false);
+fn parse(mut args: impl Iterator<Item = String>) -> Result<(Verb, Asked), String> {
+    const WANTED: &str = "want create DIR or restore DIR";
+    let (verb, wanted) = match args.next().as_deref() {
+        Some("create") => (Verb::BackupCreate, "want create DIR"),
+        Some("restore") => (Verb::BackupRestore, "want restore DIR"),
+        Some(other) => return Err(format!("unknown subcommand {other:?}; {WANTED}")),
+        None => return Err(WANTED.to_owned()),
+    };
+    let (mut dir, mut yes, mut as_json) = (None, false, false);
     for arg in args {
         match arg.as_str() {
             "--json" => as_json = true,
+            "--yes" if verb == Verb::BackupRestore => yes = true,
             flag if flag.starts_with("--") => return Err(format!("unknown flag {flag:?}")),
             _ if dir.is_some() => return Err(format!("unexpected {arg:?}")),
             _ => dir = Some(PathBuf::from(arg)),
         }
     }
-    let dir = dir.ok_or("want create DIR")?;
+    let dir = dir.ok_or(wanted)?;
 
-    Ok(Asked { dir, as_json })
+    Ok((verb, Asked { dir, yes, as_json }))
 }
 
 /// `parinn backup`.
@@ -136,7 +153,8 @@ pub(crate) fn backup(
     stderr: &mut dyn Write,
 ) -> u8 {
     match parse(args) {
-        Ok(asked) => create(ctx, &asked, stdout, stderr),
+        Ok((Verb::BackupCreate, asked)) => create(ctx, &asked, stdout, stderr),
+        Ok((Verb::BackupRestore, asked)) => backup_restore(ctx, &asked, stdout, stderr),
         Err(e) => {
             let _ = writeln!(stderr, "parinn backup: {e}");
             EXIT_USAGE

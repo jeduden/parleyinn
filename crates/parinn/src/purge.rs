@@ -293,7 +293,7 @@ fn said(erased: u64, ranges: &[String], tombstones: &[String], selection: &Selec
 }
 
 /// The first [`SHOWN`] of `items` in a line, and how many more there are.
-fn listed(items: &[String]) -> String {
+pub(crate) fn listed(items: &[String]) -> String {
     let mut out = items
         .iter()
         .take(SHOWN)
