@@ -6,8 +6,8 @@
 //!
 //! An event cites the heads its writer had seen that no event it had
 //! seen already cites, so its cited heads, followed back through the
-//! logs they name, lead to everything its writer had seen; an event
-//! that saw nothing new cites none.
+//! logs they name, lead to everything of its room its writer had
+//! seen; an event that saw nothing new cites none.
 
 use serde_json::{Value, json};
 

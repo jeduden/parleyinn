@@ -31,7 +31,7 @@ fn a_new_store_records_its_version_and_the_header_field_set() {
     let dir = TempDir::new().unwrap();
     let store = open(&dir);
 
-    assert_eq!(store.meta("schema_version").unwrap().as_deref(), Some("1"));
+    assert_eq!(store.meta("schema_version").unwrap().as_deref(), Some("2"));
     assert_eq!(
         store.meta("header_field_set").unwrap().as_deref(),
         Some(FIELD_SET)
@@ -126,7 +126,7 @@ fn a_store_of_a_newer_version_is_refused_and_named() {
     store
         .conn
         .execute(
-            "UPDATE meta SET value = '2' WHERE key = 'schema_version'",
+            "UPDATE meta SET value = '3' WHERE key = 'schema_version'",
             [],
         )
         .unwrap();
@@ -134,10 +134,10 @@ fn a_store_of_a_newer_version_is_refused_and_named() {
 
     let err = Store::open(&dir.path().join("store.db")).unwrap_err();
 
-    assert!(matches!(err, StoreError::Newer { found: 2 }), "{err}");
+    assert!(matches!(err, StoreError::Newer { found: 3 }), "{err}");
     assert_eq!(
         err.to_string(),
-        "the store is schema version 2, newer than this parinn's 1"
+        "the store is schema version 3, newer than this parinn's 2"
     );
 }
 
@@ -149,7 +149,7 @@ fn a_store_of_an_older_version_is_refused_named_and_left_unchanged() {
     store
         .conn
         .execute_batch(
-            "PRAGMA journal_mode = DELETE; UPDATE meta SET value = '0' WHERE key = 'schema_version'",
+            "PRAGMA journal_mode = DELETE; UPDATE meta SET value = '1' WHERE key = 'schema_version'",
         )
         .unwrap();
     drop(store);
@@ -159,10 +159,10 @@ fn a_store_of_an_older_version_is_refused_named_and_left_unchanged() {
     let reading = Store::open_read_only(&path).unwrap_err();
 
     for err in [writing, reading] {
-        assert!(matches!(err, StoreError::Older { found: 0 }), "{err}");
+        assert!(matches!(err, StoreError::Older { found: 1 }), "{err}");
         assert_eq!(
             err.to_string(),
-            "the store is schema version 0, older than this parinn's 1: no store is migrated before 1.0.0, so move the parinn home aside and regenerate it"
+            "the store is schema version 1, older than this parinn's 2: no store is migrated before 1.0.0, so move the parinn home aside and regenerate it"
         );
     }
     assert_eq!(std::fs::read(&path).unwrap(), before);

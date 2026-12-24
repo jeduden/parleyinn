@@ -376,7 +376,7 @@ summary: >-
   LANE-31).
   In a room two principals share, a seat of the other principal with the link
   capability (LANE-16) can win that tie on this principal's node: its node picks
-  the commitment key (REC-17) and the heads of the logs it had seen (REC-10), so
+  the commitment key (REC-17) and which heads REC-10 names its event cites, so
   it can leave out the link it saw and try commitment keys until its commitment
   is the lower.
   The branch then moves to the shared room on this principal's node, the link of

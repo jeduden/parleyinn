@@ -10,8 +10,8 @@ use crate::{StoreError, seq_of};
 /// Every other writer's newest event, of a writer whose seat is in
 /// `writer`'s room, that no event cites yet: one that is cited comes
 /// before an event the new one follows, so the new one follows it
-/// uncited. Each event is so cited at most once, however many writers
-/// the room has. A writer never cites a head of another room, so no
+/// uncited. The events this store appends so cite each event at most
+/// once, however many writers the room has. A writer never cites a head of another room, so no
 /// room's record names another's writers, and a node holding one room
 /// verifies its heads.
 pub(crate) fn to_cite(conn: &Connection, writer: WriterId) -> Result<Vec<SeenHead>, StoreError> {

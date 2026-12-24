@@ -316,7 +316,7 @@ fn a_newer_store_is_refused_before_anything_in_it_changes() {
     store
         .conn
         .execute(
-            "UPDATE meta SET value = '2' WHERE key = 'schema_version'",
+            "UPDATE meta SET value = '3' WHERE key = 'schema_version'",
             [],
         )
         .unwrap();
@@ -325,11 +325,11 @@ fn a_newer_store_is_refused_before_anything_in_it_changes() {
 
     assert!(matches!(
         Store::open(&path),
-        Err(StoreError::Newer { found: 2 })
+        Err(StoreError::Newer { found: 3 })
     ));
     assert!(matches!(
         Store::open_read_only(&path),
-        Err(StoreError::Newer { found: 2 })
+        Err(StoreError::Newer { found: 3 })
     ));
 
     assert_eq!(std::fs::read(&path).unwrap(), before);
@@ -378,7 +378,7 @@ fn a_read_only_store_reads_what_the_store_holds_and_makes_nothing() {
         store.open_segments().unwrap(),
         [segment(writer(1), 1, 2, false)]
     );
-    assert_eq!(store.meta("schema_version").unwrap().as_deref(), Some("1"));
+    assert_eq!(store.meta("schema_version").unwrap().as_deref(), Some("2"));
 }
 
 #[cfg(unix)]

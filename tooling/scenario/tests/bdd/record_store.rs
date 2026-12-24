@@ -617,7 +617,7 @@ fn newer_schema(w: &mut World) -> Result<(), String> {
     let path = home.store();
     let conn = rusqlite::Connection::open(&path).map_err(|e| e.to_string())?;
     conn.execute_batch(
-        "PRAGMA journal_mode = DELETE; UPDATE meta SET value = '2' WHERE key = 'schema_version'",
+        "PRAGMA journal_mode = DELETE; UPDATE meta SET value = '99' WHERE key = 'schema_version'",
     )
     .map_err(|e| e.to_string())?;
     drop(conn);

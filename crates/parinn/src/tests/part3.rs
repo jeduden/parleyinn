@@ -314,7 +314,7 @@ fn status_shows_the_home_the_store_the_audit_log_and_the_counters() {
     assert_eq!(
         out,
         format!(
-            "home: {home}\nstore: {home}/store.db ({bytes} bytes, schema version 1)\naudit log: {home}/audit (1 entries)\n\
+            "home: {home}\nstore: {home}/store.db ({bytes} bytes, schema version 2)\naudit log: {home}/audit (1 entries)\n\
              counters: hook_rejected 1 (1 since acknowledged)\ndeployment mode: automation\nkeys: files only this OS user can read; an unsandboxed agent of the same OS user could read them\nrecovery key: kept, as the device key's key event commits to it\n{id}"
         )
     );
@@ -325,7 +325,7 @@ fn status_shows_the_home_the_store_the_audit_log_and_the_counters() {
         v,
         serde_json::json!({
             "home": home,
-            "store": {"path": format!("{home}/store.db"), "bytes": bytes, "schema_version": 1},
+            "store": {"path": format!("{home}/store.db"), "bytes": bytes, "schema_version": 2},
             "audit": {"path": format!("{home}/audit"), "entries": 1},
             "counters": {"hook_rejected": {"total": 1, "since_ack": 1}},
             "deployment_mode": "automation",

@@ -6,7 +6,7 @@ use super::part4::store_sql;
 use super::*;
 
 /// What a refusal of a store of schema version 0 says.
-const SAID: &str = "the store is schema version 0, older than this parinn's 1";
+const SAID: &str = "the store is schema version 0, older than this parinn's 2";
 
 /// A process whose home holds a store of schema version 0, and the bytes
 /// of that store.

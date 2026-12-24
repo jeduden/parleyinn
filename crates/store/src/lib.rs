@@ -78,7 +78,7 @@ pub use segment::{SEGMENT_VERSION, Segment, cut_unsupported};
 pub use source::{IngestedRun, Place, Placed, Position, PurgedLines, Source};
 
 /// The store's schema version (ADM-05, ADM-11).
-pub const SCHEMA_VERSION: u32 = 1;
+pub const SCHEMA_VERSION: u32 = 2;
 
 /// The payload threshold `payload.threshold_bytes` defaults to: content
 /// whose canonical encoding is longer goes to the payload store
@@ -114,7 +114,7 @@ const NEWEST_SEQS: &str = "WITH RECURSIVE w(writer) AS (
 const CITED: &str = "SELECT other_writer, other_seq, other_hash FROM event_heads
      WHERE writer = ?1 AND seq = ?2 ORDER BY other_writer";
 
-/// The tables of schema version 1.
+/// The tables of schema version 2.
 const SCHEMA: &str = "
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
 CREATE TABLE seats (

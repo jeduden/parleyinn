@@ -12,6 +12,7 @@ summary: >-
   of 584 MB.
 - A retention policy dates an event from the first time mark that follows it
   through any chain of cited heads (REC-15).
-- Upgrade note: a store made before this keeps its long lists and appends to it
-  slowly, as it lacks an index this adds. Move the parinn home aside and ingest
-  again.
+- Upgrade note: the store's schema version is now 2, and a store of version 1 is
+  refused and left unchanged (ADM-05). Move the ParleyInn home aside and ingest
+  again. The new home holds what the transcripts still hold; pins, principal
+  acts and keys stay in the old one.

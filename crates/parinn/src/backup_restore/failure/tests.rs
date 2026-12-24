@@ -398,12 +398,12 @@ fn a_store_of_another_version_is_refused_in_words_about_the_copy() {
     assert!(
         newer
             .to_string()
-            .ends_with("schema version 99, newer than this parinn's 1"),
+            .ends_with("schema version 99, newer than this parinn's 2"),
         "{newer}"
     );
     assert_eq!(
         older.to_string(),
-        "the copy's store is schema version 0, older than this parinn's 1, and no store is \
+        "the copy's store is schema version 0, older than this parinn's 2, and no store is \
          migrated before 1.0.0"
     );
     assert_eq!(
