@@ -594,7 +594,7 @@ pub fn missed<'a>(reports: impl IntoIterator<Item = &'a str>, answer: &str) -> V
         .filter(|l| report::finding(l).is_some() || report::dropped(l))
         .collect();
     let reports: Vec<&str> = reports.into_iter().collect();
-    let known = reported_paths(&reports);
+    let reported = reported_places(&reports);
     let mut missed = BTreeSet::new();
     for report in reports {
         for line in report.lines().map(review_gate::report::line) {
@@ -603,7 +603,7 @@ pub fn missed<'a>(reports: impl IntoIterator<Item = &'a str>, answer: &str) -> V
             };
             let at = (path.clone(), number);
             let weighed = weighing.iter().any(|l| {
-                report::place_of(l) == Some(at.clone()) || named_by(l, path, number, &known)
+                report::place_of(l) == Some(at.clone()) || named_by(l, path, number, &reported)
             });
             if !weighed {
                 missed.insert(format!("{path}:{number}"));
@@ -614,13 +614,13 @@ pub fn missed<'a>(reports: impl IntoIterator<Item = &'a str>, answer: &str) -> V
     missed.into_iter().collect()
 }
 
-/// The paths the findings, requests and lines kept in no form in
-/// `reports` name, each once.
-fn reported_paths(reports: &[&str]) -> BTreeSet<String> {
+/// The places of the findings, requests and lines kept in no form in
+/// `reports`, each once, as path and line: what [`places`] gives as text.
+fn reported_places(reports: &[&str]) -> BTreeSet<(String, usize)> {
     reports
         .iter()
         .flat_map(|r| r.lines().map(review_gate::report::line))
-        .filter_map(|line| weighed_at(&line).map(|(path, _)| path.clone()))
+        .filter_map(|line| weighed_at(&line).map(|(path, number)| (path.clone(), number)))
         .collect()
 }
 
@@ -642,30 +642,36 @@ fn tail_of(a: &str, b: &str) -> bool {
 }
 
 /// Whether `line` names the place `path:number`, spelled as `path`, a
-/// tail of it at a `/` that no other path of `known` ends in, or, for a
-/// `path` that is a bare file name, a path that ends in it when no other
-/// path of `known` is a tail of it or has it as one: an agent that
-/// shortens or lengthens a path still weighs the finding, while an
-/// ambiguous basename names none; a bare name reported beside exactly
-/// one longer spelling of it is that file. A reported path with directories is
-/// not lengthened, since the longer path may be another file, save under
-/// [`PR_HEAD`]: the world holds the pull request's tree there, so a
-/// generalist that read the file there names the same place.
-fn named_by(line: &str, path: &str, number: usize, known: &BTreeSet<String>) -> bool {
+/// tail of it at a `/` that no other path of `reported` ends in, or a
+/// longer path that ends in it: an agent that shortens or lengthens a
+/// path still weighs the finding, while an ambiguous bare file name names
+/// none. A generalist is told to write each path whole from the
+/// repository's root, whatever its specialist wrote. A longer path may
+/// still be another file, so it is taken for this one only when it is the
+/// one longer spelling reported of a bare file name, or when `line` names
+/// no place reported at that longer path and so weighs no other finding
+/// there. `path` itself under [`PR_HEAD`] is always this one: the world
+/// holds the pull request's tree there, so a generalist that read the
+/// file there names the same place.
+fn named_by(line: &str, path: &str, number: usize, reported: &BTreeSet<(String, usize)>) -> bool {
     if names(line, path, number) || names(line, &format!("{PR_HEAD}/{path}"), number) {
         return true;
     }
-    let others = || known.iter().filter(|q| q.as_str() != path);
+    let other_paths: BTreeSet<&str> = reported
+        .iter()
+        .map(|(q, _)| q.as_str())
+        .filter(|q| *q != path)
+        .collect();
     let shorter = path
         .match_indices('/')
         .map(|(i, _)| &path[i + 1..])
-        .filter(|t| !t.is_empty() && !others().any(|q| q != *t && tail_of(q, t)))
+        .filter(|t| !t.is_empty() && !other_paths.iter().any(|q| q != t && tail_of(q, t)))
         .any(|t| names(line, t, number));
     if shorter {
         return true;
     }
     if !path.contains('/') {
-        let mut longer = others().filter(|q| tail_of(q, path));
+        let mut longer = other_paths.iter().filter(|q| tail_of(q, path));
         // One longer spelling reported beside the bare name is the same
         // file, so a line naming it weighs the bare place too.
         if let (Some(only), None) = (longer.next(), longer.next())
@@ -674,18 +680,20 @@ fn named_by(line: &str, path: &str, number: usize, known: &BTreeSet<String>) -> 
             return true;
         }
     }
-    let alone = !path.contains('/') && !others().any(|q| tail_of(q, path) || tail_of(path, q));
-    let head = format!("/{path}:");
 
-    alone
-        && line.match_indices(&head).any(|(at, _)| {
-            let start = line[..at]
-                .rfind(|c: char| !(c.is_alphanumeric() || matches!(c, '/' | '.' | '_' | '-')))
-                .map_or(0, |i| {
-                    i + line[i..].chars().next().map_or(1, char::len_utf8)
-                });
-            names(line, &line[start..at + 1 + path.len()], number)
-        })
+    line.match_indices(&format!("/{path}:")).any(|(at, _)| {
+        let before = line[..at].rsplit(|c| !in_path(c)).next().unwrap_or("");
+        let longer = &line[at - before.len()..=at + path.len()];
+        names(line, longer, number) && !names_reported(line, longer, reported)
+    })
+}
+
+/// Whether `line` names at `path` a place of `reported`, whichever of the
+/// two spells it in the pull request's tree.
+fn names_reported(line: &str, path: &str, reported: &BTreeSet<(String, usize)>) -> bool {
+    reported
+        .iter()
+        .any(|(q, n)| in_repository(q) == in_repository(path) && names(line, path, *n))
 }
 
 /// The places of the findings, requests and lines kept in no form in
@@ -740,10 +748,9 @@ pub const MAX_RANGE: usize = 20;
 /// `start-end`, holding it, of at most [`MAX_RANGE`] lines, and no
 /// digit after.
 fn names(line: &str, path: &str, number: usize) -> bool {
-    let pathy = |c: char| c.is_alphanumeric() || matches!(c, '/' | '.' | '_' | '-');
     let head = format!("{path}:");
     line.match_indices(&head).any(|(at, _)| {
-        if line[..at].chars().next_back().is_some_and(pathy) {
+        if line[..at].chars().next_back().is_some_and(in_path) {
             return false;
         }
         let rest = &line[at + head.len()..];
@@ -758,6 +765,11 @@ fn names(line: &str, path: &str, number: usize) -> bool {
             .unwrap_or(start);
         (start..=end).contains(&number)
     })
+}
+
+/// Whether `c` may stand in a path.
+fn in_path(c: char) -> bool {
+    c.is_alphanumeric() || matches!(c, '/' | '.' | '_' | '-')
 }
 
 /// The number `text` starts with, and the text after it.
