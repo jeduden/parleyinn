@@ -385,7 +385,7 @@ fn long_line_input(w: &mut World, hook: &str, output: &str) -> Result<Vec<u8>, S
 /// `@SEC-05`: the hook runs with an oversized or deeply nested hook
 /// input, or one naming a transcript with a long line.
 #[when(
-    regex = r#"^the hook "([A-Za-z]+)" runs with (stdin of 1 MiB plus one byte|a JSON object nested 65 levels deep|a transcript line of 8 MiB plus one byte, its newline included|a transcript line longer than 8 MiB(?: with a string longer than 6 MiB (?:of 262,145 secrets|that a redaction rule reads again nine times))?)$"#
+    regex = r#"^the hook "([A-Za-z]+)" runs with (stdin of 1 MiB plus one byte|a JSON object nested 65 levels deep|the path of a transcript with a line of 8 MiB plus one byte, its newline included|the path of a transcript with a line longer than 8 MiB(?: that holds a string longer than 6 MiB (?:of 262,145 secrets|that a redaction rule reads again nine times))?)$"#
 )]
 fn hook_runs_with(w: &mut World, hook: String, input: String) -> Result<(), String> {
     let input = if input.starts_with("stdin") {
@@ -484,7 +484,9 @@ fn line_held_whole_takes_more(w: &mut World, limited: &Path, long: &str) -> Resu
 /// record the long line with less address space than holding it whole takes,
 /// so each fails unless the line is streamed. The release build runs, whose
 /// memory is what users' is.
-#[then(regex = r"^the line is streamed to the payload store without being kept whole in memory$")]
+#[then(
+    regex = r"^capture and `parinn ingest` each stream the line to the payload store without keeping it whole in memory$"
+)]
 fn long_line_streamed(w: &mut World) -> Result<(), String> {
     let path = sec(w).long.clone().ok_or("no step wrote a long line")?;
     let long = fs::read_to_string(&path).map_err(|e| e.to_string())?;
@@ -531,7 +533,7 @@ fn long_line_streamed(w: &mut World) -> Result<(), String> {
 /// `@SEC-05`: `parinn ingest` records the line with a marker for the string
 /// that reaches the redaction scan limit, and the rest of it as ever.
 #[then(
-    regex = r#"^the redaction scan limit's marker stands for that string alone, counted as "([^"]+)"$"#
+    regex = r#"^`parinn ingest` records the redaction scan limit's marker for that string alone, counted as "([^"]+)"$"#
 )]
 fn limited_string_replaced(w: &mut World, counter: String) -> Result<(), String> {
     let path = sec(w).long.clone().ok_or("no step wrote a long line")?;

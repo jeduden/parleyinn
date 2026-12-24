@@ -63,13 +63,13 @@ Feature: Security (SEC)
     And <expected>
 
     Examples:
-      | input                                                                                                            | expected                                                                                            |
-      | stdin of 1 MiB plus one byte                                                                                     | an audit entry records "hook input exceeds 1 MiB"                                                   |
-      | a JSON object nested 65 levels deep                                                                              | an audit entry records "hook input nesting exceeds depth 64"                                        |
-      | a transcript line of 8 MiB plus one byte, its newline included                                                   | the line is streamed to the payload store without being kept whole in memory                        |
-      | a transcript line longer than 8 MiB                                                                              | the line is streamed to the payload store without being kept whole in memory                        |
-      | a transcript line longer than 8 MiB with a string longer than 6 MiB of 262,145 secrets                           | the redaction scan limit's marker stands for that string alone, counted as "redaction_scan_limited" |
-      | a transcript line longer than 8 MiB with a string longer than 6 MiB that a redaction rule reads again nine times | the redaction scan limit's marker stands for that string alone, counted as "redaction_scan_limited" |
+      | input                                                                                                                                     | expected                                                                                                             |
+      | stdin of 1 MiB plus one byte                                                                                                              | an audit entry records "hook input exceeds 1 MiB"                                                                    |
+      | a JSON object nested 65 levels deep                                                                                                       | an audit entry records "hook input nesting exceeds depth 64"                                                         |
+      | the path of a transcript with a line of 8 MiB plus one byte, its newline included                                                         | capture and `parinn ingest` each stream the line to the payload store without keeping it whole in memory             |
+      | the path of a transcript with a line longer than 8 MiB                                                                                    | capture and `parinn ingest` each stream the line to the payload store without keeping it whole in memory             |
+      | the path of a transcript with a line longer than 8 MiB that holds a string longer than 6 MiB of 262,145 secrets                           | `parinn ingest` records the redaction scan limit's marker for that string alone, counted as "redaction_scan_limited" |
+      | the path of a transcript with a line longer than 8 MiB that holds a string longer than 6 MiB that a redaction rule reads again nine times | `parinn ingest` records the redaction scan limit's marker for that string alone, counted as "redaction_scan_limited" |
 
   @SEC-06 @P0 @I2
   Scenario: recalled content cannot alter the envelope structure
