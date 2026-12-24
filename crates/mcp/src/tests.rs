@@ -474,7 +474,7 @@ fn an_event_whose_content_was_removed_without_a_tombstone_is_a_loss_and_says_so(
     assert_eq!(
         refusal(&result),
         format!(
-            "the content at parinn:room/{}/w/{}/1 was removed, and no tombstone records it: run parinn verify",
+            "the content at parinn:room/{}/w/{}/1 was removed, and no tombstone explains it: run parinn verify",
             f.ingested.room, f.ingested.writer
         )
     );

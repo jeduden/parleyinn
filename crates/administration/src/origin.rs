@@ -245,6 +245,22 @@ pub fn device_keys_of_other_nodes(
         .collect())
 }
 
+/// The personal room of the node whose device key is `node_key`: the one
+/// the key's device seat lies in, its log holding the key's inception.
+/// None where that seat is not found.
+pub(crate) fn personal_room(
+    store: &Store,
+    node_key: &PublicKey,
+) -> Result<Option<RoomId>, StoreError> {
+    let fingerprint = node_key.fingerprint();
+    let seats = device_seats(store)?;
+
+    Ok(seats
+        .iter()
+        .find(|seat| seat.key == fingerprint)
+        .map(|seat| seat.room))
+}
+
 /// The device seats in `store` whose logs hold their key's inception.
 fn device_seats(store: &Store) -> Result<Vec<DeviceSeat>, StoreError> {
     let mut found = Vec::new();

@@ -7,14 +7,17 @@
 use super::recall_calls::{contents, device, tool};
 use super::*;
 use administration::act::{self, Act, Class};
+use administration::node_identity::IdentitySource;
+use administration::purge::{self, Planned, Reason, Tombstone};
 use administration::quarantine::Selector;
 use key::certificate::{SeatCertificate, SeatKind};
 use key::key_event::KeyEvent;
 use key::recovery_key::RecoveryKey;
 use key::signing::{DeviceKey, SeatKey};
 use record::commitment::CommitmentKey;
+use record::digest::RecordDigest;
 use record::id::Seq;
-use store::{NewEvent, StoredSeat};
+use store::{Erase, NewEvent, StoredSeat};
 
 /// Another node's room as this node holds it: a run seat's three lines,
 /// the second with `needle` in it, and a device seat's log, its key's
@@ -344,4 +347,215 @@ fn a_server_of_any_held_room_says_what_is_wrong_with_a_writer_only_once_the_scop
         [[OUTSIDE_RUN, "the event's writer has no seat"]; 2]
     );
     assert_eq!(unread, [[OUTSIDE_RUN, UNREADABLE]; 2]);
+}
+
+/// Erases the event at `seq` of `writer` as a retention policy does,
+/// its tombstone recorded in the log of `device`.
+fn aged_out(f: &Fixture, device: WriterId, writer: WriterId, seq: Seq) {
+    let tombstone = Tombstone {
+        writer,
+        first: seq,
+        last: seq,
+        count: 1,
+        reason: "retention".to_owned(),
+        policy: Some("retention.max_age".to_owned()),
+        commitments: RecordDigest::ZERO,
+        acts: Vec::new(),
+    };
+    let recorded = NewEvent {
+        kind: EventKind::Tombstone,
+        provenance: Provenance::Structural,
+        content: tombstone.to_value(),
+        ..line("")
+    };
+    let range = Erase {
+        writer,
+        first: seq,
+        last: seq,
+    };
+    let mut store = Store::open(&f.home.store()).unwrap();
+    store.purge(device, &[recorded], &[range]).unwrap();
+}
+
+/// How the refusal of an event whose content is a loss ends.
+const LOST: &str = "was removed, and no tombstone explains it: run parinn verify";
+
+#[test]
+fn a_held_room_shows_the_tombstones_its_own_node_recorded_there_and_those_of_this_node() {
+    let f = fixture();
+    let held = held(&f);
+    let [first, last] = [1, 3].map(|n| Seq::new(n).unwrap());
+    let mut server = f.server().with_any_held_room();
+    let range = json!({"range": held.address(1, 3), "scope": "room"});
+
+    aged_out(&f, held.device, held.run, first);
+    let of_its_node = tool(&mut server, "event_expand", range.clone());
+    let mut store = Store::open(&f.home.store()).unwrap();
+    let node = Node::find(&f.home, &store).unwrap();
+    let planned = purge::plan(&store, held.run, last, last, &Reason::Purged).unwrap();
+    let Planned::Ready(plan) = planned else {
+        panic!("refused");
+    };
+    purge::carry_out(&mut store, &node, &[*plan], None, &mut OsEntropy).unwrap();
+    let of_both = tool(&mut server, "event_expand", range);
+
+    let its_own = json!({"range": held.address(1, 1), "reason": "retention"});
+    let here = json!({"range": held.address(3, 3), "reason": "purged"});
+    let envelope = envelope_of(&of_its_node);
+    assert_eq!(contents(&envelope), ["two needle", "three quiet"]);
+    assert_eq!(envelope["tombstones"], json!([its_own]));
+    let envelope = envelope_of(&of_both);
+    assert_eq!(contents(&envelope), ["two needle"]);
+    assert_eq!(envelope["tombstones"], json!([its_own, here]));
+}
+
+#[test]
+fn a_held_room_shows_a_tombstone_another_node_recorded_in_a_room_of_its_own() {
+    let f = fixture();
+    let held = held(&f);
+    let key = DeviceKey::mint(&mut OsEntropy).unwrap();
+    let room = RoomId::derive(&[3; 32], &[3; 16]);
+    let device = seated(&f, &key, room, SeatKind::Device, &[line("")]);
+    aged_out(&f, device, held.run, Seq::FIRST);
+    let mut server = f.server().with_any_held_room();
+
+    let read = tool(
+        &mut server,
+        "event_expand",
+        json!({"range": held.address(1, 3), "scope": "room"}),
+    );
+
+    let envelope = envelope_of(&read);
+    assert_eq!(contents(&envelope), ["two needle", "three quiet"]);
+    assert_eq!(
+        envelope["tombstones"],
+        json!([{"range": held.address(1, 1), "reason": "retention"}])
+    );
+}
+
+#[test]
+fn a_read_of_events_no_purge_erased_reads_no_tombstone() {
+    let f = fixture();
+    let held = held(&f);
+    aged_out(&f, held.device, held.run, Seq::FIRST);
+    f.sql("UPDATE events SET content = 'not json' WHERE kind = 'tombstone'");
+    let mut server = f.server().with_any_held_room();
+    let mut read = |first| {
+        let range = json!({"range": held.address(first, 3), "scope": "room"});
+        tool(&mut server, "event_expand", range)
+    };
+
+    let kept = read(2);
+    let erased = read(1);
+
+    assert_eq!(contents(&envelope_of(&kept)), ["two needle", "three quiet"]);
+    assert_eq!(refusal(&erased), UNREADABLE);
+}
+
+#[test]
+fn a_tombstone_in_another_node_s_room_explains_no_loss_in_this_node_s_own() {
+    let f = fixture();
+    let held = held(&f);
+    aged_out(&f, held.device, f.ingested.writer, Seq::FIRST);
+    let mut server = f.server().with_any_held_room();
+
+    let lost = tool(
+        &mut server,
+        "event_expand",
+        json!({"range": format!("{}:1", f.ingested.writer), "scope": "room"}),
+    );
+
+    assert!(refusal(&lost).ends_with(LOST));
+}
+
+#[test]
+fn another_node_s_tombstone_explains_no_loss_where_no_device_seat_shows_whose_the_writer_is() {
+    let f = fixture();
+    let held = held(&f);
+    let key = DeviceKey::mint(&mut OsEntropy).unwrap();
+    let run = seated(&f, &key, held.room, SeatKind::Run, &[line("whose")]);
+    aged_out(&f, held.device, run, Seq::FIRST);
+    let mut server = f.server().with_any_held_room();
+
+    let lost = tool(
+        &mut server,
+        "event_expand",
+        json!({"range": format!("{run}:1"), "scope": "room"}),
+    );
+
+    assert!(refusal(&lost).ends_with(LOST));
+}
+
+#[test]
+fn another_node_s_tombstone_explains_no_loss_of_what_this_node_recorded_in_a_room_they_share() {
+    let f = fixture();
+    let held = held(&f);
+    let mut store = Store::open(&f.home.store()).unwrap();
+    let node = Node::find(&f.home, &store).unwrap();
+    let own = seated(&f, node.device(), held.room, SeatKind::Run, &[line("own")]);
+    let seat = store.seat(own).unwrap().unwrap();
+    let certificate = SeatCertificate::from_value(&seat.certificate).unwrap();
+    let record = NewEvent {
+        kind: EventKind::CertificateRecord,
+        provenance: Provenance::Structural,
+        content: json!({"certificate": certificate.digest().to_hex(), "writer": own.to_string()}),
+        ..line("")
+    };
+    store.append(node.device_writer(), &[record]).unwrap();
+    let mut server = f.server().with_any_held_room();
+    let mut read = || {
+        let range = json!({"range": format!("{own}:1"), "scope": "room"});
+        tool(&mut server, "event_expand", range)
+    };
+
+    let held_here = read();
+    aged_out(&f, held.device, own, Seq::FIRST);
+    let lost = read();
+
+    let item = &envelope_of(&held_here)["items"][0];
+    assert_eq!(item["origin"], "witnessed", "a key of this node's own");
+    assert!(refusal(&lost).ends_with(LOST));
+}
+
+#[test]
+fn another_node_s_tombstone_explains_no_loss_of_this_node_s_after_a_node_identity_change() {
+    let f = fixture();
+    let held = held(&f);
+    let machine_id = f._dir.path().join("machine-id");
+    std::fs::write(&machine_id, "another\n").unwrap();
+    let changed = f
+        .home
+        .clone()
+        .with_identity(IdentitySource::Files(vec![machine_id]));
+    let mut store = Store::open(&f.home.store()).unwrap();
+    let node = Node::open(&changed, &mut store, &mut OsEntropy).unwrap();
+    let key = SeatKey::mint(&mut OsEntropy).unwrap();
+    let after = node
+        .certify_run_seat(&mut store, &key, &mut OsEntropy)
+        .unwrap();
+    store.append(after.writer, &[line("own")]).unwrap();
+    let mut server = f.server();
+    let mut read = |writer: WriterId, seq: Seq| {
+        let range = json!({"range": format!("{writer}:{seq}"), "scope": "room"});
+        tool(&mut server, "event_expand", range)
+    };
+
+    for writer in [f.ingested.writer, after.writer] {
+        let held_here = read(writer, Seq::FIRST);
+        aged_out(&f, held.device, writer, Seq::FIRST);
+        let lost = read(writer, Seq::FIRST);
+
+        assert_eq!(envelope_of(&held_here)["items"][0]["origin"], "peer");
+        assert!(refusal(&lost).ends_with(LOST));
+    }
+
+    let second = Seq::FIRST.next().unwrap();
+    aged_out(&f, node.device_writer(), f.ingested.writer, second);
+    let purged = read(f.ingested.writer, second);
+
+    assert_eq!(
+        envelope_of(&purged)["tombstones"][0]["reason"],
+        "retention",
+        "the new key's device seat lies in the same personal room"
+    );
 }

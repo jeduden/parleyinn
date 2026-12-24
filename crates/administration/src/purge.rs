@@ -24,6 +24,7 @@
 //! until `parinn ingest` brings its run in.
 
 pub mod kept;
+pub mod tombstone_writers;
 
 use std::collections::BTreeSet;
 
@@ -38,7 +39,7 @@ use store::{Erase, NewEvent, RangeEvent, Store, StoredSeat};
 use crate::AdminError;
 use crate::node::Node;
 use crate::purge::kept::KeptAct;
-use crate::quarantine::{Invalid, Selector, device_writers, utc_seconds};
+use crate::quarantine::{Invalid, Selector, utc_seconds};
 
 /// The kinds of event whose content a purge may erase: a transcript
 /// line, a line the parser could not read, a hook observation, a recall
@@ -150,17 +151,17 @@ impl Tombstone {
     }
 }
 
-/// The tombstones the device seats of `room`, the node's personal room,
-/// record, in the order they were recorded: what says an event without
-/// content was purged and not lost (ADM-07, RCL-06).
+/// The tombstones the logs of the device seats `writers` hold, each
+/// log's in the order they were recorded. Which of them say that content
+/// was purged and not lost, [`tombstone_writers`] says.
 ///
 /// # Errors
 ///
 /// Fails when the store does.
-pub fn recorded(store: &Store, room: RoomId) -> Result<Vec<Tombstone>, AdminError> {
+pub fn recorded(store: &Store, writers: &[WriterId]) -> Result<Vec<Tombstone>, AdminError> {
     let mut out = Vec::new();
-    for device in device_writers(store, room)? {
-        let found = store.contents(device, EventKind::Tombstone)?;
+    for writer in writers {
+        let found = store.contents(*writer, EventKind::Tombstone)?;
         out.extend(
             found
                 .iter()
