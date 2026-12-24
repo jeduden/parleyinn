@@ -84,7 +84,8 @@ impl Server {
         let run = run.ok_or(Refused(NO_RUN, Note::JoinRefused("no run served")))?;
         let writers = scope::personal_room_writers(&self.store, run).map_err(AdminError::from)?;
         let own = join::newest_personal_room_seat(&self.store, self.node, &writers)?
-            .ok_or(Refused(NOT_ASKED, NOT_ASKED_FOR))?;
+            .ok_or(Refused(NOT_ASKED, NOT_ASKED_FOR))?
+            .seat;
         if room == self.node.personal_room {
             return Ok(own);
         }

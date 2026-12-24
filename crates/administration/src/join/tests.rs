@@ -366,8 +366,8 @@ fn a_runs_newest_personal_room_seat_passes_an_ingest_seat_over() {
         |writers: &[WriterId]| newest_personal_room_seat(&f.store, f.node.this(), writers).unwrap();
 
     let (run, newest) = (f.run.writer, newer.writer);
-    assert_eq!(newest_of(&[run, newest, ingest.writer]), Some(newer.seat));
-    assert_eq!(newest_of(&[newest, run, nobody]), Some(f.run.seat));
+    assert_eq!(newest_of(&[run, newest, ingest.writer]), Some(newer));
+    assert_eq!(newest_of(&[newest, run, nobody]), Some(f.run.clone()));
     assert_eq!(newest_of(&[ingest.writer, f.created.writer]), None);
     assert_eq!(newest_of(&[]), None);
 }

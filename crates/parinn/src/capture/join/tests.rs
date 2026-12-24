@@ -316,15 +316,34 @@ fn a_run_seat_is_named_in_the_start_marker_once_the_server_holds_its_key() {
     running.bind();
     running.poll();
     assert_eq!(crate::capture::served(&f.home), [f.main()]);
-    assert_eq!(held_run_seats(&f.home), []);
+    assert_eq!(held_run_seats(&f.home), [vec![]], "it runs and holds none");
 
     std::fs::write(f.main(), line(1, None)).unwrap();
     running.poll();
 
     let held = held_by(&running);
     assert_eq!(held.len(), 1);
-    assert_eq!(held_run_seats(&f.home), held);
+    assert_eq!(held_run_seats(&f.home), [held]);
     assert_eq!(crate::capture::served(&f.home), [f.main()]);
+}
+
+#[test]
+fn the_held_run_seats_are_listed_apart_for_each_running_server() {
+    let s = served();
+    let transcript = s.f.projects().join("other.jsonl");
+    std::fs::write(&transcript, line(1, None)).unwrap();
+    s.f.bind("other", &transcript, HARNESS + 1);
+    let mut other = s.f.running(Some(HARNESS + 1), None);
+    other.bind();
+    other.poll();
+
+    let mut held = held_run_seats(&s.f.home);
+
+    held.sort();
+    let mut want = vec![held_by(&s.running), held_by(&other)];
+    want.sort();
+    assert_eq!(held, want);
+    assert!(want.iter().all(|seats| seats.len() == 1), "{want:?}");
 }
 
 #[test]
@@ -338,13 +357,13 @@ fn a_start_marker_that_could_not_be_written_is_counted_once_and_written_at_a_lat
     running.bind();
     running.poll();
     running.poll();
-    assert_eq!(held_run_seats(&f.home), []);
+    assert!(held_run_seats(&f.home).is_empty());
     assert_eq!(f.counted(), ["start_marker_unwritten"], "counted once");
 
     std::fs::remove_file(&markers).unwrap();
     running.poll();
 
-    assert_eq!(held_run_seats(&f.home), held_by(&running));
+    assert_eq!(held_run_seats(&f.home), [held_by(&running)]);
     assert_eq!(crate::capture::served(&f.home), [f.main()]);
     assert_eq!(f.counted().len(), 1);
 }

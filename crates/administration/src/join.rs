@@ -416,13 +416,13 @@ pub fn newest_personal_room_seat(
     store: &Store,
     node: ThisNode,
     writers: &[WriterId],
-) -> Result<Option<SeatId>, AdminError> {
+) -> Result<Option<StoredSeat>, AdminError> {
     for writer in writers.iter().rev() {
         let seat = store.seat(*writer)?;
         let run_seat =
             seat.filter(|s| s.room == node.personal_room && node.certified(s, SeatKind::Run));
-        if let Some(seat) = run_seat {
-            return Ok(Some(seat.seat));
+        if run_seat.is_some() {
+            return Ok(run_seat);
         }
     }
 
