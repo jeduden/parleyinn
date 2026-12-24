@@ -64,22 +64,29 @@ classical object has to stay readable.
 ## Approval
 
 `@jeduden` is the stakeholder and the named security reviewer. They
-approved this record on 23 December 2026, in a [PR comment][ok]. The
-comment names ADR-2612220800. That was this record's id until earlier
-that day. Another record on main has it. The text approved is that of
-commit 669a5e1aeeffeaff0a4a679631f7ebbbf33caff1, the pull request's
-head when the comment was posted.
+approved this record on 23 December 2026 at 20:03 UTC, in a [comment][ok]
+on the pull request that brings it. The text approved is that of commit
+669a5e1aeeffeaff0a4a679631f7ebbbf33caff1, the pull request's head at that
+time.
 
-PRV-19 and ENG-29's list land as that commit has them. Each gained one
-sentence since, which points to this record. A merge of main brought
-ENG-29's words on consent (ADR-2612222200). Apart from merges of main,
-these also changed since:
+The comment calls this record ADR-2612220800. That was its id until 11:18
+UTC that day, when it gave the id up to a record on MessagePack. That
+record had landed on main at 10:26 UTC, already accepted, and ENG-29 asks
+no approval of it. So the comment, on this pull request, approves this
+record.
 
-- this record's status, its summary and this section;
-- ENG-42 now says what a line of the device key list holds, and its
-  scenario has a step for it;
-- ENG-43's scenario names that list;
-- the domain model words the composite seat key's exception inside the
-  definition of a composite, and shortens that page's summary.
+Of what ENG-29 guards, this change touches PRV-19 and ENG-29 itself.
+Both land as that commit has them, but for one sentence each that points
+to this record, and for ENG-29's words on consent. Those words came with
+a merge of main. The same reviewer approved them in ADR-2612222200.
+
+What else changed since that commit is text ENG-29 does not guard:
+
+- ENG-42 and ENG-44 say what PRV-19 asks of the device key list and of
+  `parinn result-receipt check`, and their scenarios and ENG-43's follow;
+- PRV-19's scenario follows its text more closely, and also checks what
+  trust in a seat key rests on and that the seat key alone adds no key;
+- the domain model counts a line of that list without its ML-DSA-87 key
+  as Ed25519-only, and words the definition of a composite anew.
 
 [ok]: https://github.com/jeduden/parleyinn/pull/286#issuecomment-8006947720
