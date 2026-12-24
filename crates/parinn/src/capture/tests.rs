@@ -705,7 +705,7 @@ fn a_refusal_a_hold_and_a_release_of_repeated_lines_are_counted_by_the_live_inge
     )
     .unwrap();
     ingested.refused = 2;
-    ingested.copies = 1;
+    ingested.recall_results_refused = 1;
     ingested.hold_started = true;
     ingested.released = 1;
 

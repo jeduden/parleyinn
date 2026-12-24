@@ -118,7 +118,7 @@ fn purged_lines(ingested: &ingest::Ingested) -> [(usize, Occurrence<'_>); 3] {
             ),
         ),
         (
-            ingested.copies,
+            ingested.recall_results_refused,
             keyed(
                 Kind::Rejected,
                 Counter::RepeatOfPurgedRefused,

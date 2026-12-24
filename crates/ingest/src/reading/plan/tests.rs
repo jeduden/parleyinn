@@ -290,6 +290,7 @@ fn a_background_end_line_notes_the_call_it_ends_and_one_that_does_not_read_is_dr
     plan.ending(&json!({"type": "user"}), &redactor());
 
     assert_eq!(plan.completions, [(1, "toolu_9".to_owned())]);
-    assert_eq!(plan.drifts.len(), 1, "{:?}", plan.drifts);
-    assert!(plan.drifts[0].contains("2.1.296"), "{:?}", plan.drifts);
+    let drifts = plan.found.tally(None).drifts;
+    assert_eq!(drifts.len(), 1, "{drifts:?}");
+    assert!(drifts[0].contains("2.1.296"), "{drifts:?}");
 }

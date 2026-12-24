@@ -325,7 +325,7 @@ fn a_repeated_line_refers_through_a_repeat_reference_when_a_generation_compares(
 
 /// A recorded Claude Code 2.1.296 line typed at the harness's input,
 /// carrying `text` as its prompt `prompt_id` marked `source`.
-fn typed(text: &str, prompt_id: &str, source: &str) -> String {
+pub(super) fn typed(text: &str, prompt_id: &str, source: &str) -> String {
     let recorded = std::fs::read_to_string(
         testkit::repo_root()
             .join("testdata/claude-code/2.1.296/transcripts/rewind/1-before-rewind.jsonl"),
@@ -364,7 +364,7 @@ fn observation(hook: &str, session: &str) -> store::Observation {
 
 /// Holds, in `home`'s store, a `SessionStart` hook observation of
 /// `session` that read its process ancestry, nested or not.
-fn observe_start(home: &Home, session: &str, nested: bool) {
+pub(super) fn observe_start(home: &Home, session: &str, nested: bool) {
     home.create().unwrap();
     let mut store = Store::open(&home.store()).unwrap();
     let mut start = observation("SessionStart", session);
@@ -374,7 +374,13 @@ fn observe_start(home: &Home, session: &str, nested: bool) {
 
 /// Holds a `UserPromptSubmit` hook observation of `session` for the
 /// prompt `prompt_id` committing to `text`.
-fn observe_prompt(home: &Home, session: &str, prompt_id: &str, text: &str, attended: bool) {
+pub(super) fn observe_prompt(
+    home: &Home,
+    session: &str,
+    prompt_id: &str,
+    text: &str,
+    attended: bool,
+) {
     let mut store = Store::open(&home.store()).unwrap();
     let mut prompt = observation("UserPromptSubmit", session);
     prompt.prompt_id = Some(prompt_id.to_owned());
@@ -555,11 +561,17 @@ fn a_fork_observation_the_store_holds_names_a_harness_fork() {
 #[test]
 fn only_a_position_another_ingest_moved_or_a_plan_a_purge_overtook_is_read_again() {
     let moved = || store::StoreError::PositionMoved { source: 1 };
+    let dir = TempDir::new().unwrap();
+    let read = ingest_path(
+        &home(&dir),
+        &transcript(&dir, "x\n"),
+        &redactor(),
+        &mut OsEntropy,
+    );
     let partial = IngestError::Partial {
-        writer: WriterId::derive(&[1; 32]),
-        landed: 1,
+        report: Box::new(read.unwrap()),
         lines: 2,
-        source: moved(),
+        source: Box::new(IngestError::Store(moved())),
     };
 
     assert!(IngestError::Store(moved()).position_moved());

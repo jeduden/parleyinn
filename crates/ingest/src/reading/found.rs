@@ -1,0 +1,107 @@
+//! What an ingest finds of the lines it reads, line by line. Its report
+//! counts what it found up to the last line it recorded, so an ingest
+//! cut short part way reports that much, and the read that goes on from
+//! there the rest: each finding once (I6).
+
+use std::collections::BTreeSet;
+
+use record::id::WriterId;
+
+/// Something found of a line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum Found {
+    /// Refused: its `uuid` names a purged event (REC-04).
+    Refused,
+    /// Refused: its recall result names a purged event (SEC-31).
+    RecallResultRefused,
+    /// Recorded with no kept `uuid` and the byte length of a purged line
+    /// kept without one: unchecked against purged lines (REC-07).
+    Unchecked,
+    /// Recorded as its own event though another transcript's repeats it
+    /// (REC-04).
+    WitnessedRepeat,
+    /// Released from a hold into its own run's writer.
+    Released,
+    /// Recorded as a repeat reference.
+    Reference,
+    /// The owner of the line it repeats and the run that repeats it, no
+    /// fork observation having chosen that owner.
+    Chosen(WriterId, WriterId),
+    /// It repeats a `uuid` with other content.
+    Conflict,
+    /// The rule of a redaction made in it.
+    Redaction(String),
+    /// Its redaction scan limit was reached (I9).
+    ScanLimited,
+    /// Stored as an `unparsed` event (REC-05).
+    Unparsed,
+    /// What an audit entry says of its format drift (REC-26).
+    Drift(String),
+}
+
+/// How often each was found.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(super) struct Tally {
+    pub(super) refused: usize,
+    pub(super) recall_results_refused: usize,
+    pub(super) unchecked: usize,
+    pub(super) witnessed_repeats: usize,
+    pub(super) released: usize,
+    pub(super) references: usize,
+    pub(super) chosen: BTreeSet<(WriterId, WriterId)>,
+    pub(super) conflicts: usize,
+    pub(super) redactions: Vec<String>,
+    pub(super) scan_limited: usize,
+    pub(super) unparsed: usize,
+    pub(super) drifts: Vec<String>,
+}
+
+impl Tally {
+    fn add(&mut self, found: Found) {
+        match found {
+            Found::Refused => self.refused += 1,
+            Found::RecallResultRefused => self.recall_results_refused += 1,
+            Found::Unchecked => self.unchecked += 1,
+            Found::WitnessedRepeat => self.witnessed_repeats += 1,
+            Found::Released => self.released += 1,
+            Found::Reference => self.references += 1,
+            Found::Chosen(owner, repeating) => {
+                self.chosen.insert((owner, repeating));
+            }
+            Found::Conflict => self.conflicts += 1,
+            Found::Redaction(rule) => self.redactions.push(rule),
+            Found::ScanLimited => self.scan_limited += 1,
+            Found::Unparsed => self.unparsed += 1,
+            Found::Drift(said) => self.drifts.push(said),
+        }
+    }
+}
+
+/// What was found, each beside how many events were planned before its
+/// line.
+#[derive(Debug, Default)]
+pub(super) struct Findings(Vec<(usize, Found)>);
+
+impl Findings {
+    /// Adds `found` of a line planned after `before` events.
+    pub(super) fn add(&mut self, before: usize, found: Found) {
+        self.0.push((before, found));
+    }
+
+    /// What was found of the lines the ingest passed: every one, or,
+    /// with `landed`, those up to the last of the `landed` events it
+    /// recorded before it was cut short.
+    pub(super) fn tally(self, landed: Option<usize>) -> Tally {
+        let mut tally = Tally::default();
+        for (before, found) in self.0 {
+            if landed.is_none_or(|landed| before < landed) {
+                tally.add(found);
+            }
+        }
+
+        tally
+    }
+}
+
+#[cfg(test)]
+mod tests;

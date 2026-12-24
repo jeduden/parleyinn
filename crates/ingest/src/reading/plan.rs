@@ -19,6 +19,7 @@ use serde_json::{Value, json};
 use store::{NewEvent, Place, Source, Store};
 use transcript::shape::Shapes;
 
+use super::found::{Findings, Found};
 use super::{Named, Runs, with_causes};
 use crate::completion::{self, Ending};
 use crate::prompt::{self, Outcome, PromptLine};
@@ -49,42 +50,20 @@ pub(super) struct Plan {
     pub(super) ends: Vec<(WriterId, bool, u64)>,
     /// Whether an ingest marker holds the line after the last.
     pub(super) hold: bool,
-    pub(super) released: usize,
-    pub(super) references: usize,
-    pub(super) conflicts: usize,
-    /// How many lines were refused: their `uuid` names a purged event
-    /// (REC-04).
-    pub(super) refused: usize,
-    /// How many lines were refused: their recall result names a purged
-    /// event (SEC-31).
-    pub(super) copies: usize,
+    /// What was found of each line, for the report.
+    pub(super) found: Findings,
     /// The positions, lengths and harness UUIDs of those refused copies,
     /// whose bytes the consumed-prefix hash takes as zeros (SEC-31).
     pub(super) refused_places: Vec<Place>,
     /// The line number and end offset of the last line refused, so the
     /// ingest position moves past a refusal no recorded line follows.
     pub(super) refused_to: Option<(u64, u64)>,
-    /// How many lines were recorded with no kept `uuid` and the byte
-    /// length of a purged line kept without one: unchecked against
-    /// purged lines (REC-07).
-    pub(super) unchecked: usize,
-    /// Each (owner, repeating) pair of writers whose repeat owner no
-    /// fork observation chose.
-    pub(super) chosen: BTreeSet<(WriterId, WriterId)>,
-    pub(super) redactions: Vec<String>,
-    /// How many lines' redaction scan limit was reached (I9).
-    pub(super) scan_limited: usize,
-    pub(super) unparsed: usize,
-    pub(super) drifts: Vec<String>,
     /// Each prompt line's event, by its index, with its `prompt_id` and
     /// what became of the prompt commitment it names (PRV-08).
     pub(super) prompts: Vec<(usize, String, Outcome)>,
     /// Each background-end line's event, by its index, with the tool-use
     /// id its opening field names (REC-28).
     pub(super) completions: Vec<(usize, String)>,
-    /// How many witnessed lines repeating another transcript's event
-    /// were recorded as their own (REC-04).
-    pub(super) witnessed_repeats: usize,
     /// The transcripts of the directory that could not be read to learn
     /// the `uuid`s they hold, by redacted name, with why (I6).
     pub(super) unread: Vec<crate::UnreadSource>,
@@ -98,17 +77,18 @@ impl Plan {
     fn ending(&mut self, parsed: &Value, redactor: &Redactor) {
         match Ending::of(parsed) {
             Some(Ending::Ended(id)) => self.completions.push((self.events.len() - 1, id)),
-            Some(Ending::Drift) => self
-                .drifts
-                .push(completion::drift(parsed).describe(&|t| redactor.redact_text(t).text)),
+            Some(Ending::Drift) => {
+                let drift = completion::drift(parsed).describe(&|t| redactor.redact_text(t).text);
+                self.found.add(self.events.len() - 1, Found::Drift(drift));
+            }
             None => {}
         }
     }
 
-    /// How many events it appends to each writer.
-    pub(super) fn events_by_writer(&self) -> BTreeMap<WriterId, usize> {
+    /// How many of its first `landed` events each writer takes.
+    pub(super) fn events_by_writer(&self, landed: usize) -> BTreeMap<WriterId, usize> {
         let mut out = BTreeMap::new();
-        for (writer, _, _) in &self.ends {
+        for (writer, _, _) in self.ends.iter().take(landed) {
             *out.entry(*writer).or_insert(0) += 1;
         }
         out
@@ -140,8 +120,9 @@ pub(super) struct Planner<'a> {
     used: BTreeSet<(String, String)>,
     /// Whether the MCP server ingests live, its lines witnessed.
     live: bool,
-    /// How many witnessed lines repeat another transcript's event.
-    witnessed_repeats: usize,
+    /// Whether the last line decided, a witnessed one, repeats another
+    /// transcript's event and is recorded as its own (REC-04).
+    witnessed_repeat: bool,
 }
 
 impl<'a> Planner<'a> {
@@ -171,7 +152,7 @@ impl<'a> Planner<'a> {
             others,
             used: BTreeSet::new(),
             live: runs.live(),
-            witnessed_repeats: 0,
+            witnessed_repeat: false,
         })
     }
 
@@ -203,12 +184,9 @@ impl<'a> Planner<'a> {
                 plan.hold = true;
                 break;
             }
-            if matches!(decision, Decision::Refused | Decision::Copy) {
-                if decision == Decision::Copy {
-                    plan.copies += 1;
-                } else {
-                    plan.refused += 1;
-                }
+            let before = plan.events.len();
+            if let Some(refused) = refusal(&decision) {
+                plan.found.add(before, refused);
                 plan.refused_places.push(Place {
                     line: i as u64 + 1,
                     offset: line.offset,
@@ -218,7 +196,12 @@ impl<'a> Planner<'a> {
                 plan.refused_to = Some((i as u64 + 1, line.end));
                 continue;
             }
-            plan.unchecked += usize::from(self.unchecked(line, &read.parsed[i], read.redactor));
+            if self.unchecked(line, &read.parsed[i], read.redactor) {
+                plan.found.add(before, Found::Unchecked);
+            }
+            if std::mem::take(&mut self.witnessed_repeat) {
+                plan.found.add(before, Found::WitnessedRepeat);
+            }
             let user = matches!(classified, Classified::Line(Provenance::User, _));
             let referenced = matches!(decision, Decision::Reference { .. });
             let prompt = self.prompt(store, &read.parsed[i], &key, user, &decision, &read)?;
@@ -237,7 +220,6 @@ impl<'a> Planner<'a> {
                 plan.ending(&read.parsed[i], read.redactor);
             }
         }
-        plan.witnessed_repeats = self.witnessed_repeats;
         plan.unread = self.unread(read.redactor);
 
         Ok(plan)
@@ -288,7 +270,7 @@ impl<'a> Planner<'a> {
         redacted: &str,
     ) -> Result<Decision, IngestError> {
         if copies_purged(store, redacted)? {
-            return Ok(Decision::Copy);
+            return Ok(Decision::RecallResultRefused);
         }
         let Some(uuid) = line["uuid"].as_str() else {
             return Ok(Decision::Own);
@@ -347,7 +329,7 @@ impl<'a> Planner<'a> {
             if purged {
                 return Ok(Decision::Refused);
             }
-            self.witnessed_repeats += 1;
+            self.witnessed_repeat = true;
             return Ok(Decision::Own);
         }
         let fork = self.inputs.forks.contains(&key.harness_session);
@@ -362,7 +344,7 @@ impl<'a> Planner<'a> {
         let decision = repeat::decide(&facts, redacted);
         // A fork's line recorded at once, though another transcript
         // holds its `uuid`, is counted for the caller to audit.
-        self.witnessed_repeats += usize::from(repeated && decision == Decision::Own);
+        self.witnessed_repeat = repeated && decision == Decision::Own;
 
         Ok(decision)
     }
@@ -419,6 +401,16 @@ impl<'a> Planner<'a> {
         let (named, inputs) = (self.named, self.inputs);
         self.siblings
             .get_or_insert_with(|| sibling_uuids(&named.directory, &named.path, &inputs.served))
+    }
+}
+
+/// What the report counts a line refused by `decision` as; none for a
+/// line recorded or held.
+fn refusal(decision: &Decision) -> Option<Found> {
+    match decision {
+        Decision::Refused => Some(Found::Refused),
+        Decision::RecallResultRefused => Some(Found::RecallResultRefused),
+        _ => None,
     }
 }
 
@@ -549,15 +541,16 @@ impl Plan {
             limited.set(limited.get() + usize::from(redacted.limited));
             redacted.text
         };
+        let mut found = Vec::new();
         let (kind, provenance, drift) = match classified {
             Classified::Unparsed(drift) => {
-                self.unparsed += 1;
+                found.push(Found::Unparsed);
                 (EventKind::UnparsedLine, Provenance::Unparsed, drift)
             }
             Classified::Line(provenance, drift) => (EventKind::TranscriptLine, provenance, drift),
         };
-        self.drifts.extend(drift.map(|d| d.describe(&describe)));
-        self.scan_limited += limited.get();
+        found.extend(drift.map(|d| Found::Drift(d.describe(&describe))));
+        found.extend((0..limited.get()).map(|_| Found::ScanLimited));
         let end = turn_end(at.parsed) || provenance == Provenance::SubagentResult;
         let (kind, provenance, content) = match decision {
             Decision::Reference {
@@ -565,22 +558,26 @@ impl Plan {
                 provenance,
                 rule,
             } => {
-                self.references += 1;
+                found.push(Found::Reference);
                 if rule == Rule::FirstRecorded {
-                    self.chosen.insert((owner.writer, at.writer));
+                    found.push(Found::Chosen(owner.writer, at.writer));
                 }
                 let content = json!({"line": at.number, "repeats": owner.to_string()});
                 (EventKind::RepeatReference, provenance, content)
             }
             other => {
-                self.conflicts += usize::from(other == Decision::Conflict);
-                self.released += usize::from(other == Decision::Released);
+                found.extend((other == Decision::Conflict).then_some(Found::Conflict));
+                found.extend((other == Decision::Released).then_some(Found::Released));
                 let content = content(at.number, &redacted.text, redacted.rules.len());
-                self.redactions.extend(redacted.rules);
-                self.scan_limited += usize::from(redacted.limited);
+                found.extend(redacted.rules.into_iter().map(Found::Redaction));
+                found.extend(redacted.limited.then_some(Found::ScanLimited));
                 (kind, provenance, content)
             }
         };
+        let before = self.events.len();
+        for found in found {
+            self.found.add(before, found);
+        }
         self.events.push(NewEvent {
             kind,
             provenance,

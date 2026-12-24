@@ -1,4 +1,4 @@
-use crate::tests::{DEV, Process, audited};
+use crate::tests::{DEV, Process, audited, store_sql};
 
 /// What an ingest of a one-line transcript found.
 fn ingested(p: &Process) -> ingest::Ingested {
@@ -175,4 +175,26 @@ fn a_sibling_transcript_the_audit_log_cannot_take_is_said_on_stderr() {
         text.contains("parinn ingest: audit the transcript source: "),
         "{text}"
     );
+}
+
+/// What an ingest recorded before it failed is audited: the next one
+/// goes on past it (I6).
+#[test]
+fn what_an_ingest_that_failed_part_way_recorded_is_audited() {
+    let p = Process::new();
+    p.invoke(&["ingest", "--path", &p.transcript("a\n")], &DEV);
+    store_sql(
+        &p,
+        "CREATE TRIGGER refusing BEFORE INSERT ON events WHEN NEW.seq = 120
+         BEGIN SELECT RAISE(ABORT, 'refused'); END",
+    );
+    let lines: String = (2..=150).map(|n| format!("{{\"n\":{n}}}\n")).collect();
+    let path = p.transcript(&format!("{{\"t\":\"AKIAABCDEFGHIJKLMNOP\"}}\n{lines}"));
+
+    let (code, _, err) = p.invoke(&["ingest", "--path", &path], &DEV);
+
+    assert_eq!(code, crate::EXIT_FAILURE, "{err}");
+    assert!(err.contains("recorded 100 of 150 lines"), "{err}");
+    let counts = ["redactions", "new_transcript_generation"].map(|c| counted(&p, c));
+    assert_eq!(counts, [1, 1], "{err}");
 }

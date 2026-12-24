@@ -40,7 +40,10 @@ pub mod prompt;
 pub mod read;
 mod reading;
 pub mod repeat;
+mod report;
 pub mod run;
+
+pub use report::{Ingested, RunReport, UnreadSource};
 
 /// The harness's bookkeeping lines, as the transcript parser tells them
 /// apart: what reads a run's tool calls from the record skips them.
@@ -55,120 +58,9 @@ use administration::AdminError;
 use administration::home::Home;
 use key::KeyError;
 use key::random::Entropy;
-use record::id::{RoomId, SeatId, WriterId};
 use redaction::Redactor;
 use serde_json::{Value, json};
 use store::StoreError;
-
-/// One run an ingest read lines of (REC-02).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RunReport {
-    /// Its ingest seat's writer.
-    pub writer: WriterId,
-    pub seat: SeatId,
-    /// The harness's agent id; none for a harness session's main run.
-    pub agent_id: Option<String>,
-    /// The run its parent link ties a subagent's run to: the main run of
-    /// its harness session, when that is known.
-    pub parent: Option<WriterId>,
-    /// How many events this ingest appended to it.
-    pub events: usize,
-}
-
-/// A transcript of the directory an ingest could not read while it
-/// learned which `uuid`s the directory's other transcripts hold, so a
-/// repeated line may have been recorded as its own (I6, I9).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct UnreadSource {
-    /// Its file name without the extension, redacted as a line is; the
-    /// directory's own name when the directory could not be listed.
-    pub name: String,
-    /// Why, with each cause behind it.
-    pub why: String,
-}
-
-/// What one ingest recorded.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Ingested {
-    /// The writer of the transcript's own run: that of its first entry.
-    pub writer: WriterId,
-    pub seat: SeatId,
-    /// The personal room its runs' seats are in.
-    pub room: RoomId,
-    /// Each run this ingest appended to, the transcript's own first.
-    pub runs: Vec<RunReport>,
-    /// How many events it appended, repeat references among them.
-    pub events: usize,
-    /// The transcript generation it read (REC-07).
-    pub generation: u64,
-    /// Whether it started that generation over an earlier one.
-    pub new_generation: bool,
-    /// Whether an ingest marker now holds repeated lines (REC-04).
-    pub held: bool,
-    /// Whether that hold began with this ingest.
-    pub hold_started: bool,
-    /// How many lines a hold released into their own run's writer.
-    pub released: usize,
-    /// How many repeat references it recorded.
-    pub references: usize,
-    /// How many lines repeat a `uuid` with other content.
-    pub conflicts: usize,
-    /// How many repeat owner events it recorded in the device seat.
-    pub owners_chosen: usize,
-    /// The rule of each redaction made, line by line.
-    pub redactions: Vec<String>,
-    /// How many lines' redaction scan limit was reached before the text
-    /// beside the last match was scanned again, so a secret that match
-    /// hid may stand in the record (SEC-08, I9); no redaction is
-    /// counted for it.
-    pub scan_limited: usize,
-    /// How many lines it stored as `unparsed` events (REC-05).
-    pub unparsed: usize,
-    /// What an audit entry says of each format drift (REC-26), line by
-    /// line: plain names only, each passed through the redactor.
-    pub drifts: Vec<String>,
-    /// The transcript's path redacted the way its lines were, the
-    /// harness account identifiers it taught among the rules: the path
-    /// as it may be logged (SEC-08).
-    pub redacted_path: String,
-    /// The transcript's file name without its extension, redacted the
-    /// same way: what an audit entry names it by.
-    pub name: String,
-    /// How many hook observations it appended (REC-19).
-    pub observations: usize,
-    /// How many prompt lines matched their prompt commitment (PRV-08).
-    pub matched: usize,
-    /// How many prompt lines carried a `prompt_id` already used up.
-    pub prompt_conflicts: usize,
-    /// How many matched prompt lines' hook handlers found no attended
-    /// mark in deployment mode `interactive` (PRV-04).
-    pub not_attended: usize,
-    /// How many witnessed lines repeating another transcript's event
-    /// were recorded as their own, never repeat references (REC-04).
-    pub witnessed_repeats: usize,
-    /// The transcripts of the directory it could not read to learn their
-    /// `uuid`s (I6): the caller counts and audits each; the ingest went
-    /// on without them.
-    pub unread_sources: Vec<UnreadSource>,
-    /// How many lines were refused, their `uuid` naming a purged event
-    /// (REC-04).
-    pub refused: usize,
-    /// How many lines were refused, their recall result naming a purged
-    /// event (SEC-31).
-    pub copies: usize,
-    /// How many lines were recorded with no kept `uuid` and the byte
-    /// length of a purged line kept without one, so unchecked against
-    /// purged lines (REC-07): the caller audits each.
-    pub unchecked: usize,
-    /// The events the search index leaves out that no ingest has
-    /// reported yet (REC-11, I6): the caller audits each, then notes it
-    /// with `Store::mark_search_index_gaps_reported`.
-    pub index_gaps: Vec<store::IndexGap>,
-    /// Why the lookup of `index_gaps` failed, when it did: the ingest
-    /// recorded its events all the same, and the caller counts and says
-    /// the failure (I6).
-    pub index_gaps_unread: Option<String>,
-}
 
 /// Why an ingest recorded nothing, or stopped part way.
 #[derive(Debug)]
@@ -195,14 +87,13 @@ pub enum IngestError {
     Admin(AdminError),
     /// The store failed.
     Store(StoreError),
-    /// The store failed after `landed` of the `lines` lines read were
-    /// recorded, the last in `writer`'s log; those stay, and the ingest
-    /// position stands after them.
+    /// The ingest stopped once it had begun to record the `lines` lines
+    /// it read: what `report` counts stays, and the ingest position
+    /// stands after it. The caller audits that report as any other (I6).
     Partial {
-        writer: WriterId,
-        landed: usize,
+        report: Box<Ingested>,
         lines: usize,
-        source: StoreError,
+        source: Box<IngestError>,
     },
     /// A live ingest left the rewritten transcript source shown as
     /// `name` waiting for `parinn ingest`: a purge erased a line of it
@@ -227,13 +118,13 @@ impl fmt::Display for IngestError {
             Self::Admin(e) => write!(f, "{e}"),
             Self::Store(e) => write!(f, "{e}"),
             Self::Partial {
-                writer,
-                landed,
+                report,
                 lines,
                 source,
             } => write!(
                 f,
-                "writer {writer} recorded {landed} of {lines} lines before the store failed: {source}"
+                "writer {} recorded {} of {lines} lines before the ingest stopped: {source}",
+                report.writer, report.events
             ),
             Self::Waits { name } => write!(
                 f,
@@ -250,7 +141,8 @@ impl std::error::Error for IngestError {
             Self::Redaction(e) => Some(e),
             Self::Key(e) => Some(e),
             Self::Admin(e) => Some(e),
-            Self::Store(e) | Self::Partial { source: e, .. } => Some(e),
+            Self::Store(e) => Some(e),
+            Self::Partial { source, .. } => Some(&**source),
             Self::NotUtf8(_) | Self::Empty(_) | Self::Waits { .. } => None,
         }
     }
@@ -320,15 +212,17 @@ pub fn ingest_path(
 /// transcript names, each appended to its run's writer. A writer closes
 /// a segment at each turn end and subagent end the transcript records,
 /// and at the end of what this ingest appends to it (REC-19). When the
-/// MCP server ingesting the same source live got ahead of an append, the
-/// source is read again from where it left off, up to [`ATTEMPTS`]
-/// times; the report is the last read's (REC-06).
+/// MCP server ingesting the same source live got ahead of an append, or
+/// a purge did, the source is read again from where it left off, up to
+/// [`ATTEMPTS`] times; the report counts what each read recorded
+/// (REC-06, SEC-31).
 ///
 /// # Errors
 ///
 /// Fails when the transcript cannot be read, is not UTF-8 or holds no
 /// line, or when an identifier cannot be redacted, or the random
-/// source, the home, the node or the store fails.
+/// source, the home, the node or the store fails: with
+/// [`IngestError::Partial`] once a read had begun to record.
 pub fn ingest_with(
     home: &Home,
     path: &Path,
@@ -337,9 +231,14 @@ pub fn ingest_with(
     entropy: &mut dyn Entropy,
 ) -> Result<Ingested, IngestError> {
     let mut attempt = 1;
+    let mut cut = None;
     loop {
-        match ingest_once(home, path, redactor, inputs, entropy) {
-            Err(e) if e.position_moved() && attempt < ATTEMPTS => attempt += 1,
+        let read = ingest_once(home, path, redactor, inputs, entropy);
+        match report::joined(cut.take(), read) {
+            Err(e) if e.position_moved() && attempt < ATTEMPTS => {
+                attempt += 1;
+                cut = report::Cut::of(e);
+            }
             done => return done,
         }
     }
@@ -355,7 +254,8 @@ impl IngestError {
     #[must_use]
     pub fn position_moved(&self) -> bool {
         match self {
-            Self::Store(source) | Self::Partial { source, .. } => source.moved(),
+            Self::Store(source) => source.moved(),
+            Self::Partial { source, .. } => source.position_moved(),
             _ => false,
         }
     }

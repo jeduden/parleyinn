@@ -72,41 +72,6 @@ fn a_transaction_holds_at_most_a_batch() {
 }
 
 #[test]
-fn a_source_continues_while_its_consumed_prefix_stands_its_purged_lines_zeroed() {
-    let mut source = Source {
-        id: 1,
-        path: "/t/a.jsonl".to_owned(),
-        generation: 1,
-        directory: "/t".to_owned(),
-        position: Position {
-            offset: 2,
-            prefix: Digest::of(&[b"ab"]),
-            lines: 1,
-            seen: 2,
-        },
-        purged: Vec::new(),
-        held_since: None,
-        lost: false,
-        marked_at: 0,
-    };
-
-    assert!(continues(&source, b"abc"));
-    assert!(!continues(&source, b"xbc"));
-    assert!(!continues(&source, b"a"));
-    assert_eq!(as_index(3), 3);
-
-    // A purge zeroed the bytes of the second line: the file still holds
-    // them, and they count as zeros.
-    source.purged = vec![store::source::Span {
-        offset: 1,
-        length: 1,
-    }];
-    source.position.prefix = Digest::of(&[b"a\0"]);
-    assert!(continues(&source, b"abc"));
-    assert!(!continues(&source, b"xbc"));
-}
-
-#[test]
 fn a_run_whose_writer_has_no_seat_is_corrupt() {
     let err = no_seat(writer(1));
 
@@ -344,7 +309,7 @@ fn a_recall_result_naming_a_purged_event_is_refused_and_one_naming_a_held_one_re
     let read = crate::ingest_path(&home, &later, &redactor(), &mut OsEntropy).unwrap();
 
     assert_eq!(
-        (read.copies, read.refused, read.events),
+        (read.recall_results_refused, read.refused, read.events),
         (2, 0, 1),
         "{read:?}"
     );
@@ -394,7 +359,11 @@ fn a_recall_result_planned_before_a_purge_is_read_again_and_refused() {
 
     let read = ingest("raced.jsonl", &mut racing);
 
-    assert_eq!((read.copies, read.events), (1, 0), "{read:?}");
+    assert_eq!(
+        (read.recall_results_refused, read.events),
+        (1, 0),
+        "{read:?}"
+    );
     let store = Store::open(&home.store()).unwrap();
     assert_eq!(store.log(read.writer).unwrap(), []);
 }

@@ -438,8 +438,13 @@ impl Running {
     /// Audits an ingest that failed: a link swapped in for a transcript
     /// is refused; one another ingest got ahead of, or not written yet,
     /// is read again next time; a rewritten one that waits for `parinn
-    /// ingest` is audited once until it is ingested again (REC-07).
+    /// ingest` is audited once until it is ingested again (REC-07). What
+    /// one stopped part way recorded is audited first: the next read goes
+    /// on past it (I6).
     fn failed(&mut self, path: &Path, e: &IngestError) {
+        if let IngestError::Partial { report, .. } = e {
+            self.audit_ingested(report);
+        }
         match e {
             e if e.position_moved() => {}
             IngestError::Read { source, .. } if source.kind() == io::ErrorKind::NotFound => {}
@@ -551,7 +556,7 @@ impl Running {
                 &ingested.name,
             ));
         }
-        for _ in 0..ingested.copies {
+        for _ in 0..ingested.recall_results_refused {
             self.audit(&keyed(
                 Kind::Rejected,
                 Counter::RepeatOfPurgedRefused,

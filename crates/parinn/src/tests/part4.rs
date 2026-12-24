@@ -198,7 +198,7 @@ fn ingest_fails_on_a_store_the_node_cannot_be_found_in_and_audits_no_key_failure
 }
 
 /// Runs `statement` on the store in `p`'s home.
-pub(super) fn store_sql(p: &Process, statement: &str) {
+pub(crate) fn store_sql(p: &Process, statement: &str) {
     rusqlite::Connection::open(p.parinn_home().join("store.db"))
         .unwrap()
         .execute_batch(statement)

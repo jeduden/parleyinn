@@ -82,7 +82,7 @@ pub enum Decision {
     Refused,
     /// Not recorded: its recall result names a purged event, so it holds
     /// a copy of the erased content (SEC-31).
-    Copy,
+    RecallResultRefused,
 }
 
 /// What becomes of a line whose redacted text is `redacted`, given
