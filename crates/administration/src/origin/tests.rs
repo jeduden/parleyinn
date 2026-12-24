@@ -6,7 +6,11 @@ use crate::node::Node;
 use crate::node_identity::IdentitySource;
 use key::random::OsEntropy;
 use key::signing::SeatKey;
+use record::commitment::CommitmentKey;
+use record::event::Provenance;
 use record::id::RoomId;
+use serde_json::json;
+use store::NewEvent;
 use testkit::TempDir;
 
 fn home(dir: &TempDir) -> Home {
@@ -341,23 +345,28 @@ fn only_a_run_seat_of_this_node_s_is_a_run_of_its_own() {
 }
 
 #[test]
-fn a_loaded_key_set_refreshed_knows_a_run_seat_certified_since() {
+fn the_key_set_reads_of_the_device_seat_only_its_certificate_records() {
     let dir = TempDir::new().unwrap();
     let home = home(&dir);
     let mut store = Store::open(&home.store()).unwrap();
     let node = Node::open(&home, &mut store, &mut OsEntropy).unwrap();
-    let mut keys = KeySet::load(&store, &node.device().public()).unwrap();
-    let key = SeatKey::mint(&mut OsEntropy).unwrap();
-    let run = node
-        .certify_run_seat(&mut store, &key, &mut OsEntropy)
+    let ingest = node
+        .certify_ingest_seat(&home, &mut store, &mut OsEntropy)
         .unwrap();
-    assert_eq!(keys.origin_of(&run), Origin::Peer);
+    let run_end = NewEvent {
+        kind: EventKind::RunEnd,
+        provenance: Provenance::Structural,
+        content: json!({}),
+        commitment_key: CommitmentKey::from_bytes([1; 32]),
+        transcript_timestamp: None,
+    };
+    store.append(node.device_writer(), &[run_end]).unwrap();
+    // Whoever reads a run end now fails.
+    rusqlite::Connection::open(home.store())
+        .unwrap()
+        .execute("UPDATE events SET content = 'x' WHERE kind = 'run_end'", [])
+        .unwrap();
+    assert!(store.log(node.device_writer()).is_err());
 
-    keys.refresh(&store).unwrap();
-
-    assert_eq!(keys, KeySet::load(&store, &node.device().public()).unwrap());
-    assert_eq!(keys.origin_of(&run), Origin::Witnessed);
-    let mut none = KeySet::default();
-    none.refresh(&store).unwrap();
-    assert_eq!(none, KeySet::default());
+    assert_eq!(origin(&store, &node, ingest.writer), Origin::Ingested);
 }

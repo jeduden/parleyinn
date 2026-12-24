@@ -59,8 +59,6 @@ pub struct KeySet {
     /// The certificate records of each own device key's device seat, by
     /// the key's fingerprint: the certificate's digest and its writer.
     records: BTreeMap<Digest, BTreeSet<(String, String)>>,
-    /// The seq of the last event of the device seat's log read for them.
-    read: u64,
 }
 
 impl KeySet {
@@ -91,41 +89,19 @@ impl KeySet {
             replaced |= identity_change(first.as_ref())
                 .is_some_and(|change| change.replaces == fingerprint);
         }
-        let mut keys = Self {
-            device: device.filter(|_| !replaced),
-            records: BTreeMap::new(),
-            read: 0,
-        };
-        if keys.device.is_some() {
-            keys.records.insert(fingerprint, BTreeSet::new());
-            keys.refresh(store)?;
+        let mut records = BTreeMap::new();
+        let device = device.filter(|_| !replaced);
+        if let Some(writer) = device {
+            let mut held = BTreeSet::new();
+            store.visit_log(
+                writer,
+                &|kind, _| kind == EventKind::CertificateRecord,
+                &mut |event| held.extend(certificate_records(&[event])),
+            )?;
+            records.insert(fingerprint, held);
         }
 
-        Ok(keys)
-    }
-
-    /// Reads the certificate records the device seat gained since this
-    /// set was loaded or last refreshed, a page of its log at a time, so
-    /// a new run seat costs what was gained. A new device seat calls for
-    /// [`load`](Self::load).
-    ///
-    /// # Errors
-    ///
-    /// Fails when the store does.
-    pub fn refresh(&mut self, store: &Store) -> Result<(), StoreError> {
-        let Some(device) = self.device else {
-            return Ok(());
-        };
-        loop {
-            let events = store.events_after(device, self.read, 256)?;
-            let Some(last) = events.last() else {
-                return Ok(());
-            };
-            self.read = last.link.header.address.seq.get();
-            for records in self.records.values_mut() {
-                records.extend(certificate_records(&events));
-            }
-        }
+        Ok(Self { device, records })
     }
 
     /// The writer of the device seat of this node's key: the one whose
