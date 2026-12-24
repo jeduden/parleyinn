@@ -7,6 +7,9 @@ use crate::tests::{DEV, Process};
 use crate::{EXIT_FAILURE, EXIT_OK, EXIT_USAGE};
 use administration::home::Home;
 
+mod excluded;
+mod listing;
+
 fn args(list: &[&str]) -> impl Iterator<Item = String> {
     list.iter()
         .map(|s| (*s).to_owned())
@@ -37,18 +40,27 @@ fn candidate() -> Candidate {
     }
 }
 
+/// A node's `listed` pins, `qualifying` those that qualify, and its pin
+/// `candidates`, with nothing quarantined.
+fn unquarantined(listed: Vec<Pin>, qualifying: Vec<Pin>, candidates: Vec<Candidate>) -> Listed {
+    Listed {
+        pins: Pins { listed, qualifying },
+        candidates,
+        quarantined: BTreeSet::new(),
+    }
+}
+
+/// What `listed` writes, as JSON or not.
+fn written_by(listed: &Listed, as_json: bool) -> String {
+    let mut out = Vec::new();
+    listed.write(as_json, &mut out).unwrap();
+
+    String::from_utf8(out).unwrap()
+}
+
 #[test]
 fn a_listing_marks_each_candidate_assistant_and_untrusted() {
-    let mut out = Vec::new();
-    write_listing(
-        candidate().address.writer,
-        &[],
-        &[candidate()],
-        false,
-        &mut out,
-    )
-    .unwrap();
-    let shown = String::from_utf8(out).unwrap();
+    let shown = written_by(&unquarantined(vec![], vec![], vec![candidate()]), false);
 
     assert!(shown.starts_with("candidate "), "{shown}");
     assert!(
@@ -61,9 +73,7 @@ fn a_listing_marks_each_candidate_assistant_and_untrusted() {
 fn a_listing_shows_a_candidate_text_safe_for_a_terminal() {
     let mut c = candidate();
     c.text = "a\u{1b}[2Jb\nfake line\u{202E}".to_owned();
-    let mut out = Vec::new();
-    write_listing(candidate().address.writer, &[], &[c], false, &mut out).unwrap();
-    let shown = String::from_utf8(out).unwrap();
+    let shown = written_by(&unquarantined(vec![], vec![], vec![c]), false);
 
     assert!(
         shown.ends_with("assistant untrusted: a<U+001B>[2Jb<U+000A>fake line<U+202E>\n"),
@@ -118,16 +128,13 @@ fn add_refuses_what_it_cannot_read() {
 
 #[test]
 fn a_listing_names_each_pin_and_whether_it_qualifies() {
-    let mut out = Vec::new();
-    write_listing(
-        candidate().address.writer,
-        &[pin("constraint"), pin("fact")],
-        &[],
-        false,
-        &mut out,
-    )
-    .unwrap();
-    let shown = String::from_utf8(out).unwrap();
+    let fact = Pin {
+        seq: Seq::new(5).unwrap(),
+        current: Seq::new(5).unwrap(),
+        ..pin("fact")
+    };
+    let pins = vec![pin("constraint"), fact];
+    let shown = written_by(&unquarantined(pins, vec![pin("constraint")], vec![]), false);
 
     assert!(shown.contains("constraint 2 qualifying: Never push to main"));
     assert!(shown.contains("fact 2 not restoring: Never push to main"));
@@ -135,16 +142,9 @@ fn a_listing_names_each_pin_and_whether_it_qualifies() {
 
 #[test]
 fn a_json_listing_is_one_array() {
-    let mut out = Vec::new();
-    write_listing(
-        candidate().address.writer,
-        &[pin("constraint")],
-        &[candidate()],
-        true,
-        &mut out,
-    )
-    .unwrap();
-    let shown: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    let pins = vec![pin("constraint")];
+    let listed = unquarantined(pins.clone(), pins, vec![candidate()]);
+    let shown: serde_json::Value = serde_json::from_str(&written_by(&listed, true)).unwrap();
 
     assert_eq!(shown["pins"][0]["text"], "Never push to main");
     assert_eq!(shown["pins"][0]["qualifying"], true);

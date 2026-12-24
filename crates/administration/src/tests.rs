@@ -1,4 +1,25 @@
+use key::random::Entropy;
+
 use super::*;
+
+/// A random source that counts on from a start: each fill writes the next
+/// count into every byte, so what a start mints from it is the same in
+/// each test run.
+pub(crate) struct CountingFrom(pub(crate) u8);
+
+impl Entropy for CountingFrom {
+    fn fill(&mut self, out: &mut [u8]) -> Result<(), key::KeyError> {
+        self.0 = self.0.wrapping_add(1);
+        out.fill(self.0);
+
+        Ok(())
+    }
+}
+
+/// Where [`CountingFrom`] starts for a node's genesis start and for each
+/// node identity change after it, so that the writer id of each device
+/// seat is before that of the one it replaced.
+pub(crate) const STARTS: [u8; 4] = [3, 12, 35, 49];
 
 #[test]
 fn errors_explain_themselves_and_keep_their_cause() {

@@ -186,8 +186,8 @@ it.
 The `evaluate` job of [review.yml](../.github/workflows/review.yml) runs
 the cases of each reviewer component the pull request changes, on the
 model its front matter names, from the pull request's definition of it.
-The review job plans what changed with `review-eval plan`. The evaluate
-job runs after the review job, holds a read-only token and no write
+The review job writes the reviewer evaluation plan (`review-eval plan`).
+The evaluate job runs after it, holds a read-only token and no write
 permission, and ends before the job that holds the reviewer app's key.
 The review job's `review-run` starts each dispatched agent through the
 harness's own runner, so an agent in the review and in its cases gets
@@ -210,15 +210,15 @@ planned, and the weekly run covers every component. A component main already
 has is judged by main's cases; the pull request's cases judge only the
 components it adds, so a change cannot soften the cases that judge it.
 
-The one exception is the stakeholder's to make. The cases are a
-stakeholder path, so a pull request that changes one waits for the
-stakeholder's `/consent` (ENG-21). A case file that consent covers
-judges as the pull request has it: its changed text, a case it
-adds, and no case where it removes one. Without this a wrong case on
-main could never be corrected, since main's version would fail the
-change that corrects it. Every other case of the component stays
-main's. The plan sorts the case files that differ into the two lists
-and prints both, and the evaluation says which cases the consent moved.
+The one exception is the stakeholder's to make. The cases are a stakeholder
+path, so a change to one waits for the stakeholder's `/consent` (ENG-21). A case
+file that consent covers judges as the pull request has it: its changed text, a
+case it adds, and no case where it removes one. Without this a wrong case on
+main could never be corrected, since main's version would fail the change that
+corrects it. Every other case of the component stays main's. The plan sorts the
+case files that differ into two lists, and the evaluation says which cases the
+consent moved. A consent changes the plan, so a review reusing another's outcome
+(ENG-37) runs the cases again unless that one decided all under an equal plan.
 
 ### What bounds the evaluate job
 

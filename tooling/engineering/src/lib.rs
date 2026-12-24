@@ -39,6 +39,7 @@ pub mod review_consent;
 pub mod review_controls;
 pub mod review_evaluation;
 pub mod review_interdiff;
+pub mod review_kept_evaluation;
 pub mod review_languages;
 pub mod review_leak;
 pub mod review_limits;

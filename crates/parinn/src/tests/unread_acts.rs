@@ -8,12 +8,34 @@ use super::*;
 /// content in the payload store.
 pub(crate) fn with_a_large_act() -> Process {
     let p = Process::new();
+    take_a_large_act(&p);
+
+    p
+}
+
+fn take_a_large_act(p: &Process) {
     let reason = "x".repeat(9000);
     let add = ["quarantine", "add", "--run", "r", "--reason", &reason];
     let (code, _, err) = p.invoke(&add, &DEV);
     assert_eq!(code, EXIT_OK, "{err}");
+}
 
-    p
+/// A process whose node identity changed after a large act: the replaced
+/// device seat holds that act, which cannot be read back, and the node's
+/// own the pin at the address returned.
+pub(crate) fn with_an_unread_act_of_a_replaced_seat() -> (Process, String) {
+    let mut p = Process::new();
+    let id = p.dir.path().join("machine-id");
+    std::fs::write(&id, "first").unwrap();
+    p.node_identity = Some(id.clone());
+    take_a_large_act(&p);
+    std::fs::write(&id, "second").unwrap();
+    let (code, out, err) = p.invoke(&["pin", "add", "Never push to main"], &DEV);
+    assert_eq!(code, EXIT_OK, "{err}");
+    lose_payloads(&p);
+    let pin = out.trim().strip_prefix("pinned at ").unwrap().to_owned();
+
+    (p, pin)
 }
 
 /// Removes every payload of `p`'s store.
@@ -41,7 +63,7 @@ fn ingest(p: &Process) -> (u8, String) {
 
 /// The operation and detail of each audit entry of `p` that feeds
 /// `counter`.
-fn counted(p: &Process, counter: &str) -> Vec<(String, String)> {
+pub(crate) fn counted(p: &Process, counter: &str) -> Vec<(String, String)> {
     audited(p)
         .into_iter()
         .filter(|e| e.counter.as_deref() == Some(counter))
