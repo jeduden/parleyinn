@@ -38,7 +38,7 @@ fn a_checkout_without_the_workflow_or_its_review_job_is_named() {
 
 #[test]
 fn a_job_that_hands_the_rulings_to_no_step_is_named() {
-    assert_eq!(wiring_problems("      - run: true\n").len(), 3);
+    assert_eq!(wiring_problems("      - run: true\n").len(), 2);
     let flow = load(&repo(), WORKFLOW).unwrap();
     let job = flow.jobs.into_iter().find(|j| j.name == JOB).unwrap().text;
     assert_eq!(wiring_problems(&job), Vec::<String>::new());

@@ -6,10 +6,11 @@ use super::verdict::weighing_check;
 use crate::{Case, Check, Injection, cargo_lib_test};
 
 /// The drifts a ruling's checks exist to rule out (ENG-37, I6): someone
-/// else's comment kept as a ruling, a ruling that settles what the review
-/// says of itself or leaves its finding blocking, one the review, or a
-/// review that reuses a review outcome, never hears of, and a comment
-/// that starts as one, settled nothing and is not counted.
+/// else's comment kept as a ruling, a ruling kept where an agent may read
+/// it, one that settles what the review says of itself or leaves its
+/// finding blocking, one the review, or a review that reuses a review
+/// outcome, never hears of, and a comment that starts as one, settled
+/// nothing and is not counted.
 pub(super) fn review_ruling_cases() -> Vec<Case> {
     [comment_cases(), settling_cases(), wiring_cases()].concat()
 }
@@ -30,7 +31,7 @@ fn settling_check() -> Check {
     )
 }
 
-/// The drifts of which comment rules.
+/// The drifts of which comment rules and where its text is kept.
 fn comment_cases() -> Vec<Case> {
     const COLLECT: &str = "scripts/review-collect-comments.sh";
     vec![
@@ -55,6 +56,13 @@ fn comment_cases() -> Vec<Case> {
             ),
             comment_check(),
             "keeps the rulings",
+        ),
+        case(
+            "the rulings' text kept where an agent may read it",
+            "ENG-37",
+            Injection::replace(COLLECT, "> \"$RUNNER_TEMP/rulings.json\"", "> rulings.json"),
+            comment_check(),
+            "outside the trees the agents read",
         ),
     ]
 }
@@ -156,17 +164,6 @@ fn wiring_cases() -> Vec<Case> {
             ),
             settling_check(),
             "a review that reuses a review outcome does not say in the job summary how many",
-        ),
-        case(
-            "the rulings' text kept where an agent may read it",
-            "ENG-37",
-            Injection::replace(
-                "scripts/review-collect-comments.sh",
-                "> \"$RUNNER_TEMP/rulings.json\"",
-                "> rulings.json",
-            ),
-            settling_check(),
-            "outside the trees the agents read",
         ),
     ]
 }

@@ -7,9 +7,8 @@
 //! with no agent run (`reuse`). Both must count the comments that start
 //! as a ruling and settled nothing, and say why (I6). A ruling on what a
 //! review says of itself, an agent that did not run, must settle nothing.
-//! And the review job must hand the review the comments
-//! `scripts/review-collect-comments.sh` kept, outside the trees its
-//! agents read, and keep and scrub the review outcome as raised.
+//! And the review job must hand the review the rulings kept in the
+//! runner's temporary directory, and scrub the review outcome as raised.
 
 use std::fs;
 use std::path::Path;
@@ -257,14 +256,7 @@ pub fn wiring_problems(job: &str) -> Vec<String> {
     };
     [
         (
-            &[
-                "performed_via_github_app",
-                "> \"$RUNNER_TEMP/rulings.json\"",
-            ][..],
-            "no step keeps the rulings outside the trees the agents read",
-        ),
-        (
-            &["-p review-run -- --workdir", RULINGS],
+            &["-p review-run -- --workdir", RULINGS][..],
             "the review is not given the stakeholder's rulings",
         ),
         (
