@@ -62,7 +62,7 @@ pub(crate) fn git(w: &World, dir: &Path, args: &[&str]) -> Result<String, String
 }
 
 /// Makes a repository at `dir`, with a root commit when `commits`.
-fn make(w: &World, dir: &Path, commits: bool) -> Result<Option<String>, String> {
+pub(crate) fn make(w: &World, dir: &Path, commits: bool) -> Result<Option<String>, String> {
     fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     git(w, dir, &["init", "-q"])?;
     if !commits {

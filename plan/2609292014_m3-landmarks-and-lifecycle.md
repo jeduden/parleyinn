@@ -286,7 +286,7 @@ widening principal act that verifies the copy, then reinstates it as
 received events. It refuses a claimed writer of this node and a second
 event at one seq, each recorded as a segment refusal event (REC-21).
 ADM-06 in part, PRV-09's and PEER-10's restore refusals, SEC-10's backup
-clause.
+clause, VIEW-09 in part.
 
 So far `parinn backup create DIR` has landed. It writes the store, its
 search index and payloads included, and the audit log into a new
@@ -294,8 +294,13 @@ directory. None of the home's keys goes with them. It checks the copy
 as `parinn verify` does. Named end-to-end tests compare every event and
 look for keys (SEC-10's and PRV-08's backup clauses). A purge lists each
 backup the audit log records, as it erases nothing from one (SEC-31's
-list clause). Still open are the structural backup event PRV-01 names,
-`parinn backup restore`, the round trip and both restore refusals.
+list clause). At a terminal, the principal's search and expand read any
+room this node holds, as a room the backup restore reinstates will be
+one (VIEW-09 in part, RCL-08). Another node's log replaces no key of
+this node's from a room of its own (REC-24 in part). A second event at
+one seq refused again is audited and counted again (REC-21). Still open
+are the structural backup event PRV-01 names, `parinn backup restore`,
+the round trip and both restore refusals.
 
 ## Phase 11: Backup restore keeps every later removal
 

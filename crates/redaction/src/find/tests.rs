@@ -60,7 +60,7 @@ fn matches_that_overlap_are_one_of_the_first_whichever_way_they_are_found() {
 fn held(patterns: &[&str], text: &str) -> Vec<Match> {
     let mut allowance = text.len() as u64 * SCAN_LIMIT_FACTOR;
     let mut found = Vec::new();
-    let read = redactor(patterns).find(text, 0, &mut allowance, &mut found);
+    let read = redactor(patterns).find(text, 0, &mut allowance, (usize::MAX, &mut found));
     read.unwrap();
     found.sort_unstable();
 
@@ -178,7 +178,9 @@ fn scans_that_read_more_than_they_may_halt() {
 
 #[test]
 fn more_matches_than_are_held_at_a_time_halt() {
-    // Those of a walk, those in the buffer, and those of stretches.
+    // Those of a walk, those in the buffer, and those of stretches: `\ba`
+    // matches the first `a`, then again where each stretch left after a
+    // match starts, a text of its own as in [`Redactor::find`].
     for (pattern, text) in [("a+", "a a a a"), ("a", "a a a a"), (r"\ba", "aaaa")] {
         let redactor = redactor(&[pattern]);
         let scan = |most| {

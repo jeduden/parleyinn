@@ -236,3 +236,64 @@ fn own_check_is_a_failed_review_gate_run_from_the_reviewer_app() {
     assert_eq!(run["conclusion"], "failure");
     assert_eq!(run["app"], review_gate::REVIEWER_APP_ID);
 }
+
+#[test]
+fn gate_outcome_hands_the_gate_the_other_check() {
+    let row = |other: &str| {
+        [
+            ("verdict", "approve"),
+            ("finding", "none"),
+            ("head", "current"),
+            ("CI", "passed"),
+            ("other check", other),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_owned(), v.to_owned()))
+        .collect::<BTreeMap<_, _>>()
+    };
+
+    for (value, want) in [
+        ("passed", "APPROVE"),
+        ("replaced", "APPROVE"),
+        ("failed", "REQUEST_CHANGES"),
+        ("pased", UNKNOWN_CELL),
+    ] {
+        assert_eq!(gate_outcome(&row(value)), want, "{value}");
+    }
+}
+
+#[test]
+fn other_check_is_the_lint_check_and_what_a_replaced_ci_run_left() {
+    let checks = |cell: &str| {
+        review_gate::parse_check_runs(&other_check(cell).unwrap())
+            .unwrap()
+            .into_iter()
+            .map(|r| (r.name, r.conclusion, r.suite))
+            .collect::<Vec<_>>()
+    };
+    let check =
+        |name: &str, conclusion: &str, suite: i64| (name.to_owned(), conclusion.to_owned(), suite);
+
+    assert_eq!(checks("passed"), [check("lint", "success", 2)]);
+    assert_eq!(checks("failed"), [check("lint", "failure", 2)]);
+    assert_eq!(
+        checks("replaced"),
+        [
+            check("lint", "success", 2),
+            check("CI", "failure", 1),
+            check("drift (shard ${{ matrix.shard }})", "cancelled", 1),
+        ]
+    );
+    assert_eq!(other_check("x"), None);
+    assert_eq!(other_check(""), None);
+}
+
+#[test]
+fn ci_run_check_starts_later_in_the_newest_ci_run_than_in_the_replaced_one() {
+    let line = |suite| ci_run_check(suite, "CI", "success");
+    let runs = review_gate::parse_check_runs(&(line(REPLACED_RUN) + &line(NEWEST_RUN))).unwrap();
+
+    assert_eq!((runs[0].suite, runs[1].suite), (REPLACED_RUN, NEWEST_RUN));
+    assert_eq!(runs[0].status, "completed");
+    assert!(runs[0].started_at < runs[1].started_at, "{runs:?}");
+}

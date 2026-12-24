@@ -412,6 +412,11 @@ rotated with chain continuation.
 
 `parinn doctor` MUST exit non-zero while any failure counter has increased since
 the node's principal last acknowledged them (`parinn counter ack`).
+It MUST also exit non-zero, whatever counters were acknowledged, and
+`parinn status` MUST show it, while the device key's recovery key, until it
+leaves the node (PRV-17), is missing from its key store entry, cannot be read,
+or does not match the digest the device key's newest key event commits to
+(PRV-12).
 
 ### OPS-04
 
@@ -442,3 +447,15 @@ ParleyInn itself MUST NOT ship logs anywhere.
 Every B1–B3 component MUST append every operation OPS-01 names to the home's
 audit log and increment its named counter.
 No failure MAY be visible only in a browser.
+
+### OPS-07
+
+- Pri: P0
+- Ver: T
+- Traces: I6
+
+Once a principal act taken on the node is recorded, the component that took it
+MUST append an entry to the audit log naming the operation and, in fixed text,
+what the act did, never the act's content. The entry increments no counter. A
+purge gets ADM-07's entry instead. When the audit log takes no entry,
+the act stands and the operation MUST fail, naming the act's address.

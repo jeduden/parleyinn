@@ -35,10 +35,10 @@ every specialist the review bundle dispatches from the changed paths and the
 touched requirements, each as its own agent, and each dispatched generalist once
 its own specialists have ended and ENG-38's mass failure is decided (it has
 happened, or too few specialists still run for it to), and MUST write the review
-outcome from what they answered, so no model decides whether a dispatched agent
-is consulted; every section of the specification and every language the
-repository's source and configuration are written in, outside its fixtures,
-corpora, research notes and spikes, MUST have its specialist.
+outcome from what they answered and the rulings (ENG-37), so no model decides
+whether a dispatched agent is consulted; every section of the specification and
+every language the repository's source and configuration are written in, outside
+its fixtures, corpora, research notes and spikes, MUST have its specialist.
 The tool MUST tell each specialist to read only its own diff, or its part's, and
 a review context the review bundle writes for it, which names the review class,
 the touched ids, its dispatch row, the deterministic findings on its files and
@@ -134,28 +134,36 @@ past 1 MiB or does not read MUST be named and not taken for an empty history;
 the review MUST say in its job summary which earlier review it carried or that
 it found none, so that no finding is silently counted new.
 Each review MUST keep what it spent as an artifact named for the pull request
-and its run's attempt, replacing none, for 90 days, however the review ended,
-and the next review MUST sum what every earlier review kept, an earlier attempt
-of its own run included, each fetched the same way and from the same origin as
-the previous review's findings, and pass the sum to the tool as what earlier
-reviews spent; a spend file that is past 1 KiB or does not read, or whose run
-cannot be looked up, MUST be named and not taken for zero, and the review MUST
-say in its job summary how many earlier reviews it summed and what they spent,
-or that it found none.
-A review a stakeholder's pull-request comment brought MUST run no agent when an
-earlier review of the same head, from a run whose spend it trusts, kept its
-review outcome under the same dispatch and left no gap: each review MUST keep
-its outcome, consulted agents, run id, gaps and dispatch among its reports, the
-comment's review MUST take them as its own, state the deterministic findings
-again and say in its job summary whether it reused one or ran its agents, and it
-MUST wait for a running review, cancelling none.
-A stakeholder's comment MUST change nothing an agent reads, since the comment's
-review takes the agents' outcome as its own: the review bundle MUST write the
-bundle and each review context the same whatever the comments say, MUST leave
-out of both every finding that turns on the stakeholder's consent (ENG-21,
-ENG-29, ENG-34), which the review gate alone weighs, MUST name the change's
-ENG-29 record whether or not a comment consents, and MUST tell each agent that
-consent is the review gate's check and no finding of its own.
+alone, replacing none, for 90 days, however the review ended, and the next
+review MUST sum what every earlier review kept, an earlier attempt of its own
+run included, each fetched the same way and from the same origin as the previous
+review's findings, and pass the sum to the tool as what earlier reviews spent; a
+spend file that is past 1 KiB or does not read, or whose run cannot be looked
+up, MUST be named and not taken for zero, and its job summary MUST say how many
+earlier reviews it summed and what they spent, or that it found none.
+A review MUST look up what earlier ones kept by the artifact's name, never by
+listing all the repository's artifacts, so its requests do not grow with them.
+A review a stakeholder's comment brought MUST run no agent when an earlier
+review of the same head, from a run whose spend it trusts, kept its review
+outcome under the same dispatch, left no gap and, the rulings applied, needs no
+full round (ENG-47): each review MUST keep its review outcome as raised,
+consulted agents, run id, gaps and dispatch among its reports, the comment's
+review MUST reuse them and say in its job summary whether it did, state the
+deterministic findings again, and wait for a running review, cancelling none.
+A code owner's comment, unedited and posted through no app, that says only
+`ruling: <handle> accepted|rejected — <reason>` (any dash) MUST be a stakeholder
+ruling, which settles only the findings with that finding handle; the posted
+review MUST show one on each finding an agent raised on the change and no other.
+Every review MUST read the stakeholder rulings again by code alone, keep them
+from every agent, list a settled finding as a `nit`, never stalled (ENG-38),
+approve from a full round (ENG-47) when nothing else blocks, and say in its job
+summary how many comments that start as a ruling settled nothing and why (I6).
+A stakeholder's comment MUST change nothing an agent reads, its round aside
+(ENG-47): the review bundle MUST write the bundle and each review context the
+same whatever the comments say, leave out of both every finding that turns on
+the stakeholder's consent (ENG-21, ENG-29, ENG-34), which the review gate alone
+weighs, name the change's ENG-29 record whether or not a comment consents, and
+tell each agent that consent is the review gate's check, not its finding.
 
 ## ENG-38
 
@@ -198,7 +206,8 @@ MUST remove a stored answer by its key on request.
 An agent whose gap recurred the same way in the tool's limit of resumes in a
 row, after the run that first had it, MUST NOT run again and MUST be named
 stalled in a blocking finding, as MUST a blocking finding kept in three reviews
-in a row with its cited file unchanged, as needing a stakeholder ruling.
+in a row with its cited file unchanged, as needing a stakeholder ruling, unless
+one settled it (ENG-37).
 
 ## ENG-39
 
@@ -295,8 +304,10 @@ requests changes and the posted review says why.
 
 A generalist MUST read its specialists' reports from those files (ENG-40), not
 from text another agent passes on, and alone weighs each finding `blocking` or
-`nit`, a request never blocking; a finding line of its answer the tool that runs
-the review (ENG-28) cannot read MUST be a blocking finding, never dropped.
+`nit`, a request never blocking; a finding line of its answer that gives its
+severity before its place MUST be read as the finding it states, and one the
+tool that runs the review (ENG-28) cannot read, whichever it gives first, MUST
+be a blocking finding, never dropped.
 A line of its answer at a place that gives `dropped` or `none` MUST be read as
 the dropped line it states and counted in the review outcome's summary; a
 finding of a severity other than `blocking` or `nit` MUST be kept as blocking,
@@ -376,8 +387,9 @@ a note names, and end the job in a failure when it found a form of the token.
 A review of a pull request that the previous review of it left with an open
 blocking finding MUST be an interdiff round, and every other review a full
 round, the tool that runs the review (ENG-28) deciding which from the previous
-review's kept record, whether the previous head is an ancestor of the reviewed
-head or equal to it, and the two diffs alone.
+review's kept record, the stakeholder rulings (ENG-37), whether the previous
+head is an ancestor of the reviewed head or equal to it, and the two diffs
+alone.
 Each review MUST keep, beside its tracked findings (ENG-37), the head it
 reviewed and, for each file the pull request changes, a diff digest of that
 file's diff against the pull request's own merge base with the default branch,
@@ -395,6 +407,9 @@ marked carried and its path is said in the job summary as not dispatched),
 MUST carry forward as they stood, marked carried, the open findings on each file
 whose diff digest is unchanged, and MUST say in its job summary the mode it ran
 and each file it did not dispatch.
+A settled finding of the previous review is not open and makes no interdiff
+round, but an interdiff round MUST check it again or carry it with the open
+ones, telling no agent that it is settled.
 A previous review whose head is not an ancestor of the reviewed head or equal to
 it, one that kept no diff digests, or one with no open blocking finding MUST
 make a full round, and a record that does not read MUST be named and counted,

@@ -239,6 +239,39 @@ fn a_long_line_whose_text_cannot_be_read_appends_nothing() {
 }
 
 #[test]
+fn a_long_text_is_the_first_event_s_alone() {
+    let place = |line: u64| Place {
+        line,
+        offset: 4 * (line - 1),
+        length: 4,
+        uuid: None,
+    };
+    for closes in [[false, true], [true, true]] {
+        let dir = TempDir::new().unwrap();
+        let mut store = Store::open(&dir.path().join("store.db")).unwrap();
+        let source = store.start_generation("t", "d").unwrap();
+
+        let landed = store
+            .append_source_lines(
+                writer(),
+                &[event("lo"), event("short")],
+                Some(&mut Cursor::new("long")),
+                &[place(1), place(2)],
+                &closes,
+                source.id,
+                &Position::start(),
+                &[],
+            )
+            .unwrap();
+
+        let text =
+            |at: &Address| store.event(*at).unwrap().unwrap().content.unwrap()["text"].clone();
+        let texts: Vec<Value> = landed.iter().map(text).collect();
+        assert_eq!(texts, ["long", "short"], "{closes:?}");
+    }
+}
+
+#[test]
 fn a_line_whose_payload_is_gone_or_has_no_size_is_refused_when_read_again() {
     let (dir, store) = appended(&"long ".repeat(100), None, 16);
     store

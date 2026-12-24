@@ -237,6 +237,7 @@ kinds:
         "model?": '=~"^(haiku|sonnet|opus)$"'
         "effort?": '=~"^(low|medium|high)$"'
         "generalist?": '=~"^review-(code|spec|security)$"'
+        "skills?": nonEmpty
         "maxTurns?": 'int & >=1 & <=100'
     rules:
       required-frontmatter:
@@ -264,6 +265,7 @@ kinds:
         "model?": '=~"^(haiku|sonnet|opus)$"'
         "effort?": '=~"^(low|medium|high)$"'
         "generalist?": '=~"^review-(code|spec|security)$"'
+        "skills?": nonEmpty
         "maxTurns?": 'int & >=1 & <=100'
       closed: false
       sections:

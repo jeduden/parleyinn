@@ -95,6 +95,8 @@ pub(super) struct Plan {
 
 impl Plan {
     /// Takes out the lines it planned, once they are appended or refused.
+    /// What it counted, and the repeat owners it chose, are the whole
+    /// source's and stay.
     pub(super) fn clear(&mut self) {
         self.events.clear();
         self.places.clear();
