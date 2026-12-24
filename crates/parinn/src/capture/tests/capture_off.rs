@@ -27,6 +27,12 @@ fn take(f: &Fixture, node: &Node, act: &Act) {
     record(&mut store, node, act, &mut OsEntropy).unwrap();
 }
 
+/// Runs `statement` on `f`'s store.
+fn sql(f: &Fixture, statement: &str) {
+    let conn = rusqlite::Connection::open(f.home.store()).unwrap();
+    conn.execute_batch(statement).unwrap();
+}
+
 /// Writes the main run's transcript, its lines numbered `lines`.
 fn write_lines(f: &Fixture, lines: std::ops::RangeInclusive<u64>) {
     let text: String = lines.map(|n| line(n, None)).collect();
@@ -146,6 +152,51 @@ fn a_server_started_while_capture_is_off_records_nothing_until_it_is_on() {
     take(&f, &node, &Act::CaptureOn);
     started.look();
     assert_eq!(recorded(&f), [1]);
+}
+
+/// ADM-02: `parinn uninstall` may have turned capture off where the acts
+/// do not read, so a server records nothing before it read them once.
+#[test]
+fn a_server_records_nothing_until_it_read_whether_capture_is_on() {
+    let (f, node, running) = started();
+    take(&f, &node, &Act::CounterAck { through: None });
+    write_lines(&f, 1..=1);
+    f.bind(SESSION, &f.main(), HARNESS);
+    let act = |content: &str| {
+        let set = format!("UPDATE events SET content = {content}");
+        sql(&f, &format!("{set} WHERE kind = 'principal_act'"));
+    };
+    act("CAST(x'ff' AS TEXT)");
+
+    let mut started = running.capture.start();
+
+    assert!(started.sessions.is_empty());
+    assert!(!serves_a_run(&f));
+    assert_eq!(recorded(&f), Vec::<u64>::new());
+    assert_eq!(f.counted(), ["live_ingest_failed"]);
+    act("'{}'");
+    started.look();
+    assert_eq!(recorded(&f), [1]);
+}
+
+/// I6: a round that cannot read whether capture is on leaves it as it was
+/// and is audited once until a round can.
+#[test]
+fn a_round_that_cannot_read_whether_capture_is_on_is_audited_once_until_one_can() {
+    let (f, _node, mut running) = started();
+    running.look();
+    assert_eq!(f.counted(), Vec::<String>::new());
+
+    for failures in 1..=2 {
+        sql(&f, "ALTER TABLE events RENAME TO gone");
+        running.look();
+        running.look();
+        assert_eq!(f.counted(), vec!["live_ingest_failed"; failures]);
+        assert!(!f.shared.off.load(Ordering::SeqCst), "on, as read last");
+
+        sql(&f, "ALTER TABLE gone RENAME TO events");
+        running.look();
+    }
 }
 
 /// REC-13: a server that stops while capture is off audits what it left,

@@ -262,14 +262,29 @@ impl Running {
     /// position once capture is on again, and one that stops before then
     /// audits what it left (REC-13).
     fn stands_down(&mut self) -> bool {
-        let store = Store::open(&self.capture.home.store()).ok();
-        let off = self.state.is_off(store.as_ref(), self.capture.device);
+        let store = Store::open(&self.capture.home.store());
+        if let Some(why) = self.state.read_again(store.as_ref(), self.capture.device) {
+            self.audit_unread_state(&why);
+        }
+        let off = self.state.is_off();
         let was_off = self.capture.shared.off.swap(off, Ordering::SeqCst);
         if off && !was_off && !self.seats.runs().is_empty() {
             self.close_segments();
         }
 
         off
+    }
+
+    /// Audits that a round could not read whether capture is on, as `why`
+    /// says; the next one tries again (I6).
+    fn audit_unread_state(&self, why: &str) {
+        tracing::warn!(error = why, "read whether capture is on");
+        self.audit(&Occurrence::Degraded {
+            kind: Kind::Failed,
+            counter: Counter::LiveIngestFailed,
+            operation: "mcp",
+            detail: "whether capture is on could not be read; the next read tries again",
+        });
     }
 }
 

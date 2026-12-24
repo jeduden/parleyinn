@@ -17,18 +17,34 @@ fn started() -> (TempDir, Store, Node) {
     (dir, store, node)
 }
 
+/// Whether capture is off as `state` reads it again in `store`.
+#[track_caller]
+fn off_in(state: &mut CaptureState, store: &Store, device: WriterId) -> bool {
+    assert_eq!(state.read_again(Ok(store), device), None);
+
+    state.is_off()
+}
+
+/// Why a store did not open.
+fn unopened() -> StoreError {
+    StoreError::Corrupt {
+        address: None,
+        what: "it holds no schema".to_owned(),
+    }
+}
+
 #[test]
 fn capture_is_off_from_the_act_that_turns_it_off_until_the_one_that_turns_it_on() {
     let (_dir, mut store, node) = started();
     let device = node.device_writer();
     let mut state = CaptureState::default();
-    assert!(!state.is_off(Some(&store), device), "no act turned it off");
+    assert!(!off_in(&mut state, &store, device), "no act turned it off");
 
     record(&mut store, &node, &Act::CaptureOff, &mut OsEntropy).unwrap();
-    assert!(state.is_off(Some(&store), device));
+    assert!(off_in(&mut state, &store, device));
 
     record(&mut store, &node, &Act::CaptureOn, &mut OsEntropy).unwrap();
-    assert!(!state.is_off(Some(&store), device));
+    assert!(!off_in(&mut state, &store, device));
 }
 
 /// A round of live ingest runs every 100 ms, so it reads the acts again
@@ -38,15 +54,18 @@ fn the_acts_are_read_again_only_once_the_device_seat_s_log_grew() {
     let (_dir, mut store, node) = started();
     let device = node.device_writer();
     let mut state = CaptureState {
-        read_to: store.head(device).unwrap(),
-        off: true,
+        last: Some(LastRead {
+            to: store.head(device).unwrap(),
+            off: true,
+        }),
+        unread: false,
     };
-    assert!(state.is_off(Some(&store), device), "not read again");
+    assert!(off_in(&mut state, &store, device), "not read again");
 
     let ack = Act::CounterAck { through: None };
     record(&mut store, &node, &ack, &mut OsEntropy).unwrap();
 
-    assert!(!state.is_off(Some(&store), device), "no act turned it off");
+    assert!(!off_in(&mut state, &store, device), "no act turned it off");
 }
 
 #[test]
@@ -54,16 +73,57 @@ fn what_was_read_last_stands_while_the_store_does_not_read() {
     let (dir, mut store, node) = started();
     let device = node.device_writer();
     let mut on = CaptureState::default();
-    assert!(!on.is_off(Some(&store), device));
+    assert!(!off_in(&mut on, &store, device));
     record(&mut store, &node, &Act::CaptureOff, &mut OsEntropy).unwrap();
     let mut off = CaptureState::default();
-    assert!(off.is_off(Some(&store), device));
+    assert!(off_in(&mut off, &store, device));
 
-    assert!(!on.is_off(None, device), "no store opened");
-    assert!(off.is_off(None, device), "no store opened");
+    for state in [&mut on, &mut off] {
+        state.read_again(Err(&unopened()), device);
+    }
+    assert_eq!(
+        (on.is_off(), off.is_off()),
+        (false, true),
+        "no store opened"
+    );
+
     let conn = rusqlite::Connection::open(dir.path().join(".parinn/store.db")).unwrap();
     conn.execute_batch("ALTER TABLE events RENAME TO gone")
         .unwrap();
-    assert!(!on.is_off(Some(&store), device), "no events to read");
-    assert!(off.is_off(Some(&store), device), "no events to read");
+    for state in [&mut on, &mut off] {
+        state.read_again(Ok(&store), device);
+    }
+    assert_eq!((on.is_off(), off.is_off()), (false, true), "no events read");
+}
+
+/// `parinn uninstall` may have turned capture off before the server
+/// started, so what it could not read yet is never taken as on (ADM-02).
+#[test]
+fn capture_counts_as_off_until_it_is_read_a_first_time() {
+    let (_dir, store, node) = started();
+    let device = node.device_writer();
+    let mut state = CaptureState::default();
+    assert!(state.is_off());
+
+    state.read_again(Err(&unopened()), device);
+    assert!(state.is_off(), "no store opened");
+
+    assert!(!off_in(&mut state, &store, device), "no act turned it off");
+}
+
+/// I6: a round runs every 100 ms, so why one could not read the state is
+/// given once, and again only after a round that could.
+#[test]
+fn why_it_does_not_read_is_given_once_until_it_reads_again() {
+    let (_dir, store, node) = started();
+    let device = node.device_writer();
+    let mut state = CaptureState::default();
+    let unopened = unopened();
+
+    for _ in 0..2 {
+        let why = state.read_again(Err(&unopened), device);
+        assert_eq!(why, Some(unopened.to_string()));
+        assert_eq!(state.read_again(Err(&unopened), device), None);
+        assert!(!off_in(&mut state, &store, device));
+    }
 }
