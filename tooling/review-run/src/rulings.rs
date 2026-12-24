@@ -10,10 +10,12 @@
 //! every review, so the review keeps its review outcome as raised,
 //! [`RAISED`], and never what a ruling made of it: a ruling whose comment
 //! is deleted or edited stops settling. Only a finding with a finding
-//! handle, one a reviewing agent raised, can be settled. A comment that
-//! settles nothing is counted and the job's summary says why (I6).
+//! handle, one a reviewing agent raised, can be settled, and the last
+//! ruling on it holds. Each comment that settled nothing, one a later
+//! ruling replaced among them, is counted and the job's summary says why
+//! (I6).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use review_gate::{
     APPROVE_VERDICT, BLOCKING, Finding, NIT, REQUEST_CHANGES_VERDICT, ReviewOutcome,
@@ -71,8 +73,9 @@ impl Kind {
 /// The stakeholder's rulings on a pull request.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Rulings {
-    /// What each finding's last ruling says, by the finding's handle.
-    of: BTreeMap<String, Kind>,
+    /// The finding handle each ruling names and what it says, one a
+    /// comment, in order of time.
+    given: Vec<(String, Kind)>,
     /// How many comments start as a ruling and are not the
     /// stakeholder's own, unedited.
     refused: usize,
@@ -96,9 +99,7 @@ impl Rulings {
         };
         for comment in &kept.comments {
             match ruling(&comment.body) {
-                Some((handle, kind)) => {
-                    out.of.insert(handle, kind);
-                }
+                Some(ruling) => out.given.push(ruling),
                 None => out.malformed += 1,
             }
         }
@@ -106,10 +107,32 @@ impl Rulings {
         Ok(out)
     }
 
-    /// What the stakeholder ruled on the finding `handle` names.
+    /// What the stakeholder ruled on the finding `handle` names: the last
+    /// ruling on it holds.
     #[must_use]
     pub fn on(&self, handle: Option<&str>) -> Option<Kind> {
-        self.of.get(handle?).copied()
+        let handle = handle?;
+        self.given
+            .iter()
+            .rev()
+            .find(|(named, _)| named == handle)
+            .map(|(_, kind)| *kind)
+    }
+
+    /// How many of the rulings settled nothing of the findings whose
+    /// handles are `held`: those that name none of them, then those a
+    /// later ruling on the same finding replaced.
+    fn idle(&self, held: &BTreeSet<&str>) -> (usize, usize) {
+        let (mut unknown, mut replaced) = (0, 0);
+        for (at, (named, _)) in self.given.iter().enumerate() {
+            if !held.contains(named.as_str()) {
+                unknown += 1;
+            } else if self.given[at + 1..].iter().any(|(later, _)| later == named) {
+                replaced += 1;
+            }
+        }
+
+        (unknown, replaced)
     }
 
     /// Those of `findings`, which a review kept, that are open: no
@@ -182,7 +205,7 @@ pub struct Settled {
     pub stalled: usize,
     /// How many comments that start as a ruling settled nothing, and
     /// why.
-    ignored: [(usize, &'static str); 3],
+    ignored: [(usize, &'static str); 4],
 }
 
 impl Raised {
@@ -290,12 +313,8 @@ impl Raised {
         if was_blocking && !outcome.interdiff && open_blocking(&outcome) == 0 {
             APPROVE_VERDICT.clone_into(&mut outcome.verdict);
         }
-        let held: BTreeSet<&str> = self.rulable.iter().map(|r| r.handle.as_str()).collect();
-        let unknown = rulings
-            .of
-            .keys()
-            .filter(|h| !held.contains(h.as_str()))
-            .count();
+        let held = self.rulable.iter().map(|r| r.handle.as_str()).collect();
+        let (unknown, replaced) = rulings.idle(&held);
 
         Settled {
             outcome,
@@ -308,6 +327,7 @@ impl Raised {
                 ),
                 (rulings.malformed, "not in the form of one"),
                 (unknown, "naming no finding of this review"),
+                (replaced, "replaced by a later ruling on the same finding"),
             ],
         }
     }

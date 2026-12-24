@@ -88,7 +88,7 @@ fn a_comment_in_no_form_of_a_ruling_is_none() {
 }
 
 #[test]
-fn the_last_ruling_on_a_finding_holds_and_the_others_are_counted() {
+fn the_last_ruling_on_a_finding_in_time_holds() {
     let text = format!(
         r#"{{"comments": [
             {{"at": "2026-01-01T00:00:09Z", "body": "ruling: {A} rejected — y"}},
@@ -231,19 +231,43 @@ fn a_settled_nit_or_an_interdiff_round_turns_no_verdict() {
 }
 
 #[test]
-fn a_ruling_that_settles_nothing_is_counted_with_why_and_none_of_its_text() {
-    let mut given = rulings(&[&format!("ruling: {B} accepted — secret"), "ruling: secret"]);
+fn each_comment_that_settled_nothing_is_counted_with_why_and_none_of_its_text() {
+    let on = |handle: &str, kind: &str| format!("ruling: {handle} {kind} — secret");
+    let mut given = rulings(&[
+        &on(A, "accepted"),
+        &on(B, "accepted"),
+        "ruling: secret",
+        &on(A, "accepted"),
+        &on(B, "rejected"),
+        &on(A, "rejected"),
+    ]);
     given.refused = 2;
 
     let got = raised(vec![rulable(A, BLOCKING)], Vec::new()).settle(&given);
 
-    assert_eq!(got.settled, 0);
     assert_eq!(
         got.lines(),
-        "settled=0\nrulings_ignored=4 (2 from no code owner, posted through an app or edited; \
-         1 not in the form of one; 1 naming no finding of this review)\n"
+        "settled=1\nrulings_ignored=7 (2 from no code owner, posted through an app or edited; \
+         1 not in the form of one; 2 naming no finding of this review; 2 replaced by a later \
+         ruling on the same finding)\n"
+    );
+    assert_eq!(
+        got.outcome.findings[0].body,
+        format!("[{A}] settled, rejected by a stakeholder ruling: x — I2")
     );
     assert!(!format!("{:?}", got.outcome).contains("secret"));
+}
+
+#[test]
+fn a_ruling_naming_no_finding_settles_nothing() {
+    let got = raised(vec![rulable(A, BLOCKING)], Vec::new())
+        .settle(&rulings(&[&format!("ruling: {B} accepted — x")]));
+
+    assert_eq!(got.outcome.verdict, REQUEST_CHANGES_VERDICT);
+    assert_eq!(
+        got.lines(),
+        "settled=0\nrulings_ignored=1 (1 naming no finding of this review)\n"
+    );
 }
 
 #[test]
