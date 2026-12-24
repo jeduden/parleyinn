@@ -42,7 +42,7 @@ fn parse_set(args: impl Iterator<Item = String>) -> Result<Set, String> {
     };
 
     Ok(Set {
-        room: RoomId::parse(room).map_err(|_| format!("{room:?} is no room id"))?,
+        room: RoomId::parse(room).map_err(|_| "the first argument is no room id".to_owned())?,
         text: text.clone(),
         as_json: !flags.is_empty(),
     })

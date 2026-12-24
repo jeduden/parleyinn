@@ -96,9 +96,10 @@ fn a_command_line_it_cannot_read_is_a_usage_error_that_pins_nothing() {
             &["intent", "set", &room, "t", "--priority", "1"],
             "parinn intent set: unknown flag \"--priority\"\n",
         ),
+        // A text given first is not repeated: it can hold a secret.
         (
-            &["intent", "set", "L1", "t"],
-            "parinn intent set: \"L1\" is no room id\n",
+            &["intent", "set", "Ship it", &room],
+            "parinn intent set: the first argument is no room id\n",
         ),
     ] {
         let said = p.invoke(args, &DEV);
