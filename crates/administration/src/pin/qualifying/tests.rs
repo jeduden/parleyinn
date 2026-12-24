@@ -220,9 +220,9 @@ fn a_cut_quarantine_excludes_each_version_of_a_pin_that_did_not_restore() {
     assert!(qualify(&acts).is_empty());
 }
 
-/// PIN-10, LANE-35: the intent restores by an earlier version as any pin
-/// does. A quarantine changes no pin list, so the room still has its
-/// intent and a second one is void.
+/// PIN-10: the intent restores by an earlier version as any pin does. A
+/// quarantine changes no pin list (SEC-12), so the room still has its
+/// intent and takes no second one (LANE-35).
 #[test]
 fn a_quarantined_intent_restores_by_an_earlier_version_and_a_second_stays_void() {
     let second_intent = intent_in(4, "r", "another");
@@ -455,9 +455,9 @@ fn a_purged_widening_quarantine_from_a_device_seat_since_replaced_stays_in_force
 }
 
 /// What a replaced device seat quarantined is not known when its acts do
-/// not read, so no pin is said to qualify.
+/// not read, so which pins qualify is not told either.
 #[test]
-fn no_pin_qualifies_when_the_acts_of_a_replaced_device_seat_do_not_read() {
+fn asking_which_pins_qualify_fails_when_the_acts_of_a_replaced_device_seat_do_not_read() {
     let mut f = fixture();
     let replaced = f.node.device_writer();
     f.quarantine_the_room(Class::Widening);

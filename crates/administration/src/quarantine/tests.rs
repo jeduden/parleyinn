@@ -626,8 +626,8 @@ fn a_device_seat_replaced_another_when_its_log_begins_with_a_node_identity_chang
     assert!(!replaced(writer(9)), "a writer with no event");
 }
 
-/// REC-24, SEC-12: which quarantines are in force depends on the order of
-/// the acts, so each device seat comes after the one it replaced.
+/// SEC-12: which quarantines are in force depends on the order of the
+/// acts, so each device seat comes after the one it replaced.
 #[test]
 fn device_writers_follow_the_node_identity_changes_whatever_their_ids() {
     let mut f = fixture();

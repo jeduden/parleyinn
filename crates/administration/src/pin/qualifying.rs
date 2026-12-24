@@ -11,8 +11,9 @@
 //!   process recorded meanwhile (OWN-11).
 //!
 //! A release takes back every quarantine of its selector. No quarantine
-//! changes the pin list: a room keeps an intent whose versions are all
-//! quarantined, and a second one is void there (LANE-35).
+//! changes the pin list, which is room state (SEC-12): a room keeps an
+//! intent whose versions are all quarantined, so it takes no second one
+//! (LANE-35).
 //!
 //! What qualifies is a function of principal acts alone (I10): those of
 //! this node's device seat, which hold its pins, and before them those of
