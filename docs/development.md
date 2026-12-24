@@ -169,17 +169,17 @@ it once `CI` and the `review-gate` check pass. The agents run on the
 stakeholder's Claude subscription, not a per-token API key. It triggers on
 `workflow_run` and `issue_comment`, so GitHub runs it as `main` defines it,
 never as the pull request does; a code owner's comment on a pull request whose
-CI passed reviews it again, `/consent` (ENG-21) among them. The review job runs
-main's `review-bundle` over main's tree and the pull request's: it writes the
-review bundle the agents read,
-sets the review's class, dispatches the agents and makes the deterministic
-findings (see Review). `review-run` then runs each agent, read-only, on the pull
-request's tree and writes the review outcome from their answers. The post job
-alone has the reviewer app's key. It runs the `review-gate` crate's executable,
-which approves only an approving review outcome with no blocking finding, its
-own or a deterministic one, on the reviewed head, with `CI` green there;
-otherwise it requests changes. It posts the same decision as the `review-gate`
-check. [ADR-2609301941](adr/ADR-2609301941-agent-review.md) records why,
+CI passed reviews it again, `/consent` (ENG-21) and a ruling (ENG-37) among
+them. The review job runs main's `review-bundle` over main's tree and the pull
+request's: it writes the review bundle the agents read, sets the review's class,
+dispatches the agents and makes the deterministic findings (see Review).
+`review-run` then runs each agent, read-only, on the pull request's tree and
+writes the review outcome from their answers and the rulings. The post job alone
+has the reviewer app's key. It runs the `review-gate` crate's executable, which
+approves only an approving review outcome with no blocking finding, its own or a
+deterministic one, on the reviewed head, with `CI` green there; otherwise it
+requests changes. It posts the same decision as the `review-gate` check.
+[ADR-2609301941](adr/ADR-2609301941-agent-review.md) records why,
 [ADR-2610262245](adr/ADR-2610262245-layered-agent-review.md) the layers, and
 [ADR-2610300031](adr/ADR-2610300031-review-run-by-code.md) that code runs them;
 [review-evaluation.md](review-evaluation.md) is the `evaluate` job between the
@@ -233,7 +233,7 @@ can be that ref. So `verify` pins each signer's exact `--cert-identity`
 at `refs/heads/main`, with `--source-ref` and
 `--deny-self-hosted-runners`. The tag cannot be that ref: the release
 creates it last. The ENG-20 gate tests read these workflows. Its
-scenario stays `@pending` until the stakeholder rules, as a checkout
+scenario stays `@pending` until the stakeholder decides, as a checkout
 holds no release. [SECURITY.md](../SECURITY.md) has the commands.
 
 ## Review

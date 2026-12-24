@@ -35,10 +35,10 @@ every specialist the review bundle dispatches from the changed paths and the
 touched requirements, each as its own agent, and each dispatched generalist once
 its own specialists have ended and ENG-38's mass failure is decided (it has
 happened, or too few specialists still run for it to), and MUST write the review
-outcome from what they answered, so no model decides whether a dispatched agent
-is consulted; every section of the specification and every language the
-repository's source and configuration are written in, outside its fixtures,
-corpora, research notes and spikes, MUST have its specialist.
+outcome from what they answered and the rulings (ENG-37), so no model decides
+whether a dispatched agent is consulted; every section of the specification and
+every language the repository's source and configuration are written in, outside
+its fixtures, corpora, research notes and spikes, MUST have its specialist.
 The tool MUST tell each specialist to read only its own diff, or its part's, and
 a review context the review bundle writes for it, which names the review class,
 the touched ids, its dispatch row, the deterministic findings on its files and
@@ -141,28 +141,28 @@ reviews spent; a spend file that is past 1 KiB or does not read, or whose run
 cannot be looked up, MUST be named and not taken for zero, and the review MUST
 say in its job summary how many earlier reviews it summed and what they spent,
 or that it found none.
-A review a stakeholder's pull-request comment brought MUST run no agent when an
-earlier review of the same head, from a run whose spend it trusts, kept its
-review outcome under the same dispatch and left no gap nor full round due
-(ENG-47): each review MUST keep its review outcome as raised, consulted agents,
-run id, gaps and dispatch among its reports, the comment's review MUST take them
-as its own, state the deterministic findings again, say in its job summary
-whether it reused one, and wait for a running review, cancelling none.
-A code owner's pull-request comment, posted through no app and never edited,
-whose whole text is `ruling: <handle> accepted|rejected — <reason>` MUST be a
-stakeholder ruling: it settles the finding with that finding handle, which the
-posted review MUST show beside each finding an agent raised, and nothing else.
+A review a stakeholder's comment brought MUST run no agent when an earlier
+review of the same head, from a run whose spend it trusts, kept its review
+outcome under the same dispatch, left no gap and, the rulings applied, needs no
+full round (ENG-47): each review MUST keep its review outcome as raised,
+consulted agents, run id, gaps and dispatch among its reports, the comment's
+review MUST reuse them and say in its job summary whether it did, state the
+deterministic findings again, and wait for a running review, cancelling none.
+A code owner's pull-request comment, unedited and posted through no app, that
+says only `ruling: <handle> accepted|rejected — <reason>` MUST be a stakeholder
+ruling: it settles the finding with that finding handle and nothing else; the
+posted review MUST show the handle of each finding an agent raised.
 Every review MUST read the stakeholder rulings again by code alone, pass no
 agent a word of one, list a settled finding as a `nit`, never stalled (ENG-38),
 approve from a full round (ENG-47) when nothing else blocks, and say in its job
 summary how many comments that start as a ruling settled nothing and why (I6).
 A stakeholder's comment MUST change nothing an agent reads, its round aside
-(ENG-47), since the comment's review takes the agents' outcome as its own: the
+(ENG-47), since the comment's review takes the review outcome as its own: the
 review bundle MUST write the bundle and each review context the same whatever
 the comments say, leave out of both every finding that turns on the
 stakeholder's consent (ENG-21, ENG-29, ENG-34), which the review gate alone
-weighs, name the change's ENG-29 record whether or not one consents, and tell
-each agent that consent is the review gate's check and no finding of its own.
+weighs, name the change's ENG-29 record whether or not a comment consents, and
+tell each agent that consent is the review gate's check, not its finding.
 
 ## ENG-38
 
