@@ -111,7 +111,7 @@ fn cut_short(report: Ingested, lines: usize) -> IngestError {
         report: Box::new(report),
         lines,
         source: Box::new(IngestError::Store(store::StoreError::Overtaken)),
-        unfollowed: None,
+        follow_failure: None,
     }
 }
 

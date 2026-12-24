@@ -60,7 +60,7 @@ struct Stopped {
     report: Box<Ingested>,
     lines: usize,
     source: Box<IngestError>,
-    unfollowed: Option<Box<IngestError>>,
+    follow_failure: Option<Box<IngestError>>,
 }
 
 fn stopped(read: Result<Ingested, IngestError>) -> Stopped {
@@ -69,12 +69,12 @@ fn stopped(read: Result<Ingested, IngestError>) -> Stopped {
             report,
             lines,
             source,
-            unfollowed,
+            follow_failure,
         }) => Stopped {
             report,
             lines,
             source,
-            unfollowed,
+            follow_failure,
         },
         other => panic!("{other:?}"),
     }
@@ -166,11 +166,11 @@ fn a_failure_part_way_reports_what_was_recorded_with_its_prompt_match() {
     let Stopped {
         report,
         lines,
-        unfollowed,
+        follow_failure,
         ..
     } = stopped(read);
     assert_eq!((report.events, lines, report.matched), (100, 150, 1));
-    assert!(unfollowed.is_none(), "{unfollowed:?}");
+    assert!(follow_failure.is_none(), "{follow_failure:?}");
     assert_eq!(report.redactions.len(), 1, "the last line is not recorded");
     assert_eq!(report.runs[0].events, 100);
     // The hook observations wait for the ingest that records the rest.
@@ -216,13 +216,16 @@ fn a_prompt_match_that_fails_once_an_ingest_is_cut_short_is_said_beside_what_cut
         let said = failed.to_string();
         assert!(!failed.position_moved(), "{said}");
         let stopped = stopped(Err(failed));
-        let unfollowed = stopped.unfollowed.unwrap();
+        let follow_failure = stopped.follow_failure.unwrap();
         assert_eq!((stopped.report.events, stopped.report.matched), (100, 0));
         assert_eq!(stopped.source.position_moved(), moved, "{said}");
-        for cause in [&stopped.source, &unfollowed] {
+        for cause in [&stopped.source, &follow_failure] {
             assert!(said.contains(&cause.to_string()), "{said}: {cause}");
         }
-        assert!(unfollowed.to_string().contains("refused"), "{unfollowed}");
+        assert!(
+            follow_failure.to_string().contains("refused"),
+            "{follow_failure}"
+        );
     }
 }
 

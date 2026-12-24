@@ -448,15 +448,15 @@ impl Running {
         if let IngestError::Partial {
             report,
             source,
-            unfollowed,
+            follow_failure,
             ..
         } = e
         {
             self.audit_ingested(report);
             stopped = source;
-            if unfollowed.is_some() {
+            if follow_failure.is_some() {
                 self.audit(&ingest_failed(
-                    "what follows from the transcript lines recorded could not be recorded, and no later read records it",
+                    "what follows from the transcript lines recorded, such as a prompt match, could not be recorded, and no later ingest records it",
                 ));
             }
         }
@@ -479,7 +479,7 @@ impl Running {
                 }
             }
             _ => self.audit(&ingest_failed(
-                "a transcript could not be ingested; the next read tries again",
+                "an ingest of a transcript failed; the next read goes on past what it recorded",
             )),
         }
     }

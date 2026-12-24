@@ -234,20 +234,20 @@ pub(crate) fn joined(
             report,
             lines: rest,
             source,
-            unfollowed,
+            follow_failure,
         }) => Err(IngestError::Partial {
             // The later read planned each line the earlier one had not
             // recorded, and none that it had.
             lines: earlier.events + rest,
             report: Box::new(report.after(*earlier)),
             source,
-            unfollowed,
+            follow_failure,
         }),
         Err(source) => Err(IngestError::Partial {
             report: earlier,
             lines,
             source: Box::new(source),
-            unfollowed: None,
+            follow_failure: None,
         }),
     }
 }

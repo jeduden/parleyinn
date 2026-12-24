@@ -569,11 +569,11 @@ fn only_a_position_another_ingest_moved_or_a_plan_a_purge_overtook_is_read_again
         &mut OsEntropy,
     );
     let report = Box::new(read.unwrap());
-    let partial = |unfollowed| IngestError::Partial {
+    let partial = |follow_failure| IngestError::Partial {
         report: report.clone(),
         lines: 2,
         source: Box::new(IngestError::Store(moved())),
-        unfollowed,
+        follow_failure,
     };
     let lost = Box::new(IngestError::Empty(std::path::PathBuf::new()));
 

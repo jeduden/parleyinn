@@ -165,7 +165,7 @@ impl Recording<'_> {
         let follows = self.follow(store, &landed, &found.chosen, &mut followed, entropy);
         let lines = self.plan.events.len();
         let report = self.report(store, &landed, found, followed);
-        let (source, unfollowed) = match (appended, follows) {
+        let (source, follow_failure) = match (appended, follows) {
             (Ok(()), Ok(())) => return Ok(report),
             (Ok(()), Err(source)) => (source, None),
             (Err(source), follows) => (source, follows.err()),
@@ -175,7 +175,7 @@ impl Recording<'_> {
             report: Box::new(report),
             lines,
             source: Box::new(source),
-            unfollowed: unfollowed.map(Box::new),
+            follow_failure: follow_failure.map(Box::new),
         })
     }
 

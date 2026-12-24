@@ -90,13 +90,13 @@ pub enum IngestError {
     /// The ingest stopped once it had begun to record the `lines` lines
     /// it read: what `report` counts stays, and the ingest position
     /// stands after it. The caller audits that report as any other (I6).
-    /// `unfollowed` is why what follows from the recorded lines, such as
-    /// a prompt match, failed beside `source`: no later read records it.
+    /// `follow_failure` is why what follows from the recorded lines, such as
+    /// a prompt match, failed beside `source`: no later ingest records it.
     Partial {
         report: Box<Ingested>,
         lines: usize,
         source: Box<IngestError>,
-        unfollowed: Option<Box<IngestError>>,
+        follow_failure: Option<Box<IngestError>>,
     },
     /// A live ingest left the rewritten transcript source shown as
     /// `name` waiting for `parinn ingest`: a purge erased a line of it
@@ -124,14 +124,14 @@ impl fmt::Display for IngestError {
                 report,
                 lines,
                 source,
-                unfollowed,
+                follow_failure,
             } => {
-                let unfollowed = unfollowed.as_ref().map_or_else(String::new, |why| {
+                let follow_failure = follow_failure.as_ref().map_or_else(String::new, |why| {
                     format!("; what follows from them was not recorded: {why}")
                 });
                 write!(
                     f,
-                    "writer {} recorded {} of {lines} lines before the ingest stopped: {source}{unfollowed}",
+                    "writer {} recorded {} of {lines} lines before the ingest stopped: {source}{follow_failure}",
                     report.writer, report.events
                 )
             }
@@ -266,8 +266,10 @@ impl IngestError {
         match self {
             Self::Store(source) => source.moved(),
             Self::Partial {
-                source, unfollowed, ..
-            } => unfollowed.is_none() && source.position_moved(),
+                source,
+                follow_failure,
+                ..
+            } => follow_failure.is_none() && source.position_moved(),
             _ => false,
         }
     }
