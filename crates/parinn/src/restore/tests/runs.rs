@@ -141,6 +141,27 @@ impl Runs {
         assert!(conn.execute(damage, []).unwrap() > 0);
     }
 
+    /// Has each ask recorded so far name another run seat, so that no join
+    /// is on one.
+    pub(crate) fn change_asks(&self) {
+        self.change_acts("join_ask", "personal_room_seat");
+    }
+
+    /// Damages the selector of each quarantine recorded so far.
+    pub(crate) fn damage_quarantines(&self) {
+        self.change_acts("quarantine_add", "selector");
+    }
+
+    /// Sets `field` of each principal act named `act` to what does not
+    /// read.
+    fn change_acts(&self, act: &str, field: &str) {
+        let conn = rusqlite::Connection::open(self.home.store()).unwrap();
+        let change = "UPDATE events SET content = json_set(content, ?1, 'x') \
+                      WHERE json_valid(content) AND json_extract(content, '$.act') = ?2";
+        let changed = conn.execute(change, [&format!("$.{field}"), act]);
+        assert!(changed.unwrap() > 0);
+    }
+
     /// Records `act` in the device seat `device`.
     fn record(&mut self, device: &StoredSeat, act: &Act) -> Address {
         let (store, node) = (&mut self.store, &self.node);

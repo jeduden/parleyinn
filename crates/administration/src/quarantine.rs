@@ -40,9 +40,9 @@ use record::id::{Address, RoomId, SeatId, Seq, WriterId};
 use serde_json::{Value, json};
 use store::{Store, Stored, StoredSeat};
 
-use crate::AdminError;
 use crate::origin::{identity_change, is_device_seat};
 use crate::purge::kept::KeptActs;
+use crate::{AdminError, join};
 
 /// The longest run name, flag or time a selector holds.
 const LONGEST: usize = 200;
@@ -534,7 +534,8 @@ impl QuarantineSet {
 pub struct Quarantine<'s> {
     store: &'s Store,
     set: QuarantineSet,
-    /// The run each ingested writer records.
+    /// The run each writer records, one of a seat it joined a room with
+    /// included, where a quarantine names a run.
     runs: BTreeMap<WriterId, String>,
     /// What each writer asked about so far lies in.
     writers: RefCell<BTreeMap<WriterId, Option<WriterFacts>>>,
@@ -548,14 +549,11 @@ impl<'s> Quarantine<'s> {
     /// Fails when the store does.
     pub fn load(store: &'s Store, room: RoomId) -> Result<Self, AdminError> {
         let set = QuarantineSet::load(store, &device_writers(store, room)?)?;
-        let runs = if set.is_empty() {
-            BTreeMap::new()
+        let mut selectors = set.active().iter().map(|a| &a.selector);
+        let runs = if selectors.any(|s| matches!(s, Selector::Run(_))) {
+            join::run_names(store)?
         } else {
-            store
-                .ingested_runs()?
-                .into_iter()
-                .map(|r| (r.writer, r.run_name()))
-                .collect()
+            BTreeMap::new()
         };
 
         Ok(Self {

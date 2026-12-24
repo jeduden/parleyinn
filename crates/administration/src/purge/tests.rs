@@ -925,28 +925,6 @@ fn kept_by(store: &Store, device: WriterId) -> KeptActs {
 }
 
 #[test]
-fn purged_and_held_acts_are_read_together_in_seq_order() {
-    let mut f = fixture();
-    let first = take(&mut f, &pin_add("r"));
-    let got = selected(&f, &Scope::Room(f.node.personal_room()));
-    carry_out(&mut f.store, &f.node, &got.plans, None, &mut OsEntropy).unwrap();
-    let second = take(&mut f, &pin_add("r"));
-    let device = f.node.device_writer();
-    let damaged = NewEvent {
-        content: json!({"not": "a tombstone"}),
-        ..line(7, EventKind::Tombstone)
-    };
-    f.store.append(device, &[damaged]).unwrap();
-
-    let acts = kept_by(&f.store, device).acts(&f.store, device).unwrap();
-
-    let seqs: Vec<Seq> = acts.iter().map(|(seq, _)| *seq).collect();
-    assert_eq!(seqs, [first.seq, second.seq]);
-    assert_eq!(acts[0].1.get("text"), None);
-    assert_eq!(acts[1].1["text"], "keep it small");
-}
-
-#[test]
 fn a_scope_takes_a_range_only_where_it_would_erase_something_of_it() {
     let mut f = fixture();
     let device = f.node.device_writer();
@@ -986,3 +964,4 @@ fn a_scope_takes_a_range_only_where_it_would_erase_something_of_it() {
 }
 
 mod created_rooms;
+mod kept_acts;

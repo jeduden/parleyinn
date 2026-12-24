@@ -26,6 +26,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Deref;
 
 use record::id::{Address, RoomId, Seq, WriterId};
+use serde_json::Value;
 use store::{Store, StoredSeat};
 
 use super::{Pin, Version, acts_in_copy, pins, restores};
@@ -81,6 +82,25 @@ pub fn qualifying(
     )))
 }
 
+/// How many quarantines, or releases of one, among `acts` and those of the
+/// device seats a node identity change replaced do not read whole: by
+/// their selector or by what they name as seen. [`qualifying()`] takes
+/// them as far as they read, so a caller that restores counts them (I6).
+///
+/// # Errors
+///
+/// Fails when the store does.
+pub fn unreadable_quarantine_acts(
+    store: &Store,
+    node: &Node,
+    acts: &[Recorded],
+) -> Result<usize, AdminError> {
+    let before = replaced_seats_acts(store, node.device_writer(), node.personal_room())?;
+    let own = acts.iter().filter(|a| a.writer == node.device_writer());
+
+    Ok(before.iter().chain(own).filter(|a| !reads_whole(a)).count())
+}
+
 /// The pins in `copy`, a backup's store, that qualify on the node whose
 /// device seat in its personal room `seat` is, in each of its rooms, each
 /// as [`qualifying()`] gives it. They are no [`QualifyingPins`]: another
@@ -102,20 +122,40 @@ pub(crate) fn qualifying_in_copy(copy: &Store, seat: &StoredSeat) -> Result<Vec<
     ))
 }
 
-/// The seq of the last event of `writer` that the quarantine `act` had
-/// seen: its own for the writer that holds it, and what it names for
-/// another; none when it names none.
-fn last_seen(act: &Recorded, writer: WriterId) -> Option<Seq> {
-    if writer == act.writer {
-        return Some(act.seq);
-    }
-    let named = act.content.get(quarantine::SEEN)?.as_array()?;
-    let seen = named
-        .iter()
-        .filter_map(|a| Address::parse(a.as_str()?).ok())
-        .find(|(at, _)| at.writer == writer);
+/// What `act`, a quarantine, names as seen in other rooms; none when it
+/// names what does not read.
+fn named_as_seen(act: &Recorded) -> Option<Vec<Address>> {
+    let Some(named) = act.content.get(quarantine::SEEN) else {
+        return Some(Vec::new());
+    };
+    let address = |a: &Value| Some(Address::parse(a.as_str()?).ok()?.0);
 
-    seen.map(|(at, _)| at.seq)
+    named.as_array()?.iter().map(address).collect()
+}
+
+/// Whether the quarantine `act` had seen the event of `writer` at `seq`:
+/// one before it in the writer that holds it, and up to the one it names
+/// in another. Where what it names does not read, it counts as having seen
+/// each, so that it excludes no less than it was to (I5).
+fn had_seen(act: &Recorded, writer: WriterId, seq: Seq) -> bool {
+    if writer == act.writer {
+        return seq <= act.seq;
+    }
+
+    named_as_seen(act).is_none_or(|seen| {
+        let mut last = seen.iter().filter(|a| a.writer == writer);
+        last.any(|a| seq <= a.seq)
+    })
+}
+
+/// Whether `act` is no quarantine, nor a release of one, or reads whole.
+fn reads_whole(act: &Recorded) -> bool {
+    if ![quarantine::ADD, quarantine::RELEASE].contains(&act.name.as_str()) {
+        return true;
+    }
+    let selector = act.content.get("selector").and_then(Selector::from_value);
+
+    selector.is_some() && named_as_seen(act).is_some()
 }
 
 /// What a selector reads of each writer that holds pins.
@@ -269,8 +309,8 @@ fn excluded_by_a_cut(
 ) -> BTreeSet<Address> {
     let mut excluded = BTreeSet::new();
     for pin in pins {
-        let last = last_seen(act, pin.writer);
-        let seen: Vec<Seq> = pin.seqs().filter(|v| Some(*v) <= last).collect();
+        let seen = pin.seqs().filter(|v| had_seen(act, pin.writer, *v));
+        let seen: Vec<Seq> = seen.collect();
         let spared = restoring(pin, seen.iter().copied(), in_force, writers);
         let matched = seen
             .into_iter()

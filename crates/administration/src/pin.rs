@@ -26,6 +26,7 @@ use crate::quarantine;
 pub(crate) use qualifying::qualifying_in_copy;
 pub use qualifying::{
     PinWriters, QualifyingPins, qualifying, removed_from_restore_block, seen_elsewhere,
+    unreadable_quarantine_acts,
 };
 
 /// The act's name in the record.

@@ -14,12 +14,12 @@ use store::search_index::slot_of;
 use store::{Reinstated, SeenHead, Store, StoreError, StoredSeat};
 
 use super::{Refusal, nodes};
-use crate::AdminError;
 use crate::act::{Recorded, acts_in};
 use crate::node::Node;
 use crate::purge::kept::{ACTS, KeptActs};
 use crate::purge::{self, Scope, Tombstone};
 use crate::quarantine::{QuarantineSet, Selector, device_writers};
+use crate::{AdminError, join};
 
 /// Every cause that refuses reinstating `taken` of `copy` in `store`, the
 /// store of `node`.
@@ -214,8 +214,7 @@ fn quarantined_runs(
     let seats = taken.seats.iter().map(|s| s.writer);
     let writers: BTreeSet<_> = seats.chain(taken.ranges.iter().map(|r| r.writer)).collect();
     let mut found = Vec::new();
-    for ingested in copy.ingested_runs()? {
-        let (writer, run) = (ingested.writer, ingested.run_name());
+    for (writer, run) in join::run_names(copy)? {
         if !writers.contains(&writer) || !is_quarantined(&run) {
             continue;
         }

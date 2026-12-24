@@ -41,19 +41,19 @@ has a device seat in (SEC-12).
 
 `parinn run join` refuses a subagent's run, as a subagent joins under its
 parent's join alone. The stakeholder ruled that a run's join also joins
-the subagents it already started. LANE-23 changes with their join, and so
-does INJ-05's scenario, which seats a subagent in a room its parent has no
-seat in. LANE-30's seat ids wait for M7.
+the subagents it already started. That lands with the subagent's join, not
+here: LANE-23 changes with it, and so does INJ-05's scenario, which seats a
+subagent in a room its parent has no seat in. LANE-30 waits for
+M7 (OQ-61).
 
 BDD coverage decision: `@LANE-23`, `@PIN-03`, `@PIN-08`, `@PIN-10` and
 `@INJ-05` stay `@pending`. Each has a row this phase cannot run: other
 principals, OQ-56, an earlier run's rooms, the statement of other pins,
 signed sandbox states, or that subagent's seat.
 
-RED. Tests of the ask, of each join that names no ask of this node's
-principal for its run and room, of the MCP server's join, of the verb and
-the tool with each refusal, of the recall scopes, and of the block for one
-run and for several.
+RED. Tests of the ask, of each join on no ask for its run and room, of the
+MCP server's join, of the verb and the tool with each refusal, of the
+recall scopes, and of the block for one run or several.
 
 GREEN. The record, the store, `administration::join`, live ingest, the
 verb, the tool, the scopes, the restore builder and the hook.

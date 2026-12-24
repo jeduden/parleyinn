@@ -552,3 +552,24 @@ fn an_ask_fails_and_is_not_recorded_when_the_records_runs_cannot_be_read() {
     assert!(err.contains("the store is corrupt"), "{err}");
     assert_eq!(s.asks(), []);
 }
+
+/// I6: a join left out while the ask waited may be this run's, so the wait
+/// is not told as a timeout alone.
+#[test]
+fn a_wait_that_ends_with_a_join_left_out_says_so_in_the_audit_log() {
+    let s = served_run(None);
+    let (code, ..) = s.join(&[SESSION, &s.room], true);
+    assert_eq!(code, EXIT_OK);
+    let damage = "UPDATE events SET content = '{' WHERE kind = 'join'";
+    let conn = rusqlite::Connection::open(home(&s.p).store()).unwrap();
+    assert_eq!(conn.execute(damage, []).unwrap(), 1);
+
+    let (_, out, _) = s.join(&[SESSION, &s.room], false);
+
+    assert!(out.contains(" has not joined room "), "{out}");
+    let Occurrence::Degraded { detail, .. } = LEFT_OUT else {
+        panic!("a join left out is a degraded operation");
+    };
+    let refused = joins_refused(&s.p);
+    assert_eq!(refused, [["failed", OP, detail].map(str::to_owned)]);
+}

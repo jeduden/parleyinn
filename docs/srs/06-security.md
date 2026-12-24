@@ -232,6 +232,11 @@ refused, audited and counted; and release, a widening principal act, MUST be
 equally recorded, one carried over (ADM-06) taking no effect.
 A quarantine and its release MUST NOT change room state or the key set, but for
 which pin version PIN-10 restores.
+A cut quarantine MUST name, for each other room holding a pin with a version its
+selector matches, the newest version of those pins it had seen; a pin version of
+that room later than the one it names, or of a room it names none of, counts as
+recorded after it, in whatever order the logs arrive (I10), and one whose named
+versions do not read counts as having seen every version.
 A quarantine reaches peers only as a quarantine request that each peer's
 principal applies (PEER-11).
 

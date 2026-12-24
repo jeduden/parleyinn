@@ -236,16 +236,18 @@ impl Placed<'_> {
 
 /// The qualifying pins of `pins` whose room is one of `rooms`, in
 /// PIN-08's order: by what the room is to the run, then intents, then
-/// lower pin priority numbers, then creating addresses.
-fn in_order<'a>(pins: &'a [Pin], rooms: &RunRooms) -> Vec<Placed<'a>> {
-    let restoring = pins.iter().filter(|p| pin::restores(&p.pin_type));
-    let mut placed: Vec<Placed<'a>> = restoring
-        .filter_map(|pin| {
-            let room = RoomId::parse(&pin.room).ok()?;
-            let order = rooms.order(room)?;
-            Some(Placed { order, room, pin })
-        })
-        .collect();
+/// lower pin priority numbers, then creating addresses. Then how many name
+/// a room that is no room id, so none can say whether it is one of `rooms`.
+fn in_order<'a>(pins: &'a [Pin], rooms: &RunRooms) -> (Vec<Placed<'a>>, usize) {
+    let (mut placed, mut in_no_room) = (Vec::new(), 0);
+    for pin in pins.iter().filter(|p| pin::restores(&p.pin_type)) {
+        let Ok(room) = RoomId::parse(&pin.room) else {
+            in_no_room += 1;
+            continue;
+        };
+        let order = rooms.order(room);
+        placed.extend(order.map(|order| Placed { order, room, pin }));
+    }
     placed.sort_by_key(|p| {
         (
             p.order,
@@ -256,7 +258,7 @@ fn in_order<'a>(pins: &'a [Pin], rooms: &RunRooms) -> Vec<Placed<'a>> {
         )
     });
 
-    placed
+    (placed, in_no_room)
 }
 
 /// The restore block's lines for pins, and which restoring pins have
@@ -278,7 +280,8 @@ pub struct PinLines {
     /// runs (INJ-05).
     pub ambiguous_count: usize,
     /// The pins that restore but whose text fails the pin bounds as
-    /// they are read; each is counted by the caller (I3, I6).
+    /// they are read, or whose room is no room id; each is counted by the
+    /// caller (I3, I6).
     pub refused: usize,
 }
 
@@ -319,8 +322,9 @@ pub fn pin_lines(pins: &QualifyingPins, rooms: &RunRooms, max_model_tokens: u64)
 fn lines_within(pins: &[Pin], rooms: &RunRooms, max_model_tokens: u64) -> PinLines {
     let mut left = max_model_tokens;
     let (mut held, mut over_budget) = (Vec::new(), Vec::new());
-    let (mut ambiguous, mut refused) = (Vec::new(), 0);
-    for placed in in_order(pins, rooms) {
+    let mut ambiguous = Vec::new();
+    let (placed, mut refused) = in_order(pins, rooms);
+    for placed in placed {
         let Some(line) = TrustedText::pin(placed.pin) else {
             refused += 1;
             continue;

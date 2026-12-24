@@ -38,6 +38,12 @@ const UNREAD: Occurrence = Occurrence::Degraded {
     operation: "mcp",
     detail: "the asks for runs to join a room could not be read; the next look tries again",
 };
+const NO_END: Occurrence = Occurrence::Degraded {
+    kind: Kind::Failed,
+    counter: Counter::JoinRefused,
+    operation: "mcp",
+    detail: "how far the record goes could not be read; every ask in it is looked at",
+};
 const UNREAD_ACT: Occurrence = Occurrence::Degraded {
     kind: Kind::Failed,
     counter: Counter::JoinRefused,
@@ -63,7 +69,11 @@ impl Running {
     /// cannot tell where that is.
     pub(super) fn begin_asks(&mut self) {
         let end = Store::open(&self.capture.home.store()).and_then(|s| s.recorded_to());
-        self.asks.read = end.unwrap_or_default();
+        self.asks.read = end.unwrap_or_else(|why| {
+            tracing::warn!(error = %why, "find where the record ends");
+            self.audit(&NO_END);
+            RecordedTo::default()
+        });
     }
 
     /// Joins each run an ask recorded since the last look names, whose

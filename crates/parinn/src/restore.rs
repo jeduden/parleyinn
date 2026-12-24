@@ -118,15 +118,18 @@ impl std::error::Error for RestoreError {
 /// What a restore block's build gives: the hook answer carrying the
 /// block, how many pins it left out for the pin bounds, how many the
 /// pin budget omitted and how many qualify for only some candidate runs,
-/// both named in it, how many joins could not be read back, whose rooms
-/// it may lack, and whether the block is over the restore block limit.
+/// both named in it, how many joins could not be read back or name no ask,
+/// whose rooms it may lack, how many quarantines did not read whole, and
+/// whether the block is over the restore block limit.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Built {
     pub answer: String,
     pub refused: usize,
     pub omitted: usize,
     pub ambiguous: usize,
-    pub unread_joins: usize,
+    pub joins_left_out: usize,
+    /// How many quarantines, or releases of one, did not read whole.
+    pub unreadable_quarantine_acts: usize,
     pub over_limit: bool,
 }
 
@@ -222,10 +225,12 @@ pub(crate) fn build(
 ) -> Result<Built, RestoreError> {
     let mut acts = act::acts(store, node).map_err(RestoreError::Acts)?;
     let in_force = settings::in_force_from(sources, &acts);
-    let (rooms, unread_joins) =
+    let (rooms, joins_left_out) =
         run_rooms(store, node.this(), at, harness_session).map_err(RestoreError::Rooms)?;
     acts.extend(pin::acts_of(store, node, &rooms.others()).map_err(RestoreError::Acts)?);
     let qualifying = pin::qualifying(store, node, &acts).map_err(RestoreError::Acts)?;
+    let unreadable = pin::unreadable_quarantine_acts(store, node, &acts);
+    let unreadable = unreadable.map_err(RestoreError::Acts)?;
     let budget = limit(&in_force, "pin_budget.max_model_tokens");
     let pins = pin_lines(&qualifying, &rooms, budget);
     let hint = at == At::Compaction || has_history(store, node).map_err(RestoreError::Store)?;
@@ -239,7 +244,8 @@ pub(crate) fn build(
         refused: pins.refused,
         omitted: pins.omitted_count,
         ambiguous: pins.ambiguous_count,
-        unread_joins,
+        joins_left_out,
+        unreadable_quarantine_acts: unreadable,
     })
 }
 
@@ -369,7 +375,12 @@ pub(crate) fn of(
 }
 
 /// What the audit log holds for a block built without a join.
-const JOIN_UNREAD: &str = "a run's join not read, so the block may lack its room's pins";
+const JOIN_LEFT_OUT: &str =
+    "a run's join not read or on no ask, so the block may lack its room's pins";
+
+/// What the audit log says when a quarantine of the record does not read.
+const QUARANTINE_UNREAD: &str =
+    "a quarantine or release not read whole, so the block may hold or lack a pin wrongly";
 
 /// The answer `built` gives, each failure, each pin left out, the pins
 /// it omits and a block over its limit noted.
@@ -385,8 +396,11 @@ fn report(built: Result<Built, RestoreError>, note: &dyn Fn(Note)) -> String {
             if built.ambiguous > 0 {
                 note(Note::Ambiguous(built.ambiguous));
             }
-            if built.unread_joins > 0 {
-                note(Note::Failed(JOIN_UNREAD));
+            if built.joins_left_out > 0 {
+                note(Note::Failed(JOIN_LEFT_OUT));
+            }
+            if built.unreadable_quarantine_acts > 0 {
+                note(Note::Failed(QUARANTINE_UNREAD));
             }
             if built.over_limit {
                 note(Note::OverLimit);

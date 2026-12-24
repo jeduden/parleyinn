@@ -502,22 +502,26 @@ pub struct OpenRisks {
 /// The residual risks open on the node. No run records a sandbox state
 /// yet (OQ-40), so each run counts as unsandboxed and leaves every risk
 /// open (OWN-22); a run is recorded by its run seat in the personal room,
-/// an ingest seat included, and a seat it joined another room with names
-/// no run of its own.
+/// an ingest seat included. A seat it joined another room with adds no
+/// run, once its join reads as one of a run counted here; any other seat
+/// counts as a run's, so no join closes a risk.
 ///
 /// # Errors
 ///
 /// Fails when the store does or a seat's certificate does not read.
 pub fn open_residual_risks(store: &Store) -> Result<OpenRisks, AdminError> {
-    let joined = store.joined_seats(None)?;
-    let joined: BTreeSet<WriterId> = joined.into_iter().map(|(seat, _)| seat.writer).collect();
-    let mut runs = Vec::new();
+    let mut seats = Vec::new();
     for seat in store.seats()? {
-        let kind = SeatCertificate::from_value(&seat.certificate)?.seat_kind;
-        if kind == SeatKind::Run && !joined.contains(&seat.writer) {
-            runs.push(seat.writer);
+        if SeatCertificate::from_value(&seat.certificate)?.seat_kind == SeatKind::Run {
+            seats.push(seat);
         }
     }
+    let joined = join::joined_by_runs_among(store, &seats)?;
+    let runs: Vec<WriterId> = seats
+        .iter()
+        .map(|s| s.writer)
+        .filter(|writer| !joined.contains(writer))
+        .collect();
     let risks = if runs.is_empty() {
         BTreeSet::new()
     } else {

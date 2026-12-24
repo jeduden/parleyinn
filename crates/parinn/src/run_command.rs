@@ -45,6 +45,13 @@ const TIMED_OUT: Occurrence = Occurrence::Degraded {
     detail: "the run's MCP server recorded no join while the ask waited",
 };
 
+const LEFT_OUT: Occurrence = Occurrence::Degraded {
+    kind: Kind::Failed,
+    counter: Counter::JoinRefused,
+    operation: OP,
+    detail: "a join in the record could not be read or names no ask, and no join on this ask was found",
+};
+
 /// What `parinn run join` was asked.
 #[derive(Debug)]
 struct Join {
@@ -216,7 +223,8 @@ fn ask(
         let (room, seat) = (named.room, named.personal_room_seat);
         join::joined_seat(&taking.store, taking.node.this(), room, seat)
     };
-    if let Some(seat) = look(&taking).map_err(|e| failed(OP, &e, stderr))? {
+    let (seat, mut left_out) = look(&taking).map_err(|e| failed(OP, &e, stderr))?;
+    if let Some(seat) = seat {
         return Ok((Outcome::Already(seat.seat), EXIT_OK));
     }
     let act = Act::JoinAsk {
@@ -229,12 +237,22 @@ fn ask(
         if n > 0 {
             (wait.pause)();
         }
-        if let Some(seat) = look(&taking).map_err(|e| failed(OP, &e, stderr))? {
+        let seat;
+        (seat, left_out) = look(&taking).map_err(|e| failed(OP, &e, stderr))?;
+        if let Some(seat) = seat {
             let seat = Some(seat.seat);
             return Ok((Outcome::Asked { act, seat }, code));
         }
     }
-    logged("audit an ask's wait", ctx.audit(&TIMED_OUT));
+    for join in &left_out {
+        tracing::warn!(why = %join, "leave a run's join out");
+    }
+    let came_to = if left_out.is_empty() {
+        TIMED_OUT
+    } else {
+        LEFT_OUT
+    };
+    logged("audit an ask's wait", ctx.audit(&came_to));
 
     Ok((Outcome::Asked { act, seat: None }, code))
 }

@@ -48,13 +48,18 @@ fn a_line_that_names_no_run_seat_names_a_transcript() {
 }
 
 #[test]
-fn a_transcript_whose_path_holds_a_line_break_is_left_out_as_it_would_name_more() {
+fn a_transcript_whose_path_holds_a_line_break_or_a_percent_sign_is_on_one_line() {
     let writer = WriterId::derive(&[1; 32]);
     let two = format!("/t/a\nrun-seat writer {writer}\n.jsonl");
+    let both = named(&[&two, "/t/50%0A \r.jsonl"], &[]);
 
-    let text = named(&[&two, "/t/b.jsonl"], &[]).text();
+    let text = both.text();
 
-    assert_eq!(text, "/t/b.jsonl\n");
+    assert_eq!(
+        text,
+        format!("/t/a%0Arun-seat writer {writer}%0A.jsonl\n/t/50%250A \r.jsonl\n")
+    );
+    assert_eq!(Named::read(&text), both, "it names no more, and all of it");
 }
 
 #[test]

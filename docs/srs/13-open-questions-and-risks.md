@@ -546,6 +546,9 @@ summary: >-
   - Resolution path: Closed: ADR-2612031005 (REC-02, REC-27 to REC-29).
 - **OQ-60**: How do REC-02 and REC-29 take continued subagents?
   - Resolution path: Closed: ADR-2612050835.
+- **OQ-61**: Does a restore block name the run's seat ids (LANE-30) after a
+  compaction whose run is ambiguous (INJ-05)?
+  - Resolution path: Before M7.
 
 ## 13.2 Risks
 

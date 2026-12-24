@@ -165,6 +165,7 @@ Feature: Security (SEC)
     Then an "operator" event records the quarantine with the reason "suspect content"
     And the matched events are absent from every later recall, landmark, injection and trusted-only export on this node
     And a quarantine that would remove a pin, a pin version or a landmark from a restore block takes effect only as a confirmed widening principal act
+    And a pin version or landmark recorded after a cut quarantine, in whichever room, leaves a restore block only through a widening one
     And releasing the quarantine, a widening principal act, is recorded as an "operator" event the same way
 
     @runs

@@ -28,8 +28,9 @@ use super::At;
 
 /// The rooms a block at `at` is about, for a hook of `harness_session`:
 /// those every candidate run has had a seat in, whose pins restore, and
-/// those only some of them has. Then how many joins could not be read
-/// back, each of which may be a candidate run's.
+/// those only some of them has. Then how many joins were left out, each of
+/// which may be a candidate run's: one that cannot be read back, or that
+/// names no ask of this node's principal.
 pub(super) fn run_rooms(
     store: &Store,
     node: ThisNode,
@@ -45,9 +46,9 @@ pub(super) fn run_rooms(
         seats.push(join::personal_room_seats(store, node, &writers)?);
     }
     let every = seats.iter().flatten().copied().collect();
-    let (joined, unread) = join::readable_joined_seats(store, node, &every)?;
-    for why in &unread {
-        tracing::warn!(error = %why, "read a run's join");
+    let (joined, left_out) = join::readable_joined_seats(store, node, &every)?;
+    for join in &left_out {
+        tracing::warn!(why = %join, "leave a run's join out");
     }
     let rooms: Vec<BTreeSet<RoomId>> = seats
         .iter()
@@ -70,19 +71,22 @@ pub(super) fn run_rooms(
     let rooms = RunRooms {
         personal: node.personal_room,
         seated,
-        // REC-02 restores the rooms of an agent's earlier runs.
+        // Empty until REC-02's last step, which finds the rooms of an
+        // agent's earlier runs, ships.
         earlier: BTreeSet::new(),
         of_some_runs,
     };
 
-    Ok((rooms, unread.len()))
+    Ok((rooms, left_out.len()))
 }
 
 /// The writers of each run of `runs`, those of `harness_session` in the
 /// record, that a block at `at` may be for. At a start and on a prompt
 /// that is the main agent's alone, which may not be in the record yet;
 /// after a compaction it is every one. A hook that names no harness
-/// session may be of any run the record holds.
+/// session may be of any run the record holds, or of one it does not hold
+/// yet: that one has had no seat in any room, so each room's pins are then
+/// named and none restores (I3), and no directory is listed (NFR-01).
 fn candidate_runs(
     runs: &[IngestedRun],
     at: At,

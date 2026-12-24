@@ -123,7 +123,10 @@ exactly one kind (LANE-31).
 - **Join**: The act that adds a seat to a room under its admission, or without
   it for a device seat whose principal has a member seat there. A run joins only
   when its principal asks for the join or accepts it, a subagent under its
-  parent's (Subagent, LANE-23). That covers the branches the room names later by
+  parent's (Subagent, LANE-23). An ask taken on its own is a widening act
+  recorded as a `join_ask`, which names the room and the personal room's run
+  seat the run's MCP server then holds; a purge removes neither from it
+  (ADM-07). Ask and acceptance each cover the branches the room names later by
   branch links, whose runs' events then go there (LANE-01), so a branch link
   stays a room act. **Leave** is a seat's room act ending its own add.
 - **Kick**: Revokes a seat's current add (LANE-25).

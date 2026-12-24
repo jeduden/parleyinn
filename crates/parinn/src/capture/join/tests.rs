@@ -303,3 +303,25 @@ fn a_start_marker_that_could_not_be_written_is_counted_once_and_written_at_a_lat
     assert_eq!(crate::capture::served(&f.home), [f.main()]);
     assert_eq!(f.counted().len(), 1);
 }
+
+/// I6: a server that cannot tell where the record ends looks at all of it,
+/// so that no ask is missed, and says so.
+#[test]
+fn a_record_whose_end_cannot_be_read_is_looked_at_whole_and_counted() {
+    let mut s = served();
+    s.ask_in(s.created.writer, s.seat);
+    s.running.begin_asks();
+    s.execute("ALTER TABLE events RENAME TO moved");
+    s.running.begin_asks();
+    s.execute("ALTER TABLE moved RENAME TO events");
+
+    s.running.poll();
+
+    assert_eq!(s.joined().len(), 1, "an ask before the server began");
+    let entries = audit::log::Log::new(s.f.home.audit()).entries().unwrap();
+    let said: Vec<_> = entries.iter().map(|e| e.detail.as_str()).collect();
+    assert!(
+        said.contains(&"how far the record goes could not be read; every ask in it is looked at"),
+        "{said:?}"
+    );
+}

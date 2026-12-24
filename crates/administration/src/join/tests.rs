@@ -101,6 +101,13 @@ impl Fixture {
             .unwrap();
     }
 
+    /// Damages the content of the join `writer` begins with.
+    fn damage_join(&self, writer: WriterId) {
+        let damage = "UPDATE events SET content = '{' WHERE writer = ?1 AND kind = 'join'";
+        let conn = rusqlite::Connection::open(self.home.store()).unwrap();
+        assert_eq!(conn.execute(damage, [writer.to_string()]).unwrap(), 1);
+    }
+
     /// A seat certificate of `device` for a new seat of `kind` in `room`.
     fn certificate(device: &DeviceKey, room: RoomId, kind: SeatKind) -> SeatCertificate {
         let key = SeatKey::mint(&mut OsEntropy).unwrap();
@@ -223,7 +230,8 @@ fn the_seat_a_run_joined_a_room_with_is_the_one_its_join_there_names() {
     let (run, room) = (f.run.writer, f.created.room);
     let other = SeatId::derive(&room, &[7; 32]);
     let seat_in = |f: &Fixture, room, seat| {
-        let found = joined_seat(&f.store, f.node.this(), room, seat).unwrap();
+        let (found, left_out) = joined_seat(&f.store, f.node.this(), room, seat).unwrap();
+        assert!(left_out.is_empty(), "{left_out:?}");
         found.map(|j| j.seat)
     };
     assert_eq!(seat_in(&f, room, f.run.seat), None);
@@ -310,6 +318,32 @@ fn a_join_naming_no_ask_of_this_nodes_principal_for_that_run_and_room_adds_no_ro
     }
 
     assert_eq!(f.joined(), []);
+    let runs = [f.run.seat].into();
+    let (_, left_out) = readable_joined_seats(&f.store, f.node.this(), &runs).unwrap();
+    assert_eq!(left_out.len(), asks.len(), "each is told (I6)");
+    for join in &left_out {
+        assert!(matches!(join, LeftOut::Unasked(at) if at.seq == Seq::FIRST));
+        assert!(join.to_string().contains("names no ask"), "{join}");
+    }
+}
+
+/// I8: a device seat in the run's room that another node's device key
+/// certified takes no ask of this node's principal.
+#[test]
+fn an_ask_in_a_device_seat_a_peers_device_key_certified_is_none() {
+    let mut f = fixture();
+    let peer = DeviceKey::mint(&mut OsEntropy).unwrap();
+    let cert = Fixture::certificate(&peer, f.created.room, SeatKind::Device);
+    let seat = seat_record(&cert);
+    f.store.add_seat(&seat).unwrap();
+    let (room, run) = (f.created.room, f.run.seat);
+
+    let address = f.ask_in(seat.writer, room, run);
+
+    assert_eq!(ask_at(&f.store, f.node.this(), address).unwrap(), None);
+    assert!(!is_asked(&f.store, f.node.this(), room, run).unwrap());
+    f.ask();
+    assert!(is_asked(&f.store, f.node.this(), room, run).unwrap());
 }
 
 #[test]
@@ -350,25 +384,30 @@ fn a_join_that_cannot_be_read_back_is_named_and_hides_no_other() {
         .unwrap();
     let damaged = f.join(f.created.clone());
     let kept = f.join(other);
-    let damage = "UPDATE events SET content = '{' WHERE writer = ?1";
-    rusqlite::Connection::open(f.home.store())
-        .unwrap()
-        .execute(damage, [damaged.writer.to_string()])
-        .unwrap();
+    f.damage_join(damaged.writer);
 
-    let (found, unread) = readable_joined_seats(&f.store, this, &[f.run.seat].into()).unwrap();
+    let (found, left_out) = readable_joined_seats(&f.store, this, &[f.run.seat].into()).unwrap();
     let whole = joined_seats(&f.store, this, &[f.run.seat].into());
 
     assert_eq!(found, [kept]);
     let at = Address::new(damaged.writer, Seq::FIRST);
     let named =
         |e: &StoreError| matches!(e, StoreError::Corrupt { address: Some(a), .. } if *a == at);
-    assert!(unread.len() == 1 && named(&unread[0]), "{unread:?}");
+    let [LeftOut::Unread(unread)] = &left_out[..] else {
+        panic!("{left_out:?}");
+    };
+    assert!(named(unread), "{unread}");
+    let said = left_out[0].to_string();
+    assert!(said.starts_with("a join cannot be read back: "), "{said}");
     let Err(AdminError::Store(why)) = whole else {
         panic!("the join was read: {whole:?}");
     };
     assert!(named(&why), "{why}");
-    let seat_in = |room| joined_seat(&f.store, this, room, f.run.seat).unwrap();
+    let seat_in = |room| {
+        let (found, left_out) = joined_seat(&f.store, this, room, f.run.seat).unwrap();
+        assert_eq!(left_out.len(), 1, "one join may be this run's");
+        found
+    };
     assert_eq!(seat_in(kept.room), Some(kept));
     assert_eq!(seat_in(damaged.room), None, "it may be asked for again");
 }
@@ -517,4 +556,83 @@ fn the_personal_room_seats_of_writers_are_their_own_there() {
     assert_eq!(of(&[run]), [f.run.seat].into());
     assert!(of(&[nobody, joined.writer]).is_empty());
     assert!(of(&[]).is_empty());
+}
+
+/// Records the fixture's run as one ingest holds, named `s1`, and gives
+/// the address of a web line in the log of the seat it joined a room with.
+fn a_line_of_the_joined_seat(f: &mut Fixture) -> Address {
+    let run = store::IngestedRun {
+        writer: f.run.writer,
+        path: "/t/s1.jsonl".to_owned(),
+        harness_session: "s1".to_owned(),
+        agent_id: None,
+    };
+    f.store.add_run(&run).unwrap();
+    let joined = f.join(f.created.clone());
+    let content = json!({"text": "poisoned page"});
+    let line = new_event([2; 32], EventKind::TranscriptLine, Provenance::Web, content);
+
+    f.store.append(joined.writer, &[line]).unwrap()[0]
+}
+
+/// I5: a run's name covers all the run wrote, in whichever room.
+#[test]
+fn a_quarantine_and_a_purge_of_a_run_reach_the_seat_it_joined_a_room_with() {
+    let mut f = fixture();
+    let line = a_line_of_the_joined_seat(&mut f);
+    let named = [f.run.writer, line.writer].map(|w| (w, "s1".to_owned()));
+    assert_eq!(run_names(&f.store).unwrap(), named.into());
+    let holds = |f: &Fixture| {
+        let room = f.node.personal_room();
+        let quarantine = quarantine::Quarantine::load(&f.store, room).unwrap();
+        quarantine.holds(line).unwrap()
+    };
+    assert!(!holds(&f));
+
+    let act = Act::QuarantineAdd {
+        selector: quarantine::Selector::run("s1").unwrap(),
+        reason: String::new(),
+        class: crate::act::Class::Widening,
+        seen: Vec::new(),
+    };
+    f.append(f.node.device_writer(), &act);
+
+    assert!(holds(&f));
+    let Selected::Ready(purge) = select(&f.store, &Scope::run("s1").unwrap()).unwrap() else {
+        panic!("the line may be purged");
+    };
+    assert!(purge.plans.iter().any(|p| p.tombstone.covers(line)));
+}
+
+/// I5: a join no one can read may be of the run asked about.
+#[test]
+fn no_run_is_named_while_a_join_cannot_be_read_back() {
+    let mut f = fixture();
+    let line = a_line_of_the_joined_seat(&mut f);
+    f.damage_join(line.writer);
+
+    let named = run_names(&f.store);
+
+    assert!(matches!(named, Err(AdminError::Store(_))), "{named:?}");
+}
+
+/// OWN-22: a seat whose join does not read, or names a run the node does
+/// not hold, may be a run's own, so no join closes a residual risk.
+#[test]
+fn a_seat_whose_join_names_no_run_held_here_counts_as_a_run() {
+    let mut f = fixture();
+    let joined = f.join(f.created.clone());
+    let runs = |f: &Fixture| crate::act::open_residual_risks(&f.store).unwrap().runs;
+    assert_eq!(runs(&f), [f.run.writer]);
+
+    f.damage_join(joined.writer);
+    let both = BTreeSet::from([f.run.writer, joined.writer]);
+    assert_eq!(BTreeSet::from_iter(runs(&f)), both);
+
+    let room = f.created.room;
+    let cert = Fixture::certificate(f.node.device(), room, SeatKind::Run);
+    let nobody = SeatId::derive(&room, &[7; 32]);
+    f.forge(&cert, content(room, nobody, joined.ask));
+    assert_eq!(runs(&f).len(), 3);
+    assert!(runs(&f).contains(&cert.writer_id()));
 }

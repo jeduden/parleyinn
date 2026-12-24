@@ -33,6 +33,14 @@ summary: >-
   quarantine` say so (PIN-10, SEC-12).
   A cut one names the newest version it had seen of the pins it matches in each
   other room, as no event cites the chain head of a writer in another room.
+- `parinn purge --run`, `parinn quarantine add --run` and a backup restore's
+  check of quarantined runs reach the seats a run joined with (I5).
+- A join that cannot be read or is on no ask adds no room, and a pin that names
+  no room id does not restore; each is counted (I6). No join that names no run
+  held here closes a residual risk (OWN-22). A purged act without its tombstone
+  fails what derives from it (I5).
+- A cut quarantine whose named versions do not read counts as having seen every
+  version. One whose selector does not read excludes nothing. Both are counted.
 - `e2e_room` proves the join, the restore and the ambiguous compaction on the
   built core.
 
@@ -44,12 +52,10 @@ summary: >-
   parent has no seat in. Until it ships, once the harness has started a subagent
   in a harness session, the restore block after a compaction names a joined
   room's pins and holds none of them.
-- REC-02's last step fills `RunRooms::earlier`, the rooms of an agent's
-  earlier runs; `PIN-08` waits for it.
-- `parinn purge --run` and `parinn quarantine add --run` reach the writers a
-  run has in the personal room, not those of the seats it joined with.
+- Blocker: `@PIN-03` and `@PIN-08` cannot leave `@pending` before REC-02's last
+  step, which fills `RunRooms::earlier`, the rooms of an agent's earlier runs.
 - `parinn verify` shows no join that names no ask of this node's principal.
 - Room acts are not signed with the seat key yet, as no event is signed before
   seals.
-- LANE-30 wants the run's seat id after every compaction and INJ-05 makes no
-  exception for an ambiguous one, so M7 needs a ruling.
+- OQ-61, before M7: LANE-30 wants the run's seat id after every compaction, and
+  INJ-05 makes no exception for an ambiguous one.

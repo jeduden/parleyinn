@@ -127,7 +127,8 @@ fn each_pin_left_out_is_noted_and_the_answer_is_kept() {
         refused: 2,
         omitted: 0,
         ambiguous: 0,
-        unread_joins: 0,
+        joins_left_out: 0,
+        unreadable_quarantine_acts: 0,
         over_limit: false,
     };
     let (answer, seen) = noted(Ok(built));
@@ -144,7 +145,8 @@ fn a_block_with_nothing_refused_notes_nothing_and_a_failure_is_noted_once() {
         refused: 0,
         omitted: 0,
         ambiguous: 0,
-        unread_joins: 0,
+        joins_left_out: 0,
+        unreadable_quarantine_acts: 0,
         over_limit: false,
     };
 
@@ -217,7 +219,8 @@ fn pins_omitted_over_the_budget_are_noted_once_with_their_count() {
         refused: 0,
         omitted: 3,
         ambiguous: 0,
-        unread_joins: 0,
+        joins_left_out: 0,
+        unreadable_quarantine_acts: 0,
         over_limit: false,
     };
 
@@ -231,7 +234,8 @@ fn pins_only_some_candidate_runs_qualify_for_are_noted_once_with_their_count() {
         refused: 0,
         omitted: 0,
         ambiguous: 2,
-        unread_joins: 0,
+        joins_left_out: 0,
+        unreadable_quarantine_acts: 0,
         over_limit: false,
     };
 
@@ -610,7 +614,8 @@ fn a_block_over_its_limit_is_noted_once_as_failed_and_the_answer_is_kept() {
         refused: 0,
         omitted: 0,
         ambiguous: 0,
-        unread_joins: 0,
+        joins_left_out: 0,
+        unreadable_quarantine_acts: 0,
         over_limit: true,
     };
 
@@ -771,4 +776,54 @@ fn a_join_that_cannot_be_read_back_costs_no_other_run_its_pins_and_is_counted() 
     let block = compacted(&runs, Some("s2"));
     assert!(!block.contains(&room.room.to_string()), "{block}");
     assert_eq!(counters(&runs), ["restore_failed"; 2]);
+}
+
+/// I6: a join that names no ask of this node's principal gives the run no
+/// room, and is counted, as the run may miss that room's pins.
+#[test]
+fn a_join_on_no_ask_gives_a_run_no_room_and_is_counted() {
+    let mut runs = runs::Runs::new();
+    let (main, room) = (runs.run(runs::SESSION, None), runs.room());
+    runs.pin(&room, "Use the staging database.");
+    runs.join(&main, &room);
+    runs.change_asks();
+
+    let block = compacted(&runs, Some(runs::SESSION));
+
+    assert!(!block.contains("staging"), "{block}");
+    assert_eq!(counters(&runs), ["restore_failed"]);
+}
+
+/// I5, I6: a quarantine that does not read whole is counted, as the block
+/// may hold a pin it was to exclude.
+#[test]
+fn a_quarantine_that_does_not_read_whole_is_counted_once_for_a_block() {
+    let mut runs = runs::Runs::new();
+    runs.run(runs::SESSION, None);
+    let room = runs.room();
+    let pin = runs.pin(&room, "Use the staging database.");
+    runs.quarantine(pin);
+    runs.damage_quarantines();
+
+    compacted(&runs, Some(runs::SESSION));
+
+    let entries = Log::new(runs.home.audit()).entries().unwrap();
+    let said: Vec<_> = entries.iter().map(|e| e.detail.as_str()).collect();
+    assert_eq!(said, [QUARANTINE_UNREAD]);
+    assert_eq!(counters(&runs), ["restore_failed"]);
+}
+
+/// I3: a hook that names no harness session may be of a run the record
+/// does not hold yet, so it restores no created room's pins and names them.
+#[test]
+fn a_compaction_of_no_named_harness_session_names_a_joined_rooms_pins() {
+    let mut runs = runs::Runs::new();
+    let (main, room) = (runs.run(runs::SESSION, None), runs.room());
+    let pin = runs.pin(&room, "Use the staging database.");
+    runs.join(&main, &room);
+
+    let block = compacted(&runs, None);
+
+    assert!(!block.contains("staging"), "{block}");
+    assert!(block.contains(&pin.to_string()), "{block}");
 }

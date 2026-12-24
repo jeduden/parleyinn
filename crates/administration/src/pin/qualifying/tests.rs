@@ -657,15 +657,48 @@ fn a_cut_quarantine_covers_no_version_of_another_room_it_had_not_seen() {
     let holder = writer().writer;
 
     assert!(under(at(holder, 2)).is_empty(), "it had seen both");
-    for seen in [
-        at(holder, 1),
-        at(elsewhere, 2),
-        json!([]),
-        json!(["x", 1]),
-        json!(2),
-    ] {
+    for seen in [at(holder, 1), at(elsewhere, 2), json!([])] {
         assert_eq!(under(seen.clone()), [1], "{seen}");
     }
+    // It may have seen any version where what it names does not read (I5).
+    for damaged in [json!(["x", 1]), json!([1]), json!(2)] {
+        assert!(under(damaged.clone()).is_empty(), "{damaged}");
+    }
+}
+
+/// I6: a quarantine, or a release of one, that does not read whole is
+/// counted, as it may exclude less or more than its principal asked.
+#[test]
+fn a_quarantine_that_does_not_read_whole_is_counted() {
+    let mut r = in_room();
+    let device = r.f.node.device_writer();
+    let add = Act::QuarantineAdd {
+        selector: every_act(),
+        reason: String::new(),
+        class: Class::Cut,
+        seen: Vec::new(),
+    };
+    let whole = crate::act::event(&add, &mut OsEntropy).unwrap().content;
+    let (mut seen, mut selector) = (whole.clone(), whole.clone());
+    seen["seen"] = json!(["x"]);
+    selector["selector"] = json!("x");
+    let mut release = selector.clone();
+    release["act"] = json!(quarantine::RELEASE);
+    let count = |r: &InRoom| {
+        let acts = pin::acts(&r.f.store, &r.f.node).unwrap();
+        unreadable_quarantine_acts(&r.f.store, &r.f.node, &acts).unwrap()
+    };
+    r.f.pin("no quarantine");
+    record_content(&mut r, device, whole);
+    assert_eq!(count(&r), 0);
+
+    for damaged in [seen, selector, release] {
+        record_content(&mut r, device, damaged);
+    }
+    assert_eq!(count(&r), 3);
+
+    r.f.change_node_identity();
+    assert_eq!(count(&r), 3, "those of a replaced seat still take effect");
 }
 
 #[test]
@@ -714,4 +747,14 @@ fn the_pins_under_replaced_device_keys_are_counted_in_every_room() {
 
     r.f.change_node_identity();
     assert_eq!(left(&r), 3);
+}
+
+/// Records the principal act that says `content` in the log of `writer`.
+fn record_content(r: &mut InRoom, writer: WriterId, content: serde_json::Value) {
+    let act = Act::QuarantineRelease {
+        selector: Selector::Writer(writer),
+    };
+    let mut event = crate::act::event(&act, &mut OsEntropy).unwrap();
+    event.content = content;
+    r.f.store.append(writer, &[event]).unwrap();
 }

@@ -37,10 +37,10 @@ use record::id::{Address, RoomId, SeatId, Seq, WriterId};
 use serde_json::{Value, json};
 use store::{Erase, NewEvent, Owing, RangeEvent, Reinstate, Store, StoredSeat};
 
-use crate::AdminError;
 use crate::node::Node;
 use crate::purge::kept::KeptAct;
 use crate::quarantine::{Invalid, Selector, utc_seconds};
+use crate::{AdminError, join};
 
 /// The act's name in the record.
 pub const ACT: &str = "purge";
@@ -534,11 +534,10 @@ fn loses_content(store: &Store, writer: WriterId, event: &RangeEvent) -> Result<
 /// provenance class's are every writer.
 fn scope_writers(store: &Store, scope: &Scope) -> Result<BTreeSet<WriterId>, AdminError> {
     let writers = match scope {
-        Scope::Run(name) => store
-            .ingested_runs()?
+        Scope::Run(name) => join::run_names(store)?
             .into_iter()
-            .filter(|r| r.run_name() == *name)
-            .map(|r| r.writer)
+            .filter(|(_, run)| run == name)
+            .map(|(writer, _)| writer)
             .collect(),
         Scope::Writer(writer) => vec![*writer],
         Scope::Room(room) => seat_writers(store, |s| s.room == *room)?,

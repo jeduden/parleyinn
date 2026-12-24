@@ -89,7 +89,8 @@ impl Server {
             return Ok(own);
         }
         let joined = || join::joined_seat(&self.store, self.node, room, own);
-        if let Some(found) = joined()? {
+        let (found, mut left_out) = joined()?;
+        if let Some(found) = found {
             return Ok(found.seat);
         }
         if !join::is_asked(&self.store, self.node, room, own)? {
@@ -97,12 +98,19 @@ impl Server {
         }
         for _ in 1..LOOKS {
             pause();
-            if let Some(found) = joined()? {
+            let found;
+            (found, left_out) = joined()?;
+            if let Some(found) = found {
                 return Ok(found.seat);
             }
         }
 
-        Err(Refused(NOT_YET, Note::JoinNotYet))
+        // One left out may be this run's join, so its cause is told.
+        Err(left_out
+            .first()
+            .map_or(Refused(NOT_YET, Note::JoinNotYet), |join| {
+                Refused(UNREADABLE, Note::JoinUnread(join.to_string()))
+            }))
     }
 }
 

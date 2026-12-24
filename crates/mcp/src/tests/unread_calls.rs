@@ -89,9 +89,9 @@ fn a_key_set_that_cannot_be_read_is_the_record_not_the_index_nor_one_address() {
 #[test]
 fn a_quarantine_set_that_cannot_be_read_is_named_as_what_it_is() {
     let f = fixture_of(&lines(2, 5));
-    quarantine(&f, 1, 1);
+    quarantine_what(&f, Selector::run("another-run").unwrap());
     let mut server = f.server();
-    // The set in force is read against the run each writer records.
+    // One that names a run is read against the run each writer records.
     f.sql("ALTER TABLE ingested_runs RENAME TO moved");
 
     let search = unread_in_room(&mut server, "event_search", json!({"query": "line"}));
