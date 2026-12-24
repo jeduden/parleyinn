@@ -144,3 +144,17 @@ fn a_copy_over_an_earlier_one_is_refused() {
 
     assert!(matches!(e, StoreError::Sqlite(_)), "{e}");
 }
+
+#[test]
+fn a_store_opened_with_no_search_index_is_copied_without_one() {
+    let dir = TempDir::new().unwrap();
+    let (store, dest) = filled(&dir);
+    drop(store);
+    fs::remove_file(dir.path().join(search_index::FILE)).unwrap();
+    let store = Store::open_read_only(&dir.path().join("store.db")).unwrap();
+
+    store.copy_to(&dest).unwrap();
+
+    assert!(dest.join("store.db").exists());
+    assert!(!dest.join(search_index::FILE).exists());
+}
