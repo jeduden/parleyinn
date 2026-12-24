@@ -27,6 +27,7 @@ pub mod isolation_guard;
 pub mod license_texts;
 pub mod privacy;
 pub mod product_crates;
+pub mod qualifying_pins;
 pub mod registry;
 pub mod release_budgets;
 pub mod release_provenance;
