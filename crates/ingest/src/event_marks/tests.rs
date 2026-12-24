@@ -1,6 +1,7 @@
 use serde_json::{Value, json};
 
 use super::*;
+use crate::run_end::tests::{place, rewritten};
 
 fn of(line: &Value) -> Marks {
     Marks::of(
@@ -23,7 +24,7 @@ fn result(result: &Value) -> Value {
 fn a_typed_line_names_its_run_and_starts_a_turn() {
     let marks = of(&typed("hi"));
 
-    assert_eq!((marks.line, marks.turn), (Some(7), Some(Turn::Typed)));
+    assert_eq!((marks.line, marks.turn), (place(7), Some(Turn::Typed)));
     assert_eq!(marks.run.unwrap().name(), "s");
 }
 
@@ -249,29 +250,30 @@ fn a_start_or_end_observation_says_its_harness_session_and_hook_order() {
 }
 
 #[test]
-fn other_events_say_at_most_their_line() {
+fn other_events_say_at_most_their_line_s_place() {
     assert_eq!(Marks::of(EventKind::TranscriptLine, None), Marks::default());
-    let repeat = Marks::of(EventKind::RepeatReference, Some(&json!({"line": 3})));
-    assert_eq!(repeat.line, Some(3));
-    let unparsed = Marks::of(EventKind::UnparsedLine, Some(&json!({"line": 5})));
-    assert_eq!(unparsed.line, Some(5));
+    for kind in [EventKind::RepeatReference, EventKind::UnparsedLine] {
+        let marks = Marks::of(kind, Some(&json!({"line": 3})));
+        assert_eq!(marks.line, place(3));
+        let past = Marks::of(kind, Some(&json!({"generation": 2, "line": 3})));
+        assert_eq!(rewritten([marks]), [past]);
+    }
     let recall = Marks::of(EventKind::Recall, Some(&json!({"line": 3})));
     assert_eq!(recall, Marks::default());
 }
 
 #[test]
-fn a_line_that_is_no_object_keeps_only_its_number() {
-    let marks = Marks::of(
-        EventKind::TranscriptLine,
-        Some(&json!({"line": 4, "text": "[1]"})),
-    );
+fn a_line_that_is_no_object_keeps_only_its_place() {
+    let read = |content| Marks::of(EventKind::TranscriptLine, Some(&content));
+    let marks = Marks {
+        line: place(4),
+        ..Marks::default()
+    };
 
+    assert_eq!(read(json!({"line": 4, "text": "[1]"})), marks);
     assert_eq!(
-        marks,
-        Marks {
-            line: Some(4),
-            ..Marks::default()
-        }
+        [read(json!({"generation": 2, "line": 4, "text": "[1]"}))][..],
+        rewritten([marks])
     );
 }
 

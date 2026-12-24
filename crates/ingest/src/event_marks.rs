@@ -78,11 +78,30 @@ impl Observation {
     }
 }
 
+/// Where a line stands in its transcript: its transcript generation
+/// (REC-07), then its number.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub struct LinePlace {
+    pub generation: u64,
+    pub number: u64,
+}
+
+impl LinePlace {
+    /// What the content of a line's event says; the first generation where
+    /// it says none.
+    fn of(content: &Value) -> Option<Self> {
+        Some(Self {
+            number: content["line"].as_u64()?,
+            generation: content["generation"].as_u64().unwrap_or(1),
+        })
+    }
+}
+
 /// What one event says.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Marks {
-    /// The line number of a transcript line's event.
-    pub line: Option<u64>,
+    /// Where the line of a transcript line's event stands.
+    pub line: Option<LinePlace>,
     /// The run a transcript line names.
     pub run: Option<RunKey>,
     pub turn: Option<Turn>,
@@ -115,7 +134,7 @@ impl Marks {
             },
             EventKind::TranscriptLine => Self::line(content),
             EventKind::UnparsedLine | EventKind::RepeatReference => Self {
-                line: content["line"].as_u64(),
+                line: LinePlace::of(content),
                 ..Self::default()
             },
             _ => Self::default(),
@@ -136,7 +155,7 @@ impl Marks {
 
     fn line(content: &Value) -> Self {
         let mut marks = Self {
-            line: content["line"].as_u64(),
+            line: LinePlace::of(content),
             ..Self::default()
         };
         let parsed = content["text"]

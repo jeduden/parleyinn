@@ -14,9 +14,9 @@
 //! The record's structure alone tells which is last. A call continues a
 //! subagent by naming its agent id again (ASM-24), so its report or start
 //! comes before each continuation, whichever run's log holds the two. The
-//! lines of one run's transcript follow each other by their numbers,
-//! whichever of the run's writers holds them, and nothing orders the
-//! lines of two runs (REC-12). So a run that two runs each continued ends
+//! lines of one run's transcript follow each other by their transcript
+//! generation and then their number, whichever of the run's writers holds
+//! them, and nothing orders the lines of two runs (REC-12). So a run that two runs each continued ends
 //! only with its harness session, as does one that two calls report or
 //! start and none continued: which of them ran it cannot be told.
 
@@ -32,7 +32,7 @@ use serde_json::{Value, json};
 use store::{NewEvent, Store, StoreError, Stored, StoredSeat};
 
 use crate::IngestError;
-use crate::event_marks::{Marks, Turn};
+use crate::event_marks::{LinePlace, Marks, Turn};
 use crate::run::RunKey;
 use crate::run_graph::{Graph, LogEnd, Place};
 #[cfg(test)]
@@ -152,8 +152,9 @@ struct ReadLog {
     /// Its events before the first line that names a run, which are that
     /// run's.
     unnamed: Vec<(Place, Marks)>,
-    /// The highest line number read.
-    reached: u64,
+    /// The place of its last line, or of one before it that stands later:
+    /// a run seat may hold its run's lines from two transcripts.
+    reached: LinePlace,
     /// Its last `user` or `assistant` line of that run, and whether that
     /// is a turn end.
     turn: Option<(Place, bool)>,
@@ -207,7 +208,7 @@ impl Index {
     pub(crate) fn take(&mut self, writer: WriterId, seq: Seq, marks: Marks) {
         let log = self.writers.entry(writer).or_default();
         log.read = seq.get();
-        log.reached = log.reached.max(marks.line.unwrap_or(0));
+        log.reached = log.reached.max(marks.line.unwrap_or_default());
         let place = (log.reached, Address::new(writer, seq));
         // It is of the harness session it names, whatever run the log's
         // lines name.

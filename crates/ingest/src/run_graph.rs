@@ -8,14 +8,15 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use record::id::{Address, WriterId};
 
-use crate::event_marks::{Answer, Marks, Observation, Turn};
+use crate::event_marks::{Answer, LinePlace, Marks, Observation, Turn};
 use crate::run::RunKey;
 use crate::run_end::Cause;
 
 /// Where an event stands among those of its run, whichever of the run's
-/// writers holds it: the highest line number its writer had read by
-/// then, then its address. It orders nothing between two runs (REC-12).
-pub(crate) type Place = (u64, Address);
+/// writers holds it: its line's place, or that of its writer's line
+/// before it where it is none, then its address. It orders nothing
+/// between two runs (REC-12).
+pub(crate) type Place = (LinePlace, Address);
 
 /// How a tool result names a subagent's agent id.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

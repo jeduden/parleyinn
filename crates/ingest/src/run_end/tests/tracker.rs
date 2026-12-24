@@ -808,6 +808,40 @@ fn lines_parinn_ingest_takes_from_a_served_transcript_lie_between_two_spans_of_t
 }
 
 #[test]
+fn a_run_whose_transcript_was_rewritten_ends_at_the_last_line_another_server_read() {
+    let mut held = Held::new();
+    let mut tracker = Tracker::default();
+    let mut lines = vec![reply("s", None); 10];
+    lines[8] = agent_calls("s", &["c"]);
+    let first = held.ingest_live("s.jsonl", &lines, &mut RunSeats::default());
+    held.observe(first, "SessionEnd", "s", 1);
+    held.record(&mut tracker, "s", &mut OsEntropy).unwrap();
+
+    // It now holds four lines, the third no longer what it was, and the
+    // harness session goes on under another server.
+    let rewritten = [&lines[..2], &vec![agent_calls("s", &[]); 2]].concat();
+    let second = held.ingest_live("s.jsonl", &rewritten, &mut RunSeats::default());
+    held.observe(second, "SessionStart", "s", 2);
+    let listed = |held: &Held| -> Vec<(WriterId, u64, u64, bool)> {
+        let spans = held.spans().unwrap().spans;
+        let shape = |s: &Span| (s.writer, s.from.get(), s.to.get(), s.closed);
+        spans.iter().map(shape).collect()
+    };
+    let read_first = [(first, 1, 8, true), (first, 9, 11, true)];
+    assert_eq!(listed(&held)[..2], read_first);
+    assert_eq!(listed(&held)[2..], [(second, 1, 3, false)]);
+    held.observe(second, "SessionEnd", "s", 3);
+    let recorded = held.record(&mut tracker, "s", &mut OsEntropy).unwrap();
+
+    assert_eq!(recorded, 1);
+    let lasts: Vec<_> = held.ends().iter().map(|end| end.last).collect();
+    let last = |writer, seq| Address::new(writer, Seq::new(seq).unwrap());
+    assert_eq!(lasts, [last(first, 11), last(second, 4)]);
+    assert_eq!(listed(&held)[..2], read_first);
+    assert_eq!(listed(&held)[2..], [(second, 1, 4, true)]);
+}
+
+#[test]
 fn each_line_a_purge_erased_is_counted_parsed_or_not() {
     let mut held = Held::new();
     let main = held.ingest_reported("s");
@@ -884,7 +918,7 @@ fn a_resumed_harness_session_is_not_ended() {
     let logs = [
         log(1, vec![line(None, 1), observed(false, 2)]),
         log(2, vec![observed(true, 3), line(None, 2)]),
-        log(3, vec![observed_of("t", observed(false, 4))]),
+        log(3, vec![within("t", observed(false, 4))]),
     ];
 
     assert_eq!(due(&logs, &[]), []);

@@ -14,7 +14,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use record::id::{Address, Seq, WriterId};
 
-use crate::event_marks::{Marks, Turn};
+use crate::event_marks::{LinePlace, Marks, Turn};
 use crate::run::RunKey;
 use crate::run_end::{Index, RunEnd};
 
@@ -82,9 +82,9 @@ pub struct Span {
 /// A span as read off its writer's log.
 struct Taken {
     span: Span,
-    /// The highest line number its writer had read by its first line, or
-    /// has so far while it holds none.
-    reached: u64,
+    /// The place its writer had reached at its first line, or, while it
+    /// holds none, at the last line before it.
+    reached: LinePlace,
     /// Whether it holds a transcript line.
     lined: bool,
     /// Whether it starts only because its writer's line numbers skip some
@@ -94,10 +94,10 @@ struct Taken {
 }
 
 impl Taken {
-    /// Where it stands among all spans: in its run's, by the highest line
-    /// number its writer had read when it started, which keeps each
-    /// writer's in the order of its events.
-    fn place(&self) -> (&RunKey, u64, WriterId, Seq) {
+    /// Where it stands among all spans: in its run's, by the place its
+    /// writer had reached when it started, which keeps each writer's in
+    /// the order of its events.
+    fn place(&self) -> (&RunKey, LinePlace, WriterId, Seq) {
         let span = &self.span;
 
         (&span.run, self.reached, span.writer, span.from)
@@ -110,10 +110,11 @@ pub(crate) struct WriterSpans {
     run: RunKey,
     done: Vec<Taken>,
     open: Option<Taken>,
-    line: Option<u64>,
-    /// The highest line number read: a new transcript generation goes
-    /// back to an earlier line, and this never does.
-    reached: u64,
+    /// The place of the last line read.
+    line: Option<LinePlace>,
+    /// The place of that line, or of one before it that stands later, so
+    /// its spans keep the order of its events.
+    reached: LinePlace,
     ended: bool,
 }
 
@@ -126,10 +127,16 @@ impl WriterSpans {
             done: Vec::new(),
             open: None,
             line: None,
-            reached: 0,
+            reached: LinePlace::default(),
             ended: false,
         }
     }
+}
+
+/// Whether the line at `now` starts a transcript generation after the one
+/// at `last`: it says another, or goes back within one.
+fn starts_generation(now: LinePlace, last: LinePlace) -> bool {
+    now.generation != last.generation || now.number <= last.number
 }
 
 /// The spans of the writers taken so far, and what the logs say that a
@@ -182,8 +189,8 @@ impl Spans {
             read.run = named.clone();
         }
         let numbers = marks.line.zip(read.line);
-        let again = numbers.is_some_and(|(now, last)| now <= last);
-        let skips = numbers.is_some_and(|(now, last)| now.saturating_sub(last) > 1);
+        let again = numbers.is_some_and(|(now, last)| starts_generation(now, last));
+        let skips = numbers.is_some_and(|(now, last)| now.number.saturating_sub(last.number) > 1);
         let ended = read.ended;
         let span_boundary = if moved {
             Some(Start::Writer)
@@ -200,7 +207,7 @@ impl Spans {
         let skipped = skips && start.is_none() && read.open.as_ref().is_some_and(|o| o.lined);
         let start = start.or(skipped.then_some(Start::Writer));
         read.line = marks.line.or(read.line);
-        read.reached = read.reached.max(marks.line.unwrap_or(0));
+        read.reached = read.reached.max(marks.line.unwrap_or_default());
         read.ended = self.lasts.contains(&address);
         // A span with no line yet takes the start of its first, unless a
         // run end closed it.
@@ -225,7 +232,7 @@ impl Spans {
                 start: start.unwrap_or(Start::Writer),
                 closed: false,
             },
-            reached: 0,
+            reached: LinePlace::default(),
             lined: false,
             skipped,
         });

@@ -1,7 +1,8 @@
 use super::*;
 use crate::event_marks::{Answer, Observation};
 use crate::run_end::tests::{
-    background, calls, continues, ends, message, reply, reports, starts, within_turn,
+    background, calls, continues, ends, message, place, reply, reports, rewritten, starts,
+    within_turn,
 };
 use crate::run_end::{Cause, due};
 
@@ -22,7 +23,7 @@ fn at(n: u8, seq: u64) -> Address {
 
 fn line(number: u64) -> Marks {
     Marks {
-        line: Some(number),
+        line: place(number),
         run: Some(run(None)),
         ..Marks::default()
     }
@@ -267,30 +268,55 @@ fn a_turn_names_the_span_it_starts_whatever_span_boundary_it_falls_on() {
 
 #[test]
 fn a_new_generation_starts_a_span() {
-    let logs = [log(1, vec![line(1), line(2), line(2), line(3)])];
+    let before = vec![line(1), line(2)];
+    let at = |first: u64| rewritten([line(first), line(first + 1)]);
+    // The transcript was rewritten from a line read before, or past those
+    // that another writer had read; or a number goes back in one
+    // generation.
+    for after in [
+        at(1),
+        at(2),
+        at(3),
+        at(9),
+        vec![line(1), line(2)],
+        vec![line(2), line(3)],
+    ] {
+        let spans = derive(&[log(1, [before.clone(), after.clone()].concat())], &[]);
 
-    let spans = derive(&logs, &[]);
-
-    assert_eq!(
-        shape(&spans),
-        [
-            (1, 2, "writer_start", true),
-            (3, 4, "transcript_generation", false)
-        ]
-    );
+        assert_eq!(
+            shape(&spans),
+            [
+                (1, 2, "writer_start", true),
+                (3, 4, "transcript_generation", false)
+            ],
+            "{after:?}"
+        );
+    }
 }
 
 #[test]
-fn a_line_number_that_goes_back_starts_a_generation() {
-    let logs = [log(1, vec![line(1), line(2), line(1)])];
+fn a_rewritten_run_s_latest_span_is_that_of_the_writer_that_read_on() {
+    let before = vec![typed(1), line(2), typed(9), line(10)];
+    let after = [rewritten([line(3), line(4)]), vec![observed(true, 2)]].concat();
 
-    assert_eq!(
-        shape(&derive(&logs, &[])),
-        [
-            (1, 2, "writer_start", true),
-            (3, 3, "transcript_generation", false)
-        ]
-    );
+    for (first, then) in [(1, 2), (2, 1)] {
+        let logs = [log(first, before.clone()), log(then, after.clone())];
+        let end = RunEnd {
+            last: at(first, 4),
+            cause: Cause::HarnessSessionEnd,
+            ended_by: None,
+        };
+
+        let spans = derive(&logs, &[end]);
+
+        let of = |n, from, to| (writer(n), from, to);
+        assert_eq!(
+            placed(&spans),
+            [of(first, 1, 2), of(first, 3, 4), of(then, 1, 3)]
+        );
+        let closed: Vec<_> = spans.iter().map(|s| s.closed).collect();
+        assert_eq!(closed, [true, true, false]);
+    }
 }
 
 #[test]
@@ -302,16 +328,18 @@ fn a_writer_s_spans_keep_the_order_of_its_events_so_its_latest_is_the_open_one()
     };
     let before = vec![typed(1), line(2), typed(3)];
 
-    // The transcript is rewritten from before its latest turn.
-    let rewritten = [before.clone(), vec![line(2), line(3)]].concat();
-    assert_eq!(
-        shape(&derive(&[log(1, rewritten)], &[])),
-        [
-            (1, 2, "user_turn", true),
-            (3, 3, "user_turn", true),
-            (4, 5, "transcript_generation", false),
-        ]
-    );
+    // The transcript is rewritten from before its latest turn, or another
+    // one holds the run too.
+    for after in [rewritten([line(2), line(3)]), vec![line(2), line(3)]] {
+        assert_eq!(
+            shape(&derive(&[log(1, [before.clone(), after].concat())], &[])),
+            [
+                (1, 2, "user_turn", true),
+                (3, 3, "user_turn", true),
+                (4, 5, "transcript_generation", false),
+            ]
+        );
+    }
     // The harness session ended and was resumed, with no line since.
     let resumed = [before, vec![observed(false, 2), observed(true, 3)]].concat();
     assert_eq!(

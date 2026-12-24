@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::json;
 
 use super::*;
-use crate::event_marks::{Answer, Turn};
+use crate::event_marks::{Answer, LinePlace, Turn};
 use crate::spans::tests::{log, observed, run, writer};
 use crate::spans::{Start, derive};
 
@@ -14,11 +14,32 @@ fn at(n: u8, seq: u64) -> Address {
     Address::new(writer(n), Seq::new(seq).unwrap())
 }
 
+/// The place of the line `number` in a transcript's first generation.
+pub(crate) fn place(number: u64) -> Option<LinePlace> {
+    Some(LinePlace {
+        generation: 1,
+        number,
+    })
+}
+
+/// `marks` of lines that a transcript's second generation holds.
+pub(crate) fn rewritten<const N: usize>(marks: [Marks; N]) -> Vec<Marks> {
+    let second = |marks: Marks| Marks {
+        line: marks.line.map(|line| LinePlace {
+            generation: 2,
+            ..line
+        }),
+        ..marks
+    };
+
+    marks.map(second).into()
+}
+
 /// The line `number` of the run of `agent`, neither a `user` nor an
 /// `assistant` line.
 pub(crate) fn line(agent: Option<&str>, number: u64) -> Marks {
     Marks {
-        line: Some(number),
+        line: place(number),
         run: Some(run(agent)),
         ..Marks::default()
     }
@@ -122,9 +143,11 @@ fn unnamed(marks: Marks) -> Marks {
     Marks { run: None, ..marks }
 }
 
-/// `marks` of a start or end observation, of the harness session
-/// `harness_session` instead.
-fn observed_of(harness_session: &str, mut marks: Marks) -> Marks {
+/// `marks`, of the harness session `harness_session` instead.
+fn within(harness_session: &str, mut marks: Marks) -> Marks {
+    if let Some(run) = &mut marks.run {
+        run.harness_session = harness_session.to_owned();
+    }
     if let Some(observed) = &mut marks.harness_session_observed {
         observed.harness_session = harness_session.to_owned();
     }
@@ -317,13 +340,7 @@ fn a_run_ends_at_the_writer_holding_its_latest_line_whatever_the_writers_order()
 
 /// A line of the harness session `harness_session`.
 fn of(harness_session: &str, agent: Option<&str>, number: u64) -> Marks {
-    Marks {
-        run: Some(RunKey {
-            agent_id: agent.map(str::to_owned),
-            harness_session: harness_session.to_owned(),
-        }),
-        ..line(None, number)
-    }
+    within(harness_session, line(agent, number))
 }
 
 /// The logs of the main run of a harness session whose subagents end in
@@ -451,11 +468,13 @@ fn subagents() -> [Log; 12] {
     runs.map(|marks| log(writers.next().unwrap(), marks))
 }
 
-/// Logs with every way a run ends, in three harness sessions.
+/// Logs with every way a run ends, in four harness sessions.
 fn every_way() -> Vec<Log> {
-    let in_u = |start, order| observed_of("u", observed(start, order));
+    let in_u = |start, order| within("u", observed(start, order));
+    let in_w = |marks: Vec<Marks>| marks.into_iter().map(|m| within("w", m)).collect();
+    let a = Some("a");
     let others = [
-        vec![of("t", None, 1), observed_of("t", observed(false, 3))],
+        vec![of("t", None, 1), within("t", observed(false, 3))],
         // A writer whose lines move from one run to another.
         vec![line(Some("m1"), 1), line(Some("m2"), 2), of("t", None, 3)],
         // A harness session that ended twice, as the logs of two writers
@@ -463,6 +482,24 @@ fn every_way() -> Vec<Log> {
         vec![of("u", None, 1), in_u(true, 6), in_u(false, 7)],
         vec![in_u(false, 5), of("u", None, 2), of("u", Some("z"), 3)],
         vec![of("u", Some("r"), 1)],
+        // Two transcripts, each rewritten from its second line on once
+        // their harness session had ended, and read then by another writer.
+        in_w(vec![
+            starts(None, 1, "c", "a"),
+            ends(None, 2, "c"),
+            continues(None, 3, "m", "a"),
+            ends(None, 4, "m"),
+            observed(false, 1),
+        ]),
+        in_w(
+            [
+                rewritten([continues(None, 2, "n", "a"), ends(None, 3, "n")]),
+                vec![observed(true, 2), observed(false, 3)],
+            ]
+            .concat(),
+        ),
+        in_w(vec![reply(a, 1), message("a", 2), within_turn(a, 3)]),
+        in_w(rewritten([message("a", 2), reply(a, 3)])),
     ];
     let others = (15..).zip(others).map(|(n, marks)| log(n, marks));
 
@@ -476,7 +513,7 @@ fn every_way() -> Vec<Log> {
 #[test]
 fn taking_events_in_as_they_arrive_ends_what_a_read_from_scratch_ends() {
     let logs = every_way();
-    let harness_sessions = BTreeSet::from(["s", "t", "u"].map(str::to_owned));
+    let harness_sessions = BTreeSet::from(["s", "t", "u", "w"].map(str::to_owned));
     let mut subagents_ended = 0;
     // A small generator, so each arrival order is the same on every run.
     let mut state = 7_u64;

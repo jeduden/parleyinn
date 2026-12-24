@@ -481,21 +481,82 @@ fn of_two_lines_naming_a_call_in_two_writers_the_later_by_its_number_ends_the_ru
 }
 
 #[test]
-fn a_line_of_a_new_transcript_generation_follows_those_its_writer_read_before() {
-    let main = [
-        continues(None, 5, "m", "a"),
-        ends(None, 6, "m"),
-        // The transcript was rewritten, so its numbers go back.
-        continues(None, 2, "n", "a"),
-        ends(None, 3, "n"),
-    ];
+fn a_line_whose_number_goes_back_follows_those_its_writer_read_before() {
+    let before = vec![continues(None, 5, "m", "a"), ends(None, 6, "m")];
+    let after = [continues(None, 2, "n", "a"), ends(None, 3, "n")];
     let a = vec![reply(A, 1)];
 
-    assert_eq!(due_of(&[main[..3].to_vec(), a.clone()]), []);
-    assert_eq!(
-        due_of(&[main.to_vec(), a]),
-        [a_ended(1, Cause::BackgroundEnd, 4)]
-    );
+    // Its transcript was rewritten, or another one holds the run too.
+    for after in [rewritten(after.clone()), after.to_vec()] {
+        let main = [before.clone(), after].concat();
+        assert_eq!(due_of(&[main[..3].to_vec(), a.clone()]), []);
+        assert_eq!(
+            due_of(&[main, a.clone()]),
+            [a_ended(1, Cause::BackgroundEnd, 4)]
+        );
+    }
+}
+
+#[test]
+fn a_continuation_past_a_rewrite_follows_those_another_writer_read_before_it() {
+    let before = vec![continues(None, 5, "m", "a"), ends(None, 6, "m")];
+    let after = rewritten([continues(None, 2, "n", "a"), ends(None, 3, "n")]);
+
+    for (first, then) in [(1, 3), (3, 1)] {
+        let of = |events: usize| {
+            let logs = [
+                log(first, before.clone()),
+                log(then, after[..events].to_vec()),
+                log(2, vec![reply(A, 1)]),
+            ];
+            due(&logs, &[])
+        };
+
+        assert_eq!(of(1), [], "the first call's line ends nothing now");
+        let ended_by = Some(at(then, 2));
+        assert_eq!(of(2), [end(at(2, 1), Cause::BackgroundEnd, ended_by)]);
+    }
+}
+
+#[test]
+fn a_line_naming_a_call_past_a_rewrite_follows_those_another_writer_read_before_it() {
+    let before = vec![starts(None, 1, "c", "a"), ends(None, 7, "c")];
+    let after = rewritten([ends(None, 2, "c")]);
+
+    for (first, then) in [(1, 3), (3, 1)] {
+        let logs = [
+            log(first, before.clone()),
+            log(then, after.clone()),
+            log(2, vec![reply(A, 1)]),
+        ];
+
+        let ended_by = Some(at(then, 1));
+        assert_eq!(
+            due(&logs, &[]),
+            [end(at(2, 1), Cause::BackgroundEnd, ended_by)]
+        );
+    }
+}
+
+#[test]
+fn a_run_s_last_turn_is_that_past_a_rewrite_whichever_writer_read_the_one_before() {
+    let before = vec![background(A, 1, "bash"), ends(A, 2, "bash"), reply(A, 9)];
+    let after = rewritten([within_turn(A, 3), reply(A, 4)]);
+
+    for (first, then) in [(2, 4), (4, 2)] {
+        let of = |events: usize| {
+            let logs = [
+                log(1, started_a(1)),
+                log(first, before.clone()),
+                log(then, after[..events].to_vec()),
+            ];
+            due(&logs, &[])
+        };
+
+        assert_eq!(of(1), [], "its last turn runs");
+        let ended_by = Some(at(1, 2));
+        assert_eq!(of(2), [end(at(then, 2), Cause::BackgroundEnd, ended_by)]);
+    }
 }
 
 #[test]
