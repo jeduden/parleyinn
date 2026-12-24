@@ -388,6 +388,20 @@ fn capture_is_on_in_a_home_that_holds_no_store_yet() {
     assert_eq!(capture_is_on_in_home(&ctx_of(&p)), Ok(true), "no schema");
 }
 
+/// Before a node's first start no act turned capture off, whatever kept its
+/// acts from being read.
+#[test]
+fn capture_is_on_in_a_store_that_holds_no_seat_yet() {
+    let p = Process::new();
+    let home = p_home(&p);
+    home.create().unwrap();
+    let store = Store::open(&home.store()).unwrap();
+
+    let on = capture_is_on_by(&Err("no acts read".to_owned()), &home, &store);
+
+    assert_eq!(on, Ok(true));
+}
+
 #[test]
 fn whether_capture_is_on_is_an_error_where_the_store_or_the_home_is_refused() {
     let p = Process::new();
