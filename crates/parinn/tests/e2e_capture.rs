@@ -95,6 +95,15 @@ fn recorded_lines(home: &Path, transcript: &Path) -> Vec<u64> {
     recorded.into_iter().map(|(line, _)| line).collect()
 }
 
+/// The last event the device seat in `home` recorded.
+fn device_head(home: &Path) -> Address {
+    let store = store(home);
+    let seats = store.seats().unwrap();
+    let writer = seats.iter().find(|s| is_device_seat(s)).unwrap().writer;
+
+    Address::new(writer, store.head(writer).unwrap().unwrap())
+}
+
 /// What capture recorded so far: the last event of each run seat's log,
 /// and how many hook observations and prompt commitments the store holds,
 /// and how many observations wait beside it.
@@ -236,6 +245,26 @@ impl Session {
         recorded(self.home.path(), &self.transcript)
     }
 
+    /// What the first event in each run seat's log since `before` cites:
+    /// the last event it saw in each other log of its room (REC-10).
+    fn first_cites_since(&self, before: &Captured) -> Vec<Vec<Address>> {
+        let store = store(self.home.path());
+        let head_before = |writer| {
+            let known = before.runs.iter().find(|(run, _)| *run == writer);
+            known.and_then(|(_, head)| *head)
+        };
+
+        self.captured()
+            .runs
+            .into_iter()
+            .filter_map(|(writer, _)| {
+                let first = head_before(writer).map_or(Some(Seq::FIRST), Seq::next)?;
+                store.event(Address::new(writer, first)).unwrap()
+            })
+            .map(|event| event.link.header.heads.iter().map(|h| h.address).collect())
+            .collect()
+    }
+
     fn captured(&self) -> Captured {
         let store = store(self.home.path());
         let runs = store
@@ -281,8 +310,8 @@ fn uninstall_stops_a_running_harness_session_s_capture_until_capture_is_on_again
     );
     session.hook("SessionEnd", &json!({"reason": "other"}));
 
-    // Four hook handlers ran since the transcript gained its lines, far
-    // longer than the 100 ms between two rounds of live ingest.
+    // Each hook handler has ended, so it wrote what it writes. The MCP
+    // server still runs: what it recorded only later shows further down.
     assert_eq!(session.captured(), before);
     assert!(context.contains(PIN), "{context}");
     let address = format!("{}:{}", first.writer, first.seq);
@@ -295,8 +324,22 @@ fn uninstall_stops_a_running_harness_session_s_capture_until_capture_is_on_again
     );
     assert_eq!(status(session.home.path())["capture"], "off");
 
+    let while_off = device_head(session.home.path());
     person(session.home.path(), &["capture", "on"]);
     session.wait_for_lines(4);
+    // The device seat's next event was the act that turned capture on. The
+    // first event in each run seat's log since cites that act or a later
+    // one, so the MCP server recorded none before it.
+    let first_cites = session.first_cites_since(&before);
+    assert!(!first_cites.is_empty(), "no run seat's log grew");
+    for cited in first_cites {
+        assert!(
+            cited
+                .iter()
+                .any(|at| at.writer == while_off.writer && at.seq > while_off.seq),
+            "past {while_off}: {cited:?}"
+        );
+    }
     session.wait_for_binding("held");
     let (home, transcript) = session.stop();
     let lines = recorded_lines(home.path(), &transcript);
