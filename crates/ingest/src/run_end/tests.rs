@@ -57,6 +57,17 @@ fn started(number: u64, call: &str, continued: bool) -> Marks {
     )
 }
 
+/// The result, at `number` of the run of `agent`, that says its call
+/// `call` runs in the background.
+fn background(agent: Option<&str>, number: u64, call: &str) -> Marks {
+    Marks {
+        answer: Some(Answer::Background {
+            call: call.to_owned(),
+        }),
+        ..line(agent, number)
+    }
+}
+
 /// The background-end line, at `number`, of the call `call` in the run
 /// of `agent`.
 fn ends(agent: Option<&str>, number: u64, call: &str) -> Marks {
@@ -138,12 +149,7 @@ fn an_interim_background_end_line_ends_nothing() {
     // background-end line comes; its second comes after that call's.
     let child = vec![
         line(Some("a"), 1),
-        Marks {
-            answer: Some(Answer::Background {
-                call: "bash".to_owned(),
-            }),
-            ..line(Some("a"), 3)
-        },
+        background(Some("a"), 3, "bash"),
         ends(Some("a"), 6, "bash"),
     ];
     let interim = [
@@ -182,15 +188,7 @@ fn a_call_still_run_by_a_run_below_keeps_the_run_open() {
     let logs = [
         log(1, vec![started(1, "c", false), ends(None, 5, "c")]),
         log(2, vec![line(Some("a"), 2), grandchild]),
-        log(
-            3,
-            vec![Marks {
-                answer: Some(Answer::Background {
-                    call: "bash".to_owned(),
-                }),
-                ..line(Some("b"), 4)
-            }],
-        ),
+        log(3, vec![background(Some("b"), 4, "bash")]),
     ];
 
     assert_eq!(due(&logs, &[]), []);
@@ -253,6 +251,71 @@ fn a_continued_subagent_s_spans_are_the_same_read_live_or_late() {
         subagent_s,
         [(1, 1, Start::Writer, true), (2, 3, Start::ToolTurn, true)]
     );
+}
+
+/// `marks` of a line stamped with one instant, whatever its number.
+fn at_once(marks: Marks) -> Marks {
+    Marks {
+        at: instant("2026-01-01T00:00:30Z"),
+        ..marks
+    }
+}
+
+/// The run end of the subagent `a`, whose last event is `last` of its
+/// own log, at the background-end line at `line` of its parent's.
+fn ended_in_background(last: u64, line: u64) -> RunEnd {
+    end(at(2, last), Cause::BackgroundEnd, Some(at(1, line)))
+}
+
+#[test]
+fn a_call_answered_at_a_background_end_line_s_instant_runs_at_it_from_an_earlier_line() {
+    let parent = log(1, vec![started(1, "c", false), at_once(ends(None, 5, "c"))]);
+    let answered = |number| {
+        let call = at_once(background(Some("a"), number, "bash"));
+        [parent.clone(), log(2, vec![call])]
+    };
+
+    assert_eq!(due(&answered(4), &[]), []);
+    assert_eq!(due(&answered(6), &[]), [ended_in_background(1, 2)]);
+    // Of two lines of one number, the later address is the later line.
+    let ran = at(2, 1) < at(1, 2);
+    assert_eq!(due(&answered(5), &[]).is_empty(), ran);
+}
+
+#[test]
+fn a_call_ended_at_a_background_end_line_s_instant_runs_at_it_unless_on_an_earlier_line() {
+    let parent = log(1, vec![started(1, "c", false), at_once(ends(None, 5, "c"))]);
+    let ended = |number| {
+        let end = at_once(ends(Some("a"), number, "bash"));
+        [
+            parent.clone(),
+            log(2, vec![background(Some("a"), 2, "bash"), end]),
+        ]
+    };
+
+    assert_eq!(due(&ended(4), &[]), [ended_in_background(2, 2)]);
+    assert_eq!(due(&ended(6), &[]), []);
+}
+
+#[test]
+fn a_background_end_line_with_no_timestamp_orders_before_every_line_that_has_one() {
+    let unstamped = |call| Marks {
+        at: None,
+        ..ends(None, 5, call)
+    };
+    // The subagent's call was answered after it, so none ran at it.
+    let answered = [
+        log(1, vec![started(1, "c", false), unstamped("c")]),
+        log(2, vec![background(Some("a"), 2, "bash")]),
+    ];
+    // The continuation follows it, so the run went on.
+    let continued = [
+        log(1, vec![started(1, "m", true), unstamped("m")]),
+        log(2, vec![line(Some("a"), 2)]),
+    ];
+
+    assert_eq!(due(&answered, &[]), [ended_in_background(1, 2)]);
+    assert_eq!(due(&continued, &[]), []);
 }
 
 /// The report, at `number`, the `Agent` call `call` got of the run `a`.
@@ -530,12 +593,6 @@ fn every_way() -> Vec<Log> {
             },
         )
     };
-    let background = |agent: &str, number, call: &str| Marks {
-        answer: Some(Answer::Background {
-            call: call.to_owned(),
-        }),
-        ..line(Some(agent), number)
-    };
     let other = |number| Marks {
         run: Some(RunKey {
             agent_id: None,
@@ -559,13 +616,13 @@ fn every_way() -> Vec<Log> {
     ];
     let child = vec![
         line(Some("b"), 4),
-        background("b", 4, "bash"),
+        background(Some("b"), 4, "bash"),
         ends(Some("b"), 7, "bash"),
         line(Some("b"), 8),
     ];
     let continued = vec![
         line(Some("f"), 1),
-        background("f", 10, "tail"),
+        background(Some("f"), 10, "tail"),
         ends(Some("f"), 13, "tail"),
         started(14, "g", "e", false),
     ];
