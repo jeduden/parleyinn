@@ -26,6 +26,10 @@ use crate::review_resume::{self, GAP, HEAD, ResumeHost};
 use crate::review_runs;
 use crate::review_workflow::load;
 
+mod reuse;
+
+use reuse::reuse_problems;
+
 /// The workflow the check reads.
 const WORKFLOW: &str = ".github/workflows/review.yml";
 /// The job that runs the agents.
@@ -137,12 +141,9 @@ fn settling_problems(checkout: &Checkout, work: &Path) -> Result<Vec<String>, St
     let said = ruling_run(checkout, &fourth, previous.as_deref(), &[flag])?;
     problems.extend(settled_problems("a review", &outcome(&fourth)?));
     problems.extend(counted_problems("a review", &said, handles.len()));
-    problems.extend(reuse::reuse_problems(
-        checkout,
-        &work.join("reused"),
-        &third.join(review_run::REVIEW),
-        (&rulings, handles.len()),
-    )?);
+    let (reused, kept) = (work.join("reused"), third.join(review_run::REVIEW));
+    let given = (rulings.as_str(), handles.len());
+    problems.extend(reuse_problems(checkout, &reused, &kept, given)?);
 
     Ok(problems)
 }
@@ -277,6 +278,5 @@ pub fn wiring_problems(job: &str) -> Vec<String> {
     .collect()
 }
 
-mod reuse;
 #[cfg(test)]
 mod tests;
