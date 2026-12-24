@@ -293,6 +293,23 @@ fn pinned(home: &Path, pin_type: &str, text: &str) -> String {
         .to_owned()
 }
 
+/// Sets `text` as the intent of the room that holds the person's pins,
+/// as they do at a terminal.
+#[track_caller]
+fn set_intent(home: &Path, text: &str) {
+    let run = |args: &[&str]| {
+        let out = core()
+            .run_at_terminal(Path::new(CORE), args, home, &[])
+            .unwrap_or_else(|e| panic!("{e}"));
+        assert!(out.status.success(), "{out:?}");
+        out.stdout
+    };
+    let listed: Value = serde_json::from_slice(&run(&["pin", "list", "--json"])).unwrap();
+    let room = listed["pins"][0]["room"].as_str().unwrap();
+
+    run(&["intent", "set", room, text]);
+}
+
 #[test]
 fn pins_over_the_budget_are_omitted_whole_named_by_id_counted_and_audited() {
     let home = TempDir::new().unwrap();
@@ -301,7 +318,7 @@ fn pins_over_the_budget_are_omitted_whole_named_by_id_counted_and_audited() {
     let second = format!("Constraint two: {long}");
     let one = pinned(home.path(), "constraint", &first);
     let two = pinned(home.path(), "constraint", &second);
-    pinned(home.path(), "intent", "Ship the milestone.");
+    set_intent(home.path(), "Ship the milestone.");
     // Room for the intent and the first constraint alone.
     let budget = estimate("Ship the milestone.") + estimate(&first);
     configure(
