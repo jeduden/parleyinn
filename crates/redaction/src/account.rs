@@ -10,6 +10,7 @@ use std::collections::BTreeSet;
 
 use serde_json::Value;
 
+use crate::PatternError;
 use crate::rule::RedactionRule;
 
 /// The rule name the harness account's email address is redacted under.
@@ -61,7 +62,7 @@ impl HarnessAccountIdentifiers {
     /// # Errors
     ///
     /// Fails when an identifier is too long to compile.
-    pub fn rules(&self) -> Result<Vec<RedactionRule>, regex::Error> {
+    pub fn rules(&self) -> Result<Vec<RedactionRule>, PatternError> {
         let emails = self.emails.iter().map(|e| (ACCOUNT_EMAIL, e));
         let organizations = self.organizations.iter().map(|o| (ORGANIZATION_ID, o));
 
