@@ -533,7 +533,7 @@ fn acts_beside(p: &Process, address: &str) -> Vec<String> {
 }
 
 #[test]
-fn a_pin_in_a_created_room_is_recorded_by_that_room_s_device_seat() {
+fn a_pin_in_a_created_room_is_recorded_by_this_node_s_device_seat_in_it() {
     let p = Process::new();
     let personal = added(&p, "personal pin");
     let room = created(&p);
@@ -548,7 +548,7 @@ fn a_pin_in_a_created_room_is_recorded_by_that_room_s_device_seat() {
     assert_eq!(shown[1]["room"], room.as_str());
     let (_, text, _) = p.invoke(&["pin", "list"], &DEV);
     assert!(text.contains(&format!(
-        "{at} v1 constraint 1 qualifying in room {room}: room pin
+        "{at} v1 constraint 1 in room {room} qualifying: room pin
 "
     )));
     assert!(text.contains(&format!(
@@ -577,7 +577,7 @@ fn an_edit_and_an_unpin_of_a_room_s_pin_are_that_room_s_acts() {
 }
 
 #[test]
-fn a_pin_in_a_room_this_node_holds_no_device_seat_in_is_refused() {
+fn a_pin_in_a_room_where_this_node_has_no_device_seat_is_refused() {
     let p = Process::new();
     created(&p);
     let unknown = record::id::RoomId::derive(&[9; 32], &[9; 16]).to_string();

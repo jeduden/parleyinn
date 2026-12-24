@@ -149,7 +149,8 @@ back ASM-23 to ASM-25, the `SessionEnd` hook's empty answer among them
   own-principal join: a run's join its principal asks for at the CLI,
   `parinn run join`, and a subagent's under its parent's; until the rest of
   LANE-23 ships, a join request made without that ask is refused, audited and
-  counted), LANE-35 in part (`parinn room create`, a room for that join)
+  counted), LANE-35 in part (a principal's create room at the CLI,
+  `parinn room create`, for that join)
 - Exit criteria: Constraint survival target met; golden tests stable;
   install/uninstall round-trip exact; after a branch switch and a compaction, a
   restore block contains every qualifying pin (PIN-10) of every room the run has

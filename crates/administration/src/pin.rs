@@ -211,15 +211,16 @@ pub fn declared(settings: &serde_json::Value) -> Vec<Declared> {
         .collect()
 }
 
-/// The principal acts of every device seat this node holds, each
-/// writer's in seq order, the personal room's first: a pin's acts are in
-/// the writer of its room's device seat.
+/// The principal acts of each of this node's device seats, each writer's
+/// in seq order, the personal room's first: a pin's acts are in the
+/// writer of this node's device seat in the pin's room.
 ///
 /// # Errors
 ///
 /// Fails when the store does.
 pub fn acts(store: &Store, node: &Node) -> Result<Vec<Recorded>, AdminError> {
-    // A purge records its tombstone in the personal room's device seat.
+    // A purge records its tombstones in this node's device seat in its
+    // personal room, whatever room it purges.
     let devices = quarantine::device_writers(store, node.personal_room())?;
     let mut found = Vec::new();
     for (_, writer) in node.device_seats(store)? {
@@ -231,10 +232,11 @@ pub fn acts(store: &Store, node: &Node) -> Result<Vec<Recorded>, AdminError> {
 
 /// The pins the acts `acts`, each writer's in seq order, add and do not
 /// unpin, each at the version its last edit made. A pin is named by the
-/// address of its adding act, so writers' seqs never mix. An act that does not read as a pin,
-/// an edit or an unpin is none, and so is one naming a pin that is not
-/// there; an unpin act names only a pin of its own kind, `verdict_unpin`
-/// a verdict and `pin_unpin` any other (OWN-11).
+/// address of its adding act, so writers' seqs never mix. An act that
+/// does not read as a pin, an edit or an unpin is none, and so is one
+/// naming a pin that is not there; an unpin act names only a pin of its
+/// own kind, `verdict_unpin` a verdict and `pin_unpin` any other
+/// (OWN-11).
 #[must_use]
 pub fn pins(acts: &[Recorded]) -> Vec<Pin> {
     let mut pins: Vec<Pin> = Vec::new();

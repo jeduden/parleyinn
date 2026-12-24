@@ -979,7 +979,7 @@ fn verify_shows_each_void_create_room_act_by_its_full_address() {
     );
     assert!(
         line(false).contains(&format!(
-            "; void create room acts, naming a room their seat does not derive: {}",
+            "; void create room acts, each naming a room id its seat's first key does not derive: {}",
             at.full(&room)
         )),
         "{}",

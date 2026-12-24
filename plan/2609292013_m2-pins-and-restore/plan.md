@@ -113,7 +113,7 @@ The phases above are done, and nine P0 scenarios of the scope are still
 
 | Scenario | What blocks it                                                                                                                |
 | -------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `PIN-03` | the join below, for a run in `L1`; OQ-56, for the size bound                                                                  |
+| `PIN-03` | the join below, for a run with a seat in `L1`; OQ-56, for the size bound                                                      |
 | `PIN-06` | `parinn intent set` (LANE-20); and `parinn pin add --type intent` takes an intent today, where the scenario exits 2           |
 | `PIN-08` | the join below and REC-02's last step: a room only an earlier run had a seat in                                               |
 | `PIN-10` | the join below, the statement of other pins, and the key states of PRV-10, PRV-16 and PRV-18                                  |

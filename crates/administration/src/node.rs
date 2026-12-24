@@ -58,8 +58,8 @@ pub struct IdentityChange {
     pub key: Digest,
 }
 
-/// The node: its device key, its device seat's writer and its personal
-/// room.
+/// The node: its device key, its personal room and the writer of its
+/// device seat there.
 #[derive(Debug)]
 pub struct Node {
     device: DeviceKey,
@@ -167,7 +167,7 @@ impl Node {
         &self.device
     }
 
-    /// The device seat's writer.
+    /// The writer of the device seat in the personal room.
     #[must_use]
     pub fn device_writer(&self) -> WriterId {
         self.device_writer
@@ -229,8 +229,8 @@ impl Node {
     /// the room id from both, keeps the key in the home's key store,
     /// certifies the seat with the device key, and records, in one
     /// transaction, the create room act as the first event of the seat's
-    /// writer and the certificate record in this node's device seat. The
-    /// seat returned names the room.
+    /// writer and the certificate record in this node's device seat in
+    /// its personal room. The seat returned names the room.
     ///
     /// # Errors
     ///
@@ -270,9 +270,9 @@ impl Node {
         Ok(record)
     }
 
-    /// Each room this node holds a device seat in that its device key
-    /// certified, with that seat's writer: the personal room first, then
-    /// the others by writer id.
+    /// Each room where this node's device key certified a device seat,
+    /// with that seat's writer: the personal room first, then the others
+    /// by writer id.
     ///
     /// # Errors
     ///

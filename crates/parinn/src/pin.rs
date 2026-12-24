@@ -1,7 +1,7 @@
 //! `parinn pin add|edit|unpin|list` (§9.5): a pin is text a principal adds
 //! in a widening act at a terminal (PIN-01, OWN-12), recorded as an
-//! `operator` event in this node's device seat in the pin's room, one it
-//! created or its personal room; an edit adds a version and
+//! `operator` event in this node's device seat in the pin's room, the
+//! personal room or one the principal created; an edit adds a version and
 //! keeps every earlier one (PIN-04). No other verb, tool or file makes or
 //! changes a pin (I2). `pin list` whose output is not a terminal is a
 //! recall tool: it writes the events holding each pin's current version and
@@ -138,9 +138,9 @@ fn checked(
         ));
     }
     check_pin_text(taking, ctx, operation, &parsed.text, stderr)?;
-    // This node's device seat holds a seat, and so the pin capability,
-    // in its personal room and in each room it created, until joins ship
-    // (LANE-23, LANE-26).
+    // Until joins ship, the principal has a device seat of this node, and
+    // so the pin capability, in the personal room and in each room they
+    // created here (LANE-23, LANE-26).
     let seats = taking
         .node
         .device_seats(&taking.store)
@@ -198,10 +198,10 @@ fn check_pin_text(
     Ok(())
 }
 
-/// Whether the redaction patterns in force would change `text`, which is
+/// Whether the redaction rules in force would change `text`, which is
 /// then stored neither verbatim with a secret nor altered (SEC-08,
 /// PIN-03). Errs, with the exit code reported, while the principal's
-/// configuration fails or the patterns do not compile.
+/// configuration fails or the redaction rule set does not compile.
 pub(crate) fn holds_secret(
     taking: &Taking,
     ctx: &Context,
@@ -252,8 +252,9 @@ fn parse_change(
 }
 
 /// The home opened for an act on the pin at `address`, and that pin's
-/// type and writer, the writer its acts are in. The pin must be pinned here: a pin of no such address, or
-/// unpinned, is refused, audited and counted.
+/// type and writer, the writer its acts are in. The pin must be pinned
+/// here: a pin of no such address, or unpinned, is refused, audited and
+/// counted.
 fn held(
     ctx: &Context,
     operation: &'static str,
@@ -484,8 +485,9 @@ fn list(
         Ok(t) => t,
         Err(e) => return failed(OP, &e, stderr),
     };
-    // A listing off a terminal is a recall, and recall reaches no room
-    // a run has no seat in (RCL-05): the personal room's pins alone.
+    // A listing off a terminal is a recall, which extends to none of the
+    // principal's rooms the agent has no seat in (RCL-05): the personal
+    // room's pins alone.
     let acts = match ctx.terminal {
         true => pin::acts(&taking.store, &taking.node),
         false => act::acts(&taking.store, &taking.node),
@@ -586,7 +588,7 @@ fn write_listing(
             format!(" in room {}", pin.room)
         };
         let line = format!(
-            "{address} v{version} {kind} {priority} {standing}{room}: {}",
+            "{address} v{version} {kind} {priority}{room} {standing}: {}",
             pin.text
         );
         writeln!(out, "{line}")?;

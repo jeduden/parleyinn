@@ -1,7 +1,7 @@
 //! Principal acts at the CLI (OWN-02, OWN-11, OWN-12, OWN-22): each an
-//! `operator` event in this node's device seat's writer in the room it
-//! acts on, or in its personal room, naming its class and its principal
-//! surface.
+//! `operator` event naming its class and its principal surface, in the
+//! writer of this node's device seat in its personal room or, for a
+//! pin's acts, in the pin's room.
 //!
 //! - Every verb that writes one refuses unless its standard input and
 //!   output are a terminal, before any other check (OWN-12).
@@ -242,7 +242,7 @@ impl Act {
     }
 
     /// Its event's content: its name, class and principal surface, and
-    /// what it acts with. None of these acts acts on a room.
+    /// what it acts with.
     #[must_use]
     pub fn content(&self) -> Value {
         let mut content = Map::new();
@@ -329,7 +329,8 @@ pub struct Recorded {
     pub content: Value,
 }
 
-/// The principal acts in `node`'s device seat's writer, in seq order.
+/// The principal acts in the writer of `node`'s device seat in its
+/// personal room, in seq order.
 ///
 /// # Errors
 ///
@@ -579,7 +580,8 @@ pub fn event(act: &Act, entropy: &mut dyn Entropy) -> Result<NewEvent, AdminErro
     })
 }
 
-/// Records `act` in `node`'s device seat's writer, its personal room's.
+/// Records `act` in the writer of `node`'s device seat in its personal
+/// room.
 ///
 /// # Errors
 ///
@@ -593,8 +595,8 @@ pub fn record(
     record_in(store, node.device_writer(), act, entropy)
 }
 
-/// Records `act` in `writer`, this node's device seat in the room the act
-/// acts on (OWN-02).
+/// Records `act` in `writer`, the writer of this node's device seat in
+/// the room the act acts on (OWN-02).
 ///
 /// # Errors
 ///

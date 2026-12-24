@@ -87,7 +87,7 @@ pub(crate) fn room(
 }
 
 /// Creates the room, once the title is checked against the redaction
-/// patterns in force, and prints its id.
+/// rules in force, and prints its id.
 fn create(ctx: &Context, parsed: &Create, stdout: &mut dyn Write, stderr: &mut dyn Write) -> u8 {
     let mut taking = match Taking::open(ctx) {
         Ok(t) => t,
