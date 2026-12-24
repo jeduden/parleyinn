@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use super::super::tests::{Copy, Fixture, fixture, range, ready, refused};
 use super::*;
 
@@ -65,6 +67,23 @@ fn a_later_copy_adds_only_what_follows_the_newest_event_held() {
     assert_eq!(plan.reinstated.ranges, [range(b.ingest.writer, 4, 5)]);
     assert!(plan.reinstated.seats.is_empty());
     assert_eq!((plan.events, plan.already_held), (2, 7));
+}
+
+/// VIEW-09: a person recalls the events by the room they lie in. The copy
+/// of a node that made a backup restore holds more rooms than its own.
+#[test]
+fn every_room_that_gains_an_event_is_named_whoever_holds_its_seats() {
+    let (mut a, mut b, c) = (fixture("a"), fixture("b"), fixture("c"));
+    b.reinstate(&c.copy());
+    let (rooms, held) = ([&b, &c].map(|f| f.node.personal_room()), b.copy());
+    assert_eq!(ready(a.plan(&held)).rooms, BTreeSet::from(rooms));
+
+    a.reinstate(&held);
+    b.append("a fourth line");
+    let later = ready(a.plan(&b.copy()));
+
+    assert!(later.reinstated.seats.is_empty());
+    assert_eq!(later.rooms, BTreeSet::from([rooms[0]]));
 }
 
 #[test]

@@ -9,7 +9,7 @@ mod refusal;
 use std::collections::BTreeSet;
 
 use record::chain::Link;
-use record::id::WriterId;
+use record::id::{RoomId, WriterId};
 use store::{Reinstated, Store, StoredSeat};
 
 pub use carry_out::{Done, carry_out};
@@ -32,6 +32,9 @@ pub struct Plan {
     pub reinstated: Reinstated,
     /// How many events the ranges of `reinstated` hold.
     pub events: u64,
+    /// The rooms those events lie in, by which a person recalls them, as
+    /// none is this node's personal room (VIEW-09).
+    pub rooms: BTreeSet<RoomId>,
     /// How many events of the copy this node holds already.
     pub already_held: u64,
     /// The first refused segment of each writer that is refused.

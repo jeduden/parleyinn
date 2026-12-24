@@ -321,6 +321,7 @@ fn a_seat_whose_certificate_record_is_refused_is_not_reinstated_without_it() {
     let plan = ready(a.plan(&copy));
     assert_eq!(plan.refused_segments.len(), 1, "b's device seat");
     assert_eq!(plan.reinstated.seats, [certified]);
+    assert!(plan.rooms.is_empty(), "no event to recall in its room");
     let before = whole(&a.store);
 
     let failed = carry_out(&mut a.store, &a.node, &copy.store, &plan, &mut OsEntropy);

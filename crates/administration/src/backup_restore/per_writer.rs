@@ -71,8 +71,11 @@ impl Sorted {
                 self.refusals.push(Refusal::PersonalRoom { writer });
             }
             lacking => {
-                self.plan.events += lacking.map_or(0, |r| r.last.get() - r.first.get() + 1);
-                self.plan.reinstated.ranges.extend(lacking);
+                if let Some(range) = lacking {
+                    self.plan.events += range.last.get() - range.first.get() + 1;
+                    self.plan.rooms.insert(seat.room);
+                    self.plan.reinstated.ranges.push(range);
+                }
                 if held.is_none() {
                     self.plan.reinstated.seats.push(seat);
                 }
