@@ -8,6 +8,7 @@ use administration::node::Node;
 use administration::pin;
 use ingest::live::{RunSeats, ingest_live};
 use key::random::OsEntropy;
+use record::id::Seq;
 use redaction::Redactor;
 use serde_json::{Value, json};
 use store::Store;
@@ -709,6 +710,97 @@ fn an_ask_for_a_subagents_run_is_refused() {
     let subagent = ["refused: a subagent joins only under its main run's join"];
     assert_eq!(refused_details(&s.p), subagent);
     assert!(s.asks().is_empty());
+}
+
+/// A name a terminal would act on, and as a person reads it (SEC-06).
+const HOSTILE: &str = "a\u{1b}[2J\nb\u{202e}";
+const SHOWN: &str = "a<U+001B>[2J<U+000A>b<U+202E>";
+
+#[test]
+fn an_ask_shows_what_a_terminal_acts_on_in_a_subagents_name_as_placeholders() {
+    let s = served_run(None);
+    s.serve_subagent(HOSTILE);
+    s.restart();
+
+    let (_, out, _) = s.join(&[SESSION, &s.room], true);
+    let (_, json, _) = s.join(&[SESSION, &s.room, "--json"], true);
+
+    let lines: Vec<&str> = out.lines().collect();
+    assert_eq!(lines[1..], [not_held(SHOWN).as_str(), COVERED]);
+    let want = [entry(HOSTILE, None, false)];
+    assert_eq!(as_json(&json)["subagents"], json!(want), "as recorded");
+}
+
+#[test]
+fn a_subagents_line_shows_its_name_with_placeholders_whatever_it_says() {
+    let seat = SeatId::derive(&RoomId::parse(&"0".repeat(64)).unwrap(), &[1; 32]);
+    for (seat, key_held) in [(Some(seat), true), (None, true), (None, false)] {
+        let run = HOSTILE.to_owned();
+        let text = Subagent {
+            run,
+            seat,
+            key_held,
+        }
+        .text();
+
+        let start = format!("  subagent {SHOWN} ");
+        assert!(text.starts_with(&start), "{text:?}");
+    }
+}
+
+#[test]
+fn an_ask_shows_a_run_it_refuses_with_placeholders() {
+    let s = served_run(None);
+    let ingested = s.store().ingested_runs().unwrap().remove(0);
+    let agent_id = Some("a1".to_owned());
+    for (n, agent_id) in [(1, None), (2, agent_id)] {
+        let run = IngestedRun {
+            writer: WriterId::derive(&[n; 32]),
+            harness_session: format!("{HOSTILE}{n}"),
+            agent_id,
+            ..ingested.clone()
+        };
+        s.store().add_run(&run).unwrap();
+    }
+    let cases = [
+        (HOSTILE.to_owned(), format!("no run \"{SHOWN}\" is in")),
+        (format!("{HOSTILE}1"), format!("of run {SHOWN}1, so none")),
+        (
+            format!("{HOSTILE}2/a1"),
+            format!("run {SHOWN}2/a1 is a subagent's"),
+        ),
+        (
+            format!("{HOSTILE}2/a1"),
+            format!("harness session's main run, {SHOWN}2\n"),
+        ),
+    ];
+
+    for (run, why) in cases {
+        let (code, _, err) = s.join(&[&run, &s.room], true);
+
+        assert_eq!(code, EXIT_FAILURE);
+        assert!(err.contains(&why), "{err:?}");
+    }
+}
+
+#[test]
+fn the_first_line_shows_the_run_asked_for_with_placeholders() {
+    let seat = SeatId::derive(&RoomId::parse(&"0".repeat(64)).unwrap(), &[1; 32]);
+    let act = Address::new(WriterId::derive(&[1; 32]), Seq::FIRST);
+    let asked = Join {
+        run: HOSTILE.to_owned(),
+        room: "0".repeat(64),
+        as_json: false,
+    };
+    for (seat, act) in [(Some(seat), None), (Some(seat), Some(act)), (None, None)] {
+        let subagents = Vec::new();
+        let found = Found { seat, subagents };
+
+        let line = Outcome { act, found }.first_line(&asked);
+
+        assert!(line.contains(&format!("run {SHOWN} ")), "{line:?}");
+        assert!(!line.contains(char::is_control), "{line:?}");
+    }
 }
 
 #[test]

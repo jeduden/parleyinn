@@ -9,7 +9,9 @@
 //! under that join, with no further ask. The command waits a moment for
 //! all of them, then prints the seat the run joined with, or that it has
 //! not joined yet, and lists each subagent of that harness session with
-//! its seat in the room, or why it has none (§9.5).
+//! its seat in the room, or why it has none (§9.5). A transcript names
+//! those runs, so what a person reads shows a character a terminal acts
+//! on in a run's name as a placeholder (SEC-06).
 
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -25,6 +27,7 @@ use serde_json::{Value, json};
 use store::{IngestedRun, StoredSeat};
 
 use crate::act::{Taking, at_terminal, refused};
+use crate::event::inline;
 use crate::{Context, EXIT_USAGE, capture, failed, logged, written};
 
 const OP: &str = "run join";
@@ -153,7 +156,7 @@ impl Outcome {
 
     /// Whether the run has a seat in the room.
     fn first_line(&self, asked: &Join) -> String {
-        let Join { run, room, .. } = asked;
+        let (run, room) = (inline(&asked.run), &asked.room);
         match (self.found.seat, self.act) {
             (Some(seat), None) => {
                 format!("run {run} already has a seat in room {room}, run seat {seat}")
@@ -296,7 +299,7 @@ impl Subagent {
 
     /// What a person reads of it.
     fn text(&self) -> String {
-        let run = &self.run;
+        let run = inline(&self.run);
         match (self.seat, self.key_held) {
             (Some(seat), _) => format!("  subagent {run} has a seat there, run seat {seat}"),
             (None, true) => format!("  subagent {run} joins with it, but has not yet"),
@@ -376,8 +379,9 @@ fn ask(ctx: &Context, asked: &Join, wait: &Wait, stderr: &mut dyn Write) -> Resu
 }
 
 /// What `asked` names: a room this node has a device seat in, other than
-/// the personal one, and a harness session's main run with a run seat whose key a
-/// running MCP server holds, as only that server can record the join.
+/// the personal one, and a harness session's main run with a run seat
+/// whose key a running MCP server holds, as only that server can record
+/// the join.
 fn checked(taking: &Taking, asked: &Join) -> Result<Named, No> {
     let (room, device_seat) = room(taking, &asked.room)?;
     let mut rows = taking.store.ingested_runs().map_err(AdminError::from)?;
@@ -385,7 +389,10 @@ fn checked(taking: &Taking, asked: &Join) -> Result<Named, No> {
     if rows.is_empty() {
         return Err(No::Refused {
             detail: "refused: no such run in the record",
-            why: format!("no run {:?} is in the record of this node", asked.run),
+            why: format!(
+                "no run {:?} is in the record of this node",
+                inline(&asked.run)
+            ),
         });
     }
     if let Some(row) = rows.iter().find(|r| r.agent_id.is_some()) {
@@ -394,7 +401,8 @@ fn checked(taking: &Taking, asked: &Join) -> Result<Named, No> {
             why: format!(
                 "run {} is a subagent's, which joins only under its main run's join; name its \
                  harness session's main run, {}",
-                asked.run, row.harness_session
+                inline(&asked.run),
+                inline(&row.harness_session)
             ),
         });
     }
@@ -404,7 +412,7 @@ fn checked(taking: &Taking, asked: &Join) -> Result<Named, No> {
             why: format!(
                 "no running MCP server holds the key of a run seat of run {}, so none could \
                  record its join; ask again once the run goes on in its harness session",
-                asked.run
+                inline(&asked.run)
             ),
         });
     };
