@@ -5,7 +5,7 @@
 
 use super::recall_calls::*;
 use super::*;
-use record::id::Seq;
+use record::id::{Address, Seq};
 
 #[test]
 fn stat_list_counts_within_the_scope_in_an_envelope_marked_structural() {
@@ -244,13 +244,15 @@ fn a_label_that_cannot_be_read_is_a_noted_failure_naming_its_event() {
     let by_label = json!({"range": "A1:1-2", "scope": "room"});
     let served = tool(&mut server, "event_expand", by_label);
     assert_eq!(contents(&envelope_of(&served)).len(), 2);
+    let store = Store::open(&f.home.store()).unwrap();
+    let assigned = store.contents(device(&f), EventKind::WriterLabel).unwrap();
+    let label = Address::new(device(&f), assigned[0].0);
     f.sql("UPDATE events SET content = 'not json' WHERE kind = 'writer_label'");
 
     let cause = labels_failed(&mut server);
 
-    let event = format!("the stored event {}:", device(&f));
-    assert!(cause.starts_with(&event), "{cause}");
-    assert!(cause.contains("is corrupt: content"), "{cause}");
+    let said = format!("the stored event {label} is corrupt: content: ");
+    assert!(cause.starts_with(&said), "{cause}");
 }
 
 #[test]

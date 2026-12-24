@@ -54,11 +54,11 @@ pub(crate) fn labels(
 /// The writers the certificate records of `device` name, in the order
 /// the device seat recorded them (PRV-11).
 pub(crate) fn certified(store: &Store, device: WriterId) -> Result<Vec<WriterId>, StoreError> {
-    let records = contents(store, device, EventKind::CertificateRecord)?;
+    let records = store.contents(device, EventKind::CertificateRecord)?;
 
     Ok(records
         .iter()
-        .filter_map(|(_, content)| writer_in(content.as_ref()?))
+        .filter_map(|(_, content)| writer_in(content))
         .collect())
 }
 

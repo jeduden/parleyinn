@@ -126,19 +126,24 @@ fn a_hook_handler_records_a_refusal() {
 #[test]
 fn a_refusal_in_the_payload_store_is_recorded_once() {
     let commands = [
-        &["hook", "SessionStart"][..],
-        &["verify"],
-        &["ingest", "--all"],
+        (&["hook", "SessionStart"][..], EXIT_OK),
+        (&["verify"], EXIT_INTEGRITY),
+        (&["ingest", "--all"], EXIT_OK),
     ];
-    for first in commands {
+    for (first, ends) in commands {
         let mut p = unsupported(false);
         p.configure("payload.threshold_bytes = 1\n");
         p.lines = vec![START.to_owned()];
 
-        p.invoke(first, &DEV);
-        assert_eq!(refusals(&p), (1, 1), "{first:?}");
-        for later in commands {
-            p.invoke(later, &DEV);
+        let (code, out, err) = p.invoke(first, &DEV);
+        assert_eq!(
+            (code, refusals(&p)),
+            (ends, (1, 1)),
+            "{first:?}: {out} {err}"
+        );
+        for (later, ends) in commands {
+            let (code, _, err) = p.invoke(later, &DEV);
+            assert_eq!(code, ends, "{later:?} after {first:?}: {err}");
         }
 
         assert_eq!(refusals(&p), (1, 1), "after {first:?}");

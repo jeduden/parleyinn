@@ -176,6 +176,16 @@ fn a_boundary_line_is_a_system_line_of_that_subtype_only() {
 }
 
 #[test]
+fn a_content_names_a_writer_by_its_id_only() {
+    let named = |writer: Value| writer_in(&json!({"writer": writer}));
+
+    assert_eq!(named(json!(writer(1).to_string())), Some(writer(1)));
+    assert_eq!(named(json!("not a writer")), None);
+    assert_eq!(named(json!(1)), None);
+    assert_eq!(writer_in(&json!({})), None);
+}
+
+#[test]
 fn certified_writers_come_in_the_order_the_device_seat_recorded_them() {
     let record = |w: Option<WriterId>| {
         let content = w.map_or(json!({}), |w| json!({"writer": w.to_string()}));
@@ -375,20 +385,24 @@ fn a_payload_that_is_gone_fails_what_derives_from_it_naming_its_event() {
 }
 
 #[test]
-fn a_seq_that_is_none_fails_what_derives_from_its_event_naming_its_writer() {
+fn a_seq_below_1_fails_what_derives_from_its_event_naming_its_writer() {
     let dir = TempDir::new().unwrap();
     let (store, _) = one_of_each(&dir);
-    store
-        .conn
-        .execute("UPDATE events SET seq = -seq", [])
-        .unwrap();
+    let below_1 = "UPDATE events SET seq = 1 - seq";
+    store.conn.execute(below_1, []).unwrap();
 
-    for (unread, seq) in unread(&store).iter().zip(1..) {
-        let said = unread.to_string();
-        assert!(said.starts_with("the store is corrupt: "), "{said}");
-        assert!(said.contains(&format!("seq -{seq}")), "{said}");
-        assert!(said.contains(&writer(1).to_string()), "{said}");
-    }
+    let said = unread(&store).map(|unread| unread.to_string());
+
+    let w = writer(1);
+    assert_eq!(
+        said,
+        [
+            format!("the store is corrupt: seq 0 of writer {w}"),
+            format!("the store is corrupt: seq -1 of writer {w}"),
+            format!("the store is corrupt: seq -2 of writer {w}"),
+            format!("the store is corrupt: place of writer \"{w}\" seq -3"),
+        ]
+    );
 }
 
 #[test]

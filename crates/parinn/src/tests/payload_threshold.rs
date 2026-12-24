@@ -57,6 +57,56 @@ fn a_change_of_the_payload_threshold_awaits_no_acceptance() {
     assert_eq!(threshold.spec().acceptance, Acceptance::Never);
 }
 
+/// Whether an event appended to the store `appending_store` opens in
+/// `p`'s home keeps its content in the payload store.
+fn appended_to_payloads(p: &Process) -> bool {
+    let new = store::NewEvent {
+        kind: record::event::EventKind::UnparsedLine,
+        provenance: record::event::Provenance::Unparsed,
+        content: serde_json::json!({"line": 1}),
+        commitment_key: store::CommitmentKey::from_bytes([7; 32]),
+        transcript_timestamp: None,
+    };
+    let mut store = opened_to_append(p).unwrap();
+    let at = store
+        .append(store::WriterId::derive(&[7; 32]), &[new])
+        .unwrap()[0];
+
+    store.event(at).unwrap().unwrap().payload.is_some()
+}
+
+/// What `appending_store` gives in `p`'s home.
+fn opened_to_append(p: &Process) -> Result<Store, store::StoreError> {
+    let home = Home::locate(Some(p.parinn_home().as_os_str()), None).unwrap();
+
+    p.with_context(&DEV, |ctx| appending_store(ctx, &home))
+}
+
+#[test]
+fn a_store_opened_to_append_has_the_payload_threshold_the_layers_set() {
+    let p = Process::new();
+    for (configuration, to_payloads) in [("", false), ("payload.threshold_bytes = 1\n", true)] {
+        p.configure(configuration);
+
+        assert_eq!(appended_to_payloads(&p), to_payloads, "{configuration:?}");
+    }
+}
+
+#[test]
+fn a_store_that_cannot_be_opened_to_append_says_why() {
+    let p = payloads_only();
+    let path = p.parinn_home().join("store.db");
+    std::fs::write(&path, "").unwrap();
+    set_mode(&path, 0o644);
+
+    let refused = opened_to_append(&p).map(drop);
+
+    assert!(
+        matches!(refused, Err(store::StoreError::Permissions { mode: 0o644 })),
+        "{refused:?}"
+    );
+}
+
 #[test]
 fn a_first_start_and_its_ingest_keep_to_the_payload_threshold() {
     let p = payloads_only();
