@@ -40,10 +40,11 @@ fn every_component_has_its_cases(w: &mut World) -> Result<(), String> {
 )]
 fn every_case_applies_and_dispatches(w: &mut World) -> Result<(), String> {
     let dir = testkit::TempDir::new().map_err(|e| e.to_string())?;
-    outcome(review_evaluation::named_skill_loads(dir.path())?)?;
-    outcome(review_evaluation::cases_apply_and_dispatch(
+    let mut problems = review_evaluation::named_skill_loads(dir.path())?;
+    problems.extend(review_evaluation::cases_apply_and_dispatch(
         eng(w).checkout()?,
-    ))
+    ));
+    outcome(problems)
 }
 
 #[then(
