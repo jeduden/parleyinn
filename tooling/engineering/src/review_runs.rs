@@ -424,32 +424,8 @@ pub fn lay_out(checkout: &Checkout, workdir: &Path) -> Result<(), String> {
         let file = format!("{name}.md");
         let text = checkout.read(&format!(".claude/agents/{file}"))?;
         write(".claude/agents", &file, &text)?;
-        lay_out_skills(checkout, &text, workdir)?;
+        review_eval::skill::place_named(&checkout.root, &text, workdir)?;
     }
-    Ok(())
-}
-
-/// Lays out in `workdir` the checkout's skills that the agent file
-/// `text` names in its front matter, which the run of that agent loads
-/// with it.
-///
-/// # Errors
-///
-/// Fails naming the file that cannot be read or written.
-pub fn lay_out_skills(checkout: &Checkout, text: &str, workdir: &Path) -> Result<(), String> {
-    let names = adr::front_matter(text)
-        .ok()
-        .and_then(|(fields, _)| fields.get("skills").map(|v| review_eval::skill::listed(v)))
-        .unwrap_or_default();
-    for name in names {
-        for (rel, bytes) in review_eval::skill::files(&checkout.root, &name)? {
-            let path = workdir.join(&rel);
-            let dir = path.parent().unwrap_or(workdir);
-            fs::create_dir_all(dir).map_err(|e| format!("make {}: {e}", dir.display()))?;
-            fs::write(&path, bytes).map_err(|e| format!("write {}: {e}", path.display()))?;
-        }
-    }
-
     Ok(())
 }
 

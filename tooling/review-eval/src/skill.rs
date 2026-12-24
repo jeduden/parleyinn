@@ -36,6 +36,17 @@ pub fn listed(value: &str) -> Vec<String> {
     names
 }
 
+/// The names the agent file `text` lists under `skills` in its front
+/// matter; none when it lists none or its front matter does not read,
+/// which its [`crate::component::load`] refuses.
+#[must_use]
+pub fn named(text: &str) -> Vec<String> {
+    adr::front_matter(text)
+        .ok()
+        .and_then(|(fields, _)| fields.get("skills").map(|v| listed(v)))
+        .unwrap_or_default()
+}
+
 /// The directory of skill `name`, relative to the tree.
 #[must_use]
 pub fn dir_of(name: &str) -> String {
@@ -145,6 +156,45 @@ pub fn files(tree: &Path, name: &str) -> Result<Vec<(String, Vec<u8>)>, String> 
     out.sort();
 
     Ok(out)
+}
+
+/// Puts skill `name` of the tree at `tree` into the one at `into`, in
+/// place of what that one holds of it, so an agent run there reads this
+/// one.
+///
+/// # Errors
+///
+/// Fails when what is there cannot be removed, or a file of the skill
+/// cannot be read or copied.
+pub fn place(tree: &Path, name: &str, into: &Path) -> Result<(), String> {
+    let dir = into.join(dir_of(name));
+    match std::fs::remove_dir_all(&dir) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+            return Err(format!("remove {}: {e}", dir.display()));
+        }
+        _ => {}
+    }
+    for (rel, bytes) in files(tree, name)? {
+        let to = into.join(&rel);
+        to.parent()
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .and_then(|()| std::fs::write(&to, bytes))
+            .map_err(|e| format!("copy {rel} to {}: {e}", into.display()))?;
+    }
+
+    Ok(())
+}
+
+/// [`place`]s each skill the agent file `text` names: an agent whose file
+/// is copied to another tree runs there only with its skills beside it.
+///
+/// # Errors
+///
+/// Fails as [`place`] does.
+pub fn place_named(tree: &Path, text: &str, into: &Path) -> Result<(), String> {
+    named(text)
+        .iter()
+        .try_for_each(|name| place(tree, name, into))
 }
 
 #[cfg(test)]

@@ -78,7 +78,7 @@ fn script_checkout(dir: &std::path::Path) -> Checkout {
         let file = format!(".claude/agents/{name}");
         let text = real.read(&file).unwrap();
         put(&file, &text);
-        crate::review_runs::lay_out_skills(&real, &text, dir).unwrap();
+        review_eval::skill::place_named(&real.root, &text, dir).unwrap();
     }
 
     Checkout::new(dir)

@@ -782,25 +782,3 @@ fn prepare_gives_each_specialist_an_empty_diff_and_names_one_it_cannot_write() {
     let err = prepare(&checkout, work.path()).unwrap_err();
     assert!(err.starts_with("write "), "{err}");
 }
-
-#[test]
-fn an_agent_s_named_skills_are_laid_out_beside_it() {
-    let from = TempDir::new().unwrap();
-    let to = TempDir::new().unwrap();
-    let skill = from.path().join(".claude/skills/s");
-    std::fs::create_dir_all(&skill).unwrap();
-    std::fs::write(skill.join("SKILL.md"), "body").unwrap();
-    let checkout = Checkout::new(from.path());
-
-    lay_out_skills(&checkout, "---\nskills: s\n---\n", to.path()).unwrap();
-
-    assert_eq!(
-        std::fs::read_to_string(to.path().join(".claude/skills/s/SKILL.md")).unwrap(),
-        "body"
-    );
-
-    std::fs::write(to.path().join("file"), "").unwrap();
-    let err =
-        lay_out_skills(&checkout, "---\nskills: s\n---\n", &to.path().join("file")).unwrap_err();
-    assert!(err.starts_with("make "), "{err}");
-}

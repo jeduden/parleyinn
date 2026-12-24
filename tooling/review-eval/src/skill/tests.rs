@@ -21,6 +21,15 @@ fn listed_takes_each_comma_separated_name_once() {
 }
 
 #[test]
+fn named_reads_the_skills_an_agent_file_lists_and_none_it_does_not() {
+    let agent = |front: &str| format!("---\nname: x\n{front}---\n# X\n");
+
+    assert_eq!(named(&agent("skills: a, b\n")), names(&["a", "b"]));
+    assert!(named(&agent("")).is_empty());
+    assert!(named("no front matter\n").is_empty());
+}
+
+#[test]
 fn load_reads_each_skill_without_its_front_matter() {
     let dir = TempDir::new().unwrap();
     write(
@@ -137,4 +146,70 @@ fn files_name_a_skill_that_is_no_directory() {
     let err = files(dir.path(), "a").unwrap_err();
 
     assert!(err.starts_with("read .claude/skills/a: "), "{err}");
+}
+
+#[test]
+fn place_puts_a_skill_in_place_of_the_one_there() {
+    let (tree, into) = (TempDir::new().unwrap(), TempDir::new().unwrap());
+    write(tree.path(), ".claude/skills/a/SKILL.md", "new\n");
+    write(tree.path(), ".claude/skills/a/ref/list.md", "l\n");
+    write(into.path(), ".claude/skills/a/SKILL.md", "old\n");
+    write(into.path(), ".claude/skills/a/gone.md", "old alone\n");
+
+    place(tree.path(), "a", into.path()).unwrap();
+
+    assert_eq!(
+        files(into.path(), "a").unwrap(),
+        files(tree.path(), "a").unwrap()
+    );
+}
+
+#[test]
+fn place_names_what_it_cannot_replace_or_read() {
+    let (tree, main) = (TempDir::new().unwrap(), TempDir::new().unwrap());
+    let skills = main.path().join(".claude/skills");
+    fs::create_dir_all(&skills).unwrap();
+    fs::write(skills.join("a"), "a file\n").unwrap();
+
+    let err = place(tree.path(), "a", main.path()).unwrap_err();
+
+    assert!(err.starts_with("remove "), "{err}");
+    fs::create_dir_all(tree.path().join(".claude/skills")).unwrap();
+    fs::write(tree.path().join(".claude/skills/b"), "a file\n").unwrap();
+    let err = place(tree.path(), "b", main.path()).unwrap_err();
+    assert!(err.starts_with("read .claude/skills/b: "), "{err}");
+}
+
+#[cfg(unix)]
+#[test]
+fn place_names_a_file_it_cannot_copy() {
+    let (tree, main) = (TempDir::new().unwrap(), TempDir::new().unwrap());
+    fs::create_dir_all(tree.path().join(".claude/skills/a")).unwrap();
+    fs::write(tree.path().join(".claude/skills/a/SKILL.md"), "s\n").unwrap();
+    std::os::unix::fs::symlink("/nonexistent/x", main.path().join(".claude")).unwrap();
+
+    let err = place(tree.path(), "a", main.path()).unwrap_err();
+
+    assert!(
+        err.starts_with("copy .claude/skills/a/SKILL.md to "),
+        "{err}"
+    );
+}
+
+#[test]
+fn place_named_puts_each_skill_an_agent_file_names_and_no_other() {
+    let (tree, into) = (TempDir::new().unwrap(), TempDir::new().unwrap());
+    for name in ["a", "b", "other"] {
+        write(
+            tree.path(),
+            &format!(".claude/skills/{name}/SKILL.md"),
+            name,
+        );
+    }
+
+    place_named(tree.path(), "---\nskills: a, b\n---\n", into.path()).unwrap();
+
+    let placed = |name: &str| into.path().join(dir_of(name)).join("SKILL.md").is_file();
+    assert!(placed("a") && placed("b"));
+    assert!(!placed("other"));
 }

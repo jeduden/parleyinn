@@ -153,7 +153,7 @@ pub fn prepare(checkout: &Checkout, workdir: &Path) -> Result<(), String> {
         let rel = format!(".claude/agents/{name}.md");
         let text = checkout.read(&rel)?;
         write(&rel, &text)?;
-        crate::review_runs::lay_out_skills(checkout, &text, workdir)?;
+        review_eval::skill::place_named(&checkout.root, &text, workdir)?;
     }
     // The bundle writes the specialist a diff, which it is told to read.
     write(&format!("review/diffs/{SPECIALIST}.diff"), "")?;
