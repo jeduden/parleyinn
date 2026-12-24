@@ -11,6 +11,8 @@
 //! transcript source, ingested run, hook observation, kept origin or
 //! index row is taken from the copy.
 
+use std::collections::BTreeSet;
+
 use record::canonical;
 use record::chain::Link;
 use record::digest::RecordDigest;
@@ -20,8 +22,8 @@ use crate::insert::Inserts;
 use crate::search_index::{CHUNK, Indexing};
 use crate::segment::{self, Segment};
 use crate::{
-    Address, NewEvent, Out, Seq, Store, StoreError, Stored, StoredSeat, WriterId, insert_seat,
-    newest, sql,
+    Address, CommitmentKey, NewEvent, Out, Seq, Store, StoreError, Stored, StoredSeat, WriterId,
+    copy, insert_seat, newest, payload, purge, sql,
 };
 
 /// One range of a writer's log a backup restore reinstates from a copy.
@@ -54,11 +56,14 @@ impl Store {
     ///
     /// # Errors
     ///
-    /// Fails, with nothing in the record changed, when `check` or SQLite
-    /// does, when the copy lacks an event of a range, when a range does
-    /// not follow the newest event this store holds of its writer, when
-    /// an event has no canonical encoding, or when a payload cannot be
-    /// read or written.
+    /// Fails, changing nothing and removing the payloads it wrote, when
+    /// `check` or SQLite does, when the copy lacks an event of a range,
+    /// when a range does not follow the newest event this store holds of
+    /// its writer, when an event has no canonical encoding, or when a
+    /// payload cannot be read or written or has the name of one held
+    /// here. A commit that fails may still have reached `store.db`, as
+    /// that of any append: the search index's file commits after it, and
+    /// the next opener derives the index again.
     pub fn reinstate<E: From<StoreError>>(
         &mut self,
         copy: &Self,
@@ -67,16 +72,55 @@ impl Store {
         record: &[NewEvent],
         check: impl FnOnce(&Self) -> Result<(), E>,
     ) -> Result<Vec<Address>, E> {
+        let mut written = BTreeSet::new();
+        let done = self.reinstated(copy, taken, device, record, check, &mut written);
+        if done.is_err() {
+            // The first error is the one to tell.
+            let _ = self.remove_unnamed(&written);
+        }
+
+        done
+    }
+
+    /// Does what [`reinstate`](Self::reinstate) does, but for clearing
+    /// up after a failure: `written` gets the name of each payload it
+    /// may have written by then.
+    fn reinstated<E: From<StoreError>>(
+        &self,
+        copy: &Self,
+        taken: &Reinstated,
+        device: WriterId,
+        record: &[NewEvent],
+        check: impl FnOnce(&Self) -> Result<(), E>,
+        written: &mut BTreeSet<String>,
+    ) -> Result<Vec<Address>, E> {
         let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)
             .map_err(StoreError::from)?;
-        let mut writes = Reinstating::begin(self, &tx, copy)?;
+        let mut writes = Reinstating::begin(self, &tx, copy, written)?;
         writes.all(taken)?;
-        let appended = writes.out.append_chunk(&tx, device, record, true)?;
-        drop(writes);
+        let appended = writes.record(device, record)?;
         check(self)?;
         tx.commit().map_err(StoreError::from)?;
 
         Ok(appended)
+    }
+
+    /// Removes each payload of `written` that no event names, with what
+    /// of it a write cut short left. The events are read again, under
+    /// the write lock: a commit that failed on the search index's file
+    /// may have reached `store.db`, and another process may have
+    /// reinstated the same events since. One that cannot be removed
+    /// stays, as one a crash leaves does, for a later write to replace.
+    fn remove_unnamed(&self, written: &BTreeSet<String>) -> Result<(), StoreError> {
+        if written.is_empty() {
+            return Ok(());
+        }
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        for name in written.difference(&copy::named(&tx)?) {
+            let _ = self.payloads.remove(name);
+        }
+
+        Ok(tx.rollback()?)
     }
 }
 
@@ -86,6 +130,11 @@ struct Reinstating<'t> {
     copy: &'t Store,
     out: Out<'t>,
     inserts: Inserts<'t>,
+    /// The payload names already given: those this store's events name
+    /// or a purge has still to remove, and those of `written`.
+    named: BTreeSet<String>,
+    /// The names of the payloads this backup restore wrote.
+    written: &'t mut BTreeSet<String>,
 }
 
 impl<'t> Reinstating<'t> {
@@ -94,7 +143,11 @@ impl<'t> Reinstating<'t> {
         store: &'t Store,
         tx: &'t Transaction<'t>,
         copy: &'t Store,
+        written: &'t mut BTreeSet<String>,
     ) -> Result<Self, StoreError> {
+        let mut named = copy::named(tx)?;
+        named.extend(purge::pending_payloads(tx)?);
+
         Ok(Self {
             tx,
             copy,
@@ -103,6 +156,8 @@ impl<'t> Reinstating<'t> {
                 threshold: store.threshold,
             },
             inserts: Inserts::prepare(tx)?,
+            named,
+            written,
         })
     }
 
@@ -116,6 +171,15 @@ impl<'t> Reinstating<'t> {
         }
 
         Ok(())
+    }
+
+    /// Appends `record` to `device`'s log, last, so its first event
+    /// comes after all that was reinstated.
+    fn record(self, device: WriterId, record: &[NewEvent]) -> Result<Vec<Address>, StoreError> {
+        let names = record.iter().map(|new| payload::name(&new.commitment_key));
+        self.written.extend(names);
+
+        self.out.append_chunk(self.tx, device, record, true)
     }
 
     /// Reinstates the events of `range`, read from the copy a chunk at a
@@ -161,10 +225,26 @@ impl<'t> Reinstating<'t> {
             transcript_timestamp: stored.transcript_timestamp,
         };
         let canonical = canonical::encode(&new.content).map_err(StoreError::Encoding)?;
+        if self.out.is_payload(&canonical) {
+            self.name_payload(header.address, &new.commitment_key)?;
+        }
         let body = self.out.kept(header.address, &new, canonical)?;
         self.inserts.event(&header, hash, Some((&new, &body)))?;
 
         indexing.add(header.address.seq, &new.content)
+    }
+
+    /// Gives the payload of the copy's event at `address` the name `key`
+    /// makes. A copy crafted to overwrite a payload held here makes one
+    /// already given.
+    fn name_payload(&mut self, address: Address, key: &CommitmentKey) -> Result<(), StoreError> {
+        let name = payload::name(key);
+        if !self.named.insert(name.clone()) {
+            return Err(StoreError::PayloadHeld { address });
+        }
+        self.written.insert(name);
+
+        Ok(())
     }
 
     /// Stores the copy's segments of `range`, each cut to it and closed

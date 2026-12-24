@@ -1,5 +1,7 @@
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use record::commitment::CommitmentKey;
 use record::event::{EventKind, Provenance};
@@ -8,8 +10,10 @@ use serde_json::json;
 use testkit::TempDir;
 
 use super::*;
+use crate::payload::{Disk, OsDisk, name};
 use crate::{Erase, RoomId, SeatId};
 
+mod failed;
 mod long_lines;
 mod refused;
 
@@ -145,6 +149,59 @@ fn all_of(copy: &Store, writers: &[WriterId]) -> Reinstated {
             .filter_map(newest)
             .map(|(w, last)| range(w, 1, last.get()))
             .collect(),
+    }
+}
+
+/// A disk whose operation `op` fails the one time `left` counts down
+/// to, a write after half its bytes.
+struct Broken {
+    op: &'static str,
+    left: AtomicUsize,
+}
+
+impl Broken {
+    /// A disk whose `nth` call of `op` fails.
+    fn at(op: &'static str, nth: usize) -> Box<Self> {
+        Box::new(Self {
+            op,
+            left: AtomicUsize::new(nth),
+        })
+    }
+
+    /// Fails when this call of `op` is the one to.
+    fn step(&self, op: &str) -> io::Result<()> {
+        if op == self.op && self.left.fetch_sub(1, Ordering::Relaxed) == 1 {
+            return Err(io::Error::other(format!("no {op}")));
+        }
+
+        Ok(())
+    }
+}
+
+impl Disk for Broken {
+    fn write_synced(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {
+        OsDisk.write_synced(path, &bytes[..bytes.len() / 2])?;
+        self.step("write")?;
+        OsDisk.write_synced(path, bytes)
+    }
+
+    fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
+        self.step("rename")?;
+        OsDisk.rename(from, to)
+    }
+
+    fn sync_dir(&self, dir: &Path) -> io::Result<()> {
+        self.step("sync")?;
+        OsDisk.sync_dir(dir)
+    }
+
+    fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
+        OsDisk.read(path)
+    }
+
+    fn remove(&self, path: &Path) -> io::Result<()> {
+        self.step("remove")?;
+        OsDisk.remove(path)
     }
 }
 

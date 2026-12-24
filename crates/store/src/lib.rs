@@ -203,6 +203,10 @@ pub enum StoreError {
     /// of an unsupported format version, so a backup restore cannot
     /// reinstate the range it ends (ADM-06).
     NotInCopy { address: Address },
+    /// The payload of the copy's event at `address` has the name of one
+    /// this store holds, which a backup restore would overwrite: no two
+    /// events share a commitment key, which names it (REC-09, ADM-06).
+    PayloadHeld { address: Address },
     /// The store has no search index: one a parinn that never wrote to
     /// it made.
     NoIndex,
@@ -282,6 +286,10 @@ impl fmt::Display for StoreError {
                     "the copy holds no event {address} in a supported segment"
                 )
             }
+            Self::PayloadHeld { address } => write!(
+                f,
+                "the payload of the copy's event {address} has the name of one this store already holds"
+            ),
             Self::NoIndex => f.write_str("the store has no search index: open it for writing once"),
             Self::Cancelled => f.write_str("the search ran past its deadline and was cancelled"),
         }
@@ -697,6 +705,12 @@ impl Out<'_> {
         Ok((commitment, self.kept(address, new, canonical)?))
     }
 
+    /// Whether content whose canonical encoding is `canonical` goes to
+    /// the payload store.
+    fn is_payload(&self, canonical: &str) -> bool {
+        canonical.len() > self.threshold
+    }
+
     /// Where the content of the event at `address`, whose canonical
     /// encoding is `canonical`, goes: inline, or, above the payload
     /// threshold, in the payload store, written now, with the row keeping
@@ -707,7 +721,7 @@ impl Out<'_> {
         new: &NewEvent,
         canonical: String,
     ) -> Result<Body, StoreError> {
-        if canonical.len() <= self.threshold {
+        if !self.is_payload(&canonical) {
             return Ok(Body::Inline(canonical));
         }
         let reference = PayloadReference {
