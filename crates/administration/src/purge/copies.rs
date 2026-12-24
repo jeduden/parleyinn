@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use record::event::EventKind;
 use record::id::{Address, Seq};
 use record::recall_result;
-use store::{Scan, Store};
+use store::{Scan, Store, Unread};
 
 use super::{Plan, Reason, planned};
 use crate::AdminError;
@@ -24,8 +24,8 @@ pub(super) struct RecallResults {
     pub(super) scan: Scan,
     /// Each, with the addresses its recall results name.
     lines: BTreeMap<Address, Vec<Address>>,
-    /// How many lines could not be read to look for one.
-    pub(super) unread: u64,
+    /// The lines that could not be read to look for one.
+    pub(super) unread: Unread,
 }
 
 impl RecallResults {
@@ -38,7 +38,7 @@ impl RecallResults {
                 recall_result::ENVELOPE_KEY,
             ),
             lines: BTreeMap::new(),
-            unread: 0,
+            unread: Unread::new(),
         }
     }
 
@@ -50,13 +50,14 @@ impl RecallResults {
     /// Fails when the store does.
     pub(super) fn read_on(&mut self, store: &Store) -> Result<(), AdminError> {
         let lines = &mut self.lines;
-        self.unread += store.scan(&mut self.scan, &mut |address, content| {
+        let unread = store.scan(&mut self.scan, &mut |address, content| {
             let text = content["text"].as_str().unwrap_or_default();
             let named = recall_result::addresses(text);
             if !named.is_empty() {
                 lines.insert(address, named);
             }
         })?;
+        self.unread.extend(unread);
 
         Ok(())
     }

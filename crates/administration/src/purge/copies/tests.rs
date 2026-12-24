@@ -152,7 +152,9 @@ fn a_copy_goes_though_its_run_has_a_pending_ingest_marker() {
 
 #[test]
 fn a_range_holds_the_consecutive_lines_of_one_writer_that_go_for_one_reason() {
-    let (a, b) = (WriterId::derive(&[1; 32]), WriterId::derive(&[2; 32]));
+    let mut writers = [1, 2].map(|n| WriterId::derive(&[n; 32]));
+    writers.sort_unstable();
+    let [a, b] = writers;
     let retention = Reason::Retention {
         policy: "p".to_owned(),
     };
@@ -166,9 +168,8 @@ fn a_range_holds_the_consecutive_lines_of_one_writer_that_go_for_one_reason() {
     ]
     .map(|(writer, n, reason)| (Address::new(writer, seq(n)), reason));
 
-    let mut ranges = contiguous(BTreeMap::from(lines));
+    let ranges = contiguous(BTreeMap::from(lines));
 
-    ranges.sort_unstable_by_key(|(first, _, _)| (first.writer != a, first.seq));
     let at = |writer, n| Address::new(writer, seq(n));
     let want = [
         (at(a, 1), seq(2), Reason::Purged),
@@ -235,6 +236,24 @@ fn carrying_a_purge_out_takes_its_copies_with_a_tombstone_for_each_range() {
         .map(|s| s.content.is_some())
         .collect();
     assert_eq!(held, [false, true, true, true, false, true]);
+}
+
+/// I6: a line is read once for a recall result and, in the purged range,
+/// again for its `prompt_id`. A damaged one is still one event.
+#[test]
+fn a_damaged_line_in_the_purged_range_is_counted_unread_once() {
+    let mut f = fixture();
+    let long = |n| NewEvent {
+        content: json!({"text": "x".repeat(9_000)}),
+        ..line(n, EventKind::TranscriptLine)
+    };
+    f.append(&[long(5), long(6)]);
+    std::fs::remove_dir_all(f.payloads()).unwrap();
+    let plan = ready(f.plan(5, 5));
+
+    let done = carry_out(&mut f.store, &f.node, &[plan], None, &[], &mut OsEntropy).unwrap();
+
+    assert_eq!((done.erased, done.unread), (1, 2), "that one and seq 6");
 }
 
 /// Entropy that has another command record an event each time a purge

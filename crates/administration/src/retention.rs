@@ -283,8 +283,7 @@ pub struct Applied {
 ///
 /// # Errors
 ///
-/// Fails, purging nothing, when no key can be drawn or the store fails;
-/// as [`purge::carry_out`] when a step after the erasure does.
+/// Fails, purging nothing, when no key can be drawn or the store fails.
 pub fn apply(
     store: &mut Store,
     node: &Node,

@@ -45,12 +45,13 @@ pub(crate) fn done(plans: Vec<Plan>) -> Done {
         copies: plans.iter().filter(|p| p.copy).map(|p| p.held).sum(),
         plans,
         prompt_commitments: 0,
-        unnamed: 0,
+        unreferenced: 0,
         unread: 0,
         finished: store::Finished {
             vacuumed: true,
             ..store::Finished::default()
         },
+        unfinished: None,
     }
 }
 
@@ -95,7 +96,7 @@ fn what_lies_in_no_range_is_audited_by_its_count_and_unread_events_are_counted()
     let p = Process::new();
     let done = Done {
         prompt_commitments: 3,
-        unnamed: 2,
+        unreferenced: 2,
         unread: 4,
         ..done(Vec::new())
     };
@@ -107,7 +108,7 @@ fn what_lies_in_no_range_is_audited_by_its_count_and_unread_events_are_counted()
         [
             "purge of 3 prompt commitments (purged) by principal act w2:9, \
              selected by before 2026-01-01",
-            "purge of 2 payload files no event names (purged) by principal act w2:9",
+            "purge of 2 payload files no event references (purged) by principal act w2:9",
         ]
     );
     let unread = counted(&p, "purge_event_unread");
@@ -125,7 +126,7 @@ fn a_person_reads_each_count_a_purge_has_and_none_it_has_not() {
     let more = Done {
         copies: 1,
         prompt_commitments: 2,
-        unnamed: 3,
+        unreferenced: 3,
         unread: 4,
         ..whole
     };

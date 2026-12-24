@@ -8,10 +8,10 @@
 use std::collections::BTreeSet;
 
 use record::event::EventKind;
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, Rows, params};
 use serde_json::Value;
 
-use super::{Erase, names, text_of};
+use super::{Erase, Unread, names, text_of};
 use crate::{Store, StoreError, sql};
 
 /// A prompt commitment by what names it: its harness session and
@@ -35,11 +35,12 @@ const HELD: &str = "SELECT c.harness_session, c.prompt_id, o.at
 
 /// The contents of a range that may carry a `prompt_id`: in the event's
 /// own field, or as `promptId` in the transcript line it records.
-const CARRYING: &str = "SELECT content, payload FROM events
+const CARRYING: &str = "SELECT content, payload, rowid FROM events
     WHERE writer = ?1 AND seq BETWEEN ?2 AND ?3 AND (payload IS NOT NULL
         OR instr(content, 'prompt_id') > 0 OR instr(content, 'promptId') > 0)";
 
-const MATCHES: &str = "SELECT content FROM events WHERE kind = ?1 AND content IS NOT NULL";
+const MATCHES: &str = "SELECT content, payload, rowid FROM events
+    WHERE kind = ?1 AND (content IS NOT NULL OR payload IS NOT NULL)";
 
 /// Erases the key and commitment of the held rows a condition picks.
 const FORGET: &str = "UPDATE prompt_commitments SET commitment_key = '', commitment = ''
@@ -66,30 +67,55 @@ impl Store {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
-    /// The `prompt_id`s the events of `ranges` carry, and how many of
-    /// them could not be read: a damaged event gives none, and is purged
-    /// all the same (I6).
+    /// The `prompt_id`s the events of `ranges` carry, those a prompt
+    /// match recorded for one of them among these, which are known when
+    /// the event cannot be read; and the events that could not be read,
+    /// which are purged all the same (I6).
     pub(super) fn carried_prompt_ids(
         &self,
         ranges: &[Erase],
-    ) -> Result<(BTreeSet<String>, u64), StoreError> {
-        let mut statement = self.conn.prepare(CARRYING)?;
+    ) -> Result<(BTreeSet<String>, Unread), StoreError> {
         let mut ids = BTreeSet::new();
-        let mut unread = 0;
+        let mut unread = Unread::new();
+        let mut statement = self.conn.prepare(CARRYING)?;
         for range in ranges {
             let bound = params![range.writer.to_string(), sql(range.first), sql(range.last)];
-            let mut rows = statement.query(bound)?;
-            while let Some(row) = rows.next()? {
-                let read = text_of(&self.payloads, row.get(0), row.get(1))
-                    .and_then(|text| serde_json::from_str::<Value>(&text).ok());
-                match read {
-                    Some(content) => ids.extend(carried(&content)),
-                    None => unread += 1,
+            self.contents_of(statement.query(bound)?, &mut unread, &mut |content| {
+                ids.extend(carried(content));
+            })?;
+        }
+        let mut statement = self.conn.prepare(MATCHES)?;
+        let rows = statement.query([EventKind::PromptMatch.as_str()])?;
+        self.contents_of(rows, &mut unread, &mut |content| {
+            if ranges.iter().any(|range| names(&content["event"], range)) {
+                ids.extend(content["prompt_id"].as_str().map(str::to_owned));
+            }
+        })?;
+
+        Ok((ids, unread))
+    }
+
+    /// Hands `visit` the content of each of `rows`, which read
+    /// `content`, `payload` and the row number; one that cannot be read
+    /// joins `unread`.
+    fn contents_of(
+        &self,
+        mut rows: Rows<'_>,
+        unread: &mut Unread,
+        visit: &mut dyn FnMut(&Value),
+    ) -> Result<(), StoreError> {
+        while let Some(row) = rows.next()? {
+            let read = text_of(&self.payloads, row.get(0), row.get(1))
+                .and_then(|text| serde_json::from_str::<Value>(&text).ok());
+            match read {
+                Some(content) => visit(&content),
+                None => {
+                    unread.insert(row.get(2)?);
                 }
             }
         }
 
-        Ok((ids, unread))
+        Ok(())
     }
 }
 
@@ -106,35 +132,17 @@ fn carried(content: &Value) -> impl Iterator<Item = String> {
         .flatten()
 }
 
-/// The `prompt_id`s a prompt match recorded for an event in `ranges`: the
-/// same its line carries, known when that line cannot be read.
-fn matched(conn: &Connection, ranges: &[Erase]) -> Result<BTreeSet<String>, StoreError> {
-    let mut statement = conn.prepare(MATCHES)?;
-    let rows = statement.query_map([EventKind::PromptMatch.as_str()], |r| r.get::<_, String>(0))?;
-    let mut ids = BTreeSet::new();
-    for row in rows {
-        let content: Value = serde_json::from_str(&row?).unwrap_or_default();
-        if ranges.iter().any(|range| names(&content["event"], range)) {
-            ids.extend(content["prompt_id"].as_str().map(str::to_owned));
-        }
-    }
-
-    Ok(ids)
-}
-
 /// Erases the key and commitment of each prompt commitment whose
-/// `prompt_id` is in `carried` or was matched to an event of `ranges`, in
-/// any harness session, and of each in `named`; returns how many held
-/// one.
+/// `prompt_id` is in `carried`, in any harness session, and of each in
+/// `named`; returns how many held one.
 pub(super) fn forget(
     conn: &Connection,
     carried: &BTreeSet<String>,
-    ranges: &[Erase],
     named: &[PromptCommitmentName],
 ) -> Result<u64, StoreError> {
     let mut of_id = conn.prepare(FORGET)?;
     let mut count = 0;
-    for id in carried.union(&matched(conn, ranges)?) {
+    for id in carried {
         count += of_id.execute([id])?;
     }
     let mut of_name = conn.prepare(&format!("{FORGET} AND harness_session = ?2"))?;

@@ -655,15 +655,18 @@ pub struct Done {
     pub copies: u64,
     /// How many prompt commitments lost their key (SEC-31).
     pub prompt_commitments: u64,
-    /// How many payload files no event names it removed: what a command
-    /// cut short left (SEC-31).
-    pub unnamed: u64,
+    /// How many payload files no event references went with it: what a
+    /// command cut short left (SEC-31).
+    pub unreferenced: u64,
     /// How many events could not be read to look for a recall result or
     /// a `prompt_id`.
     pub unread: u64,
     /// What finishing the purge did: whether the logs were checkpointed
     /// and both files vacuumed (SEC-14).
     pub finished: store::Finished,
+    /// Why a step of finishing it failed, if one did: the erasure stands
+    /// all the same, and is the caller's to audit (I6).
+    pub unfinished: Option<String>,
 }
 
 /// How many times [`carry_out`] plans a purge again that another command
@@ -681,8 +684,8 @@ pub const TRIES: usize = 8;
 /// # Errors
 ///
 /// Fails, changing nothing, when no key can be drawn or the store
-/// fails; the steps after the transaction stay journalled when they
-/// fail (`store::Store::finish_purge`).
+/// fails. A step after the transaction that fails stays journalled
+/// (`store::Store::finish_purge`), and [`Done::unfinished`] says why.
 pub fn carry_out(
     store: &mut Store,
     node: &Node,
@@ -711,6 +714,7 @@ pub fn carry_out(
             purged => purged?,
         };
         let mut appended = purged.appended.into_iter();
+        results.unread.extend(purged.unread);
 
         return Ok(Done {
             act: act.as_ref().and_then(|_| appended.next()),
@@ -719,9 +723,10 @@ pub fn carry_out(
             erased: purged.events,
             copies: copies.iter().map(|p| p.held).sum(),
             prompt_commitments: purged.prompt_commitments,
-            unnamed: purged.unnamed,
-            unread: results.unread + purged.unread,
+            unreferenced: purged.unreferenced,
+            unread: results.unread.len() as u64,
             finished: purged.finished,
+            unfinished: purged.unfinished,
         });
     }
 }

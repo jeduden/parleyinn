@@ -13,7 +13,7 @@ use record::id::{Address, WriterId};
 use rusqlite::{Connection, Row, ToSql};
 use serde_json::Value;
 
-use super::text_of;
+use super::{Unread, text_of};
 use crate::payload::Payloads;
 use crate::{Store, StoreError, segment, seq_of};
 
@@ -52,7 +52,7 @@ impl Scan {
     fn query(&self) -> (String, Vec<Box<dyn ToSql>>) {
         let marks = |n: usize| vec!["?"; n].join(", ");
         let sql = format!(
-            "SELECT writer, seq, content, payload FROM events
+            "SELECT writer, seq, content, payload, rowid FROM events
              WHERE rowid > ? AND kind IN ({}) AND provenance NOT IN ({})
              AND (payload IS NOT NULL OR instr(content, ?) > 0) ORDER BY rowid",
             marks(self.kinds.len()),
@@ -71,23 +71,25 @@ impl Scan {
     }
 
     /// Hands `visit` each event it looks for past where it last read, as
-    /// [`Store::scan`] does; returns how many it could not read to tell.
+    /// [`Store::scan`] does; returns those it could not read to tell.
     fn walk(
         &self,
         conn: &Connection,
         payloads: &Payloads,
         visit: &mut dyn FnMut(Address, &Value),
-    ) -> Result<u64, StoreError> {
+    ) -> Result<Unread, StoreError> {
         let (sql, bound) = self.query();
         let mut statement = conn.prepare(&sql)?;
         let mut rows = statement.query(rusqlite::params_from_iter(bound))?;
         let mut ends = BTreeMap::new();
-        let mut unread = 0;
+        let mut unread = Unread::new();
         while let Some(row) = rows.next()? {
             match self.found(conn, payloads, row, &mut ends)? {
                 Found::Holds(address, content) => visit(address, &content),
                 Found::Lacks => {}
-                Found::Unread => unread += 1,
+                Found::Unread => {
+                    unread.insert(row.get(4)?);
+                }
             }
         }
 
@@ -104,7 +106,7 @@ impl Scan {
         let mut gained = false;
         let unread = self.walk(conn, payloads, &mut |_, _| gained = true)?;
 
-        Ok(gained || unread > 0)
+        Ok(gained || !unread.is_empty())
     }
 
     /// What the event in `row` holds. `ends` keeps the seq each writer's
@@ -173,10 +175,10 @@ enum Found {
 impl Store {
     /// Reads `scan` on from where it stopped to the newest event there
     /// is, handing `visit` each event that holds its needle, with its
-    /// content, in the order they were recorded; returns how many events
-    /// it could not read to tell: one whose row or payload is damaged,
-    /// and each in a segment of an unsupported format version (REC-21).
-    /// An event a purge erased holds nothing.
+    /// content, in the order they were recorded; returns the events it
+    /// could not read to tell: each whose row or payload is damaged, and
+    /// each in a segment of an unsupported format version (REC-21). An
+    /// event a purge erased holds nothing.
     ///
     /// # Errors
     ///
@@ -185,7 +187,7 @@ impl Store {
         &self,
         scan: &mut Scan,
         visit: &mut dyn FnMut(Address, &Value),
-    ) -> Result<u64, StoreError> {
+    ) -> Result<Unread, StoreError> {
         let newest = newest(&self.conn)?;
         let unread = scan.walk(&self.conn, &self.payloads, visit)?;
         scan.read = newest;

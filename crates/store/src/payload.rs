@@ -252,7 +252,7 @@ impl Payloads {
 }
 
 /// Whether `name` is a payload's: 64 lowercase hexadecimal digits.
-fn is_name(name: &str) -> bool {
+pub(crate) fn is_name(name: &str) -> bool {
     name.len() == 64
         && name
             .bytes()

@@ -23,7 +23,9 @@
 
 mod prompts;
 mod scan;
-mod unnamed;
+mod unreferenced;
+
+use std::collections::BTreeSet;
 
 use record::id::{Address, Seq, WriterId};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
@@ -63,6 +65,10 @@ pub struct Erase {
     pub last: Seq,
 }
 
+/// Events a purge could not read, by the store's own row number: a
+/// damaged one may have lost its address too.
+pub type Unread = BTreeSet<i64>;
+
 /// What a purge did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Purged {
@@ -72,13 +78,16 @@ pub struct Purged {
     pub events: u64,
     /// How many prompt commitments lost their key.
     pub prompt_commitments: u64,
-    /// How many payloads no event names it erased besides.
-    pub unnamed: u64,
-    /// How many events of the ranges could not be read, so their
-    /// `prompt_id`s are unknown.
-    pub unread: u64,
+    /// How many payloads no event references it erased besides.
+    pub unreferenced: u64,
+    /// The events of the ranges, and the prompt matches, it could not
+    /// read for the `prompt_id` they carry.
+    pub unread: Unread,
     /// What finishing the purge did straight after it.
     pub finished: Finished,
+    /// Why a step of finishing it failed, if one did: the erasure stands,
+    /// and the step stays journalled.
+    pub unfinished: Option<String>,
 }
 
 /// What finishing a purge did.
@@ -106,11 +115,12 @@ impl Store {
     /// # Errors
     ///
     /// Fails, erasing and recording nothing, when SQLite does or an
-    /// event of `record` has no canonical encoding. The finishing steps
-    /// that fail afterwards stay journalled: the error is returned and
-    /// the erasure stands. The count of transcript sources the purge
-    /// could not confirm stays journalled either way, until a command
-    /// has audited it ([`unconfirmed`](Self::unconfirmed)).
+    /// event of `record` has no canonical encoding. Once the erasure
+    /// stands nothing fails it: a finishing step that does stays
+    /// journalled, and [`Purged::unfinished`] says why. The count of
+    /// transcript sources the purge could not confirm stays journalled
+    /// either way, until a command has audited it
+    /// ([`unconfirmed`](Self::unconfirmed)).
     pub fn purge(
         &mut self,
         device: WriterId,
@@ -138,7 +148,7 @@ impl Store {
         scan: Option<&Scan>,
     ) -> Result<Purged, StoreError> {
         let (carried, unread) = self.carried_prompt_ids(ranges)?;
-        let unnamed = self.unnamed_payloads()?;
+        let unreferenced = self.unreferenced_payloads()?;
         let to = Out {
             payloads: &self.payloads,
             threshold: self.threshold,
@@ -163,21 +173,25 @@ impl Store {
         } else {
             to.append_chunk(&tx, device, record, true)?
         };
-        let unnamed = unnamed.journal(&tx)?;
+        let unreferenced = unreferenced.journal(&tx)?;
         journal(&tx, VACUUM, "")?;
         journal_unconfirmed(&tx, unconfirmed)?;
-        let prompt_commitments = prompts::forget(&tx, &carried, ranges, prompts)?;
+        let prompt_commitments = prompts::forget(&tx, &carried, prompts)?;
         tx.execute(COUNT_PURGE, [])?;
         tx.commit()?;
-        let finished = self.finish_purge()?;
+        let (finished, unfinished) = match self.finish_purge() {
+            Ok(finished) => (finished, None),
+            Err(e) => (Finished::default(), Some(e.to_string())),
+        };
 
         Ok(Purged {
             appended,
             events,
             prompt_commitments,
-            unnamed,
+            unreferenced,
             unread,
             finished,
+            unfinished,
         })
     }
 
@@ -494,16 +508,15 @@ fn journalled(conn: &Connection, kind: &str) -> Result<Vec<(i64, String)>, Store
 fn erase(conn: &Connection, range: &Erase) -> Result<u64, StoreError> {
     let writer = range.writer.to_string();
     let (first, last) = (sql(range.first), sql(range.last));
-    let mut statement = conn
-        .prepare("SELECT seq, payload FROM events WHERE writer = ?1 AND seq BETWEEN ?2 AND ?3")?;
+    let mut statement = conn.prepare(
+        "SELECT payload, commitment_key FROM events WHERE writer = ?1 AND seq BETWEEN ?2 AND ?3",
+    )?;
     let rows = statement.query_map(params![writer, first, last], |r| {
-        Ok((r.get::<_, i64>(0)?, r.get::<_, Option<String>>(1)?))
+        Ok(unreferenced::referenced_by(r))
     })?;
-    let held: Vec<(i64, Option<String>)> = rows.collect::<Result<_, _>>()?;
-    for (_, payload) in &held {
-        if let Some(name) = payload {
-            journal(conn, PAYLOAD, name)?;
-        }
+    let held: Vec<Vec<String>> = rows.collect::<Result<_, _>>()?;
+    for name in held.iter().flatten() {
+        journal(conn, PAYLOAD, name)?;
     }
     matched_calls(conn, range)?;
     conn.execute(ERASE, params![writer, first, last])?;

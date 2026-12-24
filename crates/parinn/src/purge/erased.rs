@@ -44,8 +44,8 @@ impl<'a> Behind<'a> {
 
 /// Audits what `done` erased, `behind` it: one entry for each range, by
 /// the policy its tombstone names if any, then one for the prompt
-/// commitments and one for the payload files no event names, if there
-/// were any. Each is tried whatever became of the one before it.
+/// commitments and one for the payload files no event references, if
+/// there were any. Each is tried whatever became of the one before it.
 ///
 /// # Errors
 ///
@@ -67,7 +67,7 @@ pub(crate) fn audit(
     }
     let beside = [
         (done.prompt_commitments, "prompt commitments", scope),
-        (done.unnamed, "payload files no event names", None),
+        (done.unreferenced, "payload files no event references", None),
     ];
     for (count, what, chosen) in beside.into_iter().filter(|(count, _, _)| *count > 0) {
         let entry = behind.of(Erased::Count { count, what }, behind.names, chosen);
@@ -112,12 +112,12 @@ pub(super) fn said(done: &Done, ranges: &str, tombstones: &str) -> String {
         ),
         (done.prompt_commitments, "prompt commitments erased"),
         (
-            done.unnamed,
-            "payload files removed that no event names, left by a command cut short",
+            done.unreferenced,
+            "payload files removed that no event references, left by a command cut short",
         ),
         (
             done.unread,
-            "events could not be read to look for a copy or a prompt id; parinn verify names them",
+            "events could not be read to look for a copy or a prompt id; parinn verify names the first",
         ),
     ];
     for (count, what) in counts.into_iter().filter(|(count, _)| *count > 0) {

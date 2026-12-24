@@ -47,7 +47,7 @@ fn left(dir: &TempDir, name: &str) -> PathBuf {
 }
 
 #[test]
-fn a_purge_removes_each_payload_no_event_names_and_nothing_else() {
+fn a_purge_removes_each_payload_no_event_references_and_nothing_else() {
     let dir = TempDir::new().unwrap();
     let mut store = filled(&dir);
     let whole = left(&dir, &payload(8));
@@ -61,11 +61,14 @@ fn a_purge_removes_each_payload_no_event_names_and_nothing_else() {
 
     let done = store.purge(writer(2), &[], &[first]).unwrap();
 
-    assert_eq!((done.unnamed, done.finished.payloads), (2, 2));
+    assert_eq!((done.unreferenced, done.finished.payloads), (2, 2));
     assert!(!whole.exists() && !temporary.exists());
     assert!(other.exists(), "no payload, so none of the store's");
     let kept = store.log(writer(1)).unwrap();
-    assert!(kept[1].content.is_some(), "a payload an event names stays");
+    assert!(
+        kept[1].content.is_some(),
+        "a payload an event references stays"
+    );
 }
 
 #[test]
@@ -74,11 +77,11 @@ fn a_payload_whose_append_commits_before_the_purge_does_stays() {
     let mut store = filled(&dir);
     left(&dir, &payload(3));
     left(&dir, &payload(8));
-    let unnamed = store.unnamed_payloads().unwrap();
+    let unreferenced = store.unreferenced_payloads().unwrap();
     store.append(writer(1), &[line(3, true)]).unwrap();
     store.conn.execute_batch(super::super::SCHEMA).unwrap();
 
-    assert_eq!(unnamed.journal(&store.conn).unwrap(), 1);
+    assert_eq!(unreferenced.journal(&store.conn).unwrap(), 1);
 
     let journalled = super::super::journalled(&store.conn, PAYLOAD).unwrap();
     let names: Vec<String> = journalled.into_iter().map(|(_, name)| name).collect();
@@ -89,34 +92,47 @@ fn a_payload_whose_append_commits_before_the_purge_does_stays() {
 fn a_store_that_never_wrote_a_payload_has_none_and_a_directory_it_cannot_list_fails() {
     let dir = TempDir::new().unwrap();
     let store = Store::open(&dir.path().join("store.db")).unwrap();
-    assert!(store.unnamed_payloads().unwrap().names.is_empty());
+    assert!(store.unreferenced_payloads().unwrap().names.is_empty());
     std::fs::write(dir.path().join("payloads"), "no directory").unwrap();
 
-    let failed = store.unnamed_payloads().err().unwrap();
+    let failed = store.unreferenced_payloads().err().unwrap();
 
     assert!(matches!(failed, StoreError::Io(_)), "{failed}");
 }
 
-/// The name of a payload is the one its event's commitment key gives
-/// (REC-09), so a damaged one neither fails a purge nor gives the payload
-/// up (I1).
+/// A payload's name is the one its event's commitment key gives
+/// (REC-09). Where the row names another, or that key is damaged, the
+/// payload of an event that stays is still its own (I1), and that of a
+/// purged one goes: neither fails the purge.
 #[test]
-fn a_payload_whose_event_holds_a_damaged_name_stays_and_the_purge_goes_on() {
-    let dir = TempDir::new().unwrap();
-    let mut store = filled(&dir);
-    let damage = "UPDATE events SET payload = CAST(x'ff' AS TEXT) WHERE seq = 2";
-    store.conn.execute(damage, []).unwrap();
-    let orphan = left(&dir, &payload(8));
-    let first = Erase {
-        writer: writer(1),
-        first: Seq::FIRST,
-        last: Seq::FIRST,
-    };
+fn a_payload_goes_with_its_event_and_only_then_though_its_name_or_key_is_damaged() {
+    let damages = [
+        "payload = CAST(x'ff' AS TEXT)",
+        "payload = 'no payload name'",
+        "payload = replace(payload, substr(payload, 1, 8), '01234567')",
+        "commitment_key = 'no key'",
+        "commitment_key = replace(commitment_key, '02', '03')",
+    ];
+    for damage in damages {
+        for purged in [1, 2] {
+            let dir = TempDir::new().unwrap();
+            let mut store = filled(&dir);
+            let damage = format!("UPDATE events SET {damage} WHERE seq = 2");
+            assert_eq!(store.conn.execute(&damage, []).unwrap(), 1);
+            let stray = left(&dir, &payload(8));
+            let seq = Seq::new(purged).unwrap();
+            let range = Erase {
+                writer: writer(1),
+                first: seq,
+                last: seq,
+            };
 
-    let done = store.purge(writer(2), &[], &[first]).unwrap();
+            let done = store.purge(writer(2), &[], &[range]).unwrap();
 
-    assert_eq!(done.unnamed, 1);
-    assert!(!orphan.exists());
-    let whole = dir.path().join("payloads").join(payload(2));
-    assert!(whole.exists(), "the event keyed by 2 still names it");
+            assert_eq!((done.unreferenced, done.unfinished), (1, None), "{damage}");
+            assert!(!stray.exists());
+            let whole = dir.path().join("payloads").join(payload(2));
+            assert_eq!(whole.exists(), purged == 1, "{damage}");
+        }
+    }
 }

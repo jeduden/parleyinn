@@ -63,12 +63,20 @@ pub(super) fn fixture() -> Fixture {
 }
 
 impl Fixture {
+    fn home(&self) -> Home {
+        let root = self._dir.path().join(".parinn");
+
+        Home::locate(Some(root.as_os_str()), None).unwrap()
+    }
+
     /// The fixture's store, opened as another command does.
     pub(super) fn reopened(&self) -> Store {
-        let root = self._dir.path().join(".parinn");
-        let home = Home::locate(Some(root.as_os_str()), None).unwrap();
+        Store::open(&self.home().store()).unwrap()
+    }
 
-        Store::open(&home.store()).unwrap()
+    /// Where the fixture's store keeps its payload files.
+    pub(super) fn payloads(&self) -> std::path::PathBuf {
+        self.home().store().with_file_name("payloads")
     }
 
     pub(super) fn plan(&self, first: u64, last: u64) -> Planned {
@@ -835,4 +843,29 @@ fn purged_and_held_acts_are_read_together_in_seq_order() {
     assert_eq!(seqs, [first.seq, second.seq]);
     assert_eq!(acts[0].1.get("text"), None);
     assert_eq!(acts[1].1["text"], "keep it small");
+}
+
+/// SEC-31, I6: a payload file no event references is counted, and where
+/// it cannot be removed the erasure stands and says so, with its record.
+#[test]
+fn a_purge_reports_the_payload_files_no_event_references_and_the_step_that_failed() {
+    for removable in [true, false] {
+        let mut f = fixture();
+        let stray = f.payloads().join("a".repeat(64));
+        std::fs::create_dir_all(f.payloads()).unwrap();
+        if removable {
+            std::fs::write(&stray, "a copy of a purged line").unwrap();
+        } else {
+            std::fs::create_dir(&stray).unwrap();
+        }
+        let plan = ready(f.plan(1, 1));
+
+        let done = carry_out(&mut f.store, &f.node, &[plan], None, &[], &mut OsEntropy).unwrap();
+
+        assert_eq!((done.erased, done.tombstones.len()), (1, 1));
+        assert_eq!(done.unreferenced, 1);
+        assert_eq!(done.unfinished.is_none(), removable);
+        assert_eq!(done.finished.vacuumed, removable);
+        assert_eq!(stray.exists(), !removable);
+    }
 }

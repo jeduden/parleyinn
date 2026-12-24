@@ -147,7 +147,7 @@ fn a_purge_erases_the_commitment_of_each_prompt_id_a_purged_event_carries_matche
 
     let done = store.purge(writer(2), &[], &[range(1, 3)]).unwrap();
 
-    assert_eq!((done.prompt_commitments, done.unread), (3, 0));
+    assert_eq!((done.prompt_commitments, done.unread.len()), (3, 0));
     assert_eq!(held(&store), [name("s", "p4")]);
     assert_eq!(store.prompt_commitment("s", "p1").unwrap(), erased(false));
     let used = store.prompt_commitment("another", "p2").unwrap();
@@ -193,10 +193,33 @@ fn an_event_that_cannot_be_read_is_counted_and_its_matched_prompt_still_erased()
     let done = store.purge(writer(2), &[], &[range(1, 2)]).unwrap();
 
     assert_eq!(
-        (done.events, done.prompt_commitments, done.unread),
+        (done.events, done.prompt_commitments, done.unread.len()),
         (2, 1, 2)
     );
     assert_eq!(held(&store), [name("s", "p2")]);
+}
+
+/// A prompt match may be kept in the payload store like any other
+/// event, and may be damaged there: neither hides what it says in
+/// silence (I6).
+#[test]
+fn a_prompt_match_kept_in_the_payload_store_is_read_and_one_that_cannot_be_counts() {
+    let dir = TempDir::new().unwrap();
+    let mut store = filled(&dir, &[line(1, "none", 0)]);
+    let long = "p".repeat(300);
+    let matched = json!({"event": Address::new(writer(1), Seq::FIRST).to_string(),
+                         "prompt_id": long});
+    store
+        .append(writer(2), &[event(3, EventKind::PromptMatch, matched)])
+        .unwrap();
+    prompted(&mut store, "s", &long, 1, true);
+    let (ids, unread) = store.carried_prompt_ids(&[range(1, 1)]).unwrap();
+    assert_eq!((ids.contains(&long), unread.len()), (true, 0));
+
+    std::fs::remove_dir_all(dir.path().join("payloads")).unwrap();
+    let done = store.purge(writer(2), &[], &[range(1, 1)]).unwrap();
+
+    assert_eq!((done.prompt_commitments, done.unread.len()), (0, 1));
 }
 
 /// A long harness session holds many prompts and many more hook

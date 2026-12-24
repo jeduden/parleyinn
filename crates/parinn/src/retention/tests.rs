@@ -9,6 +9,7 @@ use crate::hook_handlers::tests::{hook, user_prompt_submit};
 use crate::purge::erased::tests::{done, plan, writer};
 use crate::purge::tests::counted;
 use crate::purge::tests::prompt_commitments::back_up;
+use crate::purge::tests::residue::stuck;
 use crate::tests::{DEV, NOW, Process, audited, transcript_in};
 use crate::{EXIT_OK, settings};
 
@@ -236,9 +237,7 @@ fn a_purge_under_the_policies_goes_whole_or_not_at_all_and_lists_the_backups() {
     transcript_in(&p, "-w-a", "a.jsonl", b"one\n");
     transcript_in(&p, "-w-b", "b.jsonl", b"two\n");
     p.invoke(&["ingest", "--all"], &DEV);
-    let dir = p.dir.path().join("copy");
-    let made = p.invoke(&["backup", "create", dir.to_str().unwrap()], &DEV);
-    assert_eq!(made.0, EXIT_OK, "{}", made.2);
+    back_up(&p);
     let (home, mut store, node) = open(&p);
     p.now = NOW + 31 * DAY;
     let mut applied_with = |entropy: &mut dyn Entropy| {
@@ -251,12 +250,14 @@ fn a_purge_under_the_policies_goes_whole_or_not_at_all_and_lists_the_backups() {
         String::from_utf8(err).unwrap()
     };
 
-    // Enough for the time mark and the first range's tombstone.
+    // Enough for the time mark and the first range's tombstone, then for
+    // both tombstones: the mark stands, and no range was purged alone.
     assert_eq!(applied_with(&mut Draws(2)), "");
     assert_eq!(counted(&p, "retention_failed").len(), 1);
     assert!(counted(&p, "retention_purged").is_empty());
 
-    let err = applied_with(&mut OsEntropy);
+    let err = applied_with(&mut Draws(2));
+    assert_eq!(counted(&p, "retention_failed").len(), 1);
     assert_eq!(counted(&p, "retention_purged").len(), 2);
     assert!(err.contains("backups this purge did not erase"), "{err}");
 }
@@ -360,6 +361,31 @@ fn a_purge_whose_logs_were_held_open_is_audited_as_residue_too() {
     assert_eq!(counted(&p, "retention_purged").len(), 1);
     assert_eq!(counted(&p, "purge_unfinished").len(), 1);
     reader.execute_batch("COMMIT").unwrap();
+}
+
+/// SEC-31, I6: a purge whose last step fails has purged all the same, so
+/// each range is audited under its policy, then the residue, and the
+/// backups are listed.
+#[test]
+fn a_purge_whose_last_step_failed_audits_each_range_and_the_residue_and_lists_the_backups() {
+    let mut p = Process::new();
+    p.manage(EVERY_ROOM);
+    let long = format!("{}\n", "x".repeat(9_000));
+    transcript_in(&p, "-w-a", "a.jsonl", long.as_bytes());
+    transcript_in(&p, "-w-b", "b.jsonl", b"two\n");
+    p.invoke(&["ingest", "--all"], &DEV);
+    back_up(&p);
+    let first = open(&p).1.ingested_runs().unwrap()[0].writer;
+    stuck(&p, first);
+    p.now = NOW + 31 * DAY;
+
+    let (code, _, err) = p.invoke(&["ingest", "--all"], &DEV);
+
+    assert_eq!(code, EXIT_OK, "it stops no ingest: {err}");
+    assert!(err.contains("backups this purge did not erase"), "{err}");
+    assert_eq!(counted(&p, "retention_purged").len(), 2);
+    assert_eq!(counted(&p, "purge_unfinished").len(), 1);
+    assert!(counted(&p, "retention_failed").is_empty(), "it was applied");
 }
 
 /// SEC-31, I6: an aged event the pass could not read may hold a copy it

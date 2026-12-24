@@ -7,6 +7,7 @@ use record::id::{Address, Seq, WriterId};
 use serde_json::Value;
 use store::{Position, Store};
 
+use self::residue::with_residue;
 use super::*;
 use crate::tests::{DEV, Process, audit_text, audited, set_mode, transcript_in};
 use crate::{EXIT_FAILURE, EXIT_OK, EXIT_USAGE};
@@ -385,7 +386,7 @@ fn a_range_written_by_label_is_purged_and_json_names_what_it_did() {
         "undated",
         "copies",
         "prompt_commitments",
-        "unnamed_payloads",
+        "unreferenced_payloads",
         "unread",
     ] {
         assert_eq!(got[none], 0, "{none}");
@@ -493,22 +494,6 @@ fn the_causes_of_a_refusal_are_named_up_to_a_limit_and_the_rest_counted() {
 }
 
 #[test]
-fn a_residue_the_purge_could_not_clear_is_audited_counted_and_said() {
-    let p = Process::new();
-    let mut err = Vec::new();
-
-    let code = p.with_context(&DEV, |ctx| residue(ctx, &mut err));
-
-    assert_eq!(code, EXIT_FAILURE);
-    assert!(
-        String::from_utf8(err)
-            .unwrap()
-            .contains("pending, not finished: residue remains")
-    );
-    assert_eq!(counted(&p, "purge_unfinished").len(), 1);
-}
-
-#[test]
 fn the_command_that_finishes_a_purge_audits_the_sources_it_could_not_confirm() {
     let (p, _) = with_a_run();
     // What a purge whose finishing step failed leaves journalled.
@@ -612,60 +597,6 @@ fn a_count_of_unconfirmed_sources_that_does_not_read_is_logged_and_audits_none()
 }
 
 #[test]
-fn a_purge_that_failed_before_erasing_reports_its_cause_and_no_residue() {
-    let (p, _) = with_a_run();
-    let mut err = Vec::new();
-
-    let code = p.with_context(&DEV, |ctx| {
-        unfinished(ctx, false, "the store is gone", &mut err)
-    });
-
-    assert_eq!(code, EXIT_FAILURE);
-    assert_eq!(
-        String::from_utf8(err).unwrap(),
-        "parinn purge: the store is gone\n"
-    );
-    assert!(counted(&p, "purge_unfinished").is_empty());
-}
-
-#[test]
-fn a_purge_whose_erasure_stands_but_whose_residue_remains_says_so() {
-    let p = Process::new();
-    let long = format!("{}\n", "x".repeat(9_000));
-    p.invoke(&["ingest", "--path", &p.transcript(&long)], &DEV);
-    p.invoke(&["risk-acceptance", "record"], &DEV);
-    let writer = writer_of(&p);
-    let (home, store) = open(&p);
-    let name = store.log(writer).unwrap()[0].payload.clone().unwrap().name;
-    drop(store);
-    // A payload file that cannot be removed: a directory in its place.
-    let path = home.store().parent().unwrap().join("payloads").join(&name);
-    std::fs::remove_file(&path).unwrap();
-    std::fs::create_dir_all(path.join("inside")).unwrap();
-    crate::tests::set_mode(&path.join("inside"), 0o700);
-    crate::tests::set_mode(&path, 0o700);
-
-    let (code, out, err) = p.invoke(&["purge", "--range", &format!("{writer}:1-1")], &DEV);
-
-    assert_eq!((code, out.as_str()), (EXIT_FAILURE, ""));
-    assert!(
-        err.contains("pending, not finished: residue remains"),
-        "{err}"
-    );
-    assert!(
-        err.trim_end().lines().count() >= 2,
-        "the cause follows: {err}"
-    );
-    assert_eq!(counted(&p, "purge_unfinished").len(), 1);
-    let (_, store) = open(&p);
-    assert!(
-        store.log(writer).unwrap()[0].content.is_none(),
-        "the erasure stands"
-    );
-    assert!(store.purge_pending().unwrap());
-}
-
-#[test]
 fn a_purge_the_vacuum_could_not_follow_is_counted_and_fails_though_the_erasure_stands() {
     let (p, writer) = with_a_run();
     let (home, _) = open(&p);
@@ -691,31 +622,6 @@ fn a_purge_the_vacuum_could_not_follow_is_counted_and_fails_though_the_erasure_s
         audited(&p).iter().any(|e| e.kind == "purge"),
         "the purge itself was audited"
     );
-}
-
-/// A process whose purge of a payload line stands but could not clear
-/// its payload file; the file's path.
-fn with_residue() -> (Process, std::path::PathBuf) {
-    let p = Process::new();
-    let long = format!("{}\n", "x".repeat(9_000));
-    p.invoke(&["ingest", "--path", &p.transcript(&long)], &DEV);
-    p.invoke(&["risk-acceptance", "record"], &DEV);
-    let writer = writer_of(&p);
-    let (home, store) = open(&p);
-    let name = store.log(writer).unwrap()[0].payload.clone().unwrap().name;
-    drop(store);
-    let path = home.store().parent().unwrap().join("payloads").join(&name);
-    std::fs::remove_file(&path).unwrap();
-    std::fs::create_dir_all(path.join("inside")).unwrap();
-    crate::tests::set_mode(&path.join("inside"), 0o700);
-    crate::tests::set_mode(&path, 0o700);
-    assert_eq!(
-        p.invoke(&["purge", "--range", &format!("{writer}:1-1")], &DEV)
-            .0,
-        EXIT_FAILURE
-    );
-
-    (p, path)
 }
 
 #[test]
@@ -991,6 +897,7 @@ fn a_full_address_of_the_writer_s_own_room_is_purged_and_each_kind_kept_is_audit
 
 mod copies;
 pub(crate) mod prompt_commitments;
+pub(crate) mod residue;
 mod scopes;
 
 mod backups;

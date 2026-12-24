@@ -47,7 +47,7 @@ fn addresses(held: &[(Address, Value)]) -> Vec<Address> {
 
 /// What `scan` finds from where it stopped, and how many events it could
 /// not read.
-fn read_on(store: &Store, scan: &mut Scan) -> (Vec<(Address, Value)>, u64) {
+fn read_on(store: &Store, scan: &mut Scan) -> (Vec<(Address, Value)>, usize) {
     let mut out = Vec::new();
     let unread = store
         .scan(scan, &mut |address, content| {
@@ -55,11 +55,11 @@ fn read_on(store: &Store, scan: &mut Scan) -> (Vec<(Address, Value)>, u64) {
         })
         .unwrap();
 
-    (out, unread)
+    (out, unread.len())
 }
 
 /// What a scan from the start finds.
-fn found(store: &Store) -> (Vec<(Address, Value)>, u64) {
+fn found(store: &Store) -> (Vec<(Address, Value)>, usize) {
     read_on(store, &mut scan())
 }
 

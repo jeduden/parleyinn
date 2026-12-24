@@ -28,13 +28,20 @@ fn line(n: u8, class: Provenance, kind: EventKind) -> NewEvent {
     }
 }
 
+/// The home in `dir`, of the identity the fixture wrote there.
+fn home_in(dir: &TempDir) -> Home {
+    let root = dir.path().join(".parinn");
+
+    Home::locate(Some(root.as_os_str()), None)
+        .unwrap()
+        .with_identity(IdentitySource::Files(vec![dir.path().join("machine-id")]))
+}
+
 /// A node with an ingest seat; no event yet.
 fn fixture() -> Fixture {
     let dir = TempDir::new().unwrap();
     std::fs::write(dir.path().join("machine-id"), "first").unwrap();
-    let home = Home::locate(Some(dir.path().join(".parinn").as_os_str()), None)
-        .unwrap()
-        .with_identity(IdentitySource::Files(vec![dir.path().join("machine-id")]));
+    let home = home_in(&dir);
     home.create().unwrap();
     let mut store = Store::open(&home.store()).unwrap();
     let node = Node::open(&home, &mut store, &mut OsEntropy).unwrap();
@@ -62,6 +69,33 @@ impl Fixture {
 
     fn mark(&mut self, now: u64) -> Option<Address> {
         mark(&mut self.store, &self.node, now, &mut OsEntropy).unwrap()
+    }
+
+    /// The writer of one more ingest seat.
+    fn another_seat(&mut self) -> WriterId {
+        let home = home_in(&self._dir);
+        let seat = self
+            .node
+            .certify_ingest_seat(&home, &mut self.store, &mut OsEntropy);
+
+        seat.unwrap().writer
+    }
+
+    /// Has the ingest seat's writer record a run whose transcript has
+    /// bytes past the ingest marker, so a purge refuses it (ADM-07).
+    fn pend_ingest(&mut self) {
+        self.store
+            .add_run(&store::IngestedRun {
+                writer: self.ingest.writer,
+                path: "/t/a.jsonl".to_owned(),
+                harness_session: "s".to_owned(),
+                agent_id: None,
+            })
+            .unwrap();
+        let source = self.store.start_generation("/t/a.jsonl", "/t").unwrap();
+        let mut position = store::Position::start();
+        position.seen = 10;
+        self.store.advance(source.id, &position).unwrap();
     }
 
     /// What applying `policies` at `now` did, which must not fail.
@@ -338,18 +372,7 @@ fn with_no_policy_applying_records_no_mark_and_removes_nothing() {
 fn a_range_a_purge_refuses_is_reported_not_purged() {
     let mut f = fixture();
     f.lines(&[Provenance::Web]);
-    f.store
-        .add_run(&store::IngestedRun {
-            writer: f.ingest.writer,
-            path: "/t/a.jsonl".to_owned(),
-            harness_session: "s".to_owned(),
-            agent_id: None,
-        })
-        .unwrap();
-    let source = f.store.start_generation("/t/a.jsonl", "/t").unwrap();
-    let mut position = store::Position::start();
-    position.seen = 10;
-    f.store.advance(source.id, &position).unwrap();
+    f.pend_ingest();
     let policies = [policy(Provenance::Web, 1)];
     f.applied(&policies, T0);
 
@@ -408,20 +431,51 @@ fn a_key_that_cannot_be_drawn_for_one_range_leaves_every_range_whole() {
     f.applied(&policies, T0);
     let mut applied = Applied::default();
 
-    // Enough for the time mark and the first range's tombstone.
+    // Enough for the time mark and the first range's tombstone, then,
+    // as the mark stands, for a tombstone of each range.
+    let pass = |f: &mut Fixture, applied: &mut Applied| {
+        let (store, now) = (&mut f.store, T0 + 31 * DAY);
+        let keys = &mut Draws(2);
+        apply(store, &f.node, &policies, now, keys, applied).is_ok()
+    };
+
+    assert!(!pass(&mut f, &mut applied));
+
+    assert_eq!(applied, Applied::default());
+    let log = f.store.log(f.ingest.writer).unwrap();
+    assert!(log.iter().all(|e| e.content.is_some()));
+    assert!(pass(&mut f, &mut applied));
+    assert_eq!(ranges(&applied.purged.unwrap()), [(1, 1), (3, 3)]);
+}
+
+/// ADM-07, I6: a range refused before the failure stays refused, so its
+/// caller still audits it.
+#[test]
+fn a_range_refused_before_a_key_cannot_be_drawn_is_still_reported() {
+    let mut f = fixture();
+    f.lines(&[Provenance::Web]);
+    let other = f.another_seat();
+    let aged = line(9, Provenance::Web, EventKind::TranscriptLine);
+    f.store.append(other, &[aged]).unwrap();
+    f.pend_ingest();
+    let policies = [policy(Provenance::Web, 1)];
+    f.applied(&policies, T0);
+    let mut applied = Applied::default();
+
+    // Enough for the time mark alone.
     let e = apply(
         &mut f.store,
         &f.node,
         &policies,
-        T0 + 31 * DAY,
-        &mut Draws(2),
+        T0 + 3 * DAY,
+        &mut Draws(1),
         &mut applied,
     );
 
     assert!(e.is_err());
-    assert_eq!(applied, Applied::default());
-    let log = f.store.log(f.ingest.writer).unwrap();
-    assert!(log.iter().all(|e| e.content.is_some()));
+    assert_eq!(applied.purged, None);
+    let refused: Vec<WriterId> = applied.refused.iter().map(|(a, _)| a.writer).collect();
+    assert_eq!(refused, [f.ingest.writer]);
 }
 
 /// SEC-22, SEC-31: whatever aged out goes in one purge, each range under
