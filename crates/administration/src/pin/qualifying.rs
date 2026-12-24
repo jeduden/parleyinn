@@ -19,7 +19,7 @@
 //! this node's device seat in its personal room, which hold that room's
 //! pins, and before them those of each device seat a node identity change
 //! replaced, whose quarantines stay in force. No pin of a room the
-//! principal created qualifies: no run has a seat in one yet (LANE-35).
+//! principal created qualifies: no run has a seat in one yet (PIN-10).
 
 use std::collections::BTreeSet;
 use std::ops::Deref;
