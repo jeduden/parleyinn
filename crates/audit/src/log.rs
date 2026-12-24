@@ -361,7 +361,7 @@ fn held_elsewhere(e: TryLockError) -> io::Result<bool> {
 }
 
 /// The name of file `n`.
-fn name(n: u32) -> String {
+pub(crate) fn name(n: u32) -> String {
     format!("{PREFIX}{n:06}{SUFFIX}")
 }
 
