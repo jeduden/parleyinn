@@ -81,18 +81,21 @@ fn a_span_starts_at_each_turn_and_compaction_and_the_last_stays_open() {
 }
 
 #[test]
-fn typed_input_the_record_does_not_call_the_user_s_starts_a_turn_of_its_own_name() {
-    let other = Marks {
-        turn: Some(Turn::Typed),
-        ..line(2)
-    };
+fn a_turn_whose_line_does_not_show_who_supplied_it_is_named_just_a_turn() {
+    for turn in [Turn::Typed, Turn::Delegated] {
+        let other = Marks {
+            turn: Some(turn),
+            ..line(2)
+        };
 
-    let spans = derive(&[log(1, vec![typed(1), other])], &[]);
+        let spans = derive(&[log(1, vec![typed(1), other])], &[]);
 
-    assert_eq!(
-        shape(&spans),
-        [(1, 1, "user_turn", true), (2, 2, "turn", false)]
-    );
+        assert_eq!(
+            shape(&spans),
+            [(1, 1, "user_turn", true), (2, 2, "turn", false)],
+            "{turn:?}"
+        );
+    }
 }
 
 #[test]

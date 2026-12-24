@@ -45,7 +45,11 @@ pub enum Turn {
     /// Input the line marks as typed, which the record does not classify
     /// `user`: who supplied it is not shown.
     Typed,
-    /// Input a run's tool call supplied (PRV-15).
+    /// A subagent's delegated task: a run's tool call supplied it, which
+    /// its line does not show. It is never the user's, whatever its
+    /// class (PRV-15).
+    Delegated,
+    /// Input the line shows a run's tool call supplied (PRV-15).
     Tool,
 }
 
@@ -182,8 +186,8 @@ fn blocks(line: &Map<String, Value>) -> &[Value] {
         .map_or(&[], Vec::as_slice)
 }
 
-/// The turn a `user` line starts: typed input, or a message a tool call
-/// sent a subagent.
+/// The turn a `user` line starts: a message a tool call sent a
+/// subagent, a subagent's delegated task, or typed input.
 fn turn(line: &Map<String, Value>, blocks: &[Value]) -> Option<Turn> {
     if line
         .get("origin")
@@ -194,6 +198,9 @@ fn turn(line: &Map<String, Value>, blocks: &[Value]) -> Option<Turn> {
     if blocks.iter().any(|b| b["type"] == "tool_result") {
         return None;
     }
+    if delegated(line) {
+        return Some(Turn::Delegated);
+    }
     let content = line.get("message").map(|m| &m["content"]);
     let texts: Vec<&str> = match content.and_then(Value::as_str) {
         Some(text) => vec![text],
@@ -201,6 +208,17 @@ fn turn(line: &Map<String, Value>, blocks: &[Value]) -> Option<Turn> {
     };
 
     provenance::marked_typed(line, &texts).then_some(Turn::Typed)
+}
+
+/// Whether the `user` line `line` is a subagent's delegated task: the one
+/// its transcript begins with, so the one that says it has no parent. A
+/// compaction summary and a coordinator's message each name theirs.
+fn delegated(line: &Map<String, Value>) -> bool {
+    let agent = line.get("agentId").and_then(Value::as_str);
+
+    agent.is_some_and(|id| !id.is_empty())
+        && line.get("parentUuid") == Some(&Value::Null)
+        && line.get("isMeta") != Some(&Value::Bool(true))
 }
 
 /// What a `user` line holding one tool result says of its call.

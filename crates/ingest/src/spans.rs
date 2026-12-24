@@ -31,8 +31,9 @@ pub enum Start {
     Writer,
     UserTurn,
     ToolTurn,
-    /// A turn typed input starts that the record does not call the
-    /// user's.
+    /// A turn whose first line does not show who supplied its input:
+    /// typed input the record does not call the user's, or a subagent's
+    /// delegated task.
     Turn,
     Compaction,
     SubagentStart,
@@ -159,7 +160,7 @@ impl Spans {
         match marks.turn {
             Some(Turn::User) => Some(Start::UserTurn),
             Some(Turn::Tool) => Some(Start::ToolTurn),
-            Some(Turn::Typed) => Some(Start::Turn),
+            Some(Turn::Typed | Turn::Delegated) => Some(Start::Turn),
             None if marks.compaction => Some(Start::Compaction),
             None if continues || !marks.subagent_calls.is_empty() => Some(Start::SubagentStart),
             None if matches!(&marks.answer, Some(Answer::Report { call, .. })

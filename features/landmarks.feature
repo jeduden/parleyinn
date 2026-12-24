@@ -23,7 +23,7 @@ Feature: Landmarks (LMK)
     And the run is served by its harness session's MCP server, and its harness session then ends
     When the person runs "parinn landmark list --json"
     Then a new span starts at each user turn, each compaction, each subagent start and end, and where the run's events move to its seat's writer in "L1"
-    And a typed line the record does not classify "user" starts a span named "turn", never "user_turn", and the message continuing the foreground subagent, although it follows its run's end, one named "tool_turn"
+    And a typed line the record does not classify "user", and each subagent's delegated task, starts a span named "turn", never "user_turn", and the message continuing the foreground subagent, although it follows its run's end, one named "tool_turn"
     And no report of the third subagent ends its run
     And the refused run end is counted, audited and recorded once the store takes it, and the one that does not read is counted, audited and closes no span
     And each run name the list shows is a sanitized structural field

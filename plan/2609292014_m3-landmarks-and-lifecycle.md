@@ -176,9 +176,10 @@ row uses, so none is bound yet; `e2e_landmark` checks what the other
 steps say until then. Whether a call still ran when a background-end
 line was written is read from the lines' timestamps. The envelope and
 limits of `landmark_list` come with phase 5. A typed line the record
-does not classify `user`, such as a nested harness session's, starts a
-span named `turn`, never a user turn (PRV-15), and the list leaves out
-spans holding a quarantined event and counts the lines a purge erased.
+does not classify `user`, such as a nested harness session's, and a
+subagent's delegated task each start a span named `turn`, never a user
+turn (PRV-15), and the list leaves out spans holding a quarantined
+event and counts the lines a purge erased.
 
 Left for later phases: the list derives its spans on every call, reading
 the device seat's log and each own run's twice, so phase 5's

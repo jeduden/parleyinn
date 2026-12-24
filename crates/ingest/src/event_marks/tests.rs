@@ -54,6 +54,74 @@ fn a_coordinator_message_is_a_tool_supplied_turn() {
     assert_eq!(marks.run.unwrap().name(), "s/a");
 }
 
+/// The first line of a subagent's transcript: its delegated task.
+fn delegated() -> Value {
+    json!({"type": "user", "sessionId": "s", "agentId": "a", "isSidechain": true,
+        "parentUuid": null, "message": {"role": "user", "content": "look around"}})
+}
+
+#[test]
+fn a_subagent_s_delegated_task_starts_a_turn_that_is_never_the_user_s() {
+    let marks = of(&delegated());
+
+    assert_eq!(marks.turn, Some(Turn::Delegated));
+    for provenance in [Provenance::User, Provenance::HarnessText] {
+        let marks = marks.clone().under(&provenance);
+        assert_eq!(marks.turn, Some(Turn::Delegated), "{provenance:?}");
+    }
+}
+
+#[test]
+fn only_an_unflagged_line_of_a_subagent_with_no_parent_is_its_delegated_task() {
+    let with = |key: &str, value: Value| {
+        let mut line = delegated();
+        line[key] = value;
+        line
+    };
+    let mut unstated = delegated();
+    unstated.as_object_mut().unwrap().remove("parentUuid");
+    let answer = json!({"content": [{"type": "tool_result", "tool_use_id": "c"}]});
+
+    for (line, turn) in [
+        (unstated, None),
+        (with("parentUuid", json!("u")), None),
+        (with("agentId", json!("")), None),
+        (with("isMeta", json!(true)), None),
+        (with("message", answer), None),
+        (with("isMeta", json!(false)), Some(Turn::Delegated)),
+        (
+            with("origin", json!({"kind": "coordinator"})),
+            Some(Turn::Tool),
+        ),
+    ] {
+        assert_eq!(of(&line).turn, turn, "{line}");
+    }
+}
+
+#[test]
+fn the_first_line_alone_of_each_recorded_subagent_transcript_is_its_delegated_task() {
+    let recorded = testkit::repo_root().join("testdata/claude-code");
+    let transcripts: Vec<_> = crate::transcripts(&recorded)
+        .unwrap()
+        .into_iter()
+        .filter(|path| path.parent().is_some_and(|dir| dir.ends_with("subagents")))
+        .collect();
+    assert!(!transcripts.is_empty());
+
+    for path in transcripts {
+        let text = std::fs::read_to_string(&path).unwrap();
+        let tasks: Vec<usize> = text
+            .lines()
+            .zip(1..)
+            .filter(|(line, _)| {
+                of(&serde_json::from_str(line).unwrap()).turn == Some(Turn::Delegated)
+            })
+            .map(|(_, number)| number)
+            .collect();
+        assert_eq!(tasks, [1], "{}", path.display());
+    }
+}
+
 #[test]
 fn a_compact_boundary_line_is_a_compaction() {
     assert!(of(&json!({"type": "system", "subtype": "compact_boundary"})).compaction);

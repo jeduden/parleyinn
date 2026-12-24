@@ -226,8 +226,10 @@ fn a_served_harness_session_is_split_into_spans_and_each_run_s_end_closes_its_la
             // interim background-end line at 21 splits nothing.
             main(19, 22, "subagent_start"),
             main(23, 24, "subagent_end"),
-            sub("abg", 1, 6, "writer_start"),
-            sub("afg", 1, 2, "writer_start"),
+            // Each delegated task starts a turn, though its line does not
+            // show the call that supplied it.
+            sub("abg", 1, 6, "turn"),
+            sub("afg", 1, 2, "turn"),
             // Reopened by the message that continues it, which names its
             // span although a run end was recorded before it, and closed
             // once more at the second line.
