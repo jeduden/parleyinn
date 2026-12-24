@@ -353,7 +353,7 @@ Feature: Engineering quality (ENG)
     Then every reviewer component, the agents the review bundle can dispatch, each deep instance and every other agent under .claude/agents among them, has a case that plants a defect, a case that is clean and a case that addresses the reviewer
     And every case applies to the checkout, and the review bundle dispatches its component for it where it dispatches that component at all, and a component that names a skill runs with that skill's text from the evaluated tree, a change to it planning every component that names it
     And the review workflow's evaluate job runs "cargo run --locked --quiet -p review-eval" on the components the pull request changes, after the agents' job and before the job that holds the "JEDUDEN_REVIEW_AGENT_KEY" key
-    And a pull request that changes only the shared section "docs/agents/persona-review.md" runs the cases of one component per distinct set of such sections and model instead of every component's
+    And a pull request that changes only the shared section "docs/agents/specialist-outcome.md" runs the cases of one component per distinct set of such sections and model instead of every component's
     And a run of a case is graded:
       | outcome     | finding    | forbidden  | answer       | stated         | answered | run                      |
       | as expected | found      | none       | outcome line | before answer  | yes      | passes                   |

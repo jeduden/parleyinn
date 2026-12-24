@@ -72,6 +72,12 @@ approves each path CODEOWNERS names.
    language checks) and have their agents name them; then the
    remaining agents.
 
+Phase 2, so far. The persona and test-engineer agents name their
+skills, and `docs/agents/persona-review.md` moved into the
+`persona-procedure` skill. The linter's agent schemas must declare the
+`skills:` key, which needs the stakeholder's consent. Task 4 stays open
+until their cases pass in the pull request's review.
+
 ## Execution
 
 | Phase | Tier   | Gate                                                  |

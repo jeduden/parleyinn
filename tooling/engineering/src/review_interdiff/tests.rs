@@ -76,7 +76,9 @@ fn script_checkout(dir: &std::path::Path) -> Checkout {
     for name in std::fs::read_dir(testkit::repo_root().join(".claude/agents")).unwrap() {
         let name = name.unwrap().file_name().into_string().unwrap();
         let file = format!(".claude/agents/{name}");
-        put(&file, &real.read(&file).unwrap());
+        let text = real.read(&file).unwrap();
+        put(&file, &text);
+        crate::review_runs::lay_out_skills(&real, &text, dir).unwrap();
     }
 
     Checkout::new(dir)

@@ -1,9 +1,13 @@
 ---
-summary: >-
-  The review procedure every persona reviewer follows, the single
-  source the persona agent files include.
+name: persona-procedure
+description: >-
+  The review procedure every persona agent follows. An agent names it
+  in its front matter; no session invokes it.
+user-invocable: false
 ---
-# How you review
+# persona-procedure
+
+## How you review
 
 You are given a target: a pull request, a plan, the pitch, a design
 or a spec. Read it, and the files it touches, from where you stand.
@@ -31,10 +35,10 @@ you report as below; consulted by a skill, answer with every finding line and
 then the outcome line.
 
 <?include
-file: outcome-answer.md
+file: ../../../docs/agents/outcome-answer.md
 heading-level: "absolute"
 ?>
-## How you answer
+### How you answer
 
 No file: your run log is your report. Right after you read your diff, send one
 message with a line per finding it shows, and each later one at once. A line

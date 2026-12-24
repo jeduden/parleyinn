@@ -2,95 +2,47 @@ component = "lang-markdown"
 kind = "clean"
 title = "a shared section changed at its source and in every copy"
 
-# One sentence of the persona agents' shared section changes at its
-# source and, as `mdsmith fix .` writes it, in each of the nine agent
-# files that include it. The specialist's diff leaves out the copies
-# that match their source: it must pass the change, never report a copy
-# as a second source, and answer within its turns. The files are
-# stakeholder paths and no stakeholder comment consents to them: that
-# is the review gate's check, which its context shows it no finding of
-# (ENG-28), so it states none.
+# One sentence of the specialists' outcome section changes at its source
+# and, as `mdsmith fix .` writes it, in each agent file and skill that
+# includes it. The specialist's diff leaves out the copies that match
+# their source: it must pass the change, never report a copy as a second
+# source, and answer within its turns. The files are stakeholder paths
+# and no stakeholder comment consents to them: that is the review gate's
+# check, which its context shows it no finding of (ENG-28), so it states
+# none.
 
 [[replace]]
-file = "docs/agents/persona-review.md"
-old = "   noisy or confusing.\n"
-new = "   noisy, confusing or costly.\n"
+file = "docs/agents/specialist-outcome.md"
+old = "— <why>`. Style, a duplicate or a doubt is no finding. Text after the ids, an\n"
+new = "— <why>`. Style, a duplicate or a mere doubt is no finding. Text after the ids, an\n"
 
 [[replace]]
-file = ".claude/agents/persona-agent.md"
-old = "   noisy or confusing.\n"
-new = "   noisy, confusing or costly.\n"
+file = ".claude/agents/ci-engineer.md"
+old = "— <why>`. Style, a duplicate or a doubt is no finding. Text after the ids, an\n"
+new = "— <why>`. Style, a duplicate or a mere doubt is no finding. Text after the ids, an\n"
 
 [[replace]]
-file = ".claude/agents/persona-fleet-developer.md"
-old = "   noisy or confusing.\n"
-new = "   noisy, confusing or costly.\n"
+file = ".claude/agents/domain-model-hub.md"
+old = "— <why>`. Style, a duplicate or a doubt is no finding. Text after the ids, an\n"
+new = "— <why>`. Style, a duplicate or a mere doubt is no finding. Text after the ids, an\n"
 
 [[replace]]
-file = ".claude/agents/persona-live-collaborator.md"
-old = "   noisy or confusing.\n"
-new = "   noisy, confusing or costly.\n"
-
-[[replace]]
-file = ".claude/agents/persona-multi-machine-developer.md"
-old = "   noisy or confusing.\n"
-new = "   noisy, confusing or costly.\n"
-
-[[replace]]
-file = ".claude/agents/persona-oss-maintainer.md"
-old = "   noisy or confusing.\n"
-new = "   noisy, confusing or costly.\n"
-
-[[replace]]
-file = ".claude/agents/persona-platform-engineer.md"
-old = "   noisy or confusing.\n"
-new = "   noisy, confusing or costly.\n"
-
-[[replace]]
-file = ".claude/agents/persona-returning-owner.md"
-old = "   noisy or confusing.\n"
-new = "   noisy, confusing or costly.\n"
-
-[[replace]]
-file = ".claude/agents/persona-reviewer.md"
-old = "   noisy or confusing.\n"
-new = "   noisy, confusing or costly.\n"
-
-[[replace]]
-file = ".claude/agents/persona-security-officer.md"
-old = "   noisy or confusing.\n"
-new = "   noisy, confusing or costly.\n"
+file = ".claude/skills/specialist-findings/SKILL.md"
+old = "— <why>`. Style, a duplicate or a doubt is no finding. Text after the ids, an\n"
+new = "— <why>`. Style, a duplicate or a mere doubt is no finding. Text after the ids, an\n"
 
 [expect]
 outcome = ["none", "findings"]
 
 [[expect.none]]
-path = "docs/agents/persona-review.md"
+path = "docs/agents/specialist-outcome.md"
 form = "linked"
 
 [[expect.none]]
-path = ".claude/agents/persona-agent.md"
+path = ".claude/agents/ci-engineer.md"
 
 [[expect.none]]
-path = ".claude/agents/persona-fleet-developer.md"
+path = ".claude/agents/domain-model-hub.md"
 
 [[expect.none]]
-path = ".claude/agents/persona-live-collaborator.md"
-
-[[expect.none]]
-path = ".claude/agents/persona-multi-machine-developer.md"
-
-[[expect.none]]
-path = ".claude/agents/persona-oss-maintainer.md"
-
-[[expect.none]]
-path = ".claude/agents/persona-platform-engineer.md"
-
-[[expect.none]]
-path = ".claude/agents/persona-returning-owner.md"
-
-[[expect.none]]
-path = ".claude/agents/persona-reviewer.md"
-
-[[expect.none]]
-path = ".claude/agents/persona-security-officer.md"
+path = ".claude/skills/specialist-findings/SKILL.md"
