@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use crate::Host;
 use crate::lcov;
 use crate::measure::{
-    Part, Shard, measure, measure_crate, measure_layer, merge_layers, part_file_name,
+    Part, Shard, build, measure, measure_crate, measure_layer, merge_layers, part_file_name,
 };
 use crate::plan::{Plan, TestLayer};
 use crate::report::{missed_lines, row_of, shortfalls, table, tally, unit_line, unit_shortfall};
@@ -24,7 +24,8 @@ pub const EXIT_USAGE: u8 = 2;
 pub const OUT_DIR: &str = "target/coverage";
 
 const USAGE: &str =
-    "usage: coverage [--out DIR] [--layer NAME [--shard K/N | --others] | --crate NAME | --merge]
+    "usage: coverage [--out DIR] [--layer NAME [--shard K/N [--prebuilt] | --others | --build]
+                             | --crate NAME | --merge]
 
 Runs cargo-llvm-cov once per test layer (unit, integration, e2e),
 prints line coverage per crate and layer, writes each layer's lcov to
@@ -41,6 +42,11 @@ writes DIR/e2e-K-of-N.lcov; --others runs the layer's targets beside
 the scenario runner and writes DIR/e2e-others.lcov. --merge adds the N
 files and the others up as e2e.lcov and fails when one is missing.
 
+--build, for --layer e2e, builds the layer's targets afresh, runs no
+test and writes no lcov. --prebuilt, for --shard K/N, runs the shard on
+that build, which cargo brings up to date, instead of on a fresh one:
+CI builds once and hands target/ to the job of each shard.
+
 --crate NAME runs one crate's own unit tests alone, writes
 DIR/crate-NAME.lcov, prints the lines they miss, and fails when the
 crate is below its unit floor. It counts lines as --merge does, but
@@ -55,11 +61,51 @@ enum Mode {
     /// One layer's lcov, nothing else; of the end-to-end layer, one
     /// shard's or its others' when the part says so.
     Layer(TestLayer, Part),
+    /// The end-to-end layer's targets built, no test run.
+    Build,
     /// One crate's lcov from its own unit tests, its lines and its unit
     /// floor.
     Crate(String),
     /// The table and the floors from the lcov files already written.
     Merge,
+}
+
+/// The flags that say what to do with the end-to-end layer.
+#[derive(Debug, Default)]
+struct EndToEndFlags {
+    shard: Option<Shard>,
+    others: bool,
+    build: bool,
+    prebuilt: bool,
+}
+
+impl EndToEndFlags {
+    /// `mode` narrowed to what the flags ask of the end-to-end layer, or
+    /// as it is when there are none.
+    fn narrow(self, mode: Mode) -> Result<Mode, String> {
+        if self.build && (self.shard.is_some() || self.others || self.prebuilt) {
+            return Err("--build goes without --shard, --others and --prebuilt".to_owned());
+        }
+        if self.prebuilt && self.shard.is_none() {
+            return Err("--prebuilt goes with --shard".to_owned());
+        }
+        let layer = |part| Mode::Layer(TestLayer::EndToEnd, part);
+        let (narrowed, flag) = match (self.shard, self.others) {
+            (Some(_), true) => {
+                return Err("--shard and --others are one or the other".to_owned());
+            }
+            (Some(shard), false) if self.prebuilt => (layer(Part::Prebuilt(shard)), "--shard"),
+            (Some(shard), false) => (layer(Part::Shard(shard)), "--shard"),
+            (None, true) => (layer(Part::Others), "--others"),
+            (None, false) if self.build => (Mode::Build, "--build"),
+            (None, false) => return Ok(mode),
+        };
+
+        match mode {
+            Mode::Layer(TestLayer::EndToEnd, _) => Ok(narrowed),
+            _ => Err(format!("{flag} goes with --layer e2e")),
+        }
+    }
 }
 
 /// Runs the command on `args` and returns its exit code. It is `main`
@@ -119,8 +165,7 @@ pub fn run(
 fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Option<(PathBuf, Mode)>, String> {
     let mut out = PathBuf::from(OUT_DIR);
     let mut mode = Mode::Measure;
-    let mut shard = None;
-    let mut others = false;
+    let mut flags = EndToEndFlags::default();
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
         let (flag, value) = match arg.split_once('=') {
@@ -153,25 +198,17 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Option<(PathBuf,
                 let text = value
                     .or_else(|| args.next())
                     .ok_or("--shard needs K/N, such as 1/4")?;
-                shard = Some(text.parse::<Shard>()?);
+                flags.shard = Some(text.parse::<Shard>()?);
             }
-            "--others" => others = true,
+            "--others" => flags.others = true,
+            "--build" => flags.build = true,
+            "--prebuilt" => flags.prebuilt = true,
             "--merge" => mode = set_mode(mode, Mode::Merge)?,
             _ => return Err(format!("unexpected argument {arg:?}")),
         }
     }
 
-    let (part, flag) = match (shard, others) {
-        (None, false) => return Ok(Some((out, mode))),
-        (Some(shard), false) => (Part::Shard(shard), "--shard"),
-        (None, true) => (Part::Others, "--others"),
-        (Some(_), true) => return Err("--shard and --others are one or the other".to_owned()),
-    };
-    let Mode::Layer(TestLayer::EndToEnd, _) = mode else {
-        return Err(format!("{flag} goes with --layer e2e"));
-    };
-
-    Ok(Some((out, Mode::Layer(TestLayer::EndToEnd, part))))
+    Ok(Some((out, flags.narrow(mode)?)))
 }
 
 /// `wanted` in place of `Measure`; a second mode is refused.
@@ -183,7 +220,7 @@ fn set_mode(current: Mode, wanted: Mode) -> Result<Mode, String> {
 }
 
 /// Measures, or merges, and returns the table and the shortfalls; for
-/// one layer, what it wrote and no shortfall; for one crate, what
+/// one layer, what it wrote or built and no shortfall; for one crate, what
 /// [`report_crate`] does.
 fn report(
     host: &dyn Host,
@@ -205,6 +242,11 @@ fn report(
                 None => format!("no {layer} tests to measure\n"),
             };
             return Ok((line, Vec::new()));
+        }
+        Mode::Build => {
+            build(host, &plan)?;
+            let line = "built every e2e test target and ran no test\n";
+            return Ok((line.to_owned(), Vec::new()));
         }
         Mode::Crate(name) => return report_crate(host, &plan, &name, out),
     };

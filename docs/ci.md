@@ -20,8 +20,9 @@ and the `ci-review` skill measures them.
   exception is the release build, which takes no branch-writable cache;
   the cache holds only the tools, so the first release under the cap is
   the measurement that confirms the build fits without it.
-- No job repeats another's build, download or install. Work too slow for a
-  pull request moves to the nightly job.
+- No job repeats another's build, download or install: the shards of the
+  scenarios share one build, and those of their coverage another, handed over
+  by `pack-build`. Work too slow for a pull request moves to the nightly job.
 - Every job in `ci.yml` and `build.yml` sets `timeout-minutes: 5`. A job
   that cannot finish in five minutes fails, and that failure is the signal
   to speed it up or split it, not to raise the limit. The other workflows
