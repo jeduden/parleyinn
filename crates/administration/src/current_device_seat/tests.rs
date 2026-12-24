@@ -155,6 +155,18 @@ fn without_any_key_only_a_sole_device_seat_is_the_current_one() {
     assert_eq!(refused(&home, &store), NOT_TOLD);
 }
 
+/// ADM-06: once every key is gone, nothing tells the device seat a node
+/// identity change left from the one it moved to.
+#[test]
+fn without_any_key_a_node_identity_change_leaves_no_current_device_seat() {
+    let (dir, home, mut store, _) = started("first");
+    std::fs::write(dir.path().join("machine-id"), "second").unwrap();
+    Node::open(&home, &mut store, &mut OsEntropy).unwrap();
+    remove_keys(&home);
+
+    assert_eq!(refused(&home, &store), NOT_TOLD);
+}
+
 /// A seat key that does not read may be the current device seat's.
 #[test]
 fn a_seat_key_that_does_not_read_fails_the_lookup() {

@@ -52,9 +52,10 @@ struct Personal {
 }
 
 /// The writer of `store`'s one personal-room device seat whose key `keys`
-/// holds and that no node identity change left (ADM-06), or, once every
-/// seat key is gone too, of the only one there. No log another node wrote
-/// can make its own seat the node's (I8), for no key of it is held.
+/// holds and that no node identity change left (ADM-06), so that no log
+/// another node wrote makes its seat the node's (I8). The only one there is
+/// the node's with or without its key: a node records its own device seat
+/// before another node's can arrive beside it.
 fn by_seat_key(keys: &dyn KeyStore, store: &Store) -> Result<Option<WriterId>, AdminError> {
     let seats = store.seats()?;
     let mut personal = Vec::new();
