@@ -23,6 +23,7 @@ fn every_event_kind_round_trips_through_its_name() {
         (EventKind::PinCandidate, "pin_candidate"),
         (EventKind::SegmentRefusal, "segment_refusal"),
         (EventKind::Arrival, "arrival"),
+        (EventKind::Backup, "backup"),
     ] {
         assert_eq!(kind.as_str(), name);
         assert_eq!(EventKind::parse(name), Some(kind));
