@@ -402,10 +402,13 @@ fn the_gate_approves_what_the_run_wrote() {
         body.contains("5 of 5 dispatched agents ran and their logs were read"),
         "{body}"
     );
-    assert!(
-        body.contains("- nit `src/a.rs:3`: [") && body.contains("] a long line — lang-rust"),
-        "{body}"
+    let kept = fs::read_to_string(dir.join(review_run::findings::FINDINGS)).unwrap();
+    let handle = review_run::findings::parse(&kept).unwrap()[0].handle();
+    let shown = format!(
+        "- nit `src/a.rs:3`: [{}] a long line — lang-rust",
+        handle.unwrap()
     );
+    assert!(body.lines().any(|line| line == shown), "{shown}\n{body}");
 }
 
 #[test]
