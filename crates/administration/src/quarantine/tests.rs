@@ -1,5 +1,5 @@
 use super::*;
-use crate::act::{Act, record};
+use crate::act::{Act, Class, record};
 use crate::home::Home;
 use crate::node::Node;
 use crate::node_identity::IdentitySource;
@@ -356,10 +356,12 @@ fn an_added_selector_holds_its_events_and_those_recorded_later() {
     f.act(&Act::QuarantineAdd {
         selector: Selector::Provenance(Provenance::Web),
         reason: "suspect content".to_owned(),
+        class: Class::Cut,
     });
     f.act(&Act::QuarantineAdd {
         selector: Selector::run("session-9").unwrap(),
         reason: "a bad run".to_owned(),
+        class: Class::Cut,
     });
     let q = f.quarantine();
     assert_eq!(q.set().active().len(), 2);
@@ -403,14 +405,17 @@ fn a_range_or_writer_selector_holds_an_event_of_a_writer_with_no_seat() {
             last: seq(7),
         },
         reason: "a range".to_owned(),
+        class: Class::Cut,
     });
     f.act(&Act::QuarantineAdd {
         selector: Selector::Writer(writer(8)),
         reason: "a writer".to_owned(),
+        class: Class::Cut,
     });
     f.act(&Act::QuarantineAdd {
         selector: Selector::Author(seat(1)),
         reason: "an author, which needs the seat".to_owned(),
+        class: Class::Cut,
     });
     let q = f.quarantine();
     let at = |w: WriterId, n| Address::new(w, seq(n));
@@ -459,6 +464,7 @@ fn a_quarantine_changes_no_origin() {
     f.act(&Act::QuarantineAdd {
         selector: Selector::Writer(f.ingest.writer),
         reason: "forensics".to_owned(),
+        class: Class::Cut,
     });
 
     assert_eq!(
@@ -475,6 +481,7 @@ fn a_node_identity_change_keeps_the_acts_of_the_device_seat_it_replaced() {
     f.act(&Act::QuarantineAdd {
         selector: selector.clone(),
         reason: "before".to_owned(),
+        class: Class::Cut,
     });
     std::fs::write(f.dir.path().join("machine-id"), "second").unwrap();
     f.node = Node::open(&f.home, &mut f.store, &mut OsEntropy).unwrap();

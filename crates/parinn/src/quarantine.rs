@@ -13,7 +13,7 @@
 use std::io::Write;
 
 use administration::AdminError;
-use administration::act::Act;
+use administration::act::{Act, Class};
 use administration::quarantine::{QuarantineSet, Selector, device_writers};
 use audit::entry::Occurrence;
 use record::id::{RoomId, SeatId};
@@ -197,6 +197,7 @@ fn changed(
         Act::QuarantineAdd {
             selector: chosen,
             reason,
+            class: Class::Cut,
         }
     } else {
         Act::QuarantineRelease { selector: chosen }

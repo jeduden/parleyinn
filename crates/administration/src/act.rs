@@ -60,13 +60,27 @@ impl Class {
 }
 
 /// The class of the act named `name`: a principal act no requirement
-/// names is widening (OWN-11).
+/// names is widening (OWN-11). A quarantine is one until it states its
+/// class, which its name alone does not tell (SEC-12).
 #[must_use]
 pub fn class_of(name: &str) -> Class {
     match name {
         "counter_ack" | crate::pin::UNPIN_VERDICT => Class::Neutral,
-        "risk_acceptance_withdraw" | quarantine::ADD => Class::Cut,
+        "risk_acceptance_withdraw" => Class::Cut,
         _ => Class::Widening,
+    }
+}
+
+/// The class of the recorded act named `name` that holds `content`. A
+/// quarantine states its own, and one that does not say it is widening
+/// counts as cut: only an act taken as widening may remove anything from
+/// a restore block (SEC-12).
+fn recorded_class(name: &str, content: &Value) -> Class {
+    let stated = content.get("class").and_then(Value::as_str);
+    if name == quarantine::ADD && stated != Some(Class::Widening.as_str()) {
+        Class::Cut
+    } else {
+        class_of(name)
     }
 }
 
@@ -168,10 +182,14 @@ pub enum Act {
     /// Widening. It names the worktree by a keyed digest, never a path: the
     /// act replicates.
     RepositoryBind { identity: Value },
-    /// Quarantine what `selector` selects, for `reason` (SEC-12). It
-    /// removes no pin, pin version or landmark from a restore block
-    /// while M1 records none, so it is a cut act.
-    QuarantineAdd { selector: Selector, reason: String },
+    /// Quarantine what `selector` selects, for `reason` (SEC-12): an act
+    /// of class `class`, widening when it removes a pin, a pin version or
+    /// a landmark from a restore block, else cut.
+    QuarantineAdd {
+        selector: Selector,
+        reason: String,
+        class: Class,
+    },
     /// Release the quarantine `selector` added (SEC-12); widening.
     QuarantineRelease { selector: Selector },
     /// Purge the content of `ranges`, each `<writer>:<first>-<last>`,
@@ -237,7 +255,10 @@ impl Act {
     /// Its class (OWN-11).
     #[must_use]
     pub fn class(&self) -> Class {
-        class_of(self.name())
+        match self {
+            Self::QuarantineAdd { class, .. } => *class,
+            _ => class_of(self.name()),
+        }
     }
 
     /// Its event's content: its name, class and principal surface, and
@@ -270,7 +291,9 @@ impl Act {
                     content.extend(fields.clone());
                 }
             }
-            Self::QuarantineAdd { selector, reason } => {
+            Self::QuarantineAdd {
+                selector, reason, ..
+            } => {
                 content.insert("selector".into(), selector.to_value());
                 content.insert("reason".into(), json!(reason));
             }
@@ -328,23 +351,37 @@ pub struct Recorded {
     pub content: Value,
 }
 
-/// The principal acts in `node`'s device seat's writer, in seq order.
+/// The principal acts in the writer of `node`'s device seat in its
+/// personal room, in seq order.
 ///
 /// # Errors
 ///
 /// Fails when the store does.
 pub fn acts(store: &Store, node: &Node) -> Result<Vec<Recorded>, AdminError> {
     let devices = quarantine::device_writers(store, node.personal_room())?;
-    let writer = node.device_writer();
 
-    Ok(kept::acts(store, &devices, writer)?
+    acts_in(store, &devices, node.device_writer())
+}
+
+/// The principal acts in `writer`, in seq order, a purged one holding
+/// what the tombstones of `devices` keep of it (ADM-07).
+///
+/// # Errors
+///
+/// Fails when the store does.
+pub fn acts_in(
+    store: &Store,
+    devices: &[WriterId],
+    writer: WriterId,
+) -> Result<Vec<Recorded>, AdminError> {
+    Ok(kept::acts(store, devices, writer)?
         .into_iter()
         .filter_map(|(seq, content)| {
             let name = content.get("act")?.as_str()?.to_owned();
             Some(Recorded {
                 writer,
                 seq,
-                class: class_of(&name),
+                class: recorded_class(&name, &content),
                 name,
                 content,
             })

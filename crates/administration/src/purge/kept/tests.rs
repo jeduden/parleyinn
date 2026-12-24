@@ -5,7 +5,7 @@ use record::id::{Address, Seq, WriterId};
 use serde_json::{Value, json};
 
 use super::*;
-use crate::act::{Act, ResidualRisk};
+use crate::act::{Act, Class, ResidualRisk};
 use crate::quarantine::Selector;
 
 /// Every principal act, each with all of its fields set.
@@ -33,6 +33,7 @@ fn every_act() -> Vec<Act> {
         Act::QuarantineAdd {
             selector: selector.clone(),
             reason: "secret words".to_owned(),
+            class: Class::Cut,
         },
         Act::QuarantineRelease { selector },
         Act::Purge {
