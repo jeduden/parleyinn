@@ -62,17 +62,6 @@ fn contents(home: &Home, writer: WriterId) -> Vec<Value> {
 }
 
 #[test]
-fn complete_lines_end_at_the_last_line_break_or_the_limit() {
-    let bytes = b"{\"a\":1}\n{\"b\":2}\n{\"c\":";
-
-    assert_eq!(complete_lines(bytes, None), 16);
-    assert_eq!(complete_lines(bytes, Some(1)), 8);
-    assert_eq!(complete_lines(bytes, Some(5)), 16);
-    assert_eq!(complete_lines(bytes, Some(0)), 0);
-    assert_eq!(complete_lines(b"{\"c\":", None), 0);
-}
-
-#[test]
 fn each_complete_line_goes_to_a_run_seat_the_device_key_certified_no_ingest_seat() {
     let dir = TempDir::new().unwrap();
     let home = home(&dir);
@@ -476,7 +465,7 @@ fn a_purged_line_of_a_served_transcript_does_not_read_as_a_rewrite() {
     let first = ingest(&home, &path, &mut seats, None).unwrap();
     let mut store = Store::open(&home.store())
         .unwrap()
-        .with_transcripts(crate::read::transcript);
+        .with_transcripts(crate::read::prefix_digests);
     let device = administration::node::Node::find(&home, &store)
         .unwrap()
         .device_writer();
@@ -531,7 +520,7 @@ fn an_ingest_reports_the_sibling_transcript_it_could_not_read() {
 fn purge_event(home: &Home, writer: WriterId, seq: u64) {
     let mut store = Store::open(&home.store())
         .unwrap()
-        .with_transcripts(crate::read::transcript);
+        .with_transcripts(crate::read::prefix_digests);
     let device = administration::node::Node::find(home, &store)
         .unwrap()
         .device_writer();
@@ -615,4 +604,13 @@ fn a_rewritten_transcript_whose_purged_lines_keep_their_uuid_is_ingested_live() 
 
     assert!(rewritten.new_generation);
     assert_eq!((rewritten.refused, rewritten.events), (1, 1));
+}
+
+#[test]
+fn a_source_gone_before_its_prefix_is_hashed_fails_as_a_read() {
+    let dir = TempDir::new().unwrap();
+
+    let err = gained(&home(&dir), &dir.path().join("gone.jsonl"), 0).unwrap_err();
+
+    assert!(matches!(err, IngestError::Read { .. }), "{err}");
 }

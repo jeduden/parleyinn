@@ -41,7 +41,7 @@ impl Taking {
         let home = ctx.home().map_err(|e| e.to_string())?;
         home.create().map_err(|e| e.to_string())?;
         let mut store = appending_store(ctx, &home)
-            .map(|store| store.with_transcripts(ingest::read::transcript))
+            .map(|store| store.with_transcripts(ingest::read::prefix_digests))
             .map_err(|e| refused_store::failure_text(ctx, "start", &e))?;
         let node = crate::open_node(ctx, &home, &mut store, &mut std::io::sink())?;
         let acts = act::acts(&store, &node).map_err(|e| e.to_string())?;

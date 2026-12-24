@@ -53,7 +53,7 @@ const NOT_TYPED: [&str; 5] = [
 
 /// The markers of slash command output the harness writes as a `user`
 /// line.
-const COMMAND_OUTPUT: [&str; 2] = ["<local-command-stdout>", "<local-command-stderr>"];
+pub const COMMAND_OUTPUT: [&str; 2] = ["<local-command-stdout>", "<local-command-stderr>"];
 
 /// Whether a `user` line of `texts` carries the marks of text typed at
 /// the harness's input, whatever its harness session: it starts a turn

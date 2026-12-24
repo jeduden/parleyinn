@@ -16,6 +16,7 @@
 //! ingest, resume and `parinn verify` zero the same spans, so the hash
 //! confirms no guess at the purged bytes and the source still resumes.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use record::digest::{Digest, Running};
@@ -23,6 +24,7 @@ use record::event::EventKind;
 use record::id::{Address, WriterId};
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 
+use crate::LongText;
 use crate::{NewEvent, Out, Store, StoreError, seq_of, sql};
 
 pub(crate) mod purged;
@@ -158,7 +160,7 @@ pub fn unconfirmable() -> Digest {
 /// hash as ingest, resume and `parinn verify` compute it (SEC-31).
 pub struct Zeroed<'a> {
     running: Running,
-    spans: &'a [Span],
+    spans: Cow<'a, [Span]>,
     at: u64,
 }
 
@@ -168,16 +170,24 @@ impl<'a> Zeroed<'a> {
     pub fn new(spans: &'a [Span]) -> Self {
         Self {
             running: Running::default(),
-            spans,
+            spans: Cow::Borrowed(spans),
             at: 0,
         }
+    }
+
+    /// Takes the bytes of `span` as zeros too: a purged line found after
+    /// the hash began, whose bytes it has not yet taken.
+    pub fn zero(&mut self, span: Span) {
+        let spans = self.spans.to_mut();
+        let at = spans.partition_point(|s| s.offset <= span.offset);
+        spans.insert(at, span);
     }
 
     /// Takes the next `bytes` of the transcript.
     pub fn update(&mut self, bytes: &[u8]) {
         let end = self.at + bytes.len() as u64;
         let mut from = 0;
-        for span in self.spans {
+        for span in self.spans.iter() {
             let (start, stop) = (
                 span.offset.max(self.at),
                 (span.offset + span.length).min(end),
@@ -679,6 +689,28 @@ impl Store {
         position: &Position,
         refused: &[Place],
     ) -> Result<Vec<Address>, StoreError> {
+        self.append_source_lines(
+            writer, new_events, None, places, closes, id, position, refused,
+        )
+    }
+
+    /// [`Self::append_lines_refusing`], the text of the one event
+    /// `new_events` holds read from `long` when it is given.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the appended lines and refused copies share one source position transaction"
+    )]
+    pub(crate) fn append_source_lines(
+        &mut self,
+        writer: WriterId,
+        new_events: &[NewEvent],
+        mut long: Option<&mut dyn LongText>,
+        places: &[Place],
+        closes: &[bool],
+        id: i64,
+        position: &Position,
+        refused: &[Place],
+    ) -> Result<Vec<Address>, StoreError> {
         let to = Out {
             payloads: &self.payloads,
             threshold: self.threshold,
@@ -701,7 +733,9 @@ impl Store {
         for i in 0..new_events.len() {
             let close = closes.get(i).copied().unwrap_or(false);
             if close || i + 1 == new_events.len() {
-                out.extend(to.append_chunk(&tx, writer, &new_events[start..=i], close)?);
+                let chunk = &new_events[start..=i];
+                let text = long.as_mut().map(|t| &mut **t as &mut dyn LongText);
+                out.extend(to.append_with(&tx, writer, chunk, text, close)?);
                 start = i + 1;
             }
         }
