@@ -1,5 +1,5 @@
 use super::*;
-use crate::{CommitmentKey, Erase, NewEvent};
+use crate::{Erase, NewEvent};
 use record::event::{EventKind, Provenance};
 use record::id::{Seq, WriterId};
 use serde_json::json;
@@ -61,7 +61,7 @@ fn a_purge_removes_each_payload_no_event_names_and_nothing_else() {
 
     let done = store.purge(writer(2), &[], &[first]).unwrap();
 
-    assert_eq!(done.finished.payloads, 2);
+    assert_eq!((done.unnamed, done.finished.payloads), (2, 2));
     assert!(!whole.exists() && !temporary.exists());
     assert!(other.exists(), "no payload, so none of the store's");
     let kept = store.log(writer(1)).unwrap();
@@ -78,7 +78,7 @@ fn a_payload_whose_append_commits_before_the_purge_does_stays() {
     store.append(writer(1), &[line(3, true)]).unwrap();
     store.conn.execute_batch(super::super::SCHEMA).unwrap();
 
-    unnamed.journal(&store.conn).unwrap();
+    assert_eq!(unnamed.journal(&store.conn).unwrap(), 1);
 
     let journalled = super::super::journalled(&store.conn, PAYLOAD).unwrap();
     let names: Vec<String> = journalled.into_iter().map(|(_, name)| name).collect();
@@ -95,4 +95,28 @@ fn a_store_that_never_wrote_a_payload_has_none_and_a_directory_it_cannot_list_fa
     let failed = store.unnamed_payloads().err().unwrap();
 
     assert!(matches!(failed, StoreError::Io(_)), "{failed}");
+}
+
+/// The name of a payload is the one its event's commitment key gives
+/// (REC-09), so a damaged one neither fails a purge nor gives the payload
+/// up (I1).
+#[test]
+fn a_payload_whose_event_holds_a_damaged_name_stays_and_the_purge_goes_on() {
+    let dir = TempDir::new().unwrap();
+    let mut store = filled(&dir);
+    let damage = "UPDATE events SET payload = CAST(x'ff' AS TEXT) WHERE seq = 2";
+    store.conn.execute(damage, []).unwrap();
+    let orphan = left(&dir, &payload(8));
+    let first = Erase {
+        writer: writer(1),
+        first: Seq::FIRST,
+        last: Seq::FIRST,
+    };
+
+    let done = store.purge(writer(2), &[], &[first]).unwrap();
+
+    assert_eq!(done.unnamed, 1);
+    assert!(!orphan.exists());
+    let whole = dir.path().join("payloads").join(payload(2));
+    assert!(whole.exists(), "the event keyed by 2 still names it");
 }

@@ -7,10 +7,11 @@
 
 use std::collections::BTreeSet;
 
-use rusqlite::Connection;
+use record::commitment::CommitmentKey;
+use rusqlite::{Connection, Row};
 
 use super::{PAYLOAD, journal, scan};
-use crate::{Store, StoreError};
+use crate::{Store, StoreError, payload};
 
 /// The payloads no event named when a purge was planned.
 pub(super) struct Unnamed {
@@ -32,16 +33,17 @@ impl Store {
 }
 
 impl Unnamed {
-    /// Journals the removal of each payload no event names yet. `tx` is
-    /// the purge's transaction: it holds the write lock, so no append is
-    /// under way, and one that was has committed or never will.
-    pub(super) fn journal(mut self, tx: &Connection) -> Result<(), StoreError> {
+    /// Journals the removal of each payload no event names yet, and
+    /// returns how many there are. `tx` is the purge's transaction: it
+    /// holds the write lock, so no append is under way, and one that was
+    /// has committed or never will.
+    pub(super) fn journal(mut self, tx: &Connection) -> Result<u64, StoreError> {
         remove_named(tx, &mut self.names, self.newest)?;
         for name in &self.names {
             journal(tx, PAYLOAD, name)?;
         }
 
-        Ok(())
+        Ok(self.names.len() as u64)
     }
 }
 
@@ -55,14 +57,28 @@ fn remove_named(
     if names.is_empty() {
         return Ok(());
     }
-    let mut statement =
-        conn.prepare("SELECT payload FROM events WHERE rowid > ?1 AND payload IS NOT NULL")?;
+    let mut statement = conn.prepare(
+        "SELECT payload, commitment_key FROM events WHERE rowid > ?1 AND payload IS NOT NULL",
+    )?;
     let mut rows = statement.query([after])?;
     while let Some(row) = rows.next()? {
-        names.remove(&row.get::<_, String>(0)?);
+        if let Some(name) = named_by(row) {
+            names.remove(&name);
+        }
     }
 
     Ok(())
+}
+
+/// The payload the event in `row` names; the one its commitment key
+/// gives, when that name is damaged, so a purge neither fails over it nor
+/// gives the payload up.
+fn named_by(row: &Row<'_>) -> Option<String> {
+    row.get(0).ok().or_else(|| {
+        let key: String = row.get(1).ok()?;
+
+        Some(payload::name(&CommitmentKey::from_hex(&key).ok()?))
+    })
 }
 
 #[cfg(test)]

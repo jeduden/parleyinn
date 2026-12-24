@@ -71,6 +71,8 @@ pub struct Purged {
     pub events: u64,
     /// How many prompt commitments lost their key.
     pub prompts: u64,
+    /// How many payloads no event names it erased besides.
+    pub unnamed: u64,
     /// How many events of the ranges could not be read, so their
     /// `prompt_id`s are unknown.
     pub unread: u64,
@@ -160,7 +162,7 @@ impl Store {
         } else {
             to.append_chunk(&tx, device, record, true)?
         };
-        unnamed.journal(&tx)?;
+        let unnamed = unnamed.journal(&tx)?;
         journal(&tx, VACUUM, "")?;
         journal_unconfirmed(&tx, unconfirmed)?;
         let prompts = prompts::forget(&tx, &carried, ranges, prompts)?;
@@ -172,6 +174,7 @@ impl Store {
             appended,
             events,
             prompts,
+            unnamed,
             unread,
             finished,
         })
