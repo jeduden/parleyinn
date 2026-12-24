@@ -72,7 +72,7 @@ fn text(dir: &Path, rel: &str) -> Result<String, String> {
 }
 
 /// The outcome the review in `dir` wrote, read as the gate reads it.
-fn outcome(dir: &Path) -> Result<ReviewOutcome, String> {
+pub(crate) fn outcome(dir: &Path) -> Result<ReviewOutcome, String> {
     let text = text(dir, review_run::OUTCOME)?;
     review_gate::parse_outcome(&text)
         .map_err(|e| format!("{}: {e}", dir.join(review_run::OUTCOME).display()))

@@ -279,6 +279,51 @@ fn a_file_the_review_wrote_and_cannot_be_read_is_an_error_naming_it() {
 }
 
 #[test]
+fn what_a_round_gave_its_agents_is_read_by_path_or_named_when_it_does_not_read() {
+    let dir = TempDir::new().unwrap();
+    let nothing = given_in(dir.path()).unwrap_err();
+    assert_eq!(
+        nothing,
+        "list review/diffs: No such file or directory (os error 2)"
+    );
+
+    for rel in GIVEN {
+        put(&dir.path().join(rel).join("a.md"), rel).unwrap();
+    }
+    let want = GIVEN.map(|rel| (format!("{rel}/a.md"), rel.to_owned()));
+    assert_eq!(given_in(dir.path()), Ok(BTreeMap::from(want)));
+
+    let unread = dir.path().join("review/packs/dir");
+    fs::create_dir(&unread).unwrap();
+    assert_eq!(
+        given_in(dir.path()).unwrap_err(),
+        format!("read {}: Is a directory (os error 21)", unread.display())
+    );
+}
+
+#[test]
+fn a_settled_round_that_cannot_be_laid_out_or_ruled_on_is_an_error_saying_why() {
+    let dir = TempDir::new().unwrap();
+    let record = dir.path().join("round.json");
+    put(&record, "{").unwrap();
+    let round = |checkout: &Checkout| settled_round(checkout, dir.path(), &record).unwrap_err();
+
+    let no_agents = round(&Checkout::new(dir.path()));
+    assert!(no_agents.starts_with("read .claude/agents/"), "{no_agents}");
+    let checkout = Checkout::new(&testkit::repo_root());
+    let rulings = dir.path().join("rulings.json");
+    fs::create_dir(&rulings).unwrap();
+    assert_eq!(
+        round(&checkout),
+        format!("write {}: Is a directory (os error 21)", rulings.display())
+    );
+    fs::remove_dir(&rulings).unwrap();
+    fs::write(dir.path().join("ruled"), "a file").unwrap();
+    let ruled = round(&checkout);
+    assert!(ruled.starts_with("make "), "{ruled}");
+}
+
+#[test]
 fn the_flags_say_the_previous_findings_the_round_and_whether_its_head_is_an_ancestor() {
     let got = flags(Path::new("f.json"), Path::new("r.json"), false);
 

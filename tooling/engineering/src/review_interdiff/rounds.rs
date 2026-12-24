@@ -15,7 +15,7 @@ use review_run::interdiff::{CARRIED, ROUND, Round};
 use super::blocking;
 use crate::Checkout;
 use crate::review_controls::ControlHost;
-use crate::review_rulings::rule_on;
+use crate::review_rulings::{outcome, rule_on};
 use crate::review_runs::{self, agent_of};
 
 /// The head the first review read and the head of the next.
@@ -490,8 +490,7 @@ fn inter_round(checkout: &Checkout, dir: &Path, record: &Path) -> Result<Vec<Str
     let out = run(&host, dir, &extra)?;
     let summary = read(&summary)?;
     let ran = host.commands().iter().map(agent_of).collect();
-    let outcome = read(dir.join(review_run::OUTCOME))?;
-    let outcome = review_gate::parse_outcome(&outcome).map_err(|e| e.to_string())?;
+    let outcome = outcome(dir)?;
     let kept = read(dir.join(ROUND))?;
     let kept = Round::parse(&kept).map(|r| r.head);
 
@@ -521,8 +520,7 @@ fn dropped_round(checkout: &Checkout, dir: &Path, record: &Path) -> Result<Vec<S
     extra.extend(["--summary".to_owned(), summary.display().to_string()]);
     let out = run(&ControlHost::default(), dir, &extra)?;
     let summary = read(&summary)?;
-    let outcome = read(dir.join(review_run::OUTCOME))?;
-    let outcome = review_gate::parse_outcome(&outcome).map_err(|e| e.to_string())?;
+    let outcome = outcome(dir)?;
 
     Ok(dropped_problems(&Dropped {
         out: &out,
@@ -559,26 +557,41 @@ fn told(
     extra.extend(rulings.map(|file| format!("--rulings={file}")));
     let out = run(&host, dir, &extra)?;
     let own = dir.display().to_string();
-    let mut given: BTreeMap<String, String> = host
-        .commands()
-        .iter()
-        .map(|c| (agent_of(c), c.args.join("\n").replace(&own, ".")))
-        .collect();
+    let mut given = given_in(dir)?;
+    let commands = host.commands();
+    given.extend(
+        commands
+            .iter()
+            .map(|c| (agent_of(c), c.args.join("\n").replace(&own, "."))),
+    );
+    let outcome = outcome(dir)?;
+
+    Ok(Told {
+        out,
+        outcome,
+        given,
+    })
+}
+
+/// The files the review in `dir` gave its agents, each by its path there.
+///
+/// # Errors
+///
+/// Fails naming the directory of [`GIVEN`] it cannot list or the file it
+/// cannot read.
+fn given_in(dir: &Path) -> Result<BTreeMap<String, String>, String> {
+    let mut given = BTreeMap::new();
     for rel in GIVEN {
-        let list = |e: std::io::Error| format!("list {rel}: {e}");
-        for entry in fs::read_dir(dir.join(rel)).map_err(list)? {
-            let entry = entry.map_err(list)?;
+        let entries: Vec<fs::DirEntry> = fs::read_dir(dir.join(rel))
+            .and_then(Iterator::collect)
+            .map_err(|e| format!("list {rel}: {e}"))?;
+        for entry in entries {
             let name = format!("{rel}/{}", entry.file_name().display());
             given.insert(name, read(entry.path())?);
         }
     }
-    let outcome = read(dir.join(review_run::OUTCOME))?;
 
-    Ok(Told {
-        out,
-        outcome: review_gate::parse_outcome(&outcome).map_err(|e| e.to_string())?,
-        given,
-    })
+    Ok(given)
 }
 
 /// The interdiff round whose blocking finding was on the changed file and
