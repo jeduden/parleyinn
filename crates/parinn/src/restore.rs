@@ -11,13 +11,12 @@ use administration::pin;
 use audit::entry::{Counter, Kind, Occurrence};
 use audit::log::Log;
 use configuration::Sources;
-use hook::Hook;
+use hook::{Hook, HookInput};
 use key::KeyError;
 use key::key_store::Entry;
 use key::signing::DeviceKey;
 use record::id::{Address, RoomId, Seq};
-use restore_block::{PinLines, RunRooms, TrustedText, block, over_limit, pin_lines, pins_block};
-use std::collections::BTreeSet;
+use restore_block::{PinLines, TrustedText, block, over_limit, pin_lines, pins_block};
 use std::fmt;
 use std::io::Write;
 use std::panic::{self, AssertUnwindSafe};
@@ -26,6 +25,9 @@ use store::{Store, StoreError, StoredSeat};
 use administration::AdminError;
 
 use crate::settings::{self, InForce};
+use run_rooms::run_rooms;
+
+mod run_rooms;
 
 /// Where a restore block is returned.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -75,6 +77,7 @@ pub(crate) enum RestoreError {
     Store(StoreError),
     Node(AdminError),
     Acts(AdminError),
+    Rooms(AdminError),
 }
 
 impl RestoreError {
@@ -84,6 +87,7 @@ impl RestoreError {
             Self::Store(_) => "store not read",
             Self::Node(_) => "node not found",
             Self::Acts(_) => "acts not read",
+            Self::Rooms(_) => "the run's rooms not read",
         }
     }
 }
@@ -98,7 +102,7 @@ impl RestoreError {
     fn source_text(&self) -> String {
         match self {
             Self::Store(e) => e.to_string(),
-            Self::Node(e) | Self::Acts(e) => e.to_string(),
+            Self::Node(e) | Self::Acts(e) | Self::Rooms(e) => e.to_string(),
         }
     }
 }
@@ -107,20 +111,22 @@ impl std::error::Error for RestoreError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Store(e) => Some(e),
-            Self::Node(e) | Self::Acts(e) => Some(e),
+            Self::Node(e) | Self::Acts(e) | Self::Rooms(e) => Some(e),
         }
     }
 }
 
 /// What a restore block's build gives: the hook answer carrying the
 /// block, how many pins it left out for the pin bounds, how many the
-/// pin budget omitted and it names, and whether the block is over the
-/// restore block limit.
+/// pin budget omitted and how many only some candidate run qualifies
+/// for, both named in it, and whether the block is over the restore
+/// block limit.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Built {
     pub answer: String,
     pub refused: usize,
     pub omitted: usize,
+    pub ambiguous: usize,
     pub over_limit: bool,
 }
 
@@ -133,6 +139,8 @@ enum Note {
     Refused,
     /// The pin budget omitted this many pins (PIN-08).
     Omitted(usize),
+    /// Only some candidate run qualifies for this many pins (INJ-05).
+    Ambiguous(usize),
     /// The block is over the restore block limit (INJ-07).
     OverLimit,
 }
@@ -140,6 +148,13 @@ enum Note {
 impl Note {
     /// Its audit entry under `operation`.
     fn occurrence(self, operation: &'static str) -> Occurrence<'static> {
+        let named = |counter, count, detail| Occurrence::Counted {
+            kind: Kind::Dropped,
+            counter,
+            operation,
+            count,
+            detail,
+        };
         let (kind, counter, detail) = match self {
             Self::Failed(detail) => (Kind::Failed, Counter::RestoreFailed, detail),
             Self::Refused => (
@@ -153,13 +168,13 @@ impl Note {
                 "restore block over its total limit",
             ),
             Self::Omitted(count) => {
-                return Occurrence::Counted {
-                    kind: Kind::Dropped,
-                    counter: Counter::RestorePinOmitted,
-                    operation,
-                    count,
-                    detail: "pins omitted over the pin budget",
-                };
+                let detail = "pins omitted over the pin budget";
+                return named(Counter::RestorePinOmitted, count, detail);
+            }
+            Self::Ambiguous(count) => {
+                let detail =
+                    "pins omitted as they qualify for only some of the runs the block may be for";
+                return named(Counter::RestoreRunAmbiguous, count, detail);
             }
         };
 
@@ -188,29 +203,28 @@ fn tokens(value: Option<&configuration::Value>) -> u64 {
     }
 }
 
-/// The answer at `at`: a restore block of the node's qualifying pins
-/// within the pin budget `sources` and the acts set, and the recall
-/// hint, measured against the restore block limit (INJ-07). After a compaction the hint stands even without any
-/// pin (INJ-01); at a start or on a prompt only once the personal room
-/// has history, and with neither there is no block (INJ-02). A record
-/// that does not read is an error naming what failed.
+/// The answer at `at`, for a hook of `harness_session`: a restore block
+/// of the qualifying pins of the rooms its run has had a seat in
+/// (PIN-10), within the pin budget `sources` and the acts set, and the
+/// recall hint, measured against the restore block limit (INJ-07). After
+/// a compaction the hint stands even without any pin (INJ-01); at a
+/// start or on a prompt only once the run has history, and with neither
+/// there is no block (INJ-02). A record that does not read is an error
+/// naming what failed.
 pub(crate) fn build(
     store: &Store,
     node: &Node,
     sources: &Sources,
     at: At,
+    harness_session: Option<&str>,
 ) -> Result<Built, RestoreError> {
     let acts = act::acts(store, node).map_err(RestoreError::Acts)?;
-    // Until room joins ship, a run has a seat in its personal room alone.
-    let rooms = RunRooms {
-        personal: node.personal_room(),
-        seated: BTreeSet::new(),
-        earlier: BTreeSet::new(),
-        of_some_runs: BTreeSet::new(),
-    };
     let in_force = settings::in_force_from(sources, &acts);
+    let rooms = run_rooms(store, node.this(), at, harness_session).map_err(RestoreError::Rooms)?;
+    let joined = pin::acts_of(store, node, &rooms.others()).map_err(RestoreError::Acts)?;
+    let pins = [pin::pins(&acts), pin::pins(&joined)].concat();
     let budget = limit(&in_force, "pin_budget.max_model_tokens");
-    let pins = pin_lines(&pin::pins(&acts), &rooms, budget);
+    let pins = pin_lines(&pins, &rooms, budget);
     let hint = at == At::Compaction || has_history(store, node).map_err(RestoreError::Store)?;
 
     let block = block_of(&pins, hint);
@@ -221,6 +235,7 @@ pub(crate) fn build(
         answer: block.map_or_else(String::new, |b| answer(at, &b)),
         refused: pins.refused,
         omitted: pins.omitted_count,
+        ambiguous: pins.ambiguous_count,
     })
 }
 
@@ -242,8 +257,9 @@ fn counts_as_history(seat: &StoredSeat, room: RoomId) -> bool {
 }
 
 /// Whether the personal room holds an event of a run seat: something an
-/// agent run saw or produced, for recall to reach. The personal room is
-/// the only room a run has a seat in until room joins ship (INJ-02).
+/// agent run saw or produced, for recall to reach (INJ-02). It tells for
+/// every room of a run: one that joined another room recorded its join
+/// request in the personal room first.
 fn has_history(store: &Store, node: &Node) -> Result<bool, StoreError> {
     for seat in store.seats()? {
         if counts_as_history(&seat, node.personal_room())
@@ -258,18 +274,21 @@ fn has_history(store: &Store, node: &Node) -> Result<bool, StoreError> {
     Ok(false)
 }
 
-/// The restore block `hook` returns, for a `SessionStart` that began as
-/// `source`, empty when it returns none.
+/// The restore block `hook` returns for `input`, empty when it returns
+/// none.
 pub(crate) fn returned(
     home: &Home,
     sources: &Sources,
     hook: Hook,
-    source: Option<&str>,
+    input: &HookInput,
     now: u64,
 ) -> String {
     let on_prompt = hook == Hook::UserPromptSubmit && on_prompt(sources);
+    let harness_session = input.session_id.as_deref();
 
-    at_of(hook, source, on_prompt).map_or_else(String::new, |at| of(home, sources, at, now))
+    at_of(hook, input.source.as_deref(), on_prompt).map_or_else(String::new, |at| {
+        of(home, sources, at, harness_session, now)
+    })
 }
 
 /// Where `hook` returns a restore block, for a `SessionStart` that began
@@ -331,17 +350,23 @@ pub(crate) fn emit(
     }
 }
 
-/// The answer of the hook at `at` in `home`, empty when there is no
-/// block. The hook fails open (I9), and each failure and each pin left
-/// out is audited and counted (I6).
-pub(crate) fn of(home: &Home, sources: &Sources, at: At, now: u64) -> String {
+/// The answer at `at`, for a hook of `harness_session` in `home`, empty
+/// when there is no block. The hook fails open (I9), and each failure
+/// and each pin left out is audited and counted (I6).
+pub(crate) fn of(
+    home: &Home,
+    sources: &Sources,
+    at: At,
+    harness_session: Option<&str>,
+    now: u64,
+) -> String {
     let log = Log::new(home.audit());
     let note = |note: Note| {
         let audited = log.append(&note.occurrence(at.operation()), now);
         let _ = audited.map_err(|e| tracing::warn!(error = %e, "audit a restore refusal"));
     };
     let built = match open(home, at) {
-        Ok(Some((store, node))) => build(&store, &node, sources, at),
+        Ok(Some((store, node))) => build(&store, &node, sources, at, harness_session),
         Ok(None) => return String::new(),
         Err(error) => Err(error),
     };
@@ -350,7 +375,7 @@ pub(crate) fn of(home: &Home, sources: &Sources, at: At, now: u64) -> String {
 }
 
 /// The answer `built` gives, each failure, each pin left out, the pins
-/// omitted and a block over its limit noted.
+/// it omits and a block over its limit noted.
 fn report(built: Result<Built, RestoreError>, note: &dyn Fn(Note)) -> String {
     match built {
         Ok(built) => {
@@ -359,6 +384,9 @@ fn report(built: Result<Built, RestoreError>, note: &dyn Fn(Note)) -> String {
             }
             if built.omitted > 0 {
                 note(Note::Omitted(built.omitted));
+            }
+            if built.ambiguous > 0 {
+                note(Note::Ambiguous(built.ambiguous));
             }
             if built.over_limit {
                 note(Note::OverLimit);

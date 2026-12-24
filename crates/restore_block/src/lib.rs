@@ -151,6 +151,15 @@ enum Standing {
 }
 
 impl RunRooms {
+    /// The rooms besides the personal one whose pins a block holds or
+    /// names.
+    #[must_use]
+    pub fn others(&self) -> BTreeSet<RoomId> {
+        let rooms = [&self.seated, &self.earlier, &self.of_some_runs];
+
+        rooms.into_iter().flatten().copied().collect()
+    }
+
     /// What `room` is to the run, if anything.
     fn standing(&self, room: RoomId) -> Option<Standing> {
         if room == self.personal || self.seated.contains(&room) {

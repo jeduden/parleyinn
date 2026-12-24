@@ -1,0 +1,124 @@
+use std::collections::BTreeSet;
+
+use record::id::RoomId;
+
+use super::super::tests::runs::{Runs, SESSION};
+use super::*;
+
+/// The rooms besides the personal one a block of [`SESSION`] at `at`
+/// holds the pins of, and those whose pins it names alone.
+fn rooms(runs: &Runs, at: At) -> (BTreeSet<RoomId>, BTreeSet<RoomId>) {
+    rooms_of(runs, at, Some(SESSION))
+}
+
+/// [`rooms`], for a hook of `harness_session`.
+fn rooms_of(
+    runs: &Runs,
+    at: At,
+    harness_session: Option<&str>,
+) -> (BTreeSet<RoomId>, BTreeSet<RoomId>) {
+    let found = run_rooms(&runs.store, runs.node.this(), at, harness_session).unwrap();
+
+    assert_eq!(found.personal, runs.node.personal_room());
+    assert_eq!(found.earlier, BTreeSet::new());
+    (found.seated, found.of_some_runs)
+}
+
+const NONE: BTreeSet<RoomId> = BTreeSet::new();
+
+#[test]
+fn a_harness_session_of_one_run_has_that_run_s_rooms_at_every_restore_point() {
+    let mut runs = Runs::new();
+    let (main, room, unjoined) = (runs.run(SESSION, None), runs.room(), runs.room());
+    assert_eq!(rooms(&runs, At::Compaction), (NONE, NONE));
+
+    let joined = runs.join(&main, &room);
+
+    for at in [At::Compaction, At::Start, At::Prompt] {
+        assert_eq!(rooms(&runs, at), ([joined].into(), NONE), "{at:?}");
+    }
+    assert_ne!(joined, unjoined.room);
+}
+
+#[test]
+fn a_run_has_the_rooms_it_joined_under_each_of_its_mcp_servers() {
+    let mut runs = Runs::new();
+    let (first, second) = (runs.run(SESSION, None), runs.run(SESSION, None));
+    let (one, other) = (runs.room(), runs.room());
+    let joined = [runs.join(&first, &one), runs.join(&second, &other)];
+
+    for at in [At::Compaction, At::Start] {
+        assert_eq!(rooms(&runs, at), (joined.into(), NONE), "{at:?}");
+    }
+}
+
+#[test]
+fn a_start_and_a_prompt_are_of_the_main_run_whatever_its_subagents_joined() {
+    let mut runs = Runs::new();
+    let (main, subagent) = (runs.run(SESSION, None), runs.run(SESSION, Some("a1")));
+    let (one, other) = (runs.room(), runs.room());
+    let joined = runs.join(&main, &one);
+    runs.join(&subagent, &other);
+
+    for at in [At::Start, At::Prompt] {
+        assert_eq!(rooms(&runs, at), ([joined].into(), NONE), "{at:?}");
+    }
+}
+
+#[test]
+fn a_compaction_may_be_of_any_run_of_its_harness_session() {
+    let mut runs = Runs::new();
+    let (main, subagent) = (runs.run(SESSION, None), runs.run(SESSION, Some("a1")));
+    let (of_main, of_subagent, of_both) = (runs.room(), runs.room(), runs.room());
+    let some = [
+        runs.join(&main, &of_main),
+        runs.join(&subagent, &of_subagent),
+    ];
+    let both = runs.join(&main, &of_both);
+    runs.join(&subagent, &of_both);
+
+    assert_eq!(rooms(&runs, At::Compaction), ([both].into(), some.into()));
+
+    // A subagent that joined neither qualifies for the pins of neither.
+    runs.run(SESSION, Some("a2"));
+    let some = [some[0], some[1], both];
+    assert_eq!(rooms(&runs, At::Compaction), (NONE, some.into()));
+}
+
+#[test]
+fn the_main_run_is_a_candidate_before_the_record_holds_it() {
+    let mut runs = Runs::new();
+    let (subagent, room) = (runs.run(SESSION, Some("a1")), runs.room());
+    let joined = runs.join(&subagent, &room);
+
+    assert_eq!(rooms(&runs, At::Compaction), (NONE, [joined].into()));
+    assert_eq!(rooms(&runs, At::Start), (NONE, NONE));
+}
+
+#[test]
+fn a_run_of_another_harness_session_is_no_candidate() {
+    let mut runs = Runs::new();
+    let (other, room) = (runs.run("s2", None), runs.room());
+    let joined = runs.join(&other, &room);
+    runs.run(SESSION, None);
+
+    for name in [SESSION, "not in the record"] {
+        let found = rooms_of(&runs, At::Compaction, Some(name));
+        assert_eq!(found, (NONE, NONE), "{name}");
+    }
+    let control = rooms_of(&runs, At::Compaction, Some("s2"));
+    assert_eq!(control, ([joined].into(), NONE));
+}
+
+#[test]
+fn a_hook_that_names_no_harness_session_may_be_of_any_run() {
+    let mut runs = Runs::new();
+    let (main, subagent) = (runs.run(SESSION, None), runs.run("s2", Some("a1")));
+    let (one, other) = (runs.room(), runs.room());
+    let joined = [runs.join(&main, &one), runs.join(&subagent, &other)];
+
+    for at in [At::Compaction, At::Start, At::Prompt] {
+        let found = rooms_of(&runs, at, None);
+        assert_eq!(found, (NONE, joined.into()), "{at:?}");
+    }
+}

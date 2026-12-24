@@ -1,0 +1,107 @@
+//! A node whose runs, rooms and joins a test records itself, without a
+//! harness: for the tests of what a restore block holds of each room.
+
+use administration::act::{Act, record_in};
+use administration::home::Home;
+use administration::join;
+use administration::node::Node;
+use configuration::Sources;
+use key::random::OsEntropy;
+use key::signing::SeatKey;
+use record::id::{Address, RoomId};
+use store::{IngestedRun, Store, StoredSeat};
+use testkit::TempDir;
+
+/// The harness session most tests are about.
+pub(crate) const SESSION: &str = "s1";
+
+pub(crate) struct Runs {
+    dir: TempDir,
+    pub(crate) home: Home,
+    pub(crate) store: Store,
+    pub(crate) node: Node,
+}
+
+impl Runs {
+    /// A node with no run, and no room but the personal one.
+    pub(crate) fn new() -> Self {
+        let dir = TempDir::new().unwrap();
+        let home = Home::locate(Some(dir.path().join(".parinn").as_os_str()), None).unwrap();
+        home.create().unwrap();
+        let mut store = Store::open(&home.store()).unwrap();
+        let node = Node::open(&home, &mut store, &mut OsEntropy).unwrap();
+
+        Self {
+            dir,
+            home,
+            store,
+            node,
+        }
+    }
+
+    /// Settings layers of this node, where no file is yet.
+    pub(crate) fn sources(&self) -> Sources {
+        super::sources(self.dir.path())
+    }
+
+    /// Records a run of the harness session `name`, of its subagent
+    /// `agent` when given, and gives its run seat in the personal room.
+    /// A second one of the same run is that of a restarted MCP server.
+    pub(crate) fn run(&mut self, name: &str, agent: Option<&str>) -> StoredSeat {
+        let key = SeatKey::mint(&mut OsEntropy).unwrap();
+        let seat = self
+            .node
+            .certify_run_seat(&mut self.store, &key, &mut OsEntropy)
+            .unwrap();
+        self.store
+            .add_run(&IngestedRun {
+                writer: seat.writer,
+                path: format!("/t/{}.jsonl", seat.writer),
+                harness_session: name.to_owned(),
+                agent_id: agent.map(str::to_owned),
+            })
+            .unwrap();
+
+        seat
+    }
+
+    /// Creates a room, and gives this node's device seat in it.
+    pub(crate) fn room(&mut self) -> StoredSeat {
+        self.node
+            .create_room(&self.home, &mut self.store, "release", &mut OsEntropy)
+            .unwrap()
+    }
+
+    /// Adds a constraint pin of `text` to the room of the device seat
+    /// `device`, and gives its id.
+    pub(crate) fn pin(&mut self, device: &StoredSeat, text: &str) -> Address {
+        let act = Act::PinAdd {
+            room: device.room.to_string(),
+            pin_type: "constraint".to_owned(),
+            priority: 1,
+            text: text.to_owned(),
+        };
+
+        record_in(&mut self.store, device.writer, &act, &mut OsEntropy).unwrap()
+    }
+
+    /// Has the run whose run seat in the personal room is `run` join the
+    /// room of the device seat `device`, its principal having asked for
+    /// it, and gives the room.
+    pub(crate) fn join(&mut self, run: &StoredSeat, device: &StoredSeat) -> RoomId {
+        let act = Act::JoinAsk {
+            room: device.room,
+            personal_room_seat: run.seat,
+        };
+        let address = record_in(&mut self.store, device.writer, &act, &mut OsEntropy).unwrap();
+        let ask = join::ask_at(&self.store, self.node.this(), address)
+            .unwrap()
+            .unwrap();
+        let key = SeatKey::mint(&mut OsEntropy).unwrap();
+        let (store, node) = (&mut self.store, &self.node);
+
+        join::record(store, node, &key, run.writer, &ask, &mut OsEntropy)
+            .unwrap()
+            .room
+    }
+}

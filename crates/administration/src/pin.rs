@@ -5,8 +5,10 @@
 //! repository's configuration writes is ever one (I2). The pins, and
 //! which of them qualify, are a function of those acts (I10).
 
+use std::collections::BTreeSet;
+
 use record::event::EventKind;
-use record::id::{Address, Seq, WriterId};
+use record::id::{Address, RoomId, Seq, WriterId};
 use serde_json::Value;
 use store::Store;
 
@@ -197,7 +199,7 @@ pub fn declared(settings: &serde_json::Value) -> Vec<Declared> {
     let Some(map) = settings.as_object() else {
         return Vec::new();
     };
-    let slots: std::collections::BTreeSet<&str> = map
+    let slots: BTreeSet<&str> = map
         .keys()
         .filter_map(|k| k.strip_prefix("configuration_pin.")?.split('.').next())
         .collect();
@@ -229,12 +231,42 @@ pub fn declared(settings: &serde_json::Value) -> Vec<Declared> {
 ///
 /// Fails when the store does.
 pub fn acts(store: &Store, node: &Node) -> Result<Vec<Recorded>, AdminError> {
+    acts_where(store, node, |_| true)
+}
+
+/// Of [`acts`], those of this node's device seats in `rooms`.
+///
+/// # Errors
+///
+/// Fails when the store does.
+pub fn acts_of(
+    store: &Store,
+    node: &Node,
+    rooms: &BTreeSet<RoomId>,
+) -> Result<Vec<Recorded>, AdminError> {
+    // With no room there is no seat to look for.
+    if rooms.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    acts_where(store, node, |room| rooms.contains(&room))
+}
+
+/// Of [`acts`], those of this node's device seats in each room `wanted`
+/// takes.
+fn acts_where(
+    store: &Store,
+    node: &Node,
+    wanted: impl Fn(RoomId) -> bool,
+) -> Result<Vec<Recorded>, AdminError> {
     // A purge records its tombstones in this node's device seat in its
     // personal room, whatever room it purges.
     let devices = quarantine::device_writers(store, node.personal_room())?;
     let mut found = Vec::new();
-    for (_, writer) in node.device_seats(store)? {
-        found.extend(act::acts_in(store, &devices, writer)?);
+    for (room, writer) in node.device_seats(store)? {
+        if wanted(room) {
+            found.extend(act::acts_in(store, &devices, writer)?);
+        }
     }
 
     Ok(found)

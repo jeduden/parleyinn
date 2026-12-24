@@ -1,7 +1,7 @@
 use key::certificate::{SeatCertificate, SeatKind};
 use key::random::OsEntropy;
 use key::signing::{DeviceKey, SeatKey};
-use record::id::Seq;
+use record::id::{RoomId, Seq};
 use serde_json::json;
 use store::StoredSeat;
 use testkit::TempDir;
@@ -351,8 +351,9 @@ fn the_intent_is_first_on_the_pin_list() {
     assert_eq!(seqs, [3, 1, 2]);
 }
 
-#[test]
-fn acts_are_read_from_this_node_s_device_seats_alone_the_personal_room_s_first() {
+/// A node with a pin in its personal room, one in the room it created,
+/// and one there from a device seat another node's device key certified.
+fn pins_in_two_rooms() -> (TempDir, Store, Node, StoredSeat) {
     let dir = TempDir::new().unwrap();
     let home = Home::locate(Some(dir.path().join(".parinn").as_os_str()), None).unwrap();
     home.create().unwrap();
@@ -361,7 +362,6 @@ fn acts_are_read_from_this_node_s_device_seats_alone_the_personal_room_s_first()
     let created = node
         .create_room(&home, &mut store, "release", &mut OsEntropy)
         .unwrap();
-    // A device seat in it that another node's device key certified.
     let stranger = DeviceKey::mint(&mut OsEntropy).unwrap();
     let key = SeatKey::mint(&mut OsEntropy).unwrap();
     let cert =
@@ -387,17 +387,46 @@ fn acts_are_read_from_this_node_s_device_seats_alone_the_personal_room_s_first()
         act::record_in(&mut store, writer, &pin, &mut OsEntropy).unwrap();
     }
 
-    let found = acts(&store, &node).unwrap();
+    (dir, store, node, created)
+}
 
-    let read: Vec<(WriterId, &str)> = found
-        .iter()
+/// The writer and the text of each of `acts`.
+fn written(acts: &[Recorded]) -> Vec<(WriterId, &str)> {
+    acts.iter()
         .map(|a| (a.writer, a.content["text"].as_str().unwrap()))
-        .collect();
+        .collect()
+}
+
+#[test]
+fn acts_are_read_from_this_node_s_device_seats_alone_the_personal_room_s_first() {
+    let (_dir, store, node, created) = pins_in_two_rooms();
+
     assert_eq!(
-        read,
+        written(&acts(&store, &node).unwrap()),
         [
             (node.device_writer(), "personal pin"),
             (created.writer, "room pin")
         ]
     );
+}
+
+#[test]
+fn the_acts_of_some_rooms_are_those_of_this_node_s_device_seats_there_alone() {
+    let (_dir, store, node, created) = pins_in_two_rooms();
+    let of = |rooms: &[RoomId]| {
+        let rooms = rooms.iter().copied().collect();
+        acts_of(&store, &node, &rooms).unwrap()
+    };
+
+    assert_eq!(written(&of(&[])), []);
+    assert_eq!(
+        written(&of(&[created.room])),
+        [(created.writer, "room pin")]
+    );
+    assert_eq!(
+        written(&of(&[node.personal_room()])),
+        [(node.device_writer(), "personal pin")]
+    );
+    let elsewhere = RoomId::derive(&[9; 32], &[0; 16]);
+    assert_eq!(written(&of(&[elsewhere])), []);
 }

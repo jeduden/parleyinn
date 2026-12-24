@@ -422,6 +422,18 @@ fn every_room_the_run_has_had_a_seat_in_goes_ahead_of_the_others_as_one_group() 
 }
 
 #[test]
+fn the_other_rooms_are_every_one_but_the_personal_room() {
+    let [earlier, some] = [4, 5].map(|n| RoomId::derive(&[n; 32], &[0; 16]));
+    let run = RunRooms {
+        earlier: [earlier].into(),
+        of_some_runs: [some].into(),
+        ..joined()
+    };
+
+    assert_eq!(run.others(), [other(), earlier, some].into());
+}
+
+#[test]
 fn each_room_with_no_pin_held_is_named_the_personal_one_first_then_by_id() {
     let mut joined = [3, 4, 5].map(|n| RoomId::derive(&[n; 32], &[0; 16]));
     let run = RunRooms {
