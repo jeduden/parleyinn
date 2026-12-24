@@ -24,14 +24,15 @@ use key::random::{Entropy, draw};
 use record::commitment::CommitmentKey;
 use record::digest::Digest;
 use record::event::{EventKind, Provenance};
-use record::id::{Address, Seq, WriterId};
+use record::id::{Address, RoomId, SeatId, Seq, WriterId};
 use serde_json::{Map, Value, json};
 use store::{NewEvent, Store};
 
-use crate::AdminError;
 use crate::node::Node;
 use crate::purge::kept;
 use crate::quarantine::{self, Selector};
+use crate::role::Role;
+use crate::{AdminError, join};
 
 /// The principal surface every act here is taken at: the CLI at a
 /// terminal (OWN-02).
@@ -206,6 +207,15 @@ pub enum Act {
     /// Unpin the verdict pin whose creating event is at `pin`. Neutral
     /// (OWN-11, OWN-12).
     VerdictUnpin { pin: Address },
+    /// Ask for a run to join the room `room` (LANE-23): the run whose
+    /// run seat in the personal room is `personal_room_seat`, that seat
+    /// alone. Widening, and it says it covers the branches the room names
+    /// later. It assigns the seat the run joins with the contributor role
+    /// (LANE-16).
+    JoinAsk {
+        room: RoomId,
+        personal_room_seat: SeatId,
+    },
     /// Turn capture off on this node (ADM-02): `parinn uninstall` records
     /// it before it removes the hook registrations. It stops this node
     /// recording its own runs' events, so it is widening whatever verb
@@ -231,6 +241,7 @@ impl Act {
             Self::PinEdit { .. } => crate::pin::EDIT,
             Self::PinUnpin { .. } => crate::pin::UNPIN,
             Self::VerdictUnpin { .. } => crate::pin::UNPIN_VERDICT,
+            Self::JoinAsk { .. } => join::ASK,
             Self::CaptureOff => "capture_off",
         }
     }
@@ -242,7 +253,7 @@ impl Act {
     }
 
     /// Its event's content: its name, class and principal surface, and
-    /// what it acts with. None of these acts acts on a room.
+    /// what it acts with, the room it acts on included when it names one.
     #[must_use]
     pub fn content(&self) -> Value {
         let mut content = Map::new();
@@ -311,6 +322,16 @@ impl Act {
             }
             Self::PinUnpin { pin } | Self::VerdictUnpin { pin } => {
                 content.insert("pin".into(), json!(pin.to_string()));
+            }
+            Self::JoinAsk {
+                room,
+                personal_room_seat,
+            } => {
+                let seat = personal_room_seat.to_string();
+                content.insert("room".into(), json!(room.to_string()));
+                content.insert(join::PERSONAL_ROOM_SEAT.into(), json!(seat));
+                content.insert("role".into(), json!(Role::Contributor.as_str()));
+                content.insert("covers".into(), json!(join::COVERS));
             }
         }
 

@@ -19,7 +19,7 @@ use crate::AdminError;
 
 /// The fields of an act that are its structure. Every other field, such
 /// as a reason or a pin's text, is its text and goes with it.
-const STRUCTURAL: [&str; 19] = [
+const STRUCTURAL: [&str; 22] = [
     "act",
     "class",
     "principal_surface",
@@ -39,6 +39,9 @@ const STRUCTURAL: [&str; 19] = [
     "room",
     "pin_type",
     "priority",
+    "personal_room_seat",
+    "role",
+    "covers",
 ];
 
 /// The act field that names a pin.

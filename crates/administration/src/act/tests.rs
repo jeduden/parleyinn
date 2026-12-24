@@ -4,6 +4,7 @@ use key::KeyError;
 use key::random::{Entropy, OsEntropy};
 use record::digest::Digest;
 use record::event::{EventKind, Provenance};
+use record::id::{RoomId, SeatId};
 use serde_json::json;
 use store::Store;
 use testkit::TempDir;
@@ -131,6 +132,28 @@ fn an_acts_content_names_it_its_class_and_its_principal_surface() {
     assert_eq!(
         Act::RiskAcceptanceWithdraw.content(),
         json!({"act": "risk_acceptance_withdraw", "class": "cut", "principal_surface": "cli"})
+    );
+}
+
+#[test]
+fn a_join_ask_names_its_room_the_run_seat_the_role_and_what_it_covers() {
+    let room = RoomId::derive(&[1; 32], &[2; 16]);
+    let personal_room_seat = SeatId::derive(&room, &[3; 32]);
+    let ask = Act::JoinAsk {
+        room,
+        personal_room_seat,
+    };
+
+    assert_eq!(ask.class(), Class::Widening);
+    assert_eq!(
+        ask.content(),
+        json!({
+            "act": "join_ask", "class": "widening", "principal_surface": "cli",
+            "room": room.to_string(),
+            "personal_room_seat": personal_room_seat.to_string(),
+            "role": "contributor",
+            "covers": "the branches the room names later by branch links",
+        })
     );
 }
 

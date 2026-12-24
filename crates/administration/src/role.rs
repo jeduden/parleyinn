@@ -73,6 +73,16 @@ pub enum Role {
 }
 
 impl Role {
+    /// Its name.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Viewer => "viewer",
+            Self::Contributor => "contributor",
+            Self::Moderator => "moderator",
+        }
+    }
+
     /// Its capabilities. A contributor edits and unpins only its own
     /// pins, which the pin acts check.
     #[must_use]
