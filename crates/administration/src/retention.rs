@@ -226,16 +226,21 @@ pub fn aged(
 /// that did.
 type AgedPrompts<'a> = Vec<(PromptCommitmentName, &'a Policy)>;
 
-/// The prompt commitments `policies` have aged out at `now`: those older than the window of the policy
+/// The prompt commitments `policies` have aged out at `now`: those whose
+/// window has passed since the first time mark after them, by the policy
 /// covering the `user` class, which is what they commit to, in the room
 /// the main run of its harness session is in, or in every room when no
-/// ingest has recorded that run or its writer holds no seat (SEC-31).
+/// ingest has recorded that run or its writer holds no seat (SEC-31). A
+/// prompt commitment is in no log, so the first mark after it is the
+/// first of any of the `devices` as late as its hook, both read off the
+/// node's clock and neither from a transcript (REC-15).
 /// The store holds a prompt commitment in one transaction with the hook
 /// observation that dates it and deletes neither, so one without a time
 /// is damage: it has no age, and stays until a purge by scope takes it.
 /// How many of those a policy covers comes beside the aged ones (I6).
 fn aged_prompt_commitments<'a>(
     store: &Store,
+    devices: &[WriterId],
     policies: &'a [Policy],
     now: u64,
 ) -> Result<(AgedPrompts<'a>, u64), AdminError> {
@@ -255,6 +260,10 @@ fn aged_prompt_commitments<'a>(
             .find_map(|room| covering(policies, *room, &Provenance::User))
             .or(everywhere)
     };
+    let mut times = BTreeSet::new();
+    for device in devices {
+        times.extend(marks(store, *device)?.into_iter().map(|(_, time)| time));
+    }
     let mut aged = Vec::new();
     let mut undated = 0;
     for held in store.held_prompt_commitments()? {
@@ -265,7 +274,9 @@ fn aged_prompt_commitments<'a>(
             undated += 1;
             continue;
         };
-        if now > at.saturating_add(policy.days.saturating_mul(DAY)) {
+        let window = policy.days.saturating_mul(DAY);
+        let marked = times.range(at..).next();
+        if marked.is_some_and(|time| now > time.saturating_add(window)) {
             aged.push((held.name, policy));
         }
     }
@@ -321,7 +332,8 @@ pub fn apply(
             Planned::Refused(why) => applied.refused.push((range, why)),
         }
     }
-    let (aged, undated) = aged_prompt_commitments(store, policies, now)?;
+    let devices = device_writers(store, node.personal_room())?;
+    let (aged, undated) = aged_prompt_commitments(store, &devices, policies, now)?;
     applied.undated = undated;
     if plans.is_empty() && aged.is_empty() {
         return Ok(());

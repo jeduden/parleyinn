@@ -65,6 +65,31 @@ pub(crate) fn recorded_by(store: &mut Store, writer: WriterId, session: &str, ag
         .unwrap();
 }
 
+/// I10: which room's policy ages a prompt commitment out turns on the
+/// first of these, so not on which transcript was ingested first.
+#[test]
+fn the_main_writers_come_in_one_order_whichever_was_ingested_first() {
+    let ids = [[1; 32], [2; 32], [3; 32]].map(|k| WriterId::derive(&k));
+    let ordered = |ids: &[WriterId]| -> Vec<WriterId> {
+        let mut f = fixture();
+        for (n, id) in ids.iter().enumerate() {
+            let run = IngestedRun {
+                writer: *id,
+                path: format!("/t/{n}.jsonl"),
+                harness_session: "both".to_owned(),
+                agent_id: None,
+            };
+            f.store.add_run(&run).unwrap();
+        }
+        let main = main_writers(&f.store).unwrap();
+        main["both"].iter().copied().collect()
+    };
+    let backwards = [ids[2], ids[1], ids[0]];
+
+    assert_eq!(ordered(&ids).len(), 3);
+    assert_eq!(ordered(&ids), ordered(&backwards));
+}
+
 #[test]
 fn a_scope_takes_the_prompt_commitments_recorded_inside_it() {
     let mut f = fixture();

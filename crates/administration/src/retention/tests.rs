@@ -518,12 +518,17 @@ fn a_user_policy_takes_the_prompt_commitments_older_than_its_window_in_its_room(
         prompted(&mut f.store, session, id, at);
     }
     undated(&mut f.store, "here", "undated");
+    let device = f.node.device_writer();
+    for at in [T0, T0 + 2 * DAY] {
+        mark(&mut f.store, &f.node, at, &mut OsEntropy).unwrap();
+    }
     let undated = |policies: &[Policy]| {
-        let found = aged_prompt_commitments(&f.store, policies, T0 + 3 * DAY);
+        let found = aged_prompt_commitments(&f.store, &[device], policies, T0 + 3 * DAY);
         found.unwrap().1
     };
     let ids = |policies: &[Policy]| -> Vec<String> {
-        let (aged, _) = aged_prompt_commitments(&f.store, policies, T0 + 3 * DAY).unwrap();
+        let found = aged_prompt_commitments(&f.store, &[device], policies, T0 + 3 * DAY);
+        let (aged, _) = found.unwrap();
         aged.into_iter().map(|((_, id), _)| id).collect()
     };
     let of = |room, class, days| Policy {
@@ -546,6 +551,26 @@ fn a_user_policy_takes_the_prompt_commitments_older_than_its_window_in_its_room(
         roomless,
         "the room's own policy covers the rest"
     );
+}
+
+/// REC-15: a prompt commitment ages from the first time mark after it, as
+/// an event does, and not at all before there is one.
+#[test]
+fn a_prompt_commitment_ages_from_the_first_time_mark_after_it() {
+    let mut f = fixture();
+    prompted(&mut f.store, "nowhere", "typed", T0);
+    let (device, policies) = (f.node.device_writer(), [policy(Provenance::User, 1)]);
+    mark(&mut f.store, &f.node, T0 - DAY, &mut OsEntropy).unwrap();
+    let aged = |store: &Store, now| {
+        let found = aged_prompt_commitments(store, &[device], &policies, now);
+        found.unwrap().0.len()
+    };
+
+    assert_eq!(aged(&f.store, T0 + 9 * DAY), 0, "no mark after it");
+    mark(&mut f.store, &f.node, T0 + 2 * DAY, &mut OsEntropy).unwrap();
+
+    assert_eq!(aged(&f.store, T0 + 3 * DAY), 0, "a day after its mark");
+    assert_eq!(aged(&f.store, T0 + 3 * DAY + 1), 1);
 }
 
 /// SEC-31: a prompt commitment ages like the prompt it commits to, also

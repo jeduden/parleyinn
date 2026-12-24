@@ -13,19 +13,22 @@ use crate::AdminError;
 use crate::quarantine::utc_seconds;
 
 /// The writers of each harness session's main runs, by harness session: a
-/// prompt is typed to the main run.
+/// prompt is typed to the main run. They come in the order of their ids,
+/// whichever was ingested first (I10).
 ///
 /// # Errors
 ///
 /// Fails when the store does.
-pub(crate) fn main_writers(store: &Store) -> Result<BTreeMap<String, Vec<WriterId>>, AdminError> {
-    let mut writers: BTreeMap<String, Vec<WriterId>> = BTreeMap::new();
+pub(crate) fn main_writers(
+    store: &Store,
+) -> Result<BTreeMap<String, BTreeSet<WriterId>>, AdminError> {
+    let mut writers: BTreeMap<String, BTreeSet<WriterId>> = BTreeMap::new();
     for run in store.ingested_runs()? {
         if run.agent_id.is_none() {
             writers
                 .entry(run.harness_session)
                 .or_default()
-                .push(run.writer);
+                .insert(run.writer);
         }
     }
 
