@@ -75,36 +75,39 @@ impl Cause {
 pub struct Found {
     /// The call's tool-use id, when it carries one.
     pub tool_use_id: Option<String>,
-    /// The run found, or why none was.
-    pub run: Result<String, Cause>,
+    /// The run found, none for a call served under no run, or why the
+    /// call is refused.
+    pub run: Result<Option<String>, Cause>,
     /// How long the call waited for ingest.
     pub waited: Duration,
 }
 
-/// The run of the call whose params are `params`, found through `runs`.
+/// The run of the call whose params are `params`, found through `runs`:
+/// none, and no line looked for, while those serve no run.
 #[must_use]
-pub fn find(runs: &dyn Runs, params: &Value) -> Found {
-    let Some(id) = params["_meta"][TOOL_USE_ID]
+pub fn find(runs: Option<&dyn Runs>, params: &Value) -> Found {
+    let id = params["_meta"][TOOL_USE_ID]
         .as_str()
-        .filter(|id| !id.is_empty())
-    else {
-        return Found {
-            tool_use_id: None,
-            run: Err(Cause::NoToolUseId),
-            waited: Duration::ZERO,
-        };
-    };
-    let (mut found, waited) = runs.find(id, WAIT);
-    found.sort();
-    found.dedup();
-    let run = match found.len() {
-        0 => Err(Cause::NotFound),
-        1 => Ok(found.remove(0)),
-        _ => Err(Cause::Ambiguous),
+        .filter(|id| !id.is_empty());
+    let (run, waited) = match (runs.filter(|runs| runs.serving()), id) {
+        (None, _) => (Ok(None), Duration::ZERO),
+        (Some(_), None) => (Err(Cause::NoToolUseId), Duration::ZERO),
+        (Some(runs), Some(id)) => {
+            let (mut found, waited) = runs.find(id, WAIT);
+            found.sort();
+            found.dedup();
+            let run = match found.len() {
+                0 => Err(Cause::NotFound),
+                1 => Ok(Some(found.remove(0))),
+                _ => Err(Cause::Ambiguous),
+            };
+
+            (run, waited)
+        }
     };
 
     Found {
-        tool_use_id: Some(id.to_owned()),
+        tool_use_id: id.map(str::to_owned),
         run,
         waited,
     }

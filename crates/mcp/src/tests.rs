@@ -837,7 +837,7 @@ fn a_bound_server_serves_a_call_under_the_run_its_tool_use_id_names_and_refuses_
     assert_eq!(
         found.iter().map(|f| f.run.clone()).collect::<Vec<_>>(),
         [
-            Ok("s/main".to_owned()),
+            Ok(Some("s/main".to_owned())),
             Err(tool_call::Cause::NotFound),
             Err(tool_call::Cause::NoToolUseId)
         ]
@@ -852,8 +852,15 @@ fn a_server_holding_no_session_binding_serves_a_call_under_no_run() {
     let address = format!("{}:1", f.ingested.writer);
     let mut server = f.server().with_runs(Box::new(OneRun { serving: false }));
 
-    envelope_of(&tool_call(&mut server, None, &address));
-    assert!(server.take_found().is_empty());
+    for id in [Some("toolu_main"), None] {
+        envelope_of(&tool_call(&mut server, id, &address));
+
+        let [found] = &server.take_found()[..] else {
+            panic!("the call of {id:?} is noted once");
+        };
+        assert_eq!(found.tool_use_id.as_deref(), id);
+        assert_eq!(found.run, Ok(None));
+    }
 }
 
 #[test]

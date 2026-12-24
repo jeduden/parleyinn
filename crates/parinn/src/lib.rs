@@ -666,16 +666,21 @@ fn spawn_capture(capture: capture::Running) -> Receiver<()> {
 }
 
 /// Logs what finding each tool call's run came to (PRV-14, OPS-05),
-/// through redaction: its tool-use id, the run or why none was found,
-/// and how long it waited; each refusal counted and audited (I6).
+/// through redaction: its tool-use id, the run, that it was served under
+/// none or why it was refused, and how long it waited; each refusal
+/// counted and audited (I6).
 fn record_found(ctx: &Context, found: &[mcp::tool_call::Found]) {
     use mcp::tool_call::Cause;
     for f in found {
         let id = f.tool_use_id.as_deref().unwrap_or_default();
         let waited_ms = u64::try_from(f.waited.as_millis()).unwrap_or(u64::MAX);
         let cause = match &f.run {
-            Ok(run) => {
+            Ok(Some(run)) => {
                 tracing::info!(tool_use_id = id, run = run.as_str(), waited_ms, "tool call");
+                continue;
+            }
+            Ok(None) => {
+                tracing::info!(tool_use_id = id, waited_ms, "tool call under no run");
                 continue;
             }
             Err(cause) => *cause,

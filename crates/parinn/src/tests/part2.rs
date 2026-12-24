@@ -598,6 +598,44 @@ fn ambiguous_calls_are_counted_on_their_own() {
     assert_eq!(refused["fields"]["cause"], Cause::Ambiguous.as_str());
 }
 
+/// PRV-14: the log names a call the server serves under no run, as before
+/// it holds a session binding, and since nothing was refused no counter
+/// rises.
+#[test]
+fn a_call_served_under_no_run_is_logged_as_such_and_feeds_no_counter() {
+    let mut p = Process::new();
+    p.invoke(&["ingest", "--path", &p.transcript("a\n")], &DEV);
+    let before = audited(&p);
+    let call = serde_json::json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": {
+            "name": "event_search",
+            "arguments": {"query": "a", "scope": "room"},
+            "_meta": {"claudecode/toolUseId": "toolu_3"},
+        },
+    });
+    p.lines = vec![call.to_string()];
+
+    let mut ran = None;
+    log_with(&p, None, || ran = Some(p.invoke(&["mcp"], &DEV)));
+
+    let (code, out, _) = ran.unwrap();
+    assert_eq!(code, EXIT_OK);
+    let reply: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(reply["result"]["isError"], false, "{reply}");
+    let logged = logged_lines(&p)
+        .into_iter()
+        .find(|l| l["fields"]["tool_use_id"] == "toolu_3")
+        .expect("the call is logged");
+    assert_eq!(logged["msg"], "tool call under no run");
+    assert_eq!(logged["fields"]["waited_ms"], 0);
+    assert!(logged["fields"].get("run").is_none(), "{logged}");
+    let since: Vec<_> = audited(&p).split_off(before.len());
+    assert!(since.iter().all(|e| e.counter.is_none()), "{since:?}");
+}
+
 #[test]
 fn an_mcp_server_serves_without_live_ingest_while_a_settings_layer_fails() {
     let p = Process::new();
