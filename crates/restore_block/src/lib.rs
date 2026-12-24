@@ -157,7 +157,7 @@ pub struct PinLines {
     pub refused: usize,
 }
 
-/// The lines of the qualifying pins of `pins` within `budget` (PIN-08).
+/// The lines of `pins`, the node's qualifying pins, within `budget` (PIN-08).
 /// The pins of the rooms the run has had a seat in go first, then those
 /// of other rooms; within each, intents, then lower pin priority numbers, then creating
 /// addresses. A pin whose estimate does not fit what is left of the

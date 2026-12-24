@@ -14,8 +14,8 @@ use crate::purge::{Scope, Selected, carry_out, select};
 use crate::quarantine;
 use crate::tests::{CountingFrom, STARTS};
 
-/// The device seat whose acts these tests write.
-fn seat() -> WriterFacts {
+/// The writer whose acts these tests write, of a device seat.
+fn writer() -> WriterFacts {
     let room = RoomId::derive(&[0; 32], &[0; 16]);
 
     WriterFacts {
@@ -26,21 +26,21 @@ fn seat() -> WriterFacts {
     }
 }
 
-/// The acts `first` to `last` of that device seat.
+/// The acts `first` to `last` of that writer.
 fn range(first: u64, last: u64) -> Selector {
     Selector::Range {
-        writer: seat().writer,
+        writer: writer().writer,
         first: Seq::new(first).unwrap(),
         last: Seq::new(last).unwrap(),
     }
 }
 
-/// Every act of that device seat, later ones included.
+/// Every act of that writer, later ones included.
 fn every_act() -> Selector {
-    Selector::Writer(seat().writer)
+    Selector::Writer(writer().writer)
 }
 
-/// The act at `seq` that quarantines what `selector` holds, taken as an
+/// The act at `seq` that quarantines what `selector` matches, taken as an
 /// act of `class`.
 fn quarantine(seq: u64, class: Class, selector: &Selector) -> Recorded {
     let content = json!({"selector": selector.to_value()});
@@ -60,7 +60,7 @@ fn release(seq: u64, selector: &Selector) -> Recorded {
 /// The pins that qualify by `acts`, each as the seq of its adding act
 /// and the seq of the version it restores by.
 fn qualify(acts: &[Recorded]) -> Vec<(u64, u64)> {
-    by_acts(acts.iter(), &seat())
+    by_acts(acts.iter(), &writer())
         .iter()
         .map(|p| (p.seq.get(), p.current.get()))
         .collect()
@@ -104,7 +104,7 @@ fn a_pin_restores_as_it_stood_at_the_version_it_restores_by() {
     let under = |selector: Selector| {
         let act = quarantine(4, Class::Widening, &selector);
 
-        by_acts(edited.iter().chain([&act]), &seat())
+        by_acts(edited.iter().chain([&act]), &writer())
     };
 
     assert_eq!(under(range(3, 3)), pins(&edited[..2]));
@@ -174,7 +174,7 @@ fn a_cut_quarantine_spares_the_version_each_pin_restores_by() {
 }
 
 #[test]
-fn a_superseded_version_a_cut_quarantine_holds_does_not_come_back_to_restore() {
+fn an_earlier_version_a_cut_quarantine_covers_does_not_come_back_to_restore() {
     let (first, second) = (range(1, 1), range(2, 2));
     let acts = [
         add(1, "constraint"),
@@ -280,21 +280,21 @@ fn a_pin_act_whose_content_holds_a_selector_is_no_quarantine() {
 }
 
 #[test]
-fn a_quarantine_removes_the_pins_that_restore_by_a_version_it_holds() {
+fn a_quarantine_removes_from_a_restore_block_the_pins_that_restore_by_a_version_it_covers() {
     let acts = [
         add(1, "constraint"),
         edit_of(2, 1, "two"),
         add(3, "preference"),
         add(4, "fact"),
     ];
-    let restoring = by_acts(acts.iter(), &seat());
+    let restoring = by_acts(acts.iter(), &writer());
     let removed_by = |selector: Selector| {
-        let pins = removed(&restoring, &selector, &seat());
+        let pins = removed_from_restore_block(&restoring, &selector, &writer());
 
         pins.iter().map(|p| p.seq.get()).collect::<Vec<_>>()
     };
 
-    assert!(removed_by(range(1, 1)).is_empty(), "a superseded version");
+    assert!(removed_by(range(1, 1)).is_empty(), "an earlier version");
     assert_eq!(removed_by(range(2, 2)), [1]);
     assert_eq!(removed_by(every_act()), [1, 3]);
     assert!(removed_by(range(4, 4)).is_empty(), "a fact never restores");
@@ -355,9 +355,9 @@ impl Fixture {
         });
     }
 
-    /// Starts the node again on another machine, so a new device seat
-    /// replaces its own (REC-24).
-    fn move_to_another_machine(&mut self) {
+    /// Starts the home on another machine, so its node identity changes: a
+    /// new device seat replaces its own (REC-24).
+    fn change_node_identity(&mut self) {
         self.changes += 1;
         let (machine, entropy) = (self.dir.path().join("machine-id"), STARTS[self.changes]);
         std::fs::write(machine, format!("machine {}", self.changes)).unwrap();
@@ -411,7 +411,7 @@ fn a_widening_quarantine_from_a_device_seat_since_replaced_stays_in_force() {
     let mut f = fixture();
     f.pin("Never push to main");
     f.quarantine_the_room(Class::Widening);
-    f.move_to_another_machine();
+    f.change_node_identity();
     f.pin("Run the tests first");
 
     assert!(f.texts().is_empty());
@@ -427,11 +427,11 @@ fn a_widening_quarantine_from_a_device_seat_since_replaced_stays_in_force() {
 fn a_quarantine_a_later_replaced_device_seat_added_again_is_in_force() {
     let mut f = fixture();
     f.quarantine_the_room(Class::Widening);
-    f.move_to_another_machine();
+    f.change_node_identity();
     f.release_the_room();
-    f.move_to_another_machine();
+    f.change_node_identity();
     f.quarantine_the_room(Class::Widening);
-    f.move_to_another_machine();
+    f.change_node_identity();
     f.pin("Run the tests first");
 
     assert!(f.texts().is_empty());
@@ -444,7 +444,7 @@ fn a_purged_widening_quarantine_from_a_device_seat_since_replaced_stays_in_force
     let mut f = fixture();
     let replaced = f.node.device_writer();
     f.quarantine_the_room(Class::Widening);
-    f.move_to_another_machine();
+    f.change_node_identity();
     f.purge_the_room();
     let quarantine = f.store.log(replaced).unwrap().pop().unwrap();
     assert!(quarantine.content.is_none(), "purged");
@@ -461,7 +461,7 @@ fn no_pin_qualifies_when_the_acts_of_a_replaced_device_seat_do_not_read() {
     let mut f = fixture();
     let replaced = f.node.device_writer();
     f.quarantine_the_room(Class::Widening);
-    f.move_to_another_machine();
+    f.change_node_identity();
     f.pin("Run the tests first");
     let conn = rusqlite::Connection::open(f.home.store()).unwrap();
     let damage = "UPDATE events SET content = CAST(x'FF' AS TEXT) \
@@ -479,7 +479,7 @@ fn no_pin_qualifies_when_the_acts_of_a_replaced_device_seat_do_not_read() {
 fn a_cut_quarantine_from_a_device_seat_since_replaced_excludes_no_later_pin() {
     let mut f = fixture();
     f.quarantine_the_room(Class::Cut);
-    f.move_to_another_machine();
+    f.change_node_identity();
     f.pin("Run the tests first");
 
     assert_eq!(f.texts(), ["Run the tests first"]);

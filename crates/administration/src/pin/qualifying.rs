@@ -3,9 +3,9 @@
 //! What a quarantine excludes from a restore block depends on its class
 //! (SEC-12):
 //!
-//! - A widening one excludes each version its selector holds, those
+//! - A widening one excludes each version its selector matches, those
 //!   recorded after it included.
-//! - A cut one excludes the versions its selector held when it was
+//! - A cut one excludes the versions its selector matched when it was
 //!   recorded, but for the one each pin restored by. So no cut act removes
 //!   a version that restores, whatever it names and whatever another
 //!   process recorded meanwhile (OWN-11).
@@ -24,7 +24,7 @@ use std::collections::BTreeSet;
 use record::id::Seq;
 use store::Store;
 
-use super::{Pin, Version, intents_first, restores, take};
+use super::{Pin, Version, change, intents_first, restores};
 use crate::AdminError;
 use crate::act::{Class, Recorded, acts_in};
 use crate::node::Node;
@@ -47,15 +47,19 @@ pub fn qualifying(store: &Store, node: &Node, acts: &[Recorded]) -> Result<Vec<P
     ))
 }
 
-/// The pins of `qualifying` whose restoring version `selector` holds, in
-/// the writer of `seat`: a quarantine of it removes those versions from a
-/// restore block, so it is a widening act, and one that removes none a cut
-/// act (SEC-12).
+/// The pins of `qualifying`, whose acts are in `writer`, that restore by a
+/// version `selector` matches: a quarantine of it removes those versions
+/// from a restore block, so it is a widening act, and one that removes none
+/// a cut act (SEC-12).
 #[must_use]
-pub fn removed<'a>(qualifying: &'a [Pin], selector: &Selector, seat: &WriterFacts) -> Vec<&'a Pin> {
+pub fn removed_from_restore_block<'a>(
+    qualifying: &'a [Pin],
+    selector: &Selector,
+    writer: &WriterFacts,
+) -> Vec<&'a Pin> {
     qualifying
         .iter()
-        .filter(|p| selector.holds_act(seat, p.current))
+        .filter(|p| selector.matches_act(writer, p.current))
         .collect()
 }
 
@@ -80,25 +84,25 @@ fn replaced_seats_acts(store: &Store, node: &Node) -> Result<Vec<Recorded>, Admi
 struct InForce {
     selector: Selector,
     /// The versions a cut one excludes; none for a widening one, which
-    /// excludes each its selector holds.
+    /// excludes each its selector matches.
     only: Option<BTreeSet<Seq>>,
 }
 
 impl InForce {
-    /// Whether it excludes the version whose act is at `version` in the
-    /// writer of `seat`.
-    fn excludes(&self, seat: &WriterFacts, version: Seq) -> bool {
+    /// Whether it excludes the version whose act is at `version` in
+    /// `writer`.
+    fn excludes(&self, writer: &WriterFacts, version: Seq) -> bool {
         self.only.as_ref().map_or_else(
-            || self.selector.holds_act(seat, version),
+            || self.selector.matches_act(writer, version),
             |only| only.contains(&version),
         )
     }
 }
 
 /// The pins that qualify by `acts`, in the order they were recorded. The
-/// writer of `seat` holds the pins' acts; of another writer's, only the
-/// quarantines and their releases count.
-fn by_acts<'a>(acts: impl Iterator<Item = &'a Recorded>, seat: &WriterFacts) -> Vec<Pin> {
+/// pins' acts are in `writer`; of another writer's, only the quarantines
+/// and their releases count.
+fn by_acts<'a>(acts: impl Iterator<Item = &'a Recorded>, writer: &WriterFacts) -> Vec<Pin> {
     let mut pins: Vec<Pin> = Vec::new();
     let mut in_force: Vec<InForce> = Vec::new();
     for act in acts {
@@ -106,11 +110,11 @@ fn by_acts<'a>(acts: impl Iterator<Item = &'a Recorded>, seat: &WriterFacts) -> 
         match (act.name.as_str(), selector) {
             (quarantine::ADD, Some(selector)) => {
                 let only = (act.class != Class::Widening)
-                    .then(|| excluded_by_a_cut(&pins, &selector, &in_force, seat));
+                    .then(|| excluded_by_a_cut(&pins, &selector, &in_force, writer));
                 in_force.push(InForce { selector, only });
             }
             (quarantine::RELEASE, Some(selector)) => in_force.retain(|q| q.selector != selector),
-            _ if act.writer == seat.writer => take(&mut pins, act),
+            _ if act.writer == writer.writer => change(&mut pins, act),
             _ => {}
         }
     }
@@ -118,43 +122,43 @@ fn by_acts<'a>(acts: impl Iterator<Item = &'a Recorded>, seat: &WriterFacts) -> 
 
     pins.into_iter()
         .filter(|p| restores(&p.pin_type))
-        .filter_map(|p| restored(p, &in_force, seat))
+        .filter_map(|p| restored(p, &in_force, writer))
         .collect()
 }
 
 /// The versions of `pins` that a cut quarantine of `selector` excludes,
-/// recorded while `in_force` are: each it holds but the one its pin
+/// recorded while `in_force` are: each it matches but the one its pin
 /// restores by.
 fn excluded_by_a_cut(
     pins: &[Pin],
     selector: &Selector,
     in_force: &[InForce],
-    seat: &WriterFacts,
+    writer: &WriterFacts,
 ) -> BTreeSet<Seq> {
-    let held = |version: &Seq| selector.holds_act(seat, *version);
+    let matched = |version: &Seq| selector.matches_act(writer, *version);
 
     pins.iter()
-        .filter(|p| p.seqs().any(|v| held(&v)))
+        .filter(|p| p.seqs().any(|v| matched(&v)))
         .flat_map(|p| {
-            let spared = restoring(p, in_force, seat);
+            let spared = restoring(p, in_force, writer);
 
-            p.seqs().filter(held).filter(move |v| Some(*v) != spared)
+            p.seqs().filter(matched).filter(move |v| Some(*v) != spared)
         })
         .collect()
 }
 
 /// The version `pin` restores by: its newest that none of `in_force`
 /// excludes; none when they exclude each.
-fn restoring(pin: &Pin, in_force: &[InForce], seat: &WriterFacts) -> Option<Seq> {
+fn restoring(pin: &Pin, in_force: &[InForce], writer: &WriterFacts) -> Option<Seq> {
     pin.seqs()
         .rev()
-        .find(|version| !in_force.iter().any(|q| q.excludes(seat, *version)))
+        .find(|version| !in_force.iter().any(|q| q.excludes(writer, *version)))
 }
 
 /// `pin` as it stood at the version it restores by while `in_force` are,
 /// if it restores.
-fn restored(mut pin: Pin, in_force: &[InForce], seat: &WriterFacts) -> Option<Pin> {
-    let version = restoring(&pin, in_force, seat)?;
+fn restored(mut pin: Pin, in_force: &[InForce], writer: &WriterFacts) -> Option<Pin> {
+    let version = restoring(&pin, in_force, writer)?;
     while pin.current != version {
         let Version { seq, text } = pin.earlier.pop()?;
         (pin.current, pin.text) = (seq, text);

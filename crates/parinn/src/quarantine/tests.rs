@@ -182,8 +182,8 @@ fn classes(p: &Process) -> Vec<Value> {
         .collect()
 }
 
-/// SEC-12: the version a pin restores by decides, not that its selector
-/// holds a pin.
+/// SEC-12: the version a pin restores by decides, not that the selector
+/// matches one of its versions.
 #[test]
 fn a_quarantine_is_widening_when_it_removes_a_pin_version_from_a_restore_block() {
     let p = Process::new();
@@ -191,7 +191,7 @@ fn a_quarantine_is_widening_when_it_removes_a_pin_version_from_a_restore_block()
     done_in(&p, &["pin", "edit", &pin, "second words"]);
 
     done_in(&p, &["quarantine", "add", "--range", &pin]);
-    assert_eq!(classes(&p), ["cut"], "a superseded version");
+    assert_eq!(classes(&p), ["cut"], "an earlier version");
     let every_act = ["quarantine", "add", "--provenance", "operator"];
     done_in(&p, &every_act);
     assert_eq!(classes(&p), ["cut", "widening"]);
@@ -224,7 +224,7 @@ fn said_of_pins(p: &Process, args: &[&str]) -> Vec<String> {
 /// PIN-10: `parinn pin list` names a pin by its first version's address
 /// alone, so these lines are where a principal finds another version's.
 #[test]
-fn an_add_or_release_says_by_which_version_each_pin_it_holds_restores_now() {
+fn an_add_or_release_says_by_which_version_each_pin_it_covers_restores_now() {
     let p = Process::new();
     let pin = pinned(&p, "first words");
     done_in(&p, &["pin", "edit", &pin, "second words"]);
@@ -247,7 +247,7 @@ fn an_add_or_release_says_by_which_version_each_pin_it_holds_restores_now() {
 }
 
 #[test]
-fn an_add_says_nothing_of_a_pin_it_does_not_hold_or_that_did_not_restore() {
+fn an_add_says_nothing_of_a_pin_it_does_not_cover_or_that_did_not_restore() {
     let p = Process::new();
     let (first, second) = (pinned(&p, "one"), pinned(&p, "two"));
     done_in(&p, &["pin", "add", "--type", "fact", "three"]);

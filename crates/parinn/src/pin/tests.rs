@@ -697,7 +697,7 @@ fn a_listing_names_the_version_a_pin_qualifies_by_and_shows_no_quarantined_text(
     shown("qualifying: two", Some(2), [None, Some("two")]);
 }
 
-/// SEC-12: a version recorded after a cut quarantine that holds it still
+/// SEC-12: a version recorded after a cut quarantine that covers it still
 /// restores, though recall leaves it out.
 #[test]
 fn a_listing_says_a_pin_qualifies_by_a_version_recall_leaves_out() {

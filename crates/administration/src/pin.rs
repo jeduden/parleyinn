@@ -17,7 +17,7 @@ use crate::AdminError;
 use crate::act::Recorded;
 use crate::node::Node;
 
-pub use qualifying::{qualifying, removed};
+pub use qualifying::{qualifying, removed_from_restore_block};
 
 /// The act's name in the record.
 pub const ADD: &str = "pin_add";
@@ -149,40 +149,44 @@ pub struct Version {
 }
 
 /// A pin as the record holds it: the act that added it, its room, its
-/// pin type, its pin priority, its newest version and every earlier one,
-/// each verbatim.
+/// pin type, its pin priority, the version it stands at and every earlier
+/// one, each verbatim.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pin {
     /// The writer of the act that added it: with `seq`, its id.
     pub writer: WriterId,
     pub seq: Seq,
-    /// The seq of the act that holds its newest version's text: `seq`
-    /// until an edit.
+    /// The seq of the act that holds the text of the version it stands at:
+    /// its newest, or, in a pin [`qualifying()`] returns, the one it
+    /// restores by.
     pub current: Seq,
     pub room: String,
     pub pin_type: String,
     pub priority: u64,
+    /// The text of the version it stands at.
     pub text: String,
-    /// The versions before the newest one, version 1 first.
+    /// The versions before that one, version 1 first.
     pub earlier: Vec<Version>,
 }
 
 impl Pin {
-    /// The text of each of its versions, version 1 first.
+    /// The text of each of its versions up to the one it stands at,
+    /// version 1 first.
     pub fn versions(&self) -> impl Iterator<Item = &str> {
         let earlier = self.earlier.iter().map(|v| v.text.as_str());
 
         earlier.chain(std::iter::once(self.text.as_str()))
     }
 
-    /// The seq of the act of each of its versions, version 1 first.
+    /// The seq of the act of each of its versions up to the one it stands
+    /// at, version 1 first.
     pub fn seqs(&self) -> impl DoubleEndedIterator<Item = Seq> {
         let earlier = self.earlier.iter().map(|v| v.seq);
 
         earlier.chain(std::iter::once(self.current))
     }
 
-    /// The number of its newest version.
+    /// The number of the version it stands at.
     #[must_use]
     pub fn version(&self) -> usize {
         self.earlier.len() + 1
@@ -242,7 +246,7 @@ pub fn declared(settings: &serde_json::Value) -> Vec<Declared> {
 pub fn pins(acts: &[Recorded]) -> Vec<Pin> {
     let mut pins: Vec<Pin> = Vec::new();
     for act in acts {
-        take(&mut pins, act);
+        change(&mut pins, act);
     }
     intents_first(&mut pins);
 
@@ -250,7 +254,7 @@ pub fn pins(acts: &[Recorded]) -> Vec<Pin> {
 }
 
 /// Changes `pins` as `act` changes the pin list.
-fn take(pins: &mut Vec<Pin>, act: &Recorded) {
+fn change(pins: &mut Vec<Pin>, act: &Recorded) {
     match act.name.as_str() {
         ADD => add(pins, act),
         EDIT => edit(pins, act),

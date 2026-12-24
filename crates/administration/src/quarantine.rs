@@ -4,11 +4,11 @@
 //! principal act, an `operator` event in this node's device seat naming
 //! its selector, the principal's stated reason and its class; its release
 //! is another. The quarantine set is a function of those acts alone
-//! (I10): an event is quarantined while an added selector holds it that
+//! (I10): an event is quarantined while an added selector matches it that
 //! no release has taken back, one recorded after the act included.
 //!
 //! From a restore block a quarantine excludes a pin version by its class
-//! too: a widening one each version its selector holds, a cut one none
+//! too: a widening one each version its selector matches, a cut one none
 //! that restored when it was recorded or was recorded after it (SEC-12,
 //! [`pin::qualifying()`](crate::pin::qualifying())).
 //!
@@ -368,10 +368,10 @@ impl Selector {
         }
     }
 
-    /// Whether the selector holds the principal act at `seq` in `writer`:
+    /// Whether the selector matches the principal act at `seq` in `writer`:
     /// an `operator` event with no transcript timestamp and no flag.
     #[must_use]
-    pub fn holds_act(&self, writer: &WriterFacts, seq: Seq) -> bool {
+    pub fn matches_act(&self, writer: &WriterFacts, seq: Seq) -> bool {
         self.holds(
             writer,
             &EventFacts {

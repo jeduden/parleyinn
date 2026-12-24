@@ -181,7 +181,7 @@ fn change(
     }
 }
 
-/// Takes the act and says what it did, to the pins it holds included.
+/// Takes the act and says what it did, to the pins it covers included.
 fn changed(
     ctx: &Context,
     op: &'static str,
@@ -195,11 +195,11 @@ fn changed(
     if !add && !holds(&taking, &selector).map_err(plain)? {
         return Err(plain("no quarantine holds that selector"));
     }
-    let seat = WriterFacts::of_device_seat(&taking.node);
+    let writer = WriterFacts::of_device_seat(&taking.node);
     let before = Pins::of(&taking).map_err(plain)?;
     // A release removes nothing from a restore block.
     let removed = if add {
-        pin::removed(&before.qualifying, &selector, &seat)
+        pin::removed_from_restore_block(&before.qualifying, &selector, &writer)
     } else {
         Vec::new()
     };
@@ -237,16 +237,16 @@ fn changed(
     let now = Pins::of(&taking).map_err(|e| recorded_but("the pins cannot be read", e))?;
     let said = if add { "quarantined" } else { "released" };
     let mut lines = vec![format!("{said} {}; act {address}", selector.describe())];
-    lines.extend(effects(&before, &now, &selector, &seat));
+    lines.extend(effects(&before, &now, &selector, &writer));
 
     Ok(lines.join("\n"))
 }
 
-/// A line for each pin on the pin list with a version `selector` holds:
+/// A line for each pin on the pin list with a version `selector` matches:
 /// by which version it restores `now`, with the address of that version's
 /// act, or that it no longer restores. A pin that did not restore `before`
 /// the act either, one of a type that does not restore included, gets none.
-fn effects(before: &Pins, now: &Pins, selector: &Selector, seat: &WriterFacts) -> Vec<String> {
+fn effects(before: &Pins, now: &Pins, selector: &Selector, writer: &WriterFacts) -> Vec<String> {
     let line = |listed: &Pin| {
         let address = Address::new(listed.writer, listed.seq);
 
@@ -264,7 +264,7 @@ fn effects(before: &Pins, now: &Pins, selector: &Selector, seat: &WriterFacts) -
 
     now.listed
         .iter()
-        .filter(|p| p.seqs().any(|v| selector.holds_act(seat, v)))
+        .filter(|p| p.seqs().any(|v| selector.matches_act(writer, v)))
         .filter_map(line)
         .collect()
 }

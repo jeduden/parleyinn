@@ -498,7 +498,7 @@ fn a_quarantine_changes_no_origin() {
     );
 }
 
-/// One selector of each kind, each holding the act at `act`, then one of
+/// One selector of each kind, each matching the act at `act`, then one of
 /// each kind that does not.
 fn selectors_for_an_act(at: &WriterFacts, act: Seq) -> [Vec<Selector>; 2] {
     let range = |writer, first, last| Selector::Range {
@@ -531,25 +531,25 @@ fn selectors_for_an_act(at: &WriterFacts, act: Seq) -> [Vec<Selector>; 2] {
 }
 
 #[test]
-fn an_act_is_held_as_an_operator_event_with_no_transcript_timestamp_and_no_flag() {
+fn an_act_is_matched_as_an_operator_event_with_no_transcript_timestamp_and_no_flag() {
     let device = WriterFacts {
         run: None,
         ..facts()
     };
-    let [held, spared] = selectors_for_an_act(&device, seq(4));
+    let [matching, others] = selectors_for_an_act(&device, seq(4));
 
-    for selector in held {
-        assert!(selector.holds_act(&device, seq(4)), "{selector:?}");
+    for selector in matching {
+        assert!(selector.matches_act(&device, seq(4)), "{selector:?}");
     }
-    for selector in spared {
-        assert!(!selector.holds_act(&device, seq(4)), "{selector:?}");
+    for selector in others {
+        assert!(!selector.matches_act(&device, seq(4)), "{selector:?}");
     }
 }
 
-/// What a selector holds of the principal's acts is one question, whether
+/// What a selector matches of the principal's acts is one question, whether
 /// recall asks it of the record or a restore block of the acts it read.
 #[test]
-fn a_selector_holds_an_act_exactly_when_recall_finds_it_quarantined() {
+fn a_selector_matches_an_act_exactly_when_recall_finds_it_quarantined() {
     let mut f = fixture();
     let device = WriterFacts::of_device_seat(&f.node);
     let act = record(&mut f.store, &f.node, &Act::CaptureOff, &mut OsEntropy).unwrap();
@@ -565,7 +565,7 @@ fn a_selector_holds_an_act_exactly_when_recall_finds_it_quarantined() {
 
         assert_eq!(
             quarantined,
-            selector.holds_act(&device, act.seq),
+            selector.matches_act(&device, act.seq),
             "{selector:?}"
         );
         f.act(&Act::QuarantineRelease { selector });
