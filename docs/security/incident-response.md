@@ -92,8 +92,12 @@ Ask the node's principal to run these at a terminal on each node that
 holds the writer's log.
 
 1. `parinn quarantine add <selector> --reason <text>` takes the events
-   out of recall and keeps the record. `--run`, `--range` and
-   `--since` are the usual selectors.
+   out of recall and keeps the record (SEC-12). The executable takes one
+   selector: `--run <run>`, `--range <range>`, `--writer <writer>`,
+   `--author <seat>`, `--room <room>`, `--provenance <class>`, `--flag
+   <flag>` or `--since <time>`, a time such as `2026-01-01T00:00:00Z`
+   (test:
+   `the_command_line_names_a_verb_one_selector_and_a_reason`).
 2. For a secret, rotate it at its issuer first. Then `parinn purge
    <scope>` erases the stored copy. It cannot be undone, and on an SSD
    physical erasure is not guaranteed.
