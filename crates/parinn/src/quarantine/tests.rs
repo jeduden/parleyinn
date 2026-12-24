@@ -5,7 +5,7 @@ use store::Store;
 
 use super::*;
 use crate::tests::unread_acts::{lose_payloads, with_a_large_act};
-use crate::tests::{DEV, Process, audited};
+use crate::tests::{DEV, Process, audited, break_the_audit_log};
 use crate::{EXIT_FAILURE, EXIT_OK, EXIT_USAGE};
 
 const LINES: &str = "one\ntwo\nthree\n";
@@ -487,17 +487,44 @@ fn a_list_and_an_act_in_a_home_of_a_newer_store_fail_saying_why() {
     }
 }
 
+/// I6: what fails once the act is recorded does not read as an act that
+/// was not taken.
 #[test]
-fn a_failure_after_the_act_is_recorded_says_that_it_is() {
-    let failed = recorded_but("the audit log took no note of it", "the disk is full");
-    let Failure::Plain(why) = failed else {
-        panic!("a plain failure");
-    };
+fn a_quarantine_the_audit_log_took_no_note_of_is_said_to_be_recorded() {
+    let p = Process::new();
+    let pin = pinned(&p, "one");
+    done_in(&p, &["quarantine", "add", "--run", "r-1"]);
+    break_the_audit_log(&p);
 
-    assert_eq!(
-        why,
-        "the act is recorded, but the audit log took no note of it: the disk is full"
-    );
+    let (code, out, err) = p.invoke(&["quarantine", "add", "--range", &pin], &DEV);
+
+    assert_eq!((code, out.as_str()), (EXIT_FAILURE, ""));
+    let said = "parinn quarantine add: the act is recorded, but the audit log took no note of it: ";
+    assert!(err.starts_with(said), "{err}");
+    assert_eq!(classes(&p), ["cut", "widening"], "it is in the record");
+}
+
+#[test]
+fn a_quarantine_after_which_the_pins_do_not_read_is_said_to_be_recorded() {
+    let p = Process::new();
+    let pin = pinned(&p, "one");
+    let conn = rusqlite::Connection::open(p.parinn_home().join("store.db")).unwrap();
+    conn.execute_batch(
+        "CREATE TRIGGER damage AFTER INSERT ON events \
+         WHEN NEW.content LIKE '%quarantine_add%' BEGIN \
+         UPDATE events SET content = CAST(x'FF' AS TEXT) \
+         WHERE kind = 'principal_act' AND seq < NEW.seq; END;",
+    )
+    .unwrap();
+
+    let (code, out, err) = p.invoke(&["quarantine", "add", "--range", &pin], &DEV);
+
+    assert_eq!((code, out.as_str()), (EXIT_FAILURE, ""));
+    let said = "parinn quarantine add: the act is recorded, but the pins cannot be read: ";
+    assert!(err.starts_with(said), "{err}");
+    let act = "SELECT count(*) FROM events WHERE content LIKE '%\"act\":\"quarantine_add\"%'";
+    let recorded: i64 = conn.query_row(act, [], |r| r.get(0)).unwrap();
+    assert_eq!(recorded, 1, "it is in the record");
 }
 
 /// I6: a quarantine set that cannot be read is no selector out of force.
