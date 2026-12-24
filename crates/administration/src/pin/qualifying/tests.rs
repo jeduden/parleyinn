@@ -388,8 +388,8 @@ impl Fixture {
 
         qualifying(&self.store, &self.node, &acts)
             .unwrap()
-            .into_iter()
-            .map(|p| p.text)
+            .iter()
+            .map(|p| p.text.clone())
             .collect()
     }
 }

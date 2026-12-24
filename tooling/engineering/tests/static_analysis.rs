@@ -71,7 +71,8 @@ fn derived_code_is_refused_a_clock_or_randomness_at_build_time() {
 /// (SEC-07, ENG-16).
 #[test]
 fn restore_content_is_built_from_trusted_text_alone() {
-    let problems = engineering::trusted_text::constructions(&checkout());
+    let mut problems = engineering::trusted_text::constructions(&checkout());
+    problems.extend(engineering::qualifying_pins::unguarded(&checkout()));
 
     assert!(problems.is_empty(), "{}", problems.join("\n"));
 }

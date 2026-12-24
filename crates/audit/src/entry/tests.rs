@@ -148,6 +148,7 @@ fn each_counter_of_the_mcp_server_has_its_name() {
         (Counter::RecallRefused, "recall_refused"),
         (Counter::RecallHitLeftOut, "recall_hit_left_out"),
         (Counter::PinCandidateRefused, "pin_candidate_refused"),
+        (Counter::PinsUnread, "pins_unread"),
         (Counter::InstallRefused, "install_refused"),
         (Counter::UninstallLeft, "uninstall_left"),
         (Counter::PurgeRefused, "purge_refused"),

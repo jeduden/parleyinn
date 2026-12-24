@@ -11,7 +11,8 @@
 //! refusal is fixed text, naming at most an address it parsed and
 //! renders anew (RCL-04).
 
-use administration::purge::{Reason, Tombstone as Recorded};
+use administration::purge::tombstone_writers::TombstoneWriters;
+use administration::purge::{Reason, Tombstone as Recorded, recorded};
 use administration::quarantine::Quarantine;
 use envelope::{
     Continuation, Envelope, Item, QuarantineMarker, Tombstone, TombstoneReason, tokens,
@@ -23,7 +24,7 @@ use store::{Stored, StoredSeat};
 
 use crate::cursor::Cursor;
 use crate::refusal::{Refusal, unread};
-use crate::scope::{self, Call, RecallScope};
+use crate::scope::{self, RecallScope};
 use crate::{Note, Served, Server, Unread};
 
 /// The most estimated model tokens one call returns (RCL-03).
@@ -132,13 +133,7 @@ impl Server {
         if let Some(cursor) = cursor {
             arguments["cursor"] = serde_json::json!(cursor);
         }
-        let call = Call {
-            store: &self.store,
-            personal_room: self.personal_room,
-            run: None,
-        };
-        let scope = scope::resolve(&call, &arguments, None, self.no_run(PIN_LIST))
-            .map_err(|r| self.refusal(PIN_LIST, r))?;
+        let scope = self.scope_of(&arguments, None, PIN_LIST)?;
         let seat = self
             .store
             .seat(writer)
@@ -240,21 +235,20 @@ impl Server {
         asked: Asked,
     ) -> Result<Served, Refusal> {
         let writer = self.resolve_writer(asked.writer, tool)?;
-        let (scope, seat) = {
-            let call = Call {
-                store: &self.store,
-                personal_room: self.personal_room,
-                run,
-            };
-            let scope = scope::resolve(&call, arguments, asked.named, self.no_run(tool))
-                .map_err(|r| self.refusal(tool, r))?;
-            let seat = self
-                .store
-                .seat(writer)
-                .map_err(unread(Unread::RecordAtAddress))?
-                .ok_or(NO_SEAT)?;
-            (scope, seat)
+        // An address names its event alone (RCL-08): where any held room
+        // may be read, a call for the scope `room` that names none reads
+        // its writer's. No other call reads the seat before its scope is
+        // served, so none refused for its scope drops a failed read (I6).
+        let names_none = arguments["room"].is_null() && asked.named.is_none();
+        let named = if self.any_held_room && names_none && arguments["scope"] == "room" {
+            Some(self.seat_at(writer)?.room)
+        } else {
+            asked.named
         };
+        let no_run = self.no_run(tool);
+        let scope = scope::resolve(&self.calling(run), arguments, named, no_run)
+            .map_err(|r| self.refusal(tool, r))?;
+        let seat = self.seat_at(writer)?;
         if !scope.covers(writer, seat.room) {
             self.notes.borrow_mut().push(Note::ScopeRefused(tool));
             return Err(match scope.name {
@@ -273,6 +267,14 @@ impl Server {
             envelope,
             scope: Some(scope.name),
         })
+    }
+
+    /// The seat of `writer`, whose event an address names.
+    fn seat_at(&self, writer: WriterId) -> Result<StoredSeat, Refusal> {
+        self.store
+            .seat(writer)
+            .map_err(unread(Unread::RecordAtAddress))?
+            .ok_or_else(|| NO_SEAT.into())
     }
 
     /// The writer a range names, by id or by label.
@@ -393,7 +395,9 @@ struct Reading<'a> {
     seat: &'a StoredSeat,
     keys: administration::origin::KeySet,
     quarantine: Quarantine<'a>,
-    purged: Vec<Recorded>,
+    /// The tombstones an erased event is held against, read when the
+    /// first one is met: no other event needs them.
+    purged: Option<Vec<Recorded>>,
     budget: Budget,
     items: Vec<Item>,
     marks: Marks,
@@ -413,8 +417,7 @@ impl<'a> Reading<'a> {
                 .map_err(unread(Unread::Record))?,
             quarantine: Quarantine::load(&server.store, server.personal_room)
                 .map_err(unread(Unread::QuarantineSet))?,
-            purged: administration::purge::recorded(&server.store, server.personal_room)
-                .map_err(unread(Unread::Record))?,
+            purged: None,
             budget: Budget::new(),
             items: Vec::new(),
             marks: Marks::new(seat, label),
@@ -443,12 +446,17 @@ impl<'a> Reading<'a> {
     /// Reads `stored`, its content from the character `offset` on.
     fn step(&mut self, server: &Server, stored: &Stored, offset: usize) -> Result<Step, Refusal> {
         let address = stored.link.header.address;
-        let reason = held_back(stored, &self.purged, &self.quarantine)
-            .map_err(unread(Unread::RecordAtAddress))?;
+        if erased(stored) && self.purged.is_none() {
+            let read = tombstones(server, self.seat);
+            self.purged = Some(read.map_err(unread(Unread::RecordAtAddress))?);
+        }
+        let purged = self.purged.as_deref().unwrap_or_default();
+        let reason =
+            held_back(stored, purged, &self.quarantine).map_err(unread(Unread::RecordAtAddress))?;
         if reason.is_none() && erased(stored) {
-            // Content gone with no tombstone is a loss, not a purge.
+            // Content gone that no tombstone explains is a loss, not a purge.
             return Err(Refusal::Text(format!(
-                "the content at {} was removed, and no tombstone records it: run parinn verify",
+                "the content at {} was removed, and no tombstone explains it: run parinn verify",
                 address.full(&self.seat.room)
             )));
         }
@@ -475,6 +483,17 @@ impl<'a> Reading<'a> {
 
         Ok(Step::Went)
     }
+}
+
+/// The tombstones that can say why content of the writer of `seat` is
+/// gone (RCL-06), by the rule `parinn verify` asks too.
+fn tombstones(
+    server: &Server,
+    seat: &StoredSeat,
+) -> Result<Vec<Recorded>, administration::AdminError> {
+    let writers = TombstoneWriters::load(&server.store, &server.device_key)?;
+
+    recorded(&server.store, writers.of(seat))
 }
 
 /// Whether a purge erased the event's content: all of it is gone.

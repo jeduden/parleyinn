@@ -9,6 +9,7 @@ use testkit::TempDir;
 
 mod candidate_calls;
 mod erasure_calls;
+mod held_rooms;
 mod recall_calls;
 mod recall_scopes;
 mod search_calls;
@@ -474,7 +475,7 @@ fn an_event_whose_content_was_removed_without_a_tombstone_is_a_loss_and_says_so(
     assert_eq!(
         refusal(&result),
         format!(
-            "the content at parinn:room/{}/w/{}/1 was removed, and no tombstone records it: run parinn verify",
+            "the content at parinn:room/{}/w/{}/1 was removed, and no tombstone explains it: run parinn verify",
             f.ingested.room, f.ingested.writer
         )
     );
@@ -547,37 +548,9 @@ fn foreign_seat(
     certifying: &key::signing::DeviceKey,
     room: record::id::RoomId,
 ) -> record::id::WriterId {
-    let seat = key::signing::SeatKey::mint(&mut OsEntropy).unwrap();
-    let cert = key::certificate::SeatCertificate::issue(
-        certifying,
-        &seat,
-        room,
-        key::certificate::SeatKind::Run,
-        false,
-    )
-    .unwrap();
-    let record = store::StoredSeat {
-        writer: cert.writer_id(),
-        seat: cert.seat_id(),
-        room,
-        certificate: cert.to_value(),
-    };
-    let mut store = Store::open(&f.home.store()).unwrap();
-    store
-        .add_seat_and_append(
-            &record,
-            record.writer,
-            &[store::NewEvent {
-                kind: record::event::EventKind::UnparsedLine,
-                provenance: record::event::Provenance::Unparsed,
-                content: json!({"line": 1, "text": "x"}),
-                commitment_key: record::commitment::CommitmentKey::from_bytes([1; 32]),
-                transcript_timestamp: None,
-            }],
-        )
-        .unwrap();
+    let run = key::certificate::SeatKind::Run;
 
-    record.writer
+    held_rooms::seated(f, certifying, room, run, &[held_rooms::line("x")])
 }
 
 #[test]

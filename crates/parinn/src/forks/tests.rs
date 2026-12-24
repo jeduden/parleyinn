@@ -95,16 +95,25 @@ fn a_fork_is_refused_counted_and_audited_naming_the_writer_and_range() {
 }
 
 #[test]
-fn a_fork_refused_again_is_not_audited_again() {
+fn a_fork_refused_again_is_audited_and_counted_again_and_recorded_once() {
     let dir = TempDir::new().unwrap();
     let (home, copy) = home_and_a_disagreeing_copy(&dir, 2, 2);
     let audit = |o: &Occurrence| Log::new(home.audit()).append(o, NOW).is_ok();
-    refuse(&home, &copy, "restore", &mut { audit }).unwrap();
+    let first = refuse(&home, &copy, "restore", &mut { audit }).unwrap();
 
     let again = refuse(&home, &copy, "restore", &mut { audit }).unwrap();
 
-    assert_eq!(again.forks, vec![]);
-    assert_eq!(entries(&home).len(), 1);
+    assert_eq!(again, first);
+    assert_eq!(first.forks.len(), 1);
+    let seen = entries(&home);
+    assert_eq!(seen.len(), 2);
+    assert_eq!(seen[1].detail, seen[0].detail);
+    assert!(
+        seen.iter()
+            .all(|e| e.counter.as_deref() == Some("fork_conflict"))
+    );
+    let store = Store::open(&home.store()).unwrap();
+    assert_eq!(store.refused_forks().unwrap(), first.forks);
 }
 
 #[test]

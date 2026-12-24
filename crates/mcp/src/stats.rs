@@ -15,8 +15,8 @@ use crate::{Served, Server, Unread};
 const BAD_TIER: &str = "the tier is not a short word";
 
 /// `arguments` with the scope `room` when they name none and the server
-/// serves no run: its personal room is all it can serve. The server
-/// chose that scope, not the caller, so it is not noted as an extension.
+/// serves no run: a call with no run is served in no other scope. The
+/// server chose it, not the caller, so it is not noted as an extension.
 fn unbound_default(mut arguments: Value, run: Option<&str>) -> (Value, bool) {
     let chosen = run.is_none() && arguments["scope"].is_null();
     if chosen {

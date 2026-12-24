@@ -21,6 +21,7 @@
 //! stay in force.
 
 use std::collections::BTreeSet;
+use std::ops::Deref;
 
 use record::id::Seq;
 use store::Store;
@@ -31,6 +32,27 @@ use crate::act::{Class, Recorded, acts_in};
 use crate::node::Node;
 use crate::quarantine::{self, Selector, WriterFacts};
 
+/// Qualifying pins (PIN-06, PIN-10), what a restore block takes its pins
+/// from (INJ-03). They read as a slice of pins and cannot change. Only
+/// [`qualifying()`] makes one that holds a pin, so no pin list stands in
+/// for them; the default holds none.
+///
+/// ```compile_fail,E0423
+/// use administration::pin::QualifyingPins;
+///
+/// let made = QualifyingPins(Vec::new());
+/// ```
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct QualifyingPins(Vec<Pin>);
+
+impl Deref for QualifyingPins {
+    type Target = [Pin];
+
+    fn deref(&self) -> &[Pin] {
+        &self.0
+    }
+}
+
 /// The pins of `node` that qualify, in the pin list's order, each as it
 /// stood at the version it restores by; its `earlier` ones may be
 /// quarantined. `acts` are the principal acts of `node`'s device seat
@@ -39,13 +61,17 @@ use crate::quarantine::{self, Selector, WriterFacts};
 /// # Errors
 ///
 /// Fails when the store does.
-pub fn qualifying(store: &Store, node: &Node, acts: &[Recorded]) -> Result<Vec<Pin>, AdminError> {
+pub fn qualifying(
+    store: &Store,
+    node: &Node,
+    acts: &[Recorded],
+) -> Result<QualifyingPins, AdminError> {
     let before = replaced_seats_acts(store, node)?;
 
-    Ok(by_acts(
+    Ok(QualifyingPins(by_acts(
         before.iter().chain(acts),
         &WriterFacts::of_device_seat(node),
-    ))
+    )))
 }
 
 /// The pins of `qualifying`, whose acts are in `writer`, that restore by a

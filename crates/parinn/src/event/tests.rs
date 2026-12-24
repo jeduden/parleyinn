@@ -2,6 +2,8 @@ use super::*;
 use crate::tests::{DEV, Process, audited, junk_store, owner_only_dirs};
 use administration::home::Home;
 
+mod held_rooms;
+
 fn args(words: &[&str]) -> impl Iterator<Item = String> {
     words
         .iter()

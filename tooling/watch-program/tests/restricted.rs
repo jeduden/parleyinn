@@ -12,21 +12,13 @@ mod support;
 use std::fs;
 
 use serde_json::Value;
-use support::{Watched, World};
-
-/// Watches `script`, keeps its file-access report to restrict to and removes it.
-fn listed(world: &World, script: &str) -> Value {
-    let watched = world.watch(&["sh", "-c", script]);
-    assert_eq!(watched.status, Some(0), "{watched:?}");
-    fs::write(world.path("earlier.json"), watched.report.to_string()).unwrap();
-    fs::remove_file(world.path("report.json")).unwrap();
-    watched.report
-}
+use support::{Watched, World, ended, listed};
 
 /// Leaves the opened file `name` out of the `watched` report to restrict to.
 fn leave_out(world: &World, watched: &Value, name: &str) {
     let mut short = watched.clone();
-    short["opened"].as_object_mut().unwrap().remove(name);
+    let left_out = short["opened"].as_object_mut().unwrap().remove(name);
+    assert!(left_out.is_some(), "{name} was not opened: {watched}");
     fs::write(world.path("earlier.json"), short.to_string()).unwrap();
 }
 
@@ -80,11 +72,9 @@ fn leaving_out_any_file_of_the_checkout_fails_the_check() {
 }
 
 #[test]
-fn a_file_read_only_through_proc_is_refused() {
+fn a_file_read_only_through_proc_is_refused_unless_the_input_list_names_it() {
     let world = World::new();
     let file = world.checkout().join("data/open.txt").display().to_string();
-    // Both lead the check there. The watch program runs in this process,
-    // outside the checkout, so only the second leads it there too.
     let names = [
         "/proc/self/cwd/data/open.txt".to_owned(),
         format!("/proc/self/root{file}"),
@@ -92,6 +82,12 @@ fn a_file_read_only_through_proc_is_refused() {
     for name in names {
         let script = format!("cat '{name}' >/dev/null");
         let watched = listed(&world, &script);
+
+        let report = restricted(&world, &script);
+
+        assert_eq!(report.status, Some(0), "{name}: {report:?}");
+        assert_eq!(report.reasons(), Vec::<String>::new(), "{name}");
+
         leave_out(&world, &watched, &file);
 
         let report = restricted(&world, &script);
@@ -180,20 +176,20 @@ fn a_check_that_changes_a_file_of_its_input_list_is_not_stored() {
 #[test]
 fn a_process_left_behind_is_stopped_and_not_stored() {
     let world = World::new();
-    // An input list that can start `sleep`.
+    // An input list that names `sleep`.
     listed(&world, "sleep 0");
 
-    leaves_behind(&world, "sleep 60");
+    leaves_behind(&world, "sleep 300");
 }
 
 /// Names itself with a byte that is not UTF-8. Given an argument, it then
-/// waits, for a minute at most.
+/// waits, for five minutes at most.
 const NAMES_ITSELF: &str = r#"
 #include <sys/prctl.h>
 #include <unistd.h>
 int main(int c,char**v){
   prctl(PR_SET_NAME,"\377");
-  if(c>1){alarm(60);pause();}
+  if(c>1){alarm(300);pause();}
   return 0;}
 "#;
 
@@ -217,19 +213,6 @@ fn leaves_behind(world: &World, start: &str) {
     assert_eq!(report.reasons(), ["process-left-behind"]);
     let pid = fs::read_to_string(world.checkout().join("data/pid")).unwrap();
     assert!(ended(pid.trim()), "{pid} still runs");
-}
-
-/// Whether the process `pid` ends within a few seconds: the kill that
-/// stopped it is not waited for.
-fn ended(pid: &str) -> bool {
-    (0..300).any(|_| {
-        let stat = fs::read(format!("/proc/{pid}/stat")).unwrap_or_default();
-        let gone = stat.is_empty() || String::from_utf8_lossy(&stat).contains(") Z ");
-        if !gone {
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
-        gone
-    })
 }
 
 #[test]

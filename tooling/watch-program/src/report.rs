@@ -88,6 +88,8 @@ pub enum Kind {
 pub struct Found {
     pub kind: Kind,
     pub mode: Option<u32>,
+    /// A file's size, unless the report holds its digest.
+    pub size: Option<u64>,
     pub target: Option<String>,
 }
 
