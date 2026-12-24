@@ -5,9 +5,10 @@
 
 use std::path::PathBuf;
 
-use administration::act::{Recorded, accepted_settings, acts};
+use administration::act::{Recorded, accepted_settings, acts, capture_is_on, capture_is_on_in};
 use administration::home::Home;
 use administration::node::Node;
+use administration::origin::is_device_seat;
 use audit::entry::{Counter, Kind, Occurrence};
 use configuration::key::{Kind as ValueKind, key};
 use configuration::layer::LayerValues;
@@ -68,6 +69,33 @@ pub(crate) fn acts_in(home: &Home, store: &Store) -> Result<Vec<Recorded>, Strin
     let node = Node::find(home, store).map_err(|e| e.to_string())?;
 
     acts(store, &node).map_err(|e| e.to_string())
+}
+
+/// The principal acts `store` holds, none when [`acts_in`] cannot read
+/// them, and whether capture is on by them (ADM-02). Without its device
+/// key, as once `parinn uninstall --remove device-key` ran, a home does
+/// not say which device seat is the node's current one, so any that last
+/// turned capture off keeps it off.
+pub(crate) fn acts_and_capture(home: &Home, store: &Store) -> (Vec<Recorded>, bool) {
+    match acts_in(home, store) {
+        Ok(acts) => {
+            let on = capture_is_on(&acts);
+            (acts, on)
+        }
+        Err(_) => (Vec::new(), on_by_every_device_seat(store)),
+    }
+}
+
+/// Whether no device seat of `store` last turned capture off. What does
+/// not read turns nothing off: the caller goes on, and what it holds next
+/// in that store fails counted (I6, I9).
+fn on_by_every_device_seat(store: &Store) -> bool {
+    store
+        .seats()
+        .unwrap_or_default()
+        .iter()
+        .filter(|seat| is_device_seat(seat))
+        .all(|seat| capture_is_on_in(store, seat.writer).unwrap_or(true))
 }
 
 /// The settings the last accepted configuration set, each still a

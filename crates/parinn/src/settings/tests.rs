@@ -257,3 +257,70 @@ fn recorded_acts_reports_a_store_whose_node_is_gone() {
     let (code, _, _) = p.invoke(&["doctor"], &DEV);
     assert_eq!(code, crate::EXIT_FAILURE);
 }
+
+/// What [`acts_and_capture`] reads of `p`'s home.
+fn capture_of(p: &Process) -> (Vec<Recorded>, bool) {
+    let home = p_home(p);
+    let store = Store::open(&home.store()).unwrap();
+
+    acts_and_capture(&home, &store)
+}
+
+/// ADM-02: the act `parinn uninstall` records turns capture off, also
+/// once it removed the device key, without which the acts do not read.
+#[test]
+fn capture_is_off_once_uninstall_turned_it_off_with_the_device_key_or_without() {
+    for (args, read) in [
+        (&["uninstall"][..], 1),
+        (&["uninstall", "--remove", "device-key"], 0),
+    ] {
+        let p = Process::new();
+        let (code, _, err) = p.invoke(args, &DEV);
+        assert_eq!(code, EXIT_OK, "{err}");
+
+        let (acts, on) = capture_of(&p);
+
+        assert_eq!((acts.len(), on), (read, false), "{args:?}");
+    }
+}
+
+/// No act turned it off: capture is on before the node's first start
+/// finished, after it, and once its device key is gone.
+#[test]
+fn capture_is_on_while_no_act_turned_it_off_with_the_device_key_or_without() {
+    let p = Process::new();
+    let home = p_home(&p);
+    home.create().unwrap();
+    drop(Store::open(&home.store()).unwrap());
+    assert_eq!(capture_of(&p), (Vec::new(), true));
+
+    p.invoke(&["counter", "ack"], &DEV);
+    let (acts, on) = capture_of(&p);
+    assert_eq!((acts.len(), on), (1, true));
+
+    std::fs::remove_file(p.parinn_home().join("keys/device.key")).unwrap();
+    assert_eq!(capture_of(&p), (Vec::new(), true));
+}
+
+/// I9, I6: what does not read turns nothing off, so a hook handler goes on
+/// and the store it cannot hold in fails counted.
+#[test]
+fn capture_counts_as_on_in_a_store_that_does_not_read() {
+    for table in ["seats", "events"] {
+        let p = Process::new();
+        p.invoke(&["uninstall", "--remove", "device-key"], &DEV);
+        let home = p_home(&p);
+        let store = Store::open(&home.store()).unwrap();
+        assert!(!acts_and_capture(&home, &store).1);
+        rusqlite::Connection::open(home.store())
+            .unwrap()
+            .execute_batch(&format!("DROP TABLE {table}"))
+            .unwrap();
+
+        assert_eq!(
+            acts_and_capture(&home, &store),
+            (Vec::new(), true),
+            "{table}"
+        );
+    }
+}

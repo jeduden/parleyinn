@@ -1,17 +1,30 @@
-//! What a hook handler settles in a store it opened, before it holds
-//! its own, and what it says of one that did not open.
+//! What a hook handler reads and settles in a store it opened, before it
+//! holds its own, and what it says of one that did not open.
 
 use std::time::Duration;
 
+use administration::act::Recorded;
 use administration::refused_segment;
 use hook::Hook;
 use key::random::OsEntropy;
 use store::{Store, StoreError};
 
 use super::{Recording, count_untaken, held_beside};
-use crate::refused_store;
+use crate::{refused_store, settings};
 
 impl Recording<'_> {
+    /// The principal acts `store` holds, which decide the settings in
+    /// force; none while they turn capture off, so that this handler holds
+    /// and audits nothing of its hook input (ADM-02). Before there is a
+    /// store no act turned it off.
+    pub(super) fn acts_while_capturing(&self, store: Option<&Store>) -> Option<Vec<Recorded>> {
+        let (acts, on) = store.map_or((Vec::new(), true), |store| {
+            settings::acts_and_capture(self.home, store)
+        });
+
+        on.then_some(acts)
+    }
+
     /// What an opened `store` is owed before this handler holds its own:
     /// held entries past their expiry are taken, untaken ones counted,
     /// and each refused segment recorded in the device seat (REC-21). A

@@ -12,6 +12,8 @@
 //! - A `SessionStart` hook observation is the harness session's session
 //!   binding; one no MCP server took within 30 s is counted, once, by the
 //!   next hook handler, `parinn status` or `parinn ingest`.
+//! - While capture is off a handler holds nothing of its hook input, and
+//!   still answers its restore block (ADM-02).
 //! - The handler's work runs on a thread of its own, holding only what
 //!   it owns, so the entry point answers within the hook budget whatever
 //!   the work waits on.
@@ -409,10 +411,9 @@ impl<'j> Recording<'j> {
             .then(|| Store::open(&self.home.store()).and_then(Store::without_checkpoint_on_close))
             .transpose()
             .map_err(|e| self.unopened(&e))?;
-        let acts = opened
-            .as_ref()
-            .map(|store| settings::acts_in(self.home, store).unwrap_or_default())
-            .unwrap_or_default();
+        let Some(acts) = self.acts_while_capturing(opened.as_ref()) else {
+            return Ok(());
+        };
         let in_force = settings::in_force_loaded(loaded, &acts);
         let settings = &in_force.resolved.settings;
         let patterns = extra_patterns(settings);

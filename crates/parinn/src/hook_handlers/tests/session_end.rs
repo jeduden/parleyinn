@@ -9,7 +9,7 @@ use super::*;
 
 /// A `SessionEnd` hook input of `session` in Claude Code 2.1.296's
 /// recorded shape.
-fn session_end(p: &Process, session: &str) -> String {
+pub(super) fn session_end(p: &Process, session: &str) -> String {
     json!({
         "session_id": session,
         "transcript_path": transcript_path(p, session),
