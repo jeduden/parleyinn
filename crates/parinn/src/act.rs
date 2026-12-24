@@ -494,8 +494,9 @@ fn withdraw(ctx: &Context, as_json: bool, stdout: &mut dyn Write, stderr: &mut d
 }
 
 /// `parinn capture on [--json]`: turns capture on again, a cut act, or
-/// records nothing while it is on already (ADM-02). §9.5's `off` and
-/// `pause` are not built: `parinn uninstall` turns capture off.
+/// records nothing while it is on already (ADM-02). It says that ingest
+/// also reads what the harness wrote while capture was off. §9.5's `off`
+/// and `pause` are not built: `parinn uninstall` turns capture off.
 pub(crate) fn capture(
     mut args: impl Iterator<Item = String>,
     ctx: &Context,
@@ -528,9 +529,9 @@ pub(crate) fn capture(
     };
     let line = match (as_json, address) {
         (true, a) => json!({"capture": "on", "act": a.map(|a| a.to_string())}).to_string(),
-        (false, Some(_)) => {
-            "capture is on: ingest resumes each transcript where it stopped".to_owned()
-        }
+        (false, Some(_)) => "capture is on: ingest resumes each transcript where it stopped, \
+                             and reads what was written meanwhile"
+            .to_owned(),
         (false, None) => "capture is on already".to_owned(),
     };
 

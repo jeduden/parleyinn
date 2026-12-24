@@ -600,7 +600,9 @@ fn capture_on_turns_capture_on_again_by_a_cut_act() {
         p.invoke(&["capture", "on"], &DEV),
         (
             EXIT_OK,
-            "capture is on: ingest resumes each transcript where it stopped\n".into(),
+            "capture is on: ingest resumes each transcript where it stopped, \
+             and reads what was written meanwhile\n"
+                .into(),
             String::new()
         )
     );
