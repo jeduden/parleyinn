@@ -1,11 +1,12 @@
 //! `parinn uninstall [--scope user] [--remove NAME|all] [--keep NAME]`
 //! (§9.5): at a terminal, shows each settings change it makes and that it
 //! turns capture off (I7), records the widening act turning capture off
-//! (OWN-11), then removes exactly the registrations `parinn install`
-//! added, lists every artifact ParleyInn wrote outside the store with an
-//! offer to remove it, removes the ones the principal named, and audits
-//! each it left (ADM-02). When ParleyInn refuses the act, nothing
-//! changes and the refusal names the harness's own plugin removal.
+//! (OWN-11), which the audit log notes, then removes exactly the
+//! registrations `parinn install` added, lists every artifact ParleyInn
+//! wrote outside the store with an offer to remove it, removes the ones
+//! the principal named, and audits each it left (ADM-02). When ParleyInn
+//! refuses the act, nothing changes and the refusal names the harness's
+//! own plugin removal.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -15,7 +16,7 @@ use audit::entry::{Counter, Kind, Occurrence};
 use serde_json::Value;
 
 use super::{Change, HOOKS, changes_by, diffs, hook_entry, object};
-use crate::act::{CAPTURE_OFF, Taking, at_terminal};
+use crate::act::{CAPTURE_OFF, Taking, at_terminal, note};
 use crate::{Context, EXIT_FAILURE, EXIT_OK, EXIT_USAGE, failed, written};
 
 const OP: &str = "uninstall";
@@ -200,11 +201,15 @@ fn run(
     taking
         .take(ctx, OP, &Act::CaptureOff, stderr)
         .map_err(|code| plugin_removal(code, stderr))?;
+    // The act stands without its note, so uninstall goes on, and fails at
+    // its end (I6).
+    let noted =
+        note(ctx, OP, "capture turned off").map_or_else(|e| failed(OP, &e, stderr), |()| EXIT_OK);
     super::apply_refusing(ctx, OP, &planned, stderr)?;
     let root = taking.home.root().to_path_buf();
     drop(taking);
 
-    Ok(report(ctx, &root, &planned, &choice, stdout, stderr))
+    Ok(report(ctx, &root, &planned, &choice, stdout, stderr).max(noted))
 }
 
 /// Shows the diff of each file `planned` changes, and that capture is

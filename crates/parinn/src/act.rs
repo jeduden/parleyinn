@@ -9,7 +9,7 @@ use std::io::Write;
 
 use administration::act::{
     self, Act, Class, FORGEABLE, Gate, OpenRisks, Recorded, Refusal, ResidualRisk,
-    accepted_settings, capture_is_on, open_residual_risks, permit, standing_risk_acceptance,
+    accepted_settings, capture_is_on_in, open_residual_risks, permit, standing_risk_acceptance,
 };
 use administration::home::Home;
 use administration::node::Node;
@@ -39,16 +39,24 @@ pub(crate) struct Taking {
     pub(crate) settings: InForce,
 }
 
+/// Opens the home, its store and its node, starting the node when it never
+/// has. A refused store is audited and counted (ADM-05).
+fn opened(ctx: &Context) -> Result<(Home, Store, Node), String> {
+    let home = ctx.home().map_err(|e| e.to_string())?;
+    home.create().map_err(|e| e.to_string())?;
+    let mut store = Store::open(&home.store())
+        .map(|store| store.with_transcripts(ingest::read::transcript))
+        .map_err(|e| refused_store::failure_text(ctx, "start", &e))?;
+    let node = crate::open_node(ctx, &home, &mut store, &mut std::io::sink())?;
+
+    Ok((home, store, node))
+}
+
 impl Taking {
-    /// Opens the home for an act, starting the node when it never has. A
-    /// refused store is audited and counted (ADM-05).
+    /// Opens the home for an act, with the acts it recorded and the
+    /// settings in force.
     pub(crate) fn open(ctx: &Context) -> Result<Self, String> {
-        let home = ctx.home().map_err(|e| e.to_string())?;
-        home.create().map_err(|e| e.to_string())?;
-        let mut store = Store::open(&home.store())
-            .map(|store| store.with_transcripts(ingest::read::transcript))
-            .map_err(|e| refused_store::failure_text(ctx, "start", &e))?;
-        let node = crate::open_node(ctx, &home, &mut store, &mut std::io::sink())?;
+        let (home, store, node) = opened(ctx)?;
         let acts = act::acts(&store, &node).map_err(|e| e.to_string())?;
         let settings = in_force(ctx, &home, &acts);
 
@@ -148,6 +156,19 @@ fn refused(
     }
 
     failed(operation, &why, stderr)
+}
+
+/// Notes in the audit log the act `operation` took, as `detail` names it.
+/// It is noted only once it is recorded, so the log never notes an act the
+/// record lacks.
+pub(crate) fn note(
+    ctx: &Context,
+    operation: &'static str,
+    detail: &'static str,
+) -> Result<(), String> {
+    ctx.audit(&Occurrence::PrincipalAct { operation, detail })
+        .map(drop)
+        .map_err(|e| format!("the act is recorded, but the audit log took no note of it: {e}"))
 }
 
 /// Refuses an act unless standard input and output are a terminal, the
@@ -493,10 +514,29 @@ fn withdraw(ctx: &Context, as_json: bool, stdout: &mut dyn Write, stderr: &mut d
     written(writeln!(stdout, "{line}"), stderr)
 }
 
+/// Records the act that turns capture on again and notes it in the audit
+/// log; none while capture is on already. A cut act needs only the terminal
+/// (OWN-12), so of the acts recorded this reads only those that turn
+/// capture off and on: the lost content of a large one (REC-09) does not
+/// keep capture off.
+fn turn_capture_on(ctx: &Context, operation: &'static str) -> Result<Option<Address>, String> {
+    let (_, mut store, node) = opened(ctx)?;
+    if capture_is_on_in(&store, node.device_writer()).map_err(|e| e.to_string())? {
+        return Ok(None);
+    }
+    let address = act::record(&mut store, &node, &Act::CaptureOn, &mut OsEntropy)
+        .map_err(|e| e.to_string())?;
+    note(ctx, operation, "capture turned on")?;
+
+    Ok(Some(address))
+}
+
 /// `parinn capture on [--json]`: turns capture on again, a cut act, or
-/// records nothing while it is on already (ADM-02). It says that ingest
-/// also reads what the harness wrote while capture was off. §9.5's `off`
-/// and `pause` are not built: `parinn uninstall` turns capture off.
+/// records nothing while it is on already (ADM-02). It says what reads the
+/// transcripts written while capture was off: the ingest of a harness
+/// session already running resumes, and one that started meanwhile, which
+/// left no session binding, waits for `parinn ingest`. §9.5's `off` and
+/// `pause` are not built: `parinn uninstall` turns capture off.
 pub(crate) fn capture(
     mut args: impl Iterator<Item = String>,
     ctx: &Context,
@@ -515,22 +555,15 @@ pub(crate) fn capture(
     if let Err(code) = at_terminal(ctx, OP, stderr) {
         return code;
     }
-    let mut taking = match Taking::open(ctx) {
-        Ok(t) => t,
+    let address = match turn_capture_on(ctx, OP) {
+        Ok(address) => address,
         Err(e) => return failed(OP, &e, stderr),
-    };
-    let address = if capture_is_on(&taking.acts) {
-        None
-    } else {
-        match taking.take(ctx, OP, &Act::CaptureOn, stderr) {
-            Ok(a) => Some(a),
-            Err(code) => return code,
-        }
     };
     let line = match (as_json, address) {
         (true, a) => json!({"capture": "on", "act": a.map(|a| a.to_string())}).to_string(),
         (false, Some(_)) => "capture is on: ingest resumes each transcript where it stopped, \
-                             and reads what was written meanwhile"
+                             and reads what was written meanwhile; parinn ingest --all reads \
+                             those of harness sessions that started meanwhile"
             .to_owned(),
         (false, None) => "capture is on already".to_owned(),
     };

@@ -759,6 +759,14 @@ pub(crate) fn owner_only_dirs(path: &std::path::Path) {
     builder.create(path).unwrap();
 }
 
+/// Makes `p`'s audit log take no entry from now on: a directory stands
+/// where its lock file does.
+pub(crate) fn refuse_audit(p: &Process) {
+    let lock = p.parinn_home().join("audit/lock");
+    let _ = std::fs::remove_file(&lock);
+    owner_only_dirs(&lock);
+}
+
 /// Writes a store file that is no database, readable by its owner alone
 /// so the store reads it rather than refuse its permissions (SEC-02).
 pub(crate) fn junk_store(p: &Process) {
