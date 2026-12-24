@@ -195,7 +195,11 @@ The envelope and limits of `landmark_list` come with phase 5.
   sessions' runs and of the device seats, each event once (NFR-05,
   NFR-15). It records a run end once two passes over the transcripts in a
   row find the very same one, so a subagent's last lines are in even when
-  they are read after its report.
+  they are read after its report. The first pass that fails to read a
+  transcript does not count.
+- A line's event past its source's first transcript generation says which
+  it is of (§8.2), so a run's lines keep their order when another writer
+  reads on in a rewritten transcript (REC-07).
 - LANE-14 now lists the tool call that supplied a turn's input.
 
 Left for later phases:
@@ -220,6 +224,9 @@ Left for later phases:
   the interim one, and keeps naming it unless the run gains an event: a
   second run end then follows, as when a stop hook of the harness makes
   the run go on past its turn end.
+- A transcript that goes on failing to read holds no run end back. Its
+  run's end then names an earlier event than the run's last, and lines
+  read later are closed only by a later end.
 - A purged line says nothing of other lines either. Without the turn end
   of a subagent that held a call run in the background, no span of its
   parent's run starts at its end; without its final background-end line,
