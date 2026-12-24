@@ -24,6 +24,10 @@ use crate::{Context, EXIT_FAILURE, EXIT_USAGE, failed, recall, written};
 const DEFAULT_TYPE: &str = "constraint";
 const DEFAULT_PRIORITY: u64 = 1;
 
+/// Why a second intent for a room is refused (LANE-35).
+pub(crate) const HAS_INTENT: &str =
+    "the room has an intent already: revise it with parinn pin edit";
+
 /// What `parinn pin add` was asked to add; no room means the personal one.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Add {
@@ -510,7 +514,7 @@ fn recall_listing(
 }
 
 /// Audits and counts a refused pin act as `detail` says, and exits `code`.
-fn rejected(
+pub(crate) fn rejected(
     ctx: &Context,
     operation: &'static str,
     detail: &'static str,
