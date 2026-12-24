@@ -594,6 +594,10 @@ pub fn inspect(
     for (name, there) in &accesses.names {
         inspector.name(name, *there);
     }
+    // An entry is made or removed only in a folder that is there.
+    for folder in &accesses.changed {
+        inspector.name(folder, Some(true));
+    }
     accesses.opened.iter().for_each(|p| inspector.opened(p));
     accesses.written.iter().for_each(|p| inspector.wrote(p));
     accesses.listed.iter().for_each(|p| inspector.listed(p));

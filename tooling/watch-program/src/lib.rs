@@ -23,7 +23,8 @@
 //! itself made or only wrote is no input of it, so `own` holds it apart:
 //! the files it `opened`, the `names` it looked up, and the entries it
 //! made in the `folders` it listed. Programs it built stay in `programs`,
-//! with no digest.
+//! with no digest. A folder it made or removed an entry in is one of the
+//! `names`.
 //!
 //! It refuses on doubt: a run that failed, was killed or timed out, left
 //! a process behind, was handed a descriptor above 2, bound, reached or

@@ -122,6 +122,20 @@ fn a_folder_the_check_wrote_into_is_no_changed_input() {
 }
 
 #[test]
+fn a_folder_the_check_made_a_file_in_is_an_input() {
+    let tree = Tree::new();
+    let mut accesses = Accesses::default();
+    accesses.outputs.insert(tree.write("w/d/new", "x"));
+    accesses.changed.insert(tree.at("w/d"));
+
+    let report = tree.inspect_since(accesses, (0, 0));
+
+    assert_eq!(report.names.keys().collect::<Vec<_>>(), [&tree.at("w/d")]);
+    assert_eq!(report.names[&tree.at("w/d")].kind, Kind::Folder);
+    assert_eq!(reasons(&report), []);
+}
+
+#[test]
 fn what_the_check_made_is_no_input() {
     let tree = Tree::new();
     let made = tree.write("w/target/deps/out", "x");
