@@ -86,6 +86,20 @@ fn creating_a_room_needs_a_terminal_and_is_audited_when_refused() {
 }
 
 #[test]
+fn a_refused_room_the_audit_log_takes_no_entry_of_says_so() {
+    let p = Process::new();
+    assert_eq!(p.invoke(&["pin", "list"], &DEV).0, EXIT_OK);
+    assert_eq!(p.invoke(&["room", "create", ""], &DEV).0, EXIT_USAGE);
+    crate::tests::break_the_audit_log(&p);
+
+    let (code, _, err) = p.invoke(&["room", "create", ""], &DEV);
+
+    assert_eq!(code, EXIT_USAGE);
+    let said = "parinn room create: refused: a room title is empty; audit it: ";
+    assert!(err.starts_with(said), "{err}");
+}
+
+#[test]
 fn a_title_the_bounds_or_redaction_refuse_is_not_stored() {
     let p = Process::new();
     let long = "a".repeat(1001);

@@ -13,6 +13,7 @@ use record::id::{Address, Seq};
 use serde_json::json;
 
 use crate::act::Taking;
+use crate::pin::also_unaudited;
 use crate::{Context, EXIT_FAILURE, EXIT_USAGE, failed, written};
 
 const OP: &str = "room create";
@@ -126,10 +127,7 @@ fn rejected(ctx: &Context, detail: &'static str, code: u8, stderr: &mut dyn Writ
         operation: OP,
         detail,
     };
-    let audited = ctx
-        .audit(&occurrence)
-        .map_err(|e| format!("; audit it: {e}"));
-    let also = audited.err().unwrap_or_default();
+    let also = also_unaudited(ctx.audit(&occurrence));
     let _ = writeln!(stderr, "parinn {OP}: refused: {detail}{also}");
 
     code

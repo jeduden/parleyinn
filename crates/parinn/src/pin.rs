@@ -642,7 +642,7 @@ fn recall_listing(
 
 /// What a message on stderr adds when the audit log did not take the entry
 /// of what it says; nothing when it did.
-fn also_unaudited<T>(audited: Result<T, Box<dyn std::error::Error>>) -> String {
+pub(crate) fn also_unaudited<T>(audited: Result<T, Box<dyn std::error::Error>>) -> String {
     let unaudited = audited.err().map(|e| format!("; audit it: {e}"));
 
     unaudited.unwrap_or_default()
