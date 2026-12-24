@@ -51,9 +51,8 @@ GREEN. The derivation, the restore builder's input, the class and the verbs.
 Gate. A named end-to-end test: a quarantined pin leaves the restore block
 until its release; fmt, clippy and `mdsmith check .` pass.
 
-Closed since: the benchmark `hook_session_start_restore_block` times the build
-of a restore block (ENG-15), and the restore builder takes only the sealed
-`QualifyingPins`, with two drift cases (INJ-03, ENG-27).
+Closed since: the restore block has its own benchmark (ENG-15). A sealed type
+holds its pins, with drift cases (INJ-03, ENG-27).
 
 Still open:
 
