@@ -14,6 +14,7 @@ use record::commitment::CommitmentKey;
 use record::event::{EventKind, Provenance};
 use record::id::WriterId;
 use redaction::Redactor;
+use redaction::rule_names::RuleNames;
 use serde_json::{Value, json};
 use store::{HeldContent, NewEvent, Place, Source, Store};
 
@@ -70,7 +71,7 @@ pub(super) struct Plan {
     /// Each (owner, repeating) pair of writers whose repeat owner no
     /// fork observation chose.
     pub(super) chosen: BTreeSet<(WriterId, WriterId)>,
-    pub(super) redactions: Vec<String>,
+    pub(super) redactions: RuleNames,
     /// How many lines' redaction scan limit was reached (I9).
     pub(super) scan_limited: usize,
     pub(super) unparsed: usize,
@@ -611,7 +612,7 @@ impl Plan {
                 self.conflicts += usize::from(other == Decision::Conflict);
                 self.released += usize::from(other == Decision::Released);
                 let content = content(at.number, &redacted.text, redacted.rules.len());
-                self.redactions.extend(redacted.rules);
+                self.redactions.append(redacted.rules);
                 self.scan_limited += usize::from(redacted.limited);
                 (kind, provenance, content)
             }
