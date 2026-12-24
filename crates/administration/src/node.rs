@@ -80,16 +80,22 @@ pub struct ThisNode {
     pub personal_room: RoomId,
 }
 
+/// Whether the device key `key` certified `seat` as a seat of `kind`, no
+/// ingest seat, and its certificate checks and names that very seat.
+pub(crate) fn certified_by(key: &PublicKey, seat: &StoredSeat, kind: SeatKind) -> bool {
+    SeatCertificate::from_value(&seat.certificate)
+        .ok()
+        .filter(|c| c.seat_kind == kind && !c.ingest_seat)
+        .filter(|c| c.certifying_key == *key)
+        .is_some_and(|c| c.check().is_ok() && seat_record(&c) == *seat)
+}
+
 impl ThisNode {
     /// Whether this node's device key certified `seat` as a seat of
     /// `kind`, no ingest seat, and its certificate checks and names that
     /// very seat.
     pub(crate) fn certified(&self, seat: &StoredSeat, kind: SeatKind) -> bool {
-        SeatCertificate::from_value(&seat.certificate)
-            .ok()
-            .filter(|c| c.seat_kind == kind && !c.ingest_seat)
-            .filter(|c| c.certifying_key == self.device_key)
-            .is_some_and(|c| c.check().is_ok() && seat_record(&c) == *seat)
+        certified_by(&self.device_key, seat, kind)
     }
 
     /// Each room where this node's device key certified a device seat,

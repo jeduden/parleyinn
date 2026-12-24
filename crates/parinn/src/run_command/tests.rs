@@ -573,3 +573,29 @@ fn a_wait_that_ends_with_a_join_left_out_says_so_in_the_audit_log() {
     let refused = joins_refused(&s.p);
     assert_eq!(refused, [["failed", OP, detail].map(str::to_owned)]);
 }
+
+/// I6: the seat of a join that cannot be read back counts as a run's own,
+/// and the principal is told so where the open residual risks are shown.
+#[test]
+fn risk_acceptance_show_tells_the_joins_that_cannot_be_read_back() {
+    let s = served_run(None);
+    s.join(&[SESSION, &s.room], true);
+    let shown = |json: &[&str]| {
+        let args = [&["risk-acceptance", "show"], json].concat();
+        s.p.invoke(&args, &DEV).1
+    };
+    assert!(!shown(&[]).contains("read back"));
+    let damage = "UPDATE events SET content = '{' WHERE kind = 'join'";
+    let conn = rusqlite::Connection::open(home(&s.p).store()).unwrap();
+    assert_eq!(conn.execute(damage, []).unwrap(), 1);
+
+    let said = shown(&[]);
+
+    assert!(
+        said.contains("joins that cannot be read back, the seat of each counted as a run: 1;"),
+        "{said}"
+    );
+    let told: Value = serde_json::from_str(&shown(&["--json"])).unwrap();
+    assert_eq!(told["unreadable_joins"], 1);
+    assert_eq!(told["runs"].as_array().unwrap().len(), 2);
+}

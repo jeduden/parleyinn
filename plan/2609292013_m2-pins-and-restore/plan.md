@@ -121,7 +121,7 @@ The phases above are done, and eight P0 scenarios of the scope are still
 
 | Scenario | What blocks it                                                                                                                       |
 | -------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `PIN-03` | OQ-56, for the size bound                                                                                                            |
+| `PIN-03` | OQ-56, for the size bound, and REC-02's last step                                                                                    |
 | `PIN-08` | REC-02's last step: a room only an earlier run had a seat in                                                                         |
 | `PIN-10` | an agent's `room_create` (LANE-35), REC-02's last step, the statement of other pins, and the key states of PRV-10, PRV-16 and PRV-18 |
 | `INJ-01` | M3's landmark index (phase 7) and PIN-10's statement                                                                                 |

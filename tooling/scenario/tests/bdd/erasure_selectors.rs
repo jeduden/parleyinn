@@ -406,7 +406,8 @@ fn refused_while_risks_are_open(w: &mut World, add: &[&str]) -> Result<(), Strin
     if out.status.success() {
         return Err(format!("parinn {add:?} needed no risk acceptance: {shown}"));
     }
-    let OpenRisks { risks, runs } = open_residual_risks(&open(w)?).map_err(|e| e.to_string())?;
+    let OpenRisks { risks, runs, .. } =
+        open_residual_risks(&open(w)?).map_err(|e| e.to_string())?;
     if risks.is_empty() || runs.is_empty() {
         return Err("no run leaves a residual risk open for the refusal to name".to_owned());
     }

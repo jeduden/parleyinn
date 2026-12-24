@@ -430,6 +430,7 @@ fn cut_and_neutral_acts_need_nothing_more() {
         open: OpenRisks {
             risks: all(),
             runs: Vec::new(),
+            unreadable_joins: 0,
         },
         standing: None,
     };
@@ -480,6 +481,7 @@ fn a_widening_act_is_refused_while_a_risk_is_open_that_no_acceptance_names() {
     let open = OpenRisks {
         risks: all(),
         runs: vec![writer],
+        unreadable_joins: 0,
     };
     let refused = Gate {
         open: open.clone(),
@@ -506,6 +508,7 @@ fn a_risk_acceptance_is_exempt_from_open_risks_but_not_from_a_forbidding_policy(
         open: OpenRisks {
             risks: all(),
             runs: Vec::new(),
+            unreadable_joins: 0,
         },
         ..gate()
     };
@@ -606,13 +609,15 @@ fn a_quarantine_has_the_class_it_is_taken_as_and_is_widening_by_its_name_alone()
         let add = quarantine_add(&selector, class);
 
         assert_eq!((add.name(), add.class()), ("quarantine_add", class));
-        assert_eq!(
-            add.content(),
-            json!({
-                "act": "quarantine_add", "class": name, "principal_surface": "cli",
-                "selector": selector.to_value(), "reason": "suspect content",
-            })
-        );
+        let mut content = json!({
+            "act": "quarantine_add", "class": name, "principal_surface": "cli",
+            "selector": selector.to_value(), "reason": "suspect content",
+        });
+        // What a cut one had seen, as it spares each later version.
+        if class == Class::Cut {
+            content["seen"] = json!([]);
+        }
+        assert_eq!(add.content(), content);
     }
 }
 
@@ -681,6 +686,7 @@ fn a_cut_quarantine_needs_a_terminal_alone_and_a_widening_one_the_risk_acceptanc
         open: OpenRisks {
             risks: all(),
             runs: vec![],
+            unreadable_joins: 0,
         },
         ..gate()
     };

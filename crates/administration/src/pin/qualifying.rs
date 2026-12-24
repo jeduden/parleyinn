@@ -123,10 +123,10 @@ pub(crate) fn qualifying_in_copy(copy: &Store, seat: &StoredSeat) -> Result<Vec<
 }
 
 /// What `act`, a quarantine, names as seen in other rooms; none when it
-/// names what does not read.
+/// names what does not read, or is a cut one that names nothing at all.
 fn named_as_seen(act: &Recorded) -> Option<Vec<Address>> {
     let Some(named) = act.content.get(quarantine::SEEN) else {
-        return Some(Vec::new());
+        return (act.class != Class::Cut).then(Vec::new);
     };
     let address = |a: &Value| Some(Address::parse(a.as_str()?).ok()?.0);
 

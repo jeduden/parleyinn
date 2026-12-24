@@ -206,7 +206,8 @@ impl KeptActs {
 ///
 /// # Errors
 ///
-/// Fails when the store does.
+/// Fails when the store does, and when no tombstone keeps anything of a
+/// purged act, as [`KeptActs::acts`] does.
 pub fn principal_acts_at(
     store: &Store,
     room: RoomId,
@@ -227,7 +228,10 @@ pub fn principal_acts_at(
     if !purged.is_empty() {
         let devices = quarantine::device_writers(store, room)?;
         let mut kept = KeptActs::read(store, &devices)?.fields;
-        found.extend(purged.into_iter().filter_map(|a| kept.remove_entry(a)));
+        for address in purged {
+            let act = kept.remove(address).ok_or(AdminError::Node(NOT_KEPT))?;
+            found.insert(*address, act);
+        }
     }
 
     Ok(found)

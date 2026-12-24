@@ -224,7 +224,7 @@ fn what_was_recorded_past_a_position_is_read_once_whichever_writer_recorded_it()
 }
 
 #[test]
-fn an_empty_store_has_recorded_nothing_past_its_position() {
+fn an_event_recorded_after_an_empty_store_s_position_lies_past_it() {
     let dir = TempDir::new().unwrap();
     let mut store = open(&dir);
     let from = store.recorded_to().unwrap();

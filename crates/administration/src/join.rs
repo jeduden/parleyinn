@@ -22,7 +22,7 @@ use record::id::{Address, RoomId, SeatId, Seq, WriterId};
 use serde_json::{Value, json};
 use store::{Store, StoreError, StoredSeat};
 
-use crate::node::{Node, ThisNode, certificate_record, new_event, seat_record};
+use crate::node::{Node, ThisNode, certificate_record, certified_by, new_event, seat_record};
 use crate::purge::kept::{self, KeptActs};
 use crate::{AdminError, quarantine};
 
@@ -111,35 +111,41 @@ type Joins = Vec<(StoredSeat, Result<Option<Value>, StoreError>)>;
 
 /// The writer of each seat of `joins` whose join reads as one of a run
 /// whose run seat in the personal room is among `seats`, with that run
-/// seat's writer. No seat a join added is such a run seat. It says nothing
-/// of whether the principal asked for the join, which [`joined_seats`]
-/// alone tells.
+/// seat's writer. The device key that certified the run seat certified the
+/// joined seat too, so that no other node's seat counts as this run's
+/// (I8). No seat a join added is such a run seat. A join on no ask counts
+/// here, unlike in [`joined_seats`]: the run wrote that log all the same,
+/// so what names the run covers it (I5).
 fn of_runs(joins: &Joins, seats: &[StoredSeat]) -> BTreeMap<WriterId, WriterId> {
     let added: BTreeSet<WriterId> = joins.iter().map(|(s, _)| s.writer).collect();
-    let run_seats: BTreeMap<SeatId, WriterId> = seats
+    let run_seats: BTreeMap<SeatId, &StoredSeat> = seats
         .iter()
         .filter(|s| !added.contains(&s.writer))
-        .map(|s| (s.seat, s.writer))
+        .map(|s| (s.seat, s))
         .collect();
     let of_a_run = |(seat, content): &(StoredSeat, Result<Option<Value>, StoreError>)| {
         let joined = JoinedSeat::read(seat, content.as_ref().ok()?.as_ref()?)?;
+        let run_seat = *run_seats.get(&joined.personal_room_seat)?;
+        let key = SeatCertificate::from_value(&run_seat.certificate).ok()?;
 
-        Some((seat.writer, *run_seats.get(&joined.personal_room_seat)?))
+        certified_by(&key.certifying_key, seat, SeatKind::Run)
+            .then_some((seat.writer, run_seat.writer))
     };
 
     joins.iter().filter_map(of_a_run).collect()
 }
 
 /// The writers of the seats among `seats` that a run already among them
-/// joined a room with. A join that cannot be read back, or names no run
-/// seat of `seats`, gives none.
+/// joined a room with, and how many joins cannot be read back. Such a
+/// join, and one that names no run seat of `seats`, gives no writer.
 pub(crate) fn joined_by_runs_among(
     store: &Store,
     seats: &[StoredSeat],
-) -> Result<BTreeSet<WriterId>, AdminError> {
+) -> Result<(BTreeSet<WriterId>, usize), AdminError> {
     let joins = store.joined_seats(None)?;
+    let unread = joins.iter().filter(|(_, join)| join.is_err()).count();
 
-    Ok(of_runs(&joins, seats).into_keys().collect())
+    Ok((of_runs(&joins, seats).into_keys().collect(), unread))
 }
 
 /// The run each writer records, by its name: that of each run seat ingest
@@ -276,24 +282,51 @@ pub fn personal_room_seats(
     Ok(found)
 }
 
+/// Why no one can tell which run joined.
+const MALFORMED: &str =
+    "a join does not say which run joined its room or on which ask, or names another room";
+
 /// A join the record holds that adds no seat to a run's though it may be
 /// one of its own. Whoever looks for that run's seats counts it (I6).
 #[derive(Debug)]
 pub enum LeftOut {
-    /// It cannot be read back, so no one can tell whose run joined.
-    Unread(StoreError),
+    /// It cannot be read back, so no one can tell which run joined `room`.
+    Unreadable { room: RoomId, why: StoreError },
+    /// The join at `join`, of a seat in `room`, does not say which run
+    /// joined or on which ask, or names another room.
+    Malformed { room: RoomId, join: Address },
     /// The join at this address names no ask of this node's principal for
     /// its run and room (LANE-23, I8).
     Unasked(Address),
+    /// The join at this address is of a seat this node's device key did
+    /// not certify as a run seat (I8).
+    Uncertified(Address),
+}
+
+impl LeftOut {
+    /// The room the run may have had a seat in by this join, so that its
+    /// pins are named (I3); none for a join that is known to add none.
+    #[must_use]
+    pub fn room(&self) -> Option<RoomId> {
+        match self {
+            Self::Unreadable { room, .. } | Self::Malformed { room, .. } => Some(*room),
+            Self::Unasked(_) | Self::Uncertified(_) => None,
+        }
+    }
 }
 
 impl std::fmt::Display for LeftOut {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Unread(why) => write!(f, "a join cannot be read back: {why}"),
+            Self::Unreadable { why, .. } => write!(f, "a join cannot be read back: {why}"),
+            Self::Malformed { join, .. } => write!(f, "{MALFORMED}: the one at {join}"),
             Self::Unasked(join) => write!(
                 f,
                 "the join at {join} names no ask of this node's principal for its run and room"
+            ),
+            Self::Uncertified(join) => write!(
+                f,
+                "the join at {join} is of a seat this node's device key did not certify"
             ),
         }
     }
@@ -315,8 +348,10 @@ pub fn joined_seats(
 ) -> Result<Vec<JoinedSeat>, AdminError> {
     let (found, left_out) = readable_joined_seats(store, node, seats)?;
     for join in left_out {
-        if let LeftOut::Unread(why) = join {
-            return Err(why.into());
+        match join {
+            LeftOut::Unreadable { why, .. } => return Err(why.into()),
+            LeftOut::Malformed { .. } => return Err(AdminError::Node(MALFORMED)),
+            LeftOut::Unasked(_) | LeftOut::Uncertified(_) => {}
         }
     }
 
@@ -324,8 +359,9 @@ pub fn joined_seats(
 }
 
 /// The seats of [`joined_seats`] whose joins can be read back, and each
-/// join left out: one that cannot be, and one of these runs that names no
-/// ask. A caller that goes on without them counts them (I6).
+/// join left out ([`LeftOut`]): one that may be these runs', and one that
+/// names them but adds no seat. A caller that goes on without them counts
+/// them (I6).
 ///
 /// # Errors
 ///
@@ -340,14 +376,22 @@ pub fn readable_joined_seats(
         return Ok((found, left_out));
     }
     for (seat, content) in store.joined_seats(Some(node.personal_room))? {
-        match content {
-            Ok(content) => {
-                let joined = content.and_then(|c| JoinedSeat::read(&seat, &c));
-                found.extend(joined.filter(|j| {
-                    seats.contains(&j.personal_room_seat) && node.certified(&seat, SeatKind::Run)
-                }));
+        let (room, join) = (seat.room, Address::new(seat.writer, Seq::FIRST));
+        let certified = || node.certified(&seat, SeatKind::Run);
+        let joined = match content {
+            Ok(content) => content.and_then(|c| JoinedSeat::read(&seat, &c)),
+            Err(why) => {
+                left_out.push(LeftOut::Unreadable { room, why });
+                continue;
             }
-            Err(why) => left_out.push(LeftOut::Unread(why)),
+        };
+        match joined {
+            Some(j) if !seats.contains(&j.personal_room_seat) => {}
+            Some(j) if certified() => found.push(j),
+            Some(_) => left_out.push(LeftOut::Uncertified(join)),
+            // Another node's join says nothing of this node's runs.
+            None if certified() => left_out.push(LeftOut::Malformed { room, join }),
+            None => {}
         }
     }
     let named: Vec<Address> = found.iter().map(|j| j.ask).collect();

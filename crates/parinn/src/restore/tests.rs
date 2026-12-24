@@ -128,6 +128,7 @@ fn each_pin_left_out_is_noted_and_the_answer_is_kept() {
         omitted: 0,
         ambiguous: 0,
         joins_left_out: 0,
+        subagents_unlisted: false,
         unreadable_quarantine_acts: 0,
         over_limit: false,
     };
@@ -146,6 +147,7 @@ fn a_block_with_nothing_refused_notes_nothing_and_a_failure_is_noted_once() {
         omitted: 0,
         ambiguous: 0,
         joins_left_out: 0,
+        subagents_unlisted: false,
         unreadable_quarantine_acts: 0,
         over_limit: false,
     };
@@ -220,6 +222,7 @@ fn pins_omitted_over_the_budget_are_noted_once_with_their_count() {
         omitted: 3,
         ambiguous: 0,
         joins_left_out: 0,
+        subagents_unlisted: false,
         unreadable_quarantine_acts: 0,
         over_limit: false,
     };
@@ -235,6 +238,7 @@ fn pins_only_some_candidate_runs_qualify_for_are_noted_once_with_their_count() {
         omitted: 0,
         ambiguous: 2,
         joins_left_out: 0,
+        subagents_unlisted: false,
         unreadable_quarantine_acts: 0,
         over_limit: false,
     };
@@ -615,6 +619,7 @@ fn a_block_over_its_limit_is_noted_once_as_failed_and_the_answer_is_kept() {
         omitted: 0,
         ambiguous: 0,
         joins_left_out: 0,
+        subagents_unlisted: false,
         unreadable_quarantine_acts: 0,
         over_limit: true,
     };
@@ -763,7 +768,7 @@ fn a_join_that_cannot_be_read_back_costs_no_other_run_its_pins_and_is_counted() 
     let mut runs = runs::Runs::new();
     let (main, room) = (runs.run(runs::SESSION, None), runs.room());
     let other = runs.run("s2", None);
-    runs.pin(&room, "Use the staging database.");
+    let pin = runs.pin(&room, "Use the staging database.");
     runs.join(&other, &room);
     runs.damage_joins();
     runs.join(&main, &room);
@@ -772,10 +777,15 @@ fn a_join_that_cannot_be_read_back_costs_no_other_run_its_pins_and_is_counted() 
 
     assert!(block.contains("staging"), "{block}");
     assert_eq!(counters(&runs), ["restore_failed"]);
-    // Its own run's block lacks the room, which is what is counted.
+    // Its own run's block names the pin it may lack, by id and room id.
     let block = compacted(&runs, Some("s2"));
-    assert!(!block.contains(&room.room.to_string()), "{block}");
-    assert_eq!(counters(&runs), ["restore_failed"; 2]);
+    assert!(!block.contains("staging"), "{block}");
+    assert!(
+        block.contains(&format!("{pin} in room {}", room.room)),
+        "{block}"
+    );
+    let counted = ["restore_failed", "restore_run_ambiguous", "restore_failed"];
+    assert_eq!(counters(&runs), counted);
 }
 
 /// I6: a join that names no ask of this node's principal gives the run no
@@ -826,4 +836,25 @@ fn a_compaction_of_no_named_harness_session_names_a_joined_rooms_pins() {
 
     assert!(!block.contains("staging"), "{block}");
     assert!(block.contains(&pin.to_string()), "{block}");
+}
+
+/// I6: subagents that cannot be listed leave a compaction ambiguous, and
+/// that failure is counted beside the pins it has the block name.
+#[test]
+fn subagents_that_cannot_be_listed_are_noted_as_a_failure() {
+    let mut runs = runs::Runs::new();
+    let (main, room) = (runs.run(runs::SESSION, None), runs.room());
+    runs.pin(&room, "Use the staging database.");
+    runs.join(&main, &room);
+    let transcript = runs.transcript(runs::SESSION, Some("a1"));
+    let directory = transcript.parent().unwrap();
+    std::fs::create_dir_all(directory.parent().unwrap()).unwrap();
+    std::fs::write(directory, "no directory").unwrap();
+
+    compacted(&runs, Some(runs::SESSION));
+
+    let entries = Log::new(runs.home.audit()).entries().unwrap();
+    let said: Vec<_> = entries.iter().map(|e| e.detail.as_str()).collect();
+    assert!(said.contains(&SUBAGENTS_UNLISTED), "{said:?}");
+    assert!(counters(&runs).contains(&"restore_failed".to_owned()));
 }

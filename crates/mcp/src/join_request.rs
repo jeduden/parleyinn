@@ -1,11 +1,13 @@
 //! `room_join_request` (§9.2, LANE-23): the calling run's join request to
 //! a room. A run joins only when its own principal asked for it at a
 //! terminal, and the MCP server, which holds the run's run-seat key,
-//! records that join once it takes up the ask. So this tool reads the
-//! record and writes nothing: it answers with the run's seat id in the
-//! room once the join has taken effect, and refuses a join request without
-//! that ask. A refusal is fixed text, noted for the caller to count and
-//! audit (I6).
+//! records that join once it takes up the ask, and with it the join
+//! request, a room act of the run's personal-room seat that names the room
+//! (`administration::join::record`). So this tool need record no second
+//! one: it answers with the run's seat id in the room once the join has
+//! taken effect, and refuses a join request without that ask. A refusal is
+//! fixed text, and its note is audited to the principal and counted as
+//! `join_refused` by the core that serves the call (I6).
 //!
 //! An ask covers only the run seat the run's MCP server then held, so one
 //! taken before this server started covers the run no more.

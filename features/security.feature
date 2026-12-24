@@ -157,7 +157,7 @@ Feature: Security (SEC)
       | redaction.extra_patterns         | []          |
       | pin_budget.max_model_tokens      | 100         |
 
-  @SEC-12 @P0 @I5 @pending
+  @SEC-12 @P0 @I5 @I10 @pending
   Scenario Outline: quarantine takes effect immediately on the recording node and is recorded
     Given an isolated ParleyInn home
     And a store whose events match the quarantine selector <selector>

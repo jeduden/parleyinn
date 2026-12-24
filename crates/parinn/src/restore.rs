@@ -119,8 +119,8 @@ impl std::error::Error for RestoreError {
 /// block, how many pins it left out for the pin bounds, how many the
 /// pin budget omitted and how many qualify for only some candidate runs,
 /// both named in it, how many joins could not be read back or name no ask,
-/// whose rooms it may lack, how many quarantines did not read whole, and
-/// whether the block is over the restore block limit.
+/// whose rooms' pins it may lack, whether subagents could not be listed,
+/// how many quarantines did not read whole, and whether the block is over the restore block limit.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Built {
     pub answer: String,
@@ -128,6 +128,8 @@ pub(crate) struct Built {
     pub omitted: usize,
     pub ambiguous: usize,
     pub joins_left_out: usize,
+    /// Whether a harness session's subagents could not be listed.
+    pub subagents_unlisted: bool,
     /// How many quarantines, or releases of one, did not read whole.
     pub unreadable_quarantine_acts: usize,
     pub over_limit: bool,
@@ -225,8 +227,8 @@ pub(crate) fn build(
 ) -> Result<Built, RestoreError> {
     let mut acts = act::acts(store, node).map_err(RestoreError::Acts)?;
     let in_force = settings::in_force_from(sources, &acts);
-    let (rooms, joins_left_out) =
-        run_rooms(store, node.this(), at, harness_session).map_err(RestoreError::Rooms)?;
+    let found = run_rooms(store, node.this(), at, harness_session).map_err(RestoreError::Rooms)?;
+    let rooms = found.rooms;
     acts.extend(pin::acts_of(store, node, &rooms.others()).map_err(RestoreError::Acts)?);
     let qualifying = pin::qualifying(store, node, &acts).map_err(RestoreError::Acts)?;
     let unreadable = pin::unreadable_quarantine_acts(store, node, &acts);
@@ -244,7 +246,8 @@ pub(crate) fn build(
         refused: pins.refused,
         omitted: pins.omitted_count,
         ambiguous: pins.ambiguous_count,
-        joins_left_out,
+        joins_left_out: found.joins_left_out,
+        subagents_unlisted: found.subagents_unlisted,
         unreadable_quarantine_acts: unreadable,
     })
 }
@@ -375,12 +378,16 @@ pub(crate) fn of(
 }
 
 /// What the audit log holds for a block built without a join.
-const JOIN_LEFT_OUT: &str =
-    "a run's join not read or on no ask, so the block may lack its room's pins";
+const JOIN_LEFT_OUT: &str = "a run's join not read, on no ask or of a seat not certified here, so the restore block holds no pin of its room";
+
+/// What the audit log says when a harness session's subagents cannot be
+/// listed.
+const SUBAGENTS_UNLISTED: &str =
+    "a harness session's subagents not listed, so the restore block may name pins it could hold";
 
 /// What the audit log says when a quarantine of the record does not read.
 const QUARANTINE_UNREAD: &str =
-    "a quarantine or release not read whole, so the block may hold or lack a pin wrongly";
+    "a quarantine or release not read whole, so the restore block may hold or lack a pin wrongly";
 
 /// The answer `built` gives, each failure, each pin left out, the pins
 /// it omits and a block over its limit noted.
@@ -398,6 +405,9 @@ fn report(built: Result<Built, RestoreError>, note: &dyn Fn(Note)) -> String {
             }
             if built.joins_left_out > 0 {
                 note(Note::Failed(JOIN_LEFT_OUT));
+            }
+            if built.subagents_unlisted {
+                note(Note::Failed(SUBAGENTS_UNLISTED));
             }
             if built.unreadable_quarantine_acts > 0 {
                 note(Note::Failed(QUARANTINE_UNREAD));

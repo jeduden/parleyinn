@@ -123,12 +123,12 @@ exactly one kind (LANE-31).
 - **Join**: The act that adds a seat to a room under its admission, or without
   it for a device seat whose principal has a member seat there. A run joins only
   when its principal asks for the join or accepts it, a subagent under its
-  parent's (Subagent, LANE-23). An ask taken on its own is a widening act
-  recorded as a `join_ask`, which names the room and the personal room's run
-  seat the run's MCP server then holds; a purge removes neither from it
-  (ADM-07). Ask and acceptance each cover the branches the room names later by
-  branch links, whose runs' events then go there (LANE-01), so a branch link
-  stays a room act. **Leave** is a seat's room act ending its own add.
+  parent's (Subagent, LANE-23). Such an ask, taken on its own, is a widening act
+  that names the room and the run's personal-room seat whose key its MCP server
+  then holds; a purge removes neither from it (ADM-07). Ask and acceptance each
+  cover the branches the room names later by branch links, whose runs' events
+  then go there (LANE-01), so a branch link stays a room act. **Leave** is a
+  seat's room act ending its own add.
 - **Kick**: Revokes a seat's current add (LANE-25).
 - **Bar**: Once PRV-10 ships (Principal), names a principal key and keeps every
   key that chains to it out, until an unbar or an expire act (LANE-25).

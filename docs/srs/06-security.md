@@ -210,7 +210,7 @@ change the trust policy (PRV-05) or make a change ADM-04 holds for acceptance.
 
 - Pri: P0
 - Ver: T
-- Traces: I5
+- Traces: I5, I10
 
 Quarantine MUST be available by room, run, span, author seat, writer, address
 range, time window, provenance class, flag and derived artifact, and a seat or

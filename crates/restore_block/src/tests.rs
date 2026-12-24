@@ -526,3 +526,13 @@ fn a_block_is_over_its_limit_only_past_the_limit_s_tokens() {
     assert!(!over_limit(&built, tokens));
     assert!(over_limit(&built, tokens - 1));
 }
+
+#[test]
+fn a_run_with_a_seat_in_its_personal_room_alone_is_in_no_other_room() {
+    let rooms = RunRooms::personal_alone(personal());
+
+    assert_eq!(rooms.personal, personal());
+    assert_eq!(rooms.others(), BTreeSet::new());
+    let pins = [placed(1, personal(), "constraint", 1, "held")];
+    assert_eq!(lines_within(&pins, &rooms, u64::MAX).held, 1);
+}

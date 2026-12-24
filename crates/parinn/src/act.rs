@@ -65,7 +65,13 @@ impl Taking {
 
     /// The residual risks open on the node.
     fn open_risks(&self) -> Result<OpenRisks, String> {
-        open_residual_risks(&self.store).map_err(|e| e.to_string())
+        let open = open_residual_risks(&self.store).map_err(|e| e.to_string())?;
+        if open.unreadable_joins > 0 {
+            let joins = open.unreadable_joins;
+            tracing::warn!(joins, "count the seat of each unreadable join as a run");
+        }
+
+        Ok(open)
     }
 
     /// What decides whether `act` is permitted here. Only a widening
@@ -481,6 +487,7 @@ fn show(ctx: &Context, as_json: bool, stdout: &mut dyn Write, stderr: &mut dyn W
         json!({
             "open": ids(&open.risks),
             "runs": runs,
+            "unreadable_joins": open.unreadable_joins,
             "accepted": standing.as_ref().map(ids),
         })
         .to_string()
@@ -503,6 +510,12 @@ fn show_text(open: &OpenRisks, standing: Option<&BTreeSet<ResidualRisk>>) -> Str
         lines.push(format!(
             "runs leaving them open, as no run records a sandbox state: {}",
             runs.join(", ")
+        ));
+    }
+    if open.unreadable_joins > 0 {
+        lines.push(format!(
+            "joins that cannot be read back, the seat of each counted as a run: {}; run parinn verify",
+            open.unreadable_joins
         ));
     }
     lines.push(match standing {

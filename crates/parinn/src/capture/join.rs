@@ -4,7 +4,8 @@
 //! naming a run seat this server holds joins that run at once; one whose
 //! join cannot be recorded is tried again at the next poll. An ask naming
 //! a run seat it does not hold is another server's, or names a seat whose
-//! key went with a server that stopped: only a new ask joins that run.
+//! key went with a server that stopped: only a new ask joins that run. The
+//! command that took the ask counts it when no join follows (I6).
 
 use administration::AdminError;
 use administration::join::{self, Ask};
@@ -85,7 +86,10 @@ impl Running {
         }
         let looked = self.look_for_asks();
         if let Err(why) = &looked {
-            tracing::warn!(error = why.as_str(), "look for asks to join a room");
+            tracing::warn!(
+                error = why as &dyn std::error::Error,
+                "look for asks to join a room"
+            );
             if !self.asks.unread {
                 self.audit(&UNREAD);
             }
@@ -93,18 +97,14 @@ impl Running {
         self.asks.unread = looked.is_err();
     }
 
-    fn look_for_asks(&mut self) -> Result<(), String> {
+    fn look_for_asks(&mut self) -> Result<(), AdminError> {
         let home = &self.capture.home;
         let threshold = self.capture.inputs.payload.payload_threshold;
-        let mut store = Store::open(&home.store())
-            .map_err(|e| e.to_string())?
-            .with_payload_threshold(threshold);
-        let (acts, read) = store
-            .recorded_past(self.asks.read, EventKind::PrincipalAct)
-            .map_err(|e| e.to_string())?;
+        let mut store = Store::open(&home.store())?.with_payload_threshold(threshold);
+        let (acts, read) = store.recorded_past(self.asks.read, EventKind::PrincipalAct)?;
         if !acts.is_empty() || !self.asks.waiting.is_empty() {
-            let node = Node::find(home, &store).map_err(|e| e.to_string())?;
-            let asks = asks_among(&store, node.this(), &acts).map_err(|e| e.to_string())?;
+            let node = Node::find(home, &store)?;
+            let asks = asks_among(&store, node.this(), &acts)?;
             let ours = asks
                 .iter()
                 .filter(|ask| {
@@ -140,7 +140,10 @@ impl Running {
             let Err(why) = self.take_up(store, node, waiting.ask) else {
                 continue;
             };
-            tracing::warn!(error = why.as_str(), "record a run's join");
+            tracing::warn!(
+                error = &why as &dyn std::error::Error,
+                "record a run's join"
+            );
             if !waiting.audited {
                 self.audit(&FAILED);
             }
@@ -151,17 +154,21 @@ impl Running {
 
     /// Joins the run the ask at `address` names, unless it is no principal
     /// act of this node's principal in the room, which is refused.
-    fn take_up(&mut self, store: &mut Store, node: &Node, address: Address) -> Result<(), String> {
-        let Some(ask) = join::ask_at(store, node.this(), address).map_err(|e| e.to_string())?
-        else {
+    fn take_up(
+        &mut self,
+        store: &mut Store,
+        node: &Node,
+        address: Address,
+    ) -> Result<(), IngestError> {
+        let ask = join::ask_at(store, node.this(), address).map_err(IngestError::Admin)?;
+        let Some(ask) = ask else {
             self.audit(&REFUSED);
             return Ok(());
         };
 
-        self.seats
-            .join(store, node, &ask, &mut OsEntropy)
-            .map(|_| ())
-            .map_err(|e| e.to_string())
+        self.seats.join(store, node, &ask, &mut OsEntropy)?;
+
+        Ok(())
     }
 }
 

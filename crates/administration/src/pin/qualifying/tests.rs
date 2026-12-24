@@ -643,7 +643,9 @@ fn a_cut_quarantine_covers_no_version_of_another_room_it_had_not_seen() {
     let elsewhere = WriterId::derive(&[9; 32]);
     let under = |seen: serde_json::Value| {
         let mut cut = quarantine(1, Class::Cut, &every_act());
-        cut.content["seen"] = seen;
+        if !seen.is_null() {
+            cut.content["seen"] = seen;
+        }
         let mut acts = [cut, quarantine(2, Class::Widening, &range(2, 2))];
         for act in &mut acts {
             act.writer = elsewhere;
@@ -661,7 +663,8 @@ fn a_cut_quarantine_covers_no_version_of_another_room_it_had_not_seen() {
         assert_eq!(under(seen.clone()), [1], "{seen}");
     }
     // It may have seen any version where what it names does not read (I5).
-    for damaged in [json!(["x", 1]), json!([1]), json!(2)] {
+    // and where it names nothing at all, as each cut one says what it saw.
+    for damaged in [json!(["x", 1]), json!([1]), json!(2), json!(null)] {
         assert!(under(damaged.clone()).is_empty(), "{damaged}");
     }
 }
@@ -680,6 +683,8 @@ fn a_quarantine_that_does_not_read_whole_is_counted() {
     };
     let whole = crate::act::event(&add, &mut OsEntropy).unwrap().content;
     let (mut seen, mut selector) = (whole.clone(), whole.clone());
+    let mut without = whole.clone();
+    without.as_object_mut().unwrap().remove("seen").unwrap();
     seen["seen"] = json!(["x"]);
     selector["selector"] = json!("x");
     let mut release = selector.clone();
@@ -692,13 +697,13 @@ fn a_quarantine_that_does_not_read_whole_is_counted() {
     record_content(&mut r, device, whole);
     assert_eq!(count(&r), 0);
 
-    for damaged in [seen, selector, release] {
+    for damaged in [seen, selector, release, without] {
         record_content(&mut r, device, damaged);
     }
-    assert_eq!(count(&r), 3);
+    assert_eq!(count(&r), 4);
 
     r.f.change_node_identity();
-    assert_eq!(count(&r), 3, "those of a replaced seat still take effect");
+    assert_eq!(count(&r), 4, "those of a replaced seat still take effect");
 }
 
 #[test]

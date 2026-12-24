@@ -324,6 +324,7 @@ fn a_join_naming_no_ask_of_this_nodes_principal_for_that_run_and_room_adds_no_ro
     for join in &left_out {
         assert!(matches!(join, LeftOut::Unasked(at) if at.seq == Seq::FIRST));
         assert!(join.to_string().contains("names no ask"), "{join}");
+        assert_eq!(join.room(), None, "it adds no room (I8)");
     }
 }
 
@@ -353,6 +354,7 @@ fn a_join_that_does_not_read_or_names_another_room_adds_none() {
     let (room, seat) = (f.created.room, f.run.seat);
     let whole = content(room, seat, ask);
     let personal = f.node.personal_room();
+    let runs = BTreeSet::from([seat]);
     let mut bad = vec![content(personal, seat, ask), json!("no object")];
     for field in ["room", "personal_room_seat", "join_ask"] {
         let mut without = whole.clone();
@@ -361,15 +363,33 @@ fn a_join_that_does_not_read_or_names_another_room_adds_none() {
         damaged[field] = json!("x");
         bad.extend([without, damaged]);
     }
+    let count = bad.len();
     for content in bad {
         let cert = Fixture::certificate(f.node.device(), room, SeatKind::Run);
         f.forge(&cert, content);
     }
-    assert_eq!(f.joined(), []);
-
+    // One of another node says nothing of this node's runs.
+    let peer = DeviceKey::mint(&mut OsEntropy).unwrap();
+    f.forge(
+        &Fixture::certificate(&peer, room, SeatKind::Run),
+        json!("x"),
+    );
     let cert = Fixture::certificate(f.node.device(), room, SeatKind::Run);
     f.forge(&cert, whole);
-    assert_eq!(f.joined().len(), 1, "the whole join does");
+
+    let (found, left_out) = readable_joined_seats(&f.store, f.node.this(), &runs).unwrap();
+    assert_eq!(found.len(), 1, "the whole join does");
+    assert_eq!(left_out.len(), count, "each is told (I6)");
+    for join in &left_out {
+        assert!(matches!(join, LeftOut::Malformed { join, .. } if join.seq == Seq::FIRST));
+        assert_eq!(join.room(), Some(room), "its pins are named");
+        assert!(join.to_string().starts_with(MALFORMED), "{join}");
+    }
+    let every = joined_seats(&f.store, f.node.this(), &runs);
+    assert!(
+        matches!(every, Err(AdminError::Node(why)) if why == MALFORMED),
+        "{every:?}"
+    );
 }
 
 /// I3, I6: a join that cannot be read back is named, as its run would
@@ -393,10 +413,12 @@ fn a_join_that_cannot_be_read_back_is_named_and_hides_no_other() {
     let at = Address::new(damaged.writer, Seq::FIRST);
     let named =
         |e: &StoreError| matches!(e, StoreError::Corrupt { address: Some(a), .. } if *a == at);
-    let [LeftOut::Unread(unread)] = &left_out[..] else {
+    let [LeftOut::Unreadable { room, why: unread }] = &left_out[..] else {
         panic!("{left_out:?}");
     };
     assert!(named(unread), "{unread}");
+    assert_eq!(*room, damaged.room);
+    assert_eq!(left_out[0].room(), Some(damaged.room), "its pins are named");
     let said = left_out[0].to_string();
     assert!(said.starts_with("a join cannot be read back: "), "{said}");
     let Err(AdminError::Store(why)) = whole else {
@@ -427,11 +449,40 @@ fn a_join_of_a_seat_this_nodes_device_key_did_not_certify_as_a_run_seat_adds_no_
         SeatCertificate::issue(f.node.device(), &key, room, SeatKind::Run, true).unwrap(),
         changed,
     ];
+    let count = bad.len();
     for cert in bad {
         f.forge(&cert, content(room, seat, ask));
     }
 
     assert_eq!(f.joined(), []);
+    let runs = [seat].into();
+    let (_, left_out) = readable_joined_seats(&f.store, f.node.this(), &runs).unwrap();
+    assert_eq!(left_out.len(), count, "each is told (I6)");
+    for join in &left_out {
+        assert!(matches!(join, LeftOut::Uncertified(at) if at.seq == Seq::FIRST));
+        assert!(join.to_string().contains("did not certify"), "{join}");
+        assert_eq!(join.room(), None, "it adds no room (I8)");
+    }
+}
+
+/// I8: a join another node's seat claims for this node's run makes none of
+/// that seat's events the run's, for a quarantine or a purge by run, nor
+/// closes a residual risk.
+#[test]
+fn a_seat_another_nodes_device_key_certified_is_no_seat_of_this_nodes_run() {
+    let mut f = fixture();
+    let own = a_line_of_the_joined_seat(&mut f).writer;
+    let (room, seat, ask) = (f.created.room, f.run.seat, f.ask().address);
+    let peer = DeviceKey::mint(&mut OsEntropy).unwrap();
+    let cert = Fixture::certificate(&peer, room, SeatKind::Run);
+
+    f.forge(&cert, content(room, seat, ask));
+
+    let names: Vec<WriterId> = run_names(&f.store).unwrap().into_keys().collect();
+    assert_eq!(BTreeSet::from_iter(names), [f.run.writer, own].into());
+    let open = crate::act::open_residual_risks(&f.store).unwrap();
+    assert!(open.runs.contains(&cert.writer_id()), "{open:?}");
+    assert_eq!(open.unreadable_joins, 0);
 }
 
 #[test]
@@ -616,8 +667,8 @@ fn no_run_is_named_while_a_join_cannot_be_read_back() {
     assert!(matches!(named, Err(AdminError::Store(_))), "{named:?}");
 }
 
-/// OWN-22: a seat whose join does not read, or names a run the node does
-/// not hold, may be a run's own, so no join closes a residual risk.
+/// A seat whose join does not read, or names a run the node does not hold,
+/// may be a run's own, so no join closes a residual risk.
 #[test]
 fn a_seat_whose_join_names_no_run_held_here_counts_as_a_run() {
     let mut f = fixture();
@@ -626,6 +677,8 @@ fn a_seat_whose_join_names_no_run_held_here_counts_as_a_run() {
     assert_eq!(runs(&f), [f.run.writer]);
 
     f.damage_join(joined.writer);
+    let open = crate::act::open_residual_risks(&f.store).unwrap();
+    assert_eq!(open.unreadable_joins, 1, "the join is told (I6)");
     let both = BTreeSet::from([f.run.writer, joined.writer]);
     assert_eq!(BTreeSet::from_iter(runs(&f)), both);
 

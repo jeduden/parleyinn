@@ -35,27 +35,34 @@ summary: >-
   other room, as no event cites the chain head of a writer in another room.
 - `parinn purge --run`, `parinn quarantine add --run` and a backup restore's
   check of quarantined runs reach the seats a run joined with (I5).
-- A join that cannot be read or is on no ask adds no room, and a pin that names
-  no room id does not restore; each is counted (I6). No join that names no run
-  held here closes a residual risk (OWN-22). A purged act without its tombstone
-  fails what derives from it (I5).
-- A cut quarantine whose named versions do not read counts as having seen every
-  version. One whose selector does not read excludes nothing. Both are counted.
+- A join that does not read has its room's pins named, never held (I3); one on
+  no ask, or of a seat this node's device key did not certify, adds no room
+  (I8). Each is counted, as are a pin that names no room id and subagents that
+  cannot be listed (I6). No join closes a residual risk unless it reads as one
+  of a run held here. A purged act without its tombstone fails what derives from
+  it (I5).
+- A cut quarantine whose named versions are missing or do not read counts as
+  having seen every version, and is counted.
 - `e2e_room` proves the join, the restore and the ambiguous compaction on the
   built core.
 
 ### Next
 
 - A subagent's join under its parent's. The stakeholder ruled that a run's join
-  also joins the subagents it already started, which the command lists. LANE-23
-  changes with it, and INJ-05's scenario, which seats a subagent in a room its
-  parent has no seat in. Until it ships, once the harness has started a subagent
-  in a harness session, the restore block after a compaction names a joined
-  room's pins and holds none of them.
+  also joins the subagents it already started, which the command lists. The
+  domain model's Subagent and Join entries change first, then LANE-23, and
+  INJ-05's scenario, which seats a subagent in a room its parent has no seat in.
+  Until it ships, once the harness has started a subagent in a harness session,
+  the restore block after a compaction names a joined room's pins and holds none
+  of them.
 - Blocker: `@PIN-03` and `@PIN-08` cannot leave `@pending` before REC-02's last
   step, which fills `RunRooms::earlier`, the rooms of an agent's earlier runs.
+- A quarantine whose selector does not read is counted when a restore block is
+  built, but excludes nothing there or in recall (SEC-12, I5).
 - `parinn verify` shows no join that names no ask of this node's principal.
 - Room acts are not signed with the seat key yet, as no event is signed before
-  seals.
+  seals. A room's pins restore as this node's own `operator` events, a trusted
+  source of I2, written from a device seat its own device key certified
+  (PIN-10); no other principal's seat can be in the room before PRV-10.
 - OQ-61, before M7: LANE-30 wants the run's seat id after every compaction, and
   INJ-05 makes no exception for an ambiguous one.

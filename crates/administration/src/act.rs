@@ -314,12 +314,12 @@ impl Act {
             Self::QuarantineAdd {
                 selector,
                 reason,
+                class,
                 seen,
-                ..
             } => {
                 content.insert("selector".into(), selector.to_value());
                 content.insert("reason".into(), json!(reason));
-                content.extend(seen_field(seen));
+                content.extend(seen_field(*class, seen));
             }
             Self::QuarantineRelease { selector } => {
                 content.insert("selector".into(), selector.to_value());
@@ -383,11 +383,12 @@ fn ask_fields(room: RoomId, seat: SeatId) -> [(String, Value); 4] {
 }
 
 /// The field that names `seen`, the last versions a cut quarantine had
-/// seen in other rooms; none when it had seen none.
-fn seen_field(seen: &[Address]) -> Option<(String, Value)> {
+/// seen in other rooms. It is there when it had seen none too, so that one
+/// lost is told; a widening one spares no version, so it has none.
+fn seen_field(class: Class, seen: &[Address]) -> Option<(String, Value)> {
     let named: Vec<String> = seen.iter().map(ToString::to_string).collect();
 
-    (!named.is_empty()).then(|| (quarantine::SEEN.to_owned(), json!(named)))
+    (class == Class::Cut).then(|| (quarantine::SEEN.to_owned(), json!(named)))
 }
 
 /// A principal act as the record holds it.
@@ -497,6 +498,9 @@ pub fn standing_risk_acceptance(acts: &[Recorded]) -> Option<BTreeSet<ResidualRi
 pub struct OpenRisks {
     pub risks: BTreeSet<ResidualRisk>,
     pub runs: Vec<WriterId>,
+    /// How many joins cannot be read back. The seat of each counts as a
+    /// run's own, for the caller to tell (I6).
+    pub unreadable_joins: usize,
 }
 
 /// The residual risks open on the node. No run records a sandbox state
@@ -516,7 +520,7 @@ pub fn open_residual_risks(store: &Store) -> Result<OpenRisks, AdminError> {
             seats.push(seat);
         }
     }
-    let joined = join::joined_by_runs_among(store, &seats)?;
+    let (joined, unreadable_joins) = join::joined_by_runs_among(store, &seats)?;
     let runs: Vec<WriterId> = seats
         .iter()
         .map(|s| s.writer)
@@ -528,7 +532,11 @@ pub fn open_residual_risks(store: &Store) -> Result<OpenRisks, AdminError> {
         RESIDUAL_RISKS.into_iter().collect()
     };
 
-    Ok(OpenRisks { risks, runs })
+    Ok(OpenRisks {
+        risks,
+        runs,
+        unreadable_joins,
+    })
 }
 
 /// What decides whether an act is permitted.

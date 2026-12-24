@@ -52,3 +52,25 @@ fn a_purged_act_reads_from_a_newer_tombstone_and_fails_the_read_without_one() {
         "{unkept:?}"
     );
 }
+
+/// I6: what is asked for by its address fails too, where nothing keeps it.
+#[test]
+fn a_purged_act_no_tombstone_keeps_fails_the_read_of_its_address() {
+    let mut f = fixture();
+    let act = {
+        let add = quarantine(&f);
+        take(&mut f, &add)
+    };
+    let room = f.node.personal_room();
+    let got = selected(&f, &Scope::Room(room));
+    carry_out(&mut f.store, &f.node, &got.plans, None, &mut OsEntropy).unwrap();
+    let read = |f: &Fixture, room| crate::purge::kept::principal_acts_at(&f.store, room, &[act]);
+
+    assert_eq!(read(&f, room).unwrap()[&act]["act"], "quarantine_add");
+    let elsewhere = RoomId::derive(&[9; 32], &[9; 16]);
+    let unkept = read(&f, elsewhere);
+    assert!(
+        matches!(unkept, Err(crate::AdminError::Node(why)) if why.contains("no tombstone")),
+        "{unkept:?}"
+    );
+}

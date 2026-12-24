@@ -318,7 +318,9 @@ pub fn pin_lines(pins: &QualifyingPins, rooms: &RunRooms, max_model_tokens: u64)
 }
 
 /// [`pin_lines`] of `pins`, which its one caller takes from qualifying
-/// pins.
+/// pins. A pin that does not qualify is not among them, so it never
+/// restores; PIN-10's statement of those pins is not built yet, and its
+/// scenario stays `@pending` for it.
 fn lines_within(pins: &[Pin], rooms: &RunRooms, max_model_tokens: u64) -> PinLines {
     let mut left = max_model_tokens;
     let (mut held, mut over_budget) = (Vec::new(), Vec::new());
