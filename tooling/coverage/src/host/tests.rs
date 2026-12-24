@@ -40,6 +40,7 @@ fn a_failing_cargo_names_its_command() {
 fn a_cargo_that_cannot_start_says_so() {
     let missing = Cargo {
         program: "/nonexistent/cargo".into(),
+        annotate: false,
     };
 
     assert!(
@@ -54,6 +55,41 @@ fn a_cargo_that_cannot_start_says_so() {
             .unwrap_err()
             .starts_with("run cargo x: ")
     );
+}
+
+#[test]
+fn cargo_captured_returns_both_streams_or_names_its_command() {
+    let sh = Cargo {
+        program: "sh".into(),
+        annotate: false,
+    };
+    let run = |script| sh.cargo_captured(&args(&["-c", script]));
+
+    assert_eq!(
+        run("echo out; echo err >&2"),
+        Ok(("out\n".to_owned(), "err\n".to_owned()))
+    );
+    assert_eq!(
+        run("exit 3").unwrap_err(),
+        "cargo -c exit 3: exit status: 3"
+    );
+    let missing = Cargo {
+        program: "/nonexistent/cargo".into(),
+        annotate: false,
+    };
+    assert!(
+        missing
+            .cargo_captured(&args(&["x"]))
+            .unwrap_err()
+            .starts_with("run cargo x: ")
+    );
+}
+
+#[test]
+fn a_warning_is_an_annotation_in_github_actions() {
+    assert_eq!(warning(false, "x"), "coverage: x");
+    assert_eq!(warning(true, "x"), "::warning::coverage: x");
+    Cargo::from_env().warn("a test's warning");
 }
 
 #[test]
