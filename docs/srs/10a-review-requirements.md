@@ -134,14 +134,17 @@ past 1 MiB or does not read MUST be named and not taken for an empty history;
 the review MUST say in its job summary which earlier review it carried or that
 it found none, so that no finding is silently counted new.
 Each review MUST keep what it spent as an artifact named for the pull request
-and its run's attempt, replacing none, for 90 days, however the review ended,
-and the next review MUST sum what every earlier review kept, an earlier attempt
-of its own run included, each fetched the same way and from the same origin as
-the previous review's findings, and pass the sum to the tool as what earlier
-reviews spent; a spend file that is past 1 KiB or does not read, or whose run
-cannot be looked up, MUST be named and not taken for zero, and the review MUST
-say in its job summary how many earlier reviews it summed and what they spent,
-or that it found none.
+alone, replacing none, for 90 days, however the review ended, and the next
+review MUST sum what every earlier review kept, an earlier attempt of its own
+run included, each fetched the same way and from the same origin as the previous
+review's findings, and pass the sum to the tool as what earlier reviews spent; a
+spend file that is past 1 KiB or does not read, or whose run cannot be looked
+up, MUST be named and not taken for zero, and the review MUST say in its job
+summary how many earlier reviews it summed and what they spent, or that it found
+none.
+A review MUST look up what earlier reviews kept by the artifact's name, never by
+listing every artifact of the repository, so that its requests to the forge do
+not grow with the repository's artifacts.
 A review a stakeholder's pull-request comment brought MUST run no agent when an
 earlier review of the same head, from a run whose spend it trusts, kept its
 review outcome under the same dispatch and left no gap: each review MUST keep
@@ -295,8 +298,10 @@ requests changes and the posted review says why.
 
 A generalist MUST read its specialists' reports from those files (ENG-40), not
 from text another agent passes on, and alone weighs each finding `blocking` or
-`nit`, a request never blocking; a finding line of its answer the tool that runs
-the review (ENG-28) cannot read MUST be a blocking finding, never dropped.
+`nit`, a request never blocking; a finding line of its answer that gives its
+severity before its place MUST be read as the finding it states, and one the
+tool that runs the review (ENG-28) cannot read, whichever it gives first, MUST
+be a blocking finding, never dropped.
 A line of its answer at a place that gives `dropped` or `none` MUST be read as
 the dropped line it states and counted in the review outcome's summary; a
 finding of a severity other than `blocking` or `nit` MUST be kept as blocking,

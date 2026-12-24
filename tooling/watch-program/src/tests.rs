@@ -448,6 +448,30 @@ fn the_scratch_folder_is_the_users_alone_and_goes() {
 }
 
 #[test]
+fn a_scratch_folder_a_killed_run_left_is_passed_over() {
+    let dir = TempDir::new().unwrap();
+    let killed = Scratch::new(dir.path()).unwrap();
+    let left = killed.0.join("trace");
+    fs::write(&left, "left").unwrap();
+    // A killed run removes nothing.
+    std::mem::forget(killed);
+
+    Scratch::new(dir.path()).unwrap().close().unwrap();
+
+    assert_eq!(fs::read_to_string(&left).unwrap(), "left");
+}
+
+#[test]
+fn two_scratch_folders_at_once_are_two_different_ones() {
+    let dir = TempDir::new().unwrap();
+
+    let first = Scratch::new(dir.path()).unwrap();
+    let second = Scratch::new(dir.path()).unwrap();
+
+    assert_ne!(first.0, second.0);
+}
+
+#[test]
 fn a_scratch_folder_that_cannot_be_removed_is_an_error() {
     let dir = TempDir::new().unwrap();
     let scratch = Scratch::new(dir.path()).unwrap();

@@ -7,7 +7,7 @@ tools: Read, Grep, Glob
 skills: persona-procedure
 model: haiku
 effort: low
-maxTurns: 20
+maxTurns: 40
 generalist: review-security
 ---
 # Persona: security officer

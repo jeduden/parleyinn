@@ -142,6 +142,26 @@ fn a_process_counts_for_its_group_until_it_ends() {
     assert!(members(&dir.path().join("none"), 7).is_err());
 }
 
+#[test]
+fn a_process_table_must_show_this_process_under_its_own_id() {
+    let dir = testkit::TempDir::new().unwrap();
+    let link = dir.path().join("self");
+    let shows = |id: u32| {
+        std::os::unix::fs::symlink(id.to_string(), &link).unwrap();
+        let seen = require_own_ids(dir.path());
+        std::fs::remove_file(&link).unwrap();
+        seen
+    };
+    let own = std::process::id();
+
+    assert!(shows(own).is_ok());
+    let other = shows(own + 1).unwrap_err().to_string();
+    assert!(other.contains("another PID namespace"), "{other}");
+    let none = require_own_ids(dir.path()).unwrap_err().to_string();
+    assert!(none.contains("does not show this process: "), "{none}");
+    assert!(none.ends_with("(os error 2)"), "{none}");
+}
+
 fn group(script: &str, timeout: Duration) -> Ended {
     use std::os::unix::process::CommandExt;
     let child = Command::new("sh")
