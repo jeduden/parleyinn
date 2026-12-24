@@ -1,3 +1,4 @@
+use record::recall_result::OWN_SERVER_NAMES;
 use serde_json::{Value, json};
 use transcript::Differed;
 use transcript::shape::RecordedShapes;
@@ -133,6 +134,28 @@ fn a_tool_result_takes_the_class_of_its_calls_tool() {
             vec![class(Provenance::ToolCall), class(want)],
             "{tool}"
         );
+    }
+}
+
+/// SEC-31, I1: a purge takes what ParleyInn's own MCP server returned as
+/// copies, and tells it by its class. The harness joins a server's name
+/// and a tool's with `__`, which another server's name may hold too.
+#[test]
+fn a_server_whose_name_only_begins_like_parleyinn_s_own_is_not_taken_for_it() {
+    for own in OWN_SERVER_NAMES {
+        for (tool, server) in [
+            ("__event_get", ""),
+            ("__docs__fetch", "__docs"),
+            ("___fetch", "_"),
+            ("_docs__fetch", "_docs"),
+        ] {
+            let tool = format!("mcp__{own}{tool}");
+            let lines = [call("toolu_1", &tool), result(&["toolu_1"])];
+            let got = classify(&lines, Session::default());
+
+            let want = Provenance::Mcp(format!("{own}{server}"));
+            assert_eq!(got[1], class(want), "{tool}");
+        }
     }
 }
 
