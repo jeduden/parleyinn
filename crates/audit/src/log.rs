@@ -146,13 +146,16 @@ impl Log {
     /// [`append`](Self::append) does, reading the log's end once for
     /// every [`AT_ONCE`] of them, so that what one ingest or purge found
     /// of many lines costs no read each. Another process may append
-    /// between two such groups.
+    /// between two such groups. For none it makes and reads nothing.
     ///
     /// # Errors
     ///
     /// As [`append`](Self::append): the group that failed and those after
     /// it are not in the log.
     pub fn append_all(&self, occurrences: &[Occurrence], time: u64) -> Result<(), AuditError> {
+        if occurrences.is_empty() {
+            return Ok(());
+        }
         owner_only_dir()
             .create(&self.dir)
             .map_err(failed(&self.dir))?;

@@ -233,6 +233,9 @@ impl Context<'_> {
     /// Appends each of `occurrences` as [`audit`](Self::audit) does, the
     /// audit log read once for many (NFR-04).
     fn audit_all(&self, occurrences: &[Occurrence]) -> Result<(), Box<dyn std::error::Error>> {
+        if occurrences.is_empty() {
+            return Ok(());
+        }
         let home = self.home()?;
         home.create()?;
 

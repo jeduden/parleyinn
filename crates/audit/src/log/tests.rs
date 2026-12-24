@@ -81,12 +81,13 @@ fn the_first_append_makes_the_log_owner_only_and_chains_from_zero() {
 fn many_occurrences_are_appended_in_order_an_entry_each() {
     let dir = TempDir::new().unwrap();
     let log = log(&dir);
+    log.append_all(&[], 0).unwrap();
+    assert!(!log.dir().exists(), "none makes no log");
     let first = log.append(&FAILED, 1).unwrap();
     let mut many = vec![IGNORED; AT_ONCE];
     many.push(FAILED);
 
     log.append_all(&many, 2).unwrap();
-    log.append_all(&[], 3).unwrap();
 
     assert_eq!(log.verify().unwrap().entries, 2 + AT_ONCE as u64);
     let entries = log.entries().unwrap();
