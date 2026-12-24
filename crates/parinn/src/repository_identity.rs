@@ -72,7 +72,7 @@ fn parse(args: impl Iterator<Item = String>, bind: bool, ctx: &Context) -> Resul
     clippy::disallowed_methods,
     reason = "a deadline is wall-clock time (ENG-03); no derived artifact reads it (I10)"
 )]
-fn deadline(within: Duration) -> impl Fn() -> bool {
+pub(crate) fn deadline(within: Duration) -> impl Fn() -> bool {
     let end = Instant::now() + within;
 
     move || Instant::now() >= end

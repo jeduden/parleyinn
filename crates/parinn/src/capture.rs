@@ -219,7 +219,7 @@ impl Capture {
         // Run ends wait for the first poll after the server answers: the
         // first record reads what the record already holds of its harness
         // sessions' runs, which must not delay the first answer (I9).
-        running.read_transcripts();
+        running.read_transcripts(&|| false);
 
         running
     }
@@ -390,9 +390,10 @@ impl Running {
     /// too (LMK-01). No look follows a pass that was the first to fail to
     /// read a transcript, whose last lines the next pass may read.
     fn poll(&mut self) {
-        let read = self.read_transcripts();
+        let read = self.read_transcripts(&|| false);
         if read && self.ends.ready() {
-            self.record_run_ends(run_ends::TRIED_AGAIN);
+            let passed = (self.ends.deadline)(run_ends::LOOK_WITHIN);
+            self.record_run_ends(run_ends::TRIED_AGAIN, &passed);
         }
         if self.closed.elapsed() >= self.close_every {
             self.close_segments();
@@ -405,8 +406,9 @@ impl Running {
     /// transcript that failed in a way the next read may mend had failed
     /// in the pass before too. One that fails twice in a row holds nothing
     /// back, or one that never reads would hold back every run end; its
-    /// failures are audited.
-    fn read_transcripts(&mut self) -> bool {
+    /// failures are audited. Once a deadline has `passed`, no further
+    /// transcript is read.
+    fn read_transcripts(&mut self, passed: &dyn Fn() -> bool) -> bool {
         let transcripts = self.transcripts();
         let new = transcripts
             .iter()
@@ -427,6 +429,9 @@ impl Running {
         };
         let mut unread = BTreeSet::new();
         for path in transcripts {
+            if passed() {
+                break;
+            }
             let read = ingest_live(
                 &self.capture.home,
                 &path,
@@ -691,20 +696,21 @@ impl Running {
     /// Audits each transcript left short of its end, closes the run
     /// seats' open segments, and clears the start marker.
     fn stop(mut self) {
+        let passed = (self.ends.deadline)(run_ends::STOP_WITHIN);
         // What the harness wrote, and its end observation, before it
         // closed the input: the harness sessions' runs end with them (LMK-01).
         self.bind();
         // Nothing reads after this: the second pass takes in what was
         // written during the first, and the run ends are recorded
         // whether or not each transcript was read.
-        self.read_transcripts();
-        self.read_transcripts();
+        self.read_transcripts(&passed);
+        self.read_transcripts(&passed);
         if !self.sessions.is_empty() {
-            self.record_run_ends(run_ends::AT_STOP);
+            self.record_run_ends(run_ends::AT_STOP, &passed);
             // With no read between, a second look finds again each run
             // end the first left waiting; after a failure none is made.
             if self.ends.ready() {
-                self.record_run_ends(run_ends::AT_STOP);
+                self.record_run_ends(run_ends::AT_STOP, &passed);
             }
         }
         let home = &self.capture.home;

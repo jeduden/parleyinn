@@ -3,9 +3,26 @@
 use administration::node::Node;
 use administration::origin::DeviceKeys;
 
-use super::super::run_ends::{AT_STOP, TRIED_AGAIN};
+use super::super::run_ends::{AT_STOP, LOOK_WITHIN, RunEnds, STOP_WITHIN, TRIED_AGAIN};
 use super::*;
 use crate::tests::{Process, log_with, logged_lines};
+
+/// What live ingest keeps to record run ends, with deadlines that never
+/// pass, however long a test's machine stalls.
+pub(super) fn ends_without_deadline() -> RunEnds {
+    let mut ends = RunEnds::default();
+    ends.deadline = Box::new(|_| Box::new(|| false));
+    ends
+}
+
+/// Starts deadlines that have each passed once asked more than `checks`
+/// times.
+fn passing_after(checks: usize) -> super::super::run_ends::Deadlines {
+    Box::new(move |_| {
+        let left = std::cell::Cell::new(checks);
+        Box::new(move || left.replace(left.get().saturating_sub(1)) == 0)
+    })
+}
 
 #[test]
 fn run_ends_that_cannot_be_recorded_are_audited() {
@@ -14,7 +31,7 @@ fn run_ends_that_cannot_be_recorded_are_audited() {
     let mut running = f.running(Some(HARNESS), None);
 
     // A home no node started in has no device seat to record them in.
-    running.record_run_ends(TRIED_AGAIN);
+    running.record_run_ends(TRIED_AGAIN, &|| false);
 
     assert_eq!(f.counted(), ["live_ingest_failed"]);
 }
@@ -26,7 +43,7 @@ fn a_store_that_does_not_open_leaves_run_ends_unrecorded_and_audited() {
     std::fs::create_dir_all(f.home.store()).unwrap();
     let mut running = f.running(Some(HARNESS), None);
 
-    running.record_run_ends(TRIED_AGAIN);
+    running.record_run_ends(TRIED_AGAIN, &|| false);
 
     assert_eq!(f.counted(), ["live_ingest_failed"]);
 }
@@ -441,7 +458,7 @@ fn a_run_end_that_cannot_be_recorded_is_logged_as_the_error_with_its_cause() {
     let p = Process::new();
     p.configure("");
 
-    log_with(&p, None, || running.record_run_ends(TRIED_AGAIN));
+    log_with(&p, None, || running.record_run_ends(TRIED_AGAIN, &|| false));
 
     let lines = logged_lines(&p);
     let error = lines
@@ -491,7 +508,7 @@ fn a_later_read_neither_reopens_the_store_nor_finds_the_node_again() {
     std::fs::remove_file(f.home.store()).unwrap();
     let before = f.counted();
 
-    running.record_run_ends(TRIED_AGAIN);
+    running.record_run_ends(TRIED_AGAIN, &|| false);
 
     assert_eq!(f.counted(), before);
     assert!(!f.home.store().exists());
@@ -504,6 +521,7 @@ fn starting_looks_for_no_run_end_and_the_second_poll_records_the_one_found() {
     let capture = f.running(Some(HARNESS), None).capture;
 
     let mut running = capture.start();
+    running.ends.deadline = ends_without_deadline().deadline;
 
     running.poll();
     assert_eq!(held(&f).ends.len(), 0, "{:?}", f.counted());
@@ -587,4 +605,93 @@ fn a_run_end_a_stopping_server_could_not_record_is_not_said_to_be_tried_again() 
         .map(|e| e.detail.as_str())
         .collect();
     assert_eq!(details, [TRIED_AGAIN, AT_STOP]);
+}
+
+/// What the audit entries under `counter` say.
+fn details(f: &Fixture, counter: &str) -> Vec<String> {
+    let entries = Log::new(f.home.audit()).entries().unwrap();
+    entries
+        .into_iter()
+        .filter(|e| e.counter.as_deref() == Some(counter))
+        .map(|e| e.detail)
+        .collect()
+}
+
+#[test]
+fn a_server_stopping_past_its_deadline_records_no_run_end_and_audits_that_once() {
+    let f = Fixture::new();
+    bound_report(&f);
+    let mut running = f.running(Some(HARNESS), None);
+    running.bind();
+    running.poll();
+    running.ends.deadline = passing_after(0);
+    let p = Process::new();
+    p.configure("");
+
+    log_with(&p, None, || running.stop());
+
+    assert_eq!(held(&f).ends, []);
+    assert_eq!(details(&f, "live_ingest_failed"), [AT_STOP]);
+    assert!(f.markers().is_empty(), "cleared as it stopped");
+    let lines = logged_lines(&p);
+    let logged = |l: &Value| l["fields"]["error"] == "DeadlinePassed";
+    assert!(lines.iter().any(logged), "{lines:?}");
+}
+
+#[test]
+fn a_server_whose_deadline_passes_as_it_stops_records_each_run_end_or_audits_once() {
+    for checks in 0.. {
+        let f = Fixture::new();
+        bound_report(&f);
+        let mut running = f.running(Some(HARNESS), None);
+        running.ends.deadline = passing_after(checks);
+
+        running.stop();
+
+        assert!(f.markers().is_empty(), "cleared as it stopped");
+        if failures(&f) == 0 {
+            // Two passes over two transcripts asked it, then the looks.
+            assert!(checks > 4, "{checks}");
+            assert_eq!(held(&f).ends.len(), 1);
+            break;
+        }
+        assert_eq!(failures(&f), 1, "after {checks}");
+        assert_eq!(held(&f).ends, [], "after {checks}");
+    }
+}
+
+#[test]
+fn a_transcript_a_stopping_server_had_no_time_to_read_is_audited_as_left() {
+    let f = Fixture::new();
+    bound_report(&f);
+    let mut running = f.running(Some(HARNESS), None);
+    running.ends.deadline = passing_after(1);
+
+    running.stop();
+
+    assert_eq!(details(&f, "ingest_remainder_left").len(), 1);
+}
+
+#[test]
+fn a_poll_whose_look_runs_out_of_time_is_audited_and_a_later_one_goes_on() {
+    let f = Fixture::new();
+    bound_report(&f);
+    let mut running = f.running(Some(HARNESS), None);
+    running.ends.retry_after = std::time::Duration::ZERO;
+    running.ends.deadline = passing_after(1);
+    running.bind();
+
+    running.poll();
+    assert_eq!(details(&f, "live_ingest_failed"), [TRIED_AGAIN]);
+    running.ends.deadline = ends_without_deadline().deadline;
+    running.poll();
+    running.poll();
+
+    assert_eq!(ended_at(&f), (1, 1));
+    assert_eq!(failures(&f), 1);
+}
+
+#[test]
+fn a_poll_s_look_and_the_stop_after_it_end_before_the_mcp_server_exits() {
+    assert!(LOOK_WITHIN + STOP_WITHIN < crate::CAPTURE_STOP);
 }
