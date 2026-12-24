@@ -3,19 +3,6 @@
 use super::*;
 use record::digest::RecordDigest;
 
-/// Whether a seat's certificate names the device seat kind, or is no JSON
-/// and so may: reading that row then fails, rather than missing it (I6).
-const MAY_BE_DEVICE: &str = "CASE WHEN json_valid(certificate)
-    THEN json_extract(certificate, '$.seat_kind') IS 'device' ELSE 1 END";
-
-/// The writer id a row holds as `text`.
-fn writer_id(text: &str) -> Result<WriterId, StoreError> {
-    WriterId::parse(text).map_err(|_| StoreError::Corrupt {
-        address: None,
-        what: format!("writer id {text:?}"),
-    })
-}
-
 impl Store {
     /// Derives the search index again from the record alone, in one
     /// transaction, and returns how many events it read (I10).
@@ -689,4 +676,17 @@ impl Store {
     pub fn refused_forks(&self) -> Result<Vec<Fork>, StoreError> {
         refusal::all(&self.conn)
     }
+}
+
+/// Whether a seat's certificate names the device seat kind, or is no JSON
+/// and so may: reading that row then fails, rather than missing it (I6).
+const MAY_BE_DEVICE: &str = "CASE WHEN json_valid(certificate)
+    THEN json_extract(certificate, '$.seat_kind') IS 'device' ELSE 1 END";
+
+/// The writer id a row holds as `text`.
+fn writer_id(text: &str) -> Result<WriterId, StoreError> {
+    WriterId::parse(text).map_err(|_| StoreError::Corrupt {
+        address: None,
+        what: format!("writer id {text:?}"),
+    })
 }
