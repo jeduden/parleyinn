@@ -179,14 +179,15 @@ withdraw`.
 3. To stop capture while the cause is open, run `parinn uninstall`,
    however ParleyInn was installed. From then on the node's hook handlers
    and MCP servers, those already running included, record none of its
-   runs' events (ADM-02). When ParleyInn refuses it, take out what
-   registers ParleyInn instead: the plugin through the harness's own
-   plugin removal, a [managed install](managed-install.md) through its
-   administrator, or its entries in the harness's settings. Then end the
-   running harness sessions, since their events are recorded until they
-   end.
+   runs' events (ADM-02). The MCP servers still record each recall and
+   each pin candidate, in the device seat. When ParleyInn
+   refuses it, take out what registers ParleyInn instead: the plugin
+   through the harness's own plugin removal, a [managed
+   install](managed-install.md) through its administrator, or its entries
+   in the harness's settings. Then end the running harness sessions,
+   since their runs are recorded until they end.
    Once a harness session that went on has ended, `parinn verify` exits
-   3 and names its transcript, whose last lines the record lacks
+   non-zero and names its transcript, whose last lines the record lacks
    (ADM-09). `parinn capture on` turns capture on again. Ingest then
    resumes each transcript where it stopped and reads what was written
    meanwhile, and `parinn ingest` reads it even while capture is off, so

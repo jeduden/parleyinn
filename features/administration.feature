@@ -33,11 +33,12 @@ Feature: Administration and lifecycle (ADM)
     And the settings file is byte-identical to the one before install
     And an audit entry names the device key as left in place
     And "parinn status", and "parinn install --scope user --yes" run again, say that capture is off and name "parinn capture on", as does a "parinn status" that fails
+    And an act that turned capture off before a node identity change, or in a restored copy, turns nothing off on this node
     When the person runs "parinn capture on" at a terminal
     Then the cut principal act turning capture on is recorded, which the audit log notes, and that MCP server records its runs' events again, from where it stopped
     And "parinn ingest --all" records the transcripts of harness sessions that started or ended while capture was off
     When the core can no longer read whether capture is on
-    Then a hook handler holds nothing, an MCP server that starts then ingests nothing, one that runs goes by what it read last, and "parinn install" says so, each audited and counted as "capture_unread"
+    Then a hook handler holds nothing, an MCP server that starts then ingests nothing, one that runs goes by what it read last, and "parinn install" and a "parinn status" that fails say so, each audited and counted as "capture_unread"
 
   @ADM-03 @P0 @I7
   Scenario: the harness's managed settings are detected and never written, and the managed install path creates the personal room

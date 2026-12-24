@@ -456,7 +456,7 @@ summary: >-
   main and, on a pull request, at least every drift the change can affect
 - **3.2-draft**, 2026-12-23: ENG-27: a pull request injects at least each drift
   whose edited file, check source (test, step, scenario or script) or case file
-  it touches
+  it touches; each push to main injects every drift
 - **3.3-draft**, 2026-12-23: ENG-48, ENG-49
   ([ADR-2612231100](../adr/ADR-2612231100-watch-program-in-the-repository.md))
 - **3.4-draft**, 2026-12-23: SEC-05: 8 MiB
@@ -466,9 +466,9 @@ summary: >-
 
 - §1–§3 explain **why** ParleyInn exists and **what** it promises. Read these
 first.
-- §4 is a **non-normative** reference architecture with key design decisions.
-- §5–§7 are the **normative** requirements, and §8–§10 define normative
-  **data**, **interfaces**, and **engineering quality** requirements.
+- §4 is a **non-normative** reference architecture.
+- §5–§7 are the **normative** requirements; §8–§10 define normative **data**,
+  **interfaces**, and **engineering quality**.
 - §11–§13 cover **verification**, **delivery**, and **open issues**.
 - Appendices A–C trace requirements to concerns, invariants and personas.
 
