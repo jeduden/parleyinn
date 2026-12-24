@@ -16,27 +16,33 @@ Feature: Landmarks (LMK)
     And midway the run joins room "L1", which names its current branch, so its later events go to the writer of its seat in "L1"
     And a background subagent of "turns-compaction-subagent" whose first background-end line comes while a call of its own runs in the background, and its second after that call's completion event
     And a later tool call of "turns-compaction-subagent" continues the foreground subagent, and the background-end line naming that call comes after its report, first while a call of the continued run runs in the background, and again after that call's completion event, as only the transcript timestamps of the two transcripts' lines tell
-    And a background-end line of the run stored without a transcript timestamp, and two of its lines with equal timestamps
-    And another tool's result of "turns-compaction-subagent" names the agent id of the background subagent
     And two "Agent" results of "turns-compaction-subagent" claim the agent id of a third subagent
+    And a fourth subagent is continued, and the background-end line naming the continuing call is stored without a transcript timestamp
+    And a fifth subagent whose one background-end line has the transcript timestamp of the background-end line of its own background call, and a later line number
+    And a sixth subagent whose agent id holds a space
+    And another tool's result of "turns-compaction-subagent" names the agent id of the background subagent
     And the store refuses the first run end the MCP server records, and holds one that does not read
-    And the run is served by its harness session's MCP server, and its harness session then ends
+    And the run is served by its harness session's MCP server, and its harness session ends, is resumed, and ends again
     When the person runs "parinn landmark list --json"
     Then a new span starts at each user turn, each compaction, each subagent start and end, and where the run's events move to its seat's writer in "L1"
     And a typed line the record does not classify "user", and each subagent's delegated task, starts a span named "turn", never "user_turn", and the message continuing the foreground subagent, although it follows its run's end, one named "tool_turn"
-    And no report of the third subagent ends its run
-    And the refused run end is counted, audited and recorded once the store takes it, and the one that does not read is counted, audited and closes no span
-    And each run name the list shows is a sanitized structural field
+    And neither the isMeta line nor the command output starts a span
     And the other tool's result starts no span and ends no subagent's run
-    And each run end lies in the node's device seat and names the address its run's last span closes at, its cause and, but for the harness session's end, the line that ended the run
-    And the line stored without a timestamp orders before every line that has one, and of the two naming one instant the later line number is the later
+    And no span contains events of two writers
+    And each run end lies in the node's device seat and names the address its run's last span closes at, its cause and, but for a harness session's end, the line that ended the run
     And the foreground subagent's last span closes at its subagent end, where its report reaches the parent's transcript, and the run's last span where its harness session ends, each recorded by the MCP server as a structural event
+    And while the harness session is resumed, its latest start observation following its first end observation in hook order, the run's last span is open
     And the background subagent's last span closes at the completion event of its second background-end line, not at its first, which is interim
     And the continued subagent's run reopens, and its last span closes again at the completion event of the second line naming the continuing call, not at its first, which is interim, as the instants the lines' transcript timestamps name order it after the report
-    And no span contains events of two writers
-    And neither the isMeta line nor the command output starts a span
+    And no report of the third subagent ends its run, though each starts a span of the parent's run
+    And the fourth subagent's last span closes only where its harness session ends, as a line without a transcript timestamp orders before the tool result that continued it
+    And the fifth subagent's last span closes at its background-end line, as of two lines naming one instant the later line number is the later, so its own call ran no more
+    And the refused run end is counted, audited and recorded once the store takes it, and the one that does not read is counted, audited and closes no span
+    And the sixth subagent's run is shown as "<field:HASH8>"
     And after the person runs "parinn rebuild" the span boundaries are identical
-    And once the person quarantines an event of a span and purges a transcript line, "parinn landmark list" leaves that span out and says how many it left out and how many lines were purged, no span starting for a purged line's turn or run
+    And after a node identity change the list shows the same spans
+    And in a home where only "parinn ingest" recorded the same transcripts, a span starts at each subagent start and end too
+    And once the person quarantines an event of a span and purges a transcript line, "parinn landmark list" shows that span with the same boundaries, one quarantined event and its run as "<field:HASH8>", and says how many lines were purged, no span starting for a purged line's turn or run
 
   @LMK-02 @P0 @I2 @pending
   Scenario Outline: a closed span yields one landmark of sanitized structural fields only
