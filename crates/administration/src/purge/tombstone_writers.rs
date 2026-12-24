@@ -1,5 +1,6 @@
-//! Whose tombstone says why content is gone (ADM-07, RCL-06): the rule
-//! the reading of an event asks.
+//! Whose tombstone says why content is gone (ADM-07, RCL-06): the one
+//! rule the reading of an event and `parinn verify` both ask, so what
+//! one of them calls a loss the other does not pass over.
 //!
 //! This node records its own tombstones in the personal room, and no
 //! other explains a loss of what it recorded or ingested. What another

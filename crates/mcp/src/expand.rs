@@ -456,7 +456,7 @@ impl<'a> Reading<'a> {
 }
 
 /// The tombstones that can say why content of the writer of `seat` is
-/// gone (RCL-06).
+/// gone (RCL-06), by the rule `parinn verify` asks too.
 fn tombstones(
     server: &Server,
     seat: &StoredSeat,

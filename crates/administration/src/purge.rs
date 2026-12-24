@@ -10,7 +10,7 @@
 //! headers keep the commitments themselves, and without its key a
 //! commitment confirms no guess (REC-17). `parinn verify` accepts an
 //! event without content only under a tombstone that holds its
-//! commitment.
+//! commitment and that [`tombstone_writers`] counts for its writer.
 //!
 //! A purge erases content only: a range holding an event the key set or
 //! room state derives from is refused, since erasing it would change
