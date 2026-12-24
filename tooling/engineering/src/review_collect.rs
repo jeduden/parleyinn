@@ -6,13 +6,14 @@
 //! review, consents to them. ENG-37: which comment rules on a finding,
 //! by the same rule: an owner's, unedited, that no app posted. The script
 //! must keep the rulings in the runner's temporary directory alone,
-//! outside the trees the agents read.
+//! outside the trees the agents read, and as `review-run` reads them.
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Command;
 
+use review_run::rulings::{Kind, Rulings};
 use serde_json::{Value, json};
 
 use crate::Checkout;
@@ -24,6 +25,8 @@ const POST: &str = "scripts/review-post.sh";
 const COLLECT: &str = "scripts/review-collect-comments.sh";
 /// The file it keeps the rulings in.
 const RULINGS: &str = "rulings.json";
+/// The finding handle the check's comments rule on.
+const HANDLE: &str = "0a1b2c3d4e5f6071";
 
 /// A `gh api` that keeps what a POST sends as `sent.json` and answers a
 /// listing from `comments.json` or `reviews.json` through its `--jq`.
@@ -141,13 +144,13 @@ pub fn ruling_comment_problems(checkout: &Checkout, work: &Path) -> Result<Vec<S
     lay_out(work)?;
     let temp = work.join("runner-temp");
     fs::create_dir_all(&temp).map_err(|e| format!("make runner-temp: {e}"))?;
-    let said = "ruling: 0a1b2c3d4e5f6071 accepted — it may stand";
+    let said = format!("ruling: {HANDLE} accepted — it may stand");
     let comments = json!([
-        comment("owner", said, 5, 5, false),
+        comment("owner", &said, 5, 5, false),
         comment("owner", " Ruling: please", 6, 6, false),
-        comment("other", said, 7, 7, false),
-        comment("owner", said, 8, 8, true),
-        comment("owner", said, 9, 10, false),
+        comment("other", &said, 7, 7, false),
+        comment("owner", &said, 8, 8, true),
+        comment("owner", &said, 9, 10, false),
         comment("owner", "my ruling: none", 11, 11, false),
         comment("owner", "/consent", 12, 12, false),
     ]);
@@ -162,7 +165,6 @@ pub fn ruling_comment_problems(checkout: &Checkout, work: &Path) -> Result<Vec<S
              outside the trees the agents read"
         )]);
     }
-    let got = read(&temp, RULINGS)?;
     let want = json!({
         "comments": [
             {"at": "2026-01-01T00:00:05Z", "body": said},
@@ -170,14 +172,32 @@ pub fn ruling_comment_problems(checkout: &Checkout, work: &Path) -> Result<Vec<S
         ],
         "refused": 3,
     });
-    if got == want {
-        return Ok(Vec::new());
+
+    kept_problems(&temp, &want)
+}
+
+/// What is wrong with the rulings the script kept in the directory
+/// `temp`: they must be `want`, and `review-run` must read in them that
+/// the stakeholder accepted the finding [`HANDLE`] names.
+fn kept_problems(temp: &Path, want: &Value) -> Result<Vec<String>, String> {
+    let mut problems = Vec::new();
+    let got = read(temp, RULINGS)?;
+    if got != *want {
+        problems.push(format!(
+            "{COLLECT} keeps the rulings {got}, want only the owner's unedited comments no app \
+             posted, the others counted: {want}"
+        ));
+    }
+    let kept = Rulings::read(&temp.join(RULINGS).display().to_string());
+    let ruled = kept.map(|rulings| rulings.on(Some(HANDLE)));
+    if ruled != Ok(Some(Kind::Accepted)) {
+        problems.push(format!(
+            "review-run reads {ruled:?} on the finding {HANDLE} in the rulings {COLLECT} keeps, \
+             want it accepted"
+        ));
     }
 
-    Ok(vec![format!(
-        "{COLLECT} keeps the rulings {got}, want only the owner's unedited comments no app \
-         posted, the others counted: {want}"
-    )])
+    Ok(problems)
 }
 
 /// What is wrong with what the collect script of `checkout` keeps, run

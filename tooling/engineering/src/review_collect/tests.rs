@@ -81,6 +81,25 @@ fn a_collect_script_that_keeps_the_rulings_where_an_agent_may_read_them_is_named
 }
 
 #[test]
+fn a_collect_script_whose_rulings_the_review_does_not_read_or_apply_is_named() {
+    for (from, to, why) in [
+        (
+            "{ at, body }",
+            "{ when: .at, body }",
+            "unknown field `when`",
+        ),
+        ("{ comments: $kept,", "{ comments: [],", "Ok(None)"),
+    ] {
+        let got = rulings_with(from, to);
+
+        assert_eq!(got.len(), 2, "{to}: {got:?}");
+        assert!(got[0].contains("keeps the rulings"), "{to}: {got:?}");
+        assert!(got[1].starts_with("review-run reads "), "{to}: {got:?}");
+        assert!(got[1].contains(why), "{to}: {got:?}");
+    }
+}
+
+#[test]
 fn a_script_that_is_not_there_fails_the_check() {
     let empty = testkit::TempDir::new().unwrap();
     let work = testkit::TempDir::new().unwrap();

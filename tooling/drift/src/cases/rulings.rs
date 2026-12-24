@@ -31,7 +31,8 @@ fn settling_check() -> Check {
     )
 }
 
-/// The drifts of which comment rules and where its text is kept.
+/// The drifts of which comment rules, where it is kept and how the review
+/// reads it.
 fn comment_cases() -> Vec<Case> {
     const COLLECT: &str = "scripts/review-collect-comments.sh";
     vec![
@@ -63,6 +64,17 @@ fn comment_cases() -> Vec<Case> {
             Injection::replace(COLLECT, "> \"$RUNNER_TEMP/rulings.json\"", "> rulings.json"),
             comment_check(),
             "outside the trees the agents read",
+        ),
+        case(
+            "a review that reads the rulings in another shape than the script keeps",
+            "ENG-37",
+            Injection::replace(
+                "tooling/review-run/src/rulings.rs",
+                "    at: String,\n",
+                "    #[serde(rename = \"when\")]\n    at: String,\n",
+            ),
+            comment_check(),
+            "review-run reads Err(",
         ),
     ]
 }
