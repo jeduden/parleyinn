@@ -7,8 +7,10 @@
 //! is written when the log cannot take the entry with the whole path as
 //! it is, which it cannot when redaction would change it (SEC-08). The
 //! structural backup event PRV-01 names is not recorded yet. A backup
-//! that fails is removed, and the log then says so. Every failure is
-//! audited and counted (I6), except where there is no home, as none is
+//! that could not be written is removed, and the log then says so. A copy
+//! that was written but fails its check is kept on purpose: the command
+//! names it and exits 3, and a purge lists it as any other. Every failure
+//! is audited and counted (I6), except where there is no home, as none is
 //! made to count it in, or where the home is refused, as nothing is
 //! written in it.
 
