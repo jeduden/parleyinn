@@ -555,6 +555,7 @@ fn the_entry_of_a_removed_backup_names_where_it_was() {
     let e = Entry::next(&gone, 4, 5, Digest::ZERO).unwrap();
 
     assert_eq!((e.kind.as_str(), &e.counter), (BACKUP, &None));
+    assert_eq!(e.operation, "backup create");
     assert_eq!(e.detail, "failed backup removed from /mnt/backups/home one");
     assert_eq!(e.removed_backup(), Some("/mnt/backups/home one"));
     assert_eq!(e.started_backup(), None);

@@ -522,8 +522,9 @@ pub enum Occurrence<'a> {
     /// path as it does one of [`BackupStarted`](Self::BackupStarted).
     BackupRestoreStarted { copy: &'a str },
     /// A backup that failed was removed from `destination` again, so a
-    /// purge no longer lists it; its failure has an entry of its own,
-    /// which feeds the counter.
+    /// purge no longer lists it; the entry is of the same operation as
+    /// the start it undoes. Its failure has an entry of its own, which
+    /// feeds the counter.
     BackupRemoved { destination: &'a str },
     /// A purge erased the content of the range `scope`, for `reason`,
     /// `by` the principal act or retention policy `behind` it; a
