@@ -181,6 +181,17 @@ fn an_mcp_pair_calls_the_tool_named_and_holds_its_text_where_the_harness_writes_
 }
 
 #[test]
+fn an_envelope_opens_with_the_key_that_marks_it_and_holds_its_items() {
+    let items = json!([{"address": "a"}]);
+
+    let text = envelope(&items);
+
+    assert!(text.starts_with("{\"parinn_envelope\":1,"), "{text}");
+    let read: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(read["items"], items);
+}
+
+#[test]
 fn a_tool_use_result_object_gets_the_output_as_its_stdout() {
     let mut with = json!({"toolUseResult": {"stdout": "old", "stderr": ""}});
     let mut without = json!({"toolUseResult": "interrupted"});

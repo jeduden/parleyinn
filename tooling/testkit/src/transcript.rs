@@ -264,6 +264,13 @@ pub fn mcp_pair(tool: &str, n: u64, text: &str) -> Result<Vec<Value>, String> {
     Ok(vec![call, result])
 }
 
+/// What ParleyInn's own MCP server returns of `items`, one JSON array: an
+/// envelope, its marking key first (RCL-08).
+#[must_use]
+pub fn envelope(items: &Value) -> String {
+    format!("{{\"parinn_envelope\":1,\"items\":{items}}}")
+}
+
 /// Sets the stdout of `result`'s `toolUseResult` to `output`, when the
 /// line records one as an object.
 fn set_stdout(result: &mut Value, output: &str) {
