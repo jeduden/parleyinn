@@ -203,7 +203,7 @@ fn an_empty_store_has_recorded_nothing_past_its_mark() {
 }
 
 #[test]
-fn a_recorded_event_that_does_not_read_has_no_content_and_one_purged_is_left_out() {
+fn a_recorded_event_a_purge_erased_has_no_content_and_one_that_does_not_read_is_left_out() {
     let dir = TempDir::new().unwrap();
     let mut store = open(&dir);
     let mark = store.recorded_to().unwrap();
@@ -216,7 +216,7 @@ fn a_recorded_event_that_does_not_read_has_no_content_and_one_purged_is_left_out
     let (found, _) = store.recorded_past(mark, EventKind::PrincipalAct).unwrap();
 
     let at = |n| Address::new(writer(1), crate::Seq::new(n).unwrap());
-    assert_eq!(found, [(at(2), None), (at(3), Some(json!({"n": 3})))]);
+    assert_eq!(found, [(at(1), None), (at(3), Some(json!({"n": 3})))]);
 }
 
 #[test]

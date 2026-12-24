@@ -9,14 +9,14 @@ use super::*;
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct RecordedTo(i64);
 
-/// An event's address and its content, none when it does not read.
+/// An event's address and its content, none once a purge erased it.
 pub type AddressedContent = (Address, Option<Value>);
 
 /// The events of one kind recorded past one mark and up to another. A
 /// writer's row takes the next row id and none is ever deleted, so a
 /// later transaction's rows lie past every earlier one's.
 const RECORDED: &str = "SELECT writer, seq, content FROM events
-    WHERE rowid > ?1 AND rowid <= ?2 AND kind = ?3 AND content IS NOT NULL ORDER BY rowid";
+    WHERE rowid > ?1 AND rowid <= ?2 AND kind = ?3 ORDER BY rowid";
 
 /// The seats whose writer's first event is a join. The cross join keeps
 /// the seats outermost, so a seat of the room left out costs no look at
@@ -84,9 +84,9 @@ impl Store {
     }
 
     /// The events of kind `kind` recorded past `mark`, in the order the
-    /// store recorded them, each with its content, none when it does not
-    /// read, and the mark past all it looked at. One a purge erased is
-    /// left out.
+    /// store recorded them, each with its content, none once a purge
+    /// erased it, and the mark past all it looked at. An event whose
+    /// content does not parse is left out.
     ///
     /// # Errors
     ///
@@ -102,7 +102,7 @@ impl Store {
             Ok((
                 r.get::<_, String>(0)?,
                 r.get::<_, i64>(1)?,
-                r.get::<_, String>(2)?,
+                r.get::<_, Option<String>>(2)?,
             ))
         })?;
         let mut found = Vec::new();
@@ -116,7 +116,8 @@ impl Store {
                     address: None,
                     what: format!("the address of a {} event", kind.as_str()),
                 })?;
-            found.push((address, serde_json::from_str(&content).ok()));
+            let parsed = content.map(|c| serde_json::from_str(&c)).transpose().ok();
+            found.extend(parsed.map(|content| (address, content)));
         }
 
         Ok((found, to))

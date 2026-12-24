@@ -397,6 +397,7 @@ fn an_ask_stands_once_a_purge_erased_it() {
     let erased = f.store.event(ask.address).unwrap().unwrap();
     assert_eq!(erased.content, None);
     assert_eq!(f.joined(), [joined]);
+    assert!(is_asked(&f.store, f.node.this(), ask.room, ask.personal_room_seat).unwrap());
 }
 
 #[test]

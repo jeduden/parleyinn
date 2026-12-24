@@ -6,11 +6,12 @@
 //! a run seat it does not hold is another server's, or names a seat whose
 //! key went with a server that stopped: only a new ask joins that run.
 
+use administration::AdminError;
 use administration::join::{self, Ask};
-use administration::node::Node;
+use administration::node::{Node, ThisNode};
 use record::event::EventKind;
 use record::id::Address;
-use store::RecordedTo;
+use store::{AddressedContent, RecordedTo};
 
 use super::*;
 
@@ -82,12 +83,9 @@ impl Running {
         let (acts, read) = store
             .recorded_past(self.asks.read, EventKind::PrincipalAct)
             .map_err(|e| e.to_string())?;
-        let asks: Vec<Ask> = acts
-            .iter()
-            .filter_map(|(address, content)| Ask::read(*address, content.as_ref()?))
-            .collect();
-        if !asks.is_empty() || !self.asks.waiting.is_empty() {
+        if !acts.is_empty() || !self.asks.waiting.is_empty() {
             let node = Node::find(home, &store).map_err(|e| e.to_string())?;
+            let asks = asks_among(&store, node.this(), &acts).map_err(|e| e.to_string())?;
             let ours = asks
                 .iter()
                 .filter(|ask| {
@@ -136,6 +134,27 @@ impl Running {
             .map(|_| ())
             .map_err(|e| e.to_string())
     }
+}
+
+/// The asks among the principal acts `acts`. One a purge erased still
+/// asks: its tombstone keeps what it names (ADM-07).
+fn asks_among(
+    store: &Store,
+    node: ThisNode,
+    acts: &[AddressedContent],
+) -> Result<Vec<Ask>, AdminError> {
+    let erased: Vec<Address> = acts
+        .iter()
+        .filter(|(_, content)| content.is_none())
+        .map(|(address, _)| *address)
+        .collect();
+    let mut asks: Vec<Ask> = acts
+        .iter()
+        .filter_map(|(address, content)| Ask::read(*address, content.as_ref()?))
+        .collect();
+    asks.extend(join::asks_at(store, node, &erased)?.into_values());
+
+    Ok(asks)
 }
 
 #[cfg(test)]

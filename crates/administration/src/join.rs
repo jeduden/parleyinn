@@ -22,9 +22,9 @@ use record::id::{Address, RoomId, SeatId, WriterId};
 use serde_json::{Value, json};
 use store::{Store, StoredSeat};
 
-use crate::AdminError;
 use crate::node::{Node, ThisNode, certificate_record, new_event, seat_record};
-use crate::purge::kept;
+use crate::purge::kept::{self, KeptActs};
+use crate::{AdminError, quarantine};
 
 /// The act that asks for a run to join a room.
 pub const ASK: &str = "join_ask";
@@ -126,7 +126,11 @@ pub fn ask_at(store: &Store, node: ThisNode, address: Address) -> Result<Option<
 }
 
 /// The ask at each of `addresses` that holds one, as [`ask_at`] reads it.
-fn asks_at(
+///
+/// # Errors
+///
+/// Fails when the store does.
+pub fn asks_at(
     store: &Store,
     node: ThisNode,
     addresses: &[Address],
@@ -144,8 +148,8 @@ fn asks_at(
 }
 
 /// Whether this node's principal asked for the run whose run seat in the
-/// personal room is `seat` to join `room`. An ask a purge erased asks for
-/// no join any more.
+/// personal room is `seat` to join `room`. An ask a purge erased still
+/// asks: its tombstone keeps what it names (ADM-07).
 ///
 /// # Errors
 ///
@@ -164,7 +168,8 @@ pub fn is_asked(
     let Some(writer) = device else {
         return Ok(false);
     };
-    let acts = store.contents(writer, EventKind::PrincipalAct)?;
+    let devices = quarantine::device_writers(store, node.personal_room)?;
+    let acts = KeptActs::read(store, &devices)?.acts(store, writer)?;
 
     Ok(acts
         .iter()

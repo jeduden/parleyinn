@@ -1,5 +1,6 @@
 use administration::act::{Act, event};
 use administration::join::{JoinedSeat, joined_seats};
+use administration::purge::{Scope, Selected, carry_out, select};
 use record::id::{SeatId, WriterId};
 use store::StoredSeat;
 
@@ -90,6 +91,42 @@ fn an_ask_for_a_run_this_server_serves_joins_it_at_the_next_poll() {
     s.ask_in(s.created.writer, s.seat);
     s.running.poll();
     assert_eq!(s.joined(), joined, "a run joins a room once");
+}
+
+#[test]
+fn an_ask_a_purge_erased_before_this_server_looked_still_joins_its_run() {
+    let mut s = served();
+    let mut store = s.store();
+    let pin = Act::PinAdd {
+        room: s.created.room.to_string(),
+        pin_type: "constraint".to_owned(),
+        priority: 1,
+        text: "A pin of the room.".to_owned(),
+    };
+    let pin = event(&pin, &mut OsEntropy).unwrap();
+    store.append(s.created.writer, &[pin]).unwrap();
+    s.ask_in(s.created.writer, s.seat);
+    let Selected::Ready(all) = select(&store, &Scope::Room(s.created.room)).unwrap() else {
+        panic!("the purge of a created room was refused");
+    };
+    carry_out(&mut store, &s.node(), &all.plans, None, &mut OsEntropy).unwrap();
+
+    s.running.poll();
+
+    assert_eq!(s.joined().len(), 1);
+    assert!(s.f.counted().is_empty(), "{:?}", s.f.counted());
+}
+
+#[test]
+fn an_act_that_does_not_read_keeps_no_later_ask_from_its_run() {
+    let mut s = served();
+    s.ask_in(s.created.writer, s.seat);
+    s.execute("UPDATE events SET content = '{' WHERE kind = 'principal_act'");
+    s.ask_in(s.created.writer, s.seat);
+
+    s.running.poll();
+
+    assert_eq!(s.joined().len(), 1);
 }
 
 #[test]
