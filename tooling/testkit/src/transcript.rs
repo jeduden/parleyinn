@@ -242,6 +242,28 @@ pub fn pair(n: u64, output: &str) -> Result<Vec<Value>, String> {
     Ok(vec![call, result])
 }
 
+/// A call of `tool`, one of an MCP server's, and its result, numbered
+/// `n`, the result a text block of `text`, each line with a `uuid` of its
+/// own.
+///
+/// # Errors
+///
+/// Fails when no recording holds an MCP tool's call with its result.
+pub fn mcp_pair(tool: &str, n: u64, text: &str) -> Result<Vec<Value>, String> {
+    let (mut call, mut result) = recorded_call("mcp__")?;
+    let id = format!("toolu_fixture{n}");
+    let blocks = json!([{"type": "text", "text": text}]);
+    call["message"]["content"][0]["id"] = json!(id);
+    call["message"]["content"][0]["name"] = json!(tool);
+    call["uuid"] = json!(uuid(2 * n));
+    result["message"]["content"][0]["tool_use_id"] = json!(id);
+    result["message"]["content"][0]["content"] = blocks.clone();
+    result["toolUseResult"] = blocks;
+    result["uuid"] = json!(uuid(2 * n + 1));
+
+    Ok(vec![call, result])
+}
+
 /// Sets the stdout of `result`'s `toolUseResult` to `output`, when the
 /// line records one as an object.
 fn set_stdout(result: &mut Value, output: &str) {

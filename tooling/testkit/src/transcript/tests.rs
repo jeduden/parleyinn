@@ -166,6 +166,21 @@ fn a_numbered_pair_links_its_call_to_its_result_with_uuids_of_their_own() {
 }
 
 #[test]
+fn an_mcp_pair_calls_the_tool_named_and_holds_its_text_where_the_harness_writes_it() {
+    let lines = mcp_pair("mcp__parinn__event_get", 4, "an envelope").unwrap();
+
+    let [call, result] = [0, 1].map(|n| &lines[n]["message"]["content"][0]);
+    assert_eq!(call["name"], "mcp__parinn__event_get");
+    assert_eq!(call["id"], "toolu_fixture4");
+    assert_eq!(result["tool_use_id"], "toolu_fixture4");
+    let blocks = json!([{"type": "text", "text": "an envelope"}]);
+    assert_eq!(result["content"], blocks);
+    assert_eq!(lines[1]["toolUseResult"], blocks);
+    assert_eq!([0, 1].map(|n| &lines[n]["uuid"]), [&uuid(8), &uuid(9)]);
+    assert_replays_clean(&lines);
+}
+
+#[test]
 fn a_tool_use_result_object_gets_the_output_as_its_stdout() {
     let mut with = json!({"toolUseResult": {"stdout": "old", "stderr": ""}});
     let mut without = json!({"toolUseResult": "interrupted"});
