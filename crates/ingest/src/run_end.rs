@@ -9,11 +9,14 @@
 //! run ends only at rest: a background-end line names each such call, and
 //! the last turn of each of these runs is over.
 //!
-//! The record's structure alone tells which is last: the lines of one
-//! run's transcript follow each other by their numbers, whichever of the
-//! run's writers holds them, and nothing orders the lines of two runs
-//! (REC-12). A run whose agent id tool results in the logs of two runs
-//! name ends only with its harness session.
+//! The record's structure alone tells which is last. A call continues a
+//! subagent by naming its agent id again (ASM-24), so its report or start
+//! comes before each continuation, whichever run's log holds the two. The
+//! lines of one run's transcript follow each other by their numbers,
+//! whichever of the run's writers holds them, and nothing orders the
+//! lines of two runs (REC-12). So a run that two runs each continued ends
+//! only with its harness session, as does one that two calls report or
+//! start and none continued: which of them ran it cannot be told.
 
 use std::collections::{BTreeMap, BTreeSet};
 

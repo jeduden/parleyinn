@@ -765,27 +765,64 @@ fn a_subagent_s_end_still_starts_its_span_while_the_subagent_runs_on() {
     }
 }
 
+/// The events of the main run at which a `subagent_end` span starts,
+/// where its log and those of the runs of `a` and `b` hold these.
+fn subagent_end_spans(main: &[Marks], a: &[Marks], b: &[Marks]) -> Vec<u64> {
+    let logs = [main, a, b].map(<[Marks]>::to_vec);
+    let logs: Vec<Log> = (1..).zip(logs).map(|(n, marks)| log(n, marks)).collect();
+
+    derive(&logs, &[])
+        .iter()
+        .filter(|s| s.writer == writer(1) && s.start == Start::SubagentEnd)
+        .map(|s| s.from.get())
+        .collect()
+}
+
 #[test]
-fn a_line_naming_one_of_the_calls_of_two_runs_starts_a_span_only_at_rest() {
-    let a = Some("a");
-    let main = vec![
+fn a_line_naming_a_call_starts_a_span_once_a_call_of_any_run_continued_the_subagent() {
+    let main = [
         calls(1, &["c"]),
         result(starts(None, 2, "c", "a")),
         ends(None, 3, "c"),
     ];
-    let continuing = vec![continues(Some("b"), 1, "m", "a")];
-    let spans = |of_a: Vec<Marks>| {
-        let logs = [
-            log(1, main.clone()),
-            log(2, of_a),
-            log(3, continuing.clone()),
-        ];
-        let spans = derive(&logs, &[]);
-        spans.iter().filter(|s| s.writer == writer(1)).count()
-    };
+    // Its own call runs on.
+    let a = [background(Some("a"), 1, "bash"), reply(Some("a"), 2)];
+    let continued = [continues(Some("b"), 1, "m", "a")];
 
-    assert_eq!(spans(vec![reply(a, 1), message("a", 2)]), 1);
-    assert_eq!(spans(vec![reply(a, 1), message("a", 2), reply(a, 3)]), 2);
+    assert!(subagent_end_spans(&main, &a, &[]).is_empty());
+    assert_eq!(subagent_end_spans(&main, &a, &continued), [3]);
+}
+
+#[test]
+fn a_line_naming_a_call_starts_a_span_only_at_rest_where_no_claim_is_told_to_be_the_last() {
+    let two_runs_continued = [
+        calls(1, &["c"]),
+        result(starts(None, 2, "c", "a")),
+        ends(None, 3, "c"),
+        continues(None, 4, "m", "a"),
+        ends(None, 5, "m"),
+    ];
+    let two_calls_started = [
+        calls(1, &["c", "d"]),
+        result(starts(None, 2, "c", "a")),
+        result(starts(None, 3, "d", "a")),
+        ends(None, 4, "c"),
+        ends(None, 5, "d"),
+    ];
+    let b = [continues(Some("b"), 1, "n", "a")];
+    let a = [
+        background(Some("a"), 1, "bash"),
+        ends(Some("a"), 2, "bash"),
+        reply(Some("a"), 3),
+    ];
+
+    for (main, b, at_rest) in [
+        (&two_runs_continued, &b[..], [3, 5]),
+        (&two_calls_started, &[], [4, 5]),
+    ] {
+        assert!(subagent_end_spans(main, &a[..2], b).is_empty(), "{main:?}");
+        assert_eq!(subagent_end_spans(main, &a, b), at_rest, "{main:?}");
+    }
 }
 
 #[test]

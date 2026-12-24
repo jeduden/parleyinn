@@ -306,16 +306,23 @@ impl Graph {
         false
     }
 
-    /// The last claim on `run`, where the logs of one run hold them all;
-    /// nothing orders those of two.
+    /// The last claim on `run`. A call continues a subagent by naming its
+    /// agent id again (ASM-24), so each continuation follows the report or
+    /// start, whichever run's log holds the two: the last is the last
+    /// continuation, else the one report or start. None where the record
+    /// does not tell it: the logs of two runs hold those it is among,
+    /// which nothing orders (REC-12), or two calls report or start the
+    /// run (REC-02).
     fn last_claim(&self, run: &RunKey) -> Option<&Claim> {
         let claims = self.claims.get(run)?;
-        let first = claims.first()?;
-        let of_one_run = claims.iter().all(|claim| claim.by == first.by);
+        let continues = |claim: &Claim| claim.naming == Naming::Continuation;
+        let continued = claims.iter().any(continues);
+        let mut candidates = claims.iter().filter(|c| continues(c) == continued);
+        let last = candidates.clone().max_by_key(|claim| claim.place)?;
 
-        of_one_run
-            .then(|| claims.iter().max_by_key(|claim| claim.place))
-            .flatten()
+        candidates
+            .all(|claim| claim.by == last.by && (continued || claim.call == last.call))
+            .then_some(last)
     }
 
     /// The last background-end line naming `call`, where the logs of one
@@ -327,11 +334,12 @@ impl Graph {
         lasts.next().is_none().then_some(*address)
     }
 
-    /// The lines that end a subagent: each report, and the last
-    /// background-end line naming each call that started or continued one,
-    /// unless it may be interim, which a later claim shows it is not.
-    /// Those of two calls that claim one agent id do too: only which run
-    /// each ends cannot be told (REC-02), which bears on
+    /// The lines that end a subagent: each report, and for each call that
+    /// started or continued one, the last background-end line naming it.
+    /// That line may be interim while the run may run on, so it counts
+    /// then only where another call's claim is the last, which shows that
+    /// the subagent had stopped. Which of two calls that start one agent
+    /// id ran it cannot be told (REC-02), which bears on
     /// [`Self::ended_by`] alone.
     pub(crate) fn subagent_ends(&self) -> impl Iterator<Item = Address> {
         self.claims.iter().flat_map(move |(run, claims)| {
@@ -356,18 +364,11 @@ impl Graph {
 
     /// The line that ends the subagent's run `run`, and why: the last
     /// claim on it, when that is its report, else the last background-end
-    /// line naming that claim's call, unless it may be interim. Where two
-    /// calls claim the run, only one that continued it ends it, as which
-    /// run a report or a start names cannot be told (REC-02). A report
+    /// line naming that claim's call, unless it may be interim. A report
     /// ends the run whatever it holds (ASM-24), but while the turn of a
     /// message that continues it runs.
     pub(crate) fn ended_by(&self, run: &RunKey) -> Option<(Address, Cause)> {
         let last = self.last_claim(run)?;
-        let mut claims = self.claims.get(run).into_iter().flatten();
-        let claimed_twice = claims.any(|claim| claim.call != last.call);
-        if claimed_twice && last.naming != Naming::Continuation {
-            return None;
-        }
         if last.naming == Naming::Report {
             let runs_on = self.continued.contains(run) && !self.turn_over(run);
             return (!runs_on).then_some((last.place.1, Cause::SubagentResult));

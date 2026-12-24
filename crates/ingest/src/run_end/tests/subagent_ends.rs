@@ -319,24 +319,27 @@ fn one_call_s_result_read_twice_is_one_claim() {
 }
 
 #[test]
-fn claims_in_two_writers_of_one_run_are_ordered_by_their_lines() {
+fn continuations_in_two_writers_of_one_run_are_ordered_by_their_lines() {
     // `parinn ingest` took lines 3 and 4 of a transcript a server reads.
     let served = [
-        starts(None, 1, "c", "a"),
-        ends(None, 2, "c"),
+        continues(None, 1, "m", "a"),
+        ends(None, 2, "m"),
         line(None, 5),
-        ends(None, 6, "m"),
+        ends(None, 6, "n"),
     ];
-    let ingested = vec![line(None, 3), continues(None, 4, "m", "a")];
+    let ingested = [line(None, 3), continues(None, 4, "n", "a")];
 
     for (server, ingest) in [(1, 3), (3, 1)] {
         let of = |events: usize| {
-            let logs = [
+            let mut logs = [
                 log(server, served[..events].to_vec()),
-                log(ingest, ingested.clone()),
+                log(ingest, ingested.to_vec()),
                 log(2, vec![reply(A, 1)]),
             ];
-            due(&logs, &[])
+            let ended = due(&logs, &[]);
+            logs.reverse();
+            assert_eq!(due(&logs, &[]), ended, "whichever log is read first");
+            ended
         };
 
         assert_eq!(of(3), []);
@@ -367,11 +370,11 @@ fn of_two_lines_naming_a_call_in_two_writers_the_later_by_its_number_ends_the_ru
 #[test]
 fn a_line_of_a_new_transcript_generation_follows_those_its_writer_read_before() {
     let main = [
-        starts(None, 5, "c", "a"),
-        ends(None, 6, "c"),
+        continues(None, 5, "m", "a"),
+        ends(None, 6, "m"),
         // The transcript was rewritten, so its numbers go back.
-        continues(None, 2, "m", "a"),
-        ends(None, 3, "m"),
+        continues(None, 2, "n", "a"),
+        ends(None, 3, "n"),
     ];
     let a = vec![reply(A, 1)];
 
@@ -383,24 +386,71 @@ fn a_line_of_a_new_transcript_generation_follows_those_its_writer_read_before() 
 }
 
 #[test]
-fn claims_in_the_logs_of_two_runs_end_nothing_before_the_harness_session_does() {
-    // `b` continued the subagent the main run had started, by a line
-    // with a lower number in its own transcript, or a higher one.
+fn a_run_another_run_than_its_parent_continued_ends_at_the_line_naming_that_call() {
     let a = vec![reply(A, 1), message("a", 2), reply(A, 3)];
-    for number in [1, 4] {
-        let main = [vec![line(None, 1), line(None, 2)], started_a(1)].concat();
-        let ended = [main.clone(), vec![observed(false, 1)]].concat();
-        let b = vec![
-            continues(B, number, "m", "a"),
-            reply(B, number + 1),
-            ends(B, number + 2, "m"),
-            reply(B, number + 3),
-        ];
+    let started = vec![line(None, 2), starts(None, 3, "c", "a"), ends(None, 4, "c")];
+    let reported = vec![line(None, 2), line(None, 3), reports(None, 4, "r", "a")];
 
-        assert_eq!(due_of(&[main, a.clone(), b.clone()]), [], "{number}");
-        let due = due_of(&[ended, a.clone(), b]);
-        let of_a: Vec<_> = due.iter().filter(|e| e.last.writer == writer(2)).collect();
-        assert_eq!(of_a, [&end(at(2, 3), Cause::HarnessSessionEnd, None)]);
+    for main in [started, reported] {
+        // `b` continued it by a line with a lower number in its own
+        // transcript, or a higher one.
+        for number in [1, 5] {
+            let b = [continues(B, number, "m", "a"), ends(B, number + 1, "m")];
+            let of = |b: &[Marks]| due_of(&[main.clone(), a.clone(), b.to_vec()]);
+
+            assert_eq!(of(&b[..1]), [], "{number}: {main:?}");
+            let ended = end(at(2, 3), Cause::BackgroundEnd, Some(at(3, 2)));
+            assert_eq!(of(&b), [ended], "{number}: {main:?}");
+        }
+    }
+}
+
+#[test]
+fn a_run_that_two_runs_each_continued_ends_only_with_its_harness_session() {
+    let main = [
+        starts(None, 2, "c", "a"),
+        continues(None, 3, "m", "a"),
+        ends(None, 4, "m"),
+        observed(false, 1),
+    ];
+    let a = vec![reply(A, 1), message("a", 2), reply(A, 3)];
+
+    for number in [1, 5] {
+        let b = vec![continues(B, number, "n", "a"), ends(B, number + 1, "n")];
+        let of = |main: &[Marks]| due_of(&[main.to_vec(), a.clone(), b.clone()]);
+
+        assert_eq!(of(&main[..3]), [], "{number}");
+        let ended = end(at(2, 3), Cause::HarnessSessionEnd, None);
+        assert!(of(&main).contains(&ended), "{number}: {:?}", of(&main));
+    }
+}
+
+#[test]
+fn a_report_read_again_after_a_continuation_still_comes_before_it() {
+    let main = vec![
+        reports(None, 1, "r", "a"),
+        continues(None, 2, "m", "a"),
+        ends(None, 3, "m"),
+        // The transcript was rewritten, and is read again so far.
+        reports(None, 1, "r", "a"),
+    ];
+
+    assert_eq!(
+        due_of(&[main, vec![reply(A, 1)]]),
+        [a_ended(1, Cause::BackgroundEnd, 3)]
+    );
+}
+
+#[test]
+fn one_call_s_result_in_the_logs_of_two_runs_ends_nothing() {
+    let twice = [
+        [reports(None, 1, "c", "a"), reports(B, 1, "c", "a")],
+        [starts(None, 1, "c", "a"), starts(B, 1, "c", "a")],
+    ];
+
+    for [first, again] in twice {
+        let main = vec![first, ends(None, 2, "c")];
+        assert_eq!(due_of(&[main, vec![reply(A, 1)], vec![again]]), []);
     }
 }
 
