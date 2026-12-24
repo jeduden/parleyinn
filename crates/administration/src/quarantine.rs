@@ -2,11 +2,14 @@
 //! events from every path that carries content to an agent, on the node
 //! that records it, keeping what it covers (I5). A quarantine is a
 //! principal act, an `operator` event in this node's device seat naming
-//! its selector and the principal's stated reason; its release is
-//! another. The quarantine set is a function of those acts alone (I10):
-//! an event is quarantined while an added selector matches it that no
-//! release has taken back, so an event recorded after the act is held
-//! out too.
+//! its selector, the principal's stated reason and its class; its release
+//! is another. The quarantine set is a function of those acts alone
+//! (I10): an event is quarantined while an added selector holds it that
+//! no release has taken back, one recorded after the act included.
+//!
+//! From a restore block a quarantine excludes a pin version by its class
+//! too: a widening one each version its selector holds, a cut one none
+//! that restored when it was recorded or was recorded after it (SEC-12).
 //!
 //! A quarantine changes no origin, no trust level and no key set: it is
 //! read beside them, never into them (PRV-13).
@@ -35,6 +38,7 @@ use serde_json::{Value, json};
 use store::Store;
 
 use crate::AdminError;
+use crate::node::Node;
 use crate::origin::is_device_seat;
 use crate::purge::kept;
 
@@ -217,6 +221,20 @@ pub struct WriterFacts {
     pub run: Option<String>,
 }
 
+impl WriterFacts {
+    /// What a selector reads of the writer of `node`'s device seat, which
+    /// records no run.
+    #[must_use]
+    pub fn of_device_seat(node: &Node) -> Self {
+        Self {
+            writer: node.device_writer(),
+            room: node.personal_room(),
+            seat: node.device_seat(),
+            run: None,
+        }
+    }
+}
+
 /// What a selector reads of one event.
 #[derive(Debug, Clone, Copy)]
 pub struct EventFacts<'a> {
@@ -346,6 +364,21 @@ impl Selector {
                 stamp >= from
             }
         }
+    }
+
+    /// Whether the selector holds the principal act at `seq` in `writer`:
+    /// an `operator` event with no transcript timestamp and no flag.
+    #[must_use]
+    pub fn holds_act(&self, writer: &WriterFacts, seq: Seq) -> bool {
+        self.holds(
+            writer,
+            &EventFacts {
+                seq,
+                provenance: &Provenance::Operator,
+                timestamp: None,
+                flags: &[],
+            },
+        )
     }
 }
 

@@ -473,6 +473,98 @@ fn a_quarantine_changes_no_origin() {
     );
 }
 
+/// One selector of each kind, each holding the act at `act`, then one of
+/// each kind that does not.
+fn selectors_for_an_act(at: &WriterFacts, act: Seq) -> [Vec<Selector>; 2] {
+    let range = |writer, first, last| Selector::Range {
+        writer,
+        first,
+        last,
+    };
+    let later = Seq::new(act.get() + 1).unwrap();
+
+    [
+        vec![
+            range(at.writer, Seq::FIRST, act),
+            Selector::Author(at.seat),
+            Selector::Room(at.room),
+            Selector::Writer(at.writer),
+            Selector::Provenance(Provenance::Operator),
+        ],
+        vec![
+            range(at.writer, later, later),
+            range(writer(9), Seq::FIRST, act),
+            Selector::run("session-9").unwrap(),
+            Selector::Author(seat(9)),
+            Selector::Room(room(9)),
+            Selector::Writer(writer(9)),
+            Selector::Provenance(Provenance::Web),
+            Selector::flag("instruction_like").unwrap(),
+            Selector::since("2000-01-01").unwrap(),
+        ],
+    ]
+}
+
+#[test]
+fn an_act_is_held_as_an_operator_event_with_no_transcript_timestamp_and_no_flag() {
+    let device = WriterFacts {
+        run: None,
+        ..facts()
+    };
+    let [held, spared] = selectors_for_an_act(&device, seq(4));
+
+    for selector in held {
+        assert!(selector.holds_act(&device, seq(4)), "{selector:?}");
+    }
+    for selector in spared {
+        assert!(!selector.holds_act(&device, seq(4)), "{selector:?}");
+    }
+}
+
+/// What a selector holds of the principal's acts is one question, whether
+/// recall asks it of the record or a restore block of the acts it read.
+#[test]
+fn a_selector_holds_an_act_exactly_when_recall_finds_it_quarantined() {
+    let mut f = fixture();
+    let device = WriterFacts::of_device_seat(&f.node);
+    let act = record(&mut f.store, &f.node, &Act::CaptureOff, &mut OsEntropy).unwrap();
+
+    for selector in selectors_for_an_act(&device, act.seq).concat() {
+        f.act(&Act::QuarantineAdd {
+            selector: selector.clone(),
+            reason: String::new(),
+            class: Class::Cut,
+        });
+
+        let withheld = f.quarantine().holds(act).unwrap();
+
+        assert_eq!(
+            withheld,
+            selector.holds_act(&device, act.seq),
+            "{selector:?}"
+        );
+        f.act(&Act::QuarantineRelease { selector });
+    }
+}
+
+#[test]
+fn a_device_seat_s_facts_are_its_writer_room_and_seat_and_no_run() {
+    let f = fixture();
+    let stored = f.store.seat(f.node.device_writer()).unwrap().unwrap();
+
+    let device = WriterFacts::of_device_seat(&f.node);
+
+    assert_eq!(
+        device,
+        WriterFacts {
+            writer: f.node.device_writer(),
+            room: f.node.personal_room(),
+            seat: stored.seat,
+            run: None,
+        }
+    );
+}
+
 #[test]
 fn a_node_identity_change_keeps_the_acts_of_the_device_seat_it_replaced() {
     let mut f = fixture();
