@@ -36,6 +36,8 @@ pub fn run<V, R>(
 where
     V: Fn(&str) -> Option<OsString>,
 {
+    // Otherwise a process left behind would go unseen.
+    run::require_own_ids(Path::new("/proc")).map_err(io_error("see the check's processes"))?;
     let files = reported::read(from).map_err(io_error("read the file-access report"))?;
     let Prepared {
         checkout,
