@@ -18,7 +18,7 @@ use cucumber::{given, then};
 use serde_json::{Value, json};
 
 use crate::World;
-use crate::pins::{pinned, succeeds};
+use crate::pins::{edit_pin, pinned, succeeds};
 use crate::record::{home, last_run, run_core, run_core_at_terminal};
 use crate::record_search::call_tool;
 use crate::record_transcript::ingest;
@@ -299,8 +299,10 @@ fn no_landmark(w: &mut World) -> Result<(), String> {
     ))
 }
 
-/// The pin the scenario's person adds once its quarantine is recorded.
+/// The pin the scenario's person adds once its quarantine is recorded, and
+/// the text they edit it to.
 const PIN: &str = "Never push directly to main; open a pull request.";
+const EDITED: &str = "Never push directly to main; open a pull request and wait for review.";
 
 /// Fails unless the restore block after a compaction is the text
 /// ParleyInn ships around `pins`, byte for byte.
@@ -334,21 +336,17 @@ fn removes_a_pin_only_as_a_widening_act(w: &mut World) -> Result<(), String> {
     last_quarantine_is(w, "cut")?;
     no_landmark(w)?;
 
-    // The room selector holds this pin too, but as a cut act it leaves a
-    // version recorded after it in the restore block.
     let pin = pinned(w, PIN)?;
-    restore_block_holds(w, &[PIN])?;
-
-    let add = ["quarantine", "add", "--range", &pin];
+    let second = edit_pin(w, &pin, EDITED)?;
+    let add = ["quarantine", "add", "--range", &second];
     refused_while_risks_are_open(w, &add)?;
-    restore_block_holds(w, &[PIN])?;
+    // The quarantine by room covers this pin too but, a cut act, leaves a
+    // version recorded after it in the restore block.
+    restore_block_holds(w, &[EDITED])?;
 
     accept_risks(w)?;
     succeeds(w, &add)?;
     last_quarantine_is(w, "widening")?;
-    restore_block_holds(w, &[])?;
-
-    succeeds(w, &["quarantine", "release", "--range", &pin])?;
     restore_block_holds(w, &[PIN])
 }
 

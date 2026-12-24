@@ -201,8 +201,8 @@ pub(crate) fn expected(pins: &[&str]) -> String {
     lines.join("\n")
 }
 
-/// The restore block the `SessionStart` hook returns for a session of
-/// the run that began as `source`.
+/// The restore block the `SessionStart` hook returns for a harness session
+/// of the run that began as `source`.
 pub(crate) fn restore_block_of(w: &mut World, source: &str) -> Result<String, String> {
     let input = session_start(w, RUN, source)?;
     run_hook_in_a_harness(w, "SessionStart", &input)?;

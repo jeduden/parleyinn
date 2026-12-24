@@ -8,6 +8,7 @@
 
 use std::fs;
 
+use ::record::id::Address;
 use cucumber::{given, then, when};
 use serde_json::{Value, json};
 
@@ -41,7 +42,7 @@ fn pins(w: &World) -> Result<Vec<administration::pin::Pin>, String> {
 }
 
 /// How many of the pins this scenario's home records qualify, as the
-/// restore block's builder asks it.
+/// build of a restore block asks it.
 fn qualifying(w: &World) -> Result<usize, String> {
     let (store, node, acts) = recorded_acts(w)?;
 
@@ -262,6 +263,18 @@ pub(crate) fn pinned(w: &mut World, text: &str) -> Result<String, String> {
         .ok_or_else(|| format!("no address in {shown:?}"))
 }
 
+/// Edits the pin at `address` to `text` and returns the address of its new
+/// version's act.
+pub(crate) fn edit_pin(w: &mut World, address: &str, text: &str) -> Result<String, String> {
+    succeeds(w, &["pin", "edit", address, text])?;
+    let (pin, _) = Address::parse(address).map_err(|e| e.to_string())?;
+    pins(w)?
+        .iter()
+        .find(|p| Address::new(p.writer, p.seq) == pin)
+        .map(|p| Address::new(p.writer, p.current).to_string())
+        .ok_or_else(|| format!("the pin list holds no pin at {address}"))
+}
+
 /// Runs `parinn` with `args` at a terminal, fails unless it exits 0, and
 /// returns what the terminal shows.
 pub(crate) fn succeeds(w: &mut World, args: &[&str]) -> Result<String, String> {
@@ -319,7 +332,7 @@ fn an_edit_event_adds_version_two(w: &mut World) -> Result<(), String> {
 #[then(regex = r"^the event at A1·10 and its pin text are unchanged$")]
 fn the_creating_event_is_unchanged(w: &mut World) -> Result<(), String> {
     let Edited { address, first } = std::mem::take(w.section::<Edited>());
-    let (address_read, _) = ::record::id::Address::parse(&address).map_err(|e| e.to_string())?;
+    let (address_read, _) = Address::parse(&address).map_err(|e| e.to_string())?;
     let (_, _, acts) = recorded_acts(w)?;
     let at = acts.iter().find(|a| a.seq == address_read.seq);
     let unchanged = at.is_some_and(|a| a.name == "pin_add" && a.content["text"] == first.as_str());
@@ -338,7 +351,7 @@ fn the_creating_event_is_unchanged(w: &mut World) -> Result<(), String> {
 )]
 fn versions_keep_their_authors(w: &mut World) -> Result<(), String> {
     let address = w.section::<Edited>().address.clone();
-    let (first, _) = ::record::id::Address::parse(&address).map_err(|e| e.to_string())?;
+    let (first, _) = Address::parse(&address).map_err(|e| e.to_string())?;
     let (store, node, acts) = recorded_acts(w)?;
     // Both versions' events are in the writer of the one seat that ran
     // the two acts, this node's device seat.
