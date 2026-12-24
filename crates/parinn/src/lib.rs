@@ -103,7 +103,7 @@ commands:
   pin unpin PIN                          unpin a pin (widening; a verdict: neutral)
   pin list [--json] [--cursor C]         list the pins
   purge SCOPE [--reason TEXT] [--json]   erase content, SCOPE one of --range RANGE, --run RUN,\n                                         --writer WRITER, --room ROOM,\n                                         --author SEAT, --before TIME, --provenance CLASS (widening)
-  quarantine add SELECTOR [--reason T]   hold events out of recall (cut)
+  quarantine add SELECTOR [--reason T]   exclude events from every path to an agent (cut;\n                                         widening when it removes a pin version from a restore block)
   quarantine release SELECTOR            take a quarantine back (widening)
   quarantine list [--json]               show the quarantines in force
   repository show [DIR] [--json]         show the repository identity of DIR, the working directory by default

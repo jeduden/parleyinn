@@ -199,6 +199,20 @@ fn a_quarantine_is_widening_when_it_removes_a_pin_version_from_a_restore_block()
     assert_eq!(classes(&p), ["cut", "widening", "cut"], "nothing is left");
 }
 
+#[test]
+fn the_help_says_when_a_quarantine_is_a_widening_act() {
+    let help = done_in(&Process::new(), &["help"]);
+    let (_, from_add) = help.split_once("\n  quarantine add ").unwrap();
+    let (add, _) = from_add.split_once("\n  quarantine release ").unwrap();
+    let said = add.split_whitespace().collect::<Vec<_>>().join(" ");
+
+    assert_eq!(
+        said,
+        "SELECTOR [--reason T] exclude events from every path to an agent \
+         (cut; widening when it removes a pin version from a restore block)"
+    );
+}
+
 /// Runs `parinn quarantine` with `args` in `p` and returns what it said
 /// after the line that names the act.
 fn said_of_pins(p: &Process, args: &[&str]) -> Vec<String> {
