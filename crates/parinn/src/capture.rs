@@ -451,7 +451,8 @@ impl Running {
     /// is a failure (REC-08); a rewritten one that waits for `parinn
     /// ingest` is audited once until it is ingested again (REC-07). What
     /// one stopped part way recorded is audited first, and what could not
-    /// follow from it: the next read goes on past it (I6).
+    /// follow from it: the next read goes on past it (I6), and that no later
+    /// one takes it up is still open (PRV-08, plan 2609292014, phase 3).
     fn failed(&mut self, path: &Path, e: &IngestError) {
         let mut stopped = e;
         if let IngestError::Partial {
