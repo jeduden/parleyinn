@@ -3,33 +3,6 @@
 use super::*;
 use record::digest::RecordDigest;
 
-/// [`Store::holds_event`] on `conn`.
-pub(crate) fn holds(
-    conn: &Connection,
-    writer: WriterId,
-    kind: EventKind,
-    same: &dyn Fn(&Value) -> bool,
-) -> Result<bool, StoreError> {
-    let mut statement = conn.prepare(
-        "SELECT content FROM events
-         WHERE writer = ?1 AND kind = ?2 AND content IS NOT NULL",
-    )?;
-    let mut rows = statement.query(params![writer.to_string(), kind.as_str()])?;
-    let mut found = false;
-    while let Some(row) = rows.next()? {
-        let content: String = row.get(0)?;
-        // A row that does not parse may be the event looked for, so it
-        // is an error and is not passed over (I6).
-        let held = serde_json::from_str(&content).map_err(|_| StoreError::Corrupt {
-            address: None,
-            what: format!("content of a {} event of writer {writer}", kind.as_str()),
-        })?;
-        found |= same(&held);
-    }
-
-    Ok(found)
-}
-
 impl Store {
     /// Derives the search index again from the record alone, in one
     /// transaction, and returns how many events it read (I10).
@@ -122,12 +95,12 @@ impl Store {
     ///
     /// # Errors
     ///
-    /// Fails when SQLite does.
+    /// As [`contents`](Self::contents).
     pub fn writer_labels(
         &self,
         device: WriterId,
     ) -> Result<BTreeMap<WriterId, record::range::Label>, StoreError> {
-        recall::labels(&self.conn, device)
+        recall::labels(self, device)
     }
 
     /// The writers `device`'s certificate records name, in the order it
@@ -135,9 +108,9 @@ impl Store {
     ///
     /// # Errors
     ///
-    /// Fails when SQLite does.
+    /// As [`contents`](Self::contents).
     pub fn certified_writers(&self, device: WriterId) -> Result<Vec<WriterId>, StoreError> {
-        recall::certified(&self.conn, device)
+        recall::certified(self, device)
     }
 
     /// The content of each event of kind `kind` in `writer`'s log, in seq
@@ -154,7 +127,12 @@ impl Store {
         writer: WriterId,
         kind: EventKind,
     ) -> Result<Vec<(Seq, Value)>, StoreError> {
-        recall::contents(self, writer, kind)
+        let held = recall::contents(self, writer, kind)?;
+
+        Ok(held
+            .into_iter()
+            .filter_map(|(seq, content)| Some((seq, content?)))
+            .collect())
     }
 
     /// The events of `writer` from `first` to `last`, in seq order, as
@@ -202,9 +180,9 @@ impl Store {
     ///
     /// # Errors
     ///
-    /// Fails when SQLite does.
+    /// As [`contents`](Self::contents).
     pub fn stats(&self, reach: &RecallReach) -> Result<Stats, StoreError> {
-        recall::stats(&self.conn, reach)
+        recall::stats(self, reach)
     }
 
     /// The search index's canonical digest (§8.3): the same for any two
@@ -560,14 +538,17 @@ impl Store {
     ///
     /// # Errors
     ///
-    /// Fails when SQLite does or a held row does not parse.
+    /// As [`contents`](Self::contents): an event whose content cannot be
+    /// read may be the one looked for (I6).
     pub fn holds_event(
         &self,
         writer: WriterId,
         kind: EventKind,
         same: &dyn Fn(&Value) -> bool,
     ) -> Result<bool, StoreError> {
-        holds(&self.conn, writer, kind, same)
+        let held = self.contents(writer, kind)?;
+
+        Ok(held.iter().any(|(_, content)| same(content)))
     }
 
     /// Appends `new` to `writer`'s log unless an event of its kind there
@@ -576,7 +557,7 @@ impl Store {
     ///
     /// # Errors
     ///
-    /// As [`append`](Self::append).
+    /// As [`append`](Self::append) and [`holds_event`](Self::holds_event).
     pub fn append_once(
         &mut self,
         writer: WriterId,
@@ -587,11 +568,10 @@ impl Store {
             payloads: &self.payloads,
             threshold: self.threshold,
         };
-        let tx = self
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let found = holds(&tx, writer, new.kind, same)?;
-        if found {
+        // The store is read inside the transaction, so both borrow it;
+        // none other is open, as this call alone holds the store.
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        if self.holds_event(writer, new.kind, same)? {
             return Ok(None);
         }
         let added = to.append_chunk(&tx, writer, &[new], true)?;

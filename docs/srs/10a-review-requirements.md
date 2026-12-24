@@ -96,9 +96,10 @@ cases run from the workflow the default branch defines, before the review gate
 decides; one that changes a skill, those of every component naming it; one that
 changes only a shared section a component includes, leaving its own text and
 cases as main has them, those of one component per distinct set of such sections
-and model, not of every component, the scheduled run covering the rest; and a
-case that fails in more than one of three repetitions MUST be a blocking
-deterministic finding of that review.
+and model, not of every component, the scheduled run covering the rest; a case
+failing in more than one of three repetitions MUST be a blocking deterministic
+finding of that review; and a review reusing another's outcome (ENG-37) MUST run
+the cases unless that one decided all under an equal reviewer evaluation plan.
 A scheduled run MUST run every component's cases on its model and fail naming
 each component whose cases fail and the model it resolved to.
 Every run MUST record, per component and model, the cases and runs passed, the

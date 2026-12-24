@@ -139,5 +139,131 @@ fn wait_on(
     })
 }
 
+/// The processes of the group `group` that still run, as the folders
+/// under `proc` tell them.
+pub fn members(proc: &Path, group: u32) -> io::Result<Vec<u32>> {
+    let mut found = Vec::new();
+    for entry in fs::read_dir(proc)? {
+        let name = entry?.file_name();
+        let Some(pid) = name.to_str().and_then(|n| n.parse::<u32>().ok()) else {
+            continue;
+        };
+        // A process that ended since the folder was listed has no file.
+        let Ok(stat) = fs::read(proc.join(&name).join("stat")) else {
+            continue;
+        };
+        // It holds the program's name, which need not be text.
+        if running_in(&String::from_utf8_lossy(&stat), group) {
+            found.push(pid);
+        }
+    }
+    Ok(found)
+}
+
+/// Whether a `stat` line is of a process of `group` that has not ended.
+/// The program's name may hold spaces and brackets, so the fields are
+/// read after its last one.
+fn running_in(stat: &str, group: u32) -> bool {
+    let Some((_, rest)) = stat.rsplit_once(')') else {
+        return false;
+    };
+    let mut fields = rest.split_whitespace();
+    let state = fields.next();
+    let its_group = fields.nth(1).and_then(|f| f.parse::<u32>().ok());
+    !matches!(state, Some("Z" | "X")) && its_group == Some(group)
+}
+
+/// Kills every process of the group `group`. The standard library
+/// signals no group, so `kill` does.
+fn kill_group(group: u32) -> io::Result<()> {
+    let kill = Command::new("kill")
+        .args(["-s", "KILL", "--", &format!("-{group}")])
+        .output()?;
+    if kill.status.success() {
+        return Ok(());
+    }
+    let why = String::from_utf8_lossy(&kill.stderr);
+    let why = format!("cannot kill process group {group}: {}", why.trim_end());
+    Err(io::Error::other(why))
+}
+
+/// Waits for `child`, the leader of its own process group, stopping
+/// the group after `timeout`, or when processes outlive the leader. A
+/// process that left the group is not seen.
+pub fn supervise_group(mut child: Child, timeout: Duration) -> io::Result<Ended> {
+    let group = Group {
+        id: child.id(),
+        proc: Path::new("/proc"),
+        kill: kill_group,
+    };
+    let started = Instant::now();
+    let clock = || {
+        std::thread::sleep(POLL);
+        started.elapsed()
+    };
+    wait_on_group(&mut child, &group, timeout, clock)
+}
+
+/// A process group: its id, the folder that tells its processes and
+/// what kills them.
+struct Group<'a, K> {
+    id: u32,
+    proc: &'a Path,
+    kill: K,
+}
+
+impl<K: Fn(u32) -> io::Result<()>> Group<'_, K> {
+    /// Kills the group, or says why it still runs.
+    fn stop(&self) -> io::Result<()> {
+        match (self.kill)(self.id) {
+            // It ended in the meantime, so there was nothing to kill.
+            Err(_) if members(self.proc, self.id).is_ok_and(|left| left.is_empty()) => Ok(()),
+            killed => killed,
+        }
+    }
+}
+
+/// Waits for `child`, the leader of `group`. `clock` pauses between
+/// two looks and tells the time since the start.
+fn wait_on_group(
+    child: &mut impl Running,
+    group: &Group<'_, impl Fn(u32) -> io::Result<()>>,
+    timeout: Duration,
+    mut clock: impl FnMut() -> Duration,
+) -> io::Result<Ended> {
+    let mut now = Duration::ZERO;
+    let status = loop {
+        if let Some(status) = child.ended()? {
+            break status;
+        }
+        if now > timeout {
+            // The leader is stopped even when its group could not be.
+            let killed = group.stop();
+            let status = child.stop();
+            killed?;
+            return Ok(Ended {
+                status: status?,
+                stopped: Some(Reason::TimedOut),
+            });
+        }
+        now = clock();
+    };
+    let ended_at = now;
+    while !members(group.proc, group.id)?.is_empty() {
+        if now.saturating_sub(ended_at) > GRACE {
+            group.stop()?;
+            return Ok(Ended {
+                status,
+                stopped: Some(Reason::ProcessLeftBehind),
+            });
+        }
+        now = clock();
+    }
+    Ok(Ended {
+        status,
+        stopped: None,
+    })
+}
+
 #[cfg(test)]
 mod tests;

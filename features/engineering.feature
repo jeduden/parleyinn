@@ -378,7 +378,7 @@ Feature: Engineering quality (ENG)
       | fail, fail       | fails  | 2         |
       | fail, pass, fail | fails  | 3         |
       | none, pass, pass | passes | 3         |
-    And a case that fails is a blocking finding at its component's file, naming the case, the model and the first failure
+    And a case that fails is a blocking finding at its component's file, naming the case, the model and the first failure, and a review that reuses an earlier review's outcome runs the cases again unless the earlier review decided them all under an equal reviewer evaluation plan
     And a scorecard line records a component's cases, runs, slips, cost, turns and seconds on its model
     And the scheduled run's workflow ".github/workflows/review-eval.yml" fails on a failed case, with the report that names it in its summary
     And the stability measurement ".github/workflows/stability.yml" runs on demand alone and compares three fresh reviews of each snapshot of "tooling/review-eval/stability-snapshots.toml", and every review keeps a run list whose cost is its run logs' and a run report that escapes what a run wrote

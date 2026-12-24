@@ -46,10 +46,8 @@ summary: >-
   and branch protection, and approves and lands; its **forge reports** count
   as `asserted` (LANE-08). A **forge import grant** is the credential owner's
   widening principal act authorizing one named room to receive observations
-  of one exact linked issue or branch. A branch is identified by repository
-  identity, remote URL and branch name; its grant includes the associated
-  pull request,
-  reviews, branch protection and checks for that branch. The principal sees
+  of one exact linked issue or branch. A branch's grant includes its pull
+  request, reviews, branch protection and checks. The principal sees
   the target, room, forge account and current and future member scope before
   granting it. The grant binds a nonsecret credential handle to that account,
   target and room; the bridge resolves it to the exact credential it uses.
@@ -98,6 +96,8 @@ summary: >-
   entry's digest, its **entry digest**, is the SHA-256 of that line's bytes
   without its line feed, so a result binds to the exact check entry it ran under
   and a changed command is another check entry (ENG-42).
+- **Device key list**: The default branch's list of the device keys that may
+  sign result receipts (ENG-42).
 - **Result**: What a room's seats established: a check passing or failing on a
   **tree** (git's snapshot of a commit's files), or a claim stated in text. It
   names the intent version and carries one evidence class; it is derived from
@@ -123,17 +123,18 @@ summary: >-
   probed and listed, the programs it started, and whether that tracking was
   complete (ENG-48). The watch program writes it; the core only reads it (I4).
   A check run so that its report is written is **watched**.
-- **Watch program**: The repository's program that runs one check watched and
-  writes its file-access report (ENG-48). It is no component and ships in no
-  release (ADR-2612231100).
+- **Watch program**: The repository's program that runs one check watched,
+  writing its file-access report, or as a restricted check (ENG-48). It is no
+  component and ships in no release (ADR-2612231100).
 - **Input list**: The facts a passing check's pass rests on, taken from its
   file-access report: each file it opened and each program it started with a
   digest of its contents, each name it looked up or probed with what it found,
   each folder it listed with the names in it, its command and the environment it
   was given (ENG-48). The record holds its digest, not the list; a result
   receipt carries the list.
-- **Restricted check**: A check run so that it can open only the files of one
-  input list (ENG-48).
+- **Restricted check**: A check run able to read and start only the files of one
+  input list, its build folder and its own temporary folder, beside `/proc`,
+  `/sys` and `/dev` devices that hold no file (ENG-48).
 - **Reused pass**: A check's earlier pass answering for a tree it did not run
   on, because every fact of its input list holds there and its check entry
   declares what ENG-42 asks for reuse, always marked as reused (ENG-48). On a
@@ -149,7 +150,7 @@ summary: >-
 - **Result receipt**: The receipt (Record) of the own-check results the editing
   run's node recorded for one commit, each bound by digest to its check entry in
   the default branch's list of checks and keeping its evidence class, at most
-  `own check` (ENG-42; the classes are LANE-05's), with the review outcome
+  `own check` (ENG-42, LANE-05), with the review outcome
   ENG-28 writes, unchanged, and the digest of the executable that signed it. The
   node's device key signs it or, on an ephemeral node, the token key its access
   token carries, with its token certificate, under a domain tag no principal

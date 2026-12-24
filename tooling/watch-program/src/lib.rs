@@ -1,7 +1,8 @@
 //! The watch program: runs one check under `strace` and writes its
 //! file-access report as JSON (ENG-48, ADR-2612231100). It is repository
 //! tooling, no ParleyInn component: the core only reads the report. It is
-//! Linux only, needs `strace` 6.8 or later, and no release ships it.
+//! Linux only, needs `strace` 6.8 or later to watch and Landlock ABI 2 to
+//! lock, and no release ships it.
 //!
 //! ```sh
 //! cargo run -p watch-program -- --checkout . --report /tmp/report.json -- cargo fmt --check
@@ -44,6 +45,31 @@
 //! A GitHub runner hands its steps descriptors above 2, so a caller there
 //! closes them before it starts the watch program.
 //!
+//! `--restrict-to REPORT` runs a restricted check instead, untraced.
+//! `REPORT` is the file-access report of an earlier passing watched
+//! check. A failed check's report is not refused: the caller must pass a
+//! passing one. The check can read, of the machine's files, only those of
+//! that report's input list, and start only its programs, through Linux
+//! Landlock (ADR-2612231036). It may also read `/proc`, `/sys` and the
+//! `/dev` devices that hold no file, and read and start what is in its
+//! build folder and in a temporary folder of its own, given as `TMPDIR`.
+//! Any other file the report holds no digest of can be neither read nor
+//! started, because its contents are no fact of the input list. The build
+//! folder is `CARGO_TARGET_DIR`, or `target` in the checkout, and is made
+//! when absent; one that is or holds the checkout is not opened to the
+//! check. Every right is required: where the kernel does not take
+//! the whole lock the check does not run, and no check runs on a report
+//! that is missing, unreadable or not `complete`. The report it writes
+//! holds `command`, `environment`, `complete` and `not_stored`, and no
+//! file. No pass of it is stored when it failed, was killed or timed out,
+//! was handed a descriptor above 2, left a process of its group behind
+//! (one that left the group is not seen), when a file of the input list
+//! changed while it ran, or when the build folder held a build. A command
+//! whose own program the input list does not name ends with 126; one the
+//! check starts later only fails to start. The lock refuses no name
+//! looked up, folder listed or file only `stat`-ed, which are compared
+//! apart from it, and no file only written, which is no input.
+//!
 //! `earlier-build`: the run opened or started a file that it did not make
 //! and that lies under `CARGO_TARGET_DIR`, or under a folder of the
 //! checkout holding `CACHEDIR.TAG`. Cargo reuses what it built before
@@ -58,10 +84,13 @@
 
 mod descriptors;
 mod inspect;
+mod lock;
 mod observe;
 mod options;
 mod program;
 pub mod report;
+mod reported;
+mod restricted;
 mod run;
 mod trace;
 
@@ -77,7 +106,7 @@ use std::time::Duration;
 
 use observe::{Accesses, absolute};
 use options::Options;
-use report::{FileAccessReport, Reason};
+use report::{FileAccessReport, Reason, RestrictedCheckReport};
 use run::Ended;
 use trace::{Event, Parser};
 
@@ -105,6 +134,8 @@ pub enum Error {
     Io(&'static str, io::Error),
     /// `strace` ended without running the check.
     NotWatched,
+    /// The restricted check was not started.
+    Restrict(lock::RestrictError),
 }
 
 impl Error {
@@ -113,7 +144,7 @@ impl Error {
         match self {
             Self::Usage(_) => 2,
             Self::NotFound(_) => 127,
-            Self::Io(..) | Self::NotWatched => NOT_RUN,
+            Self::Io(..) | Self::NotWatched | Self::Restrict(_) => NOT_RUN,
         }
     }
 }
@@ -125,6 +156,7 @@ impl fmt::Display for Error {
             Self::NotFound(command) => write!(f, "command not found: {command}"),
             Self::Io(what, _) => write!(f, "cannot {what}"),
             Self::NotWatched => write!(f, "strace did not run the check"),
+            Self::Restrict(error) => error.fmt(f),
         }
     }
 }
@@ -134,6 +166,7 @@ impl std::error::Error for Error {
         match self {
             Self::Usage(error) => error.source(),
             Self::Io(_, source) => Some(source),
+            Self::Restrict(error) => error.source(),
             _ => None,
         }
     }
@@ -254,15 +287,21 @@ struct Host<'a, V, R> {
     process: &'a Path,
 }
 
-/// Runs the check `options` names and builds its report and status.
-fn watch<V, R>(
-    options: &Options,
-    start: &str,
-    host: &Host<'_, V, R>,
-) -> Result<(FileAccessReport, u8), Error>
+/// What a run of either kind knows before the check starts.
+struct Prepared {
+    checkout: String,
+    report: FileAccessReport,
+    /// The program's path.
+    program: String,
+    /// The names searched for it that nothing had.
+    missed: Vec<String>,
+}
+
+/// Settles the check's environment and program, and refuses what is
+/// already wrong before it starts.
+fn prepare<V, R>(options: &Options, start: &str, host: &Host<'_, V, R>) -> Result<Prepared, Error>
 where
     V: Fn(&str) -> Option<OsString>,
-    R: Fn(Command, &Path, Duration) -> io::Result<Ended>,
 {
     let checkout = fs::canonicalize(&options.checkout).map_err(io_error("open the checkout"))?;
     let checkout = checkout.display().to_string();
@@ -284,8 +323,50 @@ where
     {
         report.refuse(Reason::HandedOpenFile, format!("descriptor {descriptor}"));
     }
+    Ok(Prepared {
+        checkout,
+        report,
+        program,
+        missed,
+    })
+}
 
-    let temp = (host.var)("TMPDIR").map_or_else(std::env::temp_dir, PathBuf::from);
+/// The caller's folder for temporary files.
+fn temporary<V>(var: &V) -> PathBuf
+where
+    V: Fn(&str) -> Option<OsString>,
+{
+    var("TMPDIR").map_or_else(std::env::temp_dir, PathBuf::from)
+}
+
+/// The check's status as this program passes it on: its own, or 128
+/// and more for a signal.
+fn passed_on(status: std::process::ExitStatus) -> u8 {
+    status
+        .code()
+        .and_then(|code| u8::try_from(code).ok())
+        .or_else(|| u8::try_from(128 + status.signal()?).ok())
+        .unwrap_or(u8::MAX)
+}
+
+/// Runs the check `options` names and builds its report and status.
+fn watch<V, R>(
+    options: &Options,
+    start: &str,
+    host: &Host<'_, V, R>,
+) -> Result<(FileAccessReport, u8), Error>
+where
+    V: Fn(&str) -> Option<OsString>,
+    R: Fn(Command, &Path, Duration) -> io::Result<Ended>,
+{
+    let Prepared {
+        checkout,
+        mut report,
+        program,
+        missed,
+    } = prepare(options, start, host)?;
+
+    let temp = temporary(&host.var);
     let scratch = Scratch::new(&temp).map_err(io_error("make a temporary folder"))?;
     let marker = scratch.0.join("start");
     fs::write(&marker, "").map_err(io_error("mark the start"))?;
@@ -324,11 +405,7 @@ where
     let status = match ended.stopped {
         Some(Reason::TimedOut) => TIMED_OUT,
         Some(_) => finished.unwrap_or(NOT_RUN),
-        None => status
-            .code()
-            .and_then(|code| u8::try_from(code).ok())
-            .or_else(|| u8::try_from(128 + status.signal()?).ok())
-            .unwrap_or(u8::MAX),
+        None => passed_on(status),
     };
     Ok((report, status))
 }
@@ -377,8 +454,17 @@ where
     R: Fn(Command, &Path, Duration) -> io::Result<Ended>,
 {
     let options = Options::parse(args).map_err(Error::Usage)?;
-    let (report, status) = watch(&options, &start.display().to_string(), host)?;
-    let json = serde_json::to_vec(&report).map_err(|e| Error::Io("write the report", e.into()))?;
+    let start = start.display().to_string();
+    let (report, status, json) = if let Some(report) = &options.restrict_to {
+        let (report, status) = restricted::run(&options, report, &start, host)?;
+        let json = serde_json::to_vec(&RestrictedCheckReport::of(&report));
+        (report, status, json)
+    } else {
+        let (report, status) = watch(&options, &start, host)?;
+        let json = serde_json::to_vec(&report);
+        (report, status, json)
+    };
+    let json = json.map_err(|e| Error::Io("write the report", e.into()))?;
     write_private(&options.report, &json).map_err(io_error("write the report"))?;
     for not_stored in &report.not_stored {
         let (name, detail) = (not_stored.reason.name(), &not_stored.detail);

@@ -196,7 +196,7 @@ pub(crate) fn verified_store(ctx: &Context, stderr: &mut dyn Write) -> Result<(H
         let missing = format!("no store at {}", home.store().display());
         return Err(failed("verify", &missing, stderr));
     }
-    let store = Store::open(&home.store()).map_err(|e| store_failed(ctx, "verify", &e, stderr))?;
+    let store = appending_store(ctx, &home).map_err(|e| store_failed(ctx, "verify", &e, stderr))?;
 
     Ok((home, store))
 }

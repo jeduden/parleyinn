@@ -50,8 +50,7 @@ lock containing mutable state).
 All I/O MUST go through traits injectable in tests.
 Every blocking operation MUST take a deadline, carried directly or by a
 cancellation signal that a deadline fires.
-Code that computes derived artifacts MUST NOT read the wall clock or randomness
-(I10).
+Code computing derived artifacts MUST read no wall clock or randomness (I10).
 
 ### ENG-04
 
@@ -162,8 +161,7 @@ It MUST fail on any socket outside the boundary the register assigns (SEC-19).
 - Pri: P1
 - Ver: A
 
-Mutation testing SHOULD run on security-sensitive crates with a mutation score ≥
-70%.
+Mutation testing SHOULD run on security-sensitive crates and score at least 70%.
 
 ### ENG-14
 
@@ -308,9 +306,8 @@ without being a crate (SQLite, the Rust standard library, the musl C library and
 any other runtime a target links statically), deterministically: the same
 lockfile yields the same bytes, in a sorted order, with no timestamp, host path
 or randomness.
-CI MUST regenerate every target's file and fail a pull request when any
-committed file differs, so the change that adds a dependency also regenerates
-them.
+CI MUST regenerate every target's file and fail a pull request when a committed
+file differs, so the change that adds a dependency also regenerates them.
 A test per target MUST prove the build embeds that target's own file, by
 comparing the embedded text with that target's committed file and by the
 committed files of any two targets whose linked crates differ differing in
@@ -393,8 +390,8 @@ pin or other receipt carries, and MUST be signed by the node's device key or, on
 an ephemeral node, by the token key its access token carries, with its token
 certificate in the receipt (SEC-10).
 The default branch MUST list the device keys that may sign result receipts, never
-one key per node, under `.github/`, a path whose changes its code owner approves
-(ENG-21).
+one key per node, in the device key list under `.github/`, a path whose changes
+its code owner approves (ENG-21), one key to a line with its public keys (PRV-19).
 Neither command MAY open a socket or start a program (I4, ENG-16).
 
 ### ENG-43
@@ -408,9 +405,9 @@ interface other projects rely on: its inputs, outputs and exit statuses MUST be
 documented, and a change to any of them MUST follow semantic versioning and
 ENG-23's deprecation rule.
 The action MUST run nothing the pull request supplies: it MUST take the `parinn`
-executable, the list of checks, the keys that may sign and what each may answer
-from the default branch, never from the pull request's tree, and MUST refuse an
-executable whose digest is not one the default branch locks or whose Sigstore
+executable, the list of checks, the device key list and what each of its keys may
+answer from the default branch, never from the pull request's tree, and MUST
+refuse an executable whose digest is not one the default branch locks or whose Sigstore
 identity is not the release workflow's (ENG-20).
 It MUST hold no model credential and no permission to write, and MUST report its
 decision without posting a forge approval: the workflow that uses it decides
@@ -426,9 +423,10 @@ Its release MUST be signed, with provenance, like the `parinn` executable's
 `parinn result-receipt check` MUST check a result receipt with no network, no
 agent and no model credential, and no model MAY read the receipt.
 It MUST accept a result receipt only when it parses under a strict schema within
-its size caps, opens with the result receipt's domain tag, and verifies under a
+its size caps, opens with the result receipt's domain tag, verifies under a
 device key the default branch lists, directly or through a token certificate
-that key signed (ENG-42).
+that key signed (ENG-42), and none of the receipt, that certificate and that
+key's line of the device key list is Ed25519-only (PRV-19).
 It MUST also hold that the executable digest the receipt names is one the
 default branch locks, that its list of checks and reviewer definitions are the
 default branch's, that its commit is the head under check and its tree that
@@ -477,6 +475,10 @@ A check whose input list differs only in the contents of files MUST run first as
 a restricted check of that list: a pass stores it, and a failure, which is no
 retry and no answer, MUST run the check again watched in the same tool call,
 whose outcome is the check's.
+A restricted check MUST read or start no file but those of its input list, build
+folder and own temporary folder, beside `/proc`, `/sys` and `/dev` devices that
+hold no file, and MUST NOT store a pass when that build folder holds a build at
+its start.
 Where a name or a listed folder differs, the check MUST run watched.
 A new input list counts only after a restricted check of it passes.
 The check's tool result MUST hold its input list's digest, so the record does.
@@ -635,7 +637,7 @@ A change to an invariant, to a requirement marked for I2 review (PRV-10, PRV-11,
 PRV-12, PRV-13), to a requirement I2 names or I4's boundaries rest on (PRV-08,
 INJ-01, INJ-02, INJ-04, INJ-10, OWN-04, OWN-07, OWN-08, OWN-23, OWN-24, OWN-26,
 OWN-29, SEC-01), to one those defer to (INJ-03, LANE-30, OWN-03, SEC-19, SEC-26,
-SEC-28) or one split off from them (PRV-15, PRV-16, PRV-17, PRV-18), to the
+SEC-28) or one split off from them (PRV-15, PRV-16, PRV-17, PRV-18, PRV-19), to the
 default trust policy or its limit (PRV-02, PRV-05), or to this requirement, MUST
 land only with an accepted ADR recording a named human security reviewer's
 approval, and only with the stakeholder's consent (ENG-21) to the diff of each
@@ -644,6 +646,8 @@ No B1, B2 or B3 component MAY be built past a prototype before that ADR is
 accepted.
 Prototype code MUST be provably absent from release artifacts and from every
 tagged release.
+[ADR-2612220801](../adr/ADR-2612220801-reject-ed25519-only-objects.md)
+records PRV-19's place in this list.
 
 ### ENG-34
 

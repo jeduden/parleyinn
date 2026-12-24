@@ -46,6 +46,11 @@ fn a_variable_is_given_as_text_or_refused() {
 }
 
 #[test]
+fn without_a_tmpdir_the_systems_temporary_folder_is_used() {
+    assert_eq!(temporary(&|_: &str| None), std::env::temp_dir());
+}
+
+#[test]
 fn a_command_is_searched_on_the_path_and_each_miss_is_named() {
     let (program, missed) = find("sh", "/nonexistent:/bin", "/w").unwrap();
 
@@ -451,4 +456,15 @@ fn a_scratch_folder_that_cannot_be_removed_is_an_error() {
     let error = scratch.close().unwrap_err();
 
     assert_eq!(error.kind(), io::ErrorKind::NotFound);
+}
+
+#[test]
+fn a_check_not_restricted_ends_as_not_run_and_keeps_its_cause() {
+    use std::error::Error as _;
+    let cause = lock::RestrictError::NotStarted(io::Error::other("gone"));
+    let error = Error::Restrict(cause);
+
+    assert_eq!(error.to_string(), "cannot start the restricted check");
+    assert_eq!(error.source().unwrap().to_string(), "gone");
+    assert_eq!(error.status(), 125);
 }
