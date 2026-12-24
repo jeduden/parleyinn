@@ -160,6 +160,20 @@ pub fn members(proc: &Path, group: u32) -> io::Result<Vec<u32>> {
     Ok(found)
 }
 
+/// Fails unless `proc` shows the ids of this process's PID namespace.
+/// Another namespace's holds a group's processes under other ids, so
+/// [`members`] would miss them.
+pub fn require_own_ids(proc: &Path) -> io::Result<()> {
+    let own = std::process::id().to_string();
+    let why = match fs::read_link(proc.join("self")) {
+        Ok(shown) if shown == Path::new(&own) => return Ok(()),
+        Ok(_) => "shows the ids of another PID namespace".to_owned(),
+        Err(e) => format!("does not show this process: {e}"),
+    };
+    let why = format!("{} {why}", proc.display());
+    Err(io::Error::other(why))
+}
+
 /// Whether a `stat` line is of a process of `group` that has not ended.
 /// The program's name may hold spaces and brackets, so the fields are
 /// read after its last one.

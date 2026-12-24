@@ -125,3 +125,18 @@ fn a_process_left_behind_under_a_small_id_is_stopped() {
     assert_eq!(report.status, Some(0), "{report:?}");
     assert_eq!(report.reasons(), ["process-left-behind"], "{report:?}");
 }
+
+#[test]
+fn a_restricted_check_does_not_run_where_its_processes_go_unseen() {
+    let world = World::new();
+    listed(&world, ":");
+
+    // `/proc` stays that of the namespace outside.
+    let report = in_a_pid_namespace(&world, "", "echo ran > data/ran");
+
+    assert_eq!(report.status, Some(125), "{report:?}");
+    let why = "/proc shows the ids of another PID namespace";
+    assert!(report.stderr.contains(why), "{report:?}");
+    assert!(!Path::new(&world.path("report.json")).exists());
+    assert!(!world.checkout().join("data/ran").exists());
+}

@@ -59,7 +59,9 @@
 //! when absent; one that is or holds the checkout is not opened to the
 //! check. Every right is required: where the kernel does not take
 //! the whole lock the check does not run, and no check runs on a report
-//! that is missing, unreadable or not `complete`. The report it writes
+//! that is missing, unreadable or not `complete`. Nor does one run where
+//! `/proc` shows another PID namespace's ids, which would hide a process
+//! left behind. The report it writes
 //! holds `command`, `environment`, `complete` and `not_stored`, and no
 //! file. No pass of it is stored when it failed, was killed or timed out,
 //! was handed a descriptor above 2, left a process of its group behind
