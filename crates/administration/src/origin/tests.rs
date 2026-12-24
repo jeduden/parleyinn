@@ -344,6 +344,48 @@ fn only_a_run_seat_of_this_node_s_is_a_run_of_its_own() {
     assert!(!KeySet::default().is_own_run(&seat(ingest.writer)));
 }
 
+/// Appends to the device seat of `node` a run end that does not read, so
+/// whoever reads more of it than it needs fails.
+fn spoil(home: &Home, store: &mut Store, node: &Node) {
+    let run_end = NewEvent {
+        kind: EventKind::RunEnd,
+        provenance: Provenance::Structural,
+        content: json!({}),
+        commitment_key: CommitmentKey::from_bytes([1; 32]),
+        transcript_timestamp: None,
+    };
+    store.append(node.device_writer(), &[run_end]).unwrap();
+    rusqlite::Connection::open(home.store())
+        .unwrap()
+        .execute("UPDATE events SET content = 'x' WHERE kind = 'run_end'", [])
+        .unwrap();
+    assert!(store.log(node.device_writer()).is_err());
+}
+
+#[test]
+fn the_device_keys_read_of_each_device_seat_only_its_certificate_records() {
+    let dir = TempDir::new().unwrap();
+    let home = home(&dir);
+    let mut store = Store::open(&home.store()).unwrap();
+    let started = |store: &mut Store| {
+        let node = Node::open(&home, store, &mut OsEntropy).unwrap();
+        let ingest = node
+            .certify_ingest_seat(&home, store, &mut OsEntropy)
+            .unwrap();
+        (node, ingest)
+    };
+
+    let (first, replaced) = started(&mut store);
+    fs::write(dir.path().join("machine-id"), "second\n").unwrap();
+    let (second, ingest) = started(&mut store);
+    spoil(&home, &mut store, &first);
+    spoil(&home, &mut store, &second);
+
+    let keys = DeviceKeys::load(&store, &second.device().public()).unwrap();
+    assert!(keys.certified(&ingest));
+    assert!(keys.certified_by_replaced_key(&replaced));
+}
+
 #[test]
 fn the_key_set_reads_of_the_device_seat_only_its_certificate_records() {
     let dir = TempDir::new().unwrap();
@@ -353,20 +395,7 @@ fn the_key_set_reads_of_the_device_seat_only_its_certificate_records() {
     let ingest = node
         .certify_ingest_seat(&home, &mut store, &mut OsEntropy)
         .unwrap();
-    let run_end = NewEvent {
-        kind: EventKind::RunEnd,
-        provenance: Provenance::Structural,
-        content: json!({}),
-        commitment_key: CommitmentKey::from_bytes([1; 32]),
-        transcript_timestamp: None,
-    };
-    store.append(node.device_writer(), &[run_end]).unwrap();
-    // Whoever reads a run end now fails.
-    rusqlite::Connection::open(home.store())
-        .unwrap()
-        .execute("UPDATE events SET content = 'x' WHERE kind = 'run_end'", [])
-        .unwrap();
-    assert!(store.log(node.device_writer()).is_err());
+    spoil(&home, &mut store, &node);
 
     assert_eq!(origin(&store, &node, ingest.writer), Origin::Ingested);
 }

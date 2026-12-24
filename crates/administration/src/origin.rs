@@ -92,13 +92,7 @@ impl KeySet {
         let mut records = BTreeMap::new();
         let device = device.filter(|_| !replaced);
         if let Some(writer) = device {
-            let mut held = BTreeSet::new();
-            store.visit_log(
-                writer,
-                &|kind, _| kind == EventKind::CertificateRecord,
-                &mut |event| held.extend(certificate_records(&[event])),
-            )?;
-            records.insert(fingerprint, held);
+            records.insert(fingerprint, certificate_records(store, writer)?);
         }
 
         Ok(Self { device, records })
@@ -182,7 +176,7 @@ impl DeviceKeys {
             std::iter::successors(seat_of(fingerprint), |seat| seat.replaces.and_then(seat_of));
         // Each step takes one seat, so a chain that loops ends too.
         for seat in chain.take(seats.len()) {
-            let records = certificate_records(&store.log(seat.writer)?);
+            let records = certificate_records(store, seat.writer)?;
             if seat.key == fingerprint {
                 found.current.device = Some(seat.writer);
                 found.current.records.insert(seat.key, records);
@@ -264,15 +258,26 @@ pub fn is_device_seat(seat: &StoredSeat) -> bool {
     SeatCertificate::from_value(&seat.certificate).is_ok_and(|c| c.seat_kind == SeatKind::Device)
 }
 
-/// The certificate records `log` holds: each one's certificate digest
-/// and writer.
-fn certificate_records(log: &[Stored]) -> BTreeSet<(String, String)> {
-    log.iter()
-        .filter(|s| s.link.header.kind == EventKind::CertificateRecord)
-        .filter_map(|s| s.content.as_ref())
-        .filter_map(|c| Some((c["certificate"].as_str()?, c["writer"].as_str()?)))
-        .map(|(digest, writer)| (digest.to_owned(), writer.to_owned()))
-        .collect()
+/// The certificate records the device seat of the writer `device` holds:
+/// each one's certificate digest and writer. It reads no other event of
+/// its log.
+fn certificate_records(
+    store: &Store,
+    device: WriterId,
+) -> Result<BTreeSet<(String, String)>, StoreError> {
+    let mut held = BTreeSet::new();
+    store.visit_log(
+        device,
+        &|kind, _| kind == EventKind::CertificateRecord,
+        &mut |event| {
+            held.extend(event.content.as_ref().and_then(|c| {
+                let (digest, writer) = (c["certificate"].as_str()?, c["writer"].as_str()?);
+                Some((digest.to_owned(), writer.to_owned()))
+            }));
+        },
+    )?;
+
+    Ok(held)
 }
 
 /// The origin of every writer with a seat in `store`, for the node whose
