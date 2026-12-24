@@ -25,6 +25,7 @@ use record::id::{Address, Seq, WriterId};
 use rusqlite::{Connection, TransactionBehavior, params};
 use serde_json::Value;
 
+use crate::outbox::{self, Owing};
 use crate::{NewEvent, Out, Store, StoreError, search_index, seq_of, source, sql};
 
 /// The journal of what a purge still has to finish.
@@ -102,6 +103,23 @@ impl Store {
         record: &[NewEvent],
         ranges: &[Erase],
     ) -> Result<Purged, StoreError> {
+        self.purge_owing(device, record, ranges, &[])
+    }
+
+    /// [`purge`](Self::purge), the first event of `record`, its principal
+    /// act, owing the audit log each entry of `owed` in the same
+    /// transaction (OPS-07).
+    ///
+    /// # Errors
+    ///
+    /// As [`purge`](Self::purge); nothing is owed when nothing is erased.
+    pub fn purge_owing(
+        &mut self,
+        device: WriterId,
+        record: &[NewEvent],
+        ranges: &[Erase],
+        owed: &[Owing],
+    ) -> Result<Purged, StoreError> {
         let to = Out {
             payloads: &self.payloads,
             threshold: self.threshold,
@@ -123,6 +141,9 @@ impl Store {
         } else {
             to.append_chunk(&tx, device, record, true)?
         };
+        if let Some(act) = appended.first() {
+            outbox::owe(&tx, *act, owed)?;
+        }
         journal(&tx, VACUUM, "")?;
         journal_unconfirmed(&tx, unconfirmed)?;
         tx.commit()?;

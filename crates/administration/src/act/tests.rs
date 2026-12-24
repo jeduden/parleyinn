@@ -152,6 +152,7 @@ fn record_appends_an_operator_event_to_the_device_seat() {
         &Act::CounterAck {
             through: Some((3, Digest::ZERO)),
         },
+        &[],
         &mut OsEntropy,
     )
     .unwrap();
@@ -177,6 +178,7 @@ fn record_fails_when_no_commitment_key_can_be_drawn() {
         &mut s.store,
         &s.node,
         &Act::RiskAcceptanceWithdraw,
+        &[],
         &mut Dry,
     );
     assert!(matches!(got, Err(AdminError::Key(_))), "{got:?}");
@@ -205,7 +207,7 @@ fn the_last_acknowledgement_and_accepted_settings_are_read_from_the_record() {
             settings: json!({"b": 2}),
         },
     ] {
-        record(&mut s.store, &s.node, &act, &mut OsEntropy).unwrap();
+        record(&mut s.store, &s.node, &act, &[], &mut OsEntropy).unwrap();
     }
     let acts = acts(&s.store, &s.node).unwrap();
     assert_eq!(acknowledged(&acts), Some((5, Digest::of(&[b"5"]))));
@@ -226,7 +228,7 @@ fn an_accepted_configuration_in_the_payload_store_is_read_from_the_record() {
         settings: Value::Object(settings.clone()),
     };
 
-    let at = record(&mut s.store, &s.node, &act, &mut OsEntropy).unwrap();
+    let at = record(&mut s.store, &s.node, &act, &[], &mut OsEntropy).unwrap();
 
     assert!(s.store.event(at).unwrap().unwrap().payload.is_some());
     let acts = acts(&s.store, &s.node).unwrap();
@@ -239,7 +241,7 @@ fn an_accepted_configuration_in_the_payload_store_is_read_from_the_record() {
 fn the_standing_risk_acceptance_is_the_last_unless_withdrawn() {
     let mut s = started();
     let mut take = |act: Act| {
-        record(&mut s.store, &s.node, &act, &mut OsEntropy).unwrap();
+        record(&mut s.store, &s.node, &act, &[], &mut OsEntropy).unwrap();
         standing_risk_acceptance(&acts(&s.store, &s.node).unwrap())
     };
     take(Act::RiskAcceptanceRecord {
@@ -608,7 +610,7 @@ fn a_cut_quarantine_needs_a_terminal_alone_and_a_widening_one_the_risk_acceptanc
 fn the_acts_of_an_earlier_device_seat_are_read_by_its_writer() {
     let mut s = started();
     let earlier = s.node.device_writer();
-    record(&mut s.store, &s.node, &Act::CaptureOff, &mut OsEntropy).unwrap();
+    record(&mut s.store, &s.node, &Act::CaptureOff, &[], &mut OsEntropy).unwrap();
     std::fs::write(s.dir.path().join("machine-id"), "second").unwrap();
     s.node = Node::open(&s.home, &mut s.store, &mut OsEntropy).unwrap();
     let devices = quarantine::device_writers(&s.store, s.node.personal_room()).unwrap();
@@ -663,7 +665,7 @@ fn a_pin_add_is_a_widening_act_with_its_text_verbatim() {
 #[test]
 fn a_recorded_pin_add_reads_back_as_a_qualifying_pin() {
     let mut s = started();
-    record(&mut s.store, &s.node, &pin_add(), &mut OsEntropy).unwrap();
+    record(&mut s.store, &s.node, &pin_add(), &[], &mut OsEntropy).unwrap();
     let acts = acts(&s.store, &s.node).unwrap();
 
     let qualifying = crate::pin::qualifying(&s.store, &s.node, &acts).unwrap();
