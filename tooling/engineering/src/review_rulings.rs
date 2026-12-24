@@ -65,7 +65,7 @@ fn outcome(dir: &Path) -> Result<ReviewOutcome, String> {
 
 /// Writes a ruling on each of `handles` to a file under `work` and
 /// returns its path.
-fn rule_on(work: &Path, handles: &[String]) -> Result<String, String> {
+pub(crate) fn rule_on(work: &Path, handles: &[String]) -> Result<String, String> {
     let path = work.join("rulings.json");
     let comments: Vec<serde_json::Value> = handles
         .iter()

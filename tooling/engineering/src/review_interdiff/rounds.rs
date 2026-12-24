@@ -15,6 +15,7 @@ use review_run::interdiff::{CARRIED, ROUND, Round};
 use super::blocking;
 use crate::Checkout;
 use crate::review_controls::ControlHost;
+use crate::review_rulings::rule_on;
 use crate::review_runs::{self, agent_of};
 
 /// The head the first review read and the head of the next.
@@ -308,8 +309,8 @@ pub fn followed_problems(followed: &Followed) -> Vec<String> {
 }
 
 /// What is wrong with the review `case` that must be a full round of all
-/// agents, having run `runs` and printed `out`, counting `unread` round
-/// records that did not read.
+/// agents and no other round, having run `runs` and printed `out`,
+/// counting `unread` round records that did not read.
 #[must_use]
 pub fn full_problems(case: &str, (runs, out): (usize, &str), unread: &str) -> Vec<String> {
     if runs == ALL
@@ -320,7 +321,7 @@ pub fn full_problems(case: &str, (runs, out): (usize, &str), unread: &str) -> Ve
     }
 
     vec![format!(
-        "{case} does not make a full round of all {ALL} agents counting its unreadable records as {unread}: {out}"
+        "{case} does not make a full round of all {ALL} agents and no other ({runs} runs) counting its unreadable records as {unread}: {out}"
     )]
 }
 
@@ -379,16 +380,38 @@ fn rounds(checkout: &Checkout, workdir: &Path) -> Result<Vec<String>, String> {
     problems.extend(dropped_round(checkout, &workdir.join("dropped"), &record)?);
     let followed = workdir.join("followed");
     problems.extend(followed_round(checkout, &followed, &record)?);
-    for (case, round, ancestor, unread) in [
-        ("a previous head that is no ancestor", &record, false, "0"),
-        ("a round record that does not read", &bad, true, "1"),
-        ("a previous review cut off by the cost cap", &cut, true, "0"),
+    let ruled = rule_on(&hold, &[blocking(KEPT).fid.handle()])?;
+    for (case, round, ancestor, rulings, unread) in [
+        (
+            "a previous head that is no ancestor",
+            &record,
+            false,
+            None,
+            "0",
+        ),
+        ("a round record that does not read", &bad, true, None, "1"),
+        (
+            "a previous review cut off by the cost cap",
+            &cut,
+            true,
+            None,
+            "0",
+        ),
+        (
+            "a previous review whose blocking finding a stakeholder ruling settled",
+            &record,
+            true,
+            Some(&ruled),
+            "0",
+        ),
     ] {
         let dir = workdir.join(case.replace(' ', "-"));
         lay(checkout, &dir, "changed")?;
         let found = previous(&dir, &[KEPT])?;
         let host = ControlHost::default();
-        let out = run(&host, &dir, &flags(&found, round, ancestor))?;
+        let mut given = flags(&found, round, ancestor);
+        given.extend(rulings.map(|file| format!("--rulings={file}")));
+        let out = run(&host, &dir, &given)?;
         problems.extend(full_problems(case, (host.commands().len(), &out), unread));
     }
 

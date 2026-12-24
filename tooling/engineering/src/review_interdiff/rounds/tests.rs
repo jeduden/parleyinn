@@ -163,6 +163,9 @@ fn a_full_round_counts_its_unreadable_records() {
     assert!(full_problems("c", (ALL, out), "1").is_empty());
     assert_eq!(full_problems("c", (ALL, out), "0").len(), 1);
     assert_eq!(full_problems("c", (2, out), "1").len(), 1);
+    // The full round's own output hides an interdiff round before it.
+    let twice = full_problems("c", (SOME + ALL, out), "1");
+    assert!(mentions(&twice, "and no other (7 runs)"), "{twice:?}");
     assert_eq!(
         full_problems("c", (ALL, "round=interdiff\nround_unreadable=1\n"), "1").len(),
         1

@@ -101,6 +101,17 @@ fn decision_cases() -> Vec<Case> {
             "no open blocking finding is a interdiff round",
         ),
         case(
+            "an interdiff round for blocking findings stakeholder rulings settled",
+            "ENG-47",
+            Injection::replace(
+                "tooling/review-run/src/round.rs",
+                "rulings.open(found)",
+                "{ let _ = rulings; found.to_vec() }",
+            ),
+            check(),
+            "a stakeholder ruling settled does not make a full round",
+        ),
+        case(
             "an interdiff round that would dispatch no file",
             "ENG-47",
             Injection::replace(
