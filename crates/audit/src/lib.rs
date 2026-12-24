@@ -7,8 +7,10 @@
 //! - [`counters`]: each named counter, and how far it rose since the
 //!   counters were last acknowledged.
 //!
-//! Every field an entry is built from is text ParleyInn ships, so no record
-//! content and no secret reaches the log.
+//! Every field an entry is built from is text ParleyInn ships or one the
+//! entry filters, and a backup's caller refuses a destination path that
+//! redaction would change, so no record content and no secret reaches
+//! the log.
 
 use std::fmt;
 use std::path::PathBuf;

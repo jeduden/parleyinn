@@ -183,6 +183,25 @@ impl Payloads {
         self.disk.read(&self.path_of(name)?)
     }
 
+    /// The name of each payload held, in no order; none when the payload
+    /// store does not exist. A temporary file is no payload.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the payload store cannot be listed.
+    pub fn names(&self) -> io::Result<Vec<String>> {
+        let listing = match fs::read_dir(&self.dir) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+            listing => listing?,
+        };
+        let mut names = Vec::new();
+        for item in listing {
+            names.extend(item?.file_name().into_string().ok().filter(|n| is_name(n)));
+        }
+
+        Ok(names)
+    }
+
     /// Removes the payload `name`, and a temporary file a crash left for
     /// it; a payload that is not there is already removed (ADM-07).
     ///
@@ -198,11 +217,7 @@ impl Payloads {
 
     /// The path of the payload `name`, which must be one.
     fn path_of(&self, name: &str) -> io::Result<PathBuf> {
-        let named = name.len() == 64
-            && name
-                .bytes()
-                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
-        if !named {
+        if !is_name(name) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "no payload name",
@@ -211,6 +226,14 @@ impl Payloads {
 
         Ok(self.dir.join(name))
     }
+}
+
+/// Whether `name` is a payload's: 64 lowercase hexadecimal digits.
+fn is_name(name: &str) -> bool {
+    name.len() == 64
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 #[cfg(test)]
