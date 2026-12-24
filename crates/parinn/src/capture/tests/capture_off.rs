@@ -104,6 +104,8 @@ fn once_capture_is_on_again_a_server_resumes_where_it_stopped() {
 #[test]
 fn a_server_s_open_segments_close_once_as_capture_turns_off() {
     let (f, node, mut running) = started();
+    // None closes for its age, however long this test takes.
+    running.close_every = Duration::MAX;
     write_lines(&f, 1..=1);
     f.bind(SESSION, &f.main(), HARNESS);
     running.look();
@@ -126,7 +128,7 @@ fn a_server_s_open_segments_close_once_as_capture_turns_off() {
     };
     append();
     running.look();
-    assert!(open(), "within 30 s it stays open");
+    assert!(open(), "while capture is on it stays open");
 
     take(&f, &node, &Act::CaptureOff);
     running.look();
