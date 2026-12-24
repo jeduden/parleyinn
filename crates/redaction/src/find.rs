@@ -27,10 +27,11 @@ use crate::{Match, Redactor, SCAN_LIMIT_FACTOR, index};
 /// Where a part of the text starts and ends.
 type Span = (u64, u64);
 
-/// The most matches held at a time: 6 MiB of them, and 14 MiB more once each
-/// has its rule's name, which leaves room for the buffer in the 32 MiB
+/// The most matches held at a time: 6 MiB of them, twice while the walks'
+/// are merged with the buffer's, and 14 MiB more once each has its rule's
+/// name. With the 11 MiB a buffer holds at most, that stays under the 32 MiB
 /// SEC-05 allows.
-const MOST_MATCHES: usize = 1 << 18;
+pub(crate) const MOST_MATCHES: usize = 1 << 18;
 
 /// Every match of the rules of `redactor` in `text`, in order and none
 /// overlapping another, with a buffer of `chunking`.
@@ -271,12 +272,12 @@ impl<'r> Finder<'r> {
             self.chunking.overlap,
             end,
         );
-        let mut matches = self.search(buffer, scene)?.into_iter();
-        while let Some(next) = matches.next() {
+        let mut near = self.search(buffer, scene)?.into_iter().peekable();
+        while let Some(next) = buffer.next(&mut near, scene.base + scene.limit as u64) {
             if !buffer.last.as_mut().is_some_and(|last| last.merges(next)) {
                 self.leave(scene, (buffer.cut(), next.start))?;
                 self.found.extend(buffer.last.replace(next));
-                self.holds(matches.len() + buffer.far.len())?;
+                self.holds(near.len() + buffer.far.len())?;
             }
         }
         if end {
@@ -294,8 +295,8 @@ impl<'r> Finder<'r> {
         Ok(())
     }
 
-    /// The matches that start before the limit of `scene` and are not merged
-    /// yet, in order: those the walks found, and those in the buffer.
+    /// The matches of the rules searched for in `buffer` that start before the
+    /// limit of `scene` and no earlier step found, in order.
     fn search(&self, buffer: &mut Buffer, scene: Scene<'_>) -> Result<Vec<Match>, Halt> {
         let limit = scene.base + scene.limit as u64;
         let mut matches = Vec::new();
@@ -313,9 +314,6 @@ impl<'r> Finder<'r> {
                 });
                 self.holds(matches.len() + buffer.far.len())?;
             }
-        }
-        while let Some(next) = buffer.far.next_if(|next| next.start < limit) {
-            matches.push(next);
         }
         matches.sort_unstable();
 
@@ -369,6 +367,14 @@ impl Buffer {
     /// Where the stretch after the last match starts.
     fn cut(&self) -> u64 {
         self.last.map_or(self.part.0, |last| last.end)
+    }
+
+    /// The next match in order: the first of `near`, which it held whole, or
+    /// one the walks found that starts before `limit`.
+    fn next(&mut self, near: &mut Peekable<IntoIter<Match>>, limit: u64) -> Option<Match> {
+        let far = |far: &Match| far.start < limit && near.peek().is_none_or(|near| far < near);
+
+        self.far.next_if(far).or_else(|| near.next())
     }
 }
 

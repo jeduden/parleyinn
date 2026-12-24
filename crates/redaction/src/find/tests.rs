@@ -188,6 +188,20 @@ fn more_matches_than_are_held_at_a_time_halt() {
 }
 
 #[test]
+fn a_search_holds_less_than_sec_05_allows() {
+    let Chunking { chunk, overlap } = Chunking::default();
+    let matches = MOST_MATCHES * size_of::<Match>();
+    // A name takes 32 bytes of the heap at most.
+    let names = MOST_MATCHES * (size_of::<String>() + 32);
+
+    // A stretch as long as is redacted whole, the overlap past it and one
+    // chunk more.
+    let buffer = 2 * chunk + 3 * overlap;
+    assert!(buffer + 2 * matches < 24 << 20, "found");
+    assert!(matches + names < 24 << 20, "named");
+}
+
+#[test]
 fn a_rule_that_cannot_be_walked_halts_at_the_scan_limit() {
     let mut redactor = redactor(&["a"]);
     redactor.rules.push(unwalkable());
@@ -233,6 +247,21 @@ fn a_stretch_starts_where_the_last_match_ends_or_the_part_starts() {
     buffer.last = Some(at(5, 9, 0));
 
     assert_eq!(buffer.cut(), 9);
+}
+
+#[test]
+fn the_matches_of_walks_and_those_in_the_buffer_are_taken_in_order_up_to_the_limit() {
+    let mut buffer = buffer((0, 99));
+    let far = vec![at(1, 9, 1), at(4, 5, 0), at(6, 9, 2), at(8, 9, 1)];
+    buffer.far = far.into_iter().peekable();
+    let near = vec![at(1, 2, 0), at(4, 9, 1), at(7, 8, 0)];
+    let mut near = near.into_iter().peekable();
+
+    let next = std::iter::from_fn(|| buffer.next(&mut near, 8));
+
+    let want = [(1, 0), (1, 1), (4, 0), (4, 1), (6, 2), (7, 0)];
+    assert_eq!(next.map(|m| (m.start, m.rule)).collect::<Vec<_>>(), want);
+    assert_eq!(buffer.far.next(), Some(at(8, 9, 1)));
 }
 
 #[test]
