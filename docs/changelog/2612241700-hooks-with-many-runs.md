@@ -5,6 +5,6 @@ summary: >-
 # Hooks stay fast on a node that recorded many runs
 
 - The hook handlers no longer decode the seat certificate of every recorded
-  run. On a home with 2,000 runs, `SessionStart` and `UserPromptSubmit`
-  take about half the time they did, well within their hook budgets
-  (NFR-01, NFR-02).
+  run. Over the benchmark suite's home of 300 runs, `SessionStart` went from
+  a median of 17.1 ms to 11.5 ms and `UserPromptSubmit` from 10.9 ms to
+  8.2 ms (NFR-01, NFR-02).

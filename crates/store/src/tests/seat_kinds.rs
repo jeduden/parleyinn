@@ -69,4 +69,6 @@ fn device_seats_parses_no_run_seat_but_refuses_a_certificate_that_hides_its_kind
         matches!(&err, StoreError::Corrupt { address: None, what } if what == "seat certificate"),
         "{err}"
     );
+    // Nor is it taken for a run seat.
+    assert_eq!(store.run_seat_writers(room).unwrap(), []);
 }
