@@ -104,6 +104,7 @@ fn add_refuses_what_it_cannot_read() {
         &[][..],
         &["a", "b"],
         &["t", "--type", "note"],
+        &["t", "--type", "intent"],
         &["t", "--type"],
         &["t", "--priority", "x"],
         &["t", "--priority"],
@@ -193,6 +194,17 @@ fn the_verb_wants_a_known_word_and_a_readable_command_line() {
     ] {
         assert_eq!(p.invoke(args, &DEV).0, EXIT_USAGE, "{args:?}");
     }
+}
+
+#[test]
+fn an_intent_is_not_added_as_a_pin_and_the_error_names_its_command() {
+    let p = Process::new();
+
+    let said = p.invoke(&["pin", "add", "--type", "intent", "Ship it"], &DEV);
+
+    let why = "parinn pin add: an intent is set with parinn intent set\n";
+    assert_eq!(said, (EXIT_USAGE, String::new(), why.to_owned()));
+    assert_eq!(listed(&p), serde_json::json!([]));
 }
 
 #[test]

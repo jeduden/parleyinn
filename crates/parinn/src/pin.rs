@@ -56,6 +56,9 @@ fn parse_add(args: impl Iterator<Item = String>) -> Result<Add, String> {
                 if !pin::is_type(&add.pin_type) {
                     return Err(format!("{:?} is no pin type", add.pin_type));
                 }
+                if add.pin_type == pin::INTENT {
+                    return Err("an intent is set with parinn intent set".to_owned());
+                }
             }
             "--priority" => {
                 let n = args.next().ok_or("--priority wants a number")?;

@@ -75,7 +75,7 @@ Feature: Pins (PIN)
       | automation  | a setting that confirms pin candidates automatically | 0          | 0         |
       | automation  | restore_block.on_prompt = true                       | 0          | 0         |
 
-  @PIN-06 @P0 @I3 @pending
+  @PIN-06 @P0 @I3
   Scenario: only constraint, preference and intent pins are injected automatically
     Given an isolated ParleyInn home
     And one pin of each type "constraint", "preference", "decision", "fact" and "episode", each written from the device seat of the run's principal
