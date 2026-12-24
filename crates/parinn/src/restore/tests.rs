@@ -65,6 +65,13 @@ fn sources(dir: &std::path::Path) -> configuration::Sources {
     }
 }
 
+/// The pin budget `sources` set.
+fn budget(sources: &configuration::Sources) -> u64 {
+    let in_force = settings::in_force_from(sources, &[]);
+
+    limit(&in_force, "pin_budget.max_model_tokens")
+}
+
 fn noted(built: Result<Built, RestoreError>) -> (String, Vec<Note>) {
     let seen = std::cell::RefCell::new(Vec::new());
     let answer = report(built, &|note| seen.borrow_mut().push(note));
@@ -78,6 +85,7 @@ fn each_pin_left_out_is_noted_and_the_answer_is_kept() {
         answer: "a".to_owned(),
         refused: 2,
         omitted: 0,
+        over_limit: false,
     };
     let (answer, seen) = noted(Ok(built));
 
@@ -92,6 +100,7 @@ fn a_block_with_nothing_refused_notes_nothing_and_a_failure_is_noted_once() {
         answer: "a".to_owned(),
         refused: 0,
         omitted: 0,
+        over_limit: false,
     };
 
     assert_eq!(noted(Ok(clean)), ("a".to_owned(), Vec::new()));
@@ -160,6 +169,7 @@ fn pins_omitted_over_the_budget_are_noted_once_with_their_count() {
         answer: "a".to_owned(),
         refused: 0,
         omitted: 3,
+        over_limit: false,
     };
     let seen = std::cell::RefCell::new(Vec::new());
 
@@ -170,10 +180,10 @@ fn pins_omitted_over_the_budget_are_noted_once_with_their_count() {
 }
 
 #[test]
-fn the_pin_budget_is_the_setting_in_force() {
+fn each_token_limit_is_the_setting_in_force() {
     let dir = testkit::TempDir::new().unwrap();
     let mut sources = sources(dir.path());
-    assert_eq!(pin_budget(&sources, &[]), 1_000);
+    assert_eq!(budget(&sources), 1_000);
 
     sources.configuration = dir.path().join("lower.toml");
     std::fs::write(
@@ -186,7 +196,7 @@ fn the_pin_budget_is_the_setting_in_force() {
     let meta = std::fs::metadata(&sources.configuration).unwrap();
     let uid = std::os::unix::fs::MetadataExt::uid(&meta);
     sources.running = configuration::source::OsUser::Known(uid);
-    assert_eq!(pin_budget(&sources, &[]), 7_000);
+    assert_eq!(budget(&sources), 7_000);
 
     // Lowering it awaits the principal's acceptance (ADM-04).
     std::fs::write(
@@ -194,7 +204,7 @@ fn the_pin_budget_is_the_setting_in_force() {
         "[pin_budget]\nmax_model_tokens = 7\n",
     )
     .unwrap();
-    assert_eq!(pin_budget(&sources, &[]), 1_000);
+    assert_eq!(budget(&sources), 1_000);
 }
 
 #[test]
@@ -488,4 +498,25 @@ fn a_restore_block_carries_a_pin_s_current_version_and_no_unpinned_pin() {
     assert!(block.contains("- [constraint] second words"), "{block}");
     assert!(!block.contains("first words"), "{block}");
     assert!(!block.contains("unpinned words"), "{block}");
+}
+
+#[test]
+fn a_block_over_its_limit_is_noted_once_as_failed_and_the_answer_is_kept() {
+    let built = Built {
+        answer: "a".to_owned(),
+        refused: 0,
+        omitted: 0,
+        over_limit: true,
+    };
+
+    assert_eq!(noted(Ok(built)), ("a".to_owned(), vec![Note::OverLimit]));
+    assert_eq!(
+        Note::OverLimit.occurrence("hook SessionStart"),
+        Occurrence::Degraded {
+            kind: Kind::Failed,
+            counter: Counter::RestoreOverLimit,
+            operation: "hook SessionStart",
+            detail: "restore block over its total limit",
+        }
+    );
 }

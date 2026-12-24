@@ -539,7 +539,16 @@ baseline) and the linter configuration (`.mdsmith.yml`). `CODEOWNERS` MUST name
 a code owner on no other path, so every other change, to the specification, the
 decision records, the scenarios or Rust source outside the review's crates,
 lands on a reviewer's approval alone and waits for no act of the stakeholder but
-the comment ENG-34 asks for and the approval ENG-29 asks for.
+the consent ENG-34 asks for and the approval ENG-29 asks for.
+The stakeholder's consent to a change MUST be a pull-request comment whose whole
+text is `/consent`, written by a code owner, posted through no app and never
+edited; a review's text MUST NOT consent.
+It MUST consent only to the diffs the reviewer app's last review before it
+listed, each file's by a diff digest over its whole diff section, context
+included, hunk places and a text file's blob names excepted, so a merge of main
+that leaves the file's hunks as they were keeps the consent and any other change
+to them voids it.
+A review finding that waits on consent MUST list every file that waits.
 Main's protection MUST also require on every pull request the review gate's
 check (ENG-28), taken from the reviewer GitHub App alone, so no other reviewer's
 approval stands in for the agent's.
@@ -629,7 +638,8 @@ OWN-29, SEC-01), to one those defer to (INJ-03, LANE-30, OWN-03, SEC-19, SEC-26,
 SEC-28) or one split off from them (PRV-15, PRV-16, PRV-17, PRV-18), to the
 default trust policy or its limit (PRV-02, PRV-05), or to this requirement, MUST
 land only with an accepted ADR recording a named human security reviewer's
-approval.
+approval, and only with the stakeholder's consent (ENG-21) to the diff of each
+file that holds the change; any other comment MUST NOT count.
 No B1, B2 or B3 component MAY be built past a prototype before that ADR is
 accepted.
 Prototype code MUST be provably absent from release artifacts and from every
@@ -671,7 +681,7 @@ hide behind an old number; a listed file that fits its limit, or is gone, MUST
 leave the size list, so the size list only shrinks.
 The review bundle MUST also raise a blocking finding, with no agent, for a
 change that adds a file to the size list or raises a file's listed lines, until
-a stakeholder comment on the pull request names the size list; a change that
+the stakeholder consents (ENG-21) to the size list's diff; a change that
 only lowers or removes listed lines raises none and waits for no act of the
 stakeholder.
 The CI check reads the working tree, so it also leaves out what no pull request

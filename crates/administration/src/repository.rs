@@ -39,6 +39,8 @@ use store::{NewEvent, Store};
 
 use crate::AdminError;
 use crate::node::Node;
+use crate::purge::kept;
+use crate::quarantine;
 
 /// What a directory's repository resolves to.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -209,7 +211,7 @@ pub fn derive_worktrees(
 ) -> Result<BTreeMap<String, String>, AdminError> {
     let secret = name_secret(node);
     let mut worktrees = BTreeMap::new();
-    let log = store.log(node.device_writer())?;
+    let log = acts_kept(store, node)?;
     for content in log
         .iter()
         .filter(|s| is_bind(s))
@@ -231,11 +233,18 @@ pub fn derive_worktrees(
     Ok(worktrees)
 }
 
+/// The device seat's log, a purged bind act holding what its tombstone
+/// keeps of it (ADM-07).
+fn acts_kept(store: &Store, node: &Node) -> Result<Vec<store::Stored>, AdminError> {
+    let devices = quarantine::device_writers(store, node.personal_room())?;
+
+    kept::log(store, &devices, node.device_writer())
+}
+
 /// The commits this node has bound, by the structural events of its
 /// device seat and by its principal's rebinds, lowest first.
 fn bound_commits(store: &Store, node: &Node) -> Result<Vec<CommitId>, AdminError> {
-    let mut bound: Vec<CommitId> = store
-        .log(node.device_writer())?
+    let mut bound: Vec<CommitId> = acts_kept(store, node)?
         .iter()
         .filter(|s| is_bind(s))
         .filter_map(|s| s.content.as_ref()?["repository"].as_str())

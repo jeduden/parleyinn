@@ -34,6 +34,14 @@ impl World {
         w
     }
 
+    /// Writes the stakeholder's /consent to the diff as it is.
+    fn consent_to_the_diff(&self) {
+        let diff = fs::read_to_string(self.files.path().join("pr.diff")).unwrap();
+        let files = crate::consent::digests(&diff);
+        let comments = serde_json::json!([{"author": "owner", "at": "t", "files": files}]);
+        self.consent(&comments.to_string());
+    }
+
     fn consent(&self, json: &str) {
         fs::write(self.files.path().join("consent.json"), json).unwrap();
     }
@@ -331,7 +339,7 @@ fn run_takes_an_eng_29_record_with_the_stakeholder_s_consent() {
     .unwrap();
 
     let (_, refused, _) = w.run();
-    w.consent(r#"[{"author": "owner", "at": "2026-10-11T12:00:00Z", "body": "ok for docs/srs/ and docs/adr/"}]"#);
+    w.consent_to_the_diff();
     let (code, out, err) = w.run();
 
     assert!(refused.contains("findings=2"), "{refused}");
@@ -373,46 +381,20 @@ fn run_writes_an_agent_the_same_files_whatever_the_stakeholder_s_comments_say() 
 
     w.run();
     let (before, checked_before) = (read(&w), w.output(CHECKED));
-    w.consent(r#"[{"author": "owner", "at": "2026-10-11T12:00:00Z", "body": "ok for docs/srs/ and docs/adr/"}]"#);
+    w.consent_to_the_diff();
     w.run();
 
     // The gate's findings follow the comment; nothing an agent reads does.
     assert_ne!(checked_before, w.output(CHECKED));
     assert!(
-        checked_before.contains("no stakeholder comment"),
+        checked_before.contains("no stakeholder /consent"),
         "{checked_before}"
     );
     assert_eq!(before, read(&w));
     assert!(before.len() > 1, "a context beside the bundle: {before:?}");
     for (name, body) in &before {
-        assert!(!body.contains("stakeholder comment"), "{name}: {body}");
+        assert!(!body.contains("stakeholder /consent"), "{name}: {body}");
         assert!(body.contains(render::CONSENT), "{name}: {body}");
-    }
-}
-
-#[test]
-fn consents_returns_each_comment_with_a_body() {
-    let comment = |body: &str| format!(r#"[{{"author": "o", "at": "t", "body": "{body}"}}]"#);
-    let none: Vec<String> = Vec::new();
-
-    assert_eq!(consents("[]"), Ok(none.clone()));
-    assert_eq!(consents(&comment(" \\n\\t")), Ok(none.clone()));
-    assert_eq!(
-        consents(&comment("I consent")),
-        Ok(vec!["I consent".into()])
-    );
-    let review =
-        |state: &str| format!(r#"[{{"author": "o", "at": "t", "body": "b", "state": "{state}"}}]"#);
-    assert_eq!(consents(&review("CHANGES_REQUESTED")), Ok(none));
-    assert_eq!(consents(&review("APPROVED")), Ok(vec!["b".into()]));
-    assert_eq!(
-        consents(
-            r#"[{"author": "o", "at": "t", "body": "a"}, {"author": "o", "at": "t", "body": "b"}]"#
-        ),
-        Ok(vec!["a".into(), "b".into()])
-    );
-    for bad in ["", "{}", "[1]", r#"[{"author": "o", "body": "x"}]"#] {
-        assert!(consents(bad).is_err(), "{bad}");
     }
 }
 

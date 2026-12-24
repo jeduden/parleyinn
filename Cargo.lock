@@ -1348,6 +1348,7 @@ dependencies = [
  "scenario",
  "serde",
  "serde_json",
+ "sha2",
  "srs",
  "testkit",
 ]

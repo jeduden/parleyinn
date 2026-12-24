@@ -534,6 +534,32 @@ fn a_tombstone_naming_events_the_record_does_not_hold_is_named() {
     );
 }
 
+/// ADM-07: a tombstone keeps only what its own principal acts were.
+#[test]
+fn a_tombstone_keeping_an_act_it_does_not_cover_is_named() {
+    let mut f = fixture();
+    purge(&mut f, 1, 1);
+    let forged = crate::purge::Tombstone {
+        acts: vec![crate::purge::kept::KeptAct {
+            seq: Seq::new(1).unwrap(),
+            provenance: Provenance::Operator,
+            fields: json!({"act": "risk_acceptance_record"}),
+        }],
+        ..tombstone_of(&f)
+    };
+    f.store
+        .append(f.node.device_writer(), &[tombstone_event(&forged)])
+        .unwrap();
+
+    let err = verify(&f.store, &f.node.device().public()).unwrap_err();
+
+    assert!(
+        err.to_string()
+            .ends_with("it keeps an act that is no principal act it names"),
+        "{err}"
+    );
+}
+
 fn tombstone_of(f: &Fixture) -> crate::purge::Tombstone {
     f.store
         .log(f.node.device_writer())

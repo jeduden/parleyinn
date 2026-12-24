@@ -20,5 +20,6 @@ cat class.txt >> "$GITHUB_OUTPUT"
 {
   echo "checked=$(jq -c . review/checked.json)"
   echo "dispatch=$(jq -c . review/dispatch.json)"
+  echo "consent=$(jq -c . review/consent.json)"
 } >> "$GITHUB_OUTPUT"
 cat class.txt "review/checked.json" >> "$GITHUB_STEP_SUMMARY"

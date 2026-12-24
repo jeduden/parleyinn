@@ -77,7 +77,7 @@ impl Fixture {
 
 fn ready(planned: Planned) -> Plan {
     match planned {
-        Planned::Ready(plan) => plan,
+        Planned::Ready(plan) => *plan,
         Planned::Refused(why) => panic!("refused: {why:?}"),
     }
 }
@@ -656,4 +656,162 @@ fn a_pin_candidate_is_purged_and_a_repeat_reference_beside_it_kept() {
     let log = f.store.log(f.ingest.writer).unwrap();
     let held: Vec<bool> = log.iter().map(|e| e.content.is_some()).collect();
     assert_eq!(held, [false, false, true, false, false]);
+}
+
+/// Records `act` in the node's device seat.
+fn take(f: &mut Fixture, act: &Act) -> Address {
+    let made = event(act, &mut OsEntropy).unwrap();
+    let device = f.node.device_writer();
+
+    f.store.append(device, &[made]).unwrap()[0]
+}
+
+fn pin_add(room: &str) -> Act {
+    Act::PinAdd {
+        room: room.to_owned(),
+        pin_type: "constraint".to_owned(),
+        priority: 1,
+        text: "keep it small".to_owned(),
+    }
+}
+
+fn quarantine(f: &Fixture) -> Act {
+    Act::QuarantineAdd {
+        selector: crate::quarantine::Selector::Writer(f.ingest.writer),
+        reason: "poisoned page".to_owned(),
+    }
+}
+
+fn set_of(f: &Fixture) -> crate::quarantine::QuarantineSet {
+    let devices = crate::quarantine::device_writers(&f.store, f.node.personal_room()).unwrap();
+
+    crate::quarantine::QuarantineSet::load(&f.store, &devices).unwrap()
+}
+
+#[test]
+fn a_room_scope_takes_every_writer_of_the_room_acts_included() {
+    let mut f = fixture();
+    let act = take(&mut f, &pin_add("r"));
+
+    let got = selected(&f, &Scope::Room(f.node.personal_room()));
+
+    let writers: Vec<WriterId> = got.plans.iter().map(|p| p.erase.writer).collect();
+    assert!(writers.contains(&f.ingest.writer), "{writers:?}");
+    assert!(
+        got.plans
+            .iter()
+            .any(|p| p.tombstone.covers(act) && p.erase.writer == act.writer)
+    );
+}
+
+#[test]
+fn a_room_no_seat_is_in_holds_nothing() {
+    let f = fixture();
+    let other = RoomId::derive(&[9; 32], &[9; 16]);
+
+    let got = select(&f.store, &Scope::Room(other)).unwrap();
+
+    assert_eq!(got, Selected::Refused(vec![Refusal::NothingSelected]));
+}
+
+#[test]
+fn an_author_scope_takes_that_seats_writers_alone() {
+    let mut f = fixture();
+    take(&mut f, &pin_add("r"));
+
+    let got = selected(&f, &Scope::Author(f.ingest.seat));
+
+    assert_eq!(ranges(&got), [(1, 2), (4, 4)]);
+    assert!(got.plans.iter().all(|p| p.erase.writer == f.ingest.writer));
+}
+
+#[test]
+fn a_room_purge_leaves_quarantines_and_acts_standing_without_their_text() {
+    let mut f = fixture();
+    let quarantine = quarantine(&f);
+    take(&mut f, &quarantine);
+    take(&mut f, &pin_add("r"));
+    take(
+        &mut f,
+        &Act::RiskAcceptanceRecord {
+            risks: [crate::act::ResidualRisk::R1].into(),
+        },
+    );
+    let before = set_of(&f);
+    let room = f.node.personal_room();
+
+    let got = selected(&f, &Scope::Room(room));
+    carry_out(&mut f.store, &f.node, &got.plans, None, &mut OsEntropy).unwrap();
+
+    let after = set_of(&f);
+    let selectors = |set: &crate::quarantine::QuarantineSet| -> Vec<_> {
+        set.active()
+            .iter()
+            .map(|a| (a.selector.clone(), a.act))
+            .collect()
+    };
+    assert_eq!(selectors(&after), selectors(&before));
+    assert_eq!(after.active()[0].reason, "");
+    let acts = crate::act::acts(&f.store, &f.node).unwrap();
+    assert_eq!(
+        crate::act::standing_risk_acceptance(&acts),
+        Some([crate::act::ResidualRisk::R1].into())
+    );
+    assert!(crate::pin::pins(&acts).is_empty());
+    let held = f.store.log(f.node.device_writer()).unwrap();
+    assert!(
+        held.iter()
+            .filter(|s| s.link.header.kind == EventKind::PrincipalAct)
+            .all(|s| s.content.is_none())
+    );
+}
+
+#[test]
+fn a_scope_but_room_and_author_still_keeps_principal_acts() {
+    let mut f = fixture();
+    let act = take(&mut f, &pin_add("r"));
+
+    let got = select(&f.store, &Scope::Writer(act.writer)).unwrap();
+
+    let Selected::Refused(why) = got else {
+        panic!("a writer scope took an act");
+    };
+    assert!(why.contains(&Refusal::Kept {
+        address: act,
+        kind: EventKind::PrincipalAct
+    }));
+}
+
+#[test]
+fn a_room_and_an_author_scope_are_named_in_words() {
+    let f = fixture();
+    let room = f.node.personal_room();
+
+    assert_eq!(Scope::Room(room).describe(), format!("room {room}"));
+    assert_eq!(
+        Scope::Author(f.ingest.seat).describe(),
+        format!("author {}", f.ingest.seat)
+    );
+}
+
+#[test]
+fn purged_and_held_acts_are_read_together_in_seq_order() {
+    let mut f = fixture();
+    let first = take(&mut f, &pin_add("r"));
+    let got = selected(&f, &Scope::Room(f.node.personal_room()));
+    carry_out(&mut f.store, &f.node, &got.plans, None, &mut OsEntropy).unwrap();
+    let second = take(&mut f, &pin_add("r"));
+    let device = f.node.device_writer();
+    let damaged = NewEvent {
+        content: json!({"not": "a tombstone"}),
+        ..line(7, EventKind::Tombstone)
+    };
+    f.store.append(device, &[damaged]).unwrap();
+
+    let acts = kept::acts(&f.store, &[device], device).unwrap();
+
+    let seqs: Vec<Seq> = acts.iter().map(|(seq, _)| *seq).collect();
+    assert_eq!(seqs, [first.seq, second.seq]);
+    assert_eq!(acts[0].1.get("text"), None);
+    assert_eq!(acts[1].1["text"], "keep it small");
 }
