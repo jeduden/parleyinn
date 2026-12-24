@@ -160,8 +160,9 @@ fn restoring(pin: &Pin, in_force: &[InForce], writer: &WriterFacts) -> Option<Se
 /// if it restores.
 fn restored(mut pin: Pin, in_force: &[InForce], writer: &WriterFacts) -> Option<Pin> {
     let version = restoring(&pin, in_force, writer)?;
-    while pin.current != version {
-        let Version { seq, text } = pin.earlier.pop()?;
+    let before = pin.earlier.iter().take_while(|v| v.seq != version).count();
+    // None when it restores by the newest, which it stands at already.
+    if let Some(Version { seq, text }) = pin.earlier.drain(before..).next() {
         (pin.current, pin.text) = (seq, text);
     }
 
