@@ -461,33 +461,57 @@ fn earlier_places(store: &Store, path: &str) -> Result<Vec<Placed>, IngestError>
 }
 
 /// The redacted line the event `placed` holds, or, for a repeat
-/// reference, the event it refers to; empty where purge removed it.
-fn text_of(store: &Store, placed: &Placed, longest: usize) -> Result<Text, IngestError> {
-    let empty = || Text {
+/// reference, the event it refers to; empty where a purge erased it.
+///
+/// # Errors
+///
+/// Fails when the store does not hold the event, or what it holds does
+/// not read: neither is a line a purge erased (REC-09, I6).
+fn text_of(store: &Store, placed: &Placed, longest: usize) -> Result<Text, store::StoreError> {
+    let erased = Text {
         text: String::new(),
         skeletal: false,
     };
-    let text = |address: Address| -> Result<Option<Text>, IngestError> {
-        match store.held_line(address)? {
-            Some(line) => Ok(held::text(address, line.content, longest)?),
-            None => Ok(None),
-        }
+    let address = match placed.kind {
+        EventKind::RepeatReference => repeated(store, placed.address)?,
+        _ => Some(placed.address),
     };
-    if placed.kind != EventKind::RepeatReference {
-        return Ok(text(placed.address)?.unwrap_or_else(empty));
-    }
-    let referred = store
-        .event(placed.address)?
-        .and_then(|e| e.content)
-        .and_then(|c| c["repeats"].as_str().map(str::to_owned))
-        .and_then(|a| Address::parse(&a).ok())
-        .map(|(a, _)| a);
+    let Some(address) = address else {
+        return Ok(erased);
+    };
+    let line = store
+        .held_line(address)?
+        .ok_or_else(|| corrupt(address, MISSING))?;
 
-    Ok(referred
-        .map(text)
-        .transpose()?
-        .flatten()
-        .unwrap_or_else(empty))
+    Ok(held::text(address, line.content, longest)?.unwrap_or(erased))
+}
+
+/// The event the repeat reference at `address` refers to; none where a
+/// purge erased what it said.
+fn repeated(store: &Store, address: Address) -> Result<Option<Address>, store::StoreError> {
+    let reference = store
+        .event(address)?
+        .ok_or_else(|| corrupt(address, MISSING))?;
+    let Some(content) = reference.content else {
+        return Ok(None);
+    };
+
+    content["repeats"]
+        .as_str()
+        .and_then(|a| Address::parse(a).ok())
+        .map(|(a, _)| Some(a))
+        .ok_or_else(|| corrupt(address, "content: no event it repeats"))
+}
+
+/// What is wrong with an event the record names and does not hold.
+const MISSING: &str = "its row is missing";
+
+/// The event at `address` is not what the record says of it.
+fn corrupt(address: Address, what: &str) -> store::StoreError {
+    store::StoreError::Corrupt {
+        address: Some(address),
+        what: what.to_owned(),
+    }
 }
 
 /// The ingested runs of one transcript source, by the harness's agent
