@@ -1,33 +1,37 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use key::key_store::FileKeyStore;
 use key::random::OsEntropy;
+use key::signing::SeatKey;
 use record::commitment::CommitmentKey;
 use record::event::{EventKind, Provenance};
+use record::id::{Seq, WriterId};
 use serde_json::json;
-use store::{NewEvent, StoreError, StoredSeat};
+use store::{NewEvent, Reinstate, StoreError, StoredSeat};
 use testkit::TempDir;
 
 use super::*;
 use crate::home::Home;
-use crate::node::Node;
 use crate::node_identity::IdentitySource;
 
 /// A node in a home of its own, with an ingest seat holding three lines.
-struct Fixture {
+pub(super) struct Fixture {
     _dir: TempDir,
-    store: Store,
-    ingest: StoredSeat,
+    home: Home,
+    pub(super) store: Store,
+    pub(super) node: Node,
+    pub(super) ingest: StoredSeat,
 }
 
 /// A copy of a node's store, as `parinn backup create` writes it.
-struct Copy {
+pub(super) struct Copy {
     _dir: TempDir,
     path: PathBuf,
-    store: Store,
+    pub(super) store: Store,
 }
 
-/// The home in `dir`, whose machine is `machine`.
+/// The home in `dir`, on the machine `machine`.
 fn home(dir: &TempDir, machine: &str) -> Home {
     let identity = dir.path().join("machine-id");
     fs::write(&identity, machine).unwrap();
@@ -36,6 +40,13 @@ fn home(dir: &TempDir, machine: &str) -> Home {
         .with_identity(IdentitySource::Files(vec![identity]));
     home.create().unwrap();
     home
+}
+
+/// The node that `home` and `store` start.
+fn started(home: &Home, store: &mut Store) -> Node {
+    let keys = FileKeyStore::new(home.keys());
+
+    Node::open_in(home, &keys, store, &mut OsEntropy).unwrap()
 }
 
 /// A transcript line holding `text`, of web provenance.
@@ -50,11 +61,11 @@ fn line(text: &str) -> NewEvent {
 }
 
 /// A node started in a home of its own on the machine `machine`.
-fn fixture(machine: &str) -> Fixture {
+pub(super) fn fixture(machine: &str) -> Fixture {
     let dir = TempDir::new().unwrap();
     let home = home(&dir, machine);
     let mut store = Store::open(&home.store()).unwrap();
-    let node = Node::open(&home, &mut store, &mut OsEntropy).unwrap();
+    let node = started(&home, &mut store);
     let ingest = node
         .certify_ingest_seat(&home, &mut store, &mut OsEntropy)
         .unwrap();
@@ -63,14 +74,16 @@ fn fixture(machine: &str) -> Fixture {
 
     Fixture {
         _dir: dir,
+        home,
         store,
+        node,
         ingest,
     }
 }
 
 impl Fixture {
     /// A copy of the store as it stands.
-    fn copy(&self) -> Copy {
+    pub(super) fn copy(&self) -> Copy {
         let dir = TempDir::new().unwrap();
         self.store
             .copy_to(dir.path(), || Ok::<_, StoreError>(()))
@@ -83,11 +96,76 @@ impl Fixture {
             _dir: dir,
         }
     }
+
+    /// The node in a second home, its keys and store as they stand. On
+    /// the machine it was on it is the same node, rolled back once the
+    /// first goes on; on another it is a clone, which starts under new
+    /// keys.
+    pub(super) fn twin(&self, machine: &str) -> Self {
+        let dir = TempDir::new().unwrap();
+        let home = home(&dir, machine);
+        for key in fs::read_dir(self.home.keys()).unwrap() {
+            let key = key.unwrap();
+            fs::copy(key.path(), home.keys().join(key.file_name())).unwrap();
+        }
+        fs::copy(self.home.node_identity(), home.node_identity()).unwrap();
+        self.store
+            .copy_to(home.root(), || Ok::<_, StoreError>(()))
+            .unwrap();
+        let mut store = Store::open(&home.store()).unwrap();
+        let node = started(&home, &mut store);
+
+        Self {
+            _dir: dir,
+            home,
+            store,
+            node,
+            ingest: self.ingest.clone(),
+        }
+    }
+
+    /// Appends a line holding `text` to the ingest seat's log.
+    pub(super) fn append(&mut self, text: &str) {
+        self.store
+            .append(self.ingest.writer, &[line(text)])
+            .unwrap();
+    }
+
+    /// Certifies a second ingest seat, which holds no event.
+    pub(super) fn ingest_seat(&mut self) -> StoredSeat {
+        self.node
+            .certify_ingest_seat(&self.home, &mut self.store, &mut OsEntropy)
+            .unwrap()
+    }
+
+    /// Certifies a run seat for the seat key whose seed is `seed`.
+    pub(super) fn run_seat(&mut self, seed: u64) -> StoredSeat {
+        let key = SeatKey::from_seed(&format!("ed25519:{seed:064x}")).unwrap();
+
+        self.node
+            .certify_run_seat(&mut self.store, &key, &mut OsEntropy)
+            .unwrap()
+    }
+
+    /// What a backup restore of `copy` would do here.
+    pub(super) fn plan(&self, copy: &Copy) -> Planned {
+        plan(&self.store, &self.node, &copy.store).unwrap()
+    }
+
+    /// Reinstates what this node lacks of `copy`.
+    pub(super) fn reinstate(&mut self, copy: &Copy) {
+        let plan = ready(self.plan(copy));
+        let device = self.node.device_writer();
+        let fine = |_: &Store| Ok::<_, StoreError>(());
+        self.store
+            .reinstate(&copy.store, &plan.reinstated, device, &[], fine)
+            .unwrap();
+    }
 }
 
 impl Copy {
     /// The copy with `statement` run in it behind parinn's back.
-    fn changed(self, statement: &str) -> Self {
+    pub(super) fn changed(self, statement: &str) -> Self {
         sql(&self.path, statement);
 
         self
@@ -98,6 +176,29 @@ impl Copy {
 fn sql(path: &Path, statement: &str) {
     let conn = rusqlite::Connection::open(path).unwrap();
     conn.execute_batch(statement).unwrap();
+}
+
+/// The events `first` to `last` of `writer`.
+pub(super) fn range(writer: WriterId, first: u64, last: u64) -> Reinstate {
+    Reinstate {
+        writer,
+        first: Seq::new(first).unwrap(),
+        last: Seq::new(last).unwrap(),
+    }
+}
+
+pub(super) fn ready(planned: Planned) -> Plan {
+    match planned {
+        Planned::Ready(plan) => *plan,
+        Planned::Refused(why) => panic!("refused: {why:?}"),
+    }
+}
+
+pub(super) fn refused(planned: Planned) -> Vec<Refusal> {
+    match planned {
+        Planned::Ready(plan) => panic!("ready: {plan:?}"),
+        Planned::Refused(why) => why,
+    }
 }
 
 #[test]
