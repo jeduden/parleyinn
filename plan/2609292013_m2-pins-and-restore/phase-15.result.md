@@ -1,5 +1,5 @@
 ---
-n: 14
+n: 15
 title: "A principal creates a room and pins in it"
 status: "✅"
 result: true

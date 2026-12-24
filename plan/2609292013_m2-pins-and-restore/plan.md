@@ -62,7 +62,8 @@ LANE-35 the own-principal join needs.
 | 11    | sonnet | `@PIN-04` passes under cucumber                                              |
 | 12    | opus   | `@ADM-17` passes under cucumber                                              |
 | 13    | opus   | A named end-to-end test: pins over the budget are omitted, named and counted |
-| 14    | sonnet | A named end-to-end test: a created room's pin reaches no restore block       |
+| 14    | sonnet | A named end-to-end test: a block over its limit is audited and counted       |
+| 15    | sonnet | A named end-to-end test: a created room's pin reaches no restore block       |
 
 ## Phases
 
@@ -100,7 +101,8 @@ footer: |
 | 11  | ✅     | [An edit adds a pin version and keeps every earlier one](phase-11.md)                                                                                                                           |
 | 12  | ✅     | [Doctor reports the executable each installed command resolves to](phase-12.md)                                                                                                                 |
 | 13  | ✅     | [Pins over the pin budget are omitted whole and named](phase-13.md)                                                                                                                             |
-| 14  | ✅     | [A principal creates a room and pins in it](phase-14.md)                                                                                                                                        |
+| 14  | ✅     | [A block over the restore block limit is audited and counted](phase-14.md)                                                                                                                      |
+| 15  | ✅     | [A principal creates a room and pins in it](phase-15.md)                                                                                                                                        |
 |     | ↳      | `parinn room create` creates a room through a new device seat, `parinn verify` shows a void create room act, and a pin in a created room reaches no restore block; `@LANE-35` stays `@pending`. |
 <?/catalog?>
 
@@ -118,11 +120,11 @@ The phases above are done, and nine P0 scenarios of the scope are still
 | `INJ-01` | M3's landmark index (phase 7) and PIN-10's statement                                                                          |
 | `INJ-02` | M3's landmark index, for `restore_block.landmarks_on_start`                                                                   |
 | `INJ-05` | the join below, for rooms `L1` and `L2`; detecting an ambiguous compaction; signed sandbox states (OQ-40); the landmark index |
-| `INJ-07` | M3's landmark index; and `restore_block.max_model_tokens` is read nowhere, so a block over it is neither audited nor counted  |
+| `INJ-07` | M3's landmark index                                                                                                           |
 | `INJ-08` | a structural field that holds a path, which M3's landmarks bring                                                              |
 
 M2's scope in §12.2 holds LANE-23's own-principal join (`parinn run join`, and
-a subagent's join under its parent's), and no phase above builds it. Phase 14
+a subagent's join under its parent's), and no phase above builds it. Phase 15
 creates the room it joins. The join comes first: `PIN-03`, `PIN-08`, `PIN-10`,
 `INJ-05`, REC-02's last step and M3's `LMK-01` wait for it.
 
