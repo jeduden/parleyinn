@@ -58,25 +58,104 @@ fn the_runs_of_a_harness_session_are_its_own_in_the_order_kept() {
     assert!(store.runs_of("s-").unwrap().is_empty());
 }
 
-#[test]
-fn the_seats_outside_a_room_are_those_of_every_other() {
-    let dir = TempDir::new().unwrap();
-    let mut store = open(&dir);
-    let seat = |n: u8, room: RoomId| StoredSeat {
+fn seat(n: u8, room: RoomId) -> StoredSeat {
+    StoredSeat {
         writer: writer(n),
         seat: SeatId::derive(&room, &[n; 32]),
         room,
         certificate: json!({"n": n}),
-    };
-    let mut elsewhere = [seat(2, room(2)), seat(3, room(3))];
-    store.add_seat(&seat(1, room(1))).unwrap();
-    for seat in &elsewhere {
+    }
+}
+
+#[test]
+fn the_seats_that_joined_are_those_whose_writer_begins_with_a_join() {
+    let dir = TempDir::new().unwrap();
+    let mut store = open(&dir);
+    let (joined, created, late, silent) = (
+        seat(1, room(1)),
+        seat(2, room(1)),
+        seat(3, room(2)),
+        seat(4, room(2)),
+    );
+    for seat in [&joined, &created, &late, &silent] {
         store.add_seat(seat).unwrap();
     }
-    elsewhere.sort_by_key(|s| s.writer);
+    let events = [event(EventKind::Join, 1), event(EventKind::CreateRoom, 2)];
+    let [join, create] = events;
+    store.append(joined.writer, &[join]).unwrap();
+    store.append(created.writer, &[create]).unwrap();
+    let after = [event(EventKind::TimeMark, 3), event(EventKind::Join, 4)];
+    store.append(late.writer, &after).unwrap();
 
-    assert_eq!(store.seats_outside(room(1)).unwrap(), elsewhere);
-    assert_eq!(store.seats_outside(room(4)).unwrap().len(), 3);
+    let found = store.joined_seats(None).unwrap();
+
+    assert_eq!(found, [(joined, Some(json!({"n": 1})))]);
+}
+
+#[test]
+fn the_seats_that_joined_leave_out_one_rooms_and_come_by_writer_id() {
+    let dir = TempDir::new().unwrap();
+    let mut store = open(&dir);
+    let mut elsewhere = [seat(2, room(2)), seat(3, room(3)), seat(4, room(2))];
+    for (n, seat) in std::iter::once(&seat(1, room(1)))
+        .chain(&elsewhere)
+        .enumerate()
+    {
+        store.add_seat(seat).unwrap();
+        let join = event(EventKind::Join, n as u64);
+        store.append(seat.writer, &[join]).unwrap();
+    }
+    elsewhere.sort_by_key(|s| s.writer);
+    let seats = |outside| -> Vec<StoredSeat> {
+        let found = store.joined_seats(outside).unwrap();
+        found.into_iter().map(|(seat, _)| seat).collect()
+    };
+
+    assert_eq!(seats(Some(room(1))), elsewhere);
+    assert_eq!(seats(Some(room(9))).len(), 4);
+    assert_eq!(seats(None).len(), 4);
+}
+
+#[test]
+fn a_join_whose_content_does_not_read_is_named_with_none() {
+    let dir = TempDir::new().unwrap();
+    let mut store = open(&dir);
+    for n in [1, 2] {
+        store.add_seat(&seat(n, room(1))).unwrap();
+        let join = event(EventKind::Join, n.into());
+        store.append(writer(n), &[join]).unwrap();
+    }
+    let set = |content: Option<&str>, n| {
+        let args = (content, writer(n).to_string());
+        let update = "UPDATE events SET content = ?1 WHERE writer = ?2";
+        store.conn.execute(update, args).unwrap();
+    };
+    set(None, 1);
+    set(Some("{"), 2);
+
+    let found = store.joined_seats(None).unwrap();
+
+    assert_eq!(found.len(), 2);
+    assert!(found.iter().all(|(_, content)| content.is_none()));
+}
+
+#[test]
+fn a_joined_seat_whose_row_does_not_read_is_corrupt() {
+    let dir = TempDir::new().unwrap();
+    let mut store = open(&dir);
+    store.add_seat(&seat(1, room(1))).unwrap();
+    store
+        .append(writer(1), &[event(EventKind::Join, 1)])
+        .unwrap();
+    store
+        .conn
+        .execute("UPDATE seats SET seat = 'x'", [])
+        .unwrap();
+
+    assert!(matches!(
+        store.joined_seats(None),
+        Err(StoreError::Corrupt { .. })
+    ));
 }
 
 #[test]
@@ -99,8 +178,8 @@ fn what_was_recorded_past_a_mark_is_read_once_whichever_writer_recorded_it() {
     assert_eq!(
         found,
         [
-            (Address::new(writer(1), seq(2)), json!({"n": 2})),
-            (Address::new(writer(2), seq(1)), json!({"n": 4})),
+            (Address::new(writer(1), seq(2)), Some(json!({"n": 2}))),
+            (Address::new(writer(2), seq(1)), Some(json!({"n": 4}))),
         ]
     );
     let again = store.recorded_past(next, EventKind::PrincipalAct).unwrap();
@@ -122,37 +201,39 @@ fn an_empty_store_has_recorded_nothing_past_its_mark() {
 }
 
 #[test]
-fn a_recorded_event_that_does_not_parse_is_corrupt_and_one_purged_is_left_out() {
+fn a_recorded_event_that_does_not_read_has_no_content_and_one_purged_is_left_out() {
     let dir = TempDir::new().unwrap();
     let mut store = open(&dir);
     let mark = store.recorded_to().unwrap();
     let act = |n| event(EventKind::PrincipalAct, n);
-    store.append(writer(1), &[act(1), act(2)]).unwrap();
-    let past = |store: &Store| store.recorded_past(mark, EventKind::PrincipalAct);
-    store
-        .conn
-        .execute("UPDATE events SET content = NULL WHERE seq = 1", [])
-        .unwrap();
-    assert_eq!(past(&store).unwrap().0.len(), 1);
+    store.append(writer(1), &[act(1), act(2), act(3)]).unwrap();
+    let set = |update: &str| store.conn.execute(update, []).unwrap();
+    set("UPDATE events SET content = NULL WHERE seq = 1");
+    set("UPDATE events SET content = '{' WHERE seq = 2");
 
-    store
-        .conn
-        .execute("UPDATE events SET content = '{' WHERE seq = 2", [])
-        .unwrap();
-    assert!(matches!(
-        past(&store),
-        Err(StoreError::Corrupt { address: Some(a), .. }) if a.seq.get() == 2
-    ));
+    let (found, _) = store.recorded_past(mark, EventKind::PrincipalAct).unwrap();
 
-    store
-        .conn
-        .execute(
-            "UPDATE events SET writer = 'x', content = '{}' WHERE seq = 2",
-            [],
-        )
-        .unwrap();
-    assert!(matches!(
-        past(&store),
-        Err(StoreError::Corrupt { address: None, .. })
-    ));
+    let at = |n| Address::new(writer(1), crate::Seq::new(n).unwrap());
+    assert_eq!(found, [(at(2), None), (at(3), Some(json!({"n": 3})))]);
+}
+
+#[test]
+fn a_recorded_event_whose_address_does_not_read_is_corrupt() {
+    for damage in ["writer = 'x'", "seq = 0"] {
+        let dir = TempDir::new().unwrap();
+        let mut store = open(&dir);
+        let mark = store.recorded_to().unwrap();
+        store
+            .append(writer(1), &[event(EventKind::PrincipalAct, 1)])
+            .unwrap();
+        store
+            .conn
+            .execute(&format!("UPDATE events SET {damage}"), [])
+            .unwrap();
+
+        assert!(matches!(
+            store.recorded_past(mark, EventKind::PrincipalAct),
+            Err(StoreError::Corrupt { address: None, .. })
+        ));
+    }
 }

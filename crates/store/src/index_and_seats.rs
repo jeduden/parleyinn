@@ -3,6 +3,33 @@
 use super::*;
 use record::digest::RecordDigest;
 
+/// A seat's row as SQLite returns it: its writer, seat, room and
+/// certificate.
+pub(crate) struct SeatRow([String; 4]);
+
+/// The seat's row the first four columns of `r` hold.
+pub(crate) fn seat_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<SeatRow> {
+    Ok(SeatRow([r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?]))
+}
+
+impl SeatRow {
+    /// The seat the row holds.
+    pub(crate) fn parse(self) -> Result<StoredSeat, StoreError> {
+        let Self([writer, seat, room, certificate]) = self;
+        let corrupt = |what: &str| StoreError::Corrupt {
+            address: None,
+            what: format!("seat {what}"),
+        };
+
+        Ok(StoredSeat {
+            writer: WriterId::parse(&writer).map_err(|_| corrupt("writer"))?,
+            seat: SeatId::parse(&seat).map_err(|_| corrupt("seat"))?,
+            room: RoomId::parse(&room).map_err(|_| corrupt("room"))?,
+            certificate: serde_json::from_str(&certificate).map_err(|_| corrupt("certificate"))?,
+        })
+    }
+}
+
 /// [`Store::holds_event`] on `conn`.
 pub(crate) fn holds(
     conn: &Connection,
@@ -482,33 +509,12 @@ impl Store {
         self.seat_rows("WHERE ?1 = ?1", "")
     }
 
-    pub(crate) fn seat_rows(&self, filter: &str, arg: &str) -> Result<Vec<StoredSeat>, StoreError> {
+    fn seat_rows(&self, filter: &str, arg: &str) -> Result<Vec<StoredSeat>, StoreError> {
         let mut statement = self.conn.prepare(&format!(
             "SELECT writer, seat, room, certificate FROM seats {filter} ORDER BY writer"
         ))?;
-        let rows = statement.query_map([arg], |r| {
-            Ok((
-                r.get::<_, String>(0)?,
-                r.get::<_, String>(1)?,
-                r.get::<_, String>(2)?,
-                r.get::<_, String>(3)?,
-            ))
-        })?;
-        rows.map(|row| {
-            let (writer, seat, room, certificate) = row?;
-            let corrupt = |what: &str| StoreError::Corrupt {
-                address: None,
-                what: format!("seat {what}"),
-            };
-            Ok(StoredSeat {
-                writer: WriterId::parse(&writer).map_err(|_| corrupt("writer"))?,
-                seat: SeatId::parse(&seat).map_err(|_| corrupt("seat"))?,
-                room: RoomId::parse(&room).map_err(|_| corrupt("room"))?,
-                certificate: serde_json::from_str(&certificate)
-                    .map_err(|_| corrupt("certificate"))?,
-            })
-        })
-        .collect()
+        let rows = statement.query_map([arg], seat_row)?;
+        rows.map(|row| row?.parse()).collect()
     }
 
     /// Every writer with an event or a seat, by writer id.

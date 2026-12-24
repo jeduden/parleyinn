@@ -1,7 +1,6 @@
 //! What a run's join reads of the store (LANE-23): the runs of a harness
-//! session, the seats outside the personal room, and the events recorded
-//! since a reader last looked, from which the MCP server learns of a new
-//! ask.
+//! session, the seats that joined a room, and the events recorded since a
+//! reader last looked, from which the MCP server learns of a new ask.
 
 use super::*;
 
@@ -10,11 +9,21 @@ use super::*;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RecordedTo(i64);
 
+/// An event's address and its content, none when it does not read.
+pub type AddressedContent = (Address, Option<Value>);
+
 /// The events of one kind recorded past one mark and up to another. A
 /// writer's row takes the next row id and none is ever deleted, so a
 /// later transaction's rows lie past every earlier one's.
 const RECORDED: &str = "SELECT writer, seq, content FROM events
     WHERE rowid > ?1 AND rowid <= ?2 AND kind = ?3 AND content IS NOT NULL ORDER BY rowid";
+
+/// The seats whose writer's first event is a join. The cross join keeps
+/// the seats outermost, so a seat of the room left out costs no look at
+/// its writer's log.
+const JOINED: &str = "SELECT s.writer, s.seat, s.room, s.certificate, e.content
+    FROM seats s CROSS JOIN events e ON e.writer = s.writer AND e.seq = 1
+    WHERE s.room IS NOT ?1 AND e.kind = ?2 ORDER BY s.writer";
 
 impl Store {
     /// The ingested runs of the harness session `harness_session`, its
@@ -33,13 +42,34 @@ impl Store {
         )
     }
 
-    /// Every seat in a room other than `room`, by writer id.
+    /// Every seat that joined its room, its writer's first event a join,
+    /// by writer id, each with that join's content: none when it does not
+    /// read. The seats of `outside`, when given, are left out.
     ///
     /// # Errors
     ///
-    /// Fails when SQLite does or a row does not parse.
-    pub fn seats_outside(&self, room: RoomId) -> Result<Vec<StoredSeat>, StoreError> {
-        self.seat_rows("WHERE room != ?1", &room.to_string())
+    /// Fails when SQLite does or a seat's row does not parse.
+    pub fn joined_seats(
+        &self,
+        outside: Option<RoomId>,
+    ) -> Result<Vec<(StoredSeat, Option<Value>)>, StoreError> {
+        let mut statement = self.conn.prepare(JOINED)?;
+        let args = params![
+            outside.map(|room| room.to_string()),
+            EventKind::Join.as_str()
+        ];
+        let rows = statement.query_map(args, |r| {
+            Ok((
+                index_and_seats::seat_row(r)?,
+                r.get::<_, Option<String>>(4)?,
+            ))
+        })?;
+        rows.map(|row| {
+            let (seat, content) = row?;
+            let content = content.and_then(|c| serde_json::from_str(&c).ok());
+            Ok((seat.parse()?, content))
+        })
+        .collect()
     }
 
     /// The mark past every event recorded so far.
@@ -53,18 +83,19 @@ impl Store {
         Ok(RecordedTo(self.conn.query_row(newest, [], |r| r.get(0))?))
     }
 
-    /// The events of kind `kind` recorded past `mark`, each with its
-    /// content, in the order the store recorded them, and the mark past
-    /// all it looked at. One a purge erased is left out.
+    /// The events of kind `kind` recorded past `mark`, in the order the
+    /// store recorded them, each with its content, none when it does not
+    /// read, and the mark past all it looked at. One a purge erased is
+    /// left out.
     ///
     /// # Errors
     ///
-    /// Fails when SQLite does or a row does not parse.
+    /// Fails when SQLite does or an event's address does not parse.
     pub fn recorded_past(
         &self,
         mark: RecordedTo,
         kind: EventKind,
-    ) -> Result<(Vec<(Address, Value)>, RecordedTo), StoreError> {
+    ) -> Result<(Vec<AddressedContent>, RecordedTo), StoreError> {
         let to = self.recorded_to()?;
         let mut statement = self.conn.prepare(RECORDED)?;
         let rows = statement.query_map(params![mark.0, to.0, kind.as_str()], |r| {
@@ -80,13 +111,12 @@ impl Store {
             let address = WriterId::parse(&writer)
                 .ok()
                 .zip(seq_of(seq))
-                .map(|(writer, seq)| Address::new(writer, seq));
-            let corrupt = || StoreError::Corrupt {
-                address,
-                what: format!("a recorded {} event", kind.as_str()),
-            };
-            let content = serde_json::from_str(&content).map_err(|_| corrupt())?;
-            found.push((address.ok_or_else(corrupt)?, content));
+                .map(|(writer, seq)| Address::new(writer, seq))
+                .ok_or_else(|| StoreError::Corrupt {
+                    address: None,
+                    what: format!("the address of a {} event", kind.as_str()),
+                })?;
+            found.push((address, serde_json::from_str(&content).ok()));
         }
 
         Ok((found, to))
