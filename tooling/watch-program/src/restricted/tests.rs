@@ -94,6 +94,28 @@ fn each_end_has_its_status_and_reason() {
 }
 
 #[test]
+fn the_check_is_handed_only_the_variables_that_are_set_and_its_own_folder() {
+    let args = ["--checkout", "/c", "--report", "r", "--", "env"];
+    let options = Options::parse(args.map(str::to_owned)).unwrap();
+    let mut report = FileAccessReport::default();
+    for (name, value) in [("A", Some("1")), ("B", None), ("TMPDIR", Some("/caller"))] {
+        let value = value.map(str::to_owned);
+        report.environment.insert(name.to_owned(), value);
+    }
+
+    let mut command = command(&options, &report, "/usr/bin/env", Path::new("/own"));
+
+    let set: Vec<_> = command.get_envs().collect();
+    let own = ("TMPDIR".as_ref(), Some("/own".as_ref()));
+    assert_eq!(set, [("A".as_ref(), Some("1".as_ref())), own]);
+    // That leaves out what a check would inherit, which `env` prints.
+    // Its values may be secret, so a failure shows only the names.
+    let printed = String::from_utf8(command.output().unwrap().stdout).unwrap();
+    let names = printed.lines().map(|line| line.split('=').next());
+    assert_eq!(names.collect::<Vec<_>>(), [Some("A"), Some("TMPDIR")]);
+}
+
+#[test]
 fn a_listed_file_changed_or_gone_after_the_start_is_refused() {
     let dir = TempDir::new().unwrap();
     let kept = dir.path().join("kept");
