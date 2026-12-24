@@ -110,7 +110,8 @@ const DISPATCH: &str = r#"{
 
 /// A work directory as the review job prepares it: the bundle's
 /// output, the pull request's tree and diff, and main's definitions of
-/// the dispatched agents; and a directory holding the stand-in.
+/// the dispatched agents with the skills they name; and a directory
+/// holding the stand-in.
 fn workdir(root: &Path) {
     let write = |rel: &str, body: &str| {
         let path = root.join(rel);
@@ -136,7 +137,7 @@ fn workdir(root: &Path) {
     );
     write("pr.diff", "diff --git a/src/a.rs b/src/a.rs\n+fn a() {}\n");
     write("pr-head/src/a.rs", "fn a() {}\n");
-    let agents = testkit::repo_root().join(".claude/agents");
+    let repo = testkit::repo_root();
     for name in [
         "lang-rust",
         "test-engineer-unit",
@@ -144,11 +145,10 @@ fn workdir(root: &Path) {
         "review-code",
         "review-security",
     ] {
-        let file = format!("{name}.md");
-        write(
-            &format!(".claude/agents/{file}"),
-            &fs::read_to_string(agents.join(&file)).unwrap(),
-        );
+        let file = format!(".claude/agents/{name}.md");
+        let text = fs::read_to_string(repo.join(&file)).unwrap();
+        write(&file, &text);
+        review_eval::skill::place_named(&repo, &text, root).unwrap();
     }
 }
 
