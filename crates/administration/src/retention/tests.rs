@@ -518,8 +518,12 @@ fn a_user_policy_takes_the_prompt_commitments_older_than_its_window_in_its_room(
         prompted(&mut f.store, session, id, at);
     }
     undated(&mut f.store, "here", "undated");
+    let undated = |policies: &[Policy]| {
+        let found = aged_prompt_commitments(&f.store, policies, T0 + 3 * DAY);
+        found.unwrap().1
+    };
     let ids = |policies: &[Policy]| -> Vec<String> {
-        let aged = aged_prompt_commitments(&f.store, policies, T0 + 3 * DAY).unwrap();
+        let (aged, _) = aged_prompt_commitments(&f.store, policies, T0 + 3 * DAY).unwrap();
         aged.into_iter().map(|((_, id), _)| id).collect()
     };
     let of = |room, class, days| Policy {
@@ -533,6 +537,8 @@ fn a_user_policy_takes_the_prompt_commitments_older_than_its_window_in_its_room(
     let none: [&str; 0] = [];
     assert_eq!(ids(&[of(other, Provenance::User, 1)]), none);
     assert_eq!(ids(&[policy(Provenance::Web, 1)]), none);
+    assert_eq!(undated(&[policy(Provenance::User, 1)]), 1);
+    assert_eq!(undated(&[policy(Provenance::Web, 1)]), 0, "covers none");
     let both = [policy(Provenance::User, 1), of(here, Provenance::User, 9)];
     let roomless = ["unknown", "roomless"];
     assert_eq!(

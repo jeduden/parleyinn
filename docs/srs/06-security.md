@@ -546,10 +546,10 @@ ParleyInn's own MCP server returned, as its event's provenance tells, in an
 envelope that itself names the purged event. Any other line naming the event in
 an envelope, a CLI verb's output (OWN-12) included, may quote or forge that
 envelope, or hold a copy: both MUST keep it (I1), audit and count it, and name
-its address to the principal. Purge MUST also erase, with their keys, every
-prompt commitment whose `prompt_id` a purged event's line carries, matched or
-not, and every one recorded inside the purged scope or time window, and the
-purge receipt MUST count them.
+its address, which the principal may purge. Purge MUST also erase, with their
+keys, every prompt commitment whose `prompt_id` a purged event's line carries,
+matched or not, and every one recorded inside the purged scope or time window,
+counted in the purge receipt; a window MUST audit and count each with no time.
 However stored content is removed, by purge, under a retention policy, by an
 applied erasure request or by a backup restore that reapplies a purge, no file
 ParleyInn or its storage engine writes, temporary storage included (§8.1), MAY

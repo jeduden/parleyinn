@@ -466,3 +466,26 @@ fn ingest_erases_an_aged_prompt_commitment_and_audits_the_policy_behind_it() {
         )]
     );
 }
+
+/// SEC-31, I6: a prompt commitment with no hook time never ages out, so
+/// each time the policies apply it is counted.
+#[test]
+fn a_prompt_commitment_no_policy_can_date_is_audited_and_counted() {
+    let p = Process::new();
+    let applied = |undated| Applied {
+        undated,
+        ..Applied::default()
+    };
+
+    p.with_context(&DEV, |ctx| audit(ctx, &applied(0)));
+    assert!(audited(&p).is_empty());
+    p.with_context(&DEV, |ctx| audit(ctx, &applied(2)));
+
+    assert_eq!(
+        counted(&p, "purge_refused"),
+        [
+            "kept: events or prompt commitments with no recorded time, which cannot be dated against retention_policy"
+        ]
+    );
+    assert_eq!(audited(&p)[0].operation, "retention");
+}

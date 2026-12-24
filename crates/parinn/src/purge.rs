@@ -236,7 +236,7 @@ fn carry(ctx: &Context, asked: &Asked, stderr: &mut dyn Write) -> Result<String,
         Failure::Plain(unnoted(&act_at, e))
     })?;
     audit_refusals(ctx, &selection.kept);
-    audit_undated(ctx, selection.undated);
+    audit_undated(ctx, OP, "before", selection.undated);
     audit_unconfirmed(ctx, store);
     if !done.finished.vacuumed {
         if let Some(kept) = erased::possible_said(&done) {
@@ -281,7 +281,7 @@ fn said(done: &Done, ranges: &[String], tombstones: &[String], selection: &Selec
     }
     if selection.undated > 0 {
         out.push_str(&format!(
-            "\nkept {} events with no transcript timestamp, which a time window cannot date",
+            "\nkept {} events or prompt commitments with no recorded time, which a time window cannot date",
             selection.undated
         ));
     }
@@ -385,23 +385,21 @@ pub(crate) fn audit_refusals(ctx: &Context, refusals: &[Refusal]) {
     }
 }
 
-/// Audits and counts that a time window left events it could not date
-/// (ADM-07, I6).
-fn audit_undated(ctx: &Context, undated: u64) {
+/// Audits and counts that `operation` left `undated` events and prompt
+/// commitments that `key`, a time window or a retention policy, could not
+/// date (ADM-07, SEC-31, I6).
+pub(crate) fn audit_undated(ctx: &Context, operation: &'static str, key: &str, undated: u64) {
     if undated == 0 {
         return;
     }
     let occurrence = Occurrence::Keyed {
         kind: Kind::Rejected,
         counter: Counter::PurgeRefused,
-        operation: OP,
-        detail: "kept: events with no transcript timestamp, which a time window cannot date",
-        key: "before",
+        operation,
+        detail: "kept: events or prompt commitments with no recorded time, which cannot be dated against",
+        key,
     };
-    crate::logged(
-        "audit the undated events a purge kept",
-        ctx.audit(&occurrence),
-    );
+    crate::logged("audit what a purge could not date", ctx.audit(&occurrence));
 }
 
 /// How many causes a refusal names on the terminal; every one is audited.

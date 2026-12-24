@@ -79,8 +79,11 @@ fn a_scope_takes_the_prompt_commitments_recorded_inside_it() {
         prompted(&mut f.store, session, id, at);
     }
     undated(&mut f.store, "inside", "p4");
+    let found = |scope: &Scope, writers: &[WriterId]| {
+        inside(&f.store, scope, &writers.iter().copied().collect()).unwrap()
+    };
     let ids = |scope: Scope, writers: &[WriterId]| -> Vec<String> {
-        let names = inside(&f.store, &scope, &writers.iter().copied().collect()).unwrap();
+        let (names, _) = found(&scope, writers);
         names.into_iter().map(|(_, id)| id).collect()
     };
 
@@ -89,10 +92,13 @@ fn a_scope_takes_the_prompt_commitments_recorded_inside_it() {
     let none: [&str; 0] = [];
     assert_eq!(ids(Scope::Writer(subagent), &[subagent]), none, "no prompt");
     let before = Scope::before("1970-01-01T00:00:20Z").unwrap();
+    assert_eq!(found(&before, &[]).1, 1, "p4 has no time to compare");
     assert_eq!(ids(before, &[]), ["p1"], "the one before the window ends");
     let all = ["p1", "p2", "p4", "p3"];
     assert_eq!(ids(Scope::Provenance(Provenance::User), &[]), all);
-    assert_eq!(ids(Scope::Provenance(Provenance::Web), &[]), none);
+    let web = Scope::Provenance(Provenance::Web);
+    assert_eq!(found(&web, &[]).1, 0, "a class needs no time");
+    assert_eq!(ids(web, &[]), none);
 }
 
 #[test]

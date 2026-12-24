@@ -1,5 +1,6 @@
 use super::super::tests::{Fixture, fixture, line, ready, seq};
 use super::*;
+use crate::act::{Act, event};
 use crate::purge::{TRIES, Tombstone, carry_out};
 use key::random::OsEntropy;
 use record::event::Provenance;
@@ -382,4 +383,39 @@ fn a_purge_overtaken_every_time_gives_up_having_changed_nothing() {
     assert_eq!(usize::MAX - racing.times, TRIES);
     assert_eq!(f.store.head(f.node.device_writer()).unwrap(), before);
     assert!(f.store.log(f.ingest.writer).unwrap()[0].content.is_some());
+}
+
+/// OPS-07, I6: what an act owes the audit log is made of every range the
+/// purge took, a copy's too, not of those the person named.
+#[test]
+fn an_act_owes_its_audit_entries_for_the_copies_the_purge_took_too() {
+    let mut f = fixture();
+    f.append(&[result(5, &[f.at(1)])]);
+    let plan = ready(f.plan(1, 1));
+    let act = event(&Act::CaptureOff, &mut OsEntropy).unwrap();
+    let owes = |plans: &[Plan], _: store::Beside| -> Vec<store::Owing> {
+        let owing = |p: &Plan| store::Owing {
+            operation: "purge".to_owned(),
+            detail: String::new(),
+            range: Some(p.erase.first.to_string()),
+            count: None,
+            selected: None,
+            copy: p.copy,
+        };
+        plans.iter().map(owing).collect()
+    };
+
+    let acted = Some((act, &owes as _));
+    let done = carry_out(&mut f.store, &f.node, &[plan], acted, &[], &mut OsEntropy).unwrap();
+
+    let owed: Vec<_> = f.store.owed().unwrap();
+    assert!(owed.iter().all(|o| Some(o.act) == done.act));
+    let owed: Vec<_> = owed
+        .into_iter()
+        .map(|o| (o.entry.range, o.entry.copy))
+        .collect();
+    assert_eq!(
+        owed,
+        [(Some("1".to_owned()), false), (Some("5".to_owned()), true)]
+    );
 }

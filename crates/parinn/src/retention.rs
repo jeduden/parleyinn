@@ -20,7 +20,7 @@ use store::Store;
 
 use crate::Context;
 use crate::purge::erased;
-use crate::purge::{audit_refusals, audit_residue};
+use crate::purge::{audit_refusals, audit_residue, audit_undated};
 
 /// The retention policies `settings` holds, by key. A key that does not
 /// read as a room and a provenance class holds none.
@@ -124,6 +124,7 @@ fn audit(ctx: &Context, applied: &Applied) {
     for (_, refusals) in &applied.refused {
         audit_refusals(ctx, refusals);
     }
+    audit_undated(ctx, "retention", "retention_policy", applied.undated);
 }
 
 /// Audits what the purge under `policies`, their settings keys, erased,

@@ -37,7 +37,9 @@ pub(crate) fn main_writers(store: &Store) -> Result<BTreeMap<String, Vec<WriterI
 /// run of, those whose hook ran before a time window's end, and every one
 /// for the `user` class, which is what they commit to. One of a harness
 /// session whose main run no ingest recorded lies in no run, writer or
-/// room yet, so only a time window or that class reaches it.
+/// room yet, so only a time window or that class reaches it. Beside them,
+/// how many a time window cannot date: no hook observation says when
+/// those were typed, so no window reaches them.
 ///
 /// # Errors
 ///
@@ -46,23 +48,30 @@ pub(super) fn inside(
     store: &Store,
     scope: &Scope,
     writers: &BTreeSet<WriterId>,
-) -> Result<Vec<PromptCommitmentName>, AdminError> {
+) -> Result<(Vec<PromptCommitmentName>, u64), AdminError> {
     let sessions = main_writers(store)?;
-    let held = store
-        .held_prompt_commitments()?
-        .into_iter()
-        .filter(|p| match scope {
+    let mut inside = Vec::new();
+    let mut undated = 0;
+    for held in store.held_prompt_commitments()? {
+        let is_inside = match scope {
             Scope::Run(_) | Scope::Writer(_) | Scope::Room(_) | Scope::Author(_) => sessions
-                .get(&p.name.0)
+                .get(&held.name.0)
                 .is_some_and(|main| main.iter().any(|w| writers.contains(w))),
-            Scope::Before(time) => utc_seconds(time)
-                .and_then(|end| u64::try_from(end).ok())
-                .zip(p.at)
-                .is_some_and(|(end, at)| at < end),
+            Scope::Before(time) => {
+                undated += u64::from(held.at.is_none());
+                utc_seconds(time)
+                    .and_then(|end| u64::try_from(end).ok())
+                    .zip(held.at)
+                    .is_some_and(|(end, at)| at < end)
+            }
             Scope::Provenance(class) => *class == Provenance::User,
-        });
+        };
+        if is_inside {
+            inside.push(held.name);
+        }
+    }
 
-    Ok(held.map(|p| p.name).collect())
+    Ok((inside, undated))
 }
 
 #[cfg(test)]

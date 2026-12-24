@@ -78,13 +78,15 @@ fn a_time_window_purges_what_is_dated_before_it_and_says_what_it_could_not_date(
 
     assert_eq!((code, err.as_str()), (EXIT_OK, ""), "{out}");
     assert!(
-        out.contains("kept 1 events with no transcript timestamp"),
+        out.contains("kept 1 events or prompt commitments with no recorded time"),
         "{out}"
     );
     assert_eq!(held(&p, writer), [false, true, true]);
     assert_eq!(
         counted(&p, "purge_refused"),
-        ["kept: events with no transcript timestamp, which a time window cannot date before"]
+        [
+            "kept: events or prompt commitments with no recorded time, which cannot be dated against before"
+        ]
     );
     let (code, out, err) = p.invoke(&["purge", "--before", "2027-01-01", "--json"], &DEV);
     assert_eq!((code, err.as_str()), (EXIT_OK, ""), "{out}");

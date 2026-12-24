@@ -222,19 +222,23 @@ pub fn aged(
     Ok(found)
 }
 
-/// The prompt commitments `policies` have aged out at `now`, each with
-/// the policy that did: those older than the window of the policy
+/// The prompt commitments `policies` have aged out, each with the policy
+/// that did.
+type AgedPrompts<'a> = Vec<(PromptCommitmentName, &'a Policy)>;
+
+/// The prompt commitments `policies` have aged out at `now`: those older than the window of the policy
 /// covering the `user` class, which is what they commit to, in the room
 /// the main run of its harness session is in, or in every room when no
 /// ingest has recorded that run or its writer holds no seat (SEC-31).
 /// The store holds a prompt commitment in one transaction with the hook
 /// observation that dates it and deletes neither, so one without a time
 /// is damage: it has no age, and stays until a purge by scope takes it.
+/// How many of those a policy covers comes beside the aged ones (I6).
 fn aged_prompt_commitments<'a>(
     store: &Store,
     policies: &'a [Policy],
     now: u64,
-) -> Result<Vec<(PromptCommitmentName, &'a Policy)>, AdminError> {
+) -> Result<(AgedPrompts<'a>, u64), AdminError> {
     let rooms: BTreeMap<WriterId, RoomId> = store
         .seats()?
         .into_iter()
@@ -251,17 +255,22 @@ fn aged_prompt_commitments<'a>(
             .find_map(|room| covering(policies, *room, &Provenance::User))
             .or(everywhere)
     };
-    let aged = store
-        .held_prompt_commitments()?
-        .into_iter()
-        .filter_map(|p| {
-            let (policy, at) = covering_session(&p.name.0).zip(p.at)?;
-            let ends = at.saturating_add(policy.days.saturating_mul(DAY));
+    let mut aged = Vec::new();
+    let mut undated = 0;
+    for held in store.held_prompt_commitments()? {
+        let Some(policy) = covering_session(&held.name.0) else {
+            continue;
+        };
+        let Some(at) = held.at else {
+            undated += 1;
+            continue;
+        };
+        if now > at.saturating_add(policy.days.saturating_mul(DAY)) {
+            aged.push((held.name, policy));
+        }
+    }
 
-            (now > ends).then_some((p.name, policy))
-        });
-
-    Ok(aged.collect())
+    Ok((aged, undated))
 }
 
 /// What applying the policies did.
@@ -275,6 +284,9 @@ pub struct Applied {
     pub behind: Vec<String>,
     /// The ranges a purge refused, with the causes (ADM-07).
     pub refused: Vec<(Aged, Vec<Refusal>)>,
+    /// How many prompt commitments under a policy have no hook time, so
+    /// no policy can age them out.
+    pub undated: u64,
 }
 
 /// Applies `policies` at `now`: records a time mark if one is due, then
@@ -309,7 +321,8 @@ pub fn apply(
             Planned::Refused(why) => applied.refused.push((range, why)),
         }
     }
-    let aged = aged_prompt_commitments(store, policies, now)?;
+    let (aged, undated) = aged_prompt_commitments(store, policies, now)?;
+    applied.undated = undated;
     if plans.is_empty() && aged.is_empty() {
         return Ok(());
     }

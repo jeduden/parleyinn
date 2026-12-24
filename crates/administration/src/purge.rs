@@ -462,8 +462,9 @@ pub struct Selection {
     pub plans: Vec<Plan>,
     /// The events the scope holds that a purge keeps.
     pub kept: Vec<Refusal>,
-    /// The events a time window could not date: they hold content of a
-    /// kind a purge may erase, and no transcript timestamp.
+    /// The events and prompt commitments a time window could not date:
+    /// events that hold content of a kind a purge may erase and no
+    /// transcript timestamp, and commitments with no hook time.
     pub undated: u64,
     /// The prompt commitments recorded inside the scope (SEC-31).
     pub prompt_commitments: Vec<PromptCommitmentName>,
@@ -505,8 +506,10 @@ pub fn select(store: &Store, scope: &Scope) -> Result<Selected, AdminError> {
     if !refusals.is_empty() {
         return Ok(Selected::Refused(refusals));
     }
+    let (prompt_commitments, undated) = prompts::inside(store, scope, &writers)?;
     let mut selection = Selection {
-        prompt_commitments: prompts::inside(store, scope, &writers)?,
+        prompt_commitments,
+        undated,
         ..Selection::default()
     };
     for writer in writers {
