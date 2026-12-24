@@ -166,6 +166,18 @@ fn a_check_in_a_checkout_with_an_earlier_build_is_not_stored() {
 }
 
 #[test]
+fn a_check_that_changes_a_file_of_its_input_list_is_not_stored() {
+    let world = World::new();
+    listed(&world, BOTH);
+
+    // The lock refuses no write, so the check itself passes.
+    let report = restricted(&world, "echo more >> data/open.txt");
+
+    assert_eq!(report.status, Some(0), "{report:?}");
+    assert_eq!(report.reasons(), ["input-changed"]);
+}
+
+#[test]
 fn a_process_left_behind_is_stopped_and_not_stored() {
     let world = World::new();
     // An input list that can start `sleep`.
