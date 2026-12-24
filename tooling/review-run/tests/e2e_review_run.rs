@@ -20,6 +20,9 @@ use std::process::{Command, Output};
 
 use testkit::TempDir;
 
+#[path = "e2e_review_run/rulings.rs"]
+mod rulings;
+
 /// A `claude` that answers as the agent it runs as: a specialist reads
 /// the whole diff its prompt names, but those `UNREAD_AGENT` names,
 /// states one linked finding in its text and answers its outcome line; a
