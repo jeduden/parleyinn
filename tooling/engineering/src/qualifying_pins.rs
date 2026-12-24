@@ -11,9 +11,9 @@
 //!   its signature;
 //! - `QualifyingPins` in any shape but a tuple struct of one private
 //!   `Vec<Pin>`;
+//! - a derive for it but those it has, whose `Default` holds no pin;
 //! - a construction of it outside `qualifying()`, a trait implemented for
-//!   it but `Deref`, or a method of its own. A derived `Default` holds no
-//!   pin.
+//!   it but `Deref`, or a method of its own.
 //!
 //! It is a text check, as [`trusted_text`](crate::trusted_text) is, and
 //! reads product code alone, not the tests beside it.
@@ -31,6 +31,9 @@ const BUILDER: &str = "crates/restore_block/src/lib.rs";
 const NAME: &str = "QualifyingPins";
 /// The one shape it may have.
 const SHAPE: &str = "pub struct QualifyingPins(Vec<Pin>);";
+/// The one attribute it may have: no other derive, `Deserialize` say, may
+/// make one.
+const DERIVES: &str = "#[derive(Debug, Clone, Default, PartialEq, Eq)]";
 /// The start of the one function that builds it.
 const MAKER: &str = "pub fn qualifying(";
 
@@ -92,6 +95,11 @@ fn definition(code: &str) -> Vec<Found> {
     let mut found = Vec::new();
     if !code.contains(SHAPE) {
         found.push((0, format!("{NAME} is not defined as `{SHAPE}`, whose private field keeps other modules from making one")));
+    } else if !code.contains(&format!("{DERIVES}\n{SHAPE}")) {
+        found.push((
+            code.find(SHAPE).unwrap_or_default(),
+            format!("{NAME} has attributes other than `{DERIVES}`, and a derive could make one"),
+        ));
     }
     let maker = code.find(MAKER).map_or(0..0, |at| {
         let open = code[at..].find('{').map_or(code.len(), |i| at + i);

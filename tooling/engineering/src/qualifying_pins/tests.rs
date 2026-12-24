@@ -3,6 +3,7 @@ use testkit::TempDir;
 
 /// The code that defines the type, as the check wants it.
 const DEFINED: &str = "\
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct QualifyingPins(Vec<Pin>);
 impl Deref for QualifyingPins {
     type Target = [Pin];
@@ -68,6 +69,19 @@ fn a_public_field_is_refused() {
 }
 
 #[test]
+fn another_derive_is_refused() {
+    let read = DEFINED.replace("Debug, ", "Debug, Deserialize, ");
+
+    let got = problems(BUILT, &read);
+
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert!(
+        got[0].contains(":2: QualifyingPins has attributes other than"),
+        "{got:?}"
+    );
+}
+
+#[test]
 fn a_construction_outside_the_one_function_is_refused() {
     let more = "pub fn of(pins: Vec<Pin>) -> QualifyingPins { QualifyingPins(pins) }\n";
 
@@ -76,7 +90,7 @@ fn a_construction_outside_the_one_function_is_refused() {
     assert_eq!(
         got,
         [
-            "crates/administration/src/pin/qualifying.rs:10: QualifyingPins is made outside qualifying(), so nothing says its pins qualify"
+            "crates/administration/src/pin/qualifying.rs:11: QualifyingPins is made outside qualifying(), so nothing says its pins qualify"
         ]
     );
 }
@@ -87,7 +101,7 @@ fn without_the_one_function_every_construction_is_refused() {
 
     assert_eq!(got.len(), 1, "{got:?}");
     assert!(
-        got[0].contains(":7: QualifyingPins is made outside"),
+        got[0].contains(":8: QualifyingPins is made outside"),
         "{got:?}"
     );
 }
@@ -104,7 +118,7 @@ fn an_impl_block_but_deref_is_refused() {
         assert_eq!(
             got,
             [
-                "crates/administration/src/pin/qualifying.rs:10: QualifyingPins has an impl block other than Deref, which could make one or change its pins"
+                "crates/administration/src/pin/qualifying.rs:11: QualifyingPins has an impl block other than Deref, which could make one or change its pins"
             ],
             "{header}"
         );
