@@ -90,10 +90,13 @@ pub enum IngestError {
     /// The ingest stopped once it had begun to record the `lines` lines
     /// it read: what `report` counts stays, and the ingest position
     /// stands after it. The caller audits that report as any other (I6).
+    /// `unfollowed` is why what follows from the recorded lines, such as
+    /// a prompt match, failed beside `source`: no later read records it.
     Partial {
         report: Box<Ingested>,
         lines: usize,
         source: Box<IngestError>,
+        unfollowed: Option<Box<IngestError>>,
     },
     /// A live ingest left the rewritten transcript source shown as
     /// `name` waiting for `parinn ingest`: a purge erased a line of it
@@ -121,11 +124,18 @@ impl fmt::Display for IngestError {
                 report,
                 lines,
                 source,
-            } => write!(
-                f,
-                "writer {} recorded {} of {lines} lines before the ingest stopped: {source}",
-                report.writer, report.events
-            ),
+                unfollowed,
+            } => {
+                write!(
+                    f,
+                    "writer {} recorded {} of {lines} lines before the ingest stopped: {source}",
+                    report.writer, report.events
+                )?;
+                match unfollowed {
+                    None => Ok(()),
+                    Some(why) => write!(f, "; what follows from them was not recorded: {why}"),
+                }
+            }
             Self::Waits { name } => write!(
                 f,
                 "the rewritten transcript {name} waits for `parinn ingest`: a purged line of it keeps no `uuid`"
@@ -250,12 +260,15 @@ pub const ATTEMPTS: usize = 8;
 
 impl IngestError {
     /// Whether another ingest moved the ingest position first, or a
-    /// purge erased events this one planned its lines from.
+    /// purge erased events this one planned its lines from, and nothing
+    /// else failed: the next read goes on from there.
     #[must_use]
     pub fn position_moved(&self) -> bool {
         match self {
             Self::Store(source) => source.moved(),
-            Self::Partial { source, .. } => source.position_moved(),
+            Self::Partial {
+                source, unfollowed, ..
+            } => unfollowed.is_none() && source.position_moved(),
             _ => false,
         }
     }

@@ -10,9 +10,11 @@ use testkit::TempDir;
 use super::completions::background_end;
 use super::resume_and_forks::{observe_prompt, observe_start, typed};
 
-/// Has the store count a purge once `when` happens to `table`, as
-/// another command that purges between two steps of an ingest does.
-fn purging(home: &Home, table: &str, when: &str) {
+/// Has the store count a purge once `when` happens to `table`. That
+/// count is all an ingest reads of a purge another command makes between
+/// two of its transactions, where no test can make a real one; the tests
+/// of recall results make one before the first of them.
+fn counting_a_purge(home: &Home, table: &str, when: &str) {
     rusqlite::Connection::open(home.store())
         .unwrap()
         .execute_batch(&format!(
@@ -53,14 +55,27 @@ fn observed_session(dir: &TempDir, home: &Home) -> std::path::PathBuf {
     path
 }
 
-/// The report an ingest that stopped part way gives.
-fn stopped(read: Result<Ingested, IngestError>) -> (Box<Ingested>, usize, Box<IngestError>) {
+/// What an ingest that stopped part way says of it.
+struct Stopped {
+    report: Box<Ingested>,
+    lines: usize,
+    source: Box<IngestError>,
+    unfollowed: Option<Box<IngestError>>,
+}
+
+fn stopped(read: Result<Ingested, IngestError>) -> Stopped {
     match read {
         Err(IngestError::Partial {
             report,
             lines,
             source,
-        }) => (report, lines, source),
+            unfollowed,
+        }) => Stopped {
+            report,
+            lines,
+            source,
+            unfollowed,
+        },
         other => panic!("{other:?}"),
     }
 }
@@ -80,11 +95,11 @@ fn held(home: &Home, kinds: &[EventKind]) -> usize {
 const LINES: [EventKind; 2] = [EventKind::TranscriptLine, EventKind::UnparsedLine];
 
 #[test]
-fn a_purge_between_two_transactions_loses_no_line_prompt_match_or_count() {
+fn a_purge_counted_between_two_transactions_loses_no_line_prompt_match_or_count() {
     let dir = TempDir::new().unwrap();
     let home = home(&dir);
     let path = observed_session(&dir, &home);
-    purging(&home, "events", "WHEN NEW.seq = 50");
+    counting_a_purge(&home, "events", "WHEN NEW.seq = 50");
 
     let read = ingest_path(&home, &path, &redactor(), &mut OsEntropy).unwrap();
 
@@ -98,7 +113,7 @@ fn a_purge_between_two_transactions_loses_no_line_prompt_match_or_count() {
 /// REC-20, REC-28: what a line's event leads to in the device seat is
 /// recorded with the lines that landed, never again with the rest.
 #[test]
-fn a_purge_after_a_repeated_and_a_background_end_line_records_one_event_of_each() {
+fn a_purge_counted_after_a_repeated_and_a_background_end_line_records_one_event_of_each() {
     let dir = TempDir::new().unwrap();
     let home = home(&dir);
     let parent = transcript(&dir, &numbered("p", 1, 1));
@@ -110,7 +125,7 @@ fn a_purge_after_a_repeated_and_a_background_end_line_records_one_event_of_each(
         numbered("f", 3, 150),
     ];
     std::fs::write(&path, lines.concat()).unwrap();
-    purging(&home, "events", "WHEN NEW.seq = 50");
+    counting_a_purge(&home, "events", "WHEN NEW.seq = 50");
 
     let read = ingest_path(&home, &path, &redactor(), &mut OsEntropy).unwrap();
 
@@ -125,13 +140,13 @@ fn a_purge_after_a_repeated_and_a_background_end_line_records_one_event_of_each(
 }
 
 #[test]
-fn a_purge_as_a_rewritten_transcript_is_read_again_records_no_line_twice() {
+fn a_purge_counted_as_a_rewritten_transcript_is_read_again_records_no_line_twice() {
     let dir = TempDir::new().unwrap();
     let home = home(&dir);
     let path = transcript(&dir, "{\"n\":1}\n{\"n\":2}\n{\"n\":3}\n");
     ingest_path(&home, &path, &redactor(), &mut OsEntropy).unwrap();
     std::fs::write(&path, "{\"n\":1}\n{\"n\":2}\n{\"n\":30}\n{\"n\":4}\n").unwrap();
-    purging(&home, "transcript_sources", "");
+    counting_a_purge(&home, "transcript_sources", "");
 
     let read = ingest_path(&home, &path, &redactor(), &mut OsEntropy).unwrap();
 
@@ -148,8 +163,14 @@ fn a_failure_part_way_reports_what_was_recorded_with_its_prompt_match() {
 
     let read = ingest_path(&home, &path, &redactor(), &mut OsEntropy);
 
-    let (report, lines, _) = stopped(read);
+    let Stopped {
+        report,
+        lines,
+        unfollowed,
+        ..
+    } = stopped(read);
     assert_eq!((report.events, lines, report.matched), (100, 150, 1));
+    assert!(unfollowed.is_none(), "{unfollowed:?}");
     assert_eq!(report.redactions.len(), 1, "the last line is not recorded");
     assert_eq!(report.runs[0].events, 100);
     // The hook observations wait for the ingest that records the rest.
@@ -166,27 +187,43 @@ fn a_failure_once_every_line_is_recorded_still_reports_them() {
 
     let read = ingest_path(&home, &path, &redactor(), &mut OsEntropy);
 
-    let (report, _, source) = stopped(read);
+    let Stopped { report, source, .. } = stopped(read);
     assert_eq!((report.events, report.matched), (150, 0));
     assert_eq!(report.redactions.len(), 2);
     assert!(source.to_string().contains("refused"), "{source}");
 }
 
 /// The next read goes on past the lines recorded, so a prompt match that
-/// failed is never tried again: the failure is said.
+/// failed is never tried again: its failure is said beside what stopped
+/// the ingest, and the ingest ends there (I6).
 #[test]
-fn a_prompt_match_that_fails_once_a_purge_cut_the_ingest_short_is_not_passed_over() {
-    let dir = TempDir::new().unwrap();
-    let home = home(&dir);
-    let path = observed_session(&dir, &home);
-    purging(&home, "events", "WHEN NEW.seq = 50");
-    refusing(&home, "NEW.kind = 'prompt_match'");
+fn a_prompt_match_that_fails_once_an_ingest_is_cut_short_is_said_beside_what_cut_it() {
+    let refused = "NEW.kind = 'prompt_match'";
+    for (counted, refused, moved) in [
+        (Some("WHEN NEW.seq = 50"), refused.to_owned(), true),
+        (None, format!("NEW.seq = 120 OR {refused}"), false),
+    ] {
+        let dir = TempDir::new().unwrap();
+        let home = home(&dir);
+        let path = observed_session(&dir, &home);
+        if let Some(when) = counted {
+            counting_a_purge(&home, "events", when);
+        }
+        refusing(&home, &refused);
 
-    let read = ingest_path(&home, &path, &redactor(), &mut OsEntropy);
+        let failed = ingest_path(&home, &path, &redactor(), &mut OsEntropy).unwrap_err();
 
-    let (report, _, source) = stopped(read);
-    assert_eq!((report.events, report.matched), (100, 0));
-    assert!(!source.position_moved(), "{source}");
+        let said = failed.to_string();
+        assert!(!failed.position_moved(), "{said}");
+        let stopped = stopped(Err(failed));
+        let unfollowed = stopped.unfollowed.unwrap();
+        assert_eq!((stopped.report.events, stopped.report.matched), (100, 0));
+        assert_eq!(stopped.source.position_moved(), moved, "{said}");
+        for cause in [&stopped.source, &unfollowed] {
+            assert!(said.contains(&cause.to_string()), "{said}: {cause}");
+        }
+        assert!(unfollowed.to_string().contains("refused"), "{unfollowed}");
+    }
 }
 
 #[test]
@@ -194,7 +231,7 @@ fn a_live_ingest_cut_short_reports_the_hook_observations_it_recorded() {
     let dir = TempDir::new().unwrap();
     let home = home(&dir);
     let path = observed_session(&dir, &home);
-    purging(&home, "events", "WHEN NEW.seq = 50");
+    counting_a_purge(&home, "events", "WHEN NEW.seq = 50");
     let mut seats = live::RunSeats::default();
     let mut read = || {
         let inputs = Inputs::default();
@@ -202,7 +239,11 @@ fn a_live_ingest_cut_short_reports_the_hook_observations_it_recorded() {
         live::ingest_live(&home, &path, &redactor, &inputs, &mut seats, None, entropy)
     };
 
-    let (first, _, source) = stopped(read().map(Option::unwrap));
+    let Stopped {
+        report: first,
+        source,
+        ..
+    } = stopped(read().map(Option::unwrap));
     let second = read().unwrap().unwrap();
 
     assert!(source.position_moved(), "{source}");

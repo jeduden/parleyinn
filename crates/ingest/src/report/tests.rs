@@ -84,6 +84,13 @@ fn a_report_of_a_read_that_went_on_counts_what_the_read_before_it_recorded() {
     earlier.hold_started = true;
     let later = report(2, "later", vec![run(1, 2), run(3, 8)]);
 
+    let found = Ingested {
+        index_gaps_unread: None,
+        ..later.clone()
+    };
+    let both = found.after(earlier.clone());
+    let failed = both.index_gaps_unread.as_deref();
+    assert_eq!(failed, Some("earlier"), "its lookup failed all the same");
     let both = later.clone().after(earlier);
 
     let mut want = report(3, "later", vec![run(1, 3), run(3, 8), run(2, 4)]);
@@ -104,6 +111,7 @@ fn cut_short(report: Ingested, lines: usize) -> IngestError {
         report: Box::new(report),
         lines,
         source: Box::new(IngestError::Store(store::StoreError::Overtaken)),
+        unfollowed: None,
     }
 }
 
@@ -138,6 +146,7 @@ fn a_read_that_fails_outright_after_one_cut_short_still_reports_that_one() {
         report,
         lines,
         source,
+        ..
     } = failed
     else {
         panic!("{failed}");

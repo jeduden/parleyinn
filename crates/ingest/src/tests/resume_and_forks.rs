@@ -568,14 +568,21 @@ fn only_a_position_another_ingest_moved_or_a_plan_a_purge_overtook_is_read_again
         &redactor(),
         &mut OsEntropy,
     );
-    let partial = IngestError::Partial {
-        report: Box::new(read.unwrap()),
+    let report = Box::new(read.unwrap());
+    let partial = |unfollowed| IngestError::Partial {
+        report: report.clone(),
         lines: 2,
         source: Box::new(IngestError::Store(moved())),
+        unfollowed,
     };
+    let lost = Box::new(IngestError::Empty(std::path::PathBuf::new()));
 
     assert!(IngestError::Store(moved()).position_moved());
-    assert!(partial.position_moved());
+    assert!(partial(None).position_moved());
+    assert!(
+        !partial(Some(lost)).position_moved(),
+        "a failure of its own"
+    );
     assert!(IngestError::Store(store::StoreError::Overtaken).position_moved());
     assert!(!IngestError::Empty(std::path::PathBuf::new()).position_moved());
 }

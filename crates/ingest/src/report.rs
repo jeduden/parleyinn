@@ -126,7 +126,7 @@ impl Ingested {
     pub(crate) fn after(mut self, earlier: Self) -> Self {
         // Every field is named, so a new one says here how it joins. The
         // later read knows the source, its hold and the search index as
-        // they stand now.
+        // they stand now; a lookup the earlier one failed is counted.
         let Self {
             writer: _,
             seat: _,
@@ -158,7 +158,7 @@ impl Ingested {
             possible_copies,
             unchecked,
             index_gaps: _,
-            index_gaps_unread: _,
+            index_gaps_unread,
         } = earlier;
         for run in runs {
             match self.runs.iter_mut().find(|r| r.writer == run.writer) {
@@ -192,6 +192,7 @@ impl Ingested {
         self.recall_results_refused += recall_results_refused;
         self.possible_copies.splice(..0, possible_copies);
         self.unchecked += unchecked;
+        self.index_gaps_unread = self.index_gaps_unread.or(index_gaps_unread);
 
         self
     }
@@ -233,15 +234,20 @@ pub(crate) fn joined(
             report,
             lines: rest,
             source,
+            unfollowed,
         }) => Err(IngestError::Partial {
+            // The later read planned each line the earlier one had not
+            // recorded, and none that it had.
             lines: earlier.events + rest,
             report: Box::new(report.after(*earlier)),
             source,
+            unfollowed,
         }),
         Err(source) => Err(IngestError::Partial {
             report: earlier,
             lines,
             source: Box::new(source),
+            unfollowed: None,
         }),
     }
 }

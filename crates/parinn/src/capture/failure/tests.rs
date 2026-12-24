@@ -78,11 +78,14 @@ fn a_transcript_that_is_gone_leaves_no_remainder() {
 fn what_a_live_ingest_cut_short_recorded_is_audited() {
     let purge = "UPDATE meta SET value = value + 1 WHERE key = 'purges'";
     let refuse = "SELECT RAISE(ABORT, 'refused')";
+    let failed = "live_ingest_failed";
     let cases = [
-        ("AFTER", 50, purge, &["redactions"][..]),
-        ("BEFORE", 120, refuse, &["redactions", "live_ingest_failed"]),
+        ("AFTER", 50, purge, false, &["redactions"][..]),
+        ("BEFORE", 120, refuse, false, &["redactions", failed]),
+        ("AFTER", 50, purge, true, &["redactions", failed]),
+        ("BEFORE", 120, refuse, true, &["redactions", failed, failed]),
     ];
-    for (moment, seq, does, counted) in cases {
+    for (moment, seq, does, unfollowed, counted) in cases {
         let f = Fixture::new();
         Store::open(&f.home.store()).unwrap();
         rusqlite::Connection::open(f.home.store())
@@ -101,7 +104,7 @@ fn what_a_live_ingest_cut_short_recorded_is_audited() {
         )
         .unwrap();
         let mut running = f.running(Some(HARNESS), None);
-        let failed = ingest_live(
+        let mut read = ingest_live(
             &f.home,
             &f.main(),
             &Redactor::new(&[]).unwrap().0,
@@ -111,10 +114,13 @@ fn what_a_live_ingest_cut_short_recorded_is_audited() {
             &mut OsEntropy,
         )
         .unwrap_err();
+        if let (true, IngestError::Partial { unfollowed, .. }) = (unfollowed, &mut read) {
+            *unfollowed = Some(Box::new(IngestError::Empty(f.main())));
+        }
 
-        running.failed(&f.main(), &failed);
+        running.failed(&f.main(), &read);
 
-        assert_eq!(f.counted(), counted, "{failed}");
+        assert_eq!(f.counted(), counted, "{read}");
     }
 }
 

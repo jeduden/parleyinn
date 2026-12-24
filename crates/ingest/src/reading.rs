@@ -163,23 +163,20 @@ impl Recording<'_> {
         let found = std::mem::take(&mut self.plan.found).tally(landed.short());
         let mut followed = Followed::default();
         let follows = self.follow(store, &landed, &found.chosen, &mut followed, entropy);
-        let failed = match appended {
-            // The next read would pass over what could not follow.
-            Err(e) if e.position_moved() => follows.err().or(Some(e)),
-            Err(e) => Some(e),
-            Ok(()) => follows.err(),
-        };
         let lines = self.plan.events.len();
         let report = self.report(store, &landed, found, followed);
+        let (source, unfollowed) = match (appended, follows) {
+            (Ok(()), Ok(())) => return Ok(report),
+            (Ok(()), Err(source)) => (source, None),
+            (Err(source), follows) => (source, follows.err()),
+        };
 
-        match failed {
-            None => Ok(report),
-            Some(source) => Err(IngestError::Partial {
-                report: Box::new(report),
-                lines,
-                source: Box::new(source),
-            }),
-        }
+        Err(IngestError::Partial {
+            report: Box::new(report),
+            lines,
+            source: Box::new(source),
+            unfollowed: unfollowed.map(Box::new),
+        })
     }
 
     /// Records what follows from the lines that `landed`, `followed`
