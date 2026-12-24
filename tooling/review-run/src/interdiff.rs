@@ -227,7 +227,7 @@ pub fn rechecked_findings<'a>(findings: &'a [Tracked], interdiff: &Interdiff) ->
         .collect()
 }
 
-/// The previous review's open findings on the files an interdiff round
+/// The previous review's findings on the files an interdiff round
 /// carries, as the findings the outcome lists them: each as it stood,
 /// marked [`CARRIED`].
 #[must_use]
@@ -247,14 +247,15 @@ pub fn carried_as_findings(findings: &[Tracked], interdiff: &Interdiff) -> Vec<F
 pub const CARRIED: &str = "carried:";
 
 /// What an interdiff round's specialists are told beside their diff: the
-/// previous review's open findings on its files, to check again; none
-/// when it has none.
+/// previous review's findings on its files, to check again; none when it
+/// has none. It calls none open, since a stakeholder ruling may have
+/// settled one and no agent is told so (ENG-37).
 #[must_use]
 pub fn recheck_note(findings: &[&Tracked]) -> String {
     if findings.is_empty() {
         return String::new();
     }
-    let mut note = "\n## Open findings of the previous review to check again\n\n\
+    let mut note = "\n## Findings of the previous review to check again\n\n\
         Each is on a file of your diff, or on a file the pull request no longer \
         changes. Say whether it still holds.\n\n"
         .to_owned();
@@ -322,7 +323,7 @@ pub fn narrow(plan: &Plan, diffs: &BTreeMap<String, String>, interdiff: &Interdi
     }
 }
 
-/// Carries the previous review's open findings on the files an interdiff
+/// Carries the previous review's findings on the files an interdiff
 /// round did not dispatch, as they stood, into `tracking` and the
 /// outcome, each marked carried, and makes the outcome request changes:
 /// an interdiff round never approves (ENG-47).

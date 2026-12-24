@@ -196,7 +196,7 @@ fn changed(paths: &[&str]) -> Interdiff {
 use std::collections::BTreeSet;
 
 #[test]
-fn an_interdiff_round_narrows_each_diff_and_tells_its_specialists_the_open_findings_to_check() {
+fn an_interdiff_round_narrows_each_diff_and_tells_its_specialists_the_findings_to_check_again() {
     let dir = TempDir::new().unwrap();
     let plan = review(dir.path());
     let open = [tracked("a.rs"), tracked("Cargo.toml")];
@@ -222,7 +222,7 @@ fn an_interdiff_round_narrows_each_diff_and_tells_its_specialists_the_open_findi
 }
 
 #[test]
-fn a_specialist_with_no_open_finding_or_no_context_is_given_no_note() {
+fn a_specialist_with_no_finding_to_check_again_or_no_context_is_given_no_note() {
     let dir = TempDir::new().unwrap();
     let plan = review(dir.path());
     fs::remove_file(dir.path().join("review/context/lang-rust.md")).unwrap();
@@ -285,7 +285,7 @@ fn a_file_that_cannot_be_written_or_put_back_is_an_error() {
 }
 
 #[test]
-fn the_open_findings_on_a_file_the_pull_request_dropped_go_to_the_specialists_of_the_round() {
+fn the_findings_on_a_file_the_pull_request_dropped_go_to_the_specialists_of_the_round() {
     let dir = TempDir::new().unwrap();
     let plan = review(dir.path());
     let open = [tracked("gone.rs"), tracked("Cargo.toml")];
@@ -308,7 +308,7 @@ fn the_open_findings_on_a_file_the_pull_request_dropped_go_to_the_specialists_of
 }
 
 #[test]
-fn a_dropped_file_no_specialist_runs_for_has_its_open_findings_named_as_orphaned() {
+fn a_dropped_file_no_specialist_runs_for_has_its_findings_named_as_orphaned() {
     let dir = TempDir::new().unwrap();
     let plan = review(dir.path());
     let open = [tracked("gone.rs"), tracked("other.rs")];
@@ -350,7 +350,7 @@ fn an_interdiff_round_carries_the_findings_on_a_dropped_file_it_cannot_dispatch(
 }
 
 #[test]
-fn a_specialist_with_open_findings_and_no_context_has_them_named_and_carried() {
+fn a_specialist_with_findings_to_check_again_and_no_context_has_them_named_and_carried() {
     let dir = TempDir::new().unwrap();
     let plan = review(dir.path());
     fs::remove_file(dir.path().join("review/context/lang-rust.md")).unwrap();
@@ -367,7 +367,13 @@ fn a_specialist_with_open_findings_and_no_context_has_them_named_and_carried() {
 
     assert_eq!(got.orphaned, ["a.rs".to_owned()].into());
     let said = said.lock().unwrap();
-    assert!(said[0].contains("lang-rust.md is missing"), "{said:?}");
+    assert!(
+        said[0].ends_with(
+            "lang-rust.md is missing, so lang-rust is not told the findings to check again: \
+             carried"
+        ),
+        "{said:?}"
+    );
 }
 
 #[test]

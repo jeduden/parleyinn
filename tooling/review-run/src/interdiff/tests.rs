@@ -207,12 +207,13 @@ impl Interdiff {
 }
 
 #[test]
-fn the_recheck_note_lists_each_open_finding_and_is_empty_with_none() {
+fn the_recheck_note_lists_each_finding_to_check_again_and_is_empty_with_none() {
     let t = tracked("a.rs", BLOCKING);
 
     let note = recheck_note(&[&t]);
 
-    assert!(note.contains("previous review to check again"));
+    let heading = "\n## Findings of the previous review to check again\n\n";
+    assert!(note.starts_with(heading), "{note}");
     assert!(note.contains("- `a.rs:1` (blocking): x"));
     assert_eq!(recheck_note(&[]), "");
 }

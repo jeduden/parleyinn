@@ -7,14 +7,15 @@
 //! `review-run` as `--round` and `--round-ancestor`. `review-run` decides
 //! the round from that record, the previous findings no stakeholder
 //! ruling settled (ENG-37) and the two diffs alone, dispatches only the
-//! changed files' specialists with the open findings on them to check
-//! again, carries the other open findings marked carried, says its mode
-//! in the job summary, and follows an interdiff round that leaves no open
-//! blocking finding with a full round of the head in the same run. The
-//! review gate never approves from an interdiff round and names such an
-//! approval malformed. The checks read the workflow and its scripts, and
-//! run the decision, `review-run` with a stand-in for the `claude`
-//! command line, and the gate.
+//! changed files' specialists with the previous findings on them to check
+//! again, carries those on the other files marked carried, a settled one
+//! in both like the rest, says its mode in the job summary, and follows
+//! an interdiff round that leaves no open blocking finding with a full
+//! round of the head in the same run. The review gate never approves
+//! from an interdiff round and names such an approval malformed. The
+//! checks read the workflow and its scripts, and run the decision,
+//! `review-run` with a stand-in for the `claude` command line, and the
+//! gate.
 
 use std::collections::BTreeSet;
 

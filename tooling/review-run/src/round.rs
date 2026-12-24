@@ -186,7 +186,7 @@ pub fn of(
         // All of them, the settled too: agents read what this writes.
         let found = previous.unwrap_or_default();
         let applied = apply(workdir, plan, interdiff, found, progress)?;
-        // A round no specialist is left to run, with no open finding to
+        // A round no specialist is left to run, with no finding to
         // carry, rechecks nothing: it is a full round.
         nothing = applied.plan.dispatch.is_empty() && applied.orphaned.is_empty();
         // No specialist can check them: carried, and named in the summary.
@@ -221,16 +221,17 @@ pub struct Applied {
     pub plan: Plan,
     /// Each file the round wrote, with the text it had before.
     pub restore: Vec<(PathBuf, String)>,
-    /// The files the pull request no longer changes that have open
-    /// findings and that no specialist of the round is left to check.
+    /// The files the pull request no longer changes that the previous
+    /// review has findings on and that no specialist of the round is left
+    /// to check.
     pub orphaned: BTreeSet<String>,
 }
 
 /// Narrows the review in `workdir` to `interdiff`: each specialist's diff
-/// to the dispatched files, its context given the previous review's open
+/// to the dispatched files, its context given the previous review's
 /// findings `previous` on those files to check again. A dispatched file
 /// no specialist's diff holds is one the pull request no longer changes:
-/// its open findings go to every specialist left, or, with none left, are
+/// its findings go to every specialist left, or, with none left, are
 /// returned as `orphaned` for the round to carry.
 ///
 /// # Errors
@@ -255,12 +256,12 @@ pub fn apply(
         }
     }
     let Narrowed { plan, diffs: kept } = narrow(plan, &diffs, interdiff);
-    let open = rechecked_findings(previous, interdiff);
+    let again = rechecked_findings(previous, interdiff);
     let present: BTreeSet<String> = diffs
         .values()
         .flat_map(|text| sections(text).into_iter().map(|(p, _)| p))
         .collect();
-    let (dropped, open): (Vec<&Tracked>, Vec<&Tracked>) = open
+    let (dropped, again): (Vec<&Tracked>, Vec<&Tracked>) = again
         .into_iter()
         .partition(|t| !present.contains(&t.fid.path));
     let orphaned = if kept.is_empty() {
@@ -273,7 +274,7 @@ pub fn apply(
     let written = write_narrowed(
         workdir,
         &kept,
-        &open,
+        &again,
         &dropped,
         &mut restore,
         &mut orphaned,
@@ -299,14 +300,15 @@ fn undo(restore: &[(PathBuf, String)], error: String) -> String {
     }
 }
 
-/// Writes each kept diff and gives its specialist's context the open
-/// findings to check. A specialist with findings and no context to tell
-/// them in is named to `progress`, and its findings go to `orphaned` to be
-/// carried, so none goes unchecked and unnamed (I6).
+/// Writes each kept diff and gives its specialist's context the findings
+/// to check `again` on its files, and those on a `dropped` one. A
+/// specialist with findings and no context to tell them in is named to
+/// `progress`, and its findings go to `orphaned` to be carried, so none
+/// goes unchecked and unnamed (I6).
 fn write_narrowed(
     workdir: &Path,
     kept: &BTreeMap<String, String>,
-    open: &[&Tracked],
+    again: &[&Tracked],
     dropped: &[&Tracked],
     restore: &mut Vec<(PathBuf, String)>,
     orphaned: &mut BTreeSet<String>,
@@ -315,7 +317,7 @@ fn write_narrowed(
     for (name, text) in kept {
         replace(&workdir.join(diff_file(name)), text, restore)?;
         let files: Vec<String> = sections(text).into_iter().map(|(p, _)| p).collect();
-        let own: Vec<&Tracked> = open
+        let own: Vec<&Tracked> = again
             .iter()
             .copied()
             .filter(|t| files.contains(&t.fid.path))
@@ -329,7 +331,7 @@ fn write_narrowed(
             append(&context, &recheck_note(&own), restore)?;
         } else {
             progress(&format!(
-                "{} is missing, so {name} is not told the open findings to check again: carried",
+                "{} is missing, so {name} is not told the findings to check again: carried",
                 context.display()
             ));
             orphaned.extend(own.iter().map(|t| t.fid.path.clone()));

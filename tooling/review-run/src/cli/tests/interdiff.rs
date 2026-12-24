@@ -1,6 +1,6 @@
 //! The command across rounds (ENG-47): a review given the previous
 //! round's record reads only the files whose diff changed, carries the
-//! other open findings, says its mode, and follows an interdiff round
+//! findings on the others, says its mode, and follows an interdiff round
 //! that leaves nothing blocking with a full round in the same run.
 
 use super::rulings::ruled;
