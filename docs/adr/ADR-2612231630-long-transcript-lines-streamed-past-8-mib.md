@@ -51,8 +51,8 @@ payload threshold. The stakeholder chose to state 8 MiB.
   string ([ADR-2612232245](ADR-2612232245-redaction-regex-automata.md)); the
   others are searched in a buffer that holds each of their matches whole.
 - Such a string is read several times: for its length, for its matches and to
-  write it. Each reading must give the same bytes, so a transcript that
-  changes meanwhile is read again (REC-07).
+  write it. Each reading must give the same bytes, so when the transcript
+  changes meanwhile, ingest starts again from its ingest position.
 - Such a string reaches the redaction scan limit where one held whole does,
   and in three cases more: with more than 262,144 matches, the most held at a
   time; when one redaction rule's walk reads the same text again more than

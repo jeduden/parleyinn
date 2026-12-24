@@ -7,5 +7,5 @@ summary: >-
 - `parinn ingest` and live capture read a transcript 8 MiB of whole lines at a
   time instead of holding it whole, so a large one takes far less memory. A
   longer line is redacted a chunk at a time and streamed to the payload store
-  (SEC-05), and a purge hashes a transcript as it reads it. A transcript
-  rewritten while it is read is read again (REC-07).
+  (SEC-05), and a purge hashes a transcript as it reads it. When a transcript
+  changes while it is read, ingest starts again from its ingest position.
