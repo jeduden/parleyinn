@@ -14,6 +14,7 @@ use ::record::event::{EventKind, Provenance};
 use ::record::id::WriterId;
 use ::record::range::Range;
 use administration::act::{OpenRisks, open_residual_risks};
+use administration::node::verifying_key;
 use cucumber::{given, then};
 use serde_json::{Value, json};
 
@@ -363,7 +364,11 @@ fn refused_while_risks_are_open(w: &mut World, add: &[&str]) -> Result<(), Strin
     if out.status.success() {
         return Err(format!("parinn {add:?} needed no risk acceptance: {shown}"));
     }
-    let OpenRisks { risks, runs } = open_residual_risks(&open(w)?).map_err(|e| e.to_string())?;
+    let store = open(w)?;
+    let (key, _) = verifying_key(&home(w)?, &store)
+        .map_err(|e| e.to_string())?
+        .ok_or("the node has no device key")?;
+    let OpenRisks { risks, runs } = open_residual_risks(&store, &key).map_err(|e| e.to_string())?;
     if risks.is_empty() || runs.is_empty() {
         return Err("no run leaves a residual risk open for the refusal to name".to_owned());
     }

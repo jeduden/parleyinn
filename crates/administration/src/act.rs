@@ -20,6 +20,7 @@ use std::fmt;
 
 use key::certificate::{SeatCertificate, SeatKind};
 use key::random::{Entropy, draw};
+use key::signing::PublicKey;
 use record::commitment::CommitmentKey;
 use record::digest::Digest;
 use record::event::{EventKind, Provenance};
@@ -29,6 +30,7 @@ use store::{NewEvent, Store};
 
 use crate::AdminError;
 use crate::node::Node;
+use crate::origin::device_keys_of_other_nodes;
 use crate::purge::kept;
 use crate::quarantine::{self, Selector};
 
@@ -444,18 +446,24 @@ pub struct OpenRisks {
     pub runs: Vec<WriterId>,
 }
 
-/// The residual risks open on the node. No run records a sandbox state
-/// yet (OQ-40), so each run counts as unsandboxed and leaves every risk
-/// open (OWN-22); a run is recorded by its run seat, an ingest seat
-/// included.
+/// The residual risks open on the node whose device key is `node_key`. No
+/// run records a sandbox state yet (OQ-40), so each run counts as
+/// unsandboxed and leaves every risk open (OWN-22); a run is recorded by
+/// its run seat, an ingest seat included. Only a run another node's
+/// device key certified, a node clone's aside, leaves none open here, as
+/// it ran on that node. Where no device seat held here shows a key to be
+/// another node's, its runs count.
 ///
 /// # Errors
 ///
 /// Fails when the store does or a seat's certificate does not read.
-pub fn open_residual_risks(store: &Store) -> Result<OpenRisks, AdminError> {
+pub fn open_residual_risks(store: &Store, node_key: &PublicKey) -> Result<OpenRisks, AdminError> {
+    let others = device_keys_of_other_nodes(store, node_key)?;
     let mut runs = Vec::new();
     for seat in store.seats()? {
-        if SeatCertificate::from_value(&seat.certificate)?.seat_kind == SeatKind::Run {
+        let cert = SeatCertificate::from_value(&seat.certificate)?;
+        let ran_elsewhere = others.contains(&cert.certifying_key.fingerprint());
+        if cert.seat_kind == SeatKind::Run && !ran_elsewhere {
             runs.push(seat.writer);
         }
     }

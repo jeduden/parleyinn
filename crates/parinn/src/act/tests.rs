@@ -463,6 +463,25 @@ fn risk_acceptance_show_names_the_open_risks_the_runs_and_the_acceptance() {
 }
 
 #[test]
+fn risk_acceptance_show_names_no_risk_before_the_node_s_first_start() {
+    let p = Process::new();
+    std::fs::create_dir_all(p.parinn_home()).unwrap();
+    crate::tests::set_mode(&p.parinn_home(), 0o700);
+    drop(store::Store::open(&p.parinn_home().join("store.db")).unwrap());
+
+    let shown = p.invoke(&["risk-acceptance", "show"], &DEV);
+
+    assert_eq!(
+        shown,
+        (
+            EXIT_OK,
+            "no residual risk is open on this node\nno risk acceptance stands\n".into(),
+            String::new()
+        )
+    );
+}
+
+#[test]
 fn risk_acceptance_show_runs_without_a_terminal() {
     let mut p = with_a_run();
     p.terminal = false;

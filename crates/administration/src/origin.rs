@@ -25,7 +25,7 @@ use key::key_event::NodeIdentityChange;
 use key::signing::PublicKey;
 use record::digest::Digest;
 use record::event::EventKind;
-use record::id::{Address, Seq, WriterId};
+use record::id::{Address, RoomId, Seq, WriterId};
 use store::{Store, StoreError, Stored, StoredSeat};
 
 use crate::node::{begins_genesis, holds_inception};
@@ -152,6 +152,7 @@ pub struct DeviceKeys {
 /// A device seat whose log holds its key's inception.
 struct DeviceSeat {
     writer: WriterId,
+    room: RoomId,
     key: Digest,
     /// The key its log's node identity change event says it replaced.
     replaces: Option<Digest>,
@@ -214,6 +215,36 @@ impl DeviceKeys {
     }
 }
 
+/// The fingerprints of the device keys `store` shows to be other nodes':
+/// each whose device seat, its log beginning with the key's inception,
+/// lies in a room other than the personal room of the node whose device
+/// key is `node_key`. The inception matters: a device seat of that node's
+/// may lie in any room it joined, but each whose log begins with a key's
+/// inception lies in the personal room, and so does a node clone's
+/// (REC-24), so no key of theirs is among these. The set is empty where
+/// that key's own device seat is not found: no room is then known to be
+/// another node's. It reads no whole log.
+///
+/// # Errors
+///
+/// Fails when the store does.
+pub fn device_keys_of_other_nodes(
+    store: &Store,
+    node_key: &PublicKey,
+) -> Result<BTreeSet<Digest>, StoreError> {
+    let fingerprint = node_key.fingerprint();
+    let seats = device_seats(store)?;
+    let Some(own) = seats.iter().find(|seat| seat.key == fingerprint) else {
+        return Ok(BTreeSet::new());
+    };
+
+    Ok(seats
+        .iter()
+        .filter(|seat| seat.room != own.room)
+        .map(|seat| seat.key)
+        .collect())
+}
+
 /// The device seats in `store` whose logs hold their key's inception.
 fn device_seats(store: &Store) -> Result<Vec<DeviceSeat>, StoreError> {
     let mut found = Vec::new();
@@ -232,6 +263,7 @@ fn device_seats(store: &Store) -> Result<Vec<DeviceSeat>, StoreError> {
         }
         found.push(DeviceSeat {
             writer: seat.writer,
+            room: cert.room,
             key: cert.certifying_key.fingerprint(),
             replaces: identity_change(first.as_ref()).map(|c| c.replaces),
         });

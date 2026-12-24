@@ -6,7 +6,6 @@ use crate::node::Node;
 use crate::node_identity::IdentitySource;
 use key::random::OsEntropy;
 use key::signing::SeatKey;
-use record::id::RoomId;
 use testkit::TempDir;
 
 fn home(dir: &TempDir) -> Home {
@@ -150,8 +149,8 @@ fn after_a_node_identity_change_no_writer_reads_witnessed_or_ingested() {
 
 /// Records in `room` a device seat of a key of its own whose log begins
 /// with a node identity change event naming `replaces` as the key it
-/// replaced, then its `minted`.
-fn change_naming(store: &mut Store, room: RoomId, replaces: &PublicKey) {
+/// replaced, then its `minted`; the key.
+fn change_naming(store: &mut Store, room: RoomId, replaces: &PublicKey) -> PublicKey {
     let device = key::signing::DeviceKey::mint(&mut OsEntropy).unwrap();
     let recovery = key::recovery_key::RecoveryKey::mint(&mut OsEntropy).unwrap();
     let seat = SeatKey::mint(&mut OsEntropy).unwrap();
@@ -183,6 +182,8 @@ fn change_naming(store: &mut Store, room: RoomId, replaces: &PublicKey) {
         event(EventKind::KeyEvent, minted.to_value()),
     ];
     store.add_seat_and_append(&seat, seat.writer, &log).unwrap();
+
+    device.public()
 }
 
 #[test]
@@ -248,6 +249,46 @@ fn the_device_keys_reach_each_replaced_key_while_origin_reads_peer() {
             .unwrap()
             .values()
             .all(|o| *o == Origin::Peer)
+    );
+}
+
+#[test]
+fn the_device_keys_of_other_nodes_are_those_with_a_device_seat_outside_the_personal_room() {
+    let dir = TempDir::new().unwrap();
+    let home = home(&dir);
+    let mut store = Store::open(&home.store()).unwrap();
+    let replaced = Node::open(&home, &mut store, &mut OsEntropy).unwrap();
+    fs::write(dir.path().join("machine-id"), "second\n").unwrap();
+    let node = Node::open(&home, &mut store, &mut OsEntropy).unwrap();
+    let key = node.device().public();
+    let personal = node.personal_room();
+    let elsewhere = RoomId::derive(&[9; 32], &[9; 16]);
+
+    change_naming(&mut store, personal, &replaced.device().public());
+    let none = device_keys_of_other_nodes(&store, &key).unwrap();
+    let other = change_naming(&mut store, elsewhere, &key);
+    // A device seat whose log does not begin with its key's inception.
+    let unstarted = key::signing::DeviceKey::mint(&mut OsEntropy).unwrap();
+    let seat = SeatKey::mint(&mut OsEntropy).unwrap();
+    let cert =
+        SeatCertificate::issue(&unstarted, &seat, elsewhere, SeatKind::Device, false).unwrap();
+    store
+        .add_seat(&StoredSeat {
+            writer: cert.writer_id(),
+            seat: cert.seat_id(),
+            room: cert.room,
+            certificate: cert.to_value(),
+        })
+        .unwrap();
+    let one = device_keys_of_other_nodes(&store, &key).unwrap();
+    let unknown = device_keys_of_other_nodes(&store, &unstarted.public()).unwrap();
+
+    assert_eq!(none, BTreeSet::new(), "a node clone shares the room");
+    assert_eq!(one, BTreeSet::from([other.fingerprint()]));
+    assert_eq!(
+        unknown,
+        BTreeSet::new(),
+        "no room is another's while the key's own device seat is not found"
     );
 }
 
