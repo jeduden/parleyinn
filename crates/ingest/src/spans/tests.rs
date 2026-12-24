@@ -794,6 +794,38 @@ fn a_line_naming_a_call_starts_a_span_once_a_call_of_any_run_continued_the_subag
 }
 
 #[test]
+fn a_subagent_s_end_keeps_its_span_once_another_run_continued_a_subagent_of_its_own() {
+    let main = [
+        calls(1, &["c"]),
+        result(starts(None, 2, "c", "a")),
+        ends(None, 3, "c"),
+        continues(None, 4, "m", "b"),
+        observed(false, 1),
+    ];
+    let a = [
+        starts(Some("a"), 1, "g", "b"),
+        reply(Some("a"), 2),
+        ends(Some("a"), 3, "g"),
+        reply(Some("a"), 4),
+    ];
+    let b = [
+        reply(Some("b"), 1),
+        message("b", 2),
+        within_turn(Some("b"), 3),
+    ];
+
+    // Before it, while the turn of `b` runs, and where the harness session
+    // ended within that turn.
+    for (main_holds, b_holds) in [(3, 1), (4, 2), (4, 3), (5, 3)] {
+        assert_eq!(
+            subagent_end_spans(&main[..main_holds], &a, &b[..b_holds]),
+            [3],
+            "{main_holds} and {b_holds} events"
+        );
+    }
+}
+
+#[test]
 fn a_line_naming_a_call_starts_a_span_only_at_rest_where_no_claim_is_told_to_be_the_last() {
     let two_runs_continued = [
         calls(1, &["c"]),

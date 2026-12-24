@@ -4,10 +4,12 @@
 //! subagent's run ends before, by the last tool result that names its
 //! agent id (REC-02): at that line when it is the subagent's report, else
 //! at the last background-end line naming that result's call. Where the
-//! run or a run below it holds a call run in the background (REC-29),
-//! that line may be an interim one, which ends nothing (ASM-25), so the
-//! run ends only at rest: a background-end line names each such call, and
-//! the last turn of each of these runs is over.
+//! run, or a run below it that no other run continued since, holds a call
+//! run in the background (REC-29), that line may be an interim one, which
+//! ends nothing (ASM-25), so the run ends only at rest: a background-end
+//! line names each such call, and the last turn of each of these runs is
+//! over. The end of a subagent that another run continued is reported to
+//! that run, so none above waits for it.
 //!
 //! The record's structure alone tells which is last. A call continues a
 //! subagent by naming its agent id again (ASM-24), so its report or start

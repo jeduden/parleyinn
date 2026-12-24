@@ -5,9 +5,10 @@ use super::*;
 
 const A: Option<&str> = Some("a");
 const B: Option<&str> = Some("b");
+const D: Option<&str> = Some("d");
 
 /// The run ends due of the runs whose logs are `logs`, the first the main
-/// run's, the second the subagent `a`'s and the third the subagent `b`'s.
+/// run's, the others the subagents' `a`, `b` and `d`.
 fn due_of(logs: &[Vec<Marks>]) -> Vec<RunEnd> {
     let logs: Vec<Log> = (1..)
         .zip(logs)
@@ -20,6 +21,16 @@ fn due_of(logs: &[Vec<Marks>]) -> Vec<RunEnd> {
 /// Whether the run of `a` has an end due in `logs`.
 fn a_ends(logs: &[Vec<Marks>]) -> bool {
     due_of(logs).iter().any(|end| end.last.writer == writer(2))
+}
+
+/// The runs with an end due among those `index` noted since the last such
+/// look.
+fn runs_due(index: &mut Index) -> Vec<RunKey> {
+    let harness_sessions = BTreeSet::from(["s".to_owned()]);
+    let due = index.due(&harness_sessions, &Ends::default()).0;
+    index.settle(&harness_sessions, &BTreeMap::new());
+
+    due.into_iter().map(|(run, _)| run).collect()
 }
 
 /// The end of `a` at its event `last`, by the main run's event `by`.
@@ -168,6 +179,108 @@ fn a_run_that_continued_another_is_open_until_that_one_is_at_rest() {
         let logs = [started_a(1), a[..a_holds].to_vec(), b[..b_holds].to_vec()];
         assert_eq!(a_ends(&logs), ended, "{a_holds} and {b_holds} events");
     }
+}
+
+/// The log of the run of `a`, which started `b` in the background and is
+/// at rest once `b` is.
+fn started_b() -> Vec<Marks> {
+    vec![
+        starts(A, 1, "g", "b"),
+        reply(A, 2),
+        ends(A, 3, "g"),
+        reply(A, 4),
+    ]
+}
+
+/// The log of the run of `b`, continued by a message whose turn runs, or
+/// is `over`.
+fn continued_b(over: bool) -> Vec<Marks> {
+    let last = if over { reply } else { within_turn };
+
+    vec![reply(B, 1), message("b", 2), last(B, 3)]
+}
+
+#[test]
+fn a_run_waits_for_no_subagent_of_its_own_that_another_run_continued_since() {
+    let start = starts(None, 1, "c", "a");
+    let continues = |number| continues(None, number, "m", "b");
+
+    // The main run continues `b` after the line that ends `a`, or before.
+    for (main, by) in [
+        ([start.clone(), ends(None, 2, "c"), continues(3)], 2),
+        ([start, continues(2), ends(None, 3, "c")], 3),
+    ] {
+        assert_eq!(
+            due_of(&[main.to_vec(), started_b(), continued_b(false)]),
+            [a_ended(4, Cause::BackgroundEnd, by)]
+        );
+    }
+}
+
+#[test]
+fn a_run_waits_for_no_run_below_a_subagent_that_another_run_continued_since() {
+    let main = [started_a(1), vec![continues(None, 3, "m", "b")]].concat();
+    // `b` is not mid-turn itself, but the subagent `d` it started is.
+    let b = vec![
+        reply(B, 1),
+        message("b", 2),
+        starts(B, 3, "h", "d"),
+        reply(B, 4),
+    ];
+
+    assert_eq!(
+        due_of(&[main, started_b(), b, vec![within_turn(D, 1)]]),
+        [a_ended(4, Cause::BackgroundEnd, 2)]
+    );
+}
+
+#[test]
+fn a_run_waits_for_the_subagent_of_another_run_that_it_continued() {
+    let main = vec![
+        starts(None, 1, "c", "a"),
+        starts(None, 2, "g", "b"),
+        ends(None, 3, "g"),
+        ends(None, 4, "c"),
+    ];
+    let a = vec![
+        continues(A, 1, "m", "b"),
+        reply(A, 2),
+        ends(A, 3, "m"),
+        reply(A, 4),
+    ];
+
+    assert_eq!(due_of(&[main.clone(), a.clone(), continued_b(false)]), []);
+    assert!(a_ends(&[main, a, continued_b(true)]));
+}
+
+#[test]
+fn of_the_runs_that_claim_a_subagent_those_that_may_have_done_so_last_wait_for_it() {
+    // The main run and `d` each continued `b`; which did last is not told.
+    let main = [started_a(1), vec![continues(None, 3, "m", "b")]].concat();
+    let d = vec![continues(D, 1, "n", "b"), ends(D, 2, "n"), reply(D, 3)];
+    let ended =
+        |a: &[Marks], over| a_ends(&[main.clone(), a.to_vec(), continued_b(over), d.clone()]);
+    let continued = [continues(A, 1, "o", "b"), ends(A, 2, "o"), reply(A, 3)];
+
+    assert!(!ended(&continued, false));
+    assert!(ended(&continued, true));
+    assert!(ended(&started_b(), false), "it only started `b`, so before");
+}
+
+#[test]
+fn a_claim_of_another_run_alone_lets_a_run_end() {
+    let mut index = Index::of(&[
+        log(1, started_a(1)),
+        log(2, started_b()),
+        log(3, continued_b(false)),
+    ]);
+    // `b` runs on, and nothing says yet who continued it.
+    assert_eq!(runs_due(&mut index), []);
+
+    let continues = continues(None, 3, "m", "b");
+    index.take(writer(1), Seq::new(3).unwrap(), continues);
+
+    assert_eq!(runs_due(&mut index), [run(A)]);
 }
 
 #[test]
@@ -551,17 +664,11 @@ fn a_writer_that_leaves_a_run_below_leaves_its_last_turn_to_another() {
         log(3, vec![reply(B, 1)]),
         log(4, vec![within_turn(B, 2)]),
     ]);
-    let harness_sessions = BTreeSet::from(["s".to_owned()]);
-    let due = |index: &Index| -> Vec<RunKey> {
-        let due = index.due(&harness_sessions, &Ends::default()).0;
-        due.into_iter().map(|(run, _)| run).collect()
-    };
-    assert_eq!(due(&index), [run(B)]);
-    index.settle(&harness_sessions, &BTreeMap::new());
+    assert_eq!(runs_due(&mut index), [run(B)]);
 
     index.take(writer(4), Seq::new(2).unwrap(), line(Some("z"), 3));
 
-    assert_eq!(due(&index), [run(A), run(B)]);
+    assert_eq!(runs_due(&mut index), [run(A), run(B)]);
 }
 
 #[test]

@@ -211,7 +211,8 @@ impl Graph {
     }
 
     /// Takes in `claim` on the run `subagent`, a subagent run of the one
-    /// whose log holds it.
+    /// whose log holds it. It may bring a run above to rest: one that
+    /// waited for the subagent until another run continued it.
     fn claimed(&mut self, subagent: RunKey, claim: Claim) {
         self.subagent_runs
             .entry(claim.by.clone())
@@ -228,7 +229,7 @@ impl Graph {
         if claim.naming == Naming::Continuation {
             self.continued.insert(subagent.clone());
         }
-        self.changed.insert(subagent.clone());
+        self.change_up(&subagent);
         self.claims.entry(subagent).or_default().push(claim);
     }
 
@@ -280,11 +281,15 @@ impl Graph {
     }
 
     /// Whether a background-end line naming `run` may be interim (ASM-25):
-    /// it or a run below it holds a call run in the background, as a
+    /// it or a run it waits for holds a call run in the background, as a
     /// continued run counts as doing (REC-29), and not every one of them
     /// is at rest, each such call named by a background-end line and its
-    /// last turn over. A run is seen once, however the record links them,
-    /// and no depth of runs grows the stack.
+    /// last turn over. A run waits for each subagent whose last claim its
+    /// log holds, or may hold, and for each run that one waits for. It
+    /// waits for none that another run continued since: that subagent had
+    /// stopped, and its end is now reported to the run that continued it.
+    /// A run is seen once, however the record links them, and no depth of
+    /// runs grows the stack.
     fn may_run_on(&self, run: &RunKey) -> bool {
         let (mut holds, mut at_rest) = (false, true);
         let mut seen = BTreeSet::new();
@@ -300,27 +305,35 @@ impl Graph {
             if holds && !at_rest {
                 return true;
             }
-            next.extend(self.subagent_runs.get(run).into_iter().flatten());
+            let below = self.subagent_runs.get(run).into_iter().flatten();
+            next.extend(below.filter(|below| self.latest_claims(below).any(|c| c.by == *run)));
         }
 
         false
     }
 
-    /// The last claim on `run`. A call continues a subagent by naming its
-    /// agent id again (ASM-24), so each continuation follows the report or
-    /// start, whichever run's log holds the two: the last is the last
-    /// continuation, else the one report or start. None where the record
-    /// does not tell it: the logs of two runs hold those it is among,
-    /// which nothing orders (REC-12), or two calls report or start the
-    /// run (REC-02).
-    fn last_claim(&self, run: &RunKey) -> Option<&Claim> {
-        let claims = self.claims.get(run)?;
+    /// The claims on `run` the last is among. A call continues a subagent
+    /// by naming its agent id again (ASM-24), so each continuation follows
+    /// the report or start, whichever run's log holds the two: they are
+    /// the continuations, else the reports and starts.
+    fn latest_claims(&self, run: &RunKey) -> impl Iterator<Item = &Claim> + Clone {
+        let claims = self.claims.get(run).map_or(&[][..], Vec::as_slice);
         let continues = |claim: &Claim| claim.naming == Naming::Continuation;
         let continued = claims.iter().any(continues);
-        let mut candidates = claims.iter().filter(|c| continues(c) == continued);
-        let last = candidates.clone().max_by_key(|claim| claim.place)?;
 
-        candidates
+        claims.iter().filter(move |c| continues(c) == continued)
+    }
+
+    /// The last claim on `run`; none where the record does not tell it:
+    /// the logs of two runs hold the [latest](Self::latest_claims), which
+    /// nothing orders (REC-12), or two calls report or start the run, and
+    /// none continued it (REC-02).
+    fn last_claim(&self, run: &RunKey) -> Option<&Claim> {
+        let mut latest = self.latest_claims(run);
+        let last = latest.clone().max_by_key(|claim| claim.place)?;
+        let continued = last.naming == Naming::Continuation;
+
+        latest
             .all(|claim| claim.by == last.by && (continued || claim.call == last.call))
             .then_some(last)
     }
