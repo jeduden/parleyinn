@@ -44,7 +44,7 @@ fn every_command_that_opens_an_older_store_refuses_it_audited_once_and_leaves_it
     let range = format!("{address}-1");
     let room = store::RoomId::derive(&[7; 32], &[7; 16]).to_string();
     let copy = p.dir.path().join("copy").display().to_string();
-    let commands: [(&[&str], u8, &str); 27] = [
+    let commands: [(&[&str], u8, &str); 28] = [
         (&["status"], EXIT_INTEGRITY, "status"),
         (&["verify"], EXIT_INTEGRITY, "verify"),
         (&["rebuild"], EXIT_INTEGRITY, "rebuild"),
@@ -75,6 +75,7 @@ fn every_command_that_opens_an_older_store_refuses_it_audited_once_and_leaves_it
         (&["pin", "list"], EXIT_FAILURE, "start"),
         (&["intent", "set", &room, "text"], EXIT_FAILURE, "start"),
         (&["room", "create", "title"], EXIT_FAILURE, "start"),
+        (&["run", "join", "s1", &room], EXIT_FAILURE, "start"),
         (&["purge", "--range", &range], EXIT_FAILURE, "start"),
         (&["repository", "bind"], EXIT_FAILURE, "start"),
         (&["uninstall"], EXIT_FAILURE, "start"),
