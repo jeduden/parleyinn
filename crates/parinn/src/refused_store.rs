@@ -29,7 +29,7 @@ pub(crate) fn occurrence(operation: &'static str) -> Occurrence<'static> {
 /// Why `operation` could not open the store, for what reports a failure
 /// by its text. A refusal is audited and counted, and the text says when
 /// the audit log could not take its entry.
-pub(crate) fn why(ctx: &Context, operation: &'static str, e: &StoreError) -> String {
+pub(crate) fn failure_text(ctx: &Context, operation: &'static str, e: &StoreError) -> String {
     let unaudited = is_refusal(e)
         .then(|| ctx.audit(&occurrence(operation)))
         .and_then(Result::err);

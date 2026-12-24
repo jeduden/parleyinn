@@ -42,7 +42,7 @@ fn every_command_that_opens_an_older_store_refuses_it_audited_once_and_leaves_it
     let transcript = p.transcript(CLEAN_LINE);
     let address = format!("{}:1", store::WriterId::derive(&[7; 32]));
     let range = format!("{address}-1");
-    let commands: [(&[&str], u8, &str); 21] = [
+    let commands: [(&[&str], u8, &str); 24] = [
         (&["status"], EXIT_INTEGRITY, "status"),
         (&["verify"], EXIT_INTEGRITY, "verify"),
         (&["rebuild"], EXIT_INTEGRITY, "rebuild"),
@@ -50,13 +50,20 @@ fn every_command_that_opens_an_older_store_refuses_it_audited_once_and_leaves_it
         (&["ingest", "--path", &transcript], EXIT_FAILURE, "start"),
         (&["mcp"], EXIT_FAILURE, "start"),
         (&["event", "search", "words"], EXIT_FAILURE, "start"),
+        (&["event", "expand", &range], EXIT_FAILURE, "start"),
         (&["quarantine", "list"], EXIT_FAILURE, "start"),
         (&["quarantine", "add", "--run", "r"], EXIT_FAILURE, "start"),
+        (
+            &["quarantine", "release", "--run", "r"],
+            EXIT_FAILURE,
+            "start",
+        ),
         (&["counter", "ack"], EXIT_FAILURE, "start"),
         (&["configuration", "accept"], EXIT_FAILURE, "start"),
         (&["risk-acceptance", "record"], EXIT_FAILURE, "start"),
         (&["risk-acceptance", "withdraw"], EXIT_FAILURE, "start"),
         (&["pin", "add", "text"], EXIT_FAILURE, "start"),
+        (&["pin", "edit", &address, "text"], EXIT_FAILURE, "start"),
         (&["pin", "unpin", &address], EXIT_FAILURE, "start"),
         (&["pin", "list"], EXIT_FAILURE, "start"),
         (&["purge", "--range", &range], EXIT_FAILURE, "start"),

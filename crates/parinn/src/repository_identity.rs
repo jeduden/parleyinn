@@ -280,8 +280,8 @@ fn shown_line(ctx: &Context, asked: &Asked) -> Result<String, String> {
     // entry of a refused store.
     let home = ctx.home().map_err(|e| e.to_string())?;
     let kept = if home.store().exists() {
-        let store =
-            Store::open_read_only(&home.store()).map_err(|e| refused_store::why(ctx, SHOW, &e))?;
+        let store = Store::open_read_only(&home.store())
+            .map_err(|e| refused_store::failure_text(ctx, SHOW, &e))?;
         Node::find(&home, &store).ok().map(|node| (store, node))
     } else {
         None

@@ -42,7 +42,7 @@ impl Taking {
         home.create().map_err(|e| e.to_string())?;
         let mut store = Store::open(&home.store())
             .map(|store| store.with_transcripts(ingest::read::transcript))
-            .map_err(|e| refused_store::why(ctx, "start", &e))?;
+            .map_err(|e| refused_store::failure_text(ctx, "start", &e))?;
         let node = crate::open_node(ctx, &home, &mut store, &mut std::io::sink())?;
         let acts = act::acts(&store, &node).map_err(|e| e.to_string())?;
         let settings = in_force(ctx, &home, &acts);
@@ -364,7 +364,8 @@ fn show(ctx: &Context, as_json: bool, stdout: &mut dyn Write, stderr: &mut dyn W
         if !home.store().exists() {
             return Ok((OpenRisks::default(), None));
         }
-        let store = Store::open(&home.store()).map_err(|e| refused_store::why(ctx, OP, &e))?;
+        let store =
+            Store::open(&home.store()).map_err(|e| refused_store::failure_text(ctx, OP, &e))?;
         let acts = acts_in(&home, &store)?;
         let open = open_residual_risks(&store).map_err(|e| e.to_string())?;
         Ok((open, standing_risk_acceptance(&acts)))

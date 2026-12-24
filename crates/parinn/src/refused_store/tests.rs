@@ -33,7 +33,7 @@ fn each_refusal_is_said_audited_and_counted_under_its_operation() {
 
     for e in refusals() {
         assert_eq!(
-            p.with_context(&DEV, |ctx| why(ctx, "start", &e)),
+            p.with_context(&DEV, |ctx| failure_text(ctx, "start", &e)),
             e.to_string()
         );
     }
@@ -55,7 +55,7 @@ fn each_refusal_is_said_audited_and_counted_under_its_operation() {
 fn a_store_that_does_not_read_is_said_and_audited_by_none() {
     let p = Process::new();
 
-    let said = p.with_context(&DEV, |ctx| why(ctx, "start", &corrupt()));
+    let said = p.with_context(&DEV, |ctx| failure_text(ctx, "start", &corrupt()));
 
     assert_eq!(said, corrupt().to_string());
     assert_eq!(audited(&p), []);
@@ -70,7 +70,7 @@ fn a_refusal_the_audit_log_cannot_take_says_so() {
     set_mode(&audit, 0o600);
     let refusal = StoreError::Older { found: 0 };
 
-    let said = p.with_context(&DEV, |ctx| why(ctx, "start", &refusal));
+    let said = p.with_context(&DEV, |ctx| failure_text(ctx, "start", &refusal));
 
     assert!(
         said.starts_with(&format!("{refusal}; audit the refusal: ")),

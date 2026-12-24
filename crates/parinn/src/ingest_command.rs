@@ -353,7 +353,8 @@ pub(crate) fn start_node(
     stderr: &mut dyn Write,
 ) -> Result<Store, String> {
     home.create().map_err(|e| e.to_string())?;
-    let mut store = Store::open(&home.store()).map_err(|e| refused_store::why(ctx, "start", &e))?;
+    let mut store =
+        Store::open(&home.store()).map_err(|e| refused_store::failure_text(ctx, "start", &e))?;
     open_node(ctx, home, &mut store, stderr)?;
     segments::refuse(ctx, &store, "start", stderr).map_err(|e| e.to_string())?;
 
