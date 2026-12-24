@@ -53,11 +53,11 @@ A hook handler MUST still return its restore block, and an MCP server MUST still
 serve tool calls under no run, as PRV-14 allows, recording each recall (RCL-07)
 and each pin candidate (PIN-02) in the device seat.
 Turning capture off removes no event from any writer (I1). What an agent sees or
-produces meanwhile becomes events later: once capture is on again, live ingest
-MUST record each transcript from its ingest position on; `parinn ingest`, which
-a person runs, MUST record those of any harness session, also while it is off
-(REC-22). A hook observation and its prompt commitment, which no agent sees or
-produces, are not made, so no prompt typed then counts as matched (PRV-08).
+produces meanwhile becomes events later, from the transcripts the harness kept:
+once capture is on again, live ingest MUST record each from its ingest position
+on; `parinn ingest` MUST record those of any harness session, also while it is
+off (REC-22). Hook observations and prompt commitments, which no agent sees, are
+not made, so no prompt typed then counts as matched (PRV-08).
 Recording that does not start is no operation that is dropped or fails (OPS-01):
 the act's audit entry shows it, and `parinn install`, and `parinn status` even
 when it fails, MUST say that capture is off and what turns it on, or that
