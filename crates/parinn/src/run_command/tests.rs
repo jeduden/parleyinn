@@ -1,4 +1,4 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::fs::File;
 use std::path::{Path, PathBuf};
 
@@ -215,12 +215,16 @@ impl Served {
     /// Runs `parinn run join` with `args`, `pause` run between its two
     /// looks.
     pub(super) fn join_pausing(&self, args: &[&str], pause: &dyn Fn()) -> (u8, String, String) {
+        self.join_waiting(args, &Wait { looks: 2, pause })
+    }
+
+    /// Runs `parinn run join` with `args`, waiting as `wait` allows.
+    fn join_waiting(&self, args: &[&str], wait: &Wait) -> (u8, String, String) {
         let (mut out, mut err) = (Vec::new(), Vec::new());
-        let wait = Wait { looks: 2, pause };
         let args = ["join"].iter().chain(args).map(|a| (*a).to_owned());
         let code = self
             .p
-            .with_context(&DEV, |ctx| run_with(args, ctx, &wait, &mut out, &mut err));
+            .with_context(&DEV, |ctx| run_with(args, ctx, wait, &mut out, &mut err));
 
         (
             code,
@@ -347,6 +351,29 @@ fn an_ask_joins_the_run_and_prints_its_seat_and_what_the_ask_covers() {
         "the act is on the room (OWN-02)"
     );
     assert!(joins_refused(&s.p).is_empty(), "nothing timed out");
+}
+
+#[test]
+fn an_ask_stops_waiting_once_every_join_is_there() {
+    let s = served_run(None);
+    let pauses = Cell::new(0);
+    let pause = || {
+        pauses.set(pauses.get() + 1);
+        if pauses.get() == 1 {
+            s.take_up();
+        }
+    };
+
+    let wait = Wait {
+        looks: 5,
+        pause: &pause,
+    };
+    let (code, out, err) = s.join_waiting(&[SESSION, &s.room], &wait);
+
+    assert_eq!((code, err.as_str()), (EXIT_OK, ""));
+    assert_eq!(pauses.get(), 1, "no pause after the join is there");
+    let seat = s.joined().0[0].seat;
+    assert!(out.contains(&format!("as run seat {seat}, ")), "{out}");
 }
 
 #[test]
