@@ -5,6 +5,7 @@ use std::path::PathBuf;
 
 use administration::home::Home;
 use administration::node::Node;
+use administration::node_identity::IdentitySource;
 use key::KeyError;
 use key::random::{Entropy, OsEntropy};
 use redaction::Redactor;
@@ -71,7 +72,11 @@ struct Held {
 impl Held {
     fn new() -> Self {
         let dir = testkit::TempDir::new().unwrap();
-        let home = Home::locate(Some(dir.path().join(".parinn").as_os_str()), None).unwrap();
+        let machine = dir.path().join("machine-id");
+        std::fs::write(&machine, "first\n").unwrap();
+        let home = Home::locate(Some(dir.path().join(".parinn").as_os_str()), None)
+            .unwrap()
+            .with_identity(IdentitySource::Files(vec![machine]));
         home.create().unwrap();
         let mut store = Store::open(&home.store()).unwrap();
         let node = Node::open(&home, &mut store, &mut OsEntropy).unwrap();
@@ -81,6 +86,13 @@ impl Held {
             store,
             node,
         }
+    }
+
+    /// Starts the node again on another machine, a node identity change
+    /// that replaces its device key (REC-24).
+    fn change_identity(&mut self) {
+        std::fs::write(self.dir.path().join("machine-id"), "second\n").unwrap();
+        self.node = Node::open(&self.home, &mut self.store, &mut OsEntropy).unwrap();
     }
 
     /// A node that ingested the harness session `s`, whose foreground
@@ -154,19 +166,20 @@ impl Held {
         tracker.record(&mut self.store, &self.node, &sessions, entropy)
     }
 
+    fn keys(&self) -> DeviceKeys {
+        DeviceKeys::load(&self.store, &self.node.device().public()).unwrap()
+    }
+
     fn ends(&self) -> Vec<RunEnd> {
-        recorded(&self.store, self.node.device_writer())
-            .unwrap()
-            .ends
+        recorded(&self.store, &self.keys()).unwrap().ends
     }
 
     fn spans(&self) -> Result<Read, StoreError> {
-        spans(&self.store, &self.node.device().public(), &self.ends())
+        spans(&self.store, &self.keys(), &self.ends())
     }
 
     fn logs(&self) -> Vec<Log> {
-        let key = self.node.device().public();
-        own_runs(&self.store, &key)
+        own_runs(&self.store, &self.keys())
             .unwrap()
             .into_iter()
             .map(|writer| Log {
@@ -370,6 +383,90 @@ fn a_peer_s_runs_and_run_ends_are_no_part_of_this_node_s() {
     assert_eq!((count, tracker.cost()), (0, Cost::default()));
     assert_eq!(held.ends(), []);
     assert_eq!(held.logs(), []);
+    held.change_identity();
+    assert_eq!(held.ends(), []);
+    assert_eq!(held.logs(), []);
+}
+
+#[test]
+fn a_node_identity_change_leaves_the_spans_and_their_run_ends_as_they_were() {
+    let mut held = Held::reported();
+    held.record(&mut Tracker::default(), "s", &mut OsEntropy)
+        .unwrap();
+    let before = held.spans().unwrap();
+    let closed: Vec<bool> = before.spans.iter().map(|s| s.closed).collect();
+    assert_eq!(closed, [true, false, true]);
+
+    held.change_identity();
+    let again = held.record(&mut Tracker::default(), "s", &mut OsEntropy);
+
+    assert_eq!(held.spans().unwrap(), before);
+    assert_eq!(again.unwrap(), 0, "the replaced key's device seat holds it");
+}
+
+#[test]
+fn a_harness_session_goes_on_under_the_device_key_that_replaced_another() {
+    let mut held = Held::reported();
+    let mut tracker = Tracker::default();
+    held.record(&mut tracker, "s", &mut OsEntropy).unwrap();
+    held.change_identity();
+    let mut seats = RunSeats::default();
+    let lines = [
+        agent_calls("s", &["c"]),
+        report("s", "c", "a"),
+        agent_calls("s", &["d"]),
+        report("s", "d", "b"),
+    ];
+    held.ingest_live("s.jsonl", &lines, &mut seats);
+    let child = "s/subagents/agent-b.jsonl";
+    held.ingest_live(child, &[reply("s", Some("b"))], &mut seats);
+
+    let reported = held.record(&mut tracker, "s", &mut OsEntropy).unwrap();
+    let open: Vec<String> = held
+        .spans()
+        .unwrap()
+        .spans
+        .iter()
+        .filter(|s| !s.closed)
+        .map(|s| s.run.name())
+        .collect();
+    held.ingest_live(child, &vec![reply("s", Some("b")); 2], &mut seats);
+    let again = held.record(&mut tracker, "s", &mut OsEntropy).unwrap();
+
+    assert_eq!((reported, held.ends().len()), (1, 2));
+    assert_eq!(open, ["s"]);
+    assert_eq!(again, 0, "the report already ended the run");
+}
+
+#[test]
+fn a_peer_s_or_a_forged_device_seat_s_run_ends_close_no_span() {
+    let mut held = Held::reported();
+    held.record(&mut Tracker::default(), "s", &mut OsEntropy)
+        .unwrap();
+    let before = held.spans().unwrap();
+    let open = before.spans.iter().find(|s| !s.closed).unwrap();
+    let last = Address::new(open.writer, open.to);
+    let mut peer = Held::new();
+    let end = end(last, Cause::HarnessSessionEnd, None).content();
+    peer.store
+        .append(peer.node.device_writer(), &[event(EventKind::RunEnd, end)])
+        .unwrap();
+
+    held.take(&peer);
+    assert_eq!(held.spans().unwrap(), before);
+
+    // The signature of the replaced key's device seat holds no longer, so
+    // nothing shows its runs and run ends to be this node's.
+    let replaced = held.node.device_writer();
+    held.change_identity();
+    assert_eq!(held.ends().len(), 1);
+    let room = peer.node.personal_room();
+    held.sql(&format!(
+        "UPDATE seats SET certificate = json_set(certificate, '$.room', '{room}') \
+         WHERE writer = '{replaced}'"
+    ));
+    assert_eq!(held.ends(), []);
+    assert_eq!(held.spans().unwrap(), Read::default());
 }
 
 #[test]
@@ -512,16 +609,17 @@ fn a_recorded_run_end_that_does_not_read_is_counted_once() {
     let count = held.record(&mut tracker, "s", &mut OsEntropy).unwrap();
 
     assert_eq!(count, 1);
-    assert_eq!(recorded(&held.store, device).unwrap().unread, 1);
+    assert_eq!(recorded(&held.store, &held.keys()).unwrap().unread, 1);
     assert_eq!((tracker.take_unread(), tracker.take_unread()), (1, 0));
 }
 
 #[test]
 fn a_device_seat_whose_log_does_not_read_fails_the_read_of_run_ends() {
     let held = Held::new();
+    let keys = held.keys();
     held.sql("UPDATE events SET provenance = 'x'");
 
-    let read = recorded(&held.store, held.node.device_writer());
+    let read = recorded(&held.store, &keys);
 
     assert!(matches!(read, Err(StoreError::Corrupt { .. })), "{read:?}");
 }
@@ -555,11 +653,19 @@ fn spans_rest_on_the_record_alone_not_on_the_runs_ingest_keeps() {
 }
 
 #[test]
-fn a_store_that_cannot_list_its_seats_fails_the_spans() {
-    let held = Held::reported();
-    held.sql("UPDATE seats SET certificate = 'x'");
+fn a_store_that_cannot_list_its_seats_fails_the_spans_and_the_record_of_run_ends() {
+    let mut held = Held::reported();
+    let keys = held.keys();
+    held.sql("UPDATE seats SET certificate = certificate || '?'");
+    let mut tracker = Tracker::default();
 
-    assert!(held.spans().is_err());
+    let listed = spans(&held.store, &keys, &[]);
+    let failed = held.record(&mut tracker, "s", &mut OsEntropy);
+
+    assert!(listed.is_err(), "{listed:?}");
+    assert!(corrupt(&failed), "{failed:?}");
+    held.sql("UPDATE seats SET certificate = rtrim(certificate, '?')");
+    assert_eq!(held.record(&mut tracker, "s", &mut OsEntropy).unwrap(), 1);
 }
 
 #[test]

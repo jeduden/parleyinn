@@ -192,13 +192,9 @@ impl Recorded {
         lines: Lines,
     ) -> Result<Self, StoreError> {
         let keys = DeviceKeys::load(store, node_key)?;
-        let devices = keys
-            .device_writer()
-            .into_iter()
-            .chain(keys.replaced_key_device_writers().iter().copied());
         let mut seen = Seen::default();
         let agents = lines.agents();
-        for seat in devices.chain(runs.keys().copied()) {
+        for seat in keys.device_writers().chain(runs.keys().copied()) {
             seat_events(store, seat, &agents, &mut seen)?;
         }
         let mut observed = seen.observed;

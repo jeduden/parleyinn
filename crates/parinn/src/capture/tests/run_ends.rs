@@ -1,6 +1,7 @@
 //! Live ingest's record of run ends (LMK-01).
 
 use administration::node::Node;
+use administration::origin::DeviceKeys;
 
 use super::*;
 use crate::tests::{Process, log_with, logged_lines};
@@ -49,7 +50,8 @@ fn bound_report(f: &Fixture) {
 fn held(f: &Fixture) -> ingest::run_end::Recorded {
     let store = Store::open(&f.home.store()).unwrap();
     let node = Node::find(&f.home, &store).unwrap();
-    ingest::run_end::recorded(&store, node.device_writer()).unwrap()
+    let keys = DeviceKeys::load(&store, &node.device().public()).unwrap();
+    ingest::run_end::recorded(&store, &keys).unwrap()
 }
 
 #[test]

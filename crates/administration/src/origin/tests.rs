@@ -173,10 +173,8 @@ fn the_device_keys_reach_each_replaced_key_while_origin_reads_peer() {
     let keys = DeviceKeys::load(&store, &third.device().public()).unwrap();
 
     assert_eq!(keys.device_writer(), Some(third.device_writer()));
-    assert_eq!(
-        keys.replaced_key_device_writers(),
-        [second.device_writer(), first.device_writer()]
-    );
+    let devices = [third, second, first].map(Node::device_writer);
+    assert_eq!(keys.device_writers().collect::<Vec<_>>(), devices);
     assert!(keys.certified(&seats[2]) && !keys.certified_by_replaced_key(&seats[2]));
     for seat in &seats[..2] {
         assert!(!keys.certified(seat) && keys.certified_by_replaced_key(seat));
@@ -220,7 +218,7 @@ fn another_nodes_key_captured_nothing_here() {
     );
 
     assert_eq!(keys.device_writer(), None);
-    assert!(keys.replaced_key_device_writers().is_empty());
+    assert_eq!(keys.device_writers().next(), None);
     assert!(!keys.certified(&ingest) && !keys.certified_by_replaced_key(&ingest));
 }
 
@@ -318,30 +316,6 @@ fn a_forged_device_seat_is_no_device_key_s() {
     let keys = DeviceKeys::load(&store, &node.device().public()).unwrap();
 
     assert_eq!(keys.device_writer(), None);
-}
-
-#[test]
-fn only_a_run_seat_of_this_node_s_is_a_run_of_its_own() {
-    let dir = TempDir::new().unwrap();
-    let home = home(&dir);
-    let mut store = Store::open(&home.store()).unwrap();
-    let node = Node::open(&home, &mut store, &mut OsEntropy).unwrap();
-    let ingest = node
-        .certify_ingest_seat(&home, &mut store, &mut OsEntropy)
-        .unwrap();
-    let keys = KeySet::load(&store, &node.device().public()).unwrap();
-    let seat = |writer| store.seat(writer).unwrap().unwrap();
-
-    assert!(keys.is_own_run(&seat(ingest.writer)));
-    let key = SeatKey::mint(&mut OsEntropy).unwrap();
-    let run = node
-        .certify_run_seat(&mut store, &key, &mut OsEntropy)
-        .unwrap();
-    let keys = KeySet::load(&store, &node.device().public()).unwrap();
-    let seat = |writer| store.seat(writer).unwrap().unwrap();
-    assert!(keys.is_own_run(&seat(run.writer)));
-    assert!(!keys.is_own_run(&seat(node.device_writer())));
-    assert!(!KeySet::default().is_own_run(&seat(ingest.writer)));
 }
 
 /// Appends to the device seat of `node` a run end that does not read, so

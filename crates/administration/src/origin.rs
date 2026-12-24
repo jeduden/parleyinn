@@ -106,15 +106,6 @@ impl KeySet {
         self.device
     }
 
-    /// Whether `seat` is one of a run this node recorded itself: a run
-    /// seat whose writer is `witnessed`, or an ingest seat's that is
-    /// `ingested` (PRV-13, REC-19); never a device seat's.
-    #[must_use]
-    pub fn is_own_run(&self, seat: &StoredSeat) -> bool {
-        !is_device_seat(seat)
-            && matches!(self.origin_of(seat), Origin::Witnessed | Origin::Ingested)
-    }
-
     /// The origin of the writer of `seat`.
     #[must_use]
     pub fn origin_of(&self, seat: &StoredSeat) -> Origin {
@@ -195,10 +186,12 @@ impl DeviceKeys {
         self.current.device
     }
 
-    /// The writers of the device seats of the replaced keys.
-    #[must_use]
-    pub fn replaced_key_device_writers(&self) -> &[WriterId] {
-        &self.replaced_devices
+    /// The writers of the device seats of the node's device key and of
+    /// each key it replaced, the latest key's first.
+    pub fn device_writers(&self) -> impl Iterator<Item = WriterId> {
+        let replaced = self.replaced_devices.iter().copied();
+
+        self.device_writer().into_iter().chain(replaced)
     }
 
     /// Whether the node's device key certified `seat`, and its device

@@ -9,6 +9,7 @@ use std::io::Write;
 
 use administration::AdminError;
 use administration::node::Node;
+use administration::origin::DeviceKeys;
 use administration::quarantine::Quarantine;
 use audit::entry::{Counter, Kind, Occurrence};
 use ingest::run_end;
@@ -119,8 +120,9 @@ impl From<AdminError> for ReadError {
 /// The spans of the runs `node` records itself, but those holding a
 /// quarantined event.
 fn listed(store: &Store, node: &Node) -> Result<Listed, ReadError> {
-    let held = run_end::recorded(store, node.device_writer())?;
-    let read = run_end::spans(store, &node.device().public(), &held.ends)?;
+    let keys = DeviceKeys::load(store, &node.device().public())?;
+    let held = run_end::recorded(store, &keys)?;
+    let read = run_end::spans(store, &keys, &held.ends)?;
     let quarantine = Quarantine::load(store, node.personal_room())?;
     let total = read.spans.len();
     let spans = if quarantine.set().is_empty() {
