@@ -114,6 +114,29 @@ fn each_hook_handler_is_timed_on_its_hook_input_in_a_fresh_home() {
 }
 
 #[test]
+fn the_session_start_handler_is_timed_building_a_restore_block_too() {
+    let at = |name: &str| SUITE.iter().position(|b| b.name == name).unwrap();
+    let block = SUITE[at("hook_session_start_restore_block")];
+
+    assert_eq!(
+        at("hook_session_start_restore_block"),
+        at("hook_session_start") + 1
+    );
+    assert_eq!(
+        (block.requirement, block.coverage, block.args),
+        ("NFR-02", Coverage::Target, &["hook", "SessionStart"][..])
+    );
+    assert_eq!(
+        block.fixture,
+        Fixture::RestoreBlock {
+            pins: RESTORE_PINS,
+            quarantines: RESTORE_QUARANTINES,
+        }
+    );
+    assert_eq!((RESTORE_PINS, RESTORE_QUARANTINES), (24, 50));
+}
+
+#[test]
 fn a_planned_checks_tool_call_is_timed_over_nfr_01s_generated_worktree_a_floor() {
     for (name, hook) in [
         ("hook_pre_tool_use_planned_check", "PreToolUse"),

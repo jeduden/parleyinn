@@ -324,7 +324,9 @@ pub(super) fn toml_cases() -> Vec<Case> {
 /// `restore_block` constructing `TrustedText`. The drift of
 /// `restore_block` building it from other text gets its case when that
 /// crate lands (plan 2609292013): a case creates one file, and a crate
-/// needs a manifest too.
+/// needs a manifest too. The last two are the drifts INJ-03's check of
+/// qualifying pins exists to catch: pins that do not qualify reaching a
+/// restore block.
 pub(super) fn trusted_text_cases() -> Vec<Case> {
     const GATE: &str = "restore_content_is_built_from_trusted_text_alone";
     let gate = || cargo_test("engineering", "static_analysis", GATE);
@@ -378,6 +380,28 @@ pub(super) fn trusted_text_cases() -> Vec<Case> {
             ),
             gate(),
             "crates/store/src/grow_mut.rs:1: TrustedText is changed by a &mut TrustedText, though trusted text is built whole by its four constructors and never added to",
+        ),
+        case(
+            "the restore builder taking any pins, qualifying or not",
+            GATE,
+            Injection::replace(
+                "crates/restore_block/src/lib.rs",
+                "pub fn pin_lines(pins: &QualifyingPins,",
+                "pub fn pin_lines(pins: &[Pin],",
+            ),
+            gate(),
+            "pin_lines names Pin, which any pin is, qualifying or not: take the pins of a restore block as &QualifyingPins",
+        ),
+        case(
+            "qualifying pins that any crate can make from a pin list",
+            GATE,
+            Injection::replace(
+                "crates/administration/src/pin/qualifying.rs",
+                "pub struct QualifyingPins(Vec<Pin>);",
+                "pub struct QualifyingPins(pub Vec<Pin>);",
+            ),
+            gate(),
+            "QualifyingPins is not defined as `pub struct QualifyingPins(Vec<Pin>);`, whose private field keeps other modules from making one",
         ),
     ]
 }

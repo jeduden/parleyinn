@@ -623,7 +623,7 @@ fn a_recorded_pin_add_reads_back_as_a_qualifying_pin() {
     let qualifying = crate::pin::qualifying(&s.store, &s.node, &acts).unwrap();
 
     assert_eq!(qualifying.len(), 1);
-    assert_eq!(qualifying, crate::pin::pins(&acts));
+    assert_eq!(*qualifying, *crate::pin::pins(&acts));
 }
 
 #[test]

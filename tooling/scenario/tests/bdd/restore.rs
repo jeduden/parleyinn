@@ -111,10 +111,13 @@ fn the_build_fails(w: &mut World) -> Result<(), String> {
     }
 }
 
-/// The problems of the whole repository's construction check.
+/// The problems of the whole repository's checks of what trusted text is
+/// built from.
 fn construction_problems() -> Result<(), String> {
     let checkout = engineering::Checkout::new(&testkit::repo_root());
-    engineering::outcome(constructions(&checkout))
+    let mut problems = constructions(&checkout);
+    problems.extend(engineering::qualifying_pins::unguarded(&checkout));
+    engineering::outcome(problems)
 }
 
 /// The signature of each public function in `code`, from its name to
