@@ -321,3 +321,20 @@ fn writers_wait_while_the_caller_copies_what_goes_with_the_store() {
     assert!(matches!(e, StoreError::PurgePending), "{e}");
     other.execute_batch("BEGIN IMMEDIATE; ROLLBACK").unwrap();
 }
+
+/// SQLite gives no path of a database that is not in a file, nor one
+/// that is not UTF-8.
+#[test]
+fn a_store_whose_path_sqlite_does_not_give_is_not_locked() {
+    let dir = TempDir::new().unwrap();
+    drop(filled(&dir));
+    let unnamed = Connection::open_in_memory().unwrap();
+    let store = Store::over(unnamed, &dir.path().join("store.db")).unwrap();
+
+    let e = store.write_lock().unwrap_err();
+
+    assert_eq!(
+        e.to_string(),
+        "the store file: the store's path is not text"
+    );
+}

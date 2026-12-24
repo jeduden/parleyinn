@@ -70,7 +70,9 @@ impl Store {
     /// A second connection holding the store's write lock, which every
     /// writer waits for until it rolls back or closes.
     fn write_lock(&self) -> Result<Connection, StoreError> {
-        let lock = Connection::open(self.conn.path().unwrap_or_default())?;
+        // Given no path, SQLite would lock an unnamed temporary database.
+        let path = self.conn.path().filter(|p| !p.is_empty());
+        let lock = Connection::open(path.ok_or_else(|| not_text("the store"))?)?;
         lock.busy_timeout(BUSY)?;
         lock.execute_batch("BEGIN IMMEDIATE")?;
 
@@ -97,9 +99,7 @@ impl Store {
     /// by its owner.
     fn vacuum_into(&self, schema: &str, file: &Path) -> Result<(), StoreError> {
         create_owner_only(file)?;
-        let text = file
-            .to_str()
-            .ok_or_else(|| StoreError::Io(io::Error::other("the copy's path is not text")))?;
+        let text = file.to_str().ok_or_else(|| not_text("the copy"))?;
         self.conn
             .execute(&format!("VACUUM {schema} INTO ?1"), params![text])?;
 
@@ -141,6 +141,11 @@ impl Store {
 
         Ok(())
     }
+}
+
+/// Why SQLite cannot be handed the path of `what`.
+fn not_text(what: &str) -> StoreError {
+    StoreError::Io(io::Error::other(format!("{what}'s path is not text")))
 }
 
 /// Syncs `file`, opened for writing, as Windows syncs no other.
