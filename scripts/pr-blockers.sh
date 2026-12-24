@@ -1,7 +1,8 @@
 #!/bin/bash
 # Names what blocks a pull request from merging, before anyone reports it
 # as waiting only on review: each commit main's ruleset refuses as
-# unverified (required_signatures), a merge conflict, a failing check.
+# unverified (required_signatures), a merge conflict, a failing check, no
+# CI result.
 # Exits 1 when it finds a blocker, 2 when it cannot tell.
 #
 #   scripts/pr-blockers.sh <number>   check a pull request on GitHub
@@ -73,8 +74,21 @@ pull_check() {
   [ "$state" = behind ] && say "branch is behind main"
 
   checks=$(all_pages "repos/$repo/commits/$head/check-runs" .check_runs) || fail "cannot read its checks"
-  failing=$(jq -r '.[] | select(.conclusion | IN("failure","cancelled","timed_out"))
-    | "failing check: \(.name)"' <<<"$checks") || fail "cannot parse its checks"
+  # Two CI runs can sit on one head, the newer having cancelled the older.
+  # As in the review gate (latest() in tooling/review-gate), what a replaced
+  # run cancelled is left out, then the newest run of each check counts.
+  failing=$(jq -r '
+    def start: [.started_at, .id];
+    map(select(.name == "CI" and .check_suite.id != null)) as $ci
+    | [$ci[] | . as $old | select(any($ci[]; .app.id == $old.app.id
+        and .check_suite.id != $old.check_suite.id and start > ($old | start)))
+      | .check_suite.id] as $replaced
+    | map(select(.conclusion != "cancelled" or (.check_suite.id | IN($replaced[]) | not)))
+    | group_by(.name) | map(max_by(start))
+    | if any(.name == "CI" and .status == "completed") then empty
+        else "no CI result on the head: CI still runs or never ran" end,
+      (.[] | select(.conclusion | IN("failure","cancelled","timed_out"))
+        | "failing check: \(.name)")' <<<"$checks") || fail "cannot parse its checks"
   [ -n "$failing" ] && say "$failing"
 
   if [ "$blocked" = 0 ]; then
