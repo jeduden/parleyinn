@@ -2,8 +2,8 @@
 //! by a comment of their own, `ruling: <handle> accepted|rejected —
 //! <reason>`, `<handle>` being the finding handle the posted review
 //! shows: accepted lets the finding stand, rejected says it is wrong,
-//! and either settles it, so the review lists it as a settled nit and it
-//! is never stalled. `scripts/review-collect-comments.sh` keeps the
+//! and either settles it: a settled finding is listed as a nit and is
+//! never stalled. `scripts/review-collect-comments.sh` keeps the
 //! comments that count and how many others look like one, and code alone
 //! reads them here: no word of one reaches an agent, and its reason is
 //! repeated nowhere. The rulings are read from the comments again on
@@ -194,8 +194,7 @@ pub struct Raised {
     pub rulable: Vec<Rulable>,
 }
 
-/// A review outcome once the stakeholder's rulings settled what they
-/// name.
+/// A review outcome with the stakeholder's rulings applied.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Settled {
     pub outcome: ReviewOutcome,

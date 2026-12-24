@@ -1,7 +1,7 @@
 //! What a review does with the stakeholder's rulings (ENG-37): it reads
 //! them before any agent runs, tracks its findings beside the previous
-//! review's, keeps its review outcome as raised and writes the one the
-//! rulings settled.
+//! review's, keeps its review outcome as raised and writes the one with
+//! the rulings applied.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -71,8 +71,8 @@ pub(super) fn follow(
     Ok(Raised::of(outcome, handles, findings::stalled(&tracking)))
 }
 
-/// Writes `raised`, and the outcome `rulings` settle of it, each failed
-/// closed on a leak counted so far.
+/// Writes `raised`, and the review outcome with `rulings` applied to it,
+/// each failed closed on a leak counted so far.
 ///
 /// # Errors
 ///

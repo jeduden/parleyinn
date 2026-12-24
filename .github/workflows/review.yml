@@ -171,7 +171,7 @@ jobs:
         run: scripts/review-spend.sh
       # After a comment, the verdict an earlier review of this head kept under the same dispatch:
       # only main's review workflow's artifacts. Reused, no agent runs and nothing is spent: the
-      # bundle above stated the deterministic findings again, and the rulings settle the rest.
+      # bundle above stated the deterministic findings again, and the rulings are applied.
       - name: Find the agents' verdict on this head, after a comment
         id: verdict
         if: steps.pull_head.outputs.number != ''

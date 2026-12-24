@@ -3,14 +3,14 @@
 # of the same head kept, so the comment's review runs no agent (ENG-37):
 # consent is a comment, and a comment changes only what the review
 # bundle's deterministic findings say, which this run states again, and
-# which findings a stakeholder ruling settled, which it settles again. It
-# only fetches: the earlier reviews are the runs behind the spend the
-# step before trusted (scripts/review-spend.sh), runs of main's review
-# workflow alone, newest first, and `review-run previous verdict` decides whether
-# what the newest one that kept a run id left stands for this head and
-# dispatch. A verdict that is reused is copied into review/, with a line
-# for the job's summary; anything else, a listing or a file that fails
-# included, is said in the job's summary and the agents run (I6).
+# the stakeholder's rulings, which it applies again. It only fetches: the
+# earlier reviews are the runs behind the spend the step before trusted
+# (scripts/review-spend.sh), runs of main's review workflow alone, newest
+# first, and `review-run previous verdict` decides whether what the
+# newest one that kept a run id left stands for this head and dispatch. A
+# verdict that is reused is copied into review/, with a line for the
+# job's summary; anything else, a listing or a file that fails included,
+# is said in the job's summary and the agents run (I6).
 #
 # Run by .github/workflows/review.yml after the earlier spend is fetched,
 # which hands it its values in the environment; it takes the shell's
@@ -58,10 +58,10 @@ for run in $trusted; do
     && cp -r "$kept/reports/." review/reports/ \
     || decided false "What run $run kept could not be copied, so the agents run."
   if [ -f "$kept/ignored.json" ]; then cp "$kept/ignored.json" review/; fi
-  # The outcome as that review raised it, settled by the rulings as they stand now (ENG-37).
+  # The review outcome as raised there, the rulings applied as they stand now (ENG-37).
   settled=$(cargo run --locked --quiet --offline -p review-run -- previous settle \
     --dir review --rulings "$RUNNER_TEMP/rulings.json") \
-    || decided false "What run $run kept could not be settled by the stakeholder's rulings, so the agents run."
+    || decided false "The stakeholder's rulings could not be applied to what run $run kept, so the agents run."
   printf '%s\n' "reused the agents' verdict of run $run on $HEAD_SHA; no agent ran" "$settled" > review/run.txt
   echo "run=$run" >> "$GITHUB_OUTPUT"
   decided true "The agents' verdict of run $run on this head is reused: only the deterministic findings are stated again and the rulings applied, and no agent runs."

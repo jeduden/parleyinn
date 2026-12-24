@@ -11,9 +11,9 @@
 //! in. Anything else, a file that is missing or does not read included,
 //! is named and never reused, so the agents run (I6). The deterministic
 //! findings are never reused: the review bundle states them again, the
-//! comment among its inputs. Nor is what a ruling settled: the review
-//! outcome kept is the one no ruling had settled yet, and `review-run
-//! previous settle` settles it by the rulings as they stand now.
+//! comment among its inputs. Nor is what the rulings made of the review
+//! outcome: it is kept as raised, and `review-run previous settle`
+//! applies the rulings to it as they stand now.
 
 use std::fs;
 use std::path::Path;
@@ -50,7 +50,7 @@ pub struct Kept {
     pub run_id: String,
     pub gaps: String,
     pub dispatch: String,
-    /// The outcome before any ruling settled a finding of it.
+    /// The review outcome as raised, before any ruling.
     pub raised: String,
     pub consulted: String,
 }

@@ -17,8 +17,8 @@
 //! side, one cancelled, or a run and its rerun, each keep their own, so
 //! none erases another's. `previous verdict` says whether the verdict an
 //! earlier review kept stands for the review a comment brought
-//! (`verdict`), and `previous settle` settles what the stakeholder ruled
-//! on in the review outcome it kept as raised (`rulings`), so a ruling
+//! (`verdict`), and `previous settle` applies the stakeholder's rulings
+//! to the review outcome it kept as raised (`rulings`), so a ruling
 //! takes effect with no agent run. The tool decides and the caller's
 //! script only fetches.
 
@@ -426,9 +426,10 @@ fn verdict_of(args: &[String]) -> Result<String, Usage> {
     Ok(crate::verdict::weigh(std::path::Path::new(&dir), &head, &dispatch, &rulings).lines())
 }
 
-/// Writes the outcome the rulings in `--rulings` settle of the one the
-/// earlier review raised, both in `--dir`, its review directory, and
-/// says its verdict, what was settled and what settled nothing.
+/// Applies the rulings in `--rulings` to the review outcome the earlier
+/// review kept as raised in `--dir`, its review directory, writes the
+/// one that gives there and says its verdict, how many findings a ruling
+/// settled and how many comments settled nothing, with why.
 fn settle_of(args: &[String]) -> Result<String, Usage> {
     let (mut dir, mut rulings) = (None, None);
     let mut args = args.iter();
