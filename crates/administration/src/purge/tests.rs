@@ -949,7 +949,7 @@ fn a_purged_create_room_act_is_read_as_no_principal_act() {
 /// An event is a principal act by its kind, which a purge leaves in its
 /// chained header, whatever a tombstone keeps of it.
 #[test]
-fn a_kept_act_field_makes_a_create_room_act_no_principal_act() {
+fn a_kept_act_field_does_not_make_a_create_room_act_a_principal_act() {
     let mut f = fixture();
     let seat = created(&mut f);
     let mut got = selected(&f, &Scope::Room(seat.room));
