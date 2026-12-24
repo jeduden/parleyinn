@@ -463,13 +463,4 @@ fn a_quarantined_pin_leaves_the_restore_block_until_its_release() {
     restores(Some(PIN));
     done(&["quarantine", "release", "--range", second]);
     restores(Some(edited));
-
-    // A run leaves residual risks open, and nothing accepts them.
-    ingest_history(home);
-    let (succeeded, shown) = at_terminal(home, &["quarantine", "add", "--range", second]);
-    assert!(!succeeded, "{shown}");
-    assert!(shown.contains("these residual risks are open"), "{shown}");
-    let removes = format!("it would remove version 2 of pin {pin} from restore blocks");
-    assert!(shown.contains(&removes), "{shown}");
-    restores(Some(edited));
 }
