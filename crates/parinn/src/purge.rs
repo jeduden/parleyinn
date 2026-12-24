@@ -13,6 +13,12 @@
 //! left to erase. A range holding an event a purge keeps is refused
 //! whole; another scope leaves such events in place, and says, audits
 //! and counts that it did.
+//!
+//! A purge erases nothing from a backup, so it lists every one the audit
+//! log records, as do the commands that purge under a retention policy
+//! or finish a pending purge (SEC-31).
+
+pub(crate) mod backups;
 
 use std::io::Write;
 
@@ -237,13 +243,21 @@ fn carry(ctx: &Context, asked: &Asked, stderr: &mut dyn Write) -> Result<String,
     }
     let tombstones: Vec<String> = done.tombstones.iter().map(ToString::to_string).collect();
 
+    let backups = backups::recorded(ctx);
+
     Ok(if asked.as_json {
-        json!({"purged": done.erased, "ranges": ranges, "act": act_at,
+        let mut out = json!({"purged": done.erased, "ranges": ranges, "act": act_at,
                "tombstones": tombstones, "kept": selection.kept.len(),
-               "undated": selection.undated})
-        .to_string()
+               "undated": selection.undated});
+        backups.add_to(&mut out);
+        out.to_string()
     } else {
-        said(done.erased, &ranges, &tombstones, &selection)
+        let mut out = said(done.erased, &ranges, &tombstones, &selection);
+        if let Some(listed) = backups.said() {
+            out.push('\n');
+            out.push_str(&listed);
+        }
+        out
     })
 }
 
@@ -418,15 +432,19 @@ fn describe(refusals: &[Refusal], limit: usize) -> String {
     lines.join("\n")
 }
 
-/// Finishes a purge a crash or a busy log cut short, when `store`
+/// Finishes a purge a crash or a busy log cut short, listing on
+/// `stderr` the backups it leaves, when `store`
 /// holds one (ADM-07, SEC-14): the next purge, ingest or rebuild does
 /// it; verify only reports it. The transcript sources a purge could not
 /// confirm, and whose command failed or was killed before it audited
 /// them, are audited and counted here, whether or not the steps finish
 /// (SEC-31). A step that still cannot finish is audited and counted
 /// (I6), and never stops the command that found it (I9).
-pub(crate) fn finish(ctx: &Context, store: &mut Store) {
+pub(crate) fn finish(ctx: &Context, store: &mut Store, stderr: &mut dyn Write) {
     let done = store.finish_purge();
+    if !matches!(&done, Ok(done) if done.nothing) {
+        backups::warn(ctx, stderr);
+    }
     crate::logged("finish a purge", done.as_ref());
     audit_unconfirmed(ctx, store);
     if left_over(&done) {
@@ -516,6 +534,7 @@ fn residue(ctx: &Context, stderr: &mut dyn Write) -> u8 {
         stderr,
         "parinn purge: pending, not finished: residue remains (payload files, search postings, or free pages the store could not yet vacuum); the next parinn purge, parinn ingest or parinn rebuild finishes it"
     );
+    backups::warn(ctx, stderr);
 
     EXIT_FAILURE
 }

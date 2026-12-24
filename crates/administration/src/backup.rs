@@ -58,6 +58,7 @@ pub fn destination(home: &Home, dest: &Path) -> Result<PathBuf, DestinationError
         path: dest.to_path_buf(),
         source,
     };
+    #[cfg_attr(not(unix), expect(unused_mut, reason = "only Unix sets a mode"))]
     let mut builder = fs::DirBuilder::new();
     #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);

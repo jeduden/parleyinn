@@ -475,7 +475,8 @@ fn a_backup_entry_names_its_destination_and_feeds_no_counter() {
     assert_eq!(e.kind, BACKUP);
     assert_eq!(e.counter, None);
     assert_eq!(e.operation, "backup create");
-    assert_eq!(e.detail, "backup written to /mnt/backups/home one");
+    assert_eq!(e.detail, "backup started at /mnt/backups/home one");
+    assert_eq!(e.backup_destination(), Some("/mnt/backups/home one"));
     assert_eq!(Entry::parse(&e.line().unwrap()), Ok(e));
 }
 
@@ -484,8 +485,20 @@ fn a_backup_destination_no_line_should_hold_is_replaced_by_a_fixed_phrase() {
     for destination in ["", "/a\nb", "/\u{1b}[2J", &"a".repeat(4097)] {
         let e = Entry::next(&Occurrence::BackedUp { destination }, 1, 5, Digest::ZERO).unwrap();
 
-        assert_eq!(e.detail, "backup written to a path an entry does not hold");
+        assert_eq!(e.detail, "backup started at a path an entry does not hold");
     }
+}
+
+#[test]
+fn only_a_backup_entry_gives_a_destination() {
+    let act = Occurrence::PrincipalAct {
+        operation: "pin",
+        detail: "backup started at /not one",
+    };
+
+    let e = Entry::next(&act, 1, 5, Digest::ZERO).unwrap();
+
+    assert_eq!(e.backup_destination(), None);
 }
 
 #[test]

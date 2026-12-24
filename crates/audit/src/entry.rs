@@ -475,7 +475,8 @@ pub enum Occurrence<'a> {
         operation: &'static str,
         detail: &'static str,
     },
-    /// A backup of the home was written to `destination`, which a purge
+    /// A backup of the home is about to be written to `destination`,
+    /// recorded first so that none goes unrecorded, which a purge
     /// lists as a copy it did not erase (ADM-06, SEC-31); it feeds no
     /// counter, as nothing degraded. The path is the person's own,
     /// redacted by the caller.
@@ -507,6 +508,9 @@ pub const INJECTION: &str = "injection";
 /// The kind of an entry recording a backup.
 pub const BACKUP: &str = "backup";
 
+/// What a backup entry's detail says before its destination.
+const BACKUP_AT: &str = "backup started at ";
+
 /// The kind of an entry noting a purge.
 pub const PURGE: &str = "purge";
 
@@ -537,7 +541,7 @@ fn backed_up(path: &str) -> String {
         "a path an entry does not hold"
     };
 
-    format!("backup written to {shown}")
+    format!("{BACKUP_AT}{shown}")
 }
 
 /// `key` as an entry may hold it: as it is when it holds only the
@@ -664,6 +668,15 @@ impl Entry {
         entry.hash = entry.digest()?;
 
         Ok(entry)
+    }
+
+    /// The destination a backup entry holds, as its detail shows it;
+    /// none for an entry of another kind.
+    #[must_use]
+    pub fn backup_destination(&self) -> Option<&str> {
+        (self.kind == BACKUP)
+            .then(|| self.detail.strip_prefix(BACKUP_AT))
+            .flatten()
     }
 
     /// Its line: the canonical encoding of its fields, its hash among

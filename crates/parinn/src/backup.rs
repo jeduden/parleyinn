@@ -2,10 +2,14 @@
 //! search index, the payloads and the audit log with its chain into a
 //! new directory, with no key of the node's (SEC-10), then checks the
 //! copy as `parinn verify` checks a record. It records no principal act
-//! (§9.5), only an audit entry naming the copy, which a purge has to
-//! list (SEC-31); a copy whose entry cannot be written is removed.
-//! Every failure is audited and counted (I6).
+//! (§9.5), only an audit entry naming the copy, written before the copy
+//! is, so that a purge lists every backup (SEC-31): none is written when
+//! the entry cannot be, or when the redaction patterns its path needs
+//! are unknown. A backup that fails is removed; its entry stays. Every
+//! failure is audited and counted (I6).
 
+use std::error::Error;
+use std::fmt;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -13,18 +17,76 @@ use std::path::{Path, PathBuf};
 use administration::backup;
 use administration::home::Home;
 use administration::node::verifying_key;
-use administration::verify::Report;
+use administration::verify::{Report, VerifyError};
+use audit::AuditError;
 use audit::entry::{Counter, Kind, Occurrence};
 use audit::log::Log;
 use key::signing::PublicKey;
 use serde_json::json;
-use store::Store;
+use store::{Store, StoreError};
 
 use crate::{
     Context, EXIT_INTEGRITY, EXIT_USAGE, LogSettings, failed, log_redactor, store_failed, written,
 };
 
 const OP: &str = "backup create";
+
+/// Why a backup was not written, or does not pass verify.
+#[derive(Debug)]
+enum Failure {
+    /// The redaction patterns the destination's path needs are unknown.
+    Patterns(String),
+    /// The audit log took no entry for the backup.
+    Unrecorded(Box<dyn Error>),
+    Store(StoreError),
+    Audit(AuditError),
+    Verify(VerifyError),
+}
+
+impl fmt::Display for Failure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Patterns(why) => write!(f, "{why}, so no backup is written"),
+            Self::Unrecorded(e) => write!(
+                f,
+                "the audit log took no entry for the backup, so none is written: {e}"
+            ),
+            Self::Store(e) => e.fmt(f),
+            Self::Audit(e) => e.fmt(f),
+            Self::Verify(e) => e.fmt(f),
+        }
+    }
+}
+
+impl Error for Failure {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Patterns(_) => None,
+            Self::Unrecorded(e) => Some(e.as_ref()),
+            Self::Store(e) => Some(e),
+            Self::Audit(e) => Some(e),
+            Self::Verify(e) => Some(e),
+        }
+    }
+}
+
+impl From<StoreError> for Failure {
+    fn from(e: StoreError) -> Self {
+        Self::Store(e)
+    }
+}
+
+impl From<AuditError> for Failure {
+    fn from(e: AuditError) -> Self {
+        Self::Audit(e)
+    }
+}
+
+impl From<VerifyError> for Failure {
+    fn from(e: VerifyError) -> Self {
+        Self::Verify(e)
+    }
+}
 
 /// What a command line asked for.
 #[derive(Debug, PartialEq, Eq)]
@@ -88,7 +150,7 @@ fn create(ctx: &Context, asked: &Asked, stdout: &mut dyn Write, stderr: &mut dyn
             return failed(OP, &e, stderr);
         }
     };
-    if let Err(why) = copy(&home, &store, &dest).and_then(|()| noted(ctx, &home, &dest)) {
+    if let Err(why) = noted(ctx, &home, &dest).and_then(|()| copy(&home, &store, &dest)) {
         count(ctx, Kind::Failed, "the backup could not be written", stderr);
         remove(&dest, stderr);
         return failed(OP, &why, stderr);
@@ -131,42 +193,36 @@ fn source(ctx: &Context, stderr: &mut dyn Write) -> Result<(Home, Store, PublicK
     }
 }
 
-/// Writes the store and then the audit log into `dest`.
-fn copy(home: &Home, store: &Store, dest: &Path) -> Result<(), String> {
-    store.copy_to(dest).map_err(|e| e.to_string())?;
-
-    Log::new(home.audit())
-        .copy_to(&dest.join("audit"))
-        .map_err(|e| e.to_string())
+/// Writes the store into `dest`, and the audit log while the store's
+/// write lock is still held.
+fn copy(home: &Home, store: &Store, dest: &Path) -> Result<(), Failure> {
+    store.copy_to(dest, || {
+        Ok(Log::new(home.audit()).copy_to(&dest.join("audit"))?)
+    })
 }
 
-/// Records in the audit log that `dest` holds a backup, its path
+/// Records in the audit log that `dest` is to hold a backup, its path
 /// redacted as a log line is (SEC-08).
-fn noted(ctx: &Context, home: &Home, dest: &Path) -> Result<(), String> {
+fn noted(ctx: &Context, home: &Home, dest: &Path) -> Result<(), Failure> {
     let settings = LogSettings {
         managed: ctx.managed_policy.clone(),
         os_user: ctx.os_user,
     };
-    let path = dest.display().to_string();
-    // With the redaction patterns unknown the path is not written.
-    let shown = log_redactor(home, &settings)
-        .map(|r| r.redact_text(&path).text)
-        .unwrap_or_default();
+    let redactor = log_redactor(home, &settings).map_err(Failure::Patterns)?;
+    let shown = redactor.redact_text(&dest.display().to_string()).text;
 
     ctx.audit(&Occurrence::BackedUp {
         destination: &shown,
     })
     .map(drop)
-    .map_err(|e| format!("the audit log took no entry for the backup, so it is removed: {e}"))
+    .map_err(Failure::Unrecorded)
 }
 
 /// Verifies the copy at `dest`: its record, its derived artifacts and
 /// its audit log's chain.
-fn checked(dest: &Path, key: &PublicKey) -> Result<Report, String> {
-    let report = backup::check(dest, key).map_err(|e| e.to_string())?;
-    Log::new(dest.join("audit"))
-        .verify()
-        .map_err(|e| e.to_string())?;
+fn checked(dest: &Path, key: &PublicKey) -> Result<Report, Failure> {
+    let report = backup::check(dest, key)?;
+    Log::new(dest.join("audit")).verify()?;
 
     Ok(report)
 }

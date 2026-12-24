@@ -20,7 +20,9 @@ fn copied(dir: &TempDir) -> (Home, PathBuf, PublicKey) {
     let mut store = Store::open(&home.store()).unwrap();
     let node = Node::open(&home, &mut store, &mut OsEntropy).unwrap();
     let dest = destination(&home, &dir.path().join("copy")).unwrap();
-    store.copy_to(&dest).unwrap();
+    store
+        .copy_to(&dest, || Ok::<(), store::StoreError>(()))
+        .unwrap();
 
     (home, dest, node.device().public())
 }

@@ -26,13 +26,28 @@ impl Store {
     /// these files yet: `store.db`, the search index and each payload
     /// an event names, readable only by their owner. A payload that is
     /// missing here is missing there, which `parinn verify` reports on
-    /// the copy as on the store.
+    /// the copy as on the store. `meanwhile` then runs while writers
+    /// still wait, for what has to be copied as of the same moment.
     ///
     /// # Errors
     ///
     /// Fails while a purge is pending, when another process keeps the
-    /// store locked past the wait, or when a file cannot be written.
-    pub fn copy_to(&self, dir: &Path) -> Result<(), StoreError> {
+    /// store locked past the wait, when a file cannot be written, or
+    /// when `meanwhile` fails.
+    pub fn copy_to<E: From<StoreError>>(
+        &self,
+        dir: &Path,
+        meanwhile: impl FnOnce() -> Result<(), E>,
+    ) -> Result<(), E> {
+        let lock = self.copy_under_lock(dir)?;
+        meanwhile()?;
+
+        Ok(lock.execute_batch("ROLLBACK").map_err(StoreError::from)?)
+    }
+
+    /// Copies the store into `dir`, returning the connection that still
+    /// holds the write lock.
+    fn copy_under_lock(&self, dir: &Path) -> Result<Connection, StoreError> {
         // Writers wait for this second connection's write lock, so the
         // store, the index and the payloads are of one moment.
         let lock = Connection::open(self.conn.path().unwrap_or_default())?;
@@ -48,7 +63,7 @@ impl Store {
         }
         self.copy_payloads(&store, &dir.join("payloads"))?;
 
-        Ok(lock.execute_batch("ROLLBACK")?)
+        Ok(lock)
     }
 
     /// Writes the database `schema` afresh into `file`, readable only

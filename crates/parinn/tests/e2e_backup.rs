@@ -1,7 +1,8 @@
-//! A backup the built core writes (ADM-06, SEC-10): it passes `parinn
-//! verify`'s check and its audit chain, holds every event the home
-//! holds, identically, and none of the node's keys, in an isolated home,
-//! every start confined (ENG-12).
+//! A backup the built core writes (ADM-06, SEC-10): `backup create`
+//! succeeds, which it does only once the copy passes verify; the copy's
+//! audit chain verifies, its store holds every event identically with as
+//! many payloads, and no file of it holds one of the node's keys, in an
+//! isolated home, every start confined (ENG-12).
 
 #![allow(
     clippy::unwrap_used,

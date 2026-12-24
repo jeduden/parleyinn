@@ -87,7 +87,7 @@ fn a_backup_is_written_verified_and_named_in_the_audit_log() {
     );
     let last = entries(&p).pop().unwrap();
     assert_eq!((last.kind.as_str(), last.counter), (BACKUP, None));
-    assert_eq!(last.detail, format!("backup written to {}", dest.display()));
+    assert_eq!(last.detail, format!("backup started at {}", dest.display()));
     assert!(Log::new(dest.join("audit")).verify().is_ok());
 }
 
@@ -139,7 +139,11 @@ fn a_store_with_no_record_has_nothing_to_back_up() {
         "keys",
     ] {
         let path = home.join(name);
-        let _ = fs::remove_file(&path).or_else(|_| fs::remove_dir_all(&path));
+        if path.is_dir() {
+            fs::remove_dir_all(&path).unwrap();
+        } else if path.exists() {
+            fs::remove_file(&path).unwrap();
+        }
     }
     Store::open(&home.join("store.db")).unwrap();
 
@@ -227,14 +231,72 @@ fn removing_what_is_not_there_is_said() {
 fn a_failure_the_audit_log_cannot_take_is_said() {
     use std::os::unix::fs::PermissionsExt;
     let p = recorded();
-    let _ = fs::remove_dir_all(p.parinn_home().join("audit"));
     let log = p.parinn_home().join("audit");
+    if log.exists() {
+        fs::remove_dir_all(&log).unwrap();
+    }
     fs::write(&log, "no directory").unwrap();
     fs::set_permissions(&log, fs::Permissions::from_mode(0o600)).unwrap();
-    fs::write(target(&p), "mine").unwrap();
 
     let (code, _, err) = create_in(&p, &target(&p), &[]);
 
     assert_eq!(code, EXIT_FAILURE);
     assert!(err.contains("audit the failure"), "{err}");
+    assert!(err.contains("took no entry for the backup"), "{err}");
+    assert!(!target(&p).exists());
+}
+
+#[test]
+fn unknown_redaction_patterns_fail_the_backup_and_record_no_destination() {
+    let p = recorded();
+    let configuration = p.parinn_home().join("config.toml");
+    fs::write(&configuration, "not toml [").unwrap();
+    #[cfg(unix)]
+    crate::tests::set_mode(&configuration, 0o600);
+
+    let (code, _, err) = create_in(&p, &target(&p), &[]);
+
+    assert_eq!(code, EXIT_FAILURE, "{err}");
+    assert!(err.contains("redaction patterns are unknown"), "{err}");
+    assert_eq!(failures(&p), ["the backup could not be written"]);
+    assert!(entries(&p).iter().all(|e| e.kind != BACKUP));
+    assert!(!target(&p).exists());
+}
+
+#[test]
+fn a_backup_that_fails_after_its_entry_stays_recorded() {
+    let p = recorded();
+    let db = rusqlite::Connection::open(p.parinn_home().join("store.db")).unwrap();
+    db.execute_batch(
+        "CREATE TABLE IF NOT EXISTS purge_journal (id INTEGER PRIMARY KEY,
+             kind TEXT NOT NULL, target TEXT NOT NULL, UNIQUE (kind, target)) STRICT;
+         INSERT INTO purge_journal (kind, target) VALUES ('payload', 'x')",
+    )
+    .unwrap();
+
+    create_in(&p, &target(&p), &[]);
+
+    assert!(entries(&p).iter().any(|e| e.kind == BACKUP));
+}
+
+#[test]
+fn a_failure_keeps_its_cause() {
+    use std::error::Error as _;
+
+    let failure = Failure::from(store::StoreError::PurgePending);
+
+    assert!(failure.source().is_some());
+    assert_eq!(
+        failure.to_string(),
+        store::StoreError::PurgePending.to_string()
+    );
+    let audit = Failure::from(audit::AuditError::Busy { path: "a".into() });
+    assert!(audit.source().is_some());
+    assert_eq!(audit.to_string(), audit.source().unwrap().to_string());
+    let verify = Failure::from(VerifyError::from(store::StoreError::PurgePending));
+    assert!(verify.source().is_some());
+    assert_eq!(verify.to_string(), verify.source().unwrap().to_string());
+    let unrecorded = Failure::Unrecorded("full".into());
+    assert!(unrecorded.source().is_some());
+    assert!(Failure::Patterns("unknown".into()).source().is_none());
 }

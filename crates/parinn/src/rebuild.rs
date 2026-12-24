@@ -61,7 +61,7 @@ fn counts(ctx: &Context, stderr: &mut dyn Write) -> Result<(usize, usize, u64), 
         )));
     }
     let mut store = Store::open(&home.store())?;
-    crate::purge::finish(ctx, &mut store);
+    crate::purge::finish(ctx, &mut store, stderr);
     // Refused again, audited, and left out of what is derived; a rebuild
     // appends no
     // segment refusal event (REC-21, I10).

@@ -209,6 +209,7 @@ fn a_failure_to_apply_the_policies_is_audited_and_counted_and_stops_nothing() {
             &node,
             &in_force.resolved.settings,
             &mut Dry,
+            &mut Vec::new(),
         );
     });
 
@@ -234,6 +235,7 @@ fn a_failure_to_apply_the_policies_still_audits_the_sources_a_purge_could_not_co
             &node,
             &in_force.resolved.settings,
             &mut Dry,
+            &mut Vec::new(),
         );
     });
 
@@ -265,6 +267,7 @@ fn a_range_the_purge_refuses_is_counted_and_never_erased() {
             &node,
             &in_force.resolved.settings,
             &mut OsEntropy,
+            &mut Vec::new(),
         );
     });
 
@@ -329,6 +332,7 @@ fn a_store_that_would_not_open_is_audited_as_a_retention_failure() {
             Err("the store is gone".to_owned()),
             &none,
             &mut OsEntropy,
+            &mut Vec::new(),
         );
     });
 

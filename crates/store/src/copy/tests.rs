@@ -24,6 +24,11 @@ fn event(text: &str) -> NewEvent {
     }
 }
 
+/// Nothing to do while the store is locked.
+fn meanwhile() -> Result<(), StoreError> {
+    Ok(())
+}
+
 /// A store holding a small event and one kept as a payload, and an
 /// empty directory to copy it into.
 fn filled(dir: &TempDir) -> (Store, PathBuf) {
@@ -53,7 +58,7 @@ fn a_copy_holds_every_event_and_payload_of_the_store() {
     let (store, dest) = filled(&dir);
     fs::write(dir.path().join("payloads/.tmp-orphan"), "cut short").unwrap();
 
-    store.copy_to(&dest).unwrap();
+    store.copy_to(&dest, meanwhile).unwrap();
 
     let copy = Store::open_read_only(&dest.join("store.db")).unwrap();
     assert_eq!(copy.log(writer()).unwrap(), store.log(writer()).unwrap());
@@ -73,7 +78,7 @@ fn every_file_of_a_copy_is_readable_only_by_its_owner() {
     let dir = TempDir::new().unwrap();
     let (store, dest) = filled(&dir);
 
-    store.copy_to(&dest).unwrap();
+    store.copy_to(&dest, meanwhile).unwrap();
 
     let payload = dest.join("payloads").join(&payloads_in(&dest)[0]);
     for file in [
@@ -92,7 +97,7 @@ fn a_payload_missing_from_the_store_is_missing_from_the_copy() {
     let (store, dest) = filled(&dir);
     fs::remove_dir_all(dir.path().join("payloads")).unwrap();
 
-    store.copy_to(&dest).unwrap();
+    store.copy_to(&dest, meanwhile).unwrap();
 
     assert!(!dest.join("payloads").exists());
 }
@@ -106,7 +111,7 @@ fn a_payload_that_cannot_be_read_fails_the_copy() {
     fs::remove_file(&path).unwrap();
     fs::create_dir(&path).unwrap();
 
-    let e = store.copy_to(&dest).unwrap_err();
+    let e = store.copy_to(&dest, meanwhile).unwrap_err();
 
     assert!(matches!(e, StoreError::Io(_)), "{e}");
 }
@@ -124,7 +129,7 @@ fn a_store_with_a_pending_purge_is_not_copied() {
         )
         .unwrap();
 
-    let e = store.copy_to(&dest).unwrap_err();
+    let e = store.copy_to(&dest, meanwhile).unwrap_err();
 
     assert!(matches!(e, StoreError::PurgePending), "{e}");
     assert_eq!(
@@ -138,9 +143,9 @@ fn a_store_with_a_pending_purge_is_not_copied() {
 fn a_copy_over_an_earlier_one_is_refused() {
     let dir = TempDir::new().unwrap();
     let (store, dest) = filled(&dir);
-    store.copy_to(&dest).unwrap();
+    store.copy_to(&dest, meanwhile).unwrap();
 
-    let e = store.copy_to(&dest).unwrap_err();
+    let e = store.copy_to(&dest, meanwhile).unwrap_err();
 
     assert!(matches!(e, StoreError::Sqlite(_)), "{e}");
 }
@@ -153,8 +158,25 @@ fn a_store_opened_with_no_search_index_is_copied_without_one() {
     fs::remove_file(dir.path().join(search_index::FILE)).unwrap();
     let store = Store::open_read_only(&dir.path().join("store.db")).unwrap();
 
-    store.copy_to(&dest).unwrap();
+    store.copy_to(&dest, meanwhile).unwrap();
 
     assert!(dest.join("store.db").exists());
     assert!(!dest.join(search_index::FILE).exists());
+}
+
+#[test]
+fn writers_wait_while_the_caller_copies_what_goes_with_the_store() {
+    let dir = TempDir::new().unwrap();
+    let (store, dest) = filled(&dir);
+    let other = rusqlite::Connection::open(dir.path().join("store.db")).unwrap();
+
+    let e = store
+        .copy_to(&dest, || {
+            assert!(other.execute_batch("BEGIN IMMEDIATE").is_err());
+            Err(StoreError::PurgePending)
+        })
+        .unwrap_err();
+
+    assert!(matches!(e, StoreError::PurgePending), "{e}");
+    other.execute_batch("BEGIN IMMEDIATE; ROLLBACK").unwrap();
 }
