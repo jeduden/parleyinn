@@ -56,7 +56,8 @@ pub enum Counter {
     HookRejected,
     HookPanicked,
     McpPanicked,
-    /// A settings layer failed validation (ADM-04).
+    /// A settings layer failed validation, or the accepted configuration
+    /// could not be read (ADM-04, I6).
     SettingsLayerInvalid,
     /// A repository configuration key that does more than tighten was
     /// ignored (SEC-11).
@@ -207,6 +208,9 @@ pub enum Counter {
     /// The search index leaves out the events of a writer from seq 2^28
     /// on (REC-11, I6).
     SearchIndexSeqBeyondLimit,
+    /// A backup could not be written, or what was written does not pass
+    /// `parinn verify` (ADM-06, I6).
+    BackupFailed,
     /// A history held two different events at one (writer, seq): the
     /// later head was refused, the first kept (PEER-10, REC-21).
     ForkConflict,
@@ -411,6 +415,7 @@ impl Counter {
             Self::DigestRefused => "digest_refused",
             Self::StoreFormatRefused => "store_format_refused",
             Self::SegmentRefused => "segment_refused",
+            Self::BackupFailed => "backup_failed",
             Self::ResultReceiptRefused => "result_receipt_refused",
             Self::ResultReceiptGap => "result_receipt_gap",
             Self::ResultReceiptNotReused => "result_receipt_not_reused",
@@ -425,9 +430,9 @@ impl Counter {
     }
 }
 
-/// What one entry reports. Every field is text ParleyInn ships, or a
-/// settings key's name, so no record content or secret can reach the
-/// log.
+/// What one entry reports. Every field is text ParleyInn ships, a
+/// settings key's name or a backup's destination, so no record content
+/// or secret can reach the log.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Occurrence<'a> {
     Degraded {
@@ -474,6 +479,17 @@ pub enum Occurrence<'a> {
         operation: &'static str,
         detail: &'static str,
     },
+    /// A backup of the home is about to be written to `destination`,
+    /// recorded first so that none goes unrecorded, which a purge
+    /// lists as a copy it did not erase (ADM-06, SEC-31); it feeds no
+    /// counter, as nothing degraded. The path is the principal's own; the
+    /// caller refuses one redaction changes or [`holds_path`] does not
+    /// take.
+    BackupStarted { destination: &'a str },
+    /// A backup that failed was removed from `destination` again, so a
+    /// purge no longer lists it; its failure has an entry of its own,
+    /// which feeds the counter.
+    BackupRemoved { destination: &'a str },
     /// A purge erased the content of the range `scope`, for `reason`,
     /// `by` the principal act or retention policy `behind` it; a
     /// retention policy's purge feeds `counter` (ADM-07, SEC-22). The
@@ -499,6 +515,14 @@ pub const RECALL_EXTENDED: &str = "recall_extended";
 /// The kind of an entry noting an injected restore block.
 pub const INJECTION: &str = "injection";
 
+/// The kind of an entry recording a backup, or that a failed one was
+/// removed.
+pub const BACKUP: &str = "backup";
+
+/// What a backup entry's detail says before the destination.
+const BACKUP_STARTED: &str = "backup started at ";
+const BACKUP_REMOVED: &str = "failed backup removed from ";
+
 /// The kind of an entry noting a purge.
 pub const PURGE: &str = "purge";
 
@@ -517,6 +541,29 @@ fn selecting(scope: &str) -> String {
     };
 
     format!(", selected by {scope}")
+}
+
+/// Whether a backup entry holds the destination `path` as it is: a line
+/// of at most 4096 bytes. An entry shows a fixed phrase in place of any
+/// other, which names no backup a person could find.
+#[must_use]
+pub fn holds_path(path: &str) -> bool {
+    !path.is_empty() && path.len() <= 4096 && !path.chars().any(char::is_control)
+}
+
+/// A backup entry's kind, no counter, its operation and its detail,
+/// which says `said` of the destination `path`.
+fn backup_fields(
+    said: &str,
+    path: &str,
+) -> (&'static str, Option<&'static str>, &'static str, String) {
+    let shown = if holds_path(path) {
+        path
+    } else {
+        "a path an entry does not hold"
+    };
+
+    (BACKUP, None, "backup create", format!("{said}{shown}"))
 }
 
 /// `key` as an entry may hold it: as it is when it holds only the
@@ -608,6 +655,8 @@ impl Entry {
             Occurrence::Injected { operation, detail } => {
                 (INJECTION, None, operation, detail.to_owned())
             }
+            Occurrence::BackupStarted { destination } => backup_fields(BACKUP_STARTED, destination),
+            Occurrence::BackupRemoved { destination } => backup_fields(BACKUP_REMOVED, destination),
             Occurrence::Purged {
                 scope,
                 reason,
@@ -640,6 +689,27 @@ impl Entry {
         entry.hash = entry.digest()?;
 
         Ok(entry)
+    }
+
+    /// The destination of the backup this entry records as started;
+    /// none for any other entry.
+    #[must_use]
+    pub fn started_backup(&self) -> Option<&str> {
+        self.backup(BACKUP_STARTED)
+    }
+
+    /// The destination this entry records a failed backup as removed
+    /// from; none for any other entry.
+    #[must_use]
+    pub fn removed_backup(&self) -> Option<&str> {
+        self.backup(BACKUP_REMOVED)
+    }
+
+    /// The destination a backup entry's detail names after `said`.
+    fn backup(&self, said: &str) -> Option<&str> {
+        (self.kind == BACKUP)
+            .then(|| self.detail.strip_prefix(said))
+            .flatten()
     }
 
     /// Its line: the canonical encoding of its fields, its hash among

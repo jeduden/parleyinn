@@ -6,6 +6,8 @@
 //! set and its encoding in `meta` (§8.3), and refuses a store of a
 //! newer or older version before anything in it changes (ADM-05).
 //!
+//! - [`Store::copy_to`]: a consistent copy of the store for a backup
+//!   (ADM-06).
 //! - [`payload`]: content above the payload threshold, kept in the
 //!   payload store beside `store.db` (REC-09).
 //! - [`hook`]: the hook observations and prompt commitments the hook
@@ -18,6 +20,7 @@
 //! - [`index`]: the search index over event text, kept in the append
 //!   transaction and searched under a deadline (REC-11, RCL-02).
 
+mod copy;
 pub mod hook;
 mod index_and_seats;
 mod integrity;
@@ -182,6 +185,9 @@ pub enum StoreError {
     /// are recorded already: the append is refused whole, for the caller
     /// to read the source again (REC-06, REC-13).
     PositionMoved { source: i64 },
+    /// A purge has steps still to finish, so a copy made now could hold
+    /// what it erases (SEC-31).
+    PurgePending,
     /// The store has no search index: one a parinn that never wrote to
     /// it made.
     NoIndex,
@@ -248,6 +254,9 @@ impl fmt::Display for StoreError {
                 f,
                 "another ingest moved the ingest position of transcript source {source} first"
             ),
+            Self::PurgePending => {
+                f.write_str("a purge is pending: run parinn rebuild to finish it")
+            }
             Self::NoIndex => f.write_str("the store has no search index: open it for writing once"),
             Self::Cancelled => f.write_str("the search ran past its deadline and was cancelled"),
         }
@@ -370,7 +379,7 @@ impl Store {
         store.conn.pragma_update(None, "journal_mode", "WAL")?;
         store.conn.pragma_update(None, "synchronous", "FULL")?;
         store.migrate()?;
-        store.attach_index(true)?;
+        store.attach_index(path, true)?;
         store.ensure_index()?;
 
         Ok(store)
@@ -406,22 +415,18 @@ impl Store {
             return Ok(None);
         }
         store.check_format()?;
-        store.attach_index(false)?;
+        store.attach_index(path, false)?;
 
         Ok(Some(store))
     }
 
-    /// Attaches the search index's file, beside the store's: a writer
-    /// makes it, readable only by its owner, where it is missing; a
-    /// reader attaches the one there is (SEC-02).
-    fn attach_index(&self, writable: bool) -> Result<(), StoreError> {
-        let path = self
-            .conn
-            .path()
-            .map(Path::new)
-            .and_then(Path::parent)
-            .unwrap_or_else(|| Path::new("."))
-            .join(search_index::FILE);
+    /// Attaches the search index's file, beside the `store.db` at `store`,
+    /// the path it was opened with, as `rusqlite` gives none back that is
+    /// not UTF-8 (I8): an opener that writes makes it, readable only by its
+    /// owner, where it is missing; a reader attaches the one there is
+    /// (SEC-02).
+    fn attach_index(&self, store: &Path, writable: bool) -> Result<(), StoreError> {
+        let path = store.with_file_name(search_index::FILE);
         if writable {
             create_owner_only(&path)?;
         } else if !path.exists() {
@@ -496,13 +501,7 @@ impl Store {
     /// This store, its payloads written and read through `disk`.
     #[must_use]
     pub fn with_disk(mut self, disk: Box<dyn Disk>) -> Self {
-        let dir = self
-            .conn
-            .path()
-            .and_then(|p| Path::new(p).parent())
-            .unwrap_or_else(|| Path::new("."))
-            .join("payloads");
-        self.payloads = Payloads::new(dir, disk);
+        self.payloads.disk = disk;
         self
     }
 

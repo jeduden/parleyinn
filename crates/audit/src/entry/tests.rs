@@ -171,6 +171,7 @@ fn each_counter_of_the_mcp_server_has_its_name() {
             "search_index_seq_beyond_limit",
         ),
         (Counter::ForkConflict, "fork_conflict"),
+        (Counter::BackupFailed, "backup_failed"),
         (
             Counter::SearchIndexGapLookupFailed,
             "search_index_gap_lookup_failed",
@@ -462,6 +463,68 @@ fn a_purge_entry_never_holds_text_no_range_or_policy_could_spell() {
         e.detail,
         "purge of a key no settings key spells (purged) by principal act a key no settings key spells"
     );
+}
+
+#[test]
+fn a_backup_entry_names_its_destination_and_feeds_no_counter() {
+    let made = Occurrence::BackupStarted {
+        destination: "/mnt/backups/home one",
+    };
+
+    let e = Entry::next(&made, 4, 5, Digest::ZERO).unwrap();
+
+    assert_eq!(e.kind, BACKUP);
+    assert_eq!(e.counter, None);
+    assert_eq!(e.operation, "backup create");
+    assert_eq!(e.detail, "backup started at /mnt/backups/home one");
+    assert_eq!(e.started_backup(), Some("/mnt/backups/home one"));
+    assert_eq!(e.removed_backup(), None);
+    assert_eq!(Entry::parse(&e.line().unwrap()), Ok(e));
+}
+
+#[test]
+fn the_entry_of_a_removed_backup_names_where_it_was() {
+    let gone = Occurrence::BackupRemoved {
+        destination: "/mnt/backups/home one",
+    };
+
+    let e = Entry::next(&gone, 4, 5, Digest::ZERO).unwrap();
+
+    assert_eq!((e.kind.as_str(), &e.counter), (BACKUP, &None));
+    assert_eq!(e.detail, "failed backup removed from /mnt/backups/home one");
+    assert_eq!(e.removed_backup(), Some("/mnt/backups/home one"));
+    assert_eq!(e.started_backup(), None);
+    assert_eq!(Entry::parse(&e.line().unwrap()), Ok(e));
+}
+
+#[test]
+fn a_backup_path_no_line_should_hold_is_replaced_by_a_fixed_phrase() {
+    assert!(holds_path(&"a".repeat(4096)));
+    for destination in ["", "/a\nb", "/\u{1b}[2J", &"a".repeat(4097)] {
+        assert!(!holds_path(destination));
+        let made = Occurrence::BackupStarted { destination };
+
+        let e = Entry::next(&made, 1, 5, Digest::ZERO).unwrap();
+
+        assert_eq!(e.detail, "backup started at a path an entry does not hold");
+    }
+}
+
+#[test]
+fn only_a_backup_entry_gives_a_destination() {
+    for detail in [
+        "backup started at /not one",
+        "failed backup removed from /not one",
+    ] {
+        let act = Occurrence::PrincipalAct {
+            operation: "pin",
+            detail,
+        };
+
+        let e = Entry::next(&act, 1, 5, Digest::ZERO).unwrap();
+
+        assert_eq!((e.started_backup(), e.removed_backup()), (None, None));
+    }
 }
 
 #[test]
