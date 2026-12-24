@@ -291,7 +291,8 @@ pub fn run_nested_hook(w: &mut World, hook: &str, input: &Value) -> Result<(), S
     answered_empty(w)
 }
 
-/// Runs the hook handler `hook` on `input` below the stand-in `harness`.
+/// Runs the hook handler `hook` on `input` below the stand-in `harness`,
+/// with the hook budget every scenario's gets, which `environment` sets.
 fn run_below(w: &mut World, harness: &Path, hook: &str, input: &Value) -> Result<(), String> {
     let input = input.to_string();
 
