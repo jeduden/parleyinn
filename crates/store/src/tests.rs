@@ -874,6 +874,8 @@ fn a_payload_goes_through_the_store_s_disk() {
     assert_eq!(*count.0.lock().unwrap(), 1);
 }
 
+#[cfg(target_os = "linux")]
+mod path_not_utf_8;
 mod segments_and_forks;
 
 #[test]
