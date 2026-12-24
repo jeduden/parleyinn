@@ -188,9 +188,9 @@ fn a_search_scoped_to_a_run_with_no_writer_returns_nothing_not_everything() {
     assert_eq!(envelope_of(&narrowed)["items"], json!([]));
 }
 
-/// I6: the seats a run joined with are part of its scope, so a join that
-/// cannot be read refuses each recall in fixed text and is noted with its
-/// cause.
+/// I6: the recall scope `run` reaches the writers of the seats a run
+/// joined with, so a join that cannot be read refuses each recall in fixed
+/// text and is noted with its cause.
 #[test]
 fn a_recall_whose_scope_cannot_be_read_is_a_noted_failure() {
     let mut j = Joining::new();

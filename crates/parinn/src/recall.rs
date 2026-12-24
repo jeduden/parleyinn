@@ -137,9 +137,9 @@ pub(crate) fn audit_notes(ctx: &Context, notes: &[mcp::Note]) {
                     "a recall call was refused: the record could not be read",
                 )
             }
-            mcp::Note::PinCandidateRefused(detail) => refused_candidate(Kind::Rejected, detail),
+            mcp::Note::PinCandidateRefused(detail) => refused_pin_candidate(Kind::Rejected, detail),
             mcp::Note::PinCandidateNotRecorded => {
-                refused_candidate(Kind::Failed, "a pin candidate could not be recorded")
+                refused_pin_candidate(Kind::Failed, "a pin candidate could not be recorded")
             }
             mcp::Note::JoinRefused(detail) => refused_join(Kind::Rejected, detail),
             mcp::Note::JoinNotYet => refused_join(
@@ -174,7 +174,7 @@ fn refused_recall(kind: Kind, tool: &'static str, detail: &'static str) -> Occur
 }
 
 /// A pin candidate not recorded, for `detail` (PIN-02).
-fn refused_candidate(kind: Kind, detail: &'static str) -> Occurrence<'static> {
+fn refused_pin_candidate(kind: Kind, detail: &'static str) -> Occurrence<'static> {
     Occurrence::Degraded {
         kind,
         counter: Counter::PinCandidateRefused,

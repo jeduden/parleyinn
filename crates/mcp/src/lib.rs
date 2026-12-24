@@ -336,7 +336,7 @@ impl Server {
     }
 
     /// The fixed text a refused scope is answered with. A scope the
-    /// server does not serve, or whose seats it cannot read, is noted for
+    /// server does not serve, or cannot read the record for, is noted for
     /// the caller to count and audit (RCL-04, I6).
     fn refusal(&self, tool: &'static str, refused: scope::Refused) -> String {
         match refused {

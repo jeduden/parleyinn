@@ -93,8 +93,8 @@ fn an_ask_for_a_run_this_server_serves_joins_it_at_the_next_poll() {
     assert_eq!(s.joined(), joined, "a run joins a room once");
 }
 
-/// REC-09: the settings decide where each event a join records keeps its
-/// content, and the join reads back from there.
+/// REC-09: the settings decide where each event recorded with a join keeps
+/// its content, and the join reads back from there.
 #[test]
 fn a_join_keeps_to_the_payload_threshold() {
     let mut s = served();
@@ -113,7 +113,7 @@ fn a_join_keeps_to_the_payload_threshold() {
     ] {
         let (found, _) = store.recorded_past(from, kind).unwrap();
         let [(address, _)] = found.as_slice() else {
-            panic!("the join recorded one {kind:?}: {found:?}");
+            panic!("one {kind:?} is recorded with the join: {found:?}");
         };
         let event = store.event(*address).unwrap().unwrap();
         assert!(event.payload.is_some(), "{kind:?} is kept inline");

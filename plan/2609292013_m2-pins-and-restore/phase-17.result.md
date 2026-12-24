@@ -18,10 +18,12 @@ summary: >-
   start marker now names. Each refusal, and a wait with no join, is audited and
   counted.
 - The run's MCP server records the join request, the join and the seat's
-  certificate record together (LANE-23). A run's seats derive from the record,
-  and a join no ask covers adds no seat.
+  certificate record together (LANE-23), at the payload threshold the settings
+  set (REC-09). A run's seats derive from the record, and a join no ask covers
+  adds no seat.
 - `room_join_request` gives the seat id, or is refused, audited and counted as
-  `join_refused`. Recall reaches the rooms a run joined (RCL-05).
+  `join_refused`. Recall reaches the rooms a run joined (RCL-05), and is refused
+  and counted when a join cannot be read (I6).
 - A restore block names the run's rooms and holds their pins (PIN-10). After a
   compaction it holds those that qualify for every candidate run, that of a
   subagent ingest has not recorded included, and names and counts the others,
