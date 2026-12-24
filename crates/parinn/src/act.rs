@@ -635,7 +635,8 @@ fn withdraw(ctx: &Context, as_json: bool, stdout: &mut dyn Write, stderr: &mut d
 /// owes, then writes what is owed to the audit log (OPS-07); none while
 /// capture is on already. A cut act needs only the terminal (OWN-12), so
 /// of the acts recorded this reads only those that turn capture off and
-/// on: the lost content of a large one (REC-09) does not keep capture off.
+/// on: the lost content of a large one (REC-09) does not keep capture off,
+/// though that of a tombstone, which may keep such an act, does.
 fn turn_capture_on(ctx: &Context, operation: &'static str) -> Result<Option<Address>, String> {
     let (_, mut store, node) = opened(ctx)?;
     if capture_is_on_in(&store, node.device_writer()).map_err(|e| e.to_string())? {

@@ -6,9 +6,11 @@ use record::id::Address;
 use serde_json::Value;
 use store::Store;
 
+use crate::act::{CAPTURE_OFF, CAPTURE_OFF_KEYLESS, capture_off};
+use crate::settings::tests::ctx_of;
 use crate::tests::unread_acts::{lose_payloads, with_a_large_act};
-use crate::tests::{DEV, Process, audited, recorded};
-use crate::{EXIT_FAILURE, EXIT_OK, EXIT_USAGE};
+use crate::tests::{DEV, Process, audited, recorded, store_sql};
+use crate::{Context, EXIT_FAILURE, EXIT_OK, EXIT_USAGE};
 
 mod noted;
 
@@ -745,6 +747,56 @@ fn a_status_that_fails_still_says_that_capture_is_off() {
             );
         }
     }
+}
+
+/// ADM-02: only a device key that is gone keeps `parinn capture on` from
+/// working for good, never one that does not read now, nor a home that does
+/// not open.
+#[test]
+fn capture_off_names_the_way_back_unless_the_device_key_is_gone() {
+    let p = with_capture_off();
+    let key = p.parinn_home().join("keys/device.key");
+    let said = || capture_off(&ctx_of(&p));
+    assert_eq!(said(), CAPTURE_OFF);
+
+    std::fs::write(&key, "no key").unwrap();
+    assert_eq!(said(), CAPTURE_OFF, "it does not read");
+
+    std::fs::remove_file(&key).unwrap();
+    assert_eq!(said(), CAPTURE_OFF_KEYLESS);
+
+    let no_home = Context {
+        parinn_home: None,
+        home: None,
+        ..ctx_of(&p)
+    };
+    assert_eq!(capture_off(&no_home), CAPTURE_OFF, "no home");
+}
+
+/// I6: a status that fails and cannot read whether capture is on either
+/// says so and counts it.
+#[test]
+fn a_status_that_fails_says_and_counts_that_whether_capture_is_on_does_not_read() {
+    let p = with_capture_off();
+    store_sql(
+        &p,
+        "UPDATE events SET content = CAST(x'ff' AS TEXT) WHERE kind = 'principal_act'",
+    );
+
+    let (code, out, err) = p.invoke(&["status"], &DEV);
+
+    assert_eq!((code, out.as_str()), (EXIT_FAILURE, ""), "{err}");
+    let said: Vec<&str> = err.lines().collect();
+    let [_, unread] = said[..] else {
+        panic!("why it failed, then that capture does not read: {err}");
+    };
+    let start = "parinn status: whether capture is on could not be read: ";
+    assert!(unread.starts_with(start), "{unread}");
+    let audited = audited(&p);
+    let counted = audited
+        .iter()
+        .filter(|e| e.counter.as_deref() == Some("capture_unread"));
+    assert_eq!(counted.count(), 1);
 }
 
 /// ADM-02: without the device key no act is recorded, so `parinn capture

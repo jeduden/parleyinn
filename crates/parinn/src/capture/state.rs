@@ -5,12 +5,10 @@
 
 use administration::AdminError;
 use administration::act::capture_is_on_in;
+use administration::current_device_seat::current_device_writer;
 use administration::home::Home;
-use administration::node::Node;
 use record::id::{Seq, WriterId};
 use store::Store;
-
-use crate::settings::on_by_every_device_seat;
 
 /// What a running MCP server last read of whether capture is on.
 #[derive(Debug, Default)]
@@ -24,8 +22,9 @@ pub(super) struct CaptureState {
 /// What a round read.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct LastRead {
-    /// The writer of the device seat whose acts it read.
-    device: WriterId,
+    /// The writer of the device seat whose acts it read; none before the
+    /// node's first start, when no act turned capture off.
+    device: Option<WriterId>,
     /// How many seats the store held then: a node identity change adds a
     /// device seat (REC-24), so the node is looked for again only once that
     /// number changed. None while a start was not finished, whose device
@@ -46,29 +45,28 @@ impl CaptureState {
     }
 
     /// What a round reads in `store`, by the acts in the current device
-    /// seat of `home`'s node, whose writer was `started_with` when the
-    /// server started. That log's end is read before its acts: an act taken
-    /// between the two is read again next time, never missed.
+    /// seat of `home`'s node. That log's end is read before its acts: an act
+    /// taken between the two is read again next time, never missed.
     ///
     /// # Errors
     ///
-    /// Fails when the seats, the log or an act the state needs does not
-    /// read.
-    pub(super) fn read(
-        &self,
-        home: &Home,
-        store: &Store,
-        started_with: WriterId,
-    ) -> Result<LastRead, AdminError> {
-        let (found, seats) = self.device(home, store)?;
-        let known = self.last.map_or(started_with, |last| last.device);
-        let device = found.unwrap_or(known);
-        let to = store.head(device)?;
+    /// Fails when the device key, the seats, the log or an act the state
+    /// needs does not read.
+    pub(super) fn read(&self, home: &Home, store: &Store) -> Result<LastRead, AdminError> {
+        let (device, seats) = self.device(home, store)?;
+        let Some(writer) = device else {
+            return Ok(LastRead {
+                device,
+                seats,
+                to: None,
+                off: false,
+            });
+        };
+        let to = store.head(writer)?;
         let same = |last: &LastRead| last.device == device && last.to == to;
         let off = match self.last.filter(same) {
-            _ if found.is_none() => !on_by_every_device_seat(store)?,
             Some(last) => last.off,
-            None => !capture_is_on_in(store, device)?,
+            None => !capture_is_on_in(store, writer)?,
         };
 
         Ok(LastRead {
@@ -80,11 +78,9 @@ impl CaptureState {
     }
 
     /// The current device seat's writer, and the number of seats it holds
-    /// for. No writer where the node is not found, as once its device key is
-    /// gone: a seat added since may be its last device seat, so any device
-    /// seat then keeps capture off, as in `parinn status`. A start records
-    /// its new device seat before it places the device key, so while one is
-    /// staged the number is left out and the next round looks again.
+    /// for. A start records its new device seat before it places the device
+    /// key, so while one is staged the number is left out and the next
+    /// round looks again.
     fn device(
         &self,
         home: &Home,
@@ -92,14 +88,13 @@ impl CaptureState {
     ) -> Result<(Option<WriterId>, Option<i64>), AdminError> {
         let seats = store.seat_count()?;
         if let Some(last) = self.last.filter(|last| last.seats == Some(seats)) {
-            return Ok((Some(last.device), last.seats));
+            return Ok((last.device, last.seats));
         }
         // Read before the device key: a start clears it once that is placed.
         let staged = home.staged().exists();
-        let node = Node::find(home, store).ok();
 
         Ok((
-            node.map(|node| node.device_writer()),
+            current_device_writer(home, store)?,
             (!staged).then_some(seats),
         ))
     }

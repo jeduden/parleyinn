@@ -3,10 +3,12 @@
 //! record (I10), and the audit entries for a layer that fails or a key
 //! that is ignored (I6).
 
+use std::io::Write;
 use std::path::PathBuf;
 
 use administration::AdminError;
 use administration::act::{Recorded, accepted_settings, acts, capture_is_on, capture_is_on_in};
+use administration::current_device_seat::current_device_writer;
 use administration::home::Home;
 use administration::node::Node;
 use audit::entry::{Counter, Kind, Occurrence};
@@ -16,11 +18,11 @@ use configuration::source::{CONFIGURATION, repository_configuration};
 use configuration::{
     IgnoredKey, Loaded, Reason, Resolved, Settings, SettingsLayer, Sources, Value, load,
 };
-use key::certificate::{SeatCertificate, SeatKind};
 use serde_json::{Map, json};
 use store::Store;
 
 use crate::Context;
+use crate::event::inline;
 
 /// The settings layers as read, and resolved.
 #[derive(Debug)]
@@ -75,10 +77,9 @@ pub(crate) fn acts_in(home: &Home, store: &Store) -> Result<Vec<Recorded>, Strin
 /// Whether capture is on in `home`, whose open store is `store`, by what
 /// [`acts_in`] read there (ADM-02). Where the acts do not read, as when
 /// the content of a large one is lost, the acts [`capture_is_on_in`] needs
-/// of the node's device seat may still. Without its device key, as once
-/// `parinn uninstall --remove device-key` ran, a home does not say which
-/// device seat is the node's current one, so any that last turned capture
-/// off keeps it off.
+/// of the node's current device seat may still, which the record tells
+/// once `parinn uninstall --remove device-key` removed its device key
+/// ([`current_device_writer`]).
 ///
 /// # Errors
 ///
@@ -92,12 +93,12 @@ pub(crate) fn capture_is_on_by(
     if let Ok(acts) = read {
         return Ok(capture_is_on(acts));
     }
-    let on = match Node::find(home, store) {
-        Ok(node) => capture_is_on_in(store, node.device_writer()),
-        Err(_) => on_by_every_device_seat(store),
+    let on = || match current_device_writer(home, store)? {
+        Some(device) => capture_is_on_in(store, device),
+        None => Ok(true),
     };
 
-    on.map_err(|e| e.to_string())
+    on().map_err(|e: AdminError| e.to_string())
 }
 
 /// Whether capture is on in `ctx`'s home, read without changing it, for a
@@ -131,20 +132,24 @@ pub(crate) fn capture_unread(operation: &'static str) -> Occurrence<'static> {
     }
 }
 
-/// Whether no device seat of `store` last turned capture off. Every device
-/// seat counts: without the device key the home does not say which room is
-/// its personal room either, and one of another node could so only keep
-/// capture off, never turn it on. It fails on a seat whose certificate does
-/// not read, which may be a device seat's.
-pub(crate) fn on_by_every_device_seat(store: &Store) -> Result<bool, AdminError> {
-    let mut on = true;
-    for seat in store.seats()? {
-        if SeatCertificate::from_value(&seat.certificate)?.seat_kind == SeatKind::Device {
-            on &= capture_is_on_in(store, seat.writer)?;
-        }
-    }
-
-    Ok(on)
+/// Says on `stderr` that `operation` could not read whether capture is on,
+/// and `why`, and audits and counts it; what kept the audit log from taking
+/// it is said too (I6).
+pub(crate) fn say_capture_unread(
+    ctx: &Context,
+    operation: &'static str,
+    why: &str,
+    stderr: &mut dyn Write,
+) {
+    let also = ctx
+        .audit(&capture_unread(operation))
+        .err()
+        .map_or_else(String::new, |e| format!("; audit it: {e}"));
+    let why = inline(why);
+    let _ = writeln!(
+        stderr,
+        "parinn {operation}: whether capture is on could not be read: {why}{also}"
+    );
 }
 
 /// The settings the last accepted configuration set, each still a

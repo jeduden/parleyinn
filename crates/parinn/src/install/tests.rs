@@ -494,17 +494,21 @@ fn an_install_says_when_it_cannot_count_that_whether_capture_is_on_does_not_read
 }
 
 /// What a home holds that uninstall changes: both settings files, and how
-/// many principal acts the record holds, none before the node starts.
+/// many principal acts the record holds, none before there is a store with
+/// a schema.
 fn state(p: &Process) -> (Vec<u8>, Vec<u8>, u32) {
-    let acts = rusqlite::Connection::open(p.parinn_home().join("store.db"))
-        .and_then(|store| {
-            store.query_row(
-                "SELECT count(*) FROM events WHERE kind = 'principal_act'",
-                [],
-                |row| row.get(0),
-            )
-        })
-        .unwrap_or(0);
+    let store = p.parinn_home().join("store.db");
+    let count = |sql: &str| -> u32 {
+        let conn = rusqlite::Connection::open(&store).unwrap();
+        conn.query_row(sql, [], |row| row.get(0)).unwrap()
+    };
+    let made =
+        store.exists() && count("SELECT count(*) FROM sqlite_schema WHERE name = 'events'") == 1;
+    let acts = if made {
+        count("SELECT count(*) FROM events WHERE kind = 'principal_act'")
+    } else {
+        0
+    };
 
     (
         std::fs::read(settings(p)).unwrap(),

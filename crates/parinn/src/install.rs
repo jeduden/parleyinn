@@ -14,8 +14,7 @@ use hook::Hook;
 use serde_json::{Map, Value, json};
 
 use crate::act::capture_off;
-use crate::event::inline;
-use crate::settings::{capture_is_on_in_home, capture_unread};
+use crate::settings::{capture_is_on_in_home, say_capture_unread};
 use crate::{Context, EXIT_FAILURE, EXIT_USAGE, written};
 
 const OP: &str = "install";
@@ -373,12 +372,7 @@ fn finished(ctx: &Context, how: &str, stdout: &mut dyn Write, stderr: &mut dyn W
     }
     let code = written(writeln!(stdout, "{}", lines.join("\n")), stderr);
     if let Err(why) = capture_on {
-        let why = inline(&why);
-        let also = unaudited(ctx, &capture_unread(OP));
-        let _ = writeln!(
-            stderr,
-            "parinn {OP}: whether capture is on could not be read: {why}{also}"
-        );
+        say_capture_unread(ctx, OP, &why, stderr);
     }
 
     code

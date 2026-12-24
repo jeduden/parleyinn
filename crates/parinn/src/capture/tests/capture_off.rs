@@ -19,8 +19,7 @@ fn started() -> (Fixture, Node, Running) {
     f.home = f.home.with_identity(IdentitySource::Files(vec![id]));
     let mut store = Store::open(&f.home.store()).unwrap();
     let node = Node::open(&f.home, &mut store, &mut OsEntropy).unwrap();
-    let mut running = f.running(Some(HARNESS), None);
-    running.capture.device = node.device_writer();
+    let running = f.running(Some(HARNESS), None);
 
     (f, node, running)
 }
@@ -406,4 +405,10 @@ fn an_mcp_server_started_after_an_uninstall_records_no_run_and_still_recalls() {
     assert!(store.taken_session_start(session).unwrap().is_none());
     let seats = store.seats().unwrap();
     assert!(seats.iter().all(administration::origin::is_device_seat));
+    // The recall is recorded all the same, in the device seat (RCL-07).
+    let recalls = |seat: &store::StoredSeat| {
+        let held = store.contents(seat.writer, EventKind::Recall).unwrap();
+        held.len()
+    };
+    assert_eq!(seats.iter().map(recalls).sum::<usize>(), 1);
 }

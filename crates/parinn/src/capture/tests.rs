@@ -59,7 +59,6 @@ impl Fixture {
                 redactor: Redactor::new(&[]).unwrap().0,
                 inputs: ingest::Inputs::default(),
                 harness,
-                device: WriterId::derive(&[7; 32]),
                 limit,
                 clock: Box::new(|| 1_760_000_000),
                 shared: self.shared.clone(),
@@ -72,6 +71,7 @@ impl Fixture {
             waiting: BTreeSet::new(),
             marker: None,
             state: CaptureState::default(),
+            untaken: false,
             closed: now_instant(),
             close_every: SEGMENT_EVERY,
         }
@@ -537,7 +537,6 @@ fn live_ingest_starts_bound_and_stops_when_told() {
         redactor: running.capture.redactor.clone(),
         inputs: ingest::Inputs::default(),
         harness: Some(HARNESS),
-        device: running.capture.device,
         limit: None,
         clock: Box::new(|| 1),
         shared: f.shared.clone(),

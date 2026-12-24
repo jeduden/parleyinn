@@ -48,17 +48,29 @@ fn a_store_that_cannot_open_takes_no_binding_and_stops_auditing_no_remainder() {
     assert_eq!(f.counted(), ["capture_unread", "segment_merge_failed"]);
 }
 
+/// I6: a round comes every 100 ms, so that it could not take them is
+/// counted once until one can.
 #[test]
-fn a_round_that_cannot_take_the_session_bindings_leaves_them_to_the_next() {
+fn rounds_that_cannot_take_the_session_bindings_leave_them_to_the_next_and_are_counted_once() {
     let f = Fixture::new();
     std::fs::write(f.main(), line(1, None)).unwrap();
-    f.bind(SESSION, &f.main(), HARNESS);
+    drop(Store::open(&f.home.store()).unwrap());
     let mut running = f.running(Some(HARNESS), None);
-    sql(&f, "ALTER TABLE hook_observations RENAME TO gone");
 
+    for failures in 1..=2 {
+        sql(&f, "ALTER TABLE hook_observations RENAME TO gone");
+        running.look();
+        running.look();
+        assert_eq!(f.counted(), vec!["live_ingest_failed"; failures]);
+
+        sql(&f, "ALTER TABLE gone RENAME TO hook_observations");
+        running.look();
+    }
+
+    f.bind(SESSION, &f.main(), HARNESS);
+    sql(&f, "ALTER TABLE hook_observations RENAME TO gone");
     running.look();
     assert!(running.sessions.is_empty());
-
     sql(&f, "ALTER TABLE gone RENAME TO hook_observations");
     running.look();
     assert_eq!(running.sessions.len(), 1);

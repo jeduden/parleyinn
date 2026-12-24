@@ -303,11 +303,11 @@ fn capture_is_on_while_no_act_turned_it_off_with_the_device_key_or_without() {
     assert_eq!(capture_of(&p), (None, Ok(true)));
 }
 
-/// ADM-06: where an act's content is lost, the device seat of the node's
-/// device key still says whether capture is on, and one a node identity
-/// change replaced has no say until that key is gone too.
+/// ADM-06: where an act's content is lost, the node's current device seat
+/// still says whether capture is on, with its device key or without, and
+/// one a node identity change replaced has no say.
 #[test]
-fn an_older_device_seat_has_no_say_in_whether_capture_is_on_while_the_device_key_is_there() {
+fn an_older_device_seat_has_no_say_in_whether_capture_is_on() {
     let mut p = Process::new();
     let id = p.dir.path().join("machine-id");
     std::fs::write(&id, "first").unwrap();
@@ -322,35 +322,7 @@ fn an_older_device_seat_has_no_say_in_whether_capture_is_on_while_the_device_key
     assert_eq!(capture_of(&p), (None, Ok(true)));
 
     std::fs::remove_file(p.parinn_home().join("keys/device.key")).unwrap();
-    assert_eq!(capture_of(&p), (None, Ok(false)));
-}
-
-/// Without the device key no device seat turns capture on that another
-/// last turned off, whichever of the two the store gives first.
-#[test]
-fn without_the_device_key_no_device_seat_turns_on_what_another_turned_off() {
-    let mut p = Process::new();
-    let id = p.dir.path().join("machine-id");
-    p.node_identity = Some(id.clone());
-    for (identity, act) in [
-        ("first", &["uninstall"][..]),
-        ("second", &["counter", "ack"]),
-    ] {
-        std::fs::write(&id, identity).unwrap();
-        assert_eq!(p.invoke(act, &DEV).0, EXIT_OK, "{act:?}");
-    }
-    std::fs::remove_file(p.parinn_home().join("keys/device.key")).unwrap();
-    assert_eq!(capture_of(&p), (None, Ok(false)));
-
-    // Each of the two seats now holds the act the other one did.
-    store_sql(
-        &p,
-        "UPDATE events SET content = CASE WHEN content LIKE '%capture_off%'
-             THEN replace(content, 'capture_off', 'counter_ack')
-             ELSE replace(content, 'counter_ack', 'capture_off') END
-         WHERE kind = 'principal_act'",
-    );
-    assert_eq!(capture_of(&p), (None, Ok(false)));
+    assert_eq!(capture_of(&p), (None, Ok(true)));
 }
 
 /// Statements that each leave a store open, but its device seat's acts
@@ -365,8 +337,13 @@ pub(crate) const UNREADABLE_ACTS: [&str; 3] = [
 /// so whether it is on is an error to say, never on.
 #[test]
 fn whether_capture_is_on_is_an_error_where_a_device_seat_s_acts_do_not_read() {
+    let whys = [
+        "the store is corrupt: seat certificate",
+        "malformed seat certificate: no room",
+        "the store: invalid utf-8 sequence of 1 bytes from index 0 at index 1",
+    ];
     for uninstall in [&["uninstall"][..], &["uninstall", "--remove", "device-key"]] {
-        for unreadable in UNREADABLE_ACTS {
+        for (unreadable, why) in UNREADABLE_ACTS.into_iter().zip(whys) {
             let p = Process::new();
             p.invoke(uninstall, &DEV);
             assert_eq!(capture_of(&p).1, Ok(false));
@@ -375,7 +352,7 @@ fn whether_capture_is_on_is_an_error_where_a_device_seat_s_acts_do_not_read() {
             let (_, read) = capture_of(&p);
             let in_home = capture_is_on_in_home(&ctx_of(&p));
 
-            assert!(read.is_err(), "{uninstall:?}, {unreadable}: {read:?}");
+            assert_eq!(read, Err(why.to_owned()), "{uninstall:?}, {unreadable}");
             assert_eq!(in_home, read, "{uninstall:?}, {unreadable}");
         }
     }

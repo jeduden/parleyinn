@@ -43,10 +43,9 @@ use ingest::live::{RunSeats, ingest_live};
 use ingest::run::{Defaults, RunKey};
 use ingest::{IngestError, Ingested};
 use key::random::{OsEntropy, draw};
-use record::id::WriterId;
 use redaction::Redactor;
 use serde_json::Value;
-use store::Store;
+use store::{Store, StoreError};
 
 mod state;
 use state::{CaptureState, LastRead};
@@ -175,9 +174,6 @@ pub(crate) struct Capture {
     pub(crate) inputs: ingest::Inputs,
     /// The server's own harness process, whose session bindings it takes.
     pub(crate) harness: Option<u32>,
-    /// The writer of this node's device seat as the server started: the
-    /// current one's acts turn capture off and on (ADM-02).
-    pub(crate) device: WriterId,
     /// The OS user's home directory, above which no repository is looked
     /// for (LANE-02).
     pub(crate) ceiling: Option<PathBuf>,
@@ -209,6 +205,8 @@ pub(crate) struct Running {
     marker: Option<StartMarker>,
     /// Whether capture is on, as the last round read it.
     state: CaptureState,
+    /// Whether the last round could not take the session bindings.
+    untaken: bool,
     /// When its run seats' open segments last closed, and how often
     /// they close while it appends (REC-19).
     closed: Instant,
@@ -230,6 +228,7 @@ impl Capture {
             waiting: BTreeSet::new(),
             marker: None,
             state: CaptureState::default(),
+            untaken: false,
             closed: now_instant(),
             close_every: SEGMENT_EVERY,
         };
@@ -274,9 +273,7 @@ impl Running {
         let threshold = self.capture.inputs.payload.payload_threshold;
         match Store::open(&self.capture.home.store()) {
             Ok(store) => {
-                let read = self
-                    .state
-                    .read(&self.capture.home, &store, self.capture.device);
+                let read = self.state.read(&self.capture.home, &store);
                 (Some(store.with_payload_threshold(threshold)), read)
             }
             Err(e) => (None, Err(e.into())),
@@ -330,13 +327,16 @@ impl Running {
 
     /// Takes every session binding `store` holds of `harness`, its harness
     /// process, that no MCP server took, each transcript path resolved
-    /// within the transcript roots or the run's worktree. Where that fails
-    /// none is taken, and the next round tries again; one that stays
-    /// untaken is counted (REC-19).
+    /// within the transcript roots or the run's worktree. Where the store
+    /// gives none up, the next round tries again: that is audited, counted
+    /// and logged once until a round takes them (I6), and one that stays
+    /// untaken is counted too (REC-19).
     fn take_bindings(&mut self, store: &mut Store, harness: u32) {
-        let Ok(taken) = store.take_bindings(harness) else {
-            return;
+        let taken = match store.take_bindings(harness) {
+            Ok(taken) => taken,
+            Err(error) => return self.bindings_not_taken(&error),
         };
+        self.untaken = false;
         self.bind_repositories(store, &taken);
         for held in taken {
             self.capture.shared.serving.store(true, Ordering::SeqCst);
@@ -349,6 +349,22 @@ impl Running {
                 self.sessions.push(Bound { main });
             }
         }
+    }
+
+    /// Audits, once until a round takes them, that the session bindings
+    /// could not be taken: a round comes every 100 ms.
+    fn bindings_not_taken(&mut self, error: &StoreError) {
+        if std::mem::replace(&mut self.untaken, true) {
+            return;
+        }
+        self.audit(&Occurrence::Degraded {
+            kind: Kind::Failed,
+            counter: Counter::LiveIngestFailed,
+            operation: "mcp",
+            detail: "the session bindings could not be taken; the next round tries again",
+        });
+        // After the audit entry, which must not wait on the log.
+        tracing::warn!(%error, "take the session bindings");
     }
 
     /// Binds the identity of the repositories the session bindings just
