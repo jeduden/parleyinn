@@ -1,5 +1,5 @@
 //! The steps of SRS §5.10, observability (OPS). `@OPS-02`, `@OPS-03`
-//! and `@OPS-05` are bound: the audit log's chain across a rotation,
+//! and `@OPS-05` are bound here, `@OPS-07` in `observability_acts`: the audit log's chain across a rotation,
 //! `parinn doctor` failing while a counter rose since the counters were
 //! last acknowledged, and where the structured log's lines go. A hook a
 //! step runs is the built core's `parinn hook`, confined, with the hook

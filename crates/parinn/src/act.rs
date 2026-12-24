@@ -1,8 +1,8 @@
 //! The verbs that take a principal act (§9.5): `parinn counter ack`,
 //! `parinn configuration accept` and `parinn risk-acceptance`. Each
 //! refuses without a terminal before any other check (OWN-12), audits
-//! and counts every refusal (OWN-02, I6), and records the act in this
-//! node's device seat (OWN-02).
+//! and counts every refusal (OWN-02, I6), records the act in this node's
+//! device seat (OWN-02) and has the audit log note it (OPS-07).
 
 use std::collections::BTreeSet;
 use std::io::Write;
@@ -98,9 +98,25 @@ impl Taking {
         permit(act, &gate).map_err(|refusal| refuse(ctx, operation, &refusal, stderr))
     }
 
-    /// Takes `act` if the gate permits it: records it, or audits and
-    /// reports the refusal.
+    /// Takes `act` if the gate permits it: records it and has the audit
+    /// log note it, or audits and reports the refusal. An act the log takes
+    /// no note of stands and fails the verb, which names it (OPS-07).
     pub(crate) fn take(
+        &mut self,
+        ctx: &Context,
+        operation: &'static str,
+        act: &Act,
+        stderr: &mut dyn Write,
+    ) -> Result<Address, u8> {
+        let address = self.take_unnoted(ctx, operation, act, stderr)?;
+        note(ctx, operation, act, address).map_err(|e| failed(operation, &e, stderr))?;
+
+        Ok(address)
+    }
+
+    /// [`Self::take`] for a verb with work to finish before it may fail
+    /// over the note: the verb calls [`note`] itself (OPS-07).
+    pub(crate) fn take_unnoted(
         &mut self,
         ctx: &Context,
         operation: &'static str,
@@ -110,6 +126,43 @@ impl Taking {
         self.permit(ctx, operation, act, stderr)?;
         act::record(&mut self.store, &self.node, act, &mut OsEntropy)
             .map_err(|e| failed(operation, &e, stderr))
+    }
+}
+
+/// Has the audit log note that `operation` recorded `act` at `address`,
+/// or says why it took no note (OPS-07). Called only once the act is
+/// recorded, so the log never notes an act the record lacks.
+pub(crate) fn note(
+    ctx: &Context,
+    operation: &'static str,
+    act: &Act,
+    address: Address,
+) -> Result<(), String> {
+    let detail = kind_of(act);
+    ctx.audit(&Occurrence::PrincipalAct { operation, detail })
+        .map(drop)
+        .map_err(|e| {
+            format!("the act is recorded at {address}, but the audit log took no note of it: {e}")
+        })
+}
+
+/// What the audit log says `act` did: fixed text for its kind, never what
+/// the act holds (OPS-07, SEC-31).
+fn kind_of(act: &Act) -> &'static str {
+    match act {
+        Act::CounterAck { .. } => "counters acknowledged",
+        Act::ConfigurationAccept { .. } => "configuration accepted",
+        Act::RiskAcceptanceRecord { .. } => "residual risks accepted",
+        Act::RiskAcceptanceWithdraw => "risk acceptance withdrawn",
+        Act::RepositoryBind { .. } => "repository identity bound",
+        Act::QuarantineAdd { .. } => "quarantine added",
+        Act::QuarantineRelease { .. } => "quarantine released",
+        Act::Purge { .. } => "content purged",
+        Act::IngestPath { .. } => "transcript path named",
+        Act::PinAdd { .. } => "pin added",
+        Act::PinEdit { .. } => "pin edited",
+        Act::PinUnpin { .. } | Act::VerdictUnpin { .. } => "pin unpinned",
+        Act::CaptureOff => "capture turned off",
     }
 }
 
@@ -161,8 +214,7 @@ pub(crate) fn at_terminal(
 
 /// `parinn counter ack [--json]`: acknowledges the counters through the
 /// audit log's last entry, named by number and hash (OPS-03), a neutral
-/// principal act. Only once the act is recorded does the audit log note
-/// it, so the log never notes an acknowledgement the record lacks.
+/// principal act.
 pub(crate) fn counter(
     mut args: impl Iterator<Item = String>,
     ctx: &Context,
@@ -192,15 +244,6 @@ pub(crate) fn counter(
         Ok(a) => a,
         Err(code) => return code,
     };
-    let noted = ctx.audit(&Occurrence::PrincipalAct {
-        operation: OP,
-        detail: "counters acknowledged",
-    });
-    if let Err(e) = noted {
-        let why =
-            format!("the acknowledgement is recorded, but the audit log took no note of it: {e}");
-        return failed(OP, &why, stderr);
-    }
     let line = match (as_json, through) {
         (true, _) => {
             json!({"acknowledged": through.map(|(n, _)| n), "act": address.to_string()}).to_string()

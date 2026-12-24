@@ -385,7 +385,7 @@ fn a_release_is_a_widening_act_and_the_list_is_empty_after_it() {
     assert_eq!(nothing, "nothing is quarantined\n");
     let notes: Vec<String> = audited(&p)
         .into_iter()
-        .filter(|e| e.kind == "principal_act")
+        .filter(|e| e.kind == "principal_act" && e.operation.starts_with("quarantine"))
         .map(|e| e.detail)
         .collect();
     assert!(notes.ends_with(&[
@@ -498,8 +498,12 @@ fn a_quarantine_the_audit_log_took_no_note_of_is_said_to_be_recorded() {
     let (code, out, err) = p.invoke(&["quarantine", "add", "--range", &pin], &DEV);
 
     assert_eq!((code, out.as_str()), (EXIT_FAILURE, ""));
-    let said = "parinn quarantine add: the act is recorded, but the audit log took no note of it: ";
+    let said = "parinn quarantine add: the act is recorded at ";
     assert!(err.starts_with(said), "{err}");
+    assert!(
+        err.contains("but the audit log took no note of it: "),
+        "{err}"
+    );
     assert_eq!(classes(&p), ["cut", "widening"], "it is in the record");
 }
 

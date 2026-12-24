@@ -17,12 +17,11 @@ use administration::AdminError;
 use administration::act::{self, Act, Class};
 use administration::pin::{self, Pin};
 use administration::quarantine::{QuarantineSet, Selector, WriterFacts, device_writers};
-use audit::entry::Occurrence;
 use key::random::OsEntropy;
 use record::id::{Address, RoomId, SeatId};
 use serde_json::json;
 
-use crate::act::{Taking, at_terminal};
+use crate::act::{Taking, at_terminal, note};
 use crate::event::safe;
 use crate::pin::Pins;
 use crate::purge::resolve;
@@ -227,17 +226,7 @@ fn changed(
     }
     let address =
         act::record(&mut taking.store, &taking.node, &act, &mut OsEntropy).map_err(plain)?;
-    let detail = if add {
-        "quarantine added"
-    } else {
-        "quarantine released"
-    };
-    let noted = Occurrence::PrincipalAct {
-        operation: op,
-        detail,
-    };
-    ctx.audit(&noted)
-        .map_err(|e| recorded_but("the audit log took no note of it", e))?;
+    note(ctx, op, &act, address).map_err(plain)?;
     let now = Pins::of(&taking).map_err(|e| recorded_but("the pins cannot be read", e))?;
     let said = if add { "quarantined" } else { "released" };
     let mut lines = vec![format!("{said} {}; act {address}", selector.describe())];

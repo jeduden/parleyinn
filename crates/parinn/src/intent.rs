@@ -98,7 +98,8 @@ fn set(ctx: &Context, asked: &Set, stderr: &mut dyn Write) -> Result<Address, u8
 /// Adds the pin `intent` as `place` does and returns its address; none,
 /// audited and counted, when its room has an intent, which it keeps
 /// (LANE-35). Of two commands that add one at once, the later act is
-/// void, so the pin list is read again once the act is recorded.
+/// void, so the pin list is read again once the act is recorded; the
+/// audit log notes the void act too, then its refusal (OPS-07).
 pub(crate) fn place_intent(
     taking: &mut Taking,
     ctx: &Context,

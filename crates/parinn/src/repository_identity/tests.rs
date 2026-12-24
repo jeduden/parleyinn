@@ -428,7 +428,7 @@ fn a_bind_the_audit_log_takes_no_note_of_is_recorded_and_reported() {
 
     assert_eq!(code, EXIT_FAILURE);
     assert!(
-        err.contains("the bind is recorded, but the audit log took no note"),
+        err.contains("the act is recorded at ") && err.contains("but the audit log took no note"),
         "{err}"
     );
 }

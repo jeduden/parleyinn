@@ -14,8 +14,8 @@ use audit::entry::{Counter, Kind, Occurrence};
 use serde_json::Value;
 
 use super::{HOOKS, changes_by, hook_entry, object};
-use crate::act::{Taking, at_terminal};
-use crate::{Context, EXIT_FAILURE, EXIT_USAGE, failed, written};
+use crate::act::{Taking, at_terminal, note};
+use crate::{Context, EXIT_FAILURE, EXIT_OK, EXIT_USAGE, failed, written};
 
 const OP: &str = "uninstall";
 
@@ -188,14 +188,18 @@ fn run(
     let planned = changes_by(&home, [without_hooks, without_server])
         .map_err(|e| super::refused(ctx, OP, "settings unreadable", &e, stderr))?;
     let mut taking = Taking::open(ctx).map_err(|e| failed(OP, &e, stderr))?;
-    taking
-        .take(ctx, OP, &Act::CaptureOff, stderr)
+    let act = Act::CaptureOff;
+    let address = taking
+        .take_unnoted(ctx, OP, &act, stderr)
         .map_err(|code| plugin_removal(code, stderr))?;
+    // The act stands without its note, so uninstall goes on, and fails at
+    // its end (OPS-07).
+    let noted = note(ctx, OP, &act, address).map_or_else(|e| failed(OP, &e, stderr), |()| EXIT_OK);
     super::apply_refusing(ctx, OP, &planned, stderr)?;
     let root = taking.home.root().to_path_buf();
     drop(taking);
 
-    Ok(report(ctx, &root, &planned, &choice, stdout, stderr))
+    Ok(report(ctx, &root, &planned, &choice, stdout, stderr).max(noted))
 }
 
 /// Says the usage failure.

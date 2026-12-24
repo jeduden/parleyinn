@@ -96,7 +96,7 @@ Every concern raised during research and review, mapped to ParleyInn's response.
 - **B6**: Unattended agents act on poisoned content with nobody watching
   - ParleyInn's response: Audit log; recall taint, with an example `PreToolUse`
     hook handler that asks for approval once a run carries it
-  - Requirements: OPS-01, OPS-02, SEC-13
+  - Requirements: OPS-01, OPS-02, OPS-07, SEC-13
 - **B7**: Per-prompt search cost and stalls grow with the store
   - ParleyInn's response: No per-prompt search by default; latency targets at
     1M–10M events; bounded queries

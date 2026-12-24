@@ -442,3 +442,15 @@ ParleyInn itself MUST NOT ship logs anywhere.
 Every B1–B3 component MUST append every operation OPS-01 names to the home's
 audit log and increment its named counter.
 No failure MAY be visible only in a browser.
+
+### OPS-07
+
+- Pri: P0
+- Ver: T
+- Traces: I6
+
+Once a principal act taken on the node is recorded, the component that took it
+MUST append an entry to the audit log naming the operation and the kind of act,
+never the act's content, which increments no counter; a purge's entry is
+ADM-07's. When the audit log takes no entry, the act stands and the operation
+MUST fail, naming the act's address.

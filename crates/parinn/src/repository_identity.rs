@@ -19,7 +19,7 @@ use key::random::OsEntropy;
 use serde_json::json;
 use store::Store;
 
-use crate::act::{Taking, at_terminal};
+use crate::act::{Taking, at_terminal, note};
 use crate::{Context, EXIT_USAGE, failed, refused_store, written};
 
 /// How long a look at a clone's git data may take (ENG-03).
@@ -340,16 +340,9 @@ fn bound_line(ctx: &Context, asked: &Asked, stderr: &mut dyn Write) -> Result<St
     let act = Act::RepositoryBind {
         identity: rebind.content(),
     };
-    let address = taking.take(ctx, OP, &act, stderr)?;
+    let address = taking.take_unnoted(ctx, OP, &act, stderr)?;
     repository::apply(&mut taking.store, &rebind).map_err(|e| failed(OP, &e, stderr))?;
-    ctx.audit(&Occurrence::PrincipalAct {
-        operation: OP,
-        detail: "repository identity bound",
-    })
-    .map_err(|e| {
-        let why = format!("the bind is recorded, but the audit log took no note of it: {e}");
-        failed(OP, &why, stderr)
-    })?;
+    note(ctx, OP, &act, address).map_err(|e| failed(OP, &e, stderr))?;
     let commit = rebind.commit.as_ref().map(CommitId::as_str);
 
     Ok(if asked.json {

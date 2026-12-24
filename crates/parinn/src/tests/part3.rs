@@ -135,7 +135,11 @@ fn counter_ack_keeps_its_recorded_act_when_the_audit_log_takes_no_note() {
 
     assert_eq!((code, out.as_str()), (EXIT_FAILURE, ""));
     assert!(
-        err.starts_with("parinn counter ack: the acknowledgement is recorded, but the audit log took no note of it: "),
+        err.starts_with("parinn counter ack: the act is recorded at "),
+        "{err}"
+    );
+    assert!(
+        err.contains("but the audit log took no note of it: "),
         "{err}"
     );
     assert_eq!(recorded(&p)[0]["audit_entry"], 1);

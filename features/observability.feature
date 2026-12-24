@@ -89,3 +89,24 @@ Feature: Observability (OPS)
       | peer component      | dropped   |
       | publish component   | failed    |
       | bridge component    | failed    |
+
+  @OPS-07 @P0 @I6
+  Scenario Outline: every principal act taken on the node is noted in the audit log, and one the log takes no entry for stands and fails its operation
+    Given an isolated ParleyInn home
+    And a node on which every principal act a verb takes is permitted
+    When the person takes the principal act of "<verb>" at a terminal
+    Then the audit log's last entry of a principal act names the operation "<operation>" and the kind of act "<kind of act>"
+    And that entry holds none of the act's content and feeds no counter
+    When the audit log takes no entry and the person takes the principal act of "<verb>" at a terminal
+    Then the verb fails naming the address of the act, which is in the record
+
+    Examples:
+      | verb                                  | operation                | kind of act               |
+      | parinn configuration accept           | configuration accept     | configuration accepted    |
+      | parinn risk-acceptance record         | risk-acceptance record   | residual risks accepted   |
+      | parinn risk-acceptance withdraw       | risk-acceptance withdraw | risk acceptance withdrawn |
+      | parinn ingest --path                  | ingest                   | transcript path named     |
+      | parinn uninstall                      | uninstall                | capture turned off        |
+      | parinn counter ack                    | counter ack              | counters acknowledged     |
+      | parinn pin add                        | pin add                  | pin added                 |
+      | parinn quarantine add                 | quarantine add           | quarantine added          |
