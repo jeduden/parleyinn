@@ -982,6 +982,7 @@ mod part5;
 mod part6;
 #[cfg(unix)]
 mod part7;
+mod payload_threshold;
 #[cfg(unix)]
 mod refused_segments;
 mod refused_stores;
