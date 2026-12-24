@@ -137,7 +137,7 @@ impl Disk for OsDisk {
 /// The payload store at one directory.
 pub struct Payloads {
     dir: PathBuf,
-    disk: Box<dyn Disk>,
+    pub(crate) disk: Box<dyn Disk>,
 }
 
 impl fmt::Debug for Payloads {
