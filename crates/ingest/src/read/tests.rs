@@ -185,6 +185,12 @@ fn a_window_holds_the_whole_lines_that_fit_its_limit() {
 }
 
 #[test]
+fn a_line_as_long_as_the_window_is_held_and_one_a_byte_longer_is_long() {
+    assert_eq!(cut("abc\n", 4), owned(&[(0, "abc\n")]));
+    assert_eq!(cut("abcd\n", 4), owned(&[(0, "long 5")]));
+}
+
+#[test]
 fn a_line_longer_than_the_window_is_the_range_it_spans() {
     assert_eq!(
         cut("a\nbcdefgh\ni\n", 4),

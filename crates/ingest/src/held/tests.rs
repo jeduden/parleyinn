@@ -56,6 +56,15 @@ fn a_held_line_past_a_window_is_what_it_is_compared_by() {
 }
 
 #[test]
+fn a_held_line_as_long_as_a_window_is_whole_and_one_a_byte_longer_is_not() {
+    let (_, encoded) = line();
+    let skeletal = |longest| read(payload(&encoded), longest).unwrap().unwrap().skeletal;
+
+    assert!(!skeletal(encoded.len()));
+    assert!(skeletal(encoded.len() - 1));
+}
+
+#[test]
 fn an_erased_line_is_none() {
     assert_eq!(read(HeldContent::Erased, 0).unwrap(), None);
 }

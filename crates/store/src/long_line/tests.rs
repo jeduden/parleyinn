@@ -119,7 +119,8 @@ fn a_line_read_again_is_its_provenance_and_where_its_content_is() {
             HeldContent::Erased => panic!("erased"),
         };
         assert_eq!(found, in_payload);
-        assert!(canonical.ends_with(&format!(r#""text":"{text}"}}"#)));
+        let whole = record::canonical::encode(&event(&text).content).unwrap();
+        assert_eq!(canonical, whole);
     }
 }
 
