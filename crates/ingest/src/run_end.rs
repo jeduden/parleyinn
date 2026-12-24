@@ -119,7 +119,7 @@ impl RunEnd {
 }
 
 /// A recorded run end that does not read, by the part of it that does
-/// not: what [`Counter::RunEndUnread`](audit::entry::Counter) counts.
+/// not: what the counter `run_end_unread` counts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Unread(pub &'static str);
 
