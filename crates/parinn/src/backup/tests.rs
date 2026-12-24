@@ -200,6 +200,43 @@ fn a_backup_whose_event_cannot_be_recorded_is_kept_said_and_counted() {
     assert!(audited(&p).iter().all(|e| e.removed_backup().is_none()));
 }
 
+/// SEC-06: a path may hold what reorders or hides text, so each text shows
+/// it by its code point and the JSON as an escape of the same path.
+#[test]
+fn no_text_shows_a_destination_with_what_a_terminal_would_act_on() {
+    let p = recorded();
+    let dir = p.dir.path().join("\u{202e}ypoc\u{e0041}");
+    let shown = "<U+202E>ypoc<U+E0041>";
+
+    let (_, made, _) = create_in(&p, &dir, &[]);
+    let (_, _, taken) = create_in(&p, &dir, &[]);
+    fs::remove_dir_all(&dir).unwrap();
+    let (_, as_json, _) = create_in(&p, &dir, &["--json"]);
+    fs::remove_dir_all(&dir).unwrap();
+    let mut left = Vec::new();
+    remove(&dir, &mut left);
+    let why = Failure::Patterns(dir.display().to_string());
+    p.with_context(&DEV, |ctx| undone(ctx, &dir, None, &why, &mut left));
+    let db = rusqlite::Connection::open(p.parinn_home().join("store.db")).unwrap();
+    db.execute("UPDATE events SET content = '{}' WHERE seq = 1", [])
+        .unwrap();
+    let (_, _, broken) = create_in(&p, &dir, &[]);
+
+    let left = String::from_utf8(left).unwrap();
+    for (text, times) in [(&made, 1), (&taken, 1), (&left, 3), (&broken, 2)] {
+        assert_eq!(text.matches(shown).count(), times, "{text}");
+        assert!(!text.contains(['\u{202e}', '\u{e0041}']), "{text}");
+    }
+    assert!(as_json.is_ascii(), "{as_json}");
+    let said: Value = serde_json::from_str(&as_json).unwrap();
+    assert!(
+        said["backup"]
+            .as_str()
+            .unwrap()
+            .ends_with("\u{202e}ypoc\u{e0041}")
+    );
+}
+
 /// The detail of a backup whose event could not be recorded.
 const NO_EVENT: &str = "the backup event could not be recorded";
 

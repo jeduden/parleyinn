@@ -49,7 +49,7 @@ use serde_json::json;
 use store::{Store, StoreError};
 
 use crate::backup_restore::backup_restore;
-use crate::event::inline;
+use crate::event::{inline, safe_json};
 use crate::verify_command::checked_shape;
 use crate::{
     Context, EXIT_FAILURE, EXIT_INTEGRITY, EXIT_USAGE, LogSettings, appending_store, failed,
@@ -193,7 +193,7 @@ fn create(ctx: &Context, asked: &Asked, stdout: &mut dyn Write, stderr: &mut dyn
                 "the backup's directory was refused",
                 stderr,
             );
-            return failed(OP, &e, stderr);
+            return failed(OP, &inline(&e.to_string()), stderr);
         }
     };
     let named = match noted(ctx, &home, &dest) {
@@ -212,11 +212,11 @@ fn create(ctx: &Context, asked: &Asked, stdout: &mut dyn Write, stderr: &mut dyn
         }
         Err(why) => {
             count(ctx, Kind::Failed, "the backup does not pass verify", stderr);
-            let _ = writeln!(
-                stderr,
-                "parinn {OP}: the copy at {} was written, but does not pass verify: {why}",
+            let said = format!(
+                "the copy at {} was written, but does not pass verify: {why}",
                 dest.display()
             );
+            failed(OP, &inline(&said), stderr);
             EXIT_INTEGRITY
         }
     }
@@ -365,7 +365,7 @@ fn undone(
         audit(ctx, &Occurrence::BackupRemoved { destination }, stderr);
     }
 
-    failed(OP, why, stderr)
+    failed(OP, &inline(&why.to_string()), stderr)
 }
 
 /// Removes the directory a failed backup made; whether it is gone,
@@ -373,7 +373,8 @@ fn undone(
 fn remove(dest: &Path, stderr: &mut dyn Write) -> bool {
     let removed = fs::remove_dir_all(dest);
     if let Err(e) = &removed {
-        let _ = writeln!(stderr, "parinn {OP}: remove {}: {e}", dest.display());
+        let said = format!("remove {}: {e}", dest.display());
+        failed(OP, &inline(&said), stderr);
     }
 
     removed.is_ok()
@@ -400,7 +401,8 @@ fn audit(ctx: &Context, occurrence: &Occurrence, stderr: &mut dyn Write) {
 
 /// What the backup holds and how much of it was checked, for a person or
 /// as JSON, which gives the address of its backup `event` too, null where
-/// none could be recorded.
+/// none could be recorded. Neither shows a path with what a terminal would
+/// act on (SEC-06).
 fn said(
     asked: &Asked,
     dest: &Path,
@@ -412,10 +414,11 @@ fn said(
     let (events, writers) = (report.events, report.writers);
     let index_checked = shape == Shape::Checked;
     if asked.as_json {
-        return json!({"backup": path, "events": events, "writers": writers,
+        return safe_json(
+            &json!({"backup": path, "events": events, "writers": writers,
             "index_checked": index_checked,
-            "backup_event": event.map(|at| at.to_string())})
-        .to_string();
+            "backup_event": event.map(|at| at.to_string())}),
+        );
     }
     let but = if index_checked {
         ""
@@ -423,7 +426,10 @@ fn said(
         " but for its search index, which was not derived again in time"
     };
 
-    format!("backed up {events} events of {writers} writers to {path}, checked{but}")
+    format!(
+        "backed up {events} events of {writers} writers to {}, checked{but}",
+        inline(&path)
+    )
 }
 
 #[cfg(test)]
