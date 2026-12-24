@@ -332,6 +332,8 @@ Feature: Provenance and trust (PRV)
       | the subagent runs in the background                                                  | the call is served under the subagent's run                                                                | the subagent's run                     |
       | both runs call at the same moment                                                    | each call is served under its own run                                                                      | each call's own run                    |
       | the MCP server restarts after the line was written and before the call               | ingest resumes from its ingest marker and the call is served under the run that line belongs to            | that run                               |
+      | the MCP server restarts and holds no session binding yet                             | the call is served under no run: answered in the scope "room", refused in the scope "run"                  | that it was served under no run        |
+      | capture is off                                                                       | the call is served under no run: answered in the scope "room", refused in the scope "run"                  | that it was served under no run        |
 
     Examples:
       | case                                                                                 | outcome                                                                                                    | logged                                 |

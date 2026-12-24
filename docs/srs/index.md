@@ -459,7 +459,7 @@ summary: >-
   it touches; each push to main injects every drift
 - **3.3-draft**, 2026-12-23: ENG-48, ENG-49
   ([ADR-2612231100](../adr/ADR-2612231100-watch-program-in-the-repository.md))
-- **3.4-draft**, 2026-12-24: ADM-02
+- **3.4-draft**, 2026-12-24: ADM-02, PRV-14
 
 ## How to read this document
 
