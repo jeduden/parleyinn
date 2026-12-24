@@ -186,7 +186,10 @@ fn a_failed_write_says_why_and_leaves_no_payload() {
 
     let err = payloads.write(&name, b"content").unwrap_err();
 
-    assert_eq!(err.to_string(), "the disk is full");
+    assert_eq!(
+        err.to_string(),
+        "the disk is full; its temporary file stays: no remove"
+    );
     assert!(!dir.path().join("payloads").join(&name).exists());
     assert!(Failing.rename(dir.path(), dir.path()).is_err());
     assert!(Failing.sync_dir(dir.path()).is_err());
@@ -332,12 +335,6 @@ fn a_payload_half_written_when_its_write_fails_is_removed() {
 
     assert_eq!(failed.to_string(), "no");
     assert_eq!(left.count(), 0);
-    let failing = Payloads::new(dir.path().join("payloads"), Box::new(Failing));
-    let stays = failing.write(&name(&key(1)), b"content").unwrap_err();
-    assert!(
-        stays.to_string().contains("; its temporary file stays: "),
-        "{stays}"
-    );
 }
 
 #[test]
