@@ -93,6 +93,33 @@ fn an_ask_for_a_run_this_server_serves_joins_it_at_the_next_poll() {
     assert_eq!(s.joined(), joined, "a run joins a room once");
 }
 
+/// REC-09: the settings decide where each event a join records keeps its
+/// content, and the join reads back from there.
+#[test]
+fn a_join_keeps_to_the_payload_threshold() {
+    let mut s = served();
+    s.running.capture.inputs.payload.payload_threshold = 1;
+    s.ask_in(s.created.writer, s.seat);
+    let from = s.store().recorded_to().unwrap();
+
+    s.running.poll();
+
+    assert_eq!(s.joined().len(), 1);
+    let store = s.store();
+    for kind in [
+        EventKind::JoinRequest,
+        EventKind::Join,
+        EventKind::CertificateRecord,
+    ] {
+        let (found, _) = store.recorded_past(from, kind).unwrap();
+        let [(address, _)] = found.as_slice() else {
+            panic!("the join recorded one {kind:?}: {found:?}");
+        };
+        let event = store.event(*address).unwrap().unwrap();
+        assert!(event.payload.is_some(), "{kind:?} is kept inline");
+    }
+}
+
 #[test]
 fn an_ask_a_purge_erased_before_this_server_looked_still_joins_its_run() {
     let mut s = served();

@@ -120,6 +120,28 @@ fn the_seats_that_joined_leave_out_one_rooms_and_come_by_writer_id() {
     assert_eq!(seats(None).len(), 4);
 }
 
+/// REC-09: a join kept in the payload store is read back like an inline
+/// one.
+#[test]
+fn a_joins_content_is_read_back_from_the_payload_store() {
+    let dir = TempDir::new().unwrap();
+    let mut store = open(&dir).with_payload_threshold(1);
+    let joined = seat(1, room(1));
+    store.add_seat(&joined).unwrap();
+    let added = store
+        .append(joined.writer, &[event(EventKind::Join, 1)])
+        .unwrap();
+    let stored = store.event(added[0]).unwrap().unwrap();
+    assert!(stored.payload.is_some(), "the join's content is a payload");
+
+    let found = store.joined_seats(None).unwrap();
+
+    let [(_, content)] = found.as_slice() else {
+        panic!("one seat joined: {found:?}");
+    };
+    assert_eq!(*content.as_ref().unwrap(), Some(json!({"n": 1})));
+}
+
 /// I6: a run's seat derives from its join, so one that cannot be read
 /// back says why, and keeps no other seat from its run.
 #[test]

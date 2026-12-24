@@ -85,7 +85,10 @@ impl Running {
 
     fn look_for_asks(&mut self) -> Result<(), String> {
         let home = &self.capture.home;
-        let mut store = Store::open(&home.store()).map_err(|e| e.to_string())?;
+        let threshold = self.capture.inputs.payload.payload_threshold;
+        let mut store = Store::open(&home.store())
+            .map_err(|e| e.to_string())?
+            .with_payload_threshold(threshold);
         let (acts, read) = store
             .recorded_past(self.asks.read, EventKind::PrincipalAct)
             .map_err(|e| e.to_string())?;
