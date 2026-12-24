@@ -61,12 +61,12 @@ security-sensitive ones, 80% overall) join that way as they land. A
 misspelled key or crate name in the policy fails the run, so a typo
 cannot switch a floor off.
 
-The measure counts shipped code only. Files named `tests.rs` or under a
-`tests/` directory, step bindings included, are left out.
-That is why a binding stays thin: the logic it calls lives in a library
-crate, where the unit tests reach it. Every cargo the tool starts
-carries `PARINN_COVERAGE_MEASURING`, and a run that finds it set refuses
-to start, so a test cannot set off a measurement inside a measurement.
+The measure counts shipped code only, not files named `tests.rs` or under
+`tests/`, step bindings included. So a binding stays thin: the logic it calls
+lives in a library crate, where the unit tests reach it. Every cargo the tool
+starts carries `PARINN_COVERAGE_MEASURING`, and a run that finds it set refuses
+to start. A program killed as it exits can leave a partial profile: a report
+leaves out up to three, with a warning naming them, and fails on more.
 
 CI measures each test layer in its own job, the end-to-end scenarios in
 six shards on one build and the layer's other targets apart ([ci.md](ci.md)).

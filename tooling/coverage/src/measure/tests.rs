@@ -281,7 +281,12 @@ fn measure_crate_stops_at_the_first_failure() {
         let err = measure_crate(&host, &plan_with_srs(), "srs", Path::new("out")).unwrap_err();
 
         assert_eq!(err, format!("{words}: exit status: 1"));
-        assert_eq!(*host.calls.borrow(), steps[..=step]);
+        let mut calls = steps[..=step].to_vec();
+        let lenient = format!("{words} --failure-mode all");
+        if words.starts_with("cargo llvm-cov report") {
+            calls.push(&lenient);
+        }
+        assert_eq!(*host.calls.borrow(), calls);
     }
 }
 

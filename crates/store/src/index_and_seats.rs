@@ -151,6 +151,19 @@ impl Store {
         recall::range_events(&self.conn, writer, first, last)
     }
 
+    /// Each event of `writer`'s log, in seq order: its seq, its record
+    /// hash, its kind and whether a purge erased it, none of its content
+    /// read. Two nodes hold the same event at an address when the hashes
+    /// are the same (REC-10), which is how a backup restore tells what of
+    /// a copy this node holds (ADM-06).
+    ///
+    /// # Errors
+    ///
+    /// Fails when SQLite does or a row does not parse.
+    pub fn hashes(&self, writer: WriterId) -> Result<Vec<HeldHash>, StoreError> {
+        recall::hashes(&self.conn, writer)
+    }
+
     /// The heads of `writer` that events of `device` cited, as pairs of
     /// the citing event's seq and the seq of the cited event of `writer`,
     /// in the order they were cited.
@@ -164,6 +177,23 @@ impl Store {
         writer: WriterId,
     ) -> Result<Vec<(Seq, Seq)>, StoreError> {
         recall::citations(&self.conn, device, writer)
+    }
+
+    /// The heads of other writers the events of `writer` from `first` to
+    /// `last` cite (REC-10), each with the seq of the event citing it, in
+    /// seq order: what a backup restore of that range needs held here
+    /// (ADM-06).
+    ///
+    /// # Errors
+    ///
+    /// Fails when SQLite does or a row does not parse.
+    pub fn cited_heads(
+        &self,
+        writer: WriterId,
+        first: Seq,
+        last: Seq,
+    ) -> Result<Vec<(Seq, SeenHead)>, StoreError> {
+        recall::cited_heads(&self.conn, writer, first, last)
     }
 
     /// The kind, provenance class and transcript timestamp of the event
@@ -276,6 +306,26 @@ impl Store {
             .collect()
     }
 
+    /// The other writer that holds the search index slot `writer` would
+    /// take: the index holds the events of one of the two alone
+    /// ([`search_index::slot_of`]). None while no writer, or
+    /// `writer` itself, holds the slot.
+    ///
+    /// # Errors
+    ///
+    /// Fails when SQLite does, when the id that holds it does not parse
+    /// or when the store has no search index.
+    pub fn search_index_slot_holder(
+        &self,
+        writer: WriterId,
+    ) -> Result<Option<WriterId>, StoreError> {
+        if !search_index::exists(&self.conn)? {
+            return Err(StoreError::NoIndex);
+        }
+
+        search_index::slot_holder(&self.conn, writer)
+    }
+
     /// The events the search index leaves out (REC-11, I6): a writer
     /// whose slot another holds, and a writer from seq 2^28 on.
     ///
@@ -358,7 +408,10 @@ impl Store {
 
     /// Runs `read` on one snapshot of the store: every read it makes
     /// sees the store as it stood when the snapshot began, whatever
-    /// another connection appends meanwhile.
+    /// another connection appends meanwhile. In a transaction this
+    /// connection has open, `read` runs in that one and none is begun
+    /// nor ended: it already fixes what `read` sees, its own writes
+    /// among them, and SQLite nests no transaction.
     ///
     /// # Errors
     ///
@@ -368,6 +421,9 @@ impl Store {
         &self,
         read: impl FnOnce(&Self) -> Result<T, StoreError>,
     ) -> Result<T, StoreError> {
+        if !self.conn.is_autocommit() {
+            return read(self);
+        }
         self.conn.execute_batch("BEGIN DEFERRED")?;
         // The snapshot is fixed by the first read.
         let begun = self.conn.query_row(HAS_META, [], |r| r.get::<_, bool>(0));

@@ -44,6 +44,9 @@ fn every_act() -> Vec<Act> {
         Act::IngestPath {
             path_digest: Digest::of(&[b"p"]),
         },
+        Act::BackupRestore {
+            ranges: vec!["w:1-2".to_owned()],
+        },
         Act::PinAdd {
             room: "r".to_owned(),
             pin_type: "constraint".to_owned(),

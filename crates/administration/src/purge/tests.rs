@@ -4,7 +4,7 @@ use crate::home::Home;
 use crate::node_identity::IdentitySource;
 use key::random::OsEntropy;
 use serde_json::json;
-use store::{Position, StoredSeat};
+use store::{Position, Reinstate, StoredSeat};
 use testkit::TempDir;
 
 fn seq(n: u64) -> Seq {
@@ -632,6 +632,38 @@ fn a_scope_reads_its_values_as_a_quarantine_selector_does_and_says_them() {
 }
 
 #[test]
+fn a_scope_reads_back_from_its_words() {
+    let f = fixture();
+    let (writer, seat) = (f.ingest.writer, f.ingest.seat);
+    for scope in [
+        Scope::run("0d3f-a1/agent-7").unwrap(),
+        Scope::Writer(writer),
+        Scope::Room(f.node.personal_room()),
+        Scope::Author(seat),
+        Scope::before("2026-01-01T00:30:00+01:00").unwrap(),
+        Scope::provenance("web").unwrap(),
+        Scope::provenance("tool_result:Read the file").unwrap(),
+    ] {
+        assert_eq!(Scope::parse(&scope.describe()), Some(scope));
+    }
+    let short = &writer.to_string()[1..];
+    for text in [
+        "",
+        "run",
+        "run a b",
+        "writer w",
+        &format!("room {short}"),
+        &format!("author {short}"),
+        "before soon",
+        "provenance gossip",
+        "since 2026-01-01",
+        &format!("range {writer}:1-2"),
+    ] {
+        assert_eq!(Scope::parse(text), None, "{text}");
+    }
+}
+
+#[test]
 fn a_writer_with_no_events_holds_nothing_to_select() {
     let f = fixture();
     let nobody = WriterId::parse(&"ab".repeat(32)).unwrap();
@@ -817,6 +849,43 @@ fn a_scope_but_room_and_author_still_keeps_principal_acts() {
 }
 
 #[test]
+fn no_scope_erases_an_arrival_event_and_a_range_holding_one_is_refused() {
+    let mut f = fixture();
+    let device = f.node.device_writer();
+    let arrival = NewEvent {
+        provenance: Provenance::Structural,
+        content: json!({"writer": "w", "first": 1, "last": 2, "headers": "h", "arrived": "peer"}),
+        ..line(9, EventKind::Arrival)
+    };
+    let at = f.store.append(device, &[arrival]).unwrap()[0];
+    take(&mut f, &pin_add("r"));
+    let kept = Refusal::Kept {
+        address: at,
+        kind: EventKind::Arrival,
+    };
+    let seat = f.store.seat(device).unwrap().unwrap().seat;
+
+    for scope in [Scope::Room(f.node.personal_room()), Scope::Author(seat)] {
+        let got = selected(&f, &scope);
+
+        assert!(got.kept.contains(&kept), "{}", scope.describe());
+        assert!(got.plans.iter().all(|p| !p.tombstone.covers(at)));
+        carry_out(&mut f.store, &f.node, &got.plans, None, &mut OsEntropy).unwrap();
+        take(&mut f, &pin_add("r"));
+    }
+
+    assert!(f.store.event(at).unwrap().unwrap().content.is_some());
+    let range = plan(&f.store, device, at.seq, at.seq, &Reason::Purged).unwrap();
+    assert_eq!(
+        kept.to_string(),
+        format!(
+            "{at} is an arrival event, which a purge keeps: it says how a range reached this node"
+        )
+    );
+    assert_eq!(range, Planned::Refused(vec![kept]));
+}
+
+#[test]
 fn a_room_and_an_author_scope_are_named_in_words() {
     let f = fixture();
     let room = f.node.personal_room();
@@ -848,4 +917,43 @@ fn purged_and_held_acts_are_read_together_in_seq_order() {
     assert_eq!(seqs, [first.seq, second.seq]);
     assert_eq!(acts[0].1.get("text"), None);
     assert_eq!(acts[1].1["text"], "keep it small");
+}
+
+#[test]
+fn a_scope_takes_a_range_only_where_it_would_erase_something_of_it() {
+    let mut f = fixture();
+    let device = f.node.device_writer();
+    let text = take(&mut f, &pin_add("r")).seq.get();
+    let structure = take(&mut f, &Act::CaptureOff).seq.get();
+    let room = Scope::Room(f.node.personal_room());
+    let takes = |scope: &Scope, writer, first, last| {
+        let range = Reinstate {
+            writer,
+            first: seq(first),
+            last: seq(last),
+        };
+        takes(&f.store, scope, &[range]).unwrap()
+    };
+
+    let ingest = f.ingest.writer;
+    assert!(takes(&room, ingest, 1, 4) && takes(&room, ingest, 4, 4));
+    assert!(!takes(&room, ingest, 3, 3), "of a kind a purge keeps");
+    assert!(takes(&room, device, text, text), "a pin's text");
+    let kept = "an act of structural fields alone, all of them kept";
+    assert!(!takes(&room, device, structure, structure), "{kept}");
+    let web = Scope::Provenance(Provenance::Web);
+    assert!(takes(&web, ingest, 1, 1) && !takes(&web, device, 1, structure));
+    let elsewhere = Scope::Writer(device);
+    assert!(!takes(&elsewhere, ingest, 1, 4), "another writer");
+    let got = selected(&f, &Scope::Writer(ingest));
+    carry_out(&mut f.store, &f.node, &got.plans, None, &mut OsEntropy).unwrap();
+    let all = Reinstate {
+        writer: ingest,
+        first: seq(1),
+        last: seq(4),
+    };
+    assert!(
+        !super::takes(&f.store, &room, &[all]).unwrap(),
+        "erased already"
+    );
 }

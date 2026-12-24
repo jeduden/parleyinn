@@ -392,6 +392,15 @@ impl Fixture {
             .map(|p| p.text.clone())
             .collect()
     }
+
+    /// The texts of the pins that qualify, told from the store alone, as
+    /// of a copy.
+    fn texts_in_a_copy(&self) -> Vec<String> {
+        let seat = self.store.seat(self.node.device_writer()).unwrap().unwrap();
+        let pins = qualifying_in_copy(&self.store, &seat).unwrap();
+
+        pins.into_iter().map(|p| p.text).collect()
+    }
 }
 
 #[test]
@@ -415,9 +424,11 @@ fn a_widening_quarantine_from_a_device_seat_since_replaced_stays_in_force() {
     f.pin("Run the tests first");
 
     assert!(f.texts().is_empty());
+    assert!(f.texts_in_a_copy().is_empty());
 
     f.release_the_room();
     assert_eq!(f.texts(), ["Run the tests first"]);
+    assert_eq!(f.texts_in_a_copy(), f.texts());
 }
 
 /// The acts of replaced device seats count in the order the node identity

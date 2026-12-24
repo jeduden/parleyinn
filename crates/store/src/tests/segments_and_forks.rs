@@ -833,6 +833,46 @@ fn a_segment_digest_covers_its_range_version_and_hashes() {
 /// REC-09: once, whether its content is held inline or in the payload
 /// store.
 #[test]
+fn a_headers_digest_names_its_writer_and_range_and_covers_each_event_s_hash() {
+    let dir = TempDir::new().unwrap();
+    let mut store = open(&dir);
+    store.append(writer(1), &new_events(2)).unwrap();
+    store.append(writer(1), &new_events(1)).unwrap();
+    let seq = |n| Seq::new(n).unwrap();
+    let digest =
+        |store: &Store, first, last| store.headers_digest(writer(1), seq(first), seq(last));
+
+    let two = digest(&store, 1, 2).unwrap();
+
+    let hashes: Vec<String> = links(&store, writer(1))
+        .iter()
+        .map(|l| l.hash.to_string())
+        .collect();
+    let label = format!("parinn headers {} 1 2", writer(1));
+    let parts = [&label, &hashes[0], &hashes[1]].map(|p| p.as_bytes());
+    assert_eq!(two, RecordDigest::of(&parts));
+    assert_ne!(two, digest(&store, 1, 3).unwrap());
+    // The segment of the same two events has another digest.
+    let segment = store.segments(writer(1)).unwrap().remove(0);
+    assert_ne!(two, store.segment_digest(&segment).unwrap());
+
+    // It holds no content, so a purge changes nothing of it.
+    let erased = Erase {
+        writer: writer(1),
+        first: seq(1),
+        last: seq(1),
+    };
+    store.purge(writer(2), &[], &[erased]).unwrap();
+    assert_eq!(digest(&store, 1, 2).unwrap(), two);
+
+    store
+        .conn
+        .execute_batch("ALTER TABLE events RENAME TO gone")
+        .unwrap();
+    assert!(matches!(digest(&store, 1, 2), Err(StoreError::Sqlite(_))));
+}
+
+#[test]
 fn an_event_is_appended_once() {
     for threshold in [DEFAULT_PAYLOAD_THRESHOLD, 1] {
         let dir = TempDir::new().unwrap();

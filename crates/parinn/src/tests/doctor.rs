@@ -58,7 +58,7 @@ fn doctor_fails_while_a_counter_rose_since_the_last_acknowledgement() {
 
 /// The address of the act each line of `err` says the audit log took no
 /// note of.
-fn named(err: &str) -> Vec<String> {
+pub(crate) fn named(err: &str) -> Vec<String> {
     err.lines()
         .filter_map(|line| {
             line.split_once("the act is recorded at ")?
