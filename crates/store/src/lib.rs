@@ -57,7 +57,7 @@ pub use hook::{
     Held, Observation, PromptCommitment, Side, WorktreeDigest, WorktreeMatch, WorktreeMatchState,
 };
 pub use payload::{Disk, OsDisk, Payloads};
-pub use purge::{Commitments, Erase, Finished, Purged};
+pub use purge::{Commitments, Erase, Finished, Purged, Scan};
 pub use recall::{EventFacts, RangeEvent, RecallReach, Stats};
 pub use search::rank::Hit;
 pub use search_index::{GapClass, IndexGap, Search};

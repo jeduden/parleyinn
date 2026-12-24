@@ -20,12 +20,16 @@
 //! vacuum of both database files with SQLite's secure delete on, so no
 //! free page, log frame or index segment keeps the content (SEC-14).
 
+mod scan;
+
 use std::collections::BTreeSet;
 
 use record::event::EventKind;
 use record::id::{Address, Seq, WriterId};
 use rusqlite::{Connection, ToSql, TransactionBehavior, params};
 use serde_json::Value;
+
+pub use scan::Scan;
 
 use crate::{NewEvent, Out, Store, StoreError, search_index, seq_of, source, sql};
 
