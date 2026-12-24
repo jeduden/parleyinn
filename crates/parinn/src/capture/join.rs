@@ -7,6 +7,8 @@
 //! key went with a server that stopped: only a new ask joins that run. The
 //! command that took the ask counts it when no join follows (I6).
 
+use std::error::Error;
+
 use administration::AdminError;
 use administration::join::{self, Ask};
 use administration::node::{Node, ThisNode};
@@ -86,10 +88,8 @@ impl Running {
         }
         let looked = self.look_for_asks();
         if let Err(why) = &looked {
-            tracing::warn!(
-                error = why as &dyn std::error::Error,
-                "look for asks to join a room"
-            );
+            let cause: &dyn Error = why;
+            tracing::warn!(error = cause, "look for asks to join a room");
             if !self.asks.unread {
                 self.audit(&UNREAD);
             }
@@ -140,10 +140,8 @@ impl Running {
             let Err(why) = self.take_up(store, node, waiting.ask) else {
                 continue;
             };
-            tracing::warn!(
-                error = &why as &dyn std::error::Error,
-                "record a run's join"
-            );
+            let cause: &dyn Error = &why;
+            tracing::warn!(error = cause, "record a run's join");
             if !waiting.audited {
                 self.audit(&FAILED);
             }
