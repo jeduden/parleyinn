@@ -477,11 +477,10 @@ A check whose input list differs only in the contents of files MUST run first as
 a restricted check of that list: a pass stores it, and a failure, which is no
 retry and no answer, MUST run the check again watched in the same tool call,
 whose outcome is the check's.
-A restricted check MUST be able to open, of the machine's files, only those of
-its input list, those of its build folder and of a temporary folder of its own,
-and what the running system holds under `/proc`, `/sys` and its devices that
-hold no file, and MUST NOT store a pass when its build folder holds a build at
-its start.
+A restricted check MUST open no file of the machine's but those of its input
+list, build folder and own temporary folder, beside `/proc`, `/sys` and devices
+that hold no file, and MUST NOT store a pass when that build folder holds a
+build at its start.
 Where a name or a listed folder differs, the check MUST run watched.
 A new input list counts only after a restricted check of it passes.
 The check's tool result MUST hold its input list's digest, so the record does.
