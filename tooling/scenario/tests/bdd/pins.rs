@@ -40,12 +40,14 @@ fn pins(w: &World) -> Result<Vec<administration::pin::Pin>, String> {
     recorded_acts(w).map(|(_, _, acts)| administration::pin::pins(&acts))
 }
 
-/// The qualifying pins this scenario's home records.
+/// How many of the pins this scenario's home records qualify, as the
+/// restore block's builder asks it.
 fn qualifying(w: &World) -> Result<usize, String> {
-    Ok(pins(w)?
-        .iter()
-        .filter(|p| administration::pin::restores(&p.pin_type))
-        .count())
+    let (store, node, acts) = recorded_acts(w)?;
+
+    administration::pin::qualifying(&store, &node, &acts)
+        .map(|pins| pins.len())
+        .map_err(|e| e.to_string())
 }
 
 #[when(regex = r#"^the person runs "parinn pin add" with the text "([^"]*)"$"#)]
