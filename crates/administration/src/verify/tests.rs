@@ -520,6 +520,14 @@ fn a_create_room_act_whose_room_does_not_derive_is_named() {
 /// begins with a create room act naming `room`, `nonce` and a title, with
 /// its certificate record; returns the act's address.
 fn create_room_act(f: &mut Fixture, seat: &SeatKey, room: RoomId, nonce: [u8; 16]) -> Address {
+    let nonce = record::digest::hex(&nonce);
+    let act = json!({"room": room.to_string(), "nonce": nonce, "title": "release"});
+
+    create_room_act_holding(f, seat, room, act)
+}
+
+/// As [`create_room_act`], the act holding `act`.
+fn create_room_act_holding(f: &mut Fixture, seat: &SeatKey, room: RoomId, act: Value) -> Address {
     let cert =
         SeatCertificate::issue(f.node.device(), seat, room, SeatKind::Device, false).unwrap();
     let record = StoredSeat {
@@ -528,11 +536,10 @@ fn create_room_act(f: &mut Fixture, seat: &SeatKey, room: RoomId, nonce: [u8; 16
         room,
         certificate: cert.to_value(),
     };
-    let nonce = record::digest::hex(&nonce);
     let act = [NewEvent {
         kind: EventKind::CreateRoom,
         provenance: Provenance::Operator,
-        content: json!({"room": room.to_string(), "nonce": nonce, "title": "release"}),
+        content: act,
         commitment_key: CommitmentKey::from_bytes([4; 32]),
         transcript_timestamp: None,
     }];
@@ -572,6 +579,22 @@ fn a_create_room_act_naming_a_room_its_seat_does_not_derive_is_shown_void() {
     let mut void = [naming, strayed];
     void.sort();
     assert_eq!(report.void_create_room_acts, void);
+}
+
+#[test]
+fn a_create_room_act_with_no_nonce_that_reads_is_shown_void() {
+    let mut f = fixture();
+    let mut acts = [json!({}), json!({"nonce": "zz"}), json!({"nonce": 7})].map(|mut act| {
+        let seat = SeatKey::mint(&mut OsEntropy).unwrap();
+        let room = RoomId::derive(seat.public().as_bytes(), &[7; 16]);
+        act["room"] = json!(room.to_string());
+        create_room_act_holding(&mut f, &seat, room, act)
+    });
+    acts.sort();
+
+    let report = verify(&f.store, &f.node.device().public()).unwrap();
+
+    assert_eq!(report.void_create_room_acts, acts);
 }
 
 #[test]
