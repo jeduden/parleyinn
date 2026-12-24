@@ -438,19 +438,21 @@ fn a_bind_the_audit_log_takes_no_note_of_is_recorded_and_reported() {
 fn a_bind_that_fails_once_its_act_is_recorded_is_noted() {
     let p = Process::new();
     let app = clone(&p, "app", Some("a"));
-    assert_eq!(run(&p, &["counter", "ack"]).0, EXIT_OK);
+    let bind = ["repository", "bind", &app.display().to_string()];
+    assert_eq!(run(&p, &bind).0, EXIT_OK);
     let conn = rusqlite::Connection::open(p.parinn_home().join("store.db")).unwrap();
     conn.execute_batch(
-        "CREATE TRIGGER refuse BEFORE INSERT ON  \
+        "CREATE TRIGGER refuse BEFORE INSERT ON repository_worktrees \
          BEGIN SELECT RAISE(ABORT, 'no'); END;",
     )
     .unwrap();
 
-    let (code, out, _) = run(&p, &["repository", "bind", &app.display().to_string()]);
+    let (code, out, _) = run(&p, &bind);
 
     assert_eq!((code, out.as_str()), (EXIT_FAILURE, ""));
-    let last = crate::tests::audited(&p).pop().unwrap();
-    assert_eq!(last.detail, "repository identity bound");
+    let entries = crate::tests::audited(&p).into_iter();
+    let noted = entries.filter(|e| e.detail == "repository identity bound");
+    assert_eq!(noted.count(), 2, "the second act is recorded too");
 }
 
 #[test]
