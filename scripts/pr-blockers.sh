@@ -87,9 +87,14 @@ pull_check() {
     | group_by(.name) | map(max_by(start))
     | if any(.name == "CI" and .status == "completed") then empty
         else "no CI result on the head: CI still runs or never ran" end,
-      (.[] | select(.conclusion | IN("failure","cancelled","timed_out"))
+      (.[] | select(.status == "completed" and (.conclusion | IN("success","neutral","skipped") | not))
         | "failing check: \(.name)")' <<<"$checks") || fail "cannot parse its checks"
-  [ -n "$failing" ] && say "$failing"
+  if [ -n "$failing" ]; then
+    say "$failing"
+    if [[ $failing == *"failing check:"* ]] && jq -e 'any(.status != "completed")' <<<"$checks" >/dev/null; then
+      echo "checks still run on the head: a newer CI run may replace a failing one"
+    fi
+  fi
 
   if [ "$blocked" = 0 ]; then
     [ "$state" = unknown ] && fail "GitHub has not computed whether it merges; run again shortly"
