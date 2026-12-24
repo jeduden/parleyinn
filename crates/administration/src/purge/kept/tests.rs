@@ -131,9 +131,9 @@ fn a_kept_act_reads_back_and_a_damaged_one_does_not() {
 }
 
 /// REC-09: content lost from the payload store fails the read of every
-/// act, but not the read of those the log itself holds.
+/// act, but not the read of those the log itself holds whole.
 #[test]
-fn the_inline_acts_read_where_the_content_of_a_large_one_is_lost() {
+fn the_acts_in_the_log_read_where_the_content_of_a_large_one_is_lost() {
     let dir = TempDir::new().unwrap();
     let home = Home::locate(Some(dir.path().join(".parinn").as_os_str()), None).unwrap();
     home.create().unwrap();
@@ -150,12 +150,12 @@ fn the_inline_acts_read_where_the_content_of_a_large_one_is_lost() {
     std::fs::remove_dir_all(home.root().join("payloads")).unwrap();
 
     let all = acts(&store, &[writer], writer);
-    let inline = inline_acts(&store, &[writer], writer).unwrap();
+    let in_log = acts_in_log(&store, &[writer], writer).unwrap();
 
     assert!(
         matches!(all, Err(AdminError::Store(StoreError::Payload { .. }))),
         "{all:?}"
     );
-    let contents: Vec<Value> = inline.into_iter().map(|(_, content)| content).collect();
+    let contents: Vec<Value> = in_log.into_iter().map(|(_, content)| content).collect();
     assert_eq!(contents, [Act::CaptureOff.content()]);
 }

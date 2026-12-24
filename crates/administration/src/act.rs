@@ -424,14 +424,15 @@ pub fn capture_is_on(acts: &[Recorded]) -> bool {
 /// [`capture_is_on`] by the acts in `device`, a device seat's writer, read
 /// from `store` alone: a running MCP server asks it often, and a home whose
 /// device key `parinn uninstall` removed still has its answer. The acts
-/// that turn capture off and on are too short for the payload store
-/// (REC-09), so another act's content lost there does not hide it.
+/// that turn capture off and on are short enough that the log itself holds
+/// them whole, wherever their content is kept (REC-09), so content lost
+/// from the payload store does not hide it.
 ///
 /// # Errors
 ///
 /// Fails when the store does.
 pub fn capture_is_on_in(store: &Store, device: WriterId) -> Result<bool, AdminError> {
-    let acts = kept::inline_acts(store, &[device], device)?;
+    let acts = kept::acts_in_log(store, &[device], device)?;
 
     Ok(capture_is_on(&recorded(device, acts)))
 }

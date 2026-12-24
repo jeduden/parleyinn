@@ -157,19 +157,23 @@ impl Store {
         recall::contents(self, writer, kind)
     }
 
-    /// [`contents`](Self::contents) without each event whose content lies
-    /// in the payload store (REC-09), for what derives only from events too
-    /// short to lie there: content lost there fails no read of theirs.
+    /// [`contents`](Self::contents) of each event whose own row holds its
+    /// content whole: inline, or, for one in the payload store (REC-09), as
+    /// its preview, where the content is at most
+    /// [`payload::PREVIEW_BYTES`] long and has no `text`, which a preview
+    /// shows alone. Every other is left out, so this serves only what
+    /// derives from events that short: no payload is read, so none that is
+    /// lost fails their read.
     ///
     /// # Errors
     ///
     /// Fails when SQLite does, or when an event's content does not parse.
-    pub fn inline_contents(
+    pub fn contents_in_log(
         &self,
         writer: WriterId,
         kind: EventKind,
     ) -> Result<Vec<(Seq, Value)>, StoreError> {
-        recall::inline_contents(self, writer, kind)
+        recall::contents_in_log(self, writer, kind)
     }
 
     /// The events of `writer` from `first` to `last`, in seq order, as

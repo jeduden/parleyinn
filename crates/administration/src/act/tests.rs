@@ -285,9 +285,33 @@ fn capture_is_on_unless_the_later_of_its_two_acts_turned_it_off() {
     assert!(!after(&Act::CaptureOff));
 }
 
+/// REC-09: a payload threshold may send the content of every act to the
+/// payload store. The log itself still holds the ones that turn capture
+/// off and on whole, so whether it is on reads there, also once the payload
+/// store is lost.
+#[test]
+fn whether_capture_is_on_reads_where_every_act_went_to_the_payload_store() {
+    let mut s = started();
+    s.store = s.store.with_payload_threshold(1);
+    let device = s.node.device_writer();
+    for (act, on) in [
+        (Act::CaptureOff, false),
+        (Act::CaptureOn, true),
+        (Act::CaptureOff, false),
+    ] {
+        record(&mut s.store, &s.node, &act, &mut OsEntropy).unwrap();
+        assert_eq!(capture_is_on_in(&s.store, device).unwrap(), on, "{act:?}");
+    }
+
+    std::fs::remove_dir_all(s.home.root().join("payloads")).unwrap();
+
+    assert!(acts(&s.store, &s.node).is_err());
+    assert!(!capture_is_on_in(&s.store, device).unwrap());
+}
+
 /// REC-09: the content of a large act lies in the payload store. Once it
-/// is lost there no act reads, but the ones that turn capture off and on
-/// lie in the log itself, so whether it is on still does.
+/// is lost there no act reads, but the log itself holds the ones that turn
+/// capture off and on whole, so whether it is on still does.
 #[test]
 fn the_lost_content_of_a_large_act_does_not_hide_whether_capture_is_on() {
     let mut s = started();

@@ -142,20 +142,21 @@ pub fn acts(
     with_purged(store, devices, writer, held)
 }
 
-/// [`acts`] without each whose content lies in the payload store
-/// (REC-09), for what derives only from acts too short to lie there:
-/// another act's content lost there fails no read of theirs. A purged
-/// act's fields read wherever its tombstone's content lies.
+/// [`acts`] of those the log itself holds whole
+/// ([`Store::contents_in_log`]), for what derives only from acts that
+/// short: another act's content lost from the payload store (REC-09) fails
+/// no read of theirs. A purged act's fields read wherever its tombstone's
+/// content lies.
 ///
 /// # Errors
 ///
 /// Fails when the store does, a tombstone's lost content included.
-pub fn inline_acts(
+pub fn acts_in_log(
     store: &Store,
     devices: &[WriterId],
     writer: WriterId,
 ) -> Result<Vec<(Seq, Value)>, AdminError> {
-    let held = store.inline_contents(writer, EventKind::PrincipalAct)?;
+    let held = store.contents_in_log(writer, EventKind::PrincipalAct)?;
 
     with_purged(store, devices, writer, held)
 }

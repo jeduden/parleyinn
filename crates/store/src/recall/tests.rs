@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
 use super::*;
+use crate::payload::PREVIEW_BYTES;
 use crate::{NewEvent, SeatId, Store, StoredSeat};
 use record::commitment::CommitmentKey;
 use record::event::Provenance;
@@ -334,21 +335,47 @@ fn a_payload_that_is_gone_fails_the_contents_naming_its_event() {
     );
 }
 
-/// REC-09: what is too short for the payload store reads whatever is lost
-/// there.
+/// REC-09: the row of an event whose content went to the payload store
+/// holds that content whole too when its preview cuts none of it, so it
+/// reads whatever is lost there. A longer one is left out, as is one with a
+/// `text`, which is all its preview shows.
 #[test]
-fn the_inline_contents_of_one_kind_leave_out_those_in_the_payload_store() {
+fn the_contents_in_the_log_are_those_an_event_s_own_row_holds_whole() {
     let dir = TempDir::new().unwrap();
-    let (mut store, _, payload) = one_act_in_a_payload(&dir);
-    let content = json!({"act": "short"});
-    let short = event(EventKind::PrincipalAct, Provenance::Operator, content);
+    let mut store = open(&dir);
+    seat(&mut store, writer(1), room(1));
+    let act = |content: &Value| {
+        event(
+            EventKind::PrincipalAct,
+            Provenance::Operator,
+            content.clone(),
+        )
+    };
+    // The encoding of an act named by `letters` letters is 10 bytes longer.
+    let named = |letters: usize| json!({"act": "x".repeat(letters)});
+    let whole = [
+        named(PREVIEW_BYTES),
+        json!({"act": "é"}),
+        named(PREVIEW_BYTES - 10),
+    ];
+    let left_out = [
+        named(PREVIEW_BYTES - 9),
+        json!({"act": "a pin's", "text": "short"}),
+    ];
+    let mut added = store.append(writer(1), &[act(&whole[0])]).unwrap();
+    let mut store = store.with_payload_threshold(1);
     let other_kind = line("other kind", Provenance::Web);
-    let added = store.append(writer(1), &[other_kind, short]).unwrap();
-    std::fs::remove_file(&payload).unwrap();
+    store.append(writer(1), &[other_kind]).unwrap();
+    for content in left_out.iter().chain(&whole[1..]) {
+        added.extend(store.append(writer(1), &[act(content)]).unwrap());
+    }
+    std::fs::remove_dir_all(dir.path().join("payloads")).unwrap();
 
-    let found = store.inline_contents(writer(1), EventKind::PrincipalAct);
+    let found = store.contents_in_log(writer(1), EventKind::PrincipalAct);
 
-    assert_eq!(found.unwrap(), [(added[1].seq, json!({"act": "short"}))]);
+    let seqs = [added[0].seq, added[3].seq, added[4].seq];
+    let wanted: Vec<(Seq, Value)> = seqs.into_iter().zip(whole).collect();
+    assert_eq!(found.unwrap(), wanted);
 }
 
 #[test]

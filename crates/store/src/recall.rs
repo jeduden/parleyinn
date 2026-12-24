@@ -93,18 +93,19 @@ pub(crate) fn contents(
     contents_by(store, CONTENTS, writer, kind)
 }
 
-/// [`contents`] without each event whose content lies in the payload
-/// store, so that none lost there fails the read.
-pub(crate) fn inline_contents(
+/// [`contents`] of each event whose own row holds its content whole:
+/// inline, or, for one in the payload store, as a preview that cuts none
+/// of it. No payload is read, so none that is lost fails the read.
+pub(crate) fn contents_in_log(
     store: &Store,
     writer: WriterId,
     kind: EventKind,
 ) -> Result<Vec<(Seq, Value)>, StoreError> {
-    contents_by(store, INLINE_CONTENTS, writer, kind)
+    contents_by(store, CONTENTS_IN_LOG, writer, kind)
 }
 
 /// The contents `sql` selects, which is [`CONTENTS`] or
-/// [`INLINE_CONTENTS`].
+/// [`CONTENTS_IN_LOG`].
 fn contents_by(
     store: &Store,
     sql: &str,
@@ -131,8 +132,11 @@ fn contents_by(
 /// The statements recall reads the record with, apart from their calls.
 const CONTENTS: &str = "SELECT seq, content, payload FROM events
     WHERE writer = ?1 AND kind = ?2 ORDER BY seq";
-const INLINE_CONTENTS: &str = "SELECT seq, content, payload FROM events
-    WHERE writer = ?1 AND kind = ?2 AND payload IS NULL ORDER BY seq";
+/// A preview is its content's encoding, or the content's `text` alone,
+/// so it holds the content whole when it is as long as the payload.
+const CONTENTS_IN_LOG: &str = "SELECT seq, coalesce(content, preview), NULL FROM events
+    WHERE writer = ?1 AND kind = ?2
+        AND (payload IS NULL OR payload_size = length(CAST(preview AS BLOB))) ORDER BY seq";
 const RANGE: &str = "SELECT seq, kind, provenance, commitment,
         content IS NULL AND commitment_key IS NULL AND payload IS NULL
     FROM events WHERE writer = ?1 AND seq BETWEEN ?2 AND ?3 ORDER BY seq";
