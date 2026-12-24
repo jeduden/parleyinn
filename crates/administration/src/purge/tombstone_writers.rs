@@ -6,8 +6,11 @@
 //! other explains a loss of what it recorded or ingested. What another
 //! node's device key certified, a node clone's aside, may have been
 //! purged on any node whose copy brought it, under a tombstone in a room
-//! of that node's (ADM-06), so one in any device seat held here explains
-//! it. One in a run seat explains nothing: no run purges.
+//! of that node's (ADM-06). A copy may also hold events its node had
+//! itself received and that yet another node had purged, and nothing in
+//! the record says by which way they went. So a tombstone in any device
+//! seat held here explains the loss, a third node's too. One in a run
+//! seat explains nothing: no run purges.
 //!
 //! A writer is told by the key that certified it, not by its origin:
 //! after a node identity change this node's own read `peer` too
