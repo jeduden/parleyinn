@@ -135,7 +135,7 @@ fn record_refused(ctx: &Context, home: &Home, store: &mut Store, stderr: &mut dy
 }
 
 /// [`verify_record`], auditing and counting a key or signature it
-/// refused (I6).
+/// refused, or a void key event it found (PRV-18, I6).
 fn verify_audited(
     ctx: &Context,
     home: &Home,
@@ -144,11 +144,21 @@ fn verify_audited(
 ) -> Result<Result<(Report, bool), VerifyError>, administration::AdminError> {
     let verified = verify_record(home, store);
     let refused = match &verified {
-        Ok(Err(VerifyError::Algorithm { .. })) => true,
-        Err(administration::AdminError::Key(e)) => e.is_algorithm_refusal(),
-        _ => false,
+        Ok(Err(VerifyError::Algorithm { .. })) => Some(algorithm_refused("verify")),
+        Ok(Err(VerifyError::KeyEvent { .. })) => Some(Occurrence::Degraded {
+            kind: Kind::Rejected,
+            counter: Counter::KeyEventVoid,
+            operation: "verify",
+            detail: "a key event is void, or a node identity change event does not check",
+        }),
+        Err(administration::AdminError::Key(e)) if e.is_algorithm_refusal() => {
+            Some(algorithm_refused("verify"))
+        }
+        _ => None,
     };
-    if refused && let Err(e) = ctx.audit(&algorithm_refused("verify")) {
+    if let Some(refused) = refused
+        && let Err(e) = ctx.audit(&refused)
+    {
         let _ = writeln!(stderr, "parinn verify: audit the refusal: {e}");
     }
 

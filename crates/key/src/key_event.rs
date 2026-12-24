@@ -109,7 +109,7 @@ impl KeyEvent {
         let malformed = |why: &str| Err(KeyError::Malformed(format!("minted key event: {why}")));
         if self.kind != KeyEventKind::Minted || self.follows.is_some() || !self.replaces.is_empty()
         {
-            return malformed("not an inception");
+            return malformed("not a `minted` that follows and replaces nothing");
         }
         if self.key != key.fingerprint() {
             return malformed("it names another key");

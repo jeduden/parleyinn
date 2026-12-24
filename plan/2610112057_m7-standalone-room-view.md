@@ -38,7 +38,9 @@ Scope, by requirement family:
   stays `peer`)
 - the rest of PRV-12 and PRV-16 to PRV-18 (rotation, recovery, confirm,
   choose and reject, their surfacing, and recovery keys an authenticator
-  supplies; ADR-2611211400), and SEC-10's launch clause, which M1 left
+  supplies; ADR-2611211400), and SEC-10's launch clause, which M1 left;
+  `parinn verify` already fails on, audits and counts a void key event, and
+  takes every kind but `minted` for one until that kind ships here
 - SEC-20, SEC-21, SEC-23, SEC-27, SEC-29, SEC-32
 - ADM-15, ADM-16, OPS-06, NFR-01, NFR-09, NFR-15
 - ENG-12 and ENG-16, as changed
