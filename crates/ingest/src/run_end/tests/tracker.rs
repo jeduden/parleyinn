@@ -342,6 +342,25 @@ fn an_observation_parinn_ingest_recorded_in_the_device_seat_counts_too() {
 }
 
 #[test]
+fn the_first_record_parses_only_what_bears_on_an_end_of_a_device_seat() {
+    let mut held = Held::reported();
+    let device = held.node.device_writer();
+    let content = json!({"event": at(1, 1).to_string(), "tool_use_id": "c"});
+    let other = event(EventKind::CompletionEvent, content);
+    held.store.append(device, &[other]).unwrap();
+    held.sql(
+        "UPDATE events SET content = 'x' \
+         WHERE kind IN ('certificate_record', 'completion_event')",
+    );
+    let mut tracker = Tracker::default();
+
+    let first = held.record(&mut tracker, "s", &mut OsEntropy);
+    let next = held.record(&mut tracker, "s", &mut OsEntropy);
+
+    assert_eq!((first.unwrap(), next.unwrap()), (1, 0));
+}
+
+#[test]
 fn a_run_seat_ingest_starts_later_is_read() {
     let mut held = Held::reported();
     let mut tracker = Tracker::default();
@@ -547,7 +566,7 @@ fn run_ends_that_do_not_read_from_the_device_seat_fail_the_record_until_they_do(
     let device = held.node.device_writer();
     let mut tracker = Tracker::default();
 
-    // The first record reads the device keys from that seat too.
+    // The first record reads that log by kind, the next one by pages.
     for session in ["s", "t"] {
         let unread = event(EventKind::RunEnd, json!({}));
         held.store.append(device, &[unread]).unwrap();
@@ -561,6 +580,19 @@ fn run_ends_that_do_not_read_from_the_device_seat_fail_the_record_until_they_do(
         assert_eq!(recorded.unwrap(), 1);
     }
     assert_eq!(tracker.take_unread(), 2, "each once");
+}
+
+#[test]
+fn a_device_seat_whose_first_event_does_not_read_fails_the_record_until_it_does() {
+    let mut held = Held::reported();
+    held.sql("UPDATE events SET provenance = provenance || '?' WHERE kind = 'key_event'");
+    let mut tracker = Tracker::default();
+
+    let failed = held.record(&mut tracker, "s", &mut OsEntropy);
+
+    assert!(corrupt(&failed), "{failed:?}");
+    held.sql("UPDATE events SET provenance = rtrim(provenance, '?')");
+    assert_eq!(held.record(&mut tracker, "s", &mut OsEntropy).unwrap(), 1);
 }
 
 #[test]
@@ -686,8 +718,9 @@ fn spans_rest_on_the_record_alone_not_on_the_runs_ingest_keeps() {
 }
 
 #[test]
-fn a_store_that_cannot_list_its_seats_fails_the_spans_and_the_record_of_run_ends() {
+fn a_store_that_cannot_list_its_seats_fails_the_spans_and_the_record_after_an_identity_change() {
     let mut held = Held::reported();
+    held.change_identity();
     let keys = held.keys();
     held.sql("UPDATE seats SET certificate = certificate || '?'");
     let mut tracker = Tracker::default();
@@ -733,6 +766,19 @@ fn a_resumed_harness_session_is_not_ended() {
     ];
 
     assert_eq!(due(&logs, &[]), []);
+}
+
+#[test]
+fn a_log_passed_over_is_read_on_from_the_later_of_what_was_taken_and_passed() {
+    let mut index = Index::default();
+    let seq = |seq| Seq::new(seq).unwrap();
+
+    index.take(writer(1), seq(5), Marks::default());
+    index.passed(writer(1), seq(3));
+    assert_eq!(index.read(writer(1)), 5);
+    index.passed(writer(1), seq(7));
+
+    assert_eq!(index.read(writer(1)), 7);
 }
 
 #[test]

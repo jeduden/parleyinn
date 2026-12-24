@@ -177,6 +177,12 @@ impl Index {
         self.writers.get(&writer).map_or(0, |log| log.read)
     }
 
+    /// Takes `writer`'s log as read up to `seq`, whatever was left out.
+    fn passed(&mut self, writer: WriterId, seq: Seq) {
+        let log = self.writers.entry(writer).or_default();
+        log.read = log.read.max(seq.get());
+    }
+
     /// The lines that end a subagent, as the logs alone tell.
     pub(crate) fn subagent_ends(&self) -> impl Iterator<Item = Address> {
         self.sessions.values().flat_map(Graph::subagent_ends)
@@ -442,6 +448,21 @@ fn own_runs(store: &Store, keys: &DeviceKeys) -> Result<Vec<WriterId>, StoreErro
         .collect())
 }
 
+/// The writers of the device seats of `node`: its device key's, then
+/// those of the keys that key replaced (REC-24). Only a log that opens
+/// with a node identity change has any such, so only then is every seat
+/// in the store looked at.
+fn device_writers(store: &Store, node: &Node) -> Result<Vec<WriterId>, StoreError> {
+    let own = node.device_writer();
+    let first = store.event(Address::new(own, Seq::FIRST))?;
+    if first.is_none_or(|first| first.link.header.kind != EventKind::NodeIdentityChange) {
+        return Ok(vec![own]);
+    }
+    let keys = DeviceKeys::load(store, &node.device().public())?;
+
+    Ok(keys.device_writers().collect())
+}
+
 /// What the stored event says, at its seq.
 fn marked(event: &Stored) -> (Seq, Marks) {
     let header = &event.link.header;
@@ -509,14 +530,20 @@ impl Tracker {
             )?;
         }
 
+        self.read_devices(store, node)
+    }
+
+    /// Takes in what each device seat of `node` gained: the run ends, and
+    /// the start and end observations that `parinn ingest` recorded
+    /// (REC-19). Nearly every event of a device seat is neither, so the
+    /// first read, of all it holds, parses no other.
+    fn read_devices(&mut self, store: &Store, node: &Node) -> Result<(), StoreError> {
         if self.devices.first() != Some(&node.device_writer()) {
-            let keys = DeviceKeys::load(store, &node.device().public())?;
-            self.devices = keys.device_writers().collect();
+            self.devices = device_writers(store, node)?;
         }
-        // They hold the run ends, and the start and end observations that
-        // `parinn ingest` recorded (REC-19).
         for &device in &self.devices {
-            visit(store, device, self.index.read(device), &mut |event| {
+            let read = self.index.read(device);
+            let mut take = |event: &Stored| {
                 let (seq, marks) = marked(event);
                 self.index.take(device, seq, marks);
                 if event.link.header.kind == EventKind::RunEnd {
@@ -525,7 +552,20 @@ impl Tracker {
                         Err(_) => self.unread += 1,
                     }
                 }
-            })?;
+            };
+            if read > 0 {
+                visit(store, device, read, &mut take)?;
+                continue;
+            }
+            let head = store.head(device)?;
+            store.visit_log(
+                device,
+                &|kind, _| matches!(kind, EventKind::HookObservation | EventKind::RunEnd),
+                &mut |event| take(&event),
+            )?;
+            if let Some(head) = head {
+                self.index.passed(device, head);
+            }
         }
 
         Ok(())
