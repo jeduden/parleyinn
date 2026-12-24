@@ -118,53 +118,50 @@ fn a_turn_whose_line_does_not_show_who_supplied_it_is_named_just_a_turn() {
     }
 }
 
+/// The log of a main run whose subagent `a` reported in the foreground
+/// and was then continued.
+fn reported_and_continued() -> [Log; 1] {
+    let sends = Marks {
+        message_calls: vec!["m".to_owned()],
+        ..within_turn(None, 4)
+    };
+
+    [log(
+        1,
+        vec![
+            line(1),
+            calls(2, &["c"]),
+            result(reports(None, 3, "c", "a")),
+            sends,
+            continues(None, 5, "m", "a"),
+            line(6),
+        ],
+    )]
+}
+
 #[test]
 fn a_subagent_start_and_each_report_start_a_span() {
-    let call = Marks {
-        subagent_calls: vec!["c".to_owned()],
-        ..line(2)
-    };
-    let report = Marks {
-        answer: Some(Answer::Report {
-            call: "c".to_owned(),
-            agent: "a".to_owned(),
-        }),
-        ..line(3)
-    };
-    let message = Marks {
-        message_calls: vec!["m".to_owned()],
-        ..line(4)
-    };
-    let resumed = Marks {
-        answer: Some(Answer::Started {
-            call: "m".to_owned(),
-            agent: "a".to_owned(),
-            continued: true,
-        }),
-        ..line(5)
-    };
-    let logs = [log(
-        1,
-        vec![line(1), call, report, message, resumed, line(6)],
-    )];
-    let background = RunEnd {
+    assert_eq!(
+        shape(&derive(&reported_and_continued(), &[])),
+        [
+            (1, 1, "writer_start", true),
+            (2, 2, "subagent_start", true),
+            (3, 3, "subagent_end", true),
+            (4, 6, "subagent_start", false),
+        ]
+    );
+}
+
+#[test]
+fn a_line_only_a_run_end_names_starts_no_span() {
+    let logs = reported_and_continued();
+    let end = RunEnd {
         last: at(2, 1),
         cause: Cause::BackgroundEnd,
         ended_by: Some(at(1, 6)),
     };
 
-    let spans = derive(&logs, &[background]);
-
-    assert_eq!(
-        shape(&spans),
-        [
-            (1, 1, "writer_start", true),
-            (2, 2, "subagent_start", true),
-            (3, 3, "subagent_end", true),
-            (4, 5, "subagent_start", true),
-            (6, 6, "subagent_end", false),
-        ]
-    );
+    assert_eq!(derive(&logs, &[end]), derive(&logs, &[]));
 }
 
 #[test]

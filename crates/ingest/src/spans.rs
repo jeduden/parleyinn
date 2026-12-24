@@ -136,8 +136,7 @@ impl WriterSpans {
 pub(crate) struct Spans {
     /// The calls that continued a subagent.
     continuing: BTreeSet<String>,
-    /// The lines that end a subagent, as the logs tell or a run end
-    /// names them.
+    /// The lines that end a subagent, as the logs alone tell.
     subagent_ends: BTreeSet<Address>,
     /// The events a run end names as a run's last.
     lasts: BTreeSet<Address>,
@@ -148,11 +147,9 @@ impl Spans {
     /// Of the logs that `index` took in whole and the recorded run ends
     /// `ends`, with no writer's spans taken yet.
     pub(crate) fn new(index: &Index, ends: &[RunEnd]) -> Self {
-        let named = ends.iter().filter_map(|e| e.ended_by);
-
         Self {
             continuing: index.continuing().cloned().collect(),
-            subagent_ends: index.subagent_ends().chain(named).collect(),
+            subagent_ends: index.subagent_ends().collect(),
             lasts: ends.iter().map(|e| e.last).collect(),
             spans: Vec::new(),
         }
