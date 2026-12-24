@@ -611,8 +611,11 @@ fn kept_review() -> (TempDir, String, String) {
         ("gaps.json", "[]".to_owned()),
         ("dispatch.json", dispatch.to_owned()),
         (
-            "outcome.json",
-            r#"{"verdict":"approve","summary":"fine","findings":[]}"#.to_owned(),
+            "raised.json",
+            r#"{"outcome":{"verdict":"request_changes","summary":"fine","findings":[]},
+                "rulable":[{"handle":"0a1b2c3d4e5f","finding":
+                {"path":"a.rs","line":3,"severity":"blocking","body":"x"}}]}"#
+                .to_owned(),
         ),
         (
             "consulted.json",
@@ -629,14 +632,36 @@ fn kept_review() -> (TempDir, String, String) {
 
 #[test]
 fn verdict_says_whether_the_earlier_review_stands_for_this_head() {
-    let (_dir, at, now) = kept_review();
+    let (dir, at, now) = kept_review();
+    let none = dir.path().join("none.json").display().to_string();
+    fs::write(&none, r#"{"comments":[],"refused":0}"#).unwrap();
     let other = "89abcdef0123456789abcdef0123456789abcdef";
 
     assert_eq!(
-        run_with(&["verdict", "--dir", &at, "--head", HEAD, "--dispatch", &now]),
+        run_with(&[
+            "verdict",
+            "--dir",
+            &at,
+            "--head",
+            HEAD,
+            "--dispatch",
+            &now,
+            "--rulings",
+            &none
+        ]),
         (EXIT_OK, "reused=true\n".to_owned(), String::new())
     );
-    let (code, out, _) = run_with(&["verdict", "--head", other, "--dispatch", &now, "--dir", &at]);
+    let (code, out, _) = run_with(&[
+        "verdict",
+        "--head",
+        other,
+        "--dispatch",
+        &now,
+        "--dir",
+        &at,
+        "--rulings",
+        &none,
+    ]);
     assert_eq!(code, EXIT_OK);
     assert_eq!(
         out,
@@ -646,12 +671,14 @@ fn verdict_says_whether_the_earlier_review_stands_for_this_head() {
 
 #[test]
 fn verdict_refuses_a_wrong_command_line_and_names_a_dispatch_it_cannot_read() {
-    let (_dir, at, now) = kept_review();
+    let (dir, at, now) = kept_review();
+    let none = dir.path().join("none.json").display().to_string();
+    fs::write(&none, r#"{"comments":[],"refused":0}"#).unwrap();
 
     for (bad, why) in [
         (
             vec!["verdict", "--dir", &at, "--head", HEAD],
-            "verdict needs --dir, --head and --dispatch",
+            "verdict needs --dir, --head, --dispatch and --rulings",
         ),
         (
             vec!["verdict", "--dir", &at, "--head"],
@@ -670,6 +697,8 @@ fn verdict_refuses_a_wrong_command_line_and_names_a_dispatch_it_cannot_read() {
                 "main",
                 "--dispatch",
                 &now,
+                "--rulings",
+                &none,
             ],
             "--head \"main\" is no commit id",
         ),
@@ -686,7 +715,73 @@ fn verdict_refuses_a_wrong_command_line_and_names_a_dispatch_it_cannot_read() {
         HEAD,
         "--dispatch",
         "/nonexistent",
+        "--rulings",
+        &none,
     ]);
     assert_eq!(code, EXIT_FAILURE);
     assert!(err.contains("read /nonexistent"), "{err}");
+}
+
+#[test]
+fn settle_applies_the_rulings_as_they_stand_to_the_outcome_an_earlier_review_raised() {
+    let (dir, at, _) = kept_review();
+    let rulings = dir.path().join("rulings.json");
+    let file = rulings.display().to_string();
+    let outcome = || {
+        let text = fs::read_to_string(dir.path().join("outcome.json")).unwrap();
+        review_gate::parse_outcome(&text).unwrap()
+    };
+    let ruling = r#"{"at":"2026-01-01T00:00:00Z","body":"ruling: 0a1b2c3d4e5f accepted — fine"}"#;
+    for (comments, settled, verdict) in [
+        (ruling, 1, "approve"),
+        // The comment is gone: what it settled is open again.
+        ("", 0, "request_changes"),
+    ] {
+        fs::write(
+            &rulings,
+            format!(r#"{{"comments":[{comments}],"refused":0}}"#),
+        )
+        .unwrap();
+
+        let (code, out, err) = run_with(&["settle", "--dir", &at, "--rulings", &file]);
+
+        assert_eq!((code, err.as_str()), (EXIT_OK, ""));
+        assert_eq!(
+            out,
+            format!("verdict={verdict}\nsettled={settled}\nrulings_ignored=0\n")
+        );
+        assert_eq!(outcome().verdict, verdict);
+    }
+}
+
+#[test]
+fn settle_refuses_a_wrong_command_line_and_names_a_file_it_cannot_read_or_write() {
+    let (dir, at, _) = kept_review();
+    let rulings = dir.path().join("rulings.json");
+    let file = rulings.display().to_string();
+    for (bad, why) in [
+        (
+            vec!["settle", "--dir", &at],
+            "settle needs --dir and --rulings",
+        ),
+        (vec!["settle", "--dir"], "--dir needs a value"),
+        (vec!["settle", "--nope", "x"], "unknown argument \"--nope\""),
+    ] {
+        let (code, out, err) = run_with(&bad);
+        assert_eq!((code, out.as_str()), (EXIT_USAGE, ""), "{bad:?}");
+        assert!(err.contains(why), "{err}");
+    }
+    let settle = || run_with(&["settle", "--dir", &at, "--rulings", &file]);
+    let (code, _, err) = settle();
+    assert_eq!(code, EXIT_FAILURE);
+    assert!(err.contains(&format!("read {file}")), "{err}");
+    fs::write(&rulings, "{").unwrap();
+    assert!(settle().2.contains(&format!("{file}: malformed rulings")));
+    fs::write(&rulings, r#"{"comments":[],"refused":0}"#).unwrap();
+    fs::create_dir(dir.path().join("outcome.json")).unwrap();
+    assert!(settle().2.contains("write "));
+    fs::write(dir.path().join("raised.json"), "{").unwrap();
+    assert!(settle().2.contains("raised.json: malformed raised outcome"));
+    fs::remove_file(dir.path().join("raised.json")).unwrap();
+    assert!(settle().2.contains("read "));
 }

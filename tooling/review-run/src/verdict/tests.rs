@@ -3,11 +3,13 @@ use std::fs;
 use testkit::TempDir;
 
 use super::*;
+use crate::rulings::Rulings;
 
 const HEAD: &str = "0123456789abcdef0123456789abcdef01234567";
 const OTHER: &str = "89abcdef0123456789abcdef0123456789abcdef";
 const DISPATCH_TEXT: &str = r#"{"review-code": ["lang-rust"]}"#;
-const OUTCOME_TEXT: &str = r#"{"verdict":"approve","summary":"fine","findings":[]}"#;
+const RAISED_TEXT: &str =
+    r#"{"outcome":{"verdict":"approve","summary":"fine","findings":[]},"rulable":[]}"#;
 
 fn run_id_of(head: Option<&str>) -> String {
     let head = head.map_or("null".to_owned(), |h| format!("\"{h}\""));
@@ -19,7 +21,7 @@ fn kept() -> Kept {
         run_id: run_id_of(Some(HEAD)),
         gaps: "[]".to_owned(),
         dispatch: DISPATCH_TEXT.to_owned(),
-        outcome: OUTCOME_TEXT.to_owned(),
+        raised: RAISED_TEXT.to_owned(),
         consulted: r#"["lang-rust","review-code"]"#.to_owned(),
     }
 }
@@ -31,17 +33,12 @@ fn dir_of(kept: &Kept) -> TempDir {
         ("run-id.json", &kept.run_id),
         ("gaps.json", &kept.gaps),
         ("dispatch.json", &kept.dispatch),
-        ("outcome.json", &kept.outcome),
+        ("raised.json", &kept.raised),
         ("consulted.json", &kept.consulted),
     ] {
         fs::write(dir.path().join(name), text).unwrap();
     }
     dir
-}
-
-#[test]
-fn the_fixture_s_outcome_reads_as_the_gate_reads_it() {
-    review_gate::parse_outcome(OUTCOME_TEXT).unwrap();
 }
 
 #[test]
@@ -78,12 +75,18 @@ fn the_same_head_under_the_same_dispatch_with_no_gap_is_reused() {
     let dir = dir_of(&kept());
     let spaced = r#"{ "review-code" : [ "lang-rust" ] }"#;
 
-    assert_eq!(weigh(dir.path(), HEAD, DISPATCH_TEXT), Verdict::Reused);
-    assert_eq!(weigh(dir.path(), HEAD, spaced), Verdict::Reused);
+    assert_eq!(
+        weigh(dir.path(), HEAD, DISPATCH_TEXT, &Rulings::default()),
+        Verdict::Reused
+    );
+    assert_eq!(
+        weigh(dir.path(), HEAD, spaced, &Rulings::default()),
+        Verdict::Reused
+    );
 }
 
 fn why(kept: &Kept, head: &str, dispatch: &str) -> String {
-    match weigh(dir_of(kept).path(), head, dispatch) {
+    match weigh(dir_of(kept).path(), head, dispatch, &Rulings::default()) {
         Verdict::Fresh(why) => why,
         Verdict::Reused => "reused".to_owned(),
     }
@@ -156,10 +159,17 @@ fn a_kept_file_that_does_not_read_is_named_and_not_reused() {
         ),
         (
             Kept {
-                outcome: "{".to_owned(),
+                raised: "{".to_owned(),
                 ..kept()
             },
-            "the earlier review's outcome does not read: ",
+            "the earlier review's malformed raised outcome: ",
+        ),
+        (
+            Kept {
+                raised: RAISED_TEXT.replace("approve", "maybe"),
+                ..kept()
+            },
+            "the earlier review's malformed raised outcome: review: malformed review outcome: ",
         ),
         (
             Kept {
@@ -183,9 +193,12 @@ fn a_kept_file_that_does_not_read_is_named_and_not_reused() {
 
 #[test]
 fn what_was_kept_is_weighed_without_a_directory() {
-    assert_eq!(weigh_kept(&kept(), HEAD, DISPATCH_TEXT), Verdict::Reused);
     assert_eq!(
-        weigh_kept(&kept(), OTHER, DISPATCH_TEXT),
+        weigh_kept(&kept(), HEAD, DISPATCH_TEXT, &Rulings::default()),
+        Verdict::Reused
+    );
+    assert_eq!(
+        weigh_kept(&kept(), OTHER, DISPATCH_TEXT, &Rulings::default()),
         Verdict::Fresh(format!("the earlier review was of {HEAD}, not {OTHER}"))
     );
 }
@@ -194,11 +207,50 @@ fn what_was_kept_is_weighed_without_a_directory() {
 fn a_directory_that_keeps_no_run_id_is_not_reused() {
     let dir = TempDir::new().unwrap();
 
-    match weigh(dir.path(), HEAD, DISPATCH_TEXT) {
+    match weigh(dir.path(), HEAD, DISPATCH_TEXT, &Rulings::default()) {
         Verdict::Fresh(why) => assert!(
             why.starts_with("the earlier review kept no run-id.json: "),
             "{why}"
         ),
         Verdict::Reused => panic!("an empty directory was reused"),
     }
+}
+
+#[test]
+fn an_interdiff_round_the_rulings_leave_nothing_blocking_is_not_reused_since_its_full_round_is_due()
+{
+    let round = Kept {
+        raised: r#"{"outcome":{"verdict":"request_changes","summary":"s","interdiff":true},
+            "rulable":[{"handle":"0a1b2c3d4e5f","finding":
+            {"path":"a.rs","line":3,"severity":"blocking","body":"x"}}]}"#
+            .to_owned(),
+        ..kept()
+    };
+    let ruled = Rulings::parse(
+        r#"{"comments":[{"at":"2026-01-01T00:00:00Z",
+            "body":"ruling: 0a1b2c3d4e5f accepted — fine"}],"refused":0}"#,
+    )
+    .unwrap();
+
+    assert_eq!(
+        weigh_kept(&round, HEAD, DISPATCH_TEXT, &Rulings::default()),
+        Verdict::Reused
+    );
+    assert_eq!(
+        weigh_kept(&round, HEAD, DISPATCH_TEXT, &ruled),
+        Verdict::Fresh(
+            "the rulings leave its interdiff round no open blocking finding, so a full round of \
+             the head is due"
+                .to_owned()
+        )
+    );
+    // A full round's are settled with no agent run.
+    let full = Kept {
+        raised: round.raised.replace("true", "false"),
+        ..round
+    };
+    assert_eq!(
+        weigh_kept(&full, HEAD, DISPATCH_TEXT, &ruled),
+        Verdict::Reused
+    );
 }

@@ -403,7 +403,7 @@ fn the_gate_approves_what_the_run_wrote() {
         "{body}"
     );
     assert!(
-        body.contains("- nit `src/a.rs:3`: a long line — lang-rust"),
+        body.contains("- nit `src/a.rs:3`: [") && body.contains("] a long line — lang-rust"),
         "{body}"
     );
 }

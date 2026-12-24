@@ -17,7 +17,9 @@
 //! side, one cancelled, or a run and its rerun, each keep their own, so
 //! none erases another's. `previous verdict` says whether the verdict an
 //! earlier review kept stands for the review a comment brought
-//! (`verdict`). The tool decides and the caller's script only fetches.
+//! (`verdict`), and `previous settle` settles what the stakeholder ruled
+//! on in the outcome it raised (`rulings`), so a ruling takes effect
+//! with no agent run. The tool decides and the caller's script only fetches.
 
 use std::fs;
 use std::io::Write;
@@ -26,13 +28,15 @@ use serde::Deserialize;
 
 use crate::cli::{EXIT_FAILURE, EXIT_OK, EXIT_USAGE};
 use crate::findings;
+use crate::rulings::{Raised, Rulings};
 
 /// How to call it.
 pub const USAGE: &str = "usage: review-run previous select --pull N --artifacts FILE --runs FILE \
 [--of findings|spend|usage]\n\
        review-run previous check FILE\n\
        review-run previous spend FILE...\n\
-       review-run previous verdict --dir DIR --head SHA --dispatch FILE";
+       review-run previous verdict --dir DIR --head SHA --dispatch FILE --rulings FILE\n\
+       review-run previous settle --dir DIR --rulings FILE";
 
 /// The workflow whose runs may upload the findings a review carries.
 pub const WORKFLOW_PATH: &str = ".github/workflows/review.yml";
@@ -348,8 +352,9 @@ pub fn run(args: &[String], stdout: &mut dyn Write, stderr: &mut dyn Write) -> u
             Ok(String::new())
         }),
         Some("verdict") => verdict_of(&args[1..]),
+        Some("settle") => settle_of(&args[1..]),
         _ => Err(Usage::Wrong(
-            "the commands are select, check, spend and verdict".to_owned(),
+            "the commands are select, check, spend, verdict and settle".to_owned(),
         )),
     };
     match result {
@@ -386,16 +391,17 @@ fn spend_of(paths: &[String]) -> Result<String, Usage> {
 }
 
 /// Whether the verdict the earlier review kept in `--dir` stands for a
-/// review of `--head` under the dispatch `--dispatch` holds, as the
-/// job's outputs take it (`verdict`).
+/// review of `--head` under the dispatch `--dispatch` holds and the
+/// rulings `--rulings` holds, as the job's outputs take it (`verdict`).
 fn verdict_of(args: &[String]) -> Result<String, Usage> {
-    let (mut dir, mut head, mut dispatch) = (None, None, None);
+    let (mut dir, mut head, mut dispatch, mut rulings) = (None, None, None, None);
     let mut args = args.iter();
     while let Some(arg) = args.next() {
         let slot = match arg.as_str() {
             "--dir" => &mut dir,
             "--head" => &mut head,
             "--dispatch" => &mut dispatch,
+            "--rulings" => &mut rulings,
             other => return Err(Usage::Wrong(format!("unknown argument {other:?}"))),
         };
         *slot = Some(
@@ -404,17 +410,61 @@ fn verdict_of(args: &[String]) -> Result<String, Usage> {
                 .ok_or_else(|| Usage::Wrong(format!("{arg} needs a value")))?,
         );
     }
-    let (Some(dir), Some(head), Some(dispatch)) = (dir, head, dispatch) else {
+    let (Some(dir), Some(head), Some(dispatch), Some(rulings)) = (dir, head, dispatch, rulings)
+    else {
         return Err(Usage::Wrong(
-            "verdict needs --dir, --head and --dispatch".to_owned(),
+            "verdict needs --dir, --head, --dispatch and --rulings".to_owned(),
         ));
     };
     if !crate::run_id::is_commit(&head) {
         return Err(Usage::Wrong(format!("--head {head:?} is no commit id")));
     }
     let dispatch = read(&dispatch)?;
+    let rulings = rulings_in(&rulings)?;
 
-    Ok(crate::verdict::weigh(std::path::Path::new(&dir), &head, &dispatch).lines())
+    Ok(crate::verdict::weigh(std::path::Path::new(&dir), &head, &dispatch, &rulings).lines())
+}
+
+/// Writes the outcome the rulings in `--rulings` settle of the one the
+/// earlier review raised, both in `--dir`, its review directory, and
+/// says its verdict, what was settled and what settled nothing.
+fn settle_of(args: &[String]) -> Result<String, Usage> {
+    let (mut dir, mut rulings) = (None, None);
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        let slot = match arg.as_str() {
+            "--dir" => &mut dir,
+            "--rulings" => &mut rulings,
+            other => return Err(Usage::Wrong(format!("unknown argument {other:?}"))),
+        };
+        *slot = Some(
+            args.next()
+                .cloned()
+                .ok_or_else(|| Usage::Wrong(format!("{arg} needs a value")))?,
+        );
+    }
+    let (Some(dir), Some(rulings)) = (dir, rulings) else {
+        return Err(Usage::Wrong("settle needs --dir and --rulings".to_owned()));
+    };
+    let raised = format!("{dir}/raised.json");
+    let settled = Raised::parse(&read(&raised)?)
+        .map_err(|e| format!("{raised}: {e}"))?
+        .settle(&rulings_in(&rulings)?);
+    let text = serde_json::to_string_pretty(&settled.outcome)
+        .map_err(|e| format!("encode the outcome: {e}"))?;
+    let out = format!("{dir}/outcome.json");
+    fs::write(&out, format!("{text}\n")).map_err(|e| format!("write {out}: {e}"))?;
+
+    Ok(format!(
+        "verdict={}\n{}",
+        settled.outcome.verdict,
+        settled.lines()
+    ))
+}
+
+/// The rulings in the file at `path`.
+fn rulings_in(path: &str) -> Result<Rulings, String> {
+    Rulings::parse(&read(path)?).map_err(|e| format!("{path}: {e}"))
 }
 
 /// The text of the file at `path`.

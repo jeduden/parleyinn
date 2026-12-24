@@ -2,20 +2,24 @@
 //! comment brings a review, since consent is a comment, and that review
 //! runs no agent when an earlier review of the same head already took
 //! every dispatched agent's answer. `review-run previous verdict` weighs
-//! what the earlier review kept, its run id, gaps, dispatch, outcome and
-//! consulted agents, against the head and the dispatch of the review
+//! what the earlier review kept, its run id, gaps, dispatch, outcome as
+//! raised and consulted agents, against the head and the dispatch of the review
 //! the comment brought: it is reused only when the head is the same
 //! commit, the dispatch names the same agents, the earlier review left
-//! no gap and its outcome and consulted agents read. Anything else, a
+//! no gap, its outcome and consulted agents read and it is no interdiff
+//! round the rulings leave nothing blocking in. Anything else, a
 //! file that is missing or does not read included, is named and never
 //! reused, so the agents run (I6). The deterministic findings are never
 //! reused: the review bundle states them again, the comment among its
-//! inputs.
+//! inputs. Nor is what a ruling settled: the outcome kept is the one no
+//! ruling had settled yet, and `review-run previous settle` settles it by
+//! the rulings as they stand now.
 
 use std::fs;
 use std::path::Path;
 
-use crate::{CONSULTED, OUTCOME, REVIEW, gaps, run_id};
+use crate::rulings::{RAISED, Raised, Rulings, open_blocking};
+use crate::{CONSULTED, REVIEW, gaps, run_id};
 
 /// The earlier review's dispatch, under its review directory.
 const DISPATCH: &str = "review/dispatch.json";
@@ -46,7 +50,8 @@ pub struct Kept {
     pub run_id: String,
     pub gaps: String,
     pub dispatch: String,
-    pub outcome: String,
+    /// The outcome before any ruling settled a finding of it.
+    pub raised: String,
     pub consulted: String,
 }
 
@@ -70,14 +75,14 @@ pub fn read(dir: &Path) -> Result<Kept, String> {
         run_id: kept_file(dir, run_id::RUN_ID)?,
         gaps: kept_file(dir, gaps::GAPS)?,
         dispatch: kept_file(dir, DISPATCH)?,
-        outcome: kept_file(dir, OUTCOME)?,
+        raised: kept_file(dir, RAISED)?,
         consulted: kept_file(dir, CONSULTED)?,
     })
 }
 
 /// Why `kept` does not stand for a review of `head` under `dispatch`,
-/// the dispatch file's text; none when it does.
-fn refusal(kept: &Kept, head: &str, dispatch: &str) -> Result<(), String> {
+/// the dispatch file's text, and `rulings`; none when it does.
+fn refusal(kept: &Kept, head: &str, dispatch: &str, rulings: &Rulings) -> Result<(), String> {
     let id = run_id::parse(&kept.run_id)?;
     match id.head.as_deref() {
         Some(was) if was == head => {}
@@ -98,8 +103,17 @@ fn refusal(kept: &Kept, head: &str, dispatch: &str) -> Result<(), String> {
             gaps.len()
         ));
     }
-    review_gate::parse_outcome(&kept.outcome)
-        .map_err(|e| format!("the earlier review's outcome does not read: {e}"))?;
+    let raised = Raised::parse(&kept.raised).map_err(|e| format!("the earlier review's {e}"))?;
+    // An interdiff round approves nothing, so once nothing of it blocks
+    // the head needs the full round that follows one (ENG-47).
+    let outcome = raised.settle(rulings).outcome;
+    if outcome.interdiff && open_blocking(&outcome) == 0 {
+        return Err(
+            "the rulings leave its interdiff round no open blocking finding, so a full round of \
+             the head is due"
+                .to_owned(),
+        );
+    }
     review_gate::parse_consulted(&kept.consulted)
         .map_err(|e| format!("the earlier review's consulted agents do not read: {e}"))?;
 
@@ -107,21 +121,21 @@ fn refusal(kept: &Kept, head: &str, dispatch: &str) -> Result<(), String> {
 }
 
 /// Weighs `kept` against a review of `head` under `dispatch`, the
-/// dispatch file's text.
+/// dispatch file's text, and the stakeholder's `rulings`.
 #[must_use]
-pub fn weigh_kept(kept: &Kept, head: &str, dispatch: &str) -> Verdict {
-    match refusal(kept, head, dispatch) {
+pub fn weigh_kept(kept: &Kept, head: &str, dispatch: &str, rulings: &Rulings) -> Verdict {
+    match refusal(kept, head, dispatch, rulings) {
         Ok(()) => Verdict::Reused,
         Err(why) => Verdict::Fresh(why),
     }
 }
 
 /// Weighs what the earlier review kept in `dir` against a review of
-/// `head` under `dispatch`, the dispatch file's text.
+/// `head` under `dispatch`, the dispatch file's text, and `rulings`.
 #[must_use]
-pub fn weigh(dir: &Path, head: &str, dispatch: &str) -> Verdict {
+pub fn weigh(dir: &Path, head: &str, dispatch: &str, rulings: &Rulings) -> Verdict {
     match read(dir) {
-        Ok(kept) => weigh_kept(&kept, head, dispatch),
+        Ok(kept) => weigh_kept(&kept, head, dispatch, rulings),
         Err(why) => Verdict::Fresh(why),
     }
 }
