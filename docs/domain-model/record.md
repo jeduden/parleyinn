@@ -136,9 +136,8 @@ from
   in the device seat records. A fork's line read before its owner's is **held**
   at an ingest marker until its owner's transcript is ingested or gone, or 30 s
   pass. A line whose `uuid` or recall result names a purged event is refused,
-  audited and counted (SEC-31). An **ingest position** is the byte length ingest
-  read and its consumed-prefix hash, purged or refused lines' bytes zeroed
-  (REC-03, SEC-31).
+  audited and counted. An **ingest position** is the byte length read and its
+  consumed-prefix hash, purged or refused lines zeroed (REC-03, SEC-31).
 - **Worktree checkpoint**: An event recording a worktree's commit, branch and
   redacted diff since the previous worktree checkpoint (REC-20).
 - **Derived artifact**: Anything computed from the record and the node's key
