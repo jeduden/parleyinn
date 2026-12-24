@@ -280,14 +280,9 @@ fn matched_absent(w: &mut World) -> Result<(), String> {
             }
         }
     }
-    // M1 records no landmark, restore block or export: the landmarks a
-    // quarantined event could be summarized into do not exist.
-    let landmarks = call_tool(w, "landmark_list", json!({}))?;
-    if !landmarks.items().is_empty() {
-        return Err("landmark_list returned an item, though M1 records no landmark".to_owned());
-    }
-
-    Ok(())
+    restore_block_holds(w, &[])?;
+    // No trusted-only export is built yet, so none can carry an event.
+    no_landmark(w)
 }
 
 /// Fails if a landmark is recorded: none is built yet, so none can carry
