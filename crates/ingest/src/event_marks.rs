@@ -15,11 +15,15 @@ const SUBAGENT_TOOLS: [&str; 2] = ["Agent", "Task"];
 /// The tool whose calls continue a subagent's run.
 const MESSAGE_TOOL: &str = "SendMessage";
 
-/// The input that starts a turn.
+/// The input that starts a turn, as far as the record shows it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Turn {
-    /// Text typed at the harness's own input.
+    /// Text typed at the harness's own input, the record classifying it
+    /// `user`.
     User,
+    /// Input the line marks as typed, which the record does not classify
+    /// `user`: who supplied it is not shown.
+    Typed,
     /// Input a run's tool call supplied (PRV-15).
     Tool,
 }
@@ -87,14 +91,13 @@ impl Marks {
         }
     }
 
-    /// These marks of the event the record classifies as `provenance`: a
-    /// typed line it does not call the user's, such as a nested harness
-    /// session's prompt, starts a tool turn, never a user turn (LMK-01,
-    /// PRV-15).
+    /// These marks of the event the record classifies as `provenance`:
+    /// only that classification makes a typed line's turn the user's, the
+    /// line's own marks never (LMK-01, PRV-15).
     #[must_use]
     pub fn under(mut self, provenance: &Provenance) -> Self {
-        if self.turn == Some(Turn::User) && *provenance != Provenance::User {
-            self.turn = Some(Turn::Tool);
+        if self.turn == Some(Turn::Typed) && *provenance == Provenance::User {
+            self.turn = Some(Turn::User);
         }
 
         self
@@ -176,7 +179,7 @@ fn turn(line: &Map<String, Value>, blocks: &[Value]) -> Option<Turn> {
         None => blocks.iter().filter_map(|b| b["text"].as_str()).collect(),
     };
 
-    provenance::marked_typed(line, &texts).then_some(Turn::User)
+    provenance::marked_typed(line, &texts).then_some(Turn::Typed)
 }
 
 /// What a `user` line holding one tool result says of its call.

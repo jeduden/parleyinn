@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use record::event::{EventKind, Provenance};
+use record::event::EventKind;
 use serde_json::{Value, json};
 use store::Store;
 use testkit::boundary::{Component, Confinement};
@@ -77,7 +77,9 @@ fn served_and_ended(home: &Path) -> PathBuf {
         input
     };
 
-    let mut harness = Harness::start(home, core(), true, &[]).unwrap();
+    // Nested under another harness wherever this test runs, so no line
+    // of it is ever the user's (PRV-15).
+    let mut harness = Harness::start_nested(home, core(), true, &[]).unwrap();
     harness
         .hook("SessionStart", &hook("SessionStart", ("source", "startup")))
         .unwrap();
@@ -177,25 +179,6 @@ fn store_sources(home: &Path) -> Vec<String> {
     .collect()
 }
 
-/// What starts a span at a typed line of the served session. The record
-/// calls such a line the user's unless the harness session is nested, as
-/// this test's is when a harness runs it (PRV-15).
-fn typed_start(home: &Path) -> &'static str {
-    let store = open(home).unwrap();
-    let mut user = false;
-    for seat in store.seats().unwrap() {
-        store
-            .visit_log(
-                seat.writer,
-                &|_, provenance| *provenance == Provenance::User,
-                &mut |_| user = true,
-            )
-            .unwrap();
-    }
-
-    if user { "user_turn" } else { "tool_turn" }
-}
-
 /// The causes of the run ends the record holds.
 fn causes(home: &Path) -> Vec<String> {
     let store = open(home).unwrap();
@@ -219,7 +202,8 @@ fn a_served_harness_session_is_split_into_spans_and_each_run_s_end_closes_its_la
     served_and_ended(home.path());
 
     let got = spans(home.path());
-    let typed = typed_start(home.path());
+    // Typed input the record does not call the user's.
+    let typed = "turn";
 
     let main =
         |from, to, start: &str| (HARNESS_SESSION.to_owned(), from, to, start.to_owned(), true);

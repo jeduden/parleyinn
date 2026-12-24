@@ -1,7 +1,7 @@
 //! A run's spans (LMK-01), derived from the record alone (I10): in each
-//! writer, a new span starts at each user turn, each turn a run's tool
-//! call supplied, each compaction, each subagent start and end, each new
-//! transcript generation and after a run end. A span is open while its
+//! writer, a new span starts at each turn, each compaction, each
+//! subagent start and end, each new transcript generation and after a
+//! run end. A span is open while its
 //! run has no later span and no run end names its last event. Nothing
 //! here reads a file, a clock or randomness.
 
@@ -28,6 +28,9 @@ pub enum Start {
     Writer,
     UserTurn,
     ToolTurn,
+    /// A turn typed input starts that the record does not call the
+    /// user's.
+    Turn,
     Compaction,
     SubagentStart,
     SubagentEnd,
@@ -44,6 +47,7 @@ impl Start {
             Self::Writer => "writer_start",
             Self::UserTurn => "user_turn",
             Self::ToolTurn => "tool_turn",
+            Self::Turn => "turn",
             Self::Compaction => "compaction",
             Self::SubagentStart => "subagent_start",
             Self::SubagentEnd => "subagent_end",
@@ -149,6 +153,7 @@ impl Spans {
         match marks.turn {
             Some(Turn::User) => Some(Start::UserTurn),
             Some(Turn::Tool) => Some(Start::ToolTurn),
+            Some(Turn::Typed) => Some(Start::Turn),
             None if marks.compaction => Some(Start::Compaction),
             None if continues || !marks.subagent_calls.is_empty() => Some(Start::SubagentStart),
             None if matches!(&marks.answer, Some(Answer::Report { call, .. })

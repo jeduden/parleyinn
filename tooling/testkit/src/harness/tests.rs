@@ -242,3 +242,26 @@ fn forwarding_ends_when_nothing_receives_any_more() {
 
     forward("{\"id\":1}\n{\"id\":2}\n".as_bytes(), &tx);
 }
+
+#[test]
+fn a_nested_harness_runs_under_another_stand_in_harness_and_serves_alike() {
+    let (home, core) = world();
+    // The stub hook notes the names of the processes above it.
+    let ancestry = home.path().join("ancestry");
+    write_executable(
+        &ancestry,
+        "#!/bin/sh\np=$PPID\nwhile [ \"$p\" -gt 1 ]; do\n  cat \"/proc/$p/comm\" >> above\n  \
+         p=$(sed -n 's/^PPid:[[:space:]]*//p' \"/proc/$p/status\")\ndone\n",
+    )
+    .unwrap();
+
+    let mut served = Harness::start_nested(home.path(), &core, true, &[]).unwrap();
+    served.request("tools/list", json!({})).unwrap();
+    served.stop().unwrap();
+    let mut nested = Harness::start_nested(home.path(), &ancestry, false, &[]).unwrap();
+    nested.hook("SessionStart", &json!({})).unwrap();
+
+    let above = fs::read_to_string(home.path().join("above")).unwrap();
+    let harnesses = above.lines().filter(|name| *name == "claude").count();
+    assert!(harnesses >= 2, "{above}");
+}

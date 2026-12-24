@@ -81,6 +81,21 @@ fn a_span_starts_at_each_turn_and_compaction_and_the_last_stays_open() {
 }
 
 #[test]
+fn typed_input_the_record_does_not_call_the_user_s_starts_a_turn_of_its_own_name() {
+    let other = Marks {
+        turn: Some(Turn::Typed),
+        ..line(2)
+    };
+
+    let spans = derive(&[log(1, vec![typed(1), other])], &[]);
+
+    assert_eq!(
+        shape(&spans),
+        [(1, 1, "user_turn", true), (2, 2, "turn", false)]
+    );
+}
+
+#[test]
 fn a_subagent_start_and_each_report_start_a_span() {
     let call = Marks {
         subagent_calls: vec!["c".to_owned()],

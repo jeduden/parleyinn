@@ -505,13 +505,13 @@ fn a_device_seat_whose_log_does_not_read_fails_the_read_of_run_ends() {
 }
 
 #[test]
-fn a_typed_line_the_record_does_not_call_the_user_s_starts_a_tool_turn() {
+fn a_stored_typed_line_starts_a_user_turn_only_as_its_provenance_says() {
     let line = json!({"type": "user", "sessionId": "s", "promptSource": "sdk",
         "message": {"content": "hi"}});
     let content = json!({"line": 1, "text": line.to_string()});
     for (provenance, turn) in [
         (Provenance::User, Turn::User),
-        (Provenance::HarnessText, Turn::Tool),
+        (Provenance::HarnessText, Turn::Typed),
     ] {
         let mut held = Held::reported();
         let writer = held.logs()[0].writer;

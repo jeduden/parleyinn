@@ -123,7 +123,7 @@ fn an_ingested_transcript_s_spans_are_listed() {
     assert_eq!(code, crate::EXIT_OK, "{err}");
     // With no observation of its harness session's process ancestry, the
     // record does not call the line the user's (PRV-15).
-    assert_eq!(out, format!("t {writer}:1-1 tool_turn open\n"));
+    assert_eq!(out, format!("t {writer}:1-1 turn open\n"));
     assert_eq!(err, "");
 }
 
@@ -184,7 +184,7 @@ fn a_span_holding_none_of_the_quarantined_events_is_listed() {
     let (code, out, err) = process.invoke(&["landmark", "list"], &DEV);
 
     assert_eq!(code, crate::EXIT_OK, "{err}");
-    assert_eq!(out, format!("t {writer}:1-1 tool_turn closed\n"));
+    assert_eq!(out, format!("t {writer}:1-1 turn closed\n"));
     assert!(err.contains("1 spans left out"), "{err}");
 }
 

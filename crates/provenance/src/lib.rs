@@ -56,8 +56,8 @@ const NOT_TYPED: [&str; 5] = [
 const COMMAND_OUTPUT: [&str; 2] = ["<local-command-stdout>", "<local-command-stderr>"];
 
 /// Whether a `user` line of `texts` carries the marks of text typed at
-/// the harness's input, whatever its harness session: it starts a user
-/// turn (LMK-01). Only [`Classifier`] says whether it is `user`.
+/// the harness's input, whatever its harness session: it starts a turn
+/// (LMK-01). Only [`Classifier`] says whether it is `user`.
 #[must_use]
 pub fn marked_typed(line: &Line, texts: &[&str]) -> bool {
     let source = matches!(text(line, "promptSource"), "typed" | "sdk");

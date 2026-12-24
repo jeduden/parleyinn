@@ -24,7 +24,7 @@ fn result(result: &Value) -> Value {
 fn a_typed_line_names_its_run_and_starts_a_user_turn() {
     let marks = of(&typed("hi"));
 
-    assert_eq!((marks.line, marks.turn), (Some(7), Some(Turn::User)));
+    assert_eq!((marks.line, marks.turn), (Some(7), Some(Turn::Typed)));
     assert_eq!(marks.run.unwrap().name(), "s");
     assert_eq!(marks.at.as_deref(), Some("2026-01-01T00:00:00.000Z"));
 }
@@ -40,7 +40,7 @@ fn a_meta_line_command_output_and_a_tool_result_start_no_turn() {
     }
     let blocks = json!({"type": "user", "promptSource": "typed",
         "message": {"content": [{"type": "text", "text": "hi"}]}});
-    assert_eq!(of(&blocks).turn, Some(Turn::User));
+    assert_eq!(of(&blocks).turn, Some(Turn::Typed));
 }
 
 #[test]
@@ -199,17 +199,18 @@ fn a_line_of_another_type_names_its_run_and_nothing_else() {
 }
 
 #[test]
-fn a_typed_line_the_record_does_not_call_the_user_s_starts_a_tool_turn() {
+fn only_a_typed_line_the_record_calls_the_user_s_starts_a_user_turn() {
     let coordinator = json!({"type": "user", "origin": {"kind": "coordinator"}});
     for (line, provenance, want) in [
         (typed("hi"), Provenance::User, Turn::User),
-        (typed("hi"), Provenance::HarnessText, Turn::Tool),
-        (coordinator, Provenance::HarnessText, Turn::Tool),
+        (typed("hi"), Provenance::HarnessText, Turn::Typed),
+        (coordinator.clone(), Provenance::HarnessText, Turn::Tool),
+        (coordinator, Provenance::User, Turn::Tool),
     ] {
         assert_eq!(of(&line).under(&provenance).turn, Some(want), "{line}");
     }
     let meta = json!({"type": "system"});
-    assert_eq!(of(&meta).under(&Provenance::HarnessText).turn, None);
+    assert_eq!(of(&meta).under(&Provenance::User).turn, None);
 }
 
 #[test]
