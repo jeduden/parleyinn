@@ -82,6 +82,15 @@ fn ingest_says_when_it_cannot_audit_a_path_outside_the_roots() {
     );
 }
 
+/// Puts a file where `p`'s audit log is, so it takes no entry; the log
+/// itself is kept beside it.
+pub(crate) fn break_the_audit_log(p: &Process) {
+    let (audit, kept) = (p.parinn_home().join("audit"), p.parinn_home().join("kept"));
+    std::fs::rename(&audit, kept).unwrap();
+    std::fs::write(&audit, "").unwrap();
+    set_mode(&audit, 0o600);
+}
+
 /// Breaks the chain of `p`'s audit log at its first entry; a log with
 /// more of them still takes an append.
 pub(crate) fn break_audit_chain(p: &Process) {
@@ -947,51 +956,4 @@ fn limited_log_fields_are_audited_one_entry_each() {
         Some("redaction_scan_limited")
     );
     assert_eq!(entries[before].detail, crate::SCAN_LIMITED_DETAIL);
-}
-
-#[test]
-fn verify_shows_each_void_create_room_act_by_its_full_address() {
-    let writer = record::id::WriterId::derive(&[1; 32]);
-    let room = record::id::RoomId::derive(&[2; 32], &[3; 16]);
-    let at = record::id::Address::new(writer, record::id::Seq::FIRST);
-    let report = administration::verify::Report {
-        writers: 1,
-        events: 1,
-        order: vec![at],
-        rooms: std::collections::BTreeMap::from([(writer, room)]),
-        seats: Vec::new(),
-        open_segments: Vec::new(),
-        void_create_room_acts: vec![at],
-    };
-    let checked = audit::log::Checked {
-        files: 1,
-        entries: 0,
-    };
-    let line = |as_json| {
-        crate::verify_command::verified_line(
-            as_json,
-            &report,
-            false,
-            &checked,
-            &crate::sources::Completeness::default(),
-            crate::verify_command::Checks {
-                shape: administration::verify::Shape::Checked,
-                unfinished: &[],
-            },
-        )
-    };
-
-    let v: serde_json::Value = serde_json::from_str(&line(true)).unwrap();
-    assert_eq!(
-        v["void_create_room_acts"],
-        serde_json::json!([at.full(&room)])
-    );
-    assert!(
-        line(false).contains(&format!(
-            "; void create room acts, each naming a room id its seat's first key does not derive: {}",
-            at.full(&room)
-        )),
-        "{}",
-        line(false)
-    );
 }

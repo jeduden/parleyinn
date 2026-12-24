@@ -15,7 +15,7 @@ use store::Store;
 use testkit::TempDir;
 
 use super::*;
-use crate::tests::{DEV, Process, audited};
+use crate::tests::{DEV, Process, audited, break_the_audit_log};
 use crate::{EXIT_FAILURE, EXIT_OK, EXIT_USAGE};
 
 const SESSION: &str = "5e55a0de-0000-4000-8000-0000000000e1";
@@ -277,6 +277,42 @@ fn an_ask_its_server_has_not_taken_up_yet_is_recorded_says_so_and_is_counted() {
     let (_, out, _) = s.join(&[SESSION, &s.room, "--json"], false);
     let v: Value = serde_json::from_str(&out).unwrap();
     assert_eq!(v["seat"], Value::Null);
+}
+
+/// OPS-07: the ask stands, so the run joins and the command says so, and
+/// fails naming the act.
+#[test]
+fn an_ask_the_audit_log_takes_no_note_of_still_joins_the_run_and_fails() {
+    let s = served_run(None);
+    break_the_audit_log(&s.p);
+
+    let (code, out, err) = s.join(&[SESSION, &s.room], true);
+
+    assert_eq!(code, EXIT_FAILURE);
+    assert!(
+        out.starts_with(&format!("run {SESSION} joined room ")),
+        "{out}"
+    );
+    let act = &s.asks()[0];
+    let said = format!(
+        "parinn run join: the act is recorded at {}, but the audit log took no note of it: ",
+        Address::new(act.writer, act.seq)
+    );
+    assert!(err.starts_with(&said), "{err}");
+}
+
+#[test]
+fn an_ask_is_noted_in_the_audit_log() {
+    let s = served_run(None);
+
+    s.join(&[SESSION, &s.room], true);
+
+    let acts = audited(&s.p)
+        .into_iter()
+        .filter(|e| e.kind == audit::entry::PRINCIPAL_ACT);
+    let noted: Vec<_> = acts.map(|e| (e.operation, e.detail)).collect();
+    let ask = ("run join".to_owned(), "a run's join asked for".to_owned());
+    assert_eq!(noted.last(), Some(&ask));
 }
 
 #[test]

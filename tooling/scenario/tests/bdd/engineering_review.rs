@@ -193,10 +193,17 @@ fn review_run_keeps_an_unknown_id_in_no_form(w: &mut World) -> Result<(), String
 }
 
 #[then(
-    regex = r"^review-run names a generalist's finding line it cannot read in a blocking finding, never dropped, so the review requests changes$"
+    regex = r"^review-run reads a generalist's finding line that gives its severity before its place as the finding it states, so one of severity blocking requests changes at its place and a nit there approves, and names a finding line it cannot read, whichever it gives first, in a blocking finding, never dropped, so the review requests changes$"
 )]
 fn review_run_names_an_unread_line(w: &mut World) -> Result<(), String> {
-    refusals(w, &[Part::Weighing])
+    refusals(w, &[Part::Weighing])?;
+    let work = testkit::TempDir::new().map_err(|e| format!("make a work directory: {e}"))?;
+    outcome(
+        engineering::review_severities::review_run_reads_severity_first(
+            eng(w).checkout()?,
+            work.path(),
+        ),
+    )
 }
 
 #[then(
@@ -287,7 +294,7 @@ fn review_carries_findings(w: &mut World) -> Result<(), String> {
 }
 
 #[then(
-    regex = r"^a review that a stakeholder's pull-request comment brought runs no agent when an earlier review of the same head, from a run behind the spend it trusts, kept its review outcome under the same dispatch and left no dispatched agent without an accepted report: each review keeps its review outcome, the agents it consulted, its run id, its gaps and its dispatch among its reports, the comment's review takes them as its own and states the deterministic findings again, says in the job summary whether it reused one and runs its agents when it did not, and waits for a running review of its pull request, cancelling none, and the review bundle writes an agent the same bundle and review context whatever the stakeholder's comments say, with no finding that turns on consent and with the sentence that says consent is the review gate's check$"
+    regex = r"^a review that a stakeholder's pull-request comment brought runs no agent when an earlier review of the same head, from a run behind the spend it trusts, kept its review outcome under the same dispatch and left no dispatched agent without an accepted report and, the stakeholder rulings applied, needs no full round: each review keeps its review outcome as raised, the agents it consulted, its run id, its gaps and its dispatch among its reports, the comment's review takes them as its own, states the deterministic findings again and applies the stakeholder rulings, says in the job summary whether it reused one and runs its agents when it did not, and waits for a running review of its pull request, cancelling none, and the review bundle writes an agent the same bundle and review context whatever the stakeholder's comments say, with no finding that turns on consent and with the sentence that says consent is the review gate's check$"
 )]
 fn review_reuses_a_verdict(w: &mut World) -> Result<(), String> {
     let work = testkit::TempDir::new().map_err(|e| format!("make a work directory: {e}"))?;
@@ -302,12 +309,27 @@ fn review_reuses_a_verdict(w: &mut World) -> Result<(), String> {
 }
 
 #[then(
-    regex = r"^review-run sums what each earlier review of a pull request spent from every artifact under the pull request's own name, of any run attempt, that a run of main's review workflow uploaded, an earlier attempt of its own run's included, refuses and counts an artifact of that name from any other run, names a spend file past 1 KiB or one that does not read, and the review job fetches them before the Claude Code OAuth token is staged, fails on a run behind one it cannot look up, passes the sum as --spent-before, scrubs what this review spent and keeps it for 90 days for the next review, under its run's attempt and replacing none, however the review ended, and says in the job summary how many earlier reviews it summed and what they spent or that it found none$"
+    regex = r"^review-run sums what each earlier review of a pull request spent from every artifact under the pull request's own name that a run of main's review workflow uploaded, an earlier attempt of its own run's included, refuses and counts an artifact of that name from any other run, names a spend file past 1 KiB or one that does not read, and the review job fetches them before the Claude Code OAuth token is staged, looks each up by that name and never lists every artifact of the repository, fails on a run behind one it cannot look up, passes the sum as --spent-before, scrubs what this review spent and keeps it for 90 days for the next review, under that name and replacing none, however the review ended, and says in the job summary how many earlier reviews it summed and what they spent or that it found none$"
 )]
 fn review_carries_spend(w: &mut World) -> Result<(), String> {
     outcome(engineering::review_spend::carry_problems(
         eng(w).checkout()?,
     )?)
+}
+
+#[then(
+    regex = r"^a stakeholder ruling, a code owner's unedited comment that no app posted, settles the findings it names by their finding handle, in a review and in one that reuses a review outcome with no agent run: the posted review shows the finding handle of each finding an agent raised, a settled finding is a nit and never stalled, a full round approves once no other finding blocks, no ruling settles the finding on an agent that did not run, the rulings are kept from every agent, outside the trees they read, and each comment that starts as one and settles nothing, anyone else's included, is counted in the job summary with why$"
+)]
+fn a_ruling_settles_a_finding(w: &mut World) -> Result<(), String> {
+    let work = testkit::TempDir::new().map_err(|e| format!("make a work directory: {e}"))?;
+    let checkout = eng(w).checkout()?;
+    let mut problems = engineering::review_rulings::review_settles(checkout, work.path())?;
+    let comments = work.path().join("comments");
+    std::fs::create_dir(&comments).map_err(|e| format!("make {}: {e}", comments.display()))?;
+    problems.extend(engineering::review_collect::ruling_comment_problems(
+        checkout, &comments,
+    )?);
+    outcome(problems)
 }
 
 #[when(regex = r"^the review workflow runs, whatever the review's end$")]
@@ -369,7 +391,7 @@ fn usage_report_fails_open(w: &mut World) -> Result<(), String> {
 }
 
 #[then(
-    regex = r"^review-run decides an interdiff round only when the previous review of the pull request left an open blocking finding with its head an ancestor or equal and its file diff digests kept, dispatches only the files whose diff digest over added and removed lines changed, carries the open findings on the others as they stood, and says its mode in the job summary, and names and counts a round record that does not read, never taking it for an empty one, and makes a full round of a review that dispatches no file or whose previous review did not complete its agents$"
+    regex = r"^review-run decides an interdiff round only when the previous review of the pull request left an open blocking finding, one no stakeholder ruling settled, with its head an ancestor or equal and its file diff digests kept, dispatches only the files whose diff digest over added and removed lines changed, carries the open findings on the others as they stood, checks a settled finding again or carries it with the open ones, telling no agent that it is settled, and says its mode in the job summary, and names and counts a round record that does not read, never taking it for an empty one, and makes a full round of a review that dispatches no file or whose previous review did not complete its agents$"
 )]
 fn review_decides_an_interdiff_round(w: &mut World) -> Result<(), String> {
     let work = testkit::TempDir::new().map_err(|e| format!("make a work directory: {e}"))?;

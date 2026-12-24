@@ -62,13 +62,27 @@ impl Class {
 }
 
 /// The class of the act named `name`: a principal act no requirement
-/// names is widening (OWN-11).
+/// names is widening (OWN-11), and so is a quarantine by its name alone:
+/// what it removes decides its class, which the act states (SEC-12).
 #[must_use]
 pub fn class_of(name: &str) -> Class {
     match name {
         "counter_ack" | crate::pin::UNPIN_VERDICT => Class::Neutral,
-        "risk_acceptance_withdraw" | quarantine::ADD => Class::Cut,
+        "risk_acceptance_withdraw" => Class::Cut,
         _ => Class::Widening,
+    }
+}
+
+/// The class of the recorded act named `name` that holds `content`. A
+/// quarantine states its own, and one that does not say it is widening
+/// counts as cut: only an act taken as widening may remove anything from
+/// a restore block (SEC-12).
+fn recorded_class(name: &str, content: &Value) -> Class {
+    let stated = content.get("class").and_then(Value::as_str);
+    if name == quarantine::ADD && stated != Some(Class::Widening.as_str()) {
+        Class::Cut
+    } else {
+        class_of(name)
     }
 }
 
@@ -170,10 +184,19 @@ pub enum Act {
     /// Widening. It names the worktree by a keyed digest, never a path: the
     /// act replicates.
     RepositoryBind { identity: Value },
-    /// Quarantine what `selector` selects, for `reason` (SEC-12). It
-    /// removes no pin, pin version or landmark from a restore block
-    /// while M1 records none, so it is a cut act.
-    QuarantineAdd { selector: Selector, reason: String },
+    /// Quarantine what `selector` selects, for `reason` (SEC-12): an act
+    /// of class `class`, widening when it removes a pin, a pin version or
+    /// a landmark from a restore block, else cut. A cut one names in
+    /// `seen`, for each other room with a pin it matches a version of, the
+    /// newest version of those pins when it was recorded: no event cites
+    /// the chain head of a writer in another room, so nothing else tells
+    /// which versions came after it.
+    QuarantineAdd {
+        selector: Selector,
+        reason: String,
+        class: Class,
+        seen: Vec<Address>,
+    },
     /// Release the quarantine `selector` added (SEC-12); widening.
     QuarantineRelease { selector: Selector },
     /// Purge the content of `ranges`, each `<writer>:<first>-<last>`,
@@ -249,7 +272,10 @@ impl Act {
     /// Its class (OWN-11).
     #[must_use]
     pub fn class(&self) -> Class {
-        class_of(self.name())
+        match self {
+            Self::QuarantineAdd { class, .. } => *class,
+            _ => class_of(self.name()),
+        }
     }
 
     /// Its event's content: its name, class and principal surface, and
@@ -278,13 +304,17 @@ impl Act {
             }
             Self::RiskAcceptanceWithdraw | Self::CaptureOff => {}
             Self::RepositoryBind { identity } => {
-                if let Value::Object(fields) = identity {
-                    content.extend(fields.clone());
-                }
+                content.extend(identity.as_object().cloned().unwrap_or_default());
             }
-            Self::QuarantineAdd { selector, reason } => {
+            Self::QuarantineAdd {
+                selector,
+                reason,
+                seen,
+                ..
+            } => {
                 content.insert("selector".into(), selector.to_value());
                 content.insert("reason".into(), json!(reason));
+                content.extend(seen_field(seen));
             }
             Self::QuarantineRelease { selector } => {
                 content.insert("selector".into(), selector.to_value());
@@ -326,17 +356,30 @@ impl Act {
             Self::JoinAsk {
                 room,
                 personal_room_seat,
-            } => {
-                let seat = personal_room_seat.to_string();
-                content.insert("room".into(), json!(room.to_string()));
-                content.insert(join::PERSONAL_ROOM_SEAT.into(), json!(seat));
-                content.insert("role".into(), json!(Role::Contributor.as_str()));
-                content.insert("covers".into(), json!(join::COVERS));
-            }
+            } => content.extend(ask_fields(*room, *personal_room_seat)),
         }
 
         Value::Object(content)
     }
+}
+
+/// What an ask for the run of `seat`, its run seat in the personal room,
+/// to join `room` names.
+fn ask_fields(room: RoomId, seat: SeatId) -> [(String, Value); 4] {
+    [
+        ("room".to_owned(), json!(room.to_string())),
+        (join::PERSONAL_ROOM_SEAT.to_owned(), json!(seat.to_string())),
+        ("role".to_owned(), json!(Role::Contributor.as_str())),
+        ("covers".to_owned(), json!(join::COVERS)),
+    ]
+}
+
+/// The field that names `seen`, the last versions a cut quarantine had
+/// seen in other rooms; none when it had seen none.
+fn seen_field(seen: &[Address]) -> Option<(String, Value)> {
+    let named: Vec<String> = seen.iter().map(ToString::to_string).collect();
+
+    (!named.is_empty()).then(|| (quarantine::SEEN.to_owned(), json!(named)))
 }
 
 /// A principal act as the record holds it.
@@ -385,7 +428,7 @@ pub fn acts_in(
             Some(Recorded {
                 writer,
                 seq,
-                class: class_of(&name),
+                class: recorded_class(&name, &content),
                 name,
                 content,
             })

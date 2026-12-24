@@ -26,7 +26,7 @@ pub const ACTS: [EventKind; 2] = [EventKind::PrincipalAct, EventKind::CreateRoom
 /// as a reason, a pin's text or a room's title, is its text and goes
 /// with it. Only a create room act holds a `nonce`, which its room id
 /// derives from (LANE-35).
-const STRUCTURAL: [&str; 23] = [
+const STRUCTURAL: [&str; 24] = [
     "act",
     "class",
     "principal_surface",
@@ -40,6 +40,7 @@ const STRUCTURAL: [&str; 23] = [
     "replaces_provisional",
     "worktree_digest",
     "selector",
+    "seen",
     "ranges",
     "scope",
     "path_digest",

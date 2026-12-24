@@ -11,7 +11,7 @@ use crate::act::{Act, Class, Recorded};
 use crate::home::Home;
 use crate::purge::{Scope, Selected, carry_out, select};
 
-fn recorded(seq: u64, name: &str, content: serde_json::Value) -> Recorded {
+pub(super) fn recorded(seq: u64, name: &str, content: serde_json::Value) -> Recorded {
     Recorded {
         writer: record::id::WriterId::derive(&[0; 32]),
         seq: Seq::new(seq).unwrap(),
@@ -21,7 +21,7 @@ fn recorded(seq: u64, name: &str, content: serde_json::Value) -> Recorded {
     }
 }
 
-fn add(seq: u64, pin_type: &str) -> Recorded {
+pub(super) fn add(seq: u64, pin_type: &str) -> Recorded {
     recorded(
         seq,
         ADD,
@@ -49,12 +49,6 @@ fn a_pin_act_reads_as_a_pin_with_its_text_verbatim() {
     assert_eq!(found[0].text, "Never push to main");
     assert_eq!(found[0].seq, Seq::new(3).unwrap());
     assert_eq!(found[0].writer, record::id::WriterId::derive(&[0; 32]));
-    assert!(found[0].qualifies());
-}
-
-#[test]
-fn a_pin_of_a_type_that_does_not_restore_does_not_qualify() {
-    assert!(!pins(&[add(1, "fact")])[0].qualifies());
 }
 
 #[test]
@@ -139,11 +133,11 @@ fn address(seq: u64) -> String {
     Address::new(writer, Seq::new(seq).unwrap()).to_string()
 }
 
-fn edit_of(seq: u64, pin: u64, text: &str) -> Recorded {
+pub(super) fn edit_of(seq: u64, pin: u64, text: &str) -> Recorded {
     recorded(seq, EDIT, json!({"pin": address(pin), "text": text}))
 }
 
-fn unpin_of(seq: u64, pin: u64) -> Recorded {
+pub(super) fn unpin_of(seq: u64, pin: u64) -> Recorded {
     recorded(seq, UNPIN, json!({"pin": address(pin)}))
 }
 
@@ -160,6 +154,24 @@ fn each_edit_adds_a_version_and_keeps_every_earlier_one() {
     assert_eq!((found[0].version(), found[0].text.as_str()), (3, "three"));
     assert_eq!(found[0].seq, Seq::new(3).unwrap());
     assert_eq!((found[0].pin_type.as_str(), found[0].priority), ("fact", 1));
+}
+
+#[test]
+fn a_pin_keeps_the_seq_of_the_act_that_added_each_of_its_versions() {
+    let acts = [add(3, "fact"), edit_of(5, 3, "two"), edit_of(9, 3, "three")];
+    let found = pins(&acts);
+
+    let seqs: Vec<u64> = found[0].seqs().map(Seq::get).collect();
+    assert_eq!(seqs, [3, 5, 9]);
+    assert_eq!(
+        found[0].earlier[1],
+        Version {
+            seq: Seq::new(5).unwrap(),
+            text: "two".to_owned(),
+        }
+    );
+    let once: Vec<u64> = pins(&acts[..1])[0].seqs().map(Seq::get).collect();
+    assert_eq!(once, [3]);
 }
 
 #[test]
@@ -303,7 +315,7 @@ fn the_most_recently_added_pin_with_a_text_decides_its_type_and_priority() {
 }
 
 /// An intent of `room` that says `text`.
-fn intent_in(seq: u64, room: &str, text: &str) -> Recorded {
+pub(super) fn intent_in(seq: u64, room: &str, text: &str) -> Recorded {
     recorded(
         seq,
         ADD,
@@ -317,7 +329,6 @@ fn a_room_s_intent_is_its_pin_of_type_intent() {
 
     let intent = intent_of(&found, "r").unwrap();
     assert_eq!(intent.text, "Ship CSV export");
-    assert!(intent.qualifies());
     assert_eq!(intent_of(&found, "s"), None);
     assert_eq!(intent_of(&pins(&[add(1, "constraint")]), "r"), None);
 }

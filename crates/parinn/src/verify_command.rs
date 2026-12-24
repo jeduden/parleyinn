@@ -135,7 +135,7 @@ fn record_refused(ctx: &Context, home: &Home, store: &mut Store, stderr: &mut dy
 }
 
 /// [`verify_record`], auditing and counting a key or signature it
-/// refused (I6).
+/// refused, or a void key event it found (PRV-18, I6).
 fn verify_audited(
     ctx: &Context,
     home: &Home,
@@ -144,11 +144,21 @@ fn verify_audited(
 ) -> Result<Result<(Report, bool), VerifyError>, administration::AdminError> {
     let verified = verify_record(home, store);
     let refused = match &verified {
-        Ok(Err(VerifyError::Algorithm { .. })) => true,
-        Err(administration::AdminError::Key(e)) => e.is_algorithm_refusal(),
-        _ => false,
+        Ok(Err(VerifyError::Algorithm { .. })) => Some(algorithm_refused("verify")),
+        Ok(Err(VerifyError::KeyEvent { .. })) => Some(Occurrence::Degraded {
+            kind: Kind::Rejected,
+            counter: Counter::KeyEventVoid,
+            operation: "verify",
+            detail: "a key event is void, or a node identity change event does not check",
+        }),
+        Err(administration::AdminError::Key(e)) if e.is_algorithm_refusal() => {
+            Some(algorithm_refused("verify"))
+        }
+        _ => None,
     };
-    if refused && let Err(e) = ctx.audit(&algorithm_refused("verify")) {
+    if let Some(refused) = refused
+        && let Err(e) = ctx.audit(&refused)
+    {
         let _ = writeln!(stderr, "parinn verify: audit the refusal: {e}");
     }
 
@@ -308,7 +318,7 @@ pub(crate) fn verified_line(
             "order": r.full_order(),
             "seats": seats_json(&r.seats),
             "open_segments": segments::open_json(&r.open_segments),
-            "void_create_room_acts": full(r, &r.void_create_room_acts),
+            "void_create_room_acts": r.full_void_create_room_acts(),
             "short_sources": incomplete.short,
             "pending_purges": checks.unfinished,
             "index_checked": index_checked,
@@ -363,18 +373,6 @@ pub(crate) fn verified_line(
     )
 }
 
-/// Each of `addresses` of `r`'s record in full.
-fn full(r: &Report, addresses: &[record::id::Address]) -> Vec<String> {
-    addresses
-        .iter()
-        .map(|a| {
-            r.rooms
-                .get(&a.writer)
-                .map_or_else(|| a.to_string(), |room| a.full(room))
-        })
-        .collect()
-}
-
 /// What `parinn verify` adds for the void create room acts, each naming a
 /// room id its seat's first key does not derive: nothing when there is
 /// none (LANE-35).
@@ -385,7 +383,7 @@ fn void_text(r: &Report) -> String {
 
     format!(
         "; void create room acts, each naming a room id its seat's first key does not derive: {}",
-        full(r, &r.void_create_room_acts).join(", ")
+        r.full_void_create_room_acts().join(", ")
     )
 }
 

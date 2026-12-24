@@ -94,6 +94,7 @@ commands:
   doctor [--fix] [--json]                fail on a risen counter, a loose home or another installed executable
   event search WORDS [--room ID] [--k N] find events by their text, as event_search does
   event expand RANGE [--room ID]         read an address range, as event_expand does; --cursor C continues one
+                                         (ID is the personal room or, at a terminal, any room this node holds)
   hook <hook>                            run the hook handler on the hook input on stdin
   ingest --all | --path P [--json]       record every transcript under the roots, or the one at P
   intent set ROOM TEXT [--json]          set a room's intent, its lead pin (widening)
@@ -104,7 +105,7 @@ commands:
   pin unpin PIN                          unpin a pin (widening; a verdict: neutral)
   pin list [--json] [--cursor C]         list the pins
   purge SCOPE [--reason TEXT] [--json]   erase content, SCOPE one of --range RANGE, --run RUN,\n                                         --writer WRITER, --room ROOM,\n                                         --author SEAT, --before TIME, --provenance CLASS (widening)
-  quarantine add SELECTOR [--reason T]   hold events out of recall (cut)
+  quarantine add SELECTOR [--reason T]   exclude events from recall and restore blocks (cut;\n                                         widening when it removes a pin version from a restore block)
   quarantine release SELECTOR            take a quarantine back (widening)
   quarantine list [--json]               show the quarantines in force
   repository show [DIR] [--json]         show the repository identity of DIR, the working directory by default
@@ -480,28 +481,18 @@ fn store_failed(
     stderr: &mut dyn Write,
 ) -> u8 {
     let code = failed(command, e, stderr);
-    if refused_store::is_refusal(e) {
-        refused(ctx, command, &refused_store::occurrence(command), stderr);
-        return EXIT_INTEGRITY;
-    }
-    if matches!(e, store::StoreError::Digest { .. }) {
-        refused_digest(ctx, command, stderr);
-        return EXIT_INTEGRITY;
-    }
+    let Some(refusal) = refused_store::refusal(command, e) else {
+        return code;
+    };
+    refused(ctx, command, &refusal, stderr);
 
-    code
+    EXIT_INTEGRITY
 }
 
 /// Audits and counts `command` refusing a record digest of a hash the
 /// store does not record.
 pub(crate) fn refused_digest(ctx: &Context, command: &'static str, stderr: &mut dyn Write) {
-    let occurrence = Occurrence::Degraded {
-        kind: Kind::Rejected,
-        counter: Counter::DigestRefused,
-        operation: command,
-        detail: "a stored digest of the record is of a hash the store does not record",
-    };
-    refused(ctx, command, &occurrence, stderr);
+    refused(ctx, command, &refused_store::digest(command), stderr);
 }
 
 /// Audits and counts `command`'s refusal, saying so on `stderr` when the
@@ -913,6 +904,7 @@ mod purge;
 mod quarantine;
 mod rebuild;
 mod recall;
+mod recovery_key_status;
 mod refused_store;
 mod repository_identity;
 mod restore;

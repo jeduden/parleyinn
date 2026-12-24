@@ -1,10 +1,11 @@
 //! A node whose runs, rooms and joins a test records itself, without a
 //! harness: for the tests of what a restore block holds of each room.
 
-use administration::act::{Act, record_in};
+use administration::act::{Act, Class, record_in};
 use administration::home::Home;
 use administration::join;
 use administration::node::Node;
+use administration::quarantine::Selector;
 use configuration::Sources;
 use key::random::OsEntropy;
 use key::signing::SeatKey;
@@ -97,6 +98,32 @@ impl Runs {
         };
 
         self.record(device, &act)
+    }
+
+    /// Adds a version of `text` to the pin at `pin`, of the room of the
+    /// device seat `device`, and gives that version's address.
+    pub(crate) fn edit(&mut self, device: &StoredSeat, pin: Address, text: &str) -> Address {
+        let text = text.to_owned();
+
+        self.record(device, &Act::PinEdit { pin, text })
+    }
+
+    /// Quarantines the event at `address` as a widening act, in this
+    /// node's personal room.
+    pub(crate) fn quarantine(&mut self, address: Address) {
+        let act = Act::QuarantineAdd {
+            selector: Selector::Range {
+                writer: address.writer,
+                first: address.seq,
+                last: address.seq,
+            },
+            reason: String::new(),
+            class: Class::Widening,
+            seen: Vec::new(),
+        };
+        let writer = self.node.device_writer();
+
+        record_in(&mut self.store, &self.node, writer, &act, &mut OsEntropy).unwrap();
     }
 
     /// Damages the content of each join recorded so far.

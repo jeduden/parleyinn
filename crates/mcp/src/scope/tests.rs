@@ -78,9 +78,32 @@ fn resolved_at(
     run: Option<&str>,
     arguments: &Value,
 ) -> Result<Scope, Refused> {
-    let call = Call { store, node, run };
+    let call = Call {
+        store,
+        node,
+        run,
+        any_held_room: false,
+    };
 
     resolve(&call, arguments, None, NO_RUN)
+}
+
+/// The same for a server that serves any room this node holds, and an
+/// address that names the room `named`.
+fn reaching(
+    store: &Store,
+    run: Option<&str>,
+    arguments: &Value,
+    named: Option<RoomId>,
+) -> Result<Scope, Refused> {
+    let call = Call {
+        store,
+        node: node(1),
+        run,
+        any_held_room: true,
+    };
+
+    resolve(&call, arguments, named, NO_RUN)
 }
 
 #[test]
@@ -139,6 +162,68 @@ fn a_server_serving_no_run_serves_the_personal_room_alone() {
         resolved(&store, None, &json!({"scope": "rooms"})).unwrap_err(),
         Refused::Text(ROOMS_NEED_A_RUN)
     );
+}
+
+#[test]
+fn a_server_of_any_held_room_serves_the_one_a_call_or_its_address_names() {
+    let dir = TempDir::new().unwrap();
+    let store = store(&dir);
+    let scope = json!({"scope": "room"});
+    let argued = json!({"scope": "room", "room": room(3).to_string()});
+
+    let by_argument = reaching(&store, None, &argued, None).unwrap();
+    let by_address = reaching(&store, None, &scope, Some(room(2))).unwrap();
+    let by_both = reaching(&store, None, &argued, Some(room(3))).unwrap();
+    let unnamed = reaching(&store, None, &scope, None).unwrap();
+
+    assert_eq!(by_argument.rooms, BTreeSet::from([room(3)]));
+    assert_eq!(by_address.rooms, BTreeSet::from([room(2)]));
+    assert_eq!(by_both.rooms, BTreeSet::from([room(3)]));
+    assert_eq!(
+        unnamed.rooms,
+        BTreeSet::from([room(1)]),
+        "no room named is the personal room"
+    );
+    assert_eq!(
+        reaching(&store, None, &argued, Some(room(2))).unwrap_err(),
+        Refused::Text(ROOM_CONFLICT)
+    );
+}
+
+#[test]
+fn a_server_of_any_held_room_refuses_one_this_node_does_not_hold() {
+    let dir = TempDir::new().unwrap();
+    let store = store(&dir);
+    let argued = json!({"scope": "room", "room": room(9).to_string()});
+
+    let refused = reaching(&store, None, &argued, None).unwrap_err();
+
+    assert_eq!(refused, Refused::Text(ROOM_NOT_HELD));
+}
+
+#[test]
+fn a_server_of_any_held_room_widens_neither_run_nor_rooms_nor_the_call_of_a_run() {
+    let dir = TempDir::new().unwrap();
+    let store = store(&dir);
+    let rooms = json!({"scope": "rooms"});
+    let argued = json!({"scope": "room", "room": room(3).to_string()});
+
+    assert_eq!(
+        reaching(&store, None, &json!({}), Some(room(3))).unwrap_err(),
+        Refused::Text(NO_RUN)
+    );
+    assert_eq!(
+        reaching(&store, None, &rooms, Some(room(3))).unwrap_err(),
+        Refused::Text(ROOMS_NEED_A_RUN)
+    );
+    assert_eq!(
+        reaching(&store, Some("s1"), &argued, None).unwrap_err(),
+        Refused::Text(NO_SEAT_IN_ROOM)
+    );
+    let run = reaching(&store, Some("s1"), &json!({}), None).unwrap();
+    let every = reaching(&store, Some("s1"), &rooms, None).unwrap();
+    assert_eq!(run.current, BTreeSet::from([writer(1), writer(2)]));
+    assert_eq!(every.rooms, BTreeSet::from([room(1), room(2)]));
 }
 
 #[test]
@@ -234,6 +319,7 @@ fn the_room_argument_is_a_room_id_and_agrees_with_the_room_an_address_names() {
         store: &store,
         node: node(1),
         run: None,
+        any_held_room: false,
     };
     let scope = json!({"scope": "room"});
 
@@ -256,6 +342,7 @@ fn the_room_argument_is_a_room_id_and_agrees_with_the_room_an_address_names() {
         store: &store,
         node: node(personal),
         run: None,
+        any_held_room: false,
     };
     let named = resolve(&at(3), &scope, Some(room(3)), NO_RUN).unwrap();
     assert_eq!(named.rooms, BTreeSet::from([room(3)]));
@@ -281,6 +368,24 @@ fn an_unreadable_record_is_a_refusal_of_its_own() {
     let why = "the store: no such table: ingested_runs";
     assert_eq!(refused, Refused::Unreadable(why.to_owned()));
     assert_eq!(Refused::from("fixed"), Refused::Text("fixed"));
+}
+
+#[test]
+fn seats_that_cannot_be_read_are_refused_as_unreadable() {
+    let dir = TempDir::new().unwrap();
+    let store = store(&dir);
+    rusqlite::Connection::open(dir.path().join("store.db"))
+        .unwrap()
+        .execute("ALTER TABLE seats RENAME TO moved", [])
+        .unwrap();
+    let argued = json!({"scope": "room", "room": room(3).to_string()});
+
+    let refused = reaching(&store, None, &argued, None).unwrap_err();
+
+    let Refused::Unreadable(cause) = refused else {
+        panic!("{refused:?}");
+    };
+    assert!(cause.contains("no such table"), "{cause}");
 }
 
 #[test]

@@ -14,8 +14,11 @@
 //! the session binding lands the server serves no run, so every event
 //! lies outside the current run: a call takes only the explicit scope
 //! `room`, for the personal room alone, and shows its run as `other`. A
-//! call refused for its scope, or for a gap in the range it asked for,
-//! is noted for the caller to count and audit (RCL-04, I6).
+//! call refused for its scope, for a gap in the range it asked for, or
+//! because what it needs cannot be read is noted for the caller to count
+//! and audit (RCL-04, OPS-01, I6). The principal's own search and expand
+//! at a terminal are read through a server too, one that serves any room
+//! this node holds ([`Server::with_any_held_room`], VIEW-09).
 //!
 //! An event is served only once it checks against the record: its
 //! content opens its commitment, its header hashes to its stored hash,
@@ -40,6 +43,7 @@ pub mod expand;
 mod item;
 mod join_request;
 pub mod recording;
+mod refusal;
 pub mod scope;
 mod stats;
 pub mod tool_call;
@@ -65,6 +69,8 @@ use serde_json::{Value, json};
 use store::Store;
 
 pub use recording::{Note, RecallWriter};
+pub use refusal::Unread;
+use refusal::{Refusal, unread};
 
 /// The MCP protocol versions the server speaks, newest first.
 pub const PROTOCOL_VERSIONS: [&str; 3] = ["2025-11-25", "2025-06-18", "2025-03-26"];
@@ -82,13 +88,7 @@ const METHOD_NOT_FOUND: i64 = -32601;
 pub(crate) const BAD_ADDRESS: &str = "the address is neither a writer label or id with a seq, such as A1:7 or <writer id>:<seq>, nor parinn:room/<room id>/w/<writer id>/<seq>";
 const NO_TOOL: &str = "no such tool: this server offers event_search, event_expand, event_get, landmark_list, pin_list, stat_list, pin_candidate_propose, room_join_request and mcp_server_get";
 const CANCELLED: &str = "the search ran past its deadline of 2 s and was cancelled";
-/// The refusal for a record that cannot be read at an address.
-pub(crate) const UNREADABLE: &str = "the record cannot be read at this address: run parinn verify";
-/// The refusal for a record that cannot be read for a call's scope or
-/// counts.
-const UNREAD_RECORD: &str = "the record cannot be read: run parinn verify";
 const NO_LABELS: &str = "the writer labels cannot be read or assigned: run parinn verify";
-const NO_INDEX: &str = "the search index cannot be read: run parinn verify";
 
 /// What a recall tool served: the envelope, and the scope it served in.
 #[derive(Debug)]
@@ -117,6 +117,9 @@ pub struct Server {
     /// The device seat's writer, which assigns the writer labels a range
     /// names its writer by (RCL-08), when this server may assign them.
     labeller: Option<WriterId>,
+    /// Whether a call with no run may read any room this node holds, as
+    /// only the principal at a terminal may (VIEW-09).
+    any_held_room: bool,
     /// What the calls since `take_notes` came to, for the caller to log.
     notes: RefCell<Vec<Note>>,
 }
@@ -150,6 +153,7 @@ impl Server {
             timed_out: Cell::new(0),
             recall_writer: None,
             labeller: None,
+            any_held_room: false,
             notes: RefCell::new(Vec::new()),
         }
     }
@@ -179,6 +183,21 @@ impl Server {
         self
     }
 
+    /// This server for the principal reading at a terminal, who picks
+    /// the scope of its own search (VIEW-09): with no run, the scope
+    /// `room` serves any room this node holds that the call names, and
+    /// the personal room where it names none. An address needs no room
+    /// beside it: in every form, and as a cursor, it names its event
+    /// alone, in the room its writer's seat lies in (RCL-08). An event it
+    /// serves there is in the envelope, with its trust level derived and
+    /// this node's quarantines applied, as any other is. No server an
+    /// agent calls is built so (RCL-05, OQ-45).
+    #[must_use]
+    pub fn with_any_held_room(mut self) -> Self {
+        self.any_held_room = true;
+        self
+    }
+
     /// What finding each call's run came to since this was last asked,
     /// for the caller to log, and to count and audit each refusal
     /// (PRV-14, I6).
@@ -201,7 +220,8 @@ impl Server {
 
     /// What the calls since this was last asked came to that the caller
     /// logs: a call cut at its cap, one whose scope extends past its
-    /// run, one that went unrecorded (RCL-03, RCL-05, RCL-07, I6).
+    /// run, one that went unrecorded, one that could not read what it
+    /// needed (RCL-03, RCL-05, RCL-07, OPS-01, I6).
     pub fn take_notes(&self) -> Vec<Note> {
         self.notes.take()
     }
@@ -288,7 +308,7 @@ impl Server {
                 self.record(tool, arguments, run.as_deref(), &served);
                 text_result(&served.envelope.render(), false)
             }
-            Err(why) => text_result(&why, true),
+            Err(refusal) => text_result(&self.answer(tool, refusal), true),
         }
     }
 
@@ -298,7 +318,7 @@ impl Server {
         tool: &'static str,
         arguments: &Value,
         run: Option<&str>,
-    ) -> Result<Served, String> {
+    ) -> Result<Served, Refusal> {
         match tool {
             "event_get" => self.event_get(arguments, run),
             "event_expand" => self.event_expand(arguments, run),
@@ -335,16 +355,19 @@ impl Server {
         }
     }
 
-    /// The fixed text a refused scope is answered with. A scope the
-    /// server does not serve, or cannot read the record for, is noted for
-    /// the caller to count and audit (RCL-04, I6).
-    fn refusal(&self, tool: &'static str, refused: scope::Refused) -> String {
+    /// The refusal of a call whose scope cannot be served. A scope the
+    /// server does not serve is noted here for the caller to count and
+    /// audit (RCL-04, I6), a failed read once the call is answered.
+    fn refusal(&self, tool: &'static str, refused: scope::Refused) -> Refusal {
         match refused {
             scope::Refused::Text(text) => {
                 self.notes.borrow_mut().push(Note::ScopeRefused(tool));
-                text.to_owned()
+                text.into()
             }
-            scope::Refused::Unreadable(cause) => self.unread(tool, cause),
+            scope::Refused::Unreadable(cause) => Refusal::Unread {
+                what: Unread::Record,
+                cause,
+            },
         }
     }
 
@@ -361,9 +384,11 @@ impl Server {
 
     /// `event_search`: the events whose text matches, best first, each a
     /// hit with its preview and score, in the envelope (RCL-02).
-    fn event_search(&mut self, arguments: &Value, run: Option<&str>) -> Result<Served, String> {
-        let params = event_search::parse(arguments).map_err(str::to_owned)?;
-        let compiled = search::compile(&params.request()).map_err(|e| e.to_string())?;
+    fn event_search(&mut self, arguments: &Value, run: Option<&str>) -> Result<Served, Refusal> {
+        let params = event_search::parse(arguments)?;
+        // The query compiler refuses in fixed text of its own.
+        let compiled =
+            search::compile(&params.request()).map_err(|e| Refusal::Text(e.to_string()))?;
         let scope = self.scope_of(arguments, run, "event_search")?;
         self.note_extended("event_search", &scope);
         let Some((rooms, writers)) = scope.limits(params.writer) else {
@@ -373,21 +398,23 @@ impl Server {
             });
         };
         let keys =
-            KeySet::load(&self.store, &self.node.device_key).map_err(|_| NO_INDEX.to_owned())?;
+            KeySet::load(&self.store, &self.node.device_key).map_err(unread(Unread::Record))?;
         let quarantine = Quarantine::load(&self.store, self.node.personal_room)
-            .map_err(|_| NO_INDEX.to_owned())?;
+            .map_err(unread(Unread::QuarantineSet))?;
         let seats = RefCell::new(BTreeMap::new());
+        let left_out = RefCell::new(None);
         // The trust filter keeps matches before the ranking cuts them; an
         // event whose trust cannot be derived is left out, never kept as
         // if it were what the call asked for. So is a quarantined event,
-        // and one whose quarantine cannot be read (RCL-06).
+        // and one whose quarantine cannot be read (RCL-06). Why the first
+        // of them could not be read is kept, for the one note below.
         let keep = |address: record::id::Address| {
-            let trusted = params.trust.is_none_or(|wanted| {
-                self.trust_at(address, &keys, &mut seats.borrow_mut())
-                    .is_ok_and(|level| wanted.as_str() == level.as_str())
-            });
-
-            trusted && quarantine.holds(address).is_ok_and(|held| !held)
+            let seats = &mut seats.borrow_mut();
+            self.may_return(address, params.trust, &keys, &quarantine, seats)
+                .unwrap_or_else(|why| {
+                    left_out.borrow_mut().get_or_insert(why);
+                    false
+                })
         };
         let search = params.search(&compiled, &rooms, &writers, self.deadline);
         let found = match self.store.search_where(&search, &keep) {
@@ -395,15 +422,23 @@ impl Server {
             Err(store::StoreError::Cancelled) => {
                 self.cancelled.set(self.cancelled.get() + 1);
                 self.timed_out.set(self.timed_out.get() + 1);
-                return Err(CANCELLED.to_owned());
+                return Err(CANCELLED.into());
             }
-            Err(_) => return Err(NO_INDEX.to_owned()),
+            Err(e) => return Err(unread(Unread::SearchIndex)(e)),
         };
         let mut items = Vec::new();
         for hit in &found {
             items.push(self.hit_item(hit, &keys, &scope, &mut seats.borrow_mut())?);
         }
         items.truncate(params.k);
+        // The envelope does not say that it may fall short; the note
+        // does (I6).
+        if let Some(why) = left_out.into_inner() {
+            self.notes.borrow_mut().push(Note::HitLeftOut {
+                tool: "event_search",
+                cause: why.into_cause(),
+            });
+        }
 
         Ok(Served {
             envelope: Envelope {
@@ -414,20 +449,25 @@ impl Server {
         })
     }
 
+    /// Where a call of the run `run` is served from.
+    fn calling<'a>(&'a self, run: Option<&'a str>) -> scope::Call<'a> {
+        scope::Call {
+            store: &self.store,
+            node: self.node,
+            run,
+            any_held_room: self.any_held_room,
+        }
+    }
+
     /// The scope a call for `tool` names.
     fn scope_of(
         &self,
         arguments: &Value,
         run: Option<&str>,
         tool: &'static str,
-    ) -> Result<scope::Scope, String> {
-        let call = scope::Call {
-            store: &self.store,
-            node: self.node,
-            run,
-        };
-
-        scope::resolve(&call, arguments, None, self.no_run(tool)).map_err(|r| self.refusal(tool, r))
+    ) -> Result<scope::Scope, Refusal> {
+        scope::resolve(&self.calling(run), arguments, None, self.no_run(tool))
+            .map_err(|r| self.refusal(tool, r))
     }
 }
 

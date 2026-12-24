@@ -1,4 +1,5 @@
 use super::*;
+use crate::plan::Crate;
 use crate::tests::FakeHost;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -155,6 +156,136 @@ fn measure_layer_runs_one_layer_on_a_fresh_build() {
 }
 
 #[test]
+fn with_unit_tests_selects_the_libraries_and_the_executables() {
+    assert_eq!(
+        with_unit_tests(words(&["llvm-cov"])),
+        words(&["llvm-cov", "--lib", "--bins"])
+    );
+}
+
+#[test]
+fn a_crate_s_commands_select_it_alone() {
+    assert_eq!(
+        crate_test_args("srs").join(" "),
+        "llvm-cov --no-report -p srs --locked --lib --bins"
+    );
+    assert_eq!(
+        crate_report_args(&plan(), "srs").join(" "),
+        "llvm-cov report --lcov --ignore-filename-regex tests.rs$ -p srs"
+    );
+    assert_eq!(
+        crate_report_args(&Plan::default(), "srs").join(" "),
+        "llvm-cov report --lcov -p srs"
+    );
+}
+
+#[test]
+fn a_crate_s_file_is_named_for_the_crate_and_no_layer() {
+    assert_eq!(crate_file_name("srs"), "crate-srs.lcov");
+    assert_eq!(TestLayer::from_name("crate"), None);
+}
+
+#[test]
+fn export_lcov_writes_the_report_as_it_came_and_reads_it() {
+    let report = "SF:/w/a.rs\nFN:1,f\nDA:2,3\nend_of_record\n";
+    let good = host(&[report]);
+
+    let lines = export_lcov(
+        &good,
+        &words(&["llvm-cov", "report"]),
+        Path::new("out/x.lcov"),
+    )
+    .unwrap();
+
+    assert_eq!(lines, lcov::parse("SF:/w/a.rs\nDA:2,3\n").unwrap());
+    assert_eq!(
+        *good.calls.borrow(),
+        ["cargo llvm-cov report", "write out/x.lcov"]
+    );
+    assert_eq!(good.files.borrow()[Path::new("out/x.lcov")], report);
+
+    let malformed = host(&["SF:a\nDA:x\n"]);
+    assert_eq!(
+        export_lcov(&malformed, &[], Path::new("out/x.lcov")).unwrap_err(),
+        r#"lcov line 2: malformed record "DA:x""#
+    );
+    assert_eq!(
+        malformed
+            .files
+            .borrow()
+            .get(Path::new("out/x.lcov"))
+            .map(String::as_str),
+        Some("SF:a\nDA:x\n"),
+        "a report that cannot be read is still written, to look into"
+    );
+}
+
+/// A plan whose workspace holds the crate `srs`.
+fn plan_with_srs() -> Plan {
+    Plan {
+        crates: vec![Crate {
+            name: "srs".into(),
+            dir: "/w/srs".into(),
+        }],
+        ..plan()
+    }
+}
+
+#[test]
+fn measure_crate_runs_its_unit_tests_alone_on_a_fresh_build() {
+    let report = "SF:/w/srs/src/lib.rs\nFN:1,f\nDA:2,3\nend_of_record\n";
+    let host = host(&[report]);
+
+    let lines = measure_crate(&host, &plan_with_srs(), "srs", Path::new("out")).unwrap();
+
+    assert_eq!(
+        lines,
+        lcov::parse("SF:/w/srs/src/lib.rs\nDA:2,3\n").unwrap()
+    );
+    assert_eq!(
+        *host.calls.borrow(),
+        [
+            "cargo llvm-cov clean --workspace",
+            "cargo llvm-cov --no-report -p srs --locked --lib --bins",
+            "cargo llvm-cov report --lcov --ignore-filename-regex tests.rs$ -p srs",
+            "write out/crate-srs.lcov",
+        ]
+    );
+    assert_eq!(host.files.borrow()[Path::new("out/crate-srs.lcov")], report);
+}
+
+#[test]
+fn measure_crate_refuses_a_name_outside_the_workspace_before_any_command() {
+    let host = host(&[]);
+
+    let err = measure_crate(&host, &plan_with_srs(), "x", Path::new("out")).unwrap_err();
+
+    assert_eq!(err, r#"no workspace crate "x""#);
+    assert!(host.calls.borrow().is_empty());
+}
+
+#[test]
+fn measure_crate_stops_at_the_first_failure() {
+    let steps = [
+        "cargo llvm-cov clean --workspace",
+        "cargo llvm-cov --no-report -p srs --locked --lib --bins",
+        "cargo llvm-cov report --lcov --ignore-filename-regex tests.rs$ -p srs",
+        "write out/crate-srs.lcov",
+    ];
+    for (step, words) in steps.into_iter().enumerate() {
+        let host = FakeHost {
+            fail_on: Some(words),
+            ..host(&["SF:/w/srs/src/lib.rs\nDA:1,1\n"])
+        };
+
+        let err = measure_crate(&host, &plan_with_srs(), "srs", Path::new("out")).unwrap_err();
+
+        assert_eq!(err, format!("{words}: exit status: 1"));
+        assert_eq!(*host.calls.borrow(), steps[..=step]);
+    }
+}
+
+#[test]
 fn merge_layers_reads_what_was_written_and_skips_a_missing_layer() {
     let host = host(&[]);
     host.files.borrow_mut().insert(
@@ -179,6 +310,41 @@ fn merge_layers_reads_what_was_written_and_skips_a_missing_layer() {
         !host.calls.borrow().iter().any(|c| c.starts_with("cargo")),
         "a merge runs no cargo"
     );
+}
+
+#[test]
+fn merge_layers_passes_the_file_of_one_crate_by() {
+    let unit = "SF:/w/a.rs\nDA:1,1\nDA:2,0\n";
+    // A layer's own files end so: `e2e-others.lcov`, `e2e-2-of-4.lcov`.
+    for name in ["others", "2-of-4"] {
+        let host = host(&[]);
+        host.files.borrow_mut().extend([
+            (PathBuf::from("out/unit.lcov"), unit.to_owned()),
+            (
+                Path::new("out").join(crate_file_name(name)),
+                "SF:/w/a.rs\nDA:2,5\nSF:/w/b.rs\nDA:1,1\n".to_owned(),
+            ),
+        ]);
+
+        let layers = merge_layers(&host, Path::new("out"));
+
+        assert_eq!(
+            layers,
+            Ok(vec![(TestLayer::Unit, lcov::parse(unit).unwrap())]),
+            "{name}"
+        );
+        assert_eq!(
+            *host.calls.borrow(),
+            [
+                "files out",
+                "read out/unit.lcov",
+                "read out/integration.lcov",
+                "read out/e2e.lcov",
+                "write out/all.lcov",
+            ],
+            "{name}"
+        );
+    }
 }
 
 #[test]
@@ -306,6 +472,37 @@ fn test_runs_with_only_bdd_run_it_alone_in_a_shard() {
 }
 
 #[test]
+fn test_runs_of_a_prebuilt_shard_run_bdd_alone() {
+    let prebuilt = Part::Prebuilt(shard(3, 4));
+
+    assert_eq!(
+        test_runs(&plan(), TestLayer::EndToEnd, prebuilt).unwrap(),
+        [bdd_args(&["--shard", "3/4"])]
+    );
+    assert_eq!(
+        test_runs(&plan(), TestLayer::Integration, prebuilt).unwrap_err(),
+        "no bdd target in the integration test layer to shard"
+    );
+}
+
+#[test]
+fn bdd_args_hand_the_scenario_runner_its_arguments() {
+    assert_eq!(
+        bdd_args(&["--shard", "1/2"]).join(" "),
+        "llvm-cov --no-report --workspace --locked --test bdd -- --shard 1/2"
+    );
+}
+
+#[test]
+fn list_args_build_the_targets_beside_bdd_when_there_are_any() {
+    assert_eq!(
+        list_args(&words(&["a", "b"])).unwrap().join(" "),
+        "llvm-cov --no-report --workspace --locked --test a --test b -- --list"
+    );
+    assert_eq!(list_args(&[]), None);
+}
+
+#[test]
 fn test_runs_of_the_others_run_the_targets_beside_bdd_alone() {
     assert_eq!(
         test_runs(&plan(), TestLayer::EndToEnd, Part::Others).unwrap(),
@@ -378,6 +575,103 @@ fn measure_layer_writes_a_shard_to_its_own_file() {
 }
 
 #[test]
+fn measure_layer_runs_a_prebuilt_shard_on_the_build_it_finds() {
+    let host = host(&["SF:/w/a.rs\nDA:2,3\n"]);
+
+    measure_layer(
+        &host,
+        &plan(),
+        TestLayer::EndToEnd,
+        Part::Prebuilt(shard(2, 4)),
+        Path::new("out"),
+    )
+    .unwrap()
+    .unwrap();
+
+    assert_eq!(
+        *host.calls.borrow(),
+        [
+            "cargo llvm-cov clean --profraw-only",
+            "cargo llvm-cov --no-report --workspace --locked --test bdd -- --shard 2/4",
+            "cargo llvm-cov report --lcov --ignore-filename-regex tests.rs$",
+            "write out/e2e-2-of-4.lcov",
+        ]
+    );
+}
+
+#[test]
+fn build_builds_every_end_to_end_target_and_leaves_no_profile() {
+    let host = host(&[]);
+
+    build(&host, &plan()).unwrap();
+
+    assert_eq!(
+        *host.calls.borrow(),
+        [
+            "cargo llvm-cov clean --workspace",
+            "cargo llvm-cov --no-report --workspace --locked --test e2e_x -- --list",
+            "cargo llvm-cov --no-report --workspace --locked --test bdd -- --tags @no-scenario",
+            "cargo llvm-cov clean --profraw-only",
+        ]
+    );
+}
+
+#[test]
+fn build_with_only_bdd_builds_it_alone() {
+    let plan = Plan {
+        targets: BTreeMap::from([(TestLayer::EndToEnd, vec!["bdd".to_owned()])]),
+        ..Plan::default()
+    };
+
+    assert_eq!(
+        build_runs(&plan).unwrap(),
+        [words(&[
+            "llvm-cov",
+            "--no-report",
+            "--workspace",
+            "--locked",
+            "--test",
+            "bdd",
+            "--",
+            "--tags",
+            "@no-scenario"
+        ])]
+    );
+}
+
+#[test]
+fn build_refuses_a_workspace_without_bdd_before_any_command() {
+    let host = host(&[]);
+
+    assert_eq!(
+        build(&host, &Plan::default()).unwrap_err(),
+        "no bdd target in the e2e test layer to build"
+    );
+    assert!(host.calls.borrow().is_empty());
+}
+
+#[test]
+fn build_stops_at_the_first_failure() {
+    let steps = [
+        "cargo llvm-cov clean --workspace",
+        "cargo llvm-cov --no-report --workspace --locked --test e2e_x -- --list",
+        "cargo llvm-cov --no-report --workspace --locked --test bdd -- --tags @no-scenario",
+        "cargo llvm-cov clean --profraw-only",
+    ];
+    for (step, words) in steps.into_iter().enumerate() {
+        let host = FakeHost {
+            fail_on: Some(words),
+            ..host(&[])
+        };
+
+        let err = build(&host, &plan()).unwrap_err();
+
+        assert_eq!(err, format!("{words}: exit status: 1"));
+        assert_eq!(*host.calls.borrow(), steps[..=step]);
+    }
+}
+
+#[test]
 fn measure_layer_refuses_a_shard_of_another_layer_before_running_it() {
     let host = host(&[]);
 
@@ -426,6 +720,10 @@ fn a_part_names_its_file() {
     assert_eq!(part_file_name(e2e, Part::Whole), "e2e.lcov");
     assert_eq!(
         part_file_name(e2e, Part::Shard(shard(2, 4))),
+        "e2e-2-of-4.lcov"
+    );
+    assert_eq!(
+        part_file_name(e2e, Part::Prebuilt(shard(2, 4))),
         "e2e-2-of-4.lcov"
     );
     assert_eq!(part_file_name(e2e, Part::Others), "e2e-others.lcov");

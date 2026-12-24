@@ -20,8 +20,9 @@ and the `ci-review` skill measures them.
   exception is the release build, which takes no branch-writable cache;
   the cache holds only the tools, so the first release under the cap is
   the measurement that confirms the build fits without it.
-- No job repeats another's build, download or install. Work too slow for a
-  pull request moves to the nightly job.
+- No job repeats another's build, download or install: the shards of the
+  scenarios share one build, and those of their coverage another, handed over
+  by `pack-build`. Work too slow for a pull request moves to the nightly job.
 - Every job in `ci.yml` and `build.yml` sets `timeout-minutes: 5`. A job
   that cannot finish in five minutes fails, and that failure is the signal
   to speed it up or split it, not to raise the limit. The other workflows
@@ -56,15 +57,15 @@ and the `ci-review` skill measures them.
   dealt over them heaviest first; a lighter one goes whole into the
   lightest shard with room. A shard runs the cases that edit no
   compiled source first, so one rebuild serves both a case's edit and
-  the restore of the case before it. Shard 0 runs scenarios when
-  the run has any, whose runner needs nearly every dependency, and
-  alone saves the build
-  cache the other shards restore. Every shard makes its copy of the
-  checkout at one path,
-  `DRIFT_WORK_DIR`: rustc reuses a cached incremental build only from
-  the directory it was made in. The suite writes each step's time to
-  the job's log as it happens, so a slow shard shows which case ran
-  long.
+  the restore of the case before it. Shard 0 runs scenarios when the
+  run has any, whose runner needs nearly every dependency, so shard 0
+  of a run that injects every case saves the build every shard restores,
+  once it passes. On a miss it builds from nothing, so the cache holds
+  no older build, and none holds debug information: a slow runner spends
+  the job unpacking a large cache. Every shard copies the checkout to
+  one path, `DRIFT_WORK_DIR`: rustc reuses a cached incremental build
+  only from the directory it was made in. The suite logs each step's
+  time as it happens, so a slow shard shows which case ran long.
 - The `CI` job records each job's duration and result in its job summary
   and uploads them as the `ci-timings` artifact. Read those; do not
   measure again.
@@ -105,21 +106,22 @@ is short, because a finding found late costs a whole round.
   request apart, or one behind main, is reviewed and evaluated on its own
   change alone. A head that does not merge with main is not reviewed, and
   the review names the files that conflict: merge main into the branch.
-- A pull request's reviews share one cost cap, ENG-38's, 5 USD counted
-  over all of them: each review keeps what it spent in a
-  `review-spend-pr-<N>-a<attempt>` artifact, and the next sums every one
-  into `review-run --spent-before` (ENG-37), up to 1000 of them, so reviews run
-  side by side, cancelled or rerun never erase each other's. A run
-  starts only once its tier's cap, 0.30 USD for a specialist and 1.50
-  for a generalist, fits beside
-  what was spent and the caps of the runs in flight, else it waits. A
-  generalist whose 1.50 can no longer fit starts all the same once 0.75
-  is left, unless the review aborts on a mass failure, capped at what
-  is left, so the pull request's cap holds whatever it costs. A run
-  paid for that left no result, killed at its deadline, crashed or
-  cancelled, is charged the whole cap it was passed, and one whose result
-  reported no cost is charged nothing. A review the cap stopped
-  lists every agent it did not run, `over budget:`, in
+- A pull request's reviews share one cost cap, ENG-38's, 5 USD counted over all
+  of them: each review keeps what it spent in a `review-spend-pr-<N>` artifact,
+  and the next looks that name up and sums every one into
+  `review-run --spent-before` (ENG-37), up to 1000 of them, so reviews run side
+  by side, cancelled or rerun by their failed jobs never erase each other's:
+  GitHub refuses a name twice only within one attempt, as the two `ci-timings`
+  of CI run 51461111208 show. Rerun no review by all its jobs: GitHub then
+  deletes what the workflow run kept, its spend with it. A run starts only once
+  its tier's cap, 0.30 USD for a specialist and 1.50 for a generalist, fits
+  beside what was spent and the caps of the runs in flight, else it waits. A
+  generalist whose 1.50 can no longer fit starts all the same once 0.75 is left,
+  unless the review aborts on a mass failure, capped at what is left, so the
+  pull request's cap holds whatever it costs. A run paid for that left no
+  result, killed at its deadline, crashed or cancelled, is charged the whole cap
+  it was passed, and one whose result reported no cost is charged nothing. A
+  review the cap stopped lists every agent it did not run, `over budget:`, in
   `review/not-reviewed.md` and requests changes. A run cut off by its
   turn budget or deadline is not a failure and never runs again: its
   log is read as its report, and the `Read` calls in it decide whether
@@ -127,24 +129,23 @@ is short, because a finding found late costs a whole round.
   that ended on an error, a usage limit or a call the model's API
   refused, holds no answer: the harness's text is kept apart from what
   the agent stated, and the finding on a generalist so ended quotes
-  it. Deleting the pull
-  request's `review-spend-pr-<N>-a*` artifacts resets its budget, and
-  `--max-cost-usd` overrides the cap. The gate decides no review that
-  left an agent out. The `review-gate` check it fails then holds the
+  it. Deleting the pull request's `review-spend-pr-<N>` artifacts resets
+  its budget, and `--max-cost-usd` overrides the cap. The gate decides no
+  review that left an agent out. The `review-gate` check it fails then holds the
   gate's error in its summary: each agent that did not run and why, and
   for one the cap kept from starting what the reviews cost, the cap and
   this reset.
-- A stakeholder's comment on a head the agents already reviewed costs
-  nothing. Each review keeps its review outcome, with the head and
-  dispatch it was decided on, in its `review-reports` artifact. The
-  review a comment brings takes the newest one of the same head and
-  dispatch that left no gap, runs no agent and states only the
-  deterministic findings again, the consent among them. The bundle shows
-  no agent a finding that turns on consent, so the comment changes
-  nothing an agent read. Its job summary says which run it reused, or
-  why its agents ran. A comment made while a review runs waits for it
-  and cancels no running review, so consent can be given at any time; of
-  several comments made meanwhile, the newest one's review runs.
+- A stakeholder's comment on a head the agents already reviewed runs none of
+  them again: its review reuses the newest review outcome of that head and
+  dispatch in `review-reports`, as raised, if it left no gap and no full round
+  is due (ENG-47). It states the deterministic findings again, the consent among
+  them, and applies the rulings. Its job summary says which run it reused, or
+  why its agents ran. No agent is told what a comment says. A comment made while
+  a review runs waits for it; of several, the newest one's review runs.
+- `ruling: <handle> accepted|rejected — <reason>`, unedited and posted by a code
+  owner through no app, settles the finding whose handle the review shows in
+  brackets (ENG-37): `accepted` lets it stand, `rejected` calls it wrong. It is
+  a nit while the comment stands. The job summary counts those ignored.
 - Every review writes a token-usage report (ENG-46), `review/usage/report.html`
   and its data, `usage.json`, from the run logs, and the workflow keeps both
   for 90 days as the `review-usage-<N>` artifact once the token scrub passed.
@@ -191,17 +192,16 @@ with the reason for a skip: a gate that needs a CI runner (the end-to-end
 coverage shards, the benchmark, Miri), a core not built, or too little
 free disk. The exit status is 1 when a gate failed.
 
-CI's coverage merge wants every line of a crate covered by the unit,
-integration and end-to-end layers together. The unit-line floor is only
-the unit layer's share, so a line the unit layer misses can still pass
-here and fail there. Locally only the unit layer runs. After each
-crate's unit coverage `scripts/uncovered-added.sh` reads the report and
-the diff and lists the lines the diff adds that the unit layer leaves
-uncovered, as a `WARNING` in the summary: "CI also counts the
-integration and e2e layers; these added lines are uncovered by the unit
-layer". It never fails the gate, because the runner cannot tell a line
-an integration test covers from a line nothing covers. Cover each listed
-line with a unit test unless a test of another layer takes it.
+The tool CI runs measures a touched crate's unit coverage here too, through
+`cargo run -p coverage -- --crate NAME`, so both leave out the same files and
+entry points and hold the same floor. Here only the crate's own unit tests
+run; CI also counts the lines another crate's unit tests run.
+
+CI's coverage merge wants every line covered by some test layer, which the
+unit layer alone cannot show. So `scripts/uncovered-added.sh` lists the lines
+the diff adds that the crate's own unit tests leave uncovered, as a `WARNING`
+in the summary that never fails the gate. Cover each with a unit test unless
+a test of another layer takes it.
 
 Builds go to `target/ci-local` with `CARGO_PROFILE_DEV_DEBUG=0` and
 `CARGO_INCREMENTAL=0`: debug information and the incremental cache are
@@ -216,18 +216,18 @@ A build step is refused, and reported skipped, below
 `PARINN_CI_MIN_FREE_GB` of free space. A heavy gate needs 8 GB, a fast one
 half that.
 
-`scripts/review-local.sh` is the other half of the loop. With
-`PARINN_REVIEW_CI_LOCAL=1` it runs `scripts/ci-local.sh` first. It stops
-when a gate failed.
+With `PARINN_REVIEW_CI_LOCAL=1`, `scripts/review-local.sh`, the other half of
+the loop, runs `scripts/ci-local.sh` first and stops when a gate failed.
 
-Main's ruleset refuses a commit without a verified signature. That shows only
-as a blocked merge, found late. `scripts/pr-blockers.sh --local` before a push
-names each commit not yet on `origin/main` that has no signature.
-`scripts/pr-blockers.sh <number>` names what blocks an open pull request: an
-unverified commit with GitHub's reason, a conflict, a branch behind main, a
-failing check. An agent that opened a pull request runs it before it reports
-the pull request as waiting only on review. If it finds an unsigned commit, it
-re-signs its own branch and pushes with `--force-with-lease`.
+Main's ruleset refuses a commit without a verified signature. Before a push,
+`scripts/pr-blockers.sh --local` names each commit not yet on `origin/main` that
+has none; re-sign your branch and push with `--force-with-lease`. Before a PR is
+called waiting only on review, `scripts/pr-blockers.sh <number>` names each
+unverified commit, conflict, failing check or missing `CI` result left on it.
+
+A newer CI run on a commit replaces the older once it has its `CI` check. The
+script and the review gate then leave out what the older one cancelled, such as
+a matrix that never expanded, and count the newest run of each other check.
 
 ## Result receipts
 

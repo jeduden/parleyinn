@@ -20,7 +20,7 @@ use serde_json::json;
 use store::IngestedRun;
 
 use crate::act::{Taking, at_terminal, refused};
-use crate::{Context, EXIT_USAGE, capture, failed, logged, written};
+use crate::{Context, EXIT_OK, EXIT_USAGE, capture, failed, logged, written};
 
 const OP: &str = "run join";
 
@@ -111,12 +111,12 @@ fn run_with(
     }
 
     match ask(ctx, &parsed, wait, stderr) {
-        Ok(outcome) => {
+        Ok((outcome, code)) => {
             let line = match parsed.as_json {
                 true => outcome.json(&parsed),
                 false => outcome.text(&parsed),
             };
-            written(writeln!(stdout, "{line}"), stderr)
+            written(writeln!(stdout, "{line}"), stderr).max(code)
         }
         Err(code) => code,
     }
@@ -199,8 +199,14 @@ struct Named {
 }
 
 /// Takes the ask, once what it names is checked, and waits for the run to
-/// join.
-fn ask(ctx: &Context, asked: &Join, wait: &Wait, stderr: &mut dyn Write) -> Result<Outcome, u8> {
+/// join. With what that came to it gives the exit code: a failure when the
+/// audit log took no note of the ask, which stands (OPS-07).
+fn ask(
+    ctx: &Context,
+    asked: &Join,
+    wait: &Wait,
+    stderr: &mut dyn Write,
+) -> Result<(Outcome, u8), u8> {
     let mut taking = Taking::open(ctx).map_err(|e| failed(OP, &e, stderr))?;
     let named = checked(&taking, asked).map_err(|no| match no {
         No::Refused { detail, why } => refused(ctx, OP, detail, &why, stderr),
@@ -211,25 +217,26 @@ fn ask(ctx: &Context, asked: &Join, wait: &Wait, stderr: &mut dyn Write) -> Resu
         join::joined_seat(&taking.store, taking.node.this(), room, seat)
     };
     if let Some(seat) = look(&taking).map_err(|e| failed(OP, &e, stderr))? {
-        return Ok(Outcome::Already(seat.seat));
+        return Ok((Outcome::Already(seat.seat), EXIT_OK));
     }
     let act = Act::JoinAsk {
         room: named.room,
         personal_room_seat: named.personal_room_seat,
     };
     let act = taking.take_in(ctx, OP, named.device_seat, &act, stderr)?;
+    let code = taking.all_noted().err().unwrap_or(EXIT_OK);
     for n in 0..wait.looks {
         if n > 0 {
             (wait.pause)();
         }
         if let Some(seat) = look(&taking).map_err(|e| failed(OP, &e, stderr))? {
             let seat = Some(seat.seat);
-            return Ok(Outcome::Asked { act, seat });
+            return Ok((Outcome::Asked { act, seat }, code));
         }
     }
     logged("audit an ask's wait", ctx.audit(&TIMED_OUT));
 
-    Ok(Outcome::Asked { act, seat: None })
+    Ok((Outcome::Asked { act, seat: None }, code))
 }
 
 /// What `asked` names: a room this node has a device seat in, other than

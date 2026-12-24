@@ -206,13 +206,14 @@ fn tokens(value: Option<&configuration::Value>) -> u64 {
 }
 
 /// The answer at `at`, for a hook of `harness_session`: a restore block
-/// of the qualifying pins of the rooms its run has had a seat in
-/// (PIN-10), within the pin budget `sources` and the acts set, and the
-/// recall hint, measured against the restore block limit (INJ-07). After
-/// a compaction the hint stands even without any pin (INJ-01); at a
-/// start or on a prompt only once a room the run has had a seat in has
-/// history, and with neither there is no block (INJ-02). A record that
-/// does not read is an error naming what failed.
+/// of the qualifying pins of the rooms its run has had a seat in, each by
+/// its newest version no quarantine excludes (PIN-10), within the pin
+/// budget `sources` and the acts set, and the recall hint, measured
+/// against the restore block limit (INJ-07). After a compaction the hint
+/// stands even without any pin (INJ-01); at a start or on a prompt only
+/// once a room the run has had a seat in has history, and with neither
+/// there is no block (INJ-02). A record that does not read is an error
+/// naming what failed.
 pub(crate) fn build(
     store: &Store,
     node: &Node,
@@ -220,14 +221,14 @@ pub(crate) fn build(
     at: At,
     harness_session: Option<&str>,
 ) -> Result<Built, RestoreError> {
-    let acts = act::acts(store, node).map_err(RestoreError::Acts)?;
+    let mut acts = act::acts(store, node).map_err(RestoreError::Acts)?;
     let in_force = settings::in_force_from(sources, &acts);
     let (rooms, unread_joins) =
         run_rooms(store, node.this(), at, harness_session).map_err(RestoreError::Rooms)?;
-    let joined = pin::acts_of(store, node, &rooms.others()).map_err(RestoreError::Acts)?;
-    let pins = [pin::pins(&acts), pin::pins(&joined)].concat();
+    acts.extend(pin::acts_of(store, node, &rooms.others()).map_err(RestoreError::Acts)?);
+    let qualifying = pin::qualifying(store, node, &acts).map_err(RestoreError::Acts)?;
     let budget = limit(&in_force, "pin_budget.max_model_tokens");
-    let pins = pin_lines(&pins, &rooms, budget);
+    let pins = pin_lines(&qualifying, &rooms, budget);
     let hint = at == At::Compaction || has_history(store, node).map_err(RestoreError::Store)?;
 
     let block = block_of(&pins, hint);

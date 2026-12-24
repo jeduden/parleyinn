@@ -1,6 +1,10 @@
 //! Rooms this node creates, each through a new device seat (LANE-35).
 
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
 use super::*;
+use crate::tests::Draws;
 
 #[test]
 fn a_created_room_s_first_act_is_its_device_seat_s_and_its_id_derives_from_the_seat_key() {
@@ -124,18 +128,41 @@ fn a_seat_its_certificate_does_not_prove_is_none_of_the_node_s_device_seats() {
     assert!(!listed(&misplaced), "the seat stored in another room");
 }
 
+/// Each file of `home`'s key store, by path, with what it holds.
+fn kept_keys(home: &Home) -> BTreeMap<PathBuf, Vec<u8>> {
+    fs::read_dir(home.keys())
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .map(|path| (path.clone(), fs::read(path).unwrap()))
+        .collect()
+}
+
+/// How many draws a room takes: its seat key, its nonce, and the
+/// commitment key of each of its two events.
+const DRAWS: u32 = 4;
+
 #[test]
-fn a_room_whose_random_source_fails_records_nothing() {
+fn a_room_whose_random_source_fails_at_any_draw_records_nothing_and_keeps_no_key() {
     let dir = TempDir::new().unwrap();
     let home = home(&dir);
     let mut store = Store::open(&home.store()).unwrap();
     let node = Node::open(&home, &mut store, &mut OsEntropy).unwrap();
-    let seats = store.seats().unwrap();
+    let held = |store: &Store| {
+        let log = store.log(node.device_writer()).unwrap();
+        (store.seats().unwrap(), log, kept_keys(&home))
+    };
+    let before = held(&store);
 
-    let err = node.create_room(&home, &mut store, "a", &mut Failing);
+    for draws in 0..DRAWS {
+        let failed = node.create_room(&home, &mut store, "a", &mut Draws(draws));
 
-    assert!(err.is_err());
-    assert_eq!(store.seats().unwrap(), seats);
+        assert!(matches!(failed, Err(AdminError::Key(_))), "{draws} draws");
+        assert_eq!(held(&store), before, "{draws} draws");
+    }
+
+    // No draw is left out: one more, and the room is created.
+    node.create_room(&home, &mut store, "a", &mut Draws(DRAWS))
+        .unwrap();
 }
 
 #[test]

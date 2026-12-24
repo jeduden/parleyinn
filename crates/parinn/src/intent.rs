@@ -93,13 +93,17 @@ fn set(ctx: &Context, asked: &Set, stderr: &mut dyn Write) -> Result<Address, u8
     // Until a device seat can join a room, a room in which this node's
     // device seat has the pin capability `place` checks is one its
     // principal owns (LANE-23).
-    place_intent(&mut taking, ctx, OP, intent, stderr)?.ok_or(EXIT_FAILURE)
+    let placed = place_intent(&mut taking, ctx, OP, intent, stderr)?.ok_or(EXIT_FAILURE)?;
+    taking.all_noted()?;
+
+    Ok(placed)
 }
 
 /// Adds the pin `intent` as `place` does and returns its address; none,
 /// audited and counted, when its room has an intent, which it keeps
 /// (LANE-35). Of two commands that add one at once, the later act is
-/// void, so the pin list is read again once the act is recorded.
+/// void, so the pin list is read again once the act is recorded; the
+/// audit log notes the void act too, then its refusal (OPS-07).
 pub(crate) fn place_intent(
     taking: &mut Taking,
     ctx: &Context,

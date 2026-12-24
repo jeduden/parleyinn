@@ -1,5 +1,5 @@
 ---
-n: 17
+n: 18
 title: "A run joins a room at its principal's ask, and the room's pins restore to it"
 status: "✅"
 result: true
@@ -28,13 +28,18 @@ summary: >-
   compaction it holds those that qualify for every candidate run, that of a
   subagent ingest has not recorded included, and names and counts the others,
   as `restore_run_ambiguous` (INJ-05).
+- A quarantine excludes pin versions of each room this node has a device seat
+  in, not of the personal one alone, and `parinn pin list` and `parinn
+  quarantine` say so (PIN-10, SEC-12).
+  A cut one names the newest version it had seen of the pins it matches in each
+  other room, as no event cites the chain head of a writer in another room.
 - `e2e_room` proves the join, the restore and the ambiguous compaction on the
   built core.
 
 ### Next
 
 - A subagent's join under its parent's. The stakeholder ruled that a run's join
-  also seats the subagents it already started, which the command lists. LANE-23
+  also joins the subagents it already started, which the command lists. LANE-23
   changes with it, and INJ-05's scenario, which seats a subagent in a room its
   parent has no seat in. Until it ships, once the harness has started a subagent
   in a harness session, the restore block after a compaction names a joined

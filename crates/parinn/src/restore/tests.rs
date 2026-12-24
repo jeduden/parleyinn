@@ -5,35 +5,15 @@ use administration::home::Home;
 use std::error::Error;
 
 use super::*;
+use crate::tests::unread_acts::{counted, with_an_unread_act_of_a_replaced_seat};
+use crate::tests::{DEV, Process};
 use administration::act;
 
 pub(super) mod runs;
 
-/// The rooms of a run with a seat in its personal room, `personal`,
-/// alone.
-fn in_personal(personal: RoomId) -> restore_block::RunRooms {
-    restore_block::RunRooms {
-        personal,
-        seated: [].into(),
-        earlier: [].into(),
-        of_some_runs: [].into(),
-    }
-}
-
 #[test]
 fn the_answer_is_the_harness_s_session_start_output_carrying_the_block() {
-    let room = record::id::RoomId::derive(&[1; 32], &[0; 16]);
-    let pin = administration::pin::Pin {
-        writer: record::id::WriterId::derive(&[0; 32]),
-        earlier: Vec::new(),
-        current: record::id::Seq::new(1).unwrap(),
-        seq: record::id::Seq::new(1).unwrap(),
-        room: room.to_string(),
-        pin_type: "constraint".to_owned(),
-        priority: 1,
-        text: "b".to_owned(),
-    };
-    let block = block(&pin_lines(&[pin], &in_personal(room), 1_000).lines, &[]);
+    let block = block(&[], &[]);
     let answer: Value = serde_json::from_str(&answer(At::Compaction, &block)).unwrap();
 
     assert_eq!(
@@ -62,6 +42,25 @@ fn a_record_that_does_not_read_gives_no_block_and_is_audited_and_counted() {
     assert_eq!(entries[0].counter.as_deref(), Some("restore_failed"));
     assert_eq!(entries[0].operation, "hook SessionStart");
     assert_eq!(entries[0].detail, "node not found");
+}
+
+/// SEC-12, I6: a quarantine of a replaced device seat may exclude a pin
+/// version, so no block is built without reading it.
+#[test]
+fn an_act_of_a_replaced_device_seat_that_does_not_read_gives_no_block_and_is_audited() {
+    let (p, _) = with_an_unread_act_of_a_replaced_seat();
+    let home = Home::locate(Some(p.parinn_home().as_os_str()), None).unwrap();
+    let store = Store::open(&home.store()).unwrap();
+    let node = Node::find(&home, &store).unwrap();
+    let own = act::acts(&store, &node).unwrap();
+    assert_eq!(pin::pins(&own).len(), 1, "the node's own acts read");
+    drop(store);
+
+    let answer = of(&home, &sources(p.dir.path()), At::Compaction, None, 7);
+
+    assert_eq!(answer, "");
+    let failure = ("hook SessionStart".to_owned(), "acts not read".to_owned());
+    assert_eq!(counted(&p, "restore_failed"), [failure]);
 }
 
 /// Settings layers under `dir`, where no file is yet.
@@ -371,6 +370,8 @@ fn a_node_with_nothing_to_restore_gets_the_hint_after_a_compaction_and_no_block_
     home.create().unwrap();
     let mut store = Store::open(&home.store()).unwrap();
     let node = Node::open(&home, &mut store, &mut key::random::OsEntropy).unwrap();
+    let rooms = restore_block::RunRooms::personal_alone(node.personal_room());
+    let none = pin::QualifyingPins::default();
 
     assert_eq!(
         build(&store, &node, &sources(dir.path()), At::Start, None)
@@ -384,10 +385,7 @@ fn a_node_with_nothing_to_restore_gets_the_hint_after_a_compaction_and_no_block_
             .answer,
         answer(
             At::Compaction,
-            &block(
-                &pin_lines(&[], &in_personal(node.personal_room()), 0).lines,
-                &[]
-            )
+            &block(&pin_lines(&none, &rooms, 0).lines, &[])
         )
     );
 }
@@ -403,22 +401,20 @@ fn a_prompt_with_no_block_is_neither_audited_nor_counted() {
 
 #[test]
 fn a_block_holds_the_hint_only_with_history_and_is_none_with_neither() {
-    let room = RoomId::derive(&[1; 32], &[0; 16]);
-    let rooms = in_personal(room);
-    let pin = administration::pin::Pin {
-        writer: record::id::WriterId::derive(&[0; 32]),
-        earlier: Vec::new(),
-        current: record::id::Seq::new(1).unwrap(),
-        seq: record::id::Seq::new(1).unwrap(),
-        room: room.to_string(),
-        pin_type: "constraint".to_owned(),
-        priority: 1,
-        text: "b".to_owned(),
-    };
-    let pins = pin_lines(std::slice::from_ref(&pin), &rooms, 1_000);
-    let none = pin_lines(&[], &rooms, 1_000);
-    let omitted = pin_lines(&[pin], &rooms, 1);
+    let p = Process::new();
+    pinned(&p, "b");
+    let home = Home::locate(Some(p.parinn_home().as_os_str()), None).unwrap();
+    let (store, node) = open(&home, At::Compaction).unwrap().unwrap();
+    let acts = act::acts(&store, &node).unwrap();
+    let qualifying = pin::qualifying(&store, &node, &acts).unwrap();
+    let rooms = restore_block::RunRooms::personal_alone(node.personal_room());
+    let of =
+        |pins: &pin::QualifyingPins, max_model_tokens| pin_lines(pins, &rooms, max_model_tokens);
+    let pins = of(&qualifying, 1_000);
+    let none = of(&pin::QualifyingPins::default(), 1_000);
+    let omitted = of(&qualifying, 0);
     let (lines, named) = (&pins.lines, &omitted.omitted);
+    assert_eq!((pins.held, omitted.omitted_count), (1, 1));
 
     assert_eq!(block_of(&pins, true), Some(block(lines, &[])));
     assert_eq!(block_of(&pins, false), Some(pins_block(lines, &[])));
@@ -515,29 +511,56 @@ fn a_build_counts_the_pins_the_budget_in_force_omits() {
     assert_eq!((built.omitted, built.refused), (1, 0));
 }
 
-#[test]
-fn a_restore_block_carries_a_pin_s_current_version_and_no_unpinned_pin() {
-    let p = crate::tests::Process::new();
-    let dev = crate::tests::DEV;
-    let add = |text: &str| {
-        let (_, out, _) = p.invoke(&["pin", "add", text], &dev);
-        out.trim().strip_prefix("pinned at ").unwrap().to_owned()
-    };
-    let (edited, gone) = (add("first words"), add("unpinned words"));
-    p.invoke(&["pin", "edit", &edited, "second words"], &dev);
-    p.invoke(&["pin", "unpin", &gone], &dev);
+/// Adds `text` as a pin of `p`'s node and returns the pin's address.
+fn pinned(p: &Process, text: &str) -> String {
+    let (_, out, _) = p.invoke(&["pin", "add", text], &DEV);
+
+    out.trim().strip_prefix("pinned at ").unwrap().to_owned()
+}
+
+/// The answer with the restore block `p`'s node returns after a
+/// compaction.
+fn restored(p: &Process) -> String {
     let home = Home::locate(Some(p.parinn_home().as_os_str()), None).unwrap();
     let (store, node) = open(&home, At::Compaction).unwrap().unwrap();
-
     let sources = sources(p.parinn_home().as_path());
 
-    let block = build(&store, &node, &sources, At::Compaction, None)
+    build(&store, &node, &sources, At::Compaction, None)
         .unwrap()
-        .answer;
+        .answer
+}
+
+#[test]
+fn a_restore_block_carries_a_pin_s_newest_version_and_no_unpinned_pin() {
+    let p = Process::new();
+    let (edited, gone) = (pinned(&p, "first words"), pinned(&p, "unpinned words"));
+    p.invoke(&["pin", "edit", &edited, "second words"], &DEV);
+    p.invoke(&["pin", "unpin", &gone], &DEV);
+
+    let block = restored(&p);
 
     assert!(block.contains("- [constraint] second words"), "{block}");
     assert!(!block.contains("first words"), "{block}");
     assert!(!block.contains("unpinned words"), "{block}");
+}
+
+/// PIN-10, SEC-12: the address of the edit is the one after the pin's.
+#[test]
+fn a_restore_block_carries_no_quarantined_version_of_a_pin() {
+    let p = Process::new();
+    let pin = pinned(&p, "first words");
+    p.invoke(&["pin", "edit", &pin, "second words"], &DEV);
+    let (first, _) = Address::parse(&pin).unwrap();
+    let edit = Address::new(first.writer, first.seq.next().unwrap()).to_string();
+
+    p.invoke(&["quarantine", "add", "--range", &edit], &DEV);
+    let block = restored(&p);
+    assert!(block.contains("- [constraint] first words"), "{block}");
+    assert!(!block.contains("second words"), "{block}");
+
+    p.invoke(&["quarantine", "add", "--range", &pin], &DEV);
+    let block = restored(&p);
+    assert!(!block.contains("words"), "{block}");
 }
 
 #[test]
@@ -598,6 +621,33 @@ fn a_pin_of_a_joined_room_restores_under_its_id_and_one_of_another_room_never() 
             "{at:?}: {block}"
         );
         assert_eq!(ambiguous, 0, "{at:?}");
+    }
+}
+
+/// PIN-10, SEC-12: a quarantined version is absent, of a joined room's pin
+/// as of the personal room's.
+#[test]
+fn a_quarantined_pin_version_of_a_joined_room_leaves_the_block() {
+    let mut runs = runs::Runs::new();
+    let (main, room) = (runs.run(runs::SESSION, None), runs.room());
+    let pin = runs.pin(&room, "Use the staging database.");
+    let edited = runs.edit(&room, pin, "Use the production database.");
+    runs.join(&main, &room);
+
+    for (quarantined, held) in [
+        (None, Some("production")),
+        (Some(edited), Some("staging")),
+        (Some(pin), None),
+    ] {
+        quarantined.into_iter().for_each(|v| runs.quarantine(v));
+
+        for at in [At::Compaction, At::Start, At::Prompt] {
+            let (block, _) = block_at(&runs, at);
+            let found = ["production", "staging"]
+                .into_iter()
+                .find(|t| block.contains(t));
+            assert_eq!(found, held, "{at:?}: {block}");
+        }
     }
 }
 

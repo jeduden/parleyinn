@@ -32,15 +32,27 @@
 //! before it is written. The harness account identifiers are learnt
 //! from the whole transcript first, so a line before the one that names
 //! them is redacted too.
+//!
+//! A source is never held whole: each pass reads it in windows of whole
+//! lines ([`read::WINDOW_BYTES`]) and records a window before it reads
+//! the next, and what a later pass reads must be what the first read. A
+//! line longer than a window is never held whole (SEC-05): each pass
+//! reads it a chunk at a time, its structure from its skeleton, its text
+//! redacted a chunk at a time and appended from a spool.
 
 pub mod completion;
+mod held;
 pub mod live;
+mod long_text;
 pub mod observed;
 pub mod prompt;
 pub mod read;
 mod reading;
 pub mod repeat;
 pub mod run;
+mod skeleton;
+mod stable;
+mod survey;
 
 /// The harness's bookkeeping lines, as the transcript parser tells them
 /// apart: what reads a run's tool calls from the record skips them.
@@ -184,6 +196,17 @@ pub enum IngestError {
     NotUtf8(PathBuf),
     /// The transcript holds no line.
     Empty(PathBuf),
+    /// The file a long line's redacted text waits in cannot be made,
+    /// written or read.
+    Spool(std::io::Error),
+    /// The transcript changed while it was read: what a later pass read
+    /// is not what the first did, so it is to be read again.
+    Changed { path: PathBuf },
+    /// The transcript disappeared while a live ingest read it.
+    Gone {
+        path: PathBuf,
+        source: std::io::Error,
+    },
     /// A harness account identifier is too long to redact.
     Redaction(redaction::PatternError),
     /// The random source failed.
@@ -200,6 +223,13 @@ pub enum IngestError {
         landed: usize,
         lines: usize,
         source: StoreError,
+    },
+    /// An append failed, and then what the lines already recorded say
+    /// could not be recorded in the device seat either. No ingest reads
+    /// those lines again, so it is not retried.
+    Unrecorded {
+        appending: Box<IngestError>,
+        recording: Box<IngestError>,
     },
     /// A live ingest left the rewritten transcript source shown as
     /// `name` waiting for `parinn ingest`: a purge erased a line of it
@@ -219,6 +249,17 @@ impl fmt::Display for IngestError {
             }
             Self::NotUtf8(path) => write!(f, "the transcript {} is not UTF-8", path.display()),
             Self::Empty(path) => write!(f, "the transcript {} holds no line", path.display()),
+            Self::Spool(e) => write!(f, "spool a long transcript line: {e}"),
+            Self::Changed { path } => write!(
+                f,
+                "the transcript {} changed while it was read",
+                path.display()
+            ),
+            Self::Gone { path, source } => write!(
+                f,
+                "the transcript {} disappeared while it was read: {source}",
+                path.display()
+            ),
             Self::Redaction(e) => write!(f, "redact the transcript: {e}"),
             Self::Key(e) => write!(f, "{e}"),
             Self::Admin(e) => write!(f, "{e}"),
@@ -232,6 +273,13 @@ impl fmt::Display for IngestError {
                 f,
                 "writer {writer} recorded {landed} of {lines} lines before the store failed: {source}"
             ),
+            Self::Unrecorded {
+                appending,
+                recording,
+            } => write!(
+                f,
+                "{appending}; and what the recorded lines say was not recorded: {recording}"
+            ),
             Self::Waits { name } => write!(
                 f,
                 "the rewritten transcript {name} waits for `parinn ingest`: a purged line of it keeps no `uuid`"
@@ -243,12 +291,16 @@ impl fmt::Display for IngestError {
 impl std::error::Error for IngestError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::Read { source, .. } | Self::List { source, .. } => Some(source),
+            Self::Read { source, .. }
+            | Self::List { source, .. }
+            | Self::Gone { source, .. }
+            | Self::Spool(source) => Some(source),
             Self::Redaction(e) => Some(e),
             Self::Key(e) => Some(e),
             Self::Admin(e) => Some(e),
             Self::Store(e) | Self::Partial { source: e, .. } => Some(e),
-            Self::NotUtf8(_) | Self::Empty(_) | Self::Waits { .. } => None,
+            Self::Unrecorded { appending, .. } => Some(appending.as_ref()),
+            Self::NotUtf8(_) | Self::Empty(_) | Self::Changed { .. } | Self::Waits { .. } => None,
         }
     }
 }
@@ -289,6 +341,9 @@ pub struct Inputs {
     pub now_ms: u64,
     /// Whether the deployment mode is `interactive` (PRV-04).
     pub interactive: bool,
+    /// The most bytes of a source held at a time;
+    /// [`read::WINDOW_BYTES`] when none.
+    pub window_bytes: Option<usize>,
     /// The transcripts another running MCP server of this node holds a
     /// session binding for: a witnessed fork's line is held for one of
     /// them, never for another (REC-04).
@@ -346,18 +401,47 @@ pub fn ingest_with(
 /// getting ahead of.
 pub const ATTEMPTS: usize = 8;
 
+impl Inputs {
+    /// The most bytes of a source held at a time.
+    fn window(&self) -> usize {
+        self.window_bytes.unwrap_or(read::WINDOW_BYTES)
+    }
+
+    /// The longest line held whole.
+    fn longest(&self) -> usize {
+        match self.window() {
+            0 => read::WINDOW_BYTES,
+            window => window,
+        }
+    }
+}
+
 impl IngestError {
-    /// Whether another ingest moved the ingest position first.
+    /// Whether the source is to be read again: another ingest moved the
+    /// ingest position first, or it changed while it was read.
     #[must_use]
     pub fn position_moved(&self) -> bool {
         matches!(
             self,
-            Self::Store(StoreError::PositionMoved { .. })
+            Self::Changed { .. }
+                | Self::Store(StoreError::PositionMoved { .. })
                 | Self::Partial {
                     source: StoreError::PositionMoved { .. },
                     ..
                 }
         )
+    }
+
+    /// This failure of a transcript that was there when the ingest
+    /// began: one no longer found is [`Self::Gone`], so that it is not
+    /// taken for one not written yet (REC-08, I6).
+    fn once_found(self) -> Self {
+        match self {
+            Self::Read { path, source } if source.kind() == std::io::ErrorKind::NotFound => {
+                Self::Gone { path, source }
+            }
+            other => other,
+        }
     }
 }
 
@@ -369,19 +453,14 @@ fn ingest_once(
     inputs: &Inputs,
     entropy: &mut dyn Entropy,
 ) -> Result<Ingested, IngestError> {
-    let bytes = read::transcript(path).map_err(|source| IngestError::Read {
-        path: path.to_path_buf(),
-        source,
-    })?;
-    let text = String::from_utf8(bytes).map_err(|_| IngestError::NotUtf8(path.to_path_buf()))?;
-    if text.is_empty() {
+    let survey = survey::Survey::of(path, inputs.window(), u64::MAX)?;
+    if survey.len == 0 {
         return Err(IngestError::Empty(path.to_path_buf()));
     }
 
     reading::ingest(
         home,
-        path,
-        &text,
+        &survey,
         redactor,
         inputs,
         &mut reading::Recorder::Cli,

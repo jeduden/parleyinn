@@ -14,7 +14,7 @@
 #           "-p a -p b" here and "--workspace" in CI), units (as pkgs,
 #           without the scenario crate, whose scenarios need a built
 #           core and run as the cucumber and scenarios gates), crate (once per
-#           touched crate, {crate}, {floor} its unit-line floor), tags
+#           touched crate; {crate} is its name), tags
 #           (once; {tags} is the requirement ids the diff touches) or
 #           files (once; the drift cases the touched files inject)
 #   ci      the command CI runs, or @job:NAME / @workflow:NAME when the
@@ -43,10 +43,11 @@ scenario-gates|fast|-|ws|@job:scenarios|cargo test --locked -p scenario --test g
 cucumber|fast|-|tags|@job:scenarios|cargo fetch --locked && cargo build --locked -p parinn && cargo test --locked -p scenario --test bdd -- --tags "{tags}"
 size|fast|-|ws|@workflow:review|@size
 drift|fast|-|files|cargo test --locked -p drift --test suite -- --ignored|=
-coverage-unit|fast|-|crate|cargo run --locked -p coverage -- --layer unit|cargo llvm-cov --locked -p {crate} --lib --bins --ignore-filename-regex "/tests[./]" --fail-under-lines {floor}
+coverage-unit|fast|-|crate|cargo run --locked -p coverage -- --layer unit|cargo run --locked -p coverage -- --crate {crate}
 coverage-integration|full|disk|ws|cargo run --locked -p coverage -- --layer integration|=
 coverage-e2e-others|no|runner|ws|cargo run --locked -p coverage -- --layer e2e --others|=
-coverage-e2e|no|runner|ws|cargo run --locked -p coverage -- --layer e2e --shard "$((JOB_INDEX + 1))/$JOB_TOTAL"|=
+coverage-e2e-build|no|runner|ws|cargo run --locked -p coverage -- --layer e2e --build|=
+coverage-e2e|no|runner|ws|cargo run --locked -p coverage -- --layer e2e --shard "$((JOB_INDEX + 1))/$JOB_TOTAL" --prebuilt|=
 coverage-merge|full|disk|ws|cargo run --locked -p coverage -- --merge|cargo run --locked -p coverage
 release-core|full|disk|ws|cargo build --release --locked -p parinn -p calibrate -p parinn-eval|=
 eval|full|parinn|ws|@job:eval|cargo run --release --locked -p parinn-eval -- recall --published tooling/eval/recall-v1.txt

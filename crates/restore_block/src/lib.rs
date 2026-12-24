@@ -5,7 +5,7 @@
 
 use std::collections::BTreeSet;
 
-use administration::pin::{self, Pin};
+use administration::pin::{self, Pin, QualifyingPins};
 use envelope::tokens::estimate;
 use record::id::{Address, RoomId};
 
@@ -72,12 +72,12 @@ impl TrustedText {
         Self(text.to_owned())
     }
 
-    /// A pin's line: none unless the pin qualifies and its text passes
-    /// the pin bounds again as it is read, so no restore delimiter is in
-    /// it. The text is verbatim (I3).
+    /// A pin's line: none unless the pin's type restores and its text
+    /// passes the pin bounds again as it is read, so no restore delimiter
+    /// is in it. The text is verbatim (I3).
     #[must_use]
     fn pin(pin: &Pin) -> Option<Self> {
-        (pin.qualifies() && pin::check_text(&pin.text).is_ok())
+        (pin::restores(&pin.pin_type) && pin::check_text(&pin.text).is_ok())
             .then(|| Self(format!("- [{}] {}", pin.pin_type, pin.text)))
     }
 
@@ -152,6 +152,18 @@ enum RoomOrder {
 }
 
 impl RunRooms {
+    /// The rooms of a run that has had a seat in its personal room,
+    /// `personal`, alone.
+    #[must_use]
+    pub fn personal_alone(personal: RoomId) -> Self {
+        Self {
+            personal,
+            seated: BTreeSet::new(),
+            earlier: BTreeSet::new(),
+            of_some_runs: BTreeSet::new(),
+        }
+    }
+
     /// The rooms besides the personal one whose pins a block holds or
     /// names.
     #[must_use]
@@ -226,8 +238,8 @@ impl Placed<'_> {
 /// PIN-08's order: by what the room is to the run, then intents, then
 /// lower pin priority numbers, then creating addresses.
 fn in_order<'a>(pins: &'a [Pin], rooms: &RunRooms) -> Vec<Placed<'a>> {
-    let qualifying = pins.iter().filter(|p| p.qualifies());
-    let mut placed: Vec<Placed<'a>> = qualifying
+    let restoring = pins.iter().filter(|p| pin::restores(&p.pin_type));
+    let mut placed: Vec<Placed<'a>> = restoring
         .filter_map(|pin| {
             let room = RoomId::parse(&pin.room).ok()?;
             let order = rooms.order(room)?;
@@ -270,13 +282,41 @@ pub struct PinLines {
     pub refused: usize,
 }
 
-/// The lines of the qualifying pins of `pins` in `rooms`, within
+/// The lines of `pins`, qualifying pins, in `rooms`, within
 /// `max_model_tokens`, the pin budget (PIN-08). A pin whose estimate
 /// does not fit what is left of the budget is omitted whole and named,
 /// and later smaller ones are still taken. One that qualifies for only
 /// some candidate runs takes none of it and is named too (INJ-05).
+///
+/// ```
+/// use administration::pin::QualifyingPins;
+/// use record::id::RoomId;
+/// use restore_block::{RunRooms, pin_lines};
+///
+/// let rooms = RunRooms::personal_alone(RoomId::derive(&[0; 32], &[0; 16]));
+/// assert_eq!(pin_lines(&QualifyingPins::default(), &rooms, 1).held, 0);
+/// ```
+///
+/// It takes no other pins, so a pin list, which may hold a quarantined
+/// version, is refused as the caller compiles (INJ-03):
+///
+/// ```compile_fail,E0308
+/// use administration::pin::Pin;
+/// use record::id::RoomId;
+/// use restore_block::{RunRooms, pin_lines};
+///
+/// let rooms = RunRooms::personal_alone(RoomId::derive(&[0; 32], &[0; 16]));
+/// let listed: Vec<Pin> = Vec::new();
+/// pin_lines(&listed, &rooms, 1);
+/// ```
 #[must_use]
-pub fn pin_lines(pins: &[Pin], rooms: &RunRooms, max_model_tokens: u64) -> PinLines {
+pub fn pin_lines(pins: &QualifyingPins, rooms: &RunRooms, max_model_tokens: u64) -> PinLines {
+    lines_within(pins, rooms, max_model_tokens)
+}
+
+/// [`pin_lines`] of `pins`, which its one caller takes from qualifying
+/// pins.
+fn lines_within(pins: &[Pin], rooms: &RunRooms, max_model_tokens: u64) -> PinLines {
     let mut left = max_model_tokens;
     let (mut held, mut over_budget) = (Vec::new(), Vec::new());
     let (mut ambiguous, mut refused) = (Vec::new(), 0);

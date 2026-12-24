@@ -2,11 +2,15 @@
 //! events from every path that carries content to an agent, on the node
 //! that records it, keeping what it covers (I5). A quarantine is a
 //! principal act, an `operator` event in this node's device seat naming
-//! its selector and the principal's stated reason; its release is
-//! another. The quarantine set is a function of those acts alone (I10):
-//! an event is quarantined while an added selector matches it that no
-//! release has taken back, so an event recorded after the act is held
-//! out too.
+//! its selector, the principal's stated reason and its class; its release
+//! is another. The quarantine set is a function of those acts alone
+//! (I10): an event is quarantined while an added selector matches it that
+//! no release has taken back, one recorded after the act included.
+//!
+//! From a restore block a quarantine excludes a pin version by its class
+//! too: a widening one each version its selector matches, a cut one none
+//! that restored when it was recorded or was recorded after it (SEC-12,
+//! [`pin::qualifying()`](crate::pin::qualifying())).
 //!
 //! A quarantine changes no origin, no trust level and no key set: it is
 //! read beside them, never into them (PRV-13).
@@ -16,8 +20,9 @@
 //! names, those of another node lie in rooms of their own, and an act of
 //! another node is a request its principal applies, not a quarantine
 //! (I8, PEER-11).
-//! Where a node identity change gave the node a second device seat, the
-//! genesis seat's acts come first.
+//! Each node identity change gave the node a further device seat there.
+//! The acts of the node's first device seat come first, and each other
+//! seat's after those of the seat it replaced.
 //!
 //! The selectors M1 reaches are an address range, a run, an author
 //! seat, a room, a writer, a provenance class, a flag and a time
@@ -33,10 +38,10 @@ use std::collections::BTreeMap;
 use record::event::{EventKind, Provenance};
 use record::id::{Address, RoomId, SeatId, Seq, WriterId};
 use serde_json::{Value, json};
-use store::Store;
+use store::{Store, Stored, StoredSeat};
 
 use crate::AdminError;
-use crate::origin::is_device_seat;
+use crate::origin::{identity_change, is_device_seat};
 use crate::purge::kept::KeptActs;
 
 /// The longest run name, flag or time a selector holds.
@@ -218,6 +223,19 @@ pub struct WriterFacts {
     pub run: Option<String>,
 }
 
+impl WriterFacts {
+    /// What a selector reads of the writer of `seat`, which records `run`.
+    #[must_use]
+    pub fn of_seat(seat: &StoredSeat, run: Option<String>) -> Self {
+        Self {
+            writer: seat.writer,
+            room: seat.room,
+            seat: seat.seat,
+            run,
+        }
+    }
+}
+
 /// What a selector reads of one event.
 #[derive(Debug, Clone, Copy)]
 pub struct EventFacts<'a> {
@@ -348,6 +366,21 @@ impl Selector {
             }
         }
     }
+
+    /// Whether the selector matches the principal act at `seq` in `writer`:
+    /// an `operator` event with no transcript timestamp and no flag.
+    #[must_use]
+    pub fn matches_act(&self, writer: &WriterFacts, seq: Seq) -> bool {
+        self.holds(
+            writer,
+            &EventFacts {
+                seq,
+                provenance: &Provenance::Operator,
+                timestamp: None,
+                flags: &[],
+            },
+        )
+    }
 }
 
 /// A selector in force, with the act that added it.
@@ -368,26 +401,62 @@ pub struct QuarantineSet {
 /// The act names of a quarantine and its release.
 pub const ADD: &str = "quarantine_add";
 pub const RELEASE: &str = "quarantine_release";
+/// The field of a cut quarantine that names, for each other room with a
+/// pin it matches a version of, the newest version of those pins it had
+/// seen.
+pub const SEEN: &str = "seen";
 
-/// The writers of the device seats in `room`, the node's personal room,
-/// the genesis seat's first (see the module's notes).
+/// The writers of the device seats in `room`, the node's personal room:
+/// that of the node's first device seat, then each other one after that
+/// of the seat it replaced (see the module's notes).
 ///
 /// # Errors
 ///
 /// Fails when the store does.
 pub fn device_writers(store: &Store, room: RoomId) -> Result<Vec<WriterId>, AdminError> {
     let mut found = Vec::new();
+    let mut replaced = BTreeMap::new();
     for seat in store.seats()? {
         if seat.room != room || !is_device_seat(&seat) {
             continue;
         }
-        let first = store.event(Address::new(seat.writer, Seq::FIRST))?;
-        let changed = first.is_some_and(|f| f.link.header.kind == EventKind::NodeIdentityChange);
-        found.push((changed, seat.writer));
+        if let Some(event) = node_identity_change(store, seat.writer)? {
+            let change = identity_change(Some(&event));
+            replaced.insert(seat.writer, change.map(|c| c.chain_head.address.writer));
+        }
+        found.push(seat.writer);
     }
-    found.sort();
+    found.sort_by_key(|writer| (changes_to(*writer, &replaced), *writer));
 
-    Ok(found.into_iter().map(|(_, writer)| writer).collect())
+    Ok(found)
+}
+
+/// The node identity change event the log of `writer` begins with, when it
+/// is of a device seat that replaced another (REC-24).
+///
+/// # Errors
+///
+/// Fails when the store does.
+pub(crate) fn node_identity_change(
+    store: &Store,
+    writer: WriterId,
+) -> Result<Option<Stored>, AdminError> {
+    let first = store.event(Address::new(writer, Seq::FIRST))?;
+
+    Ok(first.filter(|f| f.link.header.kind == EventKind::NodeIdentityChange))
+}
+
+/// How many node identity changes lead to the device seat of `writer`: none
+/// to the node's first device seat. `replaced` holds, for each other one, the
+/// writer of the one it replaced, or none where its event does not read. The
+/// count ends at such an event and at a writer `replaced` does not hold;
+/// events that name each other in a loop count as many as it holds.
+fn changes_to(writer: WriterId, replaced: &BTreeMap<WriterId, Option<WriterId>>) -> usize {
+    std::iter::successors(replaced.get(&writer), |before| {
+        replaced.get(before.as_ref()?)
+    })
+    .take(replaced.len())
+    .count()
 }
 
 impl QuarantineSet {
@@ -536,12 +605,11 @@ impl<'s> Quarantine<'s> {
         if let Some(known) = self.writers.borrow().get(&writer) {
             return Ok(known.clone());
         }
-        let facts = self.store.seat(writer)?.map(|seat| WriterFacts {
-            writer,
-            room: seat.room,
-            seat: seat.seat,
-            run: self.runs.get(&writer).cloned(),
-        });
+        let run = self.runs.get(&writer).cloned();
+        let facts = self
+            .store
+            .seat(writer)?
+            .map(|seat| WriterFacts::of_seat(&seat, run));
         self.writers.borrow_mut().insert(writer, facts.clone());
 
         Ok(facts)

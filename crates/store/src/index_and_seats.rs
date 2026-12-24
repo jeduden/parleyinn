@@ -646,9 +646,9 @@ impl Store {
     /// that differs from an event this store holds at the same (writer,
     /// seq): the first head seen wins, so the held events stay as they
     /// are and the offered ones are never stored as events. Each fork is
-    /// recorded, by writer, seq range and the two digests, and the new
-    /// ones returned for the caller to count and audit (PEER-10, REC-21,
-    /// I1, I6). A fork recorded already is not new.
+    /// recorded once, by writer, seq range and the two digests, and
+    /// returned, recorded before or not, for the caller to audit and
+    /// count each refusal (PEER-10, REC-21, I1, I6).
     ///
     /// # Errors
     ///
@@ -670,10 +670,10 @@ impl Store {
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         tx.execute_batch(refusal::SCHEMA)?;
-        let new = refusal::record(&tx, &forks)?;
+        refusal::record(&tx, &forks)?;
         tx.commit()?;
 
-        Ok(new)
+        Ok(forks)
     }
 
     /// Every fork this store refused, by writer then first seq (PEER-10).

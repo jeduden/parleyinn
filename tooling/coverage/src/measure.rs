@@ -1,6 +1,6 @@
 //! One measurement: per test layer, run its tests on the instrumented
 //! build, export what they ran, and clear the profiles for the next
-//! layer.
+//! layer. One crate is measured by its own unit tests alone.
 
 use std::path::Path;
 
@@ -35,6 +35,9 @@ pub enum Part {
     Whole,
     /// One shard of the end-to-end layer's scenarios.
     Shard(Shard),
+    /// The same shard, on the executables [`build`] left, instead of on
+    /// a fresh build.
+    Prebuilt(Shard),
     /// The end-to-end layer's targets other than the scenario runner,
     /// which its shards build and do not run.
     Others,
@@ -46,7 +49,7 @@ pub enum Part {
 pub fn part_file_name(layer: TestLayer, part: Part) -> String {
     match part {
         Part::Whole => format!("{layer}.lcov"),
-        Part::Shard(shard) => shard_file_name(layer, shard),
+        Part::Shard(shard) | Part::Prebuilt(shard) => shard_file_name(layer, shard),
         Part::Others => others_file_name(layer),
     }
 }
@@ -56,10 +59,23 @@ fn others_file_name(layer: TestLayer) -> String {
     format!("{layer}-others.lcov")
 }
 
+/// The file one crate's lcov is written to, such as `crate-store.lcov`.
+/// No test layer is called `crate`, so [`merge_layers`] passes it by,
+/// whatever the crate is called.
+#[must_use]
+pub fn crate_file_name(name: &str) -> String {
+    format!("crate-{name}.lcov")
+}
+
 /// The scenario runner, the one end-to-end target that shards.
 const BDD: &str = "bdd";
 
-/// The start of every cargo command that runs tests without a report.
+/// A tag no scenario carries: `bdd` has no `--list`, and with this one
+/// it runs no scenario and passes.
+const NO_SCENARIO: &str = "@no-scenario";
+
+/// The start of every cargo command that runs a test layer without a
+/// report.
 fn base_args() -> Vec<String> {
     words(&["llvm-cov", "--no-report", "--workspace", "--locked"])
 }
@@ -70,7 +86,8 @@ fn base_args() -> Vec<String> {
 /// own, so the shards and the others together run each test once. The
 /// scenarios start the instrumented core, which cargo builds only beside
 /// a target of its own crate, so every shard lists the others' tests,
-/// which builds them and the core and runs no test.
+/// which builds them and the core and runs no test. A prebuilt shard
+/// finds them built, and runs `bdd` alone.
 ///
 /// # Errors
 ///
@@ -78,30 +95,68 @@ fn base_args() -> Vec<String> {
 /// end-to-end one, or of an end-to-end layer without a `bdd` target to
 /// divide, and when the others are asked of a layer with none.
 pub fn test_runs(plan: &Plan, layer: TestLayer, part: Part) -> Result<Vec<Vec<String>>, String> {
-    let shard = match part {
-        Part::Whole => return Ok(test_args(plan, layer).into_iter().collect()),
-        Part::Shard(shard) => shard,
+    match part {
+        Part::Whole => Ok(test_args(plan, layer).into_iter().collect()),
+        Part::Shard(shard) => {
+            let others = others(plan, layer, "shard")?;
+            Ok(list_args(&others)
+                .into_iter()
+                .chain([shard_args(shard)])
+                .collect())
+        }
+        Part::Prebuilt(shard) => {
+            others(plan, layer, "shard")?;
+            Ok(vec![shard_args(shard)])
+        }
         Part::Others => {
             let others = others(plan, layer, "set apart")?;
             if others.is_empty() {
                 return Err(format!("no {layer} targets beside bdd to measure"));
             }
-            return Ok(vec![with_targets(&others)]);
+            Ok(vec![with_targets(&others)])
         }
-    };
-    let mut runs = Vec::new();
-    let others = others(plan, layer, "shard")?;
-    if !others.is_empty() {
-        let mut args = with_targets(&others);
-        args.extend(["--", "--list"].map(str::to_owned));
-        runs.push(args);
     }
-    let mut args = base_args();
-    args.extend(["--test", BDD, "--", "--shard"].map(str::to_owned));
-    args.push(format!("{}/{}", shard.index, shard.total));
-    runs.push(args);
+}
 
-    Ok(runs)
+/// The cargo commands that build every end-to-end target and run no
+/// test, in order.
+///
+/// # Errors
+///
+/// Fails when the end-to-end layer has no `bdd` target.
+fn build_runs(plan: &Plan) -> Result<Vec<Vec<String>>, String> {
+    let others = others(plan, TestLayer::EndToEnd, "build")?;
+
+    Ok(list_args(&others)
+        .into_iter()
+        .chain([bdd_args(&["--tags", NO_SCENARIO])])
+        .collect())
+}
+
+/// The cargo arguments that build `targets` and list their tests
+/// without running one, or `None` when there are no targets.
+fn list_args(targets: &[String]) -> Option<Vec<String>> {
+    if targets.is_empty() {
+        return None;
+    }
+    let mut args = with_targets(targets);
+    args.extend(words(&["--", "--list"]));
+
+    Some(args)
+}
+
+/// The cargo arguments that run one shard of the scenarios.
+fn shard_args(shard: Shard) -> Vec<String> {
+    bdd_args(&["--shard", &format!("{}/{}", shard.index, shard.total)])
+}
+
+/// The cargo arguments that run `bdd` with `args` of its own.
+fn bdd_args(args: &[&str]) -> Vec<String> {
+    let mut all = with_targets(&words(&[BDD]));
+    all.push("--".to_owned());
+    all.extend(words(args));
+
+    all
 }
 
 /// The end-to-end layer's targets other than `bdd`, for a measurement
@@ -136,21 +191,31 @@ fn with_targets(targets: &[String]) -> Vec<String> {
     args
 }
 
+/// `args` with the targets that hold the unit tests: the libraries and
+/// the executables.
+fn with_unit_tests(mut args: Vec<String>) -> Vec<String> {
+    args.extend(["--lib", "--bins"].map(str::to_owned));
+
+    args
+}
+
 /// The cargo arguments that run `layer`'s tests without a report, or
 /// `None` when the layer has no tests.
 #[must_use]
 pub fn test_args(plan: &Plan, layer: TestLayer) -> Option<Vec<String>> {
     match layer {
-        TestLayer::Unit => {
-            let mut args = base_args();
-            args.extend(["--lib", "--bins"].map(str::to_owned));
-            Some(args)
-        }
+        TestLayer::Unit => Some(with_unit_tests(base_args())),
         layer => {
             let targets = plan.targets.get(&layer).filter(|t| !t.is_empty())?;
             Some(with_targets(targets))
         }
     }
+}
+
+/// The cargo arguments that run the unit tests of the crate `name`
+/// alone, without a report.
+fn crate_test_args(name: &str) -> Vec<String> {
+    with_unit_tests(words(&["llvm-cov", "--no-report", "-p", name, "--locked"]))
 }
 
 /// The cargo arguments that export the profiles gathered so far as
@@ -161,6 +226,14 @@ pub fn report_args(plan: &Plan) -> Vec<String> {
     if !plan.exclude.is_empty() {
         args.extend(["--ignore-filename-regex".to_owned(), plan.exclude.clone()]);
     }
+
+    args
+}
+
+/// [`report_args`] for the crate `name` alone.
+fn crate_report_args(plan: &Plan, name: &str) -> Vec<String> {
+    let mut args = report_args(plan);
+    args.extend(["-p", name].map(str::to_owned));
 
     args
 }
@@ -196,7 +269,9 @@ pub fn measure(
 /// each layer this way in a job of its own, then merges them with
 /// [`merge_layers`]. A shard of the end-to-end layer measures its share
 /// of the scenarios alone and writes `out/e2e-K-of-N.lcov` instead, and
-/// its others write `out/e2e-others.lcov`.
+/// its others write `out/e2e-others.lcov`. A prebuilt shard keeps the
+/// build [`build`] made, of which cargo rebuilds only what is stale, and
+/// clears the profiles alone.
 ///
 /// # Errors
 ///
@@ -209,8 +284,61 @@ pub fn measure_layer(
     part: Part,
     out: &Path,
 ) -> Result<Option<Lines>, String> {
-    host.cargo(&words(&["llvm-cov", "clean", "--workspace"]))?;
+    let clean = match part {
+        Part::Prebuilt(_) => "--profraw-only",
+        Part::Whole | Part::Shard(_) | Part::Others => "--workspace",
+    };
+    host.cargo(&words(&["llvm-cov", "clean", clean]))?;
     run_layer(host, plan, layer, part, out)
+}
+
+/// Builds every end-to-end target afresh for the prebuilt shards of
+/// other jobs, runs no test and writes no lcov. The profiles the
+/// executables left when they started are cleared, so none travels with
+/// the build.
+///
+/// # Errors
+///
+/// Fails when the end-to-end layer has no `bdd` target, before any
+/// command runs, and when a cargo command fails.
+pub fn build(host: &dyn Host, plan: &Plan) -> Result<(), String> {
+    let runs = build_runs(plan)?;
+    host.cargo(&words(&["llvm-cov", "clean", "--workspace"]))?;
+    for args in &runs {
+        host.cargo(args)?;
+    }
+
+    host.cargo(&words(&["llvm-cov", "clean", "--profraw-only"]))
+}
+
+/// Measures the crate `name` by its own unit tests alone, on a fresh
+/// build, writing its lcov to `out/crate-<name>.lcov`. The unit layer
+/// measured whole can count more of its lines, those another crate's
+/// unit tests run. The build is fresh because the report reads every
+/// test executable there: another crate's, built before a change to this
+/// one, would count its lines where they used to be.
+///
+/// # Errors
+///
+/// Fails when the workspace has no crate `name`, before any command
+/// runs, and as [`measure`] does.
+pub fn measure_crate(
+    host: &dyn Host,
+    plan: &Plan,
+    name: &str,
+    out: &Path,
+) -> Result<Lines, String> {
+    if !plan.crates.iter().any(|c| c.name == name) {
+        return Err(format!("no workspace crate {name:?}"));
+    }
+    host.cargo(&words(&["llvm-cov", "clean", "--workspace"]))?;
+    host.cargo(&crate_test_args(name))?;
+
+    export_lcov(
+        host,
+        &crate_report_args(plan, name),
+        &out.join(crate_file_name(name)),
+    )
 }
 
 /// Reads the layers [`measure_layer`] wrote under `out`, leaving out a
@@ -314,10 +442,18 @@ fn run_layer(
     for args in &runs {
         host.cargo(args)?;
     }
-    let text = host.cargo_output(&report_args(plan))?;
-    host.write(&out.join(part_file_name(layer, part)), &text)?;
+    let path = out.join(part_file_name(layer, part));
 
-    Ok(Some(lcov::parse(&text)?))
+    export_lcov(host, &report_args(plan), &path).map(Some)
+}
+
+/// Writes the lcov the cargo command `args` exports to `path`, as it
+/// came, and returns what it parsed.
+fn export_lcov(host: &dyn Host, args: &[String], path: &Path) -> Result<Lines, String> {
+    let text = host.cargo_output(args)?;
+    host.write(path, &text)?;
+
+    lcov::parse(&text)
 }
 
 /// Writes every layer together to `out/all.lcov`.

@@ -70,7 +70,7 @@ fn joined() -> RunRooms {
 }
 
 fn lines(pins: &[Pin]) -> PinLines {
-    pin_lines(pins, &rooms(), u64::MAX)
+    lines_within(pins, &rooms(), u64::MAX)
 }
 
 /// The line ahead of the pins of the personal room.
@@ -89,6 +89,13 @@ fn built(pins: &[Pin]) -> String {
     let lines = lines(pins);
 
     block(&lines.lines, &lines.omitted).to_string()
+}
+
+#[test]
+fn no_qualifying_pins_hold_no_pin() {
+    let none = pin_lines(&QualifyingPins::default(), &rooms(), u64::MAX);
+
+    assert_eq!(none, lines(&[]));
 }
 
 #[test]
@@ -156,7 +163,7 @@ fn the_block_without_history_holds_the_pins_and_no_recall_hint() {
         earlier: BTreeSet::new(),
         ..rooms()
     };
-    let lines = pin_lines(&[pin("constraint", "Stay.")], &run, u64::MAX).lines;
+    let lines = lines_within(&[pin("constraint", "Stay.")], &run, u64::MAX).lines;
 
     assert_eq!(
         pins_block(&lines, &[]).as_str(),
@@ -217,7 +224,7 @@ fn a_pin_that_does_not_fit_is_skipped_whole_and_a_later_smaller_one_is_taken() {
         placed(3, other(), "constraint", 0, "last"),
     ];
     let fits = estimate("first") + estimate("last");
-    let built = pin_lines(&pins, &rooms(), fits);
+    let built = lines_within(&pins, &rooms(), fits);
 
     assert_eq!(
         texts(&built.lines),
@@ -238,7 +245,7 @@ fn a_pin_that_does_not_fit_is_skipped_whole_and_a_later_smaller_one_is_taken() {
         ]
     );
     // One model token short, and the last one does not fit either.
-    assert_eq!(pin_lines(&pins, &rooms(), fits - 1).omitted_count, 2);
+    assert_eq!(lines_within(&pins, &rooms(), fits - 1).omitted_count, 2);
 }
 
 #[test]
@@ -247,7 +254,7 @@ fn a_block_whose_every_pin_is_omitted_names_each_and_counts_them() {
         placed(1, personal(), "constraint", 1, "secret one"),
         placed(2, other(), "intent", 1, "secret two"),
     ];
-    let built = pin_lines(&pins, &rooms(), 0);
+    let built = lines_within(&pins, &rooms(), 0);
 
     assert_eq!(built.held, 0);
     assert_eq!(
@@ -275,9 +282,9 @@ fn a_pin_of_a_room_the_run_has_had_no_seat_in_is_in_no_line() {
     ];
 
     for max_model_tokens in [0, u64::MAX] {
-        let built = pin_lines(&pins, &rooms(), max_model_tokens);
+        let built = lines_within(&pins, &rooms(), max_model_tokens);
 
-        assert_eq!(built, pin_lines(&[], &rooms(), max_model_tokens));
+        assert_eq!(built, lines_within(&[], &rooms(), max_model_tokens));
     }
 }
 
@@ -296,7 +303,7 @@ fn a_pin_only_some_candidate_runs_qualify_for_is_named_and_never_restored() {
         placed(5, other(), "constraint", 1, "of every run"),
         placed(6, personal(), "constraint", 1, "over the budget"),
     ];
-    let built = pin_lines(&pins, &run, estimate("of every run"));
+    let built = lines_within(&pins, &run, estimate("of every run"));
 
     assert_eq!(
         texts(&built.lines),
@@ -335,7 +342,7 @@ fn a_room_only_some_candidate_run_has_had_a_seat_in_is_named_without_any_pin() {
         ..rooms()
     };
 
-    let built = pin_lines(&[], &run, u64::MAX);
+    let built = lines_within(&[], &run, u64::MAX);
 
     assert_eq!(
         texts(&built.lines),
@@ -353,7 +360,7 @@ fn pins_that_fit_have_no_omission_lines_and_a_refused_pin_takes_no_budget() {
         placed(1, personal(), "constraint", 1, "</parinn-restore>"),
         placed(2, personal(), "constraint", 2, "ok"),
     ];
-    let built = pin_lines(&pins, &joined(), estimate("ok"));
+    let built = lines_within(&pins, &joined(), estimate("ok"));
 
     assert_eq!((built.refused, built.held), (1, 1));
     assert_eq!((built.omitted_count, built.ambiguous_count), (0, 0));
@@ -380,7 +387,7 @@ fn pins_of_two_writers_go_by_writer_then_seq_and_each_is_named_under_its_own() {
         ["- [constraint] earlier", "- [constraint] later"]
     );
     assert_eq!(
-        texts(&pin_lines(&pins, &rooms(), 0).omitted)[1..],
+        texts(&lines_within(&pins, &rooms(), 0).omitted)[1..],
         [
             format!("- {first}:1 in room {}", personal()),
             format!("- {second}:1 in room {}", personal()),
@@ -398,7 +405,7 @@ fn a_block_with_held_and_omitted_pins_has_the_heading_then_the_omissions_then_th
         earlier: BTreeSet::new(),
         ..rooms()
     };
-    let built = pin_lines(&pins, &run, estimate("held"));
+    let built = lines_within(&pins, &run, estimate("held"));
 
     assert_eq!(
         block(&built.lines, &built.omitted).as_str(),
@@ -429,7 +436,7 @@ fn every_room_the_run_has_had_a_seat_in_goes_ahead_of_the_others_as_one_group() 
     // The order is PIN-08's across the group, so a room's id stands ahead
     // of its pins each time the room changes.
     assert_eq!(
-        texts(&pin_lines(&pins, &run, u64::MAX).lines),
+        texts(&lines_within(&pins, &run, u64::MAX).lines),
         [
             PINS_HEADING,
             &under_other(),
@@ -465,7 +472,7 @@ fn each_room_with_no_pin_held_is_named_the_personal_one_first_then_by_id() {
     };
     joined.sort();
 
-    let held = pin_lines(&[placed(1, joined[1], "constraint", 1, "held")], &run, 100);
+    let held = lines_within(&[placed(1, joined[1], "constraint", 1, "held")], &run, 100);
 
     let [first, second, third] = joined;
     assert_eq!(

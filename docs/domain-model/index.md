@@ -46,7 +46,7 @@ row: "- [{title}]({filename}) — {summary}"
 - [Places](places.md) — Where ParleyInn's state lives and is shared: homes, nodes, devices and paired phones, sandboxes, rooms and their kinds, visibility, peers and blind peers.
 - [Record](record.md) — The record and what derives from it: writers, events, addresses, segments, seals, provenance and origin, spans and landmarks, quarantine and purge, receipts, backups, bundles and exports.
 - [Pins and context](pins-and-context.md) — What may reach a model: pins and their versions, types and budget, the intent, stakes, posts, room summaries, envelopes, restore blocks, opt-in notices and held requests.
-- [Seats and keys](seats-and-keys.md) — Seats and the keys behind them: run and device seats, room and seat ids, seat, device, principal and token keys, key events and key event logs, recovery keys, key stores, certificates, access tokens, authenticators and CI keys.
+- [Seats and keys](seats-and-keys.md) — Seats and their keys: run and device seats, room and seat ids, seat, device, principal and token keys, key events and key event logs, recovery keys, hybrid signatures, key stores, certificates, access tokens, authenticators and CI keys.
 - [Acts and roles](acts-and-roles.md) — The three act kinds and what they may do: room acts, principal acts and their classes, expire acts, roles, appointments, joins, moderation, handover, stamps and the room merge.
 - [Git and forge](git-and-forge.md) — Repositories, branches and commits, the forge, results with their evidence and proof classes, qualified links, comparisons, outcomes and verdicts.
 - [Trust and flow](trust-and-flow.md) — Trust and how content reaches an agent: trust levels and sources, provenance class families, recall, endorsement, trust grants, delegation, rule levels, away policies, fixed templates, review feeds, sandbox state, risk acceptance, quotas, counters, canary and stats, run and room status, the Needs you queue and focus set, overlap, forks, presence hints and petnames.
@@ -145,56 +145,57 @@ name its fields. Examples are frit's plan skills and plan files, and the
 repository's own engineering tooling, such as ENG-28's review gate and the
 requirement naming its fields. The domain-model agent skips them.
 
-The review's tooling words are engineering-tooling words too, described in
+The review's words are engineering-tooling words too, described in
 [review-evaluation.md](../review-evaluation.md) and [ci.md](../ci.md):
 
 - **Reviewer component, case, scorecard**: the review's agents, the cases that
   hold them and the published results.
-- **Review context, review class, touched ids, dispatch row**: the file
-  `review/context/<specialist>.md` that the review bundle writes for one
-  specialist, holding the review class (light, standard or deep), the ids the
-  change touches, the dispatch row that names the specialist, the
-  deterministic findings on its files, the ENG-29 record a guarded
-  change lands with, and each touched requirement its files change or
-  name, by place, unquoted.
-- **Stability measurement**: reviews of the same pull-request snapshots,
-  repeated to measure how stable the review is.
-- **Flip rate, finding overlap**: how stable the review is: the share of a
-  snapshot's reviews whose verdict differs from the most common one, and per
-  agent the Jaccard overlap of its finding sets across those reviews.
+- **Review context, review class, touched ids, dispatch row**: the review
+  bundle's file for one specialist, `review/context/<specialist>.md`: the
+  review class (light, standard or deep), the ids the change touches, the
+  dispatch row naming the specialist, the deterministic findings on its files, a
+  guarded change's ENG-29 record and, by place, unquoted, each touched
+  requirement its files change or name.
+- **Stability measurement**: repeated reviews of the same pull-request
+  snapshots, measuring how stable the review is.
+- **Flip rate, finding overlap**: the share of a snapshot's reviews whose
+  verdict differs from the most common one, and per agent the Jaccard overlap of
+  its finding sets across those reviews.
 - **Snapshot**: a pull request's base and head commits, frozen, which a
-  stability measurement reviews. It is a head and its inputs, not the forge's
-  pull-request state.
-- **Run list**: a review's file with one entry per agent run, holding its
-  tokens, its cost and why its answer was not taken.
-- **Run report**: the static HTML of the run list or of the run logs.
-- **Answer key, answer store**: a hash of everything one review agent's answer
-  depends on, and the directory of accepted answers filed under such keys. The
-  key is a content hash, not a ParleyInn key and not a seat or signing key.
+  stability measurement reviews; not the forge's pull-request state.
+- **Run list**: a review's file with one entry per agent run: its tokens, cost
+  and why its answer was not taken.
+- **Run report**: the run list or the run logs as static HTML.
+- **Answer key, answer store**: a content hash, no ParleyInn, seat or signing
+  key, of everything one review agent's answer depends on, and the directory of
+  accepted answers filed under it.
 - **Stalled**: an agent whose gap came back in the tool's limit of resumes in a
   row, or a blocking finding kept in three reviews in a row on an unchanged
   file; a person acts on it.
-- **Size list**: `tooling/engineering/oversize.txt`, which lists each file past
-  its kind's line limit with the lines it holds (ENG-34).
-- **Review outcome**: what a review's agents decided: its verdict, summary and
-  findings.
+- **Stakeholder ruling, finding handle, settled**: a code owner's unedited
+  comment, posted through no app, settling the finding it names by handle, a
+  short identity hash: `accepted` lets it stand, `rejected` calls it wrong. A
+  settled finding is a nit, never open or stalled.
+- **Size list**: `tooling/engineering/oversize.txt`, each file past its kind's
+  line limit with its line count (ENG-34).
+- **Review outcome**: what a review's agents decided, its verdict, summary and
+  findings, each stakeholder ruling applied; **as raised**, before any.
 - **Dispatch**: the agents the review bundle chose for a change.
-- **Specialist report**: what one of the review's specialist agents gives, its
-  findings and outcome; neither the run report nor a forge report.
+- **Specialist report**: a specialist's findings and outcome, no run report or
+  forge report.
 
-The run list's `verdict` and `attempt` fields are ENG-28 and ENG-32 tool
-fields, covered by the engineering-tooling carve-out above.
+The run list's `verdict` and `attempt` are ENG-28 and ENG-32 tool fields under
+the engineering-tooling carve-out above.
 
 A review here is one run of the whole review of a pull request. An agent run is
 one run of a review's agent, a case run one run of a reviewer component on a
 case; neither is a ParleyInn run, and a run-list entry is no span.
 
 Build and packaging words have no ParleyInn meaning: crate, lockfile, release
-build, executable, release target and GitHub action. They are
-engineering-tooling words.
-Requirements may use them in their ordinary sense wherever they name a
-built artifact, as ADM-01 does with "core executable" and the command-line
-section's `licenses` entry.
+build, build folder, executable, release target and GitHub action. They are
+engineering-tooling words. Any text, definitions included, may use them in their
+ordinary sense. ADM-01 does so with "core executable", and §9.5 with its
+`licenses` entry.
 
 ## Changing the model
 

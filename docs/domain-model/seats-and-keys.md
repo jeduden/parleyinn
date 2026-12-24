@@ -2,7 +2,7 @@
 title: "Seats and keys"
 order: "06"
 summary: >-
-  Seats and the keys behind them: run and device seats, room and seat ids, seat, device, principal and token keys, key events and key event logs, recovery keys, key stores, certificates, access tokens, authenticators and CI keys.
+  Seats and their keys: run and device seats, room and seat ids, seat, device, principal and token keys, key events and key event logs, recovery keys, hybrid signatures, key stores, certificates, access tokens, authenticators and CI keys.
 ---
 # Seats and keys
 
@@ -62,8 +62,10 @@ summary: >-
   keeps the seat's id and writer (SEC-27). Any other key minted in its place
   starts a new seat and writer that names the old one, inherits no add, role or
   appointment and is a member only as Seat says (SEC-27). A seat
-  key may hold a post-quantum key beside its Ed25519 one, and declares its
-  algorithm set (REC-30). It makes two kinds of seal (REC-18). A
+  key that signs anything but a short-term seal or its seat certificate's
+  countersignature is a composite, and its seat certificate, or a seat-key
+  rotation, covers both its public keys and names its algorithm set (PRV-19,
+  REC-30). It makes two kinds of seal (REC-18). A
   **short-term seal** is one Ed25519 signature, kept like any seal and covered
   by a later long-term seal. A **long-term seal** adds a post-quantum signature
   (REC-30) and covers every event of its writer through the chain head,
@@ -124,6 +126,22 @@ summary: >-
   replace one key, or two node identity change events that leave one key
   event log, are a **duplicity**, which only a choose, a reject or a rotation
   resolves (PRV-12, PRV-16).
+- **Hybrid signature**: An Ed25519 and a post-quantum signature over the same
+  bytes, each naming its algorithm, the bytes naming the algorithm set. A node
+  takes the set a signature needs from what the signing key declared, never from
+  the signed object, and accepts the signature only when every signature of that
+  set verifies. A **composite** key is an Ed25519 key paired with a post-quantum
+  key, ML-DSA-87 except for a seat key, whose post-quantum half is of an
+  algorithm REC-30's registry names; one fingerprint covers both. Every
+  signature whose format ParleyInn defines is hybrid but a short-term seal and
+  a seat key's countersignature of its seat certificate, so every key that
+  makes one is a composite: device keys, principal keys, token keys, recovery
+  keys, confirmation keys, sandbox signers and CI keys among them, and a seat
+  key as its own entry says. Any other object of such a format signed with
+  Ed25519 alone, or by a key whose declared algorithm set holds no post-quantum
+  algorithm, is **Ed25519-only**, and a node rejects it, counted and audited. A
+  line of the device key list without its key's ML-DSA-87 public key is
+  Ed25519-only too (PRV-19).
 - **Recovery key**: The composite key, an Ed25519 key and an ML-DSA-87 key,
   each inception and rotation commits to by one digest naming its hash, SHA-384,
   and the algorithm set, covering every public key, which signs only the

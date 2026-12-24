@@ -41,3 +41,11 @@ fn a_check_may_run_an_hour_when_no_time_is_given() {
 
     assert_eq!(options.timeout, Duration::from_secs(3600));
 }
+
+#[test]
+fn a_report_to_lock_to_is_read() {
+    let args = "--checkout c --report r --restrict-to l -- true";
+    let options = Options::parse(args.split(' ').map(str::to_owned)).unwrap();
+
+    assert_eq!(options.restrict_to, Some("l".into()));
+}

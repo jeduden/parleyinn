@@ -155,7 +155,9 @@ pub fn prepare(checkout: &Checkout, workdir: &Path) -> Result<(), String> {
     write(&format!("review/diffs/{SPECIALIST}.diff"), &big_diff())?;
     for name in [SPECIALIST, GENERALIST] {
         let rel = format!(".claude/agents/{name}.md");
-        write(&rel, &checkout.read(&rel)?)?;
+        let text = checkout.read(&rel)?;
+        write(&rel, &text)?;
+        review_eval::skill::place_named(&checkout.root, &text, workdir)?;
     }
 
     Ok(())

@@ -3,40 +3,85 @@
 
 use std::collections::BTreeMap;
 
+use key::signing::PublicKey;
 use record::digest::RecordDigest;
 use record::event::EventKind;
 use record::id::{Address, WriterId};
 use serde_json::Value;
-use store::Stored;
+use store::{Store, Stored, StoredSeat};
 
-use super::VerifyError;
+use super::{VerifyError, derive_failed};
 use crate::purge::kept::ACTS;
+use crate::purge::tombstone_writers::TombstoneWriters;
 use crate::purge::{Tombstone, commitments_digest};
 
-/// The ranges the tombstones of the record cover, each checked against
-/// the events it names.
-pub(super) struct Purged(Vec<Tombstone>);
+/// The tombstones of the record, each checked against the events it
+/// names, with the writer whose log holds it.
+pub(super) struct Purged(Vec<(WriterId, Tombstone)>);
 
 impl Purged {
     /// Whether `stored` is an event a tombstone covers whose content is
-    /// erased: the only content a record may lack.
+    /// erased: the only content a record may lack. Once [`explain`] ran,
+    /// the tombstone counts.
+    ///
+    /// [`explain`]: Self::explain
     pub(super) fn holds(&self, stored: &Stored) -> bool {
-        let erased =
-            stored.content.is_none() && stored.commitment_key.is_none() && stored.payload.is_none();
+        let address = stored.link.header.address;
 
-        erased && self.0.iter().any(|t| t.covers(stored.link.header.address))
+        erased(stored) && self.0.iter().any(|(_, t)| t.covers(address))
     }
 
     /// The structural fields a tombstone keeps of the purged act at
-    /// `address`; none when no tombstone keeps one there.
+    /// `address`; none when no tombstone keeps one there. Asked once
+    /// [`explain`](Self::explain) has left only the tombstones that count.
     pub(super) fn kept(&self, address: Address) -> Option<&Value> {
         self.0
             .iter()
-            .filter(|t| t.covers(address))
-            .flat_map(|t| &t.acts)
+            .filter(|(_, t)| t.covers(address))
+            .flat_map(|(_, t)| &t.acts)
             .find(|act| act.seq == address.seq)
             .map(|act| &act.fields)
     }
+
+    /// Leaves only the tombstones that count, each in the log of a writer
+    /// [`TombstoneWriters`] counts for the writer it names, and checks that
+    /// each erased event of `held` lies under one. A record with no erased
+    /// event asks nothing of the store.
+    pub(super) fn explain(
+        mut self,
+        store: &Store,
+        node_key: &PublicKey,
+        seats: &BTreeMap<WriterId, StoredSeat>,
+        held: &BTreeMap<WriterId, Vec<Stored>>,
+        full: &dyn Fn(Address) -> String,
+    ) -> Result<Self, VerifyError> {
+        if !held.values().flatten().any(erased) {
+            return Ok(self);
+        }
+        let writers = TombstoneWriters::load(store, node_key).map_err(derive_failed)?;
+        self.0.retain(|(by, t)| {
+            seats
+                .get(&t.writer)
+                .is_some_and(|seat| writers.of(seat).contains(by))
+        });
+        let lost = held
+            .values()
+            .flatten()
+            .find(|s| erased(s) && !self.holds(s));
+        if let Some(stored) = lost {
+            return Err(VerifyError::Content {
+                address: full(stored.link.header.address),
+                removed: true,
+            });
+        }
+
+        Ok(self)
+    }
+}
+
+/// Whether nothing of the event's content is held: what a purge leaves.
+fn erased(stored: &Stored) -> bool {
+    stored.content.is_none() && stored.commitment_key.is_none() && stored.payload.is_none()
 }
 
 /// Every tombstone `held` records, checked: it names events of a writer
@@ -111,7 +156,7 @@ pub(super) fn checked(
                 "it keeps an act that is no principal act or create room act it names",
             ));
         }
-        out.push(tombstone);
+        out.push((stored.link.header.address.writer, tombstone));
     }
 
     Ok(Purged(out))

@@ -10,6 +10,7 @@ use super::marker::tests::naming;
 use super::*;
 
 mod roots;
+mod unscanned;
 
 pub(super) const SESSION: &str = "5e55a0de-0000-4000-8000-0000000000d1";
 pub(super) const HARNESS: u32 = 77;
@@ -929,7 +930,7 @@ fn a_rewritten_transcript_left_waiting_for_parinn_ingest_is_audited_once_per_wai
     let (_, writer) = running.seats.runs().remove(0);
     let mut store = Store::open(&f.home.store())
         .unwrap()
-        .with_transcripts(ingest::read::transcript);
+        .with_transcripts(ingest::read::prefix_digests);
     let device = administration::node::Node::find(&f.home, &store)
         .unwrap()
         .device_writer();

@@ -3,9 +3,9 @@
 //! RCL-04, RCL-05, RCL-07, SEC-08, I6): the writer that appends each
 //! recall event with its arguments redacted, and the audit entries for a
 //! call cut at its cap, one whose scope extends past its run, one
-//! refused for its scope, a gap, or what could not be read, and one
-//! that went unrecorded; and those for a refused pin candidate or join
-//! request.
+//! refused for its scope, a gap, or what could not be read (OPS-01),
+//! and one that went unrecorded; and those for a refused pin candidate or
+//! join request. A verb at a terminal leaves an entry of a failure alone.
 
 use std::io::Write;
 
@@ -53,11 +53,12 @@ pub(crate) fn recall_writer(
 
 /// The server a CLI verb reads through. Where its output is not a
 /// terminal, the verb is a recall tool (OWN-12): the device seat's
-/// writer records each recall, as for the MCP server's (RCL-07). SEC-13
-/// sets recall taint only where it is maintained, and ParleyInn
-/// maintains none yet; which run such a recall would taint is open
-/// (OQ-50 (h)).
-/// At a terminal it is the principal's own reading and records none.
+/// writer records each recall, as for the MCP server's (RCL-07), and
+/// the scope `room` is the personal room alone. SEC-13 sets recall
+/// taint only where it is maintained, and ParleyInn maintains none yet;
+/// which run such a recall would taint is open (OQ-50 (h)).
+/// At a terminal it is the principal's own reading: it records none,
+/// and its scope `room` is any room this node holds (VIEW-09).
 pub(crate) fn verb_server(
     ctx: &Context,
     home: &Home,
@@ -72,7 +73,9 @@ pub(crate) fn verb_server(
         node.personal_room(),
     );
     if ctx.terminal {
-        return server.with_labeller(node.device_writer());
+        return server
+            .with_labeller(node.device_writer())
+            .with_any_held_room();
     }
     let in_force = crate::audit_settings(ctx, home, stderr);
     let redactor = redactor(ctx, &in_force, stderr);
@@ -81,10 +84,10 @@ pub(crate) fn verb_server(
 }
 
 /// Audits what the MCP tools came to (RCL-03, RCL-05, RCL-07, SEC-08,
-/// PIN-02, LANE-23, I6): a recall cut at its cap, one whose scope extends
-/// past its run, one whose recall event went unwritten, each secret
-/// redacted from the arguments it recorded, and a refused pin candidate
-/// or join request.
+/// PIN-02, LANE-23, OPS-01, I6): a recall cut at its cap, one whose scope
+/// extends past its run, one whose recall event went unwritten, one that
+/// could not read what it needed, each secret redacted from the arguments
+/// it recorded, and a refused pin candidate or join request.
 pub(crate) fn audit_notes(ctx: &Context, notes: &[mcp::Note]) {
     for note in notes {
         let occurrence = match note {
@@ -114,29 +117,23 @@ pub(crate) fn audit_notes(ctx: &Context, notes: &[mcp::Note]) {
             mcp::Note::ScopeRefused(tool) => refused_recall(
                 Kind::Rejected,
                 tool,
-                "a recall call was refused: its scope is not one this server serves",
+                "a call was refused: its scope is not one this server serves",
             ),
             mcp::Note::RecordGap(tool) => refused_recall(
                 Kind::Failed,
                 tool,
-                "a recall call was refused: the record has a gap inside the range asked for",
+                "a call was refused: the record has a gap inside the range asked for",
             ),
             mcp::Note::LabelsFailed { tool, cause } => {
                 tracing::warn!(tool = *tool, cause = cause.as_str(), "writer labels failed");
                 refused_recall(
                     Kind::Failed,
                     tool,
-                    "a recall call was refused: the writer labels could not be read or assigned",
+                    "a call was refused: the writer labels could not be read or assigned",
                 )
             }
-            mcp::Note::RecordUnread { tool, cause } => {
-                tracing::warn!(tool = *tool, cause = cause.as_str(), "record not read");
-                refused_recall(
-                    Kind::Failed,
-                    tool,
-                    "a recall call was refused: the record could not be read",
-                )
-            }
+            mcp::Note::Unread { tool, what, cause } => unread(tool, *what, cause),
+            mcp::Note::HitLeftOut { tool, cause } => hit_left_out(tool, cause),
             mcp::Note::PinCandidateRefused(detail) => refused_pin_candidate(Kind::Rejected, detail),
             mcp::Note::PinCandidateNotRecorded => {
                 refused_pin_candidate(Kind::Failed, "a pin candidate could not be recorded")
@@ -190,6 +187,50 @@ fn refused_join(kind: Kind, detail: &'static str) -> Occurrence<'static> {
         counter: Counter::JoinRefused,
         operation: "room_join_request",
         detail,
+    }
+}
+
+/// Audits what the recall tools came to for a CLI verb. Where its output
+/// is not a terminal the verb is a recall tool (OWN-12), and each note is
+/// audited. At a terminal it is the principal's own reading, which leaves
+/// no entry but for a failure ([`mcp::Note::is_failure`], OPS-01, I6).
+pub(crate) fn audit_verb_notes(ctx: &Context, mut notes: Vec<mcp::Note>) {
+    if ctx.terminal {
+        notes.retain(mcp::Note::is_failure);
+    }
+
+    audit_notes(ctx, &notes);
+}
+
+/// The occurrence of a call of `tool` refused because `what` could not
+/// be read, logged with its cause. The log alone holds the cause,
+/// redacted: the answer is fixed text and so is the entry's detail
+/// (RCL-04, SEC-08).
+fn unread(tool: &'static str, what: mcp::Unread, cause: &str) -> Occurrence<'static> {
+    tracing::warn!(tool, cause, "recall read failed");
+
+    let detail = match what {
+        mcp::Unread::SearchIndex => "a call was refused: the search index could not be read",
+        mcp::Unread::QuarantineSet => "a call was refused: the quarantine set could not be read",
+        mcp::Unread::Record | mcp::Unread::RecordAtAddress => {
+            "a call was refused: the record could not be read"
+        }
+    };
+
+    refused_recall(Kind::Failed, tool, detail)
+}
+
+/// The occurrence of a search of `tool` served without a hit, logged with
+/// why the hit was left out. No recall was refused, so it feeds a counter
+/// of its own.
+fn hit_left_out(tool: &'static str, cause: &str) -> Occurrence<'static> {
+    tracing::warn!(tool, cause, "recall hit left out");
+
+    Occurrence::Degraded {
+        kind: Kind::Dropped,
+        counter: Counter::RecallHitLeftOut,
+        operation: tool,
+        detail: "a search left out an event whose trust level or quarantine could not be derived",
     }
 }
 

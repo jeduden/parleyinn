@@ -32,12 +32,12 @@ agents' own tests are in [review-evaluation.md](review-evaluation.md).
 ## Coverage and shape
 
 `cargo run -p coverage` measures the pyramid in one run. It runs
-[cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov) once per
-test layer, over one build, and prints line coverage per crate for
-each test layer and for all of them. It counts the tests in each test
-layer too, scenarios included, and writes each layer's lcov to
-`target/coverage/`; `--layer NAME` writes one layer's, and `--merge`
-reads them back. Install `cargo-llvm-cov@0.9.1` first, with cargo.
+[cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov) once per test
+layer, over one build, and prints line coverage per crate, for each layer and
+all of them, and counts the tests in each layer, scenarios included. It writes
+each layer's lcov to `target/coverage/`; `--layer NAME` writes one layer's,
+`--merge` reads them back, and `--crate NAME` holds one crate to its unit
+floor by its own unit tests. Install `cargo-llvm-cov@0.9.1` first, with cargo.
 
 The policy lives in [Cargo.toml](../Cargo.toml) under
 `[workspace.metadata.coverage]`, and the run fails when a crate falls
@@ -69,8 +69,8 @@ carries `PARINN_COVERAGE_MEASURING`, and a run that finds it set refuses
 to start, so a test cannot set off a measurement inside a measurement.
 
 CI measures each test layer in its own job, the end-to-end scenarios in
-six shards and the layer's other targets apart ([ci.md](ci.md)). The
-`coverage` job adds the parts up, fails on a missing one, and writes the
+six shards on one build and the layer's other targets apart ([ci.md](ci.md)).
+The `coverage` job adds the parts up, fails on a missing one, and writes the
 table and test counts to its summary. It holds the floors and uploads a Codecov
 flag per layer. Codecov's [thresholds](../codecov.yml) are a soft ratchet.
 
@@ -98,9 +98,9 @@ They also check that Appendix C gives every requirement a persona, and that
 
 A scenario tagged `@pending` is declared, not written: skipped and
 counted, never a pass, but for an Examples block tagged `@runs`, whose
-rows run. The `bdd` target in
-[tooling/scenario](../tooling/scenario/tests/bdd/main.rs) runs the rest
-through cucumber-rs; a step no binding matches fails. It prints
+rows run. Without `@pending` every row runs, and `@runs` goes. The `bdd`
+target in [tooling/scenario](../tooling/scenario/tests/bdd/main.rs) runs the
+rest through cucumber-rs; a step no binding matches fails. It prints
 `scenarios: N bound, M pending`; CI's `scenarios` jobs summarize it.
 
 The runner reads features with the same gherkin parser as the gate.
@@ -179,18 +179,18 @@ that fails on a statistically significant regression greater than
 the suite; `cargo run -p benchmark -- gate --base FILE --head FILE`
 decides from two samples files. CI's `benchmark` job runs both.
 
-The benchmark jobs (ENG-15) compare the head with its first parent:
-the `main` a pull request's merge commit sits on, or `main` before a
-push. A `benchmark suite` job a side builds its suite and core once,
-in release mode, side by side. Ten `benchmark (shard N)` jobs each
-sample both on one runner, three of the thirty rounds of ten samples a
-side. A shard interleaves them and keeps the alternation of which goes
-first, so a drift in a runner's speed lands on both. `benchmark` pools the
-shards' samples; the head's gate writes its report into the job summary
-and fails naming each benchmark that regressed more than 10% with
-significance. Each shard is one stratum: a sample is ranked only against
-its own runner's, so the runners' speed differences never blunt the
-test. A benchmark too slow for the budget runs nightly instead. Until
+The benchmark jobs (ENG-15) compare the head with its first parent: the
+`main` a pull request's merge commit sits on, or `main` before a push. A
+`benchmark suite` job a side builds its suite and core once, in release
+mode, side by side. Fifteen `benchmark (shard N)` jobs each sample both
+on one runner, two of the thirty rounds of ten samples a side. A shard
+interleaves them, each side first in one round, and the side that opens
+turns from shard to shard, so a drift in a runner's speed lands on both.
+`benchmark` pools the samples; the head's gate writes its report into the
+job summary and fails naming each benchmark that regressed more than 10%
+with significance. Each shard is one stratum: a sample is ranked only
+against its own runner's, so the runners' speed differences never blunt
+the test. A benchmark too slow for the budget runs nightly instead. Until
 the suite reaches `main`, the base has none; the gate reports the head's.
 
 ## Adding or writing a scenario

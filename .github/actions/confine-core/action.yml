@@ -1,0 +1,25 @@
+name: Let the end-to-end suite confine the core
+description: Allow unprivileged user namespaces and install strace, which the end-to-end tests confine the core with
+runs:
+  using: composite
+  steps:
+    # ENG-12: the end-to-end suite starts the core in a user and
+    # network namespace of its own, under strace, and fails on any
+    # socket. The runner's AppArmor refuses unprivileged user
+    # namespaces, and its image may lack strace. A runner that still
+    # cannot confine fails the end-to-end tests, never skips them.
+    - name: Allow user namespaces and look for strace
+      id: confine
+      shell: bash
+      run: |
+        if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+        fi
+        if command -v strace >/dev/null; then
+          echo "strace=found" >> "$GITHUB_OUTPUT"
+        fi
+    - name: Install strace
+      if: steps.confine.outputs.strace != 'found'
+      uses: ./.github/actions/apt-install
+      with:
+        packages: strace

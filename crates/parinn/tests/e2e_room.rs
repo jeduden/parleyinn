@@ -106,17 +106,15 @@ fn a_pin_of_a_created_room_reaches_no_restore_block_and_the_record_verifies() {
     );
 
     for source in ["compact", "startup"] {
-        let out = session_start(home.path(), source);
-        let restored = String::from_utf8_lossy(&out.stdout);
+        let restored = context(&session_start(home.path(), source));
+        assert!(restored.contains("A personal pin."), "{source}: {restored}");
         assert!(!restored.contains("created room"), "{source}: {restored}");
-        if source == "compact" {
-            assert!(context(&out).contains("A personal pin."));
-        }
     }
     let listed = at_terminal(home.path(), &["pin", "list"]);
     assert!(listed.contains("A pin of the created room."), "{listed}");
-    let verified = at_terminal(home.path(), &["verify"]);
-    assert!(!verified.contains("void create room"), "{verified}");
+    let verified = at_terminal(home.path(), &["verify", "--json"]);
+    let report: Value = serde_json::from_str(&verified).unwrap();
+    assert_eq!(report["void_create_room_acts"], json!([]));
 }
 
 /// A harness session whose main run a stand-in harness's MCP server

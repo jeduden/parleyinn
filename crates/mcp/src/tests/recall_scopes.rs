@@ -5,6 +5,7 @@
 
 use super::joined::{Joining, RUN};
 use super::recall_calls::*;
+use super::unread_calls::unread_by;
 use super::*;
 use record::id::{Address, Seq};
 
@@ -217,12 +218,34 @@ fn a_recall_whose_scope_cannot_be_read_is_a_noted_failure() {
             "the record cannot be read: run parinn verify"
         );
         match server.take_notes().as_slice() {
-            [Note::RecordUnread { tool, cause }] => {
-                assert_eq!(*tool, called);
+            [Note::Unread { tool, what, cause }] => {
+                assert_eq!((*tool, *what), (called, Unread::Record));
                 assert!(cause.contains(&format!("{joined}:1")), "{cause}");
             }
             notes => panic!("{called}: {notes:?}"),
         }
+    }
+}
+
+/// Which writers are the run's is asked for every scope of a bound call.
+#[test]
+fn an_unreadable_record_refuses_in_fixed_text() {
+    let f = fixture_of(&lines(2, 5));
+    let address = format!("{}:1", f.ingested.writer);
+    let mut server = f.server().with_runs(Box::new(Fixed(run_name(&f))));
+    f.sql("ALTER TABLE ingested_runs RENAME TO moved");
+
+    for (name, arguments) in [
+        ("event_search", json!({"query": "line"})),
+        ("event_expand", json!({"range": address})),
+        ("event_get", json!({"address": address})),
+        ("landmark_list", json!({})),
+        ("pin_list", json!({})),
+        ("stat_list", json!({})),
+    ] {
+        let said = refusal(&bound(&mut server, name, arguments));
+
+        assert_eq!(unread_by(&server, name, &said), Unread::Record);
     }
 }
 
@@ -259,8 +282,8 @@ fn counts_of_a_record_that_cannot_be_read_are_a_noted_failure() {
             "the record cannot be read: run parinn verify"
         );
         match server.take_notes().as_slice() {
-            [Note::RecordUnread { tool, cause }] => {
-                assert_eq!(*tool, "stat_list");
+            [Note::Unread { tool, what, cause }] => {
+                assert_eq!((*tool, *what), ("stat_list", Unread::Record));
                 assert!(cause.starts_with(&why), "{cause}");
             }
             notes => panic!("{notes:?}"),
