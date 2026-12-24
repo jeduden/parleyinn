@@ -72,29 +72,32 @@ pub(crate) fn acts_in(home: &Home, store: &Store) -> Result<Vec<Recorded>, Strin
     acts(store, &node).map_err(|e| e.to_string())
 }
 
-/// The principal acts `store` holds, none when [`acts_in`] cannot read
-/// them, and whether capture is on by them (ADM-02). Without its device
-/// key, as once `parinn uninstall --remove device-key` ran, a home does
-/// not say which device seat is the node's current one, so any that last
-/// turned capture off keeps it off.
+/// Whether capture is on in `home`, whose open store is `store`, by what
+/// [`acts_in`] read there (ADM-02). Where the acts do not read, as when
+/// the content of a large one is lost, the acts [`capture_is_on_in`] needs
+/// of the node's device seat may still. Without its device key, as once
+/// `parinn uninstall --remove device-key` ran, a home does not say which
+/// device seat is the node's current one, so any that last turned capture
+/// off keeps it off.
 ///
 /// # Errors
 ///
-/// Fails with why when those device seats' acts do not read either, so
-/// that whether capture is on is not known (I6).
-pub(crate) fn acts_and_capture(
+/// Fails with why when those do not read either, so that whether capture
+/// is on is not known (I6).
+pub(crate) fn capture_is_on_by(
+    read: &Result<Vec<Recorded>, String>,
     home: &Home,
     store: &Store,
-) -> Result<(Vec<Recorded>, bool), String> {
-    match acts_in(home, store) {
-        Ok(acts) => {
-            let on = capture_is_on(&acts);
-            Ok((acts, on))
-        }
-        Err(_) => on_by_every_device_seat(store)
-            .map(|on| (Vec::new(), on))
-            .map_err(|e| e.to_string()),
+) -> Result<bool, String> {
+    if let Ok(acts) = read {
+        return Ok(capture_is_on(acts));
     }
+    let on = match Node::find(home, store) {
+        Ok(node) => capture_is_on_in(store, node.device_writer()),
+        Err(_) => on_by_every_device_seat(store),
+    };
+
+    on.map_err(|e| e.to_string())
 }
 
 /// Whether capture is on in `ctx`'s home, read without changing it, for a
@@ -113,7 +116,7 @@ pub(crate) fn capture_is_on_in_home(ctx: &Context) -> Result<bool, String> {
     let store = Store::open_read_only_made(&home.store()).map_err(|e| e.to_string())?;
 
     store.map_or(Ok(true), |store| {
-        acts_and_capture(&home, &store).map(|(_, on)| on)
+        capture_is_on_by(&acts_in(&home, &store), &home, &store)
     })
 }
 
@@ -217,6 +220,17 @@ pub(crate) fn occurrences<'a>(operation: &'static str, f: &'a InForce) -> Vec<Oc
     let ignored = f.resolved.ignored.iter().map(|i| ignored(operation, i));
 
     failed.chain(ignored).collect()
+}
+
+/// The audit entry for an accepted configuration that cannot be read,
+/// under `operation`, as what records goes on without it (I6, I9).
+pub(crate) fn unread(operation: &'static str) -> Occurrence<'static> {
+    Occurrence::Degraded {
+        kind: Kind::Failed,
+        counter: Counter::SettingsLayerInvalid,
+        operation,
+        detail: "accepted configuration not read",
+    }
 }
 
 /// The audit entry for one ignored key.

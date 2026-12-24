@@ -8,6 +8,7 @@ use record::id::Seq;
 use serde_json::json;
 
 use super::*;
+use crate::tests::unread_acts::lose_payloads;
 use crate::tests::{DEV, Process, audited, junk_store, store_sql};
 use crate::{EXIT_FAILURE, EXIT_OK, EXIT_USAGE};
 
@@ -258,12 +259,15 @@ fn recorded_acts_reports_a_store_whose_node_is_gone() {
     assert_eq!(code, crate::EXIT_FAILURE);
 }
 
-/// What [`acts_and_capture`] reads of `p`'s home.
-fn capture_of(p: &Process) -> Result<(Vec<Recorded>, bool), String> {
+/// How many acts [`acts_in`] reads in `p`'s home, none when it cannot,
+/// and whether capture is on by them.
+fn capture_of(p: &Process) -> (Option<usize>, Result<bool, String>) {
     let home = p_home(p);
     let store = Store::open(&home.store()).unwrap();
+    let read = acts_in(&home, &store);
+    let on = capture_is_on_by(&read, &home, &store);
 
-    acts_and_capture(&home, &store)
+    (read.ok().map(|acts| acts.len()), on)
 }
 
 /// ADM-02: the act `parinn uninstall` records turns capture off, also
@@ -271,16 +275,14 @@ fn capture_of(p: &Process) -> Result<(Vec<Recorded>, bool), String> {
 #[test]
 fn capture_is_off_once_uninstall_turned_it_off_with_the_device_key_or_without() {
     for (args, read) in [
-        (&["uninstall"][..], 1),
-        (&["uninstall", "--remove", "device-key"], 0),
+        (&["uninstall"][..], Some(1)),
+        (&["uninstall", "--remove", "device-key"], None),
     ] {
         let p = Process::new();
         let (code, _, err) = p.invoke(args, &DEV);
         assert_eq!(code, EXIT_OK, "{err}");
 
-        let (acts, on) = capture_of(&p).unwrap();
-
-        assert_eq!((acts.len(), on), (read, false), "{args:?}");
+        assert_eq!(capture_of(&p), (read, Ok(false)), "{args:?}");
     }
 }
 
@@ -292,14 +294,35 @@ fn capture_is_on_while_no_act_turned_it_off_with_the_device_key_or_without() {
     let home = p_home(&p);
     home.create().unwrap();
     drop(Store::open(&home.store()).unwrap());
-    assert_eq!(capture_of(&p), Ok((Vec::new(), true)));
+    assert_eq!(capture_of(&p), (Some(0), Ok(true)));
 
     p.invoke(&["counter", "ack"], &DEV);
-    let (acts, on) = capture_of(&p).unwrap();
-    assert_eq!((acts.len(), on), (1, true));
+    assert_eq!(capture_of(&p), (Some(1), Ok(true)));
 
     std::fs::remove_file(p.parinn_home().join("keys/device.key")).unwrap();
-    assert_eq!(capture_of(&p), Ok((Vec::new(), true)));
+    assert_eq!(capture_of(&p), (None, Ok(true)));
+}
+
+/// ADM-06: where an act's content is lost, the device seat of the node's
+/// device key still says whether capture is on, and one a node identity
+/// change replaced has no say until that key is gone too.
+#[test]
+fn an_older_device_seat_has_no_say_in_whether_capture_is_on_while_the_device_key_is_there() {
+    let mut p = Process::new();
+    let id = p.dir.path().join("machine-id");
+    std::fs::write(&id, "first").unwrap();
+    p.node_identity = Some(id.clone());
+    p.invoke(&["uninstall"], &DEV);
+    std::fs::write(&id, "second").unwrap();
+    let reason = "x".repeat(9000);
+    let add = ["quarantine", "add", "--run", "r", "--reason", &reason];
+    assert_eq!(p.invoke(&add, &DEV).0, EXIT_OK);
+    lose_payloads(&p);
+
+    assert_eq!(capture_of(&p), (None, Ok(true)));
+
+    std::fs::remove_file(p.parinn_home().join("keys/device.key")).unwrap();
+    assert_eq!(capture_of(&p), (None, Ok(false)));
 }
 
 /// Statements that each leave a store open, but its device seat's acts
@@ -318,10 +341,10 @@ fn whether_capture_is_on_is_an_error_where_a_device_seat_s_acts_do_not_read() {
         for unreadable in UNREADABLE_ACTS {
             let p = Process::new();
             p.invoke(uninstall, &DEV);
-            assert!(!capture_of(&p).unwrap().1);
+            assert_eq!(capture_of(&p).1, Ok(false));
             store_sql(&p, unreadable);
 
-            let read = capture_of(&p).map(|(_, on)| on);
+            let (_, read) = capture_of(&p);
             let in_home = capture_is_on_in_home(&ctx_of(&p));
 
             assert!(read.is_err(), "{uninstall:?}, {unreadable}: {read:?}");

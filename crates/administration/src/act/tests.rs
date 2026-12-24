@@ -214,6 +214,29 @@ fn the_last_acknowledgement_and_accepted_settings_are_read_from_the_record() {
     assert_eq!(accepted_settings(&acts), json!({"b": 2}).as_object());
 }
 
+/// REC-09: an act whose content lies in the payload store has the effect
+/// of any other.
+#[test]
+fn an_accepted_configuration_in_the_payload_store_is_read_from_the_record() {
+    let mut s = started();
+    let text = json!("x".repeat(1000));
+    let settings: Map<String, Value> = (1..=9)
+        .map(|n| (format!("configuration_pin.slot-{n}.text"), text.clone()))
+        .collect();
+    let act = Act::ConfigurationAccept {
+        digest: Digest::ZERO,
+        settings: Value::Object(settings.clone()),
+    };
+
+    let at = record(&mut s.store, &s.node, &act, &mut OsEntropy).unwrap();
+
+    assert!(s.store.event(at).unwrap().unwrap().payload.is_some());
+    let acts = acts(&s.store, &s.node).unwrap();
+    let read = accepted_settings(&acts);
+    assert_eq!(read.map(Map::len), Some(9));
+    assert!(read == Some(&settings), "a setting's value changed");
+}
+
 #[test]
 fn the_standing_risk_acceptance_is_the_last_unless_withdrawn() {
     let mut s = started();
@@ -260,6 +283,30 @@ fn capture_is_on_unless_the_later_of_its_two_acts_turned_it_off() {
     assert!(after(&Act::CaptureOn));
     assert!(after(&Act::CounterAck { through: None }));
     assert!(!after(&Act::CaptureOff));
+}
+
+/// REC-09: the content of a large act lies in the payload store. Once it
+/// is lost there no act reads, but the ones that turn capture off and on
+/// lie in the log itself, so whether it is on still does.
+#[test]
+fn the_lost_content_of_a_large_act_does_not_hide_whether_capture_is_on() {
+    let mut s = started();
+    let device = s.node.device_writer();
+    let large = Act::PinAdd {
+        room: "r".to_owned(),
+        pin_type: "constraint".to_owned(),
+        priority: 1,
+        text: "x".repeat(9000),
+    };
+    record(&mut s.store, &s.node, &large, &mut OsEntropy).unwrap();
+    std::fs::remove_dir_all(s.home.root().join("payloads")).unwrap();
+    assert!(acts(&s.store, &s.node).is_err());
+
+    assert!(capture_is_on_in(&s.store, device).unwrap());
+    for (act, on) in [(Act::CaptureOff, false), (Act::CaptureOn, true)] {
+        record(&mut s.store, &s.node, &act, &mut OsEntropy).unwrap();
+        assert_eq!(capture_is_on_in(&s.store, device).unwrap(), on, "{act:?}");
+    }
 }
 
 /// ADM-06: a device seat's acts decide for it alone, so the ones before

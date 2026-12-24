@@ -343,19 +343,15 @@ pub struct Recorded {
 /// Fails when the store does.
 pub fn acts(store: &Store, node: &Node) -> Result<Vec<Recorded>, AdminError> {
     let devices = quarantine::device_writers(store, node.personal_room())?;
+    let writer = node.device_writer();
 
-    acts_of(store, &devices, node.device_writer())
+    Ok(recorded(writer, kept::acts(store, &devices, writer)?))
 }
 
-/// The principal acts in `writer`, in seq order, a purged one as the
-/// tombstones of `devices` keep it.
-fn acts_of(
-    store: &Store,
-    devices: &[WriterId],
-    writer: WriterId,
-) -> Result<Vec<Recorded>, AdminError> {
-    Ok(kept::acts(store, devices, writer)?
-        .into_iter()
+/// The principal acts of `writer` whose contents, each with its seq, are
+/// `held`, in the same order. A content that names no act is none.
+fn recorded(writer: WriterId, held: Vec<(Seq, Value)>) -> Vec<Recorded> {
+    held.into_iter()
         .filter_map(|(seq, content)| {
             let name = content.get("act")?.as_str()?.to_owned();
             Some(Recorded {
@@ -366,7 +362,7 @@ fn acts_of(
                 content,
             })
         })
-        .collect())
+        .collect()
 }
 
 /// The last act named `name` among `acts`.
@@ -427,13 +423,17 @@ pub fn capture_is_on(acts: &[Recorded]) -> bool {
 
 /// [`capture_is_on`] by the acts in `device`, a device seat's writer, read
 /// from `store` alone: a running MCP server asks it often, and a home whose
-/// device key `parinn uninstall` removed still has its answer.
+/// device key `parinn uninstall` removed still has its answer. The acts
+/// that turn capture off and on are too short for the payload store
+/// (REC-09), so another act's content lost there does not hide it.
 ///
 /// # Errors
 ///
 /// Fails when the store does.
 pub fn capture_is_on_in(store: &Store, device: WriterId) -> Result<bool, AdminError> {
-    Ok(capture_is_on(&acts_of(store, &[device], device)?))
+    let acts = kept::inline_acts(store, &[device], device)?;
+
+    Ok(capture_is_on(&recorded(device, acts)))
 }
 
 /// The residual risks the runs on the node leave open, and those runs,

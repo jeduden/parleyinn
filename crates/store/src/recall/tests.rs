@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use super::*;
 use crate::{NewEvent, SeatId, Store, StoredSeat};
 use record::commitment::CommitmentKey;
@@ -207,7 +209,7 @@ fn the_head_of_a_log_is_its_last_seq_and_an_empty_log_has_none() {
 }
 
 #[test]
-fn the_contents_of_one_kind_come_in_seq_order_without_the_erased_or_unparsed() {
+fn the_contents_of_one_kind_come_in_seq_order_without_the_erased() {
     let dir = TempDir::new().unwrap();
     let mut store = open(&dir);
     seat(&mut store, writer(1), room(1));
@@ -234,15 +236,11 @@ fn the_contents_of_one_kind_come_in_seq_order_without_the_erased_or_unparsed() {
         .conn
         .execute("UPDATE events SET content = NULL WHERE seq = 3", [])
         .unwrap();
-    store
-        .conn
-        .execute("UPDATE events SET content = 'not json' WHERE seq = 4", [])
-        .unwrap();
 
     let found = store.contents(writer(1), EventKind::PrincipalAct).unwrap();
 
     let seqs: Vec<u64> = found.iter().map(|(s, _)| s.get()).collect();
-    assert_eq!(seqs, [1, 5]);
+    assert_eq!(seqs, [1, 4, 5]);
     assert_eq!(found[0].1, json!({"n": 1}));
     assert!(
         store
@@ -250,6 +248,119 @@ fn the_contents_of_one_kind_come_in_seq_order_without_the_erased_or_unparsed() {
             .unwrap()
             .is_empty()
     );
+}
+
+/// REC-09: what derives from content in the payload store is what derives
+/// from inline content.
+#[test]
+fn the_contents_of_one_kind_include_those_in_the_payload_store() {
+    let dir = TempDir::new().unwrap();
+    let mut store = open(&dir).with_payload_threshold(100);
+    seat(&mut store, writer(1), room(1));
+    let act = |text: &str| {
+        let content = json!({"act": text});
+        event(EventKind::PrincipalAct, Provenance::Operator, content)
+    };
+    let long = "x".repeat(200);
+    let added = store
+        .append(writer(1), &[act("first"), act(&long), act("last")])
+        .unwrap();
+    assert!(store.event(added[1]).unwrap().unwrap().payload.is_some());
+
+    let found = store.contents(writer(1), EventKind::PrincipalAct).unwrap();
+
+    assert_eq!(
+        found,
+        [
+            (added[0].seq, json!({"act": "first"})),
+            (added[1].seq, json!({"act": long})),
+            (added[2].seq, json!({"act": "last"})),
+        ]
+    );
+}
+
+/// A store holding one act whose content lies in the payload store, the
+/// act's address and its payload file.
+fn one_act_in_a_payload(dir: &TempDir) -> (Store, Address, PathBuf) {
+    let mut store = open(dir).with_payload_threshold(100);
+    seat(&mut store, writer(1), room(1));
+    let content = json!({"act": "x".repeat(200)});
+    let act = event(EventKind::PrincipalAct, Provenance::Operator, content);
+    let at = store.append(writer(1), &[act]).unwrap()[0];
+    let name = store.event(at).unwrap().unwrap().payload.unwrap().name;
+
+    (store, at, dir.path().join("payloads").join(name))
+}
+
+/// Why the acts of `store`'s one writer cannot be read.
+fn acts_unread(store: &Store) -> StoreError {
+    store
+        .contents(writer(1), EventKind::PrincipalAct)
+        .unwrap_err()
+}
+
+/// I6: a quarantine in force may derive from an act that cannot be read
+/// back, so its event is named and never left out.
+#[test]
+fn contents_that_do_not_parse_are_corruption_naming_their_event() {
+    let dir = TempDir::new().unwrap();
+    let (store, at, payload) = one_act_in_a_payload(&dir);
+
+    std::fs::write(&payload, "not json").unwrap();
+    let in_payload = acts_unread(&store);
+    let inline = "UPDATE events SET payload = NULL, content = 'not json'";
+    store.conn.execute(inline, []).unwrap();
+    let inline = acts_unread(&store);
+
+    for unread in [in_payload, inline] {
+        assert!(
+            matches!(&unread, StoreError::Corrupt { address: Some(a), .. } if *a == at),
+            "{unread}"
+        );
+    }
+}
+
+#[test]
+fn a_payload_that_is_gone_fails_the_contents_naming_its_event() {
+    let dir = TempDir::new().unwrap();
+    let (store, at, payload) = one_act_in_a_payload(&dir);
+    std::fs::remove_file(&payload).unwrap();
+
+    let unread = acts_unread(&store);
+
+    assert!(
+        matches!(&unread, StoreError::Payload { address, .. } if *address == at),
+        "{unread}"
+    );
+}
+
+/// REC-09: what is too short for the payload store reads whatever is lost
+/// there.
+#[test]
+fn the_inline_contents_of_one_kind_leave_out_those_in_the_payload_store() {
+    let dir = TempDir::new().unwrap();
+    let (mut store, _, payload) = one_act_in_a_payload(&dir);
+    let content = json!({"act": "short"});
+    let short = event(EventKind::PrincipalAct, Provenance::Operator, content);
+    let other_kind = line("other kind", Provenance::Web);
+    let added = store.append(writer(1), &[other_kind, short]).unwrap();
+    std::fs::remove_file(&payload).unwrap();
+
+    let found = store.inline_contents(writer(1), EventKind::PrincipalAct);
+
+    assert_eq!(found.unwrap(), [(added[1].seq, json!({"act": "short"}))]);
+}
+
+#[test]
+fn a_seq_of_0_fails_the_contents_naming_its_writer() {
+    let dir = TempDir::new().unwrap();
+    let (store, ..) = one_act_in_a_payload(&dir);
+    store.conn.execute("UPDATE events SET seq = 0", []).unwrap();
+
+    let unread = acts_unread(&store);
+
+    let said = format!("the store is corrupt: seq 0 of writer {}", writer(1));
+    assert_eq!(unread.to_string(), said);
 }
 
 #[test]

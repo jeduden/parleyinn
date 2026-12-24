@@ -47,6 +47,28 @@ fn capture_is_off_from_the_act_that_turns_it_off_until_the_one_that_turns_it_on(
     assert!(!off_in(&mut state, &store, device));
 }
 
+/// REC-09: the acts that turn capture off and on lie in the log itself,
+/// so a server that starts once the content of a large one is lost still
+/// reads them.
+#[test]
+fn the_lost_content_of_a_large_act_does_not_hide_whether_capture_is_off() {
+    let (dir, mut store, node) = started();
+    let device = node.device_writer();
+    let large = Act::PinAdd {
+        room: "r".to_owned(),
+        pin_type: "constraint".to_owned(),
+        priority: 1,
+        text: "x".repeat(9000),
+    };
+    record(&mut store, &node, &large, &mut OsEntropy).unwrap();
+    std::fs::remove_dir_all(dir.path().join(".parinn/payloads")).unwrap();
+    let mut state = CaptureState::default();
+
+    assert!(!off_in(&mut state, &store, device), "no act turned it off");
+    record(&mut store, &node, &Act::CaptureOff, &mut OsEntropy).unwrap();
+    assert!(off_in(&mut state, &store, device));
+}
+
 /// A round of live ingest runs every 100 ms, so it reads the acts again
 /// only once the device seat's log grew.
 #[test]

@@ -137,12 +137,45 @@ pub fn acts(
     devices: &[WriterId],
     writer: WriterId,
 ) -> Result<Vec<(Seq, Value)>, AdminError> {
+    let held = store.contents(writer, EventKind::PrincipalAct)?;
+
+    with_purged(store, devices, writer, held)
+}
+
+/// [`acts`] without each whose content lies in the payload store
+/// (REC-09), for what derives only from acts too short to lie there:
+/// another act's content lost there fails no read of theirs. A purged
+/// act's fields read wherever its tombstone's content lies.
+///
+/// # Errors
+///
+/// Fails when the store does, a tombstone's lost content included.
+pub fn inline_acts(
+    store: &Store,
+    devices: &[WriterId],
+    writer: WriterId,
+) -> Result<Vec<(Seq, Value)>, AdminError> {
+    let held = store.inline_contents(writer, EventKind::PrincipalAct)?;
+
+    with_purged(store, devices, writer, held)
+}
+
+/// `held`, the principal acts read in `writer`'s log, with what the
+/// tombstones of `devices` keep of its purged ones, in seq order. The
+/// tombstones are read after `held`, so an act purged in between is in
+/// one of the two.
+fn with_purged(
+    store: &Store,
+    devices: &[WriterId],
+    writer: WriterId,
+    held: Vec<(Seq, Value)>,
+) -> Result<Vec<(Seq, Value)>, AdminError> {
     let mut acts: BTreeMap<Seq, Value> = kept_acts(store, devices)?
         .into_iter()
         .filter(|(address, _)| address.writer == writer)
         .map(|(address, fields)| (address.seq, fields))
         .collect();
-    acts.extend(store.contents(writer, EventKind::PrincipalAct)?);
+    acts.extend(held);
 
     Ok(acts.into_iter().collect())
 }

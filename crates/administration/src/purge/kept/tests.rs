@@ -1,11 +1,16 @@
 use std::collections::BTreeSet;
 
+use key::random::OsEntropy;
 use record::digest::Digest;
 use record::id::{Address, Seq, WriterId};
 use serde_json::{Value, json};
+use store::StoreError;
+use testkit::TempDir;
 
 use super::*;
-use crate::act::{Act, ResidualRisk};
+use crate::act::{Act, ResidualRisk, record};
+use crate::home::Home;
+use crate::node::Node;
 use crate::quarantine::Selector;
 
 /// Every principal act, each with all of its fields set.
@@ -123,4 +128,34 @@ fn a_kept_act_reads_back_and_a_damaged_one_does_not() {
         value.as_object_mut().unwrap().remove(field);
         assert_eq!(KeptAct::from_value(&value), None, "{field}");
     }
+}
+
+/// REC-09: content lost from the payload store fails the read of every
+/// act, but not the read of those the log itself holds.
+#[test]
+fn the_inline_acts_read_where_the_content_of_a_large_one_is_lost() {
+    let dir = TempDir::new().unwrap();
+    let home = Home::locate(Some(dir.path().join(".parinn").as_os_str()), None).unwrap();
+    home.create().unwrap();
+    let mut store = Store::open(&home.store()).unwrap();
+    let node = Node::open(&home, &mut store, &mut OsEntropy).unwrap();
+    let writer = node.device_writer();
+    let large = Act::QuarantineAdd {
+        selector: Selector::Writer(writer),
+        reason: "x".repeat(9000),
+    };
+    for act in [&large, &Act::CaptureOff] {
+        record(&mut store, &node, act, &mut OsEntropy).unwrap();
+    }
+    std::fs::remove_dir_all(home.root().join("payloads")).unwrap();
+
+    let all = acts(&store, &[writer], writer);
+    let inline = inline_acts(&store, &[writer], writer).unwrap();
+
+    assert!(
+        matches!(all, Err(AdminError::Store(StoreError::Payload { .. }))),
+        "{all:?}"
+    );
+    let contents: Vec<Value> = inline.into_iter().map(|(_, content)| content).collect();
+    assert_eq!(contents, [Act::CaptureOff.content()]);
 }

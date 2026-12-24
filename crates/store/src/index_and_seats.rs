@@ -147,13 +147,29 @@ impl Store {
     ///
     /// # Errors
     ///
-    /// Fails when SQLite does.
+    /// Fails when SQLite does, or when an event's content cannot be read
+    /// back from the payload store or does not parse.
     pub fn contents(
         &self,
         writer: WriterId,
         kind: EventKind,
     ) -> Result<Vec<(Seq, Value)>, StoreError> {
-        recall::contents(&self.conn, writer, kind)
+        recall::contents(self, writer, kind)
+    }
+
+    /// [`contents`](Self::contents) without each event whose content lies
+    /// in the payload store (REC-09), for what derives only from events too
+    /// short to lie there: content lost there fails no read of theirs.
+    ///
+    /// # Errors
+    ///
+    /// Fails when SQLite does, or when an event's content does not parse.
+    pub fn inline_contents(
+        &self,
+        writer: WriterId,
+        kind: EventKind,
+    ) -> Result<Vec<(Seq, Value)>, StoreError> {
+        recall::inline_contents(self, writer, kind)
     }
 
     /// The events of `writer` from `first` to `last`, in seq order, as

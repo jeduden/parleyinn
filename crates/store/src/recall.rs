@@ -12,7 +12,7 @@ use record::range::Label;
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::Value;
 
-use crate::StoreError;
+use crate::{Store, StoreError};
 
 /// The events a recall scope reaches: the writers of some rooms, or
 /// some writers whatever their rooms.
@@ -81,29 +81,58 @@ pub(crate) fn certified(conn: &Connection, device: WriterId) -> Result<Vec<Write
 }
 
 /// The content of each event of kind `kind` in `writer`'s log, in seq
-/// order, with its seq. An event whose content a purge erased, or that
-/// does not parse, is left out.
+/// order, with its seq, read back from the payload store when it lies
+/// there (REC-09). An event whose content a purge erased is left out. One
+/// whose content cannot be read back fails the whole read, as a
+/// quarantine in force may derive from it (I5, I6).
 pub(crate) fn contents(
-    conn: &Connection,
+    store: &Store,
     writer: WriterId,
     kind: EventKind,
 ) -> Result<Vec<(Seq, Value)>, StoreError> {
-    let mut statement = conn.prepare(CONTENTS)?;
+    contents_by(store, CONTENTS, writer, kind)
+}
+
+/// [`contents`] without each event whose content lies in the payload
+/// store, so that none lost there fails the read.
+pub(crate) fn inline_contents(
+    store: &Store,
+    writer: WriterId,
+    kind: EventKind,
+) -> Result<Vec<(Seq, Value)>, StoreError> {
+    contents_by(store, INLINE_CONTENTS, writer, kind)
+}
+
+/// The contents `sql` selects, which is [`CONTENTS`] or
+/// [`INLINE_CONTENTS`].
+fn contents_by(
+    store: &Store,
+    sql: &str,
+    writer: WriterId,
+    kind: EventKind,
+) -> Result<Vec<(Seq, Value)>, StoreError> {
+    let mut statement = store.conn.prepare(sql)?;
     let args = [writer.to_string(), kind.as_str().to_owned()];
-    let rows = statement.query_map(args, |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?;
+    let rows = statement.query_map(args, |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
     let mut out = Vec::new();
     for row in rows {
-        let (seq, content) = row?;
-        let parsed = serde_json::from_str::<Value>(&content).ok();
-        out.extend(crate::seq_of(seq).zip(parsed));
+        let (seq, inline, payload): (i64, Option<String>, Option<String>) = row?;
+        let seq = crate::seq_of(seq).ok_or_else(|| StoreError::Corrupt {
+            address: None,
+            what: format!("seq {seq} of writer {writer}"),
+        })?;
+        let content = store.content(Address::new(writer, seq), inline, payload.as_deref())?;
+        out.extend(content.map(|c| (seq, c)));
     }
 
     Ok(out)
 }
 
 /// The statements recall reads the record with, apart from their calls.
-const CONTENTS: &str = "SELECT seq, content FROM events
-    WHERE writer = ?1 AND kind = ?2 AND content IS NOT NULL ORDER BY seq";
+const CONTENTS: &str = "SELECT seq, content, payload FROM events
+    WHERE writer = ?1 AND kind = ?2 ORDER BY seq";
+const INLINE_CONTENTS: &str = "SELECT seq, content, payload FROM events
+    WHERE writer = ?1 AND kind = ?2 AND payload IS NULL ORDER BY seq";
 const RANGE: &str = "SELECT seq, kind, provenance, commitment,
         content IS NULL AND commitment_key IS NULL AND payload IS NULL
     FROM events WHERE writer = ?1 AND seq BETWEEN ?2 AND ?3 ORDER BY seq";

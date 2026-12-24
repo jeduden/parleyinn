@@ -16,7 +16,9 @@ impl Recording<'_> {
     /// The principal acts `store` holds, which decide the settings in
     /// force; none while they turn capture off, so that this handler holds
     /// and audits nothing of its hook input (ADM-02). Before there is a
-    /// store no act turned it off.
+    /// store no act turned it off. When they cannot be read while capture
+    /// is on, the handler goes on without the accepted configuration (I9),
+    /// which is audited and counted (I6).
     ///
     /// # Errors
     ///
@@ -29,10 +31,19 @@ impl Recording<'_> {
         let Some(store) = store else {
             return Ok(Some(Vec::new()));
         };
-        let (acts, on) = settings::acts_and_capture(self.home, store)
+        let read = settings::acts_in(self.home, store);
+        let on = settings::capture_is_on_by(&read, self.home, store)
             .map_err(|_| "whether capture is on could not be read")?;
+        if !on {
+            return Ok(None);
+        }
 
-        Ok(on.then_some(acts))
+        Ok(Some(read.unwrap_or_else(|error| {
+            self.failed("acts not read");
+            // After the audit entry, which must not wait on the log.
+            tracing::warn!(%error, "read the principal acts");
+            Vec::new()
+        })))
     }
 
     /// What an opened `store` is owed before this handler holds its own:

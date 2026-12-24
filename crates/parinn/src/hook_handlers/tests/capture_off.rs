@@ -7,6 +7,7 @@ use administration::node::Node;
 use super::*;
 use crate::settings::tests::UNREADABLE_ACTS;
 use crate::tests::store_sql;
+use crate::tests::unread_acts::{lose_payloads, with_a_large_act};
 
 /// How `parinn uninstall` turns capture off: keeping the device key, and
 /// removing it, after which the acts themselves no longer read.
@@ -140,14 +141,15 @@ fn a_hook_handler_that_cannot_read_whether_capture_is_on_holds_nothing_and_count
 }
 
 /// The acts of a home whose device key is gone do not read as its node's,
-/// but its device seats' do: while none turned capture off it still holds.
+/// but its device seats' do: while none turned capture off it still holds,
+/// and counts what it goes on without (I6, I9).
 #[test]
 fn without_its_device_key_a_home_holds_what_a_hook_handler_observes_while_capture_is_on() {
     let mut p = Process::new();
     // An ingest makes a run seat too, which has no say in it.
     at_terminal(&p, &["ingest", "--path", &p.transcript("a\n")]);
     fs::remove_file(p.parinn_home().join("keys").join("device.key")).unwrap();
-    let before = entries(&p);
+    let before = entries(&p).len();
 
     let ran = hook(&mut p, "SessionStart", |p| {
         session_start(p, "s1", "startup")
@@ -155,5 +157,29 @@ fn without_its_device_key_a_home_holds_what_a_hook_handler_observes_while_captur
 
     assert_eq!(ran, (EXIT_OK, String::new(), String::new()));
     assert_eq!(held(&p).len(), 1);
-    assert_eq!(entries(&p), before);
+    let failure = (Some("hook_failed".to_owned()), "acts not read".to_owned());
+    assert_eq!(entries(&p).split_off(before), [failure]);
+}
+
+/// REC-09: the act that turned capture off lies in the log itself, so
+/// the lost content of a large one does not hide it. The restore block
+/// reads every act, so that it fails is counted all the same (I6).
+#[test]
+fn while_capture_is_off_a_hook_handler_holds_nothing_where_a_large_act_s_content_is_lost() {
+    let mut p = with_a_large_act();
+    at_terminal(&p, &["uninstall"]);
+    lose_payloads(&p);
+    let before = entries(&p).len();
+
+    let ran = hook(&mut p, "SessionStart", |p| {
+        session_start(p, "s1", "startup")
+    });
+
+    assert_eq!(ran, (EXIT_OK, String::new(), String::new()));
+    assert_eq!(held(&p).len(), 0);
+    let failure = (
+        Some("restore_failed".to_owned()),
+        "acts not read".to_owned(),
+    );
+    assert_eq!(entries(&p).split_off(before), [failure]);
 }

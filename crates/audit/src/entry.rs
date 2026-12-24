@@ -56,7 +56,8 @@ pub enum Counter {
     HookRejected,
     HookPanicked,
     McpPanicked,
-    /// A settings layer failed validation (ADM-04).
+    /// A settings layer failed validation, or the accepted configuration
+    /// could not be read (ADM-04, I6).
     SettingsLayerInvalid,
     /// A repository configuration key that does more than tighten was
     /// ignored (SEC-11).

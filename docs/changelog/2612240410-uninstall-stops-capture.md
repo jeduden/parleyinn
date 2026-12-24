@@ -18,3 +18,6 @@ summary: >-
   the transcript of a harness session that ended meanwhile (ADM-09).
 - `parinn status` says whether capture is on, and `parinn install` says so
   while it is off.
+- While whether capture is on cannot be read, as when the content of a
+  tombstone is lost, a hook handler holds nothing and an MCP server that
+  starts then ingests nothing, each audited and counted (I6).
