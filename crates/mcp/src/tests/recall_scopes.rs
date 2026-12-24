@@ -5,7 +5,7 @@
 
 use super::recall_calls::*;
 use super::*;
-use record::id::Seq;
+use record::id::{Address, Seq};
 
 #[test]
 fn stat_list_counts_within_the_scope_in_an_envelope_marked_structural() {
@@ -202,6 +202,70 @@ fn an_unreadable_record_refuses_in_fixed_text() {
     assert_eq!(refusal(&result), NO_INDEX);
 }
 
+/// I6: a count left out would read as none, so what could not be read is
+/// answered, and noted with its cause. Each break below fails a read that
+/// comes before the one the last failed.
+#[test]
+fn counts_of_a_record_that_cannot_be_read_are_a_noted_failure() {
+    let f = fixture_of(&lines(2, 5));
+    let line = Address::new(f.ingested.writer, Seq::FIRST);
+    let unparsed = "UPDATE events SET provenance = 'harness_text', \
+                    content = 'not json compact_boundary' WHERE kind = 'unparsed_line'";
+    let no_runs = "ALTER TABLE ingested_runs RENAME TO moved";
+    let no_seat = "UPDATE seats SET certificate = '{' WHERE writer IN \
+                   (SELECT writer FROM events WHERE kind = 'unparsed_line')";
+    let mut server = f.server();
+    for (broken, why) in [
+        (no_seat, "the store is corrupt: seat certificate".to_owned()),
+        (
+            no_runs,
+            "the store: no such table: ingested_runs".to_owned(),
+        ),
+        (
+            unparsed,
+            format!("the stored event {line} is corrupt: content: "),
+        ),
+    ] {
+        f.sql(broken);
+
+        let result = tool(&mut server, "stat_list", json!({}));
+
+        assert_eq!(
+            refusal(&result),
+            "the record cannot be read: run parinn verify"
+        );
+        match server.take_notes().as_slice() {
+            [Note::RecordUnread { tool, cause }] => {
+                assert_eq!(*tool, "stat_list");
+                assert!(cause.starts_with(&why), "{cause}");
+            }
+            notes => panic!("{notes:?}"),
+        }
+    }
+}
+
+/// Expands a range the label `A1` names, on a `server` whose labels fail,
+/// and returns why, as noted for the log.
+fn labels_failed(server: &mut Server) -> String {
+    server.take_notes();
+
+    let result = tool(
+        server,
+        "event_expand",
+        json!({"range": "A1:1-2", "scope": "room"}),
+    );
+
+    assert_eq!(
+        refusal(&result),
+        "the writer labels cannot be read or assigned: run parinn verify"
+    );
+    let notes = server.take_notes();
+    match notes.as_slice() {
+        [Note::LabelsFailed { tool, cause }] if *tool == "event_expand" => cause.clone(),
+        _ => panic!("{notes:?}"),
+    }
+}
+
 #[test]
 fn a_label_that_cannot_be_assigned_is_a_noted_failure_not_a_missing_label() {
     let f = fixture_of(&lines(3, 5));
@@ -211,27 +275,26 @@ fn a_label_that_cannot_be_assigned_is_a_noted_failure_not_a_missing_label() {
          BEGIN SELECT RAISE(ABORT, 'no'); END",
     );
 
-    let result = tool(
-        &mut server,
-        "event_expand",
-        json!({"range": "A1:1-2", "scope": "room"}),
-    );
+    assert!(!labels_failed(&mut server).is_empty());
+}
 
-    assert_eq!(
-        refusal(&result),
-        "the writer labels cannot be assigned: run parinn verify"
-    );
-    let notes = server.take_notes();
-    let failed: Vec<_> = notes
-        .iter()
-        .filter_map(|n| match n {
-            Note::LabelsFailed { tool, cause } => Some((*tool, cause.clone())),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(failed.len(), 1, "{notes:?}");
-    assert_eq!(failed[0].0, "event_expand");
-    assert!(!failed[0].1.is_empty());
+/// I6: a label that cannot be read back is no missing label either.
+#[test]
+fn a_label_that_cannot_be_read_is_a_noted_failure_naming_its_event() {
+    let f = fixture_of(&lines(3, 5));
+    let mut server = f.server().with_labeller(device(&f));
+    let by_label = json!({"range": "A1:1-2", "scope": "room"});
+    let served = tool(&mut server, "event_expand", by_label);
+    assert_eq!(contents(&envelope_of(&served)).len(), 2);
+    let store = Store::open(&f.home.store()).unwrap();
+    let assigned = store.contents(device(&f), EventKind::WriterLabel).unwrap();
+    let label = Address::new(device(&f), assigned[0].0);
+    f.sql("UPDATE events SET content = 'not json' WHERE kind = 'writer_label'");
+
+    let cause = labels_failed(&mut server);
+
+    let said = format!("the stored event {label} is corrupt: content: ");
+    assert!(cause.starts_with(&said), "{cause}");
 }
 
 #[test]

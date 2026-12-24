@@ -153,13 +153,16 @@ of it; ingest MUST audit and count each when it finds it (I6).
 
 - Pri: P0
 - Ver: T
-- Traces: I1
+- Traces: I1, I6, I10
 
 Event content above a threshold (`payload.threshold_bytes`, default 8 KiB) MUST
 be stored in the payload store under a name from which no one off this node can
 confirm a guess at the content, with the event carrying a preview (default ≤ 512
 bytes), the reference and the commitment.
 Payload writes MUST be atomic (write, fsync, rename).
+Where an event's content is kept MUST NOT change any derived artifact (I10), and
+stored content that cannot be read back MUST be an error, never counted as
+absent (I6).
 
 ### REC-10
 
