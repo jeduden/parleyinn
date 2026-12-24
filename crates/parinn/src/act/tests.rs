@@ -621,7 +621,7 @@ fn capture_on_turns_capture_on_again_by_a_cut_act() {
     assert_eq!(classes(&p), ["capture_off widening", "capture_on cut"]);
 }
 
-/// REC-09: the way back reads only the acts that turn capture off and on,
+/// ADM-02: the way back reads only the acts that turn capture off and on,
 /// so a large one whose content is lost does not keep capture off.
 #[test]
 fn capture_on_turns_capture_on_where_the_content_of_a_large_act_is_lost() {

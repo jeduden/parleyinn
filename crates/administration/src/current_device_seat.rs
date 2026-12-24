@@ -6,6 +6,8 @@ use std::collections::BTreeSet;
 
 use key::certificate::{SeatCertificate, SeatKind};
 use key::key_event::{KeyEvent, NodeIdentityChange};
+use key::key_store::{Entry, KeyStore};
+use key::signing::SeatKey;
 use record::digest::Digest;
 use record::event::EventKind;
 use record::id::{RoomId, WriterId};
@@ -17,16 +19,20 @@ use crate::node::Node;
 
 /// The writer of the current device seat of `home`'s node, whose store is
 /// `store`: the one its device key certified, or, where that key is gone or
-/// does not read, the one the record alone leaves (see [`left`]), which is
-/// the same. None before the node's first start, when the store holds no
-/// seat.
+/// does not read, the one [`by_seat_key`] tells, which is the same. None
+/// before the node's first start, when the store holds no seat.
 ///
 /// # Errors
 ///
 /// Fails when the store does not read, and when neither the device key nor
-/// the record tells one device seat.
+/// a seat key tells one device seat.
 pub fn current_device_writer(home: &Home, store: &Store) -> Result<Option<WriterId>, AdminError> {
-    Node::find(home, store).map_or_else(|_| left(store), |node| Ok(Some(node.device_writer())))
+    let keys = home.key_store();
+
+    match Node::find_in(keys.as_ref(), store) {
+        Ok(node) => Ok(Some(node.device_writer())),
+        Err(_) => by_seat_key(keys.as_ref(), store),
+    }
 }
 
 /// A device seat whose log holds its key's inception, as one in its node's
@@ -36,67 +42,70 @@ struct Personal {
     writer: WriterId,
     room: RoomId,
     key: Digest,
+    /// Whether the home's key store holds the seat's key, as it does for
+    /// this node's seats alone (SEC-10).
+    held: bool,
     /// The key its log's node identity change says it replaced.
     replaces: Option<Digest>,
     /// The writers its log's arrival events name.
     arrived: BTreeSet<String>,
 }
 
-/// The writer of `store`'s one personal-room device seat that accounts for
-/// every other one there: its own log, and those of the device seats it
-/// says a node identity change replaced (ADM-06), name each as arrived from
-/// another node (PRV-13). What another node's log says never tells it (I8):
-/// where that claims as much, no seat is told.
-fn left(store: &Store) -> Result<Option<WriterId>, AdminError> {
+/// The writer of `store`'s one personal-room device seat whose key `keys`
+/// holds and that no node identity change left (ADM-06), or, once every
+/// seat key is gone too, of the only one there. No log another node wrote
+/// can make its own seat the node's (I8), for no key of it is held.
+fn by_seat_key(keys: &dyn KeyStore, store: &Store) -> Result<Option<WriterId>, AdminError> {
     let seats = store.seats()?;
     let mut personal = Vec::new();
     for seat in &seats {
         // One whose certificate does not read may be the current one's.
         let cert = SeatCertificate::from_value(&seat.certificate)?;
         if cert.seat_kind == SeatKind::Device {
-            personal.extend(personal_seat(store, seat.writer, &cert)?);
+            personal.extend(personal_seat(keys, store, seat.writer, &cert)?);
         }
     }
-    let left: Vec<WriterId> = personal
-        .iter()
-        .filter(|seat| accounts_for_all(seat, &personal))
-        .map(|seat| seat.writer)
-        .collect();
 
-    match left.as_slice() {
-        [] if seats.is_empty() => Ok(None),
-        [writer] => Ok(Some(*writer)),
-        _ => Err(AdminError::Node(
-            "neither a device key nor the store tells which device seat is the node's",
+    match current(&personal) {
+        None if seats.is_empty() => Ok(None),
+        None => Err(AdminError::Node(
+            "neither a device key nor a seat key tells which device seat is the node's",
         )),
+        told => Ok(told),
     }
 }
 
-/// Whether each of `personal` is `seat`, one that node identity changes in
-/// its room led from to `seat`, or one these logs name as arrived.
-fn accounts_for_all(seat: &Personal, personal: &[Personal]) -> bool {
-    let mut own = vec![seat];
-    let mut last = seat;
-    while let Some(before) = personal.iter().find(|s| {
-        last.replaces == Some(s.key)
-            && s.room == seat.room
-            && own.iter().all(|o| o.writer != s.writer)
-    }) {
-        own.push(before);
-        last = before;
+/// The writer of the current one among `personal`, where one is told.
+fn current(personal: &[Personal]) -> Option<WriterId> {
+    if let [only] = personal {
+        return Some(only.writer);
     }
+    let mut told = personal
+        .iter()
+        .filter(|seat| seat.held && !replaced(seat, personal));
 
-    personal.iter().all(|s| {
-        let writer = s.writer.to_string();
-        own.iter()
-            .any(|o| o.writer == s.writer || o.arrived.contains(&writer))
+    told.next()
+        .filter(|_| told.next().is_none())
+        .map(|seat| seat.writer)
+}
+
+/// Whether a node identity change in its room left `seat`. One in a log
+/// that `seat`'s own log says arrived from another node, as a clone of this
+/// home makes it, left the clone's seat, not this one (PRV-13).
+fn replaced(seat: &Personal, personal: &[Personal]) -> bool {
+    personal.iter().any(|s| {
+        s.replaces == Some(seat.key)
+            && s.room == seat.room
+            && !seat.arrived.contains(&s.writer.to_string())
     })
 }
 
 /// The device seat of `writer`, certified by `cert`, when its log holds the
 /// inception of the key that certified it. A key event or node identity
-/// change that does not read fails: it may be the one that decides.
+/// change that does not read fails, as does a seat key: it may be the one
+/// that decides.
 fn personal_seat(
+    keys: &dyn KeyStore,
     store: &Store,
     writer: WriterId,
     cert: &SeatCertificate,
@@ -115,11 +124,17 @@ fn personal_seat(
         .map(|(_, content)| NodeIdentityChange::from_value(content))
         .transpose()?;
     let arrivals = store.contents(writer, EventKind::Arrival)?;
+    let held = match SeatKey::fetch(keys, &Entry::seat(cert.seat_id())) {
+        Ok(_) => true,
+        Err(e) if e.is_missing() => false,
+        Err(e) => return Err(e.into()),
+    };
 
     Ok(Some(Personal {
         writer,
         room: cert.room,
         key: key.fingerprint(),
+        held,
         replaces: change.map(|c| c.replaces),
         arrived: arrivals
             .iter()

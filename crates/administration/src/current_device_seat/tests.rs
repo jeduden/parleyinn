@@ -33,6 +33,11 @@ fn remove_device_key(home: &Home) {
     std::fs::remove_file(home.keys().join("device.key")).unwrap();
 }
 
+/// Removes every key of `home`, as `parinn uninstall --remove all` does.
+fn remove_keys(home: &Home) {
+    std::fs::remove_dir_all(home.keys()).unwrap();
+}
+
 /// Puts the device seat of `node`, and its log, from the store `from` into
 /// `store`.
 fn reinstate(store: &mut Store, from: &Store, node: &Node) {
@@ -69,7 +74,7 @@ fn refused(home: &Home, store: &Store) -> String {
     current_device_writer(home, store).unwrap_err().to_string()
 }
 
-const NOT_TOLD: &str = "neither a device key nor the store tells which device seat is the node's";
+const NOT_TOLD: &str = "neither a device key nor a seat key tells which device seat is the node's";
 
 #[test]
 fn a_store_that_holds_no_device_seat_has_no_current_one() {
@@ -111,76 +116,93 @@ fn a_device_seat_a_node_identity_change_replaced_is_not_the_current_one() {
     assert_eq!(current_device_writer(&home, &store).unwrap(), current);
 }
 
-/// I8: a backup restore brings another node's device seats into the store.
+/// I8: only the key of this node's device seat is in its home, so no log
+/// another node wrote, and no arrival event left out of this node's, puts
+/// another node's device seat in its place: not one that says this node's
+/// arrived there, nor one nothing here names.
 #[test]
-fn a_device_seat_that_arrived_is_not_the_current_one() {
-    let (_dir, home, mut store, node) = started("first");
-    let (_other_dir, _, other_store, other) = started("second");
-    reinstate(&mut store, &other_store, &other);
-    arrived(&mut store, node.device_writer(), other.device_writer());
-    remove_device_key(&home);
+fn another_node_s_device_seat_is_never_the_current_one() {
+    for (here, there) in [(false, false), (false, true), (true, false), (true, true)] {
+        let (_dir, home, mut store, node) = started("first");
+        let (_other_dir, _, other_store, other) = started("second");
+        reinstate(&mut store, &other_store, &other);
+        if here {
+            arrived(&mut store, node.device_writer(), other.device_writer());
+        }
+        if there {
+            arrived(&mut store, other.device_writer(), node.device_writer());
+        }
+        remove_device_key(&home);
 
-    let current = Some(node.device_writer());
-    assert_eq!(current_device_writer(&home, &store).unwrap(), current);
+        let current = Some(node.device_writer());
+        let read = current_device_writer(&home, &store).unwrap();
+        assert_eq!(read, current, "{here} {there}");
+    }
 }
 
-/// I8: another node's log that names this node's device seat as arrived,
-/// as a copy it once restored makes it, neither drops that seat nor puts a
-/// third node's in its place.
+/// Once every key is gone, the only device seat is still the node's, but
+/// beside another node's nothing tells which one is.
 #[test]
-fn what_another_node_s_log_says_drops_no_device_seat() {
+fn without_any_key_only_a_sole_device_seat_is_the_current_one() {
     let (_dir, home, mut store, node) = started("first");
+    remove_keys(&home);
+    let current = Some(node.device_writer());
+    assert_eq!(current_device_writer(&home, &store).unwrap(), current);
+
     let (_other_dir, _, other_store, other) = started("second");
-    let (_third_dir, _, third_store, third) = started("third");
     reinstate(&mut store, &other_store, &other);
-    reinstate(&mut store, &third_store, &third);
-    arrived(&mut store, node.device_writer(), other.device_writer());
-    arrived(&mut store, node.device_writer(), third.device_writer());
     arrived(&mut store, other.device_writer(), node.device_writer());
-    remove_device_key(&home);
-
-    let current = Some(node.device_writer());
-    assert_eq!(current_device_writer(&home, &store).unwrap(), current);
+    assert_eq!(refused(&home, &store), NOT_TOLD);
 }
 
-/// ADM-06: a device seat a node identity change left keeps what its log
-/// says arrived, for the one that replaced it.
+/// A seat key that does not read may be the current device seat's.
 #[test]
-fn an_arrival_before_a_node_identity_change_still_counts() {
-    let (dir, home, mut store, before) = started("first");
-    let (_other_dir, _, other_store, other) = started("second");
-    reinstate(&mut store, &other_store, &other);
-    arrived(&mut store, before.device_writer(), other.device_writer());
-    std::fs::write(dir.path().join("machine-id"), "third").unwrap();
-    let node = Node::open(&home, &mut store, &mut OsEntropy).unwrap();
+fn a_seat_key_that_does_not_read_fails_the_lookup() {
+    let (_dir, home, store, node) = started("first");
     remove_device_key(&home);
+    let entry = format!("seat-{}.key", node.device_seat());
+    std::fs::write(home.keys().join(entry), "no key").unwrap();
 
-    let current = Some(node.device_writer());
-    assert_eq!(current_device_writer(&home, &store).unwrap(), current);
+    let read = current_device_writer(&home, &store);
+    assert!(matches!(read, Err(AdminError::Key(_))), "{read:?}");
 }
 
-/// A node identity change replaces a device seat of its own room alone.
-#[test]
-fn a_node_identity_change_in_another_room_replaces_no_device_seat() {
-    let seat = |n: u8, room: u8, replaces| Personal {
+/// Personal device seat `n` of a home that holds its key, in room `room`.
+fn held(n: u8, room: u8, replaces: Option<u8>) -> Personal {
+    Personal {
         writer: WriterId::derive(&[n; 32]),
         room: RoomId::derive(&[room; 32], &[0; 16]),
         key: Digest::of(&[&[n]]),
-        replaces,
+        held: true,
+        replaces: replaces.map(|r| Digest::of(&[&[r]])),
         arrived: BTreeSet::new(),
-    };
-    let replacing = Some(Digest::of(&[&[1]]));
+    }
+}
 
-    let same = [seat(1, 7, None), seat(2, 7, replacing)];
-    assert!(accounts_for_all(&same[1], &same));
-    assert!(!accounts_for_all(&same[0], &same));
+/// ADM-06: a node identity change leaves a device seat of its own room
+/// alone, whether or not the seat it moved to is still held.
+#[test]
+fn a_node_identity_change_leaves_only_a_seat_of_its_room() {
+    let second = Some(WriterId::derive(&[2; 32]));
+    assert_eq!(current(&[held(1, 7, None), held(2, 7, Some(1))]), second);
+    assert_eq!(current(&[held(1, 7, None), held(2, 8, Some(1))]), None);
 
-    let other = [seat(1, 7, None), seat(2, 8, replacing)];
-    assert!(!accounts_for_all(&other[1], &other));
+    let mut lost = held(2, 7, Some(1));
+    lost.held = false;
+    assert_eq!(current(&[held(1, 7, None), lost]), None);
+}
 
-    // Two that each claim to replace the other end the walk.
-    let loops = [seat(1, 7, Some(Digest::of(&[&[2]]))), seat(2, 7, replacing)];
-    assert!(loops.iter().all(|s| accounts_for_all(s, &loops)));
+/// The seat of a clone of this home, whose node identity change names this
+/// node's device key, replaces nothing here once its log arrived.
+#[test]
+fn a_clone_s_node_identity_change_that_arrived_leaves_no_seat_here() {
+    let mut clone = held(2, 7, Some(1));
+    clone.held = false;
+    let mut own = held(1, 7, None);
+    own.arrived.insert(clone.writer.to_string());
+
+    let writer = Some(own.writer);
+    assert_eq!(current(&[own, clone]), writer);
 }
 
 /// A run seat's certificate names the device key too, but no device seat.
@@ -216,22 +238,6 @@ fn an_unread_key_event_or_node_identity_change_fails_the_lookup() {
     }
 }
 
-/// Where the record leaves two device seats, or none, neither is taken for
-/// the node's.
-#[test]
-fn a_record_that_leaves_no_one_device_seat_fails() {
-    let (_dir, home, mut store, node) = started("first");
-    let (_other_dir, _, other_store, other) = started("second");
-    reinstate(&mut store, &other_store, &other);
-    remove_device_key(&home);
-    assert_eq!(refused(&home, &store), NOT_TOLD);
-
-    // Each of the two nodes restored the other's copy.
-    arrived(&mut store, node.device_writer(), other.device_writer());
-    arrived(&mut store, other.device_writer(), node.device_writer());
-    assert_eq!(refused(&home, &store), NOT_TOLD);
-}
-
 /// One whose certificate does not read may be the current one.
 #[test]
 fn an_unread_certificate_fails_the_lookup_without_the_device_key() {
@@ -245,10 +251,10 @@ fn an_unread_certificate_fails_the_lookup_without_the_device_key() {
     assert!(matches!(read, Err(AdminError::Key(_))), "{read:?}");
 }
 
-/// A device key that is locked or does not read hides nothing: the record
-/// tells the same device seat.
+/// A device key that does not read hides nothing: the seat key tells the
+/// same device seat.
 #[test]
-fn a_device_key_that_does_not_read_leaves_it_to_the_record() {
+fn a_device_key_that_does_not_read_leaves_it_to_the_seat_key() {
     let (_dir, home, store, node) = started("first");
     std::fs::write(home.keys().join("device.key"), "no key").unwrap();
 
