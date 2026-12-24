@@ -89,8 +89,9 @@ fn no_key_reaches_the_store() {
     for entry in keys {
         let secret = fs::read_to_string(entry.unwrap().path()).unwrap();
         // A recovery key's entry holds two seeds, each after its tag.
-        for seed in secret.split(',').filter_map(|s| s.split_once(':')) {
-            let seed = seed.1.as_bytes();
+        for seed in secret.split(',').map(|s| s.split_once(':')) {
+            let (_, seed) = seed.expect("a key store entry's seed has no algorithm tag");
+            let seed = seed.as_bytes();
             assert_eq!(seed.len(), 64);
             let found = bytes.windows(seed.len()).any(|w| w == seed);
             assert!(!found, "a key's seed is in the store");

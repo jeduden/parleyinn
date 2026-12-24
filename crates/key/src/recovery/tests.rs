@@ -175,16 +175,18 @@ fn a_digest_round_trips_through_its_value() {
 #[test]
 fn a_digest_of_an_older_format_or_another_algorithm_set_is_an_algorithm_refusal() {
     let sha_384 = format!("sha384:{}", "a".repeat(96));
+    let untagged = "untagged recovery key digest: it names no signature algorithm, as an older \
+                    format does not; regenerate the store";
     for (value, said) in [
-        (json!("a".repeat(64)), "regenerate the store"),
-        (json!(sha_384), "regenerate the store"),
+        (json!("a".repeat(64)), untagged),
+        (json!(sha_384), untagged),
         (
             json!({"algorithm_set": ["ed25519"], "digest": sha_384}),
-            "lacks ml-dsa-87",
+            "a recovery key lacks ml-dsa-87, as one of an older format does; regenerate the store",
         ),
         (
             json!({"algorithm_set": [], "digest": sha_384}),
-            "lacks ed25519",
+            "a recovery key lacks ed25519, as one of an older format does; regenerate the store",
         ),
         (
             json!({"algorithm_set": ["ed25519", "rsa"], "digest": sha_384}),
@@ -192,18 +194,14 @@ fn a_digest_of_an_older_format_or_another_algorithm_set_is_an_algorithm_refusal(
         ),
         (
             json!({"algorithm_set": ["ed25519", "slh-dsa-128s"], "digest": sha_384}),
-            "slh-dsa-128s is not implemented",
+            "signature algorithm slh-dsa-128s is not implemented",
         ),
     ] {
         let err = RecoveryDigest::from_value(&value).unwrap_err();
 
         assert!(err.is_algorithm_refusal(), "{value}: {err}");
-        assert!(err.to_string().contains(said), "{value}: {err}");
+        assert_eq!(err.to_string(), said, "{value}");
     }
-    assert!(matches!(
-        RecoveryDigest::from_value(&json!("a".repeat(64))),
-        Err(KeyError::Untagged("recovery key digest"))
-    ));
 }
 
 #[test]
