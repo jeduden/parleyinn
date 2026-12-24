@@ -17,6 +17,30 @@ fn quarantine(p: &Process, verb: &str, address: &str) {
     assert_eq!((code, err.as_str()), (EXIT_OK, ""));
 }
 
+/// Has an agent propose `text` as a pin through the MCP server of `p`, and
+/// returns the pin candidate's address.
+fn proposed(p: &Process, text: &str) -> String {
+    let home = Home::locate(Some(p.parinn_home().as_os_str()), None).unwrap();
+    let store = store::Store::open(&home.store()).unwrap();
+    let node = administration::node::Node::find(&home, &store).unwrap();
+    let mut server = mcp::Server::new(store, "v", node.device().public(), node.personal_room())
+        .with_recall_writer(mcp::RecallWriter {
+            writer: node.device_writer(),
+            redact: Some(Box::new(|t| (t.to_owned(), Vec::new(), false))),
+        });
+    let call = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params":
+        {"name": "pin_candidate_propose", "arguments": {"text": text}}});
+    let said = server.handle(&call.to_string()).unwrap();
+    assert!(said.contains("\"isError\":false"), "{said}");
+    let (_, shown, _) = p.invoke(&["pin", "list", "--json"], &DEV);
+    let shown: serde_json::Value = serde_json::from_str(&shown).unwrap();
+
+    shown["candidates"][0]["address"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
 /// PIN-10: what is on the pin list and what restores are two questions.
 #[test]
 fn a_node_s_pins_are_its_pin_list_and_the_version_each_restores_by() {
@@ -114,4 +138,51 @@ fn a_listing_shows_a_quarantined_candidate_without_its_text() {
         "{line}"
     );
     assert_eq!(value["candidates"][0]["text"], serde_json::Value::Null);
+}
+
+#[test]
+fn a_candidate_quarantined_by_its_address_is_listed_without_its_text() {
+    let p = Process::new();
+    p.invoke(&["pin", "list"], &DEV);
+    let candidate = proposed(&p, "run the tests first");
+    quarantine(&p, "add", &candidate);
+
+    let (_, line, _) = p.invoke(&["pin", "list"], &DEV);
+    let (_, value, _) = p.invoke(&["pin", "list", "--json"], &DEV);
+
+    let shown = format!("candidate {candidate} constraint assistant untrusted, quarantined\n");
+    assert_eq!(line, shown);
+    let value: serde_json::Value = serde_json::from_str(&value).unwrap();
+    assert_eq!(value["candidates"][0]["address"], candidate);
+    assert_eq!(value["candidates"][0]["text"], serde_json::Value::Null);
+}
+
+/// RCL-06, OWN-12: off a terminal the listing is a recall, which answers
+/// for quarantined events with a marker.
+#[test]
+fn off_a_terminal_a_quarantined_pin_and_candidate_are_listed_as_a_marker_without_text() {
+    let mut p = Process::new();
+    let pin = added(&p, "never force push");
+    let candidate = proposed(&p, "run the tests first");
+    quarantine(&p, "add", &pin);
+    quarantine(&p, "add", &candidate);
+    // The two events lie side by side, so one marker holds both.
+    let ((writer, first), (_, last)) = (
+        pin.split_once(':').unwrap(),
+        candidate.split_once(':').unwrap(),
+    );
+    let both = format!("/w/{writer}/{first}-{last}");
+    p.terminal = false;
+
+    for args in [&["pin", "list"][..], &["pin", "list", "--json"]] {
+        let (code, out, err) = p.invoke(args, &DEV);
+
+        assert_eq!((code, err.as_str()), (EXIT_OK, ""), "{args:?}");
+        let envelope: serde_json::Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(envelope["items"], json!([]), "{args:?}");
+        let markers = envelope["quarantine_markers"].as_array().unwrap();
+        assert_eq!(markers.len(), 1, "{out}");
+        assert!(markers[0]["range"].as_str().unwrap().ends_with(&both));
+        assert!(!out.contains("force push") && !out.contains("the tests"));
+    }
 }
