@@ -224,7 +224,7 @@ fn ask(ctx: &Context, asked: &Join, wait: &Wait, stderr: &mut dyn Write) -> Resu
 /// The seat the run's run seat `named` holds joined the room with, if it
 /// did.
 fn joined(store: &Store, node: &Node, named: &Named) -> Result<Option<JoinedSeat>, AdminError> {
-    let found = join::joined_seats(store, node, &[named.personal_room_seat].into())?;
+    let found = join::joined_seats(store, node.this(), &[named.personal_room_seat].into())?;
 
     Ok(found.into_iter().find(|j| j.room == named.room))
 }

@@ -110,7 +110,7 @@ impl Served {
         let (mut store, node) = (self.store(), self.node());
         for act in self.asks() {
             let address = Address::new(act.writer, act.seq);
-            let ask = join::ask_at(&store, &node, address).unwrap().unwrap();
+            let ask = join::ask_at(&store, node.this(), address).unwrap().unwrap();
             let mut seats = self.seats.borrow_mut();
             seats.join(&mut store, &node, &ask, &mut OsEntropy).unwrap();
         }
@@ -147,7 +147,7 @@ impl Served {
         let store = self.store();
         let writer = self.seats.borrow().runs()[0].1;
         let seat = store.seat(writer).unwrap().unwrap().seat;
-        let found = join::joined_seats(&store, &self.node(), &[seat].into()).unwrap();
+        let found = join::joined_seats(&store, self.node().this(), &[seat].into()).unwrap();
 
         (found, seat)
     }

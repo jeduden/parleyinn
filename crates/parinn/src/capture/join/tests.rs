@@ -61,7 +61,7 @@ impl Served {
     }
 
     fn joined(&self) -> Vec<JoinedSeat> {
-        joined_seats(&self.store(), &self.node(), &[self.seat].into()).unwrap()
+        joined_seats(&self.store(), self.node().this(), &[self.seat].into()).unwrap()
     }
 
     fn execute(&self, sql: &str) {

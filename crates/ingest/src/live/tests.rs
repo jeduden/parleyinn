@@ -671,7 +671,7 @@ impl Asked {
         let writer = self.created.writer;
         let at = record_in(&mut self.store, writer, &act, &mut OsEntropy).unwrap();
 
-        ask_at(&self.store, &self.node, at).unwrap().unwrap()
+        ask_at(&self.store, self.node.this(), at).unwrap().unwrap()
     }
 
     fn join(&mut self, ask: &Ask) -> Result<Option<JoinedSeat>, IngestError> {
@@ -694,7 +694,7 @@ fn a_run_joins_with_a_new_seat_key_when_its_run_seat_is_held_here() {
         (a.created.room, seat)
     );
     assert_ne!(joined.writer, run, "a seat key of its own (LANE-23)");
-    let found = joined_seats(&a.store, &a.node, &[seat].into()).unwrap();
+    let found = joined_seats(&a.store, a.node.this(), &[seat].into()).unwrap();
     assert_eq!(found, [joined]);
     assert_eq!(a.seats.runs().len(), 1, "it still holds one run");
     let rows = a.store.ingested_runs().unwrap();
@@ -710,7 +710,7 @@ fn a_run_joins_a_room_once_however_often_it_is_asked() {
 
     assert_eq!(a.join(&second).unwrap(), None);
     assert_eq!(a.join(&first).unwrap(), None);
-    let found = joined_seats(&a.store, &a.node, &[seat].into()).unwrap();
+    let found = joined_seats(&a.store, a.node.this(), &[seat].into()).unwrap();
     assert_eq!(found.len(), 1);
 }
 

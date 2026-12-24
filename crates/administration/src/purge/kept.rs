@@ -11,13 +11,12 @@
 use std::collections::BTreeMap;
 
 use record::event::{EventKind, Provenance};
-use record::id::{Address, Seq, WriterId};
+use record::id::{Address, RoomId, Seq, WriterId};
 use serde_json::{Map, Value, json};
 use store::{Store, Stored};
 
 use super::Tombstone;
 use crate::AdminError;
-use crate::node::Node;
 use crate::quarantine;
 
 /// The kinds of act a tombstone keeps the structural fields of.
@@ -171,13 +170,13 @@ pub fn acts(
 }
 
 /// The content of the principal act at `address`, a purged one holding
-/// what the tombstones of `node`'s personal room keep of it; none when no
-/// principal act is there.
+/// what the tombstones in the device seats of `room`, the node's personal
+/// room, keep of it; none when no principal act is there.
 ///
 /// # Errors
 ///
 /// Fails when the store does.
-pub fn act(store: &Store, node: &Node, address: Address) -> Result<Option<Value>, AdminError> {
+pub fn act(store: &Store, room: RoomId, address: Address) -> Result<Option<Value>, AdminError> {
     let Some(stored) = store.event(address)? else {
         return Ok(None);
     };
@@ -187,7 +186,7 @@ pub fn act(store: &Store, node: &Node, address: Address) -> Result<Option<Value>
     if stored.content.is_some() {
         return Ok(stored.content);
     }
-    let devices = quarantine::device_writers(store, node.personal_room())?;
+    let devices = quarantine::device_writers(store, room)?;
 
     Ok(kept_acts(store, &devices)?.remove(&address))
 }

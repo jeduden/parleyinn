@@ -69,6 +69,28 @@ pub struct Node {
     change: Option<IdentityChange>,
 }
 
+/// This node as what reads its record needs it: the public half of its
+/// device key, which tells the seats it certified, and its personal room.
+/// It holds no secret, so what reads with it can sign nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ThisNode {
+    pub device_key: PublicKey,
+    pub personal_room: RoomId,
+}
+
+impl ThisNode {
+    /// Whether this node's device key certified `seat` as a seat of
+    /// `kind`, no ingest seat, and its certificate checks and names that
+    /// very seat.
+    pub(crate) fn certified(&self, seat: &StoredSeat, kind: SeatKind) -> bool {
+        SeatCertificate::from_value(&seat.certificate)
+            .ok()
+            .filter(|c| c.seat_kind == kind && !c.ingest_seat)
+            .filter(|c| c.certifying_key == self.device_key)
+            .is_some_and(|c| c.check().is_ok() && seat_record(&c) == *seat)
+    }
+}
+
 impl Node {
     /// The node in `home`, its keys in the home's key store: started for
     /// the first time when the home holds no device key and the store no
@@ -187,6 +209,15 @@ impl Node {
         self.room
     }
 
+    /// This node, for what only reads its record.
+    #[must_use]
+    pub fn this(&self) -> ThisNode {
+        ThisNode {
+            device_key: self.device.public(),
+            personal_room: self.room,
+        }
+    }
+
     /// The node identity change this start recorded, if it recorded one.
     #[must_use]
     pub fn identity_change(&self) -> Option<IdentityChange> {
@@ -286,25 +317,15 @@ impl Node {
     ///
     /// Fails when the store does.
     pub fn device_seats(&self, store: &Store) -> Result<Vec<(RoomId, WriterId)>, AdminError> {
+        let this = self.this();
         let mut seats = vec![(self.room, self.device_writer)];
         for seat in store.seats()? {
-            if self.certified(&seat, SeatKind::Device) && seat.room != self.room {
+            if this.certified(&seat, SeatKind::Device) && seat.room != self.room {
                 seats.push((seat.room, seat.writer));
             }
         }
 
         Ok(seats)
-    }
-
-    /// Whether this node's device key certified `seat` as a seat of
-    /// `kind`, no ingest seat, and its certificate checks and names that
-    /// very seat.
-    pub(crate) fn certified(&self, seat: &StoredSeat, kind: SeatKind) -> bool {
-        SeatCertificate::from_value(&seat.certificate)
-            .ok()
-            .filter(|c| c.seat_kind == kind && !c.ingest_seat)
-            .filter(|c| c.certifying_key == self.device.public())
-            .is_some_and(|c| c.check().is_ok() && seat_record(&c) == *seat)
     }
 
     /// Records the seat `cert` certifies, and its certificate record in

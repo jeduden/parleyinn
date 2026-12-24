@@ -140,6 +140,31 @@ fn a_later_start_finds_the_same_node() {
 }
 
 #[test]
+fn what_only_reads_the_record_tells_this_nodes_seats_without_its_secret_key() {
+    let dir = TempDir::new().unwrap();
+    let home = home(&dir);
+    let mut store = Store::open(&home.store()).unwrap();
+    let node = Node::open(&home, &mut store, &mut OsEntropy).unwrap();
+    let key = SeatKey::mint(&mut OsEntropy).unwrap();
+    let run = node
+        .certify_run_seat(&mut store, &key, &mut OsEntropy)
+        .unwrap();
+    let device = store.seat(node.device_writer()).unwrap().unwrap();
+
+    let this = node.this();
+
+    assert_eq!(this.device_key, node.device().public());
+    assert_eq!(this.personal_room, node.personal_room());
+    assert!(this.certified(&device, SeatKind::Device) && this.certified(&run, SeatKind::Run));
+    assert!(!this.certified(&run, SeatKind::Device));
+    let other = ThisNode {
+        device_key: DeviceKey::mint(&mut OsEntropy).unwrap().public(),
+        ..this
+    };
+    assert!(!other.certified(&run, SeatKind::Run));
+}
+
+#[test]
 fn a_device_key_without_its_device_seat_is_refused() {
     let dir = TempDir::new().unwrap();
     let home = home(&dir);

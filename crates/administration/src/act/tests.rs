@@ -281,7 +281,9 @@ fn a_run_that_joined_a_room_leaves_its_risks_open_once() {
         personal_room_seat: run.seat,
     };
     let address = record_in(&mut s.store, created.writer, &act, &mut OsEntropy).unwrap();
-    let ask = join::ask_at(&s.store, &s.node, address).unwrap().unwrap();
+    let ask = join::ask_at(&s.store, s.node.this(), address)
+        .unwrap()
+        .unwrap();
     let writer = run.writer;
     join::record(&mut s.store, &s.node, &key(), writer, &ask, &mut OsEntropy).unwrap();
 

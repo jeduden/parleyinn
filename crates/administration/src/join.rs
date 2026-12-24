@@ -23,7 +23,7 @@ use serde_json::{Value, json};
 use store::{Store, StoredSeat};
 
 use crate::AdminError;
-use crate::node::{Node, certificate_record, new_event, seat_record};
+use crate::node::{Node, ThisNode, certificate_record, new_event, seat_record};
 use crate::purge::kept;
 
 /// The act that asks for a run to join a room.
@@ -106,21 +106,29 @@ impl JoinedSeat {
     }
 }
 
+/// Whether `seat` is this node's device seat in a room a run can join.
+/// Every run has a seat in the personal room from its first event, so no
+/// ask names that one.
+fn takes_asks(node: ThisNode, seat: &StoredSeat) -> bool {
+    seat.room != node.personal_room && node.certified(seat, SeatKind::Device)
+}
+
 /// The ask the record holds at `address`, a purged one included: none
 /// when no ask is there, or when its writer is not the one of a device
 /// seat this node holds in the room it names, so no act of this node's
-/// principal.
+/// principal. An ask to join the personal room is none either.
 ///
 /// # Errors
 ///
 /// Fails when the store does.
-pub fn ask_at(store: &Store, node: &Node, address: Address) -> Result<Option<Ask>, AdminError> {
+pub fn ask_at(store: &Store, node: ThisNode, address: Address) -> Result<Option<Ask>, AdminError> {
     let Some(seat) = store.seat(address.writer)? else {
         return Ok(None);
     };
-    let ask = kept::act(store, node, address)?.and_then(|content| Ask::read(address, &content));
+    let act = kept::act(store, node.personal_room, address)?;
+    let ask = act.and_then(|content| Ask::read(address, &content));
 
-    Ok(ask.filter(|ask| ask.room == seat.room && node.certified(&seat, SeatKind::Device)))
+    Ok(ask.filter(|ask| ask.room == seat.room && takes_asks(node, &seat)))
 }
 
 /// Whether this node's principal asked for the run whose run seat in the
@@ -132,12 +140,16 @@ pub fn ask_at(store: &Store, node: &Node, address: Address) -> Result<Option<Ask
 /// Fails when the store does.
 pub fn is_asked(
     store: &Store,
-    node: &Node,
+    node: ThisNode,
     room: RoomId,
     seat: SeatId,
 ) -> Result<bool, AdminError> {
-    let held = node.device_seats(store)?;
-    let Some((_, writer)) = held.into_iter().find(|(r, _)| *r == room) else {
+    let seats = store.seats()?;
+    let device = seats
+        .iter()
+        .find(|s| s.room == room && takes_asks(node, s))
+        .map(|s| s.writer);
+    let Some(writer) = device else {
         return Ok(false);
     };
     let acts = store.contents(writer, EventKind::PrincipalAct)?;
@@ -148,7 +160,7 @@ pub fn is_asked(
         .any(|ask| (ask.room, ask.personal_room_seat) == (room, seat)))
 }
 
-/// The seats in `node`'s personal room of the writers `writers`: a run's
+/// The seats in this node's personal room of the writers `writers`: a run's
 /// own there, one for each MCP server that recorded it.
 ///
 /// # Errors
@@ -156,14 +168,14 @@ pub fn is_asked(
 /// Fails when the store does.
 pub fn personal_room_seats(
     store: &Store,
-    node: &Node,
+    node: ThisNode,
     writers: &[WriterId],
 ) -> Result<BTreeSet<SeatId>, AdminError> {
     let mut found = BTreeSet::new();
     for writer in writers {
         let seat = store.seat(*writer)?;
         found.extend(
-            seat.filter(|s| s.room == node.personal_room())
+            seat.filter(|s| s.room == node.personal_room)
                 .map(|s| s.seat),
         );
     }
@@ -181,14 +193,14 @@ pub fn personal_room_seats(
 /// Fails when the store does.
 pub fn joined_seats(
     store: &Store,
-    node: &Node,
+    node: ThisNode,
     seats: &BTreeSet<SeatId>,
 ) -> Result<Vec<JoinedSeat>, AdminError> {
     if seats.is_empty() {
         return Ok(Vec::new());
     }
     let mut found = Vec::new();
-    for (seat, content) in store.joined_seats(Some(node.personal_room()))? {
+    for (seat, content) in store.joined_seats(Some(node.personal_room))? {
         let Some(joined) = content.and_then(|c| JoinedSeat::read(&seat, &c)) else {
             continue;
         };

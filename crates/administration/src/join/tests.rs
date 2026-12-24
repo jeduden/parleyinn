@@ -61,12 +61,14 @@ impl Fixture {
     fn ask(&mut self) -> Ask {
         let address = self.ask_in(self.created.writer, self.created.room, self.run.seat);
 
-        ask_at(&self.store, &self.node, address).unwrap().unwrap()
+        ask_at(&self.store, self.node.this(), address)
+            .unwrap()
+            .unwrap()
     }
 
     /// The seats the run joined with.
     fn joined(&self) -> Vec<JoinedSeat> {
-        joined_seats(&self.store, &self.node, &[self.run.seat].into()).unwrap()
+        joined_seats(&self.store, self.node.this(), &[self.run.seat].into()).unwrap()
     }
 
     /// Records a seat under `cert` whose writer begins with a join of
@@ -182,13 +184,13 @@ fn a_runs_joined_seats_derive_from_the_record_alone() {
     let other = SeatId::derive(&f.created.room, &[7; 32]);
     let of = |seats: &[SeatId]| {
         let seats = seats.iter().copied().collect();
-        joined_seats(&f.store, &f.node, &seats).unwrap()
+        joined_seats(&f.store, f.node.this(), &seats).unwrap()
     };
     assert_eq!(of(&[other]), []);
     assert_eq!(of(&[]), []);
     assert_eq!(of(&[other, f.run.seat]), [joined]);
     let again = Node::find(&f.home, &f.store).unwrap();
-    let found = joined_seats(&f.store, &again, &[f.run.seat].into()).unwrap();
+    let found = joined_seats(&f.store, again.this(), &[f.run.seat].into()).unwrap();
     assert_eq!(found, [joined], "a later start derives the same");
 }
 
@@ -353,7 +355,7 @@ fn an_ask_stands_once_a_purge_erased_it() {
 fn the_asks_for_a_run_seat_are_those_in_the_rooms_device_seat_naming_both() {
     let mut f = fixture();
     let (room, seat) = (f.created.room, f.run.seat);
-    let asked = |f: &Fixture, room| is_asked(&f.store, &f.node, room, seat).unwrap();
+    let asked = |f: &Fixture, room| is_asked(&f.store, f.node.this(), room, seat).unwrap();
     assert!(!asked(&f, room));
     let stranger = SeatId::derive(&room, &[7; 32]);
     f.ask_in(f.created.writer, room, stranger);
@@ -368,6 +370,17 @@ fn the_asks_for_a_run_seat_are_those_in_the_rooms_device_seat_naming_both() {
 }
 
 #[test]
+fn an_ask_to_join_the_personal_room_is_none_as_every_run_has_a_seat_there() {
+    let mut f = fixture();
+    let (personal, seat) = (f.node.personal_room(), f.run.seat);
+
+    let address = f.ask_in(f.node.device_writer(), personal, seat);
+
+    assert_eq!(ask_at(&f.store, f.node.this(), address).unwrap(), None);
+    assert!(!is_asked(&f.store, f.node.this(), personal, seat).unwrap());
+}
+
+#[test]
 fn the_personal_room_seats_of_writers_are_their_own_there() {
     let mut f = fixture();
     let ask = f.ask();
@@ -375,7 +388,7 @@ fn the_personal_room_seats_of_writers_are_their_own_there() {
     let run = f.run.writer;
     let joined = record(&mut f.store, &f.node, &key, run, &ask, &mut OsEntropy).unwrap();
     let nobody = WriterId::derive(&[9; 32]);
-    let of = |writers: &[WriterId]| personal_room_seats(&f.store, &f.node, writers).unwrap();
+    let of = |writers: &[WriterId]| personal_room_seats(&f.store, f.node.this(), writers).unwrap();
 
     assert_eq!(of(&[run]), [f.run.seat].into());
     assert!(of(&[nobody, joined.writer]).is_empty());

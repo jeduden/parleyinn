@@ -125,7 +125,8 @@ impl Running {
     /// Joins the run the ask at `address` names, unless that is no act of
     /// this node's principal in the room, which is refused.
     fn take_up(&mut self, store: &mut Store, node: &Node, address: Address) -> Result<(), String> {
-        let Some(ask) = join::ask_at(store, node, address).map_err(|e| e.to_string())? else {
+        let Some(ask) = join::ask_at(store, node.this(), address).map_err(|e| e.to_string())?
+        else {
             self.audit(&REFUSED);
             return Ok(());
         };
