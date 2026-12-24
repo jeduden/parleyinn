@@ -268,6 +268,29 @@ fn a_file_has_its_digest_and_a_folder_has_none() {
 }
 
 #[test]
+fn a_file_has_its_size_where_the_report_holds_no_digest_of_it() {
+    let tree = Tree::new();
+    let (stated, read) = (tree.write("w/stated", "abc"), tree.write("w/read", "x"));
+    let (started, folder) = (tree.write("w/started", "x"), tree.at("w"));
+    let there = Some(true);
+    let mut accesses = names(&[
+        (&stated, there),
+        (&read, there),
+        (&started, there),
+        (&folder, there),
+    ]);
+    accesses.opened.insert(read.clone());
+    accesses.programs.insert(started.clone());
+
+    let report = tree.inspect(accesses);
+
+    assert_eq!(report.names[&stated].size, Some(3));
+    for name in [&read, &started, &folder] {
+        assert_eq!(report.names[name].size, None, "{name}");
+    }
+}
+
+#[test]
 fn a_read_of_another_checkout_is_refused() {
     let tree = Tree::new();
     fs::create_dir_all(tree.at("other/.git")).unwrap();

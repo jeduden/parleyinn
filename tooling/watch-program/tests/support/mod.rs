@@ -234,6 +234,10 @@ impl Watched {
             .unwrap_or("unnamed")
     }
 
+    pub fn size(&self, name: &str) -> Option<u64> {
+        self.report["names"][self.full(name)]["size"].as_u64()
+    }
+
     pub fn target(&self, name: &str) -> &str {
         self.report["names"][self.full(name)]["target"]
             .as_str()

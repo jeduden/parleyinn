@@ -109,6 +109,7 @@ fn absent() -> Found {
     Found {
         kind: Kind::Absent,
         mode: None,
+        size: None,
         target: None,
     }
 }
@@ -130,6 +131,7 @@ fn found(meta: Option<&Metadata>) -> Found {
     Found {
         kind,
         mode: Some(meta.mode() & 0o7777),
+        size: meta.is_file().then_some(meta.len()),
         target: None,
     }
 }
@@ -331,8 +333,7 @@ impl Inspector<'_> {
         } else if volatile(&path) {
             Found {
                 kind: Kind::Other,
-                mode: None,
-                target: None,
+                ..absent()
             }
         } else if self.made(&path) {
             // What the check made was no input, but that it was
@@ -527,6 +528,17 @@ impl Inspector<'_> {
     }
 }
 
+/// Drops the size of each file whose digest the report holds, so that a
+/// change of its contents shows there alone and not in its name too.
+fn leave_to_digests(report: &mut FileAccessReport) {
+    let started = report.programs.iter().map(|(path, p)| (path, &p.sha256));
+    for (path, sum) in report.opened.iter().chain(started) {
+        if let (Some(_), Some(found)) = (sum, report.names.get_mut(path)) {
+            found.size = None;
+        }
+    }
+}
+
 /// Fills `report` from what `accesses` used, for a check of `checkout`
 /// started in `start` at `since`.
 pub fn inspect(
@@ -592,6 +604,7 @@ pub fn inspect(
     for path in used.chain(&accesses.listed).chain(written) {
         inspector.shared(path);
     }
+    leave_to_digests(report);
     report.not_stored.extend(accesses.not_stored);
 }
 

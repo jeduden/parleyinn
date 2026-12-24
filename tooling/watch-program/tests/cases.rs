@@ -87,12 +87,13 @@ fn case_04_a_mapped_file_is_seen() {
 }
 
 #[test]
-fn case_05_a_file_only_stated_is_seen() {
+fn case_05_a_file_only_stated_is_seen_with_its_size() {
     let world = World::new();
     let probe = world.probe(PROBE, &[]);
     let report = world.watch(&[&probe, "statx"]);
 
     assert_eq!(report.kind("data/statx.txt"), "file", "{report:?}");
+    assert_eq!(report.size("data/statx.txt"), Some(5), "{report:?}");
 }
 
 #[test]
