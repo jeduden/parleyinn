@@ -266,13 +266,19 @@ fn doctor_fails_while_a_counter_rose_since_the_last_acknowledgement() {
     );
     let (code, out, _) = p.invoke(&["doctor", "--json"], &DEV);
     assert_eq!(code, EXIT_FAILURE);
-    assert_eq!(out, "{\"commands\":[],\"risen\":{\"hook_rejected\":2}}\n");
+    assert_eq!(
+        out,
+        "{\"commands\":[],\"recovery_key\":\"kept\",\"risen\":{\"hook_rejected\":2}}\n"
+    );
 
     p.invoke(&["counter", "ack"], &DEV);
     let (code, out, _) = p.invoke(&["doctor", "--json"], &DEV);
     assert_eq!(
         (code, out.as_str()),
-        (EXIT_OK, "{\"commands\":[],\"risen\":{}}\n")
+        (
+            EXIT_OK,
+            "{\"commands\":[],\"recovery_key\":\"kept\",\"risen\":{}}\n"
+        )
     );
 }
 
@@ -348,7 +354,7 @@ fn status_shows_the_home_the_store_the_audit_log_and_the_counters() {
         out,
         format!(
             "home: {home}\nstore: {home}/store.db ({bytes} bytes, schema version 1)\naudit log: {home}/audit (1 entries)\n\
-             counters: hook_rejected 1 (1 since acknowledged)\ndeployment mode: automation\nkeys: files only this OS user can read; an unsandboxed agent of the same OS user could read them\n{id}"
+             counters: hook_rejected 1 (1 since acknowledged)\ndeployment mode: automation\nkeys: files only this OS user can read; an unsandboxed agent of the same OS user could read them\nrecovery key: kept, as the device key's key event commits to it\n{id}"
         )
     );
     let (code, out, _) = p.invoke(&["status", "--json"], &DEV);
@@ -369,6 +375,7 @@ fn status_shows_the_home_the_store_the_audit_log_and_the_counters() {
                 "store": "file",
                 "readable_by_agents": true,
                 "where": "files only this OS user can read; an unsandboxed agent of the same OS user could read them",
+                "recovery_key": "kept",
             },
             "node_identity": identity_json(),
             "fork_detection": fork_detection_json(),
@@ -398,6 +405,7 @@ fn status_of_a_home_not_made_yet_shows_no_store() {
                 "store": "file",
                 "readable_by_agents": true,
                 "where": "files only this OS user can read; an unsandboxed agent of the same OS user could read them",
+                "recovery_key": null,
             },
             "node_identity": identity_json(),
             "fork_detection": fork_detection_json(),

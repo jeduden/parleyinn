@@ -908,6 +908,7 @@ mod purge;
 mod quarantine;
 mod rebuild;
 mod recall;
+mod recovery_key_status;
 mod refused_store;
 mod repository_identity;
 mod restore;

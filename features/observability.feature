@@ -44,6 +44,15 @@ Feature: Observability (OPS)
     When the person runs "parinn counter ack" at a terminal
     And the person runs "parinn doctor"
     Then the command exits 0
+    When the recovery key's entry in the key store holds another node's recovery key
+    And the person runs "parinn doctor"
+    Then the command exits 1
+    And "parinn status" shows the recovery key as "mismatched"
+    When the recovery key's entry in the key store is emptied
+    And the person runs "parinn counter ack" at a terminal
+    And the person runs "parinn doctor"
+    Then the command exits 1
+    And "parinn status" shows the recovery key as "missing"
 
   @OPS-04 @P1 @I6 @pending
   Scenario: the canary writes through the hook path and recalls through MCP

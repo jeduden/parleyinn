@@ -1,7 +1,7 @@
 //! The steps of SRS §5.10, observability (OPS). `@OPS-02`, `@OPS-03`
 //! and `@OPS-05` are bound: the audit log's chain across a rotation,
 //! `parinn doctor` failing while a counter rose since the counters were
-//! last acknowledged, and where the structured log's lines go. A hook a
+//! last acknowledged or the recovery key does not match, and where the structured log's lines go. A hook a
 //! step runs is the built core's `parinn hook`, confined, with the hook
 //! input on its stdin.
 
@@ -18,7 +18,8 @@ use serde_json::Value;
 
 use crate::World;
 use crate::record::{
-    HOOK_BUDGET, first_start, home, last_run, run_core, run_core_at_terminal, set_env,
+    HOOK_BUDGET, first_start, home, last_run, person_command, run_core, run_core_at_terminal,
+    set_env,
 };
 use crate::record_hooks::{session_path, session_start};
 use crate::record_transcript::{ingest, remember_counters};
@@ -188,6 +189,35 @@ fn acknowledged(w: &mut World) -> Result<(), String> {
         "parinn counter ack exited {}: {}",
         out.status,
         String::from_utf8_lossy(&out.stdout).trim()
+    ))
+}
+
+#[when(
+    regex = r"^the recovery key's entry in the key store (holds another node's recovery key|is emptied)$"
+)]
+fn recovery_key_entry(w: &mut World, holds: String) -> Result<(), String> {
+    let (keys, entry) = (home(w)?.key_store(), key::key_store::Entry::recovery());
+    keys.remove(&entry).map_err(|e| e.to_string())?;
+    if holds == "is emptied" {
+        return Ok(());
+    }
+
+    key::recovery_key::RecoveryKey::mint(&mut key::random::OsEntropy)
+        .and_then(|other| other.keep(keys.as_ref(), &entry))
+        .map_err(|e| e.to_string())
+}
+
+#[then(regex = r#"^"parinn status" shows the recovery key as "([a-z]+)"$"#)]
+fn status_shows_recovery_key(w: &mut World, state: String) -> Result<(), String> {
+    person_command(w, "status --json")?;
+    let out = last_run(w)?;
+    let status: Value = serde_json::from_slice(&out.stdout).map_err(|e| e.to_string())?;
+    let shown = &status["keys"]["recovery_key"];
+    if *shown == state.as_str() {
+        return Ok(());
+    }
+    Err(format!(
+        "status shows the recovery key as {shown}, not {state}"
     ))
 }
 

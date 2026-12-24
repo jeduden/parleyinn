@@ -412,6 +412,10 @@ rotated with chain continuation.
 
 `parinn doctor` MUST exit non-zero while any failure counter has increased since
 the node's principal last acknowledged them (`parinn counter ack`).
+It MUST also exit non-zero, whatever counters were acknowledged, and
+`parinn status` MUST show it, while a recovery key the node is to keep (PRV-17)
+is missing from its key store entry, cannot be read, or does not match the
+digest the newest key event of the node's device key commits to (PRV-12).
 
 ### OPS-04
 

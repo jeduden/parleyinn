@@ -983,6 +983,7 @@ mod part6;
 #[cfg(unix)]
 mod part7;
 mod payload_threshold;
+mod recovery_key;
 #[cfg(unix)]
 mod refused_segments;
 mod refused_stores;
