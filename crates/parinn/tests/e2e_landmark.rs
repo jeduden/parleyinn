@@ -228,8 +228,10 @@ fn a_served_harness_session_is_split_into_spans_and_each_run_s_end_closes_its_la
             main(23, 24, "subagent_end"),
             sub("abg", 1, 6, "writer_start"),
             sub("afg", 1, 2, "writer_start"),
-            // Reopened, and closed once more at the second line.
-            sub("afg", 3, 7, "after_run_end"),
+            // Reopened by the message that continues it, which names its
+            // span although a run end was recorded before it, and closed
+            // once more at the second line.
+            sub("afg", 3, 7, "tool_turn"),
         ]
     );
     assert_eq!(

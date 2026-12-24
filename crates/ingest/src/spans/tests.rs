@@ -164,6 +164,38 @@ fn a_run_end_closes_the_last_span_and_what_follows_is_a_new_one() {
 }
 
 #[test]
+fn a_turn_names_the_span_it_starts_whatever_boundary_it_falls_on() {
+    let message = |number, agent| Marks {
+        turn: Some(Turn::Tool),
+        run: Some(run(agent)),
+        ..line(number)
+    };
+    let end = RunEnd {
+        last: at(1, 2),
+        cause: Cause::HarnessSessionEnd,
+        ended_by: None,
+    };
+
+    for (boundary, first, ends) in [
+        ("after a run end", message(3, None), vec![end]),
+        ("at a new generation", message(2, None), Vec::new()),
+        ("in another run", message(3, Some("a")), Vec::new()),
+    ] {
+        let spans = derive(&[log(1, vec![line(1), line(2), first])], &ends);
+
+        let starts: Vec<_> = spans
+            .iter()
+            .map(|s| (s.from.get(), s.to.get(), s.start.as_str()))
+            .collect();
+        assert_eq!(
+            starts,
+            [(1, 2, "writer_start"), (3, 3, "tool_turn")],
+            "{boundary}"
+        );
+    }
+}
+
+#[test]
 fn a_new_generation_starts_a_span() {
     let logs = [log(1, vec![line(1), line(2), line(2), line(3)])];
 

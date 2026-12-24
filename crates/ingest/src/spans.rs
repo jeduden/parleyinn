@@ -1,8 +1,10 @@
 //! A run's spans (LMK-01), derived from the record alone (I10): in each
 //! writer, a new span starts at each turn, each compaction, each
 //! subagent start and end, each new transcript generation and after a
-//! run end. A span is open while its
-//! run has no later span and no run end names its last event. Nothing
+//! run end. What its first line itself starts names it, and only where
+//! that is nothing, the boundary it falls on: so a turn has one name
+//! whether or not a run end was recorded before it. A span is open while
+//! its run has no later span and no run end names its last event. Nothing
 //! here reads a file, a clock or randomness.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -24,7 +26,8 @@ pub struct Log {
 /// Why a span starts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Start {
-    /// The first of its run's events in its writer.
+    /// The first of its run's events in its writer, where its first line
+    /// starts nothing itself.
     Writer,
     UserTurn,
     ToolTurn,
@@ -34,8 +37,11 @@ pub enum Start {
     Compaction,
     SubagentStart,
     SubagentEnd,
+    /// The first line of a new transcript generation, where it starts
+    /// nothing itself.
     Generation,
-    /// The first event after a run end.
+    /// The first event after a run end, where the span's first line
+    /// starts nothing itself.
     AfterRunEnd,
 }
 
@@ -177,15 +183,16 @@ impl Spans {
             .line
             .zip(read.line)
             .is_some_and(|(now, last)| now <= last);
-        let start = if moved {
+        let boundary = if moved {
             Some(Start::Writer)
         } else if read.ended {
             Some(Start::AfterRunEnd)
         } else if again {
             Some(Start::Generation)
         } else {
-            self.starts(address, marks)
+            None
         };
+        let start = self.starts(address, marks).or(boundary);
         read.line = marks.line.or(read.line);
         read.ended = self.lasts.contains(&address);
         // A span with no line yet takes the start of its first.

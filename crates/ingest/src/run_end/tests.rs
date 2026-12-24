@@ -3,8 +3,9 @@ use std::collections::BTreeSet;
 use serde_json::json;
 
 use super::*;
-use crate::event_marks::{Answer, instant};
+use crate::event_marks::{Answer, Turn, instant};
 use crate::spans::tests::{log, run, writer};
+use crate::spans::{Start, derive};
 
 mod tracker;
 
@@ -219,6 +220,38 @@ fn a_continued_run_ends_at_the_line_that_ends_its_continuation() {
     assert_eq!(
         due(&done, &[]),
         [end(at(2, 2), Cause::BackgroundEnd, Some(at(1, 3)))]
+    );
+}
+
+#[test]
+fn a_continued_subagent_s_spans_are_the_same_read_live_or_late() {
+    let message = Marks {
+        turn: Some(Turn::Tool),
+        ..line(Some("a"), 4)
+    };
+    let parent = [reports(2, "c"), started(3, "m", true), ends(None, 6, "m")];
+    let child = [line(Some("a"), 1), message, line(Some("a"), 5)];
+    let read =
+        |parent: &[Marks], child: &[Marks]| [log(1, parent.to_vec()), log(2, child.to_vec())];
+    let whole = read(&parent, &child);
+    // Live, the report is read before the run goes on, so that end is
+    // recorded too; late, only the last one is.
+    let mut live = due(&read(&parent[..1], &child[..1]), &[]);
+    live.extend(due(&whole, &live));
+    let late = due(&whole, &[]);
+    assert_eq!((live.len(), late.len()), (2, 1));
+
+    let spans = derive(&whole, &late);
+
+    assert_eq!(derive(&whole, &live), spans);
+    let subagent_s: Vec<_> = spans
+        .iter()
+        .filter(|s| s.writer == writer(2))
+        .map(|s| (s.from.get(), s.to.get(), s.start, s.closed))
+        .collect();
+    assert_eq!(
+        subagent_s,
+        [(1, 1, Start::Writer, true), (2, 3, Start::ToolTurn, true)]
     );
 }
 
