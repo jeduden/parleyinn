@@ -9,6 +9,7 @@ use testkit::TempDir;
 use super::*;
 use crate::act::{Act, Class, Recorded};
 use crate::home::Home;
+use crate::purge::{Scope, Selected, carry_out, select};
 
 fn recorded(seq: u64, name: &str, content: serde_json::Value) -> Recorded {
     Recorded {
@@ -408,6 +409,25 @@ fn acts_are_read_from_this_node_s_device_seats_alone_the_personal_room_s_first()
             (created.writer, "room pin")
         ]
     );
+}
+
+/// A purge records its tombstones in this node's device seat in its
+/// personal room, whatever room it purges (ADM-07).
+#[test]
+fn a_purged_pin_of_a_created_room_is_read_from_the_personal_room_s_tombstones() {
+    let (_dir, mut store, node, created) = pins_in_two_rooms();
+    let Selected::Ready(got) = select(&store, &Scope::Room(created.room)).unwrap() else {
+        panic!("the purge of a created room was refused");
+    };
+    carry_out(&mut store, &node, &got.plans, None, &mut OsEntropy).unwrap();
+
+    let found = acts(&store, &node).unwrap();
+
+    let named: Vec<(WriterId, &str)> = found.iter().map(|a| (a.writer, &a.name[..])).collect();
+    assert_eq!(named, [(node.device_writer(), ADD), (created.writer, ADD)]);
+    let kept = &found[1].content;
+    assert_eq!(kept["room"], created.room.to_string());
+    assert_eq!(kept.get("text"), None);
 }
 
 #[test]
