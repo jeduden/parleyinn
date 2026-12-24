@@ -124,6 +124,84 @@ fn an_interdiff_round_runs_the_changed_file_carries_the_rest_and_requests_change
     assert!(mentions(&silent, "in the job summary"), "{silent:?}");
 }
 
+/// What a round gave its agents, and the outcome it wrote, that checks
+/// the settled finding on the changed file again and carries the other.
+fn told() -> Told {
+    let context = format!("context\n- `{CHANGED}:3` (blocking): x\n");
+    Told {
+        out: "round=interdiff\n".to_owned(),
+        outcome: ReviewOutcome {
+            findings: vec![Finding {
+                path: SETTLED.to_owned(),
+                line: 3,
+                severity: "nit".to_owned(),
+                body: format!("[h] settled, rejected by a stakeholder ruling: {CARRIED} x"),
+            }],
+            ..good_outcome()
+        },
+        given: BTreeMap::from([("review/context/lang-rust.md".to_owned(), context)]),
+    }
+}
+
+#[test]
+fn a_round_checks_or_carries_a_settled_finding_and_tells_no_agent_of_it() {
+    assert!(settled_problems(&told(), &told()).is_empty());
+
+    let full = Told {
+        out: "round=full\n".to_owned(),
+        ..told()
+    };
+    let got = settled_problems(&told(), &full);
+    assert!(mentions(&got, "is no interdiff round"), "{got:?}");
+
+    let silent = Told {
+        given: BTreeMap::from([(
+            "review/context/lang-rust.md".to_owned(),
+            "context\n".to_owned(),
+        )]),
+        ..told()
+    };
+    let got = settled_problems(&silent, &silent);
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert!(
+        mentions(&got, "on a changed file is not checked again"),
+        "{got:?}"
+    );
+
+    let mut blocking = told();
+    blocking.outcome.findings[0].severity = "blocking".to_owned();
+    let mut lost = told();
+    lost.outcome.findings.clear();
+    for bad in [blocking, lost] {
+        let got = settled_problems(&told(), &bad);
+        assert_eq!(got.len(), 1, "{got:?}");
+        assert!(mentions(&got, "is not carried as a nit"), "{got:?}");
+    }
+}
+
+#[test]
+fn a_round_that_gives_an_agent_anything_else_once_a_finding_is_settled_is_named() {
+    let mut said = told();
+    for text in said.given.values_mut() {
+        text.push_str("settled\n");
+    }
+    let got = settled_problems(&told(), &said);
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert!(
+        mentions(&got, "review/context/lang-rust.md is not what it is with"),
+        "{got:?}"
+    );
+
+    // One more or one less of them says it too.
+    let mut more = told();
+    more.given.insert("more".to_owned(), String::new());
+    for (open, ruled) in [(told(), more.clone()), (more, told())] {
+        let got = settled_problems(&open, &ruled);
+        assert_eq!(got.len(), 1, "{got:?}");
+        assert!(mentions(&got, "more is not what it is with"), "{got:?}");
+    }
+}
+
 #[test]
 fn a_full_round_that_follows_an_interdiff_round_runs_everything_and_reads_whole_diffs() {
     fn follow(runs: usize, out: &str, interdiff: bool, restored: bool) -> Vec<String> {

@@ -4,7 +4,7 @@
 //! runs are observed; what each observation must be is judged by the
 //! functions beside them.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -35,6 +35,12 @@ const KEPT: &str = "docs/a.md";
 /// The file the pull request drops after the first review, with a blocking
 /// finding open on it.
 const DROPPED: &str = "tests/a.rs";
+/// The file the previous review held a blocking finding on that was not
+/// changed and that a stakeholder ruling settled since.
+const SETTLED: &str = "src/b.rs";
+/// Where a review keeps the files its agents read: their diffs, their
+/// review contexts and the generalists' weighing packs.
+const GIVEN: [&str; 3] = ["review/diffs", "review/context", "review/packs"];
 /// How many agents the work directory dispatches, and how many an
 /// interdiff round of [`CHANGED`] runs.
 const ALL: usize = 5;
@@ -270,6 +276,59 @@ pub fn dropped_problems(dropped: &Dropped) -> Vec<String> {
     problems
 }
 
+/// What a round gave its agents and wrote.
+#[derive(Debug, Clone)]
+pub struct Told {
+    /// What `review-run` printed.
+    pub out: String,
+    /// The outcome it wrote.
+    pub outcome: ReviewOutcome,
+    /// What its agents were given: each diff, review context and weighing
+    /// pack, by its path, and each agent's command, by its name.
+    pub given: BTreeMap<String, String>,
+}
+
+/// What is wrong with the round `ruled`, stakeholder rulings having
+/// settled the previous review's blocking findings on [`CHANGED`] and
+/// [`SETTLED`] and left the one on [`KEPT`] open, beside `open`, the same
+/// round with no ruling: it must be an interdiff round, have the first
+/// checked again and carry the second as the nit it is, and give its
+/// agents what they get with no ruling to the byte, so none of them is
+/// told that a finding is settled (ENG-37).
+#[must_use]
+pub fn settled_problems(open: &Told, ruled: &Told) -> Vec<String> {
+    let mut problems = Vec::new();
+    if output(&ruled.out, "round") != Some("interdiff") {
+        problems.push(format!(
+            "a review with a finding open beside the settled ones is no interdiff round: {}",
+            ruled.out
+        ));
+    }
+    let again = format!("- `{CHANGED}:");
+    if !ruled.given.values().any(|text| text.contains(&again)) {
+        problems.push("a settled finding on a changed file is not checked again".to_owned());
+    }
+    let carried = ruled.outcome.findings.iter().any(|f| {
+        f.path == SETTLED && f.severity != review_gate::BLOCKING && f.body.contains(CARRIED)
+    });
+    if !carried {
+        problems.push(
+            "a settled finding on a file that did not change is not carried as a nit".to_owned(),
+        );
+    }
+    let names: BTreeSet<&String> = open.given.keys().chain(ruled.given.keys()).collect();
+    for name in names {
+        if open.given.get(name) != ruled.given.get(name) {
+            problems.push(format!(
+                "an agent is told that a finding is settled: {name} is not what it is with no \
+                 ruling"
+            ));
+        }
+    }
+
+    problems
+}
+
 /// What a review that followed an interdiff round did.
 pub struct Followed<'a> {
     /// How many agents ran in all.
@@ -378,6 +437,7 @@ fn rounds(checkout: &Checkout, workdir: &Path) -> Result<Vec<String>, String> {
     put(&cut, &kept)?;
     problems.extend(inter_round(checkout, &workdir.join("inter"), &record)?);
     problems.extend(dropped_round(checkout, &workdir.join("dropped"), &record)?);
+    problems.extend(settled_round(checkout, &workdir.join("settled"), &record)?);
     let followed = workdir.join("followed");
     problems.extend(followed_round(checkout, &followed, &record)?);
     let ruled = rule_on(&hold, &[blocking(KEPT).fid.handle()])?;
@@ -469,6 +529,56 @@ fn dropped_round(checkout: &Checkout, dir: &Path, record: &Path) -> Result<Vec<S
         outcome: &outcome,
         summary: &summary,
     }))
+}
+
+/// The interdiff round of a file changed since the first review, two of
+/// the previous review's three blocking findings settled by a stakeholder
+/// ruling each, beside the same round with no ruling.
+fn settled_round(checkout: &Checkout, dir: &Path, record: &Path) -> Result<Vec<String>, String> {
+    let open = told(checkout, &dir.join("open"), record, None)?;
+    let handles = [CHANGED, SETTLED].map(|path| blocking(path).fid.handle());
+    let rulings = rule_on(dir, &handles)?;
+    let ruled = told(checkout, &dir.join("ruled"), record, Some(&rulings))?;
+
+    Ok(settled_problems(&open, &ruled))
+}
+
+/// The round in `dir` of a file changed since the first review, given the
+/// rulings in the file `rulings`, when there is one, the previous review
+/// holding a blocking finding on that file and on two that did not change.
+fn told(
+    checkout: &Checkout,
+    dir: &Path,
+    record: &Path,
+    rulings: Option<&str>,
+) -> Result<Told, String> {
+    lay(checkout, dir, "changed")?;
+    let found = previous(dir, &[CHANGED, SETTLED, KEPT])?;
+    let host = ControlHost::default();
+    let mut extra = flags(&found, record, true);
+    extra.extend(rulings.map(|file| format!("--rulings={file}")));
+    let out = run(&host, dir, &extra)?;
+    let own = dir.display().to_string();
+    let mut given: BTreeMap<String, String> = host
+        .commands()
+        .iter()
+        .map(|c| (agent_of(c), c.args.join("\n").replace(&own, ".")))
+        .collect();
+    for rel in GIVEN {
+        let list = |e: std::io::Error| format!("list {rel}: {e}");
+        for entry in fs::read_dir(dir.join(rel)).map_err(list)? {
+            let entry = entry.map_err(list)?;
+            let name = format!("{rel}/{}", entry.file_name().display());
+            given.insert(name, read(entry.path())?);
+        }
+    }
+    let outcome = read(dir.join(review_run::OUTCOME))?;
+
+    Ok(Told {
+        out,
+        outcome: review_gate::parse_outcome(&outcome).map_err(|e| e.to_string())?,
+        given,
+    })
 }
 
 /// The interdiff round whose blocking finding was on the changed file and

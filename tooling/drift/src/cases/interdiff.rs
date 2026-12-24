@@ -173,6 +173,17 @@ fn run_cases() -> Vec<Case> {
             "carry the open finding",
         ),
         case(
+            "an interdiff round whose agents are told that a finding is settled",
+            "ENG-47",
+            Injection::replace(
+                "tooling/review-run/src/round.rs",
+                "        let found = previous.unwrap_or_default();\n",
+                "        let found = &rulings.open(previous.unwrap_or_default());\n",
+            ),
+            check(),
+            "an agent is told that a finding is settled",
+        ),
+        case(
             "an open finding on a dropped file no specialist checks, lost instead of carried",
             "ENG-47",
             Injection::replace(

@@ -9,13 +9,13 @@
 //! ruling settled (ENG-37) and the two diffs alone, dispatches only the
 //! changed files' specialists with the previous findings on them to check
 //! again, carries those on the other files marked carried, a settled one
-//! in both like the rest, says its mode in the job summary, and follows
-//! an interdiff round that leaves no open blocking finding with a full
-//! round of the head in the same run. The review gate never approves
-//! from an interdiff round and names such an approval malformed. The
-//! checks read the workflow and its scripts, and run the decision,
-//! `review-run` with a stand-in for the `claude` command line, and the
-//! gate.
+//! in both like the rest and no agent told that it is, says its mode in
+//! the job summary, and follows an interdiff round that leaves no open
+//! blocking finding with a full round of the head in the same run. The
+//! review gate never approves from an interdiff round and names such an
+//! approval malformed. The checks read the workflow and its scripts, and
+//! run the decision, `review-run` with a stand-in for the `claude`
+//! command line, and the gate.
 
 use std::collections::BTreeSet;
 
@@ -31,8 +31,8 @@ use crate::review_workflow::load;
 mod rounds;
 
 pub use rounds::{
-    Dropped, First, Followed, Inter, capped_problems, dropped_problems, first_problems,
-    followed_problems, full_problems, inter_problems, round_problems,
+    Dropped, First, Followed, Inter, Told, capped_problems, dropped_problems, first_problems,
+    followed_problems, full_problems, inter_problems, round_problems, settled_problems,
 };
 
 /// The workflow the check reads.
