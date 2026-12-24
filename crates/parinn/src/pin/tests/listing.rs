@@ -58,7 +58,7 @@ fn a_listing_names_the_version_a_pin_qualifies_by_and_shows_no_quarantined_text(
     shown("qualifying: two", Some(2), [Some("one"), Some("two")]);
     quarantine(&p, "add", &next(&at));
     shown(
-        "qualifying by version 1, version 2 quarantined: one",
+        "qualifying, restores by version 1, version 2 quarantined: one",
         Some(1),
         [Some("one"), None],
     );
@@ -71,22 +71,33 @@ fn a_listing_names_the_version_a_pin_qualifies_by_and_shows_no_quarantined_text(
 /// SEC-12: a version recorded after a cut quarantine that covers it still
 /// restores, though recall leaves it out.
 #[test]
-fn a_listing_says_a_pin_qualifies_by_a_version_recall_leaves_out() {
+fn a_listing_says_that_a_quarantined_version_still_restores() {
     let p = Process::new();
     let every_act = ["quarantine", "add", "--provenance", "operator"];
     assert_eq!(p.invoke(&every_act, &DEV).0, EXIT_OK);
     let at = added(&p, "one");
+    let shown = |version: usize, standing: &str| {
+        let (_, line, _) = p.invoke(&["pin", "list"], &DEV);
+        assert_eq!(line, format!("{at} v{version} constraint 1 {standing}\n"));
+        let pin = &listed(&p)[0];
+        assert_eq!(
+            (&pin["qualifying"], &pin["text"]),
+            (&true.into(), &().into())
+        );
+        pin["restoring_version"].clone()
+    };
 
-    let (_, line, _) = p.invoke(&["pin", "list"], &DEV);
+    let by = shown(1, "qualifying, version 1 quarantined but still restores");
+    assert_eq!(by, 1);
 
-    let standing = "qualifying, version 1 quarantined";
-    assert_eq!(line, format!("{at} v1 constraint 1 {standing}\n"));
-    let pin = &listed(&p)[0];
-    assert_eq!(
-        (&pin["qualifying"], &pin["text"]),
-        (&true.into(), &().into())
+    p.invoke(&["pin", "edit", &at, "two"], &DEV);
+    quarantine(&p, "add", &next(&at));
+    let by = shown(
+        2,
+        "qualifying, restores by version 1, version 2 quarantined, \
+         version 1 quarantined but still restores",
     );
-    assert_eq!(pin["restoring_version"], 1);
+    assert_eq!(by, 1);
 }
 
 /// VIEW-11: as a pin's, a candidate's quarantined text is not listed.

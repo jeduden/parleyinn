@@ -4,7 +4,7 @@
 //! keeps every earlier one (PIN-04). No other verb, tool or file makes or
 //! changes a pin but `parinn intent set`, for a room's intent, and an
 //! accepted configuration (I2). `pin list` names the version each pin
-//! qualifies by (PIN-10) and shows no quarantined text (VIEW-11). Where its
+//! restores by (PIN-10) and shows no quarantined text (VIEW-11). Where its
 //! output is not a terminal it is a recall tool: it writes the events
 //! holding each pin's newest version and the pin candidates inside the
 //! envelope and records the recall (OWN-12, RCL-07).
@@ -637,27 +637,41 @@ impl Listed {
     }
 
     /// The line of `pin`: its address, its newest version, pin type and
-    /// pin priority, by which version it qualifies when not by the newest,
-    /// whether the newest is quarantined, and the text of the version it
-    /// qualifies by, or of the newest when by none.
+    /// pin priority, how it stands, and the text of the version it restores
+    /// by, or of the newest when by none.
     fn pin_line(&self, pin: &Pin) -> String {
-        let (address, newest) = (Address::new(pin.writer, pin.seq), pin.version());
         let restoring = self.pins.restoring(pin);
-        let standing = match restoring.map(Pin::version) {
-            Some(by) if by < newest => format!("qualifying by version {by}"),
-            Some(_) => "qualifying".to_owned(),
-            None => "not restoring".to_owned(),
-        };
-        let quarantined = self.text_of(pin).map_or_else(
-            || format!(", version {newest} quarantined"),
-            |_| String::new(),
-        );
         let text = self
             .text_of(restoring.unwrap_or(pin))
             .map_or_else(String::new, |text| format!(": {text}"));
+        let (address, version) = (Address::new(pin.writer, pin.seq), pin.version());
         let (kind, priority) = (&pin.pin_type, pin.priority);
+        let standing = self.standing(pin, restoring);
 
-        format!("{address} v{newest} {kind} {priority} {standing}{quarantined}{text}")
+        format!("{address} v{version} {kind} {priority} {standing}{text}")
+    }
+
+    /// How `pin` stands: whether it qualifies, by which version when not by
+    /// its newest, and which of the two is quarantined. The version it
+    /// restores by, `restoring`, can be: a cut quarantine leaves it in the
+    /// restore block (SEC-12).
+    fn standing(&self, pin: &Pin, restoring: Option<&Pin>) -> String {
+        let quarantined = |p: &Pin| self.text_of(p).is_none();
+        let (newest, by) = (pin.version(), restoring.map(Pin::version));
+        let whether = by.map_or("not restoring", |_| "qualifying");
+        let mut said = vec![whether.to_owned()];
+        if let Some(by) = by.filter(|by| *by < newest) {
+            said.push(format!("restores by version {by}"));
+        }
+        if by != Some(newest) && quarantined(pin) {
+            said.push(format!("version {newest} quarantined"));
+        }
+        if let Some(by) = restoring.filter(|by| quarantined(by)) {
+            let version = by.version();
+            said.push(format!("version {version} quarantined but still restores"));
+        }
+
+        said.join(", ")
     }
 
     fn pin_value(&self, pin: &Pin) -> serde_json::Value {
