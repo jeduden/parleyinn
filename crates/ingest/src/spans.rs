@@ -191,9 +191,10 @@ impl Spans {
             .line
             .zip(read.line)
             .is_some_and(|(now, last)| now <= last);
+        let ended = read.ended;
         let boundary = if moved {
             Some(Start::Writer)
-        } else if read.ended {
+        } else if ended {
             Some(Start::AfterRunEnd)
         } else if again {
             Some(Start::Generation)
@@ -204,10 +205,11 @@ impl Spans {
         read.line = marks.line.or(read.line);
         read.reached = read.reached.max(marks.line.unwrap_or(0));
         read.ended = self.lasts.contains(&address);
-        // A span with no line yet takes the start of its first.
+        // A span with no line yet takes the start of its first, unless a
+        // run end closed it.
         let split = match (&mut read.open, start) {
             (None, _) => true,
-            (Some(o), Some(_)) if o.lined || moved => true,
+            (Some(o), Some(_)) if o.lined || moved || ended => true,
             (Some(o), Some(start)) => {
                 o.span.start = start;
                 false

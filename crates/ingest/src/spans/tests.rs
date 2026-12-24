@@ -31,6 +31,14 @@ fn typed(number: u64) -> Marks {
     }
 }
 
+/// A start (`true`) or end observation of the harness session.
+fn observed(start: bool) -> Marks {
+    Marks {
+        harness_session_observed: Some(start),
+        ..Marks::default()
+    }
+}
+
 pub(crate) fn log(n: u8, marks: Vec<Marks>) -> Log {
     Log {
         writer: writer(n),
@@ -59,13 +67,9 @@ fn a_span_starts_at_each_turn_and_compaction_and_the_last_stays_open() {
         compaction: true,
         ..line(4)
     };
-    let observed = Marks {
-        harness_session_observed: Some(true),
-        ..Marks::default()
-    };
     let logs = [log(
         1,
-        vec![observed, typed(1), line(2), tool, compaction, line(5)],
+        vec![observed(true), typed(1), line(2), tool, compaction, line(5)],
     )];
 
     let spans = derive(&logs, &[]);
@@ -167,6 +171,46 @@ fn a_run_end_closes_the_last_span_and_what_follows_is_a_new_one() {
 }
 
 #[test]
+fn a_run_end_closes_a_span_of_hook_observations_alone() {
+    // Its harness session ends and resumes twice with no line in between,
+    // under one MCP server, so in one run seat.
+    let (start, end) = (observed(true), observed(false));
+    let idle = vec![line(1), end.clone(), start.clone(), end, start];
+    let went_on = [idle.clone(), vec![typed(2)]].concat();
+    let ends = [2, 4].map(|seq| RunEnd {
+        last: at(1, seq),
+        cause: Cause::HarnessSessionEnd,
+        ended_by: None,
+    });
+
+    for (events, last) in [
+        (idle, (5, 5, "after_run_end", false)),
+        (went_on, (5, 6, "user_turn", false)),
+    ] {
+        assert_eq!(
+            shape(&derive(&[log(1, events)], &ends)),
+            [
+                (1, 2, "writer_start", true),
+                (3, 4, "after_run_end", true),
+                last,
+            ]
+        );
+    }
+}
+
+#[test]
+fn a_new_writer_s_leading_hook_observations_join_the_span_of_its_first_line() {
+    let resumed = vec![observed(true), observed(false), observed(true), typed(2)];
+
+    let spans = derive(&[log(1, vec![line(1)]), log(2, resumed)], &[]);
+
+    assert_eq!(
+        shape(&spans),
+        [(1, 1, "writer_start", true), (1, 4, "user_turn", false)]
+    );
+}
+
+#[test]
 fn a_turn_names_the_span_it_starts_whatever_boundary_it_falls_on() {
     let message = |number, agent| Marks {
         turn: Some(Turn::Tool),
@@ -228,10 +272,6 @@ fn a_line_number_that_goes_back_starts_a_generation() {
 
 #[test]
 fn a_writer_s_spans_keep_the_order_of_its_events_so_its_latest_is_the_open_one() {
-    let observed = |start| Marks {
-        harness_session_observed: Some(start),
-        ..Marks::default()
-    };
     let end = RunEnd {
         last: at(1, 4),
         cause: Cause::HarnessSessionEnd,
