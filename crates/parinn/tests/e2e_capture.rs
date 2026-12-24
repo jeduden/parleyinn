@@ -1,7 +1,8 @@
 //! Capture off, end to end (ADM-02): `parinn uninstall` at a terminal
 //! stops the capture of a harness session already running, where nothing
 //! in the harness's settings registers ParleyInn, as after a plugin
-//! install, and `parinn capture on` resumes it. The built core runs in an
+//! install. `parinn capture on` resumes it, and once its MCP server
+//! stopped `parinn ingest` reads what it left. The built core runs in an
 //! isolated home, every start confined to its boundary (ENG-12): the hook
 //! handlers and the MCP server below the stand-in harness, the person's
 //! commands at a terminal.
@@ -53,6 +54,47 @@ fn person(home: &Path, args: &[&str]) -> String {
     shown
 }
 
+/// What `parinn status` says of `home`.
+#[track_caller]
+fn status(home: &Path) -> Value {
+    serde_json::from_str(&person(home, &["status", "--json"])).unwrap()
+}
+
+/// What `parinn verify` exits with in `home`, and says on stderr.
+#[track_caller]
+fn verify(home: &Path) -> (Option<i32>, String) {
+    let out = core()
+        .run(Path::new(CORE), &["verify"], home)
+        .unwrap_or_else(|e| panic!("{e}"));
+
+    (out.status.code(), String::from_utf8(out.stderr).unwrap())
+}
+
+fn store(home: &Path) -> Store {
+    Store::open(&home.join(".parinn/store.db")).unwrap()
+}
+
+/// The number and address of each line of `transcript` the record in
+/// `home` holds.
+fn recorded(home: &Path, transcript: &Path) -> Vec<(u64, Address)> {
+    let store = store(home);
+    let path = fs::canonicalize(transcript).unwrap();
+    let generations = store.generations(path.to_str().unwrap()).unwrap();
+
+    generations
+        .iter()
+        .flat_map(|generation| store.placed(generation.id).unwrap())
+        .map(|placed| (placed.place.line, placed.address))
+        .collect()
+}
+
+/// The number of each of those lines, in line order.
+fn recorded_lines(home: &Path, transcript: &Path) -> Vec<u64> {
+    let recorded = recorded(home, transcript);
+
+    recorded.into_iter().map(|(line, _)| line).collect()
+}
+
 /// What capture recorded so far: the last event of each run seat's log,
 /// and how many hook observations and prompt commitments the store holds,
 /// and how many observations wait beside it.
@@ -91,6 +133,27 @@ impl Session {
         session.wait_for_lines(lines);
 
         session
+    }
+
+    /// Turns capture off, as the person does, and waits until its MCP
+    /// server serves no run; what `parinn uninstall` showed. Its recorded
+    /// run leaves the residual risks open, so turning capture off needs
+    /// them accepted (OWN-22).
+    #[track_caller]
+    fn turn_capture_off(&mut self) -> String {
+        person(self.home.path(), &["risk-acceptance", "record"]);
+        let shown = person(self.home.path(), &["uninstall"]);
+        self.wait_for_binding("not_held");
+
+        shown
+    }
+
+    /// Ends it, its MCP server stopped by itself; its home and transcript.
+    #[track_caller]
+    fn stop(self) -> (TempDir, PathBuf) {
+        self.harness.stop().unwrap();
+
+        (self.home, self.transcript)
     }
 
     /// The input of its hook `name`: the common fields and `fields`.
@@ -167,26 +230,14 @@ impl Session {
         .unwrap();
     }
 
-    fn store(&self) -> Store {
-        Store::open(&self.home.path().join(".parinn/store.db")).unwrap()
-    }
-
     /// The number and address of each line of its transcript the record
     /// holds.
     fn recorded(&self) -> Vec<(u64, Address)> {
-        let store = self.store();
-        let path = fs::canonicalize(&self.transcript).unwrap();
-        let generations = store.generations(path.to_str().unwrap()).unwrap();
-
-        generations
-            .iter()
-            .flat_map(|generation| store.placed(generation.id).unwrap())
-            .map(|placed| (placed.place.line, placed.address))
-            .collect()
+        recorded(self.home.path(), &self.transcript)
     }
 
     fn captured(&self) -> Captured {
-        let store = self.store();
+        let store = store(self.home.path());
         let runs = store
             .seats()
             .unwrap()
@@ -216,13 +267,9 @@ fn uninstall_stops_a_running_harness_session_s_capture_until_capture_is_on_again
     person(home.path(), &["pin", "add", "--type", "constraint", PIN]);
     let mut session = Session::start(home, 2);
     let first = session.recorded()[0].1;
-    // Its recorded run leaves the residual risks open, so turning capture
-    // off needs them accepted (OWN-22).
-    person(session.home.path(), &["risk-acceptance", "record"]);
 
-    let shown = person(session.home.path(), &["uninstall"]);
+    let shown = session.turn_capture_off();
     assert!(shown.starts_with("turning capture off: "), "{shown}");
-    session.wait_for_binding("not_held");
 
     let before = session.captured();
     append_lines(&session.transcript, 2).unwrap();
@@ -246,16 +293,42 @@ fn uninstall_stops_a_running_harness_session_s_capture_until_capture_is_on_again
             .is_some_and(|line| line.contains("line 1")),
         "{recalled}"
     );
-    let status = person(session.home.path(), &["status", "--json"]);
-    let status: Value = serde_json::from_str(&status).unwrap();
-    assert_eq!(status["capture"], "off");
+    assert_eq!(status(session.home.path())["capture"], "off");
 
     person(session.home.path(), &["capture", "on"]);
     session.wait_for_lines(4);
     session.wait_for_binding("held");
-    let lines: Vec<u64> = session.recorded().iter().map(|(line, _)| *line).collect();
+    let (home, transcript) = session.stop();
+    let lines = recorded_lines(home.path(), &transcript);
     assert_eq!(lines, [1, 2, 3, 4], "each line once");
-    let Session { home, harness, .. } = session;
-    harness.stop().unwrap();
-    person(home.path(), &["verify"]);
+    assert_eq!(verify(home.path()), (Some(0), String::new()));
+}
+
+/// REC-13, ADM-09: once its MCP server stopped, nothing is left to read the
+/// lines a harness session wrote while capture was off, so `parinn verify`
+/// names their transcript, until the person has `parinn ingest` read them,
+/// which capture off does not stop.
+#[test]
+fn lines_written_while_capture_is_off_stay_out_of_the_record_until_parinn_ingest() {
+    let mut session = Session::start(TempDir::new().unwrap(), 2);
+    session.turn_capture_off();
+    append_lines(&session.transcript, 2).unwrap();
+
+    let (dir, transcript) = session.stop();
+
+    let home = dir.path();
+    assert_eq!(recorded_lines(home, &transcript), [1, 2]);
+    let left = |status: &Value| status["counters"]["ingest_remainder_left"]["total"].clone();
+    assert_eq!(left(&status(home)), 1);
+    let (code, said) = verify(home);
+    assert_eq!(code, Some(3), "{said}");
+    let short = format!("{SESSION}.jsonl holds lines the record lacks");
+    assert!(said.contains(&short), "{said}");
+
+    person(home, &["ingest", "--path", transcript.to_str().unwrap()]);
+    assert_eq!(recorded_lines(home, &transcript), [1, 2, 3, 4]);
+    assert_eq!(verify(home), (Some(0), String::new()));
+    let status = status(home);
+    assert_eq!(status["capture"], "off");
+    assert_eq!(left(&status), 1, "counted once");
 }
