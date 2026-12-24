@@ -19,6 +19,7 @@ mod review_findings;
 mod review_logs;
 mod review_reports;
 mod review_stability;
+mod rulings;
 mod spend;
 mod unformed;
 mod usage;
@@ -207,6 +208,7 @@ fn late_cases() -> Vec<Case> {
         weighings::cases(),
         unformed::cases(),
         changelog_cases(),
+        rulings::review_ruling_cases(),
     ]
     .concat()
 }

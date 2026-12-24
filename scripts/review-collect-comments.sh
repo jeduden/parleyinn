@@ -11,6 +11,12 @@
 # line carries (scripts/review-post.sh); no earlier review, or one that
 # lists none, means it consents to nothing.
 #
+# By the same rule it keeps the stakeholder's rulings on findings
+# (ENG-37), the comments that start with `ruling:`, in rulings.json under
+# the runner's temporary directory, outside the trees the agents read,
+# with how many others start so and are not the stakeholder's (I6).
+# `review-run` alone reads what they say.
+#
 # Run by .github/workflows/review.yml, which hands it its values in
 # the environment; it takes the shell's default, no pipefail.
 set -e
@@ -26,18 +32,26 @@ comments=$(gh api --paginate "repos/$REPO/issues/$PULL/comments" \
 reviews=$(gh api --paginate "repos/$REPO/pulls/$PULL/reviews" \
   --jq '.[] | select(.user.login == "jeduden-review-agent[bot]")
     | {at: .submitted_at, body}')
+# Whether a comment is one a CODEOWNERS owner made and left as it was.
+counts='def counts: select(.author as $a | $owners | index($a))
+    | select(.app | not)
+    | select(.at == .updated);'
+jq -n --argjson owners "$owners" \
+  --slurpfile comments <(printf '%s\n' "$comments") "$counts"'
+  [ $comments[] | select(.body // "" | test("^\\s*ruling:"; "i")) ] as $all
+    | [ $all[] | counts | { at, body } ] as $kept
+    | { comments: $kept, refused: (($all | length) - ($kept | length)) }' \
+  > "$RUNNER_TEMP/rulings.json"
 jq -n --argjson owners "$owners" \
   --slurpfile comments <(printf '%s\n' "$comments") \
-  --slurpfile reviews <(printf '%s\n' "$reviews") '
+  --slurpfile reviews <(printf '%s\n' "$reviews") "$counts"'
   # The digests a review lists on its last line, or none.
   def listed: (.body // "" | gsub("\r"; "") | split("\n")
       | map(select(test("\\S"))) | last // "")
     | (capture("^<!-- consent-digests: (?<json>\\{.*\\}) -->$") // null)
     | if . == null then {} else .json | fromjson end;
   [ $comments[]
-    | select(.author as $a | $owners | index($a))
-    | select(.app | not)
-    | select(.at == .updated)
+    | counts
     | select((.body // "" | gsub("^\\s+|\\s+$"; "")) == "/consent")
     | . as $c
     | { author, at,

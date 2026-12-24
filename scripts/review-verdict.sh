@@ -2,14 +2,15 @@
 # After a stakeholder's comment, looks for the verdict an earlier review
 # of the same head kept, so the comment's review runs no agent (ENG-37):
 # consent is a comment, and a comment changes only what the review
-# bundle's deterministic findings say, which this run states again. It
-# only fetches: the earlier reviews are the runs behind the spend the
-# step before trusted (scripts/review-spend.sh), runs of main's review
-# workflow alone, newest first, and `review-run previous verdict` decides whether
-# what the newest one that kept a run id left stands for this head and
-# dispatch. A verdict that is reused is copied into review/, with a line
-# for the job's summary; anything else, a listing or a file that fails
-# included, is said in the job's summary and the agents run (I6).
+# bundle's deterministic findings say, which this run states again, and
+# the stakeholder's rulings, which it applies again. It only fetches: the
+# earlier reviews are the runs behind the spend the step before trusted
+# (scripts/review-spend.sh), runs of main's review workflow alone, newest
+# first, and `review-run previous verdict` decides whether what the
+# newest one that kept a run id left stands for this head and dispatch. A
+# verdict that is reused is copied into review/, with a line for the
+# job's summary; anything else, a listing or a file that fails included,
+# is said in the job's summary and the agents run (I6).
 #
 # Run by .github/workflows/review.yml after the earlier spend is fetched,
 # which hands it its values in the environment; it takes the shell's
@@ -46,18 +47,23 @@ for run in $trusted; do
   # A review that could not run kept no run id: an older one may have.
   [ -f "$kept/run-id.json" ] || continue
   weighed=$(cargo run --locked --quiet --offline -p review-run -- previous verdict \
-    --dir "$kept" --head "$HEAD_SHA" --dispatch review/dispatch.json) \
+    --dir "$kept" --head "$HEAD_SHA" --dispatch review/dispatch.json \
+    --rulings "$RUNNER_TEMP/rulings.json") \
     || decided false "The verdict run $run kept could not be weighed, so the agents run."
   if [ "$(sed -n 's/^reused=//p' <<< "$weighed")" != true ]; then
     decided false "Run $run's verdict is not reused: $(sed -n 's/^why=//p' <<< "$weighed"). The agents run."
   fi
-  cp "$kept/outcome.json" "$kept/consulted.json" "$kept/answers.json" \
+  cp "$kept/raised.json" "$kept/consulted.json" "$kept/answers.json" \
     "$kept/run-id.json" "$kept/gaps.json" review/ \
     && cp -r "$kept/reports/." review/reports/ \
     || decided false "What run $run kept could not be copied, so the agents run."
   if [ -f "$kept/ignored.json" ]; then cp "$kept/ignored.json" review/; fi
-  echo "reused the agents' verdict of run $run on $HEAD_SHA; no agent ran" > review/run.txt
+  # The review outcome as raised there, the rulings applied as they stand now (ENG-37).
+  settled=$(cargo run --locked --quiet --offline -p review-run -- previous settle \
+    --dir review --rulings "$RUNNER_TEMP/rulings.json") \
+    || decided false "The stakeholder's rulings could not be applied to what run $run kept, so the agents run."
+  printf '%s\n' "reused the agents' verdict of run $run on $HEAD_SHA; no agent ran" "$settled" > review/run.txt
   echo "run=$run" >> "$GITHUB_OUTPUT"
-  decided true "The agents' verdict of run $run on this head is reused: only the deterministic findings are stated again, and no agent runs."
+  decided true "The agents' verdict of run $run on this head is reused: only the deterministic findings are stated again and the rulings applied, and no agent runs."
 done
 decided false "No earlier review of this pull request kept a verdict, so the agents run."

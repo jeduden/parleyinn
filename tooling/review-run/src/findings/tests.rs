@@ -1,4 +1,7 @@
+use review_gate::ReviewOutcome;
+
 use super::*;
+use crate::interdiff::{self, Interdiff};
 
 fn finding(path: &str, severity: &str, body: &str) -> (Finding, String) {
     (
@@ -20,8 +23,8 @@ fn same(hash: &'static str) -> impl Fn(&str) -> Option<String> {
 #[test]
 fn a_first_review_keeps_every_finding_new_once() {
     let found = [
-        finding("a.rs", BLOCKING, "x — I2"),
-        finding("a.rs", BLOCKING, "X. — I2"),
+        finding("a.rs", BLOCKING, "x breaks I2 — lang-rust"),
+        finding("a.rs", BLOCKING, "X  breaks I2. — performance"),
         finding("b.rs", "nit", "y"),
         (
             finding("review/", BLOCKING, "stalled: lang-rust failed 3 times").0,
@@ -41,20 +44,20 @@ fn a_first_review_keeps_every_finding_new_once() {
         (a.seen_count, a.blocking_streak, a.first_seen_run.as_str()),
         (1, 1, "h1")
     );
-    assert_eq!(a.status(), "new");
+    assert_eq!(t.status(a), "new");
     assert_eq!(a.agent, "review-code");
     assert_eq!(a.file.as_deref(), Some("f"));
     assert_eq!(t.kept[1].blocking_streak, 0);
     assert_eq!(summary(&t), "");
-    assert!(markdown(&t).contains("No previous review was given"));
+    assert!(markdown(&t, &Rulings::default()).contains("No previous review was given"));
 }
 
 #[test]
 fn a_later_review_marks_each_finding_new_still_open_or_resolved() {
     let before = track(
         &[
-            finding("a.rs", BLOCKING, "x — I2"),
-            finding("c.rs", "nit", "z — I9"),
+            finding("a.rs", BLOCKING, "x breaks I2 — lang-rust"),
+            finding("c.rs", "nit", "z slows I9 — performance"),
         ],
         None,
         "h1",
@@ -64,7 +67,7 @@ fn a_later_review_marks_each_finding_new_still_open_or_resolved() {
 
     let t = track(
         &[
-            finding("a.rs", BLOCKING, "x — I2"),
+            finding("a.rs", BLOCKING, "x breaks I2 — lang-rust"),
             finding("b.rs", "nit", "y"),
         ],
         Some(&before),
@@ -72,45 +75,64 @@ fn a_later_review_marks_each_finding_new_still_open_or_resolved() {
         &same("f"),
     );
 
-    assert_eq!(t.kept[0].status(), "still open (seen 2 times)");
+    assert_eq!(t.status(&t.kept[0]), "still open (seen 2 times)");
     assert_eq!(t.kept[0].first_seen_run, "h1");
-    assert_eq!(t.kept[1].status(), "new");
+    assert_eq!(t.status(&t.kept[1]), "new");
     assert_eq!(t.resolved.len(), 1);
     assert_eq!(
         summary(&t),
-        " Since the previous review: 1 new, 1 still open and 1 resolved (c.rs:3 (I9))."
+        " Since the previous review: 1 new, 1 kept and 1 resolved (c.rs:3 (I9))."
     );
-    let notes = markdown(&t);
+    let notes = markdown(&t, &Rulings::default());
+    let handle = |at: usize| t.kept[at].fid.handle();
     for want in [
-        "## New\n\n- `b.rs:3` (nit, review-code): y — new\n",
-        "## Still open\n\n- `a.rs:3 (I2)` (blocking, review-code): x — I2 — still open (seen 2 times)\n",
-        "## Resolved\n\n- `c.rs:3 (I9)` (nit, review-code): z — I9 — resolved\n",
+        format!(
+            "## New\n\n- [{}] `b.rs:3` (nit, review-code): y — new\n",
+            handle(1)
+        ),
+        format!(
+            "## Still open\n\n- [{}] `a.rs:3 (I2)` (blocking, review-code): x breaks I2 — lang-rust — still \
+             open (seen 2 times)\n",
+            handle(0)
+        ),
+        "## Settled\n\nNone.\n".to_owned(),
+        format!(
+            "## Resolved\n\n- [{}] `c.rs:3 (I9)` (nit, review-code): z slows I9 — performance — \
+             resolved\n",
+            t.resolved[0].fid.handle()
+        ),
     ] {
-        assert!(notes.contains(want), "{want}\n{notes}");
+        assert!(notes.contains(&want), "{want}\n{notes}");
     }
     let none = track(&[], Some(&[]), "h3", &same("f"));
     assert_eq!(
         summary(&none),
-        " Since the previous review: 0 new, 0 still open and 0 resolved."
+        " Since the previous review: 0 new, 0 kept and 0 resolved."
     );
-    assert!(markdown(&none).contains("## New\n\nNone.\n"));
+    assert!(markdown(&none, &Rulings::default()).contains("## New\n\nNone.\n"));
 }
 
 #[test]
 fn a_blocking_finding_kept_three_reviews_in_a_row_on_an_unchanged_file_needs_a_ruling() {
-    let found = [finding("a.rs", BLOCKING, "x — I2")];
+    let found = [finding("a.rs", BLOCKING, "x breaks I2 — lang-rust")];
     let mut previous: Option<Vec<Tracked>> = None;
     let mut streaks = Vec::new();
     for run in ["h1", "h2", "h3"] {
         let t = track(&found, previous.as_deref(), run, &same("f"));
         streaks.push(t.kept[0].blocking_streak);
-        assert_eq!(rulings(&t).is_empty(), run != "h3", "{run}");
+        assert_eq!(stalled(&t).is_empty(), run != "h3", "{run}");
         previous = Some(t.kept);
     }
     assert_eq!(streaks, [1, 2, RULING_REVIEWS]);
 
     let t = track(&found, previous.as_deref(), "h4", &same("f"));
-    let ruled = rulings(&t);
+    let ruled: Vec<Finding> = stalled(&t)
+        .into_iter()
+        .map(|(handle, f)| {
+            assert_eq!(handle, Some(t.kept[0].fid.handle()));
+            f
+        })
+        .collect();
     assert_eq!(ruled.len(), 1);
     assert_eq!(ruled[0].severity, BLOCKING);
     assert_eq!(ruled[0].path, "a.rs");
@@ -134,7 +156,7 @@ fn a_blocking_finding_kept_three_reviews_in_a_row_on_an_unchanged_file_needs_a_r
 
 #[test]
 fn a_changed_file_a_nit_or_an_unreadable_file_starts_the_streak_again() {
-    let blocking = [finding("a.rs", BLOCKING, "x — I2")];
+    let blocking = [finding("a.rs", BLOCKING, "x breaks I2 — lang-rust")];
     let first = track(&blocking, None, "h1", &same("f")).kept;
     let second = track(&blocking, Some(&first), "h2", &same("f")).kept;
     assert_eq!(second[0].blocking_streak, 2);
@@ -144,19 +166,19 @@ fn a_changed_file_a_nit_or_an_unreadable_file_starts_the_streak_again() {
     let unread = track(&blocking, Some(&second), "h3", &|_| None);
     assert_eq!(unread.kept[0].blocking_streak, 1);
     let nit = track(
-        &[finding("a.rs", "nit", "x — I2")],
+        &[finding("a.rs", "nit", "x breaks I2 — lang-rust")],
         Some(&second),
         "h3",
         &same("f"),
     );
     assert_eq!(nit.kept[0].blocking_streak, 0);
-    assert!(rulings(&nit).is_empty());
+    assert!(stalled(&nit).is_empty());
 }
 
 #[test]
 fn a_findings_file_reads_back_and_another_shape_is_refused() {
     let kept = track(
-        &[finding("a.rs", BLOCKING, "x — I2")],
+        &[finding("a.rs", BLOCKING, "x breaks I2 — lang-rust")],
         None,
         "h1",
         &|_| None,
@@ -185,7 +207,10 @@ fn a_finding_is_the_generalist_s_that_kept_it_or_the_review_s() {
             "review-spec".to_owned(),
             "a.md:2 — nit — y — lang-markdown".to_owned(),
         ),
-        ("lang-rust".to_owned(), "a.rs:3 — nit — x — I2".to_owned()),
+        (
+            "lang-rust".to_owned(),
+            "a.rs:3 — nit — x breaks I2 — lang-rust".to_owned(),
+        ),
     ]
     .into();
     let found = [
@@ -199,7 +224,7 @@ fn a_finding_is_the_generalist_s_that_kept_it_or_the_review_s() {
             path: "a.rs".to_owned(),
             line: 3,
             severity: "nit".to_owned(),
-            body: "x — I2".to_owned(),
+            body: "x breaks I2 — lang-rust".to_owned(),
         },
     ];
 
@@ -228,4 +253,91 @@ fn a_cited_file_hashes_inside_the_pull_request_s_tree_alone() {
     ] {
         assert_eq!(cited(dir.path(), path), None, "{path}");
     }
+}
+
+#[test]
+fn only_a_finding_a_reviewing_agent_raised_has_a_handle() {
+    let (f, _) = finding("a.rs", BLOCKING, "x breaks I2 — lang-rust");
+    let fid = of_finding(&f);
+    assert_eq!(handle_of("review-code", &fid), Some(fid.handle()));
+    assert_eq!(handle_of(REVIEW_RUN, &fid), None);
+
+    // One about the review itself has none, whoever it is attributed to.
+    for path in ["review/", "review/reports/lang-rust.md"] {
+        let own = of_finding(&finding(path, BLOCKING, "lang-rust did not run").0);
+        assert_eq!(handle_of("review-code", &own), None, "{path}");
+    }
+}
+
+#[test]
+fn a_settled_finding_is_noted_a_nit_and_one_of_the_review_s_own_has_no_handle() {
+    let own = (
+        finding("review/", BLOCKING, "lang-rust did not run").0,
+        REVIEW_RUN.to_owned(),
+    );
+    let t = track(
+        &[finding("a.rs", BLOCKING, "x breaks I2 — lang-rust"), own],
+        None,
+        "h1",
+        &same("f"),
+    );
+    let handle = t.kept[0].fid.handle();
+    let rulings = Rulings::parse(&format!(
+        r#"{{"comments": [{{"at": "2026-01-01T00:00:00Z",
+            "body": "ruling: {handle} rejected — wrong"}}], "refused": 0}}"#
+    ))
+    .unwrap();
+
+    let notes = markdown(&t, &rulings);
+
+    for want in [
+        "## New\n\n- `review/:3` (blocking, review-run): lang-rust did not run — new\n".to_owned(),
+        format!(
+            "## Settled\n\n- [{handle}] `a.rs:3 (I2)` (nit, review-code): x breaks I2 — lang-rust — \
+             settled, rejected by a stakeholder ruling\n"
+        ),
+    ] {
+        assert!(notes.contains(&want), "{want}\n{notes}");
+    }
+}
+
+#[test]
+fn a_fixed_finding_that_returns_is_reopened_as_new() {
+    let found = [finding("a.rs", BLOCKING, "x breaks I2 — lang-rust")];
+    let first = track(&found, None, "h1", &same("f")).kept;
+    let second = track(&found, Some(&first), "h2", &same("f")).kept;
+    let fixed = track(&[], Some(&second), "h3", &same("g"));
+    assert_eq!(fixed.resolved.len(), 1);
+
+    let back = track(&found, Some(&fixed.kept), "h4", &same("f"));
+
+    let t = &back.kept[0];
+    assert_eq!(
+        (back.status(t), t.severity.as_str()),
+        ("new".to_owned(), BLOCKING)
+    );
+    assert_eq!((t.blocking_streak, t.first_seen_run.as_str()), (1, "h4"));
+    // Its handle is the one it had, so a ruling made then still names it.
+    assert_eq!(t.fid.handle(), second[0].fid.handle());
+}
+
+#[test]
+fn a_finding_an_interdiff_round_carries_is_kept_and_never_new() {
+    let found = [finding("b.rs", BLOCKING, "x breaks I2 — lang-rust")];
+    let before = track(&found, None, "h1", &same("f")).kept;
+    let mut t = track(&[], Some(&before), "h2", &same("f"));
+    let round = Interdiff {
+        dispatch: ["a.rs".to_owned()].into(),
+        carried: ["b.rs".to_owned()].into(),
+    };
+
+    interdiff::carry(&mut t, &mut ReviewOutcome::default(), &before, &round);
+
+    assert_eq!(
+        summary(&t),
+        " Since the previous review: 0 new, 1 kept and 0 resolved."
+    );
+    let notes = markdown(&t, &Rulings::default());
+    assert!(notes.contains("## New\n\nNone.\n"), "{notes}");
+    assert!(notes.contains(" — still open (seen 1 time)\n"), "{notes}");
 }
