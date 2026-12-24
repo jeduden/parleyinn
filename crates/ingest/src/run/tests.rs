@@ -48,3 +48,12 @@ fn a_harness_session_s_subagents_have_their_transcripts_in_its_own_directory() {
     assert_eq!(subagent.agent_id.as_deref(), Some("a1"));
     assert_eq!(subagent.harness_session, "s1");
 }
+
+#[test]
+fn a_run_s_main_run_is_its_harness_session_s_own() {
+    let main = Defaults::of(Path::new("/p/-w-a/s1.jsonl")).own();
+    let subagent = Defaults::of(Path::new("/p/-w-a/s1/subagents/agent-a1.jsonl")).own();
+
+    assert_eq!(subagent.main_run(), main);
+    assert_eq!(main.main_run(), main);
+}

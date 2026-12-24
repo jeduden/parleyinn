@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use administration::act::{Act, record_in};
-use administration::join::{ask_at, joined_seats};
+use administration::join::{JoinedOn, ask_at, joined_seats};
 use key::certificate::SeatCertificate;
 use key::random::OsEntropy;
 use record::event::EventKind;
@@ -624,7 +624,7 @@ fn a_rewritten_transcript_whose_purged_lines_keep_their_uuid_is_ingested_live() 
 /// [`SESSION`]'s main run, and this node's device seat in a room its
 /// principal created.
 struct Asked {
-    _dir: TempDir,
+    dir: TempDir,
     store: Store,
     node: Node,
     seats: RunSeats,
@@ -644,7 +644,7 @@ fn asked() -> Asked {
         .unwrap();
 
     Asked {
-        _dir: dir,
+        dir,
         store,
         node,
         seats,
@@ -678,6 +678,49 @@ impl Asked {
     fn join(&mut self, ask: &Ask) -> Result<Option<JoinedSeat>, IngestError> {
         self.seats
             .join(&mut self.store, &self.node, ask, &mut OsEntropy)
+    }
+
+    /// The main run's seat in the created room, asked for and joined with.
+    fn join_main(&mut self) -> JoinedSeat {
+        let main = main_run(SESSION);
+        let writer = self.seats.writer(&main).unwrap();
+        let ask = self.ask(self.seat_of(writer));
+
+        self.join(&ask).unwrap().unwrap()
+    }
+
+    /// Ingests the transcript of the subagent `agent` of `harness_session`,
+    /// so its run seat is held, and gives its run.
+    fn subagent(&mut self, harness_session: &str, agent: &str) -> RunKey {
+        let directory = self.dir.path().join(harness_session).join("subagents");
+        std::fs::create_dir_all(&directory).unwrap();
+        let path = directory.join(format!("agent-{agent}.jsonl"));
+        std::fs::write(&path, line(1)).unwrap();
+        ingest(&home(&self.dir), &path, &mut self.seats, None).unwrap();
+
+        Defaults::of(&path).own()
+    }
+
+    /// Joins the subagent's run `run` to the created room under its main
+    /// run's join.
+    fn join_under(&mut self, run: &RunKey) -> Option<JoinedSeat> {
+        let (store, node, room) = (&mut self.store, &self.node, self.created.room);
+
+        self.seats
+            .join_under(store, node, run, room, &mut OsEntropy)
+            .unwrap()
+    }
+
+    fn seat_of(&self, writer: WriterId) -> SeatId {
+        self.store.seat(writer).unwrap().unwrap().seat
+    }
+}
+
+/// The main run of `harness_session`.
+fn main_run(harness_session: &str) -> RunKey {
+    RunKey {
+        agent_id: None,
+        harness_session: harness_session.to_owned(),
     }
 }
 
@@ -745,4 +788,77 @@ fn a_join_that_fails_is_returned_and_can_be_tried_again() {
 
     assert!(matches!(failed, Err(IngestError::Key(_))), "{failed:?}");
     assert!(a.join(&ask).unwrap().is_some());
+}
+
+#[test]
+fn the_subagents_to_join_are_those_of_the_main_run_that_joined_until_they_have() {
+    let mut a = asked();
+    let room = a.created.room;
+    let (first, second) = (a.subagent(SESSION, "a1"), a.subagent(SESSION, "a2"));
+    a.subagent("another harness session", "a1");
+    assert_eq!(a.seats.subagents_to_join(), [], "the main run joined none");
+
+    a.join_main();
+
+    let both = [(first.clone(), room), (second.clone(), room)];
+    assert_eq!(a.seats.subagents_to_join(), both);
+    a.join_under(&first).unwrap();
+    assert_eq!(a.seats.subagents_to_join(), both[1..]);
+    a.join_under(&second).unwrap();
+    assert_eq!(a.seats.subagents_to_join(), []);
+}
+
+#[test]
+fn a_subagent_joins_with_a_seat_of_its_own_under_its_main_runs() {
+    let mut a = asked();
+    let run = a.subagent(SESSION, "a1");
+    let own = a.seats.writer(&run).unwrap();
+    let main = a.join_main();
+
+    let joined = a.join_under(&run).unwrap();
+
+    let own = a.seat_of(own);
+    assert_eq!(
+        (joined.room, joined.personal_room_seat, joined.on),
+        (main.room, own, JoinedOn::MainRunSeat(main.seat))
+    );
+    assert_ne!(joined.seat, main.seat);
+    let found = joined_seats(&a.store, a.node.this(), &[own].into()).unwrap();
+    assert_eq!(found, [joined]);
+}
+
+#[test]
+fn no_run_joins_under_a_main_run_s_join_without_both_seats_or_twice() {
+    let mut a = asked();
+    let run = a.subagent(SESSION, "a1");
+    assert_eq!(a.join_under(&run), None, "its main run joined no room");
+    a.join_main();
+    let unheld = RunKey {
+        agent_id: Some("a2".to_owned()),
+        ..run.clone()
+    };
+    assert_eq!(a.join_under(&unheld), None, "its run seat is not held here");
+    a.join_under(&run).unwrap();
+    let seats = a.store.seats().unwrap();
+
+    assert_eq!(a.join_under(&run), None, "it joined already");
+    assert_eq!(a.join_under(&main_run(SESSION)), None, "nor the main run");
+    assert_eq!(a.store.seats().unwrap(), seats);
+}
+
+#[test]
+fn a_subagents_join_that_fails_records_nothing_and_can_be_tried_again() {
+    let mut a = asked();
+    let (run, room) = (a.subagent(SESSION, "a1"), a.created.room);
+    a.join_main();
+    let seats = a.store.seats().unwrap();
+
+    let failed = a
+        .seats
+        .join_under(&mut a.store, &a.node, &run, room, &mut Dry);
+
+    assert!(matches!(failed, Err(IngestError::Key(_))), "{failed:?}");
+    assert_eq!(a.store.seats().unwrap(), seats);
+    assert_eq!(a.seats.subagents_to_join(), [(run.clone(), room)]);
+    assert!(a.join_under(&run).is_some());
 }

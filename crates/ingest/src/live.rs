@@ -21,6 +21,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use administration::AdminError;
 use administration::home::Home;
 use administration::join::{self, Ask, JoinedSeat};
 use administration::node::Node;
@@ -43,8 +44,9 @@ use crate::{IngestError, Ingested, Inputs, read, reading};
 pub struct RunSeats {
     /// Each run's seat in the personal room.
     seats: BTreeMap<RunKey, SeatKey>,
-    /// The seat each run joined another room with (LANE-23).
-    joined: BTreeMap<(RunKey, RoomId), SeatKey>,
+    /// The key of the seat each run joined another room with, and that
+    /// seat (LANE-23).
+    joined: BTreeMap<(RunKey, RoomId), (SeatKey, JoinedSeat)>,
 }
 
 impl std::fmt::Debug for RunSeats {
@@ -92,14 +94,77 @@ impl RunSeats {
         let Some((run, writer)) = run.and_then(|run| Some((run.clone(), self.writer(run)?))) else {
             return Ok(None);
         };
-        let place = (run, ask.room);
+
+        self.join_once((run, ask.room), entropy, |key, entropy| {
+            join::record(store, node, key, writer, ask, entropy)
+        })
+    }
+
+    /// Each subagent's run whose run seat is held here, with each room the
+    /// main run of its harness session joined with a key held here and it
+    /// has not joined yet: the joins [`join_under`](Self::join_under)
+    /// records (LANE-23).
+    #[must_use]
+    pub fn subagents_to_join(&self) -> Vec<(RunKey, RoomId)> {
+        let mut found = Vec::new();
+        let of_mains = self.joined.keys().filter(|(run, _)| run.agent_id.is_none());
+        for (main, room) in of_mains {
+            let subagents = self
+                .seats
+                .keys()
+                .filter(|run| run.agent_id.is_some() && run.main_run() == *main);
+            let places = subagents.map(|run| (run.clone(), *room));
+            found.extend(places.filter(|place| !self.joined.contains_key(place)));
+        }
+
+        found
+    }
+
+    /// Joins `run`, a subagent's, to `room` under the join of its harness
+    /// session's main run (LANE-23): with a new seat key, held here alone
+    /// from then on, whose seat certificate and join `store` records at
+    /// once. None when this server holds no run seat of `run`, when the
+    /// main run joined no such room here, or when `run` joined it already.
+    ///
+    /// # Errors
+    ///
+    /// Fails, recording nothing, when the key cannot be minted or the
+    /// store fails.
+    pub fn join_under(
+        &mut self,
+        store: &mut Store,
+        node: &Node,
+        run: &RunKey,
+        room: RoomId,
+        entropy: &mut dyn Entropy,
+    ) -> Result<Option<JoinedSeat>, IngestError> {
+        let main = self.joined.get(&(run.main_run(), room));
+        let Some((own, (_, main))) = self.seats.get(run).zip(main) else {
+            return Ok(None);
+        };
+        let own = SeatId::derive(&node.personal_room(), own.public().as_bytes());
+        let main = *main;
+
+        self.join_once((run.clone(), room), entropy, |key, entropy| {
+            join::record_under(store, node, key, &main, own, entropy)
+        })
+    }
+
+    /// Joins the run and room of `place` with a new seat key, held here
+    /// alone from then on, as `record` records it; none when that run
+    /// joined that room already.
+    fn join_once(
+        &mut self,
+        place: (RunKey, RoomId),
+        entropy: &mut dyn Entropy,
+        record: impl FnOnce(&SeatKey, &mut dyn Entropy) -> Result<JoinedSeat, AdminError>,
+    ) -> Result<Option<JoinedSeat>, IngestError> {
         if self.joined.contains_key(&place) {
             return Ok(None);
         }
         let key = SeatKey::mint(entropy).map_err(IngestError::Key)?;
-        let joined =
-            join::record(store, node, &key, writer, ask, entropy).map_err(IngestError::Admin)?;
-        self.joined.insert(place, key);
+        let joined = record(&key, entropy).map_err(IngestError::Admin)?;
+        self.joined.insert(place, (key, joined));
 
         Ok(Some(joined))
     }

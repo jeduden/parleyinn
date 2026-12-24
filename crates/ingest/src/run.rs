@@ -21,6 +21,17 @@ pub struct RunKey {
     pub harness_session: String,
 }
 
+impl RunKey {
+    /// The main run of its harness session: itself, or a subagent's.
+    #[must_use]
+    pub fn main_run(&self) -> Self {
+        Self {
+            agent_id: None,
+            harness_session: self.harness_session.clone(),
+        }
+    }
+}
+
 /// The run a transcript's lines belong to unless they name another.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Defaults {
