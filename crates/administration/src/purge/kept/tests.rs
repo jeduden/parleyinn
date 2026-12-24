@@ -103,6 +103,24 @@ fn an_accepted_configuration_keeps_its_settings_but_no_pin_text() {
     );
 }
 
+/// LANE-35: a room id derives from the nonce, so the nonce stays where
+/// the title goes.
+#[test]
+fn a_create_room_act_keeps_its_room_and_nonce_and_drops_its_title() {
+    let content = json!({"room": "r", "nonce": "07", "title": "secret words"});
+
+    assert_eq!(structural(&content), json!({"room": "r", "nonce": "07"}));
+}
+
+#[test]
+fn an_act_holds_text_when_a_field_of_it_is_not_structural() {
+    let untitled = json!({"room": "r", "nonce": "07"});
+    let titled = json!({"room": "r", "nonce": "07", "title": "secret words"});
+
+    assert!(!holds_text(&untitled));
+    assert!(holds_text(&titled));
+}
+
 #[test]
 fn what_is_no_object_keeps_nothing() {
     assert_eq!(structural(&json!("text")), json!({}));

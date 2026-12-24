@@ -534,9 +534,78 @@ fn a_tombstone_naming_events_the_record_does_not_hold_is_named() {
     );
 }
 
-/// ADM-07: a tombstone keeps only what its own principal acts were.
+/// Purges the room `room`, its create room act included.
+fn purge_room(f: &mut Fixture, room: RoomId) {
+    use crate::purge::{Scope, Selected, carry_out, select};
+    let Selected::Ready(selection) = select(&f.store, &Scope::Room(room)).unwrap() else {
+        panic!("refused");
+    };
+    carry_out(
+        &mut f.store,
+        &f.node,
+        &selection.plans,
+        None,
+        &mut OsEntropy,
+    )
+    .unwrap();
+}
+
+/// ADM-07, LANE-35: the tombstone keeps what the room id derives from.
 #[test]
-fn a_tombstone_keeping_an_act_it_does_not_cover_is_named() {
+fn a_purged_create_room_act_whose_room_derives_verifies_and_is_not_void() {
+    let mut f = fixture();
+    let seat = f
+        .node
+        .create_room(&f.home, &mut f.store, "release", &mut OsEntropy)
+        .unwrap();
+    purge_room(&mut f, seat.room);
+    let act = Address::new(seat.writer, Seq::FIRST);
+    assert_eq!(f.store.event(act).unwrap().unwrap().content, None);
+
+    let report = verify(&f.store, &f.node.device().public()).unwrap();
+
+    assert_eq!(report.void_create_room_acts, []);
+}
+
+#[test]
+fn a_purged_create_room_act_naming_a_room_its_seat_does_not_derive_is_still_void() {
+    let mut f = fixture();
+    let seat = SeatKey::mint(&mut OsEntropy).unwrap();
+    // The room derives from another nonce than the act records.
+    let room = RoomId::derive(seat.public().as_bytes(), &[8; 16]);
+    let act = create_room_act(&mut f, &seat, room, [9; 16]);
+    purge_room(&mut f, room);
+    assert_eq!(f.store.event(act).unwrap().unwrap().content, None);
+
+    let report = verify(&f.store, &f.node.device().public()).unwrap();
+
+    assert_eq!(report.void_create_room_acts, [act]);
+}
+
+#[test]
+fn a_create_room_act_naming_a_derived_room_its_seat_is_not_in_is_void() {
+    let mut f = fixture();
+    let seat = SeatKey::mint(&mut OsEntropy).unwrap();
+    let room = RoomId::derive(seat.public().as_bytes(), &[7; 16]);
+    let act = create_room_act(&mut f, &seat, room, [7; 16]);
+    let elsewhere = SeatCertificate::issue(
+        f.node.device(),
+        &seat,
+        f.node.personal_room(),
+        SeatKind::Device,
+        false,
+    );
+    let certs = BTreeMap::from([(act.writer, elsewhere.unwrap())]);
+    let held = BTreeMap::from([(act.writer, f.store.log(act.writer).unwrap())]);
+    let purged = tombstones::checked(&held, &|a| a.to_string()).unwrap();
+
+    assert_eq!(void_create_room_acts(&certs, &held, &purged), [act]);
+}
+
+/// ADM-07: a tombstone keeps only what its own acts were, a principal act
+/// or a create room act, never what another event was.
+#[test]
+fn a_tombstone_keeping_an_event_that_is_no_act_is_named() {
     let mut f = fixture();
     purge(&mut f, 1, 1);
     let forged = crate::purge::Tombstone {
@@ -555,7 +624,7 @@ fn a_tombstone_keeping_an_act_it_does_not_cover_is_named() {
 
     assert!(
         err.to_string()
-            .ends_with("it keeps an act that is no principal act it names"),
+            .ends_with("it keeps an act that is no principal act or create room act it names"),
         "{err}"
     );
 }

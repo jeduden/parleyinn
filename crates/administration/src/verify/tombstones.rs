@@ -10,6 +10,7 @@ use serde_json::Value;
 use store::Stored;
 
 use super::VerifyError;
+use crate::purge::kept::ACTS;
 use crate::purge::{Tombstone, commitments_digest};
 
 /// The ranges the tombstones of the record cover, each checked against
@@ -25,12 +26,24 @@ impl Purged {
 
         erased && self.0.iter().any(|t| t.covers(stored.link.header.address))
     }
+
+    /// The structural fields a tombstone keeps of the purged act at
+    /// `address`; none when no tombstone keeps one there.
+    pub(super) fn kept(&self, address: Address) -> Option<&Value> {
+        self.0
+            .iter()
+            .filter(|t| t.covers(address))
+            .flat_map(|t| &t.acts)
+            .find(|act| act.seq == address.seq)
+            .map(|act| &act.fields)
+    }
 }
 
 /// Every tombstone `held` records, checked: it names events of a writer
 /// the record holds, its count and the digest of their commitments are
-/// the chained headers', and none of them keeps its content or key
-/// (ADM-07, REC-17).
+/// the chained headers', none of them keeps its content or key, and what
+/// it keeps of one is a principal act's or a create room act's (ADM-07,
+/// REC-17).
 pub(super) fn checked(
     held: &BTreeMap<WriterId, Vec<Stored>>,
     full: &dyn Fn(Address) -> String,
@@ -89,16 +102,20 @@ pub(super) fn checked(
             ));
         }
         let kept_other = tombstone.acts.iter().any(|act| {
-            !covered.iter().any(|s| {
-                s.link.header.address.seq == act.seq
-                    && s.link.header.kind == EventKind::PrincipalAct
-            })
+            !covered
+                .iter()
+                .any(|s| s.link.header.address.seq == act.seq && ACTS.contains(&s.link.header.kind))
         });
         if kept_other {
-            return Err(wrong("it keeps an act that is no principal act it names"));
+            return Err(wrong(
+                "it keeps an act that is no principal act or create room act it names",
+            ));
         }
         out.push(tombstone);
     }
 
     Ok(Purged(out))
 }
+
+#[cfg(test)]
+mod tests;

@@ -1,8 +1,9 @@
-//! What a tombstone keeps of a purged principal act (ADM-07): its
-//! structural fields and provenance, never its text. What derives from
-//! acts (quarantines, the risk acceptance, the accepted configuration,
-//! a repository's bind) reads them here once the act is purged, so it
-//! derives as before but for the purged content.
+//! What a tombstone keeps of a purged act, a principal act or a create
+//! room act (ADM-07): its structural fields and provenance, never its
+//! text. What derives from acts (quarantines, the risk acceptance, the
+//! accepted configuration, a repository's bind, a room id) reads them
+//! from the tombstone once the act is purged, so it derives as before
+//! but for the purged content.
 //!
 //! The record keeps no recorder of an event yet, so there is none to
 //! keep.
@@ -17,9 +18,14 @@ use store::{Store, Stored};
 use super::Tombstone;
 use crate::AdminError;
 
+/// The kinds of act a tombstone keeps the structural fields of.
+pub const ACTS: [EventKind; 2] = [EventKind::PrincipalAct, EventKind::CreateRoom];
+
 /// The fields of an act that are its structure. Every other field, such
-/// as a reason or a pin's text, is its text and goes with it.
-const STRUCTURAL: [&str; 19] = [
+/// as a reason, a pin's text or a room's title, is its text and goes
+/// with it. Only a create room act holds a `nonce`, which its room id
+/// derives from (LANE-35).
+const STRUCTURAL: [&str; 20] = [
     "act",
     "class",
     "principal_surface",
@@ -37,12 +43,16 @@ const STRUCTURAL: [&str; 19] = [
     "scope",
     "path_digest",
     "room",
+    "nonce",
     "pin_type",
     "priority",
 ];
 
 /// The act field that names a pin.
 const PIN: &str = "pin";
+
+/// The field a principal act names itself in; a create room act has none.
+const ACT: &str = "act";
 
 /// The structural fields of the act `content` holds. An accepted
 /// configuration keeps its settings but the text of each configuration
@@ -68,6 +78,13 @@ pub fn structural(content: &Value) -> Value {
     }
 
     Value::Object(kept)
+}
+
+/// Whether the act `content` holds has text: a field, or a setting, that
+/// is not structural.
+#[must_use]
+pub fn holds_text(content: &Value) -> bool {
+    structural(content) != *content
 }
 
 /// Whether `setting` is the text of a configuration pin.
@@ -126,8 +143,9 @@ fn kept_acts(store: &Store, devices: &[WriterId]) -> Result<BTreeMap<Address, Va
 }
 
 /// The content of each principal act of `writer`, in seq order, a
-/// purged one holding what the tombstones of `devices` keep of it. It
-/// reads the acts and the tombstones alone, as every recall does.
+/// purged one holding what the tombstones of `devices` keep of it, and
+/// no create room act. It reads the acts and the tombstones alone, as
+/// every recall does.
 ///
 /// # Errors
 ///
@@ -139,7 +157,7 @@ pub fn acts(
 ) -> Result<Vec<(Seq, Value)>, AdminError> {
     let mut acts: BTreeMap<Seq, Value> = kept_acts(store, devices)?
         .into_iter()
-        .filter(|(address, _)| address.writer == writer)
+        .filter(|(address, fields)| address.writer == writer && fields.get(ACT).is_some())
         .map(|(address, fields)| (address.seq, fields))
         .collect();
     acts.extend(store.contents(writer, EventKind::PrincipalAct)?);
