@@ -6,7 +6,7 @@ description: >-
 tools: Read, Grep, Glob
 model: haiku
 effort: low
-maxTurns: 20
+maxTurns: 40
 generalist: review-security
 ---
 # Persona: security officer
