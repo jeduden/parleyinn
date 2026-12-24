@@ -106,15 +106,15 @@ footer: |
 
 ## Still pending
 
-The thirteen phases are done, and nine P0 scenarios of the scope are still
+The phases above are done, and nine P0 scenarios of the scope are still
 `@pending`. None can leave it until the work in its row lands.
 
 | Scenario | What blocks it                                                                                                                |
 | -------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `PIN-03` | the join below, for `--room L1`; OQ-56, for the size bound                                                                    |
+| `PIN-03` | the join below, for a run in `L1`; OQ-56, for the size bound                                                                  |
 | `PIN-06` | `parinn intent set` (LANE-20); and `parinn pin add --type intent` takes an intent today, where the scenario exits 2           |
 | `PIN-08` | the join below and REC-02's last step: a room only an earlier run had a seat in                                               |
-| `PIN-10` | the join below, room creation, the statement of other pins, and the key states of PRV-10, PRV-16 and PRV-18                   |
+| `PIN-10` | the join below, the statement of other pins, and the key states of PRV-10, PRV-16 and PRV-18                                  |
 | `INJ-01` | M3's landmark index (phase 7) and PIN-10's statement                                                                          |
 | `INJ-02` | M3's landmark index, for `restore_block.landmarks_on_start`                                                                   |
 | `INJ-05` | the join below, for rooms `L1` and `L2`; detecting an ambiguous compaction; signed sandbox states (OQ-40); the landmark index |
@@ -122,9 +122,9 @@ The thirteen phases are done, and nine P0 scenarios of the scope are still
 | `INJ-08` | a structural field that holds a path, which M3's landmarks bring                                                              |
 
 M2's scope in §12.2 holds LANE-23's own-principal join (`parinn run join`, and
-a subagent's join under its parent's), and no phase above builds it. It comes
-first: `PIN-03`, `PIN-08`, `PIN-10`, `INJ-05`, REC-02's last step and M3's
-`LMK-01` wait for it.
+a subagent's join under its parent's), and no phase above builds it. Phase 14
+creates the room it joins. The join comes first: `PIN-03`, `PIN-08`, `PIN-10`,
+`INJ-05`, REC-02's last step and M3's `LMK-01` wait for it.
 
 INJ-05 holds today only because every run has a seat in the personal room
 alone and the block has no landmark index. Once a run can join a room, or M3's
