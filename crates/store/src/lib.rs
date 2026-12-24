@@ -27,6 +27,7 @@ mod integrity;
 mod long_line;
 mod merge;
 mod origin;
+mod outbox;
 pub mod payload;
 mod purge;
 mod recall;
@@ -61,6 +62,7 @@ pub use hook::{
     Held, Observation, PromptCommitment, Side, WorktreeDigest, WorktreeMatch, WorktreeMatchState,
 };
 pub use long_line::{HeldContent, HeldLine, LongText};
+pub use outbox::{Owed, Owing};
 pub use payload::{Disk, OsDisk, PayloadReference, Payloads};
 pub use purge::{Erase, Finished, Purged};
 pub use recall::{EventFacts, RangeEvent, RecallReach, Stats};

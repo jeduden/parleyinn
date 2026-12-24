@@ -45,9 +45,10 @@ pub(crate) fn home_counts(
 /// it makes it (ADM-10). It reports the executable each installed
 /// command resolves to and exits 1 when one is not the installed one
 /// (ADM-17), while a counter rose since the counters were last
-/// acknowledged, naming each, and while the recovery key the node keeps
-/// is not the one its device key's key event commits to (OPS-03). It exits 3 on a refused store
-/// (ADM-05).
+/// acknowledged, naming each, while the recovery key the node keeps
+/// is not the one its device key's key event commits to (OPS-03), and
+/// while a principal act is still owed its audit entry, naming each
+/// (OPS-07). It exits 3 on a refused store (ADM-05).
 pub(crate) fn doctor(
     args: impl Iterator<Item = String>,
     ctx: &Context,
@@ -80,16 +81,21 @@ pub(crate) fn doctor(
     {
         return store_failed(ctx, "doctor", &e, stderr);
     }
-    let (_, acts, recovery_key) = match opened(&home) {
+    let (store, acts, recovery_key) = match opened(&home) {
         Ok(opened) => opened,
         Err(e) => return doctor_failed(&e, stderr),
     };
     let counts = match home_counts("doctor", &home, &acts, stderr) {
-        Ok(c) => c.map(|(c, _)| c),
+        Ok(counted) => counted.map(|(counts, _)| counts),
         Err(code) => return code,
+    };
+    let owing = match store.as_ref().map_or(Ok(Vec::new()), audit_outbox::acts) {
+        Ok(owing) => owing,
+        Err(e) => return doctor_failed(&e, stderr),
     };
     let mut failures = commands.failures();
     failures.extend(recovery_key.as_ref().and_then(recovery_key_status::finding));
+    failures.extend(audit_outbox::finding(&owing));
     let code = if counts.as_ref().is_some_and(Counts::risen) || !failures.is_empty() {
         EXIT_FAILURE
     } else {
@@ -101,27 +107,12 @@ pub(crate) fn doctor(
             "risen": risen.unwrap_or_default(),
             "commands": commands.json(),
             "recovery_key": recovery_key.as_ref().map(recovery_key_status::name),
+            "acts_owed_audit_entry": owing,
         })
         .to_string()
     } else {
-        let counted = match risen {
-            None => format!(
-                "no home at {} yet: nothing to diagnose",
-                event::inline(&home.root().to_string_lossy())
-            ),
-            Some(r) if r.is_empty() => {
-                "no counter rose since the counters were last acknowledged".to_owned()
-            }
-            Some(r) => r
-                .iter()
-                .map(|(name, n)| {
-                    format!("counter {name} rose by {n} since the counters were last acknowledged")
-                })
-                .collect::<Vec<_>>()
-                .join("\n"),
-        };
         let mut lines = commands.lines();
-        lines.push(counted);
+        lines.push(counted_text(&home, risen));
         lines.join("\n")
     };
     for why in failures {
@@ -131,6 +122,27 @@ pub(crate) fn doctor(
     match written(writeln!(stdout, "{text}"), stderr) {
         EXIT_OK => code,
         other => other,
+    }
+}
+
+/// What `doctor` says of the counters: each in `risen`, which rose since
+/// they were last acknowledged; none before `home` exists.
+fn counted_text(home: &Home, risen: Option<BTreeMap<String, u64>>) -> String {
+    match risen {
+        None => format!(
+            "no home at {} yet: nothing to diagnose",
+            event::inline(&home.root().to_string_lossy())
+        ),
+        Some(r) if r.is_empty() => {
+            "no counter rose since the counters were last acknowledged".to_owned()
+        }
+        Some(r) => r
+            .iter()
+            .map(|(name, n)| {
+                format!("counter {name} rose by {n} since the counters were last acknowledged")
+            })
+            .collect::<Vec<_>>()
+            .join("\n"),
     }
 }
 

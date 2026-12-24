@@ -1,6 +1,6 @@
 //! The steps of `@OPS-07`: the audit log notes each principal act a verb
 //! takes on the node, and a verb whose act it takes no entry for fails
-//! naming the act, which stands. Each verb runs in the built core,
+//! naming the act, which stands and which `parinn doctor` names. Each verb runs in the built core,
 //! confined, at a terminal (OWN-12).
 
 use std::fs;
@@ -11,11 +11,12 @@ use administration::node::Node;
 use audit::entry::{Entry, PRINCIPAL_ACT};
 use audit::log::Log;
 use cucumber::{given, then, when};
+use serde_json::Value;
 
 use crate::World;
 use crate::erasure::accept_risks;
 use crate::live::store;
-use crate::record::{home, last_run, run_core_at_terminal};
+use crate::record::{home, last_run, run_core, run_core_at_terminal};
 
 /// The text a pin or a reason carries, and part of the name of the path
 /// `parinn ingest --path` names: act content no audit entry holds.
@@ -99,6 +100,63 @@ fn arguments(w: &mut World, verb: &str) -> Result<Vec<String>, String> {
     }
 
     Ok(args)
+}
+
+/// The acts `parinn doctor --json` says are owed their audit entry, and
+/// whether it exited 1.
+fn owed(w: &mut World) -> Result<(Vec<String>, bool), String> {
+    run_core(w, &["doctor", "--json"], None)?;
+    let out = last_run(w)?;
+    let shown: Value = serde_json::from_slice(&out.stdout).map_err(|e| e.to_string())?;
+    let acts = shown["acts_owed_audit_entry"]
+        .as_array()
+        .ok_or("doctor shows no list of acts owed their audit entry")?
+        .iter()
+        .filter_map(|a| a.as_str().map(str::to_owned))
+        .collect();
+
+    Ok((acts, out.status.code() == Some(1)))
+}
+
+#[then(regex = r#"^"parinn doctor" names no act owed its audit entry$"#)]
+fn doctor_names_no_act(w: &mut World) -> Result<(), String> {
+    match owed(w)?.0 {
+        acts if acts.is_empty() => Ok(()),
+        acts => Err(format!("doctor names {}", acts.join(", "))),
+    }
+}
+
+#[then(regex = r#"^"parinn doctor" exits 1 and names that act as owed its audit entry$"#)]
+fn doctor_names_the_act(w: &mut World) -> Result<(), String> {
+    let act = act_taken(w)?;
+    match owed(w)? {
+        (acts, true) if acts.contains(&act) => Ok(()),
+        (acts, failed) => Err(format!(
+            "doctor names {acts:?}, not {act}, or did not exit 1 ({failed})"
+        )),
+    }
+}
+
+#[when(regex = r#"^the audit log takes entries again and the person runs "parinn rebuild"$"#)]
+fn rebuilt_with_the_log_mended(w: &mut World) -> Result<(), String> {
+    fs::remove_dir(home(w)?.audit().join("lock")).map_err(|e| e.to_string())?;
+    run_core(w, &["rebuild"], None)?;
+    let out = last_run(w)?;
+    if out.status.success() {
+        return Ok(());
+    }
+
+    Err(format!("parinn rebuild exited {}", out.status))
+}
+
+#[then(regex = r"^the audit log holds one entry of that act$")]
+fn one_entry_of_the_act(w: &mut World) -> Result<(), String> {
+    let act = act_taken(w)?;
+    let of_act = |e: &&Entry| e.act.is_some_and(|a| a.to_string() == act);
+    match notes(w)?.iter().filter(of_act).count() {
+        1 => Ok(()),
+        n => Err(format!("the audit log holds {n} entries of the act {act}")),
+    }
 }
 
 /// Takes the act of `verb`, keeping the acts recorded before it.
@@ -186,9 +244,15 @@ fn new_note_names(w: &mut World, operation: String, did: String) -> Result<(), S
     ))
 }
 
-#[then(regex = r"^that entry holds none of the act's content and feeds no counter$")]
+#[then(
+    regex = r"^that entry names the act's address, holds none of the act's content and feeds no counter$"
+)]
 fn note_holds_no_content(w: &mut World) -> Result<(), String> {
     let note = new_note(w)?;
+    let act = act_taken(w)?;
+    if note.act.map(|a| a.to_string()).as_ref() != Some(&act) {
+        return Err(format!("the entry names {:?}, not the act {act}", note.act));
+    }
     let line = note.line().map_err(|e| e.to_string())?;
     if note.counter.is_none() && !line.contains(CONTENT) && !line.contains("deployment_mode") {
         return Ok(());

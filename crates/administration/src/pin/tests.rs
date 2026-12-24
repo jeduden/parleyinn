@@ -395,7 +395,7 @@ fn acts_are_read_from_this_node_s_device_seats_alone_the_personal_room_s_first()
             priority: 1,
             text: text.to_owned(),
         };
-        act::record_in(&mut store, writer, &pin, &mut OsEntropy).unwrap();
+        act::record_in(&mut store, writer, &pin, &[], &mut OsEntropy).unwrap();
     }
 
     let found = acts(&store, &node).unwrap();
