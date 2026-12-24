@@ -4,8 +4,8 @@
 //! opens any store file. `@SEC-05` is bound: a hook input past 1 MiB or
 //! nested past depth 64 is refused and audited, a transcript line longer
 //! than 8 MiB is streamed to the payload store without being kept whole in
-//! memory, and a string in it of more matches than are held is replaced by
-//! the scan limit's marker.
+//! memory, and the redaction scan limit's marker stands for a string in it
+//! of more matches than are held, or that a rule reads again and again.
 //!
 //! A path goes to another OS user directly when the scenarios run as
 //! root, else through `sudo -n`, as CI's runner allows; each is given
@@ -315,10 +315,21 @@ fn long_output() -> String {
     text
 }
 
-/// A string of one secret more than redaction holds the matches of, and
-/// too long to be held whole.
+/// A string too long to be held whole, of one secret more than redaction
+/// holds the matches of.
 fn crowded_output() -> String {
     format!("{ACCESS_KEY} and a word ").repeat(262_145)
+}
+
+/// A redaction pattern the principal defined that reads to the end of the
+/// text for what closes each opening.
+const UNCLOSED_PATTERN: &str = r"door-open([\s\S]*door-close)?";
+
+/// A string too long to be held whole of nine openings and no close, each
+/// of which [`UNCLOSED_PATTERN`] reads the rest of it again for.
+fn unclosed_output() -> String {
+    let rest = FILLER.repeat((9 << 20) / FILLER.len());
+    format!("{}{rest}", "door-open ".repeat(9))
 }
 
 /// Writes a session transcript whose second line, a Bash tool result, is
@@ -326,7 +337,8 @@ fn crowded_output() -> String {
 /// harness keeps of it beside that holds one access key. Returns the hook
 /// input naming it.
 fn long_line_input(w: &mut World, hook: &str, output: &str) -> Result<Vec<u8>, String> {
-    let patterns = format!("[redaction]\nextra_patterns = [{FAR_PATTERN:?}]\n");
+    let patterns =
+        format!("[redaction]\nextra_patterns = [{FAR_PATTERN:?}, {UNCLOSED_PATTERN:?}]\n");
     crate::administration::configure(w, &patterns)?;
     let (mut call, mut result) = recorded_call("Bash")?;
     call["sessionId"] = json!(LINE_SESSION);
@@ -350,17 +362,22 @@ fn long_line_input(w: &mut World, hook: &str, output: &str) -> Result<Vec<u8>, S
 /// `@SEC-05`: the hook runs with an oversized or deeply nested hook
 /// input, or one naming a transcript with a long line.
 #[when(
-    regex = r#"^the hook "([A-Za-z]+)" runs with (stdin of 1 MiB plus one byte|a JSON object nested 65 levels deep|a transcript line longer than 8 MiB|a transcript line with a string of 262,145 secrets)$"#
+    regex = r#"^the hook "([A-Za-z]+)" runs with (stdin of 1 MiB plus one byte|a JSON object nested 65 levels deep|a transcript line longer than 8 MiB(?: with a string longer than 6 MiB (?:of 262,145 secrets|that a redaction rule reads again nine times))?)$"#
 )]
 fn hook_runs_with(w: &mut World, hook: String, input: String) -> Result<(), String> {
     let input = if input.starts_with("stdin") {
         hook_input_of((1 << 20) + 1)
     } else if input.starts_with("a JSON") {
         format!("{}1{}", "{\"a\":".repeat(65), "}".repeat(65)).into_bytes()
-    } else if input.ends_with("longer than 8 MiB") {
-        long_line_input(w, &hook, &long_output())?
     } else {
-        long_line_input(w, &hook, &crowded_output())?
+        let output = if input.ends_with("secrets") {
+            crowded_output()
+        } else if input.ends_with("nine times") {
+            unclosed_output()
+        } else {
+            long_output()
+        };
+        long_line_input(w, &hook, &output)?
     };
     run_core(w, &["hook", &hook], Some(&input))
 }
@@ -456,9 +473,11 @@ fn long_line_streamed(w: &mut World) -> Result<(), String> {
 }
 
 /// `@SEC-05`: `parinn ingest` records the line with a marker for the string
-/// of more matches than redaction holds, and the rest of it as ever.
-#[then(regex = r#"^the scan limit's marker stands for that string alone, counted as "([^"]+)"$"#)]
-fn crowded_string_replaced(w: &mut World, counter: String) -> Result<(), String> {
+/// that reaches the redaction scan limit, and the rest of it as ever.
+#[then(
+    regex = r#"^the redaction scan limit's marker stands for that string alone, counted as "([^"]+)"$"#
+)]
+fn limited_string_replaced(w: &mut World, counter: String) -> Result<(), String> {
     let path = sec(w).long.clone().ok_or("no step wrote a long line")?;
     run_release_core(w, &["ingest", "--path", &path.display().to_string()], None)?;
     let out = last_run(w)?;

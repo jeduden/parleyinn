@@ -49,8 +49,8 @@ summary: >-
   it, and it is counted, as a dropped operation (I6), as
   `redaction_scan_limited`, not `redactions`. In a transcript line only the
   string that reaches it is replaced; a string of a streamed line too long to
-  be held whole reaches it in three more cases, which SEC-05 names. The count
-  covers each text written to the record, the audit log or the log; a text
+  be held whole counts as reaching it in the further cases SEC-05 names. The
+  count covers each text written to the record, the audit log or the log; a text
   only hashed or compared is not counted. I9's defined
   budgets are these named budgets and limits;
   the latency targets of NFR-01, NFR-03 and NFR-15 are targets, not budgets,

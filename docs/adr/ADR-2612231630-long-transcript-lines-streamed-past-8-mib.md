@@ -54,9 +54,8 @@ payload threshold. The stakeholder chose to state 8 MiB.
   write it. Each reading must give the same bytes, so when the transcript
   changes meanwhile, ingest starts again from its ingest position.
 - Such a string reaches the redaction scan limit where one held whole does,
-  and in three cases more: with more than 262,144 matches, the most held at a
-  time; when one redaction rule's walk reads the same text again more than
-  eight times over; and when a redaction rule cannot be walked. Only the
-  limit's marker then stands for it, counted. That drops text that is no
-  secret, as the limit already does: SEC-08 lets nothing be written before it
-  is redacted.
+  and in two cases more: with more than 262,144 matches, the most held at a
+  time; and when a redaction rule cannot be walked over it without reading the
+  same text again more than eight times over. Only the limit's marker then
+  stands for it, counted. That drops text that is no secret, as the limit
+  already does: SEC-08 lets nothing be written before it is redacted.

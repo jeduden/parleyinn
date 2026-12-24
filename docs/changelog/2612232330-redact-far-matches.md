@@ -10,8 +10,7 @@ summary: >-
   pattern in `redaction.extra_patterns` such as `BEGIN[\s\S]*?END` matches.
 - A string longer than 6 MiB in such a line is also replaced whole by the
   redaction scan limit's marker, and counted as `redaction_scan_limited`, when
-  it has more than 262,144 matches, when one redaction rule reads it again more
-  than eight times over, or when a rule cannot be matched over it piece by
-  piece.
+  it has more than 262,144 matches, or when a redaction rule cannot be matched
+  over it piece by piece without reading it again more than eight times over.
 - Redaction matches through the `regex-automata` crate, the engine under
   `regex`, which it replaces. Patterns keep their syntax.
