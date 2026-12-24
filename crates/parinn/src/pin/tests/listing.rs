@@ -2,6 +2,7 @@
 //! some of them are quarantined (PIN-10, SEC-12, VIEW-11).
 
 use super::*;
+use crate::tests::unread_acts::with_an_unread_act_of_a_replaced_seat;
 
 /// The address of the act recorded right after the one at `address`.
 fn next(address: &str) -> String {
@@ -122,6 +123,22 @@ fn a_listing_says_that_a_quarantined_version_still_restores() {
          version 1 quarantined but still restores",
     );
     assert_eq!(by, 1);
+}
+
+/// SEC-12, I6: what a replaced device seat quarantined is not known, so no
+/// pin is listed as restoring or not.
+#[test]
+fn a_listing_fails_when_an_act_of_a_replaced_device_seat_does_not_read() {
+    let (p, _) = with_an_unread_act_of_a_replaced_seat();
+
+    // The listing looks up what is quarantined too, which fails alike, so
+    // the pins are also asked for alone.
+    let pins = p.with_context(&DEV, |ctx| Pins::of(&Taking::open(ctx).unwrap()));
+    let (code, out, err) = p.invoke(&["pin", "list"], &DEV);
+
+    assert!(matches!(pins, Err(AdminError::Store(_))));
+    assert_eq!((code, out.as_str()), (EXIT_FAILURE, ""));
+    assert!(err.starts_with("parinn pin list: the payload of "), "{err}");
 }
 
 /// VIEW-11: as a pin's, a candidate's quarantined text is not listed.
