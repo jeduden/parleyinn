@@ -20,6 +20,7 @@ use crate::interdiff::{
 };
 use crate::plan::Plan;
 use crate::reading::diff_file;
+use crate::rulings::Rulings;
 use crate::{REVIEW, run_id};
 
 /// Where, under the work directory, the pull request's diff against
@@ -52,8 +53,8 @@ pub struct Chosen {
 }
 
 /// The round the review in `workdir` is: from the previous review's
-/// record `prior` names, its findings `findings` and the diff. Whatever
-/// does not read is told to `progress` and makes a full round.
+/// record `prior` names, its open findings `findings` and the diff.
+/// Whatever does not read is told to `progress` and makes a full round.
 pub fn choose(
     workdir: &Path,
     prior: Option<&Prior>,
@@ -147,9 +148,13 @@ pub struct Rounded {
 }
 
 /// The round of the review in `workdir`, `plan` narrowed to it when it is
-/// an interdiff round. `after`, when given, says the round follows an
-/// interdiff round of this run, with whether a record did not read in
-/// it: a full round, read of nothing.
+/// an interdiff round. A finding of `previous`, the previous review's,
+/// that `rulings` settled is not open, so it makes no interdiff round.
+/// When an open one makes it, the settled one is still carried or checked
+/// again like the rest, since no agent is told of a ruling (ENG-37).
+/// `after`, when given, says the round follows an interdiff round of
+/// this run, with whether a record did not read in it: a full round,
+/// read of nothing.
 ///
 /// # Errors
 ///
@@ -159,6 +164,7 @@ pub fn of(
     prior: Option<&Prior>,
     plan: &mut Plan,
     previous: Option<&[Tracked]>,
+    rulings: &Rulings,
     after: Option<bool>,
     progress: &(dyn Fn(&str) + Sync),
 ) -> Result<Rounded, String> {
@@ -168,15 +174,19 @@ pub fn of(
             unreadable,
             now: choose(workdir, None, None, progress).now,
         },
-        None => choose(workdir, prior, previous, progress),
+        None => {
+            let open = previous.map(|found| rulings.open(found));
+            choose(workdir, prior, open.as_deref(), progress)
+        }
     };
     let mut restore = Vec::new();
     let mut mode = chosen.mode;
     let mut nothing = false;
     if let Mode::Interdiff(interdiff) = &mut mode {
-        let open = previous.unwrap_or_default();
-        let applied = apply(workdir, plan, interdiff, open, progress)?;
-        // A round no specialist is left to run, with no open finding to
+        // All of them, the settled too: agents read what this writes.
+        let found = previous.unwrap_or_default();
+        let applied = apply(workdir, plan, interdiff, found, progress)?;
+        // A round no specialist is left to run, with no finding to
         // carry, rechecks nothing: it is a full round.
         nothing = applied.plan.dispatch.is_empty() && applied.orphaned.is_empty();
         // No specialist can check them: carried, and named in the summary.
@@ -211,16 +221,17 @@ pub struct Applied {
     pub plan: Plan,
     /// Each file the round wrote, with the text it had before.
     pub restore: Vec<(PathBuf, String)>,
-    /// The files the pull request no longer changes that have open
-    /// findings and that no specialist of the round is left to check.
+    /// The files the pull request no longer changes that the previous
+    /// review has findings on and that no specialist of the round is left
+    /// to check.
     pub orphaned: BTreeSet<String>,
 }
 
 /// Narrows the review in `workdir` to `interdiff`: each specialist's diff
-/// to the dispatched files, its context given the previous review's open
+/// to the dispatched files, its context given the previous review's
 /// findings `previous` on those files to check again. A dispatched file
 /// no specialist's diff holds is one the pull request no longer changes:
-/// its open findings go to every specialist left, or, with none left, are
+/// its findings go to every specialist left, or, with none left, are
 /// returned as `orphaned` for the round to carry.
 ///
 /// # Errors
@@ -245,12 +256,12 @@ pub fn apply(
         }
     }
     let Narrowed { plan, diffs: kept } = narrow(plan, &diffs, interdiff);
-    let open = rechecked_findings(previous, interdiff);
+    let again = rechecked_findings(previous, interdiff);
     let present: BTreeSet<String> = diffs
         .values()
         .flat_map(|text| sections(text).into_iter().map(|(p, _)| p))
         .collect();
-    let (dropped, open): (Vec<&Tracked>, Vec<&Tracked>) = open
+    let (dropped, again): (Vec<&Tracked>, Vec<&Tracked>) = again
         .into_iter()
         .partition(|t| !present.contains(&t.fid.path));
     let orphaned = if kept.is_empty() {
@@ -263,7 +274,7 @@ pub fn apply(
     let written = write_narrowed(
         workdir,
         &kept,
-        &open,
+        &again,
         &dropped,
         &mut restore,
         &mut orphaned,
@@ -289,14 +300,15 @@ fn undo(restore: &[(PathBuf, String)], error: String) -> String {
     }
 }
 
-/// Writes each kept diff and gives its specialist's context the open
-/// findings to check. A specialist with findings and no context to tell
-/// them in is named to `progress`, and its findings go to `orphaned` to be
-/// carried, so none goes unchecked and unnamed (I6).
+/// Writes each kept diff and gives its specialist's context the findings
+/// to check `again` on its files, and those on a `dropped` one. A
+/// specialist with findings and no context to tell them in is named to
+/// `progress`, and its findings go to `orphaned` to be carried, so none
+/// goes unchecked and unnamed (I6).
 fn write_narrowed(
     workdir: &Path,
     kept: &BTreeMap<String, String>,
-    open: &[&Tracked],
+    again: &[&Tracked],
     dropped: &[&Tracked],
     restore: &mut Vec<(PathBuf, String)>,
     orphaned: &mut BTreeSet<String>,
@@ -305,7 +317,7 @@ fn write_narrowed(
     for (name, text) in kept {
         replace(&workdir.join(diff_file(name)), text, restore)?;
         let files: Vec<String> = sections(text).into_iter().map(|(p, _)| p).collect();
-        let own: Vec<&Tracked> = open
+        let own: Vec<&Tracked> = again
             .iter()
             .copied()
             .filter(|t| files.contains(&t.fid.path))
@@ -319,7 +331,7 @@ fn write_narrowed(
             append(&context, &recheck_note(&own), restore)?;
         } else {
             progress(&format!(
-                "{} is missing, so {name} is not told the open findings to check again: carried",
+                "{} is missing, so {name} is not told the findings to check again: carried",
                 context.display()
             ));
             orphaned.extend(own.iter().map(|t| t.fid.path.clone()));

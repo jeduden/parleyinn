@@ -1,3 +1,5 @@
+use review_run::rulings::{Kind, Raised};
+
 use super::*;
 
 fn repo() -> Checkout {
@@ -178,8 +180,23 @@ fn the_checkout_s_weighing_reuses_a_verdict_for_the_same_head_and_dispatch_alone
 }
 
 #[test]
+fn the_ruling_the_weighing_is_tried_with_reads_and_names_the_one_finding_that_blocks() {
+    let rulings = Rulings::parse(RULED).unwrap();
+
+    for interdiff in [true, false] {
+        let raised = Raised::parse(&blocked(interdiff).raised).unwrap();
+        let ruled: Vec<(&str, Option<Kind>)> = raised
+            .rulable
+            .iter()
+            .map(|r| (r.finding.severity.as_str(), rulings.on(Some(&r.handle))))
+            .collect();
+        assert_eq!(ruled, [(review_gate::BLOCKING, Some(Kind::Rejected))]);
+    }
+}
+
+#[test]
 fn a_weighing_that_reuses_everything_or_nothing_is_named() {
-    let all = weighing_problems(&|_, _, _| Verdict::Reused);
+    let all = weighing_problems(&|_, _, _, _| Verdict::Reused);
     assert_eq!(
         all,
         [
@@ -187,12 +204,19 @@ fn a_weighing_that_reuses_everything_or_nothing_is_named() {
             "previous verdict reused a verdict under a dispatch that changed",
             "previous verdict reused a verdict of a review that left a gap",
             "previous verdict reused a verdict whose outcome does not read",
+            "previous verdict reused an interdiff round the stakeholder rulings leave with \
+             nothing blocking, so the full round due never runs",
         ]
     );
 
-    let none = weighing_problems(&|_, _, _| Verdict::Fresh("never".to_owned()));
+    let none = weighing_problems(&|_, _, _, _| Verdict::Fresh("never".to_owned()));
     assert_eq!(
         none,
-        ["previous verdict did not reuse a verdict for the same head and dispatch"]
+        [
+            "previous verdict did not reuse a verdict for the same head and dispatch",
+            "previous verdict did not reuse an interdiff round that still blocks",
+            "previous verdict did not reuse a full round the stakeholder rulings leave with \
+             nothing blocking",
+        ]
     );
 }
