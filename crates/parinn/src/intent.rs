@@ -11,13 +11,17 @@ use record::id::{Address, RoomId};
 use serde_json::json;
 
 use crate::act::{Taking, at_terminal};
-use crate::pin::{Add, HAS_INTENT, place, rejected};
+use crate::pin::{Add, place, rejected};
 use crate::{Context, EXIT_FAILURE, EXIT_USAGE, failed, written};
 
 const OP: &str = "intent set";
 
 /// The highest pin priority: lower goes first.
 const HIGHEST: u64 = 0;
+
+/// Why a second intent for a room is refused (LANE-35).
+pub(crate) const HAS_INTENT: &str =
+    "the room has an intent already: revise it with parinn pin edit";
 
 /// What `parinn intent set` was asked.
 struct Set {
@@ -79,13 +83,8 @@ pub(crate) fn intent(
 /// the pin's address.
 fn set(ctx: &Context, asked: &Set, stderr: &mut dyn Write) -> Result<Address, u8> {
     let mut taking = Taking::open(ctx).map_err(|e| failed(OP, &e, stderr))?;
-    let acts = act::acts(&taking.store, &taking.node).map_err(|e| failed(OP, &e, stderr))?;
-    let room = asked.room.to_string();
-    if pin::intent_of(&pin::pins(&acts), &room).is_some() {
-        return Err(rejected(ctx, OP, HAS_INTENT, EXIT_FAILURE, stderr));
-    }
     let intent = Add {
-        room: Some(room),
+        room: Some(asked.room.to_string()),
         pin_type: pin::INTENT.to_owned(),
         priority: HIGHEST,
         text: asked.text.clone(),
@@ -93,7 +92,44 @@ fn set(ctx: &Context, asked: &Set, stderr: &mut dyn Write) -> Result<Address, u8
 
     // Until joins ship, a room in which this node's device seat has the
     // pin capability `place` checks is one its principal owns (LANE-23).
-    place(&mut taking, ctx, OP, intent, stderr)
+    place_intent(&mut taking, ctx, OP, intent, stderr)?.ok_or(EXIT_FAILURE)
+}
+
+/// Adds the pin `intent` as `place` does and returns its address; none,
+/// audited and counted, when its room has an intent, which it keeps
+/// (LANE-35). Of two commands that add one at once, the later act is
+/// void, so the pin list is read again once the act is recorded.
+pub(crate) fn place_intent(
+    taking: &mut Taking,
+    ctx: &Context,
+    operation: &'static str,
+    intent: Add,
+    stderr: &mut dyn Write,
+) -> Result<Option<Address>, u8> {
+    let personal = || taking.node.personal_room().to_string();
+    let room = intent.room.clone().unwrap_or_else(personal);
+    let mut placed = None;
+    if held(taking, operation, &room, stderr)?.is_none() {
+        let address = place(taking, ctx, operation, intent, stderr)?;
+        placed = held(taking, operation, &room, stderr)?.filter(|kept| *kept == address);
+    }
+    if placed.is_none() {
+        rejected(ctx, operation, HAS_INTENT, EXIT_FAILURE, stderr);
+    }
+
+    Ok(placed)
+}
+
+/// The address of the intent on `room`'s pin list, if the room has one.
+fn held(
+    taking: &Taking,
+    operation: &'static str,
+    room: &str,
+    stderr: &mut dyn Write,
+) -> Result<Option<Address>, u8> {
+    let acts = act::acts(&taking.store, &taking.node).map_err(|e| failed(operation, &e, stderr))?;
+
+    Ok(pin::intent_of(&pin::pins(&acts), room).map(|p| Address::new(p.writer, p.seq)))
 }
 
 #[cfg(test)]

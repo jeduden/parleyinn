@@ -1,5 +1,6 @@
 use serde_json::{Value, json};
 
+use super::HAS_INTENT;
 use crate::tests::{DEV, Process, audited};
 use crate::{EXIT_FAILURE, EXIT_OK, EXIT_USAGE};
 
@@ -136,6 +137,53 @@ fn a_room_that_has_an_intent_keeps_it_and_the_second_is_audited() {
     assert_eq!(err, format!("parinn intent set: refused: {why}\n"));
     assert_eq!(refusals(&p), [("intent set".to_owned(), why.to_owned())]);
     assert_eq!(listed(&p), before);
+}
+
+/// Has another command set the room's intent just before the next one
+/// `p` sets is recorded: the pin the room holds turns out to be one.
+fn another_sets_one_first(p: &Process) {
+    let conn = rusqlite::Connection::open(p.parinn_home().join("store.db")).unwrap();
+    conn.execute_batch(
+        "CREATE TRIGGER another_first AFTER INSERT ON events \
+         WHEN NEW.content LIKE '%\"pin_type\":\"intent\"%' BEGIN \
+         UPDATE events SET content = replace(content, '\"constraint\"', '\"intent\"') \
+         WHERE seq < NEW.seq; END;",
+    )
+    .unwrap();
+}
+
+#[test]
+fn of_two_intents_set_at_once_the_later_is_said_refused_and_audited() {
+    let (p, room) = with_a_pin();
+    another_sets_one_first(&p);
+
+    let said = p.invoke(&["intent", "set", &room, "Ship it"], &DEV);
+
+    let why = format!("parinn intent set: refused: {HAS_INTENT}\n");
+    assert_eq!(said, (EXIT_FAILURE, String::new(), why));
+    assert_eq!(
+        refusals(&p),
+        [("intent set".to_owned(), HAS_INTENT.to_owned())]
+    );
+    let shown = listed(&p);
+    assert_eq!(shown.as_array().unwrap().len(), 1, "{shown}");
+    assert_eq!(shown[0]["text"], "Never push to main");
+}
+
+#[test]
+fn a_declared_intent_another_command_came_before_is_not_said_to_be_pinned() {
+    let (p, _) = with_a_pin();
+    p.configure("[configuration_pin.a]\ntext = \"Ship it\"\ntype = \"intent\"\n");
+    another_sets_one_first(&p);
+
+    let (code, out, err) = p.invoke(&["configuration", "accept", "--json"], &DEV);
+
+    let why = format!("parinn configuration accept: refused: {HAS_INTENT}\n");
+    assert_eq!((code, err), (EXIT_OK, why));
+    let shown: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(shown["pinned"], 0);
+    assert_eq!(refusals(&p).len(), 1);
+    assert_eq!(listed(&p).as_array().unwrap().len(), 1);
 }
 
 #[test]

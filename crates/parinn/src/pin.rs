@@ -18,15 +18,12 @@ use serde_json::json;
 
 use crate::act::{Taking, at_terminal};
 use crate::event::inline;
+use crate::intent::place_intent;
 use crate::{Context, EXIT_FAILURE, EXIT_USAGE, failed, recall, written};
 
 /// The pin type and priority a pin takes when the person names none.
 const DEFAULT_TYPE: &str = "constraint";
 const DEFAULT_PRIORITY: u64 = 1;
-
-/// Why a second intent for a room is refused (LANE-35).
-pub(crate) const HAS_INTENT: &str =
-    "the room has an intent already: revise it with parinn pin edit";
 
 /// What `parinn pin add` was asked to add; no room means the personal one.
 #[derive(Debug, PartialEq, Eq)]
@@ -398,8 +395,6 @@ pub(crate) fn place_declared(
     let acts = act::acts(&taking.store, &taking.node).map_err(|e| failed(operation, &e, stderr))?;
     let held = pin::pins(&acts);
     let before = declared_adds(before);
-    let room = taking.node.personal_room().to_string();
-    let mut has_intent = pin::intent_of(&held, &room).is_some();
     let mut added = 0;
     let mut placed: Vec<String> = Vec::new();
     for (slot, add) in declared_adds(settings) {
@@ -420,14 +415,17 @@ pub(crate) fn place_declared(
             None if placed.contains(&add.text) => {}
             None if declared_before
                 && pin::last_pinned_as(&acts, &add.text, &add.pin_type, add.priority) => {}
-            None if has_intent && add.pin_type == pin::INTENT => {
-                rejected(ctx, operation, HAS_INTENT, crate::EXIT_OK, stderr);
-            }
             None => {
-                has_intent |= add.pin_type == pin::INTENT;
-                placed.push(add.text.clone());
-                place(taking, ctx, operation, add, stderr)?;
-                added += 1;
+                let text = add.text.clone();
+                let address = if add.pin_type == pin::INTENT {
+                    place_intent(taking, ctx, operation, add, stderr)?
+                } else {
+                    Some(place(taking, ctx, operation, add, stderr)?)
+                };
+                if address.is_some() {
+                    placed.push(text);
+                    added += 1;
+                }
             }
         }
     }

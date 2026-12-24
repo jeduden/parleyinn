@@ -2,6 +2,7 @@ use administration::pin::{Candidate, Pin};
 use record::id::Seq;
 
 use super::*;
+use crate::intent::HAS_INTENT;
 use crate::tests::{DEV, Process};
 use crate::{EXIT_FAILURE, EXIT_OK, EXIT_USAGE};
 use administration::home::Home;
