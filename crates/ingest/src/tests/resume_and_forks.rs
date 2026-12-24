@@ -553,7 +553,7 @@ fn a_fork_observation_the_store_holds_names_a_harness_fork() {
 }
 
 #[test]
-fn only_a_position_another_ingest_moved_is_read_again() {
+fn only_a_position_another_ingest_moved_or_a_plan_a_purge_overtook_is_read_again() {
     let moved = || store::StoreError::PositionMoved { source: 1 };
     let partial = IngestError::Partial {
         writer: WriterId::derive(&[1; 32]),
@@ -564,6 +564,7 @@ fn only_a_position_another_ingest_moved_is_read_again() {
 
     assert!(IngestError::Store(moved()).position_moved());
     assert!(partial.position_moved());
+    assert!(IngestError::Store(store::StoreError::Overtaken).position_moved());
     assert!(!IngestError::Empty(std::path::PathBuf::new()).position_moved());
 }
 

@@ -421,6 +421,18 @@ impl<'a> Planner<'a> {
     }
 }
 
+/// Whether the line `text` holds a recall result naming a purged event:
+/// a copy of it, never recorded (SEC-31).
+fn copies_purged(store: &Store, text: &str) -> Result<bool, IngestError> {
+    for address in envelope::recalled(text) {
+        if store.event_facts(address)?.is_some_and(|f| f.erased) {
+            return Ok(true);
+        }
+    }
+
+    Ok(false)
+}
+
 /// The `uuid`s the transcripts of a directory but one hold.
 #[derive(Debug, Default)]
 struct Siblings {
@@ -594,15 +606,3 @@ impl Plan {
 
 #[cfg(test)]
 mod tests;
-
-/// Whether the line `text` holds a recall result naming a purged event:
-/// a copy of it, never recorded (SEC-31).
-fn copies_purged(store: &Store, text: &str) -> Result<bool, IngestError> {
-    for address in envelope::recalled(text) {
-        if store.event_facts(address)?.is_some_and(|f| f.erased) {
-            return Ok(true);
-        }
-    }
-
-    Ok(false)
-}

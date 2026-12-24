@@ -1,6 +1,7 @@
 use super::*;
 use crate::home::Home;
 use crate::node_identity::IdentitySource;
+use crate::purge::prompts::tests::{prompted, recorded_by};
 use key::random::OsEntropy;
 use testkit::TempDir;
 
@@ -80,6 +81,14 @@ fn policy(class: Provenance, days: u64) -> Policy {
         class,
         days,
     }
+}
+
+/// The seqs of each range `done` purged, first and last.
+fn ranges(done: &Done) -> Vec<(u64, u64)> {
+    done.plans
+        .iter()
+        .map(|p| (p.erase.first.get(), p.erase.last.get()))
+        .collect()
 }
 
 #[test]
@@ -223,7 +232,7 @@ fn a_purge_may_not_erase_what_it_keeps_nor_an_erased_event_again() {
         &f.node,
         std::slice::from_ref(&plan),
         None,
-        &Default::default(),
+        &[],
         &mut OsEntropy,
     )
     .unwrap();
@@ -295,9 +304,8 @@ fn applying_marks_the_time_then_purges_what_a_window_has_passed_naming_the_polic
     )
     .unwrap();
 
-    assert_eq!(later.purged.len(), 1);
-    let (range, done) = &later.purged[0];
-    assert_eq!((range.first.get(), range.last.get()), (1, 1));
+    let done = later.purged.unwrap();
+    assert_eq!(ranges(&done), [(1, 1)]);
     assert_eq!(done.act, None);
     let tombstone = f.store.event(done.tombstones[0]).unwrap().unwrap();
     let tombstone = crate::purge::Tombstone::from_value(&tombstone.content.unwrap()).unwrap();
@@ -352,7 +360,7 @@ fn a_range_a_purge_refuses_is_reported_not_purged() {
     )
     .unwrap();
 
-    assert!(applied.purged.is_empty());
+    assert_eq!(applied.purged, None);
     assert_eq!(
         applied.refused[0].1,
         [Refusal::PendingIngest {
@@ -384,97 +392,70 @@ fn a_failure_to_draw_a_key_stops_the_application() {
     );
 }
 
+/// SEC-22, SEC-31: whatever aged out goes in one purge, each range under
+/// its own policy, with every copy of it however young.
 #[test]
-fn applying_takes_the_copies_of_what_it_ages_out_and_passes_over_them_after() {
+fn applying_purges_all_that_aged_out_at_once_and_the_copies_of_it() {
     let mut f = fixture();
     let writer = f.ingest.writer;
-    let first = record::id::Address::new(writer, seq(1));
-    let room = f.node.personal_room();
+    let first = Address::new(writer, seq(1)).full(&f.node.personal_room());
+    let result = json!({"parinn_envelope": 1, "items": [{"address": first}]});
     let copy = NewEvent {
-        content: json!({"text": format!(
-            "{{\"parinn_envelope\":1,\"items\":[{{\"address\":\"{}\"}}]}}",
-            first.full(&room)
-        )}),
-        ..line(2, Provenance::Web, EventKind::TranscriptLine)
+        content: json!({"text": result.to_string()}),
+        ..line(4, Provenance::Assistant, EventKind::TranscriptLine)
     };
-    f.store
-        .append(
-            writer,
-            &[line(1, Provenance::Web, EventKind::TranscriptLine), copy],
-        )
-        .unwrap();
+    f.lines(&[Provenance::Web, Provenance::User, Provenance::HarnessText]);
+    f.store.append(writer, &[copy]).unwrap();
     f.mark(T0);
-    let policies = [policy(Provenance::Web, 1)];
+    let policies = [
+        policy(Provenance::Web, 1),
+        policy(Provenance::HarnessText, 2),
+    ];
 
     let applied = apply(
         &mut f.store,
         &f.node,
         &policies,
-        T0 + 2 * DAY,
+        T0 + 3 * DAY,
         &mut OsEntropy,
     )
     .unwrap();
 
-    assert_eq!((applied.refused.len(), applied.unread), (0, 0));
-    assert_eq!(applied.purged.len(), 1, "one run held both");
+    let done = applied.purged.unwrap();
+    assert_eq!(ranges(&done), [(1, 1), (3, 3), (4, 4)]);
+    assert_eq!((done.erased, done.copies), (3, 1));
+    let named = done.plans.iter().map(|p| p.tombstone.policy.as_deref());
+    let [web, text] = [&policies[0].key, &policies[1].key].map(|k| Some(k.as_str()));
+    let expected = [web, text, web];
+    assert!(named.eq(expected), "a copy goes for its original's policy");
 }
 
 #[test]
-fn a_range_aged_out_as_the_copy_of_an_earlier_one_is_passed_over() {
+fn a_user_policy_takes_the_prompt_commitments_older_than_its_window_in_its_room() {
     let mut f = fixture();
-    let writer = f.ingest.writer;
-    let first = record::id::Address::new(writer, seq(1));
-    let room = f.node.personal_room();
-    let copy = NewEvent {
-        content: json!({"text": format!(
-            "{{\"parinn_envelope\":1,\"items\":[{{\"address\":\"{}\"}}]}}",
-            first.full(&room)
-        )}),
-        ..line(3, Provenance::Web, EventKind::TranscriptLine)
+    let (here, other) = (f.node.personal_room(), RoomId::derive(&[8; 32], &[8; 16]));
+    recorded_by(&mut f.store, f.ingest.writer, "here", None);
+    for (session, id, at) in [
+        ("here", "old", T0),
+        ("here", "young", T0 + 2 * DAY),
+        ("nowhere", "unknown", T0),
+    ] {
+        prompted(&mut f.store, session, id, at);
+    }
+    let ids = |policies: &[Policy]| -> Vec<String> {
+        let aged = aged_prompts(&f.store, policies, T0 + 3 * DAY).unwrap();
+        aged.into_iter().map(|(_, id)| id).collect()
     };
-    f.store
-        .append(
-            writer,
-            &[
-                line(1, Provenance::Web, EventKind::TranscriptLine),
-                line(2, Provenance::Web, EventKind::RepeatReference),
-                copy,
-            ],
-        )
-        .unwrap();
-    f.mark(T0);
-    let policies = [policy(Provenance::Web, 1)];
-
-    let applied = apply(
-        &mut f.store,
-        &f.node,
-        &policies,
-        T0 + 2 * DAY,
-        &mut OsEntropy,
-    )
-    .unwrap();
-
-    let ranges: Vec<(u64, u64)> = applied
-        .purged
-        .iter()
-        .map(|(a, _)| (a.first.get(), a.last.get()))
-        .collect();
-    assert_eq!(ranges, [(3, 3), (1, 1)]);
-    assert!(applied.refused.is_empty(), "{:?}", applied.refused);
-}
-
-#[test]
-fn a_user_policy_s_window_takes_the_commitments_older_than_it() {
-    let policies = [policy(Provenance::User, 1), policy(Provenance::Web, 1)];
-    let range = |p: &Policy| Aged {
-        writer: record::id::WriterId::derive(&[1; 32]),
-        first: seq(1),
-        last: seq(1),
-        policy: p.key.clone(),
+    let of = |room, class, days| Policy {
+        room: Some(room),
+        ..policy(class, days)
     };
 
-    let user = window(&policies, &range(&policies[0]), 3 * DAY);
-    let web = window(&policies, &range(&policies[1]), 3 * DAY);
-
-    assert_eq!((user.before, web.before), (Some(2 * DAY), None));
+    assert_eq!(ids(&[policy(Provenance::User, 1)]), ["old", "unknown"]);
+    assert_eq!(ids(&[of(here, Provenance::User, 1)]), ["old"]);
+    let none: [&str; 0] = [];
+    assert_eq!(ids(&[of(other, Provenance::User, 1)]), none);
+    assert_eq!(ids(&[policy(Provenance::Web, 1)]), none);
+    let both = [policy(Provenance::User, 1), of(here, Provenance::User, 9)];
+    assert_eq!(ids(&both), ["unknown"], "the room's own policy covers it");
 }

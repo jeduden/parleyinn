@@ -1,0 +1,96 @@
+use super::super::tests::{fixture, line};
+use super::*;
+use crate::purge::{Selected, select};
+use record::commitment::{CommitmentKey, commit};
+use record::event::EventKind;
+use record::id::RoomId;
+use serde_json::json;
+use store::{IngestedRun, NewEvent, Observation, PromptCommitment};
+
+/// Has `store` hold a prompt commitment of `id` in `session`, its hook
+/// run at `at`.
+pub(crate) fn prompted(store: &mut Store, session: &str, id: &str, at: u64) {
+    let observation = Observation {
+        hook: "UserPromptSubmit".to_owned(),
+        harness_session: session.to_owned(),
+        transcript_path: String::new(),
+        cwd: String::new(),
+        offset: None,
+        source: None,
+        prompt_id: Some(id.to_owned()),
+        attended: true,
+        ancestry: None,
+        harness: None,
+        at,
+        worktree_match: None,
+        hook_order: None,
+        worktree_digest: None,
+    };
+    let key = CommitmentKey::from_bytes([9; 32]);
+    let commitment = PromptCommitment {
+        harness_session: session.to_owned(),
+        prompt_id: id.to_owned(),
+        commitment: commit(&key, &json!(id)).unwrap(),
+        key,
+        used: false,
+    };
+    store
+        .hold_observation(&observation, Some(&commitment))
+        .unwrap();
+}
+
+/// Has `writer` record a run of `session` that is the main one, or the
+/// subagent run `agent`.
+pub(crate) fn recorded_by(store: &mut Store, writer: WriterId, session: &str, agent: Option<&str>) {
+    store
+        .add_run(&IngestedRun {
+            writer,
+            path: format!("/t/{session}{}.jsonl", agent.unwrap_or_default()),
+            harness_session: session.to_owned(),
+            agent_id: agent.map(str::to_owned),
+        })
+        .unwrap();
+}
+
+#[test]
+fn a_scope_takes_the_prompt_commitments_recorded_inside_it() {
+    let mut f = fixture();
+    let (main, subagent) = (f.ingest.writer, WriterId::derive(&[7; 32]));
+    recorded_by(&mut f.store, main, "inside", None);
+    recorded_by(&mut f.store, subagent, "inside", Some("a1"));
+    for (session, id, at) in [("inside", "p1", 10), ("inside", "p2", 99), ("other", "p3", 20)] {
+        prompted(&mut f.store, session, id, at);
+    }
+    let ids = |scope: Scope, writers: &[WriterId]| -> Vec<String> {
+        let names = inside(&f.store, &scope, writers).unwrap();
+        names.into_iter().map(|(_, id)| id).collect()
+    };
+
+    let room = Scope::Room(RoomId::derive(&[1; 32], &[1; 16]));
+    assert_eq!(ids(room, &[subagent, main]), ["p1", "p2"]);
+    let none: [&str; 0] = [];
+    assert_eq!(ids(Scope::Writer(subagent), &[subagent]), none, "no prompt");
+    let before = Scope::before("1970-01-01T00:00:20Z").unwrap();
+    assert_eq!(ids(before, &[]), ["p1"], "the one before the window ends");
+    let all = ["p1", "p2", "p3"];
+    assert_eq!(ids(Scope::Provenance(Provenance::User), &[]), all);
+    assert_eq!(ids(Scope::Provenance(Provenance::Web), &[]), none);
+}
+
+#[test]
+fn a_selection_names_the_prompt_commitments_its_scope_takes() {
+    let mut f = fixture();
+    let event = NewEvent {
+        provenance: Provenance::User,
+        ..line(5, EventKind::TranscriptLine)
+    };
+    f.store.append(f.ingest.writer, &[event]).unwrap();
+    prompted(&mut f.store, "s", "p1", 1);
+
+    let selected = select(&f.store, &Scope::Provenance(Provenance::User)).unwrap();
+
+    let Selected::Ready(selection) = selected else {
+        panic!("refused: {selected:?}");
+    };
+    assert_eq!(selection.prompts, [("s".to_owned(), "p1".to_owned())]);
+}

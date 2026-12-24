@@ -345,7 +345,7 @@ impl Envelope {
 
 /// The key every envelope opens with, and so what marks a text as
 /// holding a recall result.
-const MARK: &str = "parinn_envelope";
+pub const MARK: &str = "parinn_envelope";
 
 /// What every full address starts with.
 const FULL: &str = "parinn:room/";

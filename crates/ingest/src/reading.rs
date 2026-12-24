@@ -205,11 +205,13 @@ impl Named {
 }
 
 /// The store in `home`, its payloads above the threshold `inputs` names
-/// and its ingest markers left at the time on ingest's clock (ADM-09).
+/// and its ingest markers left at the time on ingest's clock (ADM-09). It
+/// records no line planned before a purge (SEC-31).
 fn open_store(home: &Home, inputs: &Inputs) -> Result<Store, IngestError> {
     Ok(Store::open(&home.store())?
         .with_payload_threshold(inputs.payload.payload_threshold)
-        .with_marker_time(inputs.now_ms))
+        .with_marker_time(inputs.now_ms)
+        .refusing_after_a_purge()?)
 }
 
 /// Where an ingest resumes its transcript source.

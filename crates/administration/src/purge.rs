@@ -23,7 +23,9 @@
 //! A scope holding a writer with a pending ingest marker is refused,
 //! until `parinn ingest` brings its run in.
 
+mod copies;
 pub mod kept;
+pub(crate) mod prompts;
 
 use std::collections::BTreeSet;
 
@@ -33,11 +35,11 @@ use record::digest::RecordDigest;
 use record::event::{EventKind, Provenance};
 use record::id::{Address, RoomId, SeatId, Seq, WriterId};
 use serde_json::{Value, json};
-pub use store::Commitments;
-use store::{Erase, NewEvent, RangeEvent, Store, StoredSeat};
+use store::{Erase, NewEvent, PromptName, RangeEvent, Store, StoredSeat};
 
 use crate::AdminError;
 use crate::node::Node;
+use crate::purge::copies::RecallResults;
 use crate::purge::kept::KeptAct;
 use crate::quarantine::{Invalid, Selector, device_writers, utc_seconds};
 
@@ -241,6 +243,18 @@ pub struct Plan {
     pub held: u64,
 }
 
+impl Plan {
+    /// Why it purges its range.
+    fn reason(&self) -> Reason {
+        match &self.tombstone.policy {
+            Some(policy) => Reason::Retention {
+                policy: policy.clone(),
+            },
+            None => Reason::Purged,
+        }
+    }
+}
+
 /// The outcome of planning a purge.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Planned {
@@ -285,15 +299,9 @@ pub fn plan(
         return Ok(Planned::Refused(refusals));
     }
 
-    let plan = planned_range(writer, &events, reason);
+    let plan = planned(writer, &events, Vec::new(), reason);
 
     Ok(Planned::Ready(Box::new(plan)))
-}
-
-/// The plan that purges `events`, a contiguous run of `writer`'s that
-/// holds no principal act, under `reason`.
-fn planned_range(writer: WriterId, events: &[RangeEvent], reason: &Reason) -> Plan {
-    planned(writer, events, Vec::new(), reason)
 }
 
 /// The plan that purges `events`, a contiguous run of `writer`'s, under
@@ -325,93 +333,6 @@ fn planned(writer: WriterId, events: &[RangeEvent], acts: Vec<KeptAct>, reason: 
         },
         held: events.iter().filter(|e| !e.erased).count() as u64,
     }
-}
-
-/// The kinds of event that may hold a recall result: a transcript line,
-/// read or not.
-const COPYING: [EventKind; 2] = [EventKind::TranscriptLine, EventKind::UnparsedLine];
-
-/// The copies a purge leaves behind (SEC-31).
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct Copies {
-    /// One plan for each contiguous range of them.
-    pub plans: Vec<Plan>,
-    /// How many lines could not be read to look for a recall result.
-    pub unread: u64,
-}
-
-/// The copies `plans` leave behind (SEC-31): the recorded lines, in any
-/// writer, whose recall results name an event the plans purge, and in
-/// turn those naming a copy, one plan under `reason` for each
-/// contiguous range of them. Every line that still holds content is
-/// read, so this is not for a hook's budget; a damaged one is passed
-/// over and counted.
-///
-/// # Errors
-///
-/// Fails when the store does.
-pub fn copies(store: &Store, plans: &[Plan], reason: &Reason) -> Result<Copies, AdminError> {
-    let planned = |a: Address| plans.iter().any(|p| p.tombstone.covers(a));
-    let mut lines = Vec::new();
-    let mut unread = 0;
-    for writer in store.writers()? {
-        let Some(head) = store.head(writer)? else {
-            continue;
-        };
-        for event in store.range_events(writer, Seq::FIRST, head)? {
-            let address = Address::new(writer, event.seq);
-            if event.erased || !COPYING.contains(&event.kind) || planned(address) {
-                continue;
-            }
-            let content = match store.event(address) {
-                Err(e) if e.damaged_event() => {
-                    unread += 1;
-                    None
-                }
-                read => read?.and_then(|s| s.content),
-            };
-            let named = content
-                .as_ref()
-                .and_then(|c| c["text"].as_str())
-                .map(envelope::recalled)
-                .unwrap_or_default();
-            if !named.is_empty() {
-                lines.push((writer, event, named));
-            }
-        }
-    }
-    let mut found: BTreeSet<Address> = BTreeSet::new();
-    loop {
-        let before = found.len();
-        for (writer, event, named) in &lines {
-            if named.iter().any(|a| planned(*a) || found.contains(a)) {
-                found.insert(Address::new(*writer, event.seq));
-            }
-        }
-        if found.len() == before {
-            break;
-        }
-    }
-    let mut out = Vec::new();
-    let mut run: Vec<RangeEvent> = Vec::new();
-    let mut of = None;
-    for (writer, event, _) in lines {
-        if !found.contains(&Address::new(writer, event.seq)) {
-            continue;
-        }
-        let follows = run.last().and_then(|e| e.seq.next()) == Some(event.seq);
-        if let Some(held) = of.filter(|held| *held != writer || !follows) {
-            out.push(planned_range(held, &run, reason));
-            run.clear();
-        }
-        of = Some(writer);
-        run.push(event);
-    }
-    if let Some(held) = of {
-        out.push(planned_range(held, &run, reason));
-    }
-
-    Ok(Copies { plans: out, unread })
 }
 
 /// What `parinn purge` selects apart from an address range (ADM-07).
@@ -500,7 +421,7 @@ pub struct Selection {
     /// kind a purge may erase, and no transcript timestamp.
     pub undated: u64,
     /// The prompt commitments recorded inside the scope (SEC-31).
-    pub commitments: Commitments,
+    pub prompts: Vec<PromptName>,
 }
 
 /// The outcome of selecting a scope.
@@ -552,7 +473,7 @@ pub fn select(store: &Store, scope: &Scope) -> Result<Selected, AdminError> {
         return Ok(Selected::Refused(refusals));
     }
     let mut selection = Selection {
-        commitments: commitments(store, scope, &writers)?,
+        prompts: prompts::inside(store, scope, &writers)?,
         ..Selection::default()
     };
     for writer in writers {
@@ -565,39 +486,6 @@ pub fn select(store: &Store, scope: &Scope) -> Result<Selected, AdminError> {
     }
 
     Ok(Selected::Ready(selection))
-}
-
-/// The prompt commitments recorded inside `scope`, whose writers are
-/// `writers` (SEC-31): those of each harness session a main run of them
-/// is, since a prompt is typed to the main run; those before a time
-/// window's end; and all of them for the `user` class, which is what
-/// they commit to.
-fn commitments(
-    store: &Store,
-    scope: &Scope,
-    writers: &[WriterId],
-) -> Result<Commitments, AdminError> {
-    Ok(match scope {
-        Scope::Run(_) | Scope::Writer(_) | Scope::Room(_) | Scope::Author(_) => Commitments {
-            sessions: store
-                .ingested_runs()?
-                .into_iter()
-                .filter(|r| r.agent_id.is_none() && writers.contains(&r.writer))
-                .map(|r| r.harness_session)
-                .collect::<BTreeSet<_>>()
-                .into_iter()
-                .collect(),
-            ..Commitments::default()
-        },
-        Scope::Before(time) => Commitments {
-            before: utc_seconds(time).and_then(|t| u64::try_from(t).ok()),
-            ..Commitments::default()
-        },
-        Scope::Provenance(class) => Commitments {
-            all: *class == Provenance::User,
-            ..Commitments::default()
-        },
-    })
 }
 
 /// The writers of the seats `wanted` accepts.
@@ -743,28 +631,41 @@ fn pending_ingest(store: &Store, writer: WriterId) -> Result<bool, AdminError> {
     Ok(unread || held)
 }
 
-/// What a purge recorded.
+/// What a purge did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Done {
     /// The principal act, when a principal took one.
     pub act: Option<Address>,
-    /// One tombstone for each range, in the order planned.
+    /// The ranges purged: those planned, then those of their copies
+    /// (SEC-31).
+    pub plans: Vec<Plan>,
+    /// One tombstone for each range, in the same order.
     pub tombstones: Vec<Address>,
     /// How many events lost their content.
     pub erased: u64,
+    /// How many of them were copies: recall results naming another.
+    pub copies: u64,
     /// How many prompt commitments lost their key (SEC-31).
     pub prompts: u64,
-    /// How many purged events could not be read for their `prompt_id`.
+    /// How many events could not be read to look for a recall result or
+    /// a `prompt_id`.
     pub unread: u64,
     /// What finishing the purge did: whether the logs were checkpointed
     /// and both files vacuumed (SEC-14).
     pub finished: store::Finished,
 }
 
-/// Purges the planned ranges: records `act` if there is one, then a
-/// tombstone for each range, in the node's device seat, in the one
-/// transaction that erases their content and the prompt commitments
-/// they carry and `selected` names (ADM-07, SEC-31).
+/// How many times [`carry_out`] plans a purge again that another command
+/// overtakes.
+pub const ATTEMPTS: usize = 8;
+
+/// Purges the planned ranges and every copy of them the record holds
+/// (SEC-31): records `act` if there is one, then a tombstone for each
+/// range, in the node's device seat, in the one transaction that erases
+/// their content and the prompt commitments they carry and `prompts`
+/// names (ADM-07). A purge another command overtakes, by recording a
+/// line that may be a copy or moving an ingest position, is planned
+/// again, up to [`ATTEMPTS`] times.
 ///
 /// # Errors
 ///
@@ -776,11 +677,49 @@ pub fn carry_out(
     node: &Node,
     plans: &[Plan],
     act: Option<NewEvent>,
-    selected: &Commitments,
+    prompts: &[PromptName],
     entropy: &mut dyn Entropy,
 ) -> Result<Done, AdminError> {
-    let acted = act.is_some();
-    let mut record: Vec<NewEvent> = act.into_iter().collect();
+    let mut results = RecallResults::new();
+    let mut attempt = 1;
+    loop {
+        results.read_on(store)?;
+        let copies = results.naming(store, plans)?;
+        let mut all = plans.to_vec();
+        all.extend(copies.iter().cloned());
+        let record = recorded_events(&all, act.as_ref(), entropy)?;
+        let erase: Vec<Erase> = all.iter().map(|p| p.erase).collect();
+        let device = node.device_writer();
+        let purged = store.purge_selecting(device, &record, &erase, prompts, Some(&results.scan));
+        let purged = match purged {
+            Err(e) if e.moved() && attempt < ATTEMPTS => {
+                attempt += 1;
+                continue;
+            }
+            purged => purged?,
+        };
+        let mut appended = purged.appended.into_iter();
+
+        return Ok(Done {
+            act: act.as_ref().and_then(|_| appended.next()),
+            plans: all,
+            tombstones: appended.collect(),
+            erased: purged.events,
+            copies: copies.iter().map(|p| p.held).sum(),
+            prompts: purged.prompts,
+            unread: results.unread + purged.unread,
+            finished: purged.finished,
+        });
+    }
+}
+
+/// The events a purge of `plans` appends: `act`, then the tombstones.
+fn recorded_events(
+    plans: &[Plan],
+    act: Option<&NewEvent>,
+    entropy: &mut dyn Entropy,
+) -> Result<Vec<NewEvent>, AdminError> {
+    let mut record: Vec<NewEvent> = act.cloned().into_iter().collect();
     for plan in plans {
         record.push(NewEvent {
             kind: EventKind::Tombstone,
@@ -790,19 +729,8 @@ pub fn carry_out(
             transcript_timestamp: None,
         });
     }
-    let erase: Vec<Erase> = plans.iter().map(|p| p.erase).collect();
-    let purged = store.purge_selecting(node.device_writer(), &record, &erase, selected)?;
-    let mut appended = purged.appended.into_iter();
-    let act = if acted { appended.next() } else { None };
-    let tombstones: Vec<Address> = appended.collect();
-    Ok(Done {
-        act,
-        tombstones,
-        erased: purged.events,
-        prompts: purged.prompts,
-        unread: purged.unread,
-        finished: purged.finished,
-    })
+
+    Ok(record)
 }
 
 #[cfg(test)]

@@ -39,7 +39,7 @@ fn purge_for(f: &Fixture, first: u64, last: u64, reason: &Reason) {
         &node,
         std::slice::from_ref(&plan),
         None,
-        &Default::default(),
+        &[],
         &mut OsEntropy,
     )
     .unwrap();

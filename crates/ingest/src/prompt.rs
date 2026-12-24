@@ -8,7 +8,7 @@
 
 use record::commitment::commit;
 use serde_json::{Value, json};
-use store::PromptCommitment;
+use store::PromptState;
 
 /// What became of a prompt commitment.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -70,20 +70,24 @@ impl PromptLine {
     }
 }
 
-/// What a prompt line does to `commitment`, the one of its `prompt_id`
-/// if any, given whether ingest already used it up (`used`), whether
-/// the line is classed `user` (`user`), and its text redacted by
-/// `redact`. None when no prompt commitment names it.
+/// What a prompt line does to `kept`, what the store keeps of the prompt
+/// commitment of its `prompt_id` if any, given whether ingest already
+/// used it up (`used`), whether the line is classed `user` (`user`), and
+/// its text redacted by `redact`. Nothing matches one a purge erased
+/// (SEC-31). None when no prompt commitment names it.
 #[must_use]
 pub fn outcome(
-    commitment: Option<&PromptCommitment>,
+    kept: Option<&PromptState>,
     used: bool,
     user: bool,
     line: &PromptLine,
     redact: &dyn Fn(&str) -> String,
 ) -> Option<Outcome> {
-    let commitment = commitment?;
-    if used || commitment.used {
+    let (commitment, used_before) = match kept? {
+        PromptState::Held(held) => (Some(held), held.used),
+        PromptState::Erased { used } => (None, *used),
+    };
+    if used || used_before {
         return Some(Outcome::Conflict);
     }
     let matched = user
@@ -91,8 +95,10 @@ pub fn outcome(
         && line
             .text
             .as_deref()
-            .and_then(|text| commit(&commitment.key, &json!(redact(text))).ok())
-            .is_some_and(|c| c == commitment.commitment);
+            .zip(commitment)
+            .is_some_and(|(text, held)| {
+                commit(&held.key, &json!(redact(text))).is_ok_and(|c| c == held.commitment)
+            });
 
     Some(if matched {
         Outcome::Matched

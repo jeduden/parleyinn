@@ -350,17 +350,14 @@ pub fn ingest_with(
 pub const ATTEMPTS: usize = 8;
 
 impl IngestError {
-    /// Whether another ingest moved the ingest position first.
+    /// Whether another ingest moved the ingest position first, or a
+    /// purge erased events this one planned its lines from.
     #[must_use]
     pub fn position_moved(&self) -> bool {
-        matches!(
-            self,
-            Self::Store(StoreError::PositionMoved { .. })
-                | Self::Partial {
-                    source: StoreError::PositionMoved { .. },
-                    ..
-                }
-        )
+        match self {
+            Self::Store(source) | Self::Partial { source, .. } => source.moved(),
+            _ => false,
+        }
     }
 }
 

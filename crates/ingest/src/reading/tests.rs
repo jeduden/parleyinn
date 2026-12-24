@@ -309,26 +309,37 @@ fn refused_copies_are_cut_to_the_offsets_a_transaction_covers() {
     assert!(super::refused_from(&refused, 21, u64::MAX).is_empty());
 }
 
+/// A line holding a recall result whose one item is event `seq` of the
+/// run `owner` recorded.
+fn result(owner: &Ingested, seq: u64) -> String {
+    let at = record::id::Address::new(owner.writer, record::id::Seq::new(seq).unwrap());
+    let items = [serde_json::json!({"address": at.full(&owner.room)})];
+    let result = serde_json::json!({(envelope::MARK): 1, "items": items}).to_string();
+
+    format!(
+        "{}\n",
+        serde_json::json!({"type": "x", "uuid": format!("r{seq}"), "content": result})
+    )
+}
+
+/// A home whose one run recorded three lines, and that run.
+fn recorded(dir: &TempDir) -> (Home, Ingested) {
+    let home = home(dir);
+    let parent = transcript(dir, &numbered("p", 1, 3));
+    let owner = crate::ingest_path(&home, &parent, &redactor(), &mut OsEntropy).unwrap();
+
+    (home, owner)
+}
+
 #[test]
 fn a_recall_result_naming_a_purged_event_is_refused_and_one_naming_a_held_one_recorded() {
     let dir = TempDir::new().unwrap();
-    let home = home(&dir);
-    let parent = transcript(&dir, &numbered("p", 1, 3));
-    let owner = crate::ingest_path(&home, &parent, &redactor(), &mut OsEntropy).unwrap();
+    let (home, owner) = recorded(&dir);
     purged(&home, owner.writer, 1);
-    let room = owner.room;
-    let result = |seq: u64| {
-        let at = record::id::Address::new(owner.writer, record::id::Seq::new(seq).unwrap());
-        format!(
-            "{}\n",
-            serde_json::json!({"type": "x", "uuid": format!("r{seq}"), "content":
-                format!("{{\"parinn_envelope\":1,\"items\":[{{\"address\":\"{}\"}}]}}", at.full(&room))})
-        )
-    };
     let later = dir.path().join("later.jsonl");
-    let cut = result(1);
-    let cut = format!("{}\n", &cut[..cut.len() - 6]);
-    std::fs::write(&later, format!("{}{}{cut}", result(1), result(2))).unwrap();
+    let whole = result(&owner, 1);
+    let cut = format!("{}\n", &whole[..whole.len() - 6]);
+    std::fs::write(&later, format!("{whole}{}{cut}", result(&owner, 2))).unwrap();
 
     let read = crate::ingest_path(&home, &later, &redactor(), &mut OsEntropy).unwrap();
 
@@ -340,4 +351,50 @@ fn a_recall_result_naming_a_purged_event_is_refused_and_one_naming_a_held_one_re
     let store = Store::open(&home.store()).unwrap();
     let log = store.log(read.writer).unwrap();
     assert!(log[0].content.as_ref().unwrap().to_string().contains("r2"));
+}
+
+/// Entropy that runs `then` at the draw `left` counts down to, as another
+/// command would between two steps of an ingest.
+struct Between<F: FnMut()> {
+    left: usize,
+    then: F,
+}
+
+impl<F: FnMut()> Entropy for Between<F> {
+    fn fill(&mut self, bytes: &mut [u8]) -> Result<(), key::KeyError> {
+        self.left = self.left.wrapping_sub(1);
+        if self.left == 0 {
+            (self.then)();
+        }
+        OsEntropy.fill(bytes)
+    }
+}
+
+/// SEC-31: the purge lands after the ingest decided to record the recall
+/// result, before it appends it.
+#[test]
+fn a_recall_result_planned_before_a_purge_is_read_again_and_refused() {
+    let dir = TempDir::new().unwrap();
+    let (home, owner) = recorded(&dir);
+    let ingest = |name: &str, entropy: &mut dyn Entropy| {
+        let path = dir.path().join(name);
+        std::fs::write(&path, result(&owner, 1)).unwrap();
+        crate::ingest_path(&home, &path, &redactor(), entropy).unwrap()
+    };
+    // As many draws as this ingest makes, the last for the line's event.
+    let mut counted = Between {
+        left: 0,
+        then: || {},
+    };
+    assert_eq!(ingest("counted.jsonl", &mut counted).events, 1);
+    let mut racing = Between {
+        left: 0_usize.wrapping_sub(counted.left),
+        then: || purged(&home, owner.writer, 1),
+    };
+
+    let read = ingest("raced.jsonl", &mut racing);
+
+    assert_eq!((read.copies, read.events), (1, 0), "{read:?}");
+    let store = Store::open(&home.store()).unwrap();
+    assert_eq!(store.log(read.writer).unwrap(), []);
 }
