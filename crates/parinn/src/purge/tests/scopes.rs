@@ -222,3 +222,25 @@ fn a_room_or_author_that_is_no_id_is_a_usage_error() {
         assert_eq!(err, format!("parinn purge: {flag} wants {what}\n"));
     }
 }
+
+#[test]
+fn a_recall_result_of_a_purged_event_read_later_is_refused_and_audited() {
+    let (p, writer) = with_a_run();
+    let (_, store) = open(&p);
+    let room = store.seat(writer).unwrap().unwrap().room;
+    drop(store);
+    let (code, _, err) = p.invoke(&["purge", "--range", &format!("{writer}:1-1")], &DEV);
+    assert_eq!(code, EXIT_OK, "{err}");
+    let at = Address::new(writer, Seq::FIRST).full(&room);
+    let copy = format!("{{\"parinn_envelope\":1,\"items\":[{{\"address\":\"{at}\"}}]}}\n");
+
+    let (code, _, err) = p.invoke(&["ingest", "--path", &p.transcript(&copy)], &DEV);
+
+    assert_eq!(code, EXIT_OK, "{err}");
+    let refused = counted(&p, "repeat_of_purged_refused");
+    assert_eq!(refused.len(), 1, "{refused:?}");
+    assert!(
+        refused[0].starts_with("refused a recall result naming a purged event, in"),
+        "{refused:?}"
+    );
+}

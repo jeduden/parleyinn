@@ -85,6 +85,30 @@ pub(super) fn audit(ctx: &Context, ingested: &ingest::Ingested, stderr: &mut dyn
                 "repeated line released into its own run in",
             ),
         ),
+    ];
+    audit_unread(ctx, ingested, stderr);
+    for (times, occurrence) in occurrences.iter().chain(&purged_lines(ingested)) {
+        for _ in 0..*times {
+            if let Err(e) = ctx.audit(occurrence) {
+                let _ = writeln!(stderr, "parinn ingest: audit the transcript source: {e}");
+            }
+        }
+    }
+}
+
+/// How often each line refused for a purged event, or recorded
+/// unchecked against purged lines, is audited, and as what (REC-04,
+/// REC-07, SEC-31).
+fn purged_lines(ingested: &ingest::Ingested) -> [(usize, Occurrence<'_>); 3] {
+    let keyed = |kind, counter, detail| Occurrence::Keyed {
+        kind,
+        counter,
+        operation: "ingest",
+        detail,
+        key: &ingested.name,
+    };
+
+    [
         (
             ingested.refused,
             keyed(
@@ -109,15 +133,7 @@ pub(super) fn audit(ctx: &Context, ingested: &ingest::Ingested, stderr: &mut dyn
                 "recorded a line that keeps no `uuid`, unchecked against purged lines, in",
             ),
         ),
-    ];
-    audit_unread(ctx, ingested, stderr);
-    for (times, occurrence) in &occurrences {
-        for _ in 0..*times {
-            if let Err(e) = ctx.audit(occurrence) {
-                let _ = writeln!(stderr, "parinn ingest: audit the transcript source: {e}");
-            }
-        }
-    }
+    ]
 }
 
 #[cfg(test)]

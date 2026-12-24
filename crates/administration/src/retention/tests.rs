@@ -383,3 +383,98 @@ fn a_failure_to_draw_a_key_stops_the_application() {
         .is_err()
     );
 }
+
+#[test]
+fn applying_takes_the_copies_of_what_it_ages_out_and_passes_over_them_after() {
+    let mut f = fixture();
+    let writer = f.ingest.writer;
+    let first = record::id::Address::new(writer, seq(1));
+    let room = f.node.personal_room();
+    let copy = NewEvent {
+        content: json!({"text": format!(
+            "{{\"parinn_envelope\":1,\"items\":[{{\"address\":\"{}\"}}]}}",
+            first.full(&room)
+        )}),
+        ..line(2, Provenance::Web, EventKind::TranscriptLine)
+    };
+    f.store
+        .append(
+            writer,
+            &[line(1, Provenance::Web, EventKind::TranscriptLine), copy],
+        )
+        .unwrap();
+    f.mark(T0);
+    let policies = [policy(Provenance::Web, 1)];
+
+    let applied = apply(
+        &mut f.store,
+        &f.node,
+        &policies,
+        T0 + 2 * DAY,
+        &mut OsEntropy,
+    )
+    .unwrap();
+
+    assert_eq!((applied.refused.len(), applied.unread), (0, 0));
+    assert_eq!(applied.purged.len(), 1, "one run held both");
+}
+
+#[test]
+fn a_range_aged_out_as_the_copy_of_an_earlier_one_is_passed_over() {
+    let mut f = fixture();
+    let writer = f.ingest.writer;
+    let first = record::id::Address::new(writer, seq(1));
+    let room = f.node.personal_room();
+    let copy = NewEvent {
+        content: json!({"text": format!(
+            "{{\"parinn_envelope\":1,\"items\":[{{\"address\":\"{}\"}}]}}",
+            first.full(&room)
+        )}),
+        ..line(3, Provenance::Web, EventKind::TranscriptLine)
+    };
+    f.store
+        .append(
+            writer,
+            &[
+                line(1, Provenance::Web, EventKind::TranscriptLine),
+                line(2, Provenance::Web, EventKind::RepeatReference),
+                copy,
+            ],
+        )
+        .unwrap();
+    f.mark(T0);
+    let policies = [policy(Provenance::Web, 1)];
+
+    let applied = apply(
+        &mut f.store,
+        &f.node,
+        &policies,
+        T0 + 2 * DAY,
+        &mut OsEntropy,
+    )
+    .unwrap();
+
+    let ranges: Vec<(u64, u64)> = applied
+        .purged
+        .iter()
+        .map(|(a, _)| (a.first.get(), a.last.get()))
+        .collect();
+    assert_eq!(ranges, [(3, 3), (1, 1)]);
+    assert!(applied.refused.is_empty(), "{:?}", applied.refused);
+}
+
+#[test]
+fn a_user_policy_s_window_takes_the_commitments_older_than_it() {
+    let policies = [policy(Provenance::User, 1), policy(Provenance::Web, 1)];
+    let range = |p: &Policy| Aged {
+        writer: record::id::WriterId::derive(&[1; 32]),
+        first: seq(1),
+        last: seq(1),
+        policy: p.key.clone(),
+    };
+
+    let user = window(&policies, &range(&policies[0]), 3 * DAY);
+    let web = window(&policies, &range(&policies[1]), 3 * DAY);
+
+    assert_eq!((user.before, web.before), (Some(2 * DAY), None));
+}

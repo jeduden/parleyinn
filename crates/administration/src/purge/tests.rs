@@ -943,3 +943,16 @@ fn copies_of_one_writer_in_a_row_are_one_range_and_a_planned_or_erased_one_is_no
 
     assert_eq!(again, Copies::default());
 }
+
+#[test]
+fn a_scope_names_the_prompt_commitments_recorded_inside_it() {
+    let f = fixture();
+    let writers = [f.ingest.writer];
+    let of = |scope: Scope| commitments(&f.store, &scope, &writers).unwrap();
+
+    assert_eq!(of(Scope::Writer(f.ingest.writer)), Commitments::default());
+    let window = of(Scope::before("1970-01-01T00:01:00Z").unwrap());
+    assert_eq!(window.before, Some(60));
+    assert!(of(Scope::Provenance(Provenance::User)).all);
+    assert!(!of(Scope::Provenance(Provenance::Web)).all);
+}

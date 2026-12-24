@@ -344,6 +344,7 @@ fn retention_purged(w: &mut World, range: String) -> Result<(), String> {
         &node,
         std::slice::from_ref(&plan),
         None,
+        &Default::default(),
         &mut OsEntropy,
     )
     .map_err(|e| e.to_string())?;
