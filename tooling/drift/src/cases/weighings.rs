@@ -6,9 +6,11 @@
 //! pointed to; a partial weighing stored, so the next review takes it
 //! from the answer store; a generalist's line at a place that gives
 //! none or dropped read as a finding, so a place it found sound blocks
-//! the review; such a line read as dropped but not counted (I6); and an
+//! the review; such a line read as dropped but not counted (I6); an
 //! answer holding a finding of a severity other than blocking or nit
-//! stored, so its block is taken again on every later review.
+//! stored, so its block is taken again on every later review; and a
+//! finding line that gives its severity before its place left out as
+//! prose, read or not, so the review approves over it.
 
 use super::*;
 
@@ -27,7 +29,26 @@ fn severities() -> Check {
     )
 }
 
+/// The ENG-41 check of how the review reads a finding line that gives
+/// its severity before its place.
+fn severity_first() -> Check {
+    cargo_lib_test(
+        "engineering",
+        "review_severities::tests::\
+         the_checkout_s_review_run_reads_a_finding_that_gives_its_severity_first",
+    )
+}
+
 pub(super) fn cases() -> Vec<Case> {
+    let mut cases = weighing_cases();
+    cases.extend(severity_first_cases());
+
+    cases
+}
+
+/// The drifts of which lines weigh a finding, what they give and what
+/// the answer store keeps of them.
+fn weighing_cases() -> Vec<Case> {
     vec![
         case(
             "review-run taking a range a line past the widest as weighing the place it holds",
@@ -105,6 +126,35 @@ pub(super) fn cases() -> Vec<Case> {
             ),
             severities(),
             "review-code's answer holding a finding of severity note was stored as",
+        ),
+    ]
+}
+
+/// The drifts of the reading of a finding line that gives its severity
+/// before its place.
+fn severity_first_cases() -> Vec<Case> {
+    vec![
+        case(
+            "review-run not reading a finding that gives its severity before its place",
+            "ENG-41",
+            Injection::replace(
+                "tooling/review-eval/src/report.rs",
+                "= if word_first(line) {",
+                "= if false && word_first(line) {",
+            ),
+            severity_first(),
+            "a nit finding that gives its severity first is not read",
+        ),
+        case(
+            "review-run leaving out a finding line it cannot read that gives its severity first",
+            "ENG-41",
+            Injection::replace(
+                "tooling/review-eval/src/report.rs",
+                "(gives_severity(first) && !unmarked(second)",
+                "(false && gives_severity(first) && !unmarked(second)",
+            ),
+            severity_first(),
+            "a finding line it cannot read does not request changes",
         ),
     ]
 }

@@ -2,7 +2,9 @@
 //! and expand, through the code the MCP tools `event_search` and
 //! `event_expand` run, with their envelope and limits. The principal's
 //! command line is no run, so a call serves the scope `room`: the
-//! personal room, or the room `--room` names.
+//! personal room or, at a terminal, any room this node holds (VIEW-09).
+//! There `--room` names the one a search is of; an address in any form,
+//! and a cursor, names its event alone, whatever room it lies in.
 //!
 //! At a terminal the output is text for it: each item's closed fields on a
 //! header line, then its content, every line of it indented so that no
@@ -12,8 +14,8 @@
 //! raw (SEC-06). There the verbs write no recall event.
 //!
 //! Where the output is not a terminal the verb is a recall tool (OWN-12):
-//! it writes the envelope as the MCP tool does, and the recall is recorded
-//! (RCL-04, RCL-07).
+//! it serves the personal room alone, writes the envelope as the MCP tool
+//! does, and the recall is recorded (RCL-04, RCL-07).
 
 use std::io::Write;
 
