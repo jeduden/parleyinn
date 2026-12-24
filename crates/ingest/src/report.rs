@@ -119,6 +119,11 @@ pub struct Ingested {
 }
 
 impl Ingested {
+    /// How many lines it passed for good: each it recorded or refused.
+    fn passed(&self) -> usize {
+        self.events + self.refused + self.recall_results_refused
+    }
+
     /// This report of the read that went on where the one `earlier`
     /// reports was cut short, with what that one recorded: one report of
     /// both.
@@ -257,9 +262,9 @@ pub(crate) fn joined(
             source,
             follow_failure,
         }) => Err(IngestError::Partial {
-            // The later read planned each line the earlier one had not
-            // recorded, and none that it had.
-            lines: earlier.events + rest,
+            // The later read took up the lines the earlier one had not
+            // passed, and none that it had.
+            lines: earlier.passed() + rest,
             report: Box::new(report.after(*earlier)),
             source,
             follow_failure,

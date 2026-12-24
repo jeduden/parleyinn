@@ -153,14 +153,15 @@ fn a_read_that_goes_on_after_one_cut_short_reports_both() {
     let both = second().after(report(1, "a", vec![run(1, 1)]));
 
     let whole = joined(first(), Ok(second())).unwrap();
-    let cut_again = joined(first(), Err(cut_short(second(), 4))).unwrap_err();
+    let cut_again = joined(first(), Err(cut_short(second(), 2))).unwrap_err();
     let alone = joined(None, Ok(second())).unwrap();
 
     assert_eq!(whole, both);
     let IngestError::Partial { report, lines, .. } = cut_again else {
         panic!("{cut_again}");
     };
-    // One line of the five landed before the second read took the rest.
+    // The first read recorded one of the five lines and refused two, and
+    // the second read the rest.
     assert_eq!((*report, lines), (both, 5));
     assert_eq!(alone, second());
 }
