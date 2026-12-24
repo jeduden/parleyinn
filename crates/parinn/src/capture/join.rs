@@ -1,0 +1,141 @@
+//! Takes up the asks for this server's runs to join a room (LANE-23).
+//!
+//! Every poll reads the principal acts recorded since the last. An ask
+//! naming a run seat this server holds joins that run at once; one whose
+//! join cannot be recorded is tried again at the next poll. An ask naming
+//! a run seat it does not hold is another server's, or names a seat whose
+//! key went with a server that stopped: only a new ask joins that run.
+
+use administration::join::{self, Ask};
+use administration::node::Node;
+use record::event::EventKind;
+use record::id::Address;
+use store::RecordedTo;
+
+use super::*;
+
+/// How far the principal acts are read, and the asks still to take up.
+#[derive(Debug, Default)]
+pub(super) struct Asks {
+    read: RecordedTo,
+    waiting: Vec<Waiting>,
+    /// Whether the last look failed: audited once, until one succeeds.
+    unread: bool,
+}
+
+/// An ask for a run seat held here that has not taken effect.
+#[derive(Debug)]
+struct Waiting {
+    ask: Address,
+    /// Whether an audit entry says that its join failed.
+    audited: bool,
+}
+
+const UNREAD: Occurrence = Occurrence::Degraded {
+    kind: Kind::Failed,
+    counter: Counter::JoinRefused,
+    operation: "mcp",
+    detail: "the asks for runs to join a room could not be read; the next look tries again",
+};
+const FAILED: Occurrence = Occurrence::Degraded {
+    kind: Kind::Failed,
+    counter: Counter::JoinRefused,
+    operation: "mcp",
+    detail: "a join its principal asked for could not be recorded; the next look tries again",
+};
+const REFUSED: Occurrence = Occurrence::Degraded {
+    kind: Kind::Rejected,
+    counter: Counter::JoinRefused,
+    operation: "mcp",
+    detail: "refused: an ask for a run's join is no act of this node's principal in the room",
+};
+
+impl Running {
+    /// Reads asks from here on: none recorded before this server started
+    /// can name a run seat it mints. The whole record is read when it
+    /// cannot tell where that is.
+    pub(super) fn begin_asks(&mut self) {
+        let end = Store::open(&self.capture.home.store()).and_then(|s| s.recorded_to());
+        self.asks.read = end.unwrap_or_default();
+    }
+
+    /// Joins each run an ask recorded since the last look names, whose
+    /// run seat this server holds, and each whose join failed before. A
+    /// server that holds none has nothing to look for.
+    pub(super) fn take_up_asks(&mut self) {
+        if self.seats.runs().is_empty() {
+            return;
+        }
+        let looked = self.look_for_asks();
+        if let Err(why) = &looked {
+            tracing::warn!(error = why.as_str(), "look for asks to join a room");
+            if !self.asks.unread {
+                self.audit(&UNREAD);
+            }
+        }
+        self.asks.unread = looked.is_err();
+    }
+
+    fn look_for_asks(&mut self) -> Result<(), String> {
+        let home = &self.capture.home;
+        let mut store = Store::open(&home.store()).map_err(|e| e.to_string())?;
+        let (acts, read) = store
+            .recorded_past(self.asks.read, EventKind::PrincipalAct)
+            .map_err(|e| e.to_string())?;
+        let asks: Vec<Ask> = acts
+            .iter()
+            .filter_map(|(address, content)| Ask::read(*address, content.as_ref()?))
+            .collect();
+        if !asks.is_empty() || !self.asks.waiting.is_empty() {
+            let node = Node::find(home, &store).map_err(|e| e.to_string())?;
+            let ours = asks
+                .iter()
+                .filter(|ask| {
+                    self.seats
+                        .holds(node.personal_room(), ask.personal_room_seat)
+                })
+                .map(|ask| Waiting {
+                    ask: ask.address,
+                    audited: false,
+                });
+            self.asks.waiting.extend(ours);
+            self.join_waiting(&mut store, &node);
+        }
+        self.asks.read = read;
+
+        Ok(())
+    }
+
+    /// Joins the run each waiting ask names; one whose join fails waits
+    /// on, audited once.
+    fn join_waiting(&mut self, store: &mut Store, node: &Node) {
+        for mut waiting in std::mem::take(&mut self.asks.waiting) {
+            let Err(why) = self.take_up(store, node, waiting.ask) else {
+                continue;
+            };
+            tracing::warn!(error = why.as_str(), "record a run's join");
+            if !waiting.audited {
+                self.audit(&FAILED);
+            }
+            waiting.audited = true;
+            self.asks.waiting.push(waiting);
+        }
+    }
+
+    /// Joins the run the ask at `address` names, unless that is no act of
+    /// this node's principal in the room, which is refused.
+    fn take_up(&mut self, store: &mut Store, node: &Node, address: Address) -> Result<(), String> {
+        let Some(ask) = join::ask_at(store, node, address).map_err(|e| e.to_string())? else {
+            self.audit(&REFUSED);
+            return Ok(());
+        };
+
+        self.seats
+            .join(store, node, &ask, &mut OsEntropy)
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests;

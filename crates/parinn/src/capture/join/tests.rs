@@ -1,0 +1,189 @@
+use administration::act::{Act, record_in};
+use administration::join::{JoinedSeat, joined_seats};
+use record::id::{SeatId, WriterId};
+use store::StoredSeat;
+
+use super::*;
+use crate::capture::tests::{Fixture, HARNESS, SESSION, line};
+
+/// An MCP server serving one main run, and a room its principal created.
+struct Served {
+    f: Fixture,
+    running: Running,
+    created: StoredSeat,
+    /// The run's run seat in the personal room.
+    seat: SeatId,
+}
+
+fn served() -> Served {
+    let f = Fixture::new();
+    std::fs::write(f.main(), line(1, None)).unwrap();
+    f.bind(SESSION, &f.main(), HARNESS);
+    let mut running = f.running(Some(HARNESS), None);
+    running.begin_asks();
+    running.bind();
+    running.poll();
+    let mut store = Store::open(&f.home.store()).unwrap();
+    let node = Node::find(&f.home, &store).unwrap();
+    let created = node
+        .create_room(&f.home, &mut store, "release", &mut OsEntropy)
+        .unwrap();
+    let [(_, writer)] = &running.seats.runs()[..] else {
+        panic!("it serves one run");
+    };
+    let seat = store.seat(*writer).unwrap().unwrap().seat;
+
+    Served {
+        f,
+        running,
+        created,
+        seat,
+    }
+}
+
+impl Served {
+    fn store(&self) -> Store {
+        Store::open(&self.f.home.store()).unwrap()
+    }
+
+    fn node(&self) -> Node {
+        Node::find(&self.f.home, &self.store()).unwrap()
+    }
+
+    /// Records, in `writer`, an ask for the run seat `seat` to join the
+    /// created room.
+    fn ask_in(&self, writer: WriterId, seat: SeatId) {
+        let ask = Act::JoinAsk {
+            room: self.created.room,
+            personal_room_seat: seat,
+        };
+        record_in(&mut self.store(), writer, &ask, &mut OsEntropy).unwrap();
+    }
+
+    fn joined(&self) -> Vec<JoinedSeat> {
+        joined_seats(&self.store(), &self.node(), &[self.seat].into()).unwrap()
+    }
+
+    fn execute(&self, sql: &str) {
+        rusqlite::Connection::open(self.f.home.store())
+            .unwrap()
+            .execute_batch(sql)
+            .unwrap();
+    }
+}
+
+#[test]
+fn an_ask_for_a_run_this_server_serves_joins_it_at_the_next_poll() {
+    let mut s = served();
+    assert_eq!(s.joined(), []);
+    s.ask_in(s.created.writer, s.seat);
+
+    s.running.poll();
+
+    let joined = s.joined();
+    assert_eq!(joined.len(), 1);
+    assert_eq!(joined[0].room, s.created.room);
+    assert!(s.f.counted().is_empty(), "{:?}", s.f.counted());
+    s.running.poll();
+    s.ask_in(s.created.writer, s.seat);
+    s.running.poll();
+    assert_eq!(s.joined(), joined, "a run joins a room once");
+}
+
+#[test]
+fn an_ask_for_a_run_another_server_serves_is_left_to_it() {
+    let mut s = served();
+    let elsewhere = SeatId::derive(&s.node().personal_room(), &[7; 32]);
+    s.ask_in(s.created.writer, elsewhere);
+
+    s.running.poll();
+
+    assert_eq!(s.store().joined_seats(None).unwrap(), []);
+    assert!(s.running.asks.waiting.is_empty());
+    assert!(s.f.counted().is_empty());
+}
+
+#[test]
+fn an_ask_outside_the_rooms_device_seat_joins_no_run_and_is_counted_once() {
+    let mut s = served();
+    s.ask_in(s.node().device_writer(), s.seat);
+
+    s.running.poll();
+    s.running.poll();
+
+    assert_eq!(s.joined(), []);
+    assert_eq!(s.f.counted(), ["join_refused"]);
+}
+
+#[test]
+fn a_join_that_cannot_be_recorded_is_audited_once_and_tried_again() {
+    let mut s = served();
+    s.ask_in(s.created.writer, s.seat);
+    s.execute(
+        "CREATE TRIGGER refuse BEFORE INSERT ON events WHEN NEW.kind = 'join' \
+         BEGIN SELECT RAISE(ABORT, 'refused'); END",
+    );
+
+    s.running.poll();
+    s.running.poll();
+
+    assert_eq!(s.joined(), []);
+    assert_eq!(s.f.counted(), ["join_refused"]);
+    s.execute("DROP TRIGGER refuse");
+    s.running.poll();
+    assert_eq!(s.joined().len(), 1);
+    assert_eq!(s.f.counted(), ["join_refused"]);
+}
+
+#[test]
+fn asks_that_cannot_be_read_are_audited_once_until_they_can() {
+    let mut s = served();
+    s.ask_in(s.created.writer, s.seat);
+    let store = s.f.home.store();
+    let aside = store.with_extension("aside");
+    std::fs::rename(&store, &aside).unwrap();
+    std::fs::create_dir(&store).unwrap();
+
+    s.running.take_up_asks();
+    s.running.take_up_asks();
+
+    assert_eq!(s.f.counted(), ["join_refused"]);
+    std::fs::remove_dir(&store).unwrap();
+    std::fs::rename(&aside, &store).unwrap();
+    s.running.take_up_asks();
+    assert_eq!(s.joined().len(), 1, "read once they can be");
+    assert!(!s.running.asks.unread);
+}
+
+#[test]
+fn a_server_that_serves_no_run_looks_for_no_ask() {
+    let f = Fixture::new();
+    std::fs::create_dir(f.home.store()).unwrap();
+    let mut running = f.running(Some(HARNESS), None);
+
+    running.take_up_asks();
+
+    assert!(f.counted().is_empty());
+    assert!(!running.asks.unread);
+}
+
+#[test]
+fn a_server_reads_no_ask_recorded_before_it_started() {
+    let s = served();
+    s.ask_in(s.created.writer, s.seat);
+    let mut next = s.f.running(Some(HARNESS), None);
+
+    next.begin_asks();
+
+    let read = next.asks.read;
+    let (acts, _) = s
+        .store()
+        .recorded_past(read, EventKind::PrincipalAct)
+        .unwrap();
+    assert!(acts.is_empty());
+    let every = s
+        .store()
+        .recorded_past(RecordedTo::default(), EventKind::PrincipalAct)
+        .unwrap();
+    assert_eq!(every.0.len(), 1, "the ask is in the record");
+}

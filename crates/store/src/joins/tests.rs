@@ -184,6 +184,8 @@ fn what_was_recorded_past_a_mark_is_read_once_whichever_writer_recorded_it() {
     );
     let again = store.recorded_past(next, EventKind::PrincipalAct).unwrap();
     assert_eq!(again, (Vec::new(), next));
+    let every = store.recorded_past(RecordedTo::default(), EventKind::PrincipalAct);
+    assert_eq!(every.unwrap().0.len(), 3, "the default mark is before all");
 }
 
 #[test]

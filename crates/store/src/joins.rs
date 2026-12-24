@@ -5,8 +5,8 @@
 use super::*;
 
 /// How far a reader has read the store's events, in the order the store
-/// recorded them, whichever writer recorded each.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// recorded them, whichever writer recorded each: by default, none.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct RecordedTo(i64);
 
 /// An event's address and its content, none when it does not read.

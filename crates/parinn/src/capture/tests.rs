@@ -10,7 +10,7 @@ use super::*;
 
 mod roots;
 
-const SESSION: &str = "5e55a0de-0000-4000-8000-0000000000d1";
+pub(super) const SESSION: &str = "5e55a0de-0000-4000-8000-0000000000d1";
 pub(super) const HARNESS: u32 = 77;
 
 pub(super) struct Fixture {
@@ -66,6 +66,7 @@ impl Fixture {
             refused: BTreeSet::new(),
             unscanned: BTreeSet::new(),
             waiting: BTreeSet::new(),
+            asks: join::Asks::default(),
             marker: None,
             closed: now_instant(),
             close_every: SEGMENT_EVERY,
@@ -74,7 +75,7 @@ impl Fixture {
 
     /// Holds a `SessionStart` hook observation of `session` naming
     /// `path`, of the harness process `harness`.
-    fn bind(&self, session: &str, path: &Path, harness: u32) {
+    pub(super) fn bind(&self, session: &str, path: &Path, harness: u32) {
         self.bind_in(session, path, harness, Path::new("/w"));
     }
 

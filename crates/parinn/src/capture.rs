@@ -9,7 +9,8 @@
 //! - Every [`POLL`] it ingests what each transcript gained into its
 //!   runs' run seats, whose keys it holds in memory alone (SEC-10), and
 //!   reads the tool-use ids of the lines ingest read, by run, for the
-//!   server to find each tool call's run by (PRV-14).
+//!   server to find each tool call's run by (PRV-14). It then joins each
+//!   of its runs its principal asked to join a room (LANE-23, [`join`]).
 //! - When it stops, it audits each transcript it left short of its end
 //!   under `ingest_remainder_left`, closes its run seats' open segments
 //!   (REC-19) and clears its start marker. A server killed first leaves
@@ -42,6 +43,8 @@ use key::random::{OsEntropy, draw};
 use redaction::Redactor;
 use serde_json::Value;
 use store::Store;
+
+mod join;
 
 /// How often live ingest reads its transcripts again.
 pub(crate) const POLL: Duration = Duration::from_millis(100);
@@ -187,6 +190,7 @@ pub(crate) struct Running {
     /// The rewritten transcripts left waiting for `parinn ingest`, each
     /// audited once until it is ingested again (REC-07).
     waiting: BTreeSet<PathBuf>,
+    asks: join::Asks,
     marker: Option<StartMarker>,
     /// When its run seats' open segments last closed, and how often
     /// they close while it appends (REC-19).
@@ -207,10 +211,12 @@ impl Capture {
             refused: BTreeSet::new(),
             unscanned: BTreeSet::new(),
             waiting: BTreeSet::new(),
+            asks: join::Asks::default(),
             marker: None,
             closed: now_instant(),
             close_every: SEGMENT_EVERY,
         };
+        running.begin_asks();
         running.bind();
         running.poll();
 
@@ -374,8 +380,8 @@ impl Running {
         found
     }
 
-    /// Ingests what each transcript gained, and reads the tool-use ids
-    /// of the lines it read.
+    /// Ingests what each transcript gained, reads the tool-use ids of the
+    /// lines it read, and takes up the asks for its runs to join a room.
     fn poll(&mut self) {
         let transcripts = self.transcripts();
         let new = transcripts
@@ -415,6 +421,7 @@ impl Running {
             }
             self.read_line_fields(&path);
         }
+        self.take_up_asks();
         if self.closed.elapsed() >= self.close_every {
             self.close_segments();
             self.closed = now_instant();
