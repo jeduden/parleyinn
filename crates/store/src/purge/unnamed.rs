@@ -1,8 +1,8 @@
 //! Payloads no event names (SEC-31). An append writes each payload before
 //! its transaction commits, under a name only that event's commitment
 //! key gives (REC-09), so one that a crash or a failed commit cut short
-//! leaves its content in a file no address reaches, and the next attempt
-//! writes another. Such a file is no part of the record and may be a copy
+//! leaves its content in a file no address reaches, and the command run
+//! again writes another. Such a file is no part of the record and may be a copy
 //! of what a purge erases, so every purge removes each there is.
 
 use std::collections::BTreeSet;

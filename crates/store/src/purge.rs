@@ -8,8 +8,9 @@
 //! commitment key, its preview, its payload reference and its
 //! transcript timestamp. The event's row, header, commitment and hash
 //! stay, so its writer's chain still checks (REC-10, REC-17); without
-//! the key the commitment confirms no guess at the content. The prompt
-//! commitment a purged `user` line used up goes with it.
+//! the key the commitment confirms no guess at the content. Each prompt
+//! commitment whose `prompt_id` a purged event carries goes with it, and
+//! each its caller names (SEC-31).
 //!
 //! What cannot be done inside the transaction is journalled in it and
 //! finished after it, by [`Store::finish_purge`], which the next purge,

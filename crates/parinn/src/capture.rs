@@ -560,7 +560,7 @@ impl Running {
             self.audit(&keyed(
                 Kind::Rejected,
                 Counter::RepeatOfPurgedRefused,
-                "refused a recall result naming a purged event, in",
+                "refused a line whose recall result names a purged event, in",
                 &ingested.name,
             ));
         }

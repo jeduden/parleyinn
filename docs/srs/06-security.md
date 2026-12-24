@@ -554,14 +554,15 @@ counters were acknowledged, and the Needs you queue and Catch up MUST show it
 (VIEW-05, VIEW-08).
 ParleyInn MUST record each purged line's position and length in its transcript
 source and refuse, with an audit entry, to ingest them again from a harness
-transcript (OQ-57 names what the refusal and the zeroing miss).
-It MUST recompute the source's consumed-prefix hash with the bytes of each
-purged transcript line zeroed, or, where its transcript cannot be read or no
-longer holds what the stored hash covers, store one that confirms nothing, so
-that ingest starts a new transcript generation of the source (ADM-07, ADM-09),
-and verify and resume MUST zero the same bytes, so that source's hash confirms
-no guess at the purged bytes and the source still resumes: only each purged
-line's position, length and the harness's own `uuid` remain.
+transcript, or any line recording a recall result that names a purged event
+(OQ-57 names what the refusal and the zeroing miss).
+It MUST recompute the source's consumed-prefix hash with the bytes of each such
+line zeroed, or, where its transcript cannot be read or no longer holds what the
+stored hash covers, store one that confirms nothing, so that ingest starts a new
+transcript generation of the source (ADM-07, ADM-09), and verify and resume MUST
+zero the same bytes, so that source's hash confirms no guess at the purged bytes
+and the source still resumes: only each purged line's position, length and the
+harness's own `uuid` remain.
 Purge changes only ParleyInn's own record of a source, its ingest position's
 hash and recorded positions, never the harness's transcript file.
 Purge MUST erase the range from every backup ParleyInn made, or list each such

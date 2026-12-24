@@ -141,6 +141,19 @@ fn said(uuid: &str, text: &str) -> String {
     format!("{line}\n")
 }
 
+/// The transcript line holding what the tool call recalling `address`
+/// returned, its item's content `text`, under `uuid`.
+fn recalled(uuid: &str, address: &str, text: &str) -> String {
+    let item = serde_json::json!({"address": address, "content": text});
+    let result = serde_json::json!({"parinn_envelope": 1, "items": [item]}).to_string();
+    let block = serde_json::json!({"type": "tool_result", "tool_use_id": "t1",
+        "content": [{"type": "text", "text": result}]});
+    let line = serde_json::json!({"type": "user", "uuid": uuid, "sessionId": "s1",
+        "message": {"role": "user", "content": [block]}});
+
+    format!("{line}\n")
+}
+
 /// The files under `dir`, the harness's own directory left out, that
 /// hold `text`.
 fn holding(dir: &Path, text: &str) -> Vec<std::path::PathBuf> {
@@ -189,18 +202,16 @@ fn a_purge_of_one_event_leaves_no_canary_token_in_any_file_of_the_home() {
     let secret = format!("the plan is {CANARY}");
     let (transcript, address) = ingested(home, &said("u1", &secret));
     // The agent recalls the event: its tool result, a copy, is recorded.
-    let result = format!(
-        "{{\"parinn_envelope\":1,\"items\":[{{\"address\":\"{address}\",\"content\":\"{secret}\"}}]}}"
-    );
     let mut text = std::fs::read_to_string(&transcript).unwrap();
-    text.push_str(&said("u2", &result));
+    text.push_str(&recalled("u2", &address, &secret));
     std::fs::write(&transcript, &text).unwrap();
     let path = transcript.display().to_string();
     act(home, &["ingest", "--path", &path]);
-    assert!(
-        !holding(home, CANARY).is_empty(),
-        "the record holds it first"
-    );
+    for file in ["store.db", "search_index"] {
+        let held = holding(home, CANARY);
+        let named = |f: &std::path::PathBuf| f.to_string_lossy().contains(file);
+        assert!(held.iter().any(named), "{file} holds it first: {held:?}");
+    }
 
     let out = act(home, &["purge", "--range", &address]);
 
@@ -211,7 +222,10 @@ fn a_purge_of_one_event_leaves_no_canary_token_in_any_file_of_the_home() {
     );
     assert_eq!(holding(home, CANARY), Vec::<std::path::PathBuf>::new());
     act(home, &["verify"]);
-    // The harness's transcript still holds both; neither comes back.
+    // The harness's transcript still holds both, and the agent asks for
+    // the same result again: none of them comes back.
+    text.push_str(&recalled("u3", &address, &secret));
+    std::fs::write(&transcript, &text).unwrap();
     act(home, &["ingest", "--path", &path]);
     act(home, &["rebuild"]);
     assert_eq!(holding(home, CANARY), Vec::<std::path::PathBuf>::new());
@@ -232,6 +246,7 @@ fn a_purge_cut_short_is_finished_by_the_next_purge_before_its_own_work() {
         .run_at_terminal(Path::new(CORE), &["purge", "--range", &address], home, &[])
         .unwrap();
     assert!(!cut.status.success(), "the vacuum could not run");
+    assert!(!holding(home, CANARY).is_empty(), "residue remains");
     reader.execute_batch("COMMIT").unwrap();
     drop(reader);
     assert!(open(home).purge_pending().unwrap());

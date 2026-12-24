@@ -122,7 +122,7 @@ fn purged_lines(ingested: &ingest::Ingested) -> [(usize, Occurrence<'_>); 3] {
             keyed(
                 Kind::Rejected,
                 Counter::RepeatOfPurgedRefused,
-                "refused a recall result naming a purged event, in",
+                "refused a line whose recall result names a purged event, in",
             ),
         ),
         (

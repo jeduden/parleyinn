@@ -228,7 +228,7 @@ fn a_recall_result_of_a_purged_event_read_later_is_refused_and_audited() {
     let refused = counted(&p, "repeat_of_purged_refused");
     assert_eq!(refused.len(), 1, "{refused:?}");
     assert!(
-        refused[0].starts_with("refused a recall result naming a purged event, in"),
+        refused[0].starts_with("refused a line whose recall result names a purged event, in"),
         "{refused:?}"
     );
 }

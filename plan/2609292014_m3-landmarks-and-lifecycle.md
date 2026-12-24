@@ -168,17 +168,23 @@ are phase 11's.
 
 Done so far: a purge takes each recall result that names a purged event,
 in any writer, and each payload file no event names. It erases the prompt
-commitments its lines carry and those recorded in its scope or window. A
-copy recorded while it plans makes it plan again, and ingest refuses one
-that comes later.
+commitments its lines carry and those recorded in its scope or window,
+also when no event is left. A copy recorded while it plans makes it plan
+again, and ingest refuses one that comes later.
 `a_purge_of_one_event_leaves_no_canary_token_in_any_file_of_the_home`
-passes. The next purge finishes one that was cut short before its own
-work.
+passes. The next purge finishes a pending one before its own work.
 
-Still open: naming the residue of a pending purge, `parinn doctor`
-failing while one is pending, the audit entries a killed purge loses, and
-the end-to-end test that kills one. The signed purge receipt is SEC-33,
-which §12 names in no milestone.
+Still open:
+
+- Naming the residue of a pending purge, `parinn doctor` failing while
+  one is pending, the audit entries a killed purge loses, and the
+  end-to-end test that kills one.
+- The copies recorded whole under one harness `uuid`: the lines a live
+  harness fork repeats, a held fork's once released, and a rewritten
+  transcript's. A purge of one leaves the others.
+- OQ-57's source hash.
+
+The signed purge receipt is SEC-33, which §12 names in no milestone.
 
 ## Phase 4: Spans
 

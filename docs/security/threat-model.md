@@ -156,6 +156,14 @@ its sources, its control and how far that holds.
   over the line's bytes, open as OQ-57. The audit's purge entry names the
   range and the act, never the content. The store's tests pin what is left
   (`crates/store/src/source/purged/tests.rs`).
+- **A copy a purge does not find** (S3). A purge takes the recall results
+  that name what it erases, by address. A line a person or the model wrote
+  is its own event, so one that quotes a recall result stays. So does the
+  same line recorded twice under one harness `uuid`. Open, M3 phase 3.
+- **A refusal used against the record** (S1). Ingest refuses a tool result
+  that names a purged event. Hostile content that knows a purged address can
+  name it and keep its own line out of the record. The refusal is audited and
+  counted (I6), and the harness's transcript still holds the line.
 - **A secret stored before redaction** (S1). Ingest redacts each line before
   anything is written (SEC-08). Enforced in M1 in part (test:
   `ingest_redacts_before_anything_is_written`); the SEC-08 scenario is still
