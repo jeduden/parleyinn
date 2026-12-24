@@ -308,3 +308,36 @@ fn refused_copies_are_cut_to_the_offsets_a_transaction_covers() {
     assert_eq!(super::refused_from(&refused, 10, 30), &refused[1..]);
     assert!(super::refused_from(&refused, 21, u64::MAX).is_empty());
 }
+
+#[test]
+fn a_recall_result_naming_a_purged_event_is_refused_and_one_naming_a_held_one_recorded() {
+    let dir = TempDir::new().unwrap();
+    let home = home(&dir);
+    let parent = transcript(&dir, &numbered("p", 1, 3));
+    let owner = crate::ingest_path(&home, &parent, &redactor(), &mut OsEntropy).unwrap();
+    purged(&home, owner.writer, 1);
+    let room = owner.room;
+    let result = |seq: u64| {
+        let at = record::id::Address::new(owner.writer, record::id::Seq::new(seq).unwrap());
+        format!(
+            "{}\n",
+            serde_json::json!({"type": "x", "uuid": format!("r{seq}"), "content":
+                format!("{{\"parinn_envelope\":1,\"items\":[{{\"address\":\"{}\"}}]}}", at.full(&room))})
+        )
+    };
+    let later = dir.path().join("later.jsonl");
+    let cut = result(1);
+    let cut = format!("{}\n", &cut[..cut.len() - 6]);
+    std::fs::write(&later, format!("{}{}{cut}", result(1), result(2))).unwrap();
+
+    let read = crate::ingest_path(&home, &later, &redactor(), &mut OsEntropy).unwrap();
+
+    assert_eq!(
+        (read.copies, read.refused, read.events),
+        (2, 0, 1),
+        "{read:?}"
+    );
+    let store = Store::open(&home.store()).unwrap();
+    let log = store.log(read.writer).unwrap();
+    assert!(log[0].content.as_ref().unwrap().to_string().contains("r2"));
+}

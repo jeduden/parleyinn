@@ -121,6 +121,7 @@ pub(crate) fn ingest(
         witnessed_repeats: plan.witnessed_repeats,
         unread_sources: plan.unread.clone(),
         refused: plan.refused,
+        copies: plan.copies,
         unchecked: plan.unchecked,
         matched: observations.matched,
         prompt_conflicts: observations.conflicts,

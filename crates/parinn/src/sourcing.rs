@@ -94,6 +94,14 @@ pub(super) fn audit(ctx: &Context, ingested: &ingest::Ingested, stderr: &mut dyn
             ),
         ),
         (
+            ingested.copies,
+            keyed(
+                Kind::Rejected,
+                Counter::RepeatOfPurgedRefused,
+                "refused a recall result naming a purged event, in",
+            ),
+        ),
+        (
             ingested.unchecked,
             keyed(
                 Kind::Failed,

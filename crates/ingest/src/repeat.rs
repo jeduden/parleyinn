@@ -80,6 +80,9 @@ pub enum Decision {
     /// Not recorded: its `uuid` names a purged event, so a repeat could
     /// not be told from the erased content (REC-04, REC-17).
     Refused,
+    /// Not recorded: its recall result names a purged event, so it holds
+    /// a copy of the erased content (SEC-31).
+    Copy,
 }
 
 /// What becomes of a line whose redacted text is `redacted`, given

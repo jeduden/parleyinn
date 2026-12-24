@@ -153,6 +153,9 @@ pub struct Ingested {
     /// How many lines were refused, their `uuid` naming a purged event
     /// (REC-04).
     pub refused: usize,
+    /// How many lines were refused, their recall result naming a purged
+    /// event (SEC-31).
+    pub copies: usize,
     /// How many lines were recorded with no kept `uuid` and the byte
     /// length of a purged line kept without one, so unchecked against
     /// purged lines (REC-07): the caller audits each.

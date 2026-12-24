@@ -539,7 +539,8 @@ impl Running {
         self.audit_index_gaps(ingested);
     }
 
-    /// Audits each line refused for its purged `uuid`, and each recorded
+    /// Audits each line refused for its purged `uuid` or for copying a
+    /// purged event, and each recorded
     /// unchecked against purged lines (REC-04, REC-07, I6).
     fn audit_purged_repeats(&self, ingested: &Ingested) {
         for _ in 0..ingested.refused {
@@ -547,6 +548,14 @@ impl Running {
                 Kind::Rejected,
                 Counter::RepeatOfPurgedRefused,
                 "refused a repeated line whose `uuid` names a purged event, in",
+                &ingested.name,
+            ));
+        }
+        for _ in 0..ingested.copies {
+            self.audit(&keyed(
+                Kind::Rejected,
+                Counter::RepeatOfPurgedRefused,
+                "refused a recall result naming a purged event, in",
                 &ingested.name,
             ));
         }

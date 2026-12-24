@@ -1,7 +1,8 @@
-//! A room purge (ADM-07, I10): the built core purges the node's room at
-//! a terminal, and what the record says of its room state and its key
-//! set is what it said before, but for the purged content, in an
-//! isolated home, every start confined (ENG-12).
+//! Purge (ADM-07, SEC-31, I10) through the built core at a terminal, in
+//! an isolated home, every start confined (ENG-12): a room purge leaves
+//! what the record says of its room state and key set as it was, a
+//! purge leaves no copy of the purged content in any file of the home,
+//! and a purge cut short is finished by the next.
 
 #![allow(
     clippy::unwrap_used,
@@ -16,7 +17,7 @@ use std::path::Path;
 use std::process::Output;
 
 use record::event::EventKind;
-use record::id::{RoomId, WriterId};
+use record::id::{Address, RoomId, Seq, WriterId};
 use serde_json::Value;
 use store::Store;
 use testkit::TempDir;
@@ -128,4 +129,120 @@ fn a_room_purge_leaves_room_state_and_the_key_set_as_they_were() {
             assert!(!text.contains(PIN) && !text.contains(REASON), "{text}");
         }
     }
+}
+
+const CANARY: &str = "zebracanary93";
+
+/// A transcript line of `text` under `uuid`.
+fn said(uuid: &str, text: &str) -> String {
+    let line = serde_json::json!({"type": "user", "uuid": uuid, "sessionId": "s1",
+        "promptId": uuid, "message": {"role": "user", "content": text}});
+
+    format!("{line}\n")
+}
+
+/// The files under `dir`, the harness's own directory left out, that
+/// hold `text`.
+fn holding(dir: &Path, text: &str) -> Vec<std::path::PathBuf> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            if path.file_name().is_some_and(|n| n != ".claude") {
+                found.extend(holding(&path, text));
+            }
+            continue;
+        }
+        let bytes = std::fs::read(&path).unwrap();
+        if bytes.windows(text.len()).any(|w| w == text.as_bytes()) {
+            found.push(path);
+        }
+    }
+
+    found
+}
+
+/// A home that ingested `lines` and accepted the open risks; the
+/// transcript, and the address of its first event in its full form.
+fn ingested(home: &Path, lines: &str) -> (std::path::PathBuf, String) {
+    let project = home.join(".claude").join("projects").join("p");
+    std::fs::create_dir_all(&project).unwrap();
+    let transcript = project.join("s1.jsonl");
+    std::fs::write(&transcript, lines).unwrap();
+    act(
+        home,
+        &["ingest", "--path", &transcript.display().to_string()],
+    );
+    act(home, &["risk-acceptance", "record"]);
+    let store = open(home);
+    let run = store.ingested_runs().unwrap().remove(0);
+    let room = store.seat(run.writer).unwrap().unwrap().room;
+    let first = Address::new(run.writer, Seq::FIRST);
+
+    (transcript, first.full(&room))
+}
+
+#[test]
+fn a_purge_of_one_event_leaves_no_canary_token_in_any_file_of_the_home() {
+    let dir = TempDir::new().unwrap();
+    let home = dir.path();
+    let secret = format!("the plan is {CANARY}");
+    let (transcript, address) = ingested(home, &said("u1", &secret));
+    // The agent recalls the event: its tool result, a copy, is recorded.
+    let result = format!(
+        "{{\"parinn_envelope\":1,\"items\":[{{\"address\":\"{address}\",\"content\":\"{secret}\"}}]}}"
+    );
+    let mut text = std::fs::read_to_string(&transcript).unwrap();
+    text.push_str(&said("u2", &result));
+    std::fs::write(&transcript, &text).unwrap();
+    let path = transcript.display().to_string();
+    act(home, &["ingest", "--path", &path]);
+    assert!(
+        !holding(home, CANARY).is_empty(),
+        "the record holds it first"
+    );
+
+    let out = act(home, &["purge", "--range", &address]);
+
+    let said_by_purge = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert!(
+        said_by_purge.contains("recall results that held a copy"),
+        "{said_by_purge}"
+    );
+    assert_eq!(holding(home, CANARY), Vec::<std::path::PathBuf>::new());
+    act(home, &["verify"]);
+    // The harness's transcript still holds both; neither comes back.
+    act(home, &["ingest", "--path", &path]);
+    act(home, &["rebuild"]);
+    assert_eq!(holding(home, CANARY), Vec::<std::path::PathBuf>::new());
+    act(home, &["verify"]);
+}
+
+#[test]
+fn a_purge_cut_short_is_finished_by_the_next_purge_before_its_own_work() {
+    let dir = TempDir::new().unwrap();
+    let home = dir.path();
+    let (_, address) = ingested(home, &said("u1", CANARY));
+    let reader = rusqlite::Connection::open(home.join(".parinn").join("store.db")).unwrap();
+    reader.execute_batch("BEGIN").unwrap();
+    reader
+        .query_row("SELECT count(*) FROM events", [], |r| r.get::<_, i64>(0))
+        .unwrap();
+    let cut = core()
+        .run_at_terminal(Path::new(CORE), &["purge", "--range", &address], home, &[])
+        .unwrap();
+    assert!(!cut.status.success(), "the vacuum could not run");
+    reader.execute_batch("COMMIT").unwrap();
+    drop(reader);
+    assert!(open(home).purge_pending().unwrap());
+
+    // The range holds nothing more, so this purge is refused: the one
+    // cut short is finished all the same.
+    let next = core()
+        .run_at_terminal(Path::new(CORE), &["purge", "--range", &address], home, &[])
+        .unwrap();
+
+    assert!(!next.status.success());
+    assert!(!open(home).purge_pending().unwrap());
+    assert_eq!(holding(home, CANARY), Vec::<std::path::PathBuf>::new());
 }

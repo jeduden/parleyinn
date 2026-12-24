@@ -54,6 +54,9 @@ pub(super) struct Plan {
     /// How many lines were refused: their `uuid` names a purged event
     /// (REC-04).
     pub(super) refused: usize,
+    /// How many lines were refused: their recall result names a purged
+    /// event (SEC-31).
+    pub(super) copies: usize,
     /// The positions, lengths and harness UUIDs of those refused copies,
     /// whose bytes the consumed-prefix hash takes as zeros (SEC-31).
     pub(super) refused_places: Vec<Place>,
@@ -199,8 +202,12 @@ impl<'a> Planner<'a> {
                 plan.hold = true;
                 break;
             }
-            if decision == Decision::Refused {
-                plan.refused += 1;
+            if matches!(decision, Decision::Refused | Decision::Copy) {
+                if decision == Decision::Copy {
+                    plan.copies += 1;
+                } else {
+                    plan.refused += 1;
+                }
                 plan.refused_places.push(Place {
                     line: i as u64 + 1,
                     offset: line.offset,
@@ -279,6 +286,9 @@ impl<'a> Planner<'a> {
         key: &RunKey,
         redacted: &str,
     ) -> Result<Decision, IngestError> {
+        if copies_purged(store, redacted)? {
+            return Ok(Decision::Copy);
+        }
         let Some(uuid) = line["uuid"].as_str() else {
             return Ok(Decision::Own);
         };
@@ -584,3 +594,15 @@ impl Plan {
 
 #[cfg(test)]
 mod tests;
+
+/// Whether the line `text` holds a recall result naming a purged event:
+/// a copy of it, never recorded (SEC-31).
+fn copies_purged(store: &Store, text: &str) -> Result<bool, IngestError> {
+    for address in envelope::recalled(text) {
+        if store.event_facts(address)?.is_some_and(|f| f.erased) {
+            return Ok(true);
+        }
+    }
+
+    Ok(false)
+}
