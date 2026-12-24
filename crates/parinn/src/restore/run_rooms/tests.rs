@@ -60,34 +60,53 @@ fn a_start_and_a_prompt_are_of_the_main_run_whatever_its_subagents_joined() {
     let mut runs = Runs::new();
     let (main, subagent) = (runs.run(SESSION, None), runs.run(SESSION, Some("a1")));
     let (one, other) = (runs.room(), runs.room());
-    let joined = runs.join(&main, &one);
-    runs.join(&subagent, &other);
+    let joined = [runs.join(&main, &one), runs.join(&main, &other)];
+    runs.join_under(&main, &subagent, &other);
 
     for at in [At::Start, At::Prompt] {
-        assert_eq!(rooms(&runs, at), ([joined].into(), NONE), "{at:?}");
+        assert_eq!(rooms(&runs, at), (joined.into(), NONE), "{at:?}");
     }
 }
 
 #[test]
 fn a_compaction_may_be_of_any_run_of_its_harness_session() {
     let mut runs = Runs::new();
-    let (main, subagent) = (runs.run(SESSION, None), runs.run(SESSION, Some("a1")));
-    let (of_main, of_subagent, of_both) = (runs.room(), runs.room(), runs.room());
-    let some = [
-        runs.join(&main, &of_main),
-        runs.join(&subagent, &of_subagent),
-    ];
-    let both = runs.join(&main, &of_both);
-    runs.join(&subagent, &of_both);
+    let main = runs.run(SESSION, None);
+    let subagents = [runs.run(SESSION, Some("a1")), runs.run(SESSION, Some("a2"))];
+    let room = runs.room();
+    let joined = runs.join(&main, &room);
+    assert_eq!(rooms(&runs, At::Compaction), (NONE, [joined].into()));
 
-    assert_eq!(rooms(&runs, At::Compaction), ([both].into(), some.into()));
+    for subagent in &subagents {
+        runs.join_under(&main, subagent, &room);
+    }
+    assert_eq!(rooms(&runs, At::Compaction), ([joined].into(), NONE));
 
-    // A subagent that joined neither qualifies for the pins of neither.
-    runs.run(SESSION, Some("a2"));
-    let some = [some[0], some[1], both];
-    assert_eq!(rooms(&runs, At::Compaction), (NONE, some.into()));
+    // A subagent with no seat there does not qualify for its pins.
+    runs.run(SESSION, Some("a3"));
+    assert_eq!(rooms(&runs, At::Compaction), (NONE, [joined].into()));
 }
 
+/// The run joined one room under an earlier MCP server and another under
+/// this one, under which its subagent started.
+#[test]
+fn a_subagent_has_no_seat_in_a_room_its_main_run_joined_under_an_earlier_server() {
+    let mut runs = Runs::new();
+    let (earlier, main) = (runs.run(SESSION, None), runs.run(SESSION, None));
+    let subagent = runs.run(SESSION, Some("a1"));
+    let (one, other) = (runs.room(), runs.room());
+    let first = runs.join(&earlier, &one);
+    let second = runs.join(&main, &other);
+    runs.join_under(&main, &subagent, &other);
+
+    let found = rooms(&runs, At::Compaction);
+
+    assert_eq!(found, ([second].into(), [first].into()));
+}
+
+/// No join records this state any more, as a subagent joins only under its
+/// main run's seat; it proves that the harness session a hook names is a
+/// candidate run by itself, as [`candidate_runs`] has it.
 #[test]
 fn the_main_run_is_a_candidate_before_the_record_holds_it() {
     let mut runs = Runs::new();
@@ -116,9 +135,11 @@ fn a_run_of_another_harness_session_is_no_candidate() {
 #[test]
 fn a_hook_that_names_no_harness_session_may_be_of_any_run() {
     let mut runs = Runs::new();
-    let (main, subagent) = (runs.run(SESSION, None), runs.run("s2", Some("a1")));
+    let (main, theirs) = (runs.run(SESSION, None), runs.run("s2", None));
+    let subagent = runs.run("s2", Some("a1"));
     let (one, other) = (runs.room(), runs.room());
-    let joined = [runs.join(&main, &one), runs.join(&subagent, &other)];
+    let joined = [runs.join(&main, &one), runs.join(&theirs, &other)];
+    runs.join_under(&theirs, &subagent, &other);
 
     for at in [At::Compaction, At::Start, At::Prompt] {
         let found = rooms_of(&runs, at, None);
@@ -154,7 +175,7 @@ fn a_compaction_may_be_of_a_subagent_whose_transcript_ingest_has_not_reached() {
     // Once its run is in the record, that tells which rooms it joined.
     let subagent = runs.run(SESSION, Some("a1"));
     assert_eq!(rooms(&runs, At::Compaction), (NONE, [joined].into()));
-    runs.join(&subagent, &room);
+    runs.join_under(&main, &subagent, &room);
     assert_eq!(rooms(&runs, At::Compaction), ([joined].into(), NONE));
 }
 

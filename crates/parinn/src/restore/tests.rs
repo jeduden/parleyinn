@@ -622,9 +622,57 @@ fn an_ambiguous_compaction_names_the_pins_of_a_room_only_some_run_joined() {
     assert!(block.contains("staging") && ambiguous == 0, "{block}");
 
     // Once it qualifies for every candidate run, it restores again.
-    runs.join(&subagent, &room);
+    runs.join_under(&main, &subagent, &room);
     let (block, ambiguous) = block_at(&runs, At::Compaction);
     assert!(block.contains("staging") && ambiguous == 0, "{block}");
+}
+
+#[test]
+fn a_compaction_holds_a_rooms_pins_until_a_subagent_with_no_seat_there_starts() {
+    let mut runs = runs::Runs::new();
+    let (main, room) = (runs.run(runs::SESSION, None), runs.room());
+    let id = runs.pin(&room, "Use the staging database.");
+    runs.join(&main, &room);
+    for agent in ["a1", "a2"] {
+        let subagent = runs.run(runs::SESSION, Some(agent));
+        runs.join_under(&main, &subagent, &room);
+    }
+
+    let (block, ambiguous) = block_at(&runs, At::Compaction);
+    assert!(block.contains("staging") && ambiguous == 0, "{block}");
+
+    runs.run(runs::SESSION, Some("a3"));
+
+    let (block, ambiguous) = block_at(&runs, At::Compaction);
+    assert!(!block.contains("staging") && ambiguous == 1, "{block}");
+    let named = format!("- {id} in room {}\n", room.room);
+    assert!(block.contains(&named), "{block}");
+}
+
+/// INJ-05's case: the subagent started under this MCP server, so it joined
+/// only the room its main run joined under it.
+#[test]
+fn a_compaction_names_the_pins_of_a_room_joined_under_an_earlier_server_alone() {
+    let mut runs = runs::Runs::new();
+    let (earlier, main) = (runs.run(runs::SESSION, None), runs.run(runs::SESSION, None));
+    let (first, second) = (runs.room(), runs.room());
+    let id = runs.pin(&first, "Use the staging database.");
+    runs.pin(&second, "Read only the docs directory.");
+    runs.join(&earlier, &first);
+    runs.join(&main, &second);
+    let subagent = runs.run(runs::SESSION, Some("a1"));
+    runs.join_under(&main, &subagent, &second);
+
+    let (block, ambiguous) = block_at(&runs, At::Compaction);
+
+    let held = format!(
+        "Room {}:\n- [constraint] Read only the docs directory.",
+        second.room
+    );
+    assert!(block.contains(&held), "{block}");
+    assert!(!block.contains("staging") && ambiguous == 1, "{block}");
+    let named = format!("- {id} in room {}\n", first.room);
+    assert!(block.contains(&named), "{block}");
 }
 
 #[test]

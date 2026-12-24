@@ -132,4 +132,25 @@ impl Runs {
             .unwrap()
             .room
     }
+
+    /// Has the subagent whose run seat in the personal room is `subagent`
+    /// join the room of the device seat `device` under the seat the run of
+    /// `main`, its harness session's main run, joined it with, as the MCP
+    /// server that holds both keys does, and gives the room.
+    pub(crate) fn join_under(
+        &mut self,
+        main: &StoredSeat,
+        subagent: &StoredSeat,
+        device: &StoredSeat,
+    ) -> RoomId {
+        let (store, node) = (&mut self.store, &self.node);
+        let main = join::joined_seat(store, node.this(), device.room, main.seat)
+            .unwrap()
+            .unwrap();
+        let key = SeatKey::mint(&mut OsEntropy).unwrap();
+
+        join::record_under(store, node, &key, &main, subagent.seat, &mut OsEntropy)
+            .unwrap()
+            .room
+    }
 }
