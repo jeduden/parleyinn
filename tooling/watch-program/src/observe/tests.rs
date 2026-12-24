@@ -631,3 +631,12 @@ fn an_open_of_a_link_the_trace_does_not_name_is_refused() {
     assert_eq!(reasons(&seen), [Reason::TraceUnreadable]);
     assert_eq!(details(&seen), ["open /proc/self/fd/3"]);
 }
+
+#[test]
+fn a_descriptors_own_link_that_is_not_there_is_an_absent_name() {
+    let name = "/proc/self/fd/9";
+    let seen = observe(&[format!("1 open({}, O_RDONLY) = -1 ENOENT (no)", x(name))]);
+
+    assert_eq!(seen.names[name], Some(false));
+    assert_eq!(reasons(&seen), []);
+}

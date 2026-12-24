@@ -464,7 +464,7 @@ The watch program MUST be one the repository owns, apart from the
 core, which starts no program and only reads its file-access report (I4, ENG-16).
 The report MUST hold each file the check's processes opened, outside the
 repository included; each name they looked up or probed with its absence, kind,
-mode, link target and, where no digest tells it, size; each folder they listed
+mode, link target and, where no digest tells it, file size; each folder listed
 with its names; and each program they started with its interpreter and loader.
 A pass MUST NOT be stored for reuse when the check failed, timed out, was killed,
 needed a retry or was a test check that ran no test; when an input changed while

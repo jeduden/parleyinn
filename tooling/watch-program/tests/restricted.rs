@@ -72,7 +72,7 @@ fn leaving_out_any_file_of_the_checkout_fails_the_check() {
 }
 
 #[test]
-fn a_file_read_only_through_proc_is_refused_unless_it_is_listed() {
+fn a_file_read_only_through_proc_is_refused_unless_the_input_list_names_it() {
     let world = World::new();
     let file = world.checkout().join("data/open.txt").display().to_string();
     let names = [
