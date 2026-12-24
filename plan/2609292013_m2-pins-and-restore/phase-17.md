@@ -51,9 +51,8 @@ GREEN. The derivation, the restore builder's input, the class and the verbs.
 Gate. A named end-to-end test: a quarantined pin leaves the restore block
 until its release; fmt, clippy and `mdsmith check .` pass.
 
-Closed since: a type keeps a quarantined pin version out of the restore block.
-The restore builder takes `QualifyingPins`, which only the derivation makes, and
-two drift cases prove the check that holds it (INJ-03, ENG-27).
+Closed since: the restore builder takes only `QualifyingPins`, a sealed type,
+with two drift cases (INJ-03, ENG-27).
 
 Still open:
 
