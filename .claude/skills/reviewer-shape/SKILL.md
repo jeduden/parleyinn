@@ -18,9 +18,9 @@ first. The reviewer-engineer agent reads and reports; this skill acts.
 ## Method
 
 1. Name the reviewer component and what it must do differently. Read
-   its file under `.claude/agents`, the
-   shared sections it includes under `docs/agents`, and its cases under
-   `tooling/review-eval/cases/<component>/`.
+   its file under `.claude/agents`, the shared sections it includes
+   under `docs/agents`, the skills it names under `.claude/skills`, and
+   its cases under `tooling/review-eval/cases/<component>/`.
 2. Red: write or change the case the new behaviour must pass, a
    defect, a clean change or an instruction addressed to the reviewer,
    in the shape
@@ -28,10 +28,10 @@ first. The reviewer-engineer agent reads and reports; this skill acts.
    gives. Run `cargo run -p review-eval -- check`: the case applies and
    dispatches the reviewer. Run the reviewer's cases; the new case
    fails.
-3. Green: change the instruction, in the shared section when every
-   reviewer should move. Run `mdsmith fix .`, which regenerates the
-   agent files, then `cargo run -p review-eval -- run --component NAME
-   --out DIR` from a shell with the `claude` login.
+3. Green: change the instruction, in the shared section or the skill
+   when every reviewer that reads it should move. Run `mdsmith fix .`,
+   which regenerates the agent files, then `cargo run -p review-eval --
+   run --component NAME --out DIR` from a shell with the `claude` login.
 4. Read DIR/report.md. A failed evaluation run says what the model did
    not do: fix the instruction when the case is right, the case when
    it demanded something wrong, and say which in the commit. A slip is

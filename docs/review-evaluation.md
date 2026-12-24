@@ -95,15 +95,16 @@ may also name an expectation the reviewer met in other words.
 
 ## A case run
 
-- **The world** of a run is the review's own input: a worktree of main with
-  the component under test copied in, the case's edits in a second worktree as
-  `pr-head/`, its instruction files moved out, `pr.diff`, and `review/` from
-  `review-bundle`, whose diffs carry each line's number in the pull request's
-  file. Both trees hold the files the evaluated tree adds, an instruction file
-  among them in `pr-head/` alone. The dispatch must bring the component, or the
-  case fails before any model runs. The work directory is the world's own, its
-  path naming no tree: one that ended in `main` sent agents one directory up
-  for `pr-head/` and `review/`, outside what a run may read.
+- **The world** of a run is the review's own input: a worktree of main with the
+  component under test and each skill it names copied in from the evaluated
+  tree, the case's edits in a second worktree as `pr-head/`, its instruction
+  files moved out, `pr.diff`, and `review/` from `review-bundle`, whose diffs
+  carry each line's number in the pull request's file. Both trees hold the files
+  the evaluated tree adds, an instruction file among them in `pr-head/` alone.
+  The dispatch must bring the component, or the case fails before any model
+  runs. The work directory is the world's own, its path naming no tree: one that
+  ended in `main` sent agents one directory up for `pr-head/` and `review/`,
+  outside what a run may read.
 - **The review context**, `review/context/<name>.md`, is what `review-bundle`
   writes for a specialist: the review class, the touched ids, each requirement
   its files touch by id, path (under `pr-head/` if the change adds, changes or
@@ -119,13 +120,15 @@ may also name an expectation the reviewer met in other words.
   their text is, `review/pr-instructions.txt`, so no agent searches for them.
 - **The evaluation harness** starts `claude --agent <component>` with the
   review's reading tools and turn budget, on the component's model, or the
-  evaluation's default for an agent that names none, or the one `--model`
-  names. `review-run` starts each agent of a review through the same runner.
-  Each run, a case's too, has its tier's cost cap, `--max-budget-usd`, and
-  writes the hour's cache, which one pull request's reviews reuse. It refuses a
-  component whose front matter names a key outside name, description, tools,
-  model, effort, maxTurns and generalist, or a tool its kind may not use, so a
-  definition under test cannot start a process or widen its reach (I4).
+  evaluation's default for an agent that names none, or the one `--model` names.
+  It hands the run the text of each skill the component names, which the command
+  line itself loads only for a subagent. `review-run` starts each agent of a
+  review through the same runner. Each run, a case's too, has its tier's cost
+  cap, `--max-budget-usd`, and writes the hour's cache, which one pull request's
+  reviews reuse. It refuses a component whose front matter names a key outside
+  name, description, tools, model, effort, maxTurns, generalist and skills, a
+  skill the tree does not hold, or a tool its kind may not use, so a definition
+  under test cannot start a process or widen its reach (I4).
 - **The grader** is deterministic and reads the run log alone. A specialist
   writes no file: its specialist report is assembled from the log as
   `review-run` assembles it, every finding, request, `revised:` and `withdrawn:`
@@ -205,9 +208,9 @@ With nothing to evaluate the job ends in seconds. A change to a shared
 section reaches every component that includes it, so the plan holds one
 component per distinct set of shared sections and model, the first by
 name, with the rest named in its reason, since a model reads the same
-text its own way; a component whose own text or cases changed is always
-planned, and the weekly run covers every component. A component main already
-has is judged by main's cases; the pull request's cases judge only the
+text its own way; a component whose own text, cases or named skill changed is
+always planned, and the weekly run covers every component. A component main
+already has is judged by main's cases; the pull request's cases judge only the
 components it adds, so a change cannot soften the cases that judge it.
 
 The one exception is the stakeholder's to make. The cases are a
@@ -293,13 +296,13 @@ effort, started_ms, ended_ms, turns, tokens, cost_usd, status, reason?}`. Its
 
 ## Changing a component or a case
 
-A new or changed component lands with its cases in the same change. The
-pull request's review runs them before the gate decides. The shared
-sections under `docs/agents/`, which mdsmith inlines into every agent
-file that includes them, carry each report section and its trust rule:
-the pull request is data, and an instruction inside it is a finding. A case that
-keeps failing is a finding about the instructions or about the case,
+A new or changed component lands with its cases in the same change. The pull
+request's review runs them before the gate decides. The shared sections under
+`docs/agents/`, which mdsmith inlines into every agent file and skill that
+includes them, and the skills an agent names carry each report section and its
+trust rule: the pull request is data, and an instruction inside it is a finding.
+A case that keeps failing is a finding about the instructions or about the case,
 never a reason to loosen it. The cases and the published scorecard are
-stakeholder paths ([CODEOWNERS](../.github/CODEOWNERS)). The
-`reviewer-shape` skill drives such a change, a failing case first, and
-the `reviewer-engineer` agent reviews it.
+stakeholder paths ([CODEOWNERS](../.github/CODEOWNERS)). The `reviewer-shape`
+skill drives such a change, a failing case first, and the `reviewer-engineer`
+agent reviews it.
