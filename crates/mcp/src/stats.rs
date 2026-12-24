@@ -5,17 +5,15 @@
 //! the recall scope, no content.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt::Display;
 
 use administration::{AdminError, join};
 use envelope::Envelope;
 use serde_json::Value;
 
 use crate::scope::{self, RecallScope};
-use crate::{Note, Served, Server};
+use crate::{Served, Server};
 
 const BAD_TIER: &str = "the tier is not a short word";
-const UNREADABLE: &str = "the record cannot be read: run parinn verify";
 
 /// `arguments` with the scope `room` when they name none and the server
 /// serves no run: its personal room is all it can serve. The server
@@ -92,18 +90,15 @@ impl Server {
         if !chosen {
             self.note_extended("stat_list", &scope);
         }
-        let unread = |cause: &dyn Display| {
-            self.notes.borrow_mut().push(Note::RecordUnread {
-                tool: "stat_list",
-                cause: cause.to_string(),
-            });
-
-            UNREADABLE.to_owned()
-        };
-        let counts = self.store.stats(&scope.reach()).map_err(|e| unread(&e))?;
+        let counts = self
+            .store
+            .stats(&scope.reach())
+            .map_err(|e| self.unread("stat_list", e.to_string()))?;
         let runs = match scope.name {
             RecallScope::Run => u64::from(run.is_some()),
-            _ => self.count_runs(&scope).map_err(|e| unread(&e))?,
+            _ => self
+                .count_runs(&scope)
+                .map_err(|e| self.unread("stat_list", e.to_string()))?,
         };
 
         Ok(Served {

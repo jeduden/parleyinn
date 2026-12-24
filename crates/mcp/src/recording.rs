@@ -197,6 +197,16 @@ impl Server {
             .map_err(|e| self.labels_failed(tool, &e))
     }
 
+    /// Notes why the record could not be read for a call of `tool`, and
+    /// gives the text that refuses the call (I6).
+    pub(crate) fn unread(&self, tool: &'static str, cause: String) -> String {
+        self.notes
+            .borrow_mut()
+            .push(Note::RecordUnread { tool, cause });
+
+        crate::UNREAD_RECORD.to_owned()
+    }
+
     /// Notes why the labels `tool` needs failed, and answers it as what
     /// it is, never as a label no writer has.
     fn labels_failed(&self, tool: &'static str, cause: &dyn std::fmt::Display) -> String {

@@ -263,8 +263,8 @@ pub enum Counter {
     RecallNotRecorded,
     /// A recall call was refused: its scope was not served, the record
     /// holds a gap inside the range it asked for, the writer labels could
-    /// not be read or assigned, or `stat_list` could not read the record
-    /// (RCL-04, RCL-05, RCL-08, I6).
+    /// not be read or assigned, or the record could not be read for its
+    /// scope or for `stat_list` (RCL-04, RCL-05, RCL-08, I6).
     RecallRefused,
     /// A pin candidate an agent proposed was refused, or its event could
     /// not be appended to the record (PIN-02, PIN-03, I6).

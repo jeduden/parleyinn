@@ -128,8 +128,8 @@ pub(crate) fn personal_room_writers(
 pub enum Refused {
     /// Fixed text for the agent.
     Text(&'static str),
-    /// The record cannot be read.
-    Unreadable,
+    /// The record cannot be read, and why, for the log.
+    Unreadable(String),
 }
 
 impl From<&'static str> for Refused {
@@ -139,14 +139,14 @@ impl From<&'static str> for Refused {
 }
 
 impl From<store::StoreError> for Refused {
-    fn from(_: store::StoreError) -> Self {
-        Self::Unreadable
+    fn from(e: store::StoreError) -> Self {
+        Self::Unreadable(e.to_string())
     }
 }
 
 impl From<AdminError> for Refused {
-    fn from(_: AdminError) -> Self {
-        Self::Unreadable
+    fn from(e: AdminError) -> Self {
+        Self::Unreadable(e.to_string())
     }
 }
 

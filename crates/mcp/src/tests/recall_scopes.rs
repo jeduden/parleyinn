@@ -3,6 +3,7 @@
 //! counts a scope bounds, the cursor of one event and the labels a
 //! server assigns.
 
+use super::joined::{Joining, RUN};
 use super::recall_calls::*;
 use super::*;
 use record::id::{Address, Seq};
@@ -187,19 +188,42 @@ fn a_search_scoped_to_a_run_with_no_writer_returns_nothing_not_everything() {
     assert_eq!(envelope_of(&narrowed)["items"], json!([]));
 }
 
+/// I6: the seats a run joined with are part of its scope, so a join that
+/// cannot be read refuses each recall in fixed text and is noted with its
+/// cause.
 #[test]
-fn an_unreadable_record_refuses_in_fixed_text() {
-    let f = fixture_of(&lines(2, 5));
-    let mut server = f.server().with_runs(Box::new(Fixed(run_name(&f))));
-    f.sql("ALTER TABLE ingested_runs RENAME TO moved");
+fn a_recall_whose_scope_cannot_be_read_is_a_noted_failure() {
+    let mut j = Joining::new();
+    let joined = j.joined().writer;
+    j.sql(&format!(
+        "UPDATE events SET content = '{{' WHERE writer = '{joined}' AND seq = 1"
+    ));
+    let mut server = j.server(RUN);
+    let calls = [
+        (
+            "event_get",
+            json!({"address": format!("{}:1", j.run.writer)}),
+        ),
+        ("event_search", json!({"query": "x"})),
+        ("landmark_list", json!({})),
+        ("pin_list", json!({})),
+        ("stat_list", json!({})),
+    ];
+    for (called, arguments) in calls {
+        let result = bound(&mut server, called, arguments);
 
-    let result = bound(
-        &mut server,
-        "event_get",
-        json!({"address": format!("{}:1", f.ingested.writer)}),
-    );
-
-    assert_eq!(refusal(&result), NO_INDEX);
+        assert_eq!(
+            refusal(&result),
+            "the record cannot be read: run parinn verify"
+        );
+        match server.take_notes().as_slice() {
+            [Note::RecordUnread { tool, cause }] => {
+                assert_eq!(*tool, called);
+                assert!(cause.contains(&format!("{joined}:1")), "{cause}");
+            }
+            notes => panic!("{called}: {notes:?}"),
+        }
+    }
 }
 
 /// I6: a count left out would read as none, so what could not be read is

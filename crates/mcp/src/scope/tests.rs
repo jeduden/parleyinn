@@ -209,7 +209,8 @@ fn joins_that_cannot_be_read_refuse_the_call_as_unreadable() {
 
     let refused = resolved_at(j.node(), &j.store, Some(RUN), &json!({}));
 
-    assert_eq!(refused.unwrap_err(), Refused::Unreadable);
+    let why = "the store is corrupt: seat certificate";
+    assert_eq!(refused.unwrap_err(), Refused::Unreadable(why.to_owned()));
 }
 
 #[test]
@@ -277,7 +278,8 @@ fn an_unreadable_record_is_a_refusal_of_its_own() {
 
     let refused = resolved(&store, Some("s1"), &json!({})).unwrap_err();
 
-    assert_eq!(refused, Refused::Unreadable);
+    let why = "the store: no such table: ingested_runs";
+    assert_eq!(refused, Refused::Unreadable(why.to_owned()));
     assert_eq!(Refused::from("fixed"), Refused::Text("fixed"));
 }
 

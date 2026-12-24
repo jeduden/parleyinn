@@ -84,6 +84,9 @@ const NO_TOOL: &str = "no such tool: this server offers event_search, event_expa
 const CANCELLED: &str = "the search ran past its deadline of 2 s and was cancelled";
 /// The refusal for a record that cannot be read at an address.
 pub(crate) const UNREADABLE: &str = "the record cannot be read at this address: run parinn verify";
+/// The refusal for a record that cannot be read for a call's scope or
+/// counts.
+const UNREAD_RECORD: &str = "the record cannot be read: run parinn verify";
 const NO_LABELS: &str = "the writer labels cannot be read or assigned: run parinn verify";
 const NO_INDEX: &str = "the search index cannot be read: run parinn verify";
 
@@ -333,15 +336,15 @@ impl Server {
     }
 
     /// The fixed text a refused scope is answered with. A scope the
-    /// server does not serve is noted for the caller to count and audit
-    /// (RCL-04, I6).
+    /// server does not serve, or whose seats it cannot read, is noted for
+    /// the caller to count and audit (RCL-04, I6).
     fn refusal(&self, tool: &'static str, refused: scope::Refused) -> String {
         match refused {
             scope::Refused::Text(text) => {
                 self.notes.borrow_mut().push(Note::ScopeRefused(tool));
                 text.to_owned()
             }
-            scope::Refused::Unreadable => NO_INDEX.to_owned(),
+            scope::Refused::Unreadable(cause) => self.unread(tool, cause),
         }
     }
 
