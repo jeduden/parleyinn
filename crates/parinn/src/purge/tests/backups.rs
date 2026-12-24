@@ -77,12 +77,20 @@ fn a_purge_says_when_the_audit_log_cannot_be_read_for_backups() {
     }
 }
 
+fn entry(occurrence: Occurrence) -> Entry {
+    Entry::next(&occurrence, 1, 0, Digest::ZERO).unwrap()
+}
+
+fn started(destination: &str) -> Entry {
+    entry(Occurrence::BackupStarted { destination })
+}
+
+fn removed(destination: &str) -> Entry {
+    entry(Occurrence::BackupRemoved { destination })
+}
+
 #[test]
 fn a_failed_backup_that_was_removed_is_not_listed_but_any_other_there_is() {
-    let entry = |occurrence| Entry::next(&occurrence, 1, 0, Digest::ZERO).unwrap();
-    let started = |destination| entry(Occurrence::BackupStarted { destination });
-    let removed = |destination| entry(Occurrence::BackupRemoved { destination });
-
     let failed = [started("/a"), started("/b"), removed("/b"), started("/c")];
     assert_eq!(left(&failed), ["/a", "/c"]);
 
@@ -93,6 +101,13 @@ fn a_failed_backup_that_was_removed_is_not_listed_but_any_other_there_is() {
     let again = [started("/a"), removed("/a"), started("/b"), started("/a")];
     assert_eq!(left(&again), ["/b", "/a"]);
     assert_eq!(left(&[started("/a"), started("/a")]), ["/a"]);
+}
+
+#[test]
+fn a_removal_recorded_before_any_start_there_cancels_nothing() {
+    assert!(left(&[removed("/a")]).is_empty());
+    assert_eq!(left(&[removed("/a"), started("/a")]), ["/a"]);
+    assert_eq!(left(&[started("/b"), removed("/a")]), ["/b"]);
 }
 
 #[test]
