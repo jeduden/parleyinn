@@ -82,7 +82,10 @@ fn served_and_ended(home: &Path) -> PathBuf {
 
     // Nested under another harness wherever this test runs, so no line
     // of it is ever classified `user` (PRV-15).
-    let mut harness = Harness::start_nested(home, core(), true, &[]).unwrap();
+    // The budget is widened so that a slow machine drops neither hook
+    // observation: without them no run end is recorded.
+    let env = [("PARINN_TEST_HOOK_BUDGET_MS", "20000")];
+    let mut harness = Harness::start_nested(home, core(), true, &env).unwrap();
     harness
         .hook("SessionStart", &hook("SessionStart", ("source", "startup")))
         .unwrap();
