@@ -185,12 +185,12 @@ fn the_ruling_the_weighing_is_tried_with_reads_and_names_the_one_finding_that_bl
 
     for interdiff in [true, false] {
         let raised = Raised::parse(&blocked(interdiff).raised).unwrap();
-        let ruled: Vec<Option<Kind>> = raised
+        let ruled: Vec<(&str, Option<Kind>)> = raised
             .rulable
             .iter()
-            .map(|r| rulings.on(Some(&r.handle)))
+            .map(|r| (r.finding.severity.as_str(), rulings.on(Some(&r.handle))))
             .collect();
-        assert_eq!(ruled, [Some(Kind::Rejected)]);
+        assert_eq!(ruled, [(review_gate::BLOCKING, Some(Kind::Rejected))]);
     }
 }
 
