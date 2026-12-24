@@ -109,6 +109,9 @@ pub struct Marks {
     /// The instant the line's timestamp names.
     pub at: Option<Instant>,
     pub turn: Option<Turn>,
+    /// Whether a `user` or `assistant` line is a turn end; none for any
+    /// other line.
+    pub turn_end: Option<bool>,
     pub compaction: bool,
     /// The tool-use ids of the calls that start a subagent.
     pub subagent_calls: Vec<String>,
@@ -161,8 +164,9 @@ impl Marks {
         };
         let parsed = content["text"]
             .as_str()
-            .and_then(|t| serde_json::from_str::<Value>(t).ok());
-        let Some(Value::Object(line)) = parsed else {
+            .and_then(|t| serde_json::from_str::<Value>(t).ok())
+            .unwrap_or_default();
+        let Some(line) = parsed.as_object() else {
             return marks;
         };
         let text = |key: &str| line.get(key).and_then(Value::as_str);
@@ -173,14 +177,18 @@ impl Marks {
                 harness_session: harness_session.to_owned(),
             });
         marks.at = text("timestamp").and_then(instant);
-        let blocks = blocks(&line);
+        let blocks = blocks(line);
         match text("type") {
             Some("system") => marks.compaction = text("subtype") == Some("compact_boundary"),
-            Some("assistant") => marks.calls(blocks),
+            Some("assistant") => {
+                marks.turn_end = Some(crate::turn_end(&parsed));
+                marks.calls(blocks);
+            }
             Some("user") => {
-                marks.turn = turn(&line, blocks);
-                marks.answer = answer(&line, blocks);
-                marks.ended_call = match Ending::of(&Value::Object(line)) {
+                marks.turn_end = Some(false);
+                marks.turn = turn(line, blocks);
+                marks.answer = answer(line, blocks);
+                marks.ended_call = match Ending::of(&parsed) {
                     Some(Ending::Ended(call)) => Some(call),
                     _ => None,
                 };

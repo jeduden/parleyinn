@@ -123,6 +123,23 @@ fn the_first_line_alone_of_each_recorded_subagent_transcript_is_its_delegated_ta
 }
 
 #[test]
+fn a_user_or_assistant_line_says_whether_it_is_a_turn_end_and_no_other_line_does() {
+    let reply = |stopped: Value| json!({"type": "assistant", "message": {"stop_reason": stopped}});
+
+    for (line, want) in [
+        (reply(json!("end_turn")), Some(true)),
+        (reply(json!("tool_use")), Some(false)),
+        (reply(Value::Null), Some(false)),
+        (typed("hi"), Some(false)),
+        (result(&json!({})), Some(false)),
+        (json!({"type": "system", "subtype": "turn_duration"}), None),
+        (json!({"type": "attachment"}), None),
+    ] {
+        assert_eq!(of(&line).turn_end, want, "{line}");
+    }
+}
+
+#[test]
 fn a_compact_boundary_line_is_a_compaction() {
     assert!(of(&json!({"type": "system", "subtype": "compact_boundary"})).compaction);
     assert!(!of(&json!({"type": "system", "subtype": "turn_duration"})).compaction);
