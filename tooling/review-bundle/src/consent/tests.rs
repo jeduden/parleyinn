@@ -7,7 +7,9 @@ fn file(path: &str, hunk: &str) -> String {
 }
 
 fn digest_of(diff: &str) -> String {
-    digests(diff).remove("x.sh").unwrap_or_default()
+    digests(diff)
+        .remove("x.sh")
+        .expect("the diff has a digest for x.sh")
 }
 
 #[test]

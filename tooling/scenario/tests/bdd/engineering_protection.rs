@@ -70,7 +70,7 @@ fn review_merges_the_head(_w: &mut World) -> Result<(), String> {
 }
 
 #[then(
-    regex = r#"^a stakeholder's consent is only a code owner's pull-request comment that says "/consent", posted through no app and never edited, and it consents to the diffs the reviewer app's review before it listed on its last line, which no agent's text can be, and to no others$"#
+    regex = r#"^a stakeholder's consent is only a code owner's pull-request comment whose whole text is "/consent", posted through no app and never edited, and it consents to the diffs the reviewer app's review before it listed on its last line, which no agent's text can be, and to no others$"#
 )]
 fn consent_is_one_word(_w: &mut World) -> Result<(), String> {
     let work = testkit::TempDir::new().map_err(|e| format!("make a work directory: {e}"))?;

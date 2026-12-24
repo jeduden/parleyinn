@@ -242,7 +242,7 @@ Feature: Engineering quality (ENG)
     And every pull request needs an approval from a reviewer other than its author
     And every pull request needs the "review-gate" check, taken from the reviewer app alone
     And the review workflow's review job and its evaluation's job check the head out with its history and have git merge it into main before the review bundle, the evaluation plan or the cases read it, as the local review does, none reads the head alone, and review-run is told the head, not git's merge of it
-    And a stakeholder's consent is only a code owner's pull-request comment that says "/consent", posted through no app and never edited, and it consents to the diffs the reviewer app's review before it listed on its last line, which no agent's text can be, and to no others
+    And a stakeholder's consent is only a code owner's pull-request comment whose whole text is "/consent", posted through no app and never edited, and it consents to the diffs the reviewer app's review before it listed on its last line, which no agent's text can be, and to no others
     And git's merge of the head reads only the branch's own change of a branch that merged main and another pull request apart, once main merged that one, of a branch behind main and of a head that holds main, which it leaves as it is, and refuses a head that does not merge with main, naming the file that conflicts
     And CODEOWNERS names the stakeholder on what guides the review: the agent instructions, the review's code, cases and scorecard, CI and the merge rules, the manifests and tool pins CI builds and checks with, the bans and acceptances CI holds the code to, and the linter configuration
     And CODEOWNERS names no code owner on any other path
@@ -341,7 +341,7 @@ Feature: Engineering quality (ENG)
   Scenario: a change ENG-29 guards lands only with an ADR recording a named security reviewer's approval
     Given the repository checkout
     When a change to an invariant, to a requirement ENG-29 names or to ENG-29 itself is proposed
-    Then it lands only with an accepted ADR that records a named human security reviewer's approval and the stakeholder's "/consent" to its diff
+    Then it lands only with an accepted ADR that records a named human security reviewer's approval and the stakeholder's "/consent" to each file's diff
     And until that ADR is accepted, every B1, B2 or B3 component is built only as a prototype
     And evidence from the release build proves no release artifact or tagged release contains prototype code
 
