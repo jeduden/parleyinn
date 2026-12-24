@@ -20,8 +20,8 @@ fn same(hash: &'static str) -> impl Fn(&str) -> Option<String> {
 #[test]
 fn a_first_review_keeps_every_finding_new_once() {
     let found = [
-        finding("a.rs", BLOCKING, "x — I2"),
-        finding("a.rs", BLOCKING, "X. — I2"),
+        finding("a.rs", BLOCKING, "x breaks I2 — lang-rust"),
+        finding("a.rs", BLOCKING, "X  breaks I2. — performance"),
         finding("b.rs", "nit", "y"),
         (
             finding("review/", BLOCKING, "stalled: lang-rust failed 3 times").0,
@@ -53,8 +53,8 @@ fn a_first_review_keeps_every_finding_new_once() {
 fn a_later_review_marks_each_finding_new_still_open_or_resolved() {
     let before = track(
         &[
-            finding("a.rs", BLOCKING, "x — I2"),
-            finding("c.rs", "nit", "z — I9"),
+            finding("a.rs", BLOCKING, "x breaks I2 — lang-rust"),
+            finding("c.rs", "nit", "z slows I9 — performance"),
         ],
         None,
         "h1",
@@ -64,7 +64,7 @@ fn a_later_review_marks_each_finding_new_still_open_or_resolved() {
 
     let t = track(
         &[
-            finding("a.rs", BLOCKING, "x — I2"),
+            finding("a.rs", BLOCKING, "x breaks I2 — lang-rust"),
             finding("b.rs", "nit", "y"),
         ],
         Some(&before),
@@ -88,13 +88,14 @@ fn a_later_review_marks_each_finding_new_still_open_or_resolved() {
             handle(1)
         ),
         format!(
-            "## Still open\n\n- [{}] `a.rs:3 (I2)` (blocking, review-code): x — I2 — still open \
-             (seen 2 times)\n",
+            "## Still open\n\n- [{}] `a.rs:3 (I2)` (blocking, review-code): x breaks I2 — lang-rust — still \
+             open (seen 2 times)\n",
             handle(0)
         ),
         "## Settled\n\nNone.\n".to_owned(),
         format!(
-            "## Resolved\n\n- [{}] `c.rs:3 (I9)` (nit, review-code): z — I9 — resolved\n",
+            "## Resolved\n\n- [{}] `c.rs:3 (I9)` (nit, review-code): z slows I9 — performance — \
+             resolved\n",
             t.resolved[0].fid.handle()
         ),
     ] {
@@ -110,7 +111,7 @@ fn a_later_review_marks_each_finding_new_still_open_or_resolved() {
 
 #[test]
 fn a_blocking_finding_kept_three_reviews_in_a_row_on_an_unchanged_file_needs_a_ruling() {
-    let found = [finding("a.rs", BLOCKING, "x — I2")];
+    let found = [finding("a.rs", BLOCKING, "x breaks I2 — lang-rust")];
     let mut previous: Option<Vec<Tracked>> = None;
     let mut streaks = Vec::new();
     for run in ["h1", "h2", "h3"] {
@@ -152,7 +153,7 @@ fn a_blocking_finding_kept_three_reviews_in_a_row_on_an_unchanged_file_needs_a_r
 
 #[test]
 fn a_changed_file_a_nit_or_an_unreadable_file_starts_the_streak_again() {
-    let blocking = [finding("a.rs", BLOCKING, "x — I2")];
+    let blocking = [finding("a.rs", BLOCKING, "x breaks I2 — lang-rust")];
     let first = track(&blocking, None, "h1", &same("f")).kept;
     let second = track(&blocking, Some(&first), "h2", &same("f")).kept;
     assert_eq!(second[0].blocking_streak, 2);
@@ -162,7 +163,7 @@ fn a_changed_file_a_nit_or_an_unreadable_file_starts_the_streak_again() {
     let unread = track(&blocking, Some(&second), "h3", &|_| None);
     assert_eq!(unread.kept[0].blocking_streak, 1);
     let nit = track(
-        &[finding("a.rs", "nit", "x — I2")],
+        &[finding("a.rs", "nit", "x breaks I2 — lang-rust")],
         Some(&second),
         "h3",
         &same("f"),
@@ -174,7 +175,7 @@ fn a_changed_file_a_nit_or_an_unreadable_file_starts_the_streak_again() {
 #[test]
 fn a_findings_file_reads_back_and_another_shape_is_refused() {
     let kept = track(
-        &[finding("a.rs", BLOCKING, "x — I2")],
+        &[finding("a.rs", BLOCKING, "x breaks I2 — lang-rust")],
         None,
         "h1",
         &|_| None,
@@ -203,7 +204,10 @@ fn a_finding_is_the_generalist_s_that_kept_it_or_the_review_s() {
             "review-spec".to_owned(),
             "a.md:2 — nit — y — lang-markdown".to_owned(),
         ),
-        ("lang-rust".to_owned(), "a.rs:3 — nit — x — I2".to_owned()),
+        (
+            "lang-rust".to_owned(),
+            "a.rs:3 — nit — x breaks I2 — lang-rust".to_owned(),
+        ),
     ]
     .into();
     let found = [
@@ -217,7 +221,7 @@ fn a_finding_is_the_generalist_s_that_kept_it_or_the_review_s() {
             path: "a.rs".to_owned(),
             line: 3,
             severity: "nit".to_owned(),
-            body: "x — I2".to_owned(),
+            body: "x breaks I2 — lang-rust".to_owned(),
         },
     ];
 
@@ -250,7 +254,7 @@ fn a_cited_file_hashes_inside_the_pull_request_s_tree_alone() {
 
 #[test]
 fn only_a_finding_a_reviewing_agent_raised_has_a_handle() {
-    let (f, _) = finding("a.rs", BLOCKING, "x — I2");
+    let (f, _) = finding("a.rs", BLOCKING, "x breaks I2 — lang-rust");
     let fid = of_finding(&f);
     assert_eq!(handle_of("review-code", &fid), Some(fid.handle()));
     assert_eq!(handle_of(REVIEW_RUN, &fid), None);
@@ -269,7 +273,7 @@ fn a_finding_a_ruling_names_is_noted_settled_and_one_of_the_review_s_own_has_no_
         REVIEW_RUN.to_owned(),
     );
     let t = track(
-        &[finding("a.rs", BLOCKING, "x — I2"), own],
+        &[finding("a.rs", BLOCKING, "x breaks I2 — lang-rust"), own],
         None,
         "h1",
         &same("f"),
@@ -286,8 +290,8 @@ fn a_finding_a_ruling_names_is_noted_settled_and_one_of_the_review_s_own_has_no_
     for want in [
         "## New\n\n- `review/:3` (blocking, review-run): lang-rust did not run — new\n".to_owned(),
         format!(
-            "## Settled\n\n- [{handle}] `a.rs:3 (I2)` (blocking, review-code): x — I2 — settled, \
-             rejected by a stakeholder ruling\n"
+            "## Settled\n\n- [{handle}] `a.rs:3 (I2)` (blocking, review-code): x breaks I2 — lang-rust — \
+             settled, rejected by a stakeholder ruling\n"
         ),
     ] {
         assert!(notes.contains(&want), "{want}\n{notes}");
@@ -296,7 +300,7 @@ fn a_finding_a_ruling_names_is_noted_settled_and_one_of_the_review_s_own_has_no_
 
 #[test]
 fn a_fixed_finding_that_returns_is_reopened_as_new() {
-    let found = [finding("a.rs", BLOCKING, "x — I2")];
+    let found = [finding("a.rs", BLOCKING, "x breaks I2 — lang-rust")];
     let first = track(&found, None, "h1", &same("f")).kept;
     let second = track(&found, Some(&first), "h2", &same("f")).kept;
     let fixed = track(&[], Some(&second), "h3", &same("g"));
