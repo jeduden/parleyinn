@@ -123,17 +123,18 @@ summary: >-
   probed and listed, the programs it started, and whether that tracking was
   complete (ENG-48). The watch program writes it; the core only reads it (I4).
   A check run so that its report is written is **watched**.
-- **Watch program**: The repository's program that runs one check watched and
-  writes its file-access report (ENG-48). It is no component and ships in no
-  release (ADR-2612231100).
+- **Watch program**: The repository's program that runs one check watched,
+  writing its file-access report, or as a restricted check (ENG-48). It is no
+  component and ships in no release (ADR-2612231100).
 - **Input list**: The facts a passing check's pass rests on, taken from its
   file-access report: each file it opened and each program it started with a
   digest of its contents, each name it looked up or probed with what it found,
   each folder it listed with the names in it, its command and the environment it
   was given (ENG-48). The record holds its digest, not the list; a result
   receipt carries the list.
-- **Restricted check**: A check run so that it can open only the files of one
-  input list (ENG-48).
+- **Restricted check**: A check run able to read and start only the files of one
+  input list, its build folder and its own temporary folder, beside `/proc`,
+  `/sys` and `/dev` devices that hold no file (ENG-48).
 - **Reused pass**: A check's earlier pass answering for a tree it did not run
   on, because every fact of its input list holds there and its check entry
   declares what ENG-42 asks for reuse, always marked as reused (ENG-48). On a

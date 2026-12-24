@@ -98,6 +98,8 @@ Feature: Engineering quality: result receipts (ENG)
     Then the pass answers the check as a reused pass, marked as reused, naming the run it came from, with its evidence class unraised
     When a tree changes only the contents of a file of the input list
     Then the check runs as a restricted check of that list
+    And each file it tries to read or start is refused but those of that list, its build folder and its own temporary folder, beside /proc, /sys and /dev devices that hold no file
+    And it stores no pass when its build folder holds a build at its start
     And if that fails, the check runs again watched in the same tool call, that outcome is the check's, and the failure is no retry and no answer
     And a new input list counts only after a restricted check of it passes
     When a tree adds a name the check found absent, or a name to a folder it listed
