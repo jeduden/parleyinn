@@ -21,10 +21,18 @@ fn benchmark(dir: &TempDir, args: &[&str]) -> Output {
         .unwrap()
 }
 
-/// The core's stand-in: it exits 0 whatever it is started with, and
-/// prints a plan when asked for one.
+/// The core's stand-in: it exits 0 whatever it is started with, prints
+/// a plan when asked for one, and records the text of each pin added in
+/// its ParleyInn home, printing its address. A hook prints those texts,
+/// so a restore block's sample finds them only in a copy of the home
+/// they were recorded in.
 const STAND_IN: &str = r#"#!/bin/sh
 [ "$1" = result-receipt ] && printf '%s' '{"checks":[{"command":"x"}]}'
+pins="$PARINN_HOME/pins"
+case "$1 $2" in
+"pin add") mkdir -p "$PARINN_HOME" && echo "$3" >> "$pins" && echo "pinned at ab:$(wc -l < "$pins")" ;;
+hook*) [ ! -f "$pins" ] || cat "$pins" ;;
+esac
 exit 0
 "#;
 
@@ -40,7 +48,8 @@ fn samples(ns: u64, n: u64) -> String {
 }
 
 /// A script stands in for the core: whatever `run` starts it with, it
-/// exits 0, and asked to plan a list of checks it prints a plan.
+/// exits 0, asked to plan a list of checks it prints a plan, and it
+/// keeps the pins added to its home.
 #[cfg(unix)]
 #[test]
 fn run_samples_the_suite_against_the_core_it_is_given() {
@@ -61,20 +70,14 @@ fn run_samples_the_suite_against_the_core_it_is_given() {
         samples.starts_with("# benchmark nanoseconds\n"),
         "{samples}"
     );
-    assert_eq!(
-        samples
-            .lines()
-            .filter(|l| l.starts_with("core_start_up "))
-            .count(),
-        3
-    );
-    assert_eq!(
-        samples
-            .lines()
-            .filter(|l| l.starts_with("ingest_transcript "))
-            .count(),
-        3
-    );
+    for name in [
+        "core_start_up ",
+        "ingest_transcript ",
+        "hook_session_start_restore_block ",
+    ] {
+        let taken = samples.lines().filter(|l| l.starts_with(name)).count();
+        assert_eq!(taken, 3, "{name}");
+    }
 }
 
 #[test]
