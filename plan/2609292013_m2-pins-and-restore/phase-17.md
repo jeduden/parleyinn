@@ -18,7 +18,7 @@ residual risks open. Invariants I2, I3, I5 and I10 hold them.
 What it mends. `parinn quarantine add --range <pin>` said the pin was
 quarantined and exited 0, and the next restore block still held its text:
 restore read the pin list, never the quarantines, and the act was a cut act
-whatever it removed. This plan's row for `PIN-10` did not say so.
+whatever it removed.
 
 Design. The qualifying pins are derived from the principal's acts, in the
 order they were recorded, and the pin lines of a restore block are built from
@@ -43,8 +43,8 @@ now quarantines the newest version of a pin that restores: refused while
 residual risks are open, then taken as a widening act, and the pin restores by
 its earlier version.
 
-RED. Unit tests of the qualifying pins, of the act's class and of the three
-verbs; and the end-to-end test.
+RED. Unit tests of the qualifying pins, the act's class and the verbs, and the
+end-to-end test.
 
 GREEN. The derivation, the restore builder's input, the class and the verbs.
 
@@ -60,7 +60,9 @@ Still open:
 - The rest of SEC-12 waits for what it covers: landmarks in a restore block
   (M3), a pin candidate's confirmation, endorsements, trust grants and
   delegated tasks.
-- No benchmark times the build of a restore block: `hook_session_start` runs
-  in a home with no device key, which returns none (ENG-15).
+- A quarantine act whose selector does not read, and a node identity change
+  event that names no replaced seat, are passed over uncounted (I6).
+- No benchmark times the build of a restore block (ENG-15):
+  `hook_session_start` runs in a home with no device key.
 - `restore_block::pin_lines` takes any list of pins, so no type keeps a
   quarantined one out, and that check has no drift case (INJ-03, ENG-27).
