@@ -233,7 +233,8 @@ pub struct Applied {
 /// purges every range the policies have aged out, each as the node's own
 /// purge naming its policy (SEC-22). With no policy it does nothing: the
 /// default policy keeps everything (REC-15). It adds each range to
-/// `applied` as it goes, so that a failure hides no purge before it.
+/// `applied` as it goes, so that every purge before a failure is still
+/// reported.
 ///
 /// # Errors
 ///
