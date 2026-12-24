@@ -156,6 +156,28 @@ fn a_server_started_while_capture_is_off_records_nothing_until_it_is_on() {
     assert_eq!(recorded(&f), [1]);
 }
 
+/// A server below no harness process takes no session binding, whether
+/// capture is off or on, so it has no run whose capture could be either.
+#[test]
+fn a_server_below_no_harness_process_records_nothing_and_turns_nothing_off_or_on() {
+    let (f, node, mut running) = started();
+    running.capture.harness = None;
+    write_lines(&f, 1..=1);
+    f.bind(SESSION, &f.main(), HARNESS);
+
+    for act in [Act::CaptureOff, Act::CaptureOn] {
+        take(&f, &node, &act);
+        running.look();
+
+        assert!(running.sessions.is_empty(), "{act:?}");
+        assert_eq!(recorded(&f), Vec::<u64>::new(), "{act:?}");
+        assert!(!serves_a_run(&f), "{act:?}");
+        assert!(!f.shared.off.load(Ordering::SeqCst), "{act:?}");
+    }
+    let store = Store::open(&f.home.store()).unwrap();
+    assert!(store.taken_session_start(SESSION).unwrap().is_none());
+}
+
 /// ADM-02: `parinn uninstall` may have turned capture off where the acts
 /// do not read, so a server records nothing before it read them once.
 #[test]
