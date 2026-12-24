@@ -5,13 +5,13 @@ use super::capture_off::sql;
 use super::*;
 
 impl Running {
-    /// Takes the session bindings its harness process holds, in a store
-    /// opened for that alone.
+    /// Takes the session bindings its harness process holds, in the store
+    /// as a round opens it.
     pub(super) fn bind(&mut self) {
         let harness = self.capture.harness.unwrap();
-        let mut store = Store::open(&self.capture.home.store()).unwrap();
+        let (store, _) = self.read_state();
 
-        self.take_bindings(&mut store, harness);
+        self.take_bindings(&mut store.unwrap(), harness);
     }
 }
 

@@ -264,12 +264,14 @@ impl Running {
     }
 
     /// Whether capture is on as the store now says, and that store: a round
-    /// opens it once, for this and for the session bindings it takes.
+    /// opens it once, for this and for the session bindings it takes, whose
+    /// repository bind keeps to the payload threshold (REC-09).
     fn read_state(&self) -> (Option<Store>, Result<LastRead, AdminError>) {
+        let threshold = self.capture.inputs.payload.payload_threshold;
         match Store::open(&self.capture.home.store()) {
             Ok(store) => {
                 let read = self.state.read(&store, self.capture.device);
-                (Some(store), read)
+                (Some(store.with_payload_threshold(threshold)), read)
             }
             Err(e) => (None, Err(e.into())),
         }
