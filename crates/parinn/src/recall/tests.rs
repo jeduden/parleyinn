@@ -126,6 +126,28 @@ fn a_pin_candidate_refused_or_unrecorded_is_counted_under_its_own_counter() {
 }
 
 #[test]
+fn a_request_to_join_a_room_that_gets_no_seat_is_counted_as_a_refused_join() {
+    let p = Process::new();
+
+    let got = entries(
+        &p,
+        &[
+            Note::JoinRefused("no ask by its principal covers it"),
+            Note::JoinNotYet,
+            Note::JoinUnread,
+        ],
+    );
+
+    let kinds: Vec<&str> = got.iter().map(|e| e.0.as_str()).collect();
+    assert_eq!(kinds, ["rejected", "timed-out", "failed"]);
+    assert_eq!(got[0].3, "no ask by its principal covers it");
+    for entry in &got {
+        assert_eq!(entry.1.as_deref(), Some("join_refused"));
+        assert_eq!(entry.2, "room_join_request");
+    }
+}
+
+#[test]
 fn the_recall_writer_redacts_by_the_patterns_it_was_given_and_records_in_the_device_writer() {
     let writer = WriterId::derive(&[4; 32]);
     let (redactor, _) = Redactor::new(&["ACME-[0-9]{8}".to_owned()]).unwrap();

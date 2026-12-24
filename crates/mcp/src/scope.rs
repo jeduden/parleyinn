@@ -85,13 +85,7 @@ impl Call<'_> {
     /// The writers of the run `name`'s seats: those ingest recorded it in
     /// (REC-02), and those of the seats it joined a room with (LANE-23).
     fn run_writers(&self, name: &str) -> Result<BTreeSet<WriterId>, AdminError> {
-        let mut writers: Vec<WriterId> = self
-            .store
-            .ingested_runs()?
-            .into_iter()
-            .filter(|r| r.run_name() == name)
-            .map(|r| r.writer)
-            .collect();
+        let mut writers = ingested_writers(self.store, name)?;
         let own = join::personal_room_seats(self.store, self.node, &writers)?;
         let joined = join::joined_seats(self.store, self.node, &own)?;
         writers.extend(joined.iter().map(|j| j.writer));
@@ -112,6 +106,20 @@ impl Call<'_> {
 
         Ok(rooms)
     }
+}
+
+/// The writers ingest recorded the run `name` in, in the order they were
+/// kept: one for each MCP server that recorded it (REC-02).
+pub(crate) fn ingested_writers(
+    store: &Store,
+    name: &str,
+) -> Result<Vec<WriterId>, store::StoreError> {
+    let runs = store.ingested_runs()?.into_iter();
+
+    Ok(runs
+        .filter(|r| r.run_name() == name)
+        .map(|r| r.writer)
+        .collect())
 }
 
 /// Why a scope cannot be served.

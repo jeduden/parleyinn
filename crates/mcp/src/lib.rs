@@ -4,7 +4,9 @@
 //! `tools/list` and `tools/call`, and serves the recall tools of §9.2
 //! ([`tools`]): `event_search`, `event_expand`, `event_get`,
 //! `landmark_list`, `pin_list` and `stat_list`, each inside the
-//! envelope (§9.3), and `mcp_server_get`, which is no recall tool.
+//! envelope (§9.3). Three more are no recall tools: `mcp_server_get`,
+//! `pin_candidate_propose` ([`candidate`]) and `room_join_request`
+//! ([`join_request`]).
 //!
 //! Recall is pull-only: the server answers what the agent asks and
 //! writes nothing to it unasked (I2). A call is served in the recall
@@ -36,6 +38,7 @@ pub mod cursor;
 mod event_search;
 pub mod expand;
 mod item;
+mod join_request;
 pub mod recording;
 pub mod scope;
 mod stats;
@@ -77,7 +80,7 @@ const METHOD_NOT_FOUND: i64 = -32601;
 
 /// The refusals the recall tools answer with, each fixed text.
 pub(crate) const BAD_ADDRESS: &str = "the address is neither a writer label or id with a seq, such as A1:7 or <writer id>:<seq>, nor parinn:room/<room id>/w/<writer id>/<seq>";
-const NO_TOOL: &str = "no such tool: this server offers event_search, event_expand, event_get, landmark_list, pin_list, stat_list, pin_candidate_propose and mcp_server_get";
+const NO_TOOL: &str = "no such tool: this server offers event_search, event_expand, event_get, landmark_list, pin_list, stat_list, pin_candidate_propose, room_join_request and mcp_server_get";
 const CANCELLED: &str = "the search ran past its deadline of 2 s and was cancelled";
 /// The refusal for a record that cannot be read at an address.
 pub(crate) const UNREADABLE: &str = "the record cannot be read at this address: run parinn verify";
@@ -267,6 +270,10 @@ impl Server {
         };
         if params["name"].as_str() == Some("pin_candidate_propose") {
             let (text, is_error) = self.pin_candidate_propose(&params["arguments"], run.as_deref());
+            return text_result(&text, is_error);
+        }
+        if params["name"].as_str() == Some("room_join_request") {
+            let (text, is_error) = self.room_join_request(&params["arguments"], run.as_deref());
             return text_result(&text, is_error);
         }
         let Some(tool) = tools::recall_tool(params["name"].as_str()) else {

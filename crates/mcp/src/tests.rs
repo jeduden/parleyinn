@@ -161,6 +161,7 @@ fn tools_list_offers_event_get_with_its_schema() {
             "pin_list",
             "stat_list",
             "pin_candidate_propose",
+            "room_join_request",
             "mcp_server_get"
         ]
     );
@@ -174,13 +175,16 @@ fn tools_list_offers_event_get_with_its_schema() {
         assert!(tool["description"].as_str().unwrap().contains("envelope"));
     }
     assert!(
-        tools[7]["description"]
+        tools[8]["description"]
             .as_str()
             .unwrap()
             .contains("never recalled content")
     );
     let proposing = tools[6]["description"].as_str().unwrap();
     assert!(proposing.contains("never as a pin"), "{proposing}");
+    let joining = tools[7]["description"].as_str().unwrap();
+    assert!(joining.contains("your principal asked"), "{joining}");
+    assert_eq!(tools[7]["inputSchema"]["required"], json!(["room"]));
 }
 
 #[test]

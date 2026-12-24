@@ -19,3 +19,28 @@ fn the_counts_of_a_room_hold_the_run_that_joined_it() {
     assert_eq!(envelope_of(&result)["structural"]["runs"], 1);
     assert_eq!(envelope_of(&personal)["structural"]["runs"], 2);
 }
+
+#[test]
+fn a_request_to_join_a_room_is_served_to_the_run_that_made_the_call() {
+    let mut j = Joining::new();
+    let mut server = j.server(RUN);
+    let room = json!({"room": j.room().to_string()});
+
+    let refused = bound(&mut server, "room_join_request", room.clone());
+    assert_eq!(refused["isError"], true);
+    let text = refused["content"][0]["text"].as_str().unwrap();
+    assert!(text.starts_with("room_join_request: no ask by"), "{text}");
+    assert_eq!(
+        server.take_notes(),
+        [Note::JoinRefused("no ask by its principal covers it")]
+    );
+
+    let joined = j.joined();
+    let answered = bound(&mut server, "room_join_request", room);
+
+    assert_eq!(answered["isError"], false, "{answered}");
+    let text = answered["content"][0]["text"].as_str().unwrap();
+    let said: Value = serde_json::from_str(text).unwrap();
+    assert_eq!(said["seat"], joined.seat.to_string());
+    assert_eq!(server.take_notes(), []);
+}

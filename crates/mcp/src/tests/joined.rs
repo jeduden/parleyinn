@@ -34,7 +34,7 @@ impl Joining {
         let created = node
             .create_room(&home, &mut store, "release", &mut OsEntropy)
             .unwrap();
-        let run = add_run(&node, &mut store, RUN);
+        let run = add_run(&node, &mut store, RUN, None);
 
         Self {
             _dir: dir,
@@ -48,7 +48,21 @@ impl Joining {
 
     /// Records a run named `name`, and its run seat in the personal room.
     pub(crate) fn add_run(&mut self, name: &str) -> StoredSeat {
-        add_run(&self.node, &mut self.store, name)
+        add_run(&self.node, &mut self.store, name, None)
+    }
+
+    /// Records the run of the subagent `agent` in the harness session
+    /// `name`, and its run seat in the personal room.
+    pub(crate) fn add_subagent(&mut self, name: &str, agent: &str) -> StoredSeat {
+        add_run(&self.node, &mut self.store, name, Some(agent))
+    }
+
+    /// The same node and runs, under another connection to the store.
+    pub(crate) fn reopened(&self) -> Reopened {
+        let store = Store::open(&self.home.store()).unwrap();
+        let node = Node::find(&self.home, &store).unwrap();
+
+        Reopened { store, node }
     }
 
     pub(crate) fn node(&self) -> ThisNode {
@@ -77,17 +91,7 @@ impl Joining {
     /// Records the join `ask` asks for, for the run whose run seat in the
     /// personal room is `run`, as the server that holds its key does.
     pub(crate) fn join(&mut self, run: &StoredSeat, ask: &Ask) -> JoinedSeat {
-        let key = SeatKey::mint(&mut OsEntropy).unwrap();
-
-        record(
-            &mut self.store,
-            &self.node,
-            &key,
-            run.writer,
-            ask,
-            &mut OsEntropy,
-        )
-        .unwrap()
+        self.reopened().join(run, ask)
     }
 
     /// The run's ask and join, both recorded.
@@ -115,15 +119,33 @@ impl Joining {
     }
 }
 
-fn add_run(node: &Node, store: &mut Store, name: &str) -> StoredSeat {
+/// A [`Joining`]'s node under a connection to the store of its own, as
+/// the live ingest that records a join has.
+pub(crate) struct Reopened {
+    store: Store,
+    node: Node,
+}
+
+impl Reopened {
+    /// Records the join `ask` asks for, for the run whose run seat in the
+    /// personal room is `run`, as the server that holds its key does.
+    pub(crate) fn join(&mut self, run: &StoredSeat, ask: &Ask) -> JoinedSeat {
+        let key = SeatKey::mint(&mut OsEntropy).unwrap();
+        let (store, node) = (&mut self.store, &self.node);
+
+        record(store, node, &key, run.writer, ask, &mut OsEntropy).unwrap()
+    }
+}
+
+fn add_run(node: &Node, store: &mut Store, name: &str, agent: Option<&str>) -> StoredSeat {
     let key = SeatKey::mint(&mut OsEntropy).unwrap();
     let seat = node.certify_run_seat(store, &key, &mut OsEntropy).unwrap();
     store
         .add_run(&IngestedRun {
             writer: seat.writer,
-            path: format!("/t/{name}.jsonl"),
+            path: format!("/t/{name}{}.jsonl", agent.unwrap_or_default()),
             harness_session: name.to_owned(),
-            agent_id: None,
+            agent_id: agent.map(str::to_owned),
         })
         .unwrap();
 

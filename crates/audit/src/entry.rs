@@ -76,8 +76,9 @@ pub enum Counter {
     /// text bounds or redaction refuse. A refused join is counted in
     /// [`JoinRefused`](Self::JoinRefused) alone.
     RoomActRefused,
-    /// A run's join was refused, as its principal asked for none, or
-    /// could not be recorded (LANE-23, I6).
+    /// A run's join was refused, as its principal asked for none, could
+    /// not be recorded, or had not taken effect while its request waited
+    /// (LANE-23, I6).
     JoinRefused,
     /// A secret or harness account identifier was redacted before it
     /// was written, once per redaction (SEC-08).
