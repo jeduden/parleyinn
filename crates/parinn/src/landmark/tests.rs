@@ -87,7 +87,8 @@ fn a_span_holding_quarantined_events_says_how_many_and_shows_its_run_as_a_hash()
         format!(
             "s {writer}:1-3 user_turn closed\n\
              <field:043a7187> {writer}:1-3 user_turn closed, 1 quarantined event\n\
-             <field:043a7187> {writer}:1-3 user_turn closed, 2 quarantined events"
+             <field:043a7187> {writer}:1-3 user_turn closed, 2 quarantined events\n\
+             0 purged transcript lines start and name no span"
         )
     );
     let json: serde_json::Value = serde_json::from_str(&shown(&list, true)).unwrap();
@@ -162,7 +163,13 @@ fn an_ingested_transcript_s_spans_are_listed() {
     assert_eq!(code, crate::EXIT_OK, "{err}");
     // With no observation of its harness session's process ancestry, the
     // record does not classify the line `user` (PRV-15).
-    assert_eq!(out, format!("t {writer}:1-1 turn open\n"));
+    assert_eq!(
+        out,
+        format!(
+            "t {writer}:1-1 turn open\n\
+             0 purged transcript lines start and name no span\n"
+        )
+    );
     assert_eq!(err, "");
 }
 
@@ -192,7 +199,8 @@ fn a_quarantine_changes_no_span_and_each_counts_the_events_it_holds() {
         out,
         format!(
             "t {writer}:1-1 turn closed\n\
-             <field:e3b98a4d> {writer}:2-2 turn open, 1 quarantined event\n"
+             <field:e3b98a4d> {writer}:2-2 turn open, 1 quarantined event\n\
+             0 purged transcript lines start and name no span\n"
         )
     );
 }
