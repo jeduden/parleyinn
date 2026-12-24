@@ -162,10 +162,10 @@ from
   provenance class after a time (I1, SEC-22).
 - **Flag**: A mark ParleyInn sets on an event whose text matches an injection
   pattern (PRV-07); flagged text contributes only counts to landmarks (LMK-04).
-- **Quarantine**: Recorded, reversible exclusion of an event, span, run, writer
-  or derived artifact from every path that carries content to an agent and from
-  trusted-only exports (SEC-12), on the node that records it or carries it over
-  (ADM-06), without deletion (I5).
+- **Quarantine**: Recorded, reversible exclusion of events, spans, runs, writers
+  or derived artifacts from trusted-only exports and every path carrying content
+  to an agent, restore blocks as SEC-12 says, on the node recording it or
+  carrying it over (ADM-06), without deletion (I5).
 - **Purge**: Deletion of content, appending a **tombstone** naming the purged
   range, which views show in its place (ADM-07): by a principal act, or by the
   node under a retention policy (REC-15), which ages events by **time marks**,

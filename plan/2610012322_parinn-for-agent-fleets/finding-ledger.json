@@ -266,7 +266,7 @@
         },
         {
           "file": "docs/domain-model/pins-and-context.md",
-          "quote": "But for a stamped version, it restores only by its newest version (PIN-10)"
+          "quote": "But for a stamped version, it restores only by its newest version that PIN-10 does not count as absent"
         },
         {
           "file": "docs/srs/05f-pins-recall-and-restore-requirements.md",
@@ -877,7 +877,7 @@
       "texts": [
         {
           "file": "docs/domain-model/record.md",
-          "quote": "from every path that carries content to an agent and from trusted-only exports (SEC-12)"
+          "quote": "from trusted-only exports and every path carrying content to an agent, restore blocks as SEC-12 says"
         },
         {
           "file": "docs/srs/06-security.md",
