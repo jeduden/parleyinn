@@ -35,9 +35,8 @@ use record::range::{Range, Writer};
 use serde_json::json;
 use store::Store;
 
-use self::erased::Behind;
-use crate::act::{Taking, at_terminal};
-use crate::{Context, EXIT_FAILURE, EXIT_USAGE, failed, written};
+use crate::act::{Taking, at_terminal, unnoted};
+use crate::{Context, EXIT_FAILURE, EXIT_USAGE, audit_outbox, failed, written};
 
 const OP: &str = "purge";
 
@@ -223,20 +222,17 @@ fn carry(ctx: &Context, asked: &Asked, stderr: &mut dyn Write) -> Result<String,
         reason: asked.reason.clone(),
     };
     let event = administration::act::event(&act, &mut OsEntropy).map_err(plain)?;
+    let owes = |plans: &[Plan], beside| erased::owed(&act, scope.as_deref(), plans, beside);
     let (plans, prompts) = (&selection.plans, &selection.prompt_commitments);
-    let done = purge::carry_out(store, node, plans, Some(event), prompts, &mut OsEntropy)
-        .map_err(plain)?;
+    let acted = Some((event, &owes as _));
+    let done =
+        purge::carry_out(store, node, plans, acted, prompts, &mut OsEntropy).map_err(plain)?;
     let act_at = done.act.map(|a| a.to_string()).unwrap_or_default();
-    let behind = Behind {
-        reason: "purged",
-        by: "principal act",
-        names: &[&act_at],
-        scope: scope.as_deref(),
-        counter: None,
-    };
-    erased::audit(ctx, &done, &behind).map_err(|e| {
+    let noted = audit_outbox::settle(ctx, store);
+    erased::audit_left(ctx, &done);
+    noted.map_err(|e| {
         backups::warn(ctx, stderr);
-        unnoted(&act_at, e)
+        Failure::Plain(unnoted(&act_at, e))
     })?;
     audit_refusals(ctx, &selection.kept);
     audit_undated(ctx, selection.undated);
@@ -293,7 +289,7 @@ fn said(done: &Done, ranges: &[String], tombstones: &[String], selection: &Selec
 }
 
 /// The first [`SHOWN`] of `items` in a line, and how many more there are.
-fn listed(items: &[String]) -> String {
+pub(crate) fn listed(items: &[String]) -> String {
     let mut out = items
         .iter()
         .take(SHOWN)
@@ -346,14 +342,6 @@ fn chosen(
         Selected::Ready(selection) => Ok((selection, Some(scope.describe()))),
         Selected::Refused(refusals) => Err(Failure::Refused(refusals)),
     }
-}
-
-/// The failure to note the purge recorded at `act` in the audit log
-/// (OPS-07).
-fn unnoted(act: &str, e: impl std::fmt::Display) -> Failure {
-    plain(format!(
-        "the act is recorded at {act}, but the audit log took no note of it: {e}"
-    ))
 }
 
 /// Audits and counts each cause that refused the range, and names it.
@@ -433,7 +421,8 @@ fn describe(refusals: &[Refusal], limit: usize) -> String {
     lines.join("\n")
 }
 
-/// Finishes a purge a crash or a busy log cut short, when `store`
+/// Writes the audit entries acts still owe (OPS-07), then
+/// finishes a purge a crash or a busy log cut short, when `store`
 /// holds one (ADM-07, SEC-14), and lists on `stderr` the backups it
 /// leaves (SEC-31): the next purge, ingest or rebuild does it; verify
 /// only reports it. The transcript sources a purge could not confirm,
@@ -442,6 +431,10 @@ fn describe(refusals: &[Refusal], limit: usize) -> String {
 /// A step that still cannot finish is audited and counted (I6), and
 /// never stops the command that found it (I9).
 pub(crate) fn finish(ctx: &Context, store: &mut Store, stderr: &mut dyn Write) {
+    crate::logged(
+        "audit the acts owed an entry",
+        audit_outbox::settle(ctx, store),
+    );
     let done = store.finish_purge();
     if !matches!(&done, Ok(done) if done.nothing) {
         backups::warn(ctx, stderr);

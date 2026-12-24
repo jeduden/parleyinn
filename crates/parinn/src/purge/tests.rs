@@ -9,7 +9,9 @@ use store::{Position, Store};
 
 use self::residue::{with_a_stuck_payload, with_residue};
 use super::*;
-use crate::tests::{DEV, Process, audit_text, audited, break_the_audit_log, transcript_in};
+use crate::tests::{
+    DEV, Process, audit_text, audited, break_the_audit_log, mend_the_audit_log, transcript_in,
+};
 use crate::{EXIT_FAILURE, EXIT_OK, EXIT_USAGE};
 
 /// Four lines the parser leaves unread, so each is an unparsed line.
@@ -317,13 +319,6 @@ fn a_purge_whose_transcript_is_gone_leaves_a_hash_that_confirms_nothing() {
     assert_eq!(p.invoke(&["verify"], &DEV).0, EXIT_OK);
 }
 
-/// Puts `p`'s audit log back.
-fn mend_the_audit_log(p: &Process) {
-    let (audit, kept) = (p.parinn_home().join("audit"), p.parinn_home().join("kept"));
-    std::fs::remove_file(&audit).unwrap();
-    std::fs::rename(kept, audit).unwrap();
-}
-
 /// SEC-31, I6: the purge command stops when the audit log takes no note
 /// of the purge, before it audits the source it could not confirm. The
 /// count stays journalled, and the next command audits it.
@@ -342,6 +337,10 @@ fn a_purge_the_audit_log_took_no_note_of_leaves_its_unconfirmed_source_for_the_n
     assert_eq!(source.position.prefix, store::source::unconfirmable());
     assert_eq!(open(&p).1.unconfirmed().unwrap(), 1, "its audit is owed");
     mend_the_audit_log(&p);
+    let (_, act) = err.split_once("the act is recorded at ").unwrap();
+    let (act, _) = act.split_once(',').unwrap();
+    let (_, _, said) = p.invoke(&["doctor"], &DEV);
+    assert!(said.contains(&format!("writes: {act}\n")), "{said}");
     assert!(counted(&p, "transcript_prefix_unconfirmed").is_empty());
 
     assert_eq!(p.invoke(&["rebuild"], &DEV).0, EXIT_OK);
@@ -836,9 +835,7 @@ fn finishing_left_residue_when_a_step_failed_or_the_logs_were_held_open() {
 
 #[test]
 fn failures_say_what_failed_and_a_failure_to_audit_is_only_logged() {
-    let Failure::Plain(why) = unnoted("A1:2", "the disk is full") else {
-        panic!("a plain failure");
-    };
+    let why = unnoted("A1:2", "the disk is full");
     assert_eq!(
         why,
         "the act is recorded at A1:2, but the audit log took no note of it: the disk is full"

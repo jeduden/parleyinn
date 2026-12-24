@@ -104,14 +104,19 @@ Feature: Observability (OPS)
       | bridge component    | failed    |
 
   @OPS-07 @P0 @I6
-  Scenario Outline: every principal act taken on the node is noted in the audit log, and one the log takes no entry for stands and fails its operation
+  Scenario Outline: every principal act taken on the node is noted in the audit log, and one the log takes no entry for stands, fails its operation and gets its entry once the log takes one
     Given an isolated ParleyInn home
     And a node on which every principal act a verb takes is permitted
     When the person takes the principal act of "<verb>" at a terminal
     Then the audit log holds one new entry of a principal act, which names the operation "<operation>" and says "<what the act did>"
-    And that entry holds none of the act's content and feeds no counter
+    And that entry names the act's address, holds none of the act's content and feeds no counter
+    And "parinn doctor" names no act owed its audit entry
     When the audit log takes no entry and the person takes the principal act of "<verb>" at a terminal
     Then the act stands in the record without an audit entry, and the verb fails naming its address
+    And "parinn doctor" exits 1 and names that act as owed its audit entry
+    When the audit log takes entries again and the person runs "parinn rebuild"
+    Then the audit log holds one entry of that act
+    And "parinn doctor" names no act owed its audit entry
 
     Examples:
       | verb                                  | operation                | what the act did          |

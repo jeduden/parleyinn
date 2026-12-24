@@ -34,6 +34,7 @@ use serde_json::Value;
 pub use prompts::{HeldPromptCommitment, PromptCommitmentName};
 pub use scan::Scan;
 
+use crate::outbox::{self, Owing};
 use crate::payload::Payloads;
 use crate::{NewEvent, Out, Store, StoreError, search_index, seq_of, source, sql};
 
@@ -68,6 +69,19 @@ pub struct Erase {
 /// Events a purge could not read, by the store's own row number: a
 /// damaged one may have lost its address too.
 pub type Unread = BTreeSet<i64>;
+
+/// How much a purge erased that lies in no range (SEC-31).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Beside {
+    /// Prompt commitments, which lost their key.
+    pub prompt_commitments: u64,
+    /// Payloads no event references.
+    pub unreferenced: u64,
+}
+
+/// The audit entries the principal act of a purge owes, which erased this
+/// much beside its ranges (OPS-07).
+pub type Owes<'a> = dyn Fn(Beside) -> Vec<Owing> + 'a;
 
 /// What a purge did.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -127,18 +141,20 @@ impl Store {
         record: &[NewEvent],
         ranges: &[Erase],
     ) -> Result<Purged, StoreError> {
-        self.purge_unless_overtaken(device, record, ranges, &[], None)
+        self.purge_unless_overtaken(device, record, ranges, &[], None, &|_| Vec::new())
     }
 
     /// [`purge`](Self::purge), erasing the prompt commitments `prompts`
     /// names too, in the same transaction. `scan` is the scan the copies
-    /// among `ranges` were found by.
+    /// among `ranges` were found by. The first event of `record`, its
+    /// principal act, owes the audit log each entry `owes` gives, in that
+    /// transaction too (OPS-07).
     ///
     /// # Errors
     ///
     /// As [`purge`](Self::purge), and [`StoreError::Overtaken`], erasing
     /// and recording nothing, when the store gained an event since that
-    /// `scan` has not read.
+    /// `scan` has not read. Nothing is owed when nothing is recorded.
     pub fn purge_unless_overtaken(
         &mut self,
         device: WriterId,
@@ -146,6 +162,7 @@ impl Store {
         ranges: &[Erase],
         prompts: &[PromptCommitmentName],
         scan: Option<&Scan>,
+        owes: &Owes<'_>,
     ) -> Result<Purged, StoreError> {
         let (carried, unread) = self.carried_prompt_ids(ranges)?;
         let unreferenced = self.unreferenced_payloads()?;
@@ -173,10 +190,15 @@ impl Store {
         } else {
             to.append_chunk(&tx, device, record, true)?
         };
-        let unreferenced = unreferenced.journal(&tx)?;
+        let beside = Beside {
+            prompt_commitments: prompts::forget(&tx, &carried, prompts)?,
+            unreferenced: unreferenced.journal(&tx)?,
+        };
+        if let Some(act) = appended.first() {
+            outbox::owe(&tx, *act, &owes(beside))?;
+        }
         journal(&tx, VACUUM, "")?;
         journal_unconfirmed(&tx, unconfirmed)?;
-        let prompt_commitments = prompts::forget(&tx, &carried, prompts)?;
         tx.execute(COUNT_PURGE, [])?;
         tx.commit()?;
         let (finished, finish_failure) = match self.finish_purge() {
@@ -187,8 +209,8 @@ impl Store {
         Ok(Purged {
             appended,
             events,
-            prompt_commitments,
-            unreferenced,
+            prompt_commitments: beside.prompt_commitments,
+            unreferenced: beside.unreferenced,
             unread,
             finished,
             finish_failure,

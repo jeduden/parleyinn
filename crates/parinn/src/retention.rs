@@ -19,7 +19,7 @@ use record::id::RoomId;
 use store::Store;
 
 use crate::Context;
-use crate::purge::erased::{self, Behind};
+use crate::purge::erased;
 use crate::purge::{audit_refusals, audit_residue};
 
 /// The retention policies `settings` holds, by key. A key that does not
@@ -130,14 +130,9 @@ fn audit(ctx: &Context, applied: &Applied) {
 /// and what it could not read or clear.
 fn audit_purged(ctx: &Context, done: &Done, policies: &[String]) {
     let names: Vec<&str> = policies.iter().map(String::as_str).collect();
-    let behind = Behind {
-        reason: "retention",
-        by: "retention policy",
-        names: &names,
-        scope: None,
-        counter: Some(Counter::RetentionPurged),
-    };
-    crate::logged("audit a retention purge", erased::audit(ctx, done, &behind));
+    let noted = erased::audit_by_policies(ctx, done, &names);
+    crate::logged("audit a retention purge", noted);
+    erased::audit_left(ctx, done);
     if let Some(cause) = &done.finish_failure {
         crate::logged("finish a retention purge", Err::<(), _>(cause));
     }

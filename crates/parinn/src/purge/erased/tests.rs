@@ -61,64 +61,120 @@ pub(crate) fn done(plans: Vec<Plan>) -> Done {
     }
 }
 
-/// The details of the purge entries `done` leaves, `names` behind it and
-/// `scope` having selected its ranges.
-fn entries(p: &Process, done: &Done, names: &[&str], scope: Option<&str>) -> Vec<String> {
-    let behind = Behind {
-        reason: "purged",
-        by: "principal act",
-        names,
-        scope,
-        counter: None,
-    };
-    p.with_context(&DEV, |ctx| audit(ctx, done, &behind).unwrap());
-
-    let entries = audited(p).into_iter().filter(|e| e.kind == "purge");
-    entries.map(|e| e.detail).collect()
+/// A purge act.
+fn act() -> Act {
+    Act::Purge {
+        ranges: Vec::new(),
+        scope: None,
+        reason: None,
+    }
 }
 
 #[test]
-fn a_range_the_scope_selected_names_it_and_a_copy_s_range_says_it_is_one() {
-    let p = Process::new();
-    let done = done(vec![plan(1, None, false), plan(5, None, true)]);
-
-    let got = entries(&p, &done, &["w2:9"], Some("writer w1"));
-
+fn a_purge_owes_an_entry_for_each_range_a_copy_s_too_and_each_count() {
     let w = writer();
-    assert_eq!(
-        got,
-        [
-            format!("purge of {w}:1-1 (purged) by principal act w2:9, selected by writer w1"),
-            format!("purge of {w}:5-5 (purged) by principal act w2:9, as a copy of a purged event"),
-        ]
+    let scope = Some("before 2026-01-01".to_owned());
+    let beside = Beside {
+        prompt_commitments: 3,
+        unreferenced: 2,
+    };
+    let entry = audit_outbox::owing(OP, &act());
+
+    let got = owed(
+        &act(),
+        scope.as_deref(),
+        &[plan(1, None, false), plan(5, None, true)],
+        beside,
     );
-    assert!(counted(&p, "purge_event_unread").is_empty());
-    assert!(counted(&p, "possible_copy_of_purged_kept").is_empty());
+
+    let expected = [
+        Owing {
+            range: Some(format!("{w}:1-1")),
+            selected: scope.clone(),
+            ..entry.clone()
+        },
+        Owing {
+            range: Some(format!("{w}:5-5")),
+            copy: true,
+            ..entry.clone()
+        },
+        Owing {
+            detail: "prompt commitments".to_owned(),
+            count: Some(3),
+            selected: scope,
+            ..entry.clone()
+        },
+        Owing {
+            detail: "payload files no event references".to_owned(),
+            count: Some(2),
+            ..entry
+        },
+    ];
+    assert_eq!(got, expected);
 }
 
-/// SEC-31, I6: what a purge erases in no range is audited too, with how
-/// many, even where it purged no event.
+/// OPS-07: another command may take what was planned first, and the act
+/// is noted all the same.
 #[test]
-fn what_lies_in_no_range_is_audited_by_its_count_and_unread_events_are_counted() {
+fn a_purge_that_erased_nothing_owes_the_entry_of_any_act() {
+    let got = owed(&act(), Some("run r-1"), &[], Beside::default());
+
+    assert_eq!(got, [audit_outbox::owing(OP, &act())]);
+}
+
+/// SEC-31, I6: a retention purge has no act, so its entries are written
+/// straight, what lies in no range by its count.
+#[test]
+fn a_retention_purge_s_ranges_name_their_policy_and_its_counts_every_one() {
     let p = Process::new();
     let done = Done {
         prompt_commitments: 3,
         unreferenced: 2,
+        ..done(vec![
+            plan(1, Some("retention_policy.*.web"), false),
+            plan(5, None, true),
+        ])
+    };
+    let policies = ["retention_policy.*.web", "retention_policy.*.user"];
+
+    p.with_context(&DEV, |ctx| {
+        audit_by_policies(ctx, &done, &policies).unwrap()
+    });
+
+    let (w, all) = (writer(), policies.join(", "));
+    let got: Vec<String> = audited(&p).into_iter().map(|e| e.detail).collect();
+    assert_eq!(
+        got,
+        [
+            format!(
+                "purge of {w}:1-1 (retention) by retention policy {}",
+                policies[0]
+            ),
+            format!(
+                "purge of {w}:5-5 (retention) by retention policy {all}, as a copy of a purged event"
+            ),
+            format!("purge of 3 prompt commitments (retention) by retention policy {all}"),
+            format!(
+                "purge of 2 payload files no event references (retention) by retention policy {all}"
+            ),
+        ]
+    );
+}
+
+#[test]
+fn what_a_purge_left_is_audited_and_counted_and_nothing_when_it_left_nothing() {
+    let p = Process::new();
+    let nothing = done(vec![plan(1, None, false)]);
+    let left = Done {
         unread: 4,
         possible_copies: vec![at(7)],
         ..done(Vec::new())
     };
 
-    let got = entries(&p, &done, &["w2:9"], Some("before 2026-01-01"));
+    p.with_context(&DEV, |ctx| audit_left(ctx, &nothing));
+    assert!(audited(&p).is_empty());
+    p.with_context(&DEV, |ctx| audit_left(ctx, &left));
 
-    assert_eq!(
-        got,
-        [
-            "purge of 3 prompt commitments (purged) by principal act w2:9, \
-             selected by before 2026-01-01",
-            "purge of 2 payload files no event references (purged) by principal act w2:9",
-        ]
-    );
     let unread = counted(&p, "purge_event_unread");
     assert_eq!(unread.len(), 1);
     assert!(unread[0].starts_with("4 events "), "{unread:?}");

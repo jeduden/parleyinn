@@ -314,7 +314,8 @@ fn a_purge_planned_on_an_overtaken_scan_changes_nothing_until_it_has_read_on() {
         last: Seq::FIRST,
     }];
 
-    let refused = store.purge_unless_overtaken(writer(2), &[], &erase, &[], Some(&scan));
+    let refused =
+        store.purge_unless_overtaken(writer(2), &[], &erase, &[], Some(&scan), &|_| vec![]);
 
     assert!(matches!(refused, Err(StoreError::Overtaken)));
     assert!(store.log(writer(1)).unwrap()[0].content.is_some());
@@ -322,7 +323,7 @@ fn a_purge_planned_on_an_overtaken_scan_changes_nothing_until_it_has_read_on() {
 
     read_on(&store, &mut scan);
     let done = store
-        .purge_unless_overtaken(writer(2), &[], &erase, &[], Some(&scan))
+        .purge_unless_overtaken(writer(2), &[], &erase, &[], Some(&scan), &|_| vec![])
         .unwrap();
     assert_eq!(done.events, 1);
 }

@@ -36,7 +36,7 @@ use record::digest::RecordDigest;
 use record::event::{EventKind, Provenance};
 use record::id::{Address, RoomId, SeatId, Seq, WriterId};
 use serde_json::{Value, json};
-use store::{Erase, NewEvent, PromptCommitmentName, RangeEvent, Store, StoredSeat};
+use store::{Beside, Erase, NewEvent, Owing, PromptCommitmentName, RangeEvent, Store, StoredSeat};
 
 use crate::AdminError;
 use crate::node::Node;
@@ -678,14 +678,19 @@ pub struct Done {
 /// overtakes.
 pub const TRIES: usize = 8;
 
+/// The principal act that purges, and the audit entries it owes the audit
+/// log for the ranges it purged and what it erased beside them (OPS-07).
+pub type Acted<'a> = (NewEvent, &'a dyn Fn(&[Plan], Beside) -> Vec<Owing>);
+
 /// Purges the planned ranges and every recall result that holds a copy of
-/// them (SEC-31): records `act` if there is one, then a tombstone for each
-/// range, in the node's device seat, in the one transaction that erases
-/// their content and the prompt commitments whose `prompt_id` they carry
-/// or that `prompts` names (ADM-07). When another command overtakes it, by
-/// recording a line that may be a copy or moving an ingest position, it
-/// looks for the copies of `plans` again, up to [`TRIES`] times; `plans`
-/// themselves stay as the caller planned them.
+/// them (SEC-31): records `act` if there is one, with what it owes the
+/// audit log, then a tombstone for each range, in the node's device seat,
+/// in the one transaction that erases their content and the prompt
+/// commitments whose `prompt_id` they carry or that `prompts` names
+/// (ADM-07). When another command overtakes it, by recording a line that
+/// may be a copy or moving an ingest position, it looks for the copies of
+/// `plans` again, up to [`TRIES`] times; `plans` themselves stay as the
+/// caller planned them.
 ///
 /// # Errors
 ///
@@ -696,10 +701,11 @@ pub fn carry_out(
     store: &mut Store,
     node: &Node,
     plans: &[Plan],
-    act: Option<NewEvent>,
+    act: Option<Acted<'_>>,
     prompts: &[PromptCommitmentName],
     entropy: &mut dyn Entropy,
 ) -> Result<Done, AdminError> {
+    let (act, owes) = act.unzip();
     let mut lines = EnvelopeLines::new();
     let mut tries = 1;
     loop {
@@ -715,7 +721,9 @@ pub fn carry_out(
         let record = recorded_events(&all, act.as_ref(), entropy)?;
         let erase: Vec<Erase> = all.iter().map(|p| p.erase).collect();
         let device = node.device_writer();
-        let purged = match store.purge_unless_overtaken(device, &record, &erase, prompts, scan) {
+        let owed = |beside| owes.map_or_else(Vec::new, |owes| owes(&all, beside));
+        let purged = store.purge_unless_overtaken(device, &record, &erase, prompts, scan, &owed);
+        let purged = match purged {
             Err(e) if e.moved() && tries < TRIES => {
                 tries += 1;
                 continue;

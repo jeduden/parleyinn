@@ -163,7 +163,14 @@ fn a_purge_erases_each_commitment_named_to_it_and_no_other_of_that_session_or_id
     }
 
     let done = store
-        .purge_unless_overtaken(writer(2), &[], &[range(1, 1)], &[name("a", "p1")], None)
+        .purge_unless_overtaken(
+            writer(2),
+            &[],
+            &[range(1, 1)],
+            &[name("a", "p1")],
+            None,
+            &|_| vec![],
+        )
         .unwrap();
 
     assert_eq!(done.prompt_commitments, 1);

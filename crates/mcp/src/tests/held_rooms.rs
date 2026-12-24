@@ -5,6 +5,7 @@
 //! as any other's, and every other server refuses it (OQ-45).
 
 use super::recall_calls::{contents, device, tool};
+use super::unread_calls::unread_by;
 use super::*;
 use administration::act::{self, Act, Class};
 use administration::node_identity::IdentitySource;
@@ -211,7 +212,7 @@ fn a_quarantine_of_this_node_holds_back_what_a_held_room_holds() {
         reason: "suspect".to_owned(),
         class: Class::Cut,
     };
-    act::record(&mut store, &node, &add, &mut OsEntropy).unwrap();
+    act::record(&mut store, &node, &add, &[], &mut OsEntropy).unwrap();
 
     let found = tool(
         &mut server,
@@ -334,19 +335,35 @@ fn a_server_of_any_held_room_says_what_is_wrong_with_a_writer_only_once_the_scop
                 json!({"range": range}),
                 json!({"range": range, "scope": "room"}),
             ]
-            .map(|arguments| refusal(&tool(server, "event_expand", arguments)))
+            .map(|arguments| {
+                let said = refusal(&tool(server, "event_expand", arguments));
+                (said, server.take_notes())
+            })
         })
+    };
+    let outside = || {
+        let notes = vec![Note::ScopeRefused("event_expand")];
+        (OUTSIDE_RUN.to_owned(), notes)
     };
 
     let unknown = said();
     f.sql("ALTER TABLE seats RENAME TO moved");
     let unread = said();
 
-    assert_eq!(
-        unknown,
-        [[OUTSIDE_RUN, "the event's writer has no seat"]; 2]
-    );
-    assert_eq!(unread, [[OUTSIDE_RUN, UNREADABLE]; 2]);
+    for [run, room] in unknown {
+        assert_eq!(run, outside());
+        assert_eq!(room.0, "the event's writer has no seat");
+        assert!(!room.1.iter().any(Note::is_failure), "{:?}", room.1);
+    }
+    for [run, (said, notes)] in unread {
+        assert_eq!(run, outside());
+        let [Note::Unread { tool, what, cause }] = notes.as_slice() else {
+            panic!("{said}: {notes:?}");
+        };
+        assert_eq!((*tool, *what), ("event_expand", Unread::RecordAtAddress));
+        assert_eq!(said, what.refusal());
+        assert!(cause.contains("no such table"), "{cause}");
+    }
 }
 
 /// Erases the event at `seq` of `writer` as a retention policy does,
@@ -449,7 +466,8 @@ fn a_read_of_events_no_purge_erased_reads_no_tombstone() {
     let erased = read(1);
 
     assert_eq!(contents(&envelope_of(&kept)), ["two needle", "three quiet"]);
-    assert_eq!(refusal(&erased), UNREADABLE);
+    let what = unread_by(&server, "event_expand", &refusal(&erased));
+    assert_eq!(what, Unread::RecordAtAddress);
 }
 
 #[test]

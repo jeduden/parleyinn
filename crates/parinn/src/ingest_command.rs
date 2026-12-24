@@ -361,9 +361,12 @@ pub(crate) fn audit_parsing(ctx: &Context, ingested: &ingest::Ingested, stderr: 
 
 /// Opens the node before anything is appended: its first start, or the
 /// node identity check every later start makes first (REC-24). A change
-/// is audited and counted. A refused store (ADM-05), a device key
-/// missing from the key store, or a key store that is locked or cannot
-/// be read, refuses the command, audited and counted (I6).
+/// is audited and counted. What keeps the node from starting refuses the
+/// command, audited and counted once (OPS-01, I6): a refused store
+/// (ADM-05, REC-31), a device key missing from the key store, a key store
+/// that is locked or cannot be read and a refused signature algorithm
+/// each under a counter of its own, anything else as a failed start. A
+/// home that cannot be made is said alone, as it holds the audit log.
 pub(crate) fn start_node(
     ctx: &Context,
     home: &Home,
@@ -371,16 +374,17 @@ pub(crate) fn start_node(
 ) -> Result<Store, String> {
     home.create().map_err(|e| e.to_string())?;
     let mut store =
-        appending_store(ctx, home).map_err(|e| refused_store::failure_text(ctx, "start", &e))?;
+        appending_store(ctx, home).map_err(|e| refused_store::start_failure_text(ctx, &e))?;
     open_node(ctx, home, &mut store, stderr)?;
-    segments::refuse(ctx, &store, "start", stderr).map_err(|e| e.to_string())?;
+    segments::refuse(ctx, &store, "start", stderr)
+        .map_err(|e| refused_store::start_failure_text(ctx, &e))?;
 
     Ok(store)
 }
 
-/// The node in `home`, opened in `store` as [`start_node`] opens it:
-/// a node identity change audited and counted, and a missing device key
-/// or a key store that cannot be read refused, audited and counted.
+/// The node in `home`, opened in `store` as [`start_node`] opens it: a
+/// node identity change is audited and counted, and so, once, is what
+/// keeps the node from starting.
 pub(crate) fn open_node(
     ctx: &Context,
     home: &Home,
@@ -413,7 +417,10 @@ pub(crate) fn open_node(
         Err(administration::AdminError::Key(e)) if e.is_algorithm_refusal() => {
             Some(algorithm_refused("start"))
         }
-        Err(_) => None,
+        Err(administration::AdminError::Store(e)) => {
+            refused_store::refusal("start", e).or_else(|| Some(refused_store::start_failed(e)))
+        }
+        Err(e) => Some(refused_store::start_failed(e)),
     };
     if let Some(occurrence) = occurrence
         && let Err(e) = ctx.audit(&occurrence)

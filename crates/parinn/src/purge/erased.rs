@@ -4,45 +4,14 @@
 //! hold a copy and stay, and how many events it could not read, never
 //! content.
 
-use administration::purge::Done;
+use administration::act::Act;
+use administration::purge::{Done, Plan};
 use audit::entry::{Chosen, Counter, Erased, Kind, Occurrence};
 use record::id::Address;
+use store::{Beside, Owing};
 
 use super::{OP, SHOWN, listed, range_of};
-use crate::Context;
-
-/// What stands behind a purge, as its audit entries name it.
-pub(crate) struct Behind<'a> {
-    pub(crate) reason: &'static str,
-    pub(crate) by: &'static str,
-    /// The address of the principal act, or the settings key of each
-    /// retention policy.
-    pub(crate) names: &'a [&'a str],
-    /// The scope that selected the ranges, when the person named none.
-    pub(crate) scope: Option<&'a str>,
-    /// The counter its entries feed.
-    pub(crate) counter: Option<Counter>,
-}
-
-impl<'a> Behind<'a> {
-    /// The entry for `what`, `names` standing behind it, `chosen` as it
-    /// was.
-    fn of(
-        &self,
-        what: Erased<'a>,
-        names: &'a [&'a str],
-        chosen: Option<Chosen<'a>>,
-    ) -> Occurrence<'a> {
-        Occurrence::Purged {
-            what,
-            reason: self.reason,
-            by: self.by,
-            behind: names,
-            chosen,
-            counter: self.counter,
-        }
-    }
-}
+use crate::{Context, audit_outbox};
 
 /// The entry of `operation` for the event at `address`, which names a
 /// purged event in an envelope and is no recall result of it: it may hold
@@ -57,46 +26,104 @@ pub(crate) fn possible_copy<'a>(operation: &'static str, address: &'a str) -> Oc
     }
 }
 
-/// Audits what `done` erased, `behind` it: one entry for each range, by
-/// the policy its tombstone names if any, then one for the prompt
-/// commitments and one for the payload files no event references, if
-/// there were any. Each is tried whatever became of the one before it.
-/// What it left is audited beside that: each event that may hold a copy,
-/// and how many events it could not read.
+/// What a purge erased in no range, by how many, and what the audit log
+/// calls them; none for what it erased none of.
+fn counted(beside: Beside) -> impl Iterator<Item = (u64, &'static str)> {
+    [
+        (beside.prompt_commitments, PROMPT_COMMITMENTS),
+        (beside.unreferenced, "payload files no event references"),
+    ]
+    .into_iter()
+    .filter(|(count, _)| *count > 0)
+}
+
+const PROMPT_COMMITMENTS: &str = "prompt commitments";
+
+/// The audit entries `act` owes for the purge of `plans`, which `scope`
+/// selected if the person named none, and of what lies `beside` them: one
+/// for each range, and one for each count. An act that erased nothing
+/// owes the entry any act does (OPS-07, ADM-07).
+pub(super) fn owed(act: &Act, scope: Option<&str>, plans: &[Plan], beside: Beside) -> Vec<Owing> {
+    let entry = audit_outbox::owing(OP, act);
+    let selected = scope.map(str::to_owned);
+    let ranges = plans.iter().map(|plan| Owing {
+        range: Some(range_of(plan)),
+        copy: plan.copy,
+        selected: selected.clone().filter(|_| !plan.copy),
+        ..entry.clone()
+    });
+    let counts = counted(beside).map(|(count, what)| Owing {
+        detail: what.to_owned(),
+        count: Some(count),
+        selected: selected.clone().filter(|_| what == PROMPT_COMMITMENTS),
+        ..entry.clone()
+    });
+    let mut owed: Vec<Owing> = ranges.chain(counts).collect();
+    if owed.is_empty() {
+        owed.push(entry);
+    }
+
+    owed
+}
+
+/// The entry for `what`, purged under the retention policies `behind`.
+fn by_policies<'a>(
+    what: Erased<'a>,
+    behind: &'a [&'a str],
+    chosen: Option<Chosen<'a>>,
+) -> Occurrence<'a> {
+    Occurrence::Purged {
+        what,
+        reason: "retention",
+        by: "retention policy",
+        behind,
+        act: None,
+        chosen,
+        counter: Some(Counter::RetentionPurged),
+    }
+}
+
+/// Audits what `done` erased under the retention policies `policies`:
+/// each range by the policy its tombstone names, then each count. Each is
+/// tried whatever became of the one before it.
 ///
 /// # Errors
 ///
 /// Fails, with the first cause, when the audit log took no note of one.
-pub(crate) fn audit(
+pub(crate) fn audit_by_policies(
     ctx: &Context,
     done: &Done,
-    behind: &Behind<'_>,
+    policies: &[&str],
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut noted = Ok(());
-    let scope = behind.scope.map(Chosen::Scope);
     for plan in &done.plans {
-        let range = range_of(plan);
         let policy = plan.tombstone.policy.as_deref().map(|p| [p]);
-        let names = policy.as_ref().map_or(behind.names, <[&str; 1]>::as_slice);
-        let chosen = if plan.copy { Some(Chosen::Copy) } else { scope };
-        let entry = behind.of(Erased::Range(&range), names, chosen);
+        let behind = policy.as_ref().map_or(policies, <[&str; 1]>::as_slice);
+        let copy = plan.copy.then_some(Chosen::Copy);
+        let range = range_of(plan);
+        let entry = by_policies(Erased::Range(&range), behind, copy);
         noted = noted.and(ctx.audit(&entry).map(drop));
     }
-    let beside = [
-        (done.prompt_commitments, "prompt commitments", scope),
-        (done.unreferenced, "payload files no event references", None),
-    ];
-    for (count, what, chosen) in beside.into_iter().filter(|(count, _, _)| *count > 0) {
-        let entry = behind.of(Erased::Count { count, what }, behind.names, chosen);
+    let beside = Beside {
+        prompt_commitments: done.prompt_commitments,
+        unreferenced: done.unreferenced,
+    };
+    for (count, what) in counted(beside) {
+        let entry = by_policies(Erased::Count { count, what }, policies, None);
         noted = noted.and(ctx.audit(&entry).map(drop));
     }
+
+    noted
+}
+
+/// Audits what the purge `done` left: each event that may hold a copy,
+/// and how many events it could not read (SEC-31, I6).
+pub(crate) fn audit_left(ctx: &Context, done: &Done) {
     for address in &done.possible_copies {
         let kept = ctx.audit(&possible_copy(OP, &address.to_string()));
         crate::logged("audit an event a purge kept that may hold a copy", kept);
     }
     audit_unread(ctx, done.unread);
-
-    noted
 }
 
 /// Audits and counts that a purge could not read `unread` events to look

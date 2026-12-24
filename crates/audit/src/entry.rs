@@ -5,13 +5,15 @@
 
 use record::canonical;
 use record::digest::Digest;
+use record::id::Address;
 use serde_json::{Map, Value, json};
 
 use crate::AuditError;
 
 /// The fields of an entry, the hash included; `counter` only on an
-/// entry that feeds one.
-const FIELDS: [&str; 8] = [
+/// entry that feeds one, `act` only on one that notes a principal act.
+const FIELDS: [&str; 9] = [
+    "act",
     "counter",
     "detail",
     "entry",
@@ -115,6 +117,10 @@ pub enum Counter {
     /// algorithm, or one not registered or not implemented, or its
     /// signature list lacks one (ADR-2612061900, I6).
     AlgorithmRefused,
+    /// The node could not start, for a cause with no counter of its own:
+    /// its store could not be opened or read, say, or holds no device
+    /// seat the node's device key certified (OPS-01, I6).
+    NodeStartFailed,
     /// A key event in the record is void, or a node identity change
     /// event does not check (PRV-12, PRV-18, I6).
     KeyEventVoid,
@@ -253,9 +259,14 @@ pub enum Counter {
     RecallNotRecorded,
     /// A recall call was refused: its scope was not served, the record
     /// holds a gap inside the range it asked for, the writer labels could
-    /// not be read or assigned, or `stat_list` could not read the record
-    /// (RCL-04, RCL-05, RCL-08, I6).
+    /// not be read or assigned, or the search index, the quarantine set
+    /// or the record could not be read (RCL-04, RCL-05, RCL-06, RCL-08,
+    /// I6).
     RecallRefused,
+    /// A search was served without an event its text matched, whose trust
+    /// level or quarantine could not be derived, so its hits may fall
+    /// short; once per search (RCL-02, RCL-06, I6).
+    RecallHitLeftOut,
     /// A pin candidate an agent proposed was refused, or its event could
     /// not be appended to the record (PIN-02, PIN-03, I6).
     PinCandidateRefused,
@@ -376,6 +387,7 @@ impl Counter {
             Self::DeviceKeyMissing => "device_key_missing",
             Self::KeyStoreUnavailable => "key_store_unavailable",
             Self::AlgorithmRefused => "algorithm_refused",
+            Self::NodeStartFailed => "node_start_failed",
             Self::KeyEventVoid => "key_event_void",
             Self::NewTranscriptGeneration => "new_transcript_generation",
             Self::RepeatConflicts => "repeat_conflicts",
@@ -418,6 +430,7 @@ impl Counter {
             Self::RecallTruncated => "recall_truncated",
             Self::RecallNotRecorded => "recall_not_recorded",
             Self::RecallRefused => "recall_refused",
+            Self::RecallHitLeftOut => "recall_hit_left_out",
             Self::PinCandidateRefused => "pin_candidate_refused",
             Self::PinsUnread => "pins_unread",
             Self::InstallRefused => "install_refused",
@@ -479,11 +492,14 @@ pub enum Occurrence<'a> {
         count: usize,
         detail: &'static str,
     },
-    /// A principal act was taken, such as acknowledging the counters;
-    /// it feeds no counter.
+    /// The principal act recorded at `act` was taken, such as
+    /// acknowledging the counters; it feeds no counter (OPS-07). Its
+    /// texts are ones ParleyInn ships, shown only when they hold nothing
+    /// but the characters those do, as they come from the outbox.
     PrincipalAct {
-        operation: &'static str,
-        detail: &'static str,
+        act: Address,
+        operation: &'a str,
+        detail: &'a str,
     },
     /// A recall call whose scope extends past the calling run was served
     /// (RCL-05); it feeds no counter, as nothing degraded.
@@ -517,6 +533,8 @@ pub enum Occurrence<'a> {
         by: &'static str,
         /// The act's address, or the settings key of each policy.
         behind: &'a [&'a str],
+        /// The address of the principal act behind it, when one is.
+        act: Option<Address>,
         /// How the purge came to it, when it was not named itself.
         chosen: Option<Chosen<'a>>,
         counter: Option<Counter>,
@@ -530,14 +548,14 @@ pub enum Erased<'a> {
     Range(&'a str),
     /// `count` of `what` that lies in no range, such as prompt
     /// commitments.
-    Count { count: u64, what: &'static str },
+    Count { count: u64, what: &'a str },
 }
 
 impl std::fmt::Display for Erased<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Range(range) => f.write_str(shown(range)),
-            Self::Count { count, what } => write!(f, "{count} {what}"),
+            Self::Count { count, what } => write!(f, "{count} {}", fixed(what)),
         }
     }
 }
@@ -556,6 +574,17 @@ impl std::fmt::Display for Chosen<'_> {
         match self {
             Self::Scope(scope) => write!(f, ", selected by {}", selector(scope)),
             Self::Copy => f.write_str(", as a copy of a purged event"),
+        }
+    }
+}
+
+impl Occurrence<'_> {
+    /// The principal act it notes; none for any other occurrence.
+    fn act(&self) -> Option<Address> {
+        match *self {
+            Self::PrincipalAct { act, .. } => Some(act),
+            Self::Purged { act, .. } => act,
+            _ => None,
         }
     }
 }
@@ -619,6 +648,20 @@ fn backup_fields(
     (BACKUP, None, "backup create", format!("{said}{shown}"))
 }
 
+/// The kind, no counter, the operation and the detail of an entry that
+/// notes a principal act.
+fn act_fields<'a>(
+    operation: &'a str,
+    detail: &str,
+) -> (&'static str, Option<&'static str>, &'a str, String) {
+    (
+        PRINCIPAL_ACT,
+        None,
+        fixed(operation),
+        fixed(detail).to_owned(),
+    )
+}
+
 /// `key` as an entry may hold it: as it is when it holds only the
 /// characters a settings key or a provenance class can, else a fixed
 /// phrase. The audit log owns this filter, so it trusts no caller to
@@ -636,6 +679,29 @@ fn shown(key: &str) -> &str {
     }
 }
 
+/// The act `text` names, in the one form an entry writes an address in.
+fn act_of(text: &str) -> Option<Address> {
+    let (act, _) = Address::parse(text).ok()?;
+
+    (act.to_string() == text).then_some(act)
+}
+
+/// `text` as it is when it can be one ParleyInn ships for a principal act,
+/// else a fixed phrase: letters, spaces and hyphens, as an operation and
+/// what an act did are written.
+fn fixed(text: &str) -> &str {
+    let plain = !text.is_empty()
+        && text.len() <= 80
+        && text
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || " -".contains(c));
+    if plain {
+        text
+    } else {
+        "a text no principal act is noted with"
+    }
+}
+
 /// One entry of the audit log.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
@@ -643,6 +709,8 @@ pub struct Entry {
     pub time: u64,
     pub kind: String,
     pub counter: Option<String>,
+    /// The principal act it notes (OPS-07, ADM-07).
+    pub act: Option<Address>,
     pub operation: String,
     pub detail: String,
     pub prev_hash: Digest,
@@ -699,9 +767,9 @@ impl Entry {
                 operation,
                 format!("{count} {detail}"),
             ),
-            Occurrence::PrincipalAct { operation, detail } => {
-                (PRINCIPAL_ACT, None, operation, detail.to_owned())
-            }
+            Occurrence::PrincipalAct {
+                operation, detail, ..
+            } => act_fields(operation, detail),
             Occurrence::RecallExtended { operation, detail } => {
                 (RECALL_EXTENDED, None, operation, detail.to_owned())
             }
@@ -717,6 +785,7 @@ impl Entry {
                 behind,
                 chosen,
                 counter,
+                ..
             } => {
                 let behind: Vec<&str> = behind.iter().map(|key| shown(key)).collect();
                 let chosen = chosen.map(|c| c.to_string()).unwrap_or_default();
@@ -737,6 +806,7 @@ impl Entry {
             time,
             kind: kind.to_owned(),
             counter: counter.map(str::to_owned),
+            act: occurrence.act(),
             operation: operation.to_owned(),
             detail,
             prev_hash,
@@ -811,6 +881,10 @@ impl Entry {
             None => None,
             Some(c) => Some(c.as_str()?.to_owned()),
         };
+        let act = match object.get("act") {
+            None => None,
+            Some(a) => Some(act_of(a.as_str()?)?),
+        };
         let number = object.get("entry")?.as_u64().filter(|n| *n > 0)?;
 
         fields.then_some(Self {
@@ -818,6 +892,7 @@ impl Entry {
             time: object.get("time")?.as_u64()?,
             kind: text("kind")?,
             counter,
+            act,
             operation: text("operation")?,
             detail: text("detail")?,
             prev_hash: digest("prev_hash")?,
@@ -833,6 +908,9 @@ impl Entry {
         body.insert("kind".to_owned(), json!(self.kind));
         if let Some(counter) = &self.counter {
             body.insert("counter".to_owned(), json!(counter));
+        }
+        if let Some(act) = &self.act {
+            body.insert("act".to_owned(), json!(act.to_string()));
         }
         body.insert("operation".to_owned(), json!(self.operation));
         body.insert("detail".to_owned(), json!(self.detail));

@@ -226,6 +226,15 @@ impl Context<'_> {
 
         Ok(Log::new(home.audit()).append(occurrence, (self.clock)())?)
     }
+
+    /// Appends the entry of a principal act unless the audit log holds it,
+    /// and flushes it to disk (OPS-07).
+    fn audit_once(&self, occurrence: &Occurrence) -> Result<(), Box<dyn std::error::Error>> {
+        let home = self.home()?;
+        home.create()?;
+
+        Ok(Log::new(home.audit()).append_once(occurrence, (self.clock)())?)
+    }
 }
 
 /// Where a run's managed policy is, beside the principal's
@@ -476,28 +485,18 @@ fn store_failed(
     stderr: &mut dyn Write,
 ) -> u8 {
     let code = failed(command, e, stderr);
-    if refused_store::is_refusal(e) {
-        refused(ctx, command, &refused_store::occurrence(command), stderr);
-        return EXIT_INTEGRITY;
-    }
-    if matches!(e, store::StoreError::Digest { .. }) {
-        refused_digest(ctx, command, stderr);
-        return EXIT_INTEGRITY;
-    }
+    let Some(refusal) = refused_store::refusal(command, e) else {
+        return code;
+    };
+    refused(ctx, command, &refusal, stderr);
 
-    code
+    EXIT_INTEGRITY
 }
 
 /// Audits and counts `command` refusing a record digest of a hash the
 /// store does not record.
 pub(crate) fn refused_digest(ctx: &Context, command: &'static str, stderr: &mut dyn Write) {
-    let occurrence = Occurrence::Degraded {
-        kind: Kind::Rejected,
-        counter: Counter::DigestRefused,
-        operation: command,
-        detail: "a stored digest of the record is of a hash the store does not record",
-    };
-    refused(ctx, command, &occurrence, stderr);
+    refused(ctx, command, &refused_store::digest(command), stderr);
 }
 
 /// Audits and counts `command`'s refusal, saying so on `stderr` when the
@@ -887,6 +886,7 @@ pub(crate) fn invalid_layers(command: &str, loaded: &Loaded, stderr: &mut dyn Wr
 }
 
 mod act;
+mod audit_outbox;
 mod backup;
 mod capture;
 mod event;

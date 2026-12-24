@@ -24,7 +24,7 @@ fn seq(n: u64) -> Seq {
 }
 
 /// Purges events `first` to `last` of the fixture's run.
-fn purge(f: &Fixture, first: u64, last: u64) {
+pub(super) fn purge(f: &Fixture, first: u64, last: u64) {
     purge_for(f, first, last, &Reason::Purged);
 }
 
@@ -48,20 +48,25 @@ fn purge_for(f: &Fixture, first: u64, last: u64, reason: &Reason) {
 }
 
 /// Quarantines events `first` to `last` of the fixture's run.
-fn quarantine(f: &Fixture, first: u64, last: u64) {
-    let mut store = Store::open(&f.home.store()).unwrap();
-    let node = Node::find(&f.home, &store).unwrap();
+pub(super) fn quarantine(f: &Fixture, first: u64, last: u64) {
     let selector = Selector::Range {
         writer: f.ingested.writer,
         first: seq(first),
         last: seq(last),
     };
+    quarantine_what(f, selector);
+}
+
+/// Quarantines the events `selector` holds.
+pub(super) fn quarantine_what(f: &Fixture, selector: Selector) {
+    let mut store = Store::open(&f.home.store()).unwrap();
+    let node = Node::find(&f.home, &store).unwrap();
     let add = Act::QuarantineAdd {
         selector,
         reason: "suspect".to_owned(),
         class: Class::Cut,
     };
-    act::record(&mut store, &node, &add, &mut OsEntropy).unwrap();
+    act::record(&mut store, &node, &add, &[], &mut OsEntropy).unwrap();
 }
 
 fn tombstones(envelope: &Value) -> Vec<(String, String)> {
@@ -194,7 +199,7 @@ fn a_quarantine_holds_back_events_recorded_after_it_and_its_release_gives_them_b
             reason: "the whole writer".to_owned(),
             class: Class::Cut,
         };
-        act::record(&mut store, &node, &add, &mut OsEntropy).unwrap();
+        act::record(&mut store, &node, &add, &[], &mut OsEntropy).unwrap();
     }
 
     let held = expand(&mut server, &format!("{writer}:9-10"));
@@ -211,6 +216,7 @@ fn a_quarantine_holds_back_events_recorded_after_it_and_its_release_gives_them_b
         &mut store,
         &node,
         &Act::QuarantineRelease { selector },
+        &[],
         &mut OsEntropy,
     )
     .unwrap();
@@ -267,7 +273,7 @@ fn a_search_finds_neither_a_purged_nor_a_quarantined_event() {
             last: seq(4),
         },
     };
-    act::record(&mut store, &node, &release, &mut OsEntropy).unwrap();
+    act::record(&mut store, &node, &release, &[], &mut OsEntropy).unwrap();
     drop(store);
     assert_eq!(search(&mut server), 1);
 

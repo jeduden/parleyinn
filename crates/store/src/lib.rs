@@ -27,6 +27,7 @@ mod integrity;
 mod long_line;
 mod merge;
 mod origin;
+mod outbox;
 pub mod payload;
 mod permissions;
 mod purge;
@@ -63,10 +64,11 @@ pub use hook::{
     WorktreeMatchState,
 };
 pub use long_line::{HeldContent, HeldLine, LongText};
+pub use outbox::{Owed, Owing};
 pub use payload::{Disk, OsDisk, PayloadReference, Payloads};
 use permissions::{create_owner_only, owner_only};
 pub use purge::{
-    Erase, Finished, HeldPromptCommitment, PromptCommitmentName, Purged, Scan, Unread,
+    Beside, Erase, Finished, HeldPromptCommitment, Owes, PromptCommitmentName, Purged, Scan, Unread,
 };
 pub use recall::{EventFacts, RangeEvent, RecallReach, Stats};
 pub use search::rank::Hit;

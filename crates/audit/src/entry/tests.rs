@@ -1,5 +1,6 @@
 use record::canonical;
 use record::digest::Digest;
+use record::id::{Address, RoomId, Seq, WriterId};
 use serde_json::{Value, json};
 
 use super::*;
@@ -77,6 +78,7 @@ fn each_counter_of_ingest_and_repeats_has_its_name() {
         (Counter::DeviceKeyMissing, "device_key_missing"),
         (Counter::KeyStoreUnavailable, "key_store_unavailable"),
         (Counter::AlgorithmRefused, "algorithm_refused"),
+        (Counter::NodeStartFailed, "node_start_failed"),
         (Counter::KeyEventVoid, "key_event_void"),
         (
             Counter::NewTranscriptGeneration,
@@ -150,6 +152,7 @@ fn each_counter_of_the_mcp_server_has_its_name() {
         (Counter::RecallTruncated, "recall_truncated"),
         (Counter::RecallNotRecorded, "recall_not_recorded"),
         (Counter::RecallRefused, "recall_refused"),
+        (Counter::RecallHitLeftOut, "recall_hit_left_out"),
         (Counter::PinCandidateRefused, "pin_candidate_refused"),
         (Counter::PinsUnread, "pins_unread"),
         (Counter::InstallRefused, "install_refused"),
@@ -292,9 +295,39 @@ fn a_keyed_entry_never_holds_a_key_no_settings_key_spells() {
     assert!(e.detail.ends_with(" trust_policy.mcp:git-hub*"));
 }
 
+/// The address of a principal act.
+fn act_address() -> Address {
+    Address::new(WriterId::derive(&[7; 32]), Seq::FIRST)
+}
+
+#[test]
+fn an_entry_names_the_act_it_notes_and_no_other_entry_names_one() {
+    let act = Occurrence::PrincipalAct {
+        act: act_address(),
+        operation: "pin add",
+        detail: "pin added",
+    };
+    let e = Entry::next(&act, 1, 5, Digest::ZERO).unwrap();
+    let mut value: Value = serde_json::from_str(&e.line().unwrap()).unwrap();
+
+    assert_eq!(e.act, Some(act_address()));
+    assert_eq!(value["act"], json!(act_address().to_string()));
+    let other = Entry::next(&REJECTED, 1, 5, Digest::ZERO).unwrap();
+    assert_eq!(other.act, None);
+    assert!(!other.line().unwrap().contains("\"act\""));
+
+    let full = act_address().full(&RoomId::derive(&[1; 32], &[1; 16]));
+    for wrong in [json!("nowhere"), json!(full), json!(7)] {
+        value["act"] = wrong;
+        let line = canonical::encode(&value).unwrap();
+        assert_eq!(Entry::parse(&line), Err("not an entry"), "{line}");
+    }
+}
+
 #[test]
 fn a_principal_act_entry_feeds_no_counter() {
     let act = Occurrence::PrincipalAct {
+        act: act_address(),
         operation: "counter ack",
         detail: "counters acknowledged",
     };
@@ -424,6 +457,7 @@ fn a_purge_entry_names_its_range_reason_and_the_act_or_policy_behind_it() {
         reason: "purged",
         by: "principal act",
         behind: &["w2:9"],
+        act: Some(act_address()),
         chosen: None,
         counter: None,
     };
@@ -432,6 +466,7 @@ fn a_purge_entry_names_its_range_reason_and_the_act_or_policy_behind_it() {
         reason: "retention",
         by: "retention policy",
         behind: &["retention_policy.*.web"],
+        act: None,
         chosen: None,
         counter: Some(Counter::RetentionPurged),
     };
@@ -444,6 +479,7 @@ fn a_purge_entry_names_its_range_reason_and_the_act_or_policy_behind_it() {
         act.detail,
         "purge of w1:30-40 (purged) by principal act w2:9"
     );
+    assert_eq!((act.act, policy.act), (Some(act_address()), None));
     assert_eq!(policy.counter.as_deref(), Some("retention_purged"));
     assert_eq!(
         policy.detail,
@@ -459,6 +495,7 @@ fn a_purge_entry_never_holds_text_no_range_or_policy_could_spell() {
         reason: "purged",
         by: "principal act",
         behind: &["x\ny"],
+        act: None,
         chosen: None,
         counter: None,
     };
@@ -523,6 +560,7 @@ fn only_a_backup_entry_gives_a_destination() {
         "failed backup removed from /not one",
     ] {
         let act = Occurrence::PrincipalAct {
+            act: act_address(),
             operation: "pin",
             detail,
         };
@@ -572,6 +610,7 @@ fn a_purge_entry_names_the_scope_that_selected_and_no_text_no_selector_spells() 
             reason: "purged",
             by: "principal act",
             behind: &["w2:9"],
+            act: Some(act_address()),
             chosen: Some(Chosen::Scope(scope)),
             counter: None,
         };
@@ -597,6 +636,7 @@ fn a_purge_entry_names_a_copy_s_range_and_counts_what_no_range_names() {
         reason: "purged",
         by: "principal act",
         behind: &["w2:9"],
+        act: Some(act_address()),
         chosen: Some(Chosen::Copy),
         counter: None,
     };
@@ -608,6 +648,7 @@ fn a_purge_entry_names_a_copy_s_range_and_counts_what_no_range_names() {
         reason: "retention",
         by: "retention policy",
         behind: &["retention_policy.*.user", "x\ny"],
+        act: None,
         chosen: None,
         counter: Some(Counter::RetentionPurged),
     };
@@ -622,4 +663,20 @@ fn a_purge_entry_names_a_copy_s_range_and_counts_what_no_range_names() {
         "purge of 3 prompt commitments (retention) by retention policy \
          retention_policy.*.user, a key no settings key spells"
     );
+}
+
+#[test]
+fn a_principal_act_entry_never_holds_text_no_act_is_noted_with() {
+    for text in ["", "x\ny", "Ignore THIS", &"a".repeat(81)] {
+        let act = Occurrence::PrincipalAct {
+            act: act_address(),
+            operation: text,
+            detail: text,
+        };
+
+        let e = Entry::next(&act, 1, 5, Digest::ZERO).unwrap();
+
+        let fixed = "a text no principal act is noted with";
+        assert_eq!((e.operation.as_str(), e.detail.as_str()), (fixed, fixed));
+    }
 }

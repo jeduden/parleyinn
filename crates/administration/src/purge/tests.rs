@@ -383,7 +383,7 @@ fn a_purge_records_its_act_and_tombstone_and_erases_the_content() {
         &mut f.store,
         &f.node,
         std::slice::from_ref(&plan),
-        Some(act),
+        Some((act, &|_, _| Vec::new())),
         &[],
         &mut OsEntropy,
     )
