@@ -2,7 +2,7 @@ use serde_json::json;
 
 use super::*;
 use crate::EXIT_OK;
-use crate::tests::{Closed, DEV, Process, recorded, refuse_audit, store_sql};
+use crate::tests::{Closed, DEV, Process, audited, recorded, refuse_audit, store_sql};
 
 /// What uninstall says before it changes anything.
 const TURNING_OFF: &str = "turning capture off: this node's hook handlers and MCP servers will \
@@ -438,9 +438,10 @@ fn an_install_says_nothing_of_capture_while_it_is_on() {
 }
 
 /// I6: an uninstall may have turned capture off in a store that does not
-/// read, so install says that it does not know, and installs as ever.
+/// read, so install says and counts that it does not know, and installs as
+/// ever.
 #[test]
-fn an_install_says_when_whether_capture_is_on_does_not_read() {
+fn an_install_says_and_counts_when_whether_capture_is_on_does_not_read() {
     let p = installed();
     p.invoke(&["uninstall"], &DEV);
     store_sql(&p, "UPDATE seats SET certificate = '{'");
@@ -457,6 +458,32 @@ fn an_install_says_when_whether_capture_is_on_does_not_read() {
         again,
         (EXIT_OK, "already installed\n".to_owned(), unread.to_owned())
     );
+    let counted: Vec<_> = audited(&p)
+        .into_iter()
+        .filter(|e| e.counter.as_deref() == Some("capture_unread"))
+        .map(|e| (e.operation, e.detail))
+        .collect();
+    let failure = ("install", "whether capture is on could not be read");
+    let failure = (failure.0.to_owned(), failure.1.to_owned());
+    assert_eq!(counted, [failure.clone(), failure]);
+}
+
+/// I6: what the audit log does not take either is said, and the install
+/// stands.
+#[test]
+fn an_install_says_when_it_cannot_count_that_whether_capture_is_on_does_not_read() {
+    let p = installed();
+    p.invoke(&["uninstall"], &DEV);
+    store_sql(&p, "UPDATE seats SET certificate = '{'");
+    refuse_audit(&p);
+
+    let (code, applied, err) = p.invoke(&["install", "--yes"], &DEV);
+
+    assert_eq!(code, EXIT_OK, "{err}");
+    assert!(applied.ends_with("\ninstalled\n"), "{applied}");
+    let said = "parinn install: whether capture is on could not be read: \
+                the store is corrupt: seat certificate; audit it: ";
+    assert!(err.starts_with(said), "{err}");
 }
 
 /// What a home holds that uninstall changes: both settings files, and how

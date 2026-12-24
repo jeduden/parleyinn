@@ -197,7 +197,7 @@ fn a_server_records_nothing_until_it_read_whether_capture_is_on() {
     assert!(started.sessions.is_empty());
     assert!(!serves_a_run(&f));
     assert_eq!(recorded(&f), Vec::<u64>::new());
-    assert_eq!(f.counted(), ["live_ingest_failed"]);
+    assert_eq!(f.counted(), ["capture_unread"]);
     act("'{}'");
     started.look();
     assert_eq!(recorded(&f), [1]);
@@ -215,7 +215,7 @@ fn a_round_that_cannot_read_whether_capture_is_on_is_audited_once_until_one_can(
         sql(&f, "ALTER TABLE events RENAME TO gone");
         running.look();
         running.look();
-        assert_eq!(f.counted(), vec!["live_ingest_failed"; failures]);
+        assert_eq!(f.counted(), vec!["capture_unread"; failures]);
         assert!(!f.shared.off.load(Ordering::SeqCst), "on, as read last");
 
         sql(&f, "ALTER TABLE gone RENAME TO events");

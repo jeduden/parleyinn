@@ -120,6 +120,17 @@ pub(crate) fn capture_is_on_in_home(ctx: &Context) -> Result<bool, String> {
     })
 }
 
+/// The audit entry for a failure to read whether capture is on, under
+/// `operation`, which goes on without knowing it (ADM-02, I6).
+pub(crate) fn capture_unread(operation: &'static str) -> Occurrence<'static> {
+    Occurrence::Degraded {
+        kind: Kind::Failed,
+        counter: Counter::CaptureUnread,
+        operation,
+        detail: "whether capture is on could not be read",
+    }
+}
+
 /// Whether no device seat of `store` last turned capture off. It fails on
 /// a seat whose certificate does not read, which may be a device seat's.
 fn on_by_every_device_seat(store: &Store) -> Result<bool, AdminError> {

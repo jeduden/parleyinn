@@ -6,8 +6,8 @@ use administration::node::Node;
 
 use super::*;
 use crate::settings::tests::UNREADABLE_ACTS;
-use crate::tests::store_sql;
 use crate::tests::unread_acts::{lose_payloads, with_a_large_act};
+use crate::tests::{log_with, logged_lines, store_sql};
 
 /// How `parinn uninstall` turns capture off: keeping the device key, and
 /// removing it, after which the acts themselves no longer read.
@@ -134,10 +134,39 @@ fn a_hook_handler_that_cannot_read_whether_capture_is_on_holds_nothing_and_count
             assert_eq!(held(&p).len(), 0, "{uninstall:?}, {unreadable}");
             let audited = entries(&p).split_off(before);
             let counters: Vec<_> = audited.iter().filter_map(|(c, _)| c.as_deref()).collect();
-            assert_eq!(counters, ["hook_failed", "restore_failed"], "{audited:?}");
+            assert_eq!(
+                counters,
+                ["capture_unread", "restore_failed"],
+                "{audited:?}"
+            );
             assert_eq!(audited[0].1, "whether capture is on could not be read");
         }
     }
+}
+
+/// ENG-04: the audit entry says that it does not read, the log says why.
+#[test]
+fn a_hook_handler_logs_why_whether_capture_is_on_does_not_read() {
+    let mut p = Process::new();
+    at_terminal(&p, &["uninstall"]);
+    store_sql(&p, UNREADABLE_ACTS[0]);
+    p.lines = vec![session_start(&p, "s1", "startup")];
+
+    log_with(&p, None, || {
+        p.invoke(&["hook", "SessionStart"], &DEV);
+    });
+
+    let logged = logged_lines(&p);
+    let said: Vec<_> = logged
+        .iter()
+        .filter(|line| line["msg"] == "read whether capture is on")
+        .map(|line| &line["fields"]["error"])
+        .collect();
+    assert_eq!(
+        said,
+        ["the store is corrupt: seat certificate"],
+        "{logged:?}"
+    );
 }
 
 /// The acts of a home whose device key is gone do not read as its node's,

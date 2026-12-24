@@ -32,6 +32,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use crate::settings::capture_unread;
 use crate::{index_gaps, merge};
 use administration::home::Home;
 use allowed_root::{Access, AllowedRoots};
@@ -278,13 +279,8 @@ impl Running {
     /// Audits that a round could not read whether capture is on, as `why`
     /// says; the next one tries again (I6).
     fn audit_unread_state(&self, why: &str) {
+        self.audit(&capture_unread("mcp"));
         tracing::warn!(error = why, "read whether capture is on");
-        self.audit(&Occurrence::Degraded {
-            kind: Kind::Failed,
-            counter: Counter::LiveIngestFailed,
-            operation: "mcp",
-            detail: "whether capture is on could not be read; the next read tries again",
-        });
     }
 }
 
