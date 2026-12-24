@@ -180,7 +180,27 @@ impl Store {
         writer: WriterId,
         kind: EventKind,
     ) -> Result<Vec<(Seq, Value)>, StoreError> {
-        recall::contents(&self.conn, writer, kind)
+        let found = self.contents_and_erased(writer, kind)?;
+
+        Ok(found
+            .into_iter()
+            .filter_map(|(seq, content)| Some((seq, content?)))
+            .collect())
+    }
+
+    /// As [`Self::contents`], an event whose content was erased by a
+    /// purge kept in its place with none: one read tells which events of
+    /// the kind were purged.
+    ///
+    /// # Errors
+    ///
+    /// Fails when SQLite does.
+    pub fn contents_and_erased(
+        &self,
+        writer: WriterId,
+        kind: EventKind,
+    ) -> Result<Vec<(Seq, Option<Value>)>, StoreError> {
+        recall::contents_and_erased(&self.conn, writer, kind)
     }
 
     /// The events of `writer` from `first` to `last`, in seq order, as

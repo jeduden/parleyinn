@@ -250,6 +250,13 @@ fn the_contents_of_one_kind_come_in_seq_order_without_the_erased_or_unparsed() {
             .unwrap()
             .is_empty()
     );
+    let with_erased: Vec<(u64, bool)> = store
+        .contents_and_erased(writer(1), EventKind::PrincipalAct)
+        .unwrap()
+        .iter()
+        .map(|(s, content)| (s.get(), content.is_some()))
+        .collect();
+    assert_eq!(with_erased, [(1, true), (3, false), (5, true)]);
 }
 
 #[test]
