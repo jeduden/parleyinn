@@ -175,8 +175,8 @@ pub fn mend(weighing: &str, answer: &str) -> (String, usize) {
 
 /// Whether `new` writes `line`, one the review cannot read, again as the
 /// finding it states: it reads as a finding of the severity `line` gives,
-/// at a place `line` names, when it names one, its path spelled whole or
-/// short, from a source `line` holds.
+/// at a place `line` names, when it names one, its path as whole as
+/// there or more, from a source `line` holds.
 #[must_use]
 pub fn keeps(line: &str, new: &str) -> bool {
     let Some(finding) = report::finding(new) else {
@@ -186,7 +186,7 @@ pub fn keeps(line: &str, new: &str) -> bool {
     let path = in_repository(&finding.path);
     let there = named.iter().any(|(named, number)| {
         let named = in_repository(named);
-        *number == finding.line && (tail_of(path, named) || tail_of(named, path))
+        *number == finding.line && tail_of(path, named)
     });
     let sourced =
         report::source_of(new).is_some_and(|source| line.to_lowercase().contains(&source));
