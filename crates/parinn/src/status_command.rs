@@ -2,19 +2,36 @@
 
 use super::*;
 use administration::recovery_key::{self, KeptRecoveryKey};
+use audit::entry::UnfinishedEntry;
 
-/// The counts the home's audit log gives, their rise counted after the
-/// entry the counters were last acknowledged through, and its number of
-/// entries; else the exit code, its failure reported: 3 for a broken
-/// chain.
+/// What the home's audit log holds.
+pub(crate) struct Audited {
+    counts: Counts,
+    entries: u64,
+    /// The name of each file that ends in an unfinished entry none notes
+    /// yet (OPS-02).
+    unfinished: Vec<String>,
+}
+
+/// What the home's audit log holds, the rise of its counters counted
+/// after the entry they were last acknowledged through; else the exit
+/// code, its failure reported: 3 for a broken chain.
 pub(crate) fn audit_counts(
     command: &str,
     home: &Home,
     acknowledged: Option<(u64, record::digest::Digest)>,
     stderr: &mut dyn Write,
-) -> Result<(Counts, u64), u8> {
-    match Log::new(home.audit()).entries() {
-        Ok(entries) => Ok((counts(&entries, acknowledged), entries.len() as u64)),
+) -> Result<Audited, u8> {
+    match Log::new(home.audit()).contents() {
+        Ok(contents) => Ok(Audited {
+            counts: counts(&contents.entries, acknowledged),
+            entries: contents.entries.len() as u64,
+            unfinished: contents
+                .unfinished
+                .iter()
+                .map(UnfinishedEntry::file_name)
+                .collect(),
+        }),
         Err(e @ AuditError::Broken { .. }) => {
             let why = event::inline(&e.to_string());
             let _ = writeln!(stderr, "parinn {command}: {why}");
@@ -24,15 +41,15 @@ pub(crate) fn audit_counts(
     }
 }
 
-/// The counts of `home`'s audit log since the counters were last
-/// acknowledged, a neutral principal act the record holds (OWN-11), and
-/// its number of entries; none before the home exists.
+/// What `home`'s audit log holds, its counters since they were last
+/// acknowledged, a neutral principal act the record holds (OWN-11); none
+/// before the home exists.
 pub(crate) fn home_counts(
     command: &str,
     home: &Home,
     acts: &[act_record::Recorded],
     stderr: &mut dyn Write,
-) -> Result<Option<(Counts, u64)>, u8> {
+) -> Result<Option<Audited>, u8> {
     if !home.root().exists() {
         return Ok(None);
     }
@@ -46,9 +63,10 @@ pub(crate) fn home_counts(
 /// command resolves to and exits 1 when one is not the installed one
 /// (ADM-17), while a counter rose since the counters were last
 /// acknowledged, naming each, while the recovery key the node keeps
-/// is not the one its device key's key event commits to (OPS-03), and
+/// is not the one its device key's key event commits to (OPS-03),
 /// while a principal act is still owed its audit entry, naming each
-/// (OPS-07). It exits 3 on a refused store (ADM-05).
+/// (OPS-07), and while the audit log ends in an unfinished entry
+/// (OPS-02). It exits 3 on a refused store (ADM-05).
 pub(crate) fn doctor(
     args: impl Iterator<Item = String>,
     ctx: &Context,
@@ -85,8 +103,9 @@ pub(crate) fn doctor(
         Ok(opened) => opened,
         Err(e) => return doctor_failed(&e, stderr),
     };
-    let counts = match home_counts("doctor", &home, &acts, stderr) {
-        Ok(counted) => counted.map(|(counts, _)| counts),
+    let (counts, unfinished) = match home_counts("doctor", &home, &acts, stderr) {
+        Ok(Some(audited)) => (Some(audited.counts), audited.unfinished),
+        Ok(None) => (None, Vec::new()),
         Err(code) => return code,
     };
     let owing = match store.as_ref().map_or(Ok(Vec::new()), audit_outbox::acts) {
@@ -96,6 +115,7 @@ pub(crate) fn doctor(
     let mut failures = commands.failures();
     failures.extend(recovery_key.as_ref().and_then(recovery_key_status::finding));
     failures.extend(audit_outbox::finding(&owing));
+    failures.extend(unfinished_finding(&unfinished));
     let code = if counts.as_ref().is_some_and(Counts::risen) || !failures.is_empty() {
         EXIT_FAILURE
     } else {
@@ -108,6 +128,7 @@ pub(crate) fn doctor(
             "commands": commands.json(),
             "recovery_key": recovery_key.as_ref().map(recovery_key_status::name),
             "acts_owed_audit_entry": owing,
+            "files_with_unfinished_entry": unfinished,
         })
         .to_string()
     } else {
@@ -123,6 +144,19 @@ pub(crate) fn doctor(
         EXIT_OK => code,
         other => other,
     }
+}
+
+/// What `doctor` says of the audit log's `files` that end in an unfinished
+/// entry none notes yet; none when there are none.
+fn unfinished_finding(files: &[String]) -> Option<String> {
+    (!files.is_empty()).then(|| {
+        format!(
+            "the audit log ends in an unfinished entry in {}; the next command that appends an \
+             audit entry, such as `parinn counter ack`, continues the log in a new file, and \
+             notes and counts it there",
+            files.join(", ")
+        )
+    })
 }
 
 /// What `doctor` says of the counters: each in `risen`, which rose since
@@ -425,12 +459,12 @@ pub(crate) fn status(
     if let Some(store) = store.as_mut() {
         count_untaken_bindings(ctx, &home, store);
     }
-    let counted = match home_counts("status", &home, &acts, stderr) {
+    let audited = match home_counts("status", &home, &acts, stderr) {
         Ok(c) => c,
         Err(code) => return code,
     };
     let refused = segments.as_ref().is_some_and(|s| !s.unsupported.is_empty());
-    let mut status = status_of(&home, counted, &in_force);
+    let mut status = status_of(&home, audited, &in_force);
     status.recovery_key = recovery_key;
     status.schema_version = segments.as_ref().map(|s| s.schema_version);
     status.segments = segments;
@@ -458,7 +492,7 @@ pub(crate) fn status(
 /// The status of `home`, given its audit log's counts.
 pub(crate) fn status_of(
     home: &Home,
-    counted: Option<(Counts, u64)>,
+    audited: Option<Audited>,
     in_force: &settings::InForce,
 ) -> Status {
     let (store, audit) = (home.store(), home.audit());
@@ -489,7 +523,10 @@ pub(crate) fn status_of(
         sources: None,
         bindings: None,
     };
-    if let Some((counts, entries)) = counted {
+    if let Some(Audited {
+        counts, entries, ..
+    }) = audited
+    {
         let bytes = fs::metadata(&store).ok().map(|m| m.len());
         status.store = Some((store.display().to_string(), bytes));
         status.audit = Some((audit.display().to_string(), entries));

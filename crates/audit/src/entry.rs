@@ -3,12 +3,16 @@
 //! encoding of its fields (§8.3); its hash is SHA-256 over the encoding
 //! of every field but the hash, the previous entry's hash among them.
 
+mod detail;
+
 use record::canonical;
 use record::digest::Digest;
 use record::id::Address;
 use serde_json::{Map, Value, json};
 
 use crate::AuditError;
+use crate::log;
+use detail::{act_of, fixed, purged, shown};
 
 /// The fields of an entry, the hash included; `counter` only on an
 /// entry that feeds one, `act` only on one that notes a principal act or
@@ -106,6 +110,10 @@ pub enum Counter {
     PathOutsideAllowedRoots,
     /// A structured log line could not be written (ENG-05, I6).
     LogLineDropped,
+    /// An append to the audit log was cut short, by a crash or a full
+    /// disk: the log keeps what was written of the entry and continues in
+    /// its next file (OPS-02, I6).
+    AuditEntryUnfinished,
     /// An ingest was refused while the principal's configuration or the
     /// repository configuration failed, so the redaction patterns it
     /// needs were unknown; the transcript stays for a later ingest
@@ -397,6 +405,7 @@ impl Counter {
             Self::HookInputTooDeep => "hook_input_too_deep",
             Self::PathOutsideAllowedRoots => "path_outside_allowed_roots",
             Self::LogLineDropped => "log_line_dropped",
+            Self::AuditEntryUnfinished => "audit_entry_unfinished",
             Self::IngestRefusedSettingsInvalid => "ingest_refused_settings_invalid",
             Self::EventsUnparsed => "events_unparsed",
             Self::FormatDrift => "format_drift",
@@ -476,6 +485,37 @@ impl Counter {
             Self::ResultReceiptOtherTree => "result_receipt_other_tree",
             Self::ResultReceiptRecordUnread => "result_receipt_record_unread",
         }
+    }
+}
+
+/// What a file of the audit log keeps of an entry whose append was cut
+/// short: every byte after its last line break, which no entry holds
+/// (OPS-02).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UnfinishedEntry {
+    /// The number of the file.
+    pub file: u32,
+    /// How many bytes it keeps, and their SHA-256.
+    pub length: u64,
+    pub hash: Digest,
+}
+
+impl UnfinishedEntry {
+    /// The unfinished entry `bytes` at the end of file `file`; none when
+    /// the file ends in a line break or is empty.
+    #[must_use]
+    pub fn of(file: u32, bytes: &[u8]) -> Option<Self> {
+        (!bytes.is_empty()).then(|| Self {
+            file,
+            length: bytes.len() as u64,
+            hash: Digest::of(&[bytes]),
+        })
+    }
+
+    /// The name of the file that keeps it.
+    #[must_use]
+    pub fn file_name(&self) -> String {
+        log::name(self.file)
     }
 }
 
@@ -564,6 +604,10 @@ pub enum Occurrence<'a> {
         selected: Option<&'a str>,
         counter: Option<Counter>,
     },
+    /// The log continued after the unfinished `entries`, oldest first,
+    /// which it keeps as they are (OPS-02). The detail gives each one's
+    /// file, length and hash, never its bytes.
+    UnfinishedEntries { entries: &'a [UnfinishedEntry] },
 }
 
 impl Occurrence<'_> {
@@ -600,34 +644,6 @@ const BACKUP_RESTORE: (&str, &str) = ("backup restore", "backup restore started 
 /// The kind of an entry noting a purge.
 pub const PURGE: &str = "purge";
 
-/// What chose a purge's ranges, as an entry says it: never text a
-/// selector cannot spell.
-fn selecting(scope: &str) -> String {
-    let plain = !scope.is_empty()
-        && scope.len() <= 220
-        && scope
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || " _.:*-/+".contains(c));
-    let scope = if plain {
-        scope
-    } else {
-        "a scope no selector spells"
-    };
-
-    format!(", selected by {scope}")
-}
-
-/// The detail of a purge's entry: the range `scope`, erased for `reason`
-/// by what stands behind it, and what `selected` it.
-fn purged(scope: &str, reason: &str, (by, behind): (&str, &str), selected: Option<&str>) -> String {
-    format!(
-        "purge of {} ({reason}) by {by} {}{}",
-        shown(scope),
-        shown(behind),
-        selected.map(selecting).unwrap_or_default()
-    )
-}
-
 /// Whether a backup entry holds `path` as it is: a line of at most 4096
 /// bytes. An entry shows a fixed phrase in place of any other, which
 /// names no backup a person could find.
@@ -651,6 +667,31 @@ fn backup_fields(
     (BACKUP, None, operation, format!("{said}{shown}"))
 }
 
+/// The kind, the counter, the operation and the detail of an entry that
+/// notes the unfinished `entries` before it.
+fn unfinished_fields(
+    entries: &[UnfinishedEntry],
+) -> (&'static str, Option<&'static str>, &'static str, String) {
+    let kept: Vec<String> = entries
+        .iter()
+        .map(|e| {
+            format!(
+                "{} keeps {} bytes of an unfinished entry, SHA-256 {}",
+                e.file_name(),
+                e.length,
+                e.hash.to_hex()
+            )
+        })
+        .collect();
+
+    (
+        Kind::Failed.as_str(),
+        Some(Counter::AuditEntryUnfinished.as_str()),
+        "audit log",
+        kept.join("; "),
+    )
+}
+
 /// The kind, no counter, the operation and the detail of an entry that
 /// notes a principal act.
 fn act_fields<'a>(
@@ -663,46 +704,6 @@ fn act_fields<'a>(
         fixed(operation),
         fixed(detail).to_owned(),
     )
-}
-
-/// `key` as an entry may hold it: as it is when it holds only the
-/// characters a settings key or a provenance class can, else a fixed
-/// phrase. The audit log owns this filter, so it trusts no caller to
-/// have checked the key (T5).
-fn shown(key: &str) -> &str {
-    let plain = !key.is_empty()
-        && key.len() <= 160
-        && key
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || "_.:*-".contains(c));
-    if plain {
-        key
-    } else {
-        "a key no settings key spells"
-    }
-}
-
-/// The act `text` names, in the one form an entry writes an address in.
-fn act_of(text: &str) -> Option<Address> {
-    let (act, _) = Address::parse(text).ok()?;
-
-    (act.to_string() == text).then_some(act)
-}
-
-/// `text` as it is when it can be one ParleyInn ships for a principal act,
-/// else a fixed phrase: letters, spaces and hyphens, as an operation and
-/// what an act did are written.
-fn fixed(text: &str) -> &str {
-    let plain = !text.is_empty()
-        && text.len() <= 80
-        && text
-            .chars()
-            .all(|c| c.is_ascii_lowercase() || " -".contains(c));
-    if plain {
-        text
-    } else {
-        "a text no principal act is noted with"
-    }
 }
 
 /// One entry of the audit log.
@@ -796,6 +797,7 @@ impl Entry {
                 "purge",
                 purged(scope, reason, (by, behind), selected),
             ),
+            Occurrence::UnfinishedEntries { entries } => unfinished_fields(entries),
         };
         let mut entry = Self {
             number,
@@ -811,6 +813,21 @@ impl Entry {
         entry.hash = entry.digest()?;
 
         Ok(entry)
+    }
+
+    /// Whether it is the entry that notes unfinished entries (OPS-02).
+    #[must_use]
+    pub fn notes_unfinished(&self) -> bool {
+        self.counter.as_deref() == Some(Counter::AuditEntryUnfinished.as_str())
+    }
+
+    /// Whether it notes the unfinished `entries`, all of them and as the
+    /// log keeps them.
+    #[must_use]
+    pub fn notes(&self, entries: &[UnfinishedEntry]) -> bool {
+        let note = Occurrence::UnfinishedEntries { entries };
+
+        Self::next(&note, self.number, self.time, self.prev_hash).is_ok_and(|e| e == *self)
     }
 
     /// The path of the backup this entry records a start at: the

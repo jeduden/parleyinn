@@ -5,6 +5,12 @@
 //! one before. Appends take the directory's `lock` file, waiting for it
 //! with a deadline (ENG-03), so processes appending at once each
 //! chain to the entry before.
+//!
+//! An entry is in the log once its line break is. What an append cut
+//! short leaves after a file's last line break is an unfinished entry:
+//! no written byte is ever changed or removed, so it stays, the log
+//! continues in its next file, and the first entry there notes its
+//! length and hash.
 
 use std::fs::{self, File, TryLockError};
 use std::io::{self, Read as _, Write as _};
@@ -14,7 +20,7 @@ use std::time::Duration;
 use record::digest::Digest;
 
 use crate::AuditError;
-use crate::entry::{Entry, Occurrence};
+use crate::entry::{Entry, Occurrence, UnfinishedEntry};
 
 /// The size at which a file rotates: the entry after it starts the
 /// next file.
@@ -23,6 +29,9 @@ pub const ROTATE_AT: u64 = 1 << 20;
 /// What starts and ends a file's name around its number.
 const PREFIX: &str = "audit-";
 const SUFFIX: &str = ".jsonl";
+
+/// Why a file that holds nothing breaks the log anywhere but at its end.
+const EMPTY: &str = "empty but not the last file";
 
 /// The file appends lock.
 const LOCK: &str = "lock";
@@ -38,6 +47,45 @@ const LOCK_PAUSE: Duration = Duration::from_millis(1);
 pub struct Checked {
     pub files: usize,
     pub entries: u64,
+}
+
+/// What the log holds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Contents {
+    pub files: usize,
+    /// Every entry, in order.
+    pub entries: Vec<Entry>,
+    /// The unfinished entries at the log's end, oldest first, that no
+    /// entry notes yet: the next one appended does.
+    pub unfinished: Vec<UnfinishedEntry>,
+}
+
+/// What one file of the log holds.
+struct Text {
+    /// Its whole lines.
+    whole: String,
+    /// The bytes after its last line break.
+    rest: Vec<u8>,
+}
+
+impl Text {
+    fn is_empty(&self) -> bool {
+        self.whole.is_empty() && self.rest.is_empty()
+    }
+}
+
+/// Where the next entry goes.
+struct Tail {
+    /// The number of its file.
+    file: u32,
+    /// The entry it chains to.
+    last: Option<Entry>,
+    /// The unfinished entries after `last`, oldest first.
+    unfinished: Vec<UnfinishedEntry>,
+    /// The files from the one `last` is in up to `file`, which must be on
+    /// disk before `file` is: a power cut that shortened one would break
+    /// the chain for good.
+    before: Vec<u32>,
 }
 
 /// How far the log reached at one moment, each file's number and length:
@@ -77,8 +125,8 @@ impl Log {
     /// # Errors
     ///
     /// Fails when the lock stays held past its deadline, when a file
-    /// cannot be read or written, or when the last entry is torn or
-    /// does not parse, so nothing could chain to it.
+    /// cannot be read or written, or when the last line does not parse,
+    /// so nothing could chain to it.
     pub fn append(&self, occurrence: &Occurrence, time: u64) -> Result<Entry, AuditError> {
         owner_only_dir()
             .create(&self.dir)
@@ -105,30 +153,56 @@ impl Log {
             .map_err(failed(&self.dir))?;
         let lock = self.lock()?;
         let new = Entry::next(occurrence, 1, time, Digest::ZERO)?;
-        let path = match self.holding(&new)? {
-            Some(path) => path,
+        let n = match self.holding(&new)? {
+            Some(n) => n,
             None => self.add(occurrence, time)?.1,
         };
-        // Opened to write, as a flush needs on every platform.
-        File::options()
-            .append(true)
-            .open(&path)
-            .and_then(|file| file.sync_all())
-            .map_err(failed(&path))?;
-        // A directory opens for reading on Unix, and syncs; elsewhere
-        // the file alone is what the platform offers.
-        #[cfg(unix)]
-        File::open(&self.dir)
-            .and_then(|dir| dir.sync_all())
-            .map_err(failed(&self.dir))?;
+        self.flush(n)?;
+        self.flush_dir()?;
         drop(lock);
 
         Ok(())
     }
 
+    /// Returns once file `n` is on disk.
+    fn flush(&self, n: u32) -> Result<(), AuditError> {
+        let path = self.file(n);
+
+        // Opened to write, as a flush needs on every platform.
+        File::options()
+            .append(true)
+            .open(&path)
+            .and_then(|file| file.sync_all())
+            .map_err(failed(&path))
+    }
+
+    /// Returns once the `files` and the log's directory are on disk.
+    fn flush_all(&self, files: &[u32]) -> Result<(), AuditError> {
+        files.iter().try_for_each(|&n| self.flush(n))?;
+
+        self.flush_dir()
+    }
+
+    /// Returns once the log's directory is on disk. A directory opens
+    /// for reading on Unix, and syncs; elsewhere the files alone are what
+    /// the platform offers.
+    #[cfg_attr(
+        not(unix),
+        expect(clippy::unnecessary_wraps, reason = "only Unix syncs a directory")
+    )]
+    fn flush_dir(&self) -> Result<(), AuditError> {
+        #[cfg(unix)]
+        File::open(&self.dir)
+            .and_then(|dir| dir.sync_all())
+            .map_err(failed(&self.dir))?;
+
+        Ok(())
+    }
+
     /// The file that holds an entry of the act `new` notes saying what
-    /// `new` says, if one does. Only a line that names the act is parsed.
-    fn holding(&self, new: &Entry) -> Result<Option<PathBuf>, AuditError> {
+    /// `new` says, if one does. Only a whole line that names the act is
+    /// parsed: an unfinished entry is not in the log.
+    fn holding(&self, new: &Entry) -> Result<Option<u32>, AuditError> {
         let Some(act) = new.act.map(|act| act.to_string()) else {
             return Ok(None);
         };
@@ -140,8 +214,8 @@ impl Log {
                 })
         };
         for n in self.numbers()?.into_iter().rev() {
-            if self.read(n)?.lines().any(same) {
-                return Ok(Some(self.file(n)));
+            if self.read(n)?.whole.split_terminator('\n').any(same) {
+                return Ok(Some(n));
             }
         }
 
@@ -149,26 +223,48 @@ impl Log {
     }
 
     /// Adds the entry reporting `occurrence` after the last one, the lock
-    /// held, and returns it with its file.
-    fn add(&self, occurrence: &Occurrence, time: u64) -> Result<(Entry, PathBuf), AuditError> {
-        let (n, last) = self.tail()?;
-        let (number, prev) = last.map_or((1, Digest::ZERO), |e| (e.number + 1, e.hash));
-        let entry = Entry::next(occurrence, number, time, prev)?;
-        let line = format!("{}\n", entry.line()?);
-        let path = self.file(n);
-        let mut options = fs::OpenOptions::new();
-        options.append(true).create(true);
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-        options
-            .open(&path)
-            .and_then(|mut file| file.write_all(line.as_bytes()))
-            .map_err(failed(&path))?;
-
-        Ok((entry, path))
+    /// held, and returns it with its file's number. Where an append was cut
+    /// short, the entry that notes it comes first, in the same write.
+    fn add(&self, occurrence: &Occurrence, time: u64) -> Result<(Entry, u32), AuditError> {
+        self.add_after(occurrence, time, |before| self.flush_all(before))
     }
 
-    /// How far the log reaches now, at a whole entry: appends wait while
+    /// [`add`](Self::add), where `flush` returns once the files it is
+    /// given are on disk: it is called before the first write to a new
+    /// file, and nothing is written when it fails.
+    fn add_after(
+        &self,
+        occurrence: &Occurrence,
+        time: u64,
+        flush: impl FnOnce(&[u32]) -> Result<(), AuditError>,
+    ) -> Result<(Entry, u32), AuditError> {
+        let mut tail = self.tail()?;
+        let mut lines = String::new();
+        if !tail.unfinished.is_empty() {
+            let note = Occurrence::UnfinishedEntries {
+                entries: &tail.unfinished,
+            };
+            let note = chained(&note, tail.last.as_ref(), time)?;
+            lines.push_str(&format!("{}\n", note.line()?));
+            tail.last = Some(note);
+        }
+        let entry = chained(occurrence, tail.last.as_ref(), time)?;
+        lines.push_str(&format!("{}\n", entry.line()?));
+        if !tail.before.is_empty() {
+            flush(&tail.before)?;
+        }
+        let path = self.file(tail.file);
+        owner_only_file()
+            .append(true)
+            .create(true)
+            .open(&path)
+            .and_then(|mut file| file.write_all(lines.as_bytes()))
+            .map_err(failed(&path))?;
+
+        Ok((entry, tail.file))
+    }
+
+    /// How far the log reaches now, between two appends: they wait while
     /// its files' lengths are taken. Nothing is made where there is no
     /// log yet.
     ///
@@ -223,79 +319,116 @@ impl Log {
     }
 
     /// Every entry of the log, in order, each checked against the one
-    /// before; none when the directory does not exist.
+    /// before; none when the directory does not exist. An unfinished
+    /// entry at the log's end is none of them.
     ///
     /// # Errors
     ///
-    /// Fails, naming where, at the first entry that breaks the chain,
-    /// and when a file cannot be read.
+    /// As [`contents`](Self::contents).
     pub fn entries(&self) -> Result<Vec<Entry>, AuditError> {
-        self.read_all().map(|(_, entries)| entries)
+        self.contents().map(|c| c.entries)
     }
 
-    /// Checks the whole chain, as [`entries`](Self::entries) does.
+    /// Checks the whole log, as [`contents`](Self::contents) does.
     ///
     /// # Errors
     ///
-    /// As [`entries`](Self::entries).
+    /// As [`contents`](Self::contents), and when the log ends in an
+    /// unfinished entry.
     pub fn verify(&self) -> Result<Checked, AuditError> {
-        let (files, entries) = self.read_all()?;
+        let contents = self.contents()?;
+        if let Some(e) = contents.unfinished.first() {
+            let why = "ends in an unfinished entry, which the next audit entry notes";
+            return Err(broken(e.file, 0, why));
+        }
 
         Ok(Checked {
-            files,
-            entries: entries.len() as u64,
+            files: contents.files,
+            entries: contents.entries.len() as u64,
         })
     }
 
-    /// The number of files and every entry in them.
-    fn read_all(&self) -> Result<(usize, Vec<Entry>), AuditError> {
+    /// What the log holds: every entry, each checked against the one
+    /// before and against the unfinished entries it must note, and the
+    /// unfinished ones none notes yet. No append waits, unless the log
+    /// seems to end in an unfinished entry: it is then read again between
+    /// two appends, as one still being written looks the same.
+    ///
+    /// # Errors
+    ///
+    /// Fails, naming where, at the first line that breaks the chain or
+    /// does not note what it must, when a file cannot be read, and when
+    /// the lock stays held past its deadline.
+    pub fn contents(&self) -> Result<Contents, AuditError> {
+        let contents = self.read_all()?;
+        // A copy of the log has no lock file, and no append.
+        if contents.unfinished.is_empty() || !self.dir.join(LOCK).exists() {
+            return Ok(contents);
+        }
+        let lock = self.lock()?;
+        let contents = self.read_all();
+        drop(lock);
+
+        contents
+    }
+
+    /// [`contents`](Self::contents), as the files are now.
+    fn read_all(&self) -> Result<Contents, AuditError> {
         let numbers = self.numbers()?;
         let mut entries = Vec::new();
+        let mut unfinished = Vec::new();
         for (i, &n) in numbers.iter().enumerate() {
             let text = self.read(n)?;
             if text.is_empty() && i + 1 < numbers.len() {
-                return Err(broken(n, 0, "empty but not the last file"));
+                return Err(broken(n, 0, EMPTY));
             }
-            for (line, e) in parse_lines(n, &text)? {
-                let (number, prev) = entries
-                    .last()
-                    .map_or((1, Digest::ZERO), |e: &Entry| (e.number + 1, e.hash));
-                if e.number != number {
-                    return Err(broken(n, line, "entry number out of order"));
-                }
-                if e.prev_hash != prev {
-                    return Err(broken(n, line, "previous hash is not the entry before"));
-                }
+            for (line, e) in parse_lines(n, &text.whole)? {
+                follows(&e, entries.last(), &unfinished).map_err(|why| broken(n, line, why))?;
+                unfinished.clear();
                 entries.push(e);
             }
+            unfinished.extend(UnfinishedEntry::of(n, &text.rest));
         }
 
-        Ok((numbers.len(), entries))
+        Ok(Contents {
+            files: numbers.len(),
+            entries,
+            unfinished,
+        })
     }
 
-    /// The file the next entry goes to, and the entry it chains to.
-    fn tail(&self) -> Result<(u32, Option<Entry>), AuditError> {
-        let Some(&n) = self.numbers()?.last() else {
-            return Ok((1, None));
+    /// Where the next entry goes: the last file, or the one after it when
+    /// that is full or ends in an unfinished entry. Files are read back
+    /// from the last to the one that holds the last whole entry.
+    fn tail(&self) -> Result<Tail, AuditError> {
+        let numbers = self.numbers()?;
+        let newest = numbers.last().copied();
+        let mut tail = Tail {
+            file: newest.unwrap_or(1),
+            last: None,
+            unfinished: Vec::new(),
+            before: Vec::new(),
         };
-        let text = self.read(n)?;
-        if text.is_empty() {
-            // A file made just before a crash: the entry goes into it,
-            // chained to the last one of the file before.
-            let before = match n.checked_sub(1).filter(|b| *b > 0) {
-                Some(b) => last_entry(b, &self.read(b)?)?,
-                None => None,
-            };
-            return Ok((n, before));
+        for &n in numbers.iter().rev() {
+            let text = self.read(n)?;
+            if Some(n) != newest && text.is_empty() {
+                return Err(broken(n, 0, EMPTY));
+            }
+            if Some(n) == newest && !(text.rest.is_empty() && has_room(&text.whole)) {
+                tail.file = n + 1;
+            }
+            if n < tail.file {
+                tail.before.push(n);
+            }
+            tail.unfinished.extend(UnfinishedEntry::of(n, &text.rest));
+            tail.last = last_entry(n, &text.whole)?;
+            if tail.last.is_some() {
+                break;
+            }
         }
-        let last = last_entry(n, &text)?;
-        let next = if text.len() as u64 >= ROTATE_AT {
-            n + 1
-        } else {
-            n
-        };
+        tail.unfinished.reverse();
 
-        Ok((next, last))
+        Ok(tail)
     }
 
     /// The numbers of the log's files, ascending, which must run from
@@ -320,10 +453,15 @@ impl Log {
         Ok(numbers)
     }
 
-    /// The text of file `n`.
-    fn read(&self, n: u32) -> Result<String, AuditError> {
+    /// What file `n` holds.
+    fn read(&self, n: u32) -> Result<Text, AuditError> {
         let path = self.file(n);
-        fs::read_to_string(&path).map_err(failed(&path))
+        let mut whole = fs::read(&path).map_err(failed(&path))?;
+        let ended = whole.iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1);
+        let rest = whole.split_off(ended);
+        let whole = String::from_utf8(whole).map_err(|_| broken(n, 0, "not UTF-8"))?;
+
+        Ok(Text { whole, rest })
     }
 
     /// Takes the lock, trying until its deadline.
@@ -361,7 +499,7 @@ fn held_elsewhere(e: TryLockError) -> io::Result<bool> {
 }
 
 /// The name of file `n`.
-fn name(n: u32) -> String {
+pub(crate) fn name(n: u32) -> String {
     format!("{PREFIX}{n:06}{SUFFIX}")
 }
 
@@ -375,15 +513,54 @@ fn file_number(name: &str) -> Option<u32> {
         .filter(|n| *n > 0)
 }
 
-/// Each line of file `n`'s `text` with its number, from 1, and the
-/// entry it holds; a last line with no line break is torn.
+/// Whether a file that holds the whole lines `text` takes another entry.
+fn has_room(text: &str) -> bool {
+    (text.len() as u64) < ROTATE_AT
+}
+
+/// The entry reporting `occurrence` at `time` that comes after `last`, or
+/// first.
+fn chained(occurrence: &Occurrence, last: Option<&Entry>, time: u64) -> Result<Entry, AuditError> {
+    let (number, prev) = following(last);
+
+    Entry::next(occurrence, number, time, prev)
+}
+
+/// The number and the previous hash of the entry after `last`.
+fn following(last: Option<&Entry>) -> (u64, Digest) {
+    last.map_or((1, Digest::ZERO), |e| (e.number + 1, e.hash))
+}
+
+/// Checks that `e` comes after `last` and notes the `unfinished` entries
+/// between them, or none where there is none; else why not.
+fn follows(
+    e: &Entry,
+    last: Option<&Entry>,
+    unfinished: &[UnfinishedEntry],
+) -> Result<(), &'static str> {
+    let (number, prev) = following(last);
+    if e.number != number {
+        return Err("entry number out of order");
+    }
+    if e.prev_hash != prev {
+        return Err("previous hash is not the entry before");
+    }
+    if unfinished.is_empty() && e.notes_unfinished() {
+        return Err("notes an unfinished entry the log does not keep");
+    }
+    if !unfinished.is_empty() && !e.notes(unfinished) {
+        return Err("does not note the unfinished entry before it");
+    }
+
+    Ok(())
+}
+
+/// Each of file `n`'s whole lines `text` with its number, from 1, and the
+/// entry it holds.
 fn parse_lines(n: u32, text: &str) -> Result<Vec<(usize, Entry)>, AuditError> {
     (1..)
-        .zip(text.split_inclusive('\n'))
-        .map(|(line, piece)| {
-            let whole = piece
-                .strip_suffix('\n')
-                .ok_or_else(|| broken(n, line, "torn entry"))?;
+        .zip(text.split_terminator('\n'))
+        .map(|(line, whole)| {
             Entry::parse(whole)
                 .map(|e| (line, e))
                 .map_err(|why| broken(n, line, why))
@@ -391,18 +568,11 @@ fn parse_lines(n: u32, text: &str) -> Result<Vec<(usize, Entry)>, AuditError> {
         .collect()
 }
 
-/// The last entry of file `n`'s `text`.
+/// The last entry of file `n`'s whole lines `text`.
 fn last_entry(n: u32, text: &str) -> Result<Option<Entry>, AuditError> {
-    let lines = text.split_inclusive('\n').count();
-
-    text.split_inclusive('\n')
+    text.split_terminator('\n')
         .next_back()
-        .map(|piece| {
-            let whole = piece
-                .strip_suffix('\n')
-                .ok_or_else(|| broken(n, lines, "torn entry"))?;
-            Entry::parse(whole).map_err(|why| broken(n, lines, why))
-        })
+        .map(|whole| Entry::parse(whole).map_err(|why| broken(n, text.matches('\n').count(), why)))
         .transpose()
 }
 
