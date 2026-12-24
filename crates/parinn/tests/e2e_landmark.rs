@@ -2,8 +2,10 @@
 //! by its MCP server, its transcripts holding user turns, a compaction,
 //! a subagent run in the foreground and one in the background with an
 //! interim background-end line, and the foreground one continued, with
-//! an interim line of its own. It guards what `@LMK-01` asks while
-//! that scenario waits for `parinn run join`.
+//! an interim line of its own. The lines' timestamps run backwards, so
+//! whatever ordered anything by them would end the wrong spans. It
+//! guards what `@LMK-01` asks while that scenario waits for `parinn run
+//! join`.
 
 #![allow(
     clippy::unwrap_used,
