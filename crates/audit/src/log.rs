@@ -109,11 +109,18 @@ impl Log {
             Some(path) => path,
             None => self.add(occurrence, time)?.1,
         };
-        for flushed in [&path, &self.dir] {
-            File::open(flushed)
-                .and_then(|file| file.sync_all())
-                .map_err(failed(flushed))?;
-        }
+        // Opened to write, as a flush needs on every platform.
+        File::options()
+            .append(true)
+            .open(&path)
+            .and_then(|file| file.sync_all())
+            .map_err(failed(&path))?;
+        // A directory opens for reading on Unix, and syncs; elsewhere
+        // the file alone is what the platform offers.
+        #[cfg(unix)]
+        File::open(&self.dir)
+            .and_then(|dir| dir.sync_all())
+            .map_err(failed(&self.dir))?;
         drop(lock);
 
         Ok(())
