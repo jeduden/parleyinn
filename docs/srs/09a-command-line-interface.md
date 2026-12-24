@@ -36,8 +36,9 @@ summary: >-
   with the envelope and limits of `event_search` and `event_expand`, a search's
   scope selected on every search: a run, a room, every one of the principal's
   rooms, or a foreign room named in the call (VIEW-09)
-- `parinn landmark list`: The principal's list of each run's spans (LMK-01)
-  and landmarks, with the envelope and limits of `landmark_list`
+- `parinn landmark list`: The principal's list of the spans of each run this
+  node recorded (LMK-01) and landmarks, with the envelope and limits of
+  `landmark_list`
 - `parinn pin add|edit|unpin|list`, `parinn list-removal make <room> <pin>`: Pin
   management: add a pin, edit a pin (a new pin version, which keeps its own
   author; only the pin's author, its first version's, edits it, or for a

@@ -9,7 +9,7 @@ Feature: Landmarks (LMK)
   # continued run's reopening and its interim line, but not the room, and
   # unit tests in the ingest and parinn crates the other steps.
   @LMK-01 @P0 @I2 @I5 @I6 @I10 @pending
-  Scenario: spans start at every turn, compaction, subagent start or end, and change of writer
+  Scenario: a run is split into spans at every turn, compaction, subagent start or end, new transcript generation, run end and change of writer
     Given an isolated ParleyInn home
     And an agent run with a Claude Code transcript "turns-compaction-subagent"
     And "turns-compaction-subagent" contains an isMeta "user" line and a "user" line of command output
@@ -21,12 +21,14 @@ Feature: Landmarks (LMK)
     And a fourth subagent that "turns-compaction-subagent" and the run of another subagent each continue, the background-end line naming each continuing call following
     And a fifth subagent, run in the background, and a subagent of its own that "turns-compaction-subagent" then continues and that is in the middle of a turn when the harness session ends
     And a sixth subagent whose agent id contains a space
+    And a seventh subagent whose transcript gains a line that itself starts no span once its run end is recorded, and an eighth whose transcript is rewritten while it runs, the first line that differs itself starting none
     And another tool's result of "turns-compaction-subagent" names the agent id of the background subagent
     And the store refuses the first run end the MCP server records, and holds one that does not read
     And the run is served by its harness session's MCP server, and its harness session then ends
     When the person runs "parinn landmark list --json"
     Then a new span starts at each turn of typed input or of a run's tool call, each compaction, each subagent start and end, and where the run's events move to its seat's writer in "L1"
     And a typed line the record does not classify "user", and each subagent's delegated task, starts a span named "turn", never "user_turn", and the message continuing the foreground subagent, although it follows its run's end, one named "tool_turn"
+    And the seventh subagent's later line starts a span named "after_run_end", and the eighth's first line that differs one named "transcript_generation"
     And neither the isMeta line nor the command output starts a span
     And the other tool's result starts no span and ends no subagent's run
     And no span contains events of two writers

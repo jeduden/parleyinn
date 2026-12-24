@@ -339,7 +339,7 @@ or two calls each reported or started the run and none continued it, none MAY; a
 run end recorded before stands, and each report still starts a span.
 `parinn landmark list` MUST show the spans of every run recorded under this
 node's device key or one it replaced (REC-24), each run's id sanitized (LMK-03),
-how many quarantined events each span contains, its run then only as
+how many quarantined events each span contains, and where any, its run only as
 `<field:HASH8>` (SEC-12), and how many transcript lines a purge erased.
 Span boundaries MUST be a deterministic function of the record: a purged line
 starts none, and no quarantine MAY move one.
