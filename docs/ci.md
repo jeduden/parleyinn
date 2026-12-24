@@ -141,10 +141,10 @@ is short, because a finding found late costs a whole round.
   them, and applies the rulings. Its job summary says which run it reused, or
   why its agents ran. No agent is told what a comment says. A comment made while
   a review runs waits for it; of several, the newest one's review runs.
-- `ruling: <handle> accepted|rejected — <reason>`, a code owner's unedited
-  comment, settles the finding whose handle the posted review shows in brackets
-  (ENG-37): `accepted` lets it stand, `rejected` says it is wrong. The finding
-  is a nit while the comment stands. The job summary counts those ignored.
+- `ruling: <handle> accepted|rejected — <reason>`, unedited and posted by a code
+  owner through no app, settles the finding whose handle the review shows in
+  brackets (ENG-37): `accepted` lets it stand, `rejected` calls it wrong. It is
+  a nit while the comment stands. The job summary counts those ignored.
 - Every review writes a token-usage report (ENG-46), `review/usage/report.html`
   and its data, `usage.json`, from the run logs, and the workflow keeps both
   for 90 days as the `review-usage-<N>` artifact once the token scrub passed.
