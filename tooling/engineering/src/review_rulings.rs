@@ -1,8 +1,8 @@
 //! ENG-37: a stakeholder ruling settles a finding a reviewing agent
 //! raised, and nothing else. The check runs `review-run` three times on
 //! a blocking finding whose file does not change, so it is stalled, then
-//! once more with a ruling on each finding: it must approve, each finding
-//! a settled nit and none stalled. `review-run previous settle` must come
+//! once more with a ruling on each finding: it must approve, each settled
+//! finding a nit and none stalled. `review-run previous settle` must come
 //! to the same from the review outcome the third review kept as raised,
 //! with no agent run. A ruling on what a review says of itself, an agent
 //! that did not run, must settle nothing. And the review job must hand
@@ -163,7 +163,7 @@ fn settled_problems(what: &str, outcome: &ReviewOutcome) -> Vec<String> {
         .iter()
         .all(|f| f.severity != BLOCKING && f.body.contains("] settled, "))
     {
-        problems.push(format!("{what} does not list a ruled finding as settled"));
+        problems.push(format!("{what} does not list a settled finding as a nit"));
     }
 
     problems
@@ -202,7 +202,7 @@ fn own_outcome_problems(outcome: &ReviewOutcome) -> Vec<String> {
         return Vec::new();
     }
 
-    vec!["a ruling settled an agent that did not run, which no reviewing agent raised".to_owned()]
+    vec!["a ruling settled the finding on an agent that did not run, which no reviewing agent raised".to_owned()]
 }
 
 /// What is wrong with the review job's text `job`, the scripts its steps
@@ -229,7 +229,7 @@ pub fn wiring_problems(job: &str) -> Vec<String> {
         ),
         (
             &["review-run -- previous verdict", RULINGS, "previous settle"],
-            "a review that reuses a review outcome does not settle it by the stakeholder's rulings",
+            "a review that reuses a review outcome does not apply the stakeholder's rulings to it",
         ),
         (
             &["review-eval -- scrub", "--path review/raised.json"],

@@ -102,7 +102,7 @@ fn an_agent_that_did_not_run_must_still_block_by_its_name_whatever_was_ruled() {
         let got = of(verdict, severity, body);
         assert_eq!(got.len(), 1, "{verdict} {severity} {body}");
         assert!(
-            got[0].contains("settled an agent that did not run"),
+            got[0].contains("settled the finding on an agent that did not run"),
             "{got:?}"
         );
     }

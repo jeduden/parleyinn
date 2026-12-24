@@ -1,7 +1,7 @@
-//! The command given the stakeholder's rulings (ENG-37): a ruled finding
-//! is settled, turns the verdict and is never stalled, the review keeps
-//! its review outcome as raised, and no ruling reaches what the review
-//! says of itself.
+//! The command given the stakeholder's rulings (ENG-37): a ruling settles
+//! its finding, which is never stalled and no longer withholds approval,
+//! the review keeps its review outcome as raised, and no ruling reaches
+//! what the review says of itself.
 
 use super::*;
 use crate::rulings::RAISED;

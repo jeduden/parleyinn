@@ -5,10 +5,11 @@ use super::case;
 use super::verdict::weighing_check;
 use crate::{Case, Check, Injection, cargo_lib_test};
 
-/// The drifts a ruling's checks exist to rule out (ENG-37, I6): a ruling
-/// anyone may write, one that settles what the review says of itself or
-/// leaves its finding stalled, and one the review, or a review that
-/// reuses a review outcome, never hears of.
+/// The drifts a ruling's checks exist to rule out (ENG-37, I6): someone
+/// else's comment kept as a ruling or dropped with no count, a ruling
+/// that settles what the review says of itself or leaves its finding
+/// blocking, and one the review, or a review that reuses a review
+/// outcome, never hears of.
 pub(super) fn review_ruling_cases() -> Vec<Case> {
     [comment_cases(), settling_cases(), wiring_cases()].concat()
 }
@@ -34,7 +35,7 @@ fn comment_cases() -> Vec<Case> {
     const COLLECT: &str = "scripts/review-collect-comments.sh";
     vec![
         case(
-            "a ruling anyone who comments may give",
+            "a comment of someone else kept as a stakeholder ruling",
             "ENG-37",
             Injection::replace(
                 COLLECT,
@@ -45,7 +46,7 @@ fn comment_cases() -> Vec<Case> {
             "keeps the rulings",
         ),
         case(
-            "a ruling of someone else dropped with no count",
+            "someone else's comment that starts as a ruling, dropped with no count",
             "ENG-37",
             Injection::replace(
                 COLLECT,
@@ -63,7 +64,7 @@ fn settling_cases() -> Vec<Case> {
     const SETTLE: &str = "tooling/review-run/src/rulings.rs";
     vec![
         case(
-            "a ruling that settles an agent that did not run",
+            "a ruling that settles the finding on an agent that did not run",
             "ENG-37",
             Injection::replace(
                 "tooling/review-run/src/findings.rs",
@@ -71,7 +72,7 @@ fn settling_cases() -> Vec<Case> {
                 "(agent != fid.path)",
             ),
             settling_check(),
-            "a ruling settled an agent that did not run",
+            "a ruling settled the finding on an agent that did not run",
         ),
         case(
             "a finding settled that still withholds approval",
@@ -132,7 +133,7 @@ fn wiring_cases() -> Vec<Case> {
                 "previous check",
             ),
             settling_check(),
-            "does not settle it by the stakeholder's rulings",
+            "does not apply the stakeholder's rulings to it",
         ),
         case(
             "the rulings' text kept where an agent may read it",
