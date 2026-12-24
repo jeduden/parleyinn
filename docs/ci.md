@@ -107,12 +107,13 @@ is short, because a finding found late costs a whole round.
   the review names the files that conflict: merge main into the branch.
 - A pull request's reviews share one cost cap, ENG-38's, 5 USD counted
   over all of them: each review keeps what it spent in a
-  `review-spend-pr-<N>-a<attempt>` artifact, and the next sums every one
-  into `review-run --spent-before` (ENG-37), up to 1000 of them, so reviews run
-  side by side, cancelled or rerun never erase each other's. A run
-  starts only once its tier's cap, 0.30 USD for a specialist and 1.50
-  for a generalist, fits beside
-  what was spent and the caps of the runs in flight, else it waits. A
+  `review-spend-pr-<N>` artifact, and the next looks that name up and sums
+  every one into `review-run --spent-before` (ENG-37), up to 1000 of them,
+  so reviews run side by side, cancelled or rerun by their failed jobs never
+  erase each other's. Rerun no review by all its jobs: GitHub then deletes what
+  the workflow run kept, its spend with it. A run starts only once
+  its tier's cap, 0.30 USD for a specialist and 1.50 for a generalist, fits
+  beside what was spent and the caps of the runs in flight, else it waits. A
   generalist whose 1.50 can no longer fit starts all the same once 0.75
   is left, unless the review aborts on a mass failure, capped at what
   is left, so the pull request's cap holds whatever it costs. A run
@@ -127,10 +128,9 @@ is short, because a finding found late costs a whole round.
   that ended on an error, a usage limit or a call the model's API
   refused, holds no answer: the harness's text is kept apart from what
   the agent stated, and the finding on a generalist so ended quotes
-  it. Deleting the pull
-  request's `review-spend-pr-<N>-a*` artifacts resets its budget, and
-  `--max-cost-usd` overrides the cap. The gate decides no review that
-  left an agent out. The `review-gate` check it fails then holds the
+  it. Deleting the pull request's `review-spend-pr-<N>` artifacts resets
+  its budget, and `--max-cost-usd` overrides the cap. The gate decides no
+  review that left an agent out. The `review-gate` check it fails then holds the
   gate's error in its summary: each agent that did not run and why, and
   for one the cap kept from starting what the reviews cost, the cap and
   this reset.

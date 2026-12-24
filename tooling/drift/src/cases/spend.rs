@@ -21,6 +21,7 @@ pub(super) fn review_spend_cases() -> Vec<Case> {
         cap_cases(),
         carry_cases(),
         flight_cases(),
+        keep_cases(),
         sum_cases(),
         vec![long_lived_case()],
     ]
@@ -69,31 +70,60 @@ fn flight_cases() -> Vec<Case> {
     ]
 }
 
-/// The drifts of the sum of what each earlier review kept: a rerun's
-/// first attempt left out, by the listing or the selection, an artifact
-/// a paged listing named twice summed twice, a run behind one that
-/// cannot be looked up only warned of, a rerun's spend kept under or in
-/// place of its first attempt's, and a file of many left out.
+/// The drifts of how a review keeps what it spent for the next: under a
+/// name the next never asks for, or in place of what an earlier one kept.
+fn keep_cases() -> Vec<Case> {
+    vec![
+        case(
+            "a review's spend kept under a name of its run's attempt, which the next never asks for",
+            "ENG-37",
+            Injection::replace(
+                WORKFLOW,
+                "name: review-spend-pr-${{ steps.pull_head.outputs.number }}",
+                "name: review-spend-pr-${{ steps.pull_head.outputs.number }}-a${{ github.run_attempt }}",
+            ),
+            carry_check(),
+            "no step uploads what the pull request's reviews spent",
+        ),
+        case(
+            "a rerun's spend replacing what its first attempt kept",
+            "ENG-37",
+            Injection::replace(
+                WORKFLOW,
+                "          path: review/spend.json\n",
+                "          path: review/spend.json\n          overwrite: true\n",
+            ),
+            carry_check(),
+            "may replace what an earlier one kept",
+        ),
+    ]
+}
+
+/// The drifts of the sum of what each earlier review kept: every artifact
+/// of the repository listed to find it, another pull request's taken with
+/// it, an artifact a paged listing named twice summed twice, a run behind
+/// one that cannot be looked up only warned of, and a file of many left
+/// out.
 fn sum_cases() -> Vec<Case> {
     vec![
         case(
-            "what earlier reviews spent listed by a name with no run attempt",
+            "what earlier reviews spent looked for among every artifact of the repository",
             "ENG-37",
             Injection::replace(
                 SCRIPT,
-                "startswith(\\\"review-spend-pr-$PULL-a\\\")",
-                "startswith(\\\"review-spend-pr-$PULL\\\")",
+                "actions/artifacts?name=review-spend-pr-$PULL&per_page=100",
+                "actions/artifacts?per_page=100",
             ),
             carry_check(),
-            "never looks for the artifacts of the pull request's own name, every attempt's",
+            "a review lists every artifact of the repository",
         ),
         case(
-            "previous select --of spend taking the name with no run attempt alone",
+            "previous select --of spend taking another pull request's spend by the start of its name",
             "ENG-37",
             Injection::replace(
                 "tooling/review-run/src/previous.rs",
-                ".filter(|a| is_spend_of(&a.name, pull) && !a.expired)",
-                ".filter(|a| a.name == format!(\"{SPEND}{pull}\") && !a.expired)",
+                "        .filter(|a| a.name == wanted && !a.expired)\n        .collect();\n    named.sort_by_key(|a| a.id);\n",
+                "        .filter(|a| a.name.starts_with(&wanted) && !a.expired)\n        .collect();\n    named.sort_by_key(|a| a.id);\n",
             ),
             carry_check(),
             "not artifacts 1, 4, 5 and 6",
@@ -122,24 +152,6 @@ fn sum_cases() -> Vec<Case> {
             ),
             carry_check(),
             "goes on past a run it could not look up",
-        ),
-        case(
-            "a rerun's spend kept under its first attempt's name",
-            "ENG-37",
-            Injection::replace(WORKFLOW, "-a${{ github.run_attempt }}", ""),
-            carry_check(),
-            "no step uploads what the pull request's reviews spent",
-        ),
-        case(
-            "a rerun's spend replacing what its first attempt kept",
-            "ENG-37",
-            Injection::replace(
-                WORKFLOW,
-                "          path: review/spend.json\n",
-                "          path: review/spend.json\n          overwrite: true\n",
-            ),
-            carry_check(),
-            "may replace what an earlier one kept",
         ),
         case(
             "previous spend reading one file of many",

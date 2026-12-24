@@ -7,14 +7,16 @@
 //! and keeps what it alone spent in `review/spend.json`. The review job
 //! fetches those files with `scripts/review-spend.sh` before the Claude
 //! token is staged, summing every artifact under the pull request's own
-//! name, of any run attempt, a run of main's review workflow uploaded, an
-//! earlier attempt of its own run's included, passes the sum to
-//! `review-run`, which keeps what this review alone spent, scrubs it and
-//! uploads it for 90 days however the review ended, under a name of its
-//! run's attempt, replacing none; a run behind an artifact that cannot
-//! be looked up fails the step; `review-run previous spend` names a spend file
-//! past 1 KiB or one that does not read, never taking it for nothing
-//! spent. The runs
+//! name a run of main's review workflow uploaded, an earlier attempt of
+//! its own run's included, passes the sum to `review-run`, which keeps
+//! what this review alone spent, scrubs it and uploads it for 90 days
+//! however the review ended, under that same name, replacing none; a run
+//! behind an artifact that cannot be looked up fails the step;
+//! `review-run previous spend` names a spend file past 1 KiB or one that
+//! does not read, never taking it for nothing spent. The review asks
+//! GitHub for the artifacts of earlier ones by name alone: a listing with
+//! no name reads every artifact of the repository, a request for each
+//! hundred, and a few reviews would use up the hour's requests. The runs
 //! use the stand-in `claude` of [`review_controls`], each run costing
 //! 0.01 US dollars, and the cap `review-run` takes when none is given.
 
@@ -55,9 +57,13 @@ const UNPRICED: &str = concat!(
 const HOLD: std::time::Duration = std::time::Duration::from_millis(30);
 /// How many earlier reviews' spend a long-lived pull request has kept.
 const MANY: usize = 150;
-/// The artifact name the spend is kept under, as the upload step writes it.
-const UPLOAD_NAME: &str =
-    "name: review-spend-pr-${{ steps.pull_head.outputs.number }}-a${{ github.run_attempt }}";
+/// The upload step's line that names the artifact the spend is kept
+/// under, whole: the next review asks GitHub for exactly this name.
+const UPLOAD_NAME: &str = "name: review-spend-pr-${{ steps.pull_head.outputs.number }}";
+/// What a request for the repository's artifacts holds: a slash and an id
+/// after it ask for one artifact, [`BY_NAME`] for those of one name.
+const ARTIFACTS: &str = "/actions/artifacts";
+const BY_NAME: &str = "?name=";
 
 /// What one review held to the pull request's cap did.
 #[derive(Debug, Clone, PartialEq)]
@@ -258,11 +264,34 @@ pub fn carry_problems(checkout: &Checkout) -> Result<Vec<String>, String> {
     Ok(problems)
 }
 
+/// What is wrong with how `code`, a workflow job's text or a script, asks
+/// GitHub for artifacts: a listing that names none reads every artifact
+/// the repository holds.
+pub(crate) fn listing_problems(code: &str) -> Vec<String> {
+    let unnamed = |line: &&str| {
+        line.split(ARTIFACTS)
+            .skip(1)
+            .any(|rest| !rest.starts_with('/') && !rest.starts_with(BY_NAME))
+    };
+
+    code.lines()
+        .map(str::trim)
+        .filter(|line| !line.starts_with('#'))
+        .filter(unnamed)
+        .map(|line| {
+            format!(
+                "a review lists every artifact of the repository, where it must ask for a name \
+                 with {BY_NAME}: {line}"
+            )
+        })
+        .collect()
+}
+
 /// What is wrong with the `step` that fetches what the earlier reviews
-/// spent: it must pick by origin, read and sum the files it fetched, look
-/// for the pull request's own name, every attempt's, cut each
-/// file one byte past the size cap, say in the job summary what it
-/// carried, and fail on a run it cannot look up.
+/// spent: it must pick by origin, read and sum the files it fetched, ask
+/// for the pull request's own name, cut each file one byte past the size
+/// cap, say in the job summary what it carried, and fail on a run it
+/// cannot look up.
 fn fetch_problems(step: &str) -> Vec<String> {
     let mut problems: Vec<String> = [
         (
@@ -270,8 +299,8 @@ fn fetch_problems(step: &str) -> Vec<String> {
             "reads and sums the file of every earlier review with review-run previous spend",
         ),
         (
-            "startswith(\\\"review-spend-pr-$PULL-a\\\")",
-            "looks for the artifacts of the pull request's own name, every attempt's",
+            "actions/artifacts?name=review-spend-pr-$PULL&",
+            "asks GitHub for the artifacts of the pull request's own name",
         ),
         (
             "head -c 1025",
@@ -315,7 +344,7 @@ fn lookup_fails(step: &str) -> bool {
 /// run inlined.
 #[must_use]
 pub fn workflow_problems(job: &str) -> Vec<String> {
-    let mut problems = Vec::new();
+    let mut problems = listing_problems(job);
     let steps = steps(job);
     let at = |needle: &str| steps.iter().position(|s| s.contains(needle));
     // The command, not a comment that names it.
@@ -348,9 +377,9 @@ pub fn workflow_problems(job: &str) -> Vec<String> {
     {
         problems.push("the spend file is not scrubbed of the Claude token".to_owned());
     }
-    let upload = steps
-        .iter()
-        .find(|s| s.contains("upload-artifact") && s.contains(UPLOAD_NAME));
+    let upload = steps.iter().find(|s| {
+        s.contains("upload-artifact") && s.lines().any(|line| line.trim() == UPLOAD_NAME)
+    });
     match upload {
         None => problems.push(format!(
             "no step uploads what the pull request's reviews spent as {UPLOAD_NAME:?}"
@@ -449,11 +478,11 @@ pub fn sum_problems(sum: Sum) -> Vec<String> {
 }
 
 /// What is wrong with `previous select --of spend`: it must take every
-/// artifact of the spend's name, of any run attempt, a run of main's
-/// review workflow uploaded, two attempts of one run each, refusing and
-/// counting one from the pull request's own event, and never the
-/// findings' artifact, another pull request's or the name with no
-/// attempt; and all of a long-lived pull request's [`MANY`].
+/// artifact of the spend's name a run of main's review workflow uploaded,
+/// two attempts of one run each, refusing and counting one from the pull
+/// request's own event, and never the findings' artifact, another pull
+/// request's or one whose name goes on past the number; and all of a
+/// long-lived pull request's [`MANY`].
 #[must_use]
 pub fn selection_problems() -> Vec<String> {
     selection_problems_with(&review_run::previous::spends)
@@ -473,13 +502,13 @@ fn selection_problems_with(select: Select) -> Vec<String> {
     let artifacts = format!(
         r#"{{"artifacts":[{},{},{},{},{},{},{},{}]}}"#,
         artifact(3, "review-findings-pr-7", "2026-11-01T12:00:00Z", 10),
-        artifact(2, "review-spend-pr-7-a1", "2026-11-01T11:00:00Z", 20),
-        artifact(1, "review-spend-pr-7-a1", "2026-11-01T10:00:00Z", 10),
-        artifact(4, "review-spend-pr-7-a1", "2026-11-01T09:00:00Z", 30),
-        artifact(5, "review-spend-pr-7-a1", "2026-11-01T13:00:00Z", 40),
-        artifact(6, "review-spend-pr-7-a2", "2026-11-01T14:00:00Z", 40),
-        artifact(7, "review-spend-pr-71-a1", "2026-11-01T14:00:00Z", 40),
-        artifact(8, "review-spend-pr-7", "2026-11-01T14:00:00Z", 40),
+        artifact(2, "review-spend-pr-7", "2026-11-01T11:00:00Z", 20),
+        artifact(1, "review-spend-pr-7", "2026-11-01T10:00:00Z", 10),
+        artifact(4, "review-spend-pr-7", "2026-11-01T09:00:00Z", 30),
+        artifact(5, "review-spend-pr-7", "2026-11-01T13:00:00Z", 40),
+        artifact(6, "review-spend-pr-7", "2026-11-01T14:00:00Z", 40),
+        artifact(7, "review-spend-pr-71", "2026-11-01T14:00:00Z", 40),
+        artifact(8, "review-spend-pr-7-a1", "2026-11-01T14:00:00Z", 40),
     );
     let runs = r#"[{"id":20,"path":".github/workflows/review.yml","event":"pull_request"},
         {"id":10,"path":".github/workflows/review.yml","event":"workflow_run"},
@@ -498,7 +527,7 @@ fn selection_problems_with(select: Select) -> Vec<String> {
     // A long-lived pull request, pushed to hundreds of times.
     let many: Vec<String> = (1u64..)
         .take(MANY)
-        .map(|id| artifact(id, "review-spend-pr-7-a1", "2026-11-01T10:00:00Z", 10))
+        .map(|id| artifact(id, "review-spend-pr-7", "2026-11-01T10:00:00Z", 10))
         .collect();
     let many = format!(r#"{{"artifacts":[{}]}}"#, many.join(","));
     match select("7", &many, runs) {

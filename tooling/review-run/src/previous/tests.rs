@@ -382,23 +382,22 @@ fn an_artifact_from_an_issue_comment_run_is_taken_when_it_alone_qualifies() {
     );
 }
 
-/// The spend artifact attempt 1 of a run keeps for pull request 7, and
-/// attempt 2's.
-const SPEND_NAME: &str = "review-spend-pr-7-a1";
-const RERUN_NAME: &str = "review-spend-pr-7-a2";
+/// The one name every review of pull request 7 keeps what it spent
+/// under, each attempt of a run its own artifact.
+const SPEND_NAME: &str = "review-spend-pr-7";
 
 #[test]
 fn every_spend_artifact_from_main_s_review_workflow_is_taken_each_attempt_apart() {
     let a = listing(&[
         artifact(15, SPEND_NAME, "2026-11-01T14:00:00Z", 150, false),
-        artifact(18, RERUN_NAME, "2026-11-01T14:30:00Z", 150, false),
+        artifact(18, SPEND_NAME, "2026-11-01T14:30:00Z", 150, false),
         artifact(14, SPEND_NAME, "2026-11-01T13:00:00Z", 140, false),
         artifact(13, SPEND_NAME, "2026-11-01T12:30:00Z", 130, false),
         artifact(11, SPEND_NAME, "2026-11-01T12:10:00Z", 110, false),
         artifact(16, SPEND_NAME, "2026-11-01T15:00:00Z", 999, false),
         artifact(12, NAME, "2026-11-01T12:00:00Z", 130, false),
         artifact(10, SPEND_NAME, "2026-11-01T10:00:00Z", 130, true),
-        r#"{"id":17,"name":"review-spend-pr-7-a1","expired":false}"#.to_owned(),
+        r#"{"id":17,"name":"review-spend-pr-7","expired":false}"#.to_owned(),
     ]);
     let r = runs(&[
         (150, REVIEW, "issue_comment"),
@@ -422,12 +421,11 @@ fn every_spend_artifact_from_main_s_review_workflow_is_taken_each_attempt_apart(
 #[test]
 fn a_spend_artifact_is_one_of_the_pull_request_s_only_by_its_whole_name() {
     for name in [
-        "review-spend-pr-7",
-        "review-spend-pr-7-a",
-        "review-spend-pr-7-ax",
-        "review-spend-pr-7-a1x",
-        "review-spend-pr-71-a1",
-        "review-spend-pr-7-a1-a2",
+        "review-spend-pr-",
+        "review-spend-pr-71",
+        "review-spend-pr-7x",
+        "review-spend-pr-7-a1",
+        "xreview-spend-pr-7",
         "review-findings-pr-7",
     ] {
         let a = listing(&[artifact(1, name, "2026-11-01T12:00:00Z", 130, false)]);
@@ -438,7 +436,6 @@ fn a_spend_artifact_is_one_of_the_pull_request_s_only_by_its_whole_name() {
         assert_eq!(got.artifacts, Vec::<u64>::new(), "{name}");
         assert_eq!(got.skipped, 0, "{name}");
     }
-    assert!(is_spend_of("review-spend-pr-7-a12", "7"));
 }
 
 #[test]
@@ -502,7 +499,7 @@ fn select_of_spend_names_every_artifact_by_the_same_origin_rule() {
         listing(&[
             artifact(14, SPEND_NAME, "2026-11-01T13:00:00Z", 140, false),
             artifact(13, SPEND_NAME, "2026-11-01T12:30:00Z", 130, false),
-            artifact(15, RERUN_NAME, "2026-11-01T14:00:00Z", 130, false),
+            artifact(15, SPEND_NAME, "2026-11-01T14:00:00Z", 130, false),
             artifact(12, NAME, "2026-11-01T12:00:00Z", 130, false),
             artifact(16, "review-usage-7", "2026-11-01T12:10:00Z", 130, false),
             artifact(17, "review-usage-7", "2026-11-01T12:20:00Z", 140, false),

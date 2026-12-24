@@ -2,13 +2,14 @@
 # Fetches what the earlier reviews of the pull request spent (ENG-37),
 # for `review-run --spent-before`, which holds them all to one cost cap
 # (ENG-38). Each review keeps what it spent alone, so this sums every
-# review's, each attempt of a run its own: `review-spend-pr-<N>-a<attempt>`,
-# so a rerun counts what its first attempt spent and replaces none. As
-# GitHub lists artifacts by an exact name alone, it lists the
-# repository's and keeps those whose name starts so. It only fetches:
-# `review-run previous select --of spend` decides which artifacts are
-# trusted, by the rule the previous findings are picked by, since an
-# artifact of this name may come from any workflow a pull request
+# review's, an earlier attempt of its own run's included, all under one
+# name, `review-spend-pr-<N>`: GitHub keeps artifacts of one name side by
+# side, so none replaces another. It asks for that name alone: listing
+# every artifact of the repository takes a request for each hundred, and a
+# few reviews would use up the requests GitHub allows in an hour. It only
+# fetches: `review-run previous select --of spend` decides which
+# artifacts are trusted, by the rule the previous findings are picked by,
+# since an artifact of this name may come from any workflow a pull request
 # defines; `review-run previous spend` reads each file and sums them. A spend
 # that cannot be listed, a run behind one that cannot be looked up, or
 # a file that cannot be fetched or read fails the step, naming why: it
@@ -31,9 +32,8 @@ fail() {
   exit 1
 }
 
-gh api --paginate "repos/$REPO/actions/artifacts?per_page=100" \
-  --jq ".artifacts[] | select(.name | startswith(\"review-spend-pr-$PULL-a\"))" \
-  > "$dir/pages.json" \
+gh api --paginate "repos/$REPO/actions/artifacts?name=review-spend-pr-$PULL&per_page=100" \
+  --jq '.artifacts[]' > "$dir/pages.json" \
   && jq -s '{artifacts: .}' "$dir/pages.json" > "$dir/artifacts.json" \
   || fail "What earlier reviews of this pull request spent could not be listed, so no agent runs."
 : > "$dir/runs.jsonl"

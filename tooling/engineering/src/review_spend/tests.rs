@@ -206,13 +206,14 @@ fn a_spend_kept_only_when_the_review_succeeded_or_unscrubbed_is_named() {
 }
 
 #[test]
-fn a_spend_kept_under_one_name_for_every_attempt_or_replacing_one_is_named() {
-    let one_name = workflow_problems(&mutated("-a${{ github.run_attempt }}", ""));
-    assert_eq!(one_name.len(), 1, "{one_name:?}");
-    assert!(
-        one_name[0].starts_with("no step uploads what"),
-        "{one_name:?}"
-    );
+fn a_spend_kept_under_a_name_the_next_review_never_asks_for_or_replacing_one_is_named() {
+    // A name that holds more than the pull request's number.
+    let longer = workflow_problems(&mutated(
+        "name: review-spend-pr-${{ steps.pull_head.outputs.number }}",
+        "name: review-spend-pr-${{ steps.pull_head.outputs.number }}-a${{ github.run_attempt }}",
+    ));
+    assert_eq!(longer.len(), 1, "{longer:?}");
+    assert!(longer[0].starts_with("no step uploads what"), "{longer:?}");
 
     let replacing = workflow_problems(&mutated(
         "          path: review/spend.json\n",
@@ -247,17 +248,55 @@ fn a_fetch_that_picks_by_no_origin_or_reads_no_file_is_named() {
              every earlier review with review-run previous spend"
         ]
     );
-    let first = workflow_problems(&mutated(
-        "--jq \".artifacts[] | select(.name | startswith(\\\"review-spend-pr-$PULL-a\\\"))\"",
-        "--jq '.artifacts[]'",
+    let other = workflow_problems(&mutated(
+        "actions/artifacts?name=review-spend-pr-$PULL&",
+        "actions/artifacts?name=review-spend-pr-&",
     ));
     assert_eq!(
-        first,
+        other,
         [
-            "the step that fetches what earlier reviews spent never looks for the artifacts of the \
-             pull request's own name, every attempt's"
+            "the step that fetches what earlier reviews spent never asks GitHub for the artifacts \
+             of the pull request's own name"
         ]
     );
+}
+
+#[test]
+fn a_step_that_lists_every_artifact_of_the_repository_is_named() {
+    let listed = workflow_problems(&mutated(
+        "actions/artifacts?name=review-findings-pr-$PULL&per_page=100",
+        "actions/artifacts?per_page=100",
+    ));
+
+    assert_eq!(listed.len(), 1, "{listed:?}");
+    assert!(
+        listed[0].starts_with("a review lists every artifact of the repository, ")
+            && listed[0].contains("actions/artifacts?per_page=100"),
+        "{listed:?}"
+    );
+}
+
+#[test]
+fn listing_problems_names_a_listing_with_no_name_and_no_other_request() {
+    let named = "gh api \"repos/$REPO/actions/artifacts?name=x&per_page=100\"\n\
+                 gh api \"repos/$REPO/actions/artifacts/$id/zip\"\n\
+                 gh api \"repos/$REPO/actions/runs/$run/artifacts\"\n\
+                 # gh api \"repos/$REPO/actions/artifacts\"\n";
+    assert_eq!(listing_problems(named), Vec::<String>::new());
+
+    for unnamed in [
+        "gh api \"repos/$REPO/actions/artifacts\"",
+        "gh api \"repos/$REPO/actions/artifacts?per_page=100\"",
+        "gh api \"repos/$REPO/actions/artifacts?name=x\" \"repos/$REPO/actions/artifacts\"",
+    ] {
+        assert_eq!(
+            listing_problems(&format!("{named}  {unnamed}\n")),
+            [format!(
+                "a review lists every artifact of the repository, where it must ask for a name \
+                 with ?name=: {unnamed}"
+            )]
+        );
+    }
 }
 
 #[test]
