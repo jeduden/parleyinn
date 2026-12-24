@@ -771,21 +771,31 @@ fn settle_refuses_a_wrong_command_line_and_names_a_file_it_cannot_read_or_write(
         assert_eq!((code, out.as_str()), (EXIT_USAGE, ""), "{bad:?}");
         assert!(err.contains(why), "{err}");
     }
-    let settle = || run_with(&["settle", "--dir", &at, "--rulings", &file]);
-    let (code, _, err) = settle();
-    assert_eq!(code, EXIT_FAILURE);
+    let settle = || {
+        let (code, out, err) = run_with(&["settle", "--dir", &at, "--rulings", &file]);
+        assert_eq!((code, out.as_str()), (EXIT_FAILURE, ""), "{err}");
+        err
+    };
+    let err = settle();
     assert!(err.contains(&format!("read {file}")), "{err}");
     fs::write(&rulings, "{").unwrap();
-    assert!(settle().2.contains(&format!("{file}: malformed rulings")));
+    let err = settle();
+    assert!(err.contains(&format!("{file}: malformed rulings")), "{err}");
     fs::write(&rulings, r#"{"comments":[],"refused":0}"#).unwrap();
     fs::create_dir(dir.path().join("outcome.json")).unwrap();
-    assert!(settle().2.contains("write "));
-    fs::write(dir.path().join("raised.json"), "{").unwrap();
-    assert!(
-        settle()
-            .2
-            .contains("raised.json: malformed review outcome as raised")
+    assert_eq!(
+        settle(),
+        format!("review-run previous: write {at}/outcome.json: Is a directory (os error 21)\n")
     );
+    fs::write(dir.path().join("raised.json"), "{").unwrap();
+    let err = settle();
+    let malformed = format!("{at}/raised.json: malformed review outcome as raised: ");
+    assert!(err.contains(&malformed), "{err}");
     fs::remove_file(dir.path().join("raised.json")).unwrap();
-    assert!(settle().2.contains("read "));
+    assert_eq!(
+        settle(),
+        format!(
+            "review-run previous: read {at}/raised.json: No such file or directory (os error 2)\n"
+        )
+    );
 }
