@@ -12,6 +12,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use record::event::EventKind;
@@ -69,7 +70,7 @@ fn served_and_ended(home: &Path) -> PathBuf {
     let subagents = projects.join(HARNESS_SESSION).join("subagents");
     fs::create_dir_all(&subagents).unwrap();
     let main = projects.join(format!("{HARNESS_SESSION}.jsonl"));
-    fs::write(&main, "").unwrap();
+    append(&main, "");
     let hook = |event: &str, extra: (&str, &str)| {
         let mut input = json!({"session_id": HARNESS_SESSION, "transcript_path": main,
             "cwd": "/w/app", "hook_event_name": event});
@@ -90,13 +91,12 @@ fn served_and_ended(home: &Path) -> PathBuf {
     let (afg_first, afg_then) = split(&fixture("subagents/agent-afg.jsonl"), 2);
     let (main_interim, main_last) = split(&main_then, 4);
     let (afg_running, afg_done) = split(&afg_then, 3);
-    fs::write(&afg, &afg_first).unwrap();
-    fs::write(
-        subagents.join("agent-abg.jsonl"),
-        fixture("subagents/agent-abg.jsonl"),
-    )
-    .unwrap();
-    fs::write(&main, &main_first).unwrap();
+    append(&afg, &afg_first);
+    append(
+        &subagents.join("agent-abg.jsonl"),
+        &fixture("subagents/agent-abg.jsonl"),
+    );
+    append(&main, &main_first);
     let ended = |count: usize| {
         wait_until("the run ends to be recorded", || {
             Ok(open(home).is_some() && causes(home).len() == count)
@@ -105,14 +105,14 @@ fn served_and_ended(home: &Path) -> PathBuf {
     };
     ended(2);
     // The interim line, read while the continued run's call still runs.
-    fs::write(&afg, afg_first.clone() + &afg_running).unwrap();
-    fs::write(&main, main_first.clone() + &main_interim).unwrap();
+    append(&afg, &afg_running);
+    append(&main, &main_interim);
     wait_until("the interim line to be read", || {
         Ok(lines_read(home, &main) == 22)
     })
     .unwrap();
-    fs::write(&afg, afg_first + &afg_running + &afg_done).unwrap();
-    fs::write(&main, main_first + &main_interim + &main_last).unwrap();
+    append(&afg, &afg_done);
+    append(&main, &main_last);
     ended(3);
     harness
         .hook("SessionEnd", &hook("SessionEnd", ("reason", "other")))
@@ -120,6 +120,17 @@ fn served_and_ended(home: &Path) -> PathBuf {
     harness.stop().unwrap();
 
     main
+}
+
+/// Appends `lines` to `transcript`, as the harness does: the server that
+/// polls it never sees it shorter.
+fn append(transcript: &Path, lines: &str) {
+    let mut file = fs::OpenOptions::new()
+        .append(true)
+        .create(true)
+        .open(transcript)
+        .unwrap();
+    file.write_all(lines.as_bytes()).unwrap();
 }
 
 /// `text` after its first `lines` lines, and those lines.
