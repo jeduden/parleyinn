@@ -64,26 +64,22 @@ classical object has to stay readable.
 ## Approval
 
 `@jeduden` is the stakeholder and the named security reviewer. They
-approved this record on 23 December 2026, in a [PR comment][ok]. They
-also consented there to the change of ENG-29. That change is in
-docs/srs/10-engineering-quality.md. The comment names ADR-2612220800.
-That was this record's id then. Another record on main now has it.
-The text approved is that of commit
-669a5e1aeeffeaff0a4a679631f7ebbbf33caff1. Apart from merges of main,
-these changed since:
+approved this record on 23 December 2026, in a [PR comment][ok]. The
+comment names ADR-2612220800. That was this record's id until earlier
+that day. Another record on main has it. The text approved is that of
+commit 669a5e1aeeffeaff0a4a679631f7ebbbf33caff1, the pull request's
+head when the comment was posted.
+
+PRV-19 and ENG-29's list land as that commit has them. Each gained one
+sentence since, which points to this record. A merge of main brought
+ENG-29's words on consent (ADR-2612222200). Apart from merges of main,
+these also changed since:
 
 - this record's status, its summary and this section;
-- a sentence in ENG-29 and in PRV-19 that points to this record;
-- ENG-42 and its scenario now define the device key list's lines;
+- ENG-42 now says what a line of the device key list holds, and its
+  scenario has a step for it;
 - ENG-43's scenario names that list;
-- PRV-19 and its scenario say "sandbox signer", and no longer call a line
-  of that list Ed25519-only but one without its ML-DSA-87 key;
 - the domain model words the composite seat key's exception inside the
   definition of a composite, and shortens that page's summary.
-
-ENG-29 lets the merged text land only with the stakeholder's `/consent`
-to the diff of each file that holds it (ENG-21, ADR-2612222200). That
-consent is bound to those diffs, so it approves the final text, these
-changes included.
 
 [ok]: https://github.com/jeduden/parleyinn/pull/286#issuecomment-8006947720
