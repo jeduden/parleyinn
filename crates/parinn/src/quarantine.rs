@@ -14,10 +14,11 @@
 use std::io::Write;
 
 use administration::AdminError;
-use administration::act::{Act, Class};
+use administration::act::{self, Act, Class};
 use administration::pin::{self, Pin};
 use administration::quarantine::{QuarantineSet, Selector, WriterFacts, device_writers};
 use audit::entry::Occurrence;
+use key::random::OsEntropy;
 use record::id::{Address, RoomId, SeatId};
 use serde_json::json;
 
@@ -218,11 +219,14 @@ fn changed(
     } else {
         Act::QuarantineRelease { selector: chosen }
     };
-    let taken = taking.take(ctx, op, &act, stderr);
-    if taken.is_err() && !removed.is_empty() {
-        let _ = writeln!(stderr, "parinn {op}: {}", why_widening(&removed));
+    if let Err(code) = taking.permit(ctx, op, &act, stderr) {
+        if !removed.is_empty() {
+            let _ = writeln!(stderr, "parinn {op}: {}", why_widening(&removed));
+        }
+        return Err(Failure::Code(code));
     }
-    let address = taken.map_err(Failure::Code)?;
+    let address =
+        act::record(&mut taking.store, &taking.node, &act, &mut OsEntropy).map_err(plain)?;
     let detail = if add {
         "quarantine added"
     } else {

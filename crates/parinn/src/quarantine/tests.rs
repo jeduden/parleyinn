@@ -309,6 +309,28 @@ fn a_widening_quarantine_is_refused_while_residual_risks_are_open_naming_what_it
     assert_eq!(classes(&p), ["cut"], "a cut one needs a terminal alone");
 }
 
+/// The class explains a refusal alone: an act the gate permits can still
+/// fail to be recorded.
+#[test]
+fn a_widening_quarantine_that_is_not_recorded_says_only_what_failed() {
+    let p = Process::new();
+    let pin = pinned(&p, "one");
+    let conn = rusqlite::Connection::open(p.parinn_home().join("store.db")).unwrap();
+    conn.execute_batch(
+        "CREATE TRIGGER refuse BEFORE INSERT ON events \
+         BEGIN SELECT RAISE(ABORT, 'refused by the test'); END;",
+    )
+    .unwrap();
+
+    let (code, out, err) = p.invoke(&["quarantine", "add", "--range", &pin], &DEV);
+
+    assert_eq!((code, out.as_str()), (EXIT_FAILURE, ""));
+    assert!(err.starts_with("parinn quarantine add: "), "{err}");
+    assert!(err.ends_with("refused by the test\n"), "{err}");
+    assert_eq!(err.lines().count(), 1, "{err}");
+    assert!(classes(&p).is_empty());
+}
+
 #[test]
 fn the_list_shows_the_quarantines_in_force_safely_and_in_json() {
     let (p, writer) = with_a_run();
